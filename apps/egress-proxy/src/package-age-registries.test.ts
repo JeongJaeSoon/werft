@@ -6,6 +6,9 @@ import {
   GO_LIST_LOOKUPS,
   goEncode,
   goInfoOf,
+  goRetracted,
+  goRetractionSources,
+  goRetractionsOf,
   goVersionsToCheck,
   infoDigest,
   infoTimesOf,
@@ -29,6 +32,8 @@ describe("an encoded path", () => {
     ["go", "/github.com/aws/smithy-go/@latest"],
     ["go", "/github.com/aws/smithy-go/@v/v1.28.13.info"],
     ["go", "/github.com/aws/smithy-go/@v/v1.28.13.zip"],
+    ["pypi", "/simple/demo-pkg/"],
+    ["pypi-files", "/packages/ab/cd/demo_pkg-1.0-py3-none-any.whl"],
   ] as const;
 
   test("reads as the plain path, whichever of its characters are encoded", () => {
@@ -77,6 +82,10 @@ describe("unjudgedPackagePath", () => {
       ["rubygems", "/Info/mixpanel-ruby/"],
       ["go", "/github.com/aws/smithy-go/@V/list"],
       ["go", "/github.com/aws/smithy-go/@LATEST"],
+      // On PyPI any path agedReadOf cannot read waits.
+      ["pypi", "/simple/"],
+      ["pypi", "/pypi/requests/json"],
+      ["pypi-files", "/packages/ab/cd/requests-latest.tar.gz"],
     ] as const) {
       expect({ path, unjudged: unjudgedPackagePath(registry, path) }).toEqual({
         path,
@@ -172,6 +181,49 @@ describe("agedReadOf", () => {
       "github.com/!burnt!sushi/toml",
     );
   });
+
+  test("a PyPI project index is a listing and a file a download of PyPI's, named as PEP 503 names it", () => {
+    expect(agedReadOf("pypi", "/simple/Demo_Pkg/")).toEqual({
+      registry: "pypi",
+      kind: "listing",
+      name: "demo-pkg",
+    });
+    expect(
+      agedReadOf(
+        "pypi-files",
+        "/packages/ab/cd/Demo_Pkg-2.0rc1-1-cp312-cp312-manylinux_2_17_x86_64.whl",
+      ),
+    ).toEqual({
+      registry: "pypi",
+      kind: "download",
+      name: "demo-pkg",
+      version: "2.0rc1",
+    });
+    expect(
+      agedReadOf(
+        "pypi-files",
+        "/packages/ab/cd/demo.pkg-1.0.post1.tar.gz.metadata",
+      ),
+    ).toEqual({
+      registry: "pypi",
+      kind: "download",
+      name: "demo-pkg",
+      version: "1.0.post1",
+    });
+    for (const [registry, other] of [
+      ["pypi", "/simple/"],
+      ["pypi", "/simple/demo/extra/"],
+      ["pypi", "/pypi/demo/json"],
+      ["pypi-files", "/packages/ab/cd/demo-latest.tar.gz"],
+      ["pypi-files", "/packages/ab/cd/demo-1.0.exe"],
+      ["pypi-files", "/packages/ab/cd/demo-1.0-py3-none.whl"],
+    ] as const) {
+      expect({ other, read: agedReadOf(registry, other) }).toEqual({
+        other,
+        read: null,
+      });
+    }
+  });
 });
 
 describe("RubyGems /info", () => {
@@ -244,5 +296,103 @@ describe("Go", () => {
       body: "v1.0.0\nv1.1.0\n",
       held: [{ version: "v1.2.0", publishedAt: "2026-11-30T00:00:00.000Z" }],
     });
+  });
+});
+
+describe("Go retractions", () => {
+  test("the go.mod read for them is the highest version's and go's latest: the highest release, module-aware first", () => {
+    const sources = (versions: string[]) =>
+      goRetractionSources(goVersionsToCheck(versions)).sort();
+    expect(sources(["v1.0.0", "v1.1.0"])).toEqual(["v1.1.0"]);
+    expect(sources(["v1.1.0", "v1.1.1", "v1.2.0-rc.1"])).toEqual([
+      "v1.1.1",
+      "v1.2.0-rc.1",
+    ]);
+    expect(sources(["v1.1.1", "v2.0.0+incompatible"])).toEqual([
+      "v1.1.1",
+      "v2.0.0+incompatible",
+    ]);
+    expect(
+      sources([
+        "v1.1.1",
+        "v1.2.0-rc.1",
+        "v2.0.0+incompatible",
+        "v3.0.0-rc.1+incompatible",
+      ]),
+    ).toEqual([
+      "v1.1.1",
+      "v1.2.0-rc.1",
+      "v2.0.0+incompatible",
+      "v3.0.0-rc.1+incompatible",
+    ]);
+    expect(sources(["v1.0.0-rc.1", "v1.0.0-rc.2"])).toEqual(["v1.0.0-rc.2"]);
+    expect(sources([])).toEqual([]);
+  });
+
+  test("a single version, a span, a block and comments are read", () => {
+    const mod = [
+      "module example.com/mod // the module",
+      "",
+      "go 1.21",
+      "",
+      "require (",
+      "\texample.com/dep v1.2.3 // retract v9.9.9",
+      ")",
+      "",
+      "// retract v8.0.0",
+      "retract v1.0.0 // published by mistake",
+      'retract "v1.0.1"',
+      "retract [v1.1.0, v1.1.5]",
+      "retract (",
+      "\t// broken build",
+      "\tv1.2.0",
+      "\t[ v1.3.0-rc.1 , v1.3.0 ] // a bad span",
+      ")",
+      "retract(",
+      "\tv1.4.0",
+      ")",
+    ].join("\n");
+    expect(goRetractionsOf(mod)).toEqual([
+      { low: "v1.0.0", high: "v1.0.0" },
+      { low: "v1.0.1", high: "v1.0.1" },
+      { low: "v1.1.0", high: "v1.1.5" },
+      { low: "v1.2.0", high: "v1.2.0" },
+      { low: "v1.3.0-rc.1", high: "v1.3.0" },
+      { low: "v1.4.0", high: "v1.4.0" },
+    ]);
+    expect(goRetractionsOf("module example.com/mod\n\ngo 1.21\n")).toEqual([]);
+  });
+
+  test("a body that is no go.mod, or a directive not understood, reads as nothing", () => {
+    for (const body of [
+      "file",
+      "retract v1.0.0\n",
+      "module example.com/mod\nretract 1.0.0\n",
+      "module example.com/mod\nretract [v1.0.0]\n",
+      "module example.com/mod\nretract [v1.0.0, v1.1.0\n",
+      "module example.com/mod\nretract v1.0.0 v1.1.0\n",
+      "module example.com/mod\nretract (\n\tv1.0.0\n",
+      "module example.com/mod\nretract (\n\tlatest\n)\n",
+    ]) {
+      expect(goRetractionsOf(body)).toBeNull();
+    }
+  });
+
+  test("a version is retracted inside a span, ends included, by semver order", () => {
+    const retractions = [
+      { low: "v1.0.0", high: "v1.0.0" },
+      { low: "v1.2.0", high: "v1.10.0" },
+    ];
+    const retracted = [
+      "v0.9.0",
+      "v1.0.0",
+      "v1.0.1",
+      "v1.2.0",
+      "v1.9.0",
+      "v1.10.0",
+      "v1.10.1",
+      "v1.2.0-rc.1",
+    ].filter((version) => goRetracted(version, retractions));
+    expect(retracted).toEqual(["v1.0.0", "v1.2.0", "v1.9.0", "v1.10.0"]);
   });
 });

@@ -3,8 +3,11 @@ import {
   egressCredentialUrlOf,
   noProxyValueFor,
 } from "@werft-ai/contracts/execution";
+import { OutsideError } from "@werft-ai/runtime-core";
+import { SecretScrubber } from "@werft-ai/system";
 import { sessionObjectPrefix } from "../checkpoints/index.ts";
 import {
+  type ExecutionObservation,
   type ExecutionRef,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
@@ -12,7 +15,7 @@ import {
 } from "./ports/execution-backend.ts";
 
 /** A provider API answered with an error status. */
-export class BackendApiError extends Error {
+export class BackendApiError extends OutsideError {
   constructor(
     api: string,
     readonly status: number,
@@ -20,19 +23,25 @@ export class BackendApiError extends Error {
     readonly path: string,
     readonly body: string,
   ) {
-    super(`${api} API ${method} ${path} failed with ${status}: ${body}`);
+    super(
+      "execution_backend",
+      `${api} API ${method} ${path} failed with ${status}: ${body}`,
+    );
   }
 }
 
 /** A provider API call got no answer in time. */
-export class BackendTimeoutError extends Error {
+export class BackendTimeoutError extends OutsideError {
   constructor(
     api: string,
     readonly method: string,
     readonly path: string,
     readonly timeoutMs: number,
   ) {
-    super(`${api} API ${method} ${path} did not answer within ${timeoutMs}ms`);
+    super(
+      "execution_backend",
+      `${api} API ${method} ${path} did not answer within ${timeoutMs}ms`,
+    );
   }
 }
 
@@ -63,15 +72,11 @@ export function withoutSecrets(
   secrets: readonly string[],
 ): unknown {
   if (!(error instanceof Error)) return error;
-  for (const secret of secrets) {
-    if (secret === "") continue;
-    error.message = error.message.split(secret).join("[redacted]");
-    if (error instanceof BackendApiError) {
-      // `body` is a readonly field in the type, not in the object.
-      Object.assign(error, {
-        body: error.body.split(secret).join("[redacted]"),
-      });
-    }
+  const scrubber = new SecretScrubber(secrets);
+  error.message = scrubber.scrub(error.message);
+  if (error instanceof BackendApiError) {
+    // `body` is a readonly field in the type, not in the object.
+    Object.assign(error, { body: scrubber.scrub(error.body) });
   }
   return error;
 }
@@ -80,17 +85,46 @@ export function withoutSecrets(
  * `newer` is neither: the stamp says a control host we do not know built the
  * worker, and nothing here can tell whether its network and proxy are the
  * ones this host would demand. Both adopting it and replacing it are wrong.
+ * `settings` and `network` are stale too, under this very contract: only
+ * the settings it was built under moved, or the proxy's address or the
+ * credential port did, which a worker cannot keep running without. A moved
+ * stamp on a resource with no network fingerprint to tell the two apart is
+ * `stale`: not knowing is the safe side. So is a stamp of any other shape.
+ * Only an older contract, a moved network or a retracted image cuts a
+ * running turn at a deadline, so any other change a worker must not keep
+ * running under raises the contract, not only the stamp.
+ *
+ * `network` is the fingerprint the resource was labelled with, if any, and
+ * the one this host computes now.
  */
 export function isolationVerdictOf(
   stamp: string | undefined,
   contract: number,
   current: string,
-): "current" | "newer" | "stale" {
+  network: readonly [labelled: string | undefined, current: string],
+): "current" | "network" | "newer" | "settings" | "stale" {
   if (stamp === undefined) return "stale";
   const version = Number(stamp.split(":")[0]);
   if (!Number.isInteger(version) || version < 1) return "stale";
   if (version > contract) return "newer";
-  return stamp === current ? "current" : "stale";
+  if (stamp === current) return "current";
+  if (version !== contract || !/^[1-9]\d*:[0-9a-f]{16}$/.test(stamp)) {
+    return "stale";
+  }
+  const [labelled, now] = network;
+  if (labelled === undefined) return "stale";
+  return labelled === now ? "settings" : "network";
+}
+
+/** What an inspect reports of a resource's isolation verdict. */
+export function staleOf(
+  verdict: "current" | "network" | "settings" | "stale",
+): Pick<ExecutionObservation, "networkMoved" | "settingsOnly" | "stale"> {
+  if (verdict === "current") return {};
+  if (verdict === "network") return { networkMoved: true, stale: true };
+  return verdict === "settings"
+    ? { settingsOnly: true, stale: true }
+    : { stale: true };
 }
 
 const LOG_TAIL_LINES = [200, 20, 1];
@@ -135,9 +169,7 @@ export type WorkerEnvironmentSettings = {
   egressProxyUrl: string;
   gatewayUrl: string;
   homeDir: string;
-  idleTimeoutSeconds?: number;
   logLevel?: string;
-  maxTurnToolCalls?: number;
   objectStore: { bucket: string; region: string };
   stopTimeoutSeconds: number;
   workerLimits?: WorkerLimits;
@@ -145,7 +177,7 @@ export type WorkerEnvironmentSettings = {
 
 type WorkerEnvironmentIntent = Pick<
   LaunchIntent,
-  "executionId" | "generation" | "sessionId"
+  "executionId" | "generation" | "sessionId" | "idleTimeoutSeconds"
 > & {
   resources?: Pick<LaunchIntent["resources"], "workerLimits">;
 };
@@ -188,11 +220,8 @@ export function workerEnvironmentTail(
     [ENV.objectRegion, settings.objectStore.region],
     [ENV.stopGrace, String(settings.stopTimeoutSeconds)],
   ];
-  if (settings.idleTimeoutSeconds !== undefined) {
-    entries.push([ENV.idleTimeout, String(settings.idleTimeoutSeconds)]);
-  }
-  if (settings.maxTurnToolCalls !== undefined) {
-    entries.push([ENV.maxTurnToolCalls, String(settings.maxTurnToolCalls)]);
+  if (intent.idleTimeoutSeconds !== undefined) {
+    entries.push([ENV.idleTimeout, String(intent.idleTimeoutSeconds)]);
   }
   if (workerLimits !== undefined) {
     entries.push(

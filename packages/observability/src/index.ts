@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { type LogFields, sanitizeFields, sanitizeText } from "./redaction.ts";
+import { type LogFields, sanitizeFields, sanitizeText } from "@werft-ai/system";
+
 import { currentSpanContext } from "./tracing/tracer.ts";
 
 export {
@@ -8,20 +9,32 @@ export {
   REDACTED,
   sanitizeFields,
   sanitizeText,
-} from "./redaction.ts";
+} from "@werft-ai/system";
 export {
+  type CollectorSettings,
   type ContentMode,
+  type ContentSettings,
+  type IngestSizes,
+  parseCollectorSettings,
   parseTracingSettings,
   type TracingSettings,
+  traceCollectorEndpoint,
 } from "./tracing/config.ts";
 export { isContentAttribute } from "./tracing/content-attributes.ts";
+export { countQueries, traceQueries } from "./tracing/db-query.ts";
 export type {
   IngestAttributes,
   IngestAttributeValue,
   IngestSpan,
 } from "./tracing/ingest-span.ts";
+export { SPAN_ATTRIBUTES, SPAN_NAMES } from "./tracing/names.ts";
+export { tracedFetch } from "./tracing/outbound-fetch.ts";
 export { createTelemetryPolicy } from "./tracing/telemetry-policy.ts";
-export { turnTraceId } from "./tracing/trace-id.ts";
+export {
+  conversationTurnTraceId,
+  type TraceId,
+  turnTraceId,
+} from "./tracing/trace-id.ts";
 export {
   currentSpanContext,
   formatTraceparent,
@@ -54,20 +67,145 @@ export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 export interface ObservabilityContext {
+  readonly request_id?: string;
   readonly session_id?: string;
   readonly turn_id?: string | number;
-  readonly pod_id?: string;
-  readonly request_id?: string;
+  readonly attempt_id?: string;
+  readonly workspace_id?: string;
+  /** The conversation runtime token a request came with: its id, never the token. */
+  readonly runtime_token_id?: string;
   readonly trace_id?: string;
   readonly span_id?: string;
 }
 
-export interface LogRecord extends ObservabilityContext {
+/** The identity keys a record carries at its top, lifted out of `fields`. */
+const IDENTITY_KEYS = [
+  "request_id",
+  "session_id",
+  "turn_id",
+  "attempt_id",
+  "workspace_id",
+  "runtime_token_id",
+] as const;
+
+export interface LogError {
+  readonly kind: string;
+  readonly message: string;
+  readonly stack?: string;
+  readonly code?: string;
+}
+
+/** The release the image was built as; a local build has none. */
+export function imageVersion(environment: NodeJS.ProcessEnv): string {
+  return environment.WERFT_VERSION?.trim() || "0.0.0-unknown";
+}
+
+export interface LogIdentity {
+  readonly service: string;
+  readonly version: string;
+}
+
+let logIdentity: LogIdentity | undefined;
+
+/**
+ * Names the process on every record from here on, loggers made before this
+ * call included: an entry point calls it once, before it logs. `undefined`
+ * forgets the name again.
+ */
+export function setLogIdentity(
+  identity: { service: string; version?: string | undefined } | undefined,
+): void {
+  logIdentity =
+    identity === undefined
+      ? undefined
+      : {
+          service: identity.service,
+          version: identity.version ?? imageVersion(process.env),
+        };
+}
+
+/**
+ * Key order is the record's: `timestamp, level, service, version, event,
+ * message`, the identity keys, `trace_id, span_id, error, fields`. A key with
+ * no value is left out; `service` and `version` are there once the process
+ * named itself with setLogIdentity.
+ */
+export interface LogRecord {
   readonly timestamp: string;
   readonly level: LogLevel;
+  readonly service?: string;
+  readonly version?: string;
   readonly event?: string;
   readonly message: string;
+  readonly request_id?: string;
+  readonly session_id?: string;
+  readonly turn_id?: string;
+  readonly attempt_id?: string;
+  readonly workspace_id?: string;
+  readonly runtime_token_id?: string;
+  readonly trace_id?: string;
+  readonly span_id?: string;
+  readonly error?: LogError;
   readonly fields?: LogFields;
+}
+
+export const PARAMS_WITHHELD = "[params withheld]";
+// A failed Drizzle query's text ends with the statement's parameter values,
+// which hold whatever the request carried (a token hash, a person's words).
+// Nothing says where they end, so the rest of the text goes, wherever the
+// text was copied to.
+const QUERY_PARAMS = /(Failed query: [\s\S]*?\nparams: )[\s\S]*/;
+
+/** `text` with a failed query's parameter values cut, as the log shows it. */
+export function withheldParams(text: string): string {
+  return text.includes("\nparams: ")
+    ? text.replace(QUERY_PARAMS, (_, head: string) => head + PARAMS_WITHHELD)
+    : text;
+}
+
+/**
+ * An Error as the record's `error`, masked; the stack only when debug is
+ * asked for. A failed query is named by its class, and its SQLSTATE is the
+ * driver error's under it.
+ */
+export function logError(error: Error, withStack: boolean): LogError {
+  const failed = error as { query?: unknown; params?: unknown };
+  const query =
+    typeof failed.query === "string" && Array.isArray(failed.params);
+  const code =
+    (error as { code?: unknown }).code ??
+    (query
+      ? (error.cause as { code?: unknown } | null | undefined)?.code
+      : undefined);
+  const shown = (text: string) => sanitizeText(withheldParams(text));
+  return {
+    kind: shown(query ? error.constructor.name : error.name),
+    message: shown(error.message),
+    ...(withStack && error.stack !== undefined
+      ? { stack: shown(error.stack) }
+      : {}),
+    ...(typeof code === "string" ? { code: shown(code) } : {}),
+  };
+}
+
+// Fields copy an error's text by hand, or hold the error itself: each string
+// loses a failed query's parameter values, and an Error is shown as the
+// record's `error` is, never as its own properties (a query's `params`).
+function withheldFields(value: unknown, withStack: boolean): unknown {
+  if (typeof value === "string") return withheldParams(value);
+  if (value instanceof Error) return logError(value, withStack);
+  if (Array.isArray(value)) {
+    return value.map((entry) => withheldFields(entry, withStack));
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, held]) => [
+        key,
+        withheldFields(held, withStack),
+      ]),
+    );
+  }
+  return value;
 }
 
 export interface LogSink {
@@ -176,32 +314,47 @@ export class StructuredLogger {
 
     let record: LogRecord;
     try {
-      const sanitizedFields = fields
-        ? sanitizeFields(fields, this.includeMessageBodies)
-        : undefined;
-      const event =
-        typeof sanitizedFields?.event === "string"
-          ? sanitizedFields.event
-          : undefined;
-      const recordFields =
-        event === undefined
-          ? sanitizedFields
-          : Object.fromEntries(
-              Object.entries(sanitizedFields ?? {}).filter(
-                ([key]) => key !== "event",
-              ),
-            );
+      const { error: raised, ...others } = fields ?? {};
+      const lifted = raised instanceof Error ? raised : undefined;
+      const rest: Record<string, unknown> = {
+        ...sanitizeFields(
+          withheldFields(
+            lifted === undefined ? (fields ?? {}) : others,
+            this.level === "debug",
+          ) as LogFields,
+          this.includeMessageBodies,
+        ),
+      };
+      const event = typeof rest.event === "string" ? rest.event : undefined;
+      if (event !== undefined) delete rest.event;
+      const identity: Record<string, unknown> = {
+        ...contextWithoutSpanKeys(this.getContext()),
+      };
+      for (const key of IDENTITY_KEYS) {
+        if (!(key in rest)) continue;
+        const value = rest[key];
+        delete rest[key];
+        if (value !== undefined && value !== null) identity[key] = value;
+      }
+      const top: Record<string, unknown> = {};
+      for (const key of IDENTITY_KEYS) {
+        const value = identity[key];
+        if (value === undefined || value === null) continue;
+        top[key] = key === "turn_id" ? String(value) : value;
+      }
       record = {
         timestamp: this.now().toISOString(),
         level,
+        ...logIdentity,
         ...(event === undefined ? {} : { event }),
-        message: sanitizeText(message),
-        ...contextWithoutSpanKeys(this.getContext()),
+        message: sanitizeText(withheldParams(message)),
+        ...top,
         // Read when the line is written: the active span changes inside one request.
         ...spanLogFields(),
-        ...(recordFields && Object.keys(recordFields).length > 0
-          ? { fields: recordFields }
-          : {}),
+        ...(lifted === undefined
+          ? {}
+          : { error: logError(lifted, this.level === "debug") }),
+        ...(Object.keys(rest).length > 0 ? { fields: rest } : {}),
       };
     } catch {
       return;

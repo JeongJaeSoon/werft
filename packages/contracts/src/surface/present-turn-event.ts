@@ -10,9 +10,13 @@ import {
   eventToolResult,
   eventTurnEnd,
   stoppedBackgroundCommands,
+  stoppedForSeatHandover,
   unrestoredPathsOf,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
+import type { BudgetOwnerKind } from "../domain/budget.ts";
+import { costUsdSchema, noticeUsd } from "../domain/cost.ts";
+import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
 
 /*
  * Says in words what one session event is, for every surface that shows a
@@ -45,12 +49,25 @@ export type TurnEventMessageKey =
   | "session.event.error.modelConnectionRemoved"
   | "session.event.error.budgetAccountUser"
   | "session.event.error.budgetAccountTeam"
+  | "session.event.error.budgetAccountAgent"
+  | "session.event.error.budgetAccountUserZoned"
+  | "session.event.error.budgetAccountTeamZoned"
+  | "session.event.error.budgetAccountAgentZoned"
+  | "session.event.error.budgetAccountUserDated"
+  | "session.event.error.budgetAccountTeamDated"
+  | "session.event.error.budgetAccountAgentDated"
+  | "session.event.error.budgetReserve"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
   | "session.event.noCapacity"
   | "session.event.noCapacityPaused"
   | "session.event.workerOwnershipLost"
+  | "session.event.workerGone"
+  | "session.event.cutTurnRetrying"
+  | "session.event.cutTurnGaveUp"
   | "session.event.modelMigrated"
+  | "session.event.agentReleaseChanged"
+  | "session.event.agentReleaseChangedModel"
   | "session.event.workerImageReplaced"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
@@ -59,12 +76,14 @@ export type TurnEventMessageKey =
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
+  | "session.event.backgroundTasksStopped.seatHandover"
   | "session.event.catalogMcpSkipped"
   | "session.event.noApprover"
   | "session.event.noApproverChannel"
   | "session.event.inputWaitParked"
   | "session.event.inputWaitExpired"
   | "session.event.inputWaitHeld"
+  | "session.event.heavyTokenUsePaused"
   | "session.event.init"
   | "session.event.vcsChanged"
   | "session.event.thinkingTokens"
@@ -122,6 +141,37 @@ const GENERIC: TurnEventPresentation = {
   summary: [],
 };
 
+/**
+ * A budget account refusal's words per owner; `zoned` names the month's zone,
+ * `dated` also the day it lifts on.
+ */
+export const BUDGET_ACCOUNT_EVENT_MESSAGES: Readonly<
+  Record<
+    BudgetOwnerKind,
+    {
+      plain: TurnEventMessageKey;
+      zoned: TurnEventMessageKey;
+      dated: TurnEventMessageKey;
+    }
+  >
+> = {
+  user: {
+    plain: "session.event.error.budgetAccountUser",
+    zoned: "session.event.error.budgetAccountUserZoned",
+    dated: "session.event.error.budgetAccountUserDated",
+  },
+  team: {
+    plain: "session.event.error.budgetAccountTeam",
+    zoned: "session.event.error.budgetAccountTeamZoned",
+    dated: "session.event.error.budgetAccountTeamDated",
+  },
+  agent: {
+    plain: "session.event.error.budgetAccountAgent",
+    zoned: "session.event.error.budgetAccountAgentZoned",
+    dated: "session.event.error.budgetAccountAgentDated",
+  },
+};
+
 const SUMMARY_MAX = 200;
 // Tool inputs can carry tokens or long scripts: a summary shows only a start.
 const INPUT_MAX = 80;
@@ -158,6 +208,17 @@ function message(
   params?: Record<string, string | number>,
 ): TurnEventMessage {
   return params ? { key, params } : { key };
+}
+
+/** The words for a `background_tasks_stopped` event, by why the work stopped. */
+export function backgroundTasksStoppedKey(
+  data: unknown,
+):
+  | "session.event.backgroundTasksStopped"
+  | "session.event.backgroundTasksStopped.seatHandover" {
+  return stoppedForSeatHandover(data)
+    ? "session.event.backgroundTasksStopped.seatHandover"
+    : "session.event.backgroundTasksStopped";
 }
 
 function clip(text: string, max = SUMMARY_MAX) {
@@ -347,6 +408,26 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         ],
       };
     }
+    // The release ids it carries name nothing to a reader; the models do,
+    // and an event from before they were recorded has none.
+    if (
+      data.subtype === "agent_release_changed" &&
+      typeof data.from === "string" &&
+      typeof data.to === "string"
+    ) {
+      return {
+        label,
+        summary: [
+          typeof data.from_model === "string" &&
+          typeof data.to_model === "string"
+            ? message("session.event.agentReleaseChangedModel", {
+                from: clip(data.from_model),
+                to: clip(data.to_model),
+              })
+            : message("session.event.agentReleaseChanged"),
+        ],
+      };
+    }
     if (
       data.subtype === "worker_image_replaced" &&
       data.reason === "retracted" &&
@@ -419,7 +500,7 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
       return {
         label,
         summary: [
-          message("session.event.backgroundTasksStopped", {
+          message(backgroundTasksStoppedKey(data), {
             commands: clip(stopped.join(", ")),
           }),
         ],
@@ -545,9 +626,23 @@ function present(
         };
       }
       if (data.code === "WORKER_OWNERSHIP_LOST") {
+        // One code for both ends: the turn's reason says which. A status
+        // from before the field names none, and reads as the lost lease.
+        // Whether the input runs again by itself, or ran its last time,
+        // says more than either.
         return {
           label: message("session.event.kind.status"),
-          summary: [message("session.event.workerOwnershipLost")],
+          summary: [
+            message(
+              data.retry === "again"
+                ? "session.event.cutTurnRetrying"
+                : data.retry === "gave_up"
+                  ? "session.event.cutTurnGaveUp"
+                  : data.terminal_reason === TURN_WORKER_GONE_REASON
+                    ? "session.event.workerGone"
+                    : "session.event.workerOwnershipLost",
+            ),
+          ],
           error: true,
         };
       }
@@ -599,16 +694,37 @@ function present(
       }
       if (
         data.code === "BUDGET_EXCEEDED" &&
-        (data.budget_owner === "user" || data.budget_owner === "team")
+        typeof data.budget_owner === "string" &&
+        Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, data.budget_owner)
       ) {
+        // Only the call's reserve took the account over its line; an event
+        // an older image wrote keeps none and reads as the limit reached.
+        const reserve = costUsdSchema.safeParse(data.reserve_cost_usd);
+        // UTC, or none as an older image kept it, keeps the UTC words.
+        const zone =
+          typeof data.budget_time_zone === "string" &&
+          data.budget_time_zone !== "UTC"
+            ? clip(data.budget_time_zone)
+            : null;
+        // The day it lifts on there; none from an image older than it.
+        const date =
+          typeof data.budget_lifts_on === "string"
+            ? clip(data.budget_lifts_on)
+            : null;
+        const words =
+          BUDGET_ACCOUNT_EVENT_MESSAGES[data.budget_owner as BudgetOwnerKind];
         return {
           label: message("session.event.kind.error"),
           summary: [
-            message(
-              data.budget_owner === "user"
-                ? "session.event.error.budgetAccountUser"
-                : "session.event.error.budgetAccountTeam",
-            ),
+            reserve.success
+              ? message("session.event.error.budgetReserve", {
+                  cost: noticeUsd(Number(reserve.data)),
+                })
+              : date !== null
+                ? message(words.dated, { date, zone: zone ?? "UTC" })
+                : zone === null
+                  ? message(words.plain)
+                  : message(words.zoned, { zone }),
           ],
           error: true,
         };

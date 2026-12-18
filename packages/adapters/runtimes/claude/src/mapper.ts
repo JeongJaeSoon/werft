@@ -5,6 +5,7 @@ import {
   sessionEventSchema,
 } from "@werft-ai/contracts";
 import { CLAUDE_AGENT_SDK_VERSION } from "@werft-ai/runtime-claude-codec";
+import { redactValue } from "@werft-ai/system";
 
 import type {
   AgentFrame,
@@ -12,18 +13,6 @@ import type {
   NativeEnvelope,
   NativeSdkMessage,
 } from "./driver.ts";
-
-const REDACTED = "[REDACTED]";
-// Paths are not secrets: an approval has to say which file it touches.
-const SENSITIVE_KEY =
-  /authorization|cookie|credential|secret|password|api[_-]?key|auth[_-]?token|(^|_)home$/i;
-const SENSITIVE_VALUE =
-  /\bBearer\s+\S+|\b(?:s[k]-ant(?:-api\d+)?|csp)[_-][A-Za-z0-9_-]+/gi;
-const SENSITIVE_NAME =
-  /\b(?:authorization|cookie|credential|secret|password|api[-_ ]?key|auth[-_ ]?token|access[-_ ]?key|private[-_ ]?key)\b\s*([:=])[ \t]*/gi;
-// One plain word, or one quoted string with nothing to expand.
-const PLAIN_VALUE = /"[^"\\$`\n]*"|'[^'\n]*'|[^\s"'\\$`&;|<>()]+/y;
-const VALUE_END = /[\s&;|)]|$/y;
 
 export const TOOL_DESCRIPTION_MAX_CODE_POINTS = 200;
 
@@ -60,13 +49,13 @@ export function isEngineInit(message: NativeSdkMessage): boolean {
 export function sanitizeNativeMessage(
   message: NativeSdkMessage,
 ): NativeSdkMessage {
-  return sanitizeValue(message) as NativeSdkMessage;
+  return redactValue(message);
 }
 
 export function redactToolInput(
   input: Record<string, unknown>,
 ): Record<string, unknown> {
-  return sanitizeValue(input) as Record<string, unknown>;
+  return redactValue(input);
 }
 
 export function projectPublicEvents(
@@ -213,11 +202,11 @@ export function approvalView(
   return questions === null
     ? {
         kind: "permission",
-        display: sanitizeValue(input) as Record<string, unknown>,
+        display: redactValue(input),
       }
     : {
         kind: "question",
-        questions: sanitizeValue(questions) as PendingQuestion[],
+        questions: redactValue(questions),
       };
 }
 
@@ -227,7 +216,7 @@ export function approvalView(
  * run's own copy, never from this one.
  */
 export function rememberView(rules: readonly EngineRule[]): EngineRule[] {
-  return sanitizeValue(rules.map((rule) => ({ ...rule }))) as EngineRule[];
+  return redactValue(rules.map((rule) => ({ ...rule })));
 }
 
 /** The SDK takes answers on the tool input, keyed by each question as asked. */
@@ -332,7 +321,7 @@ function toolCatalog(
 }
 
 function descriptionLine(text: string): string | undefined {
-  const line = (sanitizeValue(text) as string)
+  const line = redactValue(text)
     .replace(/[\p{Cc}\s]+/gu, " ")
     .trim();
   const points = [...line];
@@ -351,43 +340,6 @@ function event(
   data: unknown,
 ): SessionEvent {
   return sessionEventSchema.parse({ id, event: eventName, data });
-}
-
-function sanitizeValue(value: unknown, key?: string): unknown {
-  if (key !== undefined && SENSITIVE_KEY.test(key)) return REDACTED;
-  if (typeof value === "string") {
-    return hideNamedValues(value.replace(SENSITIVE_VALUE, REDACTED));
-  }
-  if (Array.isArray(value)) return value.map((item) => sanitizeValue(item));
-  if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([childKey, childValue]) => [
-      childKey,
-      sanitizeValue(childValue, childKey),
-    ]),
-  );
-}
-
-// A `name=value` loses just its value when the value visibly ends. Anything
-// else — `name: value`, escapes, `$'…'`, concatenated quotes, a value on the
-// next line — hides the whole text.
-function hideNamedValues(text: string): string {
-  let shown = "";
-  let from = 0;
-  for (const name of text.matchAll(SENSITIVE_NAME)) {
-    if (name.index < from) continue;
-    if (name[1] === ":") return REDACTED;
-    const start = name.index + name[0].length;
-    PLAIN_VALUE.lastIndex = start;
-    const value = PLAIN_VALUE.exec(text);
-    if (value === null) return REDACTED;
-    const end = start + value[0].length;
-    VALUE_END.lastIndex = end;
-    if (!VALUE_END.test(text)) return REDACTED;
-    shown += text.slice(from, start) + REDACTED;
-    from = end;
-  }
-  return shown + text.slice(from);
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {

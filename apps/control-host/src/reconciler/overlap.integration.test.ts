@@ -110,7 +110,7 @@ integration("reconciler passes that overlap", () => {
     const accepted = await createPostgresSessionUnitOfWork(
       db,
     ).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: owner,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -187,8 +187,9 @@ integration("reconciler passes that overlap", () => {
     const sink = new MemoryLogSink();
     return reconcileOnce(
       drizzle(pool, { schema }),
-      { RECONCILER_BATCH_SIZE: "10", RECONCILER_DRY_RUN: "false" },
+      {},
       new StructuredLogger({ sinks: [sink] }),
+      false,
     );
   }
 

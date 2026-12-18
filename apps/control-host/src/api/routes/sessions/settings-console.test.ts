@@ -11,6 +11,7 @@ import {
   type SettingsConsoleService,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSettingsConsoleRoutes } from "./installation-settings.ts";
 
 const createApiApp = recordRouteErrors(
@@ -41,12 +42,14 @@ function request(
   body?: unknown,
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSettingsConsoleRoutes(router, settings as SettingsConsoleService),
   }).request(path, {
     method,
-    headers: { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" },
+    headers: {
+      Authorization: bearerFor(WORKSPACE),
+      "Content-Type": "application/json",
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
@@ -141,6 +144,15 @@ const WRITES: ReadonlyArray<{
     invalid: { models: [""] },
     status: 200,
     args: ["console", { models: ["claude-sonnet-5"] }],
+  },
+  {
+    method: "POST",
+    path: `${BASE}/connections/console/model-billing`,
+    service: "setConnectionModelBilling",
+    body: { model: "claude-sonnet-5", billing: "none" },
+    invalid: { model: "claude-sonnet-5", billing: "free" },
+    status: 200,
+    args: ["console", { model: "claude-sonnet-5", billing: "none" }],
   },
 ];
 
@@ -274,7 +286,7 @@ describe("POST /v1/installation/settings/connections/{id}/models/discover", () =
 
   test("every refusal maps to its status with its reason", async () => {
     for (const [code, status, reason] of [
-      ["BAD_REQUEST", 400, "host_not_allowed"],
+      ["BAD_REQUEST", 400, "url_insecure"],
       ["FORBIDDEN", 403, "role"],
       ["NOT_FOUND", 404, undefined],
       ["REVISION_CONFLICT", 409, "disabled"],
@@ -322,6 +334,58 @@ describe("settings console writes", () => {
       });
       expect(refused.status).toBe(400);
     }
+  });
+
+  test("a model billing save answers the warning of the priced models it made cost nothing", async () => {
+    const warned = {
+      ...CHANGED,
+      warning: "paid_model_zeroed",
+      zeroed_models: ["claude-sonnet-5"],
+    };
+    const answered = await request(
+      { setConnectionModelBilling: async () => warned as never },
+      "POST",
+      `${BASE}/connections/console/model-billing`,
+      { model: "claude-sonnet-5", billing: "none" },
+    );
+    expect(answered.status).toBe(200);
+    expect(settingsChangeResponseSchema.parse(await answered.json())).toEqual(
+      warned as never,
+    );
+  });
+
+  test("a model billing save passes the operator's rates on, and a rate out of range is 400 naming the range, the service never asked", async () => {
+    const asked: unknown[][] = [];
+    const service = {
+      setConnectionModelBilling: async (
+        _caller: unknown,
+        ...args: unknown[]
+      ) => {
+        asked.push(args);
+        return CHANGED;
+      },
+    };
+    const path = `${BASE}/connections/console/model-billing`;
+    const rates = { input: "1.5", output: "6" };
+    const saved = await request(service, "POST", path, {
+      model: "deepseek-chat",
+      billing: "per_token",
+      rates,
+    });
+    expect(saved.status).toBe(200);
+    expect(asked).toEqual([
+      ["console", { model: "deepseek-chat", billing: "per_token", rates }],
+    ]);
+    const refused = await request(service, "POST", path, {
+      model: "deepseek-chat",
+      billing: "per_token",
+      rates: { input: "10000.000001", output: "6" },
+    });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(await refused.json())).toContain(
+      "must be a decimal string from 0 to 10000 with at most 6 decimal places",
+    );
+    expect(asked).toHaveLength(1);
   });
 
   for (const write of WRITES) {

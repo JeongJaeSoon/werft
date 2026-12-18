@@ -182,7 +182,11 @@ function harness(
   };
   const service = createPullRequestService({
     authorization: createAuthorizationPolicy({
-      sessions: { visibleTo: async () => true, originOf: async () => null },
+      sessions: {
+        visibleTo: async () => true,
+        originOf: async () => null,
+        cleanedUp: async () => null,
+      },
     }),
     store: {} as never,
     catalog: CATALOG,

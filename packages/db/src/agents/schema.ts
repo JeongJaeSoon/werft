@@ -44,6 +44,16 @@ export const agents = pgTable(
     /** On the row like `name`, so editing it mints no version. */
     description: text(),
     status: text().notNull().default("active"),
+    /**
+     * An admin's emergency stop of the whole agent, set together and held
+     * while `status` is `paused`; cleared by turning it on again. An agent
+     * deleted while stopped keeps them, as the record of its stop.
+     */
+    emergencyStoppedAt: timestamp("emergency_stopped_at", {
+      withTimezone: true,
+    }),
+    emergencyStoppedBy: uuid("emergency_stopped_by").references(() => users.id),
+    emergencyStopReason: text("emergency_stop_reason"),
     activeReleaseId: text("active_release_id"),
     activationRevision: integer("activation_revision").notNull().default(-1),
     slackMentionOnly: boolean("slack_mention_only").notNull().default(true),
@@ -148,6 +158,10 @@ export const agents = pgTable(
       foreignColumns: [agentReleases.agentId, agentReleases.id],
     }),
     check(
+      "agents_emergency_stop_check",
+      sql`(${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStoppedBy} IS NULL) AND (${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStopReason} IS NULL) AND (${table.emergencyStoppedAt} IS NULL OR ${table.status} IN ('paused', 'archived'))`,
+    ),
+    check(
       "agents_status_check",
       sql`${table.status} IN (${sql.raw(sqlList(AGENT_STATUS_VALUES))})`,
     ),
@@ -223,6 +237,8 @@ export const agentReleases = pgTable(
     // releaseInstructionsSchema; null on a release made before it was taken.
     instructionsSnapshot: jsonb("instructions_snapshot"),
     createdBy: uuid("created_by").references(() => users.id),
+    // Not in the release id: the snapshot's commit already fixes it.
+    instructionsLength: integer("instructions_length"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -255,6 +271,10 @@ export const agentReleases = pgTable(
     check(
       "agent_releases_note_check",
       sql`${table.note} IS NULL OR char_length(${table.note}) BETWEEN 1 AND 200`,
+    ),
+    check(
+      "agent_releases_instructions_length_check",
+      sql`${table.instructionsLength} IS NULL OR ${table.instructionsLength} >= 0`,
     ),
   ],
 );

@@ -1,6 +1,12 @@
-import { createLogger, type StructuredLogger } from "@werft-ai/observability";
+import {
+  createLogger,
+  type StructuredLogger,
+  setLogIdentity,
+} from "@werft-ai/observability";
+import { UsageError } from "@werft-ai/platform";
 import { createStorageS3Client, S3_REQUEST_BOUNDS } from "@werft-ai/storage";
-import { openJobDatabase } from "../job-database.ts";
+import { openJobDatabase, reportUncaught } from "../job-database.ts";
+import { LOG_SERVICES } from "../role-start.ts";
 
 /** The database and object store client a one-shot job over the bucket opens. */
 export function openJobConnections(input: {
@@ -29,12 +35,28 @@ export function openJobConnections(input: {
   };
 }
 
-/** Runs a job's entry point with a logger at `LOG_LEVEL` and exits with its code. */
+/**
+ * Runs a job's entry point with a logger at `LOG_LEVEL` and exits with its
+ * code. A `UsageError` is one `error: <message>` line, exit 1; any other throw
+ * is reportUncaught's, exit 1.
+ */
 export async function exitWithJob(
   run: (logger: StructuredLogger) => Promise<number>,
 ): Promise<never> {
+  setLogIdentity({ service: LOG_SERVICES.cli });
   const logger = createLogger(
     process.env.LOG_LEVEL === undefined ? {} : { level: process.env.LOG_LEVEL },
   );
-  process.exit(await run(logger));
+  let code: number;
+  try {
+    code = await run(logger);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      console.error(`error: ${error.message}`);
+    } else {
+      reportUncaught(error);
+    }
+    code = 1;
+  }
+  process.exit(code);
 }

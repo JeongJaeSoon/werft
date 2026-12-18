@@ -29,17 +29,21 @@ import {
   finalizeCheckpoint,
   structuralBundleVerifier,
 } from "../testing/checkpoints.ts";
-import { createCheckpointCollector } from "./checkpoint-collector.ts";
+import {
+  createCheckpointCollector,
+  SESSION_ARCHIVE_PREFIX,
+} from "./checkpoint-collector.ts";
 import {
   createCheckpointService,
   manifestRefFor,
   sessionObjectPrefix,
 } from "./checkpoint-service.ts";
 import type { CheckpointCollectionStore } from "./ports/checkpoint-collection.ts";
-import type {
-  CheckpointFence,
-  CheckpointPointer,
-  CheckpointStore,
+import {
+  CHECKPOINT_ROOT_PARENT,
+  type CheckpointFence,
+  type CheckpointPointer,
+  type CheckpointStore,
 } from "./ports/checkpoint-store.ts";
 
 /**
@@ -97,7 +101,11 @@ function memorySession() {
     pinned: [] as number[],
     /** `sessions.execution_generation`. */
     generation: 1,
-    /** Runs once, right after the next pointer or fence read. */
+    /** Revisions marked as retired by a context given up. */
+    retired: [] as number[],
+    /** `sessions.context_reset_checkpoint_revision`. */
+    retiredThrough: null as number | null,
+    /** Runs once, right after the next pointer, fence or retired read. */
     betweenReads: undefined as (() => Promise<void>) | undefined,
     pointerReads: 0,
     /** Pointer reads left to fail, as a dropped database connection does. */
@@ -135,6 +143,13 @@ function memorySession() {
     },
     async readPushPinnedRevisions() {
       return [...state.pinned];
+    },
+    async readRetiredRevisions() {
+      const found = state.retired.filter(
+        (revision) => !collected.has(revision),
+      );
+      await afterRead();
+      return found;
     },
     async listPinnedCommits() {
       return [];
@@ -182,15 +197,22 @@ function memorySession() {
         currentRevision: pointer?.revision ?? null,
       };
     }
+    const base =
+      state.fallback?.attemptId === input.fence.attemptId
+        ? state.fallback.revision
+        : (pointer?.revision ?? null);
     pointer = {
       committedAt: input.now,
       manifestRef: input.checkpoint.manifest_ref,
       manifestSha256: input.checkpoint.manifest_sha256,
       manifestVersion: input.checkpoint.manifest_version ?? null,
+      // As `parentRevisionOf`: nothing is built on a context given up.
       parentRevision:
-        state.fallback?.attemptId === input.fence.attemptId
-          ? state.fallback.revision
-          : (pointer?.revision ?? null),
+        base !== null &&
+        state.retiredThrough !== null &&
+        base <= state.retiredThrough
+          ? CHECKPOINT_ROOT_PARENT
+          : base,
       revision: next,
       turnId: null,
       versionsHeld: input.versionsHeld === true,
@@ -199,10 +221,19 @@ function memorySession() {
     rows.push(pointer);
     return { outcome: "committed", revision: next };
   }
+  /** A start_fresh or a restart applied, as `retireContext` writes it. */
+  function giveUpContext() {
+    if (pointer === null) return;
+    state.retired.push(pointer.revision);
+    if (state.fallback !== null) state.retired.push(state.fallback.revision);
+    state.retiredThrough = pointer.revision;
+    state.fallback = null;
+  }
   return {
     collected,
     purged,
     commit,
+    giveUpContext,
     fence: (attemptId: string) => fenced.add(attemptId),
     pointer: () => pointer,
     state,
@@ -1486,6 +1517,254 @@ describe("finalize against transcript collection", () => {
       dryRun: false,
     });
     expect(await present(versionOf(dropped))).toBe(false);
+  });
+});
+
+describe("a session being purged", () => {
+  const other = "66666666-6666-4666-8666-666666666666";
+  const archivePrefix = `${SESSION_ARCHIVE_PREFIX}${sessionId}/`;
+
+  /** Three revisions, a file no manifest names, and a held archive chunk. */
+  async function filled() {
+    const part = await transcriptPart(0);
+    for (let revision = 0; revision < 3; revision += 1) {
+      await commit(revision, "attempt-a", [part]);
+    }
+    await upload(`${prefix}workspace/notes.md`, encode("no manifest\n"));
+    const chunk = await upload(
+      `${archivePrefix}events-1-2-0011223344556677.jsonl.gz`,
+      encode("archived\n"),
+    );
+    await objects.hold?.(chunk.key, chunk.version as string);
+    return (await objects.listVersions(prefix)).length;
+  }
+
+  test("loses every object under its prefix and its archived events, and no other session's", async () => {
+    const owned = await filled();
+    const theirs = [
+      await upload(
+        `${sessionObjectPrefix(other)}checkpoints/0000000000/attempt-z/p/manifest.json`,
+        encode("theirs\n"),
+      ),
+      await upload(
+        `${SESSION_ARCHIVE_PREFIX}${other}/events-1-2-8899aabbccddeeff.jsonl.gz`,
+        encode("their archive\n"),
+      ),
+      // Starts with the session's id, and is not under its prefix.
+      await upload(`sessions/${sessionId}-copy/notes.md`, encode("near\n")),
+      await upload("elsewhere/notes.md", encode("outside\n")),
+    ];
+
+    expect(await collector().purgeSession(sessionId)).toEqual({
+      archiveObjects: 1,
+      objects: owned,
+    });
+
+    expect(owned).toBeGreaterThan(9);
+    expect(await objects.listVersions(prefix)).toEqual([]);
+    expect(await objects.listVersions(archivePrefix)).toEqual([]);
+    for (const entry of theirs) {
+      expect(await present(versionOf(entry))).toBe(true);
+    }
+    // The pointer's own row too: nothing of the session is restored again.
+    expect([...session.collected].sort()).toEqual([0, 1, 2]);
+    expect([...session.purged].sort()).toEqual([0, 1, 2]);
+  });
+
+  test("stopped by a delete that failed, its rows stay counted, and the next call deletes the rest", async () => {
+    const owned = await filled();
+    const [refused] = await objects.listVersions(archivePrefix);
+    let failures = 1;
+    const failing = createCheckpointCollector({
+      codecs: { [runtime.engine]: codec },
+      collector: {
+        listVersions: (under) => objects.listVersions(under),
+        async purge(entry) {
+          if (entry.key === refused?.key && failures > 0) {
+            failures -= 1;
+            throw new Error("AccessDenied");
+          }
+          await objects.purge(entry);
+        },
+      },
+      objectProtection: "locked",
+      objects,
+      store: session.store,
+    });
+
+    await expect(failing.purgeSession(sessionId)).rejects.toThrow(
+      "AccessDenied",
+    );
+    // Marked before any object went, so a backup skips the rows; not marked
+    // purged, so their stored bytes stay counted until every delete worked.
+    expect([...session.collected].sort()).toEqual([0, 1, 2]);
+    expect([...session.purged]).toEqual([]);
+    expect(await objects.listVersions(archivePrefix)).toHaveLength(1);
+
+    const again = await failing.purgeSession(sessionId);
+
+    expect(again?.archiveObjects).toBe(1);
+    expect(again?.objects).toBeLessThan(owned);
+    expect(await objects.listVersions(prefix)).toEqual([]);
+    expect(await objects.listVersions(archivePrefix)).toEqual([]);
+    expect([...session.purged].sort()).toEqual([0, 1, 2]);
+    expect(await failing.purgeSession(sessionId)).toEqual({
+      archiveObjects: 0,
+      objects: 0,
+    });
+  });
+
+  test("with no checkpoint committed, loses what a worker left under its prefix", async () => {
+    const left = await upload(
+      `${prefix}checkpoints/0000000000/attempt-a/p/workspace.bundle`,
+      encode("never committed\n"),
+    );
+
+    expect(await collector().purgeSession(sessionId)).toEqual({
+      archiveObjects: 0,
+      objects: 1,
+    });
+
+    expect(await present(versionOf(left))).toBe(false);
+    expect([...session.collected]).toEqual([]);
+  });
+
+  test("an unversioned deployment's objects are left where they are, and no row is marked", async () => {
+    const owned = await filled();
+
+    expect(
+      await collector({ unversioned: true }).purgeSession(sessionId),
+    ).toBeNull();
+
+    expect(await objects.listVersions(prefix)).toHaveLength(owned);
+    expect(await objects.listVersions(archivePrefix)).toHaveLength(1);
+    expect([...session.collected]).toEqual([]);
+  });
+});
+
+// A start_fresh or a restart makes the engine forget; it deletes no record.
+// The first checkpoint of the new context is built on none, so the walk from
+// the pointer stops there, and the store names what was retired.
+describe("a context given up", () => {
+  test("its last checkpoint's transcript and workspace stay once the new context commits; the revision below it goes as before", async () => {
+    const first = await transcriptPart(0);
+    const second = await transcriptPart(1);
+    const revision0 = await commit(0, "attempt-a", [first]);
+    const revision1 = await commit(1, "attempt-a", [first, second]);
+    session.giveUpContext();
+    session.state.generation = 2;
+    const fresh = await transcriptPart(0, 2);
+    const revision2 = await commit(2, "attempt-b", [fresh], service(), 2);
+    expect(session.pointer()?.parentRevision).toBe(CHECKPOINT_ROOT_PARENT);
+
+    await collector().collectSession(sessionId, { dryRun: false });
+
+    for (const entry of [...revision1.versions, ...revision2.versions]) {
+      expect(await present(entry)).toBe(true);
+    }
+    for (const part of [first, second, fresh]) {
+      expect(await present(versionOf(part))).toBe(true);
+    }
+    // Nothing falls back below a context given up: its window is not kept.
+    for (const entry of revision0.versions) {
+      expect(await present(entry)).toBe(false);
+    }
+    expect([...session.collected]).toEqual([0]);
+  });
+
+  test("given up twice, the last checkpoint of each context stays, however often collection runs", async () => {
+    const one = await transcriptPart(0);
+    const revision0 = await commit(0, "attempt-a", [one]);
+    session.giveUpContext();
+    session.state.generation = 2;
+    const two = await transcriptPart(0, 2);
+    const revision1 = await commit(1, "attempt-b", [two], service(), 2);
+    session.giveUpContext();
+    session.state.generation = 3;
+    const three = await transcriptPart(0, 3);
+    const revision2 = await commit(2, "attempt-c", [three], service(), 3);
+
+    await collector().collectSession(sessionId, { dryRun: false });
+    await collector().collectSession(sessionId, { dryRun: false });
+
+    for (const entry of [
+      ...revision0.versions,
+      ...revision1.versions,
+      ...revision2.versions,
+    ]) {
+      expect(await present(entry)).toBe(true);
+    }
+    for (const part of [one, two, three]) {
+      expect(await present(versionOf(part))).toBe(true);
+    }
+    expect([...session.collected]).toEqual([]);
+  });
+
+  // The second read is the pointer's. A retirement read with the fences, or
+  // anywhere before the pointer, misses one that lands in between.
+  test.each([
+    ["the fences", 1],
+    ["the pointer", 2],
+  ])(
+    "given up, and the new context committed, right after collection read %s: the retired checkpoint stays",
+    async (_read, reads) => {
+      const old = await transcriptPart(0);
+      const revision0 = await commit(0, "attempt-a", [old]);
+      // The new context's worker is bound and has saved nothing yet.
+      session.state.generation = 2;
+      const fresh = await transcriptPart(0, 2);
+      const next = await publish(1, "attempt-b", [fresh]);
+      const checkpoints = service();
+      const land = async () => {
+        session.giveUpContext();
+        await finalizeCheckpoint(checkpoints, session.commit, {
+          checkpoint: next.checkpoint,
+          fence: fenceOf("attempt-b", 2),
+          now: new Date(),
+          sessionId,
+          turnId: null,
+        });
+      };
+      session.state.betweenReads =
+        reads === 1
+          ? land
+          : async () => {
+              session.state.betweenReads = land;
+            };
+
+      await collector({ maxRestoreFallbacks: 0 }).collectSession(sessionId, {
+        dryRun: false,
+      });
+
+      expect(session.pointer()).toMatchObject({
+        parentRevision: CHECKPOINT_ROOT_PARENT,
+        revision: 1,
+      });
+      for (const entry of [...revision0.versions, ...next.versions]) {
+        expect(await present(entry)).toBe(true);
+      }
+      expect(await present(versionOf(old))).toBe(true);
+      expect([...session.collected]).toEqual([]);
+    },
+  );
+
+  test("a retired revision with no row skips the session rather than guess what to keep", async () => {
+    const part = await transcriptPart(0);
+    const revision0 = await commit(0, "attempt-a", [part]);
+    await commit(1, "attempt-a", [part]);
+    session.state.retired.push(7);
+
+    expect(
+      await collector({ maxRestoreFallbacks: 0 }).collectSession(sessionId, {
+        dryRun: false,
+      }),
+    ).toEqual({
+      status: "skipped",
+      reason: "no checkpoint row for revision 7, which a context reset retired",
+    });
+    for (const entry of revision0.versions) {
+      expect(await present(entry)).toBe(true);
+    }
   });
 });
 

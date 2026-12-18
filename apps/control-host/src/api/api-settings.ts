@@ -1,15 +1,8 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import {
-  WORKER_HEARTBEAT_INTERVAL_MS,
-  WORKER_LEASE_SAFETY_MARGIN_MS,
-} from "@werft-ai/contracts";
 import { integerSetting, settingProblems } from "@werft-ai/contracts/settings";
 import { type LogLevel, logLevelFromEnv } from "@werft-ai/observability";
-import {
-  DEFAULT_LEASE_TTL_MS,
-  uninstalledImageEngines,
-} from "@werft-ai/platform";
+import { uninstalledImageEngines } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import {
   type AuthAttemptRules,
@@ -23,12 +16,10 @@ import {
  * is an installation running under settings nobody chose.
  */
 export type ApiSettings = {
-  leaseTtlMs: number;
   logLevel: LogLevel;
   sse: {
-    batchMaxBytes?: number;
-    maxStreams?: number;
-    maxStreamsPerOwner?: number;
+    /** Removed settings still set, named in a warning when streams start. */
+    noLongerRead?: readonly string[];
   };
   webDistDir?: string;
   signIn: {
@@ -42,6 +33,9 @@ export type ApiSettings = {
 const MAX_AUTH_WINDOW_SEC = 86_400;
 const MAX_AUTH_LIMIT = 1_000_000;
 const HEADER_NAME = /^[A-Za-z0-9-]+$/;
+// No person's streams are refused any more; past eight awake ones the
+// idlest rests instead (routes/sessions/events.ts).
+const NO_LONGER_READ_SSE = ["SSE_MAX_STREAMS", "SSE_MAX_STREAMS_PER_OWNER"];
 
 export class ApiSettingsError extends Error {
   constructor(readonly problems: readonly string[]) {
@@ -53,27 +47,7 @@ export function apiSettingsFromEnv(
   environment: Record<string, string | undefined>,
 ): ApiSettings {
   const { problems, read } = settingProblems();
-  // Unset keeps the platform default.
-  const optionalInteger = (
-    name: string,
-    rule: { min: number; max?: number },
-  ) =>
-    environment[name] === undefined
-      ? undefined
-      : integerSetting(environment, name, rule);
-  const leaseTtlMs = read(() =>
-    heartbeatTtlMsFromEnv(environment.HEARTBEAT_TTL_SEC),
-  );
   const logLevel = read(() => logLevelFromEnv(environment.LOG_LEVEL));
-  const sse = {
-    batchMaxBytes: read(() =>
-      optionalInteger("SSE_REPLAY_MAX_BYTES", { min: 1 }),
-    ),
-    maxStreams: read(() => optionalInteger("SSE_MAX_STREAMS", { min: 1 })),
-    maxStreamsPerOwner: read(() =>
-      optionalInteger("SSE_MAX_STREAMS_PER_OWNER", { min: 1 }),
-    ),
-  };
   const rule = (
     prefix: string,
     fallback: { limit: number; windowMs: number },
@@ -115,17 +89,6 @@ export function apiSettingsFromEnv(
       "CLIENT_IP_HEADER must be one header name (letters, digits and hyphens), such as CF-Connecting-IP",
     );
   }
-  // In `none` mode /v1 takes any X-Owner-Id as the caller. With the
-  // authorizer on, workers run beside this API and reach it through the
-  // proxy, so code inside any of them could act as any owner.
-  if (
-    environment.AUTH_MODE === "none" &&
-    environment.EGRESS_AUTHORIZER_PORT !== undefined
-  ) {
-    problems.push(
-      "AUTH_MODE=none cannot run with the egress authorizer on (EGRESS_AUTHORIZER_PORT): workers reach this API and would act as any owner",
-    );
-  }
   const webDistDir = environment.WEB_DIST_DIR;
   if (
     webDistDir !== undefined &&
@@ -143,18 +106,12 @@ export function apiSettingsFromEnv(
     ),
   );
   if (problems.length > 0) throw new ApiSettingsError(problems);
+  const noLongerRead = NO_LONGER_READ_SSE.filter(
+    (name) => environment[name] !== undefined,
+  );
   return {
-    leaseTtlMs: leaseTtlMs as number,
     logLevel: logLevel as LogLevel,
-    sse: {
-      ...(sse.batchMaxBytes === undefined
-        ? {}
-        : { batchMaxBytes: sse.batchMaxBytes }),
-      ...(sse.maxStreams === undefined ? {} : { maxStreams: sse.maxStreams }),
-      ...(sse.maxStreamsPerOwner === undefined
-        ? {}
-        : { maxStreamsPerOwner: sse.maxStreamsPerOwner }),
-    },
+    sse: noLongerRead.length === 0 ? {} : { noLongerRead },
     ...(webDistDir === undefined ? {} : { webDistDir }),
     signIn: {
       ...(clientIpHeader === undefined
@@ -179,14 +136,13 @@ export function apiSettingsProblems(
 }
 
 /**
- * What /readyz requires beyond the database. AUTH_MODE unset still fails
- * closed (every /v1 call is 401), which is a misconfiguration, not a serving
- * instance. app.ts treats anything but "none" as api-key mode, so a typo
- * would silently run authenticated; only the two spellings we document count.
+ * What /readyz requires beyond the database. /v1 takes API keys whatever
+ * AUTH_MODE says, so an install still set to the removed `none` mode must
+ * learn it here rather than from every call turning 401.
  */
 export const API_READINESS_REQUIRED_ENV = [
   "DATABASE_URL",
-  { name: "AUTH_MODE", allowed: ["none", "api-key"] },
+  { name: "AUTH_MODE", allowed: ["api-key"] },
 ] as const;
 
 /**
@@ -197,37 +153,4 @@ export function apiReadinessConfigProblems(
   environment: Record<string, string | undefined>,
 ): string[] {
   return apiSettingsProblems(environment);
-}
-
-// HEARTBEAT_TTL_SEC is read here and nowhere else. Every lease the
-// gateway grants carries its own deadline into the database, on the attempt,
-// and the reconciler judges those deadlines, so a
-// second process never needs its own copy of the value. That is why a
-// malformed value stops the API instead of quietly becoming the default: a
-// silently different TTL is exactly the divergence this function closes.
-// A day: far past any sane lease, and small enough that every deadline
-// computed from it stays a finite timestamp.
-const MAX_HEARTBEAT_TTL_SEC = 86_400;
-
-// A worker gives its lease up this long before it runs out, and beats this
-// often; a lease no longer than both is lost at or near the first beat.
-// No launcher sets the worker's own values, so its defaults are
-// the ones every worker runs with.
-const MIN_HEARTBEAT_TTL_SEC =
-  (WORKER_LEASE_SAFETY_MARGIN_MS + WORKER_HEARTBEAT_INTERVAL_MS) / 1000;
-
-export function heartbeatTtlMsFromEnv(value: string | undefined): number {
-  if (value === undefined) return DEFAULT_LEASE_TTL_MS;
-  const seconds = Number(value);
-  if (
-    value.trim() === "" ||
-    !Number.isFinite(seconds) ||
-    seconds <= MIN_HEARTBEAT_TTL_SEC ||
-    seconds > MAX_HEARTBEAT_TTL_SEC
-  ) {
-    throw new Error(
-      `HEARTBEAT_TTL_SEC must be a number of seconds above ${MIN_HEARTBEAT_TTL_SEC} (the worker's lease safety margin plus its heartbeat interval) and up to ${MAX_HEARTBEAT_TTL_SEC}, got ${JSON.stringify(value)}`,
-    );
-  }
-  return seconds * 1000;
 }

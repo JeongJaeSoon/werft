@@ -21,6 +21,7 @@ import {
   lte,
   ne,
   notInArray,
+  or,
   sql,
 } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
@@ -33,6 +34,7 @@ import {
   lostCheckpointNotices,
   pushIntents,
   pushRequests,
+  sessionForks,
   sessions,
   turns,
   unassignedSessions,
@@ -42,6 +44,7 @@ import {
   CHECKPOINT_OBJECTS_LOST_REASON,
   hasRestorePoint,
   holdForLostCheckpoints,
+  parentRevisionOf,
   readCheckpointPointer,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -358,7 +361,52 @@ export function createPostgresCheckpointStore(
                 isNotNull(pushIntents.pinnedRevision),
               ),
             ),
+        )
+        .union(
+          // A fork still being copied reads this revision's objects by the
+          // versions its request pinned.
+          db
+            .select({ revision: sessionForks.sourceRevision })
+            .from(sessionForks)
+            .where(
+              and(
+                eq(sessionForks.sourceSessionId, sessionId),
+                inArray(sessionForks.status, ["requested", "copying"]),
+              ),
+            ),
         );
+      return rows.map((row) => row.revision);
+    },
+
+    async readRetiredRevisions(sessionId: string): Promise<number[]> {
+      // One statement, so one snapshot. A retired pointer whose objects the
+      // store lost is collected by then (forgetLostCheckpoints) and left out:
+      // its manifest is gone, and a collection that cannot read what it is
+      // to keep skips the whole session.
+      const rows = await db
+        .select({ revision: checkpoints.revision })
+        .from(checkpoints)
+        .where(
+          and(
+            eq(checkpoints.sessionId, sessionId),
+            isNull(checkpoints.collectedAt),
+            or(
+              isNotNull(checkpoints.contextRetiredAt),
+              // Retired before the rows were marked: the session row names
+              // the last one.
+              eq(
+                checkpoints.revision,
+                db
+                  .select({
+                    revision: sessions.contextResetCheckpointRevision,
+                  })
+                  .from(sessions)
+                  .where(eq(sessions.id, sessionId)),
+              ),
+            ),
+          ),
+        )
+        .orderBy(asc(checkpoints.revision));
       return rows.map((row) => row.revision);
     },
 
@@ -465,6 +513,26 @@ export function createPostgresCheckpointStore(
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
+    },
+
+    async checkpointBasis(fence) {
+      const [session] = await db
+        .select({
+          checkpointFallbackRevision: sessions.checkpointFallbackRevision,
+          checkpointRestoreAttemptId: sessions.checkpointRestoreAttemptId,
+          checkpointRevision: sessions.checkpointRevision,
+          contextResetCheckpointRevision:
+            sessions.contextResetCheckpointRevision,
+          repositoryMode: sessions.repositoryMode,
+        })
+        .from(sessions)
+        .where(eq(sessions.id, fence.sessionId))
+        .limit(1);
+      if (session === undefined) return null;
+      return {
+        parentRevision: parentRevisionOf(session, fence.attemptId),
+        repository: session.repositoryMode === "repository",
+      };
     },
 
     async listCheckpoints(

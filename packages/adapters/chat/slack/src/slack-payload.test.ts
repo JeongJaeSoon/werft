@@ -1,5 +1,5 @@
 // Pins what leaves for Slack, byte for byte, so a file move or a port
-// seam under access-control/slack-*.ts must pass without touching __fixtures__.
+// seam under surface/slack/slack-*.ts must pass without touching __fixtures__.
 // To regenerate after an intended copy change:
 //   UPDATE_SLACK_PAYLOADS=1 bun test packages/adapters/chat/slack/src/slack-payload.test.ts
 import { describe, expect, test } from "bun:test";
@@ -7,6 +7,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   type PendingQuestion,
+  type RoutineLocalTime,
+  routineNoticeText,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   slackMirrorCorrelationIdSchema,
@@ -48,6 +50,12 @@ import {
   slackQuestionView,
   slackSettledCard,
 } from "./slack-prompts.ts";
+import {
+  type SlackRoutineDraft,
+  slackExpiredRoutineProposalMessage,
+  slackRoutineProposalMessage,
+  slackStartedRoutineProposalMessage,
+} from "./slack-routine-proposal.ts";
 import {
   type SlackSessionStatusMaterial,
   slackSessionStatus,
@@ -395,6 +403,62 @@ describe("Slack payload fixtures: cards", () => {
         proposalId: SESSION,
         text: "x".repeat(3001),
       }).text.length,
+    });
+  });
+
+  test("a routine's draft card, expired and started, in every language and both places", () => {
+    const draft = (
+      threadTs: string | null,
+      runTokenMax: number | null,
+    ): SlackRoutineDraft => ({
+      name: "Weekly CI report",
+      instructions: "Sum up last week's failed CI runs and who fixed them.",
+      schedule: {
+        kind: "weekly",
+        days: [1, 3],
+        time: "09:00" as RoutineLocalTime,
+      },
+      timeZone: "Asia/Seoul",
+      nextRunAt: Date.parse("2026-12-21T00:00:00Z"),
+      threadTs,
+      counts: { on: 2, runsWithinDay: 5 },
+      runTokenMax,
+    });
+    const text = "I can post this every Monday and Wednesday, <@U0ASKER>.";
+    expectFixture("routine-proposal", {
+      channel: Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackRoutineProposalMessage({
+            locale,
+            proposalId: SESSION,
+            text,
+            draft: draft(null, null),
+          }),
+        ]),
+      ),
+      "thread-token-max": Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackRoutineProposalMessage({
+            locale,
+            proposalId: SESSION,
+            text,
+            draft: draft("100.000100", 2_000_000),
+          }),
+        ]),
+      ),
+      expired: slackExpiredRoutineProposalMessage({
+        locale: "ko",
+        text,
+        draft: draft(null, null),
+      }),
+      started: slackStartedRoutineProposalMessage({
+        locale: "ko",
+        text,
+        draft: draft("100.000100", null),
+        starterSlackUserId: "U0STARTER",
+      }),
     });
   });
 
@@ -975,6 +1039,79 @@ describe("Slack payload fixtures: what the drain sends", () => {
         slackOutboxPresentation(claim({ body: tableBody })),
         slackOutboxPresentation(claim({ body: { text: "plain" } })),
       ],
+    });
+  });
+
+  // A routine's lines are Werft's: a run's first line with its [Pause], at
+  // the top of a channel or in the thread the routine was made in, and the
+  // grey lines after, none with the AI line.
+  test("a routine's lines, at the top of a channel and in a thread", async () => {
+    const name = "월요일 PR 정리";
+    const routine = (
+      threadTs: string,
+      locale: UserLocale,
+      text: string,
+      more: Partial<SurfaceOutboxClaim["body"]> = {},
+    ) =>
+      claim({
+        kind: "routine_notice",
+        sessionId: null,
+        threadTs,
+        body: { text, locale, ...more },
+      });
+    const started = (locale: UserLocale) =>
+      routineNoticeText(locale, {
+        kind: "run_started",
+        name,
+        createdBy: "민수",
+      });
+    expectFixture("routine-notice", {
+      "run-started-top": Object.fromEntries(
+        await Promise.all(
+          LOCALES.map(async (locale) => [
+            locale,
+            await sent(
+              routine("", locale, started(locale), { routine_id: SESSION }),
+              [],
+              AI_LINE_ON,
+            ),
+          ]),
+        ),
+      ),
+      "run-started-thread": await sent(
+        routine("100.000100", "ko", started("ko"), { routine_id: SESSION }),
+        [],
+      ),
+      "grey-lines-thread": await Promise.all(
+        (
+          [
+            { kind: "skips_continue", name, count: 2 },
+            {
+              kind: "paused_itself",
+              name,
+              cause: "missed",
+              count: 3,
+              mentionUserIds: ["U0MAKER", "U0ADMIN"],
+            },
+            { kind: "run_interrupted", name },
+            { kind: "run_token_max", tokens: 2_000_000 },
+            { kind: "server_down", name, count: 4 },
+          ] as const
+        ).map((notice) =>
+          sent(
+            routine(
+              "100.000100",
+              "ko",
+              routineNoticeText("ko", notice),
+              notice.kind === "paused_itself"
+                ? { mention_user_ids: [...notice.mentionUserIds] }
+                : {},
+            ),
+            [],
+            AI_LINE_ON,
+          ),
+        ),
+      ),
     });
   });
 });

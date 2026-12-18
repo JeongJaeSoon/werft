@@ -23,8 +23,9 @@ import {
   slackOutbox,
   users,
 } from "../schema.ts";
+import { expression } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
-import { reportsTurns } from "../surface/link-posting.ts";
+import { reportsTurns, sessionNoticeLocale } from "../surface/index.ts";
 
 /**
  * Writes the `action_notice` row of a push or pull request result in the
@@ -156,14 +157,10 @@ export async function sessionNoticeThread(
       installationId: sessionLinks.installationId,
       channelId: sessionLinks.channelId,
       threadTs: sessionLinks.threadId,
-      locale: sql<UserLocale | null>`(
-        SELECT su.locale FROM users su
-        WHERE su.id = coalesce(
-          (SELECT st.actor_id FROM turns st
-           WHERE st.session_id = ${sessionLinks.sessionId} AND st.sequence = 1),
-          ${sessionLinks.createdBy}
-        )
-      )`,
+      locale: sessionNoticeLocale(
+        expression(sql`"session_links"."session_id"`),
+        sql`${sessionLinks.createdBy}`,
+      ),
     })
     .from(sessionLinks)
     .innerJoin(

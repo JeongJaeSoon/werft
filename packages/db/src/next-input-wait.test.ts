@@ -47,7 +47,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const BUDGET = { costUsd: 1_000, tokens: null };
 
 let client: PGlite;
@@ -340,6 +340,46 @@ describe("a nextInput waiting on an idle session", () => {
     const answer = await polling;
     expect(answer.input).toBeNull();
     expect(answer.draining).toBe(true);
+  });
+
+  test("is told of a seat handover as soon as the scheduler asks it of the idle worker, and the poll ends there", async () => {
+    const idle = await idleSession();
+    // Its session left background work running ten minutes ago.
+    await db
+      .update(sessions)
+      .set({
+        checkpointPendingReason: "background_writer",
+        checkpointPendingAttemptId: idle.scope.attempt_id,
+      })
+      .where(eq(sessions.id, idle.sessionId));
+    await db
+      .update(turns)
+      .set({ endedAt: sql`clock_timestamp() - interval '10 minutes'` })
+      .where(eq(turns.sessionId, idle.sessionId));
+    await db.execute(
+      sql`UPDATE worker_launches SET slot_reserved_at = clock_timestamp() - interval '20 minutes' WHERE execution_id = ${idle.executionId}`,
+    );
+    const { polling } = await waitingPoll(idle);
+    const begun = waits;
+
+    expect(await schedulerStore().requestSeatHandover(idle.ref, 120)).toBe(
+      "requested",
+    );
+    const answer = await polling;
+
+    expect(answer.input).toBeNull();
+    expect(answer.stop_background).toBe(true);
+    expect(answer.draining).toBeUndefined();
+    // Answered on the read the notification woke: no second wait began, and
+    // no later read took the ask back as a worker that stayed.
+    expect(waits).toBe(begun);
+    expect(notified).toContain(idle.sessionId);
+    const [launch] = (
+      await db.execute(
+        sql`SELECT handover_requested_at IS NOT NULL AS asked, handover_told_at IS NOT NULL AS told FROM worker_launches WHERE execution_id = ${idle.executionId}`,
+      )
+    ).rows;
+    expect(launch).toEqual({ asked: true, told: true });
   });
 
   test("is answered draining as soon as its own worker beats draining, and only that beat says so", async () => {

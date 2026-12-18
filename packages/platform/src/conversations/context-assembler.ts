@@ -109,6 +109,8 @@ const CUT_ORDER: readonly {
   { kind: "engagement", from: "oldest" },
   { kind: "conversation_turn", from: "oldest" },
   { kind: "buffered_message", from: "oldest" },
+  // Last: without it a reply is never read as starting the proposal.
+  { kind: "open_proposal", from: "oldest" },
 ];
 
 /** The order pieces are laid out in, before the current posts. */
@@ -117,6 +119,7 @@ const PLACE_ORDER: readonly ContextFragment["kind"][] = [
   "engagement",
   "conversation_turn",
   "buffered_message",
+  "open_proposal",
 ];
 
 const encoder = new TextEncoder();
@@ -146,6 +149,8 @@ function timeOf(fragment: ContextFragment): number {
       return fragment.endedAt.getTime();
     case "buffered_message":
       return fragment.receivedAt.getTime();
+    case "open_proposal":
+      return fragment.openedAt.getTime();
   }
 }
 
@@ -163,6 +168,10 @@ export function fragmentText(fragment: ContextFragment): string {
       return fragment.answer;
     case "buffered_message":
       return fragment.body;
+    case "open_proposal": {
+      const { goal, doneWhen, repository } = fragment.draft;
+      return `goal: ${goal} | done when: ${doneWhen}${repository === null ? "" : ` | repository: ${repository}`}`;
+    }
   }
 }
 
@@ -258,10 +267,19 @@ export function fitContext(input: {
       currentIds.has(fragment.inputId)
     )
       continue;
-    const piece =
+    const piece: ContextFragment =
       fragment.kind === "buffered_message"
         ? { ...fragment, body: truncatePost(fragment.body) }
-        : fragment;
+        : fragment.kind === "open_proposal"
+          ? {
+              ...fragment,
+              draft: {
+                ...fragment.draft,
+                goal: truncatePost(fragment.draft.goal),
+                doneWhen: truncatePost(fragment.draft.doneWhen),
+              },
+            }
+          : fragment;
     byKind.get(fragment.kind)?.push(piece);
   }
   for (const [kind, list] of byKind) {
@@ -415,6 +433,7 @@ const PIECE_LABEL: Record<ContextFragment["kind"], string> = {
   engagement: "took part",
   conversation_turn: "your earlier answer",
   buffered_message: "message",
+  open_proposal: "open proposal",
 };
 
 /**

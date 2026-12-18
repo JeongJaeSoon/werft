@@ -23,6 +23,7 @@ import * as schema from "./schema.ts";
 import {
   attempts,
   events,
+  installationConfig,
   linkedAccounts,
   memberTeams,
   sessionLinks,
@@ -32,6 +33,7 @@ import {
   turns,
   users,
 } from "./schema.ts";
+import { createPostgresInstallationConfigStore } from "./sessions/installation-config.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 
@@ -48,6 +50,38 @@ beforeEach(async () => {
 afterEach(async () => {
   await client.close();
 });
+
+/**
+ * Runs `then` with the database's clock_timestamp() standing at `iso`: a
+ * clock_timestamp() on the search path ahead of pg_catalog's.
+ */
+async function at<T>(iso: string, then: () => Promise<T>): Promise<T> {
+  const path = (await client.query<{ search_path: string }>("SHOW search_path"))
+    .rows[0]?.search_path;
+  await client.exec(`CREATE SCHEMA IF NOT EXISTS frozen_clock;
+    CREATE OR REPLACE FUNCTION frozen_clock.clock_timestamp()
+      RETURNS timestamptz LANGUAGE sql VOLATILE
+      AS 'SELECT current_setting(''frozen_clock.at'')::timestamptz';
+    SET frozen_clock.at = '${iso}';
+    SET search_path = ${path}, frozen_clock, pg_catalog`);
+  try {
+    return await then();
+  } finally {
+    await client.exec(`SET search_path = ${path}`);
+  }
+}
+
+/** The 1st after today in `zone`: the day a refusal recorded now lifts on. */
+function nextFirstIn(zone: string): string {
+  const [year, month] = new Date()
+    .toLocaleDateString("en-CA", { timeZone: zone })
+    .split("-")
+    .map(Number);
+  return new Date(Date.UTC(year ?? 0, month ?? 0, 1))
+    .toISOString()
+    .slice(0, 10);
+}
+const NEXT_UTC_FIRST = nextFirstIn("UTC");
 
 const WORKSPACE = "00000000-0000-4000-8000-0000000000c2";
 const RESERVE: ProviderUsage = {
@@ -255,6 +289,9 @@ async function refusedFor(who: { sessionId: string; attemptId: string }) {
     attemptId: who.attemptId,
     turnId,
     owner: opened.owner,
+    ...(opened.reserveCostUsd === undefined
+      ? {}
+      : { reserveCostUsd: opened.reserveCostUsd }),
   });
 }
 
@@ -262,7 +299,7 @@ async function refusedFor(who: { sessionId: string; attemptId: string }) {
 const refuse = (
   who: { sessionId: string; attemptId: string },
   turnId: string | null,
-  owner: "user" | "team" | null = "user",
+  owner: "user" | "team" | "agent" | null = "user",
 ) =>
   recordBudgetAccountRefusal(db, {
     sessionId: who.sessionId,
@@ -295,8 +332,13 @@ describe("a budget account's refusal on its session", () => {
         turnId: first,
         payload: {
           code: "BUDGET_EXCEEDED",
-          message: SLACK_NOTICE_MESSAGES.en.budgetAccountUser,
+          message: SLACK_NOTICE_MESSAGES.en.budgetAccountUser.replace(
+            "the 1st of next month",
+            NEXT_UTC_FIRST,
+          ),
           budget_owner: "user",
+          budget_time_zone: "UTC",
+          budget_lifts_on: NEXT_UTC_FIRST,
         },
       },
     ]);
@@ -307,6 +349,67 @@ describe("a budget account's refusal on its session", () => {
         data: recorded[0]?.payload,
       }).success,
     ).toBe(true);
+  });
+
+  test("a refusal only the call's reserve made keeps its cost, and the thread and the attention tell it so", async () => {
+    const who = await threaded();
+    // Nothing spent, a cent of limit: the reserve alone goes past it.
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "user", userId: who.userId },
+      { costUsd: 0.01, tokens: null },
+    );
+    const first = await who.run();
+    expect((await open(who)).opened).toEqual({
+      outcome: "budget_exceeded",
+      by: "account",
+      accountId: expect.any(String),
+      owner: "user",
+      reserveCostUsd: 0.99804,
+    });
+    expect(await refusedFor(who)).toBe("recorded");
+    const recorded = await refusalEvents(who.sessionId);
+    expect(recorded).toEqual([
+      {
+        turnId: first,
+        payload: {
+          code: "BUDGET_EXCEEDED",
+          message:
+            "This call's highest expected cost ($1.00) goes past what is left of the budget, so the model was not called",
+          budget_owner: "user",
+          reserve_cost_usd: "0.998040",
+          budget_time_zone: "UTC",
+          budget_lifts_on: NEXT_UTC_FIRST,
+        },
+      },
+    ]);
+    expect(
+      sessionEventPayloadSchema.safeParse({
+        event: "error",
+        data: recorded[0]?.payload,
+      }).success,
+    ).toBe(true);
+    expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+      owner: "user",
+      reserveCostUsd: 0.99804,
+      timeZone: "UTC",
+      liftsOn: NEXT_UTC_FIRST,
+    });
+    await who.run();
+    expect(await owed(who.sessionId)).toEqual([
+      {
+        turnId: 1,
+        state: "failed",
+        budgetRefusal: {
+          owner: "user",
+          first: true,
+          reserveCost: "0.998040",
+          timeZone: "UTC",
+          liftsOn: NEXT_UTC_FIRST,
+        },
+      },
+    ]);
   });
 
   test("a turn that ended after its call was chosen still holds the refusal", async () => {
@@ -325,8 +428,209 @@ describe("a budget account's refusal on its session", () => {
       const who = await threaded({ link: false });
       await who.run();
       expect(await refuse(who, "1", owner)).toBe("recorded");
-      expect(await budgetAccountRefused(db, who.sessionId)).toBe("team");
+      expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+        owner: "team",
+        reserveCostUsd: null,
+        timeZone: "UTC",
+        liftsOn: NEXT_UTC_FIRST,
+      });
     }
+  });
+
+  test("the agent's own account is named as the agent's, to the attention and the thread", async () => {
+    const who = await threaded();
+    await who.run();
+    expect(await refuse(who, "1", "agent")).toBe("recorded");
+    expect((await refusalEvents(who.sessionId)).map((e) => e.payload)).toEqual([
+      {
+        code: "BUDGET_EXCEEDED",
+        message: `The agent's monthly budget limit was reached, so the model could not be called. It lifts on ${NEXT_UTC_FIRST} (UTC), or sooner when a workspace admin raises the limit`,
+        budget_owner: "agent",
+        budget_time_zone: "UTC",
+        budget_lifts_on: NEXT_UTC_FIRST,
+      },
+    ]);
+    expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+      owner: "agent",
+      reserveCostUsd: null,
+      timeZone: "UTC",
+      liftsOn: NEXT_UTC_FIRST,
+    });
+    await who.run();
+    expect(await owed(who.sessionId)).toEqual([
+      {
+        turnId: 1,
+        state: "failed",
+        budgetRefusal: {
+          owner: "agent",
+          first: true,
+          timeZone: "UTC",
+          liftsOn: NEXT_UTC_FIRST,
+        },
+      },
+    ]);
+  });
+
+  test("a refusal keeps the budget time zone its month was cut in, and its words, the thread's and the attention's, name it", async () => {
+    await db
+      .insert(installationConfig)
+      .values({ key: "budget_time_zone", value: "Asia/Seoul" });
+    const who = await threaded();
+    await who.run();
+    expect(await refuse(who, "1", "team")).toBe("recorded");
+    await who.run();
+    const liftsOn = nextFirstIn("Asia/Seoul");
+    expect(
+      (await refusalEvents(who.sessionId)).map((event) => event.payload),
+    ).toEqual([
+      {
+        code: "BUDGET_EXCEEDED",
+        message: `The agent team's monthly budget limit was reached, so the model could not be called. It lifts on ${liftsOn} (Asia/Seoul), or sooner when a workspace admin raises the limit`,
+        budget_owner: "team",
+        budget_time_zone: "Asia/Seoul",
+        budget_lifts_on: liftsOn,
+      },
+    ]);
+    expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+      owner: "team",
+      reserveCostUsd: null,
+      timeZone: "Asia/Seoul",
+      liftsOn,
+    });
+    expect((await owed(who.sessionId))[0]?.budgetRefusal).toEqual({
+      owner: "team",
+      timeZone: "Asia/Seoul",
+      liftsOn,
+      first: true,
+    });
+  });
+
+  // Months before any day these tests run on, by the database's clock: a
+  // refusal read by another clock lands where the change no longer waits.
+  describe("while a change of the budget time zone waits and once it cuts, a refusal names the zone whose 1st it lifts at", () => {
+    async function zoneOfRefusalAt(iso: string) {
+      const who = await threaded({ link: false });
+      await who.run();
+      await at(iso, () => refuse(who, "1", "team"));
+      return (await refusalEvents(who.sessionId))[0]?.payload as
+        | Record<string, unknown>
+        | undefined;
+    }
+
+    test("UTC to Asia/Seoul (east), saved May 17th: May's last hours lift at 00:00 June 1st UTC, June at Seoul's July 1st", async () => {
+      await db.insert(installationConfig).values([
+        { key: "budget_time_zone", value: "Asia/Seoul" },
+        {
+          key: "budget_time_zone_change",
+          value: { previous: "UTC", applies_from: "2026-06-01T00:00:00.000Z" },
+        },
+      ]);
+      expect(await zoneOfRefusalAt("2026-05-31T20:00:00.000Z")).toEqual({
+        code: "BUDGET_EXCEEDED",
+        message:
+          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2026-06-01 (UTC), or sooner when a workspace admin raises the limit",
+        budget_owner: "team",
+        budget_time_zone: "UTC",
+        budget_lifts_on: "2026-06-01",
+      });
+      expect(await zoneOfRefusalAt("2026-06-10T00:00:00.000Z")).toMatchObject({
+        budget_time_zone: "Asia/Seoul",
+        budget_lifts_on: "2026-07-01",
+      });
+    });
+
+    test("Asia/Seoul to UTC (west), saved June 10th: June lifts at 00:00 July 1st UTC, not at the change", async () => {
+      await db.insert(installationConfig).values([
+        { key: "budget_time_zone", value: "UTC" },
+        {
+          key: "budget_time_zone_change",
+          value: {
+            previous: "Asia/Seoul",
+            applies_from: "2026-06-30T15:00:00.000Z",
+          },
+        },
+      ]);
+      expect(
+        (await zoneOfRefusalAt("2026-06-20T00:00:00.000Z"))?.budget_time_zone,
+      ).toBe("UTC");
+      expect(
+        (await zoneOfRefusalAt("2026-06-30T20:00:00.000Z"))?.budget_time_zone,
+      ).toBe("UTC");
+    });
+
+    test("Asia/Seoul to America/New_York (west), saved June 10th: June lifts at 00:00 July 1st in New York", async () => {
+      await db.insert(installationConfig).values([
+        { key: "budget_time_zone", value: "America/New_York" },
+        {
+          key: "budget_time_zone_change",
+          value: {
+            previous: "Asia/Seoul",
+            applies_from: "2026-06-30T15:00:00.000Z",
+          },
+        },
+      ]);
+      expect(await zoneOfRefusalAt("2026-06-20T00:00:00.000Z")).toEqual({
+        code: "BUDGET_EXCEEDED",
+        message:
+          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2026-07-01 (America/New_York), or sooner when a workspace admin raises the limit",
+        budget_owner: "team",
+        budget_time_zone: "America/New_York",
+        budget_lifts_on: "2026-07-01",
+      });
+    });
+  });
+
+  // Where the zone a refusal names is still in the month before the one
+  // under way, "the 1st of next month" there falls a month early: the words
+  // name the day.
+  describe("a refusal names the day it lifts on, there", () => {
+    async function refusalAt(iso: string) {
+      const who = await threaded({ link: false });
+      await who.run();
+      await at(iso, () => refuse(who, "1", "team"));
+      return (await refusalEvents(who.sessionId))[0]?.payload;
+    }
+    const saveZoneAt = (zone: string, iso: string) =>
+      at(iso, () =>
+        createPostgresInstallationConfigStore(db).setValues({
+          values: { budget_time_zone: zone },
+          audit: {
+            userId: crypto.randomUUID(),
+            workspaceId: WORKSPACE,
+            receiptId: crypto.randomUUID(),
+            requestId: crypto.randomUUID(),
+          },
+        }),
+      );
+
+    test("Asia/Seoul to UTC (west), saved at 01:00 January 1st in Seoul: a refusal just after lifts on February 1st UTC, not at UTC's January 1st hours away", async () => {
+      await db
+        .insert(installationConfig)
+        .values({ key: "budget_time_zone", value: "Asia/Seoul" });
+      await saveZoneAt("UTC", "2026-12-31T16:00:00.000Z");
+      expect(await refusalAt("2026-12-31T16:00:00.001Z")).toEqual({
+        code: "BUDGET_EXCEEDED",
+        message:
+          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (UTC), or sooner when a workspace admin raises the limit",
+        budget_owner: "team",
+        budget_time_zone: "UTC",
+        budget_lifts_on: "2027-02-01",
+      });
+    });
+
+    test("Pacific/Kiritimati all along: on its 1st, while UTC is still in the month before, a refusal lifts on its next 1st", async () => {
+      await db
+        .insert(installationConfig)
+        .values({ key: "budget_time_zone", value: "Pacific/Kiritimati" });
+      expect(await refusalAt("2026-05-31T12:00:00.000Z")).toEqual({
+        code: "BUDGET_EXCEEDED",
+        message:
+          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2026-07-01 (Pacific/Kiritimati), or sooner when a workspace admin raises the limit",
+        budget_owner: "team",
+        budget_time_zone: "Pacific/Kiritimati",
+        budget_lifts_on: "2026-07-01",
+      });
+    });
   });
 
   test("a call no turn serves is the attempt's, recorded once", async () => {
@@ -360,12 +664,22 @@ describe("the refused turns' Slack answers (unansweredTurns)", () => {
       {
         turnId: 1,
         state: "failed",
-        budgetRefusal: { owner: "user", first: true },
+        budgetRefusal: {
+          owner: "user",
+          timeZone: "UTC",
+          liftsOn: NEXT_UTC_FIRST,
+          first: true,
+        },
       },
       {
         turnId: 2,
         state: "failed",
-        budgetRefusal: { owner: "user", first: false },
+        budgetRefusal: {
+          owner: "user",
+          timeZone: "UTC",
+          liftsOn: NEXT_UTC_FIRST,
+          first: false,
+        },
       },
     ]);
   });
@@ -378,6 +692,8 @@ describe("the refused turns' Slack answers (unansweredTurns)", () => {
     await who.run();
     expect((await owed(who.sessionId))[0]?.budgetRefusal).toEqual({
       owner: "user",
+      timeZone: "UTC",
+      liftsOn: NEXT_UTC_FIRST,
       first: true,
     });
   });
@@ -394,13 +710,23 @@ describe("the refused turns' Slack answers (unansweredTurns)", () => {
       {
         turnId: 1,
         state: "failed",
-        budgetRefusal: { owner: "user", first: true },
+        budgetRefusal: {
+          owner: "user",
+          timeZone: "UTC",
+          liftsOn: NEXT_UTC_FIRST,
+          first: true,
+        },
       },
       { turnId: 2, state: "completed", budgetRefusal: null },
       {
         turnId: 3,
         state: "failed",
-        budgetRefusal: { owner: "user", first: true },
+        budgetRefusal: {
+          owner: "user",
+          timeZone: "UTC",
+          liftsOn: NEXT_UTC_FIRST,
+          first: true,
+        },
       },
     ]);
   });
@@ -420,7 +746,12 @@ describe("the refused turns' Slack answers (unansweredTurns)", () => {
       {
         turnId: 2,
         state: "failed",
-        budgetRefusal: { owner: "user", first: true },
+        budgetRefusal: {
+          owner: "user",
+          timeZone: "UTC",
+          liftsOn: NEXT_UTC_FIRST,
+          first: true,
+        },
       },
     ]);
   });
@@ -438,6 +769,8 @@ describe("the refused turns' Slack answers (unansweredTurns)", () => {
     await who.run();
     expect((await owed(who.sessionId))[1]?.budgetRefusal).toEqual({
       owner: "user",
+      timeZone: "UTC",
+      liftsOn: NEXT_UTC_FIRST,
       first: true,
     });
   });
@@ -451,7 +784,87 @@ describe("the refused turns' Slack answers (unansweredTurns)", () => {
       { turnId: 1, state: "completed", budgetRefusal: null },
     ]);
   });
+
+  test("the budget time zone decides whether two refusals fall in one month", async () => {
+    const who = await twoRefusalsAt(
+      // 23:30 on December 31st and 00:30 on January 1st in Seoul.
+      "2026-12-31T14:30:00Z",
+      "2026-12-31T15:30:00Z",
+    );
+    expect(await firsts(who.sessionId)).toEqual([true, false]);
+    await db
+      .insert(installationConfig)
+      .values({ key: "budget_time_zone", value: "Asia/Seoul" });
+    expect(await firsts(who.sessionId)).toEqual([true, true]);
+  });
+
+  test("a refusal in December's last hours does not hold January's once Asia/Seoul cuts from January", async () => {
+    // What a save of Asia/Seoul on December 17th writes.
+    await db.insert(installationConfig).values([
+      { key: "budget_time_zone", value: "Asia/Seoul" },
+      {
+        key: "budget_time_zone_change",
+        value: { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+      },
+    ]);
+    const who = await twoRefusalsAt(
+      "2026-12-31T20:00:00Z",
+      "2027-01-10T00:00:00Z",
+    );
+    expect(await firsts(who.sessionId)).toEqual([true, true]);
+  });
+
+  test("a refusal in December's last hours does not hold January's once America/New_York follows Asia/Seoul", async () => {
+    // What saves of Asia/Seoul on December 17th and America/New_York on
+    // January 10th write.
+    const toNewYork = {
+      previous: "Asia/Seoul",
+      applies_from: "2027-01-31T15:00:00.000Z",
+    };
+    await db.insert(installationConfig).values([
+      { key: "budget_time_zone", value: "America/New_York" },
+      { key: "budget_time_zone_change", value: toNewYork },
+      {
+        key: "budget_time_zone_changes",
+        value: [
+          { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+          toNewYork,
+        ],
+      },
+    ]);
+    const who = await twoRefusalsAt(
+      "2026-12-31T20:00:00Z",
+      "2027-01-10T00:00:00Z",
+    );
+    expect(await firsts(who.sessionId)).toEqual([true, true]);
+  });
 });
+
+/** A session whose two turns failed on refusals recorded at `one` and `two`. */
+async function twoRefusalsAt(one: string, two: string) {
+  const who = await threaded();
+  await who.run();
+  await refuse(who, "1");
+  await who.run();
+  await refuse(who, "2");
+  await who.run();
+  const ids = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.sessionId, who.sessionId), eq(events.type, "error")))
+    .orderBy(asc(events.id));
+  expect(ids).toHaveLength(2);
+  for (const [index, iso] of [one, two].entries()) {
+    await db
+      .update(events)
+      .set({ createdAt: sql`${iso}::timestamptz` })
+      .where(eq(events.id, ids[index]?.id ?? -1));
+  }
+  return who;
+}
+
+const firsts = async (sessionId: string) =>
+  (await owed(sessionId)).map((turn) => turn.budgetRefusal?.first);
 
 describe("budgetAccountRefused", () => {
   test("is told until a turn of the session completes after the refusal", async () => {
@@ -464,7 +877,12 @@ describe("budgetAccountRefused", () => {
       turnId: "1",
       owner: "user",
     });
-    expect(await budgetAccountRefused(db, who.sessionId)).toBe("user");
+    expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+      owner: "user",
+      reserveCostUsd: null,
+      timeZone: "UTC",
+      liftsOn: NEXT_UTC_FIRST,
+    });
     // The refused turn ends failed; the next one is still before any
     // completion, so the refusal still shows.
     await db
@@ -472,7 +890,12 @@ describe("budgetAccountRefused", () => {
       .set({ status: "failed" })
       .where(eq(turns.id, refusedTurn));
     const next = await who.run();
-    expect(await budgetAccountRefused(db, who.sessionId)).toBe("user");
+    expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+      owner: "user",
+      reserveCostUsd: null,
+      timeZone: "UTC",
+      liftsOn: NEXT_UTC_FIRST,
+    });
     // That turn's calls went through: its events follow the refusal.
     await db.insert(events).values({
       sessionId: who.sessionId,
@@ -505,7 +928,12 @@ describe("budgetAccountRefused", () => {
       turnId: done,
     });
 
-    expect(await budgetAccountRefused(db, who.sessionId)).toBe("user");
+    expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+      owner: "user",
+      reserveCostUsd: null,
+      timeZone: "UTC",
+      liftsOn: NEXT_UTC_FIRST,
+    });
   });
 
   test("an error event of another code is not a refusal", async () => {

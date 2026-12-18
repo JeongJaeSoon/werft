@@ -4,11 +4,13 @@ import type {
   LostCheckpoints,
 } from "@werft-ai/db";
 import {
+  createCheckpointHistorySource,
   createPostgresCheckpointStore,
   createPostgresExtensionBundleStore,
 } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import {
+  type CheckpointHistorySource,
   type CheckpointProtocol,
   type CheckpointServiceDependencies,
   type CheckpointVerifier,
@@ -111,8 +113,8 @@ export function createApiCheckpointService(
  * Smallest cap accepted: twice what the largest bundle a worker writes may
  * need. What git needs follows the largest file, a little over its size
  * (one incompressible 120 MiB file: refused at 96 MiB, verified at 128 MiB),
- * and workers now write bundles up to the service's 256 MiB ceiling
- * so a single 250 MiB file needs ~256 MiB. A cap below what
+ * and workers write bundles up to the service's 256 MiB ceiling, so a
+ * single 250 MiB file needs ~256 MiB. A cap below what
  * ordinary bundles need fails every verification, so no checkpoint would
  * ever commit; refusing to start says that once instead of on every turn.
  */
@@ -320,7 +322,7 @@ export type ApiCheckpoints = {
   verifier: CheckpointVerifier;
   protocol: CheckpointProtocol | undefined;
   pushSource: PushSource & PushBundleSource;
-  outputs: SessionOutputSource;
+  outputs: SessionOutputSource & CheckpointHistorySource;
 };
 
 /**
@@ -334,6 +336,8 @@ export function createApiCheckpoints(
   maxGitMemoryBytes?: number,
   maxCheckpointWorkspaceBytes?: CheckpointServiceDependencies["maxCheckpointWorkspaceBytes"],
 ): ApiCheckpoints {
+  // The rows say what each checkpoint changed whether or not a store is set.
+  const history = createCheckpointHistorySource(db);
   if (config === "disabled") {
     const disabled = {
       status: "unavailable",
@@ -351,6 +355,7 @@ export function createApiCheckpoints(
       outputs: {
         readOutputs: async () => ({ status: "none" }),
         openOutput: async () => ({ status: "missing" }),
+        listCheckpoints: history.listCheckpoints,
       },
     };
   }
@@ -371,7 +376,11 @@ export function createApiCheckpoints(
     verifier: serviceCheckpointVerifier(service),
     protocol: service,
     pushSource: service,
-    outputs: service,
+    outputs: {
+      readOutputs: service.readOutputs,
+      openOutput: service.openOutput,
+      listCheckpoints: history.listCheckpoints,
+    },
   };
 }
 

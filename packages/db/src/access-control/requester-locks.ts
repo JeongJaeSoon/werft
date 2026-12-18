@@ -15,17 +15,21 @@ import {
   agentReleases,
   agents,
   apiKeys,
+  conversations,
   linkedAccounts,
   memberships,
   memberTeamMembers,
   memberTeams,
+  routines,
   sessionShares,
   sessionShareTargets,
   sessions,
+  slackInstallations,
   users,
 } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
 import { adminByManagingRole, reachesBeforePublishNow } from "./administers.ts";
+import { routineOnFor } from "./identity-reader.ts";
 import { lockActorAccount } from "./people-locks.ts";
 import { behindPrivateChannel } from "./session-shares.ts";
 
@@ -39,6 +43,9 @@ import { behindPrivateChannel } from "./session-shares.ts";
 //   agent → agent_usage → agent_admins → member_teams (id order) →
 //   agent_admin_teams · agent_usage_targets · session_shares ·
 //   session_share_targets → member_team_members (id order)
+//
+// A routine's run has none of the first four: its routine row is taken in
+// their place, before the session.
 //
 // A team's archive takes the agent_usage rows of the agents that list it,
 // in id order, before the team (member-teams.ts, delete).
@@ -57,12 +64,24 @@ export type Requester = {
   keyAgentId: string | null;
   /** The allowed Slack bot whose mention this is; no person or key. */
   slackBotUserId: string | null;
+  /** The routine whose run this is; no person, key or bot. */
+  routineId: string | null;
+};
+
+/** No one: a turn the platform itself adds. */
+export const NO_REQUESTER: Requester = {
+  userId: null,
+  apiKeyId: null,
+  role: null,
+  keyAgentId: null,
+  slackBotUserId: null,
+  routineId: null,
 };
 
 /**
  * Who asks, as it stands now, before the session row: the person's user and
- * membership, the Slack link they spoke through, the key they hold. Null when
- * any of them is gone.
+ * membership, the Slack link they spoke through, the key they hold, or the
+ * routine whose run it is. Null when any of them is gone.
  */
 export async function lockRequester(
   tx: Database,
@@ -76,12 +95,42 @@ export async function lockRequester(
     role: null,
     keyAgentId: null,
     slackBotUserId: actor?.slackBotUserId ?? null,
+    routineId: actor?.routineId?.toLowerCase() ?? null,
   };
-  // AUTH_MODE=none and keys from before workspaces have no members to lose.
+  // Keys from before workspaces have no members to lose.
   if (!actor?.workspaceId) {
-    return requester.slackBotUserId === null ? requester : null;
+    return requester.slackBotUserId === null && requester.routineId === null
+      ? requester
+      : null;
   }
   const workspaceId = actor.workspaceId;
+  // A routine's run is no person, no key and no bot: it acts as the agent
+  // its routine is on for, and as nothing else. The routine row is held, so
+  // a stop or a delete since the policy decided waits or is seen.
+  if (requester.routineId !== null) {
+    const agentId = actor.agentId?.toLowerCase() ?? null;
+    if (
+      agentId === null ||
+      requester.userId !== null ||
+      requester.apiKeyId !== null ||
+      requester.slackBotUserId !== null ||
+      actor.linkedAccount !== undefined ||
+      !(await routineOnFor(
+        tx,
+        {
+          workspaceId,
+          installationId: actor.principal.id,
+          agentId,
+          routineId: requester.routineId,
+        },
+        true,
+      ))
+    ) {
+      return null;
+    }
+    requester.keyAgentId = agentId;
+    return requester;
+  }
   // A bot is no person and no key: it acts as the agent that allows it.
   // The agent row comes later in the lock order, so lockAgentUsage holds
   // the allow list; this read only turns a bot already removed away.
@@ -779,15 +828,61 @@ export async function lockSessionReach(
     shareTeams.some((id) => memberOf.has(id)) ||
     (scope === "workspace" && (!gated || inside));
   // Slack cannot be asked under the lock: a private channel's door is the
-  // policy's call, made just before for this person; never a key's. Past
-  // it, the scope's own rule, as sessionVisibleTo has it.
+  // policy's call, made just before for this person; never a key's or a
+  // bot's. A routine's run passes the door of its routine's own channel, as
+  // the policy has it. Past it, the scope's own rule, as sessionVisibleTo
+  // has it.
+  const person =
+    userId !== null &&
+    apiKeyId === null &&
+    requester.keyAgentId === null &&
+    requester.slackBotUserId === null;
   const sees =
     door?.behind === true
-      ? userId !== null &&
-        apiKeyId === null &&
-        requester.keyAgentId === null &&
-        requester.slackBotUserId === null &&
+      ? (person ||
+          (requester.routineId !== null &&
+            (await routineChannelHolds(
+              tx,
+              requester.routineId,
+              session.id,
+            )))) &&
         (scope === "private_channel" || byScope)
       : byScope;
   return sees ? "ok" : "not_found";
+}
+
+/**
+ * Whether the session was made in the channel the routine posts in, for the
+ * routine's agent: its parent is that channel's conversation, in the Slack
+ * team of the routine's install. The routine's row is held since
+ * lockRequester, and a conversation's channel and agent never change.
+ */
+async function routineChannelHolds(
+  tx: Database,
+  routineId: string,
+  sessionId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: conversations.id })
+    .from(sessions)
+    .innerJoin(
+      conversations,
+      eq(conversations.id, sessions.parentConversationId),
+    )
+    .innerJoin(routines, eq(routines.id, routineId))
+    .innerJoin(
+      slackInstallations,
+      eq(slackInstallations.id, routines.installationId),
+    )
+    .where(
+      and(
+        eq(sessions.id, sessionId),
+        // A DM's conversation keeps no channel, so none of it matches.
+        eq(conversations.agentId, routines.agentId),
+        eq(conversations.channelId, routines.channelId),
+        eq(conversations.teamId, slackInstallations.teamId),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }

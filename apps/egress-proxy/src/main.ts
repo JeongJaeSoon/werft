@@ -1,23 +1,51 @@
 import { startAddressReports } from "./address-report.ts";
-import { egressProxyConfigFromEnv } from "./config.ts";
+import { createWaitRoom } from "./admission.ts";
+import { type EgressProxyConfig, egressProxyConfigFromEnv } from "./config.ts";
 import {
   addressKeys,
   addressMemory,
+  type CredentialProxyOptions,
   denyOf,
   installationHosts,
   installationRefusal,
   privateRefusal,
   startCredentialProxy,
 } from "./credential.ts";
-import { createDenialReporter } from "./denial-report.ts";
-import { createForwardAllow } from "./forward-allow.ts";
-import { createProxyLogger } from "./logger.ts";
-import { createPackageHoldReporter } from "./package-hold-report.ts";
-import { startEgressProxy, systemResolver } from "./proxy.ts";
 import {
+  createDenialReporter,
+  createMcpServerRefusalReporter,
+  type EgressDenial,
+  type McpServerRefusal,
+} from "./denial-report.ts";
+import { createEgressWho, type EgressWho } from "./egress-identity.ts";
+import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
+import { createLeafCerts } from "./leaf-certs.ts";
+import {
+  createProxyLogger,
+  PROXY_SERVICE,
+  type ProxyLogger,
+} from "./logger.ts";
+import {
+  connectionRoomBytesFor,
+  connectionsWithin,
+  openFileLimitAtStart,
+} from "./open-files.ts";
+import {
+  createPackageHoldReporter,
+  type PackageHold,
+} from "./package-hold-report.ts";
+import {
+  type EgressProxyOptions,
+  startEgressProxy,
+  systemResolver,
+} from "./proxy.ts";
+import {
+  type BodyRoom,
   bodyRoomsAtStart,
+  connectionMibFor,
   containerMemoryMib,
   queueRoomMibFor,
+  queueRssMibOf,
 } from "./request-bodies.ts";
 import { sourceDigest } from "./source.ts";
 
@@ -34,26 +62,28 @@ export async function main(
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<{ readonly port: number; stop(): void | Promise<void> }> {
   const config = egressProxyConfigFromEnv(environment);
-  const logger = createProxyLogger(config.logLevel);
-  const policy = { allow: config.allow, allowPrivate: config.allowPrivate };
-  if (config.gateway === null) {
+  const logger = createProxyLogger(config.logLevel, undefined, {
+    service: PROXY_SERVICE,
+    version: environment.WERFT_VERSION?.trim() || "0.0.0-unknown",
+  });
+  if (config.removed.length > 0) {
     logger.warn(
-      "No worker gateway named (WORKER_GATEWAY_URL unset, or https); workers' calls to the control API stand in line with all other work",
+      `Ignored removed settings: ${config.removed.join(", ")}. They are no longer read: the forward lists were carried into the workspaces' allowed addresses, the credential lists gave way to the connection, repository and object store settings, and the packages redirect hosts moved into Settings > Workspace > Execution settings; remove them`,
       {},
     );
   }
-  // The rooms first: what they take of the container's memory is what the
-  // forward proxy's queues are not given.
-  const memoryMib = containerMemoryMib();
-  const rooms =
-    config.credential === null
-      ? null
-      : bodyRoomsAtStart(memoryMib, config.bodyRoomMib, logger);
-  const queueRoomMib = queueRoomMibFor(memoryMib, rooms);
-  logger.info("Forward proxy queue room set from container memory", {
-    memoryMib,
-    queueRoomMib,
-  });
+  if (config.gateway === null) {
+    logger.warn(
+      "The worker gateway is https; workers' calls to the control API stand in line with all other work",
+      {},
+    );
+  }
+  const { rooms, connections, queueRoomMib } = sizedFromMemory(
+    containerMemoryMib(),
+    openFileLimitAtStart(),
+    config.credential === null ? null : config.bodyRoomMib,
+    logger,
+  );
   // A workspace's allowed addresses are told by the same authorizer.
   const forwardAllow =
     config.credential === null
@@ -72,65 +102,77 @@ export async function main(
             privateRefusal,
           },
         });
-  const forward = await startEgressProxy({
-    ...(config.gateway === null ? {} : { gateway: config.gateway }),
-    hostname: config.hostname,
+  const who =
+    config.credential === null
+      ? undefined
+      : createEgressWho({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          logger,
+        });
+  // Through the authorizer the credential routes ask: without one, a
+  // refusal is answered and reported to nobody.
+  const reportDenial =
+    config.credential === null
+      ? undefined
+      : createDenialReporter({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          logger,
+        });
+  const holds =
+    config.credential === null
+      ? null
+      : createPackageHoldReporter({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          logger,
+        });
+  const options = listenerOptions(config, {
     logger,
-    policy,
-    port: config.port,
-    queueRoomBytes: queueRoomMib * MIB,
-    // Through the authorizer the credential routes ask: without one, a
-    // refusal is answered and reported to nobody.
+    connections,
+    queueRoomMib,
+    rooms,
+    ...(forwardAllow === null ? {} : { forwardAllow }),
+    ...(who === undefined ? {} : { who }),
+    ...(reportDenial === undefined ? {} : { reportDenial }),
+    ...(holds === null ? {} : { reportPackageHold: holds }),
     ...(config.credential === null
       ? {}
       : {
-          reportDenial: createDenialReporter({
+          reportMcpServerRefusal: createMcpServerRefusalReporter({
             authorizerUrl: config.credential.authorizerUrl,
             token: config.credential.authorizerToken,
             logger,
           }),
         }),
-    ...(forwardAllow === null ? {} : { forwardAllow }),
-    sourceDigest: sourceDigest(import.meta.dir),
   });
-  if (config.credential === null || rooms === null) {
+  const forward = await startEgressProxy({
+    ...options.forward,
+    // The certificates a tunnel's TLS is ended with where an entry narrows
+    // its address, signed by the same authorizer for a key made here.
+    ...(config.credential === null
+      ? {}
+      : {
+          leaves: createLeafCerts({
+            authorizerUrl: config.credential.authorizerUrl,
+            token: config.credential.authorizerToken,
+            logger,
+          }),
+        }),
+  });
+  if (
+    config.credential === null ||
+    options.credential === null ||
+    holds === null
+  ) {
     logger.warn(
       "Credential routes are off (EGRESS_AUTHORIZER_URL unset); workers cannot reach their provider or repository",
       {},
     );
     return forward;
   }
-  const holds = createPackageHoldReporter({
-    authorizerUrl: config.credential.authorizerUrl,
-    token: config.credential.authorizerToken,
-    logger,
-  });
-  const credential = startCredentialProxy({
-    bodyRooms: {
-      stored: rooms.stored * MIB,
-      called: rooms.called * MIB,
-      other: rooms.other * MIB,
-    },
-    authorizer: {
-      url: config.credential.authorizerUrl,
-      token: config.credential.authorizerToken,
-    },
-    hostname: config.hostname,
-    logger,
-    // The forward allowlists plus what only these routes may reach. The
-    // upstream is always the authorizer's to name, never the worker's.
-    policy: {
-      allow: [...config.allow, ...config.credential.allow],
-      allowPrivate: [...config.allowPrivate, ...config.credential.allowPrivate],
-    },
-    // Public only: a registry's redirect is never a way into the private plane.
-    packagesRedirect: {
-      allow: config.credential.packagesRedirect,
-      allowPrivate: [],
-    },
-    reportPackageHold: holds,
-    port: config.credential.port,
-  });
+  const credential = startCredentialProxy(options.credential);
   // Every address of this proxy, for the API to hold off a private
   // upstream: on a network the API shares, its name answers with one alone.
   const reports = startAddressReports({
@@ -151,6 +193,115 @@ export async function main(
       holds.stop();
     },
   };
+}
+
+/**
+ * What the container's memory and the files the process may open, both read
+ * once at start, size: the request body rooms (null without credential routes), how
+ * many connections the forward proxy works on, and its queue room. The rooms
+ * first: what they take of the memory is what the forward proxy's queues are
+ * not given. It reads nothing itself, so the numbers can be tried.
+ */
+export function sizedFromMemory(
+  memoryMib: number | null,
+  openFiles: number | null,
+  bodyRoomMib: Partial<Record<BodyRoom, number>> | null,
+  logger: ProxyLogger,
+): {
+  rooms: Record<BodyRoom, number> | null;
+  connections: ReturnType<typeof connectionsWithin>;
+  queueRoomMib: number;
+} {
+  const solved =
+    bodyRoomMib === null
+      ? null
+      : bodyRoomsAtStart(memoryMib, bodyRoomMib, logger);
+  const rooms = solved?.rooms ?? null;
+  const connectionMib =
+    solved === null ? connectionMibFor(memoryMib, null) : solved.connectionMib;
+  const queueRoomMib = queueRoomMibFor(memoryMib, rooms, connectionMib);
+  logger.info("Forward proxy queue room set from container memory", {
+    memoryMib,
+    connectionMib,
+    queueRoomMib,
+    queueRssMib: queueRssMibOf(queueRoomMib),
+  });
+  const connections = connectionsWithin(
+    openFiles,
+    connectionRoomBytesFor(connectionMib),
+  );
+  return { rooms, connections, queueRoomMib };
+}
+
+/**
+ * The two listeners' options, from the config and what main made for them.
+ * Every connection that waits holds one of this process's descriptors,
+ * whichever line it waits in: the forward proxy's two lines and the
+ * credential routes count in one room.
+ */
+export function listenerOptions(
+  config: EgressProxyConfig,
+  parts: {
+    logger: ProxyLogger;
+    connections: ReturnType<typeof connectionsWithin>;
+    queueRoomMib: number;
+    rooms: Record<BodyRoom, number> | null;
+    forwardAllow?: ForwardAllow;
+    who?: EgressWho;
+    reportDenial?: (denial: EgressDenial) => void;
+    reportPackageHold?: (hold: PackageHold) => void;
+    reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
+  },
+): { forward: EgressProxyOptions; credential: CredentialProxyOptions | null } {
+  const { logger, rooms } = parts;
+  const waitRoom = createWaitRoom(parts.connections.count);
+  const forward: EgressProxyOptions = {
+    ...(config.gateway === null ? {} : { gateway: config.gateway }),
+    connectionsFrom: parts.connections.from,
+    ...(parts.connections.roomBytes === null
+      ? {}
+      : { connectionRoomBytes: parts.connections.roomBytes }),
+    hostname: config.hostname,
+    logger,
+    maxConnections: parts.connections.count,
+    policy: { allow: [], allowPrivate: config.allowPrivate },
+    port: config.port,
+    queueRoomBytes: parts.queueRoomMib * MIB,
+    waitRoom,
+    ...(parts.reportDenial === undefined
+      ? {}
+      : { reportDenial: parts.reportDenial }),
+    ...(parts.forwardAllow === undefined
+      ? {}
+      : { forwardAllow: parts.forwardAllow }),
+    ...(parts.who === undefined ? {} : { who: parts.who }),
+    sourceDigest: sourceDigest(import.meta.dir),
+  };
+  const routes = config.credential;
+  if (routes === null || rooms === null) return { forward, credential: null };
+  const credential: CredentialProxyOptions = {
+    bodyRooms: {
+      stored: rooms.stored * MIB,
+      called: rooms.called * MIB,
+      other: rooms.other * MIB,
+    },
+    authorizer: { url: routes.authorizerUrl, token: routes.authorizerToken },
+    hostname: config.hostname,
+    logger,
+    // Nothing: an upstream is reached only under the policy of the mark its
+    // grant carries, the network of the setting that names it. A grant with
+    // no mark the proxy keeps to is refused, wherever it points.
+    policy: { allow: [], allowPrivate: [] },
+    ...(parts.reportPackageHold === undefined
+      ? {}
+      : { reportPackageHold: parts.reportPackageHold }),
+    ...(parts.reportMcpServerRefusal === undefined
+      ? {}
+      : { reportMcpServerRefusal: parts.reportMcpServerRefusal }),
+    port: routes.port,
+    waitRoom,
+  };
+  return { forward, credential };
 }
 
 if (import.meta.main) {

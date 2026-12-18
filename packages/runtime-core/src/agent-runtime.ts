@@ -5,12 +5,18 @@ import type { TranscriptMirror } from "./checkpoint-manifest.ts";
 import type { RuntimeDescriptor } from "./descriptor.ts";
 import type { GitEnvironment } from "./git-environment.ts";
 import type { ToolDecisionObserver } from "./tool-decision.ts";
-import type { UserEnvironment } from "./user-environment.ts";
 
 export type AgentInput = {
   message: string;
   uuid: string;
+  /**
+   * Named texts that go with the message, after it and in this order, as
+   * material for the engine to read and not as the sender's words. They are
+   * part of the one message: the engine takes the whole as one turn.
+   */
+  attachments?: readonly AgentInputAttachment[];
 };
+export type AgentInputAttachment = { title: string; text: string };
 
 /**
  * A run either starts a fresh engine session or resumes one from the handle
@@ -27,6 +33,12 @@ export type RuntimeMode =
        * from a checkpoint; only a local tool sets it.
        */
       localTranscriptResume?: true;
+      /**
+       * The repository's instruction file changed since the session's
+       * checkpoint pinned it; the run starts with the new one, which an engine
+       * replaying its recorded system prompt would not see.
+       */
+      instructionsChanged?: true;
     };
 
 export type RuntimeStartConfig = RuntimeMode & {
@@ -45,6 +57,12 @@ export type RuntimeStartConfig = RuntimeMode & {
    * claim at every start, so never part of a checkpoint's fingerprint.
    */
   egressReportToken?: string;
+  /**
+   * Where the claim's inspected-HTTPS authorities were written: `authorities`
+   * alone, and `bundle` with the system roots before them. Read from the
+   * claim at every start, so never part of a checkpoint's fingerprint.
+   */
+  egressTrust?: { authorities: string; bundle: string };
   home: string;
   /**
    * The most this run may spend, in USD, as the engine estimates it. The
@@ -82,14 +100,6 @@ export type RuntimeStartConfig = RuntimeMode & {
    * fingerprint.
    */
   tmpDir?: string;
-  /**
-   * The user variables the session's engine side runs with, from the claim's
-   * `runtime_config.env`. An adapter applies them the way its descriptor's
-   * `toolEnv` says, merges them before its own keys so a platform key always
-   * wins, and checks them with `assertUserEnvironment`. Absent when the
-   * session has none. Never part of a checkpoint's fingerprint.
-   */
-  userEnvironment?: UserEnvironment;
   /**
    * Deny rules in the engine's rule spelling, from the claim's
    * `runtime_config.disallowed_tools`, that hold in every permission mode.

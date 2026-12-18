@@ -5,7 +5,6 @@ import {
   mcpServerIdSchema,
   RESPONSE_LANGUAGE_VALUES,
 } from "../agents/agents.ts";
-import { runtimeEnvSchema } from "../agents/env-variables.ts";
 import { workspaceMcpLeftOutSchema } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import {
@@ -51,7 +50,6 @@ import {
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
 import {
-  attemptIdSchema,
   epochSchema,
   executionIdSchema,
   INT4_MAX,
@@ -59,33 +57,34 @@ import {
   requestIdSchema,
   requiredUnknownSchema,
   revisionSchema,
-  sessionIdSchema,
   sha256HexSchema,
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
-import { workerCapabilitiesSchema } from "./capabilities.ts";
+import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
+import {
+  imagePackagesClaimSchema,
+  imagePackagesRoute,
+} from "./image-packages.ts";
+import {
+  imageRuntimeClaimSchema,
+  restorableRuntimesSchema,
+} from "./image-runtime.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
   BOUNDARY_STOP_REASON_VALUES,
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
 } from "./turn-reasons.ts";
+import { workerScopeSchema } from "./worker-scope.ts";
 
 export * from "./capabilities.ts";
+export * from "./claim-git-identity.ts";
+export * from "./image-packages.ts";
+export * from "./image-runtime.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
-
-// Every post-claim call carries the fenced identity the gateway verifies in
-// the same transaction as the write.
-export const workerScopeSchema = z.object({
-  session_id: sessionIdSchema,
-  turn_id: turnIdSchema.nullable(),
-  attempt_id: attemptIdSchema,
-  lease_epoch: epochSchema,
-  execution_generation: epochSchema,
-  auth_revision: epochSchema,
-});
+export * from "./worker-scope.ts";
 
 // An object store version id (S3 VersionId): opaque UTF-8, at most 1024
 // bytes. "null" is S3's name for the replaceable unversioned slot, so it
@@ -130,15 +129,8 @@ export const bootstrapClaimRequestSchema = z
     // The worker image's own combination (`imageFingerprint()`). The claim is
     // refused when it is not the one the launch was reserved under. Absent
     // from workers that predate it.
-    image_runtime: z
-      .object({
-        engine: z.string().min(1),
-        sdk_version: z.string().min(1),
-        cli_version: z.string().min(1),
-        profile_digest_scheme: z.number().int().positive(),
-      })
-      .strict()
-      .optional(),
+    image_runtime: imageRuntimeClaimSchema.optional(),
+    image_packages: imagePackagesClaimSchema.optional(),
   })
   .strict();
 
@@ -261,18 +253,17 @@ export function repositoryInstructionsOn(
     : settings.claude_md;
 }
 
-// Everything the engine needs beyond the identity in `runtime`: resolved by
-// the server from the spec the session was created with. The provider
-// key does not ride here: the egress proxy injects it, and what the
-// worker holds is a token that is worthless off the worker network and dies
-// with the attempt. That token is still a secret for as long as it lives, so
-// nothing here may reach an event, a manifest or a log.
-// The remote MCP server the session's agent release names. Like the
-// provider, `endpoint` is the upstream the proxy calls, named for the
-// checkpoint fingerprint, and `binding` is what the token was issued
+// Everything the engine needs beyond the identity in `runtime`: resolved by the
+// server from the spec the session was created with. The provider key does not
+// ride here: the egress proxy injects it, and what the worker holds is a token
+// that is worthless off the worker network and dies with the attempt. That
+// token is still a secret for as long as it lives, so nothing here may reach an
+// event, a manifest or a log. The remote MCP server the session's agent release
+// names. Like the provider, `endpoint` is the upstream the proxy calls, named
+// for the checkpoint fingerprint, and `binding` is what the token was issued
 // against (server, URL and credential name), which the fingerprint names in
-// place of the token. The worker calls the proxy's `/mcp/<name>` route from
-// its own process and never hands the token to the engine.
+// place of the token. The worker calls the proxy's `/mcp/<name>` route from its
+// own process and never hands the token to the engine.
 //
 // Absent when the release names none: a worker built before the field refuses
 // unknown keys, which is the right answer from a worker that could not call it.
@@ -470,11 +461,6 @@ export const runtimeConfigSchema = z
     // Absent for a session created without it (revision 0), so its claims
     // and fingerprints stay what they were.
     platform_prompt: platformPromptSchema.optional(),
-    // The user variables the session's engine process starts with. Only sent
-    // to a worker that announced `user_env`, and absent when there are none,
-    // so a session without variables claims exactly as before. Not part of
-    // any fingerprint: changing a value must not break a running session.
-    env: runtimeEnvSchema.optional(),
     // In the strict claim config, so a worker that does not know the field
     // refuses the claim instead of running without a required bundle.
     extensions: z
@@ -503,10 +489,10 @@ export const specDigestSchema = z
 // deadline as the database clock names it, for logs; no worker judges by it.
 export const leaseRemainingMsSchema = z.number().int().nonnegative();
 
-// The worker's lease clock when the launcher sets neither
-// WORKER_HEARTBEAT_INTERVAL_SEC nor WORKER_LEASE_SAFETY_MARGIN_SEC, which no
-// launcher does. The API refuses a HEARTBEAT_TTL_SEC that cannot cover both:
-// with less, every attempt gives its lease up at or near its first beat.
+// The worker's lease clock: how often it beats, and how long before the lease
+// runs out it gives the lease up. The lease the API grants (platform's
+// DEFAULT_LEASE_TTL_MS) outlasts both, which its tests hold: with less, every
+// attempt gives its lease up at or near its first beat.
 // A beat that cannot renew — its session row held by another transaction —
 // costs the next one a whole interval, so the default lease's 20s budget
 // rides out a stall of that budget less one interval: 18s here. A database
@@ -567,24 +553,6 @@ export const claimGitSchema = z
 export const claimGitAuthorSchema = z
   .object({ name: trailerValueSchema, email: trailerValueSchema })
   .strict();
-
-/**
- * The emails of the co-author lines engines add on their own, which no
- * session commit keeps. The one list: claims
- * hand it to the worker's hook, and the push check reads it here. A list only
- * grows while an image that still adds a removed email may run.
- */
-export const ENGINE_COAUTHOR_EMAILS = ["noreply@anthropic.com"] as const;
-
-/**
- * The author and committer of a worker image's commits when a claim names no
- * App bot (apps/worker/Dockerfile sets the same pair in the image's git
- * config). A push expects it for such a claim.
- */
-export const IMAGE_GIT_AUTHOR = {
-  name: "Werft",
-  email: "noreply@werft.invalid",
-} as const;
 
 export const claimGitStripSchema = z
   .array(
@@ -651,6 +619,9 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // Absent from an older API: the worker traces nothing. Top-level so an
   // older worker drops it.
   telemetry: claimTelemetrySchema.optional(),
+  // When this attempt's launch was reserved and claimed; older workers drop it.
+  launched_at: timestampSchema.optional(),
+  claimed_at: timestampSchema.optional(),
   // The session's agent has a memory folder for this attempt to lay out
   // (`/memory-files`). Only for a worker that announced `agent_memory`, and
   // absent while the agent's memory is off or from an older API: the engine's
@@ -686,6 +657,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
     .strict(),
   principal: claimPrincipalSchema,
   restore: checkpointRefSchema.nullable(),
+  // With `restore` null: the checkpoint of the `workspace_restore` capability.
+  workspace_restore: checkpointRefSchema.optional(),
   // Present when the session's checkpoints up to `restore` were committed
   // under other configs than the one it runs now (its model was moved):
   // the checkpoint restored, the pointer's or a fallback's, may be checked
@@ -695,6 +668,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
     .min(1)
     .max(MAX_RESTORE_CONFIGS)
     .optional(),
+  // Top-level so an older worker drops it (see restorableRuntimesSchema).
+  restorable_runtimes: restorableRuntimesSchema.optional(),
   // SESSION_COST_LIMIT_USD less what the session had spent at the claim: the
   // most this attempt's engine may spend before it ends the turn in flight.
   // A second line only; the gate stays the stored sum against the
@@ -707,12 +682,11 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // one checkpoint may pin of the workspace. Absent from an older API; the
   // worker then holds to the setting's default.
   checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
-  // The answers the turn this attempt resumes was parked on, as allows it
-  // may apply once each: a permission request of that turn whose tool and
-  // input hash match a grant is answered allow_once without asking, and the
-  // grant is spent. `request_id` is the parked request the grant answers.
-  // Absent when there are none; a worker older than the field drops it and
-  // asks again.
+  // The answers the turn this attempt resumes was parked on, as allows it may
+  // apply once each: a permission request of that turn whose tool and input
+  // hash match a grant is answered allow_once without asking, and the grant is
+  // spent. `request_id` is the parked request the grant answers. Absent when
+  // there are none; a worker older than the field drops it and asks again.
   grants: z.array(permissionGrantSchema).min(1).optional(),
   // What the platform's commit-msg hook adds to each commit the session
   // makes, read fresh at every claim: the starter's GitHub co-author when
@@ -753,6 +727,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // No credential route takes it; the proxy reads it off a request no operator
   // list allows, to ask for allowed addresses. Top-level: older workers drop it.
   egress_report: egressTokenAuthSchema.optional(),
+  egress_trust: egressTrustSchema.optional(),
+  image_packages_wanted: z.literal(true).optional(),
 });
 
 export const nextInputRequestSchema = workerScopeSchema
@@ -787,6 +763,8 @@ export const nextInputResponseSchema = z.object({
         .string()
         .regex(/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/)
         .optional(),
+      // When the turn was queued: on its first hand-out only, absent before.
+      queued_at: timestampSchema.optional(),
       // How much content this turn's spans may carry, read again every turn
       // because the workspace can change it between turns. Never above the
       // installation's ceiling. Absent while tracing is off and from a
@@ -811,11 +789,11 @@ export const nextInputResponseSchema = z.object({
     })
     .nullable(),
   lease_expires_at: timestampSchema,
-  // Nothing more is coming to this attempt: release and exit rather than
-  // hold the execution slot. `reason` says why when it is not the attempt's
-  // own drain. Optional so older workers still parse it.
+  // Nothing more comes to this attempt: release and exit. `reason` says why
+  // when it is not its own drain. Optional so older workers still parse it.
   draining: z.boolean().optional(),
   reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
+  stop_background: z.literal(true).optional(), // a person waits for the slot
 });
 
 // Why a run refuses to be checkpointed right now, or why the publisher
@@ -954,7 +932,7 @@ export const registerPendingRequestSchema = workerScopeSchema
     // a tool run that the checkpoint does not hold. A server older than the
     // field refuses the body, so servers deploy first.
     checkpoint: checkpointRefSchema
-      .extend({ answers_through: z.number().int().nonnegative() })
+      .extend({ answers_through: z.number().int().nonnegative().max(INT4_MAX) })
       .strict()
       .optional(),
     // Why the request goes without the approval-wait checkpoint the worker
@@ -1088,7 +1066,7 @@ export const pendingControlRequestSchema = workerScopeSchema
     // The poller is the one that parses the answers it gets back, so it
     // declares here what it parses (see `workerCapabilitiesSchema`).
     capabilities: workerCapabilitiesSchema.optional(),
-    answers_after: z.number().int().nonnegative(),
+    answers_after: z.number().int().nonnegative().max(INT4_MAX),
     settled: z
       .array(pendingSettlementSchema)
       .max(PENDING_SETTLEMENTS_MAX)
@@ -1203,16 +1181,16 @@ export const invalidateApprovalCheckpointResponseSchema = z.object({
 // records those as the session's pending reason. The answer is authoritative —
 // the revision and manifest key come from the committed pointer, never from
 // the worker's memory of its restore point.
+const checkpointRefusalShape = {
+  reason: checkpointBlockReasonSchema,
+  detail: z.string().min(1),
+};
 export const checkpointRequestSchema = workerScopeSchema
   .extend({
     preparation: z.discriminatedUnion("status", [
       z.object({ status: z.literal("ready") }).strict(),
       z
-        .object({
-          status: z.literal("rejected"),
-          reason: checkpointBlockReasonSchema,
-          detail: z.string().min(1),
-        })
+        .object({ status: z.literal("rejected"), ...checkpointRefusalShape })
         .strict(),
     ]),
   })
@@ -1222,12 +1200,10 @@ export const checkpointRequestResponseSchema = z.discriminatedUnion("status", [
     status: z.literal("ready"),
     revision: revisionSchema,
     manifest_ref: z.string().min(1),
+    // Read at each request; an older API leaves it out for the claim's.
+    checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
   }),
-  z.object({
-    status: z.literal("blocked"),
-    reason: checkpointBlockReasonSchema,
-    detail: z.string().min(1),
-  }),
+  z.object({ status: z.literal("blocked"), ...checkpointRefusalShape }),
 ]);
 
 // Commits a checkpoint outside a turn: onto the turn this attempt finalized
@@ -1371,25 +1347,24 @@ export const memoryHarvestRequestSchema = workerScopeSchema
   })
   .strict();
 // Refused whole, or each file's outcome: taken as the folder's current
-// revision, held for a person, deleted, already so, or refused. A file
-// another session changed since this one's copy was laid out is merged line
-// by line: `body` is the merged file when it differs from what was handed
-// in, and `unmerged` the lines this session wrote in the place of lines the
-// other changed too (both are in the file). A file refused only as merged,
-// where what was handed in passed alone, or as changed too much by both to
-// be merged, says `merged`. The worker leaves its folder as the answer says
-// and tells its next turn of the unmerged lines and of the files refused as
-// merged. A file changed too much by both sessions to be lined up is
-// refused so too, and says more: `held`, the revision this session's file
-// was kept apart as, and `current`, the file as the folder has it, which
-// the worker lays out so that the session's next change starts from it. A
-// deletion of a file another session wrote since this one's copy was laid
-// out is not carried out: it is answered `accepted` with that session's
-// revision and the file's body, which the worker lays out and tells its
-// next turn of. The new fields are optional and no outcome or reason is
-// new: a worker from before them reads the answer. A request sent again
-// after its answer was lost is answered as it was, whatever its files'
-// outcomes were and whoever wrote them since.
+// revision, held for a person, deleted, already so, or refused. A file another
+// session changed since this one's copy was laid out is merged line by line:
+// `body` is the merged file when it differs from what was handed in, and
+// `unmerged` the lines this session wrote in the place of lines the other
+// changed too (both are in the file). A file refused only as merged, where what
+// was handed in passed alone, or as changed too much by both to be merged, says
+// `merged`. The worker leaves its folder as the answer says and tells its next
+// turn of the unmerged lines and of the files refused as merged. A file changed
+// too much by both sessions to be lined up is refused so too, and says more:
+// `held`, the revision this session's file was kept apart as, and `current`,
+// the file as the folder has it, which the worker lays out so that the
+// session's next change starts from it. A deletion of a file another session
+// wrote since this one's copy was laid out is not carried out: it is answered
+// `accepted` with that session's revision and the file's body, which the worker
+// lays out and tells its next turn of. The new fields are optional and no
+// outcome or reason is new: a worker from before them reads the answer. A
+// request sent again after its answer was lost is answered as it was, whatever
+// its files' outcomes were and whoever wrote them since.
 export const memoryHarvestResponseSchema = z.union([
   z.object({ refused: z.enum(MEMORY_HARVEST_TURN_REFUSAL_VALUES) }),
   z.object({
@@ -1493,6 +1468,8 @@ export const restorePlanRequestSchema = workerScopeSchema
       .min(1)
       .max(MAX_RESTORE_ALTERNATES)
       .optional(),
+    // The plan of the claim's `workspace_restore`, whatever runtime asks.
+    workspace_only: z.literal(true).optional(),
   })
   .strict();
 
@@ -1653,9 +1630,8 @@ export const finalizeRequestSchema = workerScopeSchema
       usage: z.unknown().nullable(),
       // What the engine says this turn cost, in USD; an estimate, not a bill.
       // Kept on the turn; the session's spend is what the egress proxy
-      // metered. Absent or null when it gave no usable figure: the
-      // turn reads as unreported. A turn known to have cost
-      // nothing sends 0.
+      // metered. Absent or null when it gave no usable figure: the turn reads
+      // as unreported. A turn known to have cost nothing sends 0.
       cost_usd: z
         .number()
         .nonnegative()
@@ -1707,15 +1683,14 @@ export const releaseRequestSchema = workerScopeSchema
   .strict();
 export const releaseResponseSchema = z.object({ released: z.boolean() });
 
-// Sent once the attempt restored what its claim named and the engine has
-// loaded that session, before the first input poll. A session resumed from
-// `paused` waits on it: this report is what makes it active again and
-// settles the resume receipt, so no queued input is handed out before the
-// restore is proven. For any other session it changes nothing.
-// `unrestored_paths`: what the restored checkpoint left out because
-// .gitignore kept it from being stored, for the session's thread. A gateway
-// older than the field refuses it with BAD_REQUEST, and the worker then
-// reports ready without it.
+// Sent once the attempt restored what its claim named and the engine has loaded
+// that session, before the first input poll. A session resumed from `paused`
+// waits on it: this report is what makes it active again and settles the resume
+// receipt, so no queued input is handed out before the restore is proven. For
+// any other session it changes nothing. `unrestored_paths`: what the restored
+// checkpoint left out because .gitignore kept it from being stored, for the
+// session's thread. A gateway older than the field refuses it with BAD_REQUEST,
+// and the worker then reports ready without it.
 export const unrestoredPathsSchema = z
   .object({
     paths: z
@@ -1959,5 +1934,6 @@ export const WORKER_PROTOCOL_ROUTES = {
     request: releaseRequestSchema,
     response: releaseResponseSchema,
   },
+  "/image-packages": imagePackagesRoute,
 } as const;
 export type WorkerProtocolRoute = keyof typeof WORKER_PROTOCOL_ROUTES;

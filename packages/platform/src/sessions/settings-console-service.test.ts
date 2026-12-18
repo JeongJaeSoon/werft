@@ -83,6 +83,7 @@ async function refusal(promise: Promise<unknown>) {
         code: error.code,
         details: error.details,
         message: error.message,
+        ...(error.retry === undefined ? {} : { retry: error.retry }),
       };
     }
     throw error;
@@ -150,6 +151,7 @@ function service(
     },
     setValue: record("setValue"),
     setConnectionModels: record("setConnectionModels"),
+    setConnectionModelBilling: record("setConnectionModelBilling"),
     disable: record("disable"),
     enableConnection: record("enableConnection"),
   };
@@ -161,7 +163,6 @@ function service(
     store,
     leftOut: () => (options.leftOut ?? []).map((entry) => ({ entry })),
     secretStoreOn: options.secretStoreOn ?? true,
-    credentialHosts: ["api.anthropic.com:443"],
     reread: async () => {
       rereads += 1;
     },
@@ -624,7 +625,8 @@ describe("settings console service", () => {
       leftOut: ["connection:broken"],
     });
     const listed = await settings.listConnections(caller("admin"));
-    expect(listed.credential_hosts).toEqual(["api.anthropic.com:443"]);
+    // No operator's list opens a connection: the field stays, always null.
+    expect(listed.credential_hosts).toBeNull();
     expect(
       listed.items.map((item) => [item.id, item.origin, item.state]),
     ).toEqual([
@@ -956,7 +958,13 @@ describe("reading a connection's models from its provider", () => {
       expect([
         refused.code,
         (refused.details as { reason_code?: string } | undefined)?.reason_code,
-      ]).toEqual([item.code, item.reason]);
+        // Only the credential a replica has not read yet comes right by waiting.
+        refused.retry !== undefined,
+      ]).toEqual([
+        item.code,
+        item.reason,
+        item.reason === "credential_unresolved",
+      ]);
       expect(sent).toEqual([]);
     }
   });
@@ -975,12 +983,8 @@ describe("reading a connection's models from its provider", () => {
     expect(rereads()).toBe(1);
   });
 
-  test("an endpoint outside the API's credential allowlist is refused closed", async () => {
-    for (const problem of [
-      "credential_allowlist_unset",
-      "host_not_allowed",
-      "url_insecure",
-    ]) {
+  test("an endpoint the API may not send its key to is refused closed", async () => {
+    for (const problem of ["url_insecure"]) {
       const { settings, sent } = service({
         rows: { connection: [connectionRow("console")] },
         resolved: { console: resolved() },
@@ -1385,8 +1389,8 @@ describe("a new connection's network", () => {
     const inside = service({
       rows: { connection: [row] },
       resolved: resolved("private"),
-      // The operator's list does not name it: not asked for a private row.
-      urlProblem: "host_not_allowed",
+      // Plain http off the operator's list: not asked for a private row.
+      urlProblem: "url_insecure",
       privateHttp: answer,
     });
     const listed = await inside.settings.discoverConnectionModels(
@@ -1400,7 +1404,7 @@ describe("a new connection's network", () => {
     const before = service({
       rows: { connection: [row] },
       resolved: resolved(),
-      urlProblem: "host_not_allowed",
+      urlProblem: "url_insecure",
       privateHttp: answer,
     });
     expect(
@@ -1409,7 +1413,7 @@ describe("a new connection's network", () => {
           before.settings.discoverConnectionModels(caller("admin"), "console"),
         )
       ).details,
-    ).toEqual({ reason_code: "host_not_allowed" });
+    ).toEqual({ reason_code: "url_insecure" });
     expect(viaPrivate).toHaveLength(1);
   });
 

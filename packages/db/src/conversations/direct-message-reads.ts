@@ -26,7 +26,11 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
-import { fromSessions, sessionAlias } from "../sessions/index.ts";
+import {
+  fromSessions,
+  sessionAlias,
+  sessionCleanedUp,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
@@ -78,7 +82,8 @@ const SLACK_ROOT_ONLY = sql`(tp.slack_thread_ts IS NOT NULL
     WHERE w.topic_id = tp.id AND w.client_message_id IS NOT NULL
       AND w.slack_ts = tp.slack_thread_ts))`;
 // Of a topic in SLACK_ROOT_ONLY alone: the session its thread opened, named
-// only when the DM's person sees it, whoever reads the DM. The subquery names
+// only when the DM's person sees it and the cleanup of unused sessions did
+// not hide it, whoever reads the DM. The subquery names
 // its own `tp`, so the topic comes in as `own`; sessionVisibleTo reads the
 // table by its own name.
 const taskSession = (db: Database, person: string | null) => {
@@ -87,7 +92,8 @@ const taskSession = (db: Database, person: string | null) => {
   return sql`CASE WHEN ${SLACK_ROOT_ONLY} THEN (SELECT ${s}.id
   ${fromSessions("sessions")}
   WHERE ${s}.id = ${threadWorkSession(sql`own.agent_id`, sql`own.topic_id`)}
-    AND ${sessionVisibleTo(db, { userId: person, apiKeyId: null })}) END`;
+    AND ${sessionVisibleTo(db, { userId: person, apiKeyId: null })}
+    AND NOT ${sessionCleanedUp(sql`${s}.id`)}) END`;
 };
 
 async function dmPerson(
@@ -148,10 +154,11 @@ function turnStateOf(row: TurnRow): DmTurn["state"] {
 }
 
 function turnOf(
-  row: TurnRow,
+  row: TopicTurnRow,
   answers: Map<ConversationTurnId, string>,
 ): DmTurn {
   const state = turnStateOf(row);
+  const endReason = endReasonOf(row);
   return {
     id: row.id,
     attempt: row.attempt,
@@ -163,7 +170,9 @@ function turnOf(
     started_at: iso(row.created_at),
     ended_at: row.ended_at === null ? null : iso(row.ended_at),
     decision: row.decision,
-    end_reason: endReasonOf(row),
+    end_reason: endReason,
+    refusal_reserve_cost_usd:
+      endReason === "budget" ? row.refusal_reserve_cost_usd : null,
     answer: row.decision === "reply" ? (answers.get(row.id) ?? null) : null,
   };
 }
@@ -250,6 +259,8 @@ type WebInputRow = {
 };
 
 type TopicTurnRow = TurnRow & {
+  // Set only when the call's reserve alone took the budget over its line.
+  refusal_reserve_cost_usd: string | null;
   us: string;
   engaged_channel_id: string | null;
   engaged_ts: string | null;
@@ -420,6 +431,12 @@ export function createPostgresDirectMessageReadStore(
       const turnRows = rowsOf<TopicTurnRow>(
         await db.execute(sql`
           SELECT ${TURN_COLUMNS},
+            (SELECT p.refused_reserve_cost_usd::text
+              FROM conversation_turn_permits p
+              WHERE p.turn_id = ct.id AND p.refusal = 'budget'
+                AND p.refused_by = 'budget'
+                AND p.unknown_price_too IS NOT TRUE
+                AND ct.state = 'no_decision') AS refusal_reserve_cost_usd,
             floor(extract(epoch FROM ct.created_at) * 1000000)::text AS us,
             engaged.channel_id AS engaged_channel_id, engaged.ts AS engaged_ts
           FROM ${TURN_FROM}

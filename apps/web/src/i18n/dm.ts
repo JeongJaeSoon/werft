@@ -1,6 +1,5 @@
 /** A person's one-to-one conversations with agents, under 작업 > 대화. */
 export const dmKo = {
-  "nav.dm": "대화",
   "dm.title": "대화",
   "dm.description":
     "에이전트와 1:1로 나눈 대화입니다. 에이전트가 개인 대화를 받지 않을 때도 지난 대화는 읽을 수 있습니다.",
@@ -65,6 +64,8 @@ export const dmKo = {
   "dm.wait.queued": "앞선 요청을 처리하고 있습니다. 곧 답합니다.",
   "dm.ended.deleted": "읽던 글이 지워져 답하지 않았습니다.",
   "dm.ended.budget": "내 예산을 다 써서 답하지 못했습니다.",
+  "dm.ended.budgetReserve":
+    "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 답하지 못했습니다.",
   "dm.ended.unknownPrice":
     "모델 가격을 알 수 없어 답하지 못했습니다. 관리자에게 알려 주십시오.",
   "dm.ended.modelCalls": "모델을 너무 여러 번 불러 답을 멈췄습니다.",
@@ -81,7 +82,7 @@ export const dmKo = {
   "dm.notStarted.dmOff": "개인 대화가 꺼져 이 글은 처리되지 않았습니다.",
   "dm.notStarted.notOn":
     "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
-  "dm.notStarted.noRelease": "에이전트에 활성 버전이 없어 처리되지 않았습니다.",
+  "dm.notStarted.noRelease": "에이전트에 지금 설정이 없어 처리되지 않았습니다.",
   "dm.notStarted.connection": "모델 연결을 쓸 수 없어 처리되지 않았습니다.",
   "dm.notStarted.tooLong": "글이 너무 길어 처리되지 않았습니다.",
   "dm.notStarted.canStart": "아직 처리되지 않았습니다.",
@@ -105,7 +106,6 @@ export const dmKo = {
 };
 
 export const dmEn: Record<keyof typeof dmKo, string> = {
-  "nav.dm": "Conversations",
   "dm.title": "Conversations",
   "dm.description":
     "Your one-to-one conversations with agents. Past conversations stay readable even when an agent is not taking one-to-one conversations.",
@@ -171,6 +171,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.wait.queued": "Working through earlier requests. It will answer shortly.",
   "dm.ended.deleted": "Not answered: a message it was reading was deleted.",
   "dm.ended.budget": "Not answered: your budget is used up.",
+  "dm.ended.budgetReserve":
+    "Not answered: this call's highest expected cost ({cost}) goes past what is left of your budget.",
   "dm.ended.unknownPrice":
     "Not answered: the model's price is unknown. Tell an administrator.",
   "dm.ended.modelCalls": "Stopped: it called the model too many times.",
@@ -188,7 +190,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.notStarted.dmOff": "Not handled: one-to-one conversations are off.",
   "dm.notStarted.notOn":
     "Not handled: the agent is not taking conversations yet.",
-  "dm.notStarted.noRelease": "Not handled: the agent has no active version.",
+  "dm.notStarted.noRelease": "Not handled: the agent has no current settings.",
   "dm.notStarted.connection":
     "Not handled: the model connection cannot be used.",
   "dm.notStarted.tooLong": "Not handled: the message is too long.",
@@ -213,7 +215,6 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
 };
 
 export const dmJa: Record<keyof typeof dmKo, string> = {
-  "nav.dm": "会話",
   "dm.title": "会話",
   "dm.description":
     "エージェントとの1対1の会話です。エージェントが1対1の会話を受け付けていないときも、過去の会話は読めます。",
@@ -281,6 +282,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.ended.deleted":
     "読んでいたメッセージが削除されたため、返答しませんでした。",
   "dm.ended.budget": "自分の予算を使い切ったため、返答できませんでした。",
+  "dm.ended.budgetReserve":
+    "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、返答できませんでした。",
   "dm.ended.unknownPrice":
     "モデルの価格が分からないため、返答できませんでした。管理者に知らせてください。",
   "dm.ended.modelCalls": "モデルを呼び出しすぎたため、返答を止めました。",
@@ -304,7 +307,7 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.notStarted.notOn":
     "エージェントがまだ会話を受け付けていないため、処理されませんでした。",
   "dm.notStarted.noRelease":
-    "エージェントに有効なバージョンがないため、処理されませんでした。",
+    "エージェントに現在の設定がないため、処理されませんでした。",
   "dm.notStarted.connection":
     "モデル接続を使えないため、処理されませんでした。",
   "dm.notStarted.tooLong": "メッセージが長すぎるため、処理されませんでした。",

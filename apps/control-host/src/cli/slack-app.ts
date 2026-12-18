@@ -4,15 +4,14 @@ import {
   createPostgresSlackAppStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackSettingsStore,
-  type Database,
 } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,
   SecretDecryptError,
   type SecretKey,
   SessionServiceError,
   type SurfaceAppStore,
+  UsageError,
 } from "@werft-ai/platform";
 import {
   loadSecretKey,
@@ -29,7 +28,6 @@ import {
   importSlackEventsPublicUrl,
   slackEventsBaseOf,
 } from "../api/slack-settings.ts";
-import { openJobDatabase } from "../job-database.ts";
 import { slackEventsUrl } from "../wiring/chat-slack.ts";
 import {
   type SlackCliDeps,
@@ -40,6 +38,7 @@ import {
   wireSlackCliLinkAppService,
 } from "../wiring/slack-config-cli.ts";
 import { readArgs, unreadableByCode, withUsage } from "./cli-args.ts";
+import { type DatabaseCommandIo, runIoCommand } from "./database-command.ts";
 
 /** Part of the CLI contract: scripts and the verify skill branch on these. */
 export const SLACK_APP_EXIT = {
@@ -98,8 +97,6 @@ Exit codes: 0 created, or the agent or workspace already had it, or finalized, o
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export class SlackAppUsageError extends Error {}
-
 export type SlackAppCommand =
   | ({
       command: "create";
@@ -121,8 +118,7 @@ export function parseSlackAppCommand(argv: string[]): SlackAppCommand {
       bot: { type: "string" },
       "replace-uncertain": { type: "boolean" },
     },
-    (error) =>
-      new SlackAppUsageError(withUsage(USAGE, unreadableByCode(error))),
+    (error) => new UsageError(withUsage(USAGE, unreadableByCode(error))),
   );
   const { workspace, agent } = parsed.values;
   const [verb] = parsed.positionals;
@@ -136,15 +132,15 @@ export function parseSlackAppCommand(argv: string[]): SlackAppCommand {
       parsed.values["replace-uncertain"] !== undefined ||
       (verb === "list-bots") !== (bot === undefined)
     ) {
-      throw new SlackAppUsageError(USAGE);
+      throw new UsageError(USAGE);
     }
     if (!UUID.test(agent)) {
-      throw new SlackAppUsageError(`--agent must be a UUID\n${USAGE}`);
+      throw new UsageError(`--agent must be a UUID\n${USAGE}`);
     }
     const agentId = agent.toLowerCase();
     if (bot === undefined) return { command: "list-bots", agentId };
     if (!slackIdSchema.safeParse(bot).success) {
-      throw new SlackAppUsageError(
+      throw new UsageError(
         `--bot must be a Slack user id such as U0123ABC\n${USAGE}`,
       );
     }
@@ -161,10 +157,10 @@ export function parseSlackAppCommand(argv: string[]): SlackAppCommand {
       parsed.values.bot !== undefined ||
       parsed.values["replace-uncertain"] !== undefined
     ) {
-      throw new SlackAppUsageError(USAGE);
+      throw new UsageError(USAGE);
     }
     if (!UUID.test(agent)) {
-      throw new SlackAppUsageError(`--agent must be a UUID\n${USAGE}`);
+      throw new UsageError(`--agent must be a UUID\n${USAGE}`);
     }
     return { command: "finalize", agentId: agent.toLowerCase() };
   }
@@ -177,14 +173,14 @@ export function parseSlackAppCommand(argv: string[]): SlackAppCommand {
     (kind !== "agent" && kind !== "link") ||
     (kind === "agent") !== (agent !== undefined)
   ) {
-    throw new SlackAppUsageError(USAGE);
+    throw new UsageError(USAGE);
   }
   for (const [name, value] of [
     ["--workspace", workspace],
     ["--agent", agent],
   ] as const) {
     if (value !== undefined && !UUID.test(value)) {
-      throw new SlackAppUsageError(`${name} must be a UUID\n${USAGE}`);
+      throw new UsageError(`${name} must be a UUID\n${USAGE}`);
     }
   }
   const common = {
@@ -197,17 +193,11 @@ export function parseSlackAppCommand(argv: string[]): SlackAppCommand {
     : { ...common, kind: "agent", agentId: agent.toLowerCase() };
 }
 
-export type SlackAppIo = {
-  env: Record<string, string | undefined>;
-  out: (line: string) => void;
-  err: (line: string) => void;
+export type SlackAppIo = DatabaseCommandIo & {
   fetch?: typeof fetch;
   loadKey: (
     env: Record<string, string | undefined>,
   ) => Promise<SecretKey | null>;
-  openDatabase: (
-    databaseUrl: string,
-  ) => Promise<{ db: Database; close(): Promise<void> }>;
 };
 
 const EXIT_BY_CODE: Partial<Record<string, number>> = {
@@ -416,7 +406,7 @@ export async function runSlackApp(
       await database.close();
     }
   } catch (error) {
-    if (error instanceof SlackAppUsageError) {
+    if (error instanceof UsageError) {
       return fail(SLACK_APP_EXIT.usage, error.message);
     }
     if (error instanceof SlackConfigError) {
@@ -449,20 +439,9 @@ export async function runSlackApp(
 }
 
 export async function runCommand(): Promise<void> {
-  process.exitCode = await runSlackApp(Bun.argv.slice(2), {
-    env: process.env,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-    loadKey: async (env) =>
+  await runIoCommand("slack-app", runSlackApp, {
+    loadKey: async (env: Record<string, string | undefined>) =>
       masterKeyConfigured(env) ? loadSecretKey(env) : null,
-    async openDatabase(databaseUrl) {
-      const { db, close } = openJobDatabase(
-        "slack-app",
-        databaseUrl,
-        createLogger(),
-      );
-      return { db, close };
-    },
   });
 }
 

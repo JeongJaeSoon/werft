@@ -5,8 +5,10 @@ import {
   conversationCallIdSchema,
   conversationIdSchema,
   conversationInputIdSchema,
+  conversationTopicIdSchema,
   type JudgmentNotCalledReason,
   scopeKeyOf,
+  type TaskProposalId,
 } from "@werft-ai/contracts";
 import type { ContextFragment } from "../ports/context-fragment-source.ts";
 import { fitContext } from "./context-assembler.ts";
@@ -26,7 +28,6 @@ import {
   createM1Judge,
   M1_ASK_AGAIN_LONGEST_MS,
   M1_ATTEMPTS,
-  M1_RECHECK_MS,
   M1_SUMMARY_COPY_RUN,
   type M1Release,
   type M1Subject,
@@ -699,9 +700,87 @@ describe("createM1Judge", () => {
           grade,
         );
         expect(record?.taskReplyKind).toBeUndefined();
-        expect(system).toBe(m1System(""));
-        expect(system).not.toContain('"kind"');
+        expect(system).toBe(m1System("", grade));
+        expect(system).not.toContain('"btw"');
       }
+      expect(m1System("", "m1")).toBe(m1System(""));
+      expect(m1System("")).not.toContain('"kind"');
+    });
+  });
+
+  describe("a reply in a thread with an open proposal (m1_engaged)", () => {
+    const proposalId = randomUUID() as TaskProposalId;
+    const proposal: ContextFragment = {
+      kind: "open_proposal",
+      scope: scopeKeyOf({
+        kind: "channel",
+        workspaceId: randomUUID(),
+        teamId: "T1",
+        channelId: "C1",
+      }),
+      sources: [
+        { inputId: null, place: { teamId: "T1", channelId: "C1", ts: "1.0" } },
+      ],
+      proposalId,
+      draft: {
+        goal: "fix the build",
+        doneWhen: "CI is green",
+        repository: null,
+      },
+      openedAt: new Date("2026-11-24T23:00:00Z"),
+    };
+    const judgedWith = async (
+      value: Record<string, unknown>,
+      options: {
+        grade?: M1Subject["grade"];
+        fragments?: ContextFragment[];
+      } = {},
+    ) => {
+      const { judge, runs } = judgeWith(
+        [{ outcome: "answered", callId: callId(), value }],
+        { fragments: options.fragments ?? [proposal] },
+      );
+      const judged = await judge.judge({
+        ...subjectOf(post("진행해", "1.1")),
+        grade: options.grade ?? "m1_engaged",
+        topicId: conversationTopicIdSchema.parse(randomUUID()),
+      });
+      return { record: judged.record, run: runs[0] };
+    };
+    const go = { decision: "speak", reason: "needs_agent", kind: "start" };
+
+    test("is shown the proposal and asked; a speak that says start records start and the proposal", async () => {
+      const { record, run } = await judgedWith(go);
+      expect(record?.taskReplyKind).toBe("start");
+      expect(record?.proposalId).toBe(proposalId);
+      expect(run?.system).toBe(m1System("", "m1_engaged"));
+      expect(run?.system).toContain('"start" only when it clearly does');
+      expect(JSON.stringify(run?.messages)).toContain(
+        "[open proposal] goal: fix the build | done when: CI is green",
+      );
+    });
+
+    test("any other word, or none, starts nothing", async () => {
+      for (const kind of ["other", "START", "go", undefined, null]) {
+        const { record } = await judgedWith({ ...go, kind });
+        expect(record?.verdict.outcome).toBe("judged");
+        expect(record?.taskReplyKind).toBeUndefined();
+        expect(record?.proposalId).toBeUndefined();
+      }
+    });
+
+    test("a quiet one, one with no proposal in its context, and one of another grade start nothing", async () => {
+      const quiet = await judgedWith({ ...go, decision: "quiet" });
+      expect(quiet.record?.taskReplyKind).toBeUndefined();
+      const none = await judgedWith(go, { fragments: [] });
+      expect(none.record?.taskReplyKind).toBeUndefined();
+      expect(none.record?.proposalId).toBeUndefined();
+      const held = await judgedWith(go, { grade: "m1" });
+      expect(held.record?.taskReplyKind).toBeUndefined();
+      // A reply of work going on reads start as an ask of its work.
+      const task = await judgedWith(go, { grade: "m1_to_task" });
+      expect(task.record?.taskReplyKind).toBe("tell");
+      expect(task.record?.proposalId).toBeUndefined();
     });
   });
 
@@ -1085,7 +1164,7 @@ describe("M1 after a 429 from the provider", () => {
   });
 });
 
-describe("M1 back from its 429 wait asks for its cell again", () => {
+describe("M1 back from its 429 wait", () => {
   // The posts were heard at 0: worth a judgment for three minutes.
   const till = new Date(OVERHEARD_FRESH_MS);
   const back = MENTION_TURN_RETRY_DELAYS_MS[1];
@@ -1093,69 +1172,6 @@ describe("M1 back from its 429 wait asks for its cell again", () => {
   // batch's deadline less a call.
   const ONCE_ENDED_AT =
     JUDGMENT_BATCH_DEADLINE_MS / 2 - CONVERSATION_CALL_TIMEOUT_MS;
-
-  test("with no cell free it waits in line: given back till its posts are three minutes old, it asks again each second and calls again once one is free, a minute after it began", async () => {
-    const time = virtualTime();
-    const asked: { at: number; until: number }[] = [];
-    const called: number[] = [];
-    const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
-      clock: time.clock,
-      sleep: time.sleep,
-      onRun: () => called.push(time.clock()),
-    });
-    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
-      wait: {
-        till,
-        start: async () => {},
-        resume: async (until) => {
-          asked.push({ at: time.clock(), until: until.getTime() });
-          return time.clock() < 60_000 ? "waiting" : true;
-        },
-      },
-    });
-    expect(asked).toEqual(
-      Array.from({ length: 51 }, (_, n) => ({
-        at: back + n * M1_RECHECK_MS,
-        until: OVERHEARD_FRESH_MS,
-      })),
-    );
-    expect(time.sleeps).toEqual([back, ...Array(50).fill(M1_RECHECK_MS)]);
-    expect(called).toEqual([0, 60_000]);
-    expect(called[1]).toBeGreaterThan(ONCE_ENDED_AT);
-    expect(runs).toHaveLength(2);
-    expect(judged.record?.verdict.outcome).toBe("judged");
-    expect(judged.record?.attempts).toBe(2);
-  });
-
-  test("with no cell free till its posts are three minutes old, it has waited them out: it asks no more, calls no more and records nothing, failed or other", async () => {
-    const time = virtualTime();
-    const asked: number[] = [];
-    const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
-      clock: time.clock,
-      sleep: time.sleep,
-    });
-    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
-      wait: {
-        till,
-        start: async () => {},
-        // A cell is never free.
-        resume: async () => {
-          asked.push(time.clock());
-          return "waiting";
-        },
-      },
-    });
-    // Each second from its wait's end to the last before the three minutes.
-    expect(asked).toHaveLength((OVERHEARD_FRESH_MS - back) / M1_RECHECK_MS);
-    expect(asked.at(-1)).toBe(OVERHEARD_FRESH_MS - M1_RECHECK_MS);
-    expect(time.clock()).toBe(OVERHEARD_FRESH_MS);
-    expect(runs).toHaveLength(1);
-    expect(judged).toMatchObject({
-      record: null,
-      waitedOut: true,
-      modelCalled: true,
-    });
-  });
 
   test("a 429 after its wait is waited like the first, and a third, doubling from a mention turn's wait when it asks for none: the limit ends no judgment, and the answer after them is the record", async () => {
     const time = virtualTime();

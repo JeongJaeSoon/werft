@@ -3,6 +3,7 @@ import { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 import {
   type ExecutionRef,
   hashWorkerToken,
+  isolationNetworkOf,
   isolationStampOf,
   type LaunchIntent,
   launchNonceFingerprint,
@@ -42,11 +43,28 @@ export const ANNOTATIONS = {
   bootstrapFingerprint: "werft.bootstrap-fingerprint",
   /** Which isolation contract the Pod was created under. */
   isolation: "werft.isolation",
+  /**
+   * A hash of where the Pod reaches the egress proxy (its URL, the address
+   * behind it and the credential port), so a moved stamp can be told from a
+   * moved proxy. Absent on a Pod from before it.
+   */
+  isolationNetwork: "werft.isolation-network",
   /** The intent's `launchSpec`; absent when the launch stored none. */
   launchSpec: "werft.launch-spec",
   operationId: "werft.operation-id",
   /** On the workspace PVC: the size it was created with. */
   workspaceSize: "werft.workspace-size",
+} as const;
+
+/**
+ * Keep Cluster Autoscaler and Karpenter from emptying a node a worker runs
+ * on: a worker evicted mid-turn loses that turn. Werft stops its workers
+ * itself and leaves a node to the autoscaler once none is left on it. Not in
+ * the isolation stamp, so running Pods without them are not replaced.
+ */
+export const KEEP_NODE_ANNOTATIONS = {
+  "cluster-autoscaler.kubernetes.io/safe-to-evict": "false",
+  "karpenter.sh/do-not-disrupt": "true",
 } as const;
 
 export { ENV } from "@werft-ai/contracts/execution";
@@ -130,6 +148,12 @@ function stampOf(
     config.stopTimeoutSeconds,
     limits,
     config.ephemeralStorageBytes,
+    // Only when set, so turning it on replaces running Pods while an
+    // install without it keeps the stamps its Pods already carry.
+    ...(config.runtimeClassName === null ? [] : [config.runtimeClassName]),
+    // Likewise: a Pod made without a user namespace is not what the
+    // setting promises, so turning it on replaces running Pods.
+    ...(config.userNamespace === true ? ["hostUsers=false"] : []),
   ]);
 }
 
@@ -235,10 +259,15 @@ export function podFor(
       annotations: {
         [ANNOTATIONS.bootstrapFingerprint]: bootstrapFingerprint,
         [ANNOTATIONS.isolation]: isolationStampFor(config, proxyAddress),
+        [ANNOTATIONS.isolationNetwork]: isolationNetworkOf(
+          config,
+          proxyAddress,
+        ),
         ...(intent.launchSpec === null
           ? {}
           : { [ANNOTATIONS.launchSpec]: intent.launchSpec }),
         [ANNOTATIONS.operationId]: intent.operationId,
+        ...KEEP_NODE_ANNOTATIONS,
       },
       labels: {
         ...baseLabels("worker", config.installationId),
@@ -250,6 +279,23 @@ export function podFor(
       namespace: config.namespace,
     },
     spec: {
+      // Workers gather on nodes that already run one, so the nodes they
+      // leave can empty out instead of each keeping a last idle worker.
+      affinity: {
+        podAffinity: {
+          preferredDuringSchedulingIgnoredDuringExecution: [
+            {
+              podAffinityTerm: {
+                labelSelector: {
+                  matchLabels: baseLabels("worker", config.installationId),
+                },
+                topologyKey: "kubernetes.io/hostname",
+              },
+              weight: 100,
+            },
+          ],
+        },
+      },
       automountServiceAccountToken: false,
       containers: [
         {
@@ -289,6 +335,7 @@ export function podFor(
       // namespace; it is told the two it needs.
       enableServiceLinks: false,
       hostAliases: [{ hostnames: [proxyHostOf(config)], ip: proxyAddress }],
+      ...(config.userNamespace === true ? { hostUsers: false } : {}),
       ...(config.imagePullSecrets.length === 0
         ? {}
         : {
@@ -300,6 +347,9 @@ export function podFor(
         ? {}
         : { nodeSelector: config.nodeSelector }),
       restartPolicy: "Never",
+      ...(config.runtimeClassName === null
+        ? {}
+        : { runtimeClassName: config.runtimeClassName }),
       securityContext: {
         fsGroup: gid,
         runAsGroup: gid,
@@ -409,7 +459,10 @@ type EnvVar =
 /** What a worker Pod is told; the same contract as the Docker backend's env. */
 export function workerEnvironmentFor(
   config: KubernetesBackendConfig,
-  intent: Pick<LaunchIntent, "executionId" | "generation" | "sessionId"> & {
+  intent: Pick<
+    LaunchIntent,
+    "executionId" | "generation" | "sessionId" | "idleTimeoutSeconds"
+  > & {
     resources?: Pick<LaunchIntent["resources"], "workerLimits">;
   },
   secretName: string,

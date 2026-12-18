@@ -436,7 +436,7 @@ describe("authorize", () => {
     expect(
       await decide(
         request(web, {
-          action: "routine.manage",
+          action: "memory.read",
           resource: {
             kind: "workspace",
             id: WORKSPACE_A,
@@ -932,15 +932,17 @@ describe("callerFor records who acts", () => {
     expect(deciderKeyOf(callerFor(member, { kind: "web" }, "r"))).toBeNull();
   });
 
-  test("AUTH_MODE=none's owner-named principal is no key row, even when the owner is a UUID", () => {
-    const none: Principal = {
+  test("a principal without its stored key row names no key, even when its id is a UUID", () => {
+    const unstored: Principal = {
       kind: "api_key",
       id: KEY,
       owner_id: KEY,
       workspace_id: null,
       scopes: [...SESSION_SCOPE_VALUES],
     };
-    expect(callerFor(none, { kind: "api" }, "r").actor?.apiKeyId).toBeNull();
+    expect(
+      callerFor(unstored, { kind: "api" }, "r").actor?.apiKeyId,
+    ).toBeNull();
   });
 });
 
@@ -959,6 +961,7 @@ describe("decision log", () => {
     const sessions = {
       visibleTo: async () => true,
       originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
+      cleanedUp: async () => null,
     };
     return {
       entries,
@@ -1275,6 +1278,7 @@ describe("authorize, for any caller, action and store failure", () => {
     "agent.manage": { roles: ["admin"], agentAdmin: true },
     "binding.manage": { roles: ["admin"], agentAdmin: true },
     "binding.approve": { roles: [], agentAdmin: true },
+    "routine.manage": { roles: ["admin"], agentAdmin: true },
   };
   const ON_WORKSPACE = [
     "workspace.manage",
@@ -1400,6 +1404,7 @@ describe("authorize, for any caller, action and store failure", () => {
     "usageOf",
     "visibleTo",
     "originOf",
+    "cleanedUp",
     "requestPlace",
     "record",
   ] as const;
@@ -1450,6 +1455,7 @@ describe("authorize, for any caller, action and store failure", () => {
             creatorUserId: SOMEONE_ELSE,
             creatorApiKeyId: null,
           }),
+        cleanedUp: () => read("cleanedUp", null),
         requestPlace: () => read("requestPlace", at),
       },
       decisions: { record: () => read("record", undefined) },

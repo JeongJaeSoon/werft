@@ -27,10 +27,8 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
-import {
-  createPostgresSessionUnitOfWork,
-  lockedNotRunnable,
-} from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { lockedNotRunnable } from "./sessions/runnable-gates.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { allowFor } from "./testing/member-manage-allow.ts";
@@ -43,7 +41,7 @@ import {
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
-const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const ACCEPTED = { outcome: "accepted" } as const;
 const INACTIVE = { outcome: "not_runnable", reason: "agent_inactive" } as const;
 

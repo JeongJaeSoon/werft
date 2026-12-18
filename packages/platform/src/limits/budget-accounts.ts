@@ -22,9 +22,15 @@ export type BudgetRoot =
   | { kind: "slack_bot" }
   | { kind: "none" };
 
+/**
+ * Whose account a reservation is held on. This image chooses `user` and
+ * `team`; `agent` is read back from a reservation a newer image made, so a
+ * replay of it is the same reservation and settles where it was held.
+ */
 export type BudgetOwner =
   | { kind: "user"; userId: string }
-  | { kind: "team"; teamId: string };
+  | { kind: "team"; teamId: string }
+  | { kind: "agent"; agentId: string };
 
 /**
  * Where a call is charged, and the root kind kept beside it: a personal
@@ -121,6 +127,7 @@ function rootOfColumns(turn: StoredTurnRequester): BudgetRoot | null {
     case "slack_bot":
       return { kind: "slack_bot" };
     case "agent":
+    case "routine":
       return { kind: "none" };
     default:
       return null;
@@ -151,6 +158,24 @@ export type BudgetHeld = { spent: BudgetAmount; reserved: BudgetAmount };
  * serves.
  */
 export const ROOT_NONE_LIMIT_PERCENT = 80;
+
+/**
+ * Whether a team's budget, as read, takes the agent's own work: not without
+ * a limit, and not once a part of it has stopped that work. The judgment is
+ * the one a reserve of nothing gets, read from the same account.
+ */
+export function budgetTakesAgentWork(
+  read: {
+    usage: Record<"costUsd" | "tokens", { agentStopped: boolean | null }>;
+  } | null,
+): boolean {
+  if (read === null) return false;
+  const stopped = [
+    read.usage.costUsd.agentStopped,
+    read.usage.tokens.agentStopped,
+  ];
+  return stopped.some((part) => part !== null) && !stopped.includes(true);
+}
 
 /**
  * Whether one more reserve fits. Without a limit (no account, or one with
@@ -193,6 +218,24 @@ export function admitsBudgetReserve(input: {
   if (limit.tokens !== null && reached(tokens, BigInt(limit.tokens)))
     return false;
   return true;
+}
+
+/**
+ * Why admitsBudgetReserve refused a reserve: what the account spent and holds
+ * already reaches its line (`spent`), or only this call's reserve on top of
+ * it does (`reserve`). The same sums; it judges nothing admitsBudgetReserve
+ * does not.
+ */
+export type BudgetRefusalReason = "spent" | "reserve";
+
+export function budgetRefusalReason(input: {
+  rootKind: BudgetRootKind;
+  limit: BudgetLimit | null;
+  held: BudgetHeld | null;
+}): BudgetRefusalReason {
+  return admitsBudgetReserve({ ...input, reserve: { costUsd: 0, tokens: 0 } })
+    ? "reserve"
+    : "spent";
 }
 
 /** A cost at the ledger's scale (six decimals), as an integer. */

@@ -30,7 +30,8 @@ import { DockerClient } from "./docker-client.ts";
 import { OFF_QUOTA, testDockerHost } from "./testing.ts";
 
 /**
- * The egress contract end to end, against a real daemon and no internet:
+ * The egress contract end to end, against a real daemon and no internet
+ * but the DNS lookups of the outside-name test:
  * an internal worker network, an egress proxy that is its only member with
  * a route off it, and two HTTP servers on the outer network — one
  * allowlisted, one not. Opt in with `DOCKER_BACKEND_TEST=1`.
@@ -85,6 +86,13 @@ integration("worker egress is confined to the proxy allowlist", () => {
   let probeDir: string;
   /** Where the test opens sessions and claims generations, from the host. */
   let authorizerControl: string;
+  /**
+   * The forward proxy with the token of an attempt whose workspace allows
+   * the TLS upstream and the gateway fixture, and the same token as a
+   * request header for a tunnel spoken by hand.
+   */
+  let allowedProxy: string;
+  let allowedProxyHeader: string;
 
   // Built once the bucket exists, since its name is part of the config.
   let backend: LocalDockerBackend;
@@ -105,7 +113,6 @@ integration("worker egress is confined to the proxy allowlist", () => {
     workspaceDir: "/workspace",
     volumeLabelNamespace: "werft",
     volumeNamePrefix: "werft-ws-",
-    workspaceGcMinAgeMs: 0,
     // Neither Docker Desktop nor a stock Linux runner puts its storage on a
     // quota-capable filesystem; the quota itself is covered by
     // workspace.integration.test.ts, which probes for one first.
@@ -127,6 +134,27 @@ integration("worker egress is confined to the proxy allowlist", () => {
     await startAuthorizer();
     await startGateway();
     await startProxy();
+    const session = (await (
+      await fetch(`${authorizerControl}/session`, {
+        method: "POST",
+        signal: AbortSignal.timeout(30_000),
+      })
+    ).json()) as { reportToken: string };
+    for (const [host, port] of [
+      [tlsName, 8443],
+      [gatewayName, 3000],
+    ] as const) {
+      const allowed = await fetch(
+        `${authorizerControl}/allow?host=${host}&port=${port}&report=${encodeURIComponent(session.reportToken)}`,
+        { method: "POST", signal: AbortSignal.timeout(30_000) },
+      );
+      expect(allowed.status).toBe(204);
+    }
+    allowedProxy = proxyUrl.replace(
+      "http://",
+      `http://werft:${encodeURIComponent(session.reportToken)}@`,
+    );
+    allowedProxyHeader = `proxy-authorization: Basic ${btoa(`werft:${session.reportToken}`)}`;
   }, 300_000);
 
   afterAll(async () => {
@@ -223,7 +251,7 @@ integration("worker egress is confined to the proxy allowlist", () => {
     const name = `ap-it-object-probe-${crypto.randomUUID().slice(0, 8)}`;
     const script = join(probeDir, `${name}.ts`);
     await writeFile(script, source);
-    await raw("POST", `/containers/create?name=${name}`, {
+    await createContainer(name, {
       Cmd: ["bun", "run", "/probe/probe.ts"],
       Env: environment,
       HostConfig: {
@@ -491,7 +519,7 @@ integration("worker egress is confined to the proxy allowlist", () => {
     output: string;
   }> {
     const name = `ap-it-curl-probe-${crypto.randomUUID().slice(0, 8)}`;
-    await raw("POST", `/containers/create?name=${name}`, {
+    await createContainer(name, {
       Cmd: [
         "curl",
         "-sS",
@@ -534,13 +562,13 @@ integration("worker egress is confined to the proxy allowlist", () => {
     await writeFile(
       script,
       `const response = await fetch(${JSON.stringify(url)}, {
-  proxy: ${JSON.stringify(proxyUrl)},
+  proxy: ${JSON.stringify(allowedProxy)},
   tls: { rejectUnauthorized: false },
 });
 console.log("TLS " + response.status + " " + (await response.text()));
 `,
     );
-    await raw("POST", `/containers/create?name=${name}`, {
+    await createContainer(name, {
       Cmd: ["bun", "run", "/probe/probe.ts"],
       HostConfig: {
         Binds: [`${script}:/probe/probe.ts:ro`],
@@ -568,15 +596,18 @@ console.log("TLS " + response.status + " " + (await response.text()));
     const response = await raw("POST", `/containers/create?name=${proxyName}`, {
       Cmd: ["bun", "run", "/app/src/main.ts"],
       Env: [
-        `EGRESS_PRIVATE_ALLOWLIST=${allowedName}:8080,${tlsName}:8443,${gatewayName}:3000`,
+        // The gateway workers are handed (configFor) is the one destination
+        // the proxy opens of its own; the TLS upstream and the gateway
+        // fixture are allowed addresses of an attempt's workspace, opened to
+        // its token (`allowedProxy`).
+        `WORKER_GATEWAY_URL=http://${allowedName}:8080`,
         "EGRESS_PROXY_PORT=3128",
-        // The object store is an upstream of the credential routes only:
-        // LocalStack takes any signature, so the forward proxy must not
-        // reach it.
+        // The object store is an upstream of the credential routes only,
+        // opened by its grant's private mark: LocalStack takes any
+        // signature, so the forward proxy must not reach it.
         `EGRESS_AUTHORIZER_URL=http://${authorizerName}:3100`,
         `EGRESS_AUTHORIZER_TOKEN=${fixture.authorizerToken}`,
         "EGRESS_CREDENTIAL_PORT=3129",
-        `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST=${localstackName}:4566`,
       ],
       HostConfig: {
         Binds: [`${PROXY_SOURCE}:/app:ro`],
@@ -619,18 +650,20 @@ console.log("TLS " + response.status + " " + (await response.text()));
   }
 
   /**
-   * Runs one busybox probe on the worker network and reports what it saw.
-   * `Tty` keeps the log stream unmultiplexed so the output reads plainly.
+   * Runs one busybox probe on the worker network, or the one named, and
+   * reports what it saw. `Tty` keeps the log stream unmultiplexed so the
+   * output reads plainly.
    */
   async function probe(
     command: string,
     environment: string[] = [],
+    network = workerNetwork,
   ): Promise<{ exitCode: number; output: string }> {
     const name = `ap-it-probe-${crypto.randomUUID().slice(0, 8)}`;
-    await raw("POST", `/containers/create?name=${name}`, {
+    await createContainer(name, {
       Cmd: ["sh", "-c", command],
       Env: environment,
-      HostConfig: { NetworkMode: workerNetwork },
+      HostConfig: { NetworkMode: network },
       Image: IMAGE,
       Tty: true,
     });
@@ -643,6 +676,23 @@ console.log("TLS " + response.status + " " + (await response.text()));
     } finally {
       await client.stopAndRemoveContainer(name, 1).catch(() => undefined);
     }
+  }
+
+  /**
+   * A create the daemon refused fails here, in the daemon's words, rather
+   * than at the start as a container it cannot find.
+   */
+  async function createContainer(name: string, config: unknown): Promise<void> {
+    const response = await raw(
+      "POST",
+      `/containers/create?name=${name}`,
+      config,
+    );
+    if (response.status === 201) return;
+    const said = (await response.text()).split("\n")[0]?.slice(0, 300);
+    throw new Error(
+      `creating ${name} was answered ${response.status}: ${said}`,
+    );
   }
 
   async function raw(
@@ -792,7 +842,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
   test("a real TLS client handshakes through the tunnel when its server name is the authority", async () => {
     // The fixture CA proves the tunnel carried a genuine handshake with the
     // upstream and not merely bytes.
-    const result = await curlProbe(`https://${tlsName}:8443/`);
+    const result = await curlProbe(`https://${tlsName}:8443/`, allowedProxy);
     expect(result.output).toContain("tls-upstream");
     expect(result.exitCode).toBe(0);
     expect(await logsOf(tlsName)).toContain(`served ${tlsName}:8443`);
@@ -825,7 +875,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
     );
     const before = await logsOf(proxyName);
     const result = await probe(
-      `{ printf 'CONNECT ${tlsName}:8443 HTTP/1.1\\r\\nhost: ${tlsName}:8443\\r\\n\\r\\n'; sleep 1; printf '${hello}'; sleep 3; } | nc ${proxyName} 3128`,
+      `{ printf 'CONNECT ${tlsName}:8443 HTTP/1.1\\r\\nhost: ${tlsName}:8443\\r\\n${allowedProxyHeader}\\r\\n\\r\\n'; sleep 1; printf '${hello}'; sleep 3; } | nc ${proxyName} 3128`,
     );
     expect(result.output).toContain("200 Connection Established");
     const after = (await logsOf(proxyName)).slice(before.length);
@@ -839,7 +889,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
     const hello = asPrintfEscapes(clientHello({ serverNames: [deniedName] }));
     const before = await logsOf(proxyName);
     const result = await probe(
-      `{ printf 'CONNECT ${tlsName}:8443 HTTP/1.1\\r\\nhost: ${tlsName}:8443\\r\\n\\r\\n'; sleep 1; printf '${hello}'; sleep 3; } | nc ${proxyName} 3128`,
+      `{ printf 'CONNECT ${tlsName}:8443 HTTP/1.1\\r\\nhost: ${tlsName}:8443\\r\\n${allowedProxyHeader}\\r\\n\\r\\n'; sleep 1; printf '${hello}'; sleep 3; } | nc ${proxyName} 3128`,
     );
     expect(result.output).toContain("200 Connection Established");
     const after = (await logsOf(proxyName)).slice(before.length);
@@ -993,7 +1043,13 @@ console.log("TLS " + response.status + " " + (await response.text()));
     const session = await openObjectSession();
     const result = await objectProbe(
       [
-        ...workerEnv(session.sessionId),
+        // The gateway fixture is an allowed address, not the proxy's own
+        // gateway: the forward proxy opens it to the attempt's token.
+        ...workerEnv(session.sessionId).map((entry) =>
+          /^(HTTP_PROXY|http_proxy)=/.test(entry)
+            ? `${entry.slice(0, entry.indexOf("="))}=${allowedProxy}`
+            : entry,
+        ),
         `PROBE_OBJECT_TOKEN=${session.token}`,
         `GATEWAY_PROBE_URL=http://${gatewayName}:3000`,
       ],
@@ -1192,7 +1248,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
       // The positive control for every refusal below: the address is right
       // and the server answers it.
       const name = `ap-it-sibling-${suffix}`;
-      await raw("POST", `/containers/create?name=${name}`, {
+      await createContainer(name, {
         Cmd: ["sh", "-c", `wget -T 5 -q -O - http://${bAddress}:8080/`],
         HostConfig: {
           NetworkMode: networkNameFor(lateral.b, installationId),
@@ -1243,6 +1299,79 @@ console.log("TLS " + response.status + " " + (await response.text()));
       expect(allowed.output).toContain("allowed-upstream");
       expect(allowed.exitCode).toBe(0);
     }, 60_000);
+
+    test("worker A resolves no outside name, through Docker's DNS or a server of its own", async () => {
+      // A lookup is a way out by itself: a name like <data>.attacker.example
+      // carries the data to whoever answers for it, proxy or no proxy. The
+      // one real outside dependency in this suite, since the leak is the
+      // daemon forwarding to the resolvers the host was given.
+      // A records only: worker networks carry no IPv6, and busybox otherwise
+      // also asks AAAA and fails the whole lookup when that half is refused.
+      // Every name ends in a dot, so the runner's search domain is never
+      // appended to it.
+      const lookups = [
+        "nslookup -type=a -timeout=3 example.com.",
+        "nslookup -type=a -timeout=3 example.com. 1.1.1.1",
+      ];
+      const answered = /Name:\s+example\.com/;
+      // The control for the "server of its own" lookup asks a name server
+      // that lives on the outer network instead of 1.1.1.1: a public
+      // resolver sometimes answers an empty NOERROR, which says nothing about
+      // the network. Worker A is still sent to 1.1.1.1 below.
+      const nameServer = `ap-it-dns-${suffix}`;
+      created.push(nameServer);
+      await createContainer(nameServer, {
+        Cmd: [
+          "sh",
+          "-c",
+          "echo 'example.com 192.0.2.1' > /tmp/dns.conf && exec dnsd -c /tmp/dns.conf",
+        ],
+        HostConfig: { NetworkMode: outerNetwork },
+        Image: IMAGE,
+        Tty: true,
+      });
+      await client.startContainer(nameServer);
+      const nameServerAddress =
+        (await client.inspectContainer(nameServer))?.NetworkSettings
+          ?.Networks?.[outerNetwork]?.IPAddress ?? "";
+      expect(nameServerAddress).not.toBe("");
+      // Controls: Docker's DNS is up on A's network, and from a network that
+      // is not internal the same lookups are answered, so the refusals below
+      // are the network's doing and not a dead resolver.
+      const proxyLookup = await execIn(
+        lateral.a,
+        `nslookup -type=a -timeout=3 ${proxyName}.`,
+      );
+      expect(proxyLookup.output).toMatch(
+        new RegExp(
+          `Name:\\s+${proxyName}\\.?\\s+Address:?\\s+\\d+\\.\\d+\\.\\d+\\.\\d+`,
+        ),
+      );
+      expect(proxyLookup.exitCode).toBe(0);
+      for (const lookup of lookups) {
+        const outer = await probe(
+          lookup.replace("1.1.1.1", nameServerAddress),
+          [],
+          outerNetwork,
+        );
+        expect(outer.output).toMatch(answered);
+        expect(outer.exitCode).toBe(0);
+
+        const fromWorker = await execIn(lateral.a, lookup);
+        expect(fromWorker.output).not.toMatch(answered);
+        expect(fromWorker.exitCode).not.toBe(0);
+      }
+      // The same refusal with no outside dependency: this server answers
+      // example.com from the outer network every time, so a worker that
+      // cannot resolve through it is cut off by the network alone, even on a
+      // day the public resolver above happens to answer nothing.
+      const toOwnServer = await execIn(
+        lateral.a,
+        `nslookup -type=a -timeout=3 example.com. ${nameServerAddress}`,
+      );
+      expect(toOwnServer.output).not.toMatch(answered);
+      expect(toOwnServer.exitCode).not.toBe(0);
+    }, 120_000);
 
     test("another installation's worker reaches neither our workers nor our proxy", async () => {
       const toWorker = await execIn(
@@ -1350,7 +1479,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
         command: string,
       ): Promise<{ exitCode: number; output: string }> {
         const name = `ap-it-hostns-${crypto.randomUUID().slice(0, 8)}`;
-        await raw("POST", `/containers/create?name=${name}`, {
+        await createContainer(name, {
           Cmd: ["sh", "-c", command],
           HostConfig: { NetworkMode: "host" },
           Image: IMAGE,
@@ -1648,6 +1777,7 @@ const { startObjectRouteFixture } = await import("/app/tests/object-route-fixtur
 const fixture = await startObjectRouteFixture({
   hostname: "0.0.0.0",
   objectStore: JSON.parse(process.env.OBJECT_STORE),
+  objectStoreNetwork: "private",
   port: 3100,
 });
 const sessions = new Map();

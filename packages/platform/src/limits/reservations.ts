@@ -2,6 +2,8 @@ import type { SessionRefusedLimit } from "@werft-ai/contracts";
 import { microsOf } from "./budget-accounts.ts";
 import { budgetExceeded, type SessionBudget } from "./installation-limits.ts";
 import {
+  chargedOn,
+  type ModelRateBook,
   type PriceSource,
   type ProviderUsage,
   priceProviderUsage,
@@ -20,19 +22,27 @@ import type { HeldSpend } from "./ports/provider-exchange-ledger.ts";
  * prompt the model's rates cover (an older Claude card's 200,000 tokens, an
  * OpenAI card's own limit) is priced at that longest prompt: the request is
  * not refused for its size, and its settlement, which reports the tokens
- * used, is marked if they were past the card too.
+ * used, is marked if they were past the card too. `rates` are the
+ * operator's on the call's connection.
  */
-export function priceReservation(reserve: ProviderUsage): {
+export function priceReservation(
+  reserve: ProviderUsage,
+  rates?: ModelRateBook,
+): {
   costUsd: number;
   pricedBy: PriceSource;
+  ratesSetAt?: string;
 } {
   const at = (prompt: number) =>
-    priceProviderUsage({
-      ...reserve,
-      inputTokens: 0,
-      cacheCreationInputTokens: prompt,
-      cacheCreation1hInputTokens: prompt,
-    });
+    priceProviderUsage(
+      {
+        ...reserve,
+        inputTokens: 0,
+        cacheCreationInputTokens: prompt,
+        cacheCreation1hInputTokens: prompt,
+      },
+      rates,
+    );
   const prompt = reserve.inputTokens + reserve.cacheCreationInputTokens;
   const priced = at(prompt);
   if (priced.pricedBy !== "unknown" || at(0).pricedBy === "unknown") {
@@ -49,8 +59,11 @@ export function priceReservation(reserve: ProviderUsage): {
   return at(covered);
 }
 
-export function reservationCostUsd(reserve: ProviderUsage): number {
-  return priceReservation(reserve).costUsd;
+export function reservationCostUsd(
+  reserve: ProviderUsage,
+  rates?: ModelRateBook,
+): number {
+  return priceReservation(reserve, rates).costUsd;
 }
 
 /** The same sum the provider_usage trigger adds to `provider_tokens`. */
@@ -71,12 +84,13 @@ export function reservationTokens(reserve: ProviderUsage): number {
  * scale, as the account's is (admitsBudgetReserve): a sum that reaches the
  * limit there is refused even where float addition leaves it just under.
  *
- * A metered session never calls a model nothing prices: such a call would
- * have no amount for the cost limit to count. It is refused when a held
- * reserve, the new one's included, names such a model, and from the first
- * settled call marked as of unknown price (an answer that named one) on,
- * whatever the next call names. An unmetered session's calls are not of
- * unknown price: its connection declared them free.
+ * A session never calls a model nothing prices on a public endpoint: such a
+ * call would have no amount for the cost limit to count. It is refused when
+ * a held reserve, the new one's included, names such a model, and from the
+ * first settled call marked as of unknown price (an answer that named one)
+ * on, whatever the next call names. On a connection that declared its calls
+ * free, or inside the operator's network, no call is of unknown price: one
+ * nothing prices costs nothing there (chargedOn).
  *
  * A refusal names why: `unknown_price_tokens` (the name older rows keep)
  * for a model of unknown price, whatever the spend is, as raising a limit
@@ -88,16 +102,20 @@ export function admitsReservations(
   return (held) => {
     let costUsd = held.costUsd;
     let providerTokens = held.providerTokens;
-    let unknownPrice = held.unknownPriceCalls > 0;
+    let unknownPrice =
+      held.unknownPriceCalls > 0 &&
+      !held.unmetered &&
+      held.network === "public";
     for (const reserve of held.reserves) {
-      if (!held.unmetered) {
-        const priced = priceReservation(reserve);
-        costUsd += priced.costUsd;
-        if (priced.pricedBy === "unknown") unknownPrice = true;
-      }
+      const priced = chargedOn(priceReservation(reserve, held.rates), {
+        unmetered: reserve.unmetered ?? held.unmetered,
+        network: held.network,
+      });
+      costUsd += priced.costUsd;
+      if (priced.pricedBy === "unknown") unknownPrice = true;
       providerTokens += reservationTokens(reserve);
     }
-    if (unknownPrice && !held.unmetered) return "unknown_price_tokens";
+    if (unknownPrice) return "unknown_price_tokens";
     // The sum is rounded once, not each reserve as the account's ledger
     // stores them: reserves under half a micro-USD each would round to
     // nothing and pass a limit they reach together.

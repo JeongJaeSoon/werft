@@ -11,6 +11,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerDirectMessageWriteRoutes } from "./direct-message-writes.ts";
 
 const createApiApp = recordRouteErrors(
@@ -20,7 +21,7 @@ const createApiApp = recordRouteErrors(
 const WORKSPACE = randomUUID();
 const AGENT = randomUUID();
 const MESSAGE = randomUUID();
-const owner = { "X-Owner-Id": WORKSPACE };
+const owner = { Authorization: bearerFor(WORKSPACE) };
 const postPath = `/v1/agents/${AGENT}/dm/messages`;
 const mirrorPath = `${postPath}/${MESSAGE}/mirror`;
 
@@ -39,7 +40,6 @@ function app(service: Partial<Service>) {
     throw new Error("not expected");
   };
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerDirectMessageWriteRoutes(router, {
         post: service.post ?? refuse,

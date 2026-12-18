@@ -78,6 +78,7 @@ function key(overrides: Partial<ApiKeyView> = {}): ApiKeyView {
     expires_at: null,
     revoked_at: null,
     last_used_at: null,
+    lifetime_applied_at: null,
     ...overrides,
   };
 }
@@ -546,9 +547,8 @@ describe("API key", () => {
     // A crumb above the title, not a button in the head's actions.
     const trail = screen.getByRole("navigation", { name: "위치" });
     const back = within(trail).getByRole("link", { name: "에이전트 키" });
-    expect(trail.querySelector("[aria-current=page]")?.textContent).toBe(
-      "새 에이전트 키",
-    );
+    // The title names the page; the crumb only leads up from it.
+    expect(trail.textContent).toBe("에이전트 키");
     const user = await setupUser();
     await user.click(back);
     expect(
@@ -993,7 +993,7 @@ describe("API key", () => {
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "키 만들기" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "내가 가진 것보다 많은 권한을 키에 줄 수 없습니다.",
+      "발급하는 사람이 지금 가진 권한보다 넓은 key는 만들 수 없고, 에이전트 key는 승인 권한을 갖지 못합니다 — scope를 줄여 다시 발급하세요.",
     );
   });
 

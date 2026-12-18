@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  apiInstallationProfile,
+  COMPOSE_DEFAULT_SECRETS,
+} from "./installation-profile.ts";
 
 // Each case spawns a bun process per role; a loaded runner needs more than
 // the default 5s for several of them.
@@ -72,6 +77,11 @@ describe("control host executable", () => {
         ["metrics", "--health"],
         ["scheduler", "--loop"],
         ["reconciler", "--once", "--health"],
+        // A dry run is one reconciler pass, nothing else.
+        ["reconciler", "--dry-run"],
+        ["reconciler", "--health", "--dry-run"],
+        ["scheduler", "--once", "--dry-run"],
+        ["reconciler", "--once", "--dry-run", "--dry-run"],
       ]) {
         const { exitCode, stderr } = await run(args);
         expect(exitCode, args.join(" ")).toBe(2);
@@ -117,6 +127,7 @@ describe("control host executable", () => {
       for (const args of [
         ["reconciler"],
         ["reconciler", "--once"],
+        ["reconciler", "--once", "--dry-run"],
         ["scheduler"],
         ["scheduler", "--once"],
         ["slack"],
@@ -128,16 +139,6 @@ describe("control host executable", () => {
           "DATABASE_URL or QUEUE_DATABASE_URL is required",
         );
       }
-      // The loop refuses a bad pass setting once at startup rather than
-      // failing every pass until the restart policy gives up. The unused
-      // address shows no connection is needed to find it.
-      const loop = await run(["reconciler"], {
-        DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-        RECONCILER_BATCH_SIZE: "0",
-      });
-      expect(loop.exitCode).not.toBe(0);
-      expect(loop.stderr).toContain("RECONCILER_BATCH_SIZE");
-      expect(loop.stdout).not.toContain("Reconciler loop started");
     },
     TIMEOUT_MS,
   );
@@ -147,17 +148,162 @@ describe("control host executable", () => {
     async () => {
       const once = await run(["slack", "--once"], {
         DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-        PLATFORM_SECRET_KEY: "ab".repeat(32),
-        SLACK_ROLE_LEASE_SEC: "0",
+        PLATFORM_SECRET_KEY: "abc",
       });
       expect(once.exitCode).not.toBe(0);
-      expect(once.stderr).toContain("SLACK_ROLE_LEASE_SEC");
+      expect(once.stderr).toContain("PLATFORM_SECRET_KEY");
     },
     TIMEOUT_MS,
   );
 
   test(
-    "the slack loop warns once at start when MOCK_SLACK_API_URL is set, without the value",
+    "a loop warns once at start of the removed timer settings it ignores, without their values",
+    async () => {
+      const seen = await runUntil(
+        ["reconciler"],
+        {
+          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+          HEARTBEAT_TTL_SEC: "4141",
+          RECONCILER_BATCH_SIZE: "4242",
+          RECONCILER_INTERVAL_SEC: "4343",
+        },
+        "Reconciler loop started",
+      );
+      expect(seen).toContain(
+        "Ignored removed settings: HEARTBEAT_TTL_SEC, RECONCILER_BATCH_SIZE, RECONCILER_INTERVAL_SEC",
+      );
+      expect(seen).toContain("Reconciler loop started");
+      expect(seen).not.toContain("4141");
+      expect(seen).not.toContain("4242");
+      expect(seen).not.toContain("4343");
+    },
+    TIMEOUT_MS,
+  );
+
+  test("the scheduler loop names a removed turn tool call count once, not once per pass", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "control-host-scheduler-"));
+    try {
+      // Nothing answers on the address: every pass fails, and the loop
+      // gives up after a few of them.
+      const seen = await runUntil(
+        ["scheduler"],
+        {
+          AWS_REGION: "ap-northeast-1",
+          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+          EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
+          EXECUTION_INSTALLATION_ID: "main-test",
+          S3_BUCKET: "claude-sessions",
+          SCHEDULER_STATUS_FILE: join(dir, "scheduler.json"),
+          WORKER_GATEWAY_URL: "http://127.0.0.1:1",
+          WORKER_IMAGE: "werft-worker:main-test",
+          WORKER_MAX_TURN_TOOL_CALLS: "4646",
+        },
+        "giving up after consecutive failed passes",
+        35_000,
+      );
+      expect(seen).toContain("giving up after consecutive failed passes");
+      expect(seen.split(" pass failed").length - 1).toBeGreaterThan(1);
+      expect(
+        seen.split("Ignored removed settings: WORKER_MAX_TURN_TOOL_CALLS")
+          .length - 1,
+      ).toBe(1);
+      expect(seen).not.toContain("4646");
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
+  }, 45_000);
+
+  test(
+    "the api warns of the removed timer settings before its own settings, without their values",
+    async () => {
+      const { stdout, stderr } = await run(["api"], {
+        HEARTBEAT_TTL_SEC: "4747",
+        TRACE_FENCED_GRACE_SEC: "4444",
+        WORKER_CLAIM_TIMEOUT_SEC: "4545",
+      });
+      const seen = stdout + stderr;
+      expect(seen).toContain(
+        "Ignored removed settings: HEARTBEAT_TTL_SEC, TRACE_FENCED_GRACE_SEC, WORKER_CLAIM_TIMEOUT_SEC",
+      );
+      expect(seen).not.toContain("4747");
+      expect(seen).not.toContain("4444");
+      expect(seen).not.toContain("4545");
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a role's lines name its werft- service and the image's version",
+    async () => {
+      const lineOf = (output: string, message: string) =>
+        output
+          .split("\n")
+          .filter((line) => line.startsWith("{"))
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+          .find((record) => String(record.message).startsWith(message));
+      const api = await run(["api"], {
+        WERFT_VERSION: "v7.7.7",
+        WORKER_CLAIM_TIMEOUT_SEC: "1",
+      });
+      const loop = await runUntil(
+        ["reconciler"],
+        { DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" },
+        "Reconciler loop started",
+      );
+
+      expect(
+        lineOf(
+          api.stdout,
+          "Ignored removed settings: WORKER_CLAIM_TIMEOUT_SEC",
+        ),
+      ).toMatchObject({ service: "werft-api", version: "v7.7.7" });
+      expect(lineOf(loop, "Reconciler loop started")).toMatchObject({
+        service: "werft-reconciler",
+        version: "0.0.0-unknown",
+      });
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "an operator's admin command names its lines werft-cli, at the image's version",
+    async () => {
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          "run",
+          "--preload",
+          `${import.meta.dir}/test-support/exit-line.ts`,
+          `${import.meta.dir}/main.ts`,
+          "admin",
+        ],
+        {
+          env: { PATH: process.env.PATH ?? "", WERFT_VERSION: "v7.7.7" },
+          stdout: "ignore",
+          stderr: "pipe",
+        },
+      );
+      const [stderr, exitCode] = await Promise.all([
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+
+      expect(exitCode).toBe(2);
+      const [first] = stderr
+        .split("\n")
+        .filter((line) => line.startsWith("{"))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(first).toMatchObject({
+        service: "werft-cli",
+        version: "v7.7.7",
+        message: "process exiting",
+      });
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "on a test installation the slack loop warns once at start when MOCK_SLACK_API_URL is set, without the value",
     async () => {
       const seen = await runUntil(
         ["slack"],
@@ -165,11 +311,61 @@ describe("control host executable", () => {
           DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
           PLATFORM_SECRET_KEY: "ab".repeat(32),
           MOCK_SLACK_API_URL: "https://slack-proxy.example/api",
+          INSTALLATION_PROFILE: "test",
         },
         "Mock Slack override in use: MOCK_SLACK_API_URL",
       );
       expect(seen).toContain("Mock Slack override in use: MOCK_SLACK_API_URL");
       expect(seen).not.toContain("slack-proxy.example");
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "on a production installation the slack loop refuses to start when MOCK_SLACK_API_URL is set, without the value",
+    async () => {
+      const loop = await run(["slack"], {
+        DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+        PLATFORM_SECRET_KEY: "ab".repeat(32),
+        MOCK_SLACK_API_URL: "https://slack-proxy.example/api",
+      });
+      expect(loop.exitCode).not.toBe(0);
+      expect(loop.stderr).toContain(
+        "MOCK_SLACK_API_URL is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration",
+      );
+      expect(`${loop.stdout}${loop.stderr}`).not.toContain(
+        "slack-proxy.example",
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "on a production installation the api refuses to start on a test-only override, before it waits for the database, without the value",
+    async () => {
+      const cases = [
+        ["MOCK_SLACK_API_URL", "https://slack-proxy.example/api"],
+        ["MOCK_SLACK_OIDC_ISSUER", "https://slack-issuer.example"],
+        ["MOCK_GITHUB_API_URL", "https://github-proxy.example/api"],
+      ] as const;
+      for (const [name, value] of cases) {
+        // Nothing answers on the database address: a start that reached the
+        // wait for it would sit there for its whole budget.
+        const api = await run(["api"], {
+          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+          PLATFORM_SECRET_KEY: "ab".repeat(32),
+          CHECKPOINT_OBJECT_STORE: "disabled",
+          [name]: value,
+        });
+        expect(api.exitCode, name).not.toBe(0);
+        expect(api.stderr, name).toContain(
+          `${name} is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`,
+        );
+        expect(`${api.stdout}${api.stderr}`, name).not.toContain(
+          "Waiting for the database",
+        );
+        expect(`${api.stdout}${api.stderr}`, name).not.toContain(".example");
+      }
     },
     TIMEOUT_MS,
   );
@@ -282,31 +478,183 @@ describe("control host executable", () => {
         const statusFile = join(dir, "status.json");
         const marker = `${statusFile}.quota-verified`;
         await writeFile(marker, "noted by an earlier loop");
-        // Nothing answers on either address, so the one pass fails before
-        // its own preflight and the loop gives up after it.
-        const loop = await run(["scheduler"], {
-          AWS_REGION: "ap-northeast-1",
-          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-          DOCKER_HOST: `unix://${join(dir, "no-daemon.sock")}`,
-          EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
-          EXECUTION_INSTALLATION_ID: "quota-marker",
-          EXECUTION_SLOT_LIMIT: "1",
-          QUEUED_INPUT_LIMIT_PER_SESSION: "20",
-          S3_BUCKET: "claude-sessions",
-          SCHEDULER_MAX_CONSECUTIVE_FAILURES: "1",
-          SCHEDULER_STATUS_FILE: statusFile,
-          SESSION_COST_LIMIT_USD: "25",
-          STORAGE_LIMIT_BYTES: "1073741824",
-          WORKER_GATEWAY_URL: "http://api:3000",
-          WORKER_IMAGE: "werft-worker:dev",
-        });
-        expect(loop.stderr + loop.stdout).toContain("Scheduler loop started");
-        expect(loop.exitCode).toBe(1);
+        await writeFile(`${marker}.off-warned`, "noted by an earlier loop");
+        // Nothing answers on either address, so no pass gets as far as its
+        // own preflight: only the loop's start can have removed the marker.
+        const seen = await runUntil(
+          ["scheduler"],
+          {
+            AWS_REGION: "ap-northeast-1",
+            DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+            DOCKER_HOST: `unix://${join(dir, "no-daemon.sock")}`,
+            EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
+            EXECUTION_INSTALLATION_ID: "quota-marker",
+            EXECUTION_SLOT_LIMIT: "1",
+            S3_BUCKET: "claude-sessions",
+            SCHEDULER_STATUS_FILE: statusFile,
+            SESSION_COST_LIMIT_USD: "25",
+            STORAGE_LIMIT_BYTES: "1073741824",
+            WORKER_GATEWAY_URL: "http://api:3000",
+            WORKER_IMAGE: "werft-worker:dev",
+          },
+          "Scheduler pass failed",
+        );
+        expect(seen).toContain("Scheduler loop started");
+        expect(seen).toContain("Scheduler pass failed");
         expect(await Bun.file(marker).exists()).toBe(false);
+        expect(await Bun.file(`${marker}.off-warned`).exists()).toBe(false);
       } finally {
         await rm(dir, { force: true, recursive: true });
       }
     },
     TIMEOUT_MS,
+  );
+});
+
+describe("the api on compose.core.yml's public defaults", () => {
+  const { egressAuthorizerToken, appDatabasePassword } =
+    COMPOSE_DEFAULT_SECRETS;
+  const ownToken = randomBytes(24).toString("hex");
+  const ownPassword = randomBytes(16).toString("hex");
+  // Nothing answers on the database address: a start past the check waits.
+  const api = (token: string, password: string) => ({
+    DATABASE_URL: `postgres://werft_app:${password}@127.0.0.1:1/none`,
+    PLATFORM_SECRET_KEY: "ab".repeat(32),
+    CHECKPOINT_OBJECT_STORE: "disabled",
+    EGRESS_AUTHORIZER_TOKEN: token,
+  });
+  const tokenProblem =
+    "EGRESS_AUTHORIZER_TOKEN is the compose file's public default: set a random value of your own (openssl rand -hex 24) for api and egress-proxy";
+  const passwordProblem =
+    "the database password (DATABASE_URL or PGPASSWORD) is the compose file's public default: set POSTGRES_APP_PASSWORD to a random value of your own (openssl rand -hex 16) and start migrate again, which sets it on the apps' role";
+
+  test("the values refused are every fallback compose.core.yml has for them", async () => {
+    const core = await Bun.file(
+      join(import.meta.dir, "../../../infra/compose.core.yml"),
+    ).text();
+    for (const [name, value] of [
+      ["EGRESS_AUTHORIZER_TOKEN", egressAuthorizerToken],
+      ["POSTGRES_APP_PASSWORD", appDatabasePassword],
+    ] as const) {
+      const fallbacks = [
+        ...core.matchAll(new RegExp(`\\$\\{${name}:-([^}]*)\\}`, "g")),
+      ].map((match) => match[1]);
+      expect(fallbacks.length, name).toBeGreaterThan(0);
+      for (const fallback of fallbacks) expect(fallback, name).toBe(value);
+    }
+  });
+
+  test(
+    "a .env variable reference that expands to empty leaves compose on the default app password, and the api refuses to start on that DATABASE_URL",
+    async () => {
+      const core = await Bun.file(
+        join(import.meta.dir, "../../../infra/compose.core.yml"),
+      ).text();
+      const template = core.match(
+        /^x-app-database-url: &app-database-url (\S+)$/m,
+      )?.[1];
+      expect(template).toBeDefined();
+      // Compose's `${NAME:-fallback}` takes the fallback for an empty value
+      // too, which is what `POSTGRES_APP_PASSWORD=${UNSET_NAME}` in .env gives.
+      const expanded = (template ?? "")
+        .replace(/\$\{POSTGRES_APP_PASSWORD:-([^}]*)\}/, "$1")
+        .replace(/\$\{POSTGRES_DB:-([^}]*)\}/, "$1")
+        .replace("@postgres:5432", "@127.0.0.1:1");
+      expect(expanded).toContain(`:${appDatabasePassword}@`);
+      const result = await run(["api"], {
+        ...api(ownToken, ownPassword),
+        DATABASE_URL: expanded,
+      });
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toContain(passwordProblem);
+      expect(`${result.stdout}${result.stderr}`).not.toContain(
+        "Waiting for the database",
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a production api refuses to start on either, before it waits for the database, saying what to change and never the value",
+    async () => {
+      const cases = [
+        [api(egressAuthorizerToken, ownPassword), [tokenProblem]],
+        [api(ownToken, appDatabasePassword), [passwordProblem]],
+        [
+          api(egressAuthorizerToken, appDatabasePassword),
+          [tokenProblem, passwordProblem],
+        ],
+      ] as const;
+      for (const [env, problems] of cases) {
+        const result = await run(["api"], env);
+        const output = `${result.stdout}${result.stderr}`;
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain(
+          "Refusing to start on a known default secret (a test stack sets INSTALLATION_PROFILE=test instead)",
+        );
+        for (const problem of problems)
+          expect(result.stderr).toContain(problem);
+        expect(output).not.toContain("Waiting for the database");
+        expect(output).not.toContain(egressAuthorizerToken);
+        expect(output).not.toContain(appDatabasePassword);
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a test installation on the defaults, and a production one on values of its own, go on to the database",
+    async () => {
+      for (const env of [
+        {
+          ...api(egressAuthorizerToken, appDatabasePassword),
+          INSTALLATION_PROFILE: "test",
+        },
+        api(ownToken, ownPassword),
+      ]) {
+        const seen = await runUntil(["api"], env, "Waiting for the database");
+        expect(seen).toContain("Waiting for the database");
+        expect(seen).not.toContain("known default secret");
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  const query = encodeURIComponent(appDatabasePassword);
+  const everyByteEncoded = Array.from(
+    new TextEncoder().encode(appDatabasePassword),
+    (byte) => `%${byte.toString(16).padStart(2, "0")}`,
+  ).join("");
+  test.each([
+    [
+      "a password query parameter",
+      {
+        DATABASE_URL: `postgres://werft_app@127.0.0.1:1/none?password=${query}`,
+      },
+    ],
+    [
+      "a URL with no host, the host in a query parameter",
+      { DATABASE_URL: `postgres://werft_app:${query}@/none?host=127.0.0.1` },
+    ],
+    [
+      "PGPASSWORD under a URL with no password",
+      {
+        DATABASE_URL: "postgres://werft_app@127.0.0.1:1/none",
+        PGPASSWORD: appDatabasePassword,
+      },
+    ],
+    [
+      "a percent-encoded password",
+      {
+        DATABASE_URL: `postgres://werft_app:${everyByteEncoded}@127.0.0.1:1/none`,
+      },
+    ],
+  ])(
+    "a production api refuses the default password given as %s, read as pg reads it",
+    (_, database) => {
+      expect(() =>
+        apiInstallationProfile({ ...api(ownToken, ownPassword), ...database }),
+      ).toThrow(passwordProblem);
+    },
   );
 });

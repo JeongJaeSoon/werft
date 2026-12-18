@@ -1635,7 +1635,6 @@ export function createPostgresSkillRepositoryStore(
             result: input.sourceCheck.result,
             versionId: null,
             issues: input.sourceCheck.issues,
-            autoApproval: null,
           });
         }
         return true;

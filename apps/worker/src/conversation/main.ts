@@ -4,9 +4,15 @@ import {
   CONVERSATION_TURN_LEASE_MS,
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
+import { removedTimerSettingsWarning } from "@werft-ai/contracts/settings";
+import { imageVersion } from "@werft-ai/observability";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { imageRuntime } from "../composition.ts";
-import { createConsoleLogger, type WorkerLogger } from "../console-logger.ts";
+import {
+  CONVERSATION_RUNTIME_SERVICE,
+  createConsoleLogger,
+  type WorkerLogger,
+} from "../console-logger.ts";
 import { messageOf } from "../message-of.ts";
 import { denySameUserInspection } from "../process-hardening.ts";
 import {
@@ -49,7 +55,13 @@ export async function main(
   environment: NodeJS.ProcessEnv & ConversationRuntimeEnvironment = process.env,
 ): Promise<void> {
   const config = conversationRuntimeConfigFromEnv(environment);
-  const logger = createConsoleLogger({ level: environment.LOG_LEVEL });
+  const logger = createConsoleLogger({
+    level: environment.LOG_LEVEL,
+    service: CONVERSATION_RUNTIME_SERVICE,
+    version: imageVersion(environment),
+  });
+  const ignored = removedTimerSettingsWarning(environment);
+  if (ignored !== undefined) logger.warn(ignored);
   const room = memoryRoom(await cgroupMemoryBytes());
   logger[room.reason === undefined ? "info" : "warn"](
     "conversation_runtime.turns_at_once",
@@ -155,7 +167,11 @@ if (import.meta.main) {
   process.exit(
     await exitCodeOf(
       () => main(),
-      createConsoleLogger({ level: process.env.LOG_LEVEL }),
+      createConsoleLogger({
+        level: process.env.LOG_LEVEL,
+        service: CONVERSATION_RUNTIME_SERVICE,
+        version: imageVersion(process.env),
+      }),
     ),
   );
 }

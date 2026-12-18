@@ -1,20 +1,24 @@
 import {
   auditRetentionRequestSchema,
   auditRetentionResponseSchema,
+  personalMcpReviewRequestSchema,
+  personalMcpReviewResponseSchema,
   slackGuestRequestSchema,
   slackGuestResponseSchema,
   webFetchPreflightRequestSchema,
   webFetchPreflightResponseSchema,
   workspaceParamsSchema,
 } from "@werft-ai/contracts";
-import type {
-  AuditRetentionStore,
-  AuthorizationPolicy,
-  SlackGuestSettingStore,
-  WebFetchPreflightSettingStore,
+import {
+  type AuditRetentionStore,
+  type AuthorizationPolicy,
+  NOT_FOUND,
+  type PersonalMcpReviewSettingStore,
+  SessionServiceError,
+  type SlackGuestSettingStore,
+  type WebFetchPreflightSettingStore,
 } from "@werft-ai/platform";
 import {
-  ApiHttpError,
   type ApiRouter,
   apiRoute,
   jsonWithSchema,
@@ -27,6 +31,7 @@ export interface WorkspaceRouteDeps {
   retention: AuditRetentionStore;
   slackGuests: SlackGuestSettingStore;
   webFetchPreflight: WebFetchPreflightSettingStore;
+  personalMcpReview: PersonalMcpReviewSettingStore;
 }
 
 export function registerWorkspaceRoutes(
@@ -52,13 +57,12 @@ export function registerWorkspaceRoutes(
       request_id: caller.requestId,
     });
     if (decision.reason_code === "not_found") {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     // The policy holds this to the roles that manage it; the principal
     // check keeps the store's adminUserId a person's.
     if (decision.outcome !== "allow" || principal.kind !== "user") {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "Only an admin can change audit retention",
       );
@@ -72,7 +76,7 @@ export function registerWorkspaceRoutes(
         days: body.audit_retention_days,
       }))
     ) {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     return jsonWithSchema(context, auditRetentionResponseSchema, body);
   });
@@ -93,14 +97,12 @@ export function registerWorkspaceRoutes(
       request_id: caller.requestId,
     });
     if (decision.reason_code === "not_found") {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     if (decision.outcome !== "allow" || principal.kind !== "user") {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "Only an admin can change the Slack guest setting",
-        false,
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -113,7 +115,7 @@ export function registerWorkspaceRoutes(
         enabled: body.slack_guest_enabled,
       }))
     ) {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     return jsonWithSchema(context, slackGuestResponseSchema, body);
   });
@@ -134,14 +136,12 @@ export function registerWorkspaceRoutes(
       request_id: caller.requestId,
     });
     if (decision.reason_code === "not_found") {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     if (decision.outcome !== "allow" || principal.kind !== "user") {
-      throw new ApiHttpError(
-        403,
+      throw new SessionServiceError(
         "FORBIDDEN",
         "Only an admin can change the WebFetch host check",
-        false,
         undefined,
         { reason_code: decision.reason_code },
       );
@@ -154,10 +154,52 @@ export function registerWorkspaceRoutes(
       enabled: body.web_fetch_preflight,
     });
     if (receiptId === null) {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     return jsonWithSchema(context, webFetchPreflightResponseSchema, {
       web_fetch_preflight: body.web_fetch_preflight,
+      receipt_id: receiptId,
+    });
+  });
+  apiRoute(router, "setPersonalMcpReview", async (context) => {
+    const caller = context.get("caller");
+    const principal = context.get("principal");
+    const params = requireParams(context, workspaceParamsSchema);
+    const workspaceId = params.id.toLowerCase();
+    // Asked before the body is read, as for audit retention.
+    const decision = await deps.authorization.authorize({
+      subject: caller.subject,
+      action: "workspace.manage",
+      resource: {
+        kind: "workspace",
+        id: workspaceId,
+        owner_scope: workspaceId,
+      },
+      request_id: caller.requestId,
+    });
+    if (decision.reason_code === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only an admin can change the review of personal connection results",
+        undefined,
+        { reason_code: decision.reason_code },
+      );
+    }
+    const body = await parseJsonBody(context, personalMcpReviewRequestSchema);
+    const receiptId = await deps.personalMcpReview.setReviewAll({
+      workspaceId,
+      actorUserId: principal.id,
+      principal: caller,
+      enabled: body.personal_mcp_review_all,
+    });
+    if (receiptId === null) {
+      throw NOT_FOUND();
+    }
+    return jsonWithSchema(context, personalMcpReviewResponseSchema, {
+      personal_mcp_review_all: body.personal_mcp_review_all,
       receipt_id: receiptId,
     });
   });

@@ -12,6 +12,7 @@ import {
   createMemorySlackAppStore,
   createMemorySlackInboundEventStore,
   createMemorySlackInstallStore,
+  createMemorySlackPeopleKindStore,
   createMemorySlackSourceMarkStore,
   fakeSlackValue,
   openSlackEventsGate,
@@ -25,6 +26,7 @@ import {
 import {
   signSlackRequest,
   slackEventEnvelope,
+  slackUserEvent,
 } from "@werft-ai/testkit/fake-slack-api";
 import { slackEventsGateOf } from "../../rate-limit.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
@@ -90,6 +92,7 @@ secrets.write(
 const installs = createMemorySlackInstallStore();
 const identities = createMemoryAgentIdentityStore(installs.installations);
 const inbox = createMemorySlackInboundEventStore();
+const people = createMemorySlackPeopleKindStore(Date.now);
 const lookups = { count: 0 };
 const signingSecrets = createSlackSigningSecrets({
   apps: {
@@ -117,6 +120,7 @@ const serviceWith = (
     installs: installs.store,
     sourceMarks: createMemorySlackSourceMarkStore().store,
     mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
+    people: people.store,
   });
 const service = serviceWith(openSlackEventsGate);
 const receives = { count: 0 };
@@ -132,7 +136,6 @@ const responses: string[] = [];
 
 function appWith(events: Pick<SlackEventsService, "receive"> = counted) {
   const app = createApiApp({
-    authMode: "api-key",
     logger: new StructuredLogger({ sinks: [logs], level: "debug" }),
     registerPublicRoutes: (router) =>
       registerSlackEventRoutes(router, {
@@ -383,6 +386,108 @@ describe("POST /v1/slack/events/{agent_id}", () => {
     ).toBe(200);
   });
 
+  const userChange = (address: string) =>
+    JSON.stringify(
+      slackEventEnvelope({
+        appId: APP_ID,
+        teamId: TEAM,
+        event: slackUserEvent("user_change", "U0PERSON", {
+          teamId: TEAM,
+          email: address,
+          isRestricted: true,
+        }),
+      }),
+    );
+
+  test("user_change past the agent's share leaves the same agent's mention below 429, and its profile out of the log", async () => {
+    await setup;
+    const limited = appWith(
+      serviceWith(
+        slackEventsGateOf({
+          slackEventsLimits: async () => ({
+            globalPerMinute: 1000,
+            agentPerMinute: 5,
+            botPerMinute: 5,
+          }),
+        }),
+      ),
+    );
+    const address = `person-${crypto.randomUUID()}@example.test`;
+    const logged = logs.records.length;
+    for (let i = 0; i < 50; i++) {
+      const body = userChange(address);
+      expect((await limited(AGENT, body, signed(body))).status).toBe(200);
+    }
+    const body = mention();
+    expect((await limited(AGENT, body, signed(body))).status).toBe(200);
+    const lines = JSON.stringify(logs.records.slice(logged));
+    expect(lines).toContain('"result":"applied"');
+    expect(lines).not.toContain(address);
+  });
+
+  test("every other event type is counted as before", async () => {
+    await setup;
+    const limited = appWith(
+      serviceWith(
+        slackEventsGateOf({
+          slackEventsLimits: async () => ({
+            globalPerMinute: 1000,
+            agentPerMinute: 2,
+            botPerMinute: 2,
+          }),
+        }),
+      ),
+    );
+    const joined = (user: string) =>
+      JSON.stringify(
+        slackEventEnvelope({
+          appId: APP_ID,
+          teamId: TEAM,
+          event: { type: "member_joined_channel", user, channel: "C0CHAN" },
+        }),
+      );
+    for (const user of ["U0ONE", "U0TWO"]) {
+      const body = joined(user);
+      expect((await limited(AGENT, body, signed(body))).status).toBe(200);
+    }
+    const over = joined("U0THREE");
+    expect((await limited(AGENT, over, signed(over))).status).toBe(429);
+  });
+
+  test("a user_change for an unknown agent is counted before its signature as before: the 1,001st in a minute is 429", async () => {
+    await setup;
+    const known = createSlackSigningSecrets({
+      apps: { findAgentApp: (agentId) => apps.store.findAgentApp(agentId) },
+      secrets: secrets.store,
+    });
+    await known.forAgent(AGENT);
+    const limited = appWith(
+      serviceWith(
+        slackEventsGateOf({
+          slackEventsLimits: async () => ({
+            globalPerMinute: 100_000,
+            agentPerMinute: 100_000,
+            botPerMinute: 100_000,
+          }),
+        }),
+        known,
+      ),
+    );
+    const body = userChange(`person-${crypto.randomUUID()}@example.test`);
+    const wrong = signSlackRequest(
+      fakeSlackValue("wrong"),
+      body,
+      Math.floor(Date.now() / 1000),
+    );
+    expect((await limited(AGENT, body, wrong)).status).toBe(401);
+    for (let i = 0; i < 1000; i++) {
+      const unknown = await limited(crypto.randomUUID(), body, wrong);
+      expect(unknown.status).toBe(401);
+    }
+    const over = await limited(crypto.randomUUID(), body, wrong);
+    expect(over.status).toBe(429);
+  });
+
   test("an unknown agent's 1,001st request in a minute is 429 while a known agent's signed mention passes", async () => {
     await setup;
     const reads = { count: 0 };
@@ -549,6 +654,7 @@ describe("POST /v1/slack/events/{agent_id}", () => {
       installs: installs.store,
       sourceMarks: createMemorySlackSourceMarkStore().store,
       mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
+      people: people.store,
     });
     const slowPost = appWith(slowService);
     const body = mention("Ev0SLOWDB");

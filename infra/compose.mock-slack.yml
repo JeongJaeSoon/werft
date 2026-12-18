@@ -39,6 +39,8 @@ services:
       # only; an operational deployment never sets them.
       MOCK_SLACK_OIDC_ISSUER: http://mock-slack:4020
       MOCK_SLACK_API_URL: http://mock-slack:4020/api
+      # A production installation refuses to start with the mock's URLs.
+      INSTALLATION_PROFILE: test
       # The console as a browser on this host opens it; the redirect and
       # events addresses are computed from it.
       CONSOLE_ORIGIN: http://127.0.0.1:3000
@@ -49,6 +51,7 @@ services:
     environment:
       CONSOLE_ORIGIN: http://127.0.0.1:3000
       MOCK_SLACK_API_URL: http://mock-slack:4020/api
+      INSTALLATION_PROFILE: test
     depends_on:
       mock-slack:
         condition: service_healthy

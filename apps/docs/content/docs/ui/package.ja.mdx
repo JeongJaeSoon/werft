@@ -1,21 +1,29 @@
 ---
-title: "リポジトリ外のアプリにインストール"
-description: "@werft-ai/ui を tarball にまとめ、別の React アプリにインストールする"
+title: "外部アプリで @werft-ai/ui を使う"
+description: "Werft リポジトリ外の React アプリに @werft-ai/ui の tarball をビルドしてインストールし、スタイル・フォント・テーマを適用します。"
 ---
 
-`@werft-ai/ui` をこのリポジトリの外にある React アプリで使う方法である。リポジトリでパッケージをビルドして tarball にまとめ、アプリでそのファイルを `npm install` する。アプリに Tailwind はなくてもよい。
+このページでは、Werft リポジトリ外の React アプリを開発する SDK・API 開発者向けに、`@werft-ai/ui` を tarball としてビルド・インストールし、スタイル・フォント・ダークテーマまで適用する手順を説明する。
+
+## パッケージの範囲とライセンス
+
+`@werft-ai/ui` は Werft Webコンソールの表現層パッケージである。デザイントークン(`tokens.css`)、Tailwind v4 トークン接続(`theme.css`)、基本 primitive(`Button`、`Card`、`Dialog`、`Tabs`、`Skeleton` など)、パターンコンポーネント(`ConfirmDialog`、`EmptyState`、`ErrorState`、`PageHeader`、`Stepper` など)を含む。
+
+`@werft-ai/ui` は渡された状態を描画するのみで、API 呼び出しや権限判定は行わない。API 通信とセッションブロックを担う `@werft-ai/react` はリポジトリ内部専用のため、外部アプリには配布・インストールできない。
 
 <Callout type="warn">
-まだレジストリには公開していない。そのため、今は以下のように tarball ファイルからしかインストールできない。`@werft-ai/react`(hook とセッションブロック)は配布対象ではないため、リポジトリ外のアプリでは使えない。
+`@werft-ai/ui` はまだレジストリに公開していない(`private`、バージョン `0.0.0`)。リポジトリで直接ビルドした tarball ファイルからのみインストールできる。
 </Callout>
 
 <Callout type="info">
-このリポジトリは PolyForm Small Business License 1.0.0 に基づく source-available のリポジトリであり、パッケージにもリポジトリの `LICENSE` が同梱されている。従業員と独立請負人の合計が 100 人未満で、前課税年度の総売上が 100 万米ドル(2019 年基準、インフレ調整あり)未満の会社は無料で利用できる。会社を支配する組織、会社が支配する組織、共通の支配下にある組織も合わせて数える。それより大きい会社には商用ライセンスが必要である。評価・商用ライセンスのお問い合わせ: jaesoon@94soon.dev
+このリポジトリは PolyForm Small Business License 1.0.0 に基づく source-available のリポジトリであり、ビルド済みパッケージにも `LICENSE` が同梱される。従業員と独立請負人の合計が 100 人未満で、前課税年度の総売上が 100 万米ドル(2019 年基準、インフレ調整あり)未満の会社は無料で利用できる(会社を支配する組織、会社が支配する組織、共通の支配下にある組織も合わせて数える)。それより大きい会社には商用ライセンスが必要である。お問い合わせ: jaesoon@94soon.dev
 </Callout>
 
-## tarball を作る
+## tarball をビルドしてインストールする
 
-リポジトリのルートで実行する。リポジトリが固定している Bun 1.4.5(ルートの `package.json` の `packageManager`)と npm が必要である。
+外部アプリに Tailwind CSS がなくても `@werft-ai/ui` を使える。以下の手順で tarball を作成し、アプリにインストールする。
+
+1. Werft リポジトリのルートでパッケージをビルドし、tarball にまとめる。リポジトリが固定している Bun `1.4.5`(ルート `package.json` の `packageManager`)と `npm` が必要である。
 
 ```sh
 bun install
@@ -23,35 +31,33 @@ bun run --cwd packages/ui build:package
 npm pack ./packages/ui/dist
 ```
 
-`build:package` は `packages/ui/dist` に、ビルド済みの JavaScript と型宣言、CSS、配布用の `package.json`、`LICENSE` を作る。`npm pack` はそのディレクトリをまとめ、カレントディレクトリに `werft-ai-ui-<バージョン>.tgz` を置く。バージョンは `packages/ui/package.json` の `version` である。
+`build:package` は `packages/ui/dist` にビルド済み JavaScript、型宣言、ビルド済み CSS、配布用 `package.json`、`LICENSE` を出力する。`npm pack` はカレントディレクトリに `werft-ai-ui-<バージョン>.tgz` を作成する(バージョンは `packages/ui/package.json` の `version`)。
 
-## アプリにインストールする
-
-Vite + React + TypeScript のアプリを例にする。アプリがなければ `npm create vite@latest my-app -- --template react-ts` で作る。
-
-`@werft-ai/ui` は `react` と `react-dom` の `^19.3.0` を peer dependency として受け取る。アプリの React がこれより古ければ先に上げてから、作った tarball をインストールする。
+2. 対象の React アプリで peer dependency(`react`、`react-dom` `^19.3.0`)を揃え、tarball をインストールする。アプリがない場合は `npm create vite@latest my-app -- --template react-ts` で Vite + React + TypeScript アプリを作成する。
 
 ```sh
 npm install react@^19.3.0 react-dom@^19.3.0
-npm install <リポジトリのパス>/werft-ai-ui-0.0.0.tgz
+npm install /path/to/werft/werft-ai-ui-0.0.0.tgz
 ```
 
-Radix、`class-variance-authority`、`clsx`、`tailwind-merge`、`lucide-react` はパッケージの dependency なので一緒にインストールされる。
+Radix UI パッケージ、`class-variance-authority`、`clsx`、`tailwind-merge`、`lucide-react` はパッケージの依存関係として一緒にインストールされる。
 
-## CSS を読み込む
-
-ビルド済みの `styles.css` を一度 import する。トークン、キット要素のルール、キットが使うユーティリティクラスがすべて入っているので、Tailwind なしで描画される。
+3. アプリのエントリーポイントでビルド済み `styles.css` を一度 import し、コンポーネントを使う。
 
 ```tsx title="src/main.tsx"
 import "@werft-ai/ui/styles.css";
 import { Button, Card } from "@werft-ai/ui";
 ```
 
-`styles.css` には Tailwind の preflight(グローバルなリセット)が入っていない。グローバルに適用されるルールは一つだけで、すべての要素の既定の `border-color` を `--werft-color-border` にする。そのため、アプリが `border-width` と `border-style` だけを与えて色を決めていない要素は、この色で描画される(`border` ショートハンドは色も決めるので該当しない)。キットが前提とするリセット(枠線、margin、ボタンの背景、リンクの下線など)は、キット要素とその内側にだけ specificity 0 で適用される。そのため、キットの中に置いたアプリのマークアップもブラウザ既定の margin と下線が外れる。キットのルールは cascade layer の中にあるので、layer の外に書いたアプリの CSS が常に勝つ。
+## スタイルと Tailwind v4
 
-### Tailwind v4 のアプリ
+`styles.css` にはデザイントークン、キット要素のルール、キットが使うユーティリティクラスがすべてビルド済みで入っている。Tailwind のグローバル preflight(全体リセット)は含めないが、すべての要素の既定 `border-color` を `--werft-color-border` にするルール 1 つだけをグローバルに適用する(`border-width` と `border-style` だけ指定して色を省いた要素に効く)。
 
-アプリのマークアップでもキットのユーティリティ名(`bg-primary`、`text-control`、`rounded-control` など)を使うには、アプリの CSS で `styles.css` の後に `theme.css` を import する。`theme.css` がトークンを Tailwind のユーティリティにつなぐ。
+枠線・margin・ボタン背景・リンク下線などのリセットは、キット要素とその内側にのみ specificity 0 で適用される。キット内に配置したアプリのマークアップもブラウザ既定の margin と下線が外れる。
+
+### Tailwind v4 アプリでユーティリティ名を使う
+
+アプリ側のマークアップでも `bg-primary`、`text-control`、`rounded-control` のようなキットのユーティリティ名を使うには、アプリの CSS で `styles.css` の後に `theme.css` を import する。キットが使うクラスはすでに `styles.css` に入っているため、`node_modules` を `@source` でスキャンする必要はない。
 
 ```css title="src/index.css"
 @import "tailwindcss";
@@ -59,17 +65,17 @@ import { Button, Card } from "@werft-ai/ui";
 @import "@werft-ai/ui/theme.css";
 ```
 
-キットのコンポーネントが使うクラスは `styles.css` にすでに入っているので、`node_modules` を `@source` でスキャンする必要はない。
+## フォント設定
 
-## フォント
+配布パッケージにはフォントファイルが含まれていない。`--werft-font-sans`(Geist、Pretendard Variable の順)と `--werft-font-mono`(Geist Mono から開始)は定義されているが、`styles.css` はこれらを `werft-*` 要素にのみ適用する。
 
-パッケージにフォントは含まれていない。書体のリストは `--werft-font-sans`(Geist、Pretendard Variable の順)と `--werft-font-mono`(Geist Mono から)にあるが、`styles.css` はこの変数をキットの `werft-*` 要素にしか当てない。ボタンやセグメントコントロールなどのコントロールはアプリの書体を継承するため、アプリが `body`(または `:root`)に書体を指定しないと、ブラウザ既定の書体(多くは Times のような serif)で描画される。アプリの CSS に 1 行を置く。
+ボタンやセグメントコントロールなどのコントロールはアプリの書体を継承するため、`body` に書体を指定しないとブラウザ既定の書体(多くは serif)で描画される。アプリの CSS に以下の 1 行を置けば、Geist・Pretendard を読み込まなくてもリスト末尾のシステムフォントへフォールバックする。
 
 ```css title="src/app.css"
 body { font-family: var(--werft-font-sans); }
 ```
 
-こうしておけば、アプリが Geist・Pretendard を読み込まなくてもリスト末尾のシステムフォントで描画される。ハングルを Pretendard で表示するには、アプリが自分で読み込む。このリポジトリの Web コンソールは `pretendard` パッケージの dynamic subset を使っている。
+ハングルを Pretendard で表示するには、アプリで `pretendard` パッケージをインストールし、dynamic subset の CSS を読み込む。
 
 ```sh
 npm install pretendard
@@ -79,21 +85,34 @@ npm install pretendard
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 ```
 
-## テーマ
+## テーマとスタイルの上書き
 
-ライトが既定である。ダークテーマの有効化は[テーマの適用](/ui/theme)と同じである。
+既定のテーマはライトである。ダークテーマは OS 設定(`prefers-color-scheme: dark`)に従うか、`<html>` の `data-theme` 属性で明示的に固定できる。`"dark"` は常にダーク、`"light"` は常にライトになる。
+
+```ts
+document.documentElement.dataset.theme = "dark";
+```
+
+コンポーネントは Tailwind の `dark:` variant を使わない(`dark:` は `data-theme` による手動切替を検知しないため)。アプリの CSS でも色を切り替えたい場合は `var(--werft-color-…)` トークンを使えば両方の方式に追従する。
+
+`tokens.css` と `styles.css` のルールは `@layer werft` 内にあり、このレイヤーは Tailwind の `utilities` より後ろに配置される。そのため次の 2 点が決まる。
+
+- `ConfirmDialog`、`DestructiveActionDialog`、`EmptyState`、`ErrorState`、`Skeleton` のように `werft-*` クラスで描画するコンポーネントでは、`className` に渡した Tailwind ユーティリティが同一プロパティを上書きできない。
+- どの cascade layer にも属さないアプリの CSS は `@layer werft` に常に勝つ。キットの見た目を変更する場合はレイヤー外のアプリ CSS で上書きする。
+
+## 表の時刻
+
+`TableTime` は表のセルの時刻を Asia/Seoul の日付で分ける。今日なら `今日 13:52`、昨日なら `昨日 17:31`、それより前なら `12月9日 9:02` と書く。韓国語は `오늘 13:52`、`어제 17:31`、`12월 9일 09:02`、英語は `Today 1:52 PM`、`Yesterday 5:31 PM`、`Dec 9, 9:02 AM` になる。韓国語と日本語は 24 時間制、英語は 12 時間制である。マウスを重ねるかキーボードで移動すると、`5 時間前` のような相対時刻が表示される。昨日やそれより前の時刻では、この説明もセルと同じ言い回しと時間制で書く(英語は `Yesterday 5:31 PM`)。画面を開いたまま午前 0 時を過ぎると、ページに一つだけのタイマーがセルを描き直し、`今日` が `昨日` に変わる。
+
+同じ形式の文字列が必要な場合は `formatTableDateTime(iso, locale, { now, timeZone })` を使う。`now` を渡したときだけ今日と昨日を言葉で書き、省略すると常に日付を書く。`timeZone` を省略すると Asia/Seoul になる。
 
 ## import できるパス
 
 | パス | 内容 |
 | --- | --- |
-| `@werft-ai/ui` | 下の二つの層と foundations(`cn` など)すべて |
+| `@werft-ai/ui` | `primitives`、`patterns`、`foundations`(`cn` など)全体 |
 | `@werft-ai/ui/primitives` | `Button`、`Card`、`Dialog`、`Tabs`、`Input`、`Skeleton` など |
 | `@werft-ai/ui/patterns` | `ConfirmDialog`、`EmptyState`、`ErrorState`、`PageHeader`、`Stepper` など |
-| `@werft-ai/ui/styles.css` | ビルド済みの CSS。通常はこれだけを import する |
-| `@werft-ai/ui/theme.css` | Tailwind v4 アプリ向けのトークン接続 |
-| `@werft-ai/ui/tokens.css` | `--werft-*` 変数のみ |
-
-## 次のステップ
-
-- [テーマの適用](/ui/theme): ダークテーマと上書きのルール
+| `@werft-ai/ui/styles.css` | ビルド済み CSS(既定の import 対象) |
+| `@werft-ai/ui/theme.css` | Tailwind v4 向けのトークン接続 |
+| `@werft-ai/ui/tokens.css` | `--werft-*` CSS 変数のみ |

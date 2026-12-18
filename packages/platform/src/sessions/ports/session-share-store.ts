@@ -111,6 +111,11 @@ export type SetSessionShareResult =
   | { outcome: "preview_fixed" }
   /** A private_channel session, whose channel alone says who sees it. */
   | { outcome: "channel_fixed" }
+  /**
+   * A private session, which goes on with the team in a new session, never
+   * by widening this one.
+   */
+  | { outcome: "private_fixed" }
   | { outcome: "revision_conflict"; currentRevision: number };
 
 /** A session as a manager lists it: metadata only, never content. */
@@ -133,6 +138,11 @@ export interface SessionShareStore {
     sessionId: string,
     viewer: SessionViewer,
   ): Promise<boolean>;
+  /**
+   * When the cleanup of unused sessions hid the session (deleted, being
+   * purged or purged); null for one it did not. Read now, never cached.
+   */
+  cleanedUp(ownerId: string, sessionId: string): Promise<Date | null>;
   originOf(ownerId: string, sessionId: string): Promise<SessionOrigin | null>;
   /**
    * The private channels of the sessions behind one's door (a

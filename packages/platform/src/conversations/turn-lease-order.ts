@@ -23,6 +23,7 @@ const CLASS_RANK: Record<ConversationTurnPriorityClass, number> = {
   called: 0,
   engaged: 1,
   overheard: 2,
+  scheduled: 3,
 };
 
 /** Where a candidate's class goes in `leaseOrder`: the lower, the sooner. */
@@ -51,50 +52,4 @@ export function leaseOrder<C extends LeaseCandidate>(
       turnsOut(a) - turnsOut(b) ||
       a.seq - b.seq,
   );
-}
-
-/** The cells taken now: running turns, judging batches and judged threads. */
-export type CellsInUse = { total: number };
-
-/** What asks for a cell: a turn, or a judgment. */
-export type CellWork =
-  | { kind: "turn" }
-  | {
-      kind: "judgment";
-      /** Called and engaged turns a lease could hand out now, waiting. */
-      waitingAhead: number;
-    };
-
-/**
- * Whether `work` may take a cell now. A turn of any class takes any free
- * cell: none is kept back, and who goes first when cells run short is
- * `leaseOrder`'s. A judgment, taken apart from the turns' lease, leaves the
- * free cells to the called and engaged turns waiting for them: a person who
- * called the agent, or replied in a thread it is in, goes before a judgment.
- * An overheard turn keeps none from it.
- */
-export function cellFree(
-  work: CellWork,
-  inUse: CellsInUse,
-  cells: number,
-): boolean {
-  const left = work.kind === "judgment" ? work.waitingAhead : 0;
-  return inUse.total + left < cells;
-}
-
-/**
- * The candidates a lease may hand out now, in `leaseOrder`: all of them while
- * a cell is free, none while every cell is taken. However many turns a
- * requester has out, with cells free all their turns go, and with too few the
- * order decides who waits: a called turn takes the next free cell first.
- */
-export function leaseChoices<C extends LeaseCandidate>(
-  candidates: readonly C[],
-  out: ReadonlyMap<string, number>,
-  inUse: CellsInUse,
-  cells: number,
-): C[] {
-  return cellFree({ kind: "turn" }, inUse, cells)
-    ? leaseOrder(candidates, out)
-    : [];
 }

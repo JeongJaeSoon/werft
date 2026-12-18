@@ -1,13 +1,13 @@
 ---
-title: "ストリーミングの受信"
-description: SSE でセッションのイベントを受信し、切断されたら Last-Event-ID で続きを受信する
+title: "イベントストリーミングの受信"
+description: SSE でセッションイベントを購読し、テキストやツール結果を抽出し、切断時に Last-Event-ID で再接続します。
 ---
 
-`sessions.events.stream`(`GET /v1/sessions/{id}/events`)は、セッションのイベントを Server-Sent Events で受信する。すでに保存されているイベントを最初から再送し、その後は新しいイベントが生まれるたびに続けて送る。scope は `sessions:read` である。[送信](/messages/send)のセッション(SDK は `sessionId`、HTTP API は `SID`)を使う。
+このページでは、SDK・HTTP API 開発者が SSE（`GET /v1/sessions/{id}/events`、scope `sessions:read`）でセッションイベントを購読し、切断時に `Last-Event-ID` で途中から再開する手順を説明します。
 
-## 受信する
+ストリームは保存済みイベントを先頭から再生した後にライブイベントを配信し、15 秒ごとに keepalive を送るため正常時は閉じません。下の例は[メッセージを送る](/messages/send)のセッション（`sessionId`・`SID`）へ 5 秒間接続します（SDK は `signal`・`stream.close()`、curl は `--max-time` で終了）。
 
-ストリームは 15 秒ごとに keepalive を送るので、正常なときでも閉じない。下の例は 5 秒後に切断する。SDK は `signal` か `stream.close()` で、curl は `--max-time` で切断する。
+## 1. イベントストリームを購読する
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -29,18 +29,7 @@ for (const event of seen) counts.set(event.kind, (counts.get(event.kind) ?? 0) +
 console.log(counts);
 ```
 
-```text
-Map(6) {
-  'status' => 5,
-  'system' => 8,
-  'assistant' => 2,
-  'result' => 2,
-  'tool_use' => 1,
-  'tool_result' => 1
-}
-```
-
-SDK のイベントは、`id`、`turn_id`、`attempt_id`、`occurred_at`、`kind`(下の表の event)、`payload`(内側の `data`)を持つ。
+SDK のイベントオブジェクトは `id`・`turn_id`・`attempt_id`・`occurred_at`・`kind`（SSE の `event`）・`payload`（内側の `data`）を持ちます。
 
 </Tab>
 <Tab>
@@ -51,45 +40,27 @@ curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" -H "Authorization: Bearer 
 grep '^event:' events.txt | sort | uniq -c
 ```
 
-```text
-curl: (28) Operation timed out after 5001 milliseconds with 9315 bytes received
-   2 event: assistant
-   2 event: result
-   5 event: status
-   8 event: system
-   1 event: tool_result
-   1 event: tool_use
-```
-
 リファレンス: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)
 
 </Tab>
 </Tabs>
 
-このセッションの 2 つのターン(準備メッセージと `ls`)のイベントがすべて届いた。frame 1 つは、`event:`、`data:`、`id:` の 3 行と空行である。
+各フレームは `event:`、`data:`（JSON: `schema_version`・`session_id`・`turn_id`・`attempt_id`・`occurred_at`・内側の `data`）、`id:` の 3 行で構成されます。
 
-```text
-event: tool_use
-data: {"schema_version":1,"session_id":"…","turn_id":"2","attempt_id":"att_…","occurred_at":"…","data":{…}}
-id: ev_3m
-```
-
-`data` は JSON である。イベントが属するセッション・ターン・attempt と時刻を示し、イベントの内容は内側の `data` に入る。
-
-| event | 内側の `data` |
+| `event` | 内側 `data` の内容 |
 | --- | --- |
-| `system` | エンジンが知らせる開始・設定情報 |
-| `assistant` | モデルのメッセージ。テキストは `text`、思考は `thinking` |
-| `tool_use` | モデルが呼び出したツールと入力(`tool_call` の `id`・`name`・`input`) |
-| `tool_result` | ツールの結果(`tool_result` の `tool_call_id`・`text`)。失敗なら `is_error: true` |
-| `question` | 権限リクエストまたは質問が発生した。応答の方法は[承認待ちと再開](/sessions/waiting-and-resume) |
-| `result` | エンジンがターンを終えた。完了の判定ではない |
-| `status` | セッションの状態が変わった(`phase`: `running`、`idle` など) |
+| `system` | エンジンの起動・設定通知 |
+| `assistant` | モデルの応答（`text`）と思考（`thinking`） |
+| `tool_use` | 呼び出したツールと入力（`tool_call.id`・`name`・`input`） |
+| `tool_result` | ツール出力（`tool_result.tool_call_id`・`text`、失敗時 `is_error: true`） |
+| `question` | 権限リクエスト・質問の発生（[承認待ちと再開](/sessions/waiting-and-resume)） |
+| `result` | エンジンのターン終了通知（完了判定ではない） |
+| `status` | セッション状態の変化（`phase`: `running`、`idle` など） |
 | `error` | 実行エラー |
 
-この表にない内側のフィールド(`message`、`session_id` など)はエンジンごとに異なる。エンジンが変わると消えたり形が変わったりするので読まない。
+表にない内側フィールド（`message`、`session_id` など）はエンジン依存のため参照しないでください。
 
-## テキストとツール結果を取り出す
+## 2. テキストとツール結果を抽出する
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -106,12 +77,6 @@ for (const event of seen) {
 }
 ```
 
-```text
-ready
-{ is_error: false }
-listed
-```
-
 </Tab>
 <Tab>
 
@@ -122,22 +87,14 @@ awk '/^event: tool_result/ { getline; sub(/^data: /, ""); print }' events.txt \
   | jq -c '.data.tool_result | {is_error}'
 ```
 
-```text
-ready
-listed
-{"is_error":false}
-```
-
-リファレンス: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)
-
 </Tab>
 </Tabs>
 
-ターンが終わったかどうかは、イベントではなくターンの `status` で確認する([送信](/messages/send#結果を読む))。作業ができたかどうかは、`assistant` と `tool_result` の内容で判断する。
+ターンの終了はイベントではなくターンの `status` で判定し（[メッセージを送る](/messages/send)）、依頼の達成は `assistant` と `tool_result` の内容で確認します。
 
-## 切断後に続きを受信する
+## 3. 切断後に `Last-Event-ID` で再開する
 
-最後に受信した `id` を渡すと、その次のイベントから受信できる。SDK は `stream.lastEventId` を `lastEventId` オプションで、HTTP API は `Last-Event-ID` ヘッダーで渡す。SDK は接続が切れると、自分でこの値を使って再接続する。受信済みのイベントは再送されない。
+最後に受信したイベントの `id` を渡すと、その次から重複なく受信できます。SDK は切断時に `stream.lastEventId` を使って自動再接続します。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -156,10 +113,6 @@ try {
 console.log(count);
 ```
 
-```text
-0
-```
-
 </Tab>
 <Tab>
 
@@ -170,24 +123,15 @@ curl -sSN --max-time 3 "$API/v1/sessions/$SID/events" \
 grep -c '^event:' more.txt || true
 ```
 
-```text
-curl: (28) Operation timed out after 3005 milliseconds with 0 bytes received
-0
-```
-
-リファレンス: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)の `Last-Event-ID` ヘッダー
-
 </Tab>
 </Tabs>
 
-その後は新しいイベントがなく、何も届かなかった。その間に次のメッセージを送っていれば、そのターンのイベントが届く。
-
-| レスポンス | 意味 |
+| 応答 | 原因と対処 |
 | --- | --- |
-| 410 `CURSOR_EXPIRED` | その `id` が保持範囲の外にある。セッションとターンを HTTP で読み直し、新しく接続する。現在のサーバーはイベントを削除しないためこのレスポンスは返さないが、クライアントでは処理しておく |
-| 429 | 同時に開いているストリームが多すぎる |
+| `410 CURSOR_EXPIRED` | cursor が保持範囲外 — HTTP でセッション・ターンを再取得して再接続（現在未発生だが備える） |
+| `429` | 同時オープン中のストリームが多すぎる — 不要なストリームを閉じて再試行 |
 
 ## 次のステップ
 
-- [添付](/messages/attachments)
-- [リクエスト](/approvals/request): セッションが作った commit をリポジトリに送り出す
+- [添付ファイルと入力ルール](/messages/send#attachments)
+- [push リクエストとレシート追跡](/approvals/request): セッションのコミットをリポジトリへ出力

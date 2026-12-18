@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   conversationCallKeySchema,
   conversationInputIdSchema,
@@ -104,7 +103,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const CHANNEL = "C0STOP";
 
@@ -667,8 +666,10 @@ describe("going on after an emergency stop", () => {
     const worker = await stoppedAndBack(s);
     const sent = await send(s, { message: "second input" });
     expect(sent.outcome).toBe("accepted");
-    const first = await delivered(worker);
+    const { queued_at: queuedAt, ...first } = await delivered(worker);
     expect(first.message).toBe("second input");
+    // Only the first hand-out says when the turn was queued.
+    expect(queuedAt).toBeDefined();
     expect(await delivered(worker)).toEqual(first);
     const [second] = await db
       .select({
@@ -777,7 +778,6 @@ describe("what an emergency stop leaves the channel", () => {
       runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
       now,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      cells: CONVERSATION_CELLS_DEFAULT,
     });
     expect(taken?.turn_id).toBe(turn.turn_id);
     // The channel's install, in the team of the turn's conversation.
@@ -817,8 +817,8 @@ describe("what an emergency stop leaves the channel", () => {
       .select({ state: conversationTurns.state })
       .from(conversationTurns)
       .where(eq(conversationTurns.id, turn.turn_id));
-    // A web input's turn keeps its record; only its run is gone.
-    expect(row).toEqual({ state: "received" });
+    // Only an m2 turn is leased, and the stop ends it as it ends one running.
+    expect(row).toEqual({ state: "no_decision" });
     expect(await queue.outcome(turn.turn_id, now)).toEqual({
       outcome: "failed",
       reason: "emergency_stopped",

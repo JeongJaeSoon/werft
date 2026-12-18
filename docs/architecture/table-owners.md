@@ -6,7 +6,7 @@
 - 주인이 아닌 폴더가 표를 읽어야 하면, 주인 폴더의 `index.ts`가 내는 함수를 부릅니다.
 - `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞춥니다. 주인이 아닌 폴더의 쓰기와 읽기는 시험이 찾지 않고 리뷰가 봅니다.
 - 표를 더하는 PR은 같은 PR에서 이 표에 줄을 더합니다.
-- 표는 주인 폴더의 `schema.ts`에 선언합니다. `sessions`는 `schema.ts`·`schema-executions.ts`·`schema-achievements.ts`·`schema-cleanups.ts`로, `extensions`는 `skills`·`bundles`·`mcp` 아래의 `schema.ts`로 나눕니다. `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 하고, 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
+- 표는 주인 폴더의 `schema.ts`에 선언합니다. `sessions`는 `schema.ts`·`schema-executions.ts`·`schema-achievements.ts`·`schema-audit-exports.ts`·`schema-cleanups.ts`·`schema-forks.ts`로, `conversations`는 `schema.ts`·`schema-follow-ups.ts`·`schema-runtime-tokens.ts`로, `extensions`는 `skills`·`bundles`·`mcp` 아래의 `schema.ts`로 나눕니다. `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 하고, 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
 
 주인은 지금 그 표에 가장 많이 쓰는 폴더로 정했습니다. 설계가 다른 주인을 정한 표와, 아무 폴더도 쓰지 않는 표(trigger가 쓰거나 이전 기능의 표)는 비고에 그 까닭을 적었습니다.
 
@@ -60,11 +60,14 @@
 | `channel_summary_lines` | `conversations` | Wache |
 | `channel_summary_versions` | `conversations` | Wache |
 | `conversation_engagements` | `conversations` | Wache |
+| `conversation_follow_ups` | `conversations` | Wache. 에이전트의 턴이 스레드에 건 "나중에 다시 확인" 한 줄. 한 스레드에 걸린 것은 하나이고 다시 걸면 앞의 것이 바뀐다. 메모는 걸려 있는 동안만 남는다. 건 턴이나 깬 턴이 지워지면 같이 지워진다 |
 | `conversation_inputs` | `conversations` | Wache |
 | `conversation_runtime_reports` | `conversations` | Wache |
+| `conversation_runtime_tokens` | `conversations` | Wache. 대화 runtime이 turn을 받을 때 내미는 토큰. 원문은 두지 않고 해시만 둔다. api가 뜰 때 자기 env의 값을 `default` 자리의 `env` 토큰으로 올리고, env에서 빠진 `env` 토큰은 거둔다 |
 | `conversation_topics` | `conversations` | Wache |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |
+| `conversation_turn_repository_reads` | `conversations` | Wache. 에이전트가 스스로 도는 턴이 읽은 저장소 위치(저장소, 종류, 경로나 번호, commit)만 적고 읽은 내용도 요약도 없다. 턴이 지워지면 같이 지워진다 |
 | `conversation_turn_sessions` | `conversations` | Wache |
 | `conversation_turns` | `conversations` | Wache |
 | `conversations` | `conversations` | Wache |
@@ -73,7 +76,7 @@
 | `judgment_channel_tallies` | `conversations` | Wache |
 | `mention_thread_statuses` | `conversations` | Wache |
 | `task_proposal_sources` | `conversations` | Wache. 작업 제안이 나온 Slack 글의 자리(팀, 채널, ts)만 적고 본문은 없다. 글이 지워지면 이 표로 그 글을 출처로 가진 열린 제안을 찾는다 |
-| `task_proposals` | `conversations` | Wache. 에이전트가 스레드에 스스로 낸 작업 제안. 제안한 turn이 지워지면 같이 지워진다 |
+| `task_proposals` | `conversations` | Wache. 에이전트가 스레드에 스스로 낸 작업 제안. 그 스레드의 첫 사람 답은 시각(`first_reply_at`)만 적고 본문은 없다. 제안한 turn이 지워지면 같이 지워진다 |
 | `agent_workspace_mcp_server_tools` | `extensions` | Takelage |
 | `agent_workspace_mcp_servers` | `extensions` | Takelage |
 | `agent_workspace_mcp_servers_off` | `extensions` | Takelage |
@@ -105,6 +108,7 @@
 | `conversation_calls` | `limits` | Kiel |
 | `provider_call_line` | `limits` | Kiel |
 | `provider_exchanges` | `limits` | Kiel |
+| `provider_line_outs` | `limits` | Kiel. 서 있는 모델 호출 줄이 둘째 등급 호출을 내보낼 때마다 그 줄의 주인 키로 한 줄. 1분 지난 줄은 그 줄이 다음에 낡은 줄을 지울 때 지운다 |
 | `provider_throttles` | `limits` | Kiel |
 | `memory_candidate_releases` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_candidates` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
@@ -119,6 +123,8 @@
 | `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓴다 |
 | `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
+| `routine_runs` | `routines` | Wache. routine의 정해진 시각마다 한 줄(돈 회차, 또는 건너뜀과 그 까닭). 한 routine에 열린 회차는 하나다. 스레드 모드의 회차들은 같은 세션을 가리킬 수 있다 |
+| `routines` | `routines` | Wache. 정해진 시간 실행. 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |
 | `secret_values` | `secrets` | Kiel |
 | `achievement_categories` | `sessions` | Kiel |
 | `achievement_judgment_exchanges` | `sessions` | Kiel. proxy가 연 판정 호출. 보고나 추정 정산이 지운다 |
@@ -129,10 +135,23 @@
 | `approval_checkpoint_voids` | `sessions` | Kiel |
 | `approval_checkpoints` | `sessions` | Kiel |
 | `attempts` | `sessions` | Kiel |
+| `audit_export_backfills` | `sessions` | Kiel. 감사 표마다 한 줄. 내보내기를 시작하기 전의 줄에 표시를 올리는 훑기가 어디까지 왔는지와 끝났는지(`sessions/audit-exports.ts`). 줄은 함수 `audit_export_start`가 만든다 |
+| `audit_export_bundles` | `sessions` | Kiel. 버킷에 올린 감사 줄 묶음 하나(키, version, sha256, 줄 수, 첫·끝 시각). 함수 `audit_export_confirm`만 쓰고 고치지 않는다. 앱 role은 읽기만 한다 |
+| `audit_export_marks` | `sessions` | Kiel. 아직 버킷에 올리지 않은 감사 줄의 표시(표, 줄 id, 판 번호). 내보내기가 시작된 뒤 다섯 감사 표(`receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses`)의 trigger가 그 줄을 쓰는 transaction에서 올리고, 함수 `audit_export_confirm`이 묶음 줄과 함께 내린다. 앱 role은 읽고 더하기만 하고, 고치거나 지우지 못한다 |
+| `audit_export_start` | `sessions` | Kiel. 설치에 한 줄. 내보내기를 처음 켠 때. 이 줄이 없으면 trigger가 아무것도 쓰지 않는다. 함수 `audit_export_start`만 쓰고, 꺼도 지우지 않는다. 앱 role은 읽기만 한다 |
+| `checkpoint_file_changes` | `sessions` | Kiel |
 | `checkpoint_output_objects` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |
 | `checkpoint_output_totals` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |
 | `checkpoint_outputs` | `sessions` | Kiel |
 | `control_intents` | `sessions` | Kiel |
+| `egress_access_reporters` | `sessions` | Kiel. egress proxy 프로세스마다 마지막으로 더한 접속 묶음의 번호 한 줄. 같은 번호나 낮은 번호의 묶음은 다시 더하지 않는다(`sessions/egress-accesses.ts`) |
+| `egress_accesses` | `sessions` | Kiel. 허용되어 나간 외부 접속: turn(밖이면 없음) × 길(일반 접속, git 읽기, 공개 패키지) × host:port 한 줄에 연결 수와 바이트 합계. 경로·쿼리·헤더·본문은 두지 않는다. 세션 정리 뒤에도 남는다(`sessions/egress-accesses.ts`) |
+| `egress_allow_request_agents` | `sessions` | Kiel. 허용 요청에 붙은 에이전트 하나의 요청(누가, 한 줄 메모, 요청할 때 옮겨 적은 처음·마지막 막힌 때와 기록된 막힌 turn 수)(`sessions/egress-allow-requests.ts`) |
+| `egress_allow_requests` | `sessions` | Kiel. 막힌 host:port의 허용 요청. 주소마다 열린 줄은 하나이고, 관리자가 허용하거나 돌려보내면 닫힌 채 남는다(`sessions/egress-allow-requests.ts`) |
+| `egress_bundle_entries` | `sessions` | Kiel. 묶음의 주소 항목(허용·차단, host:port, 메서드와 경로 칸, 공개·사설). 차단이 허용을 이긴다. 옛 표 `workspace_egress_destinations`의 행이 지워지면 trigger가 그 워크스페이스 모든 묶음에서 같은 host:port의 허용을 지운다(`sessions/egress-destinations.ts`) |
+| `egress_bundle_places` | `sessions` | Kiel. 묶음을 붙인 곳: 워크스페이스 전체(에이전트 없음) 또는 에이전트 하나(`sessions/egress-destinations.ts`) |
+| `egress_bundles` | `sessions` | Kiel. 이름 붙은 주소 묶음. 붙인 곳이 없으면 아무것도 열지 않는다. 콘솔의 옛 꼴 행은 "default"(워크스페이스 전체)와 "agent:<에이전트 id>" 묶음에 든다(`sessions/egress-destinations.ts`) |
+| `egress_cas` | `sessions` | Kiel. 풀어 보는 HTTPS에 쓰는 설치의 인증 기관(CA). 서명하는 것 하나(`current`), 넘겨받을 것 하나(`next`), 물러난 것(`retired`, 공개 인증서만 24시간). 개인키는 master key로 봉해 두고, 봉한 키 칸은 `sessions/egress-ca.ts`만 읽는다 |
 | `egress_denials` | `sessions` | Kiel |
 | `events` | `sessions` | Kiel |
 | `executions` | `sessions` | Kiel |
@@ -151,11 +170,13 @@
 | `queue_messages` | `sessions` | Kiel |
 | `receipts` | `sessions` | Kiel |
 | `retired_catalog_mcp_notices` | `sessions` | Kiel |
+| `scheduler_pass_totals` | `sessions` | Kiel. 한 행. scheduler pass가 끝날 때 자기 길이·단계별 시간·처리 수를 더하고, metrics 역할이 scrape 때 읽는다(`sessions/scheduler-pass-totals.ts`) |
 | `session_achievements` | `sessions` | Kiel |
 | `session_cleanup_sweep` | `sessions` | Kiel |
 | `session_cleanups` | `sessions` | Kiel |
 | `session_commit_attributions` | `sessions` | Kiel |
 | `session_event_archives` | `sessions` | Kiel |
+| `session_forks` | `sessions` | Kiel |
 | `session_outcomes` | `sessions` | Kiel |
 | `session_repository_attachments` | `sessions` | Kiel |
 | `session_repository_pins` | `sessions` | Kiel |
@@ -175,10 +196,12 @@
 | `turns` | `sessions` | Kiel |
 | `unassigned_sessions` | `sessions` | Kiel |
 | `worker_credentials` | `sessions` | Kiel |
+| `worker_image_packages` | `sessions` | Kiel. worker 이미지가 claim 때 digest로 알린 패키지 목록. digest마다 처음 받은 한 행만 둔다(`sessions/image-packages.ts`) |
 | `worker_image_refusals` | `sessions` | Kiel |
 | `worker_launches` | `sessions` | Kiel |
 | `workers` | `sessions` | Kiel |
-| `workspace_egress_destinations` | `sessions` | Kiel. 워크스페이스의 허용한 주소(host:port, 워크스페이스 전체 또는 에이전트 하나). 워크스페이스 owner·admin이 더하고 빼며 receipt를 남긴다(`sessions/egress-destinations.ts`) |
+| `workspace_egress_destinations` | `sessions` | Kiel. 묶음 전의 허용 주소. 옛 image만 읽고 쓴다. 이 판은 콘솔에서 항목을 뺄 때 같은 붙인 곳의 행을 지우기만 하고, 다음 릴리스가 표와 trigger를 지운다(`sessions/egress-destinations.ts`) |
+| `channel_introductions` | `surface` | Wache. 사람이 에이전트를 채널에 처음 초대했을 때의 소개 한 번. 채널마다 하나이고 모델을 부르기 전에 쓴다. 글 본문은 두지 않는다 |
 | `conversation_judgments` | `surface` | Wache |
 | `deleted_sources` | `surface` | Wache |
 | `edited_sources` | `surface` | Wache |
@@ -192,12 +215,16 @@
 | `slack_installations` | `surface` | Wache |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
+| `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다 |
+| `slack_people_reads` | `surface` | Wache. 설치의 사람 목록을 끝까지 읽은 읽기가 시작된 때 |
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_thread_status` | `surface` | Wache |
 | `surface_bindings` | `surface` | Wache. Architect A4: access-control/surface-bindings.ts가 남의 표를 쓴다 |
 | `task_thread_mirrors` | `surface` | Wache |
+| `thread_personal_sessions` | `surface` | Wache. Slack 스레드에서 부탁해 본인만 쓰는 개인 세션과 그 스레드의 이음. 스레드 × 사람마다 하나. 세션 link는 두지 않는다. 세션이 지워지면 같이 지워진다 |
 | `agent_usage_targets` | `usage` | 걸침 |
+| `conversation_repository_read_tallies` | `usage` | 걸침. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트 칸이 없고 지우지 않는다. 대화 읽기 도구가 쓰고(`conversations/turn-repository-reads.ts`) metrics 역할이 scrape 때 읽는다 |
 | `provider_usage_totals` | `usage` | 걸침. trigger가 쓴다(세션 데이터 집계) |
 | `session_model_usage` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `session_pre_metering_cost` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |

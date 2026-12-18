@@ -3,7 +3,6 @@ import { parsePermissionRules } from "@werft-ai/contracts";
 import { pinnedClaudeToolCatalog } from "@werft-ai/runtime-claude-codec";
 import {
   assertGitEnvironment,
-  assertUserEnvironment,
   proxyUrlWithReportToken,
 } from "@werft-ai/runtime-core";
 import { z } from "zod";
@@ -177,6 +176,7 @@ export function runtimeEnvironment(
   config: Pick<
     ClaudeRuntimeConfig,
     | "claudeConfigDir"
+    | "combinedCaBundle"
     | "compactionOff"
     | "egressReportToken"
     | "gitEnvironment"
@@ -187,18 +187,10 @@ export function runtimeEnvironment(
     | "providerMaxRetries"
     | "tmpDir"
     | "trustedCaBundle"
-    | "userEnvironment"
   >,
   host: NodeJS.ProcessEnv = process.env,
 ): Record<string, string | undefined> {
   const environment: Record<string, string | undefined> = {
-    // First, so every key below overwrites a user name that got past the
-    // reserved list. The conditional keys (proxy, CA, retries) are on that
-    // list too: they are absent when their config is, and nothing below
-    // would overwrite a user value for them then.
-    ...(config.userEnvironment === undefined
-      ? {}
-      : assertUserEnvironment(config.userEnvironment)),
     ANTHROPIC_BASE_URL: normalizeEndpoint(config.profile.endpoint),
     // Off unless the platform names the folder it keeps (memoryDirectory):
     // left to itself the engine keeps its memory beside the transcripts,
@@ -209,8 +201,7 @@ export function runtimeEnvironment(
       : {}),
     // No ENABLE_TOOL_SEARCH or CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS here:
     // the engine's tool search is what keeps a session's many workspace MCP
-    // tools out of its context until asked for, so it stays on unless the
-    // user's own variables say otherwise.
+    // tools out of its context until asked for, so it stays on.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CONFIG_DIR: config.claudeConfigDir,
     HOME: config.home,
@@ -224,6 +215,13 @@ export function runtimeEnvironment(
     environment[name] = name.toLowerCase().startsWith("no_")
       ? value
       : proxyUrlWithReportToken(value, config.egressReportToken);
+  }
+  // git lets libcurl pick any proxy auth method, and libcurl then sends no
+  // credentials until a 407 names one. The egress proxy never answers 407,
+  // so git's requests would carry no token; told Basic, it sends the
+  // userinfo with the first request, as curl and node do.
+  if (config.egressReportToken !== undefined) {
+    environment.GIT_HTTP_PROXY_AUTHMETHOD = "basic";
   }
   // What makes a `bun` or `node` script a tool runs follow those variables:
   // without it their node:http looks its destination up itself.
@@ -245,6 +243,16 @@ export function runtimeEnvironment(
   }
   if (config.trustedCaBundle !== undefined) {
     environment.NODE_EXTRA_CA_CERTS = config.trustedCaBundle;
+  }
+  // The roots variables tools read: OpenSSL, Python, Go, uv and cargo the
+  // first; git, curl and requests one each. Node and Bun read the one above,
+  // which adds to their roots. After `gitEnvironment`, so the bundle wins over
+  // a git value. No variable that turns verification off is ever set here.
+  if (config.combinedCaBundle !== undefined) {
+    environment.SSL_CERT_FILE = config.combinedCaBundle;
+    environment.GIT_SSL_CAINFO = config.combinedCaBundle;
+    environment.CURL_CA_BUNDLE = config.combinedCaBundle;
+    environment.REQUESTS_CA_BUNDLE = config.combinedCaBundle;
   }
   const auth = config.profile.auth;
   if (auth.kind === "bearer") {

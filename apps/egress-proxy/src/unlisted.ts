@@ -1,12 +1,14 @@
 import { isIP } from "node:net";
 import { withDeadline } from "./deadline.ts";
 import type { EgressDenial } from "./denial-report.ts";
+import type { EntryRule } from "./entry-rules.ts";
 import type {
   ForwardAllow,
   ForwardAnswer,
   ForwardGrant,
   ForwardQuestion,
 } from "./forward-allow.ts";
+import { refuseRead } from "./intercept.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 import {
@@ -23,7 +25,7 @@ import type { ProxyAuthorization } from "./request.ts";
  * it. The proxy writes what comes back; the judging and its logs are here.
  */
 
-const UNREAD = "allow list could not be read";
+export const UNREAD = "allow list could not be read";
 
 /** The client's answer; logged, and reported where that is due, already. */
 export type UnlistedReply = {
@@ -38,6 +40,11 @@ export type UnlistedReply = {
 export type UnlistedOpen = {
   kind: "open";
   decision: Extract<EgressDecision, { allowed: true }>;
+  /**
+   * A tunnel's, when an entry for its address names methods or paths: the
+   * proxy ends its TLS and judges each request read inside by these.
+   */
+  rules?: readonly EntryRule[];
   /**
    * Once the upstream connection stands at `address`, before the client is
    * written anything: a refusal, or null once the exchange is watched. `cut`
@@ -56,6 +63,10 @@ export type UnlistedRequest = {
   host: string;
   port: number;
   proxyAuthorization: ProxyAuthorization;
+  /** A forwarded request's, which the address's entry rules judge. */
+  methods?: readonly string[];
+  path?: string;
+  rawPath?: string;
 };
 
 /**
@@ -76,6 +87,8 @@ export function createUnlisted(options: {
   resolve: EgressResolver;
   reportDenial?: (denial: EgressDenial) => void;
   forwardAllow?: ForwardAllow;
+  /** This proxy ends the TLS of a tunnel whose address has entry rules. */
+  inspects?: boolean;
 }): Unlisted {
   const { logger, resolve, forwardAllow } = options;
   const unread: UnlistedReply = {
@@ -151,6 +164,46 @@ export function createUnlisted(options: {
     };
   }
 
+  /**
+   * The request judged by its address's entry rules; null when they let it
+   * through, or when it is a tunnel this proxy ends the TLS of and reads
+   * (intercept.ts). A proxy that ends none can hold no method or path in a
+   * tunnel to them: it is refused.
+   */
+  function ruled(
+    request: UnlistedRequest,
+    rules: readonly EntryRule[],
+    token: string,
+  ): UnlistedReply | null {
+    const { methods, path, rawPath } = request;
+    if (
+      request.kind !== "forward" ||
+      methods === undefined ||
+      path === undefined ||
+      rawPath === undefined
+    ) {
+      if (options.inspects === true) return null;
+      logger.warn("Egress denied", {
+        host: request.host,
+        port: request.port,
+        method: request.kind,
+        reason: "entry_rules_on_tunnel",
+        list: "workspace",
+      });
+      return {
+        kind: "reply",
+        status: 403,
+        message: `egress denied: this address's entries name methods or paths, which a tunnel does not carry (${describe({ host: request.host, port: request.port })})`,
+      };
+    }
+    return refuseRead(
+      { logger, report: options.reportDenial },
+      { host: request.host, port: request.port, token },
+      rules,
+      { methods, path, rawPath },
+    );
+  }
+
   /** Why the private row's dialled address is refused now; null if not. */
   async function privateAgain(
     fa: ForwardAllow,
@@ -177,6 +230,11 @@ export function createUnlisted(options: {
     grant: ForwardGrant,
     left: () => number,
   ): Promise<UnlistedReply | UnlistedOpen> {
+    // Before anything is looked up or dialled.
+    if (grant.rules !== undefined) {
+      const refusal = ruled(request, grant.rules, question.token);
+      if (refusal !== null) return refusal;
+    }
     const destination = { host: request.host, port: request.port };
     const only = [destination];
     let decision: EgressDecision;
@@ -245,6 +303,9 @@ export function createUnlisted(options: {
     return {
       kind: "open",
       decision: allowed,
+      ...(request.kind === "connect" && grant.rules !== undefined
+        ? { rules: grant.rules }
+        : {}),
       async settle(address, cut, alive) {
         // A private row's address is judged once more by the installation's
         // hosts as told now: a component may have taken it between the
@@ -284,8 +345,9 @@ export function createUnlisted(options: {
   }
 
   return async (request, refused, token, words, client, left) => {
-    // The lists come first: a destination on them is never asked about, so
-    // the worker gateway's calls never wait on the authorizer.
+    // The lists come first: a destination on them is never judged here, only
+    // its turn marked (listed-mark.ts), and the worker gateway's calls are
+    // not even that, so they never wait on the authorizer.
     if (token === undefined || forwardAllow === undefined) {
       return refuse(request, refused, words, "unasked", token);
     }

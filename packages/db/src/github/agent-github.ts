@@ -17,7 +17,7 @@ import type {
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
-import { lockAgentToChange } from "../agents/agents.ts";
+import { lockAgentToChange } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
@@ -27,8 +27,8 @@ import {
   receipts,
   sessions,
 } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
-import { receiptFromRow } from "../sessions/postgres-unit-of-work.ts";
+import { insertPrincipalReceipt, receiptFromRow } from "../sessions/index.ts";
+import { TxSignal } from "../tx-abort.ts";
 import {
   createPostgresCatalogRepositoryStore,
   lockCatalogWrites,
@@ -103,12 +103,8 @@ const pushPolicyOfRow = (row: {
     retiredApprovalOf({ push_approval: row.pushApproval }),
   );
 
-/** Thrown inside a transaction to roll it back and answer with `result`. */
-class Abort extends Error {
-  constructor(readonly result: SetAgentGitHubRepositoryResult) {
-    super(result.outcome);
-  }
-}
+/** Rolls the transaction back and answers with its value. */
+const refused = new TxSignal<SetAgentGitHubRepositoryResult>("refused");
 
 type RepositorySettings = {
   repositories: string[];
@@ -435,7 +431,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
               .where(eq(catalogRepositories.id, wanted));
             const active = row !== undefined && row.removedAt === null;
             if (!active && input.enabled) {
-              throw new Abort({ outcome: "repository_not_found" });
+              throw refused.abort({ outcome: "repository_not_found" });
             }
             offAfterCatalog = !active;
             repository = row ?? { id: wanted, owner: "", name: wanted };
@@ -445,7 +441,8 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
             const actor = receiptActorOf(input.principal);
             // A pick is made by a person; nobody behind the principal means
             // the right it rests on is gone.
-            if (actor === null) throw new Abort({ outcome: "actor_inactive" });
+            if (actor === null)
+              throw refused.abort({ outcome: "actor_inactive" });
             const resolved = await catalogStore.resolve(
               {
                 workspaceId: input.workspaceId,
@@ -459,10 +456,10 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
               tx,
             );
             if (resolved.outcome === "name_held") {
-              throw new Abort({ outcome: "name_held", id: resolved.id });
+              throw refused.abort({ outcome: "name_held", id: resolved.id });
             }
             if (resolved.outcome !== "resolved") {
-              throw new Abort({ outcome: resolved.outcome });
+              throw refused.abort({ outcome: resolved.outcome });
             }
             // `resolve` only matches the console App's rows.
             authKind = "github_app";
@@ -475,7 +472,8 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
           const base =
             current ??
             (await seedOf(tx, locked.agent.activeReleaseId, input.workspaceId));
-          if (base === null) throw new Abort({ outcome: "seed_unavailable" });
+          if (base === null)
+            throw refused.abort({ outcome: "seed_unavailable" });
           // The response schema wants a non-empty string, and a catalog row
           // can hold an empty owner or name.
           const label =
@@ -485,7 +483,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
           const has = base.repositories.includes(repository.id);
           // A typo or a long-gone id that nothing lists has nothing to turn off.
           if (offAfterCatalog && !has) {
-            throw new Abort({ outcome: "repository_not_found" });
+            throw refused.abort({ outcome: "repository_not_found" });
           }
           if (input.enabled && !has) {
             input.check(
@@ -519,7 +517,10 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
           } else {
             const written = await writeSettings(tx, agentId, input, held, next);
             if (written === undefined) {
-              throw new Abort({ outcome: "conflict", revision: heldRevision });
+              throw refused.abort({
+                outcome: "conflict",
+                revision: heldRevision,
+              });
             }
             revision = written;
             receiptId = await writeAgentReceipt(tx, input, agentId, {
@@ -554,7 +555,8 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
               tx,
             );
             // Null: the App is gone, so enabling would leave no pin behind.
-            if (pinned.pin === null) throw new Abort({ outcome: "app_gone" });
+            if (pinned.pin === null)
+              throw refused.abort({ outcome: "app_gone" });
           }
           return {
             outcome: "saved" as const,
@@ -570,7 +572,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
           };
         });
       } catch (error) {
-        if (error instanceof Abort) return error.result;
+        if (refused.caught(error)) return error.value;
         throw error;
       }
     },

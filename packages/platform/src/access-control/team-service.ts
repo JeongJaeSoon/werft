@@ -1,6 +1,7 @@
 import type {
   CreateTeamRequest,
   DeleteTeamResponse,
+  GetTeamResponse,
   ListMyTeamsQuery,
   ListMyTeamsResponse,
   ListTeamsQuery,
@@ -11,6 +12,7 @@ import type {
   TeamBudgetLimitResponse,
   TeamChangeResponse,
   TeamDetail as TeamDetailView,
+  TeamPublicDetail,
   TeamView,
   UpdateTeamRequest,
 } from "@werft-ai/contracts";
@@ -24,42 +26,75 @@ import type {
   TeamDetail,
   TeamStore,
 } from "./ports/team-store.ts";
-import { requirePermitted } from "./require-permitted.ts";
+import { requirePermitted, wouldAllow } from "./require-permitted.ts";
 import {
   MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   SessionServiceError,
 } from "./service-errors.ts";
 
-// Teams. Every route asks the policy for `team.manage` on the workspace (owner,
-// admin), and the store re-reads that role under a share lock in the
-// transaction that writes.
+// Teams. Reading which teams there are and who is in them asks
+// `workspace.read`; every other route asks the policy for `team.manage` on the
+// workspace (admin), and the store re-reads that role under a share lock in
+// the transaction that writes.
 
-// The caller's role fell between the decision and the write.
-const OUTRANKED = () =>
-  new SessionServiceError(
-    "FORBIDDEN",
-    "The caller no longer holds team.manage",
-    undefined,
-    { reason_code: "role" },
-  );
-const NAME_TAKEN = () =>
-  new SessionServiceError(
-    "ALREADY_EXISTS",
-    "A team by that name already exists in this workspace",
-  );
+type AgentIds = { agentIds: readonly string[] };
 
-const BUDGET_LIMIT_CHANGED = () =>
-  new SessionServiceError(
-    "REVISION_CONFLICT",
-    "The team's budget limit changed since expected_revision; read it again",
-  );
+// What each refusal a team store answers becomes, whichever write answered it.
+const REFUSALS = {
+  not_found: NOT_FOUND,
+  not_member: NOT_FOUND,
+  // The caller's role fell between the decision and the write.
+  actor_inactive: () =>
+    new SessionServiceError(
+      "FORBIDDEN",
+      "The caller no longer holds team.manage",
+      undefined,
+      { reason_code: "role" },
+    ),
+  name_taken: () =>
+    new SessionServiceError(
+      "ALREADY_EXISTS",
+      "A team by that name already exists in this workspace",
+    ),
+  member_disabled: () =>
+    new SessionServiceError(
+      "MEMBER_DISABLED",
+      "The member is disabled; reactivate them first",
+    ),
+  managing_team_emptied: (result: AgentIds) =>
+    MANAGING_TEAM_EMPTIED(result.agentIds),
+  conflict: () =>
+    new SessionServiceError(
+      "REVISION_CONFLICT",
+      "Agents changed who may use them while the team was archived; try again",
+    ),
+  manages_agents: (result: AgentIds) =>
+    new SessionServiceError(
+      "TEAM_MANAGES_AGENTS",
+      "The team manages agents; give them another managing team first",
+      undefined,
+      { agent_ids: result.agentIds },
+    ),
+  revision_conflict: () =>
+    new SessionServiceError(
+      "REVISION_CONFLICT",
+      "The team's budget limit changed since expected_revision; read it again",
+    ),
+};
+type Refusal = keyof typeof REFUSALS;
 
-const MEMBER_DISABLED = () =>
-  new SessionServiceError(
-    "MEMBER_DISABLED",
-    "The member is disabled; reactivate them first",
-  );
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function accepted<R extends { outcome: string }>(
+  result: R,
+  own: Partial<Record<Refusal, () => SessionServiceError>> = {},
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    const outcome = result.outcome as Refusal;
+    throw (own[outcome] ?? REFUSALS[outcome])(result as never);
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
+}
 
 export function teamView(team: Team): TeamView {
   return {
@@ -88,6 +123,20 @@ function detailView(team: TeamDetail): TeamDetailView {
   };
 }
 
+// The member list is where emails, and who is inactive, are read.
+function publicDetailView(team: TeamDetail): TeamPublicDetail {
+  return {
+    ...teamView(team),
+    members: team.members
+      .filter((member) => member.disabledAt === null)
+      .map((member) => ({
+        user_id: member.userId,
+        display_name: member.displayName,
+        role: member.role,
+      })),
+  };
+}
+
 const budgetLimitView = (limit: TeamBudgetLimit) => ({
   cost_usd: limit.costUsd,
   tokens: limit.tokens,
@@ -101,6 +150,7 @@ const budgetPartView = (part: TeamBudgetPartUsage) => ({
 
 const budgetUsageView = (usage: TeamBudgetUsage) => ({
   period_start: usage.periodStart,
+  time_zone: usage.timeZone,
   agent_stop_percent: usage.agentStopPercent,
   estimated_call_count: usage.estimatedCallCount,
   cost_usd: budgetPartView(usage.costUsd),
@@ -144,28 +194,20 @@ export function createTeamService(deps: {
     const actor = await manager(caller);
     const receiptId = newId();
     const input = { actor, receiptId, teamId, userId };
-    const result = add
-      ? await store.addMember(input)
-      : await store.removeMember(input);
-    switch (result.outcome) {
-      case "not_found":
-        throw NOT_FOUND();
-      case "not_member":
-        throw new SessionServiceError(
-          "NOT_FOUND",
-          "No active member of this workspace has that user id",
-        );
-      case "actor_inactive":
-        throw OUTRANKED();
-      case "member_disabled":
-        throw MEMBER_DISABLED();
-      case "managing_team_emptied":
-        throw MANAGING_TEAM_EMPTIED(result.agentIds);
-      case "unchanged":
-        return { team: teamView(result.team), receipt_id: null };
-      default:
-        return { team: teamView(result.team), receipt_id: receiptId };
-    }
+    const result = accepted(
+      add ? await store.addMember(input) : await store.removeMember(input),
+      {
+        not_member: () =>
+          new SessionServiceError(
+            "NOT_FOUND",
+            "No active member of this workspace has that user id",
+          ),
+      },
+    );
+    return {
+      team: teamView(result.team),
+      receipt_id: result.outcome === "unchanged" ? null : receiptId,
+    };
   }
 
   return {
@@ -173,7 +215,10 @@ export function createTeamService(deps: {
       caller: Caller,
       query: ListTeamsQuery,
     ): Promise<ListTeamsResponse> {
-      await manager(caller);
+      await requirePermitted(authorization, caller, "workspace.read", {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
       const page = await store.list(caller.ownerId, query);
       return { items: page.items.map(teamView), next_cursor: page.nextCursor };
     },
@@ -204,20 +249,32 @@ export function createTeamService(deps: {
       };
     },
 
-    // A team's own members read it, read only and asking no policy, as with
-    // their list of teams (changing it stays with managers).
-    async getTeam(caller: Caller, teamId: string): Promise<TeamDetailView> {
+    // A team's own members read all of it asking no policy, as with their
+    // list of teams, and so do those who manage teams; any other member of
+    // the workspace reads its public view. Changing it stays with managers.
+    async getTeam(caller: Caller, teamId: string): Promise<GetTeamResponse> {
       const userId = caller.actor?.userId;
       const workspaceId = caller.actor?.workspaceId;
+      const workspace = { kind: "workspace", id: caller.ownerId } as const;
       const member =
         caller.subject.principal?.kind === "user" &&
         !!userId &&
         !!workspaceId &&
         (await store.isMember(workspaceId, teamId, userId));
-      if (!member) await manager(caller);
+      const whole =
+        member ||
+        (await wouldAllow(authorization, caller, "team.manage", workspace));
+      if (!whole) {
+        await requirePermitted(
+          authorization,
+          caller,
+          "workspace.read",
+          workspace,
+        );
+      }
       const team = await store.get(caller.ownerId, teamId);
       if (!team) throw NOT_FOUND();
-      return detailView(team);
+      return whole ? detailView(team) : publicDetailView(team);
     },
 
     async createTeam(
@@ -226,20 +283,15 @@ export function createTeamService(deps: {
     ): Promise<TeamChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.create({
-        actor,
-        receiptId,
-        teamId: newId(),
-        name: request.name,
-      });
-      switch (result.outcome) {
-        case "name_taken":
-          throw NAME_TAKEN();
-        case "actor_inactive":
-          throw OUTRANKED();
-        default:
-          return { team: teamView(result.team), receipt_id: receiptId };
-      }
+      const result = accepted(
+        await store.create({
+          actor,
+          receiptId,
+          teamId: newId(),
+          name: request.name,
+        }),
+      );
+      return { team: teamView(result.team), receipt_id: receiptId };
     },
 
     async renameTeam(
@@ -249,24 +301,13 @@ export function createTeamService(deps: {
     ): Promise<TeamChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.rename({
-        actor,
-        receiptId,
-        teamId,
-        name: request.name,
-      });
-      switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "name_taken":
-          throw NAME_TAKEN();
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "unchanged":
-          return { team: teamView(result.team), receipt_id: null };
-        default:
-          return { team: teamView(result.team), receipt_id: receiptId };
-      }
+      const result = accepted(
+        await store.rename({ actor, receiptId, teamId, name: request.name }),
+      );
+      return {
+        team: teamView(result.team),
+        receipt_id: result.outcome === "unchanged" ? null : receiptId,
+      };
     },
 
     async deleteTeam(
@@ -275,27 +316,8 @@ export function createTeamService(deps: {
     ): Promise<DeleteTeamResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.delete({ actor, receiptId, teamId });
-      switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "conflict":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            "Agents changed who may use them while the team was archived; try again",
-          );
-        case "manages_agents":
-          throw new SessionServiceError(
-            "TEAM_MANAGES_AGENTS",
-            "The team manages agents; give them another managing team first",
-            undefined,
-            { agent_ids: result.agentIds },
-          );
-        default:
-          return { receipt_id: receiptId };
-      }
+      accepted(await store.delete({ actor, receiptId, teamId }));
+      return { receipt_id: receiptId };
     },
 
     async setTeamMemberRole(
@@ -306,29 +328,19 @@ export function createTeamService(deps: {
     ): Promise<TeamChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.setMemberRole({
-        actor,
-        receiptId,
-        teamId,
-        userId,
-        role: request.role,
-      });
-      switch (result.outcome) {
-        case "not_found":
-        case "not_member":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "member_disabled":
-          throw MEMBER_DISABLED();
-        // A role change never empties a team: every role counts.
-        case "managing_team_emptied":
-          throw MANAGING_TEAM_EMPTIED(result.agentIds);
-        case "unchanged":
-          return { team: teamView(result.team), receipt_id: null };
-        default:
-          return { team: teamView(result.team), receipt_id: receiptId };
-      }
+      const result = accepted(
+        await store.setMemberRole({
+          actor,
+          receiptId,
+          teamId,
+          userId,
+          role: request.role,
+        }),
+      );
+      return {
+        team: teamView(result.team),
+        receipt_id: result.outcome === "unchanged" ? null : receiptId,
+      };
     },
 
     // Read and changed by those who manage teams alone: a team's own members
@@ -355,30 +367,23 @@ export function createTeamService(deps: {
     ): Promise<PutTeamBudgetLimitResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.setBudgetLimit({
-        actor,
-        receiptId,
-        teamId,
-        limit: { costUsd: request.cost_usd, tokens: request.tokens },
-        ...(request.expected_revision === undefined
-          ? {}
-          : { expectedRevision: request.expected_revision }),
-      });
-      switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "revision_conflict":
-          throw BUDGET_LIMIT_CHANGED();
-        default:
-          return {
-            team_id: teamId,
-            limit: budgetLimitView(result.limit),
-            revision: result.revision,
-            receipt_id: result.outcome === "set" ? receiptId : null,
-          };
-      }
+      const result = accepted(
+        await store.setBudgetLimit({
+          actor,
+          receiptId,
+          teamId,
+          limit: { costUsd: request.cost_usd, tokens: request.tokens },
+          ...(request.expected_revision === undefined
+            ? {}
+            : { expectedRevision: request.expected_revision }),
+        }),
+      );
+      return {
+        team_id: teamId,
+        limit: budgetLimitView(result.limit),
+        revision: result.revision,
+        receipt_id: result.outcome === "set" ? receiptId : null,
+      };
     },
 
     addTeamMember: (caller: Caller, teamId: string, userId: string) =>

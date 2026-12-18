@@ -6,6 +6,7 @@ import type {
   TaskProposalId,
   TaskProposalState,
 } from "@werft-ai/contracts";
+import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import {
   type ClosedTaskProposal,
   type ConversationTaskDraft,
@@ -23,13 +24,16 @@ import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
 
 /**
  * The proposal of the turn `turnId` names, as a subquery of one row or none:
- * the decision's `effect`, its proposal's `state` (null when none was
- * posted) and the started task's `task_closed_reason`. No row unless the
- * turn decided `propose_task`.
+ * the decision's `effect`, its proposal's `id` and `state` (null when none
+ * was posted), the started task's `task_closed_reason`, and `unanswered`: no
+ * person wrote in its thread while it was open, as far as its release
+ * recorded replies. No row unless the turn decided `propose_task`.
  */
 export const turnProposal = (turnId: SQL) => sql`(
-  SELECT t.task_effect AS effect, p.state,
-    ${closedTaskReasonOf(sql`p.started_session_id`)} AS task_closed_reason
+  SELECT t.task_effect AS effect, p.id, p.state,
+    ${closedTaskReasonOf(sql`p.started_session_id`)} AS task_closed_reason,
+    COALESCE(p.replies_recorded AND p.first_reply_at IS NULL, false)
+      AS unanswered
   FROM conversation_turns t
   LEFT JOIN task_proposals p ON p.turn_id = t.id
   WHERE t.id = ${turnId} AND t.decision = 'propose_task')`;
@@ -50,6 +54,27 @@ type ProposalRow = {
 
 const ms = (at: Date | string) => new Date(at).getTime();
 
+/**
+ * Notes a person's post in a topic's thread on the proposals there it came
+ * after and before their expiry, in the transaction that takes the post: its
+ * time, read off its Slack ts (a web post, with none, is taken now), on the
+ * first alone. The caller passes a person's posts only; an agent's, a bot's
+ * and a reaction never come here. Kept however the post is judged, and after
+ * its buffered row is gone.
+ */
+export async function noteProposalReply(
+  tx: Database,
+  post: { topicId: string; ts: string | null },
+): Promise<void> {
+  const at =
+    post.ts === null ? sql`now()` : sql`to_timestamp(${post.ts}::numeric)`;
+  await tx.execute(sql`
+    UPDATE task_proposals SET first_reply_at = ${at}
+    WHERE topic_id = ${post.topicId}::uuid
+      AND replies_recorded AND first_reply_at IS NULL
+      AND ${at} > opened_at AND ${at} < expires_at`);
+}
+
 const closed = (row: ProposalRow): ClosedTaskProposal => ({
   proposalId: row.id,
   workspaceId: row.workspace_id,
@@ -57,6 +82,21 @@ const closed = (row: ProposalRow): ClosedTaskProposal => ({
   topicId: row.topic_id,
   turnId: row.turn_id,
 });
+
+/**
+ * Withdraws the agent's proposal open in a topic once work opened in its
+ * thread another way: no [Start] could open its task there any more.
+ */
+export async function withdrawForThreadWork(
+  tx: Database,
+  input: { agentId: string; topicId: string },
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE task_proposals SET state = 'withdrawn', ended_at = now(),
+      withdrawn_reason = 'thread_work'
+    WHERE topic_id = ${input.topicId}::uuid
+      AND agent_id = ${input.agentId}::uuid AND state = 'open'`);
+}
 
 /** The state of the proposal a turn made, as a SQL value; null for none. */
 export const taskProposalStateOfTurn = (turnId: SQL) =>
@@ -145,14 +185,15 @@ export function createPostgresTaskProposalStore(
           await tx.execute(sql`
             INSERT INTO task_proposals (
               id, workspace_id, agent_id, conversation_id, topic_id, turn_id,
-              source_ts, draft, state, opened_at, expires_at, sources_overflow
+              source_ts, draft, state, opened_at, expires_at, sources_overflow,
+              replies_recorded
             ) VALUES (
               ${input.proposalId}::uuid, ${input.workspaceId}::uuid,
               ${input.agentId}::uuid, ${input.conversationId}::uuid,
               ${input.topicId}::uuid, ${input.turnId}::uuid,
               ${input.sourceTs}, ${JSON.stringify(input.draft)}::jsonb, 'open',
               now(), now() + ${input.openForMs} * interval '1 millisecond',
-              ${thread.sources?.overflow === true}
+              ${thread.sources?.overflow === true}, true
             )
             RETURNING opened_at, expires_at`),
         );
@@ -206,7 +247,7 @@ export function createPostgresTaskProposalStore(
           await tx.execute(sql`
             UPDATE task_proposals
             SET state = 'started', started_by_user_id = ${input.starter}::uuid,
-              started_at = now()
+              started_at = now(), start_reply_ts = ${input.replyTs ?? null}
             WHERE id = ${input.proposalId}::uuid
               AND agent_id = ${input.agentId}::uuid
               AND state = 'open' AND expires_at > now()
@@ -268,7 +309,8 @@ export function createPostgresTaskProposalStore(
     withdrawOfSource: async (input) => {
       const rows = rowsOf<ProposalRow>(
         await db.execute(sql`
-          UPDATE task_proposals SET state = 'withdrawn', ended_at = now()
+          UPDATE task_proposals SET state = 'withdrawn', ended_at = now(),
+            withdrawn_reason = 'source_deleted'
           WHERE state = 'open' AND id IN (
             SELECT proposal_id FROM task_proposal_sources
             WHERE (workspace_id, team_id, channel_id, ts) =
@@ -284,6 +326,7 @@ export function createPostgresTaskProposalStore(
         ProposalRow & {
           started_by_user_id: string | null;
           started_session_id: string | null;
+          start_reply_ts: string | null;
           sources_overflow: boolean;
           sources: StoredSourceSet | null;
           release_id: string | null;
@@ -293,10 +336,18 @@ export function createPostgresTaskProposalStore(
           thread_ts: string | null;
           binding_id: string | null;
           surface_kind: SurfaceChannelKind | null;
+          repository_reads: RepositoryReadLocation[];
         }
       >(
         await db.execute(sql`
           SELECT p.*, t.sources,
+            (SELECT coalesce(json_agg(json_build_object(
+                'kind', r.kind, 'repository', r.repository, 'path', r.path,
+                'number', r.number, 'commit', r.commit_sha)
+              ORDER BY r.read_at, r.repository, r.kind, r.path, r.number,
+                r.commit_sha), '[]'::json)
+              FROM conversation_turn_repository_reads r
+              WHERE r.turn_id = p.turn_id) AS repository_reads,
             coalesce(t.release_id, (SELECT a.active_release_id FROM agents a
               WHERE a.id = p.agent_id)) AS release_id,
             t.slack_installation_id AS installation_id,
@@ -335,9 +386,11 @@ export function createPostgresTaskProposalStore(
         state: row.state,
         startedByUserId: row.started_by_user_id,
         startedSessionId: row.started_session_id,
+        startReplyTs: row.start_reply_ts,
         sourceTs: row.source_ts,
         sources: row.sources,
         sourcesOverflow: row.sources_overflow,
+        repositoryReads: row.repository_reads,
         releaseId: row.release_id,
         thread: {
           installationId: row.installation_id,

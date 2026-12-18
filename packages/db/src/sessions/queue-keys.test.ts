@@ -39,7 +39,7 @@ afterEach(async () => {
 
 const uow = () =>
   createPostgresSessionUnitOfWork(db, slackSessionInputParticipation);
-// AUTH_MODE=none and keys from before workspaces partition on this.
+// Keys from before workspaces partition on this.
 const LEGACY_OWNER = "00000000-0000-4000-8000-00000000000a";
 
 /** Each turn's owner and source, and whether it joined the line as it was made. */

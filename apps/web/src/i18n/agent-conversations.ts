@@ -50,6 +50,8 @@ export const agentConversationsKo = {
   "agent.conversations.limitReached": "{limit}에 닿음 ({by})",
   "agent.conversations.refusal.budget":
     "이번 달 예산 한도에 닿아 모델을 부르지 못함",
+  "agent.conversations.refusal.budgetReserve":
+    "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 모델을 부르지 않음",
   "agent.conversations.refusal.unknown_price_tokens":
     "단가 미상 모델이라(또는 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어서) 비용을 셀 수 없어 모델을 부르지 않음",
   "agent.conversations.noModel": "없음",
@@ -68,6 +70,12 @@ export const agentConversationsKo = {
   "agent.conversations.tool.read_turns": "지난 대화",
   "agent.conversations.tool.list_open_tasks": "열린 작업",
   "agent.conversations.tool.read_task_progress": "스레드 작업 진행",
+  "agent.conversations.tool.list_repositories": "저장소 목록",
+  "agent.conversations.tool.read_repository_tree": "저장소 폴더",
+  "agent.conversations.tool.read_repository_file": "저장소 파일",
+  "agent.conversations.tool.read_pull_request": "풀 리퀘스트",
+  "agent.conversations.tool.read_ci_status": "CI 상태",
+  "agent.conversations.tool.read_ci_log": "CI 로그",
   "agent.conversations.detail.title": "대화 턴",
   "agent.conversations.detail.description":
     "에이전트가 받은 글과 판단, 답을 봅니다.",
@@ -78,6 +86,14 @@ export const agentConversationsKo = {
   "agent.conversations.detail.noTools": "읽은 것이 없습니다",
   "agent.conversations.detail.toolsUnknown":
     "읽은 것을 기록하기 전의 턴이라 알 수 없습니다",
+  "agent.conversations.detail.repositoryReads": "읽은 저장소 위치",
+  "agent.conversations.detail.noRepositoryReads":
+    "이 턴은 저장소를 읽지 않았습니다",
+  "agent.conversations.detail.repositoryRead.tree": "폴더",
+  "agent.conversations.detail.repositoryRead.file": "파일",
+  "agent.conversations.detail.repositoryRead.pull_request": "풀 리퀘스트",
+  "agent.conversations.detail.repositoryRead.ci_status": "CI 상태",
+  "agent.conversations.detail.repositoryRead.ci_log": "CI 로그",
   "agent.conversations.detail.message": "받은 글",
   "agent.conversations.detail.noMessage": "글로 받은 요청이 아닙니다",
   "agent.conversations.detail.slackOnlyMessage":
@@ -102,9 +118,21 @@ export const agentConversationsKo = {
   "agent.conversations.proposal.state.open": "열려 있음",
   "agent.conversations.proposal.state.withdrawn": "원문이 지워져 거둠",
   "agent.conversations.proposal.result.started": "시작됨",
+  "agent.conversations.proposal.result.ignored": "무시됨",
   "agent.conversations.proposal.result.expired": "만료됨",
   "agent.conversations.proposal.result.completed": "완료됨",
   "agent.conversations.proposal.result.failed": "실패함",
+  "agent.conversations.proposal.start": "시작",
+  "agent.conversations.proposal.start.started": "작업을 시작했습니다.",
+  "agent.conversations.proposal.start.already_started": "이미 시작되었습니다.",
+  "agent.conversations.proposal.start.expired":
+    "만료됨: 기한이 지나 시작하지 않았습니다.",
+  "agent.conversations.proposal.start.refused":
+    "이 채널에서 작업을 요청할 권한이 없어 시작하지 않았습니다.",
+  "agent.conversations.proposal.start.unavailable":
+    "지금은 시작할 수 없습니다.",
+  "agent.conversations.proposal.start.unlinked":
+    "Slack 계정을 연결해야 시작할 수 있습니다.",
   "agent.conversations.detail.body.loading":
     "Slack에서 글을 불러오는 중입니다. 잠시 뒤 다시 엽니다.",
   "agent.conversations.detail.body.not_loaded":
@@ -170,6 +198,8 @@ export const agentConversationsEn: Record<
   "agent.conversations.limitReached": "Reached the {limit} ({by})",
   "agent.conversations.refusal.budget":
     "The model wasn't called: this month's budget limit was reached",
+  "agent.conversations.refusal.budgetReserve":
+    "The model wasn't called: this call's highest expected cost ({cost}) goes past what is left of the budget",
   "agent.conversations.refusal.unknown_price_tokens":
     "The model wasn't called: it has no known price (or this budget had a call this month whose cost could not be counted), so the cost can't be counted",
   "agent.conversations.noModel": "None",
@@ -188,6 +218,12 @@ export const agentConversationsEn: Record<
   "agent.conversations.tool.read_turns": "Earlier turns",
   "agent.conversations.tool.list_open_tasks": "Open tasks",
   "agent.conversations.tool.read_task_progress": "Thread task progress",
+  "agent.conversations.tool.list_repositories": "Repository list",
+  "agent.conversations.tool.read_repository_tree": "Repository folder",
+  "agent.conversations.tool.read_repository_file": "Repository file",
+  "agent.conversations.tool.read_pull_request": "Pull request",
+  "agent.conversations.tool.read_ci_status": "CI status",
+  "agent.conversations.tool.read_ci_log": "CI log",
   "agent.conversations.detail.title": "Conversation turn",
   "agent.conversations.detail.description":
     "What the agent was sent, how it decided and what it answered.",
@@ -198,6 +234,14 @@ export const agentConversationsEn: Record<
   "agent.conversations.detail.noTools": "Nothing was read",
   "agent.conversations.detail.toolsUnknown":
     "Not known: this turn is from before reads were recorded",
+  "agent.conversations.detail.repositoryReads": "Repository places read",
+  "agent.conversations.detail.noRepositoryReads":
+    "This turn read no repository",
+  "agent.conversations.detail.repositoryRead.tree": "Folder",
+  "agent.conversations.detail.repositoryRead.file": "File",
+  "agent.conversations.detail.repositoryRead.pull_request": "Pull request",
+  "agent.conversations.detail.repositoryRead.ci_status": "CI status",
+  "agent.conversations.detail.repositoryRead.ci_log": "CI log",
   "agent.conversations.detail.message": "Message",
   "agent.conversations.detail.noMessage": "This request was not a message",
   "agent.conversations.detail.slackOnlyMessage":
@@ -223,9 +267,20 @@ export const agentConversationsEn: Record<
   "agent.conversations.proposal.state.withdrawn":
     "Withdrawn: its message was deleted",
   "agent.conversations.proposal.result.started": "Started",
+  "agent.conversations.proposal.result.ignored": "Ignored",
   "agent.conversations.proposal.result.expired": "Expired",
   "agent.conversations.proposal.result.completed": "Completed",
   "agent.conversations.proposal.result.failed": "Failed",
+  "agent.conversations.proposal.start": "Start",
+  "agent.conversations.proposal.start.started": "Task started.",
+  "agent.conversations.proposal.start.already_started": "Already started.",
+  "agent.conversations.proposal.start.expired":
+    "Expired: past its time, so it did not start.",
+  "agent.conversations.proposal.start.refused":
+    "You may not ask for a task in this channel, so it did not start.",
+  "agent.conversations.proposal.start.unavailable": "It cannot start now.",
+  "agent.conversations.proposal.start.unlinked":
+    "Link your Slack account to start it.",
   "agent.conversations.detail.body.loading":
     "Loading the message from Slack. Open it again shortly.",
   "agent.conversations.detail.body.not_loaded":
@@ -293,6 +348,8 @@ export const agentConversationsJa: Record<
   "agent.conversations.limitReached": "{limit}に到達（{by}）",
   "agent.conversations.refusal.budget":
     "今月の予算上限に達したため、モデルを呼び出せませんでした",
+  "agent.conversations.refusal.budgetReserve":
+    "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
   "agent.conversations.refusal.unknown_price_tokens":
     "単価不明のモデルのため（または今月この予算に費用を数えられない呼び出しがあったため）費用を数えられず、モデルを呼び出しませんでした",
   "agent.conversations.noModel": "なし",
@@ -310,6 +367,12 @@ export const agentConversationsJa: Record<
   "agent.conversations.tool.read_turns": "過去の会話",
   "agent.conversations.tool.list_open_tasks": "開いている作業",
   "agent.conversations.tool.read_task_progress": "スレッドの作業の進捗",
+  "agent.conversations.tool.list_repositories": "リポジトリ一覧",
+  "agent.conversations.tool.read_repository_tree": "リポジトリのフォルダ",
+  "agent.conversations.tool.read_repository_file": "リポジトリのファイル",
+  "agent.conversations.tool.read_pull_request": "プルリクエスト",
+  "agent.conversations.tool.read_ci_status": "CIの状態",
+  "agent.conversations.tool.read_ci_log": "CIのログ",
   "agent.conversations.detail.title": "会話ターン",
   "agent.conversations.detail.description":
     "エージェントが受け取ったメッセージ、判断、返信を表示します。",
@@ -320,6 +383,14 @@ export const agentConversationsJa: Record<
   "agent.conversations.detail.noTools": "読んだものはありません",
   "agent.conversations.detail.toolsUnknown":
     "記録を始める前のターンのため、わかりません",
+  "agent.conversations.detail.repositoryReads": "読んだリポジトリの場所",
+  "agent.conversations.detail.noRepositoryReads":
+    "このターンはリポジトリを読んでいません",
+  "agent.conversations.detail.repositoryRead.tree": "フォルダ",
+  "agent.conversations.detail.repositoryRead.file": "ファイル",
+  "agent.conversations.detail.repositoryRead.pull_request": "プルリクエスト",
+  "agent.conversations.detail.repositoryRead.ci_status": "CIの状態",
+  "agent.conversations.detail.repositoryRead.ci_log": "CIのログ",
   "agent.conversations.detail.message": "受け取ったメッセージ",
   "agent.conversations.detail.noMessage": "メッセージによる依頼ではありません",
   "agent.conversations.detail.slackOnlyMessage":
@@ -344,9 +415,21 @@ export const agentConversationsJa: Record<
   "agent.conversations.proposal.state.open": "受付中",
   "agent.conversations.proposal.state.withdrawn": "元の投稿が削除され取り下げ",
   "agent.conversations.proposal.result.started": "開始済み",
+  "agent.conversations.proposal.result.ignored": "無視",
   "agent.conversations.proposal.result.expired": "期限切れ",
   "agent.conversations.proposal.result.completed": "完了",
   "agent.conversations.proposal.result.failed": "失敗",
+  "agent.conversations.proposal.start": "開始",
+  "agent.conversations.proposal.start.started": "作業を開始しました。",
+  "agent.conversations.proposal.start.already_started":
+    "すでに開始されています。",
+  "agent.conversations.proposal.start.expired":
+    "期限切れ: 期限が過ぎたため開始しませんでした。",
+  "agent.conversations.proposal.start.refused":
+    "このチャンネルで作業を依頼する権限がないため開始しませんでした。",
+  "agent.conversations.proposal.start.unavailable": "今は開始できません。",
+  "agent.conversations.proposal.start.unlinked":
+    "開始するには Slack アカウントの連携が必要です。",
   "agent.conversations.detail.body.loading":
     "Slackからメッセージを読み込み中です。少し後でもう一度開いてください。",
   "agent.conversations.detail.body.not_loaded":

@@ -49,7 +49,6 @@ function setup(options: { deny?: boolean; failAsk?: boolean } = {}) {
     catalog: testCatalog({ repositories: {} }),
     reader: { getSession: async () => null } as never,
     limits: {
-      queuedInputLimitPerSession: 10,
       storageLimitBytes: 1e9,
       sessionCostLimitUsd: 100,
       sessionTokenLimit: null,
@@ -67,6 +66,8 @@ function setup(options: { deny?: boolean; failAsk?: boolean } = {}) {
           policy_pins: {},
         };
       },
+      activeReleaseOf: async (_workspaceId: string, releaseId: string) =>
+        releaseId,
       notRunnableReason: async () => null,
       agentGitHubSettings: async () => null,
       repositoryCeiling: async () => null,

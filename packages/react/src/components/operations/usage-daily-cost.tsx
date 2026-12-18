@@ -1,15 +1,10 @@
 import type { UsageSeriesResponse } from "@werft-ai/contracts";
-import {
-  BarChart,
-  BarChartLegend,
-  Card,
-  CardContent,
-  Section,
-} from "@werft-ai/ui";
+import { BarChart, BarChartLegend } from "@werft-ai/ui";
 import type { JSX } from "react";
 
 import type { UsageDailyCostMessages } from "./messages.ts";
 import { Box } from "./placeholders.tsx";
+import { UsageCard } from "./usage-card.tsx";
 import { spentOn } from "./usage-kpis.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
@@ -62,53 +57,50 @@ export function UsageDailyCost({
       ? undefined
       : Y_STEPS * step;
   return (
-    <Section
+    <UsageCard
+      card="cost"
       title={messages.title}
       description={messages.description}
-      actions={
+    >
+      <div className="flex min-w-0 flex-col gap-3 px-4">
+        {buckets === undefined ? (
+          <Box chart height={BAR_CHART_HEIGHT_WITH_X_LABELS} />
+        ) : (
+          <BarChart
+            label={messages.chart(days)}
+            data={buckets.map((b) => ({
+              x: b.date,
+              y: spentOn(b),
+              partial: !(b.cost_complete && b.conversation_cost_complete),
+            }))}
+            {...(yMax === undefined ? {} : { yMax })}
+            formatX={monthDay}
+            formatY={(y) =>
+              designSteps
+                ? `$${Math.round(y)}`
+                : subCent
+                  ? `$${Number(y.toPrecision(1))}`
+                  : format.usd(y)
+            }
+            formatTip={(d) =>
+              messages.tip(
+                monthDay(d.x),
+                format.usd(d.y),
+                format.count(
+                  buckets.find((b) => b.date === d.x)?.session_count ?? 0,
+                ),
+                d.partial ?? false,
+              )
+            }
+          />
+        )}
         <BarChartLegend
           items={[
             { label: messages.complete },
             { label: messages.partial, partial: true },
           ]}
         />
-      }
-    >
-      <Card>
-        <CardContent>
-          {buckets === undefined ? (
-            <Box chart height={BAR_CHART_HEIGHT_WITH_X_LABELS} />
-          ) : (
-            <BarChart
-              label={messages.chart(days)}
-              data={buckets.map((b) => ({
-                x: b.date,
-                y: spentOn(b),
-                partial: !(b.cost_complete && b.conversation_cost_complete),
-              }))}
-              {...(yMax === undefined ? {} : { yMax })}
-              formatX={monthDay}
-              formatY={(y) =>
-                designSteps
-                  ? `$${Math.round(y)}`
-                  : subCent
-                    ? `$${Number(y.toPrecision(1))}`
-                    : format.usd(y)
-              }
-              formatTip={(d) =>
-                messages.tip(
-                  monthDay(d.x),
-                  format.usd(d.y),
-                  format.count(
-                    buckets.find((b) => b.date === d.x)?.session_count ?? 0,
-                  ),
-                  d.partial ?? false,
-                )
-              }
-            />
-          )}
-        </CardContent>
-      </Card>
-    </Section>
+      </div>
+    </UsageCard>
   );
 }

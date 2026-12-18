@@ -1,0 +1,76 @@
+import type { z } from "zod";
+
+// A routine runs an agent's task on a schedule, in a time zone; each time it
+// runs is one run. Types only: a value here would ride in every contracts
+// bundle before anything reads it.
+
+/** An IANA time zone name the runtime knows, such as `Asia/Seoul`. */
+export type RoutineTimeZone = string & z.$brand<"RoutineTimeZone">;
+/** A calendar date in the routine's time zone: `YYYY-MM-DD`. */
+export type RoutineLocalDate = string & z.$brand<"RoutineLocalDate">;
+/** A wall-clock time in the routine's time zone: `HH:MM`, 24-hour. */
+export type RoutineLocalTime = string & z.$brand<"RoutineLocalTime">;
+
+/** 0 is Sunday, 6 is Saturday. */
+export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+/**
+ * Why a scheduled time did not run through, a run that opened and then
+ * failed included. `previous_run_open`: the run before it is still open.
+ * `server_down`: the server was down when it came, or too late to run it.
+ * `failed`: the run failed, while opening or after it opened, for no reason
+ * named here. The rest are found before a run opens, or fail one opened
+ * since: `agent_stopped`, the agent is paused, archived or stopped in an
+ * emergency; `no_agent_admin`, no one administers the agent to answer what
+ * the run asks; `place_unreachable`, its channel's binding is gone or the bot
+ * is out of the channel; `thread_work_stopped`, the work in its thread waits
+ * on a person or is stopped; `budget_refused`, the agent's team budget takes
+ * no more of the agent's own work, or a budget, its account's or a limit of
+ * the run's session, refused the run's model call;
+ * `membership_unconfirmed`, Slack could not say whether the one who made the
+ * routine is still in its private channel.
+ */
+export type RoutineSkipReason =
+  | "previous_run_open"
+  | "server_down"
+  | "failed"
+  | "agent_stopped"
+  | "no_agent_admin"
+  | "place_unreachable"
+  | "thread_work_stopped"
+  | "budget_refused"
+  | "membership_unconfirmed";
+
+/**
+ * What a press on a run's [Pause] came to: the routine paused, or why not
+ * (it was paused or deleted already, the presser may not pause it, or it
+ * cannot pause now).
+ */
+export type RoutinePauseResult =
+  | "paused"
+  | "already_paused"
+  | "deleted"
+  | "refused"
+  | "unavailable";
+
+/**
+ * When a routine runs, read in its time zone. `monthly` on a day a month
+ * lacks runs on that month's last day. `every_hours` counts elapsed hours from
+ * its first run, so its wall-clock time moves when the zone's offset does.
+ */
+export type RoutineSchedule =
+  | { kind: "once"; date: RoutineLocalDate; time: RoutineLocalTime }
+  | { kind: "daily"; time: RoutineLocalTime }
+  | { kind: "weekdays"; time: RoutineLocalTime }
+  | {
+      kind: "weekly";
+      days: readonly RoutineWeekday[];
+      time: RoutineLocalTime;
+    }
+  | { kind: "monthly"; day: number; time: RoutineLocalTime }
+  | {
+      kind: "every_hours";
+      hours: number;
+      date: RoutineLocalDate;
+      time: RoutineLocalTime;
+    };

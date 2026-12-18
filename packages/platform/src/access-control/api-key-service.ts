@@ -28,6 +28,37 @@ import {
 // Keys issued by a person: their own personal key, or the key of an agent they
 // administer. An API key is never a person, so the policy refuses it here.
 
+// What each refusal a key store answers becomes, whichever write answered it.
+// `agent_not_found` is not here: issuing falls to NOT_FOUND on any kind left.
+const REFUSALS = {
+  not_found: NOT_FOUND,
+  actor_inactive: ACTOR_INACTIVE,
+  outranked: OUTRANKED,
+  scope_not_grantable: ({ beyond }: { beyond: readonly string[] }) =>
+    new SessionServiceError(
+      "SCOPE_NOT_GRANTABLE",
+      `The issuer does not hold ${beyond.join(", ")}`,
+    ),
+  expiry_beyond_lifetime: ({ maxDays }: { maxDays: number }) =>
+    new SessionServiceError(
+      "BAD_REQUEST",
+      `expires_at is at most ${maxDays} days from now for this kind of key`,
+      undefined,
+      { reason_code: "expires_beyond_max", max_days: maxDays },
+    ),
+};
+type Refusal = keyof typeof REFUSALS;
+
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function passed<R extends { outcome: string }>(
+  result: R,
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    throw REFUSALS[result.outcome as Refusal](result as never);
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
+}
+
 export function viewOf(key: WorkspaceKey): ApiKeyView {
   return {
     id: key.id,
@@ -45,6 +76,7 @@ export function viewOf(key: WorkspaceKey): ApiKeyView {
     expires_at: key.expiresAt?.toISOString() ?? null,
     revoked_at: key.revokedAt?.toISOString() ?? null,
     last_used_at: key.lastUsedAt?.toISOString() ?? null,
+    lifetime_applied_at: key.lifetimeAppliedAt?.toISOString() ?? null,
   };
 }
 
@@ -129,36 +161,25 @@ export function createApiKeyService(deps: {
         action,
         resource,
       );
-      const result = await store.issue({
-        decision,
-        principal: caller,
-        id,
-        workspaceId: caller.ownerId,
-        keyHash: hash,
-        kind: body.kind,
-        name: body.name ?? null,
-        agentId,
-        createdByUserId: userId,
-        scopes: [...new Set(body.scopes)],
-        expiresAt,
-        receiptId,
-        issuerRoles: MANAGEMENT_ROLES[action] ?? [],
-      });
-      switch (result.outcome) {
-        case "issued":
-          break;
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        case "scope_not_grantable":
-          throw new SessionServiceError(
-            "SCOPE_NOT_GRANTABLE",
-            `The issuer does not hold ${result.beyond.join(", ")}`,
-          );
-        default:
-          throw NOT_FOUND();
-      }
+      const result = passed(
+        await store.issue({
+          decision,
+          principal: caller,
+          id,
+          workspaceId: caller.ownerId,
+          keyHash: hash,
+          kind: body.kind,
+          name: body.name ?? null,
+          agentId,
+          createdByUserId: userId,
+          scopes: [...new Set(body.scopes)],
+          expiresAt,
+          receiptId,
+          issuerRoles: MANAGEMENT_ROLES[action] ?? [],
+        }),
+      );
+      // Whatever else a store answers issued no key.
+      if (result.outcome !== "issued") throw NOT_FOUND();
       return { key: viewOf(result.key), secret, receipt_id: receiptId };
     },
 
@@ -203,26 +224,20 @@ export function createApiKeyService(deps: {
         action,
         resource,
       );
-      const result = await store.revoke({
-        decision,
-        principal: caller,
-        workspaceId: caller.ownerId,
-        keyId: key.id,
-        receiptId,
-        revokerRoles: MANAGEMENT_ROLES[action] ?? [],
-      });
-      switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        case "already_revoked":
-          return { key: viewOf(result.key), receipt_id: null };
-        default:
-          return { key: viewOf(result.key), receipt_id: receiptId };
-      }
+      const result = passed(
+        await store.revoke({
+          decision,
+          principal: caller,
+          workspaceId: caller.ownerId,
+          keyId: key.id,
+          receiptId,
+          revokerRoles: MANAGEMENT_ROLES[action] ?? [],
+        }),
+      );
+      return {
+        key: viewOf(result.key),
+        receipt_id: result.outcome === "already_revoked" ? null : receiptId,
+      };
     },
   };
 }

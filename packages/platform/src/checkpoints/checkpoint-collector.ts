@@ -24,10 +24,13 @@ import type {
   StoredObjectVersion,
 } from "./ports/checkpoint-collection.ts";
 import type { CheckpointPointer } from "./ports/checkpoint-store.ts";
+import type { SessionForkCleanupStore } from "./ports/session-fork-store.ts";
 
 export type CheckpointCollectorDependencies = {
   codecs: Readonly<Record<string, CheckpointCodec>>;
   collector: CheckpointObjectCollector;
+  /** Left out, no failed fork's copies are looked for. */
+  forks?: SessionForkCleanupStore;
   /**
    * How many committed revisions below the pointer stay restorable. Must be
    * the CheckpointService's `maxRestoreFallbacks`: a smaller value here
@@ -43,6 +46,16 @@ export type CheckpointCollectorDependencies = {
 export type SessionCollection =
   | { kept: number; purged: number; status: "collected" }
   | { reason: string; status: "skipped" };
+
+/**
+ * A session's archived events live under `<this><session id>/`: outside the
+ * prefix a worker's object route is confined to, and outside what a
+ * collection lists.
+ */
+export const SESSION_ARCHIVE_PREFIX = "session-archive/";
+
+// A revision is a 32-bit integer where it is stored; none reaches its end.
+const REVISION_END = 2 ** 31 - 1;
 
 /**
  * Releases and deletes the checkpoint objects no restore can reach and no
@@ -76,6 +89,7 @@ export function createCheckpointCollector(
     pointer: CheckpointPointer | null,
     fallbackRevision: number | null,
     pinnedRevisions: readonly number[],
+    retiredRevisions: readonly number[],
   ): Promise<CheckpointPointer[] | string> {
     const rows = new Map<number, CheckpointPointer>();
     const walk = async (start: CheckpointPointer) => {
@@ -111,6 +125,16 @@ export function createCheckpointCollector(
       }
       const brokenPin = await walk(pinned);
       if (brokenPin !== undefined) return brokenPin;
+    }
+    // Kept as a record, not to restore from: nothing falls back below a
+    // context given up, so its window is not walked. Its own manifest names
+    // every transcript part and workspace object of that context.
+    for (const revision of retiredRevisions) {
+      const retired = await row(sessionId, revision);
+      if (retired === undefined) {
+        return `no checkpoint row for revision ${revision}, which a context reset retired`;
+      }
+      rows.set(retired.revision, retired);
     }
     return [...rows.values()];
   }
@@ -170,11 +194,18 @@ export function createCheckpointCollector(
     // Pins after the pointer: a request made after this read pins the
     // pointer it sees, which is this one or newer and so kept anyway.
     const pinned = await store.readPushPinnedRevisions(sessionId);
+    // Retired after the pointer too, not with the fences: a context given up
+    // and the first commit of the new one may both land between those two
+    // reads, and the pointer read then no longer reaches the retired
+    // revision. Read here, a retirement it misses is of this pointer or a
+    // newer one, which is kept or not yet collectible.
+    const retired = await store.readRetiredRevisions(sessionId);
     const rows = await restorable(
       sessionId,
       pointer,
       fences.fallbackRevision,
       pinned,
+      retired,
     );
     if (typeof rows === "string") return { status: "skipped", reason: rows };
     const keep = keepSet();
@@ -221,7 +252,7 @@ export function createCheckpointCollector(
       if (collected !== null) {
         await store.markCollected(sessionId, collected);
       }
-      await inBatches(doomed, 32, (entry) => collector.purge(entry));
+      await release(doomed);
       if (collected !== null) {
         await store.markPurged(sessionId, collected);
       }
@@ -229,8 +260,78 @@ export function createCheckpointCollector(
     return { status: "collected", kept, purged: doomed.length };
   }
 
+  // The one place a hold is lifted (hold-release-paths.test.ts).
+  function release(doomed: StoredObjectVersion[]) {
+    return inBatches(doomed, 32, (entry) => collector.purge(entry));
+  }
+
+  /**
+   * Lets go of every object of a session being purged: all under its prefix,
+   * and its archived events. Nothing of it is restored again, so nothing is
+   * kept and no manifest is read. Its checkpoint rows are marked as a
+   * collection marks them, before the objects go, so a backup that meets
+   * them skips them. The counts are of versions deleted by this call; one
+   * that finds an earlier call's work done counts none. Null where nothing
+   * is held: such a store names no versions to delete.
+   */
+  async function purgeSession(
+    sessionId: string,
+  ): Promise<{ archiveObjects: number; objects: number } | null> {
+    if (deps.objectProtection !== "locked") return null;
+    // Not the pointer: once a purge deleted the row it names, reading it
+    // refuses, and a purge taken over comes through here again.
+    const [newest] = await store.listCheckpoints(sessionId, {
+      belowRevision: REVISION_END,
+      limit: 1,
+    });
+    const all =
+      newest === undefined
+        ? null
+        : { keep: [], throughRevision: newest.revision };
+    if (all !== null) await store.markCollected(sessionId, all);
+    const owned = await collector.listVersions(sessionObjectPrefix(sessionId));
+    const archived = await collector.listVersions(
+      `${SESSION_ARCHIVE_PREFIX}${sessionId}/`,
+    );
+    await release([...owned, ...archived]);
+    if (all !== null) await store.markPurged(sessionId, all);
+    return { archiveObjects: archived.length, objects: owned.length };
+  }
+
+  /**
+   * Deletes what the copies of failed forks left: every version under the
+   * prefix of the session each would have opened, held or not. No session
+   * row was ever made for one, so nothing else reads there. The copy pass
+   * only records the failure; lifting a hold stays with collection.
+   */
+  async function purgeFailedForks(options: {
+    batchSize: number;
+    dryRun: boolean;
+  }): Promise<{ forks: number; purged: number }> {
+    const totals = { forks: 0, purged: 0 };
+    if (deps.forks === undefined || deps.objectProtection !== "locked") {
+      return totals;
+    }
+    for (;;) {
+      const ids = await deps.forks.failedUncleaned(options.batchSize);
+      for (const forkId of ids) {
+        const left = await collector.listVersions(sessionObjectPrefix(forkId));
+        if (!options.dryRun) {
+          await release(left);
+          await deps.forks.markCleaned(forkId);
+        }
+        totals.forks += 1;
+        totals.purged += left.length;
+      }
+      // A dry run marks none cleaned, so the next read would be this one.
+      if (options.dryRun || ids.length < options.batchSize) return totals;
+    }
+  }
+
   return {
     collectSession,
+    purgeFailedForks,
+    purgeSession,
 
     /**
      * Every session not settled, `batchSize` at a time. A session that fails

@@ -33,7 +33,7 @@ import {
   budgetUsageOf,
   saveBudgetLimit,
   toStoredCost,
-} from "../limits/budget-accounts.ts";
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdminTeams,
@@ -127,14 +127,6 @@ function joinedTeams(
 
 // Changing a team is the workspace's managers' alone.
 const TEAM_MANAGERS: readonly string[] = MANAGEMENT_ROLES["team.manage"] ?? [];
-
-type TeamOperation =
-  | "create_team"
-  | "rename_team"
-  | "delete_team"
-  | "add_team_member"
-  | "remove_team_member"
-  | "set_team_member_role";
 
 async function actorManagesTeams(
   tx: Database,
@@ -231,13 +223,24 @@ async function teamOf(
   db: Database,
   row: typeof memberTeams.$inferSelect,
 ): Promise<Team> {
+  // The active people only, as list() counts them.
   const [counted] = await db
     .select({ n: count() })
     .from(memberTeamMembers)
+    .innerJoin(
+      memberships,
+      and(
+        eq(memberships.workspaceId, memberTeamMembers.workspaceId),
+        eq(memberships.userId, memberTeamMembers.userId),
+      ),
+    )
+    .innerJoin(users, eq(users.id, memberTeamMembers.userId))
     .where(
       and(
         eq(memberTeamMembers.teamId, row.id),
         isNull(memberTeamMembers.removedAt),
+        isNull(memberships.disabledAt),
+        isNull(users.disabledAt),
       ),
     );
   return {
@@ -249,27 +252,6 @@ async function teamOf(
     revision: row.revision,
     memberCount: counted?.n ?? 0,
   };
-}
-
-async function writeReceipt(
-  tx: Database,
-  actor: TeamActor,
-  input: {
-    id: string;
-    operation: TeamOperation;
-    targetRef: unknown;
-    result: unknown;
-  },
-) {
-  await insertPrincipalReceipt(tx, actor.principal, {
-    id: input.id,
-    ownerId: actor.principal.ownerId,
-    actor: receiptActorOf(actor.principal),
-    operation: input.operation,
-    targetRef: input.targetRef,
-    result: input.result,
-    status: "succeeded",
-  });
 }
 
 // Two renames racing to one free name: the live-name index refuses the
@@ -517,10 +499,13 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           .set({ role: input.role })
           .where(eq(memberTeamMembers.id, current.id));
         await bumpRevision(tx, team.id);
-        await writeReceipt(tx, actor, {
+        await insertPrincipalReceipt(tx, actor.principal, {
           id: input.receiptId,
+          ownerId: actor.principal.ownerId,
+          actor: receiptActorOf(actor.principal),
           operation: "set_team_member_role",
           targetRef: { user_id: userId, workspace_id: actor.workspaceId },
+          status: "succeeded",
           result: {
             team_id: team.id,
             team_name: team.name,
@@ -543,13 +528,20 @@ export function createPostgresTeamStore(db: Database): TeamStore {
       // Inside a select list drizzle renders a column without its table, so a
       // bare "id" here would bind to member_team_members.id.
       const outerTeamId = sql`${memberTeams}.${sql.identifier(memberTeams.id.name)}`;
+      // A disabled member belongs to nothing, so is not counted either; the
+      // aliases keep the three tables' columns apart for the same reason.
       const rows = await db
         .select({
           team: memberTeams,
           memberCount: sql<number>`(
-            SELECT count(*)::int FROM ${memberTeamMembers}
-            WHERE ${memberTeamMembers.teamId} = ${outerTeamId}
-              AND ${memberTeamMembers.removedAt} IS NULL
+            SELECT count(*)::int FROM ${memberTeamMembers} AS m
+            JOIN ${memberships} AS ms
+              ON ms.workspace_id = m.workspace_id AND ms.user_id = m.user_id
+            JOIN ${users} AS u ON u.id = m.user_id
+            WHERE m.team_id = ${outerTeamId}
+              AND m.removed_at IS NULL
+              AND ms.disabled_at IS NULL
+              AND u.disabled_at IS NULL
           )`,
         })
         .from(memberTeams)
@@ -825,10 +817,13 @@ async function changeMember(
     await bumpRevision(tx, team.id);
     // Written on the person, not the team: their receipt list is where they
     // learn which team they were put in or taken out of.
-    await writeReceipt(tx, actor, {
+    await insertPrincipalReceipt(tx, actor.principal, {
       id: input.receiptId,
+      ownerId: actor.principal.ownerId,
+      actor: receiptActorOf(actor.principal),
       operation: add ? "add_team_member" : "remove_team_member",
       targetRef: { user_id: userId, workspace_id: actor.workspaceId },
+      status: "succeeded",
       result: { team_id: team.id, team_name: team.name },
     });
     const [after] = await tx

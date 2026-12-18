@@ -31,11 +31,7 @@ import {
   startFakeAnthropicServer,
   textReply,
 } from "@werft-ai/testkit/fake-anthropic";
-import {
-  type FakeMcp,
-  sha256Hex,
-  startFakeMcp,
-} from "@werft-ai/testkit/fake-mcp";
+import { type FakeMcp, startFakeMcp } from "@werft-ai/testkit/fake-mcp";
 import {
   createServedRepository,
   type GitHttpServer,
@@ -53,11 +49,7 @@ import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,
   EGRESS_FEATURES_HEADER,
-} from "../apps/control-host/src/api/egress-authorizer.ts";
-import {
-  workspaceMcpHostsFromEnv,
-  workspaceMcpListed,
-} from "../apps/control-host/src/api/routes/extensions/mcp/workspace-mcp.ts";
+} from "../apps/control-host/src/api/egress/egress-authorizer.ts";
 import {
   releaseOnConnection,
   TEST_OWNER,
@@ -241,7 +233,13 @@ async function topology(): Promise<Topology> {
     policy: { allow: [], allowPrivate: upstreams },
     port: 0,
     resolve: async (host) =>
-      isIP(host) !== 0 ? [host] : host === REPOSITORY_HOST ? ["127.0.0.1"] : [],
+      isIP(host) !== 0
+        ? [host]
+        : host === REPOSITORY_HOST
+          ? ["127.0.0.1"]
+          : host === "registry.npmjs.org"
+            ? ["10.20.30.40"]
+            : [],
   });
 
   // A release on the connection, its spec naming that connection's endpoint.
@@ -257,7 +255,7 @@ async function topology(): Promise<Topology> {
     spec: { tools: [] },
   });
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: { ownerId: TEST_OWNER },
     idempotencyKey: crypto.randomUUID(),
     payloadHash: "hash",
@@ -655,10 +653,10 @@ describe("credential routes end to end", () => {
     expect(direct.status).toBe(401);
   }, 60_000);
 
-  // The public registries are on no list here, as on a proxy whose operator
-  // has not opened them: the claim's packages token is good, the route is
-  // judged, and the registry is still refused before anything is dialled.
-  test("a packages request reaches a registry only through the credential allowlist", async () => {
+  // The public registries are on no list here: the grant marks the registry
+  // public, so the proxy holds it to the public rules by its own name, and a
+  // name that answers a private address is refused before anything is dialled.
+  test("a packages request reaches its registry only under the public rules", async () => {
     const { claim, credentialUrl } = await topology();
     const token = claim.packages?.access.token ?? "";
     expect(token.startsWith("wek_")).toBe(true);
@@ -666,7 +664,9 @@ describe("credential routes end to end", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(metadata.status).toBe(403);
-    expect(await metadata.text()).toContain("egress denied");
+    expect(await metadata.text()).toContain(
+      "egress denied: 10.20.30.40 is private, not public",
+    );
     const publish = await fetch(`${credentialUrl}/packages/npm/left-pad`, {
       method: "PUT",
       headers: { authorization: `Bearer ${token}` },
@@ -1074,22 +1074,20 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
   });
 
   /**
-   * One session with two workspace servers on: `inside`, the fake on the
-   * operator's private list, and `outside`, an https name on neither list
-   * that resolves to a private address. Between the proxy and the authorizer,
-   * `features` can play a proxy from before the mark (`none`);
-   * `grants` keeps what the authorizer granted.
+   * One session with two workspace servers on: `inside`, the fake registered
+   * as private, and `outside`, an https name from before the network column
+   * that resolves to a private address. The proxy keeps no list, as the
+   * released one does. Between the proxy and the authorizer, `features` can
+   * play a proxy from before the mark (`none`); `grants` keeps what the
+   * authorizer granted.
    */
-  // `deny`: the API tells the installation's own hosts, and grants a public
-  // server with them to a proxy that reads them.
+  // `deny`: the installation's own hosts the API tells, and grants a server
+  // with to a proxy that reads them.
   async function workspaceTopology(gates: { deny?: readonly string[] } = {}) {
     if (client === undefined) throw new Error("no database");
     const db = drizzle(client, { schema });
     mcp = await startFakeMcp({ bearer: "catalog-bearer", marker: "unused" });
     const insideUrl = `http://127.0.0.1:${mcp.port}/static/mcp`;
-    const hosts = workspaceMcpHostsFromEnv({
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: `127.0.0.1:${mcp.port}`,
-    });
     const endpoint = "https://api.anthropic.invalid";
     const releaseId = await releaseOnConnection(db, {
       model: "claude-sonnet-4-5",
@@ -1114,11 +1112,11 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
       displayName: "admin",
     });
     const servers = {
-      inside: insideUrl,
-      outside: `https://${OUTSIDE_HOST}/mcp`,
+      inside: { url: insideUrl, network: "private" as const },
+      outside: { url: `https://${OUTSIDE_HOST}/mcp`, network: null },
     };
     const ids: Record<string, string> = {};
-    for (const [name, url] of Object.entries(servers)) {
+    for (const [name, { url, network }] of Object.entries(servers)) {
       const id = crypto.randomUUID();
       ids[name] = id;
       await db.insert(schema.workspaceMcpServers).values({
@@ -1126,6 +1124,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
         workspaceId: TEST_OWNER,
         name,
         url,
+        network,
         authKind: "bearer",
         toolDefault: "allow_all",
         tools: [{ name: "whoami", description: null }],
@@ -1172,17 +1171,8 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
       workspaceMcp: {
         store: createPostgresWorkspaceMcpEgressStore(db),
         credentialFor: async () => ({ kind: "bearer", token: SERVER_TOKEN }),
-        operatorListed: (url) => workspaceMcpListed(hosts, url),
       },
-      ...(gates.deny === undefined
-        ? {}
-        : {
-            privateUpstream: {
-              deny: async () => gates.deny ?? null,
-              operatorListed: (url: string) =>
-                workspaceMcpListed(hosts, url) === "private",
-            },
-          }),
+      privateUpstream: { deny: async () => gates.deny ?? ["api", "postgres"] },
     });
     const answer = createEgressAuthorizer({
       gateway,
@@ -1235,10 +1225,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
       },
       hostname: "127.0.0.1",
       logger: silentProxy,
-      policy: {
-        allow: [],
-        allowPrivate: [{ host: "127.0.0.1", port: mcp.port }],
-      },
+      policy: { allow: [], allowPrivate: [] },
       port: 0,
       // The registered name now answers a private address: rebinding.
       resolve: async (host) => {
@@ -1254,7 +1241,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     const accepted = await createPostgresSessionUnitOfWork(
       db,
     ).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: TEST_OWNER },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: "hash",
@@ -1320,24 +1307,28 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     };
   }
 
-  test("a server on the operator's private list is reached with its credential, unmarked, by either proxy", async () => {
-    const { relay, call, workerToken } = await workspaceTopology();
-    for (const features of ["as sent", "none"] as const) {
-      relay.features = features;
-      const response = await call("inside");
-      expect(response.status).toBe(200);
-      await response.body?.cancel();
-    }
+  test("a server registered as private is granted with the private mark and held to the private rules by a proxy with no list; one from before the mark is refused it", async () => {
+    const { relay, call, refusals } = await workspaceTopology();
+    const marked = await call("inside");
+    expect(marked.status).toBe(403);
+    // The authorizer's own host is the installation's: the mark opens only
+    // what is none of it.
+    expect(await marked.text()).toContain(
+      "a registered private upstream may not be this address",
+    );
     expect(relay.grants.map((grant) => grant.upstream.allow)).toEqual([
-      undefined,
-      undefined,
+      "private",
     ]);
-    const seen = mcp?.workspaceCalls().static.authorization_sha256;
-    expect(seen).toEqual([sha256Hex(SERVER_TOKEN)]);
-    expect(seen).not.toContain(sha256Hex(workerToken));
+    relay.features = "none";
+    const before = await call("inside");
+    expect(before.status).toBe(403);
+    await before.body?.cancel();
+    expect(relay.grants).toHaveLength(1);
+    expect(await refusals()).toEqual(["egress_proxy_outdated"]);
+    expect(mcp?.workspaceCalls().static.authorization_sha256).toEqual([]);
   }, 30_000);
 
-  test("a proxy from before the mark is refused a server on neither list, with egress_proxy_outdated", async () => {
+  test("a proxy from before the mark is refused a server from before the network column, with egress_proxy_outdated", async () => {
     const { relay, call, refusals } = await workspaceTopology();
     relay.features = "none";
     const response = await call("outside");
@@ -1397,11 +1388,12 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     expect(relay.grants[1]?.upstream).not.toHaveProperty("deny");
   }, 30_000);
 
-  test("a server deleted is refused on the next request after the commit", async () => {
-    const { db, ids, adminId, call, refusals } = await workspaceTopology();
+  test("a server deleted is granted no more on the next request after the commit", async () => {
+    const { db, ids, adminId, relay, call, refusals } =
+      await workspaceTopology();
     const first = await call("inside");
-    expect(first.status).toBe(200);
     await first.body?.cancel();
+    expect(relay.grants).toHaveLength(1);
     await db
       .update(schema.workspaceMcpServers)
       .set({ deletedAt: new Date(), deletedBy: adminId })
@@ -1409,6 +1401,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     const after = await call("inside");
     expect(after.status).toBe(403);
     await after.body?.cancel();
+    expect(relay.grants).toHaveLength(1);
     expect(await refusals()).toEqual(["workspace_server_unavailable"]);
   }, 30_000);
 });

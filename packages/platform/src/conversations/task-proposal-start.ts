@@ -1,12 +1,14 @@
 import {
   type AuthorizationReason,
   type AuthorizationSubject,
+  MESSAGE_MAX_BYTES,
   parseSessionId,
   parseUserId,
   type SlackNotice,
   type TaskProposalId,
   type TaskProposalStartResult,
 } from "@werft-ai/contracts";
+import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import {
   type AuthorizationPolicy,
   SessionServiceError,
@@ -29,7 +31,14 @@ import type {
   StartableTaskProposal,
   TaskProposalStore,
 } from "./ports/task-proposal-store.ts";
-import { isStoredSourceSet } from "./source-sets.ts";
+import {
+  isStoredSourceSet,
+  type StoredSourceSet,
+  sourceSetOf,
+  storedSourceSet,
+  withDirectSources,
+} from "./source-sets.ts";
+import type { TaskProposalMessages } from "./task-proposal-expiry.ts";
 import type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
 
 /** A press of a proposal's [Start], as Slack sent it. */
@@ -52,6 +61,73 @@ export type ProposalPresserJudgment =
   | { status: "refused"; reason: AuthorizationReason }
   | { status: "allowed"; subject: AuthorizationSubject };
 
+/**
+ * A reply that started the proposal: its text, which the task's first turn
+ * carries after the draft, and its place, which the task came from too. Its
+ * judgment let the held text go, so the place is all its sources keep.
+ */
+export type ProposalStarterWords = {
+  text: string;
+  ts: string;
+};
+
+/** What the task's first turn says before the starter's own words. */
+export const STARTER_WORDS_LABEL = "What the person who started this said:";
+
+/** What the task's first turn says before the places its proposal read. */
+export const PROPOSAL_READS_LABEL =
+  "Where the proposal read before it was made, by place only: read them again in your workspace.";
+
+function placeLine(place: RepositoryReadLocation): string {
+  const where = `${place.kind} ${place.repository}`;
+  switch (place.kind) {
+    case "tree":
+      return `- ${where} ${place.path === "" ? "/" : place.path} at ${place.commit}`;
+    case "file":
+      return `- ${where} ${place.path} at ${place.commit}`;
+    case "pull_request":
+      return `- ${where} #${place.number}${place.path === null ? "" : ` ${place.path}`}`;
+    case "ci_status":
+      return place.number === null
+        ? `- ${where} at ${place.commit}`
+        : `- ${where} pull request #${place.number}`;
+    case "ci_log":
+      return `- ${where} run ${place.number}`;
+  }
+}
+
+/**
+ * The task's first message: its draft and starter's words, then the places
+ * its proposal read, never what was read there. Left out when they would
+ * take the message past a session message's size, so the task still opens.
+ */
+function withReadPlaces(
+  text: string,
+  places: readonly RepositoryReadLocation[],
+  dropped: (count: number) => void,
+): string {
+  if (places.length === 0) return text;
+  const message = `${text}\n\n${PROPOSAL_READS_LABEL}\n${places.map(placeLine).join("\n")}`;
+  if (new TextEncoder().encode(message).length <= MESSAGE_MAX_BYTES) {
+    return message;
+  }
+  dropped(places.length);
+  return text;
+}
+
+/** The proposal's sources, with the starting reply's among the direct. */
+function withWords(
+  proposal: StartableTaskProposal,
+  words: ProposalStarterWords | undefined,
+): StoredSourceSet | null | "overflow" {
+  if (words === undefined) return proposal.sources;
+  const { teamId, channelId } = proposal.thread;
+  const set = withDirectSources(sourceSetOf(proposal.sources), [
+    { inputId: null, place: { teamId, channelId, ts: words.ts } },
+  ]);
+  return set.overflow ? "overflow" : storedSourceSet(set);
+}
+
 /** What of the channel the handling table reads for the press. */
 export type ProposalPressPlace = Pick<
   InboundContext,
@@ -71,6 +147,17 @@ export type ProposalPressPlace = Pick<
  * waiting may clear, of which its starter is told, or a stop in between) has
  * its session opened by its starter's next press: the thread's link keys the
  * session, so it is one.
+ *
+ * A reply M1 read as telling the agent to go ahead is a press of its
+ * replier's, with `words`: its text follows the draft in the task's first
+ * turn, its place among the task's sources. Only that place is kept on the
+ * proposal: its starter's next press for a session that did not open reads
+ * the reply again from Slack, and one that cannot be read opens the draft
+ * alone, its starter told so.
+ *
+ * The places its turn read of repositories end that first turn's message,
+ * as places only: the task reads them again in its own workspace. It is
+ * shared as the session is, a private channel's with its members.
  */
 export async function startTaskProposal(
   deps: {
@@ -93,14 +180,26 @@ export async function startTaskProposal(
     ): Promise<ProposalPresserJudgment>;
     /** A line to the presser alone. */
     tellPresser(press: TaskProposalPress, notice: SlackNotice): Promise<void>;
+    /**
+     * The presser's own reply at `ts` in the proposal's thread, read from
+     * Slack as it is now; null when it cannot be (deleted, no access).
+     */
+    readStarterReply(
+      press: TaskProposalPress,
+      ts: string,
+    ): Promise<string | null>;
+    /** The proposal's post, set once its task's session opened. */
+    messages: Pick<TaskProposalMessages, "closeStarted">;
     /** The web page where a person links their Slack account. */
     connectUrl: string;
     newRequestId?: () => string;
     logger: {
       info(message: string, fields?: Record<string, unknown>): void;
+      warn(message: string, fields?: Record<string, unknown>): void;
     };
   },
   press: TaskProposalPress,
+  words?: ProposalStarterWords,
 ): Promise<TaskProposalStartResult> {
   const ids = { proposal_id: press.proposalId, agent_id: press.agentId };
   const key = {
@@ -204,6 +303,31 @@ export async function startTaskProposal(
   ) {
     return not("unavailable", "not_startable");
   }
+  // Its starter's press after a reply started it: the reply read again.
+  let carried = words;
+  let unread = false;
+  if (
+    carried === undefined &&
+    proposal.state === "started" &&
+    proposal.startReplyTs !== null
+  ) {
+    const text = await deps.readStarterReply(press, proposal.startReplyTs);
+    if (text === null) unread = true;
+    else carried = { text, ts: proposal.startReplyTs };
+  }
+  const sources = withWords(proposal, carried);
+  if (sources === "overflow") return not("unavailable", "not_startable");
+  const message = withReadPlaces(
+    carried === undefined
+      ? proposal.draft.goal
+      : `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${carried.text}`,
+    proposal.repositoryReads,
+    (count) =>
+      deps.logger.info("Task proposal's read places left out: too long", {
+        ...ids,
+        dropped_places: count,
+      }),
+  );
   const surfaceRef = `${thread.channelId}:${thread.threadTs}`;
   if (proposal.state !== "started") {
     // Another message opened the thread's work since it was proposed.
@@ -211,7 +335,11 @@ export async function startTaskProposal(
     if (held !== null && held.openedByTs !== proposal.sourceTs) {
       return not("unavailable", "thread_taken");
     }
-    const started = await deps.store.startAtomic({ ...key, starter });
+    const started = await deps.store.startAtomic({
+      ...key,
+      starter,
+      ...(words === undefined ? {} : { replyTs: words.ts }),
+    });
     if (started.outcome !== "started") {
       return not(started.outcome, started.outcome);
     }
@@ -253,7 +381,7 @@ export async function startTaskProposal(
       requestId,
     );
     const opening: ThreadOpening = {
-      message: proposal.draft.goal,
+      message,
       ...(proposal.draft.repository === null
         ? {}
         : { repositoryId: proposal.draft.repository }),
@@ -270,10 +398,10 @@ export async function startTaskProposal(
         },
         {
           topic: { topicId: proposal.topicId, engagement: "proactive" },
-          sources: proposal.sources,
+          sources,
         },
       ),
-      task: taskTerms(proposal.draft.goal, proposal.draft),
+      task: taskTerms(message, proposal.draft),
     };
     let opened: Awaited<ReturnType<typeof openThreadTask>>;
     try {
@@ -300,11 +428,25 @@ export async function startTaskProposal(
       );
     }
     sessionId = opened.sessionId;
+    if (unread) {
+      await deps.tellPresser(press, { message: "proposalStartWordsUnread" });
+    }
   }
   await deps.store.recordSession({ ...key, sessionId });
   deps.logger.info("Task proposal started", {
     ...ids,
     session_id: sessionId,
   });
+  // Only now: a started proposal whose session did not open keeps its
+  // [Start] for its starter's next press. A post left as it was is answered
+  // `already_started` on its next press all the same.
+  await deps.messages
+    .closeStarted({ turnId: proposal.turnId, agentId: proposal.agentId })
+    .catch((error: unknown) => {
+      deps.logger.warn("Started task proposal's post not closed", {
+        ...ids,
+        error: error instanceof Error ? error.message : "error",
+      });
+    });
   return "started";
 }

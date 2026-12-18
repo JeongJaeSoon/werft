@@ -17,11 +17,17 @@ import {
 } from "@werft-ai/contracts";
 import {
   connectionModels,
+  connectionNetworkOf,
   connectionOf,
   type SessionCatalog,
   SMALL_CALL_PATH,
 } from "../catalog/index.ts";
-import { type BudgetRoot, meteredCallReserve } from "../limits/index.ts";
+import {
+  type BudgetRoot,
+  chargedOn,
+  meteredCallReserve,
+  operatorUnmetered,
+} from "../limits/index.ts";
 import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
 import { hashToken } from "../token-hash.ts";
 import type { ConversationTurnSurfaceSubject } from "./conversation-tasks.ts";
@@ -252,8 +258,11 @@ export function createConversationCalls(deps: {
     const { connection } = found;
     const callId = conversationCallIdSchema.parse(crypto.randomUUID());
     const token = `${CONVERSATION_CALL_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
-    const unmetered = connection.provider.billing === "none";
-    const reserve = conversationCallReserve(input);
+    const unmetered = operatorUnmetered(input.model, {
+      billing: connection.provider.billing,
+      billingOverrides: connection.billingOverrides,
+    });
+    const reserve = conversationCallReserve(input, connection.modelRates);
     const issued = await deps.store.issueAtomic({
       ...input,
       callId,
@@ -261,7 +270,10 @@ export function createConversationCalls(deps: {
       path: CONVERSATION_CALL_PATH,
       reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
       unmetered,
-      pricedBy: unmetered ? "unmetered" : reserve.pricedBy,
+      pricedBy: chargedOn(reserve, {
+        unmetered,
+        network: connectionNetworkOf(connection),
+      }).pricedBy,
       ttlMs,
     });
     if (issued.outcome !== "issued") return issued;
@@ -363,6 +375,7 @@ export function createConversationCalls(deps: {
       surfaceSubject: ConversationTurnSurfaceSubject | null;
       /** The mention's earlier try this turn tries again. */
       retryOf?: ConversationTurnId;
+      traceContext?: string;
       carried?: {
         posts: readonly string[];
         mentions: readonly string[];

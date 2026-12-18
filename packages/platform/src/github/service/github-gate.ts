@@ -7,6 +7,7 @@ import {
   githubEffectiveFeatures,
   githubPermissionsFor,
   githubPolicyReceiptFields,
+  newSessionGitHubPolicy,
   pushDecisionOf,
 } from "@werft-ai/contracts";
 import {
@@ -25,7 +26,11 @@ import {
   additionalRepositoryAllowed,
 } from "../../sessions/index.ts";
 import {
+  CONVERSATION_READ_PERMISSIONS,
+  type GitHubAgentContext,
+  type GitHubAgentContextReader,
   type GitHubConnections,
+  type GitHubConversationReadGate,
   type GitHubGate,
   GitHubGateError,
   type GitHubGateReceipt,
@@ -66,8 +71,8 @@ const NEEDS_SESSION_REPOSITORY_PURPOSES: ReadonlySet<GitHubPurpose> = new Set([
 ]);
 
 /**
- * The one place a GitHub credential is issued: a session's work, and a new
- * release's read of its instruction file.
+ * The one place a GitHub credential is issued: a session's work, a new
+ * release's read of its instruction file, and an agent's conversation read.
  * Every grant reads the session, its release and agent again, so a switch
  * turned off or a ceiling lowered refuses the next piece of work even when
  * the connection still caches a token for it.
@@ -77,11 +82,66 @@ export function createGitHubGate(deps: {
   catalog: SessionCatalog;
   connections: GitHubConnections;
   resolver?: GitHubConnectionResolver;
-}): GitHubGate & GitHubReleaseReadGate {
+  /** Absent: every conversation read is unavailable. */
+  agents?: GitHubAgentContextReader;
+}): GitHubGate & GitHubReleaseReadGate & GitHubConversationReadGate {
   const { store, catalog, connections } = deps;
   const resolver =
     deps.resolver ??
     createGitHubConnectionResolver({ connections, pins: null });
+
+  const refuse = (reason: GitHubRefusal): never => {
+    throw new GitHubGateError(reason, null);
+  };
+  type AgentSettings = Exclude<
+    ReturnType<typeof newSessionGitHubPolicy>["settings"],
+    "invalid"
+  >;
+  // What an agent's conversation read is judged on, read now: its switch and
+  // its settings as a session started now would run under them.
+  async function conversationPolicy(read: {
+    workspaceId: string;
+    agentId: string;
+  }) {
+    if (deps.agents === undefined) {
+      throw new GitHubUnavailableError("Conversation reads are not wired");
+    }
+    const agent = await deps.agents.agentContext(
+      read.workspaceId,
+      read.agentId,
+    );
+    if (agent === null) {
+      throw new GitHubUnavailableError("The agent was not found");
+    }
+    if (!agent.githubEnabled) return refuse("github_disabled");
+    const policy = newSessionGitHubPolicy(agent.settings, agent.releasePin);
+    const { settings } = policy;
+    if (settings === "invalid") return refuse("github_settings_unsupported");
+    return { agent, policy, settings };
+  }
+  // The catalog repository an agent's turn may read, or undefined. No
+  // settings and no pin list nothing; there is no session repository to fall
+  // back on.
+  const readableEntry = (
+    agent: GitHubAgentContext,
+    settings: AgentSettings,
+    repositoryId: string,
+  ) =>
+    settings?.repositories.includes(repositoryId) === true &&
+    Object.hasOwn(catalog.repositories, repositoryId) &&
+    repositoryInCeiling(catalog, agent.repositoryCeiling, repositoryId)
+      ? catalog.repositories[repositoryId]
+      : undefined;
+  // Why an agent's turn reads no CI, as a session's `actions_read` is judged.
+  const ciReadOff = (
+    agent: GitHubAgentContext,
+    settings: NonNullable<AgentSettings>,
+  ): GitHubRefusal | null =>
+    !settings.features.workflows
+      ? "feature_off"
+      : !githubEffectiveFeatures(settings.features, agent.ceiling).workflows
+        ? "over_workspace_ceiling"
+        : null;
 
   return {
     async grant(work: GitHubWork): Promise<GitHubGrant | null> {
@@ -601,6 +661,102 @@ export function createGitHubGate(deps: {
         });
       }
       return { repo, api: connection.api(repo, issued.credential) };
+    },
+
+    // An agent's own turn has no session and no person: the agent's settings
+    // as a session started now would read them, and the workspace's, judge
+    // every read. A refusal leaves no receipt; the caller logs it.
+    async conversationRead(read) {
+      // An inherited key such as toString would yield a function, which JSON
+      // drops: GitHub would then mint a token with every access the App has.
+      if (
+        deps.agents !== undefined &&
+        !Object.hasOwn(CONVERSATION_READ_PERMISSIONS, read.kind)
+      ) {
+        throw new GitHubUnavailableError("Not a conversation read kind");
+      }
+      const { agent, policy, settings } = await conversationPolicy(read);
+      const entry = readableEntry(agent, settings, read.repositoryId);
+      if (entry === undefined || settings === null) {
+        return refuse("repository_not_allowed");
+      }
+      if (read.kind === "ci_status") {
+        const off = ciReadOff(agent, settings);
+        if (off !== null) return refuse(off);
+      }
+      const repo = repoRefOf(entry.url);
+      if (repo === null) return null;
+      // The App a session of the agent would use: the repository's pin.
+      const choice = await resolver.resolve(read.repositoryId, "author", repo, {
+        pin: true,
+      });
+      if (choice.kind === "none") return null;
+      if (choice.kind === "refused") return refuse(choice.reason);
+      if (choice.kind === "unreachable") {
+        throw new GitHubUnavailableError(
+          `No author App to read: ${choice.pinState}`,
+        );
+      }
+      const { connection, connectionId } = choice;
+      // github.com only until an installation needs Enterprise.
+      if (!connection.githubCom) return refuse("github_host_unsupported");
+      const permissions = CONVERSATION_READ_PERMISSIONS[read.kind];
+      let issued: Awaited<ReturnType<typeof connection.credential>>;
+      try {
+        issued = await connection.credential(
+          repo,
+          permissions,
+          "conversation_read",
+        );
+      } catch (error) {
+        if (error instanceof GitHubPermissionError) {
+          return refuse("app_permission_missing");
+        }
+        throw error;
+      }
+      if (issued.fresh) {
+        await store.recordReceipt({
+          ownerId: read.workspaceId,
+          sessionId: null,
+          workspaceId: read.workspaceId,
+          actor: null,
+          operation: "mint_github_token",
+          status: "succeeded",
+          result: {
+            agent_id: read.agentId,
+            ...githubPolicyReceiptFields(policy, agent.ceilingRevision),
+            repository_id: read.repositoryId,
+            purpose: "conversation_read",
+            read: read.kind,
+            role: "author",
+            connection_id: connectionId,
+            ...(choice.pinnedBy === null ? {} : { pinned_by: choice.pinnedBy }),
+            app_id: connection.appId,
+            permissions,
+            expires_at: issued.credential.expiresAt?.toISOString() ?? null,
+          },
+          error: null,
+        });
+      }
+      return {
+        repo,
+        permissions,
+        api: connection.api(repo, issued.credential),
+      };
+    },
+
+    async conversationRepositories(read) {
+      const { agent, settings } = await conversationPolicy(read);
+      return {
+        repositories: (settings?.repositories ?? []).flatMap((id) => {
+          const entry = readableEntry(agent, settings, id);
+          const repo = entry === undefined ? null : repoRefOf(entry.url);
+          return entry === undefined || repo === null
+            ? []
+            : [{ id, repo, branch: entry.branch }];
+        }),
+        ci: settings !== null && ciReadOff(agent, settings) === null,
+      };
     },
 
     async additionalRepositories(sessionId: string): Promise<string[]> {

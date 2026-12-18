@@ -2,6 +2,7 @@ import type { ImageRuntime } from "@werft-ai/runtime-core";
 import { readSetting } from "../limits/index.ts";
 import type { LongWorkSettings } from "../workers/ports/worker-unit-of-work.ts";
 import { hastenParks, makeSlotRoom, waitForRoom } from "./capacity.ts";
+import { requestSeatHandovers } from "./handover-pass.ts";
 import { confirmGone, kill, killRequested } from "./kill.ts";
 import {
   type PlannedLaunch,
@@ -42,9 +43,11 @@ import type {
 import {
   imageIdentity,
   imagesOfEngine,
+  type PointerRuntime,
   sameCombination,
   selectWorkerImage,
   type WorkerImageCandidate,
+  type WorkerImageSelection,
 } from "./worker-images.ts";
 import { requestYields } from "./yield-pass.ts";
 
@@ -68,7 +71,7 @@ export async function reensure(
   // fenced on it.
   replacementCount = execution.replacementCount,
 ): Promise<void> {
-  const { backend, intentOf, lock, logger, now, store, summary } = ctx;
+  const { lock, logger, store, summary } = ctx;
   const ref = refOf(execution);
   if (await killRequested(ctx, execution)) {
     // Asked to go while this pass was out at the provider: building it
@@ -118,10 +121,44 @@ export async function reensure(
     backingOff(ctx, execution);
     return;
   }
+  await ctx.starts.room();
+  if (ctx.starts.stopped) {
+    throw new Error("Another start threw this pass; none more goes out");
+  }
   lock.throwIfAborted();
   const attempt = await openAttempt(ctx, execution);
   if (attempt === null) return;
   lock.throwIfAborted();
+  // Every caller is done with the row once this returns: the rebuild goes
+  // on beside the next rows, and is reported for its row as reconcile would.
+  ctx.starts.send(
+    rebuild(ctx, execution, reason, replacementCount, stored, attempt).catch(
+      (error: unknown) => {
+        if (!lock.aborted) {
+          summary.reconcileFailed.push(ref);
+          logger.error("Reconciling execution failed; row left as is", {
+            ...fieldsOf(ref),
+            error: messageOf(error),
+            session_id: execution.sessionId,
+          });
+        }
+        throw error;
+      },
+    ),
+  );
+}
+
+/** `reensure` past its attempt: the start at the provider and its record. */
+async function rebuild(
+  ctx: PassContext,
+  execution: ActiveExecution,
+  reason: "missing" | ReplaceReason,
+  replacementCount: number,
+  stored: StoredLaunchIntent,
+  attempt: ActiveExecution,
+): Promise<void> {
+  const { backend, intentOf, lock, logger, now, store, summary } = ctx;
+  const ref = refOf(execution);
   let ensured: EnsureExecutionResult;
   try {
     ensured = await backend.ensureExecution(
@@ -456,6 +493,154 @@ function everyImageRetracted(
   );
 }
 
+type ResolvedImages = PinnedImages | { unresolved: string; error: unknown };
+
+const launchImageJudges = new WeakMap<PassContext, Promise<ResolvedImages>>();
+
+/**
+ * The configured images as this backend pins them, resolved once per pass
+ * and only when asked: by the launch line, and by the drain of a worker its
+ * session's next launch may move off. A retracted image is judged with,
+ * never pinned: one gone from the registry must not stop admission on the
+ * others.
+ */
+function launchImagesOf(ctx: PassContext): Promise<ResolvedImages> {
+  let judge = launchImageJudges.get(ctx);
+  if (judge === undefined) {
+    judge = resolveLaunchImages(ctx);
+    launchImageJudges.set(ctx, judge);
+  }
+  return judge;
+}
+
+async function resolveLaunchImages(ctx: PassContext): Promise<ResolvedImages> {
+  const { backend, options, store } = ctx;
+  const retracted = options.retractedImages ?? [];
+  const configured: PinnedImage[] = [
+    { image: options.image, runtime: options.imageRuntime },
+    ...(options.imageRuntime === undefined ? [] : (options.olderImages ?? [])),
+  ].filter(
+    ({ image, runtime }) =>
+      runtime === undefined ||
+      !retracted.some(
+        (entry) =>
+          entry.image === image && sameCombination(entry.runtime, runtime),
+      ),
+  );
+  const pinned: PinnedImage[] = [];
+  for (const { image, runtime } of configured) {
+    try {
+      pinned.push({ image: await backend.resolveImage(image), runtime });
+    } catch (error) {
+      return { unresolved: image, error };
+    }
+  }
+  const refusals =
+    options.imageRuntime === undefined ? [] : await store.workerImageRefusals();
+  const refused = pinned.filter(
+    ({ image, runtime }) =>
+      runtime !== undefined &&
+      refusals.some(
+        (refusal) =>
+          refusal.image === image && sameCombination(refusal.assumed, runtime),
+      ),
+  );
+  return { pinned, refused, retracted };
+}
+
+type NoImage = {
+  selection: Extract<WorkerImageSelection<string>, { kind: "none" }>;
+  pointer: PointerRuntime;
+  checkpointRevision: number;
+};
+
+/**
+ * The image a session's next launch takes of `available`: null while the
+ * one it would take is refused, or the selection that found none, with the
+ * pointer it was judged on.
+ */
+async function nextImageOf(
+  ctx: PassContext,
+  sessionId: string,
+  available: PinnedImages,
+): Promise<PinnedImage | null | NoImage> {
+  const { options, store } = ctx;
+  const [current] = available.pinned;
+  if (current?.runtime === undefined && available.retracted.length === 0) {
+    return current ?? null;
+  }
+  const { pointer, checkpointRevision, runtimeKind } =
+    await store.pointerRuntimeOf(sessionId);
+  const engine =
+    options.engineOfKind === undefined
+      ? undefined
+      : runtimeKind === null
+        ? null
+        : (options.engineOfKind(runtimeKind) ?? null);
+  // Never empty: options.image is either pinned or retracted.
+  const selection = selectWorkerImage(
+    pointer,
+    [
+      ...available.pinned.map(({ image, runtime }) => ({
+        image,
+        runtime: runtime as ImageRuntime,
+      })),
+      ...available.retracted.map(({ image, runtime }) => ({
+        image,
+        runtime,
+        retracted: true,
+      })),
+    ] as [WorkerImageCandidate<string>, ...WorkerImageCandidate<string>[]],
+    engine,
+  );
+  if (selection.kind === "none") {
+    return { selection, pointer, checkpointRevision };
+  }
+  // By the pair: one digest configured twice under two runtimes is
+  // refused only under the one a worker contradicted.
+  return available.refused.some(
+    ({ image, runtime }) =>
+      image === selection.image &&
+      runtime !== undefined &&
+      sameCombination(runtime, selection.runtime),
+  )
+    ? null
+    : { image: selection.image, runtime: selection.runtime };
+}
+
+/**
+ * The image a claimed launch's session would take on its next launch, when
+ * it is not the one the worker runs: a newer build, or a listed image in
+ * place of one taken off the list. Null when the session would stay; when
+ * no listed image takes it (its checkpoint is bound to a combination no
+ * longer listed), or the one it would take is refused; when the worker's
+ * image went unrecorded; and when this pass cannot pin the images.
+ */
+export async function supersedingImage(
+  ctx: PassContext,
+  execution: ActiveExecution,
+): Promise<string | null> {
+  if (!execution.claimed || execution.image === null) return null;
+  const available = await launchImagesOf(ctx);
+  if ("unresolved" in available) return null;
+  const own = imageIdentity(execution.image);
+  // Nothing is newer than the newest image of an engine, which is what
+  // nearly every worker runs: judged without reading the session's pointer.
+  const newest = new Map<string | undefined, string>();
+  for (const { image, runtime } of available.pinned) {
+    if (!newest.has(runtime?.engine)) {
+      newest.set(runtime?.engine, imageIdentity(image));
+    }
+  }
+  if ([...newest.values()].includes(own)) return null;
+  const next = await nextImageOf(ctx, execution.sessionId, available);
+  return next === null ||
+    "selection" in next ||
+    imageIdentity(next.image) === own
+    ? null
+    : next.image;
+}
+
 /**
  * Opens the attempt an ensure is about to make and returns the launch as
  * that attempt's outcome must be recorded against it, or null when the
@@ -495,7 +680,9 @@ export function backingOff(ctx: PassContext, execution: ActiveExecution): void {
  * Counts one failed attempt at the launch. The launch then waits out a
  * backoff with its slot held, or — at the limit — is given up on: the
  * store fails its queued input and writes its kill, and the kill is
- * carried out right here so the slot comes back in this same pass.
+ * carried out right here so the slot comes back in this same pass. A step 1
+ * rebuild's give-up may end after step 3 counted its slots: then the next
+ * pass fills it.
  */
 export async function launchFailed(
   ctx: PassContext,
@@ -560,9 +747,96 @@ export async function launchFailed(
   return outcome;
 }
 
-/** Step 3: fill free slots. */
-export async function fillSlots(ctx: PassContext): Promise<void> {
-  const { backend, intentOf, lock, logger, now, options, store, summary } = ctx;
+/** How a start ended, for the summary; null for neither a launch nor a failure. */
+type Started = "launched" | "failed" | null;
+
+/**
+ * Step 3 past a reservation: the start at the provider and what is recorded
+ * of it. Runs beside the reservations after it, so the summary's launched
+ * and failed lists are filled from its answer, in line order, by the caller.
+ */
+async function startOf(
+  ctx: PassContext,
+  stored: StoredLaunchIntent,
+  launch: StoredLaunchIntent & {
+    launchAttempts: number;
+    launchFailureCount: number;
+  },
+): Promise<Started> {
+  const { backend, intentOf, lock, logger, now, store } = ctx;
+  const { sessionId } = stored;
+  const ref = refOf(stored);
+  let ensured: EnsureExecutionResult;
+  try {
+    ensured = await backend.ensureExecution(
+      intentOf(stored, launch.launchAttempts),
+    );
+  } catch (error) {
+    lock.throwIfAborted();
+    await store.recordObservation(ref, failedEnsureObservation(error, now()));
+    if ((await store.desiredStateOf(ref)) === "terminated") {
+      await kill(ctx, { ...ref, sessionId });
+      return null;
+    }
+    if (error instanceof ExecutionRoomError) {
+      await waitForRoom(ctx, { ...ref, sessionId }, error);
+      // Reserved as it would be with room: the slot is held while it
+      // waits, as for a resource waiting on a node.
+      return null;
+    }
+    // The intent stays committed; step 1 of a later pass retries it once
+    // the backoff this failure starts allows.
+    logger.error("Launching execution failed; intent kept for retry", {
+      ...fieldsOf(ref),
+      error: messageOf(error),
+      session_id: sessionId,
+    });
+    if (countsAsLaunchFailure(error)) {
+      await launchFailed(ctx, launch, messageOf(error));
+    }
+    return "failed";
+  }
+  await store.recordObservation(ref, {
+    found: true,
+    observedAt: now(),
+    providerRef: ensured.providerRef,
+    state: ensured.state,
+  });
+  if (!isLaunched(ensured.state)) {
+    // Created, but already dead (bad image, crashing entrypoint). Not a
+    // success, so the process exits non-zero, and a failed attempt: the
+    // next pass clears the dead resource and retries after the backoff.
+    logger.error("Execution resource exited right after launch", {
+      ...fieldsOf(ref),
+      provider_ref: ensured.providerRef,
+      session_id: sessionId,
+      state: ensured.state,
+    });
+    await launchFailed(
+      ctx,
+      launch,
+      `resource was ${ensured.state} right after launch`,
+    );
+    return "failed";
+  }
+  logger.info("Execution launched", {
+    ...fieldsOf(ref),
+    created: ensured.created,
+    provider_ref: ensured.providerRef,
+    session_id: sessionId,
+  });
+  if ((await store.desiredStateOf(ref)) === "terminated") {
+    // A terminate that committed between the reservation and the
+    // resource coming up: this row was not in the pass's snapshot, so
+    // nothing else would kill it before the receipt's deadline.
+    await kill(ctx, { ...ref, sessionId });
+  }
+  return "launched";
+}
+
+/** Step 3: fill free slots. Returns the ms spent making room at its end. */
+export async function fillSlots(ctx: PassContext): Promise<number> {
+  const { backend, lock, logger, now, options, store, summary } = ctx;
   // Read once, before anything is reserved: a pass that cannot read it
   // launches nothing rather than order the line by a threshold nobody chose.
   const ownerSharePercent = await readSetting(
@@ -576,63 +850,28 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     limit: options.slotLimit,
     longWork,
   });
-  // Pinned once per pass, and only when there is a session to admit. What a
+  // Pinned once per pass (`launchImagesOf`), and only when asked. What a
   // tag names can move between passes; that is the point — each new launch
   // gets whatever it names when the launch is reserved, and keeps it.
   let images: PinnedImages | null | undefined;
   const pinnedImages = async (): Promise<PinnedImages | null> => {
-    // A retracted image is judged with, never pinned: one gone from the
-    // registry must not stop admission on the others.
-    const retracted = options.retractedImages ?? [];
-    const configured: PinnedImage[] = [
-      { image: options.image, runtime: options.imageRuntime },
-      ...(options.imageRuntime === undefined
-        ? []
-        : (options.olderImages ?? [])),
-    ].filter(
-      ({ image, runtime }) =>
-        runtime === undefined ||
-        !retracted.some(
-          (entry) =>
-            entry.image === image && sameCombination(entry.runtime, runtime),
-        ),
-    );
-    const pinned: PinnedImage[] = [];
-    for (const { image, runtime } of configured) {
-      try {
-        pinned.push({ image: await backend.resolveImage(image), runtime });
-      } catch (error) {
-        summary.imageUnresolved = true;
-        logger.error("Worker image could not be pinned; nothing admitted", {
-          error: messageOf(error),
-          image,
-        });
-        return null;
-      }
+    const available = await launchImagesOf(ctx);
+    if ("unresolved" in available) {
+      summary.imageUnresolved = true;
+      logger.error("Worker image could not be pinned; nothing admitted", {
+        error: messageOf(available.error),
+        image: available.unresolved,
+      });
+      return null;
     }
-    const refusals =
-      options.imageRuntime === undefined
-        ? []
-        : await store.workerImageRefusals();
-    const refused: PinnedImage[] = [];
-    for (const { image, runtime } of pinned) {
-      if (
-        runtime !== undefined &&
-        refusals.some(
-          (refusal) =>
-            refusal.image === image &&
-            sameCombination(refusal.assumed, runtime),
-        )
-      ) {
-        refused.push({ image, runtime });
-        summary.imagesRefused.push(image);
-        logger.error(
-          "Worker image refused: a worker on it claimed under another runtime than configured; no session is launched on it until the configured runtime is corrected",
-          { image, assumed: runtime },
-        );
-      }
+    for (const { image, runtime } of available.refused) {
+      summary.imagesRefused.push(image);
+      logger.error(
+        "Worker image refused: a worker on it claimed under another runtime than configured; no session is launched on it until the configured runtime is corrected",
+        { image, assumed: runtime },
+      );
     }
-    return { pinned, refused, retracted };
+    return available;
   };
   // The image this session launches on; null when it waits this pass.
   // Without `hold` it is only judged, for a session no slot is free for:
@@ -642,46 +881,9 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     available: PinnedImages,
     hold: boolean,
   ): Promise<PinnedImage | null> => {
-    const [current] = available.pinned;
-    if (current?.runtime === undefined && available.retracted.length === 0) {
-      return current ?? null;
-    }
-    const { pointer, checkpointRevision, runtimeKind } =
-      await store.pointerRuntimeOf(sessionId);
-    const engine =
-      options.engineOfKind === undefined
-        ? undefined
-        : runtimeKind === null
-          ? null
-          : (options.engineOfKind(runtimeKind) ?? null);
-    // Never empty: options.image is either pinned or retracted.
-    const selection = selectWorkerImage(
-      pointer,
-      [
-        ...available.pinned.map(({ image, runtime }) => ({
-          image,
-          runtime: runtime as ImageRuntime,
-        })),
-        ...available.retracted.map(({ image, runtime }) => ({
-          image,
-          runtime,
-          retracted: true,
-        })),
-      ] as [WorkerImageCandidate<string>, ...WorkerImageCandidate<string>[]],
-      engine,
-    );
-    if (selection.kind === "selected") {
-      // By the pair: one digest configured twice under two runtimes is
-      // refused only under the one a worker contradicted.
-      return available.refused.some(
-        ({ image, runtime }) =>
-          image === selection.image &&
-          runtime !== undefined &&
-          sameCombination(runtime, selection.runtime),
-      )
-        ? null
-        : { image: selection.image, runtime: selection.runtime };
-    }
+    const next = await nextImageOf(ctx, sessionId, available);
+    if (next === null || !("selection" in next)) return next;
+    const { selection, pointer, checkpointRevision } = next;
     // Not held: it waits for an image of its engine, uses no slot, and the
     // API says why (its runtime is not shipped) on each read.
     if (selection.reason === "engine_unavailable") {
@@ -755,8 +957,13 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     let page = demand;
     let limit = options.slotLimit;
     const at = now();
-    // The seats yields keep for short sessions are the first page's.
-    let entrusted: number | undefined;
+    // The seats yields keep for short sessions are the first page's, as many
+    // as the store counted in the whole line: a session that just yielded
+    // may stand past what was read, and a person's seats come after them.
+    // So are the ones a handover gave back for a waiting person, and the
+    // warm seats the store says it could give.
+    let entrusted = demand.entrusted;
+    let personFirst = (demand.handedOver ?? 0) + (demand.warm ?? 0);
     for (;;) {
       for (const waiting of page.waiting) {
         if (waiting.returnedForRoom) returnedForRoom.add(waiting.sessionId);
@@ -769,8 +976,10 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
         waiting: page.waiting,
         now: at,
         ...(entrusted === undefined ? {} : { entrusted }),
+        personFirst,
       });
       entrusted = 0;
+      personFirst = 0;
       for (const launch of launches) {
         seen.push(launch.sessionId);
         yield launch;
@@ -786,142 +995,105 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
   // pass that only passes sessions over launches nothing, and cut there it
   // would never reach the ones behind them.
   let launchingSince: number | undefined;
-  for await (const { sessionId, owner, source } of eligible()) {
-    if (free <= 0 && (await stillToCount()) <= 0) break;
-    if (
-      free > 0 &&
-      launchingSince !== undefined &&
-      options.passIntervalMs !== undefined &&
-      now().getTime() - launchingSince >=
-        LAUNCH_PASS_INTERVALS * options.passIntervalMs
-    ) {
-      // What exited while this pass launched still holds its slot, and a
-      // kill asked meanwhile waits: the next pass sees to both first.
-      summary.moreToLaunch = true;
-      logger.info(
-        "Launching stopped at the pass's time; the next pass goes on",
-        {
-          free,
-          launched_count: summary.launched.length,
-        },
-      );
-      break;
-    }
-    if (images === undefined) images = await pinnedImages();
-    if (images === null) break;
-    lock.throwIfAborted();
-    const chosen = await imageFor(sessionId, images, free > 0);
-    if (chosen === null) continue;
-    if (free <= 0) {
-      if (!returnedForRoom.has(sessionId)) blocked += 1;
-      continue;
-    }
-    const retractedImages =
-      images.retracted.length === 0
-        ? undefined
-        : (await retractedImagesOf(ctx)).pinned;
-    lock.throwIfAborted();
-    const stored = await store.reserveLaunch({
-      backend: backend.kind,
-      image: chosen.image,
-      ...(chosen.runtime === undefined ? {} : { imageRuntime: chosen.runtime }),
-      ...(retractedImages === undefined ? {} : { retractedImages }),
-      now: now(),
-      // Pinned to this pass's limits; the pass reserves nothing without them.
-      resources:
-        ctx.workerLimits === null
-          ? options.resources
-          : { ...options.resources, workerLimits: ctx.workerLimits },
-      sessionId,
-      queue: { owner, source },
-      slotLimit: options.slotLimit,
-    });
-    if (stored === null) continue;
-    free -= 1;
-    launchingSince ??= now().getTime();
-    const ref = refOf(stored);
-    lock.throwIfAborted();
-    const launch = await openAttempt(ctx, {
-      ...stored,
-      launchAttempts: 0,
-      launchFailureCount: 0,
-    });
-    if (launch === null) continue;
-    lock.throwIfAborted();
-    let ensured: EnsureExecutionResult;
-    try {
-      ensured = await backend.ensureExecution(
-        intentOf(stored, launch.launchAttempts),
-      );
-    } catch (error) {
+  // Reserved one at a time in line order; each start then goes out while the
+  // next is reserved, beside any of step 1's still out (`PassStarts`).
+  const starts: { ref: ExecutionRef; started: Promise<Started> }[] = [];
+  let cut = false;
+  let settled: PromiseSettledResult<Started>[] = [];
+  try {
+    for await (const { sessionId, owner, source } of eligible()) {
+      if (free <= 0 && (await stillToCount()) <= 0) break;
+      if (free > 0) await ctx.starts.room();
+      // A start that threw (the lock lost, a write failed), this step's or
+      // step 1's: nothing more is reserved under it.
+      if (ctx.starts.stopped) break;
+      // Checked after the wait for a start: that wait is launching time too.
+      if (
+        free > 0 &&
+        launchingSince !== undefined &&
+        options.passIntervalMs !== undefined &&
+        now().getTime() - launchingSince >=
+          LAUNCH_PASS_INTERVALS * options.passIntervalMs
+      ) {
+        // What exited while this pass launched still holds its slot, and a
+        // kill asked meanwhile waits: the next pass sees to both first.
+        summary.moreToLaunch = true;
+        cut = true;
+        break;
+      }
+      if (images === undefined) images = await pinnedImages();
+      if (images === null) break;
       lock.throwIfAborted();
-      await store.recordObservation(ref, failedEnsureObservation(error, now()));
-      if ((await store.desiredStateOf(ref)) === "terminated") {
-        await kill(ctx, { ...ref, sessionId });
+      const chosen = await imageFor(sessionId, images, free > 0);
+      if (chosen === null) continue;
+      if (free <= 0) {
+        if (!returnedForRoom.has(sessionId)) blocked += 1;
         continue;
       }
-      if (error instanceof ExecutionRoomError) {
-        await waitForRoom(ctx, { ...ref, sessionId }, error);
-        // Reserved as it would be with room: the slot is held while it
-        // waits, as for a resource waiting on a node.
-        continue;
-      }
-      // The intent stays committed; step 1 of a later pass retries it once
-      // the backoff this failure starts allows.
-      summary.failedLaunches.push(ref);
-      logger.error("Launching execution failed; intent kept for retry", {
-        ...fieldsOf(ref),
-        error: messageOf(error),
-        session_id: sessionId,
+      const retractedImages =
+        images.retracted.length === 0
+          ? undefined
+          : (await retractedImagesOf(ctx)).pinned;
+      lock.throwIfAborted();
+      const stored = await store.reserveLaunch({
+        backend: backend.kind,
+        image: chosen.image,
+        ...(chosen.runtime === undefined
+          ? {}
+          : { imageRuntime: chosen.runtime }),
+        ...(retractedImages === undefined ? {} : { retractedImages }),
+        now: now(),
+        // Pinned to this pass's limits; the pass reserves nothing without them.
+        resources:
+          ctx.workerLimits === null
+            ? options.resources
+            : { ...options.resources, workerLimits: ctx.workerLimits },
+        sessionId,
+        queue: { owner, source },
+        slotLimit: options.slotLimit,
       });
-      if (countsAsLaunchFailure(error)) {
-        await launchFailed(ctx, launch, messageOf(error));
-      }
-      continue;
-    }
-    await store.recordObservation(ref, {
-      found: true,
-      observedAt: now(),
-      providerRef: ensured.providerRef,
-      state: ensured.state,
-    });
-    if (!isLaunched(ensured.state)) {
-      // Created, but already dead (bad image, crashing entrypoint). Not a
-      // success, so the process exits non-zero, and a failed attempt: the
-      // next pass clears the dead resource and retries after the backoff.
-      summary.failedLaunches.push(ref);
-      logger.error("Execution resource exited right after launch", {
-        ...fieldsOf(ref),
-        provider_ref: ensured.providerRef,
-        session_id: sessionId,
-        state: ensured.state,
+      if (stored === null) continue;
+      free -= 1;
+      launchingSince ??= now().getTime();
+      lock.throwIfAborted();
+      const launch = await openAttempt(ctx, {
+        ...stored,
+        launchAttempts: 0,
+        launchFailureCount: 0,
       });
-      await launchFailed(
-        ctx,
-        launch,
-        `resource was ${ensured.state} right after launch`,
-      );
-      continue;
+      if (launch === null) continue;
+      lock.throwIfAborted();
+      const started = startOf(ctx, stored, launch);
+      ctx.starts.send(started);
+      starts.push({ ref: refOf(stored), started });
     }
-    summary.launched.push(ref);
-    logger.info("Execution launched", {
-      ...fieldsOf(ref),
-      created: ensured.created,
-      provider_ref: ensured.providerRef,
-      session_id: sessionId,
+  } finally {
+    // However the loop ended, every start out answers before the pass goes
+    // on or lets its lock go: none writes after the pass is over.
+    settled = await Promise.allSettled(starts.map(({ started }) => started));
+    settled.forEach((result, i) => {
+      const ref = starts[i]?.ref;
+      if (ref === undefined || result.status === "rejected") return;
+      if (result.value === "launched") summary.launched.push(ref);
+      if (result.value === "failed") summary.failedLaunches.push(ref);
     });
-    if ((await store.desiredStateOf(ref)) === "terminated") {
-      // A terminate that committed between the reservation and the
-      // resource coming up: this row was not in the pass's snapshot, so
-      // nothing else would kill it before the receipt's deadline.
-      await kill(ctx, { ...ref, sessionId });
-    }
+  }
+  for (const result of settled) {
+    if (result.status === "rejected") throw result.reason;
+  }
+  if (cut) {
+    // Once every start answered, so the count is the pass's own.
+    logger.info("Launching stopped at the pass's time; the next pass goes on", {
+      free,
+      launched_count: summary.launched.length,
+    });
   }
   const pressure = {
     slotLimit: options.slotLimit,
     free,
     launchableBlocked: blocked,
   };
+  const roomFrom = now().getTime();
   // The cheapest room first: an idle worker, then a turn that only waits on
   // a person. Each counts what the one before is already getting back.
   const stopping =
@@ -932,17 +1104,22 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     waits === undefined
       ? 0
       : await hastenParks(ctx, waits, { ...pressure, stopping });
-  // Last, after the cheap ways to a slot: what an idle worker or a parking
-  // turn gives back counts as room on its way.
-  await requestYields(ctx, {
+  const line = {
     free,
     parking,
     ownerSharePercent,
     long,
-    launchable: async (sessionId) => {
+    launchable: async (sessionId: string) => {
       if (images === undefined) images = await pinnedImages();
       if (images === null) return false;
       return (await imageFor(sessionId, images, false)) !== null;
     },
-  });
+  };
+  // Then background work a session left running, for a waiting person only:
+  // it costs that work, where the two before cost next to nothing.
+  await requestSeatHandovers(ctx, line);
+  // Last, after the cheaper ways to a slot: what an idle worker, a parking
+  // turn or a handover gives back counts as room on its way.
+  await requestYields(ctx, line);
+  return Math.max(0, now().getTime() - roomFrom);
 }

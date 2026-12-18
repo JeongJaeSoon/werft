@@ -236,6 +236,70 @@ describe("Claude SDK input flush", () => {
     expect(await settledNow(handed)).toBe(true);
   });
 
+  test("an input's message is the user message's content as a bare string; with attachments it is one message of the text, then a named plain-text document each, in order", async () => {
+    const input = new InputStream();
+    const reader = input[Symbol.asyncIterator]();
+    input.push({ message: "what is the status?", uuid: "a" });
+    input.push({ message: "what is the status?", uuid: "b", attachments: [] });
+    input.push({
+      message: "what is the status?",
+      uuid: "c",
+      attachments: [
+        { title: "read_thread — read again 12:03 UTC", text: '{"n":1}' },
+        { title: "read_turns — read again 12:03 UTC", text: '{"n":2}' },
+      ],
+    });
+    for (const uuid of ["a", "b"]) {
+      expect((await reader.next()).value).toEqual({
+        type: "user",
+        message: { role: "user", content: "what is the status?" },
+        parent_tool_use_id: null,
+        uuid,
+      });
+    }
+    const document = (title: string, data: string) => ({
+      type: "document",
+      source: { type: "text", media_type: "text/plain", data },
+      title,
+    });
+    expect((await reader.next()).value).toEqual({
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          { type: "text", text: "what is the status?" },
+          document("read_thread — read again 12:03 UTC", '{"n":1}'),
+          document("read_turns — read again 12:03 UTC", '{"n":2}'),
+        ],
+      },
+      parent_tool_use_id: null,
+      uuid: "c",
+    });
+  });
+
+  test("a prelude goes ahead of the first input's text and its documents in one message, and only the first", async () => {
+    const input = new InputStream("the instructions changed");
+    const reader = input[Symbol.asyncIterator]();
+    input.push({
+      message: "what is the status?",
+      uuid: "a",
+      attachments: [
+        { title: "read_thread — read again 12:03 UTC", text: "{}" },
+      ],
+    });
+    input.push({ message: "and now?", uuid: "b" });
+    expect((await reader.next()).value?.message.content).toEqual([
+      { type: "text", text: "the instructions changed" },
+      { type: "text", text: "what is the status?" },
+      {
+        type: "document",
+        source: { type: "text", media_type: "text/plain", data: "{}" },
+        title: "read_thread — read again 12:03 UTC",
+      },
+    ]);
+    expect((await reader.next()).value?.message.content).toBe("and now?");
+  });
+
   test("finishing the input still waits for what it queued", async () => {
     const input = new InputStream();
     const reader = input[Symbol.asyncIterator]();
@@ -1189,40 +1253,6 @@ describe("Claude SDK adapter options", () => {
     ).toEqual([]);
   });
 
-  test("userEnvironment goes into the engine's environment only, never onto a command line or into the settings", () => {
-    const allow = {
-      onPermission: async () => ({ behavior: "allow" as const }),
-    };
-    const { env, ...rest } = buildSdkOptions(
-      { ...config, userEnvironment: { REGION: "value-for-test-eu" } },
-      allow,
-    );
-    expect(env).toMatchObject({ REGION: "value-for-test-eu" });
-    expect(JSON.stringify(rest)).not.toContain("value-for-test-eu");
-    expect(rest).not.toHaveProperty("extraArgs");
-    expect(buildSdkOptions(config, allow).env).not.toHaveProperty("REGION");
-  });
-
-  test("refuses a userEnvironment name the adapter sets itself, without echoing the value", () => {
-    const allow = {
-      onPermission: async () => ({ behavior: "allow" as const }),
-    };
-    expect(() =>
-      buildSdkOptions(
-        { ...config, userEnvironment: { PATH: "secret-looking-value" } },
-        allow,
-      ),
-    ).toThrow(/PATH/);
-    try {
-      buildSdkOptions(
-        { ...config, userEnvironment: { PATH: "secret-looking-value" } },
-        allow,
-      );
-    } catch (error) {
-      expect(String(error)).not.toContain("secret-looking-value");
-    }
-  });
-
   test("refuses a gitEnvironment carrying anything but the three git settings", () => {
     const allow = {
       onPermission: async () => ({ behavior: "allow" as const }),
@@ -1424,4 +1454,148 @@ describe("Claude SDK adapter options", () => {
       }
     }
   }, 20_000);
+});
+
+describe("Claude SDK wakeups and Monitor sources", () => {
+  const watching = { ...config, tools: ["Read", "Monitor", "ScheduleWakeup"] };
+  const signal = new AbortController().signal;
+
+  test("only the main thread's ScheduleWakeup result reaches the host, after it ran", async () => {
+    const seen: Array<[string, unknown]> = [];
+    const options = buildSdkOptions(watching, {
+      onPermission: async () => ({ behavior: "allow" }),
+      wakeupScheduled: (toolUseId, response) =>
+        seen.push([toolUseId, response]),
+    });
+    const settle = (
+      event: "PostToolUse" | "PostToolUseFailure",
+      toolUseId: string,
+      tool: string,
+      agentId?: string,
+    ) => {
+      const callback = options.hooks?.[event]?.[0]?.hooks[0];
+      if (callback === undefined) throw new Error(`${event} hook is required`);
+      return callback(
+        {
+          hook_event_name: event,
+          tool_name: tool,
+          tool_input: {},
+          tool_response: { scheduledFor: 1_800_000_000_000 },
+          error: "failed",
+          tool_use_id: toolUseId,
+          ...(agentId === undefined ? {} : { agent_id: agentId }),
+        } as never,
+        toolUseId,
+        { signal },
+      );
+    };
+
+    await settle("PostToolUse", "toolu_1", "ScheduleWakeup");
+    await settle("PostToolUse", "toolu_2", "Read");
+    await settle("PostToolUse", "toolu_3", "ScheduleWakeup", "agent_1");
+    await settle("PostToolUseFailure", "toolu_4", "ScheduleWakeup");
+
+    expect(seen).toEqual([["toolu_1", { scheduledFor: 1_800_000_000_000 }]]);
+  });
+
+  test("an answer the ledger sees begin with no input pending reaches the host", () => {
+    const ledger = new TurnLedger("s1");
+    let began = 0;
+    buildSdkOptions(
+      watching,
+      {
+        onPermission: async () => ({ behavior: "allow" }),
+        unpromptedAnswerBegan: () => {
+          began += 1;
+        },
+      },
+      ledger,
+    );
+
+    ledger.observe({ type: "system", subtype: "init", session_id: "s1" });
+    expect(began).toBe(1);
+  });
+
+  test.each([
+    ["a WebSocket", { ws: { url: "wss://example.test/feed" } }],
+    [
+      "a command beside a WebSocket",
+      { command: "tail -f build.log", ws: { url: "wss://example.test/feed" } },
+    ],
+    ["an empty command", { command: "" }],
+    ["a command that is not text", { command: ["tail", "-f"] }],
+    ["no source at all", {}],
+  ])("PreToolUse refuses a Monitor that watches %s", async (_, source) => {
+    const ledger = new TurnLedger("s1");
+    const prechecked: string[] = [];
+    const options = buildSdkOptions(
+      watching,
+      {
+        onPermission: async () => ({ behavior: "allow" }),
+        precheckTool: async (tool) => {
+          prechecked.push(tool);
+          return null;
+        },
+      },
+      ledger,
+    );
+    const pre = options.hooks?.PreToolUse?.[0]?.hooks[0];
+    if (pre === undefined) throw new Error("PreToolUse hook is required");
+
+    const answer = await pre(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "Monitor",
+        tool_input: { description: "build", timeout_ms: 60_000, ...source },
+        tool_use_id: "toolu_1",
+      } as never,
+      "toolu_1",
+      { signal },
+    );
+
+    expect(answer).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason:
+          "Monitor watches a command's output only; other sources are not allowed here",
+      },
+    });
+    expect(prechecked).toEqual([]);
+    expect(ledger.prepareCheckpoint().status).toBe("ready");
+  });
+
+  test("PreToolUse lets a Monitor of a command through, and a WebSocket field on another tool", async () => {
+    const options = buildSdkOptions(
+      { ...watching, tools: [...watching.tools, "Bash"] },
+      { onPermission: async () => ({ behavior: "allow" }) },
+    );
+    const pre = options.hooks?.PreToolUse?.[0]?.hooks[0];
+    if (pre === undefined) throw new Error("PreToolUse hook is required");
+    const call = (toolUseId: string, tool: string, input: object) =>
+      pre(
+        {
+          hook_event_name: "PreToolUse",
+          tool_name: tool,
+          tool_input: input,
+          tool_use_id: toolUseId,
+        } as never,
+        toolUseId,
+        { signal },
+      );
+
+    expect(
+      await call("toolu_1", "Monitor", {
+        description: "build",
+        timeout_ms: 60_000,
+        command: "tail -f build.log",
+      }),
+    ).toEqual({});
+    expect(
+      await call("toolu_2", "Bash", {
+        command: "ls",
+        ws: { url: "wss://example.test/feed" },
+      }),
+    ).toEqual({});
+  });
 });

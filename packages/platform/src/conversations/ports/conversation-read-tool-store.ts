@@ -8,6 +8,12 @@ import type {
   ConversationTurnId,
   ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
+import type {
+  ConversationRepositoryReadTool,
+  RepositoryReadLocation,
+  RepositoryReadOutcome,
+} from "@werft-ai/contracts/repository-reads";
+import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { SourceKey, SourcePlace } from "../index.ts";
 
@@ -46,6 +52,18 @@ export type ConversationToolAdmission =
   // Counted all the same: the turn ends on the server's limit.
   | { outcome: "tool_call_limit" }
   | { outcome: "thread_read_limit" };
+
+/**
+ * The agent's live binding of a turn's channel, as Slack was last heard on
+ * whether another organization shares it.
+ */
+export type ConversationChannelBinding = {
+  /** The channel as Slack names it. */
+  channelId: string;
+  externalShared: boolean;
+  /** When Slack last said so; null when it never did. */
+  sharingObservedAt: Date | null;
+};
 
 /** An ended turn of the conversation, as read_turns lists it. */
 export type ConversationTurnRecord = {
@@ -94,29 +112,63 @@ export type ConversationTopicTurn = {
  */
 export interface ConversationReadToolStore {
   /**
-   * The turn, when `runtimeId` holds it under `leaseId` and the lease is
-   * not over; counts the call, and a thread read, on the turn's permit.
+   * The turn, when `runtimeId` holds it under `leaseId` and the caller's
+   * token (`holdsLease`), and the lease is not over; counts the call, and a
+   * thread read, on the turn's permit.
    */
-  admit(input: {
-    turnId: ConversationTurnId;
-    leaseId: ConversationTurnLeaseId;
-    runtimeId: ConversationRuntimeId;
-    /** A read tool, or a decision tool, which counts the same. */
-    tool: ConversationReadTool | ConversationTurnDecision;
-    now: Date;
-  }): Promise<ConversationToolAdmission>;
+  admit(
+    input: {
+      turnId: ConversationTurnId;
+      leaseId: ConversationTurnLeaseId;
+      runtimeId: ConversationRuntimeId;
+      /**
+       * A read tool, a repository read tool, or a decision tool: each counts
+       * the same. Only a read tool's name is kept as what the turn read.
+       */
+      tool:
+        | ConversationReadTool
+        | ConversationRepositoryReadTool
+        | ConversationTurnDecision;
+      now: Date;
+    } & ConversationRuntimeTokenCaller,
+  ): Promise<ConversationToolAdmission>;
+  /**
+   * The binding of a channel turn's channel as it stands now, read for every
+   * repository read. Null when the agent is not bound there: the binding is
+   * not ready (it left, or the channel is gone), revoked, off or stopped,
+   * the bot is not known to be in the channel, or the turn's install is not
+   * verified now.
+   */
+  channelBinding(
+    turn: ConversationToolTurn,
+  ): Promise<ConversationChannelBinding | null>;
+  /**
+   * Keeps a place a running turn read in a repository, before what was read
+   * is handed on; `turn_ended` keeps none.
+   */
+  recordRepositoryRead(
+    turnId: ConversationTurnId,
+    place: RepositoryReadLocation,
+  ): Promise<"recorded" | "turn_ended">;
+  /** Counts one repository read, every agent's alike, for the metrics. */
+  tallyRepositoryRead(
+    tool: ConversationRepositoryReadTool,
+    outcome: RepositoryReadOutcome,
+  ): Promise<void>;
   /**
    * Writes the turn's decision, once it was admitted and allowed: the first
    * one, while the turn runs. A message the turn read that was deleted voids it
    * (locked and checked just before the write).
    */
-  recordDecision(input: {
-    turnId: ConversationTurnId;
-    /** Held still, checked again as the decision is written. */
-    leaseId: ConversationTurnLeaseId;
-    runtimeId: ConversationRuntimeId;
-    decision: ConversationDecision;
-  }): Promise<
+  recordDecision(
+    input: {
+      turnId: ConversationTurnId;
+      /** Held still, under the caller's token, checked again as the decision is written. */
+      leaseId: ConversationTurnLeaseId;
+      runtimeId: ConversationRuntimeId;
+      decision: ConversationDecision;
+    } & ConversationRuntimeTokenCaller,
+  ): Promise<
     | { outcome: "recorded"; state: "decided" | "voided_by_delete" }
     | { outcome: "turn_not_held" }
   >;
@@ -176,6 +228,12 @@ export interface ConversationReadToolStore {
     topicId: ConversationTopicId;
     turnId: ConversationTurnId;
   }): Promise<ConversationTopicTurn | null>;
+  /**
+   * The read tools an earlier try of the turn's input used, by name, in the
+   * order it first used them: those of the latest earlier try that used any,
+   * however that try ended. Empty for a first try, and when none read.
+   */
+  earlierReads(turnId: ConversationTurnId): Promise<string[]>;
 }
 
 /** One message of a thread, its author judged where it may be heard. */

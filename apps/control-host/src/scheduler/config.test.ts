@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { PASS_LOOP_ROLES } from "../pass-loop/loop.ts";
 import {
-  assertPassOutlastsStop,
   type SchedulerConfig,
   type SchedulerEnvironment,
   schedulerConfigFromEnv,
+  stopDeadlineMsOf,
 } from "./config.ts";
 
 const base = {
@@ -37,40 +38,36 @@ function dockerOf(config: SchedulerConfig) {
   return config.execution.docker;
 }
 
-describe("assertPassOutlastsStop", () => {
-  const message =
-    "SCHEDULER_PASS_TIMEOUT_SEC must be greater than EXECUTION_DOCKER_STOP_TIMEOUT_SEC + EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC";
+// Kills and teardowns do not wait for a worker to stop, but a pass can still
+// wait out one whole stop: ensure removes a container it cannot adopt before
+// building again. A pass killed there counts as failed, and three in a row
+// restart the scheduler.
+describe("a scheduler pass outlasts one whole worker stop", () => {
+  const passTimeoutMs = PASS_LOOP_ROLES.scheduler.passTimeoutSec * 1_000;
 
-  test("the defaults leave a pass room for one whole worker stop", () => {
+  test("on the Docker backend: 180 s against a 120 s stop and its 30 s request", () => {
     const config = schedulerConfigFromEnv(base);
     const docker = dockerOf(config);
-    expect(docker.stopTimeoutSeconds * 1_000 + docker.requestTimeoutMs).toBe(
-      150_000,
-    );
-    expect(() =>
-      assertPassOutlastsStop(180_000, config.execution),
-    ).not.toThrow();
+    expect(docker.stopTimeoutSeconds).toBe(120);
+    expect(docker.requestTimeoutMs).toBe(30_000);
+    expect(stopDeadlineMsOf(config.execution)).toBe(150_000);
+    expect(passTimeoutMs).toBe(180_000);
+    expect(passTimeoutMs).toBeGreaterThan(stopDeadlineMsOf(config.execution));
   });
 
-  test("refuses a pass timeout a worker stop can outlast", () => {
-    const { execution } = schedulerConfigFromEnv(base);
-    expect(() => assertPassOutlastsStop(120_000, execution)).toThrow(message);
-    expect(() => assertPassOutlastsStop(150_000, execution)).toThrow(message);
-    const longer = schedulerConfigFromEnv({
+  test("ignores the removed Docker stop and request timeouts", () => {
+    const set = schedulerConfigFromEnv({
       ...base,
       EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC: "60",
       EXECUTION_DOCKER_STOP_TIMEOUT_SEC: "300",
     }).execution;
-    expect(() => assertPassOutlastsStop(180_000, longer)).toThrow(message);
-    expect(() => assertPassOutlastsStop(361_000, longer)).not.toThrow();
+    expect(stopDeadlineMsOf(set)).toBe(150_000);
   });
 
-  test("holds the kubernetes backend to its own fixed timeouts", () => {
+  test("on the kubernetes backend: 180 s against its own 150 s stop", () => {
     const { execution } = schedulerConfigFromEnv(kubernetes);
-    expect(() => assertPassOutlastsStop(180_000, execution)).not.toThrow();
-    expect(() => assertPassOutlastsStop(150_000, execution)).toThrow(
-      "the kubernetes backend's stop and request timeouts (150s)",
-    );
+    expect(stopDeadlineMsOf(execution)).toBe(150_000);
+    expect(passTimeoutMs).toBeGreaterThan(stopDeadlineMsOf(execution));
   });
 });
 
@@ -384,7 +381,7 @@ describe("schedulerConfigFromEnv", () => {
     const config = schedulerConfigFromEnv({
       ...kubernetes,
       // Would fail the Docker parser; the kubernetes backend never reads it.
-      EXECUTION_DOCKER_STOP_TIMEOUT_SEC: "not a number",
+      EXECUTION_DOCKER_TMPFS_SIZE_MB: "not a number",
       LOG_LEVEL: "warn",
     });
     if (config.execution.backend !== "kubernetes") {

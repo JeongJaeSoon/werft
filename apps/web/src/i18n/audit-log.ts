@@ -17,9 +17,16 @@ export const auditLogKo = {
   "auditLog.kind.receipt": "명령 기록",
   "auditLog.actor.label": "사람",
   "auditLog.actor.all": "모든 사람",
+  "auditLog.agent.label": "에이전트",
+  "auditLog.agent.all": "모든 에이전트",
+  "auditLog.action.label": "동작",
+  "auditLog.action.all": "모든 동작",
   "auditLog.column.at": "시각",
   "auditLog.column.actor": "누가",
   "auditLog.column.action": "무엇을",
+  "auditLog.column.target": "대상",
+  "auditLog.column.server": "MCP 서버",
+  "auditLog.column.tool": "도구",
   "auditLog.column.outcome": "결과",
   "auditLog.column.request": "요청",
   "auditLog.actor.apiKey": "API key {id}",
@@ -35,13 +42,12 @@ export const auditLogKo = {
   "auditLog.sameRequest": "같은 요청",
   "auditLog.moreRefusals": "이 턴의 이후 거절은 하나씩 기록하지 않았습니다.",
   "auditLog.empty": "이 조건에 맞는 기록이 없습니다.",
-  "auditLog.emptyHint": "기간을 넓히거나 다른 종류·사람을 고르세요.",
+  "auditLog.emptyHint": "기간을 넓히거나 다른 종류·사람·에이전트를 고르세요.",
   "auditLog.export": "내보내기",
   "auditLog.exporting": "내보내는 중…",
-  "auditLog.exportContinue": "이어서 내보내기",
   "auditLog.exported": "{count}행을 내보냈습니다.",
-  "auditLog.exportTruncated":
-    "한 번에 내보낼 수 있는 {count}행에서 멈췄습니다. 나머지는 이어서 내보내세요.",
+  "auditLog.exportWaiting":
+    "차례를 기다립니다. 이 워크스페이스에서 앞선 내보내기가 {count}개 있습니다.",
   "auditLog.exportCut":
     "내보내기가 끝까지 오지 않아 파일을 저장하지 않았습니다. 다시 내보내세요.",
   "auditLog.exportBusy":
@@ -66,9 +72,16 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.kind.receipt": "Command records",
   "auditLog.actor.label": "Person",
   "auditLog.actor.all": "Everyone",
+  "auditLog.agent.label": "Agent",
+  "auditLog.agent.all": "All agents",
+  "auditLog.action.label": "Action",
+  "auditLog.action.all": "All actions",
   "auditLog.column.at": "Time",
   "auditLog.column.actor": "Who",
   "auditLog.column.action": "What",
+  "auditLog.column.target": "Target",
+  "auditLog.column.server": "MCP server",
+  "auditLog.column.tool": "Tool",
   "auditLog.column.outcome": "Outcome",
   "auditLog.column.request": "Request",
   "auditLog.actor.apiKey": "API key {id}",
@@ -85,13 +98,13 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.moreRefusals":
     "Later refusals in this turn were not recorded one by one.",
   "auditLog.empty": "No records match.",
-  "auditLog.emptyHint": "Widen the period or pick another kind or person.",
+  "auditLog.emptyHint":
+    "Widen the period or pick another kind, person or agent.",
   "auditLog.export": "Export",
   "auditLog.exporting": "Exporting…",
-  "auditLog.exportContinue": "Continue export",
   "auditLog.exported": "Exported {count} rows.",
-  "auditLog.exportTruncated":
-    "Stopped at {count} rows, the most one export holds. Continue to get the rest.",
+  "auditLog.exportWaiting":
+    "Waiting for its turn. Exports of this workspace ahead of it: {count}.",
   "auditLog.exportCut":
     "The export did not arrive in full, so no file was saved. Export again.",
   "auditLog.exportBusy":
@@ -116,9 +129,16 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.kind.receipt": "コマンド記録",
   "auditLog.actor.label": "人",
   "auditLog.actor.all": "全員",
+  "auditLog.agent.label": "エージェント",
+  "auditLog.agent.all": "すべてのエージェント",
+  "auditLog.action.label": "操作",
+  "auditLog.action.all": "すべての操作",
   "auditLog.column.at": "日時",
   "auditLog.column.actor": "誰が",
   "auditLog.column.action": "何を",
+  "auditLog.column.target": "対象",
+  "auditLog.column.server": "MCP サーバー",
+  "auditLog.column.tool": "ツール",
   "auditLog.column.outcome": "結果",
   "auditLog.column.request": "リクエスト",
   "auditLog.actor.apiKey": "API キー {id}",
@@ -135,13 +155,13 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.moreRefusals":
     "このターンの以降の拒否は、1件ずつ記録していません。",
   "auditLog.empty": "条件に合う記録がありません。",
-  "auditLog.emptyHint": "期間を広げるか、別の種類・人を選んでください。",
+  "auditLog.emptyHint":
+    "期間を広げるか、別の種類・人・エージェントを選んでください。",
   "auditLog.export": "エクスポート",
   "auditLog.exporting": "エクスポート中…",
-  "auditLog.exportContinue": "続きをエクスポート",
   "auditLog.exported": "{count} 行をエクスポートしました。",
-  "auditLog.exportTruncated":
-    "1回でエクスポートできる {count} 行で止まりました。続きをエクスポートしてください。",
+  "auditLog.exportWaiting":
+    "順番を待っています。このワークスペースで先に進むエクスポートは {count} 件です。",
   "auditLog.exportCut":
     "エクスポートが最後まで届かなかったため、ファイルを保存しませんでした。もう一度エクスポートしてください。",
   "auditLog.exportBusy":

@@ -5,7 +5,7 @@
  *
  *   bun run scripts/lib/checkpoint-pins-cli.ts capture <backup>/objects
  *   bun run scripts/lib/checkpoint-pins-cli.ts repin <backup>/objects [<recorded-dir>]
- *   bun run scripts/lib/checkpoint-pins-cli.ts plans [--image <worker image> <config dir>]
+ *   bun run scripts/lib/checkpoint-pins-cli.ts plans [--image <worker image> [--record | --restorable-runtimes <file>]]
  *
  * Environment: DATABASE_URL, S3_BUCKET, AWS_REGION, AWS_ACCESS_KEY_ID,
  * AWS_SECRET_ACCESS_KEY, and AWS_ENDPOINT_URL unless the store is AWS S3
@@ -46,6 +46,7 @@ import {
   candidatesDigest,
   captureArchiveObjects,
   captureCheckpointObjects,
+  carryUnrestorableManifests,
   claimedSessionOf,
   describeMismatches,
   type ImageRuntime,
@@ -57,12 +58,15 @@ import {
   planRepin,
   planRuntime,
   recordRepinned,
+  restorableBuildsOf,
   restoreClaims,
   SESSION_POINTERS_SQL,
   type SessionRow,
   sealedMatchesCandidates,
   sessionClaim,
   sha256Hex,
+  UNRESTORABLE_SESSIONS_SQL,
+  unrestorableRows,
 } from "./checkpoint-pins.ts";
 import { s3SettingsFromEnv } from "./object-store-cli.ts";
 
@@ -78,8 +82,13 @@ const [command, objectsDir, imageName, ...extra] = process.argv.slice(2);
 // Only a run against an image can say whether the image set that stays can
 // restore a checkpoint, so only that run is recorded.
 const record = extra.length === 1 && extra[0] === "--record";
+const restorableFile =
+  extra.length === 2 && extra[0] === "--restorable-runtimes"
+    ? extra[1]
+    : undefined;
 if (
-  (extra.length > 0 && !(record && objectsDir === "--image")) ||
+  (extra.length > 0 &&
+    !((record || restorableFile) && objectsDir === "--image")) ||
   !(
     (command === "capture" && objectsDir && imageName === undefined) ||
     (command === "repin" && objectsDir) ||
@@ -88,7 +97,7 @@ if (
   )
 ) {
   console.error(
-    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | plans [--image <worker image> [--record]]",
+    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | plans [--image <worker image> [--record | --restorable-runtimes <file>]]",
   );
   process.exit(2);
 }
@@ -155,6 +164,13 @@ async function readArchiveRows(): Promise<ArchiveRow[]> {
   }));
 }
 
+async function readUnrestorable(): Promise<Set<string>> {
+  const { rows } = await pool.query<{ session_id: string }>(
+    UNRESTORABLE_SESSIONS_SQL,
+  );
+  return new Set(rows.map((row) => row.session_id));
+}
+
 async function capture(dir: string) {
   const rows = await readRows();
   const archiveRows = await readArchiveRows();
@@ -199,20 +215,36 @@ async function repin(dir: string, recorded: string | undefined) {
     { client, warn: () => {} },
   );
   const rows = await readRows();
+  const archiveRows = await readArchiveRows();
+  const unrestorable = await readUnrestorable();
   const planned = await planRepin({
     codecs,
     objects,
     objectsDir: dir,
     ...(recorded === undefined ? {} : { recorded }),
     rows,
+    unrestorable,
   });
   const archives = await planArchiveRepin({
     objects,
-    rows: await readArchiveRows(),
+    rows: archiveRows,
+    unrestorable,
   });
   if (recorded !== undefined) await recordRepinned(recorded, planned);
   const repinned = await applyRepin({ objects, planned });
   await applyArchiveRepin({ objects, planned: archives });
+  await carryUnrestorableManifests({
+    objects,
+    objectsDir: dir,
+    rows,
+    unrestorable,
+  });
+  const skipped = unrestorableRows(unrestorable, rows, archiveRows);
+  if (skipped.sessions > 0) {
+    console.error(
+      `repin: skipped ${skipped.sessions} session(s) no restore brings back (being purged, or deleted past their restore days): ${skipped.checkpoints} checkpoint row(s) and ${skipped.archives} archive row(s) stay unpinned for the next purge run to finish`,
+    );
+  }
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
@@ -258,6 +290,7 @@ async function repin(dir: string, recorded: string | undefined) {
     JSON.stringify({
       checkpoints: repinned.length,
       archives: archives.length,
+      skipped,
     }),
   );
 }
@@ -342,6 +375,10 @@ async function plans(
     }
     imageRuntime = await readImageRuntime(image.id, claims);
   }
+  const restorable =
+    restorableFile === undefined || imageRuntime === undefined
+      ? []
+      : restorableBuildsOf(await Bun.file(restorableFile).text(), imageRuntime);
   // The checkpoints a restore may fall back to carry no plan of their own:
   // the digest they were sealed with must be one the image offers for the
   // session, the way the worker matches it.
@@ -498,6 +535,7 @@ async function plans(
       ...(alternates.length === 0
         ? {}
         : { alternateProfileSha256s: alternates }),
+      ...(restorable.length === 0 ? {} : { restorableRuntimes: restorable }),
       sessionId: pointer.id,
     });
     if (result.status === "incompatible") {
@@ -544,12 +582,15 @@ async function plans(
   }
   // The checkpoints a restore may fall back to, which no plan is asked for:
   // each must carry a digest the target image offers for its session.
+  // Like the pointers, the rows of a session no restore brings back are not read.
+  const unrestorable = await readUnrestorable();
   if (record && imageRuntime !== undefined) {
     const pointed = new Set(
       pointers.map((pointer) => `${pointer.id}@${pointer.revision}`),
     );
     for (const row of await readRows()) {
       if (pointed.has(`${row.sessionId}@${row.revision}`)) continue;
+      if (unrestorable.has(row.sessionId)) continue;
       const tag = `${row.sessionId}@${row.revision} fallback`;
       const verdict = await fallbackVerdict(row, imageRuntime);
       if (verdict.ok) {
@@ -586,6 +627,7 @@ async function plans(
   }
   // Archived events are read by the version their row names.
   for (const row of await readArchiveRows()) {
+    if (unrestorable.has(row.sessionId)) continue;
     const tag = `archive ${row.sessionId}@${row.fromId}`;
     const bytes = await objects.get(row.objectKey, row.versionId);
     if (

@@ -12,7 +12,9 @@ import {
   API_REFERENCE_OUTPUT_PATH,
   generatedOutputs,
   OPENAPI_OUTPUT_PATH,
+  RESPONSE_SCHEMAS_OUTPUT_PATH,
   renderApiReferenceDocument,
+  renderResponseSchemas,
   renderScalarAsset,
   SCALAR_ASSET_OUTPUT_PATH,
 } from "../../scripts/generate-openapi.ts";
@@ -156,7 +158,6 @@ describe("OpenAPI document", () => {
         `${pathToFileURL(entry).href}?${crypto.randomUUID()}`
       )) as typeof import("./app.ts");
       const app = bundled.createApiApp({
-        authMode: "none",
         registerRoutes(router) {
           bundled.apiRoute(router, "getInstallationLimits", () =>
             Promise.resolve(new Response()),
@@ -201,11 +202,12 @@ describe("OpenAPI document", () => {
     expect(scalarAsset).not.toContain("./chunks/");
   });
 
-  test("the generator covers JSON, HTML and Scalar, and --check passes on a fresh tree", () => {
+  test("the generator covers JSON, HTML, Scalar and the core response table, and --check passes on a fresh tree", () => {
     expect(generatedOutputs().map((output) => output.path)).toEqual([
       OPENAPI_OUTPUT_PATH,
       API_REFERENCE_OUTPUT_PATH,
       SCALAR_ASSET_OUTPUT_PATH,
+      RESPONSE_SCHEMAS_OUTPUT_PATH,
     ]);
     const check = Bun.spawnSync(
       [process.execPath, "scripts/generate-openapi.ts", "--check"],
@@ -213,6 +215,61 @@ describe("OpenAPI document", () => {
     );
     expect(check.stderr.toString()).toBe("");
     expect(check.exitCode).toBe(0);
+  });
+
+  test("the core response table refuses a component that is no contracts export", () => {
+    const paths = {
+      "/v1/fake": {
+        get: {
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/FakeResponse" },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    expect(() =>
+      renderResponseSchemas(paths, { FakeResponse: { fake: true } }),
+    ).toThrow(
+      "GET /v1/fake answers with component FakeResponse, which is no export of @werft-ai/contracts or @werft-ai/contracts/execution-queue",
+    );
+  });
+
+  test("the core response table holds every 2xx JSON operation of the document, each as its component's schema", async () => {
+    type Body = { content?: Record<string, { schema?: { $ref?: string } }> };
+    const components: Record<string, unknown> = OPENAPI_COMPONENT_SCHEMAS;
+    const table = (
+      (await import(RESPONSE_SCHEMAS_OUTPUT_PATH)) as {
+        responseSchemas: Record<string, unknown>;
+      }
+    ).responseSchemas;
+    const expected = new Map<string, unknown>();
+    for (const [key, { responses }] of operations()) {
+      const [method, path] = key.split(" ");
+      const operation = `${method?.toUpperCase()} ${path}`;
+      if (operation === "GET /v1/openapi.json") continue;
+      const success = Object.entries(responses).find(([status]) =>
+        status.startsWith("2"),
+      )?.[1] as Body | undefined;
+      const schema = success?.content?.["application/json"]?.schema;
+      if (!schema) continue;
+      expect(schema.$ref, `${operation} answers with an inline schema`).toMatch(
+        /^#\/components\/schemas\//,
+      );
+      expected.set(
+        operation,
+        components[(schema.$ref ?? "").replace("#/components/schemas/", "")],
+      );
+    }
+    expect(Object.keys(table).sort()).toEqual([...expected.keys()].sort());
+    for (const [operation, schema] of expected) {
+      expect(table[operation], operation).toBe(schema);
+    }
   });
 
   test("groups every operation under exactly one declared tag", () => {
@@ -284,6 +341,10 @@ describe("OpenAPI document", () => {
       ["get", "/v1/admin/sessions"],
       ["post", "/v1/admin/sessions/{id}/terminate"],
       ["post", "/v1/admin/sessions/{id}/recovery-decisions"],
+      ["post", "/v1/admin/sessions/{id}/execution-revocation"],
+      ["post", "/v1/admin/sessions/{id}/execution-restore"],
+      ["get", "/v1/admin/session-cleanups"],
+      ["post", "/v1/admin/session-cleanups/{session_id}/restore"],
       ["post", "/v1/sessions/{id}/audit-read"],
       ["get", "/v1/takeovers"],
       ["post", "/v1/sessions/{id}/takeover"],
@@ -388,11 +449,16 @@ describe("OpenAPI document", () => {
         "/healthz",
         "/readyz",
         "/v1",
+        "/v1/admin/session-cleanups",
+        "/v1/admin/session-cleanups/{session_id}/restore",
         "/v1/admin/sessions",
+        "/v1/admin/sessions/{id}/execution-restore",
+        "/v1/admin/sessions/{id}/execution-revocation",
         "/v1/admin/sessions/{id}/recovery-decisions",
         "/v1/admin/sessions/{id}/terminate",
         "/v1/openapi.json",
         "/v1/pending-requests",
+        "/v1/console/stream",
         "/v1/audit/events",
         "/v1/audit/events/counts",
         "/v1/auth/bootstrap",
@@ -421,6 +487,9 @@ describe("OpenAPI document", () => {
         "/v1/login-providers/{id}/refresh-discovery",
         "/v1/login-providers/{id}/test/start",
         "/v1/login-settings",
+        "/v1/credential-lifetimes",
+        "/v1/credential-lifetimes/existing-keys",
+        "/v1/credential-lifetimes/existing-keys/apply",
         "/v1/connections",
         "/v1/execution-queue",
         "/v1/github/webhook",
@@ -429,6 +498,7 @@ describe("OpenAPI document", () => {
         "/v1/installation/settings/connections/{id}/disable",
         "/v1/installation/settings/connections/{id}/enable",
         "/v1/installation/settings/connections/{id}/impact",
+        "/v1/installation/settings/connections/{id}/model-billing",
         "/v1/installation/settings/connections/{id}/models",
         "/v1/installation/settings/connections/{id}/models/discover",
         "/v1/installation/settings/export",
@@ -450,6 +520,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/achievements",
         "/v1/sessions/{id}/answers",
         "/v1/sessions/{id}/audit-read",
+        "/v1/sessions/{id}/checkpoints",
         "/v1/sessions/{id}/close",
         "/v1/sessions/{id}/egress-denials",
         "/v1/sessions/{id}/events",
@@ -471,6 +542,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/push-requests/{push_request_id}/pull-request",
         "/v1/sessions/{id}/push-requests/{push_request_id}/pull-request/comments",
         "/v1/sessions/{id}/recovery-decisions",
+        "/v1/sessions/{id}/restart",
         "/v1/sessions/{id}/resume",
         "/v1/sessions/{id}/share",
         "/v1/sessions/{id}/takeover",
@@ -484,6 +556,7 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/slack-guest",
         "/v1/workspaces/{id}/memory-ceiling",
         "/v1/workspaces/{id}/web-fetch-preflight",
+        "/v1/workspaces/{id}/personal-mcp-review",
         "/v1/workspaces/{id}/slack/apps",
         "/v1/workspaces/{id}/github-app",
         "/v1/workspaces/{id}/github-apps",
@@ -542,6 +615,9 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/slack/judgments",
         "/v1/agents/{id}/conversation-turns",
         "/v1/agents/{id}/conversation-turns/{turn_id}",
+        "/v1/agents/{id}/follow-ups",
+        "/v1/agents/{id}/follow-ups/{follow_up_id}/cancel",
+        "/v1/agents/{id}/task-proposals/{proposal_id}/start",
         "/v1/agents/{id}/memory/refusals",
         "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase",
         "/v1/agents/{id}/memory/held",
@@ -578,6 +654,16 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/credential-bindings",
         "/v1/agents/{id}/credential-bindings/{binding_id}",
         "/v1/agents/{id}/dm/settings",
+        "/v1/agents/{id}/emergency-stop",
+        "/v1/agents/{id}/reenable",
+        "/v1/workspaces/{id}/emergency-stop",
+        "/v1/workspaces/{id}/reenable",
+        "/v1/agents/{id}/budget-limit",
+        "/v1/agents/{id}/routines",
+        "/v1/agents/{id}/routines/preview",
+        "/v1/routines/{id}",
+        "/v1/routines/{id}/pause",
+        "/v1/routines/{id}/resume",
         "/v1/agents/{id}/dm/messages",
         "/v1/agents/{id}/dm/messages/{message_id}/mirror",
         "/v1/agents/{id}/dm/topics",
@@ -590,6 +676,16 @@ describe("OpenAPI document", () => {
         "/v1/workspace/variables/{name}",
         "/v1/workspace/egress-destinations",
         "/v1/workspace/egress-destinations/{id}",
+        "/v1/workspace/egress-ca",
+        "/v1/workspace/egress-ca/rotate",
+        "/v1/workspace/image-packages",
+        "/v1/agents/{id}/egress-destinations",
+        "/v1/workspace/egress-denials",
+        "/v1/agents/{id}/egress-denials",
+        "/v1/agents/{id}/egress-allow-requests",
+        "/v1/workspace/egress-allow-requests",
+        "/v1/workspace/egress-allow-requests/{id}/decision",
+        "/v1/workspace/egress-allow-requests/return-open",
         "/v1/workspace/mcp-servers",
         "/v1/workspace/mcp-servers/discover",
         "/v1/workspace/mcp-servers/{id}",
@@ -956,8 +1052,13 @@ describe("OpenAPI document", () => {
     >;
     const retired = ROUTES.filter((route) => "never" in route.success);
     expect(retired.map((route) => route.operationId).sort()).toEqual([
+      "listAgentVariables",
+      "listWorkspaceVariables",
       "putAgentPullRequestSettings",
+      "putAgentVariable",
       "putGitHubPullRequestSettings",
+      "putWorkspaceVariable",
+      "putWorkspaceVariableGrants",
     ]);
     for (const route of retired) {
       const operation = paths[route.path]?.[route.method];
@@ -965,6 +1066,23 @@ describe("OpenAPI document", () => {
       const codes = Object.keys(operation?.responses ?? {});
       expect(codes).toContain("410");
       expect(codes.filter((code) => code.startsWith("2"))).toEqual([]);
+    }
+  });
+
+  test("the two variable deletes are still documented with their 200 answer and no 410", () => {
+    const paths = buildOpenApiDocument().paths as Record<
+      string,
+      Record<string, { responses: Record<string, unknown> }>
+    >;
+    for (const path of [
+      "/v1/workspace/variables/{name}",
+      "/v1/agents/{id}/variables/{name}",
+    ]) {
+      const codes = Object.keys(paths[path]?.delete?.responses ?? {});
+      expect(codes).toContain("200");
+      expect(codes).toContain("412");
+      expect(codes).toContain("428");
+      expect(codes).not.toContain("410");
     }
   });
 
@@ -989,13 +1107,16 @@ describe("OpenAPI document", () => {
     expect(receipt.required).not.toContain("actor");
   });
 
-  test("a session names its release; its repository_id is optional and judged by the ceiling", () => {
+  test("a session names its agent, the release field deprecated; its repository_id is optional and judged by the ceiling", () => {
     const request = buildOpenApiDocument().components.schemas
       .CreateSessionRequest as {
       required: string[];
-      properties: Record<string, { description?: string }>;
+      properties: Record<string, { description?: string; deprecated?: true }>;
     };
-    expect(request.required).toContain("agent_release_id");
+    expect(request.required).not.toContain("agent_id");
+    expect(request.required).not.toContain("agent_release_id");
+    expect(request.properties.agent_id?.deprecated).toBeUndefined();
+    expect(request.properties.agent_release_id?.deprecated).toBe(true);
     expect(request.required).not.toContain("repository_id");
     expect(request.properties.repository_id?.description).toContain(
       "workspace ceiling",

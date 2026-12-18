@@ -1,0 +1,384 @@
+import { describe, expect, test } from "bun:test";
+import {
+  REQUEST_BODY_MAX_BYTES,
+  type Routine,
+  type RoutineDetail,
+} from "@werft-ai/contracts";
+import { type RoutineService, SessionServiceError } from "@werft-ai/platform";
+import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
+import { registerRoutineRoutes } from "./routines.ts";
+
+const createApiApp = recordRouteErrors("routes/agents/routines.test.ts");
+
+const WORKSPACE = crypto.randomUUID();
+const AGENT = crypto.randomUUID();
+const ROUTINE = crypto.randomUUID();
+const BINDING = crypto.randomUUID();
+const RECEIPT = crypto.randomUUID();
+const owner = { Authorization: bearerFor(WORKSPACE) };
+
+const ROUTINE_VIEW: Routine = {
+  id: ROUTINE,
+  agent_id: AGENT,
+  name: "daily report",
+  instructions: "sum up yesterday's failures",
+  schedule: { kind: "daily", time: "10:00" },
+  time_zone: "Asia/Seoul",
+  channel_id: "C1",
+  thread_ts: null,
+  run_token_max: null,
+  state: "on",
+  paused_reason: null,
+  next_run_at: "2026-12-15T01:00:00.000Z",
+  consecutive_misses: 0,
+  created_by_user_id: null,
+  created_at: "2026-12-14T00:00:00.000Z",
+};
+
+const refused = (code: "FORBIDDEN" | "NOT_FOUND") => async () => {
+  throw new SessionServiceError(code, "refused");
+};
+
+const app = (service: Partial<RoutineService>) =>
+  createApiApp({
+    registerRoutes: (router) =>
+      registerRoutineRoutes(router, service as RoutineService),
+  });
+
+const send = (
+  method: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+) => ({
+  method,
+  headers: { ...owner, "Content-Type": "application/json", ...headers },
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+});
+
+const createBody = (overrides: Record<string, unknown> = {}) => ({
+  name: "daily report",
+  instructions: "sum up yesterday's failures",
+  schedule: { kind: "daily", time: "10:00" },
+  time_zone: "Asia/Seoul",
+  binding_id: BINDING,
+  ...overrides,
+});
+
+const errorOf = async (response: Response) =>
+  [
+    response.status,
+    ((await response.json()) as { error: { code: string } }).error.code,
+  ] as const;
+
+describe("POST /v1/agents/{id}/routines", () => {
+  const path = `/v1/agents/${AGENT}/routines`;
+
+  test("hands the service the agent, the key and the body; made is 201, replayed 200", async () => {
+    const seen: [string, string, unknown][] = [];
+    const made = (created: boolean) =>
+      app({
+        create: async (_caller, agentId, input) => {
+          seen.push([agentId, input.idempotencyKey, input.body]);
+          return {
+            created,
+            response: { routine: ROUTINE_VIEW, receipt_id: RECEIPT },
+          };
+        },
+      });
+    const key = { "Idempotency-Key": "make-1" };
+    const first = await made(true).request(
+      path,
+      send("POST", createBody(), key),
+    );
+    const again = await made(false).request(
+      path,
+      send("POST", createBody(), key),
+    );
+    expect([first.status, again.status]).toEqual([201, 200]);
+    expect(await again.json()).toEqual({
+      routine: ROUTINE_VIEW,
+      receipt_id: RECEIPT,
+    });
+    expect(seen[0]).toEqual([
+      AGENT,
+      "make-1",
+      { ...createBody(), thread_ts: null, run_token_max: null },
+    ]);
+  });
+
+  test("a run token maximum not a whole number above zero, or a thread not a Slack time, is 400 before the service", async () => {
+    const asked: unknown[] = [];
+    const routes = app({
+      create: async (_caller, _agentId, input) => {
+        asked.push(input.body.run_token_max);
+        return {
+          created: true,
+          response: { routine: ROUTINE_VIEW, receipt_id: RECEIPT },
+        };
+      },
+    });
+    const statuses: number[] = [];
+    for (const overrides of [
+      { run_token_max: 0 },
+      { run_token_max: -1 },
+      { run_token_max: 1.5 },
+      { run_token_max: "100" },
+      { thread_ts: "yesterday" },
+      { thread_ts: "1700000000" },
+      { schedule: { kind: "daily", time: "25:00" } },
+      { run_token_max: null },
+      { run_token_max: 5000, thread_ts: "1700000000.000100" },
+    ]) {
+      const response = await routes.request(
+        path,
+        send("POST", createBody(overrides), {
+          "Idempotency-Key": crypto.randomUUID(),
+        }),
+      );
+      statuses.push(response.status);
+    }
+    expect(statuses).toEqual([400, 400, 400, 400, 400, 400, 400, 201, 201]);
+    expect(asked).toEqual([null, 5000]);
+  });
+
+  test("no Idempotency-Key is 400; the service's refusals keep their status and code", async () => {
+    const noKey = await app({}).request(path, send("POST", createBody()));
+    const seen = [await errorOf(noKey)];
+    for (const error of [
+      new SessionServiceError("FORBIDDEN", "refused"),
+      new SessionServiceError("NOT_FOUND", "refused"),
+      new SessionServiceError("IDEMPOTENCY_CONFLICT", "refused"),
+    ]) {
+      const response = await app({
+        create: async () => {
+          throw error;
+        },
+      }).request(path, send("POST", createBody(), { "Idempotency-Key": "k" }));
+      seen.push(await errorOf(response));
+    }
+    expect(seen).toEqual([
+      [400, "BAD_REQUEST"],
+      [403, "FORBIDDEN"],
+      [404, "NOT_FOUND"],
+      [409, "IDEMPOTENCY_CONFLICT"],
+    ]);
+  });
+});
+
+describe("the other routine routes", () => {
+  test("list and preview hand the service the agent; refusals keep their status", async () => {
+    const counts = { on_count: 3, runs_within_day: 7 };
+    const previewed: unknown[] = [];
+    const routes = app({
+      list: async (_caller, agentId) => ({
+        ...counts,
+        items: agentId === AGENT ? [ROUTINE_VIEW] : [],
+      }),
+      preview: async (_caller, agentId, body) => {
+        previewed.push([agentId, body.binding_id]);
+        return counts;
+      },
+    });
+    const listed = await routes.request(
+      `/v1/agents/${AGENT}/routines`,
+      send("GET"),
+    );
+    const preview = await routes.request(
+      `/v1/agents/${AGENT}/routines/preview`,
+      send("POST", {
+        schedule: { kind: "daily", time: "10:00" },
+        time_zone: "Asia/Seoul",
+        binding_id: BINDING,
+      }),
+    );
+    expect([listed.status, preview.status]).toEqual([200, 200]);
+    expect([await listed.json(), await preview.json()]).toEqual([
+      { ...counts, items: [ROUTINE_VIEW] },
+      counts,
+    ]);
+    expect(previewed).toEqual([[AGENT, BINDING]]);
+
+    const refusedList = await app({ list: refused("FORBIDDEN") }).request(
+      `/v1/agents/${AGENT}/routines`,
+      send("GET"),
+    );
+    expect(await errorOf(refusedList)).toEqual([403, "FORBIDDEN"]);
+  });
+
+  test("a routine's detail passes its page; a routine id not a uuid is 404", async () => {
+    const pages: unknown[] = [];
+    const detail: RoutineDetail = {
+      routine: ROUTINE_VIEW,
+      runs: [],
+      next_cursor: null,
+    };
+    const routes = app({
+      get: async (_caller, routineId, query) => {
+        pages.push([routineId, query.limit]);
+        return detail;
+      },
+    });
+    const read = await routes.request(
+      `/v1/routines/${ROUTINE}?limit=5`,
+      send("GET"),
+    );
+    const badId = await routes.request("/v1/routines/not-a-uuid", send("GET"));
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual(detail);
+    expect(await errorOf(badId)).toEqual([404, "NOT_FOUND"]);
+    expect(pages).toEqual([[ROUTINE, 5]]);
+  });
+
+  test("a routine's detail answers a skipped run of every reason; a reason this release does not know fails the response", async () => {
+    const run = (reason: string) => ({
+      id: crypto.randomUUID(),
+      scheduled_at: "2026-12-15T01:00:00.000Z",
+      state: "skipped",
+      reason,
+      missed_count: reason === "server_down" ? 2 : 0,
+      session_id: null,
+      tokens_used: null,
+      ended_at: "2026-12-15T01:00:01.000Z",
+    });
+    const detailOf = (reasons: string[]) =>
+      app({
+        get: async () =>
+          ({
+            routine: ROUTINE_VIEW,
+            runs: reasons.map(run),
+            next_cursor: null,
+          }) as RoutineDetail,
+      }).request(`/v1/routines/${ROUTINE}`, send("GET"));
+    const reasons = [
+      "previous_run_open",
+      "server_down",
+      "failed",
+      "agent_stopped",
+      "no_agent_admin",
+      "place_unreachable",
+      "thread_work_stopped",
+      "budget_refused",
+      "membership_unconfirmed",
+    ];
+    const read = await detailOf(reasons);
+    expect(read.status).toBe(200);
+    expect(
+      ((await read.json()) as RoutineDetail).runs.map((r) => r.reason),
+    ).toEqual(reasons as never);
+    expect((await detailOf(["a_later_reason"])).status).toBe(500);
+  });
+
+  test("pause, resume and delete answer the service's result, and its refusals keep their status", async () => {
+    const moved = { routine: ROUTINE_VIEW, receipt_id: null };
+    const routes = app({
+      pause: async () => moved,
+      resume: async () => moved,
+      remove: async () => ({ receipt_id: RECEIPT }),
+    });
+    const answers = [
+      await routes.request(`/v1/routines/${ROUTINE}/pause`, send("POST")),
+      await routes.request(`/v1/routines/${ROUTINE}/resume`, send("POST")),
+      await routes.request(`/v1/routines/${ROUTINE}`, send("DELETE")),
+    ];
+    expect(answers.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(await Promise.all(answers.map((r) => r.json()))).toEqual([
+      moved,
+      moved,
+      { receipt_id: RECEIPT },
+    ]);
+
+    const refusals = app({
+      pause: refused("FORBIDDEN"),
+      resume: refused("FORBIDDEN"),
+      remove: refused("NOT_FOUND"),
+    });
+    expect([
+      await errorOf(
+        await refusals.request(`/v1/routines/${ROUTINE}/pause`, send("POST")),
+      ),
+      await errorOf(
+        await refusals.request(`/v1/routines/${ROUTINE}/resume`, send("POST")),
+      ),
+      await errorOf(
+        await refusals.request(`/v1/routines/${ROUTINE}`, send("DELETE")),
+      ),
+    ]).toEqual([
+      [403, "FORBIDDEN"],
+      [403, "FORBIDDEN"],
+      [404, "NOT_FOUND"],
+    ]);
+  });
+
+  test("turning on a one-time routine whose time is past is 400 with its reason code", async () => {
+    const response = await app({
+      resume: async () => {
+        throw new SessionServiceError("BAD_REQUEST", "past", undefined, {
+          reason_code: "no_run_left",
+        });
+      },
+    }).request(`/v1/routines/${ROUTINE}/resume`, send("POST"));
+    const body = (await response.json()) as {
+      error: { code: string; details?: { reason_code?: string } };
+    };
+    expect([response.status, body.error.code, body.error.details]).toEqual([
+      400,
+      "BAD_REQUEST",
+      { reason_code: "no_run_left" },
+    ]);
+  });
+
+  test("every route keeps a refusal and a routine not found as 403 and 404", async () => {
+    const preview = {
+      schedule: { kind: "daily", time: "10:00" },
+      time_zone: "Asia/Seoul",
+      binding_id: BINDING,
+    };
+    const calls: [keyof RoutineService, string, string, unknown?][] = [
+      ["list", "GET", `/v1/agents/${AGENT}/routines`],
+      ["preview", "POST", `/v1/agents/${AGENT}/routines/preview`, preview],
+      ["create", "POST", `/v1/agents/${AGENT}/routines`, createBody()],
+      ["get", "GET", `/v1/routines/${ROUTINE}`],
+      ["pause", "POST", `/v1/routines/${ROUTINE}/pause`],
+      ["resume", "POST", `/v1/routines/${ROUTINE}/resume`],
+      ["remove", "DELETE", `/v1/routines/${ROUTINE}`],
+    ];
+    const seen: string[] = [];
+    for (const [name, method, path, body] of calls) {
+      for (const code of ["FORBIDDEN", "NOT_FOUND"] as const) {
+        const response = await app({ [name]: refused(code) }).request(
+          path,
+          send(method, body, { "Idempotency-Key": crypto.randomUUID() }),
+        );
+        const [status] = await errorOf(response);
+        seen.push(`${name} ${status}`);
+      }
+    }
+    expect(seen).toEqual(
+      calls.flatMap(([name]) => [`${name} 403`, `${name} 404`]),
+    );
+  });
+
+  test("a body that is not a preview, a page size out of range, or a body too large is refused before the service", async () => {
+    const routes = app({});
+    const pad = "x".repeat(REQUEST_BODY_MAX_BYTES);
+    const statuses = [
+      await routes.request(
+        `/v1/agents/${AGENT}/routines/preview`,
+        send("POST", { time_zone: "Asia/Seoul", binding_id: BINDING }),
+      ),
+      await routes.request(`/v1/routines/${ROUTINE}?limit=0`, send("GET")),
+      await routes.request(
+        `/v1/agents/${AGENT}/routines/preview`,
+        send("POST", { pad }),
+      ),
+      await routes.request(
+        `/v1/agents/${AGENT}/routines`,
+        send("POST", createBody({ instructions: pad }), {
+          "Idempotency-Key": crypto.randomUUID(),
+        }),
+      ),
+    ].map((r) => r.status);
+    expect(statuses).toEqual([400, 400, 413, 413]);
+  });
+});

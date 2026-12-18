@@ -3,33 +3,32 @@ title: Data handling and storage
 description: What an agent stores from Slack messages and when it deletes it
 ---
 
+This page explains what Slack messages and metadata Werft reads, stores, and deletes.
+
 ## Training
 
-Werft does not train any AI model on messages it reads in Slack.
-
-The agent calls the model with the model key this organization connected. Messages sent to the model follow that model provider's data policy.
+Werft does not train any AI model on messages it reads in Slack. Agents call models with your organization's connected model key, and messages sent to the model follow that provider's data policy.
 
 ## Messages it reads
 
-- **Requests to the agent.** A message that mentions the agent, a DM to the agent (when the agent's **One-to-one conversations** is on), and a message written in a thread where the agent's work (session) goes on become a work request (session input).
-- **Channel messages taken without a mention.** When the agent's **Respond only when mentioned** is off, an unmentioned top-level message in a channel in use also becomes a work request (while the conversation switch is `off` or `shadow`).
-- **Messages held in the judgment buffer.** Held only while the agent's conversation switch is raised (a workspace admin, or an operator, raises it): of the messages that do not become a work request, those without a mention and the replies in threads not tied to its work in channels whose listening setting is every message (`free`), and, in any channel it listens to, replies in threads the agent took part in lately that are not tied to its work. They are held briefly while the agent judges whether to step in. Once the switch is raised, the agent posts once in each channel it listens to every message of and may post in, saying so (and once more under a notice version that asks to tell channels again). The post can fail.
+- **Requests to the agent**: Messages mentioning the agent, DMs to an agent with **One-to-one conversations** on, and replies in threads tied to an agent session become work requests (session input).
+- **Channel messages without a mention**: When **Respond only when mentioned** is off (while the conversation switch is `off` or `shadow`), unmentioned top-level messages in enabled channels also become work requests.
+- **Messages held in the judgment buffer**: Held only while a workspace admin or operator has raised the conversation switch. Includes non-request messages without a mention and non-work thread replies in `free` channels, plus non-work replies in threads the agent recently joined. Once raised, the agent posts one notice in each `free` channel where it can post (and once more if a new notice version asks to notify again).
 
 ## What is stored and when it is deleted
 
 | What | What it holds | When it is deleted |
 | --- | --- | --- |
-| Judgment buffer | The text of the message held, its place (team, channel, ts), the writer's Slack id | Right after the judgment (usually within 1 minute). A message that was not judged is not deleted for its age. One past the moment to join in (3 minutes) is deleted after a catch-up reads it into the channel summary or finds nothing in it worth keeping. Only when the judgment buffer passes the disk the installation set (`JUDGMENT_BUFFER_DISK_MB`) are the oldest messages deleted without a judgment. Deleted at once when the message is deleted in Slack, the channel is archived or deleted, the bot leaves the channel, or listening is turned off for the channel |
-| Judgment records | The place of each message judged, the decision and a reason code. No message text and no model answer | Not deleted automatically |
-| Channel summary | Lines the agent wrote in its own words while judging, with the place and speaker of their source messages. The original text is not copied; a line that repeats more than 40 characters of a judged message is not written | The current version stays. Older versions stay only if they were current within the last 7 days. A line goes when its source message is deleted in Slack, and a line made from the text before an edit goes when the message is edited. When a channel is deleted, its whole summary is deleted |
-| Engagement records | The place and kind (mention, reply and so on) of messages the agent took part in. No text | Not deleted automatically |
-| The input copy of a message never answered | The encrypted input of a mention, a DM or a [web one-to-one conversation](/agents/dm) message whose conversation turn kept trying, never answered, and was given up | Kept 7 days from when it was given up; only copies past those 7 days are removed. A kept copy is not used for a next try, and no screen or API shows it. Removed at once when the message is deleted in Slack |
-| Work requests (session input) and session records | The text of messages received as requests, the agent's answers, session events | For now, kept with no time limit |
-| Session metadata | Session id, times, cost ledger, audit records (receipts) | Kept |
+| Judgment buffer | Message text, location (team, channel, ts), writer Slack ID | Deleted right after judgment (usually within 1 minute). Messages past 3 minutes are deleted after catch-up folds them into the channel summary. Deleted without judgment only when buffer size exceeds `JUDGMENT_BUFFER_DISK_MB` (oldest first). Deleted immediately if the message is deleted in Slack, the channel is archived or deleted, the bot leaves, or listening turns off |
+| Judgment records | Judged message location, decision, reason code (no text or model reply) | Not deleted automatically |
+| Channel summary | Paraphrased lines written during judgment with source location and speaker (no >40-char verbatim copies) | Keeps the current version and prior versions current within the last 7 days. Source deletion or edit removes affected lines; channel deletion removes the entire summary |
+| Engagement records | Location and kind (mention, reply, etc.) of messages the agent joined (no text) | Not deleted automatically |
+| Unanswered input copy | Encrypted input of a mention, DM, or [web one-to-one](/agents/dm) message abandoned after retries (no UI or API view) | Kept for 7 days after abandonment, then deleted; deleted immediately if removed in Slack |
+| Work requests and session records | Request text, agent replies, session events | When **Unused session cleanup** (off by default) is enabled, inactive sessions (30–3650 days) get a 7-day notice, are soft-deleted, and purged with workspace files 7 days later. Active or awaiting-input sessions are skipped |
+| Session metadata | Session ID, timestamps, cost ledger, audit receipts, pull request list | Retained even after a session is purged |
 
-At an organization admin's request, an operator can delete the engagement records, channel summary and judgment buffer of one channel conversation. See [Admin delete of conversation records](/run-server/self-hosting/reference/storage#admin-delete-of-conversation-records).
+At an organization admin's request, an operator can delete the engagement records, channel summary, and judgment buffer of a channel conversation ([Admin delete of conversation records](/run-server/self-hosting/reference/storage#admin-delete-of-conversation-records)).
 
 ## Not yet
 
-- No retention period is set yet for work requests (session input). When one is set, this page says so.
-- For now, deleting the app does not delete stored records automatically.
+- Deleting the Slack app does not automatically delete previously stored records.

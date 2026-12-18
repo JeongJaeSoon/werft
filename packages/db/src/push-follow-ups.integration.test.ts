@@ -99,7 +99,7 @@ integration("push follow-ups on PostgreSQL", () => {
 
   type Worker = { principal: WorkerPrincipal; scope: WorkerScope };
 
-  const limits = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+  const limits = { storageLimitBytes: 1e15 };
 
   async function runningTurn(): Promise<{
     ownerId: string;
@@ -767,11 +767,11 @@ integration("push follow-ups on PostgreSQL", () => {
     const push = await pushRequest(ownerId, sessionId);
     expect(await hold(sessionId, push)).toBe("held");
     await finalize(worker, turnId, 0);
-    // The held turn fills the queue to its limit.
+    // No room is left for a new input.
     expect(
       await decide(ownerId, sessionId, push, "approve", "at-limit", {
         ...limits,
-        queuedInputLimitPerSession: 1,
+        storageLimitBytes: 0,
       }),
     ).toEqual({ outcome: "already_queued" });
     await db

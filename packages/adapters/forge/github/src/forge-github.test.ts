@@ -33,6 +33,10 @@ const publicKey = keys.publicKey
 const repo = { owner: "acme", name: "app" };
 const READ = { contents: "read" } as const;
 const WRITE = { contents: "write" } as const;
+// Below the ephemeral range and never listened on. A port a stopped listener
+// freed can be handed to the next listener of this process, and a connection
+// it accepts is not a refusal.
+const REFUSING_PORT = 1;
 
 let github: FakeGitHub;
 beforeAll(async () => {
@@ -216,6 +220,27 @@ describe("a GitHub App connection", () => {
     expect(github.tokenRequests.length - before).toBe(2);
   });
 
+  test("a conversation read, a release read and a session of the same repository and permissions get a token each", async () => {
+    const { connection } = appConnection();
+    const before = github.tokenRequests.length;
+    const uses = [
+      "conversation_read",
+      "release_instructions",
+      "session",
+    ] as const;
+    const first = [];
+    for (const use of uses)
+      first.push(await connection.credential(repo, READ, use));
+    expect(first.map((issued) => issued.fresh)).toEqual([true, true, true]);
+    expect(
+      new Set(first.map((issued) => issued.credential.password)).size,
+    ).toBe(3);
+    expect(
+      (await connection.credential(repo, READ, "conversation_read")).fresh,
+    ).toBe(false);
+    expect(github.tokenRequests.length - before).toBe(3);
+  });
+
   test("a failing token endpoint fails the ask, naming the status and GitHub's message", async () => {
     const { connection, warnings } = appConnection();
     const before = github.tokenRequests.length;
@@ -301,6 +326,30 @@ describe("a GitHub App connection", () => {
     } finally {
       calls.mockRestore();
     }
+  });
+
+  test("sends the token ask, the REST calls and the one-shot reads through the fetch it is given", async () => {
+    const sent: string[] = [];
+    const send = Object.assign(
+      (input: string | URL | Request, init?: RequestInit) => {
+        sent.push(new URL(String(input)).pathname);
+        return fetch(input, init);
+      },
+      { preconnect: fetch.preconnect },
+    );
+    const connection = createGitHubConnection({
+      apiBase: github.origin,
+      credentials: { kind: "app", appId: 101, installationId: 202, privateKey },
+      paced: false,
+      fetch: send,
+    });
+    const { credential } = await connection.credential(repo, READ, "session");
+    const api = connection.api(repo, credential);
+    await api.getRepository();
+    await api.getPullRequest(1).catch(() => undefined);
+    expect(sent).toContain("/app/installations/202/access_tokens");
+    expect(sent).toContain("/repos/acme/app");
+    expect(sent).toContain("/repos/acme/app/pulls/1");
   });
 });
 
@@ -751,11 +800,19 @@ describe("createGitHubAppDirectory", () => {
     await expect(rejected).rejects.toBeInstanceOf(GitHubAppCheckError);
     const wrongId = directory.describe({ ...app(), appId: 999 });
     await expect(wrongId).rejects.toMatchObject({ reason: "github_rejected" });
-    const closed = Bun.serve({ port: 0, fetch: () => new Response("") });
-    const unreachable = `http://127.0.0.1:${closed.port}`;
-    closed.stop(true);
+    // A refusal is at once; a request still waiting after this was not
+    // refused (a host that drops the connection attempt), and fails here
+    // rather than at the 15 s request timeout.
     await expect(
-      directory.describe({ ...app(), apiBase: unreachable }),
+      Promise.race([
+        directory.describe({
+          ...app(),
+          apiBase: `http://127.0.0.1:${REFUSING_PORT}`,
+        }),
+        Bun.sleep(2_000).then(() => {
+          throw new Error("GitHub was not refused within 2 s");
+        }),
+      ]),
     ).rejects.toMatchObject({ reason: "github_unreachable" });
   });
 });

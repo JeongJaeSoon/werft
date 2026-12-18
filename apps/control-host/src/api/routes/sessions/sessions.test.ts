@@ -3,7 +3,10 @@ import {
   type AgentRelease,
   type ApiErrorCode,
   apiErrorResponseSchema,
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
   requestBodyInvalidDetailsSchema,
+  WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
@@ -11,7 +14,9 @@ import {
   type Caller,
   createAuthorizationPolicy,
   createSessionService,
+  type IdentityStore,
   InvalidCursorError,
+  type ResolvedWebSession,
   type SessionControl,
   type SessionDetailRecord,
   type SessionReader,
@@ -19,6 +24,7 @@ import {
 } from "@werft-ai/platform";
 import { TEST_CONNECTION_ID, testCatalog } from "../../../testing/catalog.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSessionRoutes } from "./sessions.ts";
 
 const createApiApp = recordRouteErrors("routes/sessions/sessions.test.ts");
@@ -103,13 +109,16 @@ function app(
   overrides: Partial<SessionUnitOfWork & SessionReader & SessionControl> = {},
   logger?: StructuredLogger,
   authorization: AuthorizationPolicy = createAuthorizationPolicy(),
-  options: { workspace?: boolean; connectionId?: string } = {},
+  options: {
+    workspace?: boolean;
+    connectionId?: string;
+    identity?: IdentityStore;
+  } = {},
 ) {
   const build = (policy: AuthorizationPolicy) =>
     createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -118,6 +127,9 @@ function app(
       catalog,
       releases: {
         resolveRelease: async () => release(options.connectionId),
+        activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
+        activeReleaseOfAgent: async (_workspaceId, agentId) =>
+          agentId === release().agent_id ? RELEASE : null,
         notRunnableReason: async () => null,
         agentGitHubSettings: async () => null,
         repositoryCeiling: async () => ({
@@ -177,8 +189,8 @@ function app(
   // what is tested here is the session service's own checks.
   const starter = build(allowing);
   return createApiApp({
-    authMode: "none",
     ...(logger ? { logger } : {}),
+    ...(options.identity ? { identity: options.identity } : {}),
     registerRoutes: (router) =>
       registerSessionRoutes(
         router,
@@ -198,7 +210,7 @@ function post(body: unknown, headers: Record<string, string> = {}) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Owner-Id": "owner-a",
+      Authorization: bearerFor("owner-a"),
       "Idempotency-Key": "key-1",
       ...headers,
     },
@@ -233,13 +245,143 @@ describe("POST /v1/sessions validation", () => {
     };
     const { agent_release_id: _, ...withoutRelease } = valid;
     expect((await issuesOf(withoutRelease)).map((issue) => issue.path)).toEqual(
-      ["agent_release_id"],
+      ["agent_id"],
     );
     expect(
       (await issuesOf({ ...valid, message: "", title: 7 })).map(
         (issue) => issue.path,
       ),
     ).toEqual(["title", "message"]);
+  });
+
+  test("a session names its agent by agent_id or, deprecated, agent_release_id: exactly one", async () => {
+    const pinned: string[] = [];
+    const answer = {
+      session_id: crypto.randomUUID(),
+      turn_id: "1",
+      receipt_id: crypto.randomUUID(),
+      receipt_status: "accepted",
+      status: "queued",
+    } as const;
+    const request = (body: unknown) =>
+      app({
+        acceptInputAtomic: async (input) => {
+          pinned.push(input.agentReleaseId);
+          return { outcome: "accepted", response: answer };
+        },
+      }).request("/v1/sessions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: bearerFor("owner-a"),
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify(body),
+      });
+    const { agent_release_id: _, ...unnamed } = valid;
+    const agentId = release().agent_id;
+    const cases = [
+      ["agent_id alone", { ...unnamed, agent_id: agentId }],
+      ["agent_release_id alone", valid],
+      ["both", { ...valid, agent_id: agentId }],
+      ["neither", unnamed],
+      [
+        "an agent not in the workspace",
+        { ...unnamed, agent_id: crypto.randomUUID() },
+      ],
+      [
+        "a preview by agent_id",
+        { ...unnamed, agent_id: agentId, preview: true },
+      ],
+    ] as const;
+    const answered = [];
+    for (const [name, body] of cases) {
+      const response = await request(body);
+      answered.push([
+        name,
+        response.status,
+        response.status === 201 ? null : await errorCode(response),
+        response.headers.get("Deprecation"),
+      ]);
+    }
+    expect(answered).toEqual([
+      ["agent_id alone", 201, null, null],
+      ["agent_release_id alone", 201, null, "true"],
+      ["both", 400, "BAD_REQUEST", null],
+      ["neither", 400, "BAD_REQUEST", null],
+      ["an agent not in the workspace", 404, "NOT_FOUND", null],
+      ["a preview by agent_id", 400, "BAD_REQUEST", null],
+    ]);
+    // Both starts run the agent's active release.
+    expect(pinned).toEqual([RELEASE, RELEASE]);
+  });
+
+  // A key's preview is refused by the service anyway; only a console caller,
+  // whom the service lets preview, shows the body check itself.
+  test("a console preview by agent_id is 400 on agent_id; by agent_release_id it starts", async () => {
+    const session: ResolvedWebSession = {
+      sessionId: crypto.randomUUID(),
+      userId: crypto.randomUUID(),
+      email: "ada@example.com",
+      displayName: "Ada",
+      locale: null,
+      workspaceId: crypto.randomUUID(),
+      role: "admin",
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    const identity = {
+      resolveWebSession: async () => session,
+      renewWebSession: async () => null,
+    } as unknown as IdentityStore;
+    const pinned: string[] = [];
+    const console = app(
+      {
+        acceptInputAtomic: async (input) => {
+          pinned.push(input.agentReleaseId);
+          return {
+            outcome: "accepted",
+            response: {
+              session_id: crypto.randomUUID(),
+              turn_id: "1",
+              receipt_id: crypto.randomUUID(),
+              receipt_status: "accepted",
+              status: "queued",
+            },
+          };
+        },
+      },
+      undefined,
+      undefined,
+      { identity },
+    );
+    const request = (body: unknown) =>
+      console.request("/v1/sessions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          Cookie: `${WEB_SESSION_COOKIE_NAME}=${crypto.randomUUID()}`,
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify(body),
+      });
+    const { agent_release_id: _, ...unnamed } = valid;
+    const byAgent = await request({
+      ...unnamed,
+      agent_id: release().agent_id,
+      preview: true,
+    });
+    expect(byAgent.status).toBe(400);
+    const { error } = apiErrorResponseSchema.parse(await byAgent.json());
+    expect(
+      requestBodyInvalidDetailsSchema
+        .parse(error.details)
+        .issues.map((issue) => issue.path),
+    ).toEqual(["agent_id"]);
+    expect(pinned).toEqual([]);
+    const byRelease = await request({ ...valid, preview: true });
+    expect(byRelease.status).toBe(201);
+    expect(pinned).toEqual([RELEASE]);
   });
 
   // 94S-1999: a session's Slack thread (and with it a private channel's
@@ -308,7 +450,7 @@ describe("POST /v1/sessions validation", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Owner-Id": "owner-a",
+          Authorization: bearerFor("owner-a"),
           "Idempotency-Key": "key-1",
         },
         body: JSON.stringify(body),
@@ -332,7 +474,7 @@ describe("POST /v1/sessions validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify(valid),
@@ -363,7 +505,7 @@ describe("POST /v1/sessions validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify(valid),
@@ -384,7 +526,7 @@ describe("POST /v1/sessions validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify(valid),
@@ -400,7 +542,9 @@ describe("POST /v1/sessions validation", () => {
       listSessions: async () => {
         throw down;
       },
-    }).request("/v1/sessions", { headers: { "X-Owner-Id": "owner-a" } });
+    }).request("/v1/sessions", {
+      headers: { Authorization: bearerFor("owner-a") },
+    });
     expect(list.status).toBe(503);
     const saturated = await app({
       listSessions: async () => {
@@ -408,7 +552,9 @@ describe("POST /v1/sessions validation", () => {
           code: "53300",
         });
       },
-    }).request("/v1/sessions", { headers: { "X-Owner-Id": "owner-a" } });
+    }).request("/v1/sessions", {
+      headers: { Authorization: bearerFor("owner-a") },
+    });
     expect(saturated.status).toBe(503);
   });
 
@@ -420,7 +566,7 @@ describe("POST /v1/sessions validation", () => {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "X-Owner-Id": "owner-a",
+            Authorization: bearerFor("owner-a"),
             "Idempotency-Key": "key-1",
           },
           body: JSON.stringify(valid),
@@ -453,7 +599,7 @@ describe("POST /v1/sessions validation", () => {
 
 describe("GET /v1/sessions validation", () => {
   test("rejects limit above 100 and unknown status", async () => {
-    const headers = { "X-Owner-Id": "owner-a" };
+    const headers = { Authorization: bearerFor("owner-a") };
     expect(
       (await app().request("/v1/sessions?limit=101", { headers })).status,
     ).toBe(400);
@@ -466,7 +612,7 @@ describe("GET /v1/sessions validation", () => {
   });
 
   test("rejects an unknown relation and an empty or overlong q, list and counts alike", async () => {
-    const headers = { "X-Owner-Id": "owner-a" };
+    const headers = { Authorization: bearerFor("owner-a") };
     for (const path of ["/v1/sessions", "/v1/sessions/counts"]) {
       for (const query of [
         "relation=mine",
@@ -482,7 +628,7 @@ describe("GET /v1/sessions validation", () => {
   });
 
   test("takes last_turn_cut_off as true or false and passes it to the reader", async () => {
-    const headers = { "X-Owner-Id": "owner-a" };
+    const headers = { Authorization: bearerFor("owner-a") };
     const seen: unknown[] = [];
     const reader = app({
       listSessions: async (_owner, query) => {
@@ -542,7 +688,7 @@ describe("GET /v1/sessions validation", () => {
         throw new Error("counts is not a session id");
       },
     });
-    const headers = { "X-Owner-Id": "owner-a" };
+    const headers = { Authorization: bearerFor("owner-a") };
     expect(
       (
         await reader.request("/v1/sessions?relation=shared&q=%20Fix%20", {
@@ -569,13 +715,15 @@ describe("GET /v1/sessions validation", () => {
           code: "57P01",
         });
       },
-    }).request("/v1/sessions/counts", { headers: { "X-Owner-Id": "owner-a" } });
+    }).request("/v1/sessions/counts", {
+      headers: { Authorization: bearerFor("owner-a") },
+    });
     expect(response.status).toBe(503);
   });
 
   test("treats a malformed session id as not found", async () => {
     const response = await app().request("/v1/sessions/not-a-uuid", {
-      headers: { "X-Owner-Id": "owner-a" },
+      headers: { Authorization: bearerFor("owner-a") },
     });
     expect(response.status).toBe(404);
   });
@@ -594,7 +742,7 @@ function postMessage(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Owner-Id": "owner-a",
+      Authorization: bearerFor("owner-a"),
       "Idempotency-Key": "key-1",
       ...headers,
     },
@@ -737,7 +885,7 @@ describe("POST /v1/sessions/{id}/turns/{turn_id}/continue", () => {
     app(overrides).request(path, {
       method: "POST",
       headers: {
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
         ...headers,
       },
@@ -791,7 +939,7 @@ describe("POST /v1/sessions/{id}/turns/{turn_id}/continue", () => {
 });
 
 describe("GET /v1/sessions/{id}/turns validation", () => {
-  const headers = { "X-Owner-Id": "owner-a" };
+  const headers = { Authorization: bearerFor("owner-a") };
 
   test("answers 404 for a foreign session, 400 for a bad limit or cursor", async () => {
     expect(
@@ -822,7 +970,7 @@ describe("GET /v1/sessions/{id}/turns validation", () => {
       ).status,
     ).toBe(404);
     const foreign = await app().request(`/v1/sessions/${sessionId}/turns/1`, {
-      headers: { "X-Owner-Id": "owner-b" },
+      headers: { Authorization: bearerFor("owner-b") },
     });
     expect(foreign.status).toBe(404);
     expect(
@@ -843,7 +991,7 @@ describe("POST /v1/sessions/{id}/terminate validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
         ...headers,
       },
@@ -894,7 +1042,7 @@ describe("POST /v1/sessions/{id}/terminate validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify({ expected_revision: 3 }),
@@ -992,7 +1140,7 @@ describe("POST /v1/sessions/{id}/recovery-decisions validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
         ...headers,
       },
@@ -1210,7 +1358,6 @@ describe("POST /v1/sessions/{id}/recovery-decisions validation", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -1281,14 +1428,13 @@ describe("POST /v1/sessions/{id}/recovery-decisions validation", () => {
       },
     });
     const scoped = createApiApp({
-      authMode: "none",
       registerRoutes: (router) => registerSessionRoutes(router, service),
     });
     const response = await scoped.request(path, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
         ...headers,
       },
@@ -1389,7 +1535,7 @@ describe("POST /v1/sessions/{id}/resume validation", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify(body),
@@ -1567,7 +1713,7 @@ describe("session titles (94S-804)", () => {
     },
     spec: null,
     model: "claude-sonnet-5",
-    cost_usd: 0,
+    spent_usd: 0,
     provider_tokens: 0,
     repo_url: "https://example.invalid/app.git",
     branch: "main",
@@ -1596,7 +1742,7 @@ describe("session titles (94S-804)", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify(body),
@@ -1636,7 +1782,7 @@ describe("session titles (94S-804)", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "owner-a",
+        Authorization: bearerFor("owner-a"),
         "Idempotency-Key": "key-1",
       },
       body: JSON.stringify({ ...valid, message: "  Fix it\n" }),
@@ -1657,7 +1803,10 @@ describe("session titles (94S-804)", () => {
   ) {
     return app(overrides, undefined, authorization).request(path, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", "X-Owner-Id": "owner-a" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: bearerFor("owner-a"),
+      },
       body: JSON.stringify(body),
     });
   }

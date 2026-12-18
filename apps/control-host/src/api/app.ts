@@ -3,6 +3,7 @@ import {
   type ApiErrorCode,
   apiErrorResponseSchema,
   apiRootResponseSchema,
+  githubRefusalStatus,
   healthResponseSchema,
   LINK_MESSAGES,
   ownerScopeOf,
@@ -14,9 +15,15 @@ import {
   SKILL_UPLOAD_BODY_MAX_BYTES,
   type WebSessionId,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
-  isConnectionFailure,
+  type ConnectionFailureKind,
+  connectionFailureKind,
+  currentLineRank,
+  type LineRank,
   RequestDeadlineExceededError,
+  runWithLineRank,
+  runWithRequestSignal,
 } from "@werft-ai/db/pool";
 import {
   createLogger,
@@ -24,15 +31,20 @@ import {
   type Tracer,
 } from "@werft-ai/observability";
 import {
+  AppError,
   type AuthorizationPolicy,
   type Caller,
+  type ConversationRuntimeToken,
   callerFor,
   EXTENSION_MANAGER_ROLES,
   type IdentityStore,
   InstallationConfigUnavailableError,
+  InvalidCursorError,
   type ResolvedWebSession,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import type { Context, Handler, MiddlewareHandler } from "hono";
+import { routePath } from "hono/route";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
 import type { SlackEventResponses } from "./api-metrics.ts";
@@ -45,13 +57,14 @@ import {
   requestDeadline,
 } from "./deadline.ts";
 import type { ApiKeyStore } from "./keys.ts";
+import { INTERNAL_ROUTE_RANKS, V1_ROUTE_RANKS } from "./line-ranks.ts";
 import {
   type ApiOperationId,
   apiRouteConfig,
   buildOpenApiDocument,
 } from "./openapi.ts";
 import type { ReadinessProbe } from "./readiness.ts";
-import { RequestTracing } from "./request-tracing.ts";
+import { type ApiErrorNote, RequestTracing } from "./request-tracing.ts";
 import { actionForScope, missingScope } from "./scope-policy.ts";
 import { createWebDistHandler } from "./web-dist.ts";
 
@@ -61,7 +74,6 @@ interface ApiVariables {
   principal: Principal;
   // What every session service is called as.
   caller: Caller;
-  verified: boolean;
   // Present on the cookie path only.
   webSession?: ResolvedWebSession;
   requestId: string;
@@ -72,6 +84,10 @@ interface ApiVariables {
   // The idle clock while the handler does database work: above the request
   // deadline under /v1, off (0) elsewhere.
   handlerIdleSeconds?: number;
+  // The error answer's code, for the request's span.
+  apiError?: ApiErrorNote;
+  // The conversation runtime token its own routes were asked with.
+  runtimeToken?: ConversationRuntimeToken;
 }
 
 interface ApiBindings {
@@ -106,6 +122,12 @@ export const BODY_IDLE_TIMEOUT_SECONDS = 20;
 
 export type ApiRouter = OpenAPIHono<ApiEnvironment>;
 
+// The pool's line takes what the rest of the request does in this rank.
+const rankedAs =
+  (rank: LineRank): MiddlewareHandler<ApiEnvironment> =>
+  (_context, next) =>
+    runWithLineRank(rank, next);
+
 function registerOpenApiRoute(
   router: ApiRouter,
   operationId: ApiOperationId,
@@ -116,9 +138,12 @@ function registerOpenApiRoute(
   } = {},
 ): void {
   const route = apiRouteConfig(operationId, options.basePath);
-  const registered = options.middleware
-    ? { ...route, middleware: options.middleware }
-    : route;
+  const rank = V1_ROUTE_RANKS[operationId];
+  const middleware = [
+    ...(rank === undefined ? [] : [rankedAs(rank)]),
+    ...(options.middleware ? [options.middleware] : []),
+  ];
+  const registered = middleware.length > 0 ? { ...route, middleware } : route;
   // The config is found by operation id at runtime, so there is no per-route
   // type for OpenAPIHono to check the handler against.
   router.openapi(registered as never, handler as never);
@@ -155,7 +180,6 @@ export function apiRoute(
 }
 
 export interface CreateApiAppOptions {
-  authMode?: string;
   keyStore?: ApiKeyStore;
   // Enables the cookie-session path of the /v1 middleware.
   identity?: IdentityStore;
@@ -184,9 +208,19 @@ export interface CreateApiAppOptions {
   skillUploads?: boolean;
   // Counts every answer to Slack's events URL, the deadline's 503 included.
   slackEventResponses?: Pick<SlackEventResponses, "count">;
+  // Logged beside a storage 503; without one the line has no counts.
+  storagePressure?: StoragePressure;
 }
 
-export class ApiHttpError extends Error {
+/** How full the request pool and the heartbeat line were, in counts only. */
+export type StoragePressure = () => {
+  pool_waiting: number;
+  pool_total: number;
+  pool_idle: number;
+  heartbeat_waiting: number;
+};
+
+export class ApiHttpError extends AppError {
   constructor(
     readonly status: ContentfulStatusCode,
     readonly code: ApiErrorCode,
@@ -196,11 +230,12 @@ export class ApiHttpError extends Error {
     readonly retryAfterSeconds?: number,
     readonly details: unknown = null,
   ) {
-    super(message);
+    super(API_ERROR_DEFINITIONS[code].category, message);
   }
 }
 
-// A lost connection (isConnectionFailure), insufficient resources (53xxx:
+// A lost connection or a pool line that stopped moving (isConnectionFailure;
+// a line that moves is waited out, never answered), insufficient resources (53xxx:
 // too many connections, disk full), operator intervention (57xxx: admin
 // shutdown, and 57014 for a statement_timeout cancel), a transaction rolled
 // back for losing to a concurrent one (40001 serialization, 40P01 deadlock,
@@ -208,39 +243,48 @@ export class ApiHttpError extends Error {
 // simply be sent again), or the request's own deadline. Walks the cause
 // chain because Drizzle and pg-pool both wrap the original error.
 export function isStorageUnavailable(error: unknown): boolean {
-  for (let depth = 0, current = error; depth < 5; depth += 1) {
-    if (
-      current instanceof RequestDeadlineExceededError ||
-      isConnectionFailure(current)
-    ) {
-      return true;
-    }
-    const code = (current as { code?: unknown } | null)?.code;
-    if (
-      typeof code === "string" &&
-      (code.startsWith("53") ||
-        code.startsWith("57") ||
-        code === "40001" ||
-        code === "40P01" ||
-        code === "55P03")
-    ) {
-      return true;
-    }
-    if (!(current instanceof Error) || !current.cause) {
-      return false;
-    }
-    current = current.cause;
-  }
-  return false;
+  return storageFailure(error) !== null;
 }
 
-// Which of the storage failures above it was, for the log: a statement
-// timeout and a lock timeout read the same to the caller.
-function sqlstateOf(error: unknown): string | null {
+export type StorageFailureCause =
+  | "request_deadline"
+  | ConnectionFailureKind
+  | "sqlstate";
+
+/**
+ * Which of the storage failures above it was, for the log: never the
+ * error's text, only the cause and a SQLSTATE when the link that decided it
+ * carries one (a statement timeout and a lock timeout read the same to the
+ * caller). Every SQLSTATE has a digit; a five-letter socket code such as
+ * EPIPE has none and is no SQLSTATE.
+ */
+export function storageFailure(
+  error: unknown,
+): { cause: StorageFailureCause; sqlstate: string | null } | null {
   for (let depth = 0, current = error; depth < 5; depth += 1) {
+    if (current instanceof RequestDeadlineExceededError) {
+      return { cause: "request_deadline", sqlstate: null };
+    }
     const code = (current as { code?: unknown } | null)?.code;
-    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
-    if (!(current instanceof Error)) return null;
+    const sqlstate =
+      typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) && /\d/.test(code)
+        ? code
+        : null;
+    const kind = connectionFailureKind(current);
+    if (kind !== null) return { cause: kind, sqlstate };
+    if (
+      sqlstate !== null &&
+      (sqlstate.startsWith("53") ||
+        sqlstate.startsWith("57") ||
+        sqlstate === "40001" ||
+        sqlstate === "40P01" ||
+        sqlstate === "55P03")
+    ) {
+      return { cause: "sqlstate", sqlstate };
+    }
+    if (!(current instanceof Error) || !current.cause) {
+      return null;
+    }
     current = current.cause;
   }
   return null;
@@ -254,6 +298,32 @@ export function storageUnavailableError(): ApiHttpError {
     true,
     1,
   );
+}
+
+/**
+ * A service's refusal as an answer: its code's status in the table, a GitHub
+ * refusal's by its reason, and 500 for a code that is never an HTTP answer (a
+ * session event's). Storage outages are answered by the error hook.
+ */
+export function serviceErrorAnswer(error: unknown): ApiHttpError | undefined {
+  if (error instanceof SessionServiceError) {
+    return new ApiHttpError(
+      error.code === "GITHUB_REFUSED"
+        ? githubRefusalStatus(
+            (error.details as { reason_code?: unknown } | null)?.reason_code,
+          )
+        : (API_ERROR_DEFINITIONS[error.code].status ?? 500),
+      error.code,
+      error.message,
+      error.retry !== undefined,
+      error.retry?.afterSeconds,
+      error.details,
+    );
+  }
+  if (error instanceof InvalidCursorError) {
+    return new ApiHttpError(400, "BAD_REQUEST", "Invalid cursor");
+  }
+  return undefined;
 }
 
 // What the app answers around the handlers; route tests need not produce
@@ -283,6 +353,7 @@ function errorResponse(
   retryable = false,
   details: unknown = null,
 ): Response {
+  context.set("apiError", { code, retryable });
   return context.json(
     apiErrorResponseSchema.parse({
       error: {
@@ -438,7 +509,10 @@ export const ingestThenStopClock = ingestThenStopClockWithin(
   REQUEST_BODY_MAX_BYTES,
 );
 
-/** Request id, trace span and completion log, on every listener's app. */
+/**
+ * Request id, trace span, completion log and the client's hang-up signal
+ * for the pool's line, on every listener's app.
+ */
 function useRequestLog(
   app: ApiRouter,
   logger: StructuredLogger,
@@ -453,7 +527,7 @@ function useRequestLog(
     await logger.withContext({ request_id: requestId }, () =>
       tracing.traceApiRequest(context, requestId, async () => {
         try {
-          await next();
+          await runWithRequestSignal(context.req.raw.signal, next);
         } finally {
           const status = context.res.status;
           // Worker routes are too frequent to log every call; their 5xx are
@@ -485,22 +559,65 @@ function useRequestLog(
   });
 }
 
-function useErrorHandlers(app: ApiRouter, logger: StructuredLogger): void {
+/** A storage 503's log fields, or null when the error is no storage failure. */
+export function storageFailureFields(
+  error: unknown,
+  pressure: StoragePressure | undefined,
+): Record<string, string | number | null> | null {
+  const failure = storageFailure(error);
+  if (failure === null) return null;
+  // The rank the request waits in the pool's line with.
+  return { ...failure, line_rank: currentLineRank(), ...pressure?.() };
+}
+
+function useErrorHandlers(
+  app: ApiRouter,
+  logger: StructuredLogger,
+  pressure: StoragePressure | undefined,
+): void {
   app.notFound((context) =>
     errorResponse(context, 404, "NOT_FOUND", "Resource not found"),
   );
+  const logStorageFailure = (
+    context: Context<ApiEnvironment>,
+    storage: Record<string, string | number | null>,
+  ) =>
+    logger.warn("Storage unavailable during API request", {
+      method: context.req.method,
+      path: context.req.path,
+      ...storage,
+    });
   app.onError((error, context) => {
-    if (error instanceof ApiHttpError) {
-      if (error.retryAfterSeconds !== undefined) {
-        context.header("Retry-After", String(error.retryAfterSeconds));
+    // A service's refusal a route did not pass through mapped() answers the
+    // same as one it did.
+    const answer =
+      error instanceof ApiHttpError ? error : serviceErrorAnswer(error);
+    if (answer) {
+      // An unwrapped AuthorizationUndecidedError is a storage outage too: its
+      // answer is the storage 503, so its log is too.
+      if (!(error instanceof ApiHttpError)) {
+        const storage = storageFailureFields(error, pressure);
+        if (storage !== null) logStorageFailure(context, storage);
+      } else if (error.cause instanceof Error) {
+        // An answer that leaves its cause out (a worker call's 503) keeps it
+        // here, masked as every logged error is.
+        logger.warn("API request answered without its cause", {
+          error: error.cause,
+          code: error.code,
+          method: context.req.method,
+          path: context.req.path,
+        });
+      }
+      if (answer.retryAfterSeconds !== undefined) {
+        context.header("Retry-After", String(answer.retryAfterSeconds));
       }
       return errorResponse(
         context,
-        error.status,
-        error.code,
-        error.message,
-        error.retryable,
-        error.details,
+        answer.status,
+        answer.code,
+        answer.message,
+        answer.retryable,
+        answer.details,
       );
     }
     // A limit with no value this release accepts, or settings not read for
@@ -516,13 +633,10 @@ function useErrorHandlers(app: ApiRouter, logger: StructuredLogger): void {
     }
     // The key lookup in the auth middleware runs before any route, so a
     // database outage must map to 503 here, not only inside the handlers.
-    if (isStorageUnavailable(error)) {
+    const storage = storageFailureFields(error, pressure);
+    if (storage !== null) {
       const unavailable = storageUnavailableError();
-      logger.warn("Storage unavailable during API request", {
-        method: context.req.method,
-        path: context.req.path,
-        sqlstate: sqlstateOf(error),
-      });
+      logStorageFailure(context, storage);
       context.header("Retry-After", String(unavailable.retryAfterSeconds));
       return errorResponse(
         context,
@@ -533,6 +647,9 @@ function useErrorHandlers(app: ApiRouter, logger: StructuredLogger): void {
       );
     }
     logger.error("Unhandled API request error", {
+      // The logger lifts an Error to the record's masked `error`; a thrown
+      // value that is not an Error is never logged.
+      ...(error instanceof Error ? { error } : {}),
       error_name: error instanceof Error ? error.name : "UnknownError",
       method: context.req.method,
       path: context.req.path,
@@ -567,6 +684,14 @@ function mountInternalRoutes(
     }
     await next();
   });
+  internal.use("*", (context, next) =>
+    runWithLineRank(
+      INTERNAL_ROUTE_RANKS.get(
+        `${context.req.method} ${routePath(context, -1)}`,
+      ) ?? "other",
+      next,
+    ),
+  );
   internal.use("*", ingestThenStopClock);
   register(internal);
   app.route("/internal", internal);
@@ -581,27 +706,23 @@ export function createInternalApiApp(options: {
   logger?: StructuredLogger;
   tracer?: Tracer;
   registerInternalRoutes: (router: ApiRouter) => void;
+  storagePressure?: StoragePressure;
 }): ApiRouter {
   const logger = options.logger ?? createLogger();
   const app = new OpenAPIHono<ApiEnvironment>({ strict: false });
   useRequestLog(app, logger, new RequestTracing(options.tracer));
   mountInternalRoutes(app, options.registerInternalRoutes);
-  useErrorHandlers(app, logger);
+  useErrorHandlers(app, logger, options.storagePressure);
   return app;
 }
 
 export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
-  const authMode = options.authMode ?? process.env.AUTH_MODE;
   const keyStore = options.keyStore ?? missingKeyStore;
   const logger = options.logger ?? createLogger();
   const app = new OpenAPIHono<ApiEnvironment>({ strict: false });
   const v1 = new OpenAPIHono<ApiEnvironment>({ strict: false });
   const tracing = new RequestTracing(options.tracer);
   useRequestLog(app, logger, tracing);
-
-  if (authMode === "none") {
-    logger.warn("API authentication is disabled", { auth_mode: "none" });
-  }
 
   // Probes sit outside /v1 so an orchestrator needs no API key to call them.
   registerOpenApiRoute(app, "getHealth", (context) =>
@@ -639,7 +760,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
   registerApiReferenceRoutes(app);
 
   const authenticator = createAuthenticator({
-    authMode,
     keyStore,
     logger,
     ...(options.identity ? { identity: options.identity } : {}),
@@ -665,6 +785,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
         : { deadlineMs: options.requestDeadlineMs }),
     }),
   );
+  // Who sends it is not known until the key lookup has run; that lookup and
+  // anything public waits as a person's.
+  app.use("/v1/*", rankedAs("person"));
   registerOpenApiRoute(app, "getOpenApiDocument", (context) =>
     context.json(buildOpenApiDocument()),
   );
@@ -734,7 +857,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     context.set("principal", authenticated.principal);
     context.set("ownerId", ownerScopeOf(authenticated.principal));
     context.set("caller", caller);
-    context.set("verified", authenticated.verified);
     context.set("reauthenticate", authenticated.reauthenticate);
     if (authenticated.webSession) {
       context.set("webSession", authenticated.webSession);
@@ -760,7 +882,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       }
       setHandlerClock(context);
     }
-    await next();
+    // An agent's key: no person is waiting on the answer.
+    await (authenticated.storedKey?.kind === "agent"
+      ? runWithLineRank("other", next)
+      : next());
   });
 
   const rootHandler = (context: Context<ApiEnvironment>) =>
@@ -789,6 +914,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     );
   }
 
-  useErrorHandlers(app, logger);
+  useErrorHandlers(app, logger, options.storagePressure);
   return app;
 }

@@ -17,8 +17,10 @@ export const workerCapabilitiesSchema = z
      */
     platform_tool_trust: z.literal(true).optional(),
     /**
-     * `runtime_config` may carry `env`, the user variables the engine process
-     * is started with.
+     * Retired user variables: the server ignores the key, and no
+     * `runtime_config` carries `env`. Workers from v0.6.15 do not announce
+     * it; the key stays for older workers that do, until the worker protocol
+     * baseline is a release that does not.
      */
     user_env: z.literal(true).optional(),
     /**
@@ -62,8 +64,8 @@ export const workerCapabilitiesSchema = z
     /**
      * With `workspace_mcp`: `runtime_config.mcp_servers` may hold up to
      * `2 + SESSION_WORKSPACE_MCP_SERVERS_MAX` entries. A worker without it is
-     * never handed a claim of more than AGENT_WORKSPACE_MCP_SERVERS_MAX
-     * workspace servers.
+     * never handed a claim of more than LEGACY_WORKER_MCP_SERVERS workspace
+     * servers.
      */
     workspace_mcp_wide: z.literal(true).optional(),
     /**
@@ -134,5 +136,47 @@ export const workerCapabilitiesSchema = z
      * worker without the key is bound by the first `/forward` question.
      */
     egress_start_bind: z.literal(true).optional(),
+    /**
+     * A claim may carry `workspace_restore`, a checkpoint whose conversation
+     * is given up: the worker starts a new engine session, keeps a sound
+     * checkout it finds on the volume as it is, and where there is none
+     * brings back that checkpoint's workspace alone (`/restore-plan` with
+     * `workspace_only`). A worker without the key is not handed such a
+     * session: it would clone anew where the volume is gone.
+     */
+    workspace_restore: z.literal(true).optional(),
+    /**
+     * A claim may carry `egress_trust`, the authorities the egress proxy
+     * signs inspected HTTPS with: the worker hands them to the engine's
+     * tools before it starts. The attempt of a worker without the key is
+     * handed none and trusts none of them.
+     */
+    egress_trust: z.literal(true).optional(),
   })
   .strict();
+
+/** A certificate authority's SHA-256 over its DER, lower case hex. */
+export const egressCaFingerprintSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+/**
+ * The claim's `egress_trust`: the public certificates, PEM, of the
+ * authorities a session starting now trusts for inspected HTTPS. Only for a
+ * worker that announced the key; the server keeps their fingerprints on the
+ * attempt as what it trusts. Top-level on the claim: older workers drop it.
+ */
+export const egressTrustSchema = z
+  .object({
+    certificates: z
+      .array(
+        z
+          .object({
+            fingerprint: egressCaFingerprintSchema,
+            pem: z.string().min(1).max(16_384),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(16),
+  })
+  .strict();
+export type EgressTrust = z.infer<typeof egressTrustSchema>;

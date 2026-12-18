@@ -21,6 +21,8 @@ import type {
 import type {
   BudgetAmount,
   BudgetRoot,
+  CallNetwork,
+  ModelRateBook,
   PricedBy,
   ProviderUsage,
 } from "../../limits/index.ts";
@@ -165,8 +167,17 @@ export interface ConversationCallStore {
     callId: ConversationCallId;
     exchangeId: string;
     usage: ProviderUsage;
-    /** `model` is the one the call was issued for, which its request names. */
-    priceFor(call: { unmetered: boolean; model: string }): {
+    /**
+     * `requestModel` is the one the call was issued for, which its request
+     * names; `network` and the operator's `rates` its connection's, from
+     * the connection's stored row.
+     */
+    priceFor(call: {
+      unmetered: boolean;
+      requestModel: string;
+      network: CallNetwork;
+      rates: ModelRateBook;
+    }): {
       costUsd: number;
       pricedBy: ConversationCallPricedBy;
     };
@@ -333,6 +344,11 @@ export type ConversationMentionTurnInput = Omit<
    */
   retryOf?: ConversationTurnId;
   /**
+   * The mention's event row's traceparent, kept on the turn; a try again
+   * keeps the try it follows' instead.
+   */
+  traceContext?: string;
+  /**
    * Posts behind the mention in its thread, released with it and taken into
    * its one turn: the mentions among them are engaged by this turn, and
    * their inbox rows end with it. A try again carries none.
@@ -419,7 +435,8 @@ export type ConversationTurnPermitIssue =
   | { outcome: "unknown_agent" }
   // The conversation is not the agent's, or the topic not the conversation's.
   | { outcome: "unknown_conversation" }
-  // An admin stopped the agent in the conversation's channel.
+  // An admin stopped the agent in the conversation's channel, or the agent
+  // as a whole.
   | { outcome: "channel_stopped" };
 
 /** The limit that ended a turn, and who held the turn there. */
@@ -480,6 +497,9 @@ export type ConversationCallSettle =
       // What settled it as stored, which a replay answers with; null on a
       // call an older image settled.
       pricedBy: ConversationCallPricedBy | null;
+      // With a null `pricedBy`, the operator's rates on the call's connection
+      // as it is now, which the answer is read again by.
+      rates?: ModelRateBook;
     }
   | { outcome: "unknown_call" }
   // Another exchange's call, or the same exchange reported other usage.

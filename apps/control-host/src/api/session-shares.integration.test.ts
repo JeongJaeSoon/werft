@@ -10,6 +10,7 @@ import {
   listAdminSessionsResponseSchema,
   listSessionsResponseSchema,
   type SessionShareScope,
+  sessionShareSchema,
   setSessionShareResponseSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -141,7 +142,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -156,7 +156,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     notifier = new PostgresSessionNotifier(database.url, logger);
     await notifier.start();
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,
@@ -194,7 +193,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
             reader: createPostgresUsageReader(db),
             limits: {
               executionSeats: { seats: 10, basis: "configured" },
-              queuedInputLimitPerSession: 1_000,
               storageLimitBytes: 1e15,
               maxTurnSeconds: 3600,
               sessionCostLimitUsd: 1_000,
@@ -322,6 +320,28 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       receiptId: crypto.randomUUID(),
     });
     expect(result.outcome).toBe("changed");
+  }
+
+  // A private session is not widened again; the scenes that go on as a
+  // team's session start from one an earlier release widened, kept as is.
+  async function widenedBefore() {
+    const [row] = await db
+      .select({ revision: schema.sessionShares.revision })
+      .from(schema.sessionShares)
+      .where(eq(schema.sessionShares.sessionId, sessionId));
+    expect(row).toBeDefined();
+    await db
+      .delete(schema.sessionShareTargets)
+      .where(eq(schema.sessionShareTargets.sessionId, sessionId));
+    await db
+      .update(schema.sessionShares)
+      .set({
+        scope: "workspace",
+        revision: (row?.revision ?? 0) + 1,
+        updatedBy: ids.creator,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.sessionShares.sessionId, sessionId));
   }
 
   const listed = async (who: Who, query = "") => {
@@ -738,6 +758,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
   });
 
   test("shared with a team, its members see it and nobody else does", async () => {
+    await widenedBefore();
     await share("team", [teamId]);
     expect(await listed("teammate")).toContain(sessionId);
     expect(await listed("outsider")).not.toContain(sessionId);
@@ -825,6 +846,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
   }, 20_000);
 
   test("out of the team is out of the share at the next request", async () => {
+    await widenedBefore();
     await share("team", [teamId]);
     expect(await listed("teammate")).toContain(sessionId);
     await db
@@ -873,8 +895,30 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       );
       expect(read.status).toBe(404);
     }
-    // Inside it, nobody but the creator may change it.
-    await shareOver("creator", { scope: "workspace" });
+    // Private now, it is not widened, not even by its creator.
+    for (const body of [
+      { scope: "workspace" },
+      { scope: "people", user_ids: [ids.outsider] },
+      { scope: "team", team_ids: [teamId] },
+    ]) {
+      const kept = await shareOver("creator", body);
+      expect({ body, status: kept.status }).toEqual({ body, status: 409 });
+      expect(await codeOf(kept)).toMatchObject({
+        code: "REVISION_CONFLICT",
+        details: { reason_code: "private_session" },
+      });
+    }
+    const unmoved = await send(
+      "GET",
+      `/v1/sessions/${sessionId}/share`,
+      asCookie(cookies.creator),
+    );
+    expect(sessionShareSchema.parse(await unmoved.json())).toMatchObject({
+      scope: "private",
+      revision: first.share.revision,
+    });
+    // Inside a share, nobody but the creator may change it.
+    await widenedBefore();
     for (const who of ["owner", "admin", "outsider"] as const) {
       const refused = await shareOver(who, { scope: "private" });
       expect(refused.status).toBe(403);
@@ -941,7 +985,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       justification: "curious",
     });
     expect(member.status).toBe(404);
-    await shareOver("creator", { scope: "workspace" });
+    await widenedBefore();
     const inside = await send("POST", path, asCookie(cookies.outsider), {
       justification: "curious",
     });
@@ -1197,8 +1241,12 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     // The taker stands where the creator stood, the share included.
     expect(await listed("owner")).toContain(orphan);
     expect(await listed("admin")).not.toContain(orphan);
-    expect(
-      (await shareOver("owner", { scope: "workspace" }, orphan)).status,
-    ).toBe(200);
+    // Private, it stays so for the taker too: refused as the session's
+    // owner is (private_session), not as someone else (403).
+    const widen = await shareOver("owner", { scope: "workspace" }, orphan);
+    expect(widen.status).toBe(409);
+    expect((await codeOf(widen)).details).toEqual({
+      reason_code: "private_session",
+    });
   });
 });

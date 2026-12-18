@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import {
   engineApiKey,
@@ -36,6 +37,90 @@ const mirror = {
     return null;
   },
 };
+
+const reportToken = () => `wed_${randomBytes(32).toString("base64url")}`;
+
+/**
+ * The header fields of the first request real git sends its proxy when it
+ * runs in `environment`, as a tool of the engine does. The proxy here only
+ * records and refuses, so nothing leaves the machine.
+ */
+async function gitProxyRequest(
+  environment: (proxy: string) => Record<string, string | undefined>,
+): Promise<Map<string, string>> {
+  let head = "";
+  const proxy = Bun.listen<undefined>({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      data(socket, chunk) {
+        head += new TextDecoder().decode(chunk);
+        if (!head.includes("\r\n\r\n")) return;
+        socket.end("HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n");
+      },
+    },
+  });
+  try {
+    const child = Bun.spawn(
+      ["git", "ls-remote", "https://listed.example.com/repository.git"],
+      {
+        env: {
+          ...environment(`http://127.0.0.1:${proxy.port}`),
+          PATH: process.env.PATH,
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_TERMINAL_PROMPT: "0",
+        },
+        stdout: "ignore",
+        stderr: "ignore",
+      },
+    );
+    await child.exited;
+  } finally {
+    proxy.stop(true);
+  }
+  const [request = "", ...fields] =
+    head.split("\r\n\r\n")[0]?.split("\r\n") ?? [];
+  expect(request).toBe("CONNECT listed.example.com:443 HTTP/1.1");
+  return new Map(
+    fields.map((field) => {
+      const colon = field.indexOf(":");
+      return [
+        field.slice(0, colon).toLowerCase(),
+        field.slice(colon + 1).trim(),
+      ];
+    }),
+  );
+}
+
+// CI has git on the runner; a machine without it skips rather than fails.
+describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
+  "real git in the engine's environment",
+  () => {
+    test("sends the egress report token to the proxy with its first request", async () => {
+      const token = reportToken();
+      const fields = await gitProxyRequest((proxy) =>
+        runtimeEnvironment(
+          { ...baseConfig, egressReportToken: token },
+          { HTTPS_PROXY: proxy, https_proxy: proxy },
+        ),
+      );
+      expect(fields.get("proxy-authorization")).toBe(
+        `Basic ${btoa(`werft:${token}`)}`,
+      );
+    }, 20_000);
+
+    test("sends the proxy no credentials when the attempt has no token", async () => {
+      const fields = await gitProxyRequest((proxy) =>
+        runtimeEnvironment(baseConfig, {
+          HTTPS_PROXY: proxy,
+          https_proxy: proxy,
+        }),
+      );
+      expect(fields.has("proxy-authorization")).toBe(false);
+    }, 20_000);
+  },
+);
 
 describe("runtime profiles", () => {
   test("refuses to resume against a mirror that is not revision-scoped", () => {
@@ -151,19 +236,6 @@ describe("runtime profiles", () => {
         host,
       ),
     ).not.toHaveProperty("CLAUDE_CODE_DISABLE_AUTO_MEMORY");
-    // A user variable cannot stand in for it either way: the name is reserved.
-    for (const memoryDirectory of [undefined, "/tenant/home/.memory"]) {
-      expect(() =>
-        runtimeEnvironment(
-          {
-            ...baseConfig,
-            ...(memoryDirectory === undefined ? {} : { memoryDirectory }),
-            userEnvironment: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "0" },
-          },
-          host,
-        ),
-      ).toThrow("reserved name");
-    }
   });
 
   test("builds a minimal direct API environment without copying the host", () => {
@@ -198,101 +270,32 @@ describe("runtime profiles", () => {
     ).toEqual([]);
   });
 
-  describe("user variables", () => {
+  test("the engine's tool search is never turned off by the platform", () => {
     const host = { PATH: "/bin", LANG: "C.UTF-8" };
-
-    test("an ordinary name reaches the engine next to the platform's keys", () => {
-      const withUser = runtimeEnvironment(
-        {
-          ...baseConfig,
-          userEnvironment: { REGION: "eu", TEAM_TOKEN_NAME: "x" },
-        },
-        host,
-      );
-      expect(withUser).toEqual({
-        ...runtimeEnvironment(baseConfig, host),
-        REGION: "eu",
-        TEAM_TOKEN_NAME: "x",
-      });
-    });
-
-    test("the engine's tool search is never turned off by the platform, and a user may set it", () => {
-      const off = [
-        "ENABLE_TOOL_SEARCH",
-        "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
-      ];
-      const behindProxy: ClaudeRuntimeConfig = {
-        ...baseConfig,
-        profile: {
-          ...baseConfig.profile,
-          endpoint: "https://gateway.example.com",
-        },
-        compactionOff: true,
-        maxOutputTokens: 8_000,
-        providerMaxRetries: 2,
-        trustedCaBundle: "/etc/egress/ca.pem",
-        memoryDirectory: "/tenant/home/.memory",
-      };
-      for (const config of [baseConfig, behindProxy]) {
-        const environment = runtimeEnvironment(config, {
-          ...host,
-          ENABLE_TOOL_SEARCH: "false",
-          CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
-        });
-        for (const name of off) expect(environment).not.toHaveProperty(name);
-      }
-      expect(
-        runtimeEnvironment(
-          { ...baseConfig, userEnvironment: { ENABLE_TOOL_SEARCH: "auto:5" } },
-          host,
-        ).ENABLE_TOOL_SEARCH,
-      ).toBe("auto:5");
-    });
-
-    test("without variables the environment is what it was", () => {
-      expect(
-        runtimeEnvironment({ ...baseConfig, userEnvironment: {} }, host),
-      ).toEqual(runtimeEnvironment(baseConfig, host));
-    });
-
-    // The adapter sets some of these only when its config says so, so a
-    // user value would survive for them if the list did not refuse it.
-    test.each([
-      "PATH",
-      "HOME",
-      "CLAUDE_CONFIG_DIR",
-      "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
-      "CLAUDE_CODE_MAX_RETRIES",
-      "ANTHROPIC_BASE_URL",
-      "ANTHROPIC_AUTH_TOKEN",
-      "NODE_EXTRA_CA_CERTS",
-      "HTTPS_PROXY",
-      "NO_PROXY",
-      "GIT_AUTHOR_NAME",
-    ])(
-      "%s is refused before the engine starts, without echoing a value",
-      (name) => {
-        let message = "";
-        try {
-          runtimeEnvironment(
-            { ...baseConfig, userEnvironment: { [name]: "never-print-this" } },
-            host,
-          );
-        } catch (error) {
-          message = error instanceof Error ? error.message : String(error);
-        }
-        expect(message).toContain(name);
-        expect(message).not.toContain("never-print-this");
+    const off = [
+      "ENABLE_TOOL_SEARCH",
+      "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
+    ];
+    const behindProxy: ClaudeRuntimeConfig = {
+      ...baseConfig,
+      profile: {
+        ...baseConfig.profile,
+        endpoint: "https://gateway.example.com",
       },
-    );
-
-    test("the engine's key descriptor stays 3 whatever the user sends", () => {
-      const environment = runtimeEnvironment(
-        { ...baseConfig, userEnvironment: { REGION: "eu" } },
-        host,
-      );
-      expect(environment.CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR).toBe("3");
-    });
+      compactionOff: true,
+      maxOutputTokens: 8_000,
+      providerMaxRetries: 2,
+      trustedCaBundle: "/etc/egress/ca.pem",
+      memoryDirectory: "/tenant/home/.memory",
+    };
+    for (const config of [baseConfig, behindProxy]) {
+      const environment = runtimeEnvironment(config, {
+        ...host,
+        ENABLE_TOOL_SEARCH: "false",
+        CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
+      });
+      for (const name of off) expect(environment).not.toHaveProperty(name);
+    }
   });
 
   test("forwards the host's egress proxy variables and nothing else", () => {
@@ -356,6 +359,19 @@ describe("runtime profiles", () => {
     expect("HTTP_PROXY" in environment).toBe(false);
   });
 
+  test("tells git to send that token as Basic at once, and nothing when there is no token", () => {
+    const host = { PATH: "/bin", HTTPS_PROXY: "http://egress-proxy:3128" };
+    expect(
+      runtimeEnvironment(
+        { ...baseConfig, egressReportToken: reportToken() },
+        host,
+      ).GIT_HTTP_PROXY_AUTHMETHOD,
+    ).toBe("basic");
+    expect(
+      "GIT_HTTP_PROXY_AUTHMETHOD" in runtimeEnvironment(baseConfig, host),
+    ).toBe(false);
+  });
+
   test("trusts an extra CA bundle only when the config names one", () => {
     // The host's bundle would make whoever holds that CA able to impersonate
     // the Messages endpoint; trust is a composition decision, not ambient.
@@ -369,6 +385,54 @@ describe("runtime profiles", () => {
         host,
       ).NODE_EXTRA_CA_CERTS,
     ).toBe("/etc/egress/ca.pem");
+  });
+
+  test("[보안] points the five TLS variables at the platform's files, over the host's, and sets none that turns verification off", () => {
+    const host = {
+      PATH: "/bin",
+      CURL_CA_BUNDLE: "/host/curl.pem",
+      GIT_SSL_CAINFO: "/host/git.pem",
+      NODE_EXTRA_CA_CERTS: "/host/ca.pem",
+      REQUESTS_CA_BUNDLE: "/host/requests.pem",
+      SSL_CERT_FILE: "/host/roots.pem",
+    };
+    expect(
+      Object.keys(runtimeEnvironment(baseConfig, host)).filter(
+        (name) => name in host && name !== "PATH",
+      ),
+    ).toEqual([]);
+    const environment = runtimeEnvironment(
+      {
+        ...baseConfig,
+        trustedCaBundle: "/tenant/home/.werft/egress-trust/authorities.pem",
+        combinedCaBundle: "/tenant/home/.werft/egress-trust/bundle.pem",
+      },
+      host,
+    );
+    expect({
+      NODE_EXTRA_CA_CERTS: environment.NODE_EXTRA_CA_CERTS,
+      SSL_CERT_FILE: environment.SSL_CERT_FILE,
+      GIT_SSL_CAINFO: environment.GIT_SSL_CAINFO,
+      CURL_CA_BUNDLE: environment.CURL_CA_BUNDLE,
+      REQUESTS_CA_BUNDLE: environment.REQUESTS_CA_BUNDLE,
+    }).toEqual({
+      NODE_EXTRA_CA_CERTS: "/tenant/home/.werft/egress-trust/authorities.pem",
+      SSL_CERT_FILE: "/tenant/home/.werft/egress-trust/bundle.pem",
+      GIT_SSL_CAINFO: "/tenant/home/.werft/egress-trust/bundle.pem",
+      CURL_CA_BUNDLE: "/tenant/home/.werft/egress-trust/bundle.pem",
+      REQUESTS_CA_BUNDLE: "/tenant/home/.werft/egress-trust/bundle.pem",
+    });
+    for (const name of [
+      "NODE_TLS_REJECT_UNAUTHORIZED",
+      "GIT_SSL_NO_VERIFY",
+      "PYTHONHTTPSVERIFY",
+      "CURL_INSECURE",
+      "PIP_TRUSTED_HOST",
+      "UV_INSECURE_HOST",
+      "CARGO_HTTP_CHECK_REVOKE",
+    ]) {
+      expect(environment).not.toHaveProperty(name);
+    }
   });
 
   test("forwards each proxy variable only when the host sets it", () => {

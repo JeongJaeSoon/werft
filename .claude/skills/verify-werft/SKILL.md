@@ -10,7 +10,7 @@ description: Drive the Werft stack the way a user does — launch it locally wit
 | 표면 | 무엇 | 몰기 |
 |---|---|---|
 | web API (cookie) | `/v1/auth/**`(bootstrap·login-methods·login·me·logout, 로그인 공급자), 초대·구성원·팀·에이전트·권한별 key·연동 계정·공유·감사 열람·워크스페이스 설정 | `ap_web` (curl + CSRF 헤더 + cookie), 자격 값이 본문에 드는 요청은 `web-user.mjs` |
-| 웹 콘솔 | `apps/web`을 API가 같은 origin에서 서빙: `/login`·`/bootstrap`·`/`·`/members`·`/invite/{token}`·`/sessions`·`/members/teams`·`/agents`·`/operations/usage`·`/settings/*` | 이 run의 headless Chrome(`browser.mjs`: 폭·다크·오류·로딩 스크린샷), 서빙 헤더는 curl |
+| 웹 콘솔 | `apps/web`을 API가 같은 origin에서 서빙: `/login`·`/bootstrap`·`/`·`/members`·`/invite/{token}`·`/sessions`·`/members/teams`·`/agents`·`/operations/usage`·`/settings/*` | 이 run의 headless ego lite(`browser.mjs`: 폭·다크·오류·로딩 스크린샷), 서빙 헤더는 curl |
 | API | `/v1/sessions/**`, `/v1/receipts/{id}`, `/v1/usage/summary`, `/v1/sessions/counts`, `/docs`, `/readyz` (`/v1/limits`는 owner cookie로 `ap_web`) | `ap_get`·`ap_post` (Bearer key) |
 | CLI | key CLI(`apps/control-host/src/cli/keys.ts`)의 `create`·`revoke` | `ap_key`·`ap_revoke` |
 | 실제 GitHub | `JeongJaeSoon/werft-sandbox`와 App `werft-sandbox-agent`: App 등록, 상한, 에이전트 GitHub 설정, clone·push·PR, workflow dispatch·run·rerun, 게이트 receipt | `scripts/verify/github-sandbox/overlay.yml`로 띄운 run에서 `web-user.mjs github-app`·`ap_web`·`ap_post`, GitHub 쪽은 `gh`. [github-sandbox.md](features/github-sandbox.md) |
@@ -36,9 +36,9 @@ PR마다 등급 하나를 정한다. 검증 sticky comment(`<!-- test-results --
 전체 스택 없이 화면만 채운다. 웹 콘솔의 데모 모드를 쓴다.
 
 0. 설치: worktree에서 `bun install --frozen-lockfile`(bun 1.4.5). 빌드가 남긴 `dist` 디렉터리(`apps/web/dist`, `packages/ui/dist` 등)는 `biome.json`의 `files.includes`가 검사에서 빼므로 `biome check` 전에 지우지 않아도 된다.
-1. **web dev 서버의 데모 모드**: `cd apps/web && bun --bun vite --mode demo --port <port> --host 127.0.0.1`. GET은 `src/demo/fixtures.json`에서 답하고 쓰기는 `DEMO_READ_ONLY`로 거절하며, 기록 없는 GET은 `NOT_FOUND` 화면이 된다. 들어 있는 자리표시자는 `/v1/auth/me`뿐이라 홈은 요청함이 `NOT_FOUND`로 그려진다. 바뀐 화면을 채우려면 `src/demo/fixtures.json`을 scratch에 복사해 그 화면이 부르는 GET을 `responses`에 더하고 `DEMO_FIXTURES=<json 경로>`로 주고 띄운다(구조는 `{ recorded_at, responses: { "<경로>": { status, json } } }`, 같은 경로의 기록이 있으면 query가 달라도 그 응답으로 답한다). 라우트는 해시에 있다. 캡처: `W=390 node scripts/verify/page-shot.mjs http://127.0.0.1:<port> '/#/members' <out.png> [full]`. `W`·`H`·`THEME=dark`·`LOCALE=ja|en`·`SETTLE=<ms>`(기본 1500)를 환경에서 받고, `scrollWidth/innerWidth`와 페이지 오류를 출력한다(수집한 페이지 오류는 종료 코드에 반영하지 않으니 출력을 읽는다). 두 값이 같으면 가로로 넘치지 않는다. 데이터가 늦게 오는 페이지는 `SETTLE`을 늘려 원하는 상태가 그려진 뒤 찍는다. 설치한 Chrome과 저장소의 `playwright-core`를 쓴다.
+1. **web dev 서버의 데모 모드**: `cd apps/web && bun --bun vite --mode demo --port <port> --host 127.0.0.1`. GET은 `src/demo/fixtures.json`에서 답하고 쓰기는 `DEMO_READ_ONLY`로 거절하며, 기록 없는 GET은 `NOT_FOUND` 화면이 된다. 들어 있는 기록은 2026-12-16 콘솔 시안의 예시 데이터(홈, 세션·에이전트·구성원 목록, 업적, 운영의 사용량·도구·한도)이고, 날짜는 `recorded_at`에서 지난 UTC 날 수만큼, 시각은 지난 시간만큼 밀어 오늘 기준으로 보인다. 세션 상세·대화·설정·루틴은 기록이 없어 `NOT_FOUND`로 그려진다. 바뀐 화면을 채우려면 `src/demo/fixtures.json`을 scratch에 복사해 그 화면이 부르는 GET을 `responses`에 더하고 `DEMO_FIXTURES=<json 경로>`로 주고 띄운다(구조는 `{ recorded_at, responses: { "<경로>": { status, json } } }`, 같은 경로의 기록이 있으면 query가 달라도 그 응답으로 답한다). 라우트는 해시에 있다. 캡처: `W=390 node scripts/verify/page-shot.mjs http://127.0.0.1:<port> '/#/members' <out.png> [full]`. `W`·`H`·`THEME=dark`·`LOCALE=ja|en`·`SETTLE=<ms>`(기본 1500)를 환경에서 받고, `scrollWidth/innerWidth`와 페이지 오류를 출력한다(수집한 페이지 오류는 종료 코드에 반영하지 않으니 출력을 읽는다). 두 값이 같으면 가로로 넘치지 않는다. 데이터가 늦게 오는 페이지는 `SETTLE`을 늘려 원하는 상태가 그려진 뒤 찍는다. 저장소의 `playwright-core`로 ego lite(`/Applications/ego lite.app/Contents/MacOS/ego lite`)를 띄운다. 다른 실행 파일은 `--browser-path <경로>`로 주고(`page-shot.mjs --browser-path <경로> <base url> …`), ego lite가 없으면(CI) Playwright 기본 chromium이다. Chrome으로 떨어지지 않는다.
 2. 캡처 규칙은 [features/web-console.md](features/web-console.md)와 같다. 390px·1280px을 light·dark로, 위 상태마다 찍고 `scrollWidth/innerWidth`를 적는다. 화면을 바꾼 PR은 [화면 구성 원칙](../../../packages/ui/README.md#화면-구성-원칙)으로 점검한다.
-3. sticky에 돌린 명령과 출력, 어떤 상태를 채웠는지, 캡처를 적는다. 목은 응답 모양을 그대로 믿으므로 실제 API 연동·권한·서버 경로, 그리고 fixture가 `contracts`와 맞는지는 확인하지 못한 것으로 적는다. 요청·응답 모양을 바꾸는 PR이면 T1이 아니라 T3다.
+3. sticky에 돌린 명령과 출력, 어떤 상태를 채웠는지, 캡처를 적는다. 목은 응답 모양을 그대로 믿으므로 실제 API 연동·권한·서버 경로는 확인하지 못한 것으로 적는다. 저장소 fixture가 `contracts`와 맞는지는 `fixtures.test.tsx`가 모든 GET 응답을 계약 검사기로 본다. scratch에 더한 응답은 그 시험 밖이라 계약 일치를 확인하지 못한 것으로 적는다. 요청·응답 모양을 바꾸는 PR이면 T1이 아니라 T3다.
 
 ## 원칙
 
@@ -58,7 +58,7 @@ Claude Code의 Bash 호출은 매번 새 셸이다. 그래서 `up.sh`가 run 디
 - `state.env`: `COMPOSE_PROJECT_NAME`, `EXECUTION_INSTALLATION_ID`, `COMPOSE_FILE`(compose.yaml + 이 run의 ports overlay), `API_IMAGE`·`WORKER_IMAGE`·`EGRESS_PROXY_IMAGE`(run별 태그), `VERIFY_API`, `VERIFY_SETUP_TOKEN`(데모 run에는 없다)
 - `state.json`: 비밀이 없는 주소. `project`, `web_url`(콘솔, API와 같은 origin), `api_url`, `ports`(서비스별 `{"<컨테이너 포트>": <호스트 포트>}`, 예: `api`의 `3000`, `postgres`의 `5432`). `scripts/verify/run-urls.mjs`가 이 run의 `docker compose ps`에서 읽어 쓰고, 같은 값으로 `state.env`의 `VERIFY_API`도 고친다. `up.sh`가 끝날 때 한 번, 그 뒤에는 `ap_compose up`·`restart`·`start`가 끝날 때마다 다시 쓴다(서비스를 다시 만들거나 재시작하면 ephemeral 포트가 바뀐다). 토큰·비밀번호·key는 넣지 않는다. 비밀 이름(`token`·`secret`·`password`·`key`·`cookie`·`credential`)의 칸이나 `state.env`의 그런 값이 들어가면 쓰지 않고 exit 1이다(`tests/verify-stack.test.ts`). agent는 `state.env`를 열지 않고(agent-guard가 `*.env` 읽기를 막는다) `ap_urls`로 이 값을 본다
 - `users/<who>`(이메일·무작위 비밀번호), `users/<who>.invite`(초대 token), `keys/<who>`(웹에서 발급한 key secret), `cookie.<who>`: `web-user.mjs`가 쓴다. 모두 0600이고 `rm-volumes.sh`(CI·사람용)가 지운다
-- `browser/`: `browser.mjs`의 Chrome profile과 `pid`. `stop`(또는 `down.sh`)이 그 PID만 끝내고 profile을 지운다
+- `browser/`: `browser.mjs`의 브라우저 profile과 `pid`. `stop`(또는 `down.sh`)이 그 PID만 끝내고 profile을 지운다
 - `evidence/`: 증거. 내린 뒤에도 남는다
 
 드라이브하는 Bash 호출은 매번 이렇게 시작한다. `<run id>`는 `up.sh`가 출력한 값(예: `20261011-133324-76616`)이다. run 디렉터리 경로나 project 이름(`verify-ap-<run id>`)도 받는다.
@@ -77,12 +77,12 @@ scripts/verify/up.sh
 - fake GitHub 시험 전용 `MOCK_GITHUB_API_URL`: api가 워크스페이스 GitHub App을 확인하고 스킬 저장소를 읽는 주소(App JWT와 installation token이 가는 곳)를 GitHub 대신 fake-git(`http://fake-git:3000`, 공개 `anthropics/skills`를 낸다)으로 돌린다. `tests/e2e/compose.yml`이 켜고, https만 받으며 http는 `localhost`·`127.0.0.1`·`[::1]`·`fake-git`에만 허용한다. api는 시작할 때 "Mock GitHub override in use" 경고 한 줄을 낸다. 이 값으로 등록한 App 행은 그 주소를 저장하므로, env를 지운 뒤에도 그 App을 env 없이 다시 등록할 때까지 fake를 읽는다.
 - Slack 비밀값(config token, 앱의 secret·bot token)은 master key가 있어야 저장된다. Slack 시나리오([access-control.md](features/access-control.md) c·g, [web-settings.md](features/web-settings.md) 4)는 run마다 `openssl rand -hex 32`로 만든 버리는 값을 `PLATFORM_SECRET_KEY`로 export하고 같은 Bash 호출에서 `up.sh`를 부른다(그 문서의 한 줄). 사람의 Keychain 항목은 읽지 않는다. 그 밖의 시나리오는 `scripts/local.sh`가 프로젝트별 key를 만들어 `~/.local/state/werft/<project>.secret-key`에 두고 쓴다. key 없는 api는 기동을 거부한다.
 - 빈 설치 검증: `SETTINGS_DOCUMENT= up.sh`로 띄우면 migrate가 설정 문서를 넣지 않는다. 연결·저장소·MCP 서버·상한이 하나도 없는 설치를 콘솔에서 채우는 절차를 몰 때 쓴다.
-- 실제 GitHub run은 `up.sh scripts/verify/github-sandbox/overlay.yml`이다. overlay는 migrate가 넣는 설정 문서를 sandbox 저장소(`auth: { kind: github_app }`)를 더한 `scripts/verify/github-sandbox/settings.json`으로 바꾸고 egress proxy가 `github.com:443`에 자격을 붙이게 한다. `EGRESS_CREDENTIAL_ALLOWLIST`는 기본 목록을 통째로 바꾸므로, overlay는 기본 목록(공개 패키지 레지스트리 `registry.npmjs.org`·`rubygems.org`·`proxy.golang.org`·`sum.golang.org` 포함)을 다시 적고 `github.com:443`을 더한다. `infra/compose.core.yml`의 기본 목록이 바뀌면 overlay도 같이 고친다. App 키는 compose를 지나지 않는다. 스택이 뜬 뒤 `web-user.mjs github-app`이 키 파일을 읽어 API로 등록한다. App 등록은 master key가 있어야 저장되므로 Slack처럼 버리는 `PLATFORM_SECRET_KEY`를 같은 Bash 호출에서 넘긴다. 순서와 기대값은 [github-sandbox.md](features/github-sandbox.md). overlay 인자는 repo 기준 상대 경로라 repo 밖 overlay는 `../../…`로 넘긴다. 세션에 실제 node·npm이 필요하면 `scripts/verify/github-sandbox/derived-worker.yml`을 그 뒤에 더한다. 같은 up에서 이 run의 worker 이미지로 파생 이미지를 build하고, scheduler가 처음부터 그 이미지로 worker를 띄운다.
+- 실제 GitHub run은 `up.sh scripts/verify/github-sandbox/overlay.yml`이다. overlay는 migrate가 넣는 설정 문서를 sandbox 저장소(`auth: { kind: github_app }`)를 더한 `scripts/verify/github-sandbox/settings.json`으로 바꾼다. egress proxy는 그 저장소 행 덕분에 `github.com:443`에 자격을 붙이며, 따로 넘길 목록은 없다. App 키는 compose를 지나지 않는다. 스택이 뜬 뒤 `web-user.mjs github-app`이 키 파일을 읽어 API로 등록한다. App 등록은 master key가 있어야 저장되므로 Slack처럼 버리는 `PLATFORM_SECRET_KEY`를 같은 Bash 호출에서 넘긴다. 순서와 기대값은 [github-sandbox.md](features/github-sandbox.md). overlay 인자는 repo 기준 상대 경로라 repo 밖 overlay는 `../../…`로 넘긴다. 세션에 실제 node·npm이 필요하면 `scripts/verify/github-sandbox/derived-worker.yml`을 그 뒤에 더한다. 같은 up에서 이 run의 worker 이미지로 파생 이미지를 build하고, scheduler가 처음부터 그 이미지로 worker를 띄운다.
 - 실제 Keycloak을 로그인 공급자로 둔 run은 `scripts/verify/keycloak-up.sh`다(`up.sh`를 직접 부르지 않는다). 래퍼가 빈 loopback 포트 둘을 골라 콘솔을 그 포트에 고정하고(`VERIFY_CONSOLE_PORT`: 공급자가 브라우저를 `CONSOLE_ORIGIN`으로 돌려보내므로 뜨기 전에 주소가 정해져 있어야 한다), realm의 client secret과 사용자 비밀번호를 `openssl rand`로 만들어 `infra/compose.keycloak.yml`을 겹친다. overlay가 요구하는 값은 `VERIFY_STATE_VARS`로 `state.env`에 적혀 `lib.sh`·`down.sh`의 compose 호출이 그대로 돈다. 값은 `browser.mjs … type-state <칸> <이름>`이 칸에 넣는다. 절차는 [keycloak-login.md](features/keycloak-login.md)다.
 - Orca 프로그램 안에서 돌면 무거운 작업 잠금으로 감싼다: `orch heavy <program> -- scripts/verify/up.sh`. 내릴 때도 같다.
 - 하는 일: run 디렉터리와 `ports.yml`(postgres·localstack·fake-git·api 포트를 `127.0.0.1::<port>` ephemeral로)을 만들고 `COMPOSE_PROJECT_NAME=verify-ap-… EXECUTION_INSTALLATION_ID=… COMPOSE_FILE=compose.yaml:ports.yml LOCAL_DEMO_ACCOUNTS=0 scripts/local.sh up --fake-model`을 돌린다(데모 계정 없이: 기능 절차가 bootstrap부터 한다). 끝나면 `docker compose port api 3000`으로 API 주소를, `setup-link` 명령으로 받은 첫 owner 설정 링크의 `#setup=` 뒤를 `state.env`에 적고 run 디렉터리를 stdout에, `run id: …`를 stderr에 출력한다. run id는 시작할 때도 stderr에 한 번 나온다. **이 run id를 기록한다.** 이후 모든 단계와 내릴 때 이것을 넘긴다. 빌드가 중간에 실패하면 `up.sh`가 스스로 `down.sh`를 부른다. 그때도 시작할 때 나온 run id로 [Cleanup](#cleanup)의 한 줄을 친다.
 - 설정 문서의 키(`"stored": true`: fake model 연결, fake MCP bearer, 가짜 GitHub App 키)는 데모 계정이 없는 run에서 비어 있다. 세션을 몰기 전에 `web-user.mjs … bootstrap owner`·`login owner` 뒤 `ap_store_keys`(lib.sh)로 owner cookie를 stdin에 실어 `scripts/local.sh store-keys`를 돌린다. 이것을 빼면 release·세션이 `stored: <ref> is not set`으로 실패한다. `VERIFY_DEMO_ACCOUNTS=1` run은 `local.sh`가 데모 owner로 이미 넣는다.
-- worker 슬롯은 기본 3개, `VERIFY_DEMO_ACCOUNTS=1`이면 7개다. `up.sh`가 `state.env`에 `EXECUTION_SLOT_LIMIT`을 적어 scheduler가 그 수만큼만 worker를 띄운다. 데모 데이터는 worker를 쥔 채 끝나는 세션 6개(idle 2, 승인 뒤 idle 1, 권한 요청 1, 질문 1, 실행 중 1)에 terminate할 세션 하나를 더 몬다. 그보다 슬롯이 적으면 시드가 queued 세션을 기다리다 `timed out waiting for <session> to go idle`로 실패한다. 다른 값이 필요하면 `VERIFY_SLOT_LIMIT=5 up.sh`처럼 준다. 이 값이 언제나 우선한다(10000 미만의 양의 정수만). worker마다 `werft-net-*` 네트워크가 하나씩 생기므로 스택 하나가 쓰는 네트워크는 compose 기본 네트워크를 더해 최대 슬롯 + 1개다. 슬롯은 worker 컨테이너가 사라졌다고 scheduler가 확인할 때까지 풀리지 않는다(`slot_released_at`). 입력이 없는 worker도 `WORKER_IDLE_TIMEOUT_SEC`(1800초) 동안 슬롯을 쥔다. 그래서 세션이 슬롯보다 많으면 나머지는 queued로 기다리고, 앞 세션을 pause하거나 terminate하면 다음 pass에서 뜬다.
+- worker 슬롯은 기본 3개, `VERIFY_DEMO_ACCOUNTS=1`이면 7개다. `up.sh`가 `state.env`에 `EXECUTION_SLOT_LIMIT`을 적어 scheduler가 그 수만큼만 worker를 띄운다. 데모 데이터는 worker를 쥔 채 끝나는 세션 6개(idle 2, 승인 뒤 idle 1, 권한 요청 1, 질문 1, 실행 중 1)에 terminate할 세션 하나를 더 몬다. 그보다 슬롯이 적으면 시드가 queued 세션을 기다리다 `timed out waiting for <session> to go idle`로 실패한다. 다른 값이 필요하면 `VERIFY_SLOT_LIMIT=5 up.sh`처럼 준다. 이 값이 언제나 우선한다(10000 미만의 양의 정수만). worker마다 `werft-net-*` 네트워크가 하나씩 생기므로 스택 하나가 쓰는 네트워크는 compose 기본 네트워크를 더해 최대 슬롯 + 1개다. 슬롯은 worker 컨테이너가 사라졌다고 scheduler가 확인할 때까지 풀리지 않는다(`slot_released_at`). 입력이 없는 worker도 실행 설정의 쉬는 작업자 시간(`worker_idle_sec`) 동안 슬롯을 쥔다. 그래서 세션이 슬롯보다 많으면 나머지는 queued로 기다리고, 앞 세션을 pause하거나 terminate하면 다음 pass에서 뜬다. 이 스택은 `ap_store_keys`가 owner로 120초(`up.sh` 때 `WORKER_IDLE_TIMEOUT_SEC`를 주면 그 값)를 저장하고, scheduler가 그 값으로 pass를 돌 때까지 기다린다. 그 전에는 제품 기본값 120초다. `ap_store_keys`를 돌리지 않는 데모 run은 `web-user.mjs … demo-login owner` 뒤 `ap_worker_idle demo-owner`를 돌린다.
 - 주소 풀 확인: Docker 네트워크 하나가 기본 주소 풀에서 항목 하나를 가져간다. 풀은 머신마다 다르므로 `docker info --format '{{json .DefaultAddressPools}}'`로 본다(풀 하나의 항목 수는 2^(Size − base prefix)). 데몬이 풀을 보고하지 않으면 Docker 내장 기본값(172.17–31.0.0/16 각 1개, 192.168.0.0/16의 /20 16개)으로 센다. `up.sh`는 run 디렉터리를 만들기 전에 `scripts/verify/address-pool.sh <슬롯 + 1>`로 남은 풀을 읽기만 해서 센다. 모자라면 아무것도 만들지 않고 exit 1이다. Docker를 읽지 못해도(daemon 무응답 등) 아무것도 만들지 않고 exit 1이며, 이때는 `check that Docker answers`라고 따로 안내한다. 부족 메시지는 `address-pool.sh: Docker's address pools are short: 7 free of 30, 41 needed` 다음에 쥐고 있는 풀 항목 수를 compose project(scheduler가 만든 네트워크는 installation id)별로 적는다(보통 네트워크 하나가 한 항목). 이때는 자기가 띄운 스택을 [Cleanup](#cleanup)대로 내리거나 `VERIFY_SLOT_LIMIT`를 줄인다. 남의 스택은 지우지 않는다. 확인과 실제 생성 사이에 다른 스택이 풀을 가져갈 수는 있다.
 - 준비 표시: stderr 끝에 `{"status":"ready","checks":{"database":"ok","schema":"ok","config":"ok"}}`. 로그는 `evidence/up.log`.
 - 이미지 태그도 run마다 따로 둔다(`werft-*:verify-ap-…`, `tests/e2e/run.sh`와 같은 방식). 기본 `:dev` 태그를 덮어쓰면 다른 스택의 scheduler가 이 checkout의 worker를 띄우게 된다. `down.sh`(CI·사람용)가 이 태그만 지운다.
@@ -138,9 +138,79 @@ total=$(docker info --format '{{.MemTotal}}') && usage=$(docker stats --no-strea
 |---|---|
 | `node scripts/verify/web-user.mjs <run id> <command> <who> …` | `bootstrap`·`bootstrap-bad-token`·`login`·`login-wrong`·`login-no-csrf`·`invite <inviter> <who> <role>`·`accept`·`key <who> <personal\|agent> <scopes> [agent id]`. 비밀번호·token·secret은 run 디렉터리에만 두고, 응답 본문(그 칸은 `(saved, N chars)`)과 상태 코드를 출력한다. [web-login.md](features/web-login.md) |
 | `node scripts/verify/web-user.mjs <run id> github-app <who> <workspace id> <app id>` | `<who>`의 cookie로 `PUT /v1/workspaces/{id}/github-app`. 키는 `VERIFY_GITHUB_APP_KEY_FILE`(기본 `~/.config/werft/github-app.pem`, 오너의 파일)에서 스크립트가 읽어 본문에만 넣는다. 경로도 명령에 쓰지 않는다(agent-guard가 키 파일 모양의 경로를 막는다). [github-sandbox.md](features/github-sandbox.md) |
-| `node scripts/verify/browser.mjs <run id> <command> …` | 이 run 전용 headless Chrome(CDP). 주소는 `state.json`의 `web_url`(없는 예전 run은 `state.env`의 `VERIFY_API`)에서 읽는다: `start`·`stop`, `open`, `login <who>`·`accept <who>`·`invite <who>`(초대 화면만 연다)·`bootstrap <who>`, `shot`(`W`·`THEME` env), `blockshot`(오류 상태), `slowshot`(로딩 상태), `click`·`press`(포커스 후 키)·`type`·`select`·`key`·`eval`, `measure`(간격·폭·정렬 실측, `layout-report.mjs`가 콘솔 간격 규칙 표로). 모든 페이지 명령은 끝에 4xx·5xx 응답의 본문을 가려서 stderr의 `! failed request:` 줄로 남긴다(`CAPTURE_URL` glob으로 성공 응답도). [web-console.md](features/web-console.md) |
+| `node scripts/verify/browser.mjs <run id> <command> …` | 이 run 전용 headless 브라우저(CDP). 실행 파일은 `CHROME` 값, 없으면 ego lite, 그것도 없으면(CI) Playwright 기본 chromium이다. 주소는 `state.json`의 `web_url`(없는 예전 run은 `state.env`의 `VERIFY_API`)에서 읽는다: `start`·`stop`, `open`, `login <who>`·`accept <who>`·`invite <who>`(초대 화면만 연다)·`bootstrap <who>`, `shot`(`W`·`THEME` env), `blockshot`(오류 상태), `slowshot`(로딩 상태), `click`·`press`(포커스 후 키)·`type`·`select`·`key`·`eval`, `measure`(간격·폭·정렬 실측, `layout-report.mjs`가 콘솔 간격 규칙 표로). 모든 페이지 명령은 끝에 4xx·5xx 응답의 본문을 가려서 stderr의 `! failed request:` 줄로 남긴다(`CAPTURE_URL` glob으로 성공 응답도). [web-console.md](features/web-console.md) |
 
 기능별 명령과 기대 결과는 `features/*.md`에 있다. 가장 짧은 한 바퀴는 [web-login.md](features/web-login.md)다.
+
+## 멈춘 뒤 이어 가기 (stop-resume)
+
+세션의 worker를 여러 방법으로 멈추고, 같은 세션이 새 worker에서 이어 가는지 본다. `scripts/verify/stop-resume.mjs`가 장면을 차례로 몰고 장면마다 JSON 한 줄을 낸다.
+
+```sh
+WORKER_IDLE_TIMEOUT_SEC=60 VERIFY_SLOT_LIMIT=2 scripts/verify/up.sh
+RUN=<run id>
+node scripts/verify/web-user.mjs "$RUN" bootstrap owner && node scripts/verify/web-user.mjs "$RUN" login owner
+. scripts/verify/lib.sh "$RUN" && ap_store_keys
+node scripts/verify/web-user.mjs "$RUN" key owner personal sessions:read,sessions:write,sessions:control
+node scripts/verify/stop-resume.mjs "$RUN"            # 모든 장면, 약 50분. 장면만: … "$RUN" b d
+```
+
+- 스크립트가 모든 도구를 쓰는 에이전트 하나를 따로 만든다. 표지 파일은 저장소의 보통 파일(`marker-<장면>.txt`)이라 권한을 묻지 않는다.
+- worker 컨테이너는 끝나면 scheduler가 지운다. 그래서 스크립트가 `docker events`로 이 run의 worker가 뜨자마자 `docker logs -f`를 붙여 `evidence/stop-resume-<시각>/worker-*.log`에 남기고, 같은 events로 종료 시각과 종료 코드를 읽는다. 장면마다 세션 이벤트 스트림과 `summary.json`도 남는다.
+- `docker stop`은 `-t 120`으로 보낸다. 제품이 worker를 내릴 때의 유예(local-docker의 stop timeout, Pod의 `terminationGracePeriodSeconds`)와 같다. worker 컨테이너에는 StopTimeout이 없어 그냥 `docker stop`은 10초 뒤 SIGKILL이다.
+- 이 스택의 fake-messages는 요청 본문을 남기지 않는다(`/requests`에는 대본 id와 단계만 있다). 그래서 입력 맨 앞 줄은 다음 턴 대본의 `probe`로 본다. fake가 받은 요청에서 "줄의 끝 + 빈 줄 + 그 턴 입력의 첫머리"를 찾아 답 끝에 `[probe:found]`나 `[probe:missing]`를 붙이므로, 둘이 맞붙어 있을 때만 found다. 끊긴 줄은 turn의 `prepended_turn_id`도 본다. 줄이 없어야 하는 장면은 배경 멈춤 줄이 missing이고 `prepended_turn_id`가 null이다. 대본이 몇 번째 단계까지 갔는지는 `/requests?spec=`에서 읽는다. 그 control 포트는 worker가 닿는 곳에 없으므로 fake-messages 컨테이너 안에서 읽는다.
+- fake model이라 엔진이 조용해지는 시간이 실제보다 짧다. 시간 값은 길의 순서와 120초 안인지만 보여 준다.
+
+합격 줄(장면 표의 열):
+
+| | 본다 | 어떻게 |
+|---|---|---|
+| a | 세션이 `active` 그대로 | `GET /v1/sessions/{id}`의 `admission_state` |
+| b | 새 worker가 되살린 저장본 = 앞 worker가 마지막에 commit한 것 | 앞 worker의 마지막 저장(턴 끝 저장은 `worker.checkpoint.published {point:"turn_end"}`, 턴 뒤 빚진 저장은 `worker.checkpoint.committed`)과 새 worker의 `worker.checkpoint.restored`의 `revision` |
+| c | 앞 턴이 쓴 표지 파일을 다음 턴이 읽는다 | 다음 턴 `tool_result`에 표지 값 |
+| d | 다음 턴 입력의 맨 앞 줄 | 없음, "While this session was idle, the background work…", "The request before this one was cut off midway…" 중 장면이 기대하는 것 |
+| e | 앞 worker 로그 순서, 신호부터 컨테이너 끝까지 120초 안, 종료 코드 0, `worker.released {released:true}` | worker 로그, `docker events`의 `die` |
+| f | 자리가 돌아온다 | 다음 턴이나 줄 선 세션의 worker가 떠서 턴이 `completed` |
+
+| 장면 | 하는 일 | 기대 |
+|---|---|---|
+| `a` | 턴 끝 → 쉬는 시간(60초) → worker가 스스로 내려감 → 같은 세션에 메시지 | a~f, d는 줄 없음, e는 `worker.stopping` → `worker.released` |
+| `b` | 배경 명령(`sleep 900`, `run_in_background`)을 남긴 턴 끝 → `docker stop` → 메시지 | a~f, d는 배경 멈춤 줄, e는 `worker.stopping` → `worker.drain.capture_owed` → `worker.idle.background_stopped` → `worker.checkpoint.committed` → `worker.released` |
+| `c` | 25초 걸리는 턴 중에 `docker stop` | 턴 `completed`, a~f, d는 줄 없음, e는 `worker.stopping` → `worker.checkpoint.published` → `worker.released` |
+| `d` | 100초(drain 예산)보다 긴 턴 중에 `docker stop` | 턴 `failed`(`worker_gone` 또는 `worker_ownership_lost`), 다음 입력 맨 앞에 끊긴 줄과 끊긴 입력, a~f. 긴 단계는 정한 시각 전에만 자므로 새 worker에서 다시 돌 때는 자지 않는다 |
+| `e1` | 배경 명령을 남긴 worker에 `docker stop` 둘을 함께 | b와 같고, `worker.stopping`·`worker.released`·배경 멈춤 알림이 한 번씩 |
+| `e2` | 잇달아 온 멈춤: 자리를 다 채운 채 쉬는 worker가 있을 때 새 세션을 만들고(scheduler가 그 자리를 거둠) 같은 worker에 `docker stop` | 먼저 온 멈춤 하나(`worker.stopping` 하나), release 하나, a, 줄 선 세션이 뜬다. 두 멈춤이 같은 순간에 겹치는 경우는 단위 시험이 본다 |
+| `f` | 배경 명령을 남긴 턴 끝 → `docker kill` | `recovery_required`와 `context_gap_detected`가 보인다. 지금 동작을 기록하는 장면이다(저장 안 된 턴을 조용히 잃지 않는다) |
+| `g` | 30초 배경 명령을 남긴 턴 끝(턴 끝 저장은 `background_writer`로 거절, 저장이 빚짐) → 바로 localstack을 `docker pause` → 쉬는 시간이 지남 → 풀기 | 아래 저장소 막힘 합격 줄 |
+| `g2` | g와 같은 턴 → 배경 명령과 엔진 답(스트림의 `after_turn` result)이 모두 끝난 순간 localstack을 `docker pause` → 쉬는 시간이 지남 → 풀기. 남는 까닭이 저장 실패인 판 | 아래 저장소 막힘 합격 줄 |
+| `gt` | 20초 걸리는 단계가 도는 턴 도중 localstack을 `docker pause` → worker가 `worker.transcript.held`를 내면(쓰기 하나가 약 90초 뒤 실패해 batch를 쥐고 다시 보내기 시작) 3초 뒤 풀기. 막힌 시간은 약 110초 | 턴 `completed`, a~f(d는 줄 없음, e는 `worker.transcript.held` → `worker.transcript.resent` → `worker.checkpoint.published` → `worker.stopping` → `worker.released`), 아래 `turn`·`stays`·`after` |
+| `gx` | 끝난 턴 하나 뒤, 20초 걸리는 단계가 도는 턴 도중 localstack을 `docker pause` → worker가 내려갈 때까지 그대로 둠(약 3분) → 풀기 → 메시지 | 턴 `failed`(`storage_unavailable`), a, b(새 worker가 되살린 저장본 = 막기 전 턴의 저장), d는 끊긴 줄과 끊긴 입력, e는 `worker.transcript.held` → `worker.stopping {kind:"drain"}` → `worker.turn.finalized` → `worker.released`와 종료 코드 0, f |
+
+`gt`의 합격 줄:
+
+| | 본다 | 어떻게 |
+|---|---|---|
+| `turn` | 막힌 동안 돌던 턴이 끝까지 간다 | 그 턴이 `completed` |
+| `stays` | worker가 스스로 내려가지 않는다 | 턴이 끝난 때 그 worker가 살아 있고 `worker.stopping`이 없으며, 그 세션에 다른 worker가 없다. `held`에 `worker.transcript.held`의 필드를 적는다 |
+| `after` | 저장은 풀린 뒤에 된다 | 막은 뒤 첫 저장(`worker.checkpoint.published`)이 푼 시각 뒤, `worker.transcript.resent`가 있음, 그 뒤 `worker.stopping {kind:"idle"}` |
+
+저장소 막힘 합격 줄(`g`, `g2`):
+
+| | 본다 | 어떻게 |
+|---|---|---|
+| `stays` | 저장소가 막힌 동안 worker가 남는다 | 앞 worker의 `worker.idle.stop_blocked`(필드를 그대로 `stop_blocked`에 적음), 막힌 동안 컨테이너가 살아 있고 그 세션에 다른 worker가 없다. 그 전 마지막 `worker.checkpoint.failed`·`rejected`를 `cause`에 적는다(g는 `turn_in_flight`, g2는 저장 실패가 기대) |
+| `turns` | 잃은 턴이 없다 | `GET /v1/sessions/{id}/turns`의 모든 턴이 `completed` |
+| `after` | 풀린 뒤 엔진 답이 끝나고, between_turns 저장이 되고, 쉬는 시간에 내려간다 | 풀린 뒤 첫 `worker.checkpoint.committed`가 `capture_kind:"between_turns"`, 그 전에 `after_turn` result가 있음, 그 뒤 `worker.stopping {kind:"idle"}`, `worker.released {released:true}`, 종료 코드 0 |
+| `a` | 세션이 `active`(`recovery_required` 아님) | `admission_state` |
+| `b`, `c` | 다음 턴의 새 worker가 그 저장을 되살리고 표지를 읽는다 | 풀린 뒤 저장의 `revision` = 새 worker의 `worker.checkpoint.restored`, 다음 턴 `tool_result`에 표지 값 |
+
+- 결과의 `timings`는 `signal_to_exit_ms`(신호 → 컨테이너 끝)와 `signal_to_commit_ms`(신호 → 그 뒤 첫 `worker.checkpoint.committed`)다. 저장소 장면은 `blocked_ms`, `unblock_to_commit_ms`, `unblock_to_exit_ms`다(`gt`는 `blocked_ms`, `block_to_held_ms`, `unblock_to_save_ms`).
+- `f`의 세션은 `recovery_required`로 남는다. 다른 장면은 끝날 때 자기 worker가 모두 내려갈 때까지 기다려 다음 장면이 빈 자리에서 시작한다. `e2`는 `VERIFY_SLOT_LIMIT`에서 하나 뺀 수만큼 긴 턴 세션으로 자리를 채운다.
+- `gt`: `docker pause`는 요청을 받고 답하지 않는다. 그래서 대화 기록 쓰기 하나가 요청 한도(30초)를 세 번 쓴 뒤에야 실패하고, 그때 worker가 `worker.transcript.held`를 낸다. worker는 엔진에 50초에 먼저 답하고 batch를 쥔 채 2분까지 다시 보낸다. 그 안에 풀면 턴이 그대로 끝난다. 2분 넘게 막아 두면 그 턴은 `failed`(`storage_unavailable`)로 끝나고 worker가 내려간다(`gx`가 그 길을 본다).
+- `gx`: 2분이 지나면 새로 보내지 않지만 이미 보낸 요청은 자르지 않는다. 그래서 둘째 보냄이 요청 한도를 다 쓴 약 3분에 턴이 끝난다. 그 턴이 바꾼 파일과 대화는 저장되지 않고, 다음 턴의 worker는 그 앞 턴의 저장본에서 시작해 끊긴 입력을 먼저 받는다. 결과의 `timings`는 `blocked_ms`, `block_to_held_ms`, `block_to_turn_end_ms`, `block_to_exit_ms`다.
+- `g`: 막힌 동안 배경 명령이 끝나면 엔진이 스스로 답을 시작하는데, 쉬는 시간의 저장은 그 답 때문에 `turn_in_flight`로 거절되고 worker가 남는다. 막지 않으면 배경이 끝난 뒤 `worker.checkpoint.committed {capture_kind:"between_turns"}`가 남고 쉬는 시간에 내려간다.
+- `g2`: 쉬는 사이 저장은 엔진 답이 끝난 뒤 첫 빈 입력 poll(20초)에 한다. 그래서 스트림에서 그 답을 보자마자 막는다. 막기 전에 저장이 끝났으면 빚이 없어 worker가 그냥 내려가고 `stays`가 빨강이다(`cause`가 null). 그때는 다시 돌린다.
+- 예산이 다 찬 세션의 배경 명령, 넘김 장면은 여기 없다.
 
 ## Evidence
 
@@ -216,7 +286,7 @@ scripts/verify/rm-volumes.sh [--dry-run] <run id>   # 별도 단계: 이 run의 
 - `up.sh`가 스택을 못 띄우고 실패하면 같은 `down.sh`로 그 run의 컨테이너·네트워크를 정리한다(`evidence/up.log`는 남는다). 이름 있는 volume은 남으므로 이어서 `rm-volumes.sh <run id>`를 돌린다.
 - 마지막에 `docker ps -a --filter label=com.docker.compose.project=<project>`와 installation label로 남은 컨테이너, 같은 두 label로 남은 네트워크, label이나 남은 컨테이너의 mount로 찾을 수 있는 volume 목록, 이 run의 이미지 태그를 보여 주고 `evidence/leftovers.txt`에 쓴다. 컨테이너·네트워크가 남았으면 exit 1.
 - `ports.yml`과 run 목록의 항목은 `rm-volumes.sh`가 끝날 때까지 남는다. `stack-cleanup`을 SIGKILL로 껐으므로 compose의 `down`은 scheduler가 만든 worker 컨테이너와 `werft-net-*` 네트워크를 남긴다. 네트워크마다 Docker 주소 풀 하나를 계속 쥐므로 `down.sh`가 따로 지운다.
-- 처음에 `browser/pid`가 있으면 `browser.mjs stop`으로 그 Chrome만 끝낸다.
+- 처음에 `browser/pid`가 있으면 `browser.mjs stop`으로 그 브라우저만 끝낸다.
 - `down.sh`가 실패하면(Docker daemon 응답 없음 등) `ports.yml`을 남기고 exit 1이다. Docker를 살린 뒤 `down.sh <run id>`를 다시 돌린다. 실패한 시도 뒤에도 매번 `down.sh`를 돌린다.
 
 ### rm-volumes.sh — volume 정리 단계
@@ -270,6 +340,6 @@ VERIFY_DEMO_ACCOUNTS=1 scripts/verify/up.sh
 
 `web-user.mjs <run id> demo-login owner|member`는 소스의 데모 계정으로 로그인하고 `users/demo-owner|demo-member`와 cookie를 저장한다. 비밀번호를 명령에 적지 않는다.
 `web-user.mjs <run id> slack-config owner <workspace id>`는 mock config token을 컨테이너 안에서 받아 저장한다.
-`web-user.mjs <run id> slack-event <agent id> <challenge|event|duplicate|bad|stale|malformed|bot|mention|plain|reply|uninstall|uninstall-late>`는 이 run의 Slack 앱 signing secret을 컨테이너 안에서 읽어 HMAC을 계산한다. secret을 출력하지 않는다. `event`는 `EvVerify1`, `duplicate`는 같은 event id다. 새 overlay run에서 한 번 실행한다. mock overlay가 아니면 거절한다. 상세 전제는 `P-SLACK-INBOUND`다. `person-join`·`person-leave`는 bot이 아닌 사람(`text`, 비면 `U0MOCK`)의 채널 입장·퇴장이고 member cache를 무효로 한다(`P-A0-PRIVATE`). `person-plain`은 그 사람이 쓴 멘션 없는 글이다(`P-A1-BUFFER`). 이 셋은 `web-user.mjs`가 받지 않으므로 P-A0의 `a0_event`로 보낸다.
+`web-user.mjs <run id> slack-event <agent id> <challenge|event|duplicate|bad|stale|malformed|bot|mention|plain|reply|uninstall|uninstall-late>`는 이 run의 Slack 앱 signing secret을 컨테이너 안에서 읽어 HMAC을 계산한다. secret을 출력하지 않는다. `event`는 `EvVerify1`, `duplicate`는 같은 event id다. 새 overlay run에서 한 번 실행한다. mock overlay가 아니면 거절한다. 상세 전제는 `P-SLACK-INBOUND`다. `person-join`·`person-leave`는 bot이 아닌 사람(`text`, 비면 `U0MOCK`)의 채널 입장·퇴장이고 member cache를 무효로 한다. `person-plain`은 그 사람이 쓴 멘션 없는 글이다. 이 셋은 `web-user.mjs`가 받지 않으므로 P-A0의 `a0_event`로 보낸다.
 `web-user.mjs <run id> slack-cards <agent id>`는 mock이 기록한 카드(버튼이 있는 채널 글)를 한 줄씩 보인다: ts, 스레드, 버튼 id, 지금까지의 update 수와 마지막 update 본문. 끝에 `cards: N`.
 `web-user.mjs <run id> slack-click <agent id> <allow|allow-session|deny>`는 그 버튼이 있는 가장 새 카드를 눌러, 서명된 interaction 요청을 `/v1/slack/interactions/{agent_id}`로 보낸다. 서명은 mock이 자기 앱 secret으로 만들므로 helper는 secret을 읽지 않고 컨테이너 환경도 보지 않는다. 앱 id는 owner cookie로 `GET /v1/agents/{id}/slack/app`에서 읽는다(owner 로그인이 먼저). 사람은 `U0MOCK`(연결된 계정)이다. `slack-click-bad`는 틀린 서명으로 보내 401을 확인한다. 절차는 `P-SLACK-APPROVAL-CLICK`이다.

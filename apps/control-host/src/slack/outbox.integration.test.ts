@@ -37,8 +37,8 @@ import {
   type ConversationTopicId,
   clientMessageIdSchema,
   DEFAULT_SURFACE_CEILING,
+  inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
-  SLACK_BOT_TURN_LIMIT,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   slackMirrorCorrelationIdSchema,
@@ -96,6 +96,7 @@ import {
   createPendingRequestService,
   createWorkerGateway,
   SecretKey,
+  type StoredSourceSet,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
   SURFACE_REACTION_MAX_ATTEMPTS,
 } from "@werft-ai/platform";
@@ -143,7 +144,6 @@ const BOT_CREDENTIAL = `bot-${randomBytes(12).toString("hex")}`;
 const MANAGERS = ["admin"] as const;
 const ENVIRONMENT = {
   EXECUTION_SLOT_LIMIT: "10",
-  QUEUED_INPUT_LIMIT_PER_SESSION: "20",
   SESSION_COST_LIMIT_USD: "25",
   STORAGE_LIMIT_BYTES: "1073741824",
   CONSOLE_ORIGIN: CONSOLE,
@@ -1657,6 +1657,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         bindings: createPostgresSurfaceBindingStore(db),
         sourceMarks: schema.createPostgresSlackSourceMarkStore(db),
         mirrorEchoes: createPostgresSlackOutboxStore(db),
+        people: schema.createPostgresSlackPeopleKindStore(db),
       });
       const rawBody = new TextEncoder().encode(
         JSON.stringify(
@@ -2624,6 +2625,14 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
           errorCode: "input_unplaced",
         });
         expect(await mirrorState(receipt.inputId)).toBe("unconfirmed");
+        // A hold that cannot be read closes none, however old the row; the
+        // next pass that reads one does.
+        await db.execute(sql`
+          UPDATE slack_outbox SET created_at = now() - interval '2 days'
+          WHERE dedupe_key = 'held:7b'`);
+        expect(
+          await outboxPass({ botToken: null, inputHoldMs: null }),
+        ).toMatchObject({ heldClosed: 0 });
         // A shorter limit set for the role closes the newer row too.
         expect(
           await outboxPass({ botToken: null, inputHoldMs: 1 }),
@@ -2742,7 +2751,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
   });
 
   describe("what the engine said after its turn ended", () => {
-    // Stored as the gateway stores it (state-machines §2 T3): on the turn its
+    // Stored as the gateway stores it (the turn and attempt machine's T3 checkpoint): on the turn its
     // attempt ended last, past that turn's own events, marked after_turn, and
     // ended by a result.
     async function sayAfterTurn(
@@ -3475,9 +3484,18 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         }),
       ).toBe("recorded");
     };
+    // The refusal names the day it lifts on: the 1st of the next UTC month.
+    const next = (await db.execute(sql`
+      SELECT (date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')
+        + interval '1 month')::date::text AS day`)) as unknown as {
+      rows: { day: string }[];
+    };
+    const liftsOn = next.rows[0]?.day ?? "";
     const isBudgetLine = (text: string) =>
       Object.values(SLACK_NOTICE_MESSAGES).some((messages) =>
-        text.startsWith(messages.budgetAccountUser),
+        text.startsWith(
+          inBudgetTimeZone(messages.budgetAccountUser, "UTC", liftsOn),
+        ),
       );
 
     await refused(1);
@@ -4005,8 +4023,8 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       },
     });
     expect((await rows()).map((row) => [row.kind, row.sources])).toEqual([
-      ["reply", turn?.sources ?? null],
-      ["failure_notice", turn?.sources ?? null],
+      ["reply", (turn?.sources ?? null) as StoredSourceSet | null],
+      ["failure_notice", (turn?.sources ?? null) as StoredSourceSet | null],
     ]);
   });
 
@@ -9180,7 +9198,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
     expect(await closeIdle()).toBe(0);
   });
 
-  test("an allowed bot's mention that runs a turn counts as the agent's work, and once its thread's bot turns run out it counts no more", async () => {
+  test("an allowed bot's mention that runs a turn counts as the agent's work, the eighth in a row as the first", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
     await db.execute(sql`
       UPDATE agents SET slack_allowed_bot_user_ids = ARRAY['UOTHERBOT']
@@ -9208,22 +9226,21 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
         .where(
           and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)),
         );
-      await endTurn(sessionId, sequence, "completed", [[text("ok")]]);
+      // The reply differs per turn so the bot talk is no same shape three times.
+      await endTurn(sessionId, sequence, "completed", [[text(`ok ${n}`)]]);
     };
     slack.users.set("UOTHERBOT", { isBot: true });
     await daysPass(sessionId, 15);
     await botTurn(1);
     expect(await turnCount()).toBe(2);
     expect(await closeIdle()).toBe(0);
-    for (let n = 2; n <= SLACK_BOT_TURN_LIMIT; n += 1) await botTurn(n);
-    expect(await turnCount()).toBe(1 + SLACK_BOT_TURN_LIMIT);
-    await daysPass(sessionId, 15);
-    // Past the limit: no turn, and the mention itself is a bot's.
-    await mention(fixture, "1792900199.000001", "UOTHERBOT", {
-      bot_id: "BOTHER",
-    });
-    expect(await turnCount()).toBe(1 + SLACK_BOT_TURN_LIMIT);
-    expect(await closeIdle()).toBe(1);
+    for (let n = 2; n <= 7; n += 1) await botTurn(n);
+    expect(await turnCount()).toBe(8);
+    // No count stops it: the eighth runs as the first did. The clock stays,
+    // as bot talk with no person and no progress for 30 minutes waits.
+    await botTurn(8);
+    expect(await turnCount()).toBe(9);
+    expect(await closeIdle()).toBe(0);
     slack.users.delete("UOTHERBOT");
   });
 
@@ -9249,6 +9266,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
       bindings: createPostgresSurfaceBindingStore(db),
       sourceMarks: schema.createPostgresSlackSourceMarkStore(db),
       mirrorEchoes: createPostgresSlackOutboxStore(db),
+      people: schema.createPostgresSlackPeopleKindStore(db),
     });
     const rawBody = new TextEncoder().encode(
       JSON.stringify(

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { createLogger } from "@werft-ai/observability";
 import type { UpgradeImage, UpgradeSession } from "@werft-ai/platform";
 import {
+  gatewayAddress,
   runUpgradeCheck,
   type UpgradeCheckEnvironment,
 } from "./upgrade-check.ts";
@@ -58,6 +60,10 @@ async function run(
   },
   listWriters: () => Promise<readonly UpgradeImage[]> = async () => [],
   listWorkers: () => Promise<readonly string[]> = async () => [],
+  countUserVariables: () => Promise<{
+    registered: number;
+    openSessionsWithValues: number;
+  }> = async () => ({ registered: 0, openSessionsWithValues: 0 }),
 ) {
   const lines: string[] = [];
   const code = await runUpgradeCheck({
@@ -66,6 +72,7 @@ async function run(
     listSessions,
     listWriters,
     listWorkers,
+    countUserVariables,
     databaseUnused,
     write: (line) => lines.push(line),
   });
@@ -84,6 +91,84 @@ describe("runUpgradeCheck", () => {
       targetPreviousWorker: "worker@sha256:n",
       affected: [],
       approved: [],
+    });
+  });
+
+  describe("user variables the release stops using", () => {
+    const counted =
+      (registered: number, openSessionsWithValues: number) => async () => ({
+        registered,
+        openSessionsWithValues,
+      });
+    const check = (
+      count: ReturnType<typeof counted> | (() => Promise<never>),
+      listSessions?: () => Promise<readonly UpgradeSession[]>,
+    ) => run({}, listSessions, undefined, undefined, undefined, count);
+
+    test("are counted beside the verdict, which they do not change", async () => {
+      const quiet = await check(counted(0, 0));
+      const { code, output } = await check(counted(3, 2));
+      expect(code).toBe(0);
+      const { userVariables, ...verdict } = output;
+      expect(verdict).toEqual(quiet.output);
+      expect(userVariables).toEqual({
+        registered: 3,
+        openSessionsWithValues: 2,
+        notice:
+          "User variables are retired: every session starts without them, so the 3 registered variable(s) are no longer used. The 2 session(s) not closed that hold a copied value start without it too; the copy is cleared when they close. Note down any value still needed before upgrading; a later release deletes them.",
+      });
+    });
+
+    test("are said when only one of the two counts is above none, and left out when both are none", async () => {
+      expect((await check(counted(1, 0))).output.userVariables).toMatchObject({
+        registered: 1,
+        openSessionsWithValues: 0,
+      });
+      expect((await check(counted(0, 4))).output.userVariables).toMatchObject({
+        registered: 0,
+        openSessionsWithValues: 4,
+      });
+      expect("userVariables" in (await check(counted(0, 0))).output).toBe(
+        false,
+      );
+    });
+
+    test("are said beside a refusal too, and the refusal stays", async () => {
+      const { code, output } = await check(counted(3, 2), async () => [
+        unrecorded,
+      ]);
+      expect(code).toBe(2);
+      expect(output.verdict).toBe("refused");
+      expect(output.userVariables).toMatchObject({
+        registered: 3,
+        openSessionsWithValues: 2,
+      });
+    });
+
+    test("that cannot be counted stop the upgrade with exit 1", async () => {
+      const { code, output } = await check(async () => {
+        throw new Error("connection refused");
+      });
+      expect(code).toBe(1);
+      expect(output).toMatchObject({
+        verdict: "check_failed",
+        reason: "could not count user variables: connection refused",
+      });
+    });
+
+    test("are not read when nothing was deployed on the database", async () => {
+      const { code, output } = await run(
+        nothingDeployed,
+        undefined,
+        async () => true,
+        undefined,
+        undefined,
+        async () => {
+          throw new Error("the variables were counted");
+        },
+      );
+      expect(code).toBe(0);
+      expect("userVariables" in output).toBe(false);
     });
   });
 
@@ -230,6 +315,49 @@ describe("runUpgradeCheck", () => {
         expect(output.reason).toStartWith(reason);
       }
     });
+
+    test.each([
+      "UPGRADE_DEPLOYED_WORKER_GATEWAY_URL",
+      "WORKER_GATEWAY_URL",
+    ] as const)(
+      "a %s that is not a URL is not quoted in what the check writes",
+      async (name) => {
+        const secret = `FAKE_SECRET_${randomBytes(8).toString("hex")}`;
+        const { code, output } = await check({
+          ...gatewayMoves,
+          [name]: `http://operator:${secret}@gateway:99999999`,
+        });
+        expect(code).toBe(1);
+        expect(output.verdict).toBe("check_failed");
+        expect(output.reason).toBe(`${name} is not a URL`);
+        expect(JSON.stringify(output)).not.toContain(secret);
+      },
+    );
+
+    // The check writes only the message, so the error object is read here: a
+    // cause would carry the quoted value to whoever logs the error.
+    test.each([
+      "UPGRADE_DEPLOYED_WORKER_GATEWAY_URL",
+      "WORKER_GATEWAY_URL",
+    ] as const)(
+      "the error raised for a %s that is not a URL has no cause and none of the value",
+      (name) => {
+        const secret = randomBytes(16).toString("hex");
+        let error: unknown;
+        try {
+          gatewayAddress(name, `http://operator:${secret}@gateway:99999999`);
+        } catch (caught) {
+          error = caught;
+        }
+        expect(error).toBeInstanceOf(Error);
+        const raised = error as Error;
+        expect(raised.message).toBe(`${name} is not a URL`);
+        expect("cause" in raised).toBe(false);
+        expect(raised.cause).toBeUndefined();
+        expect(String(raised)).not.toContain(secret);
+        expect(Bun.inspect(raised)).not.toContain(secret);
+      },
+    );
 
     test("a worker list that cannot be read stops the upgrade with exit 1", async () => {
       const { code, output } = await run(

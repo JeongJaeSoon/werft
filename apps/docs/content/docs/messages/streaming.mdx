@@ -1,13 +1,13 @@
 ---
-title: "스트리밍 받기"
-description: SSE로 세션 이벤트를 받고, 끊기면 Last-Event-ID로 이어 받는다
+title: "이벤트 스트리밍 받기"
+description: SSE로 세션 이벤트를 구독하고 텍스트·도구 결과를 추출하며, 끊김 시 Last-Event-ID로 이어 받습니다.
 ---
 
-`sessions.events.stream`(`GET /v1/sessions/{id}/events`)은 세션의 이벤트를 Server-Sent Events로 받는다. 이미 저장된 이벤트를 처음부터 다시 보내고, 그 뒤로 새 이벤트가 생기는 대로 이어 보낸다. scope는 `sessions:read`다. [보내기](/messages/send)의 세션(SDK는 `sessionId`, HTTP API는 `SID`)을 쓴다.
+이 문서에서는 SDK·HTTP API 개발자가 SSE(`GET /v1/sessions/{id}/events`, scope `sessions:read`)로 세션 이벤트를 실시간 구독하고, 연결이 끊겼을 때 `Last-Event-ID`로 이어 받는 방법을 설명한다.
 
-## 받기
+스트림은 저장된 이벤트를 처음부터 재생한 뒤 새 이벤트를 이어 보내며, 15초마다 keepalive를 보내므로 정상 상태에서는 닫히지 않는다. 아래 예제는 [메시지 보내기](/messages/send)의 세션(`sessionId`·`SID`)에 5초 동안 연결한다(SDK는 `signal`·`stream.close()`, curl은 `--max-time`으로 종료).
 
-스트림은 15초마다 keepalive를 보내므로 정상일 때도 닫히지 않는다. 아래 예제는 5초 뒤 끊는다. SDK는 `signal`이나 `stream.close()`로, curl은 `--max-time`으로 끊는다.
+## 1. 이벤트 스트림 구독하기
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -29,18 +29,7 @@ for (const event of seen) counts.set(event.kind, (counts.get(event.kind) ?? 0) +
 console.log(counts);
 ```
 
-```text
-Map(6) {
-  'status' => 5,
-  'system' => 8,
-  'assistant' => 2,
-  'result' => 2,
-  'tool_use' => 1,
-  'tool_result' => 1
-}
-```
-
-SDK의 이벤트는 `id`, `turn_id`, `attempt_id`, `occurred_at`, `kind`(아래 표의 event), `payload`(안쪽 `data`)를 가진다.
+SDK 이벤트 객체는 `id`·`turn_id`·`attempt_id`·`occurred_at`·`kind`(SSE `event`)·`payload`(안쪽 `data`)를 갖는다.
 
 </Tab>
 <Tab>
@@ -51,45 +40,27 @@ curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" -H "Authorization: Bearer 
 grep '^event:' events.txt | sort | uniq -c
 ```
 
-```text
-curl: (28) Operation timed out after 5001 milliseconds with 9315 bytes received
-   2 event: assistant
-   2 event: result
-   5 event: status
-   8 event: system
-   1 event: tool_result
-   1 event: tool_use
-```
-
 레퍼런스: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)
 
 </Tab>
 </Tabs>
 
-이 세션의 turn 두 개(준비 메시지와 `ls`)의 이벤트가 모두 왔다. frame 하나는 `event:`, `data:`, `id:` 세 줄과 빈 줄이다.
+각 프레임은 `event:`, `data:`(JSON: `schema_version`·`session_id`·`turn_id`·`attempt_id`·`occurred_at`·안쪽 `data`), `id:` 세 줄로 구성된다.
 
-```text
-event: tool_use
-data: {"schema_version":1,"session_id":"…","turn_id":"2","attempt_id":"att_…","occurred_at":"…","data":{…}}
-id: ev_3m
-```
-
-`data`는 JSON이다. 어느 세션·turn·attempt의 이벤트인지와 시각이 있고, 내용은 안쪽 `data`에 있다.
-
-| event | 안쪽 `data` |
+| `event` | 안쪽 `data` 내용 |
 | --- | --- |
-| `system` | 엔진이 알리는 시작·설정 정보 |
-| `assistant` | 모델의 메시지. 텍스트는 `text`, 생각은 `thinking` |
-| `tool_use` | 모델이 부른 도구와 입력(`tool_call`의 `id`·`name`·`input`) |
-| `tool_result` | 도구의 결과(`tool_result`의 `tool_call_id`·`text`). 실패면 `is_error: true` |
-| `question` | 권한 요청이나 질문이 생겼다. 답하는 법은 [승인 대기와 재개](/sessions/waiting-and-resume) |
-| `result` | 엔진이 turn을 마쳤다. 완료 판정이 아니다 |
-| `status` | 세션 상태가 바뀌었다(`phase`: `running`, `idle` 등) |
+| `system` | 엔진 시작·설정 알림 |
+| `assistant` | 모델 응답(`text`)과 생각(`thinking`) |
+| `tool_use` | 호출한 도구와 입력(`tool_call.id`·`name`·`input`) |
+| `tool_result` | 도구 결과(`tool_result.tool_call_id`·`text`, 실패 시 `is_error: true`) |
+| `question` | 권한 요청·질문 발생([승인 대기와 재개](/sessions/waiting-and-resume)) |
+| `result` | 엔진의 턴 종료 신호(완료 판정 아님) |
+| `status` | 세션 상태 변경(`phase`: `running`, `idle` 등) |
 | `error` | 실행 오류 |
 
-이 표에 없는 안쪽 필드(`message`, `session_id` 등)는 엔진마다 다르다. 엔진이 바뀌면 사라지거나 모양이 바뀔 수 있으니 읽지 않는다.
+표에 없는 안쪽 필드(`message`, `session_id` 등)는 엔진에 따라 달라지므로 읽지 않는다.
 
-## 텍스트와 도구 결과 뽑기
+## 2. 텍스트와 도구 결과 추출하기
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -106,12 +77,6 @@ for (const event of seen) {
 }
 ```
 
-```text
-ready
-{ is_error: false }
-listed
-```
-
 </Tab>
 <Tab>
 
@@ -122,22 +87,14 @@ awk '/^event: tool_result/ { getline; sub(/^data: /, ""); print }' events.txt \
   | jq -c '.data.tool_result | {is_error}'
 ```
 
-```text
-ready
-listed
-{"is_error":false}
-```
-
-레퍼런스: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)
-
 </Tab>
 </Tabs>
 
-turn이 끝났는지는 이벤트가 아니라 turn의 `status`로 본다([보내기](/messages/send#결과-읽기)). 일이 됐는지는 `assistant`와 `tool_result`의 내용으로 판단한다.
+턴 종료 여부는 이벤트가 아니라 턴 `status`로 판정하고([메시지 보내기](/messages/send)), 작업 달성 여부는 `assistant`와 `tool_result` 내용으로 확인한다.
 
-## 끊긴 뒤 이어 받기
+## 3. 끊긴 뒤 `Last-Event-ID`로 이어 받기
 
-마지막으로 받은 `id`를 넘기면 그다음 이벤트부터 받는다. SDK는 `stream.lastEventId`를 `lastEventId` 옵션으로, HTTP API는 `Last-Event-ID` 헤더로 넘긴다. SDK는 연결이 끊기면 스스로 이 값으로 다시 붙는다. 받은 이벤트는 다시 오지 않는다.
+마지막으로 받은 이벤트 `id`를 넘기면 그다음 이벤트부터 중복 없이 이어 받는다. SDK는 연결이 끊기면 `stream.lastEventId`로 자동 재연결한다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -156,10 +113,6 @@ try {
 console.log(count);
 ```
 
-```text
-0
-```
-
 </Tab>
 <Tab>
 
@@ -170,24 +123,15 @@ curl -sSN --max-time 3 "$API/v1/sessions/$SID/events" \
 grep -c '^event:' more.txt || true
 ```
 
-```text
-curl: (28) Operation timed out after 3005 milliseconds with 0 bytes received
-0
-```
-
-레퍼런스: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)의 `Last-Event-ID` 헤더
-
 </Tab>
 </Tabs>
 
-그 뒤로 새 이벤트가 없어서 아무것도 오지 않았다. 그사이 다음 메시지를 보냈다면 그 turn의 이벤트가 온다.
-
-| 응답 | 뜻 |
+| 응답 | 원인 및 조치 |
 | --- | --- |
-| 410 `CURSOR_EXPIRED` | 그 `id`가 보존 범위 밖이다. 세션과 turn을 HTTP로 다시 읽고 새로 연결한다. 지금 서버는 이벤트를 지우지 않아 이 응답을 보내지 않지만, 클라이언트는 처리해 둔다 |
-| 429 | 동시에 연 스트림이 너무 많다 |
+| `410 CURSOR_EXPIRED` | cursor가 보존 범위 밖 — HTTP로 세션·턴을 다시 읽고 새로 연결(현재 미발생이나 대비 필요) |
+| `429` | 동시에 연 스트림이 너무 많음 — 열린 스트림 정리 후 재시도 |
 
 ## 다음 단계
 
-- [첨부](/messages/attachments)
-- [요청](/approvals/request): 세션이 만든 commit을 저장소로 내보내기
+- [첨부 파일과 입력 제약](/messages/send#attachments)
+- [push 요청과 영수증 추적](/approvals/request): 세션 커밋을 저장소로 내보내기

@@ -1,8 +1,4 @@
-import {
-  type ReconcilerEnvironment,
-  type ReconcilerLogger,
-  reconcilerSettings,
-} from "./reconcile.ts";
+import { RECONCILER_BATCH_SIZE, type ReconcilerLogger } from "./reconcile.ts";
 
 export type ProviderExchangesReconciled = {
   settled: number;
@@ -23,17 +19,18 @@ export type ProviderExchangesReconciled = {
  * those long expired are deleted. It changes no cost and no limit.
  */
 export async function runProviderExchangeReconciler(input: {
-  environment?: ReconcilerEnvironment;
+  dryRun: boolean;
   logger: ReconcilerLogger;
   reconcile(options: {
     dryRun: boolean;
     limit: number;
   }): Promise<ProviderExchangesReconciled>;
 }): Promise<ProviderExchangesReconciled> {
-  const { limit, dryRun } = reconcilerSettings(
-    input.environment ?? process.env,
-  );
-  const result = await input.reconcile({ dryRun, limit });
+  const { dryRun } = input;
+  const result = await input.reconcile({
+    dryRun,
+    limit: RECONCILER_BATCH_SIZE,
+  });
   // Not a lost cost by itself: the call may have failed before upstream
   // billed it, or may still be streaming with its renewals failing.
   for (const row of result.noticed) {

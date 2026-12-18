@@ -9,6 +9,7 @@
  *   bun run scripts/lib/test-ops.ts upgrade-impact <verify-exit> <verify-output> <uncollected>
  *   bun run scripts/lib/test-ops.ts upgrade-previous <uncollected> <target-exit> <target-output> <previous-exit> <previous-output>
  *   bun run scripts/lib/test-ops.ts upgrade-gate <from-worker> <to-worker> <affected> [<approved>]
+ *   bun run scripts/lib/test-ops.ts release-runtime <image-runtime-file> <worker-image> <source-commit> --file <release-manifest> | --tag <tag>
  *
  * rendered.json is `docker compose config --format json` of the test-ops
  * installation: what its containers get, read from the env file by compose
@@ -24,8 +25,11 @@ import {
   type CheckpointObjectCollector,
   parseSettingsDocument,
 } from "@werft-ai/platform";
-import type { CheckpointObjectStore } from "@werft-ai/runtime-core";
-import { messageOf } from "@werft-ai/runtime-core";
+import type {
+  CheckpointObjectStore,
+  RestorableRuntime,
+} from "@werft-ai/runtime-core";
+import { messageOf, parseImageRuntime } from "@werft-ai/runtime-core";
 import {
   createCheckpointObjectCollector,
   createCheckpointObjectStore,
@@ -331,13 +335,7 @@ export async function checkRender(
     );
 
   const bucket = env("api", "S3_BUCKET") ?? "";
-  const region = env("api", "AWS_REGION") ?? "";
   const endpoint = env("api", "AWS_ENDPOINT_URL");
-  const list = (name: string) =>
-    (env("egress-proxy", name) ?? "")
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter(Boolean);
   if (options.store === "localstack") {
     if (!("localstack" in services))
       problems.push("service localstack is missing (store localstack)");
@@ -347,30 +345,9 @@ export async function checkRender(
       problems.push(
         `S3_BUCKET must be ${LOCALSTACK_BUCKET}, the bucket LocalStack creates`,
       );
-    if (
-      !list("EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST").includes("localstack:4566")
-    )
-      problems.push(
-        "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST must name localstack:4566, or workers cannot write checkpoints",
-      );
-  } else {
-    if (endpoint !== undefined)
-      problems.push("api AWS_ENDPOINT_URL must be unset: the store is AWS S3");
-    // The object store route calls the virtual-hosted name, or the regional
-    // one for a bucket name with a dot (the execution page of the operations docs).
-    const s3Host = bucket.includes(".")
-      ? `s3.${region}.amazonaws.com:443`
-      : `${bucket}.s3.${region}.amazonaws.com:443`;
-    if (!list("EGRESS_CREDENTIAL_ALLOWLIST").includes(s3Host))
-      problems.push(
-        `EGRESS_CREDENTIAL_ALLOWLIST must name ${s3Host}, or workers cannot write checkpoints`,
-      );
+  } else if (endpoint !== undefined) {
+    problems.push("api AWS_ENDPOINT_URL must be unset: the store is AWS S3");
   }
-  for (const entry of list("EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST"))
-    if (localOnly.includes(entry.split(":")[0] ?? ""))
-      problems.push(
-        `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST names ${entry}, a local-only service`,
-      );
 
   if (!env("api", "PLATFORM_SECRET_KEY"))
     problems.push("api has no PLATFORM_SECRET_KEY");
@@ -509,6 +486,8 @@ export type UpgradeImpact = {
   readonly affected: readonly string[];
   readonly failClosed: boolean;
   readonly reason?: string;
+  /** Of `affected`, those whose only mismatch is the profile digest. */
+  readonly digestMismatched?: readonly string[];
 };
 
 /**
@@ -547,9 +526,10 @@ export function upgradeImpact(input: {
     );
 
   const incompatible: string[] = [];
+  const digestMismatched: string[] = [];
   for (const failure of failures) {
     const match =
-      /^FAIL (.+)@[0-9]+ plan: incompatible with the target image \(checkpoint → image\): /.exec(
+      /^FAIL (.+)@[0-9]+ plan: incompatible with the target image \(checkpoint → image\): (.*)$/.exec(
         failure,
       );
     if (match === null)
@@ -557,6 +537,12 @@ export function upgradeImpact(input: {
         "verify-restore found a failure other than incompatibility",
       );
     incompatible.push(match[1] as string);
+    if (
+      (match[2] as string)
+        .split(", ")
+        .every((mismatch) => mismatch.startsWith("profileSha256 "))
+    )
+      digestMismatched.push(match[1] as string);
   }
   const affected = sorted(incompatible);
   const uncollected = new Set(fallback);
@@ -564,7 +550,13 @@ export function upgradeImpact(input: {
     return failClosed(
       "verify-restore named an incompatible session outside the uncollected set",
     );
-  return { affected, failClosed: false };
+  return digestMismatched.length === 0
+    ? { affected, failClosed: false }
+    : {
+        affected,
+        failClosed: false,
+        digestMismatched: sorted(digestMismatched),
+      };
 }
 
 /**
@@ -573,6 +565,11 @@ export function upgradeImpact(input: {
  * a session neither image can restore is affected. When either check failed
  * closed the target's list stays whole: a session the target cannot be shown
  * to restore may still launch on it when both images share a combination.
+ * So does a session whose only mismatch with the target is the profile
+ * digest: its build fields match, the scheduler picks an image by its
+ * combination alone, so it launches on the target and fails its restore. A
+ * session that also differs in a build field has another combination and
+ * resumes on the previous image when that restores it.
  */
 export function notResumableOnPrevious(input: {
   readonly target: UpgradeImpact;
@@ -581,7 +578,8 @@ export function notResumableOnPrevious(input: {
   const target = [...new Set(input.target.affected)].sort();
   if (input.target.failClosed || input.previous.failClosed) return target;
   const previous = new Set(input.previous.affected);
-  return target.filter((id) => previous.has(id));
+  const digest = new Set(input.target.digestMismatched ?? []);
+  return target.filter((id) => previous.has(id) || digest.has(id));
 }
 
 /**
@@ -616,6 +614,119 @@ export function decideUpgrade(input: {
     };
   }
   return { approved: affected, proceed: true };
+}
+
+/**
+ * The worker image's runtime with the earlier builds its release names
+ * (`restorableRuntimes` of the release manifest's `workerRuntime`), and one
+ * line saying what was added. A manifest that cannot be read, is not one,
+ * or is of another commit, worker image or build adds nothing: the image
+ * resumes only checkpoints of its own build, as before.
+ */
+export async function releaseRuntime(input: {
+  readonly imageRuntime: string;
+  readonly workerImage: string;
+  readonly sourceCommit: string;
+  readonly manifest: () => Promise<string>;
+}): Promise<{ readonly runtime: string; readonly note: string }> {
+  const { restorableRuntimes: _cached, ...own } = JSON.parse(
+    input.imageRuntime,
+  ) as Record<string, unknown>;
+  const ownOnly = (why: string) => ({
+    runtime: JSON.stringify(own),
+    note: `${why}; the worker image resumes only checkpoints of its own build`,
+  });
+  let text: string;
+  try {
+    text = await input.manifest();
+  } catch (error) {
+    return ownOnly(`could not read the release manifest: ${messageOf(error)}`);
+  }
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    return ownOnly("the release manifest is not JSON");
+  }
+  const top = (manifest ?? {}) as {
+    commit?: unknown;
+    images?: { worker?: { image?: unknown; digest?: unknown } };
+    workerRuntime?: Record<string, unknown>;
+  };
+  const worker = top.images?.worker;
+  const runtime = top.workerRuntime;
+  if (
+    typeof top.commit !== "string" ||
+    typeof worker?.image !== "string" ||
+    typeof worker.digest !== "string" ||
+    typeof runtime !== "object" ||
+    runtime === null
+  ) {
+    return ownOnly(
+      "the release manifest has no commit, worker image or workerRuntime",
+    );
+  }
+  if (top.commit !== input.sourceCommit) {
+    return ownOnly(
+      `the release manifest is of commit ${top.commit}, not ${input.sourceCommit}`,
+    );
+  }
+  if (`${worker.image}@${worker.digest}` !== input.workerImage) {
+    return ownOnly(
+      `the release manifest's worker is ${worker.image}@${worker.digest}, not ${input.workerImage}`,
+    );
+  }
+  const build = (["engine", "sdkVersion", "cliVersion"] as const).filter(
+    (field) => runtime[field] !== own[field],
+  );
+  if (build.length > 0) {
+    return ownOnly(
+      `the release manifest's workerRuntime differs from what the worker image prints (${build.join(", ")})`,
+    );
+  }
+  let builds: readonly RestorableRuntime[];
+  try {
+    builds =
+      parseImageRuntime(
+        JSON.stringify({
+          ...own,
+          restorableRuntimes: runtime.restorableRuntimes ?? [],
+        }),
+      ).restorableRuntimes ?? [];
+  } catch (error) {
+    return ownOnly(`the release manifest's ${messageOf(error)}`);
+  }
+  if (builds.length === 0) {
+    return ownOnly("the release names no earlier build");
+  }
+  return {
+    runtime: JSON.stringify({ ...own, restorableRuntimes: builds }),
+    note: `the worker image also resumes checkpoints of ${builds
+      .map(
+        ({ sdkVersion, cliVersion }) => `SDK ${sdkVersion} CLI ${cliVersion}`,
+      )
+      .join(", ")}, as its release names`,
+  };
+}
+
+const RELEASE_DOWNLOAD =
+  "https://github.com/JeongJaeSoon/werft/releases/download";
+const RELEASE_FETCH_TIMEOUT_MS = 30_000;
+
+/** The release-manifest.json of a GitHub Release, by tag. */
+export async function fetchReleaseManifest(
+  tag: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<string> {
+  if (tag === "") {
+    throw new Error("no v* release tag points at the source commit");
+  }
+  const url = `${RELEASE_DOWNLOAD}/${encodeURIComponent(tag)}/release-manifest.json`;
+  const response = await fetchFn(url, {
+    signal: AbortSignal.timeout(RELEASE_FETCH_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+  return response.text();
 }
 
 const lines = async (path: string) =>
@@ -749,6 +860,29 @@ async function main(argv: readonly string[]): Promise<number> {
       console.log(notResumableOnPrevious({ target, previous }).join("\n"));
       return 0;
     }
+    case "release-runtime": {
+      const [runtimeFile, workerImage, sourceCommit, from, source] = args;
+      if (
+        !runtimeFile ||
+        !workerImage ||
+        !sourceCommit ||
+        (from !== "--file" && from !== "--tag") ||
+        source === undefined ||
+        args.length !== 5
+      )
+        return usage();
+      const merged = await releaseRuntime({
+        imageRuntime: await readFile(runtimeFile, "utf8"),
+        workerImage,
+        sourceCommit,
+        manifest: () =>
+          from === "--file"
+            ? readFile(source, "utf8")
+            : fetchReleaseManifest(source),
+      });
+      console.log(`${merged.runtime}\n${merged.note}`);
+      return 0;
+    }
     case "upgrade-gate": {
       const [fromWorker, toWorker, affected, approved] = args;
       if (!fromWorker || !toWorker || !affected || args.length > 4)
@@ -773,7 +907,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
 function usage(): number {
   console.error(
-    "usage: test-ops.ts manifest <file> | settings-digest <file> | render-refusal <stderr-file> | check-render --store <localstack|s3> [--settings-digest <digest> [--localstack-port <running>]] | probe-store | upgrade-impact <verify-exit> <verify-output> <uncollected> | upgrade-previous <uncollected> <target-exit> <target-output> <previous-exit> <previous-output> | upgrade-gate <from-worker> <to-worker> <affected> [<approved>]",
+    "usage: test-ops.ts manifest <file> | settings-digest <file> | render-refusal <stderr-file> | check-render --store <localstack|s3> [--settings-digest <digest> [--localstack-port <running>]] | probe-store | upgrade-impact <verify-exit> <verify-output> <uncollected> | upgrade-previous <uncollected> <target-exit> <target-output> <previous-exit> <previous-output> | upgrade-gate <from-worker> <to-worker> <affected> [<approved>] | release-runtime <image-runtime-file> <worker-image> <source-commit> --file <release-manifest> | --tag <tag>",
   );
   return 2;
 }

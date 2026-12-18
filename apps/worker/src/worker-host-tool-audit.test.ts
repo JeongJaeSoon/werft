@@ -106,7 +106,7 @@ describe("tool decisions through the worker host", () => {
       (batch) => batch.tool_decisions ?? [],
     );
     const scrubbed = canonicalJson({
-      command: "echo <redacted>",
+      command: "echo [REDACTED]",
       cwd: "/work",
     });
     expect(decisions).toEqual([

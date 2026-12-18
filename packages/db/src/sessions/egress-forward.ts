@@ -2,23 +2,46 @@ import { randomUUID } from "node:crypto";
 import type {
   ClaimInput,
   EgressForwardBinding,
+  EgressForwardFinding,
   EgressForwardRead,
   EgressForwardRevocation,
 } from "@werft-ai/platform";
 import { egressClientAddressOf } from "@werft-ai/platform";
-import { and, count, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  isNotNull,
+  isNull,
+  notExists,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import {
+  recordEgressStopRefusal,
+  workspaceStoppedOf,
+} from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW, type fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
+  egressBundleEntries,
+  egressBundlePlaces,
   egressDenials,
   sessions,
   turns,
   workerCredentials,
-  workspaceEgressDestinations,
 } from "../schema.ts";
-import { EGRESS_DENIALS_PER_ATTEMPT } from "./egress-denials.ts";
+import { placedFor, plainAllow } from "./egress-bundle-match.ts";
+import {
+  EGRESS_DENIALS_PER_ATTEMPT,
+  storedEgressHost,
+} from "./egress-denials.ts";
 import { attemptHoldsConditions } from "./fence.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 
@@ -58,23 +81,99 @@ export function egressReportCredentials(
   ];
 }
 
+const narrowed = (entry: {
+  methods: unknown[] | null;
+  pathPatterns: unknown[];
+}): boolean => entry.methods !== null || entry.pathPatterns.length > 0;
+
+/**
+ * The address judged for a proxy that holds an entry's methods and paths:
+ * a block of the whole address shuts it and no allow leaves it unlisted;
+ * otherwise it is listed, and when any entry names methods or paths every
+ * entry for it goes along, for the proxy to judge each request by.
+ */
+async function findForEntryRules(
+  db: Database,
+  where: {
+    workspaceId: string;
+    agentId: string | null;
+    host: string;
+    port: number;
+  },
+): Promise<EgressForwardFinding> {
+  const found = await db
+    .select({
+      id: egressBundleEntries.id,
+      kind: egressBundleEntries.kind,
+      methods: egressBundleEntries.methods,
+      pathPatterns: egressBundleEntries.pathPatterns,
+      network: egressBundleEntries.network,
+    })
+    .from(egressBundleEntries)
+    .innerJoin(
+      egressBundlePlaces,
+      eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+    )
+    .where(
+      and(
+        eq(egressBundleEntries.workspaceId, where.workspaceId),
+        eq(egressBundleEntries.host, where.host),
+        eq(egressBundleEntries.port, where.port),
+        placedFor(where.agentId),
+      ),
+    )
+    // The agent's own first, so its allow's network is the one told.
+    .orderBy(
+      sql`${egressBundlePlaces.agentId} NULLS LAST`,
+      egressBundleEntries.id,
+    );
+  // A bundle placed on the workspace and on the agent names its entry twice.
+  const entries = [
+    ...new Map(found.map((entry) => [entry.id, entry])).values(),
+  ];
+  if (entries.some((entry) => entry.kind === "block" && !narrowed(entry))) {
+    return { outcome: "unlisted" };
+  }
+  const allow = entries.find((entry) => entry.kind === "allow");
+  if (allow?.network == null) return { outcome: "unlisted" };
+  return {
+    outcome: "listed",
+    workspaceId: where.workspaceId,
+    network: allow.network,
+    ...(entries.some(narrowed)
+      ? {
+          rules: entries.map((entry) => ({
+            kind: entry.kind,
+            methods: entry.methods,
+            pathPatterns: entry.pathPatterns,
+          })),
+        }
+      : {}),
+  };
+}
+
 /**
  * The egress proxy's question about one destination, read and never locked:
  * the attempt behind the `egress_report` token must hold its session as an
- * egress refusal's does, and the row is its workspace's, the agent's own
- * first. A row taken away is seen by the next question.
+ * egress refusal's does, and an allow is placed on its workspace or its
+ * agent, the agent's own first, with no block placed there. An entry taken
+ * away is seen by the next question.
  */
 export function createPostgresEgressForwardRead(
   db: Database,
 ): EgressForwardRead {
   return {
-    async find({ tokenHash, host, port }) {
+    async find({ tokenHash, host, port, entryRules }) {
       const [token] = await db
         .select({
           live: sql<boolean>`${isNull(workerCredentials.revokedAt)} AND ${gt(workerCredentials.expiresAt, DB_NOW)}`,
           owns: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))}`,
           workspaceId: sessions.workspaceId,
           agentId: agentIdOfRelease(sessions.agentReleaseId),
+          stopped: workspaceStoppedOf(sql`${sessions.workspaceId}`),
+          ownerId: sessions.ownerId,
+          sessionId: sessions.id,
+          attemptId: attempts.id,
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -88,26 +187,81 @@ export function createPostgresEgressForwardRead(
         .limit(1);
       if (!token?.live) return { outcome: "invalid_token" };
       if (!token.owns) return { outcome: "stale" };
+      // Its workspace is emergency-stopped: nothing opens, a destination on
+      // the proxy's own lists included, as for an attempt fenced out; on
+      // record once per attempt.
+      if (token.stopped) {
+        await recordEgressStopRefusal(db, {
+          ownerId: token.ownerId,
+          sessionId: token.sessionId,
+          attemptId: token.attemptId,
+          purpose: "forward",
+        });
+        return { outcome: "stale" };
+      }
       // A session of no workspace has no allowed addresses.
       if (token.workspaceId === null) return { outcome: "unlisted" };
       const agentId = token.agentId;
+      const workspaceId = token.workspaceId;
+      if (entryRules) {
+        return findForEntryRules(db, { workspaceId, agentId, host, port });
+      }
+      const others = alias(egressBundleEntries, "others");
+      const otherPlaces = alias(egressBundlePlaces, "other_places");
+      // No other entry for the address, placed where this session reads,
+      // that is also `which`.
+      const noneOther = (which: SQL | undefined) =>
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(others)
+            .innerJoin(otherPlaces, eq(otherPlaces.bundleId, others.bundleId))
+            .where(
+              and(
+                eq(others.workspaceId, workspaceId),
+                eq(others.host, host),
+                eq(others.port, port),
+                agentId === null
+                  ? isNull(otherPlaces.agentId)
+                  : or(
+                      isNull(otherPlaces.agentId),
+                      eq(otherPlaces.agentId, agentId),
+                    ),
+                which,
+              ),
+            ),
+        );
       const [row] = await db
-        .select({ network: workspaceEgressDestinations.network })
-        .from(workspaceEgressDestinations)
+        // An allow, which the check gives a network.
+        .select({
+          network: sql<"public" | "private">`${egressBundleEntries.network}`,
+        })
+        .from(egressBundleEntries)
+        .innerJoin(
+          egressBundlePlaces,
+          eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+        )
         .where(
           and(
-            eq(workspaceEgressDestinations.workspaceId, token.workspaceId),
-            eq(workspaceEgressDestinations.host, host),
-            eq(workspaceEgressDestinations.port, port),
-            agentId === null
-              ? isNull(workspaceEgressDestinations.agentId)
-              : or(
-                  isNull(workspaceEgressDestinations.agentId),
-                  eq(workspaceEgressDestinations.agentId, agentId),
-                ),
+            eq(egressBundleEntries.workspaceId, workspaceId),
+            eq(egressBundleEntries.host, host),
+            eq(egressBundleEntries.port, port),
+            plainAllow,
+            placedFor(agentId),
+            // A block wins over every allow; one narrowed to some methods or
+            // paths, which this proxy does not read, blocks the whole address.
+            noneOther(eq(others.kind, "block")),
+            // A proxy that holds no method or path would let an address an
+            // entry narrows through whole.
+            noneOther(
+              or(
+                isNotNull(others.methods),
+                sql`cardinality(${others.pathPatterns}) > 0`,
+              ),
+            ),
           ),
         )
-        .orderBy(sql`${workspaceEgressDestinations.agentId} NULLS LAST`)
+        .orderBy(sql`${egressBundlePlaces.agentId} NULLS LAST`)
         .limit(1);
       return row === undefined
         ? { outcome: "unlisted" }
@@ -116,6 +270,69 @@ export function createPostgresEgressForwardRead(
             workspaceId: token.workspaceId,
             network: row.network,
           };
+    },
+
+    async identity({ tokenHash }) {
+      const [token] = await db
+        .select({
+          workspaceId: sessions.workspaceId,
+          sessionId: attempts.sessionId,
+          attemptId: attempts.id,
+          agentId: agentIdOfRelease(sessions.agentReleaseId),
+          binding: workerCredentials.binding,
+        })
+        .from(workerCredentials)
+        .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
+        .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
+        .where(
+          and(
+            eq(workerCredentials.tokenHash, tokenHash),
+            eq(workerCredentials.purpose, "egress_report"),
+            isNull(workerCredentials.revokedAt),
+            gt(workerCredentials.expiresAt, DB_NOW),
+          ),
+        )
+        .limit(1);
+      if (!token) return null;
+      // The turn a refusal of this attempt would be put on now.
+      const [turn] = await db
+        .select({ sequence: turns.sequence })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.sessionId, token.sessionId),
+            eq(turns.attemptId, token.attemptId),
+            eq(turns.status, "running"),
+          ),
+        )
+        .orderBy(desc(turns.id))
+        .limit(1);
+      return { ...token, turnSequence: turn?.sequence ?? null };
+    },
+
+    async boundAt({ client }) {
+      // The address index holds live rows alone and leaves `expires_at` out,
+      // which every heartbeat moves; expiry is read off the rows it finds.
+      return db
+        .select({
+          sessionId: attempts.sessionId,
+          attemptId: attempts.id,
+          // Not while its workspace is emergency-stopped.
+          holds: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))} AND NOT ${workspaceStoppedOf(sql`${sessions.workspaceId}`)}`,
+        })
+        .from(workerCredentials)
+        .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
+        .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
+        .where(
+          and(
+            eq(workerCredentials.binding, client),
+            eq(workerCredentials.purpose, "egress_report"),
+            isNull(workerCredentials.revokedAt),
+            gt(workerCredentials.expiresAt, DB_NOW),
+          ),
+        )
+        .orderBy(attempts.id)
+        .limit(2);
     },
   };
 }
@@ -189,7 +406,7 @@ export function createPostgresEgressForwardBinding(
       );
       const bound = await db
         .update(workerCredentials)
-        .set({ binding: client })
+        .set({ binding: client, startBoundAt: DB_NOW })
         .where(
           and(
             token,
@@ -281,6 +498,7 @@ export function createPostgresEgressForwardBinding(
             .from(egressDenials)
             .where(eq(egressDenials.attemptId, revoked.attemptId));
           if ((held?.n ?? 0) < EGRESS_DENIALS_PER_ATTEMPT) {
+            const stored = storedEgressHost(entrance.host);
             await tx
               .insert(egressDenials)
               .values({
@@ -288,7 +506,8 @@ export function createPostgresEgressForwardBinding(
                 sessionId: attempt.sessionId,
                 attemptId: revoked.attemptId,
                 turnId: turn?.id ?? null,
-                host: entrance.host,
+                host: stored.host,
+                hostTruncated: stored.truncated,
                 port: entrance.port,
               })
               .onConflictDoNothing();

@@ -75,6 +75,7 @@ import { emitToolDecision } from "./tool-decisions.ts";
 import { TurnAccounting } from "./turn-accounting.ts";
 import { TurnContext } from "./turn-context.ts";
 import { namedInputs, turnEndedOf } from "./turn-ended.ts";
+import { PendingWakeups } from "./wakeups.ts";
 
 const TOOL_CALL_WAIT_MS = 10_000;
 const TOOL_CALLS_REMEMBERED = 1_000;
@@ -279,10 +280,13 @@ export function claudeStartConfig(
     ...(config.egressReportToken === undefined
       ? {}
       : { egressReportToken: config.egressReportToken }),
-    // Same reason: a claim naming other variables must not move the fingerprint.
-    ...(config.userEnvironment === undefined
+    // Same reason: what a run trusts moves at every rotation.
+    ...(config.egressTrust === undefined
       ? {}
-      : { userEnvironment: config.userEnvironment }),
+      : {
+          trustedCaBundle: config.egressTrust.authorities,
+          combinedCaBundle: config.egressTrust.bundle,
+        }),
     ...trustedToolsOf(
       start.bundle.mcpServers,
       start.bundle.localToolServers,
@@ -321,6 +325,9 @@ export function claudeStartConfig(
     resume: config.resume,
     ...(config.localTranscriptResume === true
       ? { localTranscriptResume: true as const }
+      : {}),
+    ...(config.instructionsChanged === true
+      ? { instructionsChanged: true as const }
       : {}),
   };
 }
@@ -373,15 +380,21 @@ export const claudeRuntimeModule: RuntimeModule = {
       }),
   /**
    * A session made for another build is refused, unless that build's tool
-   * catalog is this one's: a release pinned at the version before an SDK
-   * upgrade then still starts. The transcript a checkpoint resumes is only
-   * replayable on the build that wrote it, and the checkpoint's own
-   * fingerprint holds it to that, whatever version the release names.
+   * catalog is this one's (a release pinned at the version before an SDK
+   * upgrade then still starts), or the claim names it as an earlier build
+   * this image resumes, which its release found by resuming one. Which
+   * transcript a checkpoint resumes on which build is the checkpoint's own
+   * fingerprint's to hold, whatever version the release names.
    */
-  assertCompatible(runtime) {
+  assertCompatible(runtime, restorable = []) {
     if (
       runtime.version !== CLAUDE_AGENT_SDK_VERSION &&
       runtime.version !== CLAUDE_CODE_VERSION &&
+      !restorable.some(
+        (build) =>
+          build.sdkVersion === runtime.version ||
+          build.cliVersion === runtime.version,
+      ) &&
       !equivalentToolCatalogVersions(
         CLAUDE_TOOL_CATALOGS,
         runtime.kind,
@@ -454,6 +467,7 @@ class ClaudeContractRun implements AgentRun {
   private readonly answered = new Set<string>();
   /** Notes handed to the engine whose call has not settled yet: tool by call id. */
   private readonly notes = new Map<string, string>();
+  private readonly wakeups = new PendingWakeups();
   private wake: (() => void) | undefined;
   private consumed = false;
   private latestInput: string | undefined;
@@ -479,6 +493,15 @@ class ClaudeContractRun implements AgentRun {
           );
         }
       },
+      wakeupScheduled: (toolUseId, response) => {
+        if (this.wakeups.record(response)) return;
+        this.push({
+          type: "runtime.warning",
+          kind: "wakeup_unreadable",
+          detail: { tool_call_id: toolUseId },
+        });
+      },
+      unpromptedAnswerBegan: () => this.wakeups.answerBegan(Date.now()),
     });
   }
 
@@ -569,6 +592,10 @@ class ClaudeContractRun implements AgentRun {
 
   parkable(): ParkReadiness {
     return this.driver.parkable();
+  }
+
+  pendingWakeups(): readonly number[] {
+    return this.wakeups.times();
   }
 
   prepareCheckpoint(point: CheckpointPoint): Promise<CheckpointPreparation> {
@@ -808,13 +835,14 @@ class ClaudeContractRun implements AgentRun {
       ...unplaced.map(
         (call): RuntimeEvent => ({ type: "tool.called", ...call }),
       ),
-      ...this.outcomeOf(message, compaction),
+      ...this.outcomeOf(message, compaction, frame.unprompted === true),
     ];
   }
 
   private outcomeOf(
     message: NativeSdkMessage,
-    compaction?: TurnCompactionReport | null,
+    compaction: TurnCompactionReport | null | undefined,
+    unprompted: boolean,
   ): RuntimeEvent[] {
     if (message.type === "result") {
       return [
@@ -825,6 +853,7 @@ class ClaudeContractRun implements AgentRun {
             this.accounting,
             this.latestInput,
             this.turnContext.settle(message, compaction),
+            unprompted,
           ),
         },
       ];

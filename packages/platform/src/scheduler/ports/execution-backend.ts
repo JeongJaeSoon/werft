@@ -46,6 +46,13 @@ export type LaunchIntent = {
   image: string;
   resources: ExecutionResources;
   /**
+   * How long the worker waits for input before it ends, as the pass that
+   * builds it read it. Not stored with the launch, so a changed value never
+   * makes a running worker one to replace. Absent, the worker keeps its own
+   * default.
+   */
+  idleTimeoutSeconds?: number;
+  /**
    * `launchSpecFingerprint` of the stored image and resources, for the
    * backend to label the resource with and to hold an existing one against
    * before adopting it. Null for a launch reserved before the spec was
@@ -115,6 +122,20 @@ export type ExecutionObservation = {
    * scheduler replaces it rather than reporting it healthy.
    */
   stale?: boolean;
+  /**
+   * With `stale`: the resource's stamp names this host's contract version,
+   * and only the settings it was built under differ. Absent when the stamp
+   * names an older version or cannot be read, which is how the scheduler
+   * also reads a backend that never says.
+   */
+  settingsOnly?: boolean;
+  /**
+   * With `stale`: the resource's stamp names this host's contract version,
+   * and where it reaches the egress proxy (the proxy's address or the
+   * credential port) differs from today's. It has lost its route, which
+   * `settingsOnly` has not.
+   */
+  networkMoved?: boolean;
   /**
    * The fingerprint the resource was labelled with at creation, for the
    * scheduler to hold against `ActiveExecution.nonceFingerprint`: a running
@@ -250,7 +271,8 @@ export interface ExecutionBackend {
    * Workspaces this backend created and still holds. Optional as a pair: a
    * backend whose workspaces are reclaimed by the platform underneath it
    * leaves both out, and the scheduler then runs no workspace GC at all.
-   * Implementations may drop resources too young to judge.
+   * Implementations leave out what they cannot date; the scheduler judges
+   * the age of the rest.
    */
   listWorkspaces?(): Promise<ManagedWorkspace[]>;
   /**
@@ -324,6 +346,34 @@ export function isolationStampOf(
     .digest("hex")
     .slice(0, 16);
   return `${contract}:${digest}`;
+}
+
+/**
+ * A fingerprint of where a worker reaches its proxy: the proxy URL, the
+ * address behind it when the backend pins one, and the credential port. It
+ * is a hash and nothing else, and the URL's userinfo is dropped before
+ * hashing, so neither a label nor a log line can carry what a proxy URL
+ * carries. Buckets, regions and capacities are not in it: a worker whose
+ * only difference from today's settings is one of those has not lost its
+ * route.
+ */
+export function isolationNetworkOf(
+  config: { egressCredentialPort: number; egressProxyUrl: string },
+  proxyAddress: string | null = null,
+): string {
+  let url = config.egressProxyUrl;
+  try {
+    const parsed = new URL(url);
+    parsed.username = "";
+    parsed.password = "";
+    url = parsed.href;
+  } catch {
+    // Hashed as it is: never shown, so an unparsable one costs nothing.
+  }
+  return createHash("sha256")
+    .update(JSON.stringify([url, proxyAddress, config.egressCredentialPort]))
+    .digest("hex")
+    .slice(0, 16);
 }
 
 /**

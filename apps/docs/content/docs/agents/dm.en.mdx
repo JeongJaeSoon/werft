@@ -1,48 +1,64 @@
 ---
 title: "One-to-one conversations"
-description: Talk with an agent one to one on the Conversations screen of the web console
+description: Chat one-to-one with an agent in the web console, hand off work to task sessions, and mirror with Slack DMs.
 ---
 
-Open **Conversations** under **Work** in the web console's sidebar to see your one-to-one conversations with agents. The screen has three parts: **Agents**, **Topics** and **Messages**. Choose an agent to see your topics with it, and a topic to see its messages.
+This page explains how workspace members start one-to-one conversations with agents in the web console, hand off work to task sessions when needed, and use them alongside Slack DMs.
 
-## Who sees what
+In the web console sidebar, click **All N ›** in the **Agents** heading to open the **Conversations** screen with three panes: **Agents**, **Topics**, and **Messages**. Clicking an agent's name in the sidebar goes straight to your topics with that agent. Selecting an agent lists your topics with it, and selecting a topic displays its messages. To start a new session, use **New conversation** at the top of the sidebar ([Start a session](/sessions/start#start-in-the-web-console)).
 
-- The Agents part lists the agents you can see in the agent list. An agent not taking one-to-one conversations is marked "Not taking one-to-one conversations".
-- Topics and messages show only the signed-in person's own conversations. A workspace admin cannot open another person's conversation either.
-- A person who may not use the agent cannot send it a message.
+## Visibility and access
 
-## Send a message
+- **Agents list**: Shows every agent you can see in the agent list. Agents with one-to-one conversations disabled display "Not taking one-to-one conversations".
+- **Private to you**: Topics and messages are visible only to the signed-in user. Workspace admins cannot open another person's one-to-one conversations.
+- **Sending**: Users who do not have permission to use an agent cannot send it messages.
 
-Choose **New topic** and send the first message to start a topic. Choose an existing topic to write on in it. Enter sends; Shift+Enter starts a new line. A message is 1 to 16,000 characters.
+## Start a conversation and send messages
 
-Werft keeps a copy of a message you send, and it becomes a conversation turn of its topic that waits for the agent's turn. Its cost comes out of the sender's budget. When it waits in line for more than 10 seconds, "Working through earlier requests. It will answer shortly." is shown, and while a turn that ended with no decision is tried again, "Trying again." is shown. With no runner to take the turn, it waits up to 30 minutes. The full rules for waiting and trying again are in [Approvals and answers](/integrations/slack#approvals-and-answers) on the Slack page. Each message shows its state: **Answering**, **Answered**, **Did not answer** (the agent chose not to answer), **Handed to a task**, or **Could not answer** with its reason.
+1. Choose an agent in the **Agents** pane.
+2. Click **New topic** to start a new thread, or select an existing topic to continue.
+3. Write a message (1 to 16,000 characters) and press `Enter` to send (`Shift+Enter` for a new line).
 
-When the agent opens a new task, the topic is marked **Continued in a task session**, and the work goes on in that task session. A one-to-one conversation's turn carries no MCP server and no skill, so for work that needs such tools, write that it should start as a new task ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
+Werft keeps a copy of each sent message and queues it as a conversation turn billed to the sender's budget. If it waits more than 10 seconds, "Working through earlier requests. It will answer shortly." appears; while retrying a turn that ended without a decision, "Trying again." appears. Without an available runner, a turn waits up to 30 minutes. Full queueing and retry rules are in [Approvals and answers](/integrations/slack#approvals-and-answers).
 
-In these cases a message cannot be sent, or is not handled:
+| Message state | Meaning |
+| --- | --- |
+| **Answering** | The agent is generating a reply |
+| **Answered** | The agent finished replying |
+| **Did not answer** | The agent decided not to reply |
+| **Handed to a task** | The agent opened a task session to continue the work |
+| **Could not answer** | Failed due to an error or constraint (shown with reason) |
 
-- While the agent's **One-to-one conversations** are off, "This agent is not taking one-to-one conversations right now. You can still read past conversations." is shown where the message field would be, and a message is refused. Workspace admins and the agent's admins turn one-to-one conversations on and off at the top of the agent's Conversations tab ([Status and lifecycle](/sessions/lifecycle)).
-- While the agent's conversation switch is not **Answer when called**, "This agent is not taking conversations yet. Messages sent here are not handled." is shown. A message sent stays, and shows "Not handled: the agent is not taking conversations yet."
+### Handing off to a task session
 
-## Use it with Slack
+Short one-to-one conversation turns carry no MCP servers and no skills. When a task needs those tools, ask the agent to open a task session (for example, "Start this as a new task") ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)). Once opened, the topic is marked **Continued in a task session** and work continues there.
 
-A message sent from the web by a person who linked a Slack account is mirrored in the Slack DM between that person and the agent's app as `name (Web console)`, and the agent's answer goes to that thread too. Without a linked Slack account, the message field shows "No Slack account is linked, so this conversation is not kept in Slack." and **Link a Slack account**. The other cases that are not mirrored in Slack are in [Approvals and answers](/integrations/slack#approvals-and-answers) on the Slack page.
+### When messages are refused or unhandled
 
-A message whose mirror could not be confirmed shows "Could not confirm it reached Slack" and **Send to Slack again**. It is not sent again on its own.
+- **One-to-one conversations off**: The composer is replaced with "This agent is not taking one-to-one conversations right now. You can still read past conversations." and new messages are refused. Workspace admins and the agent's admins toggle this at the top of the agent's **Conversations** tab ([Status and lifecycle](/sessions/lifecycle)).
+- **Conversation switch not ready**: If the agent's conversation switch is not **Answer when called**, a warning appears; sent messages stay visible with "Not handled: the agent is not taking conversations yet."
 
-A conversation started in a Slack DM shows on this screen as a topic too. In the topic list, such a topic shows as **Topic started in Slack** instead of its first message. The text of a message written in Slack is not stored in Werft; it is read from the Slack thread when you open the topic. When it cannot be read, the reason and a **View in Slack** link are shown.
+## Use alongside Slack DMs
+
+When you have linked a Slack account, messages sent from the web are mirrored into your Slack DM with the agent app as `name (Web console)`, and the agent's replies post to that thread too. Without a linked account, the composer shows **Link a Slack account**. Other cases where mirroring does not occur are listed in [Approvals and answers](/integrations/slack#approvals-and-answers).
+
+If Slack delivery cannot be confirmed, the message shows "Could not confirm it reached Slack" with a **Send to Slack again** button (it is never retried automatically).
+
+Conversations started in Slack DMs also appear in the topic list as **Topic started in Slack**. Slack message bodies are not stored in Werft; they are loaded from the Slack thread when you open the topic, with a reason and **View in Slack** link if loading fails.
 
 ## API
 
-The same is done with the signed-in person's session through the APIs below. API keys are refused.
+Use the endpoints below with a signed-in user's web session. API keys are refused.
 
-| Task | API |
+| Action | API |
 | --- | --- |
 | List topics | `GET /v1/agents/{id}/dm/topics` |
-| One topic's messages and turns | `GET /v1/agents/{id}/dm/topics/{topic_id}` |
+| Read a topic's messages and turns | `GET /v1/agents/{id}/dm/topics/{topic_id}` |
 | Send a message | `POST /v1/agents/{id}/dm/messages` |
-| Send to Slack again | `POST /v1/agents/{id}/dm/messages/{message_id}/mirror` |
+| Retry Slack mirror | `POST /v1/agents/{id}/dm/messages/{message_id}/mirror` |
 
 ## Read next
 
-[Data handling and storage](/integrations/slack-data), [Use an agent in Slack](/integrations/slack-use), [Permissions](/agents/permissions).
+- [Slack data handling and storage](/integrations/slack-data): retention and deletion rules for conversation copies
+- [Use an agent in Slack](/integrations/slack-use): mentioning and messaging agents in Slack
+- [Permissions](/agents/permissions): workspace MCP servers and task session loading rules

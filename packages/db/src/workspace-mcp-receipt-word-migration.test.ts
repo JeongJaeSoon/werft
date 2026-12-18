@@ -211,7 +211,7 @@ async function sessionOf(name: Name): Promise<string> {
     repository: "none",
     agentReleaseId: release[name],
     message: "go",
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
   });
   if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
   const id = accepted.response.session_id;
@@ -238,6 +238,11 @@ beforeAll(async () => {
   db = drizzle(client) as unknown as Database;
   before = migrationsThrough(TAG, { exclusive: true });
   await migrate(drizzle(client), { migrationsFolder: before });
+  // The fixture inserts a release as today's schema has it, with a column a
+  // later migration adds; that migration adds it only if missing.
+  await client.query(
+    "ALTER TABLE agent_releases ADD COLUMN instructions_length integer",
+  );
   await client.query(
     "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'argon2id$placeholder', 'admin')",
     [admin, `${admin}@example.invalid`],

@@ -18,6 +18,7 @@ import { join } from "node:path";
 import {
   CHECKPOINT_SOURCE_PREFIX,
   MAX_CHECKPOINT_SOURCES,
+  readCheckpointSizeRefusal,
   readGitBundleHeader,
 } from "@werft-ai/runtime-core";
 import { isolatedGit } from "@werft-ai/testkit/git";
@@ -806,6 +807,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toMatchObject({ status: "captured" });
     });
 
+    // Over the limit like a large file, so the thread hears it the same way.
     test("more untracked files than a checkpoint carries", async () => {
       await commitFiles({ "a.txt": "a\n" });
       for (const name of ["x", "y", "z"]) {
@@ -814,6 +816,26 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture({ limits: { maxUntrackedFiles: 2 } })).toEqual({
         status: "refused",
         reason: "3 untracked files, over the 2 a checkpoint carries",
+        overLimit: true,
+      });
+    });
+
+    // Long names stop git's listing before they can be counted.
+    const longUntrackedListing = async () => {
+      await commitFiles({ "a.txt": "a\n" });
+      const dir = join(root, "d".repeat(200));
+      await mkdir(dir);
+      for (let i = 0; i < 40; i += 1) {
+        await writeFile(join(dir, `${"f".repeat(200)}${i}`), "f");
+      }
+      return capture({ limits: { maxUntrackedFiles: 2 } });
+    };
+
+    test("an untracked listing longer than a checkpoint carries", async () => {
+      expect(await longUntrackedListing()).toEqual({
+        status: "refused",
+        reason: "more untracked files than the 2 a checkpoint carries",
+        overLimit: true,
       });
     });
 
@@ -826,6 +848,59 @@ exec "$REAL_GIT" "$@"`);
         overLimit: true,
       });
     });
+
+    // The thread is told what went over by reading these reasons back; one
+    // that no longer reads is told without its numbers.
+    test.each([
+      [
+        "untracked files",
+        async () => {
+          await commitFiles({ "a.txt": "a\n" });
+          for (const name of ["x", "y", "z"]) {
+            await writeFile(join(root, name), name);
+          }
+          return capture({ limits: { maxUntrackedFiles: 2 } });
+        },
+        { kind: "untracked_files", value: 3, allowed: 2 },
+      ],
+      [
+        "an untracked listing",
+        longUntrackedListing,
+        { kind: "untracked_files", allowed: 2 },
+      ],
+      [
+        "a bundle",
+        async () => {
+          await commitFiles({ "a.txt": "a\n" });
+          return capture({ limits: { maxBundleBytes: 10 } });
+        },
+        { kind: "bundle", allowed: 10 },
+      ],
+      [
+        "a tracked file",
+        async () => {
+          await commitFiles({ "a.txt": "a\n", "big.bin": "y".repeat(100) });
+          return capture({ limits: { maxFileBytes: 50 } });
+        },
+        { kind: "file", value: 100, allowed: 50 },
+      ],
+      [
+        "tracked changes",
+        async () => {
+          await commitFiles({ "a.txt": "a\n" });
+          await writeFile(join(root, "a.txt"), "x".repeat(100));
+          return capture({ limits: { maxStagedBytes: 50 } });
+        },
+        { kind: "tracked_changes", allowed: 50 },
+      ],
+    ] as const)(
+      "%s over the limit reads back as what went over",
+      async (_, refuse, read) => {
+        const result = await refuse();
+        if (result.status !== "refused") throw new Error("expected a refusal");
+        expect(readCheckpointSizeRefusal(result.reason)).toEqual(read);
+      },
+    );
 
     // Linux keeps a name's bytes as they are; macOS refuses a name that is
     // not UTF-8 before git ever sees it.
@@ -1151,6 +1226,20 @@ exit 91`);
         reason:
           "the untracked files are over the 8 bytes this checkpoint has left",
         overLimit: true,
+      });
+    });
+
+    // Told to the thread by reading the reason back, like the other refusals.
+    test("untracked bytes over the budget read back as what went over", async () => {
+      await commitFiles({ "a.txt": "a\n" });
+      await writeFile(join(root, "x"), "12345");
+      await writeFile(join(root, "y"), "123456");
+
+      const result = await capture({ limits: { maxUntrackedBytes: 8 } });
+      if (result.status !== "refused") throw new Error("expected a refusal");
+      expect(readCheckpointSizeRefusal(result.reason)).toEqual({
+        kind: "workspace",
+        allowed: 8,
       });
     });
 
@@ -1494,6 +1583,48 @@ describe("runGitBytes", () => {
         restorePath();
       }
     }, 10_000);
+
+    test("names the file size limit as the words the capture once searched for did", () => {
+      const searched = /SIGXFSZ|signal 25\b|file too large/i;
+      for (const detail of [
+        "SIGXFSZ",
+        "error: pack-objects died of signal 25",
+        "fatal: write error: File too large",
+        "SIGKILL",
+        "SIGXCPU",
+        "error: pack-objects died of signal 9",
+        "error: pack-objects died of signal 24",
+        "fatal: Out of memory, malloc failed (tried to allocate 1 bytes)",
+        "error: died of signal 250",
+        "git ran past its 2000ms deadline",
+      ]) {
+        const error = new GitResourceLimitError(detail);
+        expect([detail, error.limit]).toEqual([
+          detail,
+          searched.test(error.message) ? "file_size" : "other",
+        ]);
+      }
+      expect(new GitResourceLimitError("SIGXFSZ").limit).toBe("file_size");
+      expect(new GitResourceLimitError("SIGKILL").limit).toBe("other");
+    });
+
+    test("git's limit errors keep their names, and are outside failures of git", () => {
+      const resource = new GitResourceLimitError("SIGKILL");
+      const output = new GitOutputLimitError(1024);
+      expect([resource.name, resource.source, resource.category]).toEqual([
+        "GitResourceLimitError",
+        "git",
+        "outside",
+      ]);
+      expect([output.name, output.source, output.limit]).toEqual([
+        "GitOutputLimitError",
+        "git",
+        1024,
+      ]);
+      expect(String(resource)).toBe(
+        "GitResourceLimitError: git ran out of its resource limits: SIGKILL",
+      );
+    });
 
     test("an ordinary failure is still an exit code", async () => {
       const restorePath = await fakeGit(

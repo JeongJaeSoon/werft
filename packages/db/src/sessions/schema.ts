@@ -30,7 +30,6 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import type { StoredSourceSet } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -67,6 +66,18 @@ import {
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { attempts } from "./schema-executions.ts";
+import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
+
+/**
+ * As much of a turn's stored source set as the session runtime knows: its
+ * two lists and the overflow mark. The conversations side owns the keys and
+ * reads them with `isStoredSourceSet`.
+ */
+type TurnSourceSet = {
+  direct: unknown[];
+  inherited: unknown[];
+  overflow?: true | undefined;
+};
 
 /**
  * Installation settings an owner keeps in the console, one row per key. A
@@ -169,6 +180,18 @@ export const sessions = pgTable(
     contextResetCheckpointRevision: integer(
       "context_reset_checkpoint_revision",
     ),
+    // A person asked for a new context on a session that takes work (a
+    // restart): the worker bound then is sent away at its next poll for
+    // input, and the next claim retires the turns and the pointer as a
+    // start_fresh does and clears this.
+    contextRestartRequestedAt: timestamp("context_restart_requested_at", {
+      withTimezone: true,
+    }),
+    // The pointer that claim retired: its workspace alone is what a worker
+    // brings back where the volume is gone, at every claim until a checkpoint
+    // of the new context commits. A start_fresh decision and a lost
+    // checkpoint clear it too: neither leaves anything to bring back.
+    workspaceRestoreRevision: integer("workspace_restore_revision"),
     // The worker's last successful transcript mirror write, as it reported
     // it; only ever moves forward.
     lastTranscriptPersistedAt: timestamp("last_transcript_persisted_at", {
@@ -206,6 +229,12 @@ export const sessions = pgTable(
       "checkpoint_collection_settled_at",
       { withTimezone: true },
     ),
+    // The session and the checkpoint revision this session's first checkpoint
+    // was copied from (session_forks); both null on every other session.
+    // Written with the row and never changed. No foreign key: the record
+    // outlives what the source keeps.
+    forkedFromSessionId: uuid("forked_from_session_id"),
+    forkedFromRevision: integer("forked_from_revision"),
     podId: text("pod_id"),
     pinned: boolean().notNull().default(false),
     lastTurnAt: timestamp("last_turn_at", { withTimezone: true }),
@@ -272,24 +301,17 @@ export const sessions = pgTable(
     providerTokens: bigint("provider_tokens", { mode: "number" })
       .notNull()
       .default(0),
+    // provider_tokens when the session was last paused for heavy token use,
+    // written as that pause opens, not when it is lifted: a session that
+    // counts no cost pauses again once it has used that many more since.
+    tokenPauseBase: bigint("token_pause_base", { mode: "number" })
+      .notNull()
+      .default(0),
     // Whether the last status event the stream carries about input said
     // needs_input. A record of what was published, not a state
     // it flips only in the transaction that writes that status event.
     inputAnnounced: boolean("input_announced").notNull().default(false),
-    // An operator revoked this session's execution authority.
-    // Independent of admission_state on purpose: every lifecycle path that
-    // would dispatch again (resume, start_fresh, a claim) refuses while it
-    // is set, and only the operator's restore command clears it.
-    executionRevokedAt: timestamp("execution_revoked_at", {
-      withTimezone: true,
-    }),
-    executionRevokedReason: text("execution_revoked_reason"),
-    // A Slack message among the sources of one of the session's turns was
-    // deleted (stopOnDeletedSource). Like executionRevokedAt it is apart
-    // from admission_state: the session stops, and resume, start_fresh and
-    // every new message refuse while it is set. Nothing clears it; a close
-    // ends the session.
-    sourceDeletedAt: timestamp("source_deleted_at", { withTimezone: true }),
+    ...sessionStopMarkerColumns,
     // Startups that failed before their worker was ready for input: a restore
     // not reported ready, or any claim that never asked for input. The attempt
     // is the one claimed and not yet ready the count is consecutive, cleared by
@@ -306,7 +328,9 @@ export const sessions = pgTable(
     // launch's, so a claim never moves a session to another pool.
     partition: text().notNull().default("default"),
     // Why the session is pausing or paused when the system, not a person,
-    // asked: 'awaiting_input' is a park on unanswered requests. Null for a
+    // asked: 'awaiting_input' is a park on unanswered requests,
+    // 'heavy_token_use' a session that counts no cost using another
+    // UNMETERED_PAUSE_EVERY_TOKENS since token_pause_base. Null for a
     // person's pause. A trigger (migration await_park) clears it whenever
     // admission_state leaves pausing and paused, on every write path.
     pauseReason: text("pause_reason"),
@@ -329,38 +353,47 @@ export const sessions = pgTable(
     usageTeamId: uuid("usage_team_id"),
     requesterKind: text("requester_kind"),
     requesterId: text("requester_id"),
+    // The starter's caller limit and the starts below, taken at the start and
+    // each turn boundary (`sessionStartsNow`); changes between only narrow.
     callerLimit: jsonb("caller_limit").$type<unknown>(),
     callerLimitDigest: text("caller_limit_digest"),
-    // An `agent` session's GitHub settings as they were when it started
-    // (`githubPolicyStartSchema`); later changes can only narrow them for it.
-    // Null on a session without one, which reads the row alone.
+    // An `agent` session's GitHub settings (`githubPolicyStartSchema`). Null
+    // on a session without one, which reads the row alone.
     githubPolicyStart: jsonb("github_policy_start").$type<unknown>(),
     // The agent's MCP settings as they were when the session started
     // (`mcpStartSchema`); later changes can only narrow them for it. Null
     // on a session started without a settings row, which follows its
     // release's card and pins.
     mcpStart: jsonb("mcp_start").$type<unknown>(),
-    // The workspace MCP servers the agent had on when the session started,
-    // with their tools then (`workspaceMcpStartSchema`); later changes can
-    // only narrow them for it. Null on a session started before the column,
-    // which reaches no workspace server.
+    // The workspace MCP servers the agent had on, with their tools then
+    // (`workspaceMcpStartSchema`). Null when it had none, and on a session
+    // that has had no turn boundary since the column, which reaches no
+    // workspace server.
     workspaceMcpStart: jsonb("workspace_mcp_start").$type<unknown>(),
     // The agent's run rules and their revision as a session started while
     // run rules applied. Nothing writes or reads it any more; kept with the
     // rows written then.
     engineSettingsStart: jsonb("engine_settings_start").$type<unknown>(),
-    // The user variables the session took when it was accepted
-    // (`envStartSchema`). A plain entry keeps its value so claims, retries and
-    // restores replay it; a trigger drops the values when the session closes.
-    // Null on a session that declared no variable.
+    // The user variables an older build copied into the session at accept
+    // (`{entries, skipped, captured_at}`). Nothing writes or hands one out any
+    // more; the memory masking reads its plain values, and a trigger at close
+    // and the purge after ENV_START_RETENTION_MS drop them. Null on a session
+    // that took none.
     envStart: jsonb("env_start").$type<unknown>(),
     extensions: jsonb("extensions").$type<unknown>(),
     // The run configs (`RuntimeConfig[]`, newest first, at most
     // MAX_RESTORE_CONFIGS) the session's checkpoints were made under before
-    // its model moved. A claim offers them as restore_runtime_configs, so an
-    // older checkpoint still hashes to a digest a worker can match. Null
-    // while the session ran one config only.
+    // it was pinned to another config (`earlierConfigs`). A claim offers them
+    // as restore_runtime_configs, so an older checkpoint still hashes to a
+    // digest a worker can match. Null while the session ran one config only.
     legacyRuntimeConfigs: jsonb("legacy_runtime_configs").$type<unknown>(),
+    // The agent release a turn boundary last could not pin the session to,
+    // and why (`ReleaseUnappliedReason`): the session's thread is told once
+    // for each such release, and the session keeps running the one it holds.
+    // Both null once it is pinned to a release, and on a session never held
+    // back. No foreign key, as `attempts.agent_release_id`.
+    releaseUnappliedId: text("release_unapplied_id"),
+    releaseUnappliedReason: text("release_unapplied_reason"),
     // The people whose personal memory this session has read. Only its owner
     // may share or hand it over, and what it produces carries them as taint.
     personalSubjects: uuid("personal_subjects")
@@ -409,7 +442,7 @@ export const sessions = pgTable(
     ),
     check(
       "sessions_execution_revoked_check",
-      sql`(${table.executionRevokedAt} IS NULL) = (${table.executionRevokedReason} IS NULL)`,
+      sql`(${table.executionRevokedAt} IS NULL) = (${table.executionRevokedReason} IS NULL) AND (${table.executionRevokedBy} IS NULL OR (${table.executionRevokedAt} IS NOT NULL AND ${table.executionRevokedBy} IN ('operator', 'admin')))`,
     ),
     check(
       "sessions_task_closed_reason_check",
@@ -444,6 +477,18 @@ export const sessions = pgTable(
     index("sessions_owner_in_flight_idx")
       .on(table.ownerId, table.createdAt, table.id)
       .where(sql`${table.status} IN ('running', 'needs_input')`),
+    // A workspace's sessions paused on a person's answer: where the inbox
+    // finds a request held past its expiry, which no longer reads as
+    // unresolved, without reading every request ever asked.
+    index("sessions_owner_awaiting_input_idx")
+      .on(table.ownerId)
+      .where(
+        sql`${table.admissionState} = 'paused' AND ${table.pauseReason} = 'awaiting_input'`,
+      ),
+    // A session detail's forks; almost every session was forked from none.
+    index("sessions_forked_from_idx")
+      .on(table.forkedFromSessionId)
+      .where(sql`${table.forkedFromSessionId} IS NOT NULL`),
     // The reconciler's sweep for waits that ended with no write.
     index("sessions_input_announced_idx")
       .on(table.id)
@@ -521,13 +566,18 @@ export const storageUsage = pgTable(
  * its continuation ([Continue]), whose input it already is; Slack or an admin
  * deleted its message; the web input it came from can no longer be read
  * where it is kept; or an emergency stop of its channel cut it off, so only
- * a person's [Continue] goes on from it.
+ * a person's [Continue] goes on from it. `retry`: the turn is the platform's
+ * own run of the cut-off turn's input again, which it already is.
+ * `left_trace`: the cut-off turn left a trace of having reached outside, so
+ * its input is not run again unasked; only a person's [Continue] goes on.
  */
 export const PREPEND_SKIP_REASONS = [
   "continuation",
   "deleted_source",
   "unreadable_web_input",
   "emergency_stopped",
+  "retry",
+  "left_trace",
 ] as const;
 export type PrependSkipReason = (typeof PREPEND_SKIP_REASONS)[number];
 
@@ -577,7 +627,7 @@ export const turns = pgTable(
     callerLimitDigest: text("caller_limit_digest"),
     // What the turn came from (`StoredSourceSet`): Slack places and input
     // ids, never text. Null for none and before 0324.
-    sources: jsonb().$type<StoredSourceSet>(),
+    sources: jsonb().$type<TurnSourceSet>(),
     // How the agent's memory folder reaches this turn (`MEMORY_ACCESS_VALUES`),
     // judged once when the turn is handed out; harvesting reads this, never
     // the worker's word. Null when nothing judged it.
@@ -613,6 +663,11 @@ export const turns = pgTable(
     // turnPersonFlags (queue-keys.ts); where it waits reads sentByPerson only.
     sentByPerson: boolean("sent_by_person").notNull().default(false),
     fromPersonMessage: boolean("from_person_message").notNull().default(false),
+    // When the egress authorizer first let a call out to an address the
+    // workspace allows while the turn was its attempt's open one, written
+    // before that allow is answered (forward-allowed-turn.ts); written once.
+    // Null when none was let out, and on turns from before the column.
+    forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
   },
   (table) => [
     check(
@@ -1421,6 +1476,11 @@ export const sessionStops = pgTable(
       .notNull()
       .references(() => sessions.id, { onDelete: "cascade" }),
     idempotencyKey: text("idempotency_key").notNull(),
+    // Which request the row replays: a key used for one is a conflict for
+    // the other.
+    kind: text({ enum: ["stop", "restart"] })
+      .notNull()
+      .default("stop"),
     cancelled: integer().notNull(),
     // The turn sequence the stop interrupted; null when none was running.
     runningTurnId: text("running_turn_id"),

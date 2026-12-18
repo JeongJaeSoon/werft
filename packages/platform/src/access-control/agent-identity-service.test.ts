@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceRole } from "@werft-ai/contracts";
-import {
-  agentForSlackEvent,
-  createAgentIdentityService,
-} from "./agent-identity-service.ts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import { createAgentIdentityService } from "./agent-identity-service.ts";
 import {
   type AgentAuthority,
   callerFor,
@@ -14,8 +12,8 @@ import type {
   AgentIdentityStore,
   LinkAgentIdentityResult,
   RevokeAgentIdentityResult,
-  SlackEventAgent,
 } from "./ports/agent-identity-store.ts";
+import { SessionServiceError } from "./service-errors.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const PERSON = "019a0000-0000-7000-8000-0000000000a1";
@@ -254,56 +252,131 @@ describe("listing and revoking", () => {
   });
 });
 
-describe("the agent a Slack event moves", () => {
-  const resolved: SlackEventAgent = {
-    status: "resolved",
-    workspaceId: WORKSPACE,
-    agentId: AGENT,
-    identity: { id: IDENTITY, revision: 1 },
-    installationId: record.installationId,
-    botUserId: "B0BOT",
-    credentialRef: "slack-bot-token",
-    allowedBotUserIds: [],
-    werftBotUserIds: [],
-  };
-  const store = {
-    resolveSlackEvent: async () => resolved,
-  };
-
-  test("is the app's agent, whether or not the event names one", async () => {
-    expect(
-      await agentForSlackEvent(store, { appId: "A0APP", teamId: "T0TEAM" }),
-    ).toEqual(resolved);
-    expect(
-      await agentForSlackEvent(store, {
-        appId: "A0APP",
-        teamId: "T0TEAM",
-        agentId: AGENT.toUpperCase(),
-      }),
-    ).toEqual(resolved);
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const RECEIPT_ID = crypto.randomUUID();
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+  ) => ({ code, message, status, retry: undefined, details });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const INACTIVE = error(
+    "FORBIDDEN",
+    "This principal is no longer a member of the workspace",
+    403,
+  );
+  const OUTRANKED = error(
+    "FORBIDDEN",
+    "The caller no longer holds this right",
+    403,
+    { reason_code: "role" },
+  );
+  const answered = (receipt_id: string | null) => ({
+    agent_identity: IDENTITY,
+    receipt_id,
   });
+  // A kind outside every result type, and names every object inherits.
+  const ODD = ["mystery", "toString", "constructor", "__proto__"];
 
-  test("an event for another agent than the app's is dropped", async () => {
-    expect(
-      await agentForSlackEvent(store, {
-        appId: "A0APP",
-        teamId: "T0TEAM",
-        agentId: OTHER_AGENT,
-      }),
-    ).toEqual({ status: "dropped", reason: "agent_mismatch" });
-  });
-
-  test("a drop from the store passes through", async () => {
-    expect(
-      await agentForSlackEvent(
-        {
-          resolveSlackEvent: async () => ({
-            status: "dropped",
-            reason: "identity_revoked",
-          }),
-        },
-        { appId: "A0APP", teamId: "T0TEAM", agentId: AGENT },
+  const ROWS: ["link" | "revoke", Record<string, unknown>, unknown][] = [
+    [
+      "link",
+      { outcome: "linked", identity: record, receiptId: RECEIPT_ID },
+      answered(RECEIPT_ID),
+    ],
+    ["link", { outcome: "agent_not_found" }, NOT_FOUND],
+    [
+      "link",
+      { outcome: "not_installed" },
+      error(
+        "SLACK_NOT_INSTALLED",
+        "이 Slack 앱은 이 워크스페이스에 설치·확인되지 않았어요. 앱을 설치한 뒤 다시 연결하세요",
+        409,
       ),
-    ).toEqual({ status: "dropped", reason: "identity_revoked" });
-  });
+    ],
+    [
+      "link",
+      { outcome: "taken" },
+      error(
+        "AGENT_IDENTITY_TAKEN",
+        "이 Slack 앱은 다른 에이전트에 연결돼 있어요. 그 연결을 회수한 뒤 다시 연결하세요",
+        409,
+      ),
+    ],
+    [
+      "link",
+      { outcome: "exists", identity: record },
+      error(
+        "ALREADY_EXISTS",
+        "이 에이전트는 이미 이 Slack 앱에 연결돼 있어요",
+        409,
+      ),
+    ],
+    [
+      "link",
+      { outcome: "credential_ref_in_use" },
+      error(
+        "CREDENTIAL_REF_IN_USE",
+        "이 자격 이름은 다른 에이전트나 다른 Slack 앱 연결이 쓰고 있어요. 이 앱의 bot token은 전용 이름으로 등록하세요",
+        409,
+      ),
+    ],
+    ["link", { outcome: "actor_inactive" }, INACTIVE],
+    ["link", { outcome: "outranked" }, OUTRANKED],
+    ...ODD.map((outcome): ["link", Record<string, unknown>, unknown] => [
+      "link",
+      { outcome, identity: record, receiptId: RECEIPT_ID },
+      INACTIVE,
+    ]),
+    [
+      "revoke",
+      { outcome: "revoked", identity: record, receiptId: RECEIPT_ID },
+      answered(RECEIPT_ID),
+    ],
+    [
+      "revoke",
+      { outcome: "already_revoked", identity: record },
+      answered(null),
+    ],
+    ["revoke", { outcome: "not_found" }, NOT_FOUND],
+    ["revoke", { outcome: "actor_inactive" }, INACTIVE],
+    ["revoke", { outcome: "outranked" }, OUTRANKED],
+    ...ODD.map((outcome): ["revoke", Record<string, unknown>, unknown] => [
+      "revoke",
+      { outcome, identity: record, receiptId: RECEIPT_ID },
+      INACTIVE,
+    ]),
+  ];
+
+  for (const [method, result, expected] of ROWS) {
+    test(`${method} → ${result.outcome}`, async () => {
+      const { service } = serviceWith({ [method]: async () => result });
+      let seen: unknown;
+      try {
+        const answer =
+          method === "link"
+            ? await service.linkAgentIdentity(asPerson("admin"), AGENT, REQUEST)
+            : await service.revokeAgentIdentity(
+                asPerson("admin"),
+                AGENT,
+                IDENTITY,
+              );
+        seen = {
+          agent_identity: answer.agent_identity.id,
+          receipt_id: answer.receipt_id,
+        };
+      } catch (thrown) {
+        if (!(thrown instanceof SessionServiceError)) throw thrown;
+        seen = {
+          code: thrown.code,
+          message: thrown.message,
+          status: API_ERROR_DEFINITIONS[thrown.code].status,
+          retry: thrown.retry,
+          details: thrown.details,
+        };
+      }
+      expect(seen).toEqual(expected);
+    });
+  }
 });

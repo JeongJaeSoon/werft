@@ -1,0 +1,460 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  createDatabaseAgentAuthority,
+  createDatabaseIdentityReader,
+  createPostgresDecisionLog,
+  createPostgresEgressDenialRead,
+  createPostgresEgressDestinationStore,
+  memberships,
+  users,
+} from "@werft-ai/db";
+import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
+import {
+  makeFixtureRelease,
+  SESSION_PIN_SQL_COLUMNS,
+  sessionPinSqlValues,
+} from "@werft-ai/db/testing/spec-pins";
+import {
+  type Caller,
+  callerFor,
+  createAuthorizationPolicy,
+  createEgressDenialReadService,
+  createEgressDestinationService,
+  InvalidCursorError,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+
+// Who reads the refused destinations folded by agent, and the allowed
+// addresses of one agent, over the real policy and stores: the workspace's
+// admins all of them, an agent's admins that agent's alone, anyone else
+// nothing, and no one another workspace's.
+
+let pool: PGlite;
+let db: schema.Database;
+let denials: ReturnType<typeof createEgressDenialReadService>;
+let destinations: ReturnType<typeof createEgressDestinationService>;
+const ws = { a: "", b: "" };
+const people = { admin: "", agentAdmin: "", member: "", adminB: "" };
+const agentsOf = { a1: "", a2: "", b1: "" };
+
+function caller(
+  workspaceId: string,
+  userId: string,
+  role: WorkspaceRole,
+  surface: "web" | "api" = "web",
+): Caller {
+  return callerFor(
+    {
+      kind: "user",
+      id: userId,
+      workspace_id: workspaceId,
+      role,
+      scopes: [...scopesForRole(role)],
+    },
+    { kind: surface },
+    crypto.randomUUID(),
+  );
+}
+const admin = () => caller(ws.a, people.admin, "admin");
+const agentAdmin = () => caller(ws.a, people.agentAdmin, "member");
+const member = () => caller(ws.a, people.member, "member");
+const adminB = () => caller(ws.b, people.adminB, "admin");
+const adminKey = () =>
+  callerFor(
+    {
+      kind: "api_key",
+      id: crypto.randomUUID(),
+      owner_id: ws.a,
+      workspace_id: ws.a,
+      scopes: [...scopesForRole("admin")],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
+    { creatorId: people.admin },
+  );
+
+async function refusal(run: Promise<unknown>) {
+  try {
+    await run;
+  } catch (error) {
+    if (!(error instanceof SessionServiceError)) throw error;
+    return {
+      code: error.code,
+      reason: (error.details as { reason_code?: string } | null)?.reason_code,
+    };
+  }
+  throw new Error("not refused");
+}
+
+/** A new agent of the workspace, with the release its sessions run. */
+async function agentIn(workspaceId: string) {
+  const releaseId = await makeFixtureRelease(db, { workspaceId });
+  const { rows } = await pool.query<{ agent_id: string }>(
+    "SELECT agent_id FROM agent_releases WHERE id = $1",
+    [releaseId],
+  );
+  const agentId = rows[0]?.agent_id;
+  if (agentId === undefined) throw new Error("no fixture agent");
+  return { agentId, releaseId };
+}
+
+/**
+ * One session of the release (null: none) whose attempt was refused each
+ * host:port once per turn, at the minutes given.
+ */
+async function refused(
+  workspaceId: string,
+  releaseId: string | null,
+  refusals: [host: string, port: number, minute: number][],
+) {
+  const sessionId = crypto.randomUUID();
+  await pool.query(
+    `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', ${sessionPinSqlValues()})`,
+    [sessionId, workspaceId, releaseId],
+  );
+  const attemptId = `att_${crypto.randomUUID()}`;
+  await pool.query(
+    "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
+    [attemptId, sessionId],
+  );
+  let sequence = 0;
+  for (const [host, port, minute] of refusals) {
+    sequence += 1;
+    const { rows } = await pool.query<{ id: number }>(
+      "INSERT INTO turns (session_id, sequence, message, status, attempt_id) VALUES ($1, $2, 'hi', 'completed', $3) RETURNING id",
+      [sessionId, sequence, attemptId],
+    );
+    await pool.query(
+      "INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host, port, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+      [
+        crypto.randomUUID(),
+        sessionId,
+        attemptId,
+        rows[0]?.id,
+        host,
+        port,
+        `2026-12-08T09:${String(minute).padStart(2, "0")}:00.000Z`,
+      ],
+    );
+  }
+}
+
+const at = (minute: number) =>
+  `2026-12-08T09:${String(minute).padStart(2, "0")}:00.000Z`;
+
+beforeEach(async () => {
+  pool = await migratedPGlite();
+  db = drizzle(pool, { schema }) as unknown as schema.Database;
+  ws.a = crypto.randomUUID();
+  ws.b = crypto.randomUUID();
+  const a1 = await agentIn(ws.a);
+  const a2 = await agentIn(ws.a);
+  const b1 = await agentIn(ws.b);
+  agentsOf.a1 = a1.agentId;
+  agentsOf.a2 = a2.agentId;
+  agentsOf.b1 = b1.agentId;
+  for (const [who, workspaceId, role] of [
+    ["admin", ws.a, "admin"],
+    ["agentAdmin", ws.a, "member"],
+    ["member", ws.a, "member"],
+    ["adminB", ws.b, "admin"],
+  ] as const) {
+    people[who] = crypto.randomUUID();
+    await db.insert(users).values({
+      id: people[who],
+      email: `${who.toLowerCase()}@example.com`,
+      displayName: who,
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId, userId: people[who], role });
+  }
+  await db.insert(schema.agentAdmins).values({
+    workspaceId: ws.a,
+    agentId: agentsOf.a1,
+    userId: people.agentAdmin,
+  });
+  // a1 is refused api.example.com in three turns and docs.example.com in
+  // one; a2 and a session without an agent once each; b1 in the other
+  // workspace a name no reader of A may see.
+  await refused(ws.a, a1.releaseId, [
+    ["api.example.com", 443, 1],
+    ["api.example.com", 443, 5],
+    ["docs.example.com", 8443, 3],
+  ]);
+  await refused(ws.a, a1.releaseId, [["api.example.com", 443, 7]]);
+  await refused(ws.a, a2.releaseId, [["api.example.com", 443, 2]]);
+  await refused(ws.a, null, [["loose.example.com", 443, 4]]);
+  await refused(ws.b, b1.releaseId, [["only-b.example.com", 443, 9]]);
+
+  const authorization = createAuthorizationPolicy({
+    identity: createDatabaseIdentityReader(db),
+    agents: createDatabaseAgentAuthority(db),
+    decisions: createPostgresDecisionLog(db),
+  });
+  denials = createEgressDenialReadService({
+    authorization,
+    store: createPostgresEgressDenialRead(db),
+  });
+  const unused = async () => {
+    throw new Error("a read asks nothing of the address checks");
+  };
+  destinations = createEgressDestinationService({
+    authorization,
+    store: createPostgresEgressDestinationStore(db),
+    network: unused,
+    credentialRoute: unused,
+    credentialHosts: unused,
+    redirectHosts: unused,
+    resolve: unused,
+  });
+});
+
+afterEach(async () => {
+  await pool.close();
+});
+
+// Every row here was reported with no reason: the address was off the lists.
+const OFF_THE_LISTS = {
+  reasons: ["not_listed" as const],
+  methods: [],
+  hints: [],
+};
+
+describe("the workspace's refused destinations", () => {
+  test("an admin reads one line per agent, host and port, the latest first, none of another workspace", async () => {
+    expect(
+      await denials.listWorkspaceEgressDenials(admin(), { limit: 50 }),
+    ).toEqual({
+      items: [
+        {
+          agent_id: agentsOf.a1,
+          host: "api.example.com",
+          port: 443,
+          first_denied_at: at(1),
+          last_denied_at: at(7),
+          denied_turns: 3,
+          ...OFF_THE_LISTS,
+        },
+        {
+          agent_id: null,
+          host: "loose.example.com",
+          port: 443,
+          first_denied_at: at(4),
+          last_denied_at: at(4),
+          denied_turns: 1,
+          ...OFF_THE_LISTS,
+        },
+        {
+          agent_id: agentsOf.a1,
+          host: "docs.example.com",
+          port: 8443,
+          first_denied_at: at(3),
+          last_denied_at: at(3),
+          denied_turns: 1,
+          ...OFF_THE_LISTS,
+        },
+        {
+          agent_id: agentsOf.a2,
+          host: "api.example.com",
+          port: 443,
+          first_denied_at: at(2),
+          last_denied_at: at(2),
+          denied_turns: 1,
+          ...OFF_THE_LISTS,
+        },
+      ],
+      next_cursor: null,
+    });
+  });
+
+  test("pages walk every line once, in the same order", async () => {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await denials.listWorkspaceEgressDenials(admin(), {
+        limit: 1,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      seen.push(
+        ...page.items.map(
+          (item) => `${item.agent_id} ${item.host}:${item.port}`,
+        ),
+      );
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined);
+    expect(seen).toEqual([
+      `${agentsOf.a1} api.example.com:443`,
+      "null loose.example.com:443",
+      `${agentsOf.a1} docs.example.com:8443`,
+      `${agentsOf.a2} api.example.com:443`,
+    ]);
+  });
+
+  test("a cursor it did not mint is refused", async () => {
+    const forged = Buffer.from(JSON.stringify({ last_at: "x" })).toString(
+      "base64url",
+    );
+    await expect(
+      denials.listWorkspaceEgressDenials(admin(), {
+        limit: 50,
+        cursor: forged,
+      }),
+    ).rejects.toBeInstanceOf(InvalidCursorError);
+  });
+
+  test("a member is refused, an agent's admin among them, and so is an API key", async () => {
+    for (const reader of [member(), agentAdmin(), adminKey()]) {
+      expect(
+        (
+          await refusal(
+            denials.listWorkspaceEgressDenials(reader, { limit: 50 }),
+          )
+        ).code,
+      ).toBe("FORBIDDEN");
+    }
+  });
+
+  test("another workspace's admin reads only their own", async () => {
+    const page = await denials.listWorkspaceEgressDenials(adminB(), {
+      limit: 50,
+    });
+    expect(page.items.map((item) => [item.agent_id, item.host])).toEqual([
+      [agentsOf.b1, "only-b.example.com"],
+    ]);
+  });
+});
+
+describe("one agent's refused destinations", () => {
+  test("the agent's admin reads that agent's lines alone", async () => {
+    const page = await denials.listAgentEgressDenials(
+      agentAdmin(),
+      agentsOf.a1,
+      { limit: 50 },
+    );
+    expect(
+      page.items.map((item) => [
+        item.agent_id,
+        item.host,
+        item.port,
+        item.denied_turns,
+      ]),
+    ).toEqual([
+      [agentsOf.a1, "api.example.com", 443, 3],
+      [agentsOf.a1, "docs.example.com", 8443, 1],
+    ]);
+  });
+
+  test("the agent's admin may not read another agent's, nor a member any", async () => {
+    expect(
+      (
+        await refusal(
+          denials.listAgentEgressDenials(agentAdmin(), agentsOf.a2, {
+            limit: 50,
+          }),
+        )
+      ).code,
+    ).toBe("FORBIDDEN");
+    expect(
+      (
+        await refusal(
+          denials.listAgentEgressDenials(member(), agentsOf.a1, { limit: 50 }),
+        )
+      ).code,
+    ).toBe("FORBIDDEN");
+  });
+
+  test("another workspace's agent is no agent of this one, even to an admin", async () => {
+    expect(
+      (
+        await refusal(
+          denials.listAgentEgressDenials(admin(), agentsOf.b1, { limit: 50 }),
+        )
+      ).code,
+    ).toBe("NOT_FOUND");
+    expect(
+      (
+        await refusal(
+          denials.listAgentEgressDenials(adminB(), agentsOf.a1, { limit: 50 }),
+        )
+      ).code,
+    ).toBe("NOT_FOUND");
+  });
+
+  test("a deleted agent's lines are not read", async () => {
+    await pool.query("UPDATE agents SET status = 'archived' WHERE id = $1", [
+      agentsOf.a1,
+    ]);
+    expect(
+      (
+        await refusal(
+          denials.listAgentEgressDenials(admin(), agentsOf.a1, { limit: 50 }),
+        )
+      ).code,
+    ).toBe("NOT_FOUND");
+  });
+});
+
+describe("one agent's allowed addresses, read only", () => {
+  beforeEach(async () => {
+    // B's own row for its whole workspace stays B's.
+    for (const [workspaceId, agentId, host, by] of [
+      [ws.a, null, "api.example.com", people.admin],
+      [ws.a, agentsOf.a1, "docs.example.com", people.admin],
+      [ws.a, agentsOf.a2, "other.example.com", people.admin],
+      [ws.b, null, "only-b.example.com", people.adminB],
+    ] as const) {
+      await fixtureEgressEntry(db, {
+        workspaceId,
+        agentId,
+        host,
+        createdByUserId: by,
+      });
+    }
+  });
+
+  test("the agent's admin reads the whole workspace's and the agent's own, not another agent's", async () => {
+    const listed = await destinations.listOfAgent(agentAdmin(), agentsOf.a1);
+    expect(listed.items.map((item) => [item.agent_id, item.host])).toEqual([
+      [null, "api.example.com"],
+      [agentsOf.a1, "docs.example.com"],
+    ]);
+  });
+
+  test("a member is refused, and so is the agent's admin on another agent", async () => {
+    expect(
+      (await refusal(destinations.listOfAgent(member(), agentsOf.a1))).code,
+    ).toBe("FORBIDDEN");
+    expect(
+      (await refusal(destinations.listOfAgent(agentAdmin(), agentsOf.a2))).code,
+    ).toBe("FORBIDDEN");
+  });
+
+  test("only from a console session: an API key and the API surface are refused", async () => {
+    expect(
+      (await refusal(destinations.listOfAgent(adminKey(), agentsOf.a1))).code,
+    ).toBe("FORBIDDEN");
+    expect(
+      await refusal(
+        destinations.listOfAgent(
+          caller(ws.a, people.agentAdmin, "member", "api"),
+          agentsOf.a1,
+        ),
+      ),
+    ).toEqual({ code: "FORBIDDEN", reason: "web_session_required" });
+  });
+
+  test("another workspace's agent is 404, even to an admin", async () => {
+    expect(
+      (await refusal(destinations.listOfAgent(admin(), agentsOf.b1))).code,
+    ).toBe("NOT_FOUND");
+    expect(
+      (await refusal(destinations.listOfAgent(adminB(), agentsOf.a1))).code,
+    ).toBe("NOT_FOUND");
+  });
+});

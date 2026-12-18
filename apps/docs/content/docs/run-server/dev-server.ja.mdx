@@ -15,7 +15,7 @@ Werft サーバーは API サーバー、scheduler、reconciler、セッショ�
 | Docker Compose | 2.24.6 以上 |
 | curl, jq, uuidgen, git | 任意のバージョン |
 
-スタックは `127.0.0.1` にのみポートを開く。3000 (API・Web コンソール)、5432 (PostgreSQL)、4566 (S3)、3001 (読み取り専用の Git サーバー) が空いている必要がある。
+スタックは `127.0.0.1` にのみポートを開く。3000 (API・Webコンソール)、5432 (PostgreSQL)、4566 (S3)、3001 (読み取り専用の Git サーバー) が空いている必要がある。
 
 ```sh
 docker version --format 'Docker Engine {{.Server.Version}}'
@@ -46,7 +46,7 @@ scripts/local.sh up --fake-model
 {"status":"ready","checks":{"database":"ok","schema":"ok","config":"ok"}}
 ```
 
-`--fake-model` を付けると、モデル呼び出しは compose 内の fake Messages API が受ける。worker の中では本物の Claude Code が動き、fake はメッセージに書かれたスクリプトどおりに答える ([最初のセッションを作る](/getting-started/quickstart))。オプションなしで `scripts/local.sh up` を実行すると、実際の Claude を呼び出し、費用がかかる。モデルの key は DB に暗号化して保存する値だけである。コンソールの**設定 > エージェント接続 > モデル接続**で `anthropic` 接続の **API キーを設定**から入れるか、シェルの `ANTHROPIC_API_KEY` を渡すと `up` がデモ owner として API を呼んで保存する。key なしで起動しても fake には切り替わらず、モデル接続に key がない状態で起動する。
+`--fake-model` を付けると、モデル呼び出しは compose 内の fake Messages API が受ける。worker の中では本物の Claude Code が動き、fake はメッセージに書かれたスクリプトどおりに答える ([最初のセッションを作る](/getting-started/quickstart))。オプションなしで `scripts/local.sh up` を実行すると、実際の Claude を呼び出し、費用がかかる。そのため `local.sh` がセッション費用 3 USD とターン時間 600 秒の二つの値をデモ owner として実行設定に入れ、読み直して合っているか確かめる。保存できなければスタックを止め、`up` は失敗する。モデルの key は DB に暗号化して保存する値だけである。コンソールの**設定 > エージェント接続 > モデル接続**で `anthropic` 接続の **API キーを設定**から入れるか、シェルの `ANTHROPIC_API_KEY` を渡すと `up` がデモ owner として API を呼んで保存する。key なしで起動しても fake には切り替わらず、モデル接続に key がない状態で起動する。
 
 ## 状態を確認する
 
@@ -72,7 +72,7 @@ csp_…
 
 `key_id` は stderr に出力されるキーの id である。キー本体は stdout に一度だけ出力される。再び見ることはできないので、変数にだけ保持する。`quickstart` はキーの owner 名で、このキーで作成したセッションはこの owner のものになる。scope は [API キー](/api-keys) にある。
 
-SDK には `baseUrl` でサーバーのアドレス(`API`)を、`apiKey` でこのキーを渡す([SDK のインストール](/getting-started/install#クライアントを作る))。`WERFT_API_KEY="$KEY"` のように環境変数で渡してもよい。HTTP API の例は `API` と `KEY` を同じターミナルで引き続き使う。
+SDK には `baseUrl` でサーバーのアドレス(`API`)を、`apiKey` でこのキーを渡す([SDK のインストール](/getting-started/quickstart#create-a-client))。`WERFT_API_KEY="$KEY"` のように環境変数で渡してもよい。HTTP API の例は `API` と `KEY` を同じターミナルで引き続き使う。
 
 ## 停止する
 
@@ -95,5 +95,5 @@ scripts/local.sh down
 
 ## 次のステップ
 
-- [SDK のインストール](/getting-started/install): SDK でこのサーバーに接続し、最初のセッションを作る
+- [SDK のインストール](/getting-started/quickstart): SDK でこのサーバーに接続し、最初のセッションを作る
 - [セルフホスティング](/run-server/self-hosting): 複数の人が使うサーバーを運用する

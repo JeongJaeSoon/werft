@@ -21,6 +21,7 @@ import {
   type LucideIcon,
   Play,
   Power,
+  RotateCcw,
   Square,
 } from "lucide-react";
 import {
@@ -53,15 +54,24 @@ import {
   useSendMessage,
   useSessionControl,
 } from "../sessions.ts";
+import { useSlowPending } from "../slow-pending.ts";
 import { useBlockText } from "./text.ts";
 
-/** What a reader can do to a session from these blocks. */
-export type SessionAction = "answer" | "control" | "send";
+/**
+ * What a reader can do to a session from these blocks: `control` is every
+ * header command, a command's own name that command alone.
+ */
+export type SessionAction =
+  | "answer"
+  | "control"
+  | "send"
+  | SessionControl["action"];
 
 export interface SessionActionProps {
   /**
    * Why the reader may not take an action, by action. A named one is drawn
-   * disabled with that reason; the server refuses it either way.
+   * disabled with that reason. A host may withhold what the server still
+   * takes, such as pause during a stop it has no use in.
    */
   readonly unavailable?: Partial<Record<SessionAction, string>> | undefined;
   /** The host's words for a command the server refused. */
@@ -107,19 +117,29 @@ function OutcomeLine({
   );
 }
 
-/** Whether focus fell back to the page, as when its element was removed. */
+/**
+ * Whether focus fell back to the page, as when its element was removed, or
+ * sits where nobody sees it, as in a card hidden while its answer goes.
+ */
 export function focusLost(node: Element | null): boolean {
   const page = node?.ownerDocument;
-  return page !== undefined && page.activeElement === page.body;
+  return (
+    page !== undefined &&
+    (page.activeElement === page.body ||
+      page.activeElement?.closest("[hidden]") != null)
+  );
 }
 
 // While another answer is on its way the buttons are off; the next card's
 // folded input still takes focus.
 function nextRequest(root: HTMLElement | null) {
+  const shown = (selector: string) =>
+    Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? []).find(
+      (node) => node.closest("[hidden]") === null,
+    );
   return (
-    root?.querySelector<HTMLElement>(
-      "li button:not(:disabled), li input:not(:disabled)",
-    ) ?? root?.querySelector<HTMLElement>("li summary")
+    shown("li button:not(:disabled), li input:not(:disabled)") ??
+    shown("li summary")
   );
 }
 
@@ -613,6 +633,7 @@ export function PendingAnswers({
   // A summary line always names its session, given a heading or not.
   const lineHeading = heading ?? subject ?? short;
   const answer = useAnswer(sessionId);
+  const waiting = useSlowPending(answer.isPending);
   const refused = useRefusal(refusal);
   const heldBack = useHeldBack();
   const [outcome, setOutcome] = useState<
@@ -660,6 +681,28 @@ export function PendingAnswers({
   const noticeRef = useRef<HTMLOutputElement>(null);
   // The request just answered, whose card may still hold the keyboard.
   const answered = useRef<string | null>(null);
+  // The answered request leaves the list as its answer goes. Its card stays,
+  // hidden, until the answer settles: a refused one comes back as it was
+  // left, its typed reason and the refusal on it.
+  const sentRequest = useRef<PendingRequest | null>(null);
+  const goingId = sentRequest.current?.request_id;
+  const going =
+    goingId !== undefined &&
+    answer.variables?.request_id === goingId &&
+    // Refused, it stays for one render more: the list that brings it back
+    // may come a render after the refusal does.
+    (answer.isPending || answer.isError) &&
+    !items.some((request) => request.request_id === goingId)
+      ? sentRequest.current
+      : null;
+  useLayoutEffect(() => {
+    if (answer.isError) sentRequest.current = null;
+  }, [answer.isError]);
+  // First, where a list's dividers do not reach it.
+  const drawnItems = going === null ? items : [going, ...items];
+  // The request whose refused answer brought its card back, and the control
+  // the answer was sent from.
+  const returned = useRef<{ id: string; from: Element | null } | null>(null);
 
   // An answered card leaves with the next read and takes focus with it:
   // hand the keyboard to the next request, or to the notice when none is left.
@@ -668,9 +711,15 @@ export function PendingAnswers({
     if (id === null || items.some((request) => request.request_id === id)) {
       return;
     }
-    answered.current = null;
-    if (!focusLost(listRef.current)) return;
+    if (!focusLost(listRef.current)) {
+      answered.current = null;
+      return;
+    }
     const root = listRef.current;
+    // The other cards' buttons are off until the answer settles; the
+    // keyboard goes on to them then.
+    if (busyId !== undefined && items.length > 0 && !nextRequest(root)) return;
+    answered.current = null;
     const next =
       nextRequest(root) ??
       (announceSent
@@ -682,7 +731,32 @@ export function PendingAnswers({
             root?.querySelectorAll<HTMLElement>("li [tabindex='-1']") ?? [],
           ).find((notice) => notice.closest("[hidden]") === null));
     next?.focus();
-  }, [items, announceSent]);
+  }, [items, announceSent, busyId]);
+
+  // The keyboard goes back to a refused answer's card, where its refusal is.
+  useLayoutEffect(() => {
+    const back = returned.current;
+    const root = listRef.current;
+    if (back === null || root === null) return;
+    const card = Array.from(
+      root.querySelectorAll<HTMLElement>("li[data-request]"),
+    ).find((line) => line.dataset.request === back.id);
+    if (card === undefined || card.hidden) return;
+    returned.current = null;
+    const active = root.ownerDocument.activeElement;
+    if (active !== null && card.contains(active)) return;
+    // Not when the keyboard has gone on to a control outside the list; a
+    // heading or notice it was handed to while the card was away is fine.
+    const handed =
+      active !== null &&
+      (root.contains(active) || active.getAttribute("tabindex") === "-1");
+    if (!focusLost(root) && !handed) return;
+    const from =
+      back.from instanceof HTMLElement && card.contains(back.from)
+        ? back.from
+        : nextRequest(card);
+    from?.focus();
+  });
 
   // The sent notice holds until the run it started ends or a new request
   // comes; an error stays on its card.
@@ -710,6 +784,10 @@ export function PendingAnswers({
     // Marked before the request: an event can take the card away before
     // the answer's receipt comes back.
     answered.current = body.request_id;
+    returned.current = null;
+    sentRequest.current =
+      items.find((request) => request.request_id === body.request_id) ?? null;
+    const from = listRef.current?.ownerDocument.activeElement ?? null;
     const listed = new Set(items.map((request) => request.request_id));
     answer.mutate(body, {
       onSuccess: (response) => {
@@ -733,6 +811,7 @@ export function PendingAnswers({
       },
       onError: (error) => {
         answered.current = null;
+        returned.current = { id: body.request_id, from };
         setOutcome({
           kind: "error",
           requestId: body.request_id,
@@ -742,8 +821,11 @@ export function PendingAnswers({
       },
     });
   };
+  // A hidden card says nothing; the notice line does while it is away.
   const errorFor = (request: PendingRequest) =>
-    outcome?.kind === "error" && outcome.requestId === request.request_id
+    outcome?.kind === "error" &&
+    outcome.requestId === request.request_id &&
+    request !== going
       ? outcome.text
       : undefined;
   // One that lapsed while its session stays paused on it still takes an
@@ -819,7 +901,13 @@ export function PendingAnswers({
     >
       <OutcomeLine
         ref={noticeRef}
-        outcome={shownHere ? outcome : null}
+        outcome={
+          shownHere
+            ? outcome
+            : waiting
+              ? { kind: "notice", text: t("session.wait.queued") }
+              : null
+        }
         // In a list line an empty notice must not open a gap.
         className={
           summary
@@ -842,21 +930,24 @@ export function PendingAnswers({
           }
         />
       )}
-      {items.length === 0 ? (
-        showEmpty ? (
-          <p className="m-0 text-muted-foreground text-body">
-            {t("session.pending.empty")}
-          </p>
-        ) : null
-      ) : (
+      {items.length === 0 && showEmpty ? (
+        <p className="m-0 text-muted-foreground text-body">
+          {t("session.pending.empty")}
+        </p>
+      ) : null}
+      {drawnItems.length === 0 ? null : (
         <ul
           className={cn(
             "m-0 flex list-none flex-col p-0",
             summary ? "divide-y" : "gap-2",
           )}
         >
-          {items.map((request) => (
-            <li key={request.request_id}>
+          {drawnItems.map((request) => (
+            <li
+              key={request.request_id}
+              data-request={request.request_id}
+              hidden={request === going}
+            >
               {reason !== undefined ||
               summary ||
               reasonFor(request) === undefined ? null : (
@@ -999,20 +1090,25 @@ const MOVING: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
 export function actionsFor(
   session: SessionDetailData,
 ): readonly ControlAction[] {
+  // An admin's stop is not resumed or restarted: only a new session goes on.
+  if (session.admin_termination) return [];
   switch (session.admission_state) {
     case "active":
       return session.current_turn_id === null
-        ? ["pause", "terminate"]
-        : ["interrupt", "pause", "terminate"];
+        ? ["pause", "restart", "terminate"]
+        : ["interrupt", "pause", "restart", "terminate"];
     case "pausing":
-    case "paused":
       return ["resume", "terminate"];
+    // A restart leaves the admission as it is: the new context starts with
+    // the resume.
+    case "paused":
+      return ["resume", "restart", "terminate"];
     case "resuming":
     case "recovery_required":
     case "closing":
       return ["terminate"];
     case "stopped":
-      return ["resume"];
+      return ["resume", "restart"];
     case "stopping":
     case "closed":
       return [];
@@ -1043,6 +1139,8 @@ function commandFor(
       };
     case "resume":
       return { action, body: { expected_revision } };
+    case "restart":
+      return { action };
   }
 }
 
@@ -1050,18 +1148,22 @@ const CONTROL_ICON = {
   interrupt: Square,
   pause: Pause,
   resume: Play,
+  restart: RotateCcw,
   terminate: Power,
 } as const satisfies Record<ControlAction, LucideIcon>;
+
+/** The commands that say what they cost in a dialog before they run. */
+type ConfirmedAction = Extract<ControlAction, "terminate" | "restart">;
+const CONFIRMED: ReadonlySet<ControlAction> = new Set<ConfirmedAction>([
+  "terminate",
+  "restart",
+]);
 
 export interface SessionControlsProps extends SessionActionProps {
   readonly session: SessionDetailData;
 }
 
-/**
- * The session's commands for its page header: each with its icon and label
- * from 1280px, and as a square icon below, where the body is too narrow to
- * keep the title beside labelled buttons.
- */
+/** The session's commands at its details tab's foot, each with its label. */
 export function SessionControls({
   session,
   unavailable,
@@ -1079,9 +1181,11 @@ export function SessionControls({
   const [confirmingFor, setConfirmingFor] = useState<{
     id: string;
     on: typeof session.admission_state;
+    action: ConfirmedAction;
   } | null>(null);
   const confirming = confirmingFor?.id === session.id;
   const confirmingOn = confirmingFor?.on ?? session.admission_state;
+  const confirmingAction = confirmingFor?.action ?? "terminate";
   const reason = unavailable?.control;
   const actions = actionsFor(session);
   const actionSet = actions.join(" ");
@@ -1106,7 +1210,7 @@ export function SessionControls({
       (parked.current && line?.ownerDocument.activeElement === line)
     ) {
       const next = groupRef.current?.querySelector<HTMLElement>(
-        "button:not(:disabled):not([data-action='terminate'])",
+        "button:not(:disabled):not([data-action='terminate']):not([data-action='restart'])",
       );
       if (next) {
         next.focus();
@@ -1150,13 +1254,22 @@ export function SessionControls({
                 kind: "error",
                 text: heldBack("session.control.sentRefused", response.refused),
               }
-            : { kind: "notice", text: t("session.control.sent") },
+            : {
+                kind: "notice",
+                // A restart is done when it answers; the others are asked.
+                text: t(
+                  action === "restart"
+                    ? "session.control.restart.done"
+                    : "session.control.sent",
+                ),
+              },
         ),
       onError: (error) => settle({ kind: "error", text: refused(error) }),
     });
   };
 
   const buttons = actions.map((action) => {
+    const why = unavailable?.[action] ?? reason;
     const label = t(`session.control.${action}`);
     const Icon = CONTROL_ICON[action];
     const button = (
@@ -1167,35 +1280,32 @@ export function SessionControls({
         // Not `disabled`: Chrome takes focus off a disabled button, and the
         // keyboard would lose its place while a command runs; a withheld one
         // still takes hover and focus to say why.
-        aria-disabled={reason !== undefined || control.isPending || undefined}
+        aria-disabled={why !== undefined || control.isPending || undefined}
         size="sm"
         className={cn(
-          "aria-disabled:opacity-50 max-xl:w-[var(--werft-control-height-sm)] max-xl:px-0",
+          "aria-disabled:opacity-50",
           action === "terminate" && "text-destructive hover:text-destructive",
         )}
-        // The ui Tooltip opens on a press too, which a command cannot share;
-        // the native one names the icon where the label is hidden. A
-        // withheld command has nothing to press, so it shows the reason.
-        title={reason === undefined ? label : undefined}
         onClick={() => {
-          if (reason !== undefined || control.isPending) return;
-          if (action === "terminate") {
+          if (why !== undefined || control.isPending) return;
+          if (CONFIRMED.has(action)) {
             setConfirmingFor({
               id: session.id,
               on: session.admission_state,
+              action: action as ConfirmedAction,
             });
           } else run(action);
         }}
       >
         <Icon strokeWidth={1.5} aria-hidden="true" />
-        <span className="max-xl:sr-only">{label}</span>
+        {label}
       </Button>
     );
     // One tree either way, so a reason that clears keeps the focus.
     return (
-      <Tooltip key={action} {...(reason === undefined && { open: false })}>
+      <Tooltip key={action} {...(why === undefined && { open: false })}>
         <TooltipTrigger asChild={true}>{button}</TooltipTrigger>
-        <TooltipContent side="top">{reason}</TooltipContent>
+        <TooltipContent side="top">{why}</TooltipContent>
       </Tooltip>
     );
   });
@@ -1214,19 +1324,16 @@ export function SessionControls({
 
   return (
     <>
-      {/* Under the title on a narrow page, the row starts at the left. Sized
-          by its buttons, so a title that leaves too little room puts the
-          whole row on a line of its own instead of folding the buttons. */}
-      <div className="flex min-w-0 flex-auto flex-col items-start gap-1 md:items-end">
-        <div className="flex flex-wrap items-center gap-2 self-stretch md:justify-end">
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <div className="flex flex-wrap items-center gap-2 self-stretch">
           {actions.length === 0 ? null : group}
         </div>
-        {/* No say in the width: a long outcome would push the buttons
-            under the title right after a press. */}
+        {/* No say in the width: a long outcome would widen the panel's
+            column right after a press. */}
         <OutcomeLine
           ref={outcomeRef}
           outcome={outcome}
-          className="w-0 min-w-full md:text-end"
+          className="w-0 min-w-full"
         />
       </div>
       <ConfirmDialog
@@ -1234,19 +1341,21 @@ export function SessionControls({
         onOpenChange={(open) => {
           if (!control.isPending && !open) setConfirmingFor(null);
         }}
-        title={t("session.control.terminate.title")}
+        title={t(`session.control.${confirmingAction}.title`)}
         consequence={
-          // Waiting on recovery, a terminate closes the session for good.
-          confirmingOn === "recovery_required"
-            ? t("session.control.terminate.consequence.recovery")
-            : t("session.control.terminate.consequence")
+          confirmingAction === "restart"
+            ? t("session.control.restart.consequence")
+            : // Waiting on recovery, a terminate closes the session for good.
+              confirmingOn === "recovery_required"
+              ? t("session.control.terminate.consequence.recovery")
+              : t("session.control.terminate.consequence")
         }
-        confirmLabel={t("session.control.terminate.confirm")}
+        confirmLabel={t(`session.control.${confirmingAction}.confirm`)}
         cancelLabel={t("session.control.cancel")}
         tone="danger"
         role="alertdialog"
         busy={control.isPending}
-        onConfirm={() => run("terminate")}
+        onConfirm={() => run(confirmingAction)}
       />
     </>
   );
@@ -1265,6 +1374,7 @@ export function SessionComposer({
 }) {
   const { t } = useBlockText();
   const send = useSendMessage(session.id);
+  const waiting = useSlowPending(send.isPending);
   const refused = useRefusal(refusal);
   const [notice, setNotice] = useState<Outcome | null>(null);
   // A session parked for a person's answer still takes messages: they run
@@ -1273,7 +1383,11 @@ export function SessionComposer({
   const inactive = session.admission_state !== "active" && !parked;
   const reason =
     unavailable?.send ??
-    (inactive ? t("session.composer.inactive") : undefined);
+    (session.admin_termination
+      ? t("session.composer.adminStopped")
+      : inactive
+        ? t("session.composer.inactive")
+        : undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const noticeRef = useRef<HTMLOutputElement>(null);
 
@@ -1349,7 +1463,10 @@ export function SessionComposer({
           page's last control. */}
       <OutcomeLine
         ref={noticeRef}
-        outcome={notice}
+        outcome={
+          notice ??
+          (waiting ? { kind: "notice", text: t("session.wait.queued") } : null)
+        }
         className="not-empty:mt-2"
       />
     </div>

@@ -34,6 +34,32 @@ const unknownPriceFiguresSchema = z
   .strict();
 
 /**
+ * Calls charged nothing because the operator set their model to cost
+ * nothing (a connection that declared `billing: none`): their tokens are
+ * real use the cost does not show. A model with no list price on the
+ * operator's own network is not one of them. The calls are the same
+ * sessions' calls `token_count` and `unknown_price` count, so this never
+ * exceeds `token_count`; conversation calls are left out, as there.
+ * `models` is per model the request named, most tokens first. Absent from
+ * an older server.
+ */
+const adminZeroedFiguresSchema = z
+  .object({
+    call_count: countSchema,
+    token_count: countSchema,
+    models: z.array(
+      z
+        .object({
+          model: z.string(),
+          call_count: countSchema,
+          token_count: countSchema,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+/**
  * What the storage limit counts today. A reader must not assume
  * events, checkpoints or worker disks are inside `used_bytes`.
  */
@@ -65,7 +91,6 @@ export const installationLimitsResponseSchema = z
         execution_slot_limit: countSchema,
         // Absent from an older server.
         execution_seats_basis: z.enum(EXECUTION_SEATS_BASIS_VALUES).optional(),
-        queued_input_limit_per_session: countSchema,
         storage_limit_bytes: countSchema,
         max_turn_seconds: countSchema,
         session_cost_limit_usd: costUsdSchema,
@@ -85,6 +110,17 @@ export const installationLimitsResponseSchema = z
         sessions_in_line: countSchema.optional(),
         sessions_waiting_after_slot_return: countSchema.optional(),
         queued_input_count: countSchema,
+        // Slack mentions and DMs still waiting for a runtime two minutes
+        // after they came in, each thread told its answer runs late, and
+        // when the oldest came in (null with none). Absent from an older
+        // server.
+        mentions_waiting: z
+          .object({
+            count: countSchema,
+            oldest_received_at: timestampSchema.nullable(),
+          })
+          .strict()
+          .optional(),
         storage: z
           .object({
             used_bytes: countSchema,
@@ -117,6 +153,24 @@ export const installationLimitsResponseSchema = z
             updated_at: timestampSchema.nullable(),
           })
           .strict(),
+        // Every owner's sessions not cleaned up, by the status their lists
+        // show. The live three are counted to the end. Each of the rest is
+        // counted at this read while it is at most 1,000, and past that is
+        // the count the scheduler took in its last minute; null while that
+        // count is still at most 1,000 or not taken: more than 1,000. Absent
+        // from an older server.
+        sessions: z
+          .object({
+            queued: countSchema,
+            running: countSchema,
+            needs_input: countSchema,
+            idle: countSchema.nullable(),
+            failed: countSchema.nullable(),
+            stopped: countSchema.nullable(),
+            total: countSchema.nullable(),
+          })
+          .strict()
+          .optional(),
       })
       .strict(),
   })
@@ -132,7 +186,6 @@ export const memberLimitsResponseSchema = z
     refreshed_at: timestampSchema,
     limits: z
       .object({
-        queued_input_limit_per_session: countSchema,
         max_turn_seconds: countSchema,
         session_cost_limit_usd: costUsdSchema,
         session_token_limit: countSchema.nullable(),
@@ -191,10 +244,10 @@ export const sessionUsageResponseSchema = z
     token_count: countSchema,
     token_limit: countSchema.nullable(),
     unknown_price: unknownPriceFiguresSchema,
+    admin_zeroed: adminZeroedFiguresSchema.optional(),
     // The cost limit or the token limit reached.
     budget_exceeded: z.boolean(),
     queued_input_count: countSchema,
-    queued_input_limit: countSchema,
     // The conversation turn (a Slack mention or DM) that opened the session:
     // its calls' cost, apart from `cost`; `complete` is false while one of
     // them is not settled. null when no turn opened it.
@@ -267,14 +320,19 @@ function checkScope(
         path: ["group_by"],
       });
     }
-  } else if (query.agent_id !== undefined) {
-    ctx.addIssue({
-      code: "custom",
-      message: "agent_id goes only with scope=agent",
-      path: ["agent_id"],
-    });
   }
 }
+
+/**
+ * Narrows a read to the caller's workspace's agents: one agent, the agents a
+ * team manages now, or both at once. An id the workspace does not have reads
+ * nothing.
+ */
+const usageNarrowQuerySchema = z.object({
+  // teamIdSchema's own shape; importing it pulls the agents schemas along.
+  team_id: z.uuid().optional(),
+  agent_id: agentIdSchema.optional(),
+});
 
 export const USAGE_SUMMARY_GROUP_BY_VALUES = ["agent", "user"] as const;
 
@@ -288,12 +346,13 @@ export const USAGE_SUMMARY_TOTALS_SCOPE_VALUES = [
  * GET /v1/usage/summary. `installation` sums every owner's sessions and is
  * the installation owner's alone; `me` sums the sessions the caller started;
  * `agent` sums the workspace's sessions started from any release of
- * `agent_id`, for the workspace's admins and that agent's admins.
+ * `agent_id`, for the workspace's admins and that agent's admins. With the
+ * other scopes `agent_id` and `team_id` narrow the sessions.
  */
 export const usageSummaryQuerySchema = usagePeriodQuerySchema
+  .extend(usageNarrowQuerySchema.shape)
   .extend({
     scope: z.enum(USAGE_SUMMARY_TOTALS_SCOPE_VALUES),
-    agent_id: agentIdSchema.optional(),
     group_by: z.enum(USAGE_SUMMARY_GROUP_BY_VALUES).optional(),
   })
   .superRefine((query, ctx) => {
@@ -306,9 +365,9 @@ export const usageSummaryQuerySchema = usagePeriodQuerySchema
  * the pull requests those sessions opened. `group_by` takes `agent` only.
  */
 export const usageOutcomesQuerySchema = usagePeriodQuerySchema
+  .extend(usageNarrowQuerySchema.shape)
   .extend({
     scope: z.enum(USAGE_SUMMARY_TOTALS_SCOPE_VALUES),
-    agent_id: agentIdSchema.optional(),
     group_by: z.enum(["agent"]).optional(),
   })
   .superRefine((query, ctx) => {
@@ -338,25 +397,56 @@ function checkBoundedPeriod(
   });
 }
 
-/** GET /v1/usage/series: the summary's sessions, one bucket per UTC day. */
+export const USAGE_SERIES_UNIT_VALUES = ["hour", "day", "week"] as const;
+export type UsageSeriesUnit = (typeof USAGE_SERIES_UNIT_VALUES)[number];
+/** An hour bucket reads periods up to 31 days: 744 buckets. */
+export const USAGE_SERIES_HOUR_MAX_DAYS = 31;
+
+/**
+ * GET /v1/usage/series: the summary's sessions, one bucket per UTC hour, day
+ * or week; `auto` picks by the period: hour up to a day, day up to 31 days,
+ * week past that. `agent_id` and `team_id` narrow the sessions and the
+ * conversation calls.
+ */
 export const usageSeriesQuerySchema = usagePeriodQuerySchema
-  .extend({ bucket: z.enum(["day"]).default("day") })
-  .superRefine(checkBoundedPeriod);
+  .extend(usageNarrowQuerySchema.shape)
+  .extend({
+    bucket: z.enum([...USAGE_SERIES_UNIT_VALUES, "auto"]).default("day"),
+  })
+  .superRefine((query, ctx) => {
+    checkBoundedPeriod(query, ctx);
+    const until = query.until ?? new Date();
+    if (
+      query.bucket === "hour" &&
+      until.getTime() - query.since.getTime() >
+        USAGE_SERIES_HOUR_MAX_DAYS * DAY_MS
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: `bucket=hour spans at most ${USAGE_SERIES_HOUR_MAX_DAYS} days`,
+        path: ["bucket"],
+      });
+  });
 
 export const USAGE_BREAKDOWN_BY_VALUES = ["model", "agent"] as const;
 
-/** GET /v1/usage/breakdown: the summary's sessions grouped by model or agent. */
+/**
+ * GET /v1/usage/breakdown: the summary's sessions grouped by model or agent;
+ * `agent_id` and `team_id` narrow them and the conversation calls.
+ */
 export const usageBreakdownQuerySchema = usagePeriodQuerySchema
+  .extend(usageNarrowQuerySchema.shape)
   .extend({ by: z.enum(USAGE_BREAKDOWN_BY_VALUES) })
   .superRefine(checkBoundedPeriod);
 
 /**
  * GET /v1/usage/people: the period, and `agent_id` for one agent's share;
- * without it, the whole workspace.
+ * without it, the whole workspace. `team_id` keeps the calls of the agents
+ * the team manages.
  */
 export const usagePeopleQuerySchema = usagePeriodQuerySchema
   .omit({ scope: true })
-  .extend({ agent_id: agentIdSchema.optional() })
+  .extend(usageNarrowQuerySchema.shape)
   .superRefine(checkBoundedPeriod);
 
 const usagePeopleFiguresSchema = z
@@ -552,6 +642,7 @@ export const usageSummaryResponseSchema = z
     cost_complete: z.boolean(),
     token_count: countSchema,
     unknown_price: unknownPriceFiguresSchema,
+    admin_zeroed: adminZeroedFiguresSchema.optional(),
     // Wall-clock time turns ran: an open turn counts up to `refreshed_at`.
     run_seconds: countSchema,
     basis: z
@@ -839,11 +930,11 @@ export const usageAchievementsResponseSchema = z
   .strict();
 
 /**
- * Every UTC day the period touches, oldest first, empty days included. Each
- * bucket adds up the sessions created that day exactly as the summary does,
- * so the buckets of one response sum to the summary of the same period.
- * `run_seconds` is the floor of the running total minus the one before, so
- * whole seconds are never lost to rounding each day.
+ * Every UTC hour, day or week the period touches, oldest first, empty ones
+ * included. Each bucket adds up the sessions created in it exactly as the
+ * summary does, so the buckets of one response sum to the summary of the
+ * same period. `run_seconds` is the floor of the running total minus the one
+ * before, so whole seconds are never lost to rounding each bucket.
  */
 export const usageSeriesResponseSchema = z
   .object({
@@ -852,21 +943,29 @@ export const usageSeriesResponseSchema = z
       .object({ since: timestampSchema, until: timestampSchema })
       .strict(),
     refreshed_at: timestampSchema,
-    // Of the whole period, not of a day: the calls on a model nothing
+    // The unit read; an older API leaves it out and reads days.
+    bucket: z.enum(USAGE_SERIES_UNIT_VALUES).optional(),
+    // Of the whole period, not of a bucket: the calls on a model nothing
     // prices, which the buckets' cost leaves out.
     unknown_price: unknownPriceFiguresSchema,
     buckets: z.array(
       z
         .object({
+          // The bucket's first UTC day.
           date: z.iso.date(),
+          // Cut to the period: weeks end at its until, so the first may be
+          // shorter. `days` is the UTC days the bucket touches.
+          since: timestampSchema.optional(),
+          until: timestampSchema.optional(),
+          days: z.number().int().min(1).max(7).optional(),
           session_count: countSchema,
           cost_usd: costUsdSchema,
-          // true for a day without sessions.
+          // true for a bucket without sessions.
           cost_complete: z.boolean(),
           token_count: countSchema,
           run_seconds: countSchema,
-          // The conversation calls created that day, apart from the
-          // sessions' cost above; the day's whole spend is the two together.
+          // The conversation calls created in the bucket, apart from the
+          // sessions' cost above; its whole spend is the two together.
           conversation_cost_usd: costUsdSchema,
           // false while one of those calls is reserved, in flight, timed out
           // or resolved without a report; a report that came after its call

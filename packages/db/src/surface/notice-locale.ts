@@ -1,6 +1,17 @@
-import { RESPONSE_LANGUAGE_VALUES, type UserLocale } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  RESPONSE_LANGUAGE_VALUES,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import {
+  type Expression,
+  firstTurnActor,
+  releaseOfSession,
+} from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 /**
  * The language a Slack thread's notice is written in: the agent card's, as
@@ -19,4 +30,57 @@ export function noticeLocale(
      AND nr.runtime_config_snapshot ->> 'language' IN (${sqlLiterals(RESPONSE_LANGUAGE_VALUES)})),
   ${person}
 )`;
+}
+
+/**
+ * `noticeLocale` for a notice in a session's Slack thread: the session's
+ * release, and the person whose work it is: who asked its first turn, else
+ * whose message opened the thread (`linkCreatedBy`), else, for a session a
+ * routine's run opened, who made the routine, as the run's own line reads.
+ */
+export function sessionNoticeLocale(
+  session: Expression,
+  linkCreatedBy: SQL,
+): SQL<UserLocale | null> {
+  return noticeLocale(
+    releaseOfSession(session),
+    sql<UserLocale | null>`(
+  SELECT su.locale FROM users su
+  WHERE su.id = coalesce(
+    ${firstTurnActor(session)},
+    ${linkCreatedBy},
+    (SELECT r.created_by_user_id FROM turns rt
+     JOIN routines r ON r.id::text = rt.requester_id
+     WHERE rt.session_id = ${session} AND rt.sequence = 1
+       AND rt.requester_kind = 'routine')
+  )
+)`,
+  );
+}
+
+/**
+ * `noticeLocale` for a conversation turn row `t`: the release it ran on, else
+ * its agent's active one.
+ */
+export function turnNoticeLocale(t: SQL, person: SQL): SQL<UserLocale | null> {
+  return noticeLocale(
+    sql`coalesce(${t}.release_id, (SELECT a.active_release_id FROM agents a WHERE a.id = ${t}.agent_id))`,
+    person,
+  );
+}
+
+/** What a line Werft says in a conversation turn's thread is written in. */
+export async function conversationTurnLocale(
+  db: Database,
+  turnId: string,
+): Promise<UserLocale> {
+  const [turn] = rowsOf<{ locale: UserLocale | null }>(
+    await db.execute(sql`
+      SELECT ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale
+      FROM conversation_turns t
+      LEFT JOIN users u
+        ON t.requester_kind = 'user' AND u.id::text = t.requester_id
+      WHERE t.id = ${turnId}::uuid`),
+  );
+  return turn?.locale ?? DEFAULT_USER_LOCALE;
 }

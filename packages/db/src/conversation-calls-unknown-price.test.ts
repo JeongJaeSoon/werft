@@ -15,11 +15,13 @@ import {
   conversationIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  modelRatesSchema,
   type SpecSource,
 } from "@werft-ai/contracts";
 import {
   type BudgetRoot,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
+  chargeSettledUsage,
   conversationCallReserve,
   createConversationCalls,
   hashConversationCallToken,
@@ -32,6 +34,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationCalls } from "./conversations/conversation-call-store.ts";
 import { reserveBudgetIn, saveBudgetLimit } from "./limits/budget-accounts.ts";
+import { unknownPriceCallsIn } from "./limits/conversation-calls.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -41,6 +44,7 @@ import {
   conversations,
   conversationTopics,
   conversationTurnPermits,
+  installationConfig,
   memberTeams,
 } from "./schema.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
@@ -66,6 +70,9 @@ const PRICED = "claude-haiku-4-5";
 // Neither price table nor the LiteLLM snapshot names it.
 const UNPRICED = "werft-test-model-nothing-prices";
 const SIZE = { maxTokens: 256, maxRequestBytes: 4_096 };
+// What one PRICED call reserves, as conversationCallReserve prices SIZE:
+// unknown speed and region at their dearest.
+const RESERVE_COST = 0.056832;
 const RESERVE = conversationCallReserve({ model: UNPRICED, ...SIZE });
 // What one call for the unpriced model holds: its tokens and no amount.
 const T = RESERVE.tokens;
@@ -89,8 +96,46 @@ const catalog = {
       },
       models: [UNPRICED],
     },
+    // On a public endpoint, the operator's own rates for UNPRICED.
+    "conn-rated": {
+      provider: {
+        kind: "litellm",
+        endpoint: "https://llm.example.com",
+        auth: { kind: "api_key", value: "k", ref: { stored: "c" } },
+      },
+      models: [PRICED, UNPRICED],
+      network: "public",
+      modelRates: {
+        [UNPRICED]: { input: 0.5, output: 2, setAt: "2026-12-15T10:00:00Z" },
+      },
+    },
+    // Inside the operator's network, with no billing declared.
+    "conn-relay": {
+      provider: {
+        kind: "litellm",
+        endpoint: "http://litellm:4000",
+        auth: { kind: "api_key", value: "k", ref: { stored: "c" } },
+      },
+      models: [PRICED, UNPRICED],
+      network: "private",
+    },
   },
 } as unknown as Pick<SessionCatalog, "connections">;
+
+// The relay's stored row, which a settlement reads its network from.
+async function relayRow() {
+  await db.insert(schema.providerConnections).values({
+    id: "conn-relay",
+    definition: {
+      kind: "litellm",
+      endpoint: "http://litellm:4000",
+      auth: { kind: "api_key", stored: "connection:conn-relay" },
+    },
+    credentialSource: "stored",
+    origin: "console",
+    network: "private",
+  });
+}
 
 const usageOf = (model: string, inputTokens: number): ProviderUsage => ({
   model,
@@ -193,10 +238,7 @@ async function used(
     callId: granted.callId,
     exchangeId,
     usage: answer,
-    priceFor: (row) =>
-      row.unmetered
-        ? { costUsd: 0, pricedBy: "unmetered" }
-        : priceSettledUsage(answer, row.model),
+    priceFor: (row) => chargeSettledUsage(answer, row),
   });
 }
 
@@ -297,6 +339,158 @@ describe("a conversation call and a model of unknown price, by account and month
         pricedBy: "unmetered",
       });
     }
+  });
+
+  test("a relay inside the operator's network calls a model nothing prices at no amount, again and again", async () => {
+    const { agentId } = await agentOf();
+    const userId = randomUUID();
+    await costOnly(userId);
+    await relayRow();
+    for (let n = 0; n < 3; n++) {
+      const call = await issued(
+        agentId,
+        person(userId),
+        UNPRICED,
+        "conn-relay",
+      );
+      expect(await used(call, usageOf(UNPRICED, 900))).toEqual({
+        outcome: "settled",
+        costUsd: 0,
+        unmetered: false,
+        model: UNPRICED,
+        pricedBy: "unmetered",
+      });
+    }
+    expect(
+      (await issue(agentId, person(userId), PRICED, "conn-relay")).outcome,
+    ).toBe("issued");
+  });
+
+  test("a model the operator gave rates is issued, reserved and settled at them on a public endpoint, and the account's next call is granted", async () => {
+    const { agentId } = await agentOf();
+    const userId = randomUUID();
+    await costOnly(userId);
+    await db.insert(schema.providerConnections).values({
+      id: "conn-rated",
+      definition: {
+        kind: "litellm",
+        endpoint: "https://llm.example.com",
+        auth: { kind: "api_key", stored: "connection:conn-rated" },
+      },
+      credentialSource: "stored",
+      origin: "console",
+      network: "public",
+      billingOverrides: {
+        [UNPRICED]: {
+          billing: "per_token",
+          rates: modelRatesSchema.parse({ input: "0.5", output: "2" }),
+          changed_by: null,
+          changed_at: "2026-12-15T10:00:00Z",
+        },
+      },
+    });
+    const call = await issued(agentId, person(userId), UNPRICED, "conn-rated");
+    // A million in and a hundred thousand out: $0.50 + $0.20.
+    expect(
+      await used(call, {
+        ...usageOf(UNPRICED, 1_000_000),
+        outputTokens: 100_000,
+        inferenceGeo: "global",
+      }),
+    ).toEqual({
+      outcome: "settled",
+      costUsd: 0.7,
+      unmetered: false,
+      model: UNPRICED,
+      pricedBy: "admin",
+    });
+    expect(
+      await db
+        .select({
+          reservePricedBy: conversationCalls.reservePricedBy,
+          pricedBy: conversationCalls.pricedBy,
+        })
+        .from(conversationCalls),
+    ).toEqual([{ reservePricedBy: "admin", pricedBy: "admin" }]);
+    expect(
+      (await issue(agentId, person(userId), UNPRICED, "conn-rated")).outcome,
+    ).toBe("issued");
+  });
+
+  test("a report again for a call an older image settled, which stored no label, answers with the rates its connection holds now", async () => {
+    const { agentId } = await agentOf();
+    const userId = randomUUID();
+    await costOnly(userId);
+    await db.insert(schema.providerConnections).values({
+      id: "conn-rated",
+      definition: {
+        kind: "litellm",
+        endpoint: "https://llm.example.com",
+        auth: { kind: "api_key", stored: "connection:conn-rated" },
+      },
+      credentialSource: "stored",
+      origin: "console",
+      network: "public",
+      billingOverrides: {
+        [UNPRICED]: {
+          billing: "per_token",
+          rates: modelRatesSchema.parse({ input: "0.5", output: "2" }),
+          changed_by: null,
+          changed_at: "2026-12-15T10:00:00Z",
+        },
+      },
+    });
+    const call = await issued(agentId, person(userId), UNPRICED, "conn-rated");
+    const exchangeId = randomUUID();
+    const granted = await store().authorizeAtomic({
+      tokenHash: hashConversationCallToken(call.token),
+      exchangeId,
+    });
+    if (granted.outcome !== "ok") throw new Error(granted.outcome);
+    const answer = {
+      ...usageOf(UNPRICED, 1_000_000),
+      outputTokens: 100_000,
+      inferenceGeo: "global" as const,
+    };
+    const report = () =>
+      store().settleAtomic({
+        callId: granted.callId,
+        exchangeId,
+        usage: answer,
+        priceFor: (row) => chargeSettledUsage(answer, row),
+      });
+    expect(await report()).toMatchObject({
+      outcome: "settled",
+      pricedBy: "admin",
+    });
+    // As an older image's settlement leaves it.
+    await db.update(conversationCalls).set({ pricedBy: null });
+    expect(await report()).toEqual({
+      outcome: "already_settled",
+      costUsd: 0.7,
+      unmetered: false,
+      model: UNPRICED,
+      pricedBy: null,
+      rates: {
+        [UNPRICED]: { input: 0.5, output: 2, setAt: "2026-12-15T10:00:00Z" },
+      },
+    });
+  });
+
+  test("on a relay inside the operator's network, an alias answered by a priced model is charged as that model", async () => {
+    const { agentId } = await agentOf();
+    const userId = randomUUID();
+    await costOnly(userId);
+    await relayRow();
+    const call = await issued(agentId, person(userId), UNPRICED, "conn-relay");
+    // 900 × $1 and 40 × $5 a million.
+    expect(await used(call, usageOf(PRICED, 900))).toEqual({
+      outcome: "settled",
+      costUsd: 0.0011,
+      unmetered: false,
+      model: UNPRICED,
+      pricedBy: "table",
+    });
   });
 
   test("a reserve an older image held for a model nothing prices refuses the next call, and a row it wrote with no mark is read as priced", async () => {
@@ -442,6 +636,82 @@ describe("a conversation call and a model of unknown price, by account and month
     expect((await issue(one.agentId, agentKey, PRICED)).outcome).toBe("issued");
   });
 
+  test("a call held on no account counts in its agent's month as the budget time zone cuts it", async () => {
+    const { agentId } = await agentOf({ teamArchived: true });
+    await used(await issued(agentId, agentKey, PRICED), usageOf(UNPRICED, 900));
+    // 23:30 on December 31st in Seoul.
+    await db.execute(
+      sql`UPDATE conversation_calls SET created_at = '2026-12-31T14:30:00Z' WHERE agent_id = ${agentId}::uuid`,
+    );
+    const heldAt = (iso: string) =>
+      unknownPriceCallsIn(db, null, agentId, new Date(iso));
+    expect(await heldAt("2026-12-31T15:00:00.000Z")).toBe(1);
+    await db
+      .insert(installationConfig)
+      .values({ key: "budget_time_zone", value: "Asia/Seoul" });
+    expect(await heldAt("2026-12-31T14:59:59.999Z")).toBe(1);
+    expect(await heldAt("2026-12-31T15:00:00.000Z")).toBe(0);
+  });
+
+  test("a December call, cut in UTC, does not hold January once Asia/Seoul cuts from January", async () => {
+    const { agentId } = await agentOf({ teamArchived: true });
+    await used(await issued(agentId, agentKey, PRICED), usageOf(UNPRICED, 900));
+    // 05:00 on January 1st in Seoul, still December while UTC cuts.
+    await db.execute(
+      sql`UPDATE conversation_calls SET created_at = '2026-12-31T20:00:00Z' WHERE agent_id = ${agentId}::uuid`,
+    );
+    // What a save of Asia/Seoul on December 17th writes.
+    await db.insert(installationConfig).values([
+      { key: "budget_time_zone", value: "Asia/Seoul" },
+      {
+        key: "budget_time_zone_change",
+        value: { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+      },
+    ]);
+    const heldAt = (iso: string) =>
+      unknownPriceCallsIn(db, null, agentId, new Date(iso));
+    expect({
+      december: await heldAt("2026-12-31T23:59:59.000Z"),
+      january10: await heldAt("2027-01-10T00:00:00.000Z"),
+    }).toEqual({ december: 1, january10: 0 });
+  });
+
+  test("a December call, cut in UTC, still does not hold January once America/New_York is saved on January 10th", async () => {
+    const { agentId } = await agentOf({ teamArchived: true });
+    await used(await issued(agentId, agentKey, PRICED), usageOf(UNPRICED, 900));
+    // 05:00 on January 1st in Seoul, still December while UTC cuts.
+    await db.execute(
+      sql`UPDATE conversation_calls SET created_at = '2026-12-31T20:00:00Z' WHERE agent_id = ${agentId}::uuid`,
+    );
+    const toSeoul = {
+      previous: "UTC",
+      applies_from: "2027-01-01T00:00:00.000Z",
+    };
+    const toNewYork = {
+      previous: "Asia/Seoul",
+      applies_from: "2027-01-31T15:00:00.000Z",
+    };
+    const heldAt = (iso: string) =>
+      unknownPriceCallsIn(db, null, agentId, new Date(iso));
+    // What saves of Asia/Seoul on December 17th and America/New_York on
+    // January 10th write; then the same with the second by an older API,
+    // which writes the latest change alone.
+    for (const history of [[toSeoul, toNewYork], [toSeoul]]) {
+      await db
+        .delete(installationConfig)
+        .where(sql`${installationConfig.key} LIKE 'budget_time_zone%'`);
+      await db.insert(installationConfig).values([
+        { key: "budget_time_zone", value: "America/New_York" },
+        { key: "budget_time_zone_change", value: toNewYork },
+        { key: "budget_time_zone_changes", value: history },
+      ]);
+      expect({
+        december: await heldAt("2026-12-31T23:59:59.000Z"),
+        january20: await heldAt("2027-01-20T00:00:00.000Z"),
+      }).toEqual({ december: 1, january20: 0 });
+    }
+  });
+
   test("a report again answers with what its first settlement stored", async () => {
     const { agentId } = await agentOf();
     const call = await issued(agentId, person(randomUUID()), PRICED);
@@ -471,9 +741,11 @@ describe("a conversation call and a model of unknown price, by account and month
       .update(conversationCalls)
       .set({ pricedBy: null })
       .where(eq(conversationCalls.id, call.callId));
+    // With the rates on its connection, none here, to read it by.
     expect(await report("unknown")).toMatchObject({
       outcome: "already_settled",
       pricedBy: null,
+      rates: {},
     });
   });
 });
@@ -664,7 +936,8 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       await store().settleAtomic({
         ...granted.ids,
         usage: answer,
-        priceFor: (row) => priceSettledUsage(answer, row.model),
+        priceFor: (row) =>
+          priceSettledUsage(answer, row.requestModel, row.network),
       }),
     ).toMatchObject({ outcome: "settled", costUsd: 0, pricedBy: "unknown" });
     expect(await turn.call()).toMatchObject({
@@ -697,13 +970,44 @@ describe("a conversation turn's calls and a model of unknown price", () => {
         refusal: conversationTurnPermits.refusal,
         refusedBy: conversationTurnPermits.refusedBy,
         unknownPriceToo: conversationTurnPermits.unknownPriceToo,
+        refusedReserveCostUsd: conversationTurnPermits.refusedReserveCostUsd,
+      })
+      .from(conversationTurnPermits)
+      .where(eq(conversationTurnPermits.turnId, turn.turnId));
+    // Nothing spent under a micro-dollar's line: the reserve took it over.
+    expect(permit).toEqual({
+      refusal: "budget",
+      refusedBy: "budget",
+      unknownPriceToo: false,
+      refusedReserveCostUsd: RESERVE_COST,
+    });
+  });
+
+  test("a turn's call refused where the account had already reached its line keeps no reserve cost", async () => {
+    const { agentId, teamId, conversationId } = await agentOf();
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "team", teamId },
+      { costUsd: 0, tokens: null },
+    );
+    const turn = await permitOf(agentId, conversationId, PRICED);
+    expect(await turn.call()).toMatchObject({
+      outcome: "refused",
+      by: "budget",
+    });
+    const [permit] = await db
+      .select({
+        refusal: conversationTurnPermits.refusal,
+        refusedBy: conversationTurnPermits.refusedBy,
+        refusedReserveCostUsd: conversationTurnPermits.refusedReserveCostUsd,
       })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
     expect(permit).toEqual({
       refusal: "budget",
       refusedBy: "budget",
-      unknownPriceToo: false,
+      refusedReserveCostUsd: null,
     });
   });
 
@@ -725,13 +1029,16 @@ describe("a conversation turn's calls and a model of unknown price", () => {
         refusal: conversationTurnPermits.refusal,
         refusedBy: conversationTurnPermits.refusedBy,
         unknownPriceToo: conversationTurnPermits.unknownPriceToo,
+        refusedReserveCostUsd: conversationTurnPermits.refusedReserveCostUsd,
       })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
+    // Past the token line with no amount held: no cost to name.
     expect(permit).toEqual({
       refusal: "budget",
       refusedBy: "budget",
       unknownPriceToo: true,
+      refusedReserveCostUsd: null,
     });
     expect(await callCount()).toBe(0);
   });
@@ -752,7 +1059,8 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       await store().settleAtomic({
         ...granted.ids,
         usage: answer,
-        priceFor: (row) => priceSettledUsage(answer, row.model),
+        priceFor: (row) =>
+          priceSettledUsage(answer, row.requestModel, row.network),
       }),
       // 900 × $1 and 40 × $5 a million.
     ).toMatchObject({
@@ -786,12 +1094,22 @@ describe("a conversation turn's calls and a model of unknown price", () => {
 
 describe("reserveBudgetIn asks the judgment of unknown price whatever the limit says", () => {
   // The four meetings of the account's limit and the judgment: refused when
-  // either refuses, as before; asked in all four.
+  // either refuses, as before; asked in all four. The limit's refusal says
+  // the reserve took it past its token line, holding no amount to name.
+  const byReserve = { reason: "reserve", reserveCostUsd: null } as const;
   test.each([
     [true, true, { outcome: "reserved" }],
     [true, false, { outcome: "refused", by: "unknown_price_tokens" }],
-    [false, true, { outcome: "refused" }],
-    [false, false, { outcome: "refused", alsoBy: "unknown_price_tokens" }],
+    [false, true, { outcome: "refused", limitBy: byReserve }],
+    [
+      false,
+      false,
+      {
+        outcome: "refused",
+        alsoBy: "unknown_price_tokens",
+        limitBy: byReserve,
+      },
+    ],
   ] as const)(
     "limit admits %p, judgment admits %p",
     async (limitAdmits, judgmentAdmits, expected) => {

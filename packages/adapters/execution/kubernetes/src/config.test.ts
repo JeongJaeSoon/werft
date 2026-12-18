@@ -23,22 +23,48 @@ describe("kubernetesConfigFromEnv", () => {
       namespace: "agents",
       nodeSelector: {},
       objectStore: { bucket: "sessions", region: "ap-northeast-1" },
-      idleTimeoutSeconds: 1800,
-      maxTurnToolCalls: 500,
+      previousNamespace: null,
       requestTimeoutMs: 30_000,
+      runtimeClassName: null,
       stopTimeoutSeconds: 120,
       storageClass: null,
       tmpfsSizeBytes: 256 * 1024 * 1024,
       tolerations: [],
       user: "1000:1000",
+      userNamespace: false,
       volumeNamePrefix: "werft-ws-",
       workerServiceAccount: null,
       workspaceDir: "/workspace",
       workspaceEnforcedByStorage: false,
-      workspaceGcMinAgeMs: 3_600_000,
       workspaceSizeBytes: 4096 * 1024 * 1024,
     });
   });
+
+  test.each([undefined, "false", "true"])(
+    "reads the user namespace setting %s",
+    (value) => {
+      expect(
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_USER_NAMESPACE: value },
+          () => "agents",
+        ).userNamespace,
+      ).toBe(value === "true");
+    },
+  );
+
+  test.each(["", "TRUE", "1", "yes"])(
+    "refuses user namespace setting %j",
+    (value) => {
+      expect(() =>
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_USER_NAMESPACE: value },
+          () => "agents",
+        ),
+      ).toThrow(
+        new Error("EXECUTION_K8S_WORKER_USER_NAMESPACE must be true or false"),
+      );
+    },
+  );
 
   test("an install whose claims were named under another prefix points the setting at it", () => {
     const config = kubernetesConfigFromEnv(
@@ -67,13 +93,14 @@ describe("kubernetesConfigFromEnv", () => {
         EXECUTION_INSTALLATION_ID: "prod-1",
         EXECUTION_K8S_IMAGE_PULL_SECRETS: "ecr, other ,",
         EXECUTION_K8S_NAMESPACE: "workers",
+        EXECUTION_K8S_PREVIOUS_NAMESPACE: "werft",
         EXECUTION_K8S_STORAGE_CLASS: "gp3",
         EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB: "512",
         EXECUTION_K8S_WORKER_NODE_SELECTOR: '{"pool":"workers"}',
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
         EXECUTION_K8S_WORKER_SERVICE_ACCOUNT: "ap-worker",
         EXECUTION_K8S_WORKER_TOLERATIONS:
           '[{"key":"workers","operator":"Exists","effect":"NoSchedule"}]',
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
         EXECUTION_WORKSPACE_QUOTA_MB: "2048",
       },
       () => "ignored",
@@ -83,13 +110,14 @@ describe("kubernetesConfigFromEnv", () => {
       imagePullSecrets: ["ecr", "other"],
       installationId: "prod-1",
       namespace: "workers",
+      previousNamespace: "werft",
       nodeSelector: { pool: "workers" },
+      runtimeClassName: "gvisor",
       storageClass: "gp3",
       tolerations: [
         { effect: "NoSchedule", key: "workers", operator: "Exists" },
       ],
       workerServiceAccount: "ap-worker",
-      workspaceGcMinAgeMs: 0,
       workspaceSizeBytes: 2048 * 1024 * 1024,
     });
   });
@@ -97,6 +125,14 @@ describe("kubernetesConfigFromEnv", () => {
   test.each([
     [{}, "EXECUTION_K8S_NAMESPACE is required outside a cluster"],
     [{ EXECUTION_K8S_NAMESPACE: "Workers" }, "is not a namespace name"],
+    [
+      { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_K8S_PREVIOUS_NAMESPACE: "w" },
+      "EXECUTION_K8S_PREVIOUS_NAMESPACE w is not a namespace name other than",
+    ],
+    [
+      { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_K8S_PREVIOUS_NAMESPACE: "W" },
+      "EXECUTION_K8S_PREVIOUS_NAMESPACE W is not a namespace name other than",
+    ],
     [
       { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_INSTALLATION_ID: "Prod_1" },
       "must be a lowercase DNS label",
@@ -127,6 +163,13 @@ describe("kubernetesConfigFromEnv", () => {
       "EXECUTION_K8S_IMAGE_PULL_SECRETS Bad_Name is not a Kubernetes object name",
     ],
     [
+      {
+        EXECUTION_K8S_NAMESPACE: "w",
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gVisor",
+      },
+      "EXECUTION_K8S_WORKER_RUNTIME_CLASS gVisor is not a Kubernetes object name",
+    ],
+    [
       { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_WORKSPACE_QUOTA_MB: "512" },
       "under the 1024",
     ],
@@ -150,37 +193,29 @@ describe("kubernetesConfigFromEnv", () => {
     ).toThrow(message);
   });
 
-  test("reads the turn tool call limit, refusing it outside 1 to 100000", () => {
-    expect(
-      kubernetesConfigFromEnv(
-        { ...BASE, WORKER_MAX_TURN_TOOL_CALLS: "5" },
-        () => "agents",
-      ).maxTurnToolCalls,
-    ).toBe(5);
-    expect(() =>
-      kubernetesConfigFromEnv(
-        { ...BASE, WORKER_MAX_TURN_TOOL_CALLS: "0" },
-        () => "agents",
-      ),
-    ).toThrow("WORKER_MAX_TURN_TOOL_CALLS must be an integer from 1 to 100000");
-  });
+  test.each(["5", "0"])(
+    "a removed turn tool call count of %j changes nothing and stops nothing",
+    (value) => {
+      expect(
+        kubernetesConfigFromEnv(
+          { ...BASE, WORKER_MAX_TURN_TOOL_CALLS: value },
+          () => "agents",
+        ),
+      ).toEqual(kubernetesConfigFromEnv(BASE, () => "agents"));
+    },
+  );
 
-  test("reads the worker idle lifetime, refusing it outside 60 to 7200", () => {
-    expect(
-      kubernetesConfigFromEnv(
-        { ...BASE, WORKER_IDLE_TIMEOUT_SEC: "600" },
-        () => "agents",
-      ).idleTimeoutSeconds,
-    ).toBe(600);
-    for (const value of ["59", "7201"]) {
-      expect(() =>
+  test.each(["600", "59", "soon"])(
+    "WORKER_IDLE_TIMEOUT_SEC=%j is not read: the scheduler takes the console's",
+    (value) => {
+      expect(
         kubernetesConfigFromEnv(
           { ...BASE, WORKER_IDLE_TIMEOUT_SEC: value },
           () => "agents",
         ),
-      ).toThrow("WORKER_IDLE_TIMEOUT_SEC must be an integer from 60 to 7200");
-    }
-  });
+      ).toEqual(kubernetesConfigFromEnv(BASE, () => "agents"));
+    },
+  );
 
   test("requires the shared worker settings", () => {
     expect(() =>

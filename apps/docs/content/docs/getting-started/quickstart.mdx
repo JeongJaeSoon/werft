@@ -1,16 +1,67 @@
 ---
-title: "첫 세션 만들기"
-description: SDK로 세션을 만들고, turn이 끝나길 기다려 모델의 답을 읽는다
+title: "SDK 설치부터 첫 세션까지"
+description: "@werft-ai/sdk를 설치해 클라이언트를 만들고 세션 생성·스트리밍·승인·닫기까지 한 번에 끝냅니다."
 ---
 
-[SDK 설치](/getting-started/install)에서 만든 `werft` 클라이언트로 세션 하나를 만들고 첫 turn이 끝나는 것까지 본다. 예제는 [개발용 서버](/run-server/dev-server)를 `--fake-model`로 띄운 경우다. `GATE-SPEC {…}` 메시지는 fake 모델이 읽는 대본이라, 실제 Claude가 도는 서버에서는 평범한 문장을 보낸다.
+SDK·HTTP API 개발자가 `@werft-ai/sdk`를 설치해 클라이언트를 만들고, 세션 시작·이벤트 스트리밍·권한 승인·후속 메시지·세션 닫기까지 한 번에 끝내는 과정을 안내한다.
 
-## 에이전트 release 준비하기
+## 준비물
 
-세션은 언제나 에이전트 release로 돈다. release는 provider 연결 하나와 카드의 모델을 묶은 것이고, 세션은 그 release가 고정한 런타임·도구·권한 모드로 돈다. 아직 release가 없으면 [만들기](/agents/create)대로 에이전트를 만들고 개발용 서버의 `fake-messages` 연결로 release를 만든다. 그 release id를 `WERFT_AGENT_RELEASE_ID`에 넣는다.
+| 항목 | 값 또는 조건 |
+| --- | --- |
+| 서버 주소 | Werft 서버 URL (개발용 서버: `http://127.0.0.1:3000`) |
+| API key | `csp_`로 시작, `sessions:read`·`sessions:write`·`sessions:control` 스코프 |
+| 런타임 | Node 20.3 이상 또는 Bun |
+| 에이전트 release ID | `WERFT_AGENT_RELEASE_ID` 환경 변수 |
 
+서버가 없으면 [로컬 개발 서버](/run-server/dev-server)를 `--fake-model`로 띄우고 [API key](/run-server/dev-server#api-key-받기)를 받는다. 운영 중인 서버는 웹 콘솔에서 key를 발급한다([API 키](/api-keys)). 아직 release가 없으면 [에이전트 만들기](/agents/create)대로 에이전트를 만들고 `fake-messages` 연결로 release를 만든 뒤 지금 설정으로 쓴다. 만들기만 하고 쓰지 않으면 세션 생성이 `AGENT_NOT_RUNNABLE`(`release_unapproved`)로 거절된다. 쓰는 호출은 `POST /v1/agents/{id}/activate`에 `{"release_id": "<release ID>", "expected_revision": -1}`을 보내는 것이다(`-1`은 첫 활성화 값이며, 콘솔 로그인 쿠키로만 부를 수 있고 API key로는 부를 수 없다. [지금 설정으로 쓰기](/agents/create#활성화) 참고).
 
-## 세션 만들기
+## 1. 패키지 설치
+
+작업 디렉터리를 만들고 npm에서 `@werft-ai/sdk` 릴리스(`latest` dist-tag)를 설치한다. SDK 패키지는 Apache License 2.0이고, 서버와 저장소 나머지는 PolyForm Small Business License 1.0.0을 따른다.
+
+```sh
+mkdir my-werft-app && cd my-werft-app
+npm init -y
+npm pkg set type=module
+npm install @werft-ai/sdk
+```
+
+## 2. 클라이언트 만들기와 연결 확인 [#create-a-client]
+
+`new Werft()`에 서버 주소(`baseUrl`)와 API key(`apiKey`)를 넘긴다. `baseUrl`에는 `/v1`을 붙이지 않으며, 옵션을 빼면 `WERFT_BASE_URL`과 `WERFT_API_KEY` 환경 변수를 읽는다(둘 중 하나라도 없으면 `TypeError`). API key 유출을 막기 위해 브라우저 환경과 loopback이 아닌 `http://` 주소는 기본으로 거절한다. 재시도·timeout·오류 클래스는 [TypeScript SDK 레퍼런스](/sdk)에 있다.
+
+1. `werft.ts` 파일을 만든다.
+
+```ts title="werft.ts"
+import { Werft } from "@werft-ai/sdk";
+
+export const werft = new Werft({
+  baseUrl: process.env.WERFT_BASE_URL ?? "http://127.0.0.1:3000",
+  apiKey: process.env.WERFT_API_KEY,
+});
+```
+
+2. `check.ts`로 key의 주인과 스코프를 확인한다.
+
+```ts title="check.ts"
+import { werft } from "./werft.ts";
+
+const me = await werft.auth.me();
+console.log(me.principal.kind, me.scopes);
+```
+
+3. 스크립트를 실행한다. Node 22.18 이상과 Bun은 `.ts`를 바로 실행하며, 이전 Node에서는 `npx tsx check.ts`를 쓴다. key가 틀리면 `APIError`(401), 서버에 닿지 않으면 `ConnectionError`가 난다.
+
+```bash
+WERFT_API_KEY=csp_… node check.ts
+```
+
+## 3. 세션 만들고 답 읽기
+
+세션은 에이전트의 지금 설정(API 이름 agent release)으로 돌며, 그 설정이 고정한 연결·모델·런타임·권한 모드를 따른다. 지금 설정이 바뀌면 새 세션은 바로, 진행 중인 세션은 다음 턴부터 그 설정을 쓴다(미리보기 세션은 제외). 아래 예제는 개발용 서버의 `--fake-model`과 읽기 전용 `sample-app` 저장소를 기준으로 `GATE-SPEC {…}` 대본을 보낸다. 실제 Claude 모델이 연결된 서버에서는 평범한 문장을 보낸다.
+
+1. 세션을 생성하고 첫 turn이 끝날 때까지 기다린 뒤 이벤트 스트림에서 모델 응답을 읽는 `first-session.ts`를 만든다.
 
 ```ts title="first-session.ts"
 import { waitForTurn } from "@werft-ai/sdk";
@@ -21,46 +72,13 @@ const created = await werft.sessions.create({
   repository_id: "sample-app",
   message: 'GATE-SPEC {"id":"hello","steps":[],"final":"hello from Werft"}',
 });
-console.log(created);
-```
+console.log(created.session_id, created.status);
 
-```text
-{
-  session_id: '…',
-  turn_id: '1',
-  receipt_id: '…',
-  receipt_status: 'accepted',
-  status: 'queued'
-}
-```
-
-- `repository_id`는 세션이 clone할 저장소다. 개발용 서버의 읽기 전용 Git 서버가 `sample-app`을 내준다.
-- `message`는 첫 turn의 입력이다. 이 대본은 도구를 부르지 않고 `hello from Werft`로 끝난다.
-- 만들기는 접수만 한다. 결과는 turn이 끝난 뒤에 읽는다.
-- 세션을 만드는 요청에는 `Idempotency-Key`가 필요하다. SDK가 호출마다 하나 만들어 붙이고, 그 호출을 재시도할 때 같은 key를 다시 보낸다.
-
-## turn 끝나기 기다리기
-
-scheduler가 worker를 띄우고 worker가 저장소를 clone한 뒤 turn 1을 돈다. 처음에는 수십 초 걸린다.
-
-```ts title="first-session.ts (이어서)"
 const turn = await waitForTurn(werft, created.session_id, created.turn_id, {
   signal: AbortSignal.timeout(5 * 60_000),
 });
 console.log(`turn ${turn.turn_id}: ${turn.status}`);
-```
 
-```text
-turn 1: completed
-```
-
-`waitForTurn`은 turn의 `status`가 끝난 값이 될 때까지 2초마다 확인한다. `completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`이 끝난 상태다. `failed`도 오류가 아니라 `status` 값이므로 일이 됐는지는 이벤트로 판단한다.
-
-## 모델의 답 보기
-
-세션에서 일어난 일은 이벤트 스트림으로 온다. 스트림은 turn이 끝나도 닫히지 않으므로 필요한 이벤트를 받으면 직접 끝낸다.
-
-```ts title="first-session.ts (이어서)"
 const stream = werft.sessions.events.stream(created.session_id);
 for await (const event of stream) {
   if (event.kind === "assistant") {
@@ -71,17 +89,73 @@ for await (const event of stream) {
 stream.close();
 ```
 
-```text
-hello from Werft
+2. `WERFT_API_KEY=csp_… WERFT_AGENT_RELEASE_ID=… node first-session.ts`로 실행한다.
+
+`sessions.create`는 요청을 접수(`status: "queued"`)할 뿐이며 `Idempotency-Key`를 SDK가 자동 생성해 재시도에도 같은 값을 보낸다. 처음에는 워커 기동과 저장소 clone 때문에 수십 초 걸린다. `waitForTurn`은 2초마다 turn 상태를 확인해 종료 상태(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)가 되면 돌아온다. `failed`도 예외가 아니라 상태 값이므로, 작업 완료 여부는 이벤트로 판단하고 스트림은 직접 `stream.close()`로 닫는다.
+
+## 4. 권한 승인, 후속 메시지, 세션 닫기
+
+작업 공간 규칙은 Write·Edit 도구로 `.kube/` 같은 자격 증명 폴더 아래 파일을 쓸 때 권한 모드와 관계없이 사람에게 묻는다. `auto`에서도 분류기에 넘기지 않으므로 이 예시는 `.kube/hello.txt` 쓰기로 권한 요청을 보여 준다. `.claude/` 아래 쓰기는 `auto`에서 분류기가 본다([권한](/agents/permissions#workspace-rule-groups)). 세션이 권한을 물으면 상태가 `needs_input`이 되며, 개인·에이전트 API key는 답할 수 없다(`403 FORBIDDEN`, `reason_code: role`). 스크립트가 turn을 기다리는 동안 웹 콘솔이나 Slack에서 로그인한 사람이 허용하면 turn이 끝난다(30분 동안 답이 없으면 거절로 종료).
+
+1. `.kube/hello.txt` 쓰기 승인, 후속 메시지 실행, 세션 닫기까지 이어지는 `approve-and-close.ts`를 만든다.
+
+```ts title="approve-and-close.ts"
+import { closeResult, waitForReceipt, waitForTurn } from "@werft-ai/sdk";
+import { werft } from "./werft.ts";
+
+const signal = AbortSignal.timeout(5 * 60_000);
+
+const created = await werft.sessions.create({
+  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  repository_id: "sample-app",
+  message: `GATE-SPEC ${JSON.stringify({
+    id: "first",
+    steps: [{ tool: "Write", input: { file_path: ".kube/hello.txt", content: "alpha\n" } }],
+    final: "wrote .kube/hello.txt",
+  })}`,
+});
+const sessionId = created.session_id;
+
+let pending = await werft.sessions.requests.list(sessionId, { signal });
+while (pending.length === 0) {
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  pending = await werft.sessions.requests.list(sessionId, { signal });
+}
+if (pending[0]?.kind === "permission") {
+  console.log("asked:", pending[0].tool, pending[0].input);
+}
+
+// A workspace key cannot answer: allow the request in the web console or Slack.
+const first = await waitForTurn(werft, sessionId, created.turn_id, { signal });
+console.log(`turn ${first.turn_id}: ${first.status}`);
+
+const sent = await werft.sessions.messages.send(sessionId, {
+  message:
+    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .kube/hello.txt","description":"read .kube/hello.txt"}}],"final":"read it"}',
+});
+const second = await waitForTurn(werft, sessionId, sent.turn_id, { signal });
+console.log(`turn ${second.turn_id}: ${second.status}`);
+
+const { revision } = await werft.sessions.get(sessionId);
+const accepted = await werft.sessions.close(sessionId, {
+  expected_revision: revision,
+  reason: "first session done",
+});
+const receipt = await waitForReceipt(werft, accepted.receipt_id, { signal });
+console.log(`close: ${receipt.status}`, closeResult(receipt));
 ```
 
-assistant 이벤트의 `text`가 모델이 보낸 텍스트다. 세 조각을 이어 붙인 `first-session.ts`를 `WERFT_API_KEY=csp_… node first-session.ts`로 돌리면 위 출력이 차례로 나온다.
+2. 스크립트를 실행하고 `asked: Write`가 찍히면 웹 콘솔이나 Slack에서 요청을 허용한다.
 
-<Callout type="info" title="HTTP API로 할 때">
-같은 흐름은 [`POST /v1/sessions`](/reference/http-api/sessions/createSession)(`Idempotency-Key` 헤더 필요), [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn) 폴링, [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)(SSE)다.
+같은 세션에 보낸 두 번째 메시지는 같은 작업 트리와 Claude Code 대화에서 이어서 돌며, 읽기 명령은 권한을 묻지 않는다. `sessions.close`는 현재 `revision`을 `expected_revision`으로 넘겨야 하고(`REVISION_CONFLICT`는 자동 재시도하지 않음), 진행 중인 turn을 끝내고 checkpoint를 남긴 뒤 세션을 `closed`로 바꾼다. 닫힌 세션에는 메시지를 더 보낼 수 없다(`409 SESSION_CLOSED`).
+
+<Callout type="info" title="HTTP API로 같은 흐름 실행하기">
+SDK 없이 부를 때는 모든 요청에 `Authorization: Bearer <key>`를, POST 요청에는 `Idempotency-Key` 헤더를 붙인다. 같은 흐름은 [`POST /v1/sessions`](/reference/http-api/sessions/createSession) → [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn) → [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents) → [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests) → [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)(웹 로그인 쿠키 + `X-Requested-With: werft-web`) → [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage) → [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession) 순이며, 전체 curl 예제는 [API 유즈케이스 가이드](/reference/api-guide)에 있다.
 </Callout>
 
 ## 다음 단계
 
-- [권한 요청과 닫기](/getting-started/first-session): 권한 요청에 답하고, 메시지를 이어 보내고, 세션을 닫는다
-- [스트리밍 받기](/messages/streaming): 이벤트 종류와 재연결
+- [TypeScript SDK 레퍼런스](/sdk): 클라이언트 옵션, 오류 클래스, 재시도, 감싸는 메서드 목록
+- [세션 시작](/sessions/start): 세션 생성 필드와 오류
+- [승인 대기와 재개](/sessions/waiting-and-resume): 권한 요청·질문 응답과 세션 재개
+- [스트리밍 받기](/messages/streaming): SSE 이벤트 종류와 재연결

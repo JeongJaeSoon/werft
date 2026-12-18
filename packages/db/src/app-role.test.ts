@@ -1,17 +1,19 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
+import { imageVersion } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   APP_ROLE,
   AppRoleError,
+  appRoleReadyLine,
   ensureAppRole,
   scramVerifier,
 } from "./app-role.ts";
 
 const ROLE = APP_ROLE;
-const PASSWORD = "app-Password_1.~";
+const PASSWORD = randomBytes(12).toString("base64url").concat("-._~");
 const INSUFFICIENT_PRIVILEGE = "42501";
 
 // The first database of a process pays for every migration.
@@ -91,6 +93,33 @@ test("the verifier holds the keys the RFC's example exchange proves, for its pas
   );
 });
 
+test("the step's ready line names werft-migrate and the image's version, in the platform logger's order", () => {
+  const line = JSON.parse(
+    appRoleReadyLine({ WERFT_VERSION: " v7.7.7 " }),
+  ) as Record<string, unknown>;
+
+  expect(Object.keys(line)).toEqual([
+    "timestamp",
+    "level",
+    "service",
+    "version",
+    "message",
+    "fields",
+  ]);
+  expect(line).toMatchObject({
+    level: "info",
+    service: "werft-migrate",
+    version: "v7.7.7",
+    message: "db.app_role.ready",
+    fields: { role: "werft_app" },
+  });
+  for (const environment of [{ WERFT_VERSION: "" }, {}]) {
+    expect(JSON.parse(appRoleReadyLine(environment)).version).toBe(
+      imageVersion(environment),
+    );
+  }
+});
+
 describe("the role the apps connect as", () => {
   test("it is the one compose's apps name in their URL", async () => {
     const compose = await Bun.file(
@@ -109,6 +138,15 @@ describe("the role the apps connect as", () => {
         .map(({ path }) => path)
         .sort(),
     ).toEqual(["node:crypto", "pg"]);
+  });
+
+  test("its run ends with the ready line, once the role is prepared", async () => {
+    const source = await Bun.file(join(import.meta.dir, "app-role.ts")).text();
+    const entry = source.slice(source.indexOf("if (import.meta.main) {"));
+    expect(entry).toContain("await ensureAppRole(client, options);");
+    expect(entry.trimEnd()).toEndWith(
+      "console.log(appRoleReadyLine(process.env));\n}",
+    );
   });
 
   test("it may log in and holds no attribute past that; its password is stored as the verifier made here, never as text", async () => {
@@ -155,11 +193,12 @@ describe("the role the apps connect as", () => {
       [ROLE],
     );
     expect(Number(tables.total)).toBeGreaterThan(50);
-    // All but the three audit tables, which are not its to delete
-    // (app-role-audit.test.ts).
+    // All but the four audit tables, which are not its to delete, and the
+    // audit export's marks, bundles, start and progress, not its to change or
+    // delete (app-role-audit.test.ts).
     expect(tables).toEqual({
       total: tables.total,
-      rows: Number(tables.total) - 3,
+      rows: Number(tables.total) - 8,
       more: 0,
     });
     expect(
@@ -256,6 +295,8 @@ describe("the role the apps connect as", () => {
     await db.query(`CREATE ROLE ${ROLE}`);
     // The control: as such a database stands, the role makes a table.
     expect(await refusal(db, "CREATE TABLE made_before (id int)")).toBeNull();
+    // A table the role made is one it owns, which the run refuses.
+    await db.query("DROP TABLE made_before");
     await ensureAppRole(db, { role: ROLE, password: PASSWORD });
     expect(await refusal(db, "CREATE TABLE made_by_app (id int)")).toBe(
       INSUFFICIENT_PRIVILEGE,
@@ -334,13 +375,24 @@ describe("the role the apps connect as", () => {
     ],
     ["a name with a capital", { role: "Werft_App" }],
     ["an empty name", { role: "" }],
-    ["a password with a quote", { password: "it's" }],
-    ["a password with a space", { password: "two words" }],
-    ["a password a URL would read as something else", { password: "a@b:c/d" }],
+    [
+      "a password with a quote",
+      { password: randomBytes(6).toString("base64url").concat("'x") },
+    ],
+    [
+      "a password with a space",
+      { password: randomBytes(6).toString("base64url").concat(" x") },
+    ],
+    [
+      "a password a URL would read as something else",
+      { password: randomBytes(6).toString("base64url").concat("@/#") },
+    ],
     ["an empty password", { password: "" }],
     [
       "the migrating role's own password",
-      { password: "shared", migratingPassword: "shared" },
+      ((same) => ({ password: same, migratingPassword: same }))(
+        randomBytes(12).toString("base64url"),
+      ),
     ],
   ])(
     "%s is refused before anything is asked of the database",
@@ -365,7 +417,7 @@ describe("the role the apps connect as", () => {
     await ensureAppRole(db, {
       role: ROLE,
       password: PASSWORD,
-      migratingPassword: `${PASSWORD}x`,
+      migratingPassword: randomBytes(12).toString("base64url"),
     });
     expect(await stored(db)).not.toBeNull();
   });

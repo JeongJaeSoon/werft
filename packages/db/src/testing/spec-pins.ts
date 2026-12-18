@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { SpecSource } from "@werft-ai/contracts";
 import {
   type CatalogProvider,
@@ -138,6 +138,8 @@ export async function makeFixtureRelease(
     policyPins?: Record<string, unknown>;
     /** Card fields over the bare default, e.g. capabilities a summary reads. */
     card?: Record<string, unknown>;
+    /** The instruction file's length; none by default. */
+    instructionsLength?: number;
   } = {},
 ): Promise<string> {
   const workspaceId = options.workspaceId ?? randomUUID();
@@ -194,12 +196,59 @@ export async function makeFixtureRelease(
     ...(options.policyPins === undefined
       ? {}
       : { policyPins: options.policyPins }),
+    instructionsLength: options.instructionsLength ?? null,
   });
   await db
     .update(agents)
     .set({ activeReleaseId: releaseId, activationRevision: 0 })
     .where(eq(agents.id, agentId));
   return releaseId;
+}
+
+/**
+ * Another release of the agent `earlier` belongs to, made active: what an
+ * admin's save does. `columns` replace what the spec gives the row.
+ */
+export async function activatedRelease(
+  db: Database,
+  earlier: string,
+  spec: Partial<SpecSource>,
+  columns: Partial<typeof agentReleases.$inferInsert> = {},
+): Promise<string> {
+  const [row] = await db
+    .select()
+    .from(agentReleases)
+    .where(eq(agentReleases.id, earlier));
+  if (!row) throw new Error("release vanished");
+  const id = `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`;
+  await db
+    .insert(agentReleases)
+    .values({ ...row, id, ...releaseSpecColumns(spec), ...columns });
+  await activateRelease(db, id);
+  return id;
+}
+
+/** Makes a release its agent's active one, as a revert does an earlier one. */
+export async function activateRelease(
+  db: Database,
+  releaseId: string,
+): Promise<void> {
+  const { agentId } = await releaseAgent(db, releaseId);
+  await db
+    .update(agents)
+    .set({ activeReleaseId: releaseId })
+    .where(eq(agents.id, agentId));
+}
+
+/** The agent a release belongs to, and the agent's workspace. */
+export async function releaseAgent(db: Database, releaseId: string) {
+  const [row] = await db
+    .select({ agentId: agents.id, workspaceId: agents.workspaceId })
+    .from(agentReleases)
+    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+    .where(eq(agentReleases.id, releaseId));
+  if (!row) throw new Error("release vanished");
+  return row;
 }
 
 const TEST_PROVIDER: CatalogProvider = {

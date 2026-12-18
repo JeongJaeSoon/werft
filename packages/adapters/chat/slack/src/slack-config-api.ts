@@ -6,7 +6,11 @@ import {
   slackChannelSharingOf,
   slackPermalinkSchema,
 } from "@werft-ai/contracts";
-import type { CreatedSurfaceApp, RotatedConfigToken } from "@werft-ai/platform";
+import {
+  type CreatedSurfaceApp,
+  OutsideError,
+  type RotatedConfigToken,
+} from "@werft-ai/platform";
 import { z } from "zod";
 
 // The App Configuration API calls the platform makes with a workspace's
@@ -28,7 +32,7 @@ export const SLACK_HTTP_TIMEOUT_MS = 10_000;
  * Otherwise the call may or may not have taken effect: Slack was
  * unreachable, timed out or answered something unreadable.
  */
-export class SlackApiError extends Error {
+export class SlackApiError extends OutsideError {
   /** Null when no answer came. */
   readonly httpStatus: number | null;
   readonly failure: SlackCallFailure;
@@ -45,7 +49,7 @@ export class SlackApiError extends Error {
       details?: readonly string[];
     } = {},
   ) {
-    super(`${method}: ${code}`);
+    super("slack", `${method}: ${code}`);
     this.name = "SlackApiError";
     this.httpStatus = detail.httpStatus ?? null;
     this.failure = detail.failure ?? "slack_error";
@@ -507,6 +511,17 @@ export interface SlackChannelMemberApi {
   ): Promise<SlackChannelMemberPage>;
 }
 
+/** One page of the install's people, with the flags their kind is told by. */
+export type SlackPeoplePage = {
+  people: SlackUser[];
+  nextCursor: string | null;
+};
+
+/** `users.list` (`users:read`), Slack's Tier 2: everyone, page after page. */
+export interface SlackPeopleDirectoryApi {
+  listPeople(token: string, cursor: string | null): Promise<SlackPeoplePage>;
+}
+
 /** One message of a thread as `conversations.replies` gives it. */
 export type SlackThreadMessage = {
   ts: string;
@@ -738,6 +753,29 @@ const userInfoAnswer = z.object({
   }),
 });
 
+/** The kind flags of a Slack user object, as Slack sent them. */
+const userOf = (user: z.infer<typeof userInfoAnswer>["user"]): SlackUser => ({
+  id: user.id,
+  team_id: user.team_id,
+  ...(user.is_restricted === undefined
+    ? {}
+    : { is_restricted: user.is_restricted }),
+  ...(user.is_ultra_restricted === undefined
+    ? {}
+    : { is_ultra_restricted: user.is_ultra_restricted }),
+  ...(user.is_stranger === undefined ? {} : { is_stranger: user.is_stranger }),
+  ...(user.is_external === undefined ? {} : { is_external: user.is_external }),
+  ...(user.is_bot === undefined ? {} : { is_bot: user.is_bot }),
+  ...(user.deleted === undefined ? {} : { deleted: user.deleted }),
+});
+
+const listPeopleAnswer = z.object({
+  members: z.array(userInfoAnswer.shape.user),
+  response_metadata: z
+    .object({ next_cursor: z.string().max(4096).optional() })
+    .optional(),
+});
+
 const slackMember = z.object({
   id: slackId,
   team_id: slackId,
@@ -830,6 +868,7 @@ export function createSlackBotApi(
   Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
   SlackBotSender &
   SlackBotDirectory &
+  SlackPeopleDirectoryApi &
   SlackChannelMemberApi &
   SlackChannelSharingApi &
   SlackThreadApi &
@@ -897,6 +936,24 @@ export function createSlackBotApi(
       };
     },
 
+    async listPeople(token, cursor) {
+      const answer = await call(
+        "users.list",
+        {
+          token,
+          body: new URLSearchParams({
+            limit: String(SLACK_CHANNEL_PAGE_SIZE),
+            ...(cursor === null ? {} : { cursor }),
+          }),
+        },
+        listPeopleAnswer,
+      );
+      return {
+        people: answer.members.map(userOf),
+        nextCursor: answer.response_metadata?.next_cursor || null,
+      };
+    },
+
     async findBot(token, userId) {
       try {
         const { user } = await call(
@@ -918,24 +975,7 @@ export function createSlackBotApi(
         { token: botToken, body: new URLSearchParams({ user: userId }) },
         userInfoAnswer,
       );
-      return {
-        id: user.id,
-        team_id: user.team_id,
-        ...(user.is_restricted === undefined
-          ? {}
-          : { is_restricted: user.is_restricted }),
-        ...(user.is_ultra_restricted === undefined
-          ? {}
-          : { is_ultra_restricted: user.is_ultra_restricted }),
-        ...(user.is_stranger === undefined
-          ? {}
-          : { is_stranger: user.is_stranger }),
-        ...(user.is_external === undefined
-          ? {}
-          : { is_external: user.is_external }),
-        ...(user.is_bot === undefined ? {} : { is_bot: user.is_bot }),
-        ...(user.deleted === undefined ? {} : { deleted: user.deleted }),
-      };
+      return userOf(user);
     },
 
     async channelInfo(botToken, channelId) {

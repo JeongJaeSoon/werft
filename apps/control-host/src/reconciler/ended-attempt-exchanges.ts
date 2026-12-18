@@ -1,9 +1,5 @@
 import type { EndedAttemptSettledLine } from "@werft-ai/db";
-import {
-  type ReconcilerEnvironment,
-  type ReconcilerLogger,
-  reconcilerSettings,
-} from "./reconcile.ts";
+import { RECONCILER_BATCH_SIZE, type ReconcilerLogger } from "./reconcile.ts";
 
 /**
  * Settles, at most the batch size, the calls of ended attempts that no report
@@ -11,7 +7,7 @@ import {
  * each as it commits: money moved without a report.
  */
 export async function runEndedAttemptExchangeSettle(input: {
-  environment?: ReconcilerEnvironment;
+  dryRun: boolean;
   logger: ReconcilerLogger;
   settle(options: {
     dryRun: boolean;
@@ -19,12 +15,10 @@ export async function runEndedAttemptExchangeSettle(input: {
     onSettled: (line: EndedAttemptSettledLine) => void;
   }): Promise<EndedAttemptSettledLine[]>;
 }): Promise<EndedAttemptSettledLine[]> {
-  const { limit, dryRun } = reconcilerSettings(
-    input.environment ?? process.env,
-  );
+  const { dryRun } = input;
   return input.settle({
     dryRun,
-    limit,
+    limit: RECONCILER_BATCH_SIZE,
     onSettled: (line) =>
       input.logger.warn(
         "Provider exchange of an ended attempt settled as estimated",

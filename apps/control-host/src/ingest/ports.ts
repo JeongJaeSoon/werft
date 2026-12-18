@@ -2,7 +2,15 @@
 // the logger) implement them elsewhere, so this module has no storage or SDK
 // import and can move into its own process later.
 
-import type { IngestSpan } from "@werft-ai/observability";
+import type {
+  ApiErrorCode,
+  ConversationId,
+  ConversationRuntimeId,
+  ConversationTurnId,
+  ConversationTurnLeaseId,
+} from "@werft-ai/contracts";
+import type { IngestSpan, TraceId } from "@werft-ai/observability";
+import type { ConversationRuntimeToken } from "@werft-ai/platform";
 
 /** Who a session credential belongs to, and whether the attempt still holds the session. */
 export interface IngestAttempt {
@@ -25,7 +33,79 @@ export interface AttemptAuthenticator {
 
 export interface TurnTraceDirectory {
   /** `turnTraceId` of every turn the attempt was handed. */
-  traceIdsOf(attempt: IngestAttempt): Promise<ReadonlySet<string>>;
+  traceIdsOf(attempt: IngestAttempt): Promise<ReadonlySet<TraceId>>;
+}
+
+/** The lease a conversation runtime sends with its spans, one turn's. */
+export interface ConversationTurnLease {
+  readonly turnId: ConversationTurnId;
+  readonly runtimeId: ConversationRuntimeId;
+  readonly leaseId: ConversationTurnLeaseId;
+}
+
+/** Whose a turn's spans are, by its queue row. */
+export type ConversationTurnHold =
+  | "unknown_turn"
+  | "not_holder"
+  | {
+      /** The row's own id, as the database spells it. */
+      readonly turnId: ConversationTurnId;
+      /** Leased under this lease and not run out. */
+      readonly held: boolean;
+      /** How long ago the turn ended or its lease ran out; 0 while held. */
+      readonly lostForMs: number;
+      /** It ended, or ends, on its lease running out, not on its report. */
+      readonly leaseExpired: boolean;
+      readonly workspaceId: string;
+      readonly agentId: string;
+      readonly conversationId: ConversationId;
+    };
+
+export interface ConversationTurnHolders {
+  /** Held under `token` as well as the lease (`holdsLease`). */
+  holdOf(
+    lease: ConversationTurnLease,
+    token: ConversationRuntimeToken,
+  ): Promise<ConversationTurnHold>;
+}
+
+/**
+ * The conversation runtime's lane: the live runtime token a bearer is, null
+ * for any other bearer, and the turns each token holds. Absent while the
+ * runtime is off.
+ */
+export interface ConversationRuntimeLane {
+  runtimeTokenOf(token: string): Promise<ConversationRuntimeToken | null>;
+  readonly turns: ConversationTurnHolders;
+}
+
+/** What a credential's row says of its spans, stamped over whatever they say. */
+export interface SpanIdentity {
+  /** On every span and on the resource. */
+  readonly span: Readonly<Record<string, string | number | boolean>>;
+  /** On the resource alone, after `span`. */
+  readonly resource: Readonly<Record<string, string | number>>;
+}
+
+/**
+ * What one request's credential lets it write, alike for both lanes: whose
+ * byte rate it is charged to, which traces it may write to, what is stamped
+ * on its spans, and whether its lane carries no content whatever the
+ * installation allows.
+ */
+export interface IngestGrant {
+  readonly rateKey: string;
+  traceIds(): Promise<ReadonlySet<TraceId>>;
+  readonly identity: SpanIdentity;
+  readonly fenced: boolean;
+  readonly metadataOnly: boolean;
+}
+
+/** A lane's refusal, which the listener answers and logs as it stands. */
+export interface IngestRefusal {
+  readonly status: 401 | 403 | 404 | 409;
+  readonly code: ApiErrorCode;
+  readonly message: string;
 }
 
 /** A second masking pass over a content value, by the value itself. */

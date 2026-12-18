@@ -9,11 +9,14 @@ outcome: "세션이 사용할 모델 연결과 그 모델 목록을 설정한다
 
 ## 무엇을 하게 되나
 
-설치의 모델 연결과 그 연결로 쓸 수 있는 모델 목록을 구성하고, 그 연결로 release한 에이전트의 세션 한 turn으로 실제 호출을 확인한다. 모델 자격 증명은 사용자 API key와 다르다.
+이 페이지에서는 워크스페이스 어드민이 모델 연결과 허용 모델 목록을 구성하고, 실제 세션 턴으로 모델 호출을 검증하는 절차를 안내한다. 모델 자격 증명은 사용자 API 키와 별개로 DB에 저장된다.
 
 ## 준비물
 
-admin 로그인, 사용할 모델의 key 또는 사설 모델 endpoint, 세션에서 접근할 저장소가 필요하다. 비용 상한과 [설정 계약](/run-server/self-hosting/reference/configuration)을 확인한다.
+- 워크스페이스 어드민 로그인
+- 사용할 모델 공급자의 API 키(또는 Bearer 토큰)와 사설 모델 엔드포인트 주소
+- 세션에서 접근할 저장소
+- 비용 상한과 [설정 계약](/run-server/self-hosting/reference/configuration) 확인
 
 ## 단계
 
@@ -21,34 +24,30 @@ admin 로그인, 사용할 모델의 key 또는 사설 모델 endpoint, 세션�
 
 ### 1. 콘솔 연결과 모델 목록
 
-세션은 에이전트 release가 고른 모델 연결로 모델을 부른다. 연결에는 key와 사용할 모델 목록이 있어야 한다. admin으로 로그인한 상태에서 다음 순서로 한다.
+세션은 에이전트 설정이 지정한 모델 연결로 모델을 호출한다. 연결마다 자격 증명과 사용할 모델 목록을 함께 지정해야 한다.
 
-1. **설정 > 에이전트 연결 > 모델 연결**에서 **연결 추가**를 누른다. 종류는 `anthropic`, 주소는 기본값(`https://api.anthropic.com`)을 두고, Anthropic key를 붙여 넣어 **만들기**를 누른다. key를 8자 이상 넣기 전에는 **만들기**가 꺼져 있다. 키는 DB에 봉인돼 저장되고, 화면에는 끝 네 글자만 보인다.
-2. 만들면 바로 **사용할 모델** 창이 열리고, 서버가 그 key로 공급자의 모델 목록(`GET /v1/models`)을 읽어 온다. 창에는 연결 id와 주소가 보인다. 쓸 모델(예: `claude-sonnet-5`)에 체크하고 **모델 저장**을 누른다. 나중에 바꿀 때는 같은 행 끝의 ⋯ 메뉴에서 **모델**을 고르고, **목록 새로고침**으로 다시 읽는다. 저장한 모델은 64개까지다.
-   - LiteLLM은 프록시가 돌려준 목록을 그대로 보인다.
-   - 저장된 모델을 공급자가 더는 알려 주지 않으면 체크된 채 **목록에 없음**으로 표시된다. 저절로 빠지지 않으며, 체크를 풀고 저장해야 빠진다.
-   - 서버는 key를 egress 자격 증명 허용 목록(`EGRESS_CREDENTIAL_ALLOWLIST`, 사설 서버는 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)에 있는 호스트에만 보낸다. 허용 목록이 비었거나 호스트가 없거나, 공급자가 key를 거절하거나 닿지 않으면 창에 그 이유가 보인다. 목록을 못 읽어도 저장된 목록은 그대로 저장할 수 있다. key와 공급자의 답 본문은 응답과 로그에 남지 않는다.
-   - 이름이 설치 내부 주소로 풀리는 모델 서버(내부 네트워크의 서버)는 요청 본문에 `acknowledge_private: true`가 있어야 만들어지고, 없으면 `private_address_unacknowledged`로 거절된다. 웹 화면의 **연결 추가**는 이 값을 보내지 않으므로 그런 연결은 API(`POST /v1/installation/settings/connections`)로 만든다.
-   - 목록에서 뺀 모델로 돌던 세션은 돌던 턴을 끝까지 마치고, 다음 턴부터는 시작하지 않는다. 다른 모델로 저절로 옮겨 가지 않는다. 세션은 지워지지 않고 보낸 메시지는 기다리며, 세션 화면과 Slack 스레드에 어느 모델이 어느 연결에서 빠졌는지가 뜬다. 그 모델을 다시 체크해 저장한 뒤 그 세션에 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 돈다. 다시 켜기만 해서는 돌지 않는다. 그 모델을 쓰는 에이전트는 새 세션을 시작하지 못한다. 에이전트의 모델을 목록에 있는 모델로 바꿔 저장하면 새 세션부터 그 모델로 돈다.
-3. 에이전트를 만들 때 **릴리스** 단계에서 이 연결을 고른다([만들기](/agents/create)). 이 연결의 release는 `auto` 권한 모드로 돈다.
+1. 웹 콘솔의 **설정 > 에이전트 연결 > 모델 연결**에서 **연결 추가**를 누른다.
+2. 종류로 `anthropic`, 주소로 기본값(`https://api.anthropic.com`)을 두고 Anthropic 키를 입력한 뒤 **만들기**를 누른다. 키는 8자 이상이어야 버튼이 활성화되며, DB에 암호화 저장된 뒤 화면에는 끝 네 글자만 표시된다.
+3. 연결을 만들면 **사용할 모델** 창이 열리고 서버가 공급자의 `GET /v1/models`로 모델 목록을 읽어 온다. 쓸 모델(예: `claude-sonnet-5`)을 체크하고 **모델 저장**을 누른다(연결당 최대 64개).
+4. 에이전트를 만들 때 **하는 일** 단계에서 이 연결을 고른다([만들기](/agents/create)). `anthropic` 연결을 쓰는 설정은 `auto` 권한 모드로 실행된다.
 
-에이전트가 쓸 저장소는 연결에서 고르지 않고, 해당 에이전트의 **GitHub** 탭에서 워크스페이스가 허용한 범위 안에서 고른다. 무엇을 사람에게 묻는지는 [권한](/agents/permissions)에 있다.
+나중에 모델 목록을 바꾸려면 해당 연결 행 끝의 ⋯ 메뉴에서 **모델**을 열고 **목록 새로고침**으로 다시 읽는다. LiteLLM 연결은 프록시가 반환한 목록을 그대로 보여 주며, 공급자 목록에서 사라진 저장 모델은 **목록에 없음**으로 표시되므로 직접 체크를 풀어 저장해야 제거된다.
 
-키를 넣기 전에 이 연결의 release로 세션을 시작하면 `모델 연결에 쓸 수 있는 키가 없다`는 취지의 오류가 나고, 오류가 1번 화면 경로를 알려 준다. 키를 바꿀 때도 같은 화면에서 그 행의 ⋯ 메뉴에 있는 **API 키 설정**(Bearer 토큰 연결은 **Bearer 토큰 설정**)을 쓴다.
+키를 바꾸려면 같은 ⋯ 메뉴에서 **API 키 설정**(Bearer 토큰 연결은 **Bearer 토큰 설정**)을 누른다. 키를 넣기 전에 해당 연결로 세션을 시작하면 키가 없다는 오류와 함께 설정 경로가 표시된다. 에이전트가 쓸 저장소는 연결이 아니라 에이전트의 **GitHub** 탭에서 지정하고, 도구 승인 기준은 [권한](/agents/permissions)에서 확인한다.
 
-Codex 엔진(종류 `openai_responses`)의 연결은 더 만들 수 없다. 이미 저장된 Codex 기록은 `v0.6.4`부터 `v0.6.7`까지의 API가 시작할 때와 그 뒤 10분마다 지운다. 그 뒤의 판은 지우지 않으니, `v0.6.4`보다 앞선 판은 먼저 그 판들로 올려 정리를 마친다([Codex 정리를 지운 릴리스](/run-server/self-hosting/upgrade-compose#codex-정리를-지운-릴리스)). 지우는 것은 `openai_responses` 연결과 그 키, `codex_app_server` runtime의 release, 그 release를 가리키거나 Codex runtime·엔진이 저장된 세션(돌기 전이어도)과 거기 딸린 기록, 그 release를 가리키는 활성화 기록이다. 지운 연결에 저장해 둔 에이전트 초안은 비운다. Codex release가 활성이던 에이전트는 활성 release가 없어지니(활성 revision `-1`), 다른 연결로 release를 게시하고 활성화한다.
+#### 연결 등록과 목록 변경 시 동작
 
-- `v0.6.4`부터 `v0.6.7`까지의 api는 한 실행의 건수 가운데 하나라도 0이 아니면 api 로그에 `Stored Codex rows deleted` 한 줄이 건수와 함께 남는다. 모두 0이면 줄이 없다. `failed`는 실패한 단계 수다. 0이 아니면 남은 것이 있을 수 있고, 다음 실행이 다시 시도한다.
-- 감사 기록(도구 호출 감사, 권한 판정)은 보존 창까지 남는다. 저장된 합계(예산 지출, 저장 사용량, 날짜별 도구 호출 수, 모델별 사용량 집계)는 그대로라 Codex 몫도 빠지지 않는다. 사용량 화면에서 세션으로 다시 세는 값(세션 수와 그 비용, 사람·key·에이전트별 조회)은 지운 세션만큼 줄어든다.
-- Codex 세션의 provider 사용·checkpoint 합계는 지운 만큼 줄어든다. `/metrics`에서 지운 세션으로 세는 counter(`werft_provider_tokens_total`, `werft_provider_cost_usd_total`, `werft_turns_total`)는 reset으로 보일 수 있다.
-- 예산을 아직 잡고 있는 provider 호출 기록은 세션을 지운 뒤에도 남는다. reconciler가 결과를 `unknown`으로 표시하면 운영자가 보류액을 푼다.
-- receipt는 지우지 않고 계속 남는다. 지운 세션이 대상인 receipt를 읽으면 `404`다. 도구 호출 기록도 남는다.
+- **주소 검사**: 서버는 엔드포인트 이름이 공개 주소로만(https) 또는 사설 주소로만 풀릴 때 키를 보내며, 설치 자신의 주소로는 보내지 않는다. 주소가 맞지 않거나 공급자 응답에 실패하면 창에 사유가 표시되며, 목록을 못 읽어도 기존 저장 목록은 저장할 수 있다. 키와 공급자 응답 본문은 API 응답과 로그에 남지 않는다.
+- **내부 네트워크 주소 연결**: 설치 내부 네트워크 주소로 풀리는 모델 서버는 요청 본문에 `acknowledge_private: true`가 있어야 생성된다(없으면 `private_address_unacknowledged`로 거절). 웹 화면의 **연결 추가**는 이 값을 보내지 않으므로 API(`POST /v1/installation/settings/connections`)로 등록한다.
+- **목록에서 뺀 모델의 세션**: 실행 중인 턴은 끝까지 마치고, 다음 턴부터는 다른 모델로 옮기지 않고 멈춘다. 세션은 유지되고 메시지는 대기하며, 세션 화면과 Slack 스레드에 빠진 모델과 연결 이름이 표시된다. 해당 모델을 다시 체크해 저장한 뒤 세션에 메시지를 한 번 더 보내야 대기하던 메시지부터 이어서 실행된다. 그 모델을 쓰는 에이전트는 새 세션을 시작할 수 없으므로 목록에 있는 모델로 바꿔 저장해야 한다. 그렇게 저장하면 멈춘 세션도 메시지를 한 번 더 보냈을 때 대기하던 메시지부터 그 모델로 이어서 실행된다.
 
-성과 판정기 Luna(OpenAI Decisions API)가 쓸 연결(종류 `openai_decisions`)은 이 화면에 보이지 않는다. [성과 규칙](/achievements) 화면의 **판정 모델 설정**에서 만들고, 키를 바꾸고, 사용 중지한다. 주소 기본값은 `https://api.openai.com`이고 인증은 API key만 되며, 판정 비용은 늘 따로 센다.
+Codex(`openai_responses`) 연결은 더 이상 생성할 수 없다. 성과 판정기 Luna가 쓰는 `openai_decisions` 연결은 이 화면에 나타나지 않으며, [성과 규칙](/achievements)의 **판정 모델 설정**에서 관리한다(기본 주소 `https://api.openai.com`, API 키 인증 전용, 비용 별도 집계).
 
 ### 2. 설정 문서로 연결 더하기
 
-연결은 [단일 서버 2단계의 설정 문서](/run-server/self-hosting/single-server#2-비밀과-설정-문서)로도 더할 수 있다. 자격 증명은 언제나 DB에 저장된 값만 쓴다. 문서에는 값 대신 `"stored": true`만 적으므로 비밀이 없다. 환경 변수 이름(`value_env`)이나 AWS Secrets Manager id(`secret_id`)를 적은 항목은 가져오기가 400 `invalid_document`로 거절한다. `connections`를 아래처럼 채우고 `models`에 에이전트가 고를 모델을 적은 뒤 [단일 서버 3단계](/run-server/self-hosting/single-server#3-release-입력-생성)에서 settings digest와 release 입력을 다시 생성한다. 이미 설치했다면 [Compose 업그레이드](/run-server/self-hosting/upgrade-compose)로 적용한다. 설정 문서에 `profiles` 항목이 있으면 가져오기가 거절한다.
+[단일 서버 2단계의 설정 문서](/run-server/self-hosting/single-server#2-비밀과-설정-문서)로도 연결을 추가할 수 있다. 자격 증명은 항상 DB에 저장된 값만 쓰므로 문서에는 `"stored": true`만 적는다. `value_env`나 `secret_id`, 또는 `profiles` 항목이 있으면 가져오기가 400 `invalid_document`로 거절된다.
+
+1. 설정 문서의 `connections`에 연결 정의와 `models` 목록을 적는다.
 
 ```json
 {
@@ -63,9 +62,16 @@ Codex 엔진(종류 `openai_responses`)의 연결은 더 만들 수 없다. 이�
 }
 ```
 
-이렇게 가져온 연결은 값이 들어올 때까지 `needs_value`(화면에서는 **값 필요**) 상태이고, 그 연결로 release한 세션은 돌지 않는다. **모델 연결**의 해당 행 ⋯ 메뉴에서 **API 키 설정**(Bearer 토큰 연결은 **Bearer 토큰 설정**)을 골라 key를 넣는다. API로는 admin 세션으로 `POST /v1/installation/settings/connections/{id}/credential`을 부른다. 값은 8바이트 이상이어야 하고 제어 문자와 앞뒤 공백이 없어야 한다. 값은 `PLATFORM_SECRET_KEY`로 암호화돼 DB에 저장된다. 그 뒤 설정 문서에 같은 연결이 남아 있어도 가져오기는 DB의 행을 그대로 둔다.
+2. [단일 서버 3단계](/run-server/self-hosting/single-server#3-release-입력-생성)에서 settings digest와 release 입력을 다시 생성한다. 이미 설치한 서버라면 [Compose 업그레이드](/run-server/self-hosting/upgrade-compose) 절차로 적용한다.
+3. 가져온 연결은 키를 넣기 전까지 `needs_value`(화면 표시: **값 필요**) 상태이며 세션이 실행되지 않는다. **모델 연결** 행의 ⋯ 메뉴에서 **API 키 설정**(또는 **Bearer 토큰 설정**)으로 키를 입력하거나, admin 세션으로 `POST /v1/installation/settings/connections/{id}/credential`을 호출한다.
+
+자격 증명 값은 8바이트 이상이어야 하며 제어 문자와 앞뒤 공백이 없어야 한다. 값은 `PLATFORM_SECRET_KEY`로 암호화되어 DB에 저장되며, 이후 같은 연결이 든 설정 문서를 다시 가져와도 DB의 행은 유지된다.
 
 ### 3. 설정 문서 가져오기·내보내기
+
+실행 중인 설치에서 설정 문서를 내보내거나 가져올 때는 먼저 `--dry-run`으로 추가 항목과 오류를 확인한다.
+
+1. 설치의 status와 project label로 확인한 `API_CONTAINER`에서 설정을 내보내고 dry-run을 실행한다.
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -73,15 +79,19 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/settings.ts expor
 docker exec -i "$API_CONTAINER" bun run apps/control-host/src/cli/settings.ts import --document - --dry-run < settings.json
 ```
 
-API_CONTAINER는 이 설치의 status와 project label로 확인한다. Kubernetes에서 아래 package script는 설치 버전의 저장소 checkout과 호스트 Bun·kubectl을 필요로 한다. `bun run settings:k8s export`와 `bun run settings:k8s import --document - --dry-run`으로 바꾼다. dry-run의 추가 항목과 오류를 검토한 뒤 같은 명령에서 `--dry-run`을 빼고 가져온다. 기존 DB 행을 파일 내용으로 무조건 덮어쓰는 도구가 아니다. 연결의 `models`는 새 연결을 더할 때 함께 들어가고, 이미 있는 연결의 목록은 콘솔에서 고친다. 이전 버전이 내보낸 문서의 `model_families`는 읽고 버린다. 자격 증명은 문서에 `"stored": true`로만 적고 값은 콘솔에서 넣는다.
+2. Kubernetes 설치에서는 설치 버전과 같은 저장소 checkout에서 호스트 Bun과 kubectl을 사용해 `bun run settings:k8s export`와 `bun run settings:k8s import --document - --dry-run`을 실행한다.
+3. dry-run 출력에 문제가 없으면 같은 명령에서 `--dry-run`을 빼고 가져오기를 실행한다.
+
+가져오기는 기존 DB 행을 파일로 덮어쓰지 않는다. 연결의 `models`는 새 연결을 추가할 때만 반영되며, 이미 있는 연결의 모델 목록은 콘솔에서 수정한다. 문서에 `model_families` 항목이 남아 있으면 무시하고, 자격 증명은 항상 `"stored": true`로 적은 뒤 콘솔이나 API로 값을 넣는다.
 
 ### 4. 과금 없는 사설 모델
 
 <a id="과금-없는-profile-billing-none" />
+<a id="과금-없는-연결-billing-none" />
 
-### 과금 없는 연결 (`billing: none`)
+Ollama나 사설망 LiteLLM 같은 자체 호스팅 모델은 토큰당 요금이 없다. 사설망 연결에서 가격표와 LiteLLM 단가 snapshot 어디에도 없는 모델은 기본으로 비용 0(`priced_by=unmetered`)으로 기록되고 토큰만 집계된다. 반대로 요청 이름이나 응답 이름 중 하나라도 표에 있으면 그 단가로 계산하며(둘 다 있으면 비싼 쪽), 공개 주소 연결에서 표에 없는 모델은 단가 미상으로 호출 전에 거절된다([설정 레퍼런스](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)).
 
-자체 호스팅 모델(Ollama, 사설망의 LiteLLM 등)은 토큰당 청구가 없다. 그대로 두면, 가격표에도 LiteLLM 단가 snapshot에도 없는 이름은 단가 미상이라 그 모델의 호출이 거절된다([설정 레퍼런스](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)). snapshot에 같은 이름이 있으면 그 단가로 계산되어 세션 비용 상한에 걸린다. 이런 연결은 `billing: none`으로 선언한다.
+가격표에 있는 모델까지 포함해 연결 전체를 0원으로 두려면 사설망 연결에 `billing: none`을 지정한다(생략 시 기본값은 `per_token`). 활성화 전에 [업그레이드 게이트](/run-server/self-hosting/upgrade-compose#실행-전-게이트)를 먼저 확인한다.
 
 ```yaml
 kind: litellm
@@ -94,29 +104,60 @@ models:
   - qwen3-coder
 ```
 
-- 생략하면 `per_token`이다. 가격표와 LiteLLM 단가 snapshot으로 계산하고, 어디에도 없는 모델은 금액 없이 단가 미상으로 적는다.
-- `none` 연결로 release한 세션의 provider 호출은 응답이 어떤 model 이름을 대든 비용 0, ledger `priced_by=unmetered`로 적힌다. 토큰은 그대로 적힌다. 세션 비용이 늘지 않으므로 비용 상한 판정 네 곳(egress 인가, `nextInput`, 메시지 접수, 엔진)에 걸리지 않는다.
-- claim의 `remaining_budget_usd`는 `null`이고 worker는 SDK에 `maxBudgetUsd`를 넘기지 않는다. SDK는 모르는 model을 자체 추정 단가로 계산해 예산에서 turn을 끊기 때문이다. 묶을 예산이 없으므로 `/clear` 등으로 SDK의 비용 집계가 다시 시작돼도 worker는 drain하지 않는다.
-- `GET /v1/sessions/{id}/usage`는 `cost.kind: "unmetered"`로 답한다. `amount_usd`는 `"0.000000"`이다. 이 세션에는 비용 상한이 적용되지 않으므로 `cost_limit_usd`는 `null`이다. 상한 도달 안내(`attention.reason`)에도 달러 상한은 나오지 않는다. `budget_exceeded`는 토큰 상한에 닿았을 때만 `true`가 된다.
-- 과금 여부는 세션을 만들 때 세션 행(`sessions.unmetered`)에 고정된다. 가격·claim 예산·usage 표시는 이 값을 읽는다. 연결이 가리키는 곳(endpoint·종류·`billing`·자격 증명 출처)은 바뀌지 않는다. 다른 값이 필요하면 새 id로 연결을 더하고 에이전트를 다시 release한다.
-- 세션 토큰 상한과 시간·동시성 상한(턴 시간, `EXECUTION_SLOT_LIMIT`)은 그대로 걸린다([웹에서 정하는 실행 한도](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)). `unmetered` 행의 토큰도 `sessions.provider_tokens`에 더해진다.
-- API는 endpoint host가 사설 주소(10/8, 172.16/12, 192.168/16, 100.64/10, 127/8, `::1`, fc00::/7. link-local 주소와 `::ffff:10.0.0.1`처럼 IPv6 안에 쓴 IPv4는 사설로 보지 않는다)이거나 공개 DNS에 없는 이름(점 없는 compose 서비스 이름, `localhost`, `.internal`·`.local`·`.localhost`·`.lan`·`.home.arpa`)일 때만 `none`을 받는다. egress proxy 쪽에서는 그 host를 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`에 둔다.
-- 사설 주소는 필요조건일 뿐이다. 사설망의 LiteLLM도 유료 upstream을 대리할 수 있다. `none` 선언이 맞는지는 운영자가 책임진다. 잘못 선언하면 유료 호출이 비용 상한 없이 나간다. 세션 토큰 상한을 정해 두면 그때도 세션당 토큰은 묶인다. Datadog `werft.provider.unmetered_tokens_1h`(최근 1시간 `unmetered` 행 토큰 합)와 provider 콘솔의 사용량을 같이 본다.
+#### 과금 없는 연결의 동작 규칙
 
-활성화 전에 [업그레이드 게이트](/run-server/self-hosting/upgrade-compose#실행-전-게이트)를 충족해야 한다.
+- **비용과 예산 상한**: `billing: none` 연결의 호출(모델별 과금으로 `per_token`을 지정한 모델 제외)은 응답 모델 이름과 관계없이 비용 0, ledger `priced_by=unmetered`로 기록된다. 비용이 늘지 않으므로 4곳의 비용 상한 판정(egress 인가, `nextInput`, 메시지 접수, 엔진)에 걸리지 않는다.
+- **워커와 사용량 API**: claim의 `remaining_budget_usd`는 `null`이고 워커는 SDK에 `maxBudgetUsd`를 넘기지 않으므로, `/clear` 등으로 SDK 비용 집계가 초기화되어도 워커가 drain하지 않는다. `GET /v1/sessions/{id}/usage`는 `cost.kind: "unmetered"`, `amount_usd: "0.000000"`, `cost_limit_usd: null`을 반환하며, `attention.reason`에 달러 상한이 나오지 않고 `budget_exceeded`는 토큰 상한에 닿을 때만 `true`가 된다.
+- **여전히 적용되는 한도**: 세션 토큰 상한, 턴 시간, 동시성 상한(`EXECUTION_SLOT_LIMIT`)은 그대로 적용된다([웹에서 정하는 실행 설정](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)). `unmetered` 행의 토큰도 `sessions.provider_tokens`에 합산된다.
+- **적용 시점과 불변성**: 호출이 0원인지는 호출을 열 때의 값(모델별 과금, 없으면 연결의 `billing`)으로 행에 고정되어 정산에 쓰인다. 세션의 usage 표시, claim 예산, 비용 한도 여부는 세션 생성 시 `sessions.unmetered`에 고정된다. 연결의 endpoint·종류·`billing`·자격 증명 출처는 바꿀 수 없으므로 다른 endpoint가 필요하면 새 id로 연결을 추가하고 에이전트 설정에서 새 연결을 골라 저장한다. 저장하면 새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정을 쓴다(게시 전 에이전트는 **저장**해도 저장만 하고 지금 설정을 바꾸지 않는다).
+
+#### 모델별 과금 설정하기
+
+연결 정의(`billing`)를 바꾸지 않고 개별 모델의 과금을 따로 지정할 수 있다.
+
+1. 웹 콘솔의 **설정 > 에이전트 연결 > 모델 연결**에서 해당 연결 행의 ⋯ 메뉴 **모델별 비용**을 연다.
+2. 단가표에 있는 모델의 과금을 바꾸고 저장한다. 유료 모델을 0원으로 바꾸면 저장 전에 경고 한 줄이 표시된다. Claude·OpenAI 가격표에 없는 모델(LiteLLM 단가 snapshot 모델 포함)과 이미 단가를 넣은 모델에는 단가 칸(입력·출력·캐시 읽기·캐시 쓰기·긴 캐시 쓰기, 백만 토큰당 USD)이 있고, 입력과 출력을 넣으면 그 모델이 토큰당으로 바뀐다. 단가를 지우는 단추는 없다. 단가를 넣은 모델을 다시 막으려면 연결의 모델 목록에서 뺀다. 그 모델로 돌고 있는 turn은 끝까지 가고, 그 뒤로 새 turn과 대화 호출은 나가지 않는다.
+3. API로 변경하려면 admin 세션으로 `POST /v1/installation/settings/connections/{id}/model-billing`에 `{"model": "<모델>", "billing": "none"}` 또는 `"per_token"`을 보낸다. 설정 문서에서는 `connections.<id>.model_billing`에 `{"<모델>": "none"}` 형식으로 적는다.
+
+모델별 과금은 연결의 모델 목록에 있는 모델만 지정할 수 있다. `none`은 사설망 연결에서만 허용되고(공개 주소 연결은 400 `invalid_entry`, 가져오기는 `invalid_document`), `per_token`은 가격표나 LiteLLM 단가 snapshot에 있는 모델, 또는 운영자 단가를 함께 넣은 모델에만 지정할 수 있다. 연결 정의와 같은 값을 지정하면 개별 설정이 제거되며, `openai_decisions` 연결에는 지정할 수 없다.
+
+Claude·OpenAI 가격표에 없는 모델에는 admin이 직접 단가를 넣을 수 있다. 콘솔에서는 **모델별 비용**의 단가 칸에, API에서는 `per_token`과 함께 `rates`를, 설정 문서에서는 `connections.<id>.model_rates`에 `{"<모델>": {"input": "0.5", "output": "2"}}` 형식으로 적는다. 값은 백만 토큰당 USD 문자열(`0`부터 `10000`까지, 소수 6자리까지)이고, 비운 캐시 칸은 `input`에서 채운다(`cache_read`는 `input`과 같게, `cache_write`는 1.25배, `cache_write_long`은 2.5배). 호출은 다음 열기부터 이 단가로 예약하고 정산하며 ledger에 `priced_by=admin`, `price_version=admin@<단가를 넣은 시각>`으로 남는다. 요청한 모델에 운영자 단가가 있으면 응답 이름이 단가 미상이어도 그 단가로 세고, 응답 이름이 가격표에 있으면 둘 중 비싼 쪽으로 센다. 단가가 없는 미등록 모델은 위와 같다(사설망 0원, 공개 주소 거절).
+
+단가표에 있는 모델을 0원으로 만드는 모든 쓰기(모델별 과금, `billing: none` 연결에 유료 모델 추가, `billing: none` 연결 또는 `model_billing` 가져오기)는 응답에 `warning: "paid_model_zeroed"`와 `zeroed_models`를 반환하고 영수증에도 남긴다. 모델별 과금 변경은 `set_connection_model_billing` 영수증(작업자·시각·모델·이전 값·새 값)으로 기록된다.
+
+`GET /v1/installation/settings/connections`의 `model_billing`은 각 모델의 현재 과금 값과 근거(`basis`)를 돌려준다. 콘솔에서는 단가표가 모르는 모델(`private_unlisted`·`unpriced`)에 "단가 표에 없는 모델"이 붙고, 단가를 넣기 전에는 과금 선택이 잠기며, `none`이면서 근거가 `admin` 또는 `admin_carried`인 모델에만 "관리자가 0원으로 바꿈"이 붙는다.
+
+| `basis` 값 | 의미 |
+| --- | --- |
+| `table` | 내장 가격표 단가로 과금 |
+| `litellm` | LiteLLM 단가 snapshot으로 과금 |
+| `private_unlisted` | 사설망 연결의 미등록 모델이라 비용 0 |
+| `unpriced` | 공개 주소 연결의 미등록 모델이라 단가 미상 |
+| `admin` | 운영자가 모델별로 지정한 값(`changed_by`·`changed_at` 포함) |
+| `admin_carried` | 연결 정의의 `billing: none`에서 상속된 값 |
+
+#### 사설 주소 허용 기준과 운영 주의사항
+
+API는 endpoint 호스트가 사설 IP 대역(`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `127/8`, `::1`, `fc00::/7`)이거나 공개 DNS에 없는 이름(점 없는 compose 서비스 이름, `localhost`, `.internal`, `.local`, `.localhost`, `.lan`, `.home.arpa`)일 때만 `none`을 허용한다. link-local 주소와 IPv6 안에 표기한 IPv4(`::ffff:10.0.0.1` 등)는 사설 주소로 인정하지 않는다. 콘솔에서 등록한 연결은 endpoint가 사설 주소로만 풀리면 사설로 등록되고, egress proxy는 그 grant의 사설 표시로 연다. 설정 문서로 넣은 연결은 이 릴리스까지 API의 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`에 그 `host:port`를 두면 API가 시작할 때 사설로 남긴다.
+
+사설 주소에 있는 LiteLLM 프록시도 유료 upstream을 대리할 수 있으므로 `none` 선언의 책임은 운영자에게 있다. 잘못 선언하면 유료 호출이 비용 상한 없이 나가므로, 세션 토큰 상한을 함께 두고 Datadog의 `werft.provider.unmetered_tokens_1h`(최근 1시간 `unmetered` 토큰 합계)와 공급자 콘솔 사용량을 함께 점검한다.
 
 ## 확인
 
-이 연결로 release한 에이전트에서 세션을 만들고 turn이 completed인지 확인한다. ready 200은 모델 key나 호출 성공을 검사하지 않는다. 설정 문서로 가져온 연결에 key를 넣은 뒤에는 상태가 `needs_value`에서 벗어났는지와 새 호출을 확인한다.
+지금 설정이 이 연결을 쓰는 에이전트에서 세션을 시작하고 턴이 `completed`로 끝나는지 확인한다. `/readyz`의 200 응답은 모델 키나 실제 호출 성공을 검사하지 않는다. 설정 문서로 가져온 연결에 키를 입력했다면 상태가 `needs_value`에서 벗어났는지와 새 호출 성공 여부를 함께 확인한다.
 
 ## 자주 막히는 곳
 
-모델 key 없음 오류는 연결 화면의 경로를 확인한다. 모델 목록이 비어 있으면 그 연결로는 release를 만들 수 없다. 사설 endpoint라는 이유만으로 billing:none이 안전해지는 것은 아니다. 유료 upstream을 대리하는 모델을 none으로 선언하면 비용 상한 없이 호출된다.
+- **모델 키 없음 오류**: 1단계의 **모델 연결** 화면 경로에서 해당 연결에 키가 저장됐는지 확인한다.
+- **설정을 쓸 수 없음**: 연결의 모델 목록이 비어 있으면 그 연결을 고른 설정은 쓸 수 없다.
+- **유료 모델 비용 상한 누락**: 사설 엔드포인트라는 이유만으로 `billing: none`이 안전하지 않다. 유료 upstream을 대리하는 모델을 `none`으로 두면 비용 상한 없이 호출된다.
 
 ## 되돌리기
 
-연결을 끄면 그 연결의 release로 도는 세션이 멈춘다(`CATALOG_MISMATCH`). 끄기 전에 화면의 영향 수(에이전트·세션)를 확인하고, 에이전트를 다른 연결로 다시 release한다. 콘솔에 저장한 key를 폐기할 때는 provider 쪽 권한도 함께 정리한다.
+연결을 끄면 그 연결을 쓰는 설정으로 실행 중인 세션이 `CATALOG_MISMATCH`로 멈춘다. 끄기 전에 화면의 영향 수(에이전트·세션)를 확인하고 에이전트를 다른 연결로 바꿔 다시 저장한다. 콘솔에 저장한 키를 폐기할 때는 모델 공급자 쪽 키와 권한도 함께 회수한다.
 
 ## 다음에 읽을 곳
 
-첫 설치 중이면 [첫 설치에서 Slack 답까지의 5단계](/run-server/self-hosting/first-install#5-slack-앱-생성-토큰)로 이어 간다. [용량과 비용 계획](/run-server/self-hosting/capacity), [백업과 복원](/run-server/self-hosting/backup-and-restore).
+- 첫 설치 진행 중이라면 [첫 설치에서 Slack 답까지의 5단계](/run-server/self-hosting/first-install#5-slack-앱-생성-토큰)
+- [용량과 비용 계획](/run-server/self-hosting/capacity)
+- [백업과 복원](/run-server/self-hosting/backup-and-restore)

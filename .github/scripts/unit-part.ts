@@ -11,7 +11,10 @@ export const PARTS = [
   "packages-db-sessions",
   "worker-web",
   "control-slack",
+  "control-api",
   "rest",
+  "tests-slow",
+  "tests",
 ] as const;
 export type Part = (typeof PARTS)[number];
 
@@ -20,6 +23,9 @@ export type Part = (typeof PARTS)[number];
 const DB_SESSIONS = ["sessions/", "conversations/", "scheduler/"].map(
   (dir) => `packages/db/src/${dir}`,
 );
+
+// The slowest repository tests, about half of tests/ by time.
+const SLOW_TESTS = ["tests/module-load.", "tests/ci-", "tests/test-ops"];
 
 export function partOf(path: string): Part {
   if (DB_SESSIONS.some((dir) => path.startsWith(dir))) {
@@ -31,6 +37,11 @@ export function partOf(path: string): Part {
     return "worker-web";
   }
   if (path.startsWith("apps/control-host/src/slack/")) return "control-slack";
+  // The control API tests, the remaining apps and the repository tests each
+  // took over 5 minutes of the 22 the two parts took after the first split.
+  if (path.startsWith("apps/control-host/src/api/")) return "control-api";
+  if (SLOW_TESTS.some((prefix) => path.startsWith(prefix))) return "tests-slow";
+  if (path.startsWith("tests/")) return "tests";
   return "rest";
 }
 
@@ -48,7 +59,10 @@ export const LABELS: Record<Part, string> = {
   "packages-db-sessions": "unit: db sessions, conversations, scheduler",
   "worker-web": "unit: worker, web",
   "control-slack": "unit: control Slack",
-  rest: "unit: other apps, tests",
+  "control-api": "unit: control API",
+  rest: "unit: other apps",
+  "tests-slow": "unit: slow tests",
+  tests: "unit: tests",
 };
 
 export function withoutSurface(files: string[], declaration: string): string[] {
@@ -88,8 +102,56 @@ export function matrix(files: string[], only?: ReadonlySet<Part>) {
   ).map((unit) => ({ part: LABELS[unit], unit }));
 }
 
+// A documentation-only change runs the repository policy and documentation
+// tests: all of tests/ and the unit tests that read the docs pages. They are
+// dealt over DOCS_PARTS jobs by position in the sorted list.
+export const DOCS_PARTS = 3;
+const DOCS_PAGE_TESTS = [
+  "apps/control-host/src/api/werft-docs.test.ts",
+  "apps/control-host/src/api/werft-test-questions.test.ts",
+  "packages/platform/src/extensions/builtin/parts/docs.test.ts",
+];
+
+export function docsFiles(suite: string[]): string[] {
+  const missing = DOCS_PAGE_TESTS.filter((path) => !suite.includes(path));
+  if (missing.length > 0) {
+    throw new Error(`docs tests missing from the suite: ${missing.join(", ")}`);
+  }
+  return [
+    ...suite.filter((path) => path.startsWith("tests/")),
+    ...DOCS_PAGE_TESTS,
+  ].sort();
+}
+
+export function docsPart(files: string[], part: number): string[] {
+  const mine = files.filter((_, index) => index % DOCS_PARTS === part - 1);
+  if (mine.length === 0) throw new Error(`docs part ${part} has no files`);
+  return mine;
+}
+
+function docsMain(options: string[]): void {
+  const part = Number(options[0]);
+  if (
+    options.length !== 1 ||
+    !Number.isInteger(part) ||
+    part < 1 ||
+    part > DOCS_PARTS
+  ) {
+    console.error(`usage: unit-part.ts docs <1..${DOCS_PARTS}>`);
+    process.exit(2);
+  }
+  const all = docsFiles(suiteFiles(join(import.meta.dir, "..", "..")));
+  const mine = docsPart(all, part);
+  console.error(`docs part ${part}: ${mine.length} of ${all.length} files`);
+  for (const path of mine) console.log(`./${path}`);
+}
+
 function main(argv: string[]): void {
   const [command, ...options] = argv;
+  if (command === "docs") {
+    docsMain(options);
+    return;
+  }
   let excludeSurface = false;
   let pathsFile: string | undefined;
   let valid =

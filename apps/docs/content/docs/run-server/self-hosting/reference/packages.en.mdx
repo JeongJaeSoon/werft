@@ -16,7 +16,7 @@ Pin deployment inputs by digest rather than moving tags. Published images are in
 | --- | --- | --- | --- |
 | Images | `ghcr.io/jeongjaesoon/werft-control-host`, `werft-worker`, `werft-egress-proxy` | Tag `main-<12>` | Tag `v<version>` |
 | Helm chart | `oci://ghcr.io/jeongjaesoon/werft` | Version `<Chart.yaml version>-main-<12>` (only for commits that publish a chart) | Version `<version>` (without `v`) |
-| SDK | npm `@werft-ai/sdk` | Published separately from main images. Check the published version in [SDK installation](/getting-started/install) | Check the SDK release version separately |
+| SDK | npm `@werft-ai/sdk` | Published separately from main images. Check the published version in [SDK installation](/getting-started/quickstart) | Check the SDK release version separately |
 
 Images are indexes containing `linux/amd64` and `linux/arm64`; pin installations by digest. Charts include the three image digests and worker runtime. Packages are downloadable without signing in. `<12>` is the first 12 characters of the commit SHA. Main versions have no meaningful ordering: select the commit of a successful Images workflow run (for a chart, one whose run also published the chart) and specify it exactly.
 
@@ -24,7 +24,7 @@ Images are indexes containing `linux/amd64` and `linux/arm64`; pin installations
 |---|---|---|
 | `werft-control-host` | One `apps/control-host` executable serves api, scheduler, and reconciler roles. `--filter` installs only that app's dependency closure, excluding Agent SDK/Claude Code executable (the build checks that `node_modules/@anthropic-ai` is absent). Default uid 1000; only the scheduler role uses Compose `user: "0:0"` for root Docker socket access | `bun run apps/control-host/src/main.ts <role>` (default CMD: `api`) |
 | `werft-worker` | `--filter ./apps/worker` installs only the worker and its workspace dependency closure (no pg, drizzle, or web console packages). Agent SDK and bundled Claude Code (versions are `sdkVersion` and `cliVersion` in the release manifest's `workerRuntime`), git, non-root uid 1000, and precreated `/workspace` owned by 1000 (LocalDockerBackend volume contract). Build resolves the executable via `resolvePinnedClaudeExecutable()`, links it at `/usr/local/bin/claude`, and runs `claude --version` | `bun run apps/worker/src/main.ts` — claims one session using the scheduler-provided bootstrap identity in env, then runs the WorkerHost loop |
-| (scheduler role) | The only service mounting the Docker socket. Runs as root: socket ownership is equivalent to daemon-host root, and socket gids vary across daemons, making fixed uids less portable | In Compose, the supervisor (`main.ts scheduler`) requests a pass from a child process (`--serve`) every `SCHEDULER_INTERVAL_SEC` (default 5 seconds). Failed/killed passes end with their child; the next pass uses a new child ([execution](/run-server/self-hosting/explanation/isolation)). After `SCHEDULER_MAX_CONSECUTIVE_FAILURES` (3) consecutive failures (excluding degraded exit 76), the loop exits 1 and `restart: unless-stopped` restarts it (visible in `compose ps`). Without a completed successful/degraded pass for `SCHEDULER_HEALTH_STALE_SEC` (200 seconds), `main.ts scheduler --health` becomes unhealthy. Database stalls make the pass exit 1 itself: scheduler/reconciler use API-equivalent pool timeouts (connect 5 seconds, statement 10 seconds, read 20 seconds). After connection loss, store calls fail immediately. Database wait is bounded at roughly 45 seconds: failed statement (5+20 seconds) plus pass lock release (20 seconds). `SCHEDULER_PASS_TIMEOUT_SEC` (180 seconds) is an outer watchdog larger than that 45-second bound and one worker stop (stop timeout 120 seconds + request timeout 30 seconds). It kills other hangs and counts them as failures (Docker does not restart on unhealthy alone). If pool timeouts increase, raise this above `connect + 2 × read` too |
+| (scheduler role) | The only service mounting the Docker socket. Runs as root: socket ownership is equivalent to daemon-host root, and socket gids vary across daemons, making fixed uids less portable | In Compose, the supervisor (`main.ts scheduler`) requests a pass from a child process (`--serve`) every 5 seconds. Failed/killed passes end with their child; the next pass uses a new child ([execution](/run-server/self-hosting/explanation/isolation)). After 3 consecutive failures (excluding degraded exit 76), the loop exits 1 and `restart: unless-stopped` restarts it (visible in `compose ps`). Without a completed successful/degraded pass for 200 seconds, `main.ts scheduler --health` becomes unhealthy. Database stalls make the pass exit 1 itself: scheduler/reconciler use API-equivalent pool timeouts (connect 5 seconds, statement 10 seconds, read 20 seconds). After connection loss, store calls fail immediately. Database wait is bounded at roughly 45 seconds: failed statement (5+20 seconds) plus pass lock release (20 seconds). The 180-second pass timeout is an outer watchdog larger than that 45-second bound and one worker stop (stop timeout 120 seconds + request timeout 30 seconds). It kills other hangs and counts them as failures (Docker does not restart on unhealthy alone). These values are fixed in code |
 | `werft-egress-proxy` | Only `apps/egress-proxy` source (no dependencies, one stage). Code remains root-owned while execution uses uid 1000, preventing the proxy from changing next-start code | `bun run src/main.ts` — Compose `egress-proxy`, the only external path attached to every worker network |
 
 <a id="릴리스-manifest-읽기" />
@@ -58,6 +58,27 @@ Values come from digests reread and verified from the registry by `promote`, and
 
 Installers obtain image lines for [single-server installation](/run-server/self-hosting/single-server) from this manifest.
 
+<a id="이미지-출처-확인" />
+## Verify where an image came from
+
+Published images carry build provenance (SLSA build provenance) signed by the Images workflow run that built them. Both the index digest and the manifest digest of each architecture are covered. Each per-architecture manifest digest also carries the image's package list (an SPDX SBOM). The signature uses a short-lived Sigstore certificate obtained with the run's GitHub OIDC token, so there is no public key to distribute. Attestations are stored only in GitHub attestations, not in the registry, so image digests and tags are unchanged. A release that release-detect finds only adds tags to digests `main` built, so that release digest's attestations are those of that `main` run. A release made by pushing a `v*` tag directly builds the images again, and the publish job of that run attests that build. Releases and digests published before this feature have no attestations.
+
+Verification is optional; no installation step requires it. It needs `gh`. Put values from `release-manifest.json` in the digests below. `SIGNER` pins the signing certificate's identity to this repository's Images workflow running on `main` or a `v*` tag. A signature made on a pull request branch of the same repository, or any other ref, does not pass. `gh` does not accept this regex together with `--signer-workflow`, so the workflow path is part of `SIGNER`.
+
+```bash
+SIGNER='^https://github\.com/JeongJaeSoon/werft/\.github/workflows/images\.yml@refs/(heads/main|tags/v.+)$'
+IMAGE=ghcr.io/jeongjaesoon/werft-worker@sha256:<images.worker.digest>
+gh attestation verify "oci://$IMAGE" -R JeongJaeSoon/werft \
+  --cert-identity-regex "$SIGNER"   # provenance: built by this repository's Images workflow on main or a v* tag
+PLATFORM=ghcr.io/jeongjaesoon/werft-worker@sha256:<images.worker.platforms.amd64>
+gh attestation verify "oci://$PLATFORM" -R JeongJaeSoon/werft \
+  --cert-identity-regex "$SIGNER" \
+  --predicate-type https://spdx.dev/Document/v2.3 \
+  --format json --jq '.[0].verificationResult.statement.predicate.packages | length'   # SBOM package count
+```
+
+Attestations are looked up by digest, so an image copied to your own registry is verified with the same command, with that address after `oci://`. The command fails for a digest without attestations; treat such a digest as having no evidence that this repository's workflow built it.
+
 <a id="main-패키지와-릴리스" />
 ## Main packages and releases
 
@@ -67,7 +88,7 @@ A `main` merge publishes images (a documentation-only push does not), but the ch
 
 Published charts include all three image digests and worker runtime. The Claude worker image's `images.workers` entry (repository, digest, runtime, `releasedAt`) is also in the chart's `files/release-images.json`, beside `files/next-workers.jq`, which builds the next values from them. Repeating these in installation values or using `--reuse-values` overrides the next chart's new values. Worker runtime consists of engine/SDK/CLI/profile digest scheme; it is distinct from the image digest.
 
-Published charts also carry test dependency examples under `examples/`. `test-deps.yaml` is PostgreSQL 16 and a LocalStack S3 that meets the `locked` contract, and `values-test.yaml` is the minimal values that install the chart over them. Neither is for production, as their first line says. Charts up to `v0.4.0` do not have them. [Test database and object store for the chart](/run-server/self-hosting/try-chart-dependencies) shows how to use them.
+Published charts also carry test dependency examples under `examples/`. `test-deps.yaml` is PostgreSQL 16 and a LocalStack S3 that meets the `locked` contract, and `values-test.yaml` is the minimal values that install the chart over them. Neither is for production, as their first line says. Charts up to `v0.4.0` do not have them. [Test database and object store for the chart](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) shows how to use them.
 
 Nonempty `unverifiedSources` can mean the corresponding Debian sources were not actually archived. Do not treat this as the source-archive guarantee of an official release. Old `main-<12>` images from before multi-architecture publication may contain only amd64; check index platforms on ARM servers too. Do not combine three digests into a deployment set if publication is incomplete or a lookup failed.
 
@@ -85,7 +106,7 @@ GitHub Releases for `v*` include `werft-test-ops-<tag>.tar.gz`, containing Compo
 <a id="직접-빌드한-이미지의-runtime" />
 ## Runtime of custom-built images
 
-API and slack roles read current/previous worker runtime combinations from `WORKER_IMAGE_RUNTIME` and `WORKER_IMAGE_PREVIOUS_RUNTIME`. Do not type these manually: copy the `runtime` field from the worker digest JSON produced by images.yml (`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`). The only current `engine` is `claude`; other names fail chart rendering with `images.worker.runtime.engine must be one of: claude`. Custom-built images lack that JSON. Extract it with the same command as images.yml:
+API and slack roles read current/previous worker runtime combinations from `WORKER_IMAGE_RUNTIME` and `WORKER_IMAGE_PREVIOUS_RUNTIME`. Do not type these manually: copy the `runtime` field from the worker digest JSON produced by images.yml (`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`). When a release's runtime also carries `restorableRuntimes`, which the image does not print, keep it ([configuration reference](/run-server/self-hosting/reference/configuration)). The only current `engine` is `claude`; other names fail chart rendering with `images.worker.runtime.engine must be one of: claude`. Custom-built images lack that JSON. Extract it with the same command as images.yml:
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \

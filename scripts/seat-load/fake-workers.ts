@@ -25,7 +25,16 @@
  *     [--sessions 100] [--slots N] [--turns 3] [--turn-sec 60] [--duration 300] \
  *     [--conns 2] [--api-pool 10] [--proxy-connections N] [--backend fake|kubernetes] \
  *     [--worker-procs N] [--idle-sec 120] [--pass-timeout-sec 0] \
- *     [--egress-conns 0] [--queue-room-mib N]
+ *     [--egress-conns 0] [--queue-room-mib N] [--human-per-sec 0]
+ *
+ * `--human-per-sec R` adds logged-in people: R requests a second, at an even
+ * pace, with a web session cookie straight to the api as the console sends
+ * them, through the console's own retrying fetch. Four in five read an open
+ * session's detail; the fifth sends a message to a session whose worker has
+ * a turn after the current one still to come, with an Idempotency-Key, and
+ * that worker is told to take one more turn. Their 503s are counted twice:
+ * every one an attempt got, and the ones still the answer after the console's
+ * rule sent again, which a person would see.
  *
  * The proxy runs as the product starts it: the worker gateway named, so the
  * workers' calls stand in its control line, and without --proxy-connections
@@ -73,20 +82,44 @@
  *     gateway's envelope) for heartbeat, pending_control, finalize, and the
  *     other routes. A fake worker makes no model or tool calls, so "other"
  *     is the claim, next-input and release.
+ *   - db.pool_waits.api_checkout_ms_by_grade: the api pool's waits by the
+ *     grade of the request they served (worker-metrics.ts requestGrade);
+ *     `none` is a checkout outside any request.
+ *   - humans: per kind (read, send) the requests, the 503s received and
+ *     left, the requests with no answer, and the time each took with the
+ *     console's retries. counters.human_turns_unworked: messages accepted
+ *     for a session no worker was left to take.
  * A summary with no samples is { status: "no_data", note: "값 없음" }.
  *
  * What it leaves out, by design: worker events, checkpoints (every turn ends
  * with none) and the engine's own model calls through the credential route.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { writeFile } from "node:fs/promises";
 import { cpus, totalmem } from "node:os";
-import type { WorkerScope } from "@werft-ai/contracts";
 import {
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
+  WEB_SESSION_COOKIE_NAME,
+  type WorkerScope,
+} from "@werft-ai/contracts";
+import {
+  createDatabaseAgentAuthority,
+  createDatabaseIdentityReader,
+  createPostgresDecisionLog,
   createPostgresSchedulerStore,
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+  createPostgresSessionShareStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
+  DatabaseIdentityStore,
+  memberships,
+  users,
+  webSessions,
+  workspaces,
 } from "@werft-ai/db";
-import { DEFAULT_POOL_MAX, SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
+import { DEFAULT_POOL_MAX } from "@werft-ai/db/pool";
 import { insertDecisionModel } from "@werft-ai/db/testing/decision-model";
 import {
   fixtureRelease,
@@ -101,21 +134,32 @@ import {
 } from "@werft-ai/execution-kubernetes";
 import { createLogger } from "@werft-ai/observability";
 import {
+  createAuthorizationPolicy,
+  createSessionService,
   createWorkerGateway,
   DEFAULT_LEASE_TTL_MS,
   type EnsureExecutionResult,
   type ExecutionBackend,
   type ExecutionObservation,
   type ExecutionRef,
+  LAUNCH_STARTS_AT_ONCE,
   type LaunchIntent,
   runScheduler,
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { createTempDatabase } from "@werft-ai/testkit/postgres";
 import { Pool } from "pg";
-import { createApiApp } from "../../apps/control-host/src/api/app.ts";
+import {
+  createApiApp,
+  isStorageUnavailable,
+} from "../../apps/control-host/src/api/app.ts";
+import {
+  generateWebSessionToken,
+  hashWebSessionToken,
+} from "../../apps/control-host/src/api/auth.ts";
 import { apiDatabases } from "../../apps/control-host/src/api/databases.ts";
 import { createApiPool } from "../../apps/control-host/src/api/pool.ts";
+import { registerSessionRoutes } from "../../apps/control-host/src/api/routes/sessions/sessions.ts";
 import { registerWorkerRoutes } from "../../apps/control-host/src/api/routes/workers/worker.ts";
 import { PostgresSessionNotifier } from "../../apps/control-host/src/api/session-notifier.ts";
 import { createShutdown } from "../../apps/control-host/src/api/shutdown.ts";
@@ -128,6 +172,8 @@ import {
   beatWhileLeased,
   countLockWaits,
   dist,
+  type Grade,
+  HumanLine,
   isProxyRefusal,
   LeaseClock,
   type LockWait,
@@ -139,6 +185,7 @@ import {
   proxy503ByPath,
   Reservoir,
   replyKind,
+  requestGrade,
   rssByConnections,
   sendUntilSettled,
   waitSummary,
@@ -177,6 +224,8 @@ const EGRESS_CONNS = Math.max(0, Number(args.get("--egress-conns") ?? 0));
 const EGRESS_REQUEST_MS = 10_000;
 const SLOW_READ = { everyMs: 5_000, forMs: 50 };
 const IDLE_SEC = Number(args.get("--idle-sec") ?? 120);
+const HUMAN_PER_SEC = Math.max(0, Number(args.get("--human-per-sec") ?? 0));
+const READS_PER_SEND = 4;
 // The pass loop's own (values.yaml scheduler pass timeout) when set: a pass
 // past it is stopped, as the product kills its pass process.
 const PASS_TIMEOUT_SEC = Number(args.get("--pass-timeout-sec") ?? 0);
@@ -194,7 +243,7 @@ const WORKER_PROCS = Number(
 const HEARTBEAT_MS = 2_000;
 const POLL_MS = 1_000;
 // apps/worker/src/worker-host.ts CLAIM_RETRY_MS, GATEWAY_RETRY_MS, and the
-// claim's WORKER_CLAIM_TIMEOUT_SEC default in apps/worker/src/config.ts.
+// claim timeout (WORKER_TIMEOUTS.claimTimeoutMs) in apps/worker/src/config.ts.
 const CLAIM_RETRY_MS = 1_000;
 const GATEWAY_RETRY_MS = 500;
 const CLAIM_TIMEOUT_MS = 60_000;
@@ -225,7 +274,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const RESOURCES = {
   cpus: 1,
   memoryBytes: 4_608 * 1024 * 1024,
@@ -266,6 +315,7 @@ const counters = {
   egress_refused_503: 0,
   egress_errors: 0,
   egress_download_bytes: 0,
+  human_turns_unworked: 0,
 };
 const startDelays: number[] = [];
 const launchDelays: number[] = [];
@@ -323,6 +373,7 @@ type WorkerHooks = {
 type ToWorkers =
   | { type: "start"; launch: WorkerLaunch }
   | { type: "kill"; key: string }
+  | { type: "more"; sessionId: string }
   | { type: "snapshot" }
   | { type: "stop" };
 type FromWorkers =
@@ -395,6 +446,15 @@ class FakeWorker {
       else if (download.cut) counters.egress_errors += 1;
       download.stop();
     }
+  }
+
+  get sessionId() {
+    return this.launch.sessionId;
+  }
+
+  /** A person's message was accepted: one more turn before the session ends. */
+  moreTurns() {
+    this.turnsLeft += 1;
   }
 
   openLinks() {
@@ -823,6 +883,12 @@ if (ROLE === "workers") {
         });
     } else if (message.type === "kill") {
       live.get(message.key)?.stop();
+    } else if (message.type === "more") {
+      const worker = [...live.values()].find(
+        (w) => w.sessionId === message.sessionId && !w.stopped,
+      );
+      if (worker) worker.moreTurns();
+      else counters.human_turns_unworked += 1;
     } else if (message.type === "snapshot") {
       let downloading = 0;
       for (const worker of live.values()) downloading += worker.downloading();
@@ -1005,29 +1071,46 @@ const beatPool = databases.heartbeatDb.$client;
 // The running pass's own pool, for the pool-wait sampler.
 let schedulerPool: Pool | undefined;
 const benchPool = new Pool({ connectionString: database.url, max: 8 });
+// The grade of the api request being served, set where the server takes it.
+const gradeOfRequest = new AsyncLocalStorage<Grade>();
 // Time from asking a pool for a connection to holding one: pg-pool's query
-// goes through connect too, with a callback.
-const timeCheckouts = (pool: Pool, into: Reservoir) => {
+// goes through connect too, with a callback. With `byGrade`, also by the
+// grade of the request that asked.
+const timeCheckouts = (
+  pool: Pool,
+  into: Reservoir,
+  byGrade?: Map<string, Reservoir>,
+) => {
   const connect = pool.connect.bind(pool) as (
     callback?: (...result: unknown[]) => void,
   ) => unknown;
   pool.connect = ((callback?: (...result: unknown[]) => void) => {
     const t = performance.now();
+    const grade = gradeOfRequest.getStore() ?? "none";
+    const held = () => {
+      const ms = performance.now() - t;
+      into.add(ms);
+      if (byGrade === undefined) return;
+      const graded = byGrade.get(grade) ?? new Reservoir();
+      byGrade.set(grade, graded);
+      graded.add(ms);
+    };
     if (typeof callback === "function")
       return connect((...result) => {
-        into.add(performance.now() - t);
+        held();
         callback(...result);
       });
     return (connect() as Promise<unknown>).then((client) => {
-      into.add(performance.now() - t);
+      held();
       return client;
     });
   }) as typeof pool.connect;
 };
 const apiWaits = new Reservoir();
+const apiWaitsByGrade = new Map<string, Reservoir>();
 const beatWaits = new Reservoir();
 const schedulerWaits = new Reservoir();
-timeCheckouts(apiPool, apiWaits);
+timeCheckouts(apiPool, apiWaits, apiWaitsByGrade);
 timeCheckouts(beatPool, beatWaits);
 const apiDb = databases.db;
 // Opens sessions as the public API would, so its notices leave as the api's.
@@ -1038,6 +1121,7 @@ let sink: ReturnType<typeof Bun.spawn> | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
 const children: ReturnType<typeof Bun.spawn>[] = [];
 let onChild = (_message: FromWorkers) => {};
+let humanTimer: ReturnType<typeof setInterval> | undefined;
 try {
   await insertDecisionModel(benchDb);
   const releaseId = await fixtureRelease(benchDb);
@@ -1056,9 +1140,36 @@ try {
       leaseTtlMs: DEFAULT_LEASE_TTL_MS,
     },
   });
+  // What a person's session detail and message go through, as
+  // apps/control-host/src/api/server.ts assembles it less its Slack parts:
+  // the same stores on the api pool, so a person's request waits in the
+  // same line a worker's does.
+  const sessionService = createSessionService({
+    authorization: createAuthorizationPolicy({
+      identity: createDatabaseIdentityReader(apiDb),
+      agents: createDatabaseAgentAuthority(apiDb),
+      sessions: createPostgresSessionShareStore(apiDb),
+      decisions: createPostgresDecisionLog(apiDb),
+      storageUnavailable: isStorageUnavailable,
+    }),
+    inputs: createPostgresSessionUnitOfWork(apiDb),
+    controls: createPostgresSessionControl(apiDb, {
+      connect: () => apiPool.connect(),
+      logger: silent,
+    }),
+    reader: createPostgresSessionReader(apiDb, { logger: silent }),
+    catalog: CATALOG,
+    limits: {
+      storageLimitBytes: LIMITS.storageLimitBytes,
+      sessionCostLimitUsd: 1_000_000,
+      sessionTokenLimit: null,
+    },
+    place: { observe: async () => {} },
+  });
   const app = createApiApp({
-    authMode: "api-key",
     logger: silent,
+    identity: new DatabaseIdentityStore(apiDb),
+    registerRoutes: (router) => registerSessionRoutes(router, sessionService),
     registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
   });
   // As apps/control-host/src/api/listeners.ts serves it: the internal routes
@@ -1076,10 +1187,12 @@ try {
           requestIP(r: Request): { address: string } | null;
         },
       ) =>
-        app.fetch(request, {
-          setIdleTimeout: (seconds: number) => bun.timeout(request, seconds),
-          clientAddress: bun.requestIP(request)?.address ?? "127.0.0.1",
-        }),
+        gradeOfRequest.run(requestGrade(new URL(request.url).pathname), () =>
+          app.fetch(request, {
+            setIdleTimeout: (seconds: number) => bun.timeout(request, seconds),
+            clientAddress: bun.requestIP(request)?.address ?? "127.0.0.1",
+          }),
+        ),
     ),
   });
   const apiPort = Number(server.port);
@@ -1172,6 +1285,52 @@ try {
     { length: Math.max(1, Math.floor(SESSIONS / 8)) },
     () => crypto.randomUUID(),
   );
+  // One logged-in member per owner, whose workspace the owner's sessions
+  // are in: the cookie each sends.
+  const cookieOf = new Map<string, string>();
+  if (HUMAN_PER_SEC > 0) {
+    const people = owners.map((ownerId) => ({
+      ownerId,
+      userId: crypto.randomUUID(),
+      token: generateWebSessionToken(),
+    }));
+    await benchDb
+      .insert(workspaces)
+      .values(
+        people.map((p) => ({
+          id: p.ownerId,
+          slug: `ws-${p.ownerId}`,
+          name: "seat-load",
+        })),
+      )
+      .onConflictDoNothing();
+    await benchDb.insert(users).values(
+      people.map((p) => ({
+        id: p.userId,
+        email: `${p.userId}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "person",
+      })),
+    );
+    await benchDb.insert(memberships).values(
+      people.map((p) => ({
+        workspaceId: p.ownerId,
+        userId: p.userId,
+        role: "member",
+      })),
+    );
+    await benchDb.insert(webSessions).values(
+      people.map((p) => ({
+        id: crypto.randomUUID(),
+        userId: p.userId,
+        tokenHash: hashWebSessionToken(p.token),
+        expiresAt: new Date(Date.now() + 24 * 3_600_000),
+      })),
+    );
+    for (const p of people)
+      cookieOf.set(p.ownerId, `${WEB_SESSION_COOKIE_NAME}=${p.token}`);
+  }
+  const ownerOf = new Map<string, string>();
   let ownerCursor = 0;
   const openSession = async () => {
     const ownerId = owners[ownerCursor++ % owners.length] ?? "";
@@ -1202,12 +1361,15 @@ try {
       });
     acceptedAt.set(sessionId, performance.now());
     remaining.set(sessionId, TURNS);
+    ownerOf.set(sessionId, ownerId);
     counters.sessions_opened += 1;
   };
   const onSessionDone = (sessionId: string) => {
     counters.sessions_closed += 1;
     acceptedAt.delete(sessionId);
     remaining.delete(sessionId);
+    ownerOf.delete(sessionId);
+    claimedSessions.delete(sessionId);
     if (!stopping) void openSession().catch((e) => log("open", String(e)));
   };
 
@@ -1215,11 +1377,16 @@ try {
   let exited = async (_launch: Launch) => {};
   // Keyed by providerRef, which is the memory backend's own key too.
   const started = new Map<string, Launch>();
+  // The child process each session's worker runs in, and the sessions a
+  // worker holds now: where a person's message may add a turn.
+  const childOf = new Map<string, (typeof children)[number]>();
+  const claimedSessions = new Set<string>();
   let nextChild = 0;
   const startWorker = (launch: Launch) => {
     const key = launch.providerRef;
     const child = children[nextChild++ % children.length];
     started.set(key, launch);
+    if (child) childOf.set(launch.intent.sessionId, child);
     const live = memory.live.get(key);
     if (live) live.kill = () => child?.send({ type: "kill", key });
     const { intent, nonce } = launch;
@@ -1238,6 +1405,7 @@ try {
   const snapshots: Extract<FromWorkers, { type: "snapshot" }>[] = [];
   onChild = (message) => {
     if (message.type === "claimed") {
+      claimedSessions.add(message.sessionId);
       const accepted = acceptedAt.get(message.sessionId);
       if (accepted !== undefined)
         startDelays.push(performance.now() - accepted);
@@ -1249,6 +1417,7 @@ try {
     } else if (message.type === "exited") {
       const launch = started.get(message.key);
       started.delete(message.key);
+      if (launch) claimedSessions.delete(launch.intent.sessionId);
       const live = memory.live.get(message.key);
       if (live) live.exited = true;
       if (launch && !stopping)
@@ -1433,6 +1602,51 @@ try {
   const podWatch = watchPods();
   const startedAt = performance.now();
   const until = startedAt + DURATION * 1000;
+  const humans = new HumanLine((request) => fetch(request));
+  const humansOut = new Set<Promise<void>>();
+  const apiBase = `http://127.0.0.1:${apiPort}`;
+  const pick = (list: string[]) =>
+    list[Math.floor(Math.random() * list.length)];
+  let humanTick = 0;
+  const human = async (send: boolean) => {
+    const sessionId = send
+      ? pick([...claimedSessions].filter((id) => (remaining.get(id) ?? 0) >= 2))
+      : pick([...remaining.keys()]);
+    const cookie = sessionId && cookieOf.get(ownerOf.get(sessionId) ?? "");
+    if (!sessionId || !cookie) return;
+    const headers = {
+      Cookie: cookie,
+      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+    };
+    const response = await humans.send(
+      send ? "send" : "read",
+      send
+        ? new Request(`${apiBase}/v1/sessions/${sessionId}/messages`, {
+            method: "POST",
+            headers: {
+              ...headers,
+              "Content-Type": "application/json",
+              "Idempotency-Key": crypto.randomUUID(),
+            },
+            body: JSON.stringify({ message: "a person's message" }),
+          })
+        : new Request(`${apiBase}/v1/sessions/${sessionId}`, { headers }),
+    );
+    await response?.body?.cancel();
+    if (send && response?.ok) {
+      remaining.set(sessionId, (remaining.get(sessionId) ?? 0) + 1);
+      childOf.get(sessionId)?.send({ type: "more", sessionId });
+    }
+  };
+  humanTimer =
+    HUMAN_PER_SEC > 0
+      ? setInterval(() => {
+          const send = humanTick++ % (READS_PER_SEND + 1) === READS_PER_SEND;
+          const out = human(send).catch((e) => log("human", String(e)));
+          humansOut.add(out);
+          void out.finally(() => humansOut.delete(out));
+        }, 1000 / HUMAN_PER_SEC)
+      : undefined;
   let timedOutInRow = 0;
   let timedOutInRowMax = 0;
   while (performance.now() < until) {
@@ -1466,7 +1680,9 @@ try {
             ...(stop === undefined ? {} : { stop }),
           });
         },
-        { max: SEQUENTIAL_ROLE_POOL_MAX },
+        // As the scheduler role sizes it: the pass lock, the pass's own
+        // statements, and each start out at once.
+        { max: 1 + 1 + LAUNCH_STARTS_AT_ONCE },
       );
       cut = summary.moreToLaunch;
     } catch (error) {
@@ -1486,6 +1702,9 @@ try {
     marks = null;
     await Bun.sleep(counters.launches > before ? 0 : 1000);
   }
+  clearInterval(humanTimer);
+  // A person's last requests finish within the api's request deadline.
+  await Promise.race([Promise.all(humansOut), Bun.sleep(40_000)]);
   stopping = true;
   sampling = false;
   await Promise.all([sampler, podWatch]);
@@ -1560,6 +1779,8 @@ try {
       idle_sec: IDLE_SEC,
       worker_procs: WORKER_PROCS,
       pass_timeout_sec: PASS_TIMEOUT_SEC,
+      human_per_sec: HUMAN_PER_SEC,
+      human_reads_per_send: READS_PER_SEND,
     },
     counters: finalCounters,
     pass_ms: dist(passes.map((p) => p.ms)),
@@ -1584,6 +1805,7 @@ try {
     launch_delay_ms: dist(launchDelays),
     route_ms: finalLatencies,
     statuses: Object.fromEntries(finalStatuses),
+    humans: HUMAN_PER_SEC > 0 ? humans.summary() : noData,
     harness: {
       worker_processes: children.length,
       worker_snapshots: snapshots.length,
@@ -1630,6 +1852,11 @@ try {
       pool_waits: {
         ...poolWaits,
         api_checkout_ms: waitSummary(apiWaits),
+        api_checkout_ms_by_grade: Object.fromEntries(
+          [...apiWaitsByGrade.entries()]
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .map(([grade, waits]) => [grade, waitSummary(waits)]),
+        ),
         heartbeat_checkout_ms: waitSummary(beatWaits),
         scheduler_checkout_ms: waitSummary(schedulerWaits),
       },
@@ -1658,11 +1885,15 @@ try {
       heartbeat_failed: finalCounters.heartbeat_failed,
       heartbeat_gap_over_20s: finalCounters.heartbeat_gap_over_20s,
       api_pool_max_waiting: poolWaits.api_max,
+      human_503_received:
+        humans.counts.read.received_503 + humans.counts.send.received_503,
+      human_503_left: humans.counts.read.left_503 + humans.counts.send.left_503,
     }),
   );
 } finally {
   stopping = true;
   clearInterval(lagTimer);
+  clearInterval(humanTimer);
   for (const child of children) child.kill();
   proxy?.kill();
   sink?.kill();

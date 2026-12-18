@@ -2,8 +2,45 @@ import { describe, expect, test } from "bun:test";
 import {
   integerSetting,
   positiveNumberSetting,
+  REMOVED_TIMER_SETTINGS,
+  removedTimerSettingsWarning,
   settingProblems,
 } from "./settings.ts";
+
+describe("removedTimerSettingsWarning", () => {
+  test("names the removed settings that are set, in one line, never a value", () => {
+    expect(REMOVED_TIMER_SETTINGS).toHaveLength(31);
+    expect(removedTimerSettingsWarning({})).toBeUndefined();
+    expect(
+      removedTimerSettingsWarning({
+        SCHEDULER_INTERVAL_SEC: "7",
+        WORKER_CLAIM_TIMEOUT_SEC: "93",
+        WORKER_MAX_TURN_SEC: "60",
+      }),
+    ).toBe(
+      "Ignored removed settings: SCHEDULER_INTERVAL_SEC, WORKER_CLAIM_TIMEOUT_SEC",
+    );
+  });
+
+  test.each(["true", "1", "maybe"])(
+    "the turn dispatch switch left set to %j is named, without its value",
+    (value) => {
+      const warning = removedTimerSettingsWarning({
+        CONVERSATION_TURN_DISPATCH: value,
+      });
+      expect(warning).toBe(
+        "Ignored removed settings: CONVERSATION_TURN_DISPATCH",
+      );
+      expect(warning).not.toContain(value);
+    },
+  );
+
+  test("a blank one, as Compose passes an unset variable, is not named", () => {
+    expect(
+      removedTimerSettingsWarning({ TRACE_FENCED_GRACE_SEC: "" }),
+    ).toBeUndefined();
+  });
+});
 
 describe("integerSetting", () => {
   test("unset takes the default, or is required without one", () => {

@@ -16,7 +16,7 @@ import { eventWithNeutralFields } from "./event-payload.ts";
 
 /*
  * The turn and attempt transitions a checkpoint outside a turn adds
- * (docs/architecture/state-machines.md, section 2): every allowed one once,
+ * (the turn and attempt machine): every allowed one once,
  * every refused one once, on the store that judges them.
  */
 
@@ -651,10 +651,19 @@ describe("events an attempt sends for no turn", () => {
 });
 
 describe("the next turn's input after an idle worker stopped background work", () => {
-  function stopped(sequence: number, commands: unknown): WorkerEvent {
+  function stopped(
+    sequence: number,
+    commands: unknown,
+    reason?: string,
+  ): WorkerEvent {
     return {
       event: "system",
-      data: { type: "system", subtype: "background_tasks_stopped", commands },
+      data: {
+        type: "system",
+        subtype: "background_tasks_stopped",
+        commands,
+        ...(reason === undefined ? {} : { reason }),
+      },
       source_sequence: sequence,
       occurred_at: AT.toISOString(),
     } as WorkerEvent;
@@ -680,6 +689,18 @@ describe("the next turn's input after an idle worker stopped background work", (
 
     expect(await delivered(sessionId, 2)).toBe(
       `${stoppedBackgroundLine(["sleep", "node"])}\n\nturn 2`,
+    );
+  });
+
+  test("starts with the same line when the work was stopped to give the slot to a waiting person", async () => {
+    const sessionId = await sessionWith(A);
+    await turn(sessionId, 1, "completed", A);
+    await append(fenceOf(sessionId, A), [
+      stopped(1, ["npm", "tsc"], "seat_handover"),
+    ]);
+
+    expect(await delivered(sessionId, 2)).toBe(
+      `${stoppedBackgroundLine(["npm", "tsc"])}\n\nturn 2`,
     );
   });
 

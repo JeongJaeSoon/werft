@@ -68,6 +68,7 @@ describe("a private channel's member check met by a store that cannot be read", 
           return true;
         },
         originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
+        cleanedUp: async () => null,
       },
       storageUnavailable: isDown,
     });
@@ -103,6 +104,7 @@ describe("a decision retried after its store could not be read", () => {
           return true;
         },
         originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
+        cleanedUp: async () => null,
       },
       storageUnavailable: isDown,
     });

@@ -9,13 +9,20 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { TeamActor } from "../access-control/ports/team-store.ts";
+import type { ConnectionNetwork } from "../catalog/index.ts";
+import {
+  installationHostsRetry,
+  installationHostsUnknown,
+} from "../extensions/ports/installation-hosts.ts";
 import type { SettingsDocumentStore } from "./ports/settings-document-store.ts";
+import type { EndpointNetwork } from "./settings-console-service.ts";
 import {
   parseSettingsDocument,
   SettingsDocumentError,
   type SettingsEntries,
   settingsDocumentDigest,
   settingsDocumentOf,
+  zeroedModelsOfAdd,
 } from "./settings-document.ts";
 
 const OUTRANKED = () =>
@@ -35,8 +42,68 @@ export function createSettingsDocumentService(deps: {
   store: Pick<SettingsDocumentStore, "exportEntries" | "importEntries">;
   /** Reads the settings again after an import committed; never throws. */
   reread: () => Promise<void>;
+  /**
+   * Resolves an added repository's git host and judges it as a new
+   * connection's endpoint is judged. Absent, an added repository keeps no
+   * network and is held as a public one.
+   */
+  repositoryNetwork?: (url: string) => Promise<EndpointNetwork>;
 }) {
   const { authorization, store } = deps;
+
+  /**
+   * The network of each repository the import would add, judged before its
+   * transaction, as a lookup may take seconds. One added by another import
+   * committing in between is written with none.
+   */
+  async function addedRepositoryNetworks(
+    entries: SettingsEntries,
+    actor: TeamActor,
+  ): Promise<ReadonlyMap<string, ConnectionNetwork> | undefined> {
+    const judge = deps.repositoryNetwork;
+    if (judge === undefined) return undefined;
+    if (Object.keys(entries.repositories).length === 0) return undefined;
+    const planned = await store.importEntries(entries, { dryRun: true, actor });
+    // A conflict or a lost role: the import itself answers it.
+    if (planned.outcome !== "dry_run") return undefined;
+    const networks = new Map<string, ConnectionNetwork>();
+    for (const add of planned.add) {
+      if (add.kind !== "repository") continue;
+      networks.set(add.id, networkOf(add.id, await judge(add.entry.url)));
+    }
+    return networks;
+  }
+
+  function networkOf(id: string, judged: EndpointNetwork): ConnectionNetwork {
+    if ("network" in judged) return judged.network;
+    const field = `repositories.${id}.url`;
+    if (
+      judged.problem === "installation_hosts_unavailable" ||
+      judged.problem === "installation_hosts_pending"
+    ) {
+      const retry = installationHostsRetry(judged.cause);
+      throw new SessionServiceError(
+        "BACKEND_UNAVAILABLE",
+        `${field}: ${installationHostsUnknown(judged.cause, judged.problem === "installation_hosts_pending")}; nothing was saved${retry === undefined ? "" : ", try again"}`,
+        retry,
+        { reason_code: judged.problem },
+      );
+    }
+    if (judged.problem === "unreachable") {
+      throw new SessionServiceError(
+        "BACKEND_UNAVAILABLE",
+        `${field}: the git host's name did not resolve; nothing was saved`,
+        undefined,
+        { reason_code: "endpoint_unreachable" },
+      );
+    }
+    throw new SessionServiceError(
+      "BAD_REQUEST",
+      `${field}: the git host resolves to an address a repository may never be fetched from; nothing was saved`,
+      undefined,
+      { reason_code: "address_not_allowed" },
+    );
+  }
 
   async function operator(caller: Caller): Promise<TeamActor> {
     await requirePermitted(
@@ -84,9 +151,11 @@ export function createSettingsDocumentService(deps: {
           reason_code: "invalid_document",
         });
       }
+      const repositoryNetworks = await addedRepositoryNetworks(entries, actor);
       const result = await store.importEntries(entries, {
         dryRun: options.dryRun,
         actor,
+        ...(repositoryNetworks === undefined ? {} : { repositoryNetworks }),
       });
       if (result.outcome === "actor_inactive") throw OUTRANKED();
       if (result.outcome === "refused") {
@@ -100,6 +169,12 @@ export function createSettingsDocumentService(deps: {
       if (result.outcome === "applied" && result.add.length > 0) {
         await deps.reread();
       }
+      const zeroed = Object.fromEntries(
+        result.add.flatMap((add) => {
+          const models = zeroedModelsOfAdd(add);
+          return models.length === 0 ? [] : [[add.id, models]];
+        }),
+      );
       return {
         outcome: result.outcome,
         added: result.add.map((add) => `${add.kind}:${add.id}`),
@@ -107,6 +182,9 @@ export function createSettingsDocumentService(deps: {
         inactive: result.inactive,
         needs_value: result.needs_value,
         receipt_ids: result.receipt_ids,
+        ...(Object.keys(zeroed).length === 0
+          ? {}
+          : { warning: "paid_model_zeroed" as const, zeroed_models: zeroed }),
       };
     },
   };

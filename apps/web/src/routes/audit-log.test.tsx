@@ -2,23 +2,23 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import {
   type AuditEvent,
-  AUDIT_EXPORT_MAX_ROWS as CONTRACT_MAX_ROWS,
   AUDIT_EXPORT_MEDIA_TYPE as CONTRACT_MEDIA_TYPE,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { auditLogEn, auditLogJa, auditLogKo } from "../i18n/audit-log.ts";
+import { agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, within, waitFor } = await appHarness();
 // After the harness: Radix Popover portals only when it found a DOM at import.
 const {
-  AUDIT_EXPORT_MAX_ROWS,
   AUDIT_EXPORT_MEDIA_TYPE,
   AUDIT_PAGE_SIZE,
   continuesRequest,
   exportEnd,
   queryOf,
+  readExport,
 } = await import("./audit-log.tsx");
 
 const PAGE = "/settings/workspace/audit-log";
@@ -43,6 +43,7 @@ const row = (over: Partial<AuditEvent>): AuditEvent => ({
   outcome: "allow",
   reason_code: null,
   surface: "web",
+  mcp: null,
   ...over,
 });
 
@@ -75,12 +76,24 @@ const members = () =>
     assignable_roles: ["admin", "member"],
   });
 
+const AGENT_ID = crypto.randomUUID();
+const OTHER_AGENT_ID = crypto.randomUUID();
+const agents = () =>
+  json(200, {
+    items: [
+      { ...agentServer().detail().agent, id: AGENT_ID, name: "배포 지기" },
+      { ...agentServer().detail().agent, id: OTHER_AGENT_ID, name: "리뷰어" },
+    ],
+    next_cursor: null,
+  });
+
 const routes = (
   events: (request?: Request) => Response,
   role: "admin" | "member" = "admin",
 ) => ({
   "GET /v1/auth/me": () => json(200, me(undefined, role)),
   "GET /v1/members": members,
+  "GET /v1/agents": agents,
   [API]: events,
 });
 
@@ -235,7 +248,7 @@ describe("설정 › 감사 기록", () => {
       within(panel)
         .getAllByRole("button", { expanded: false })
         .map((header) => header.textContent),
-    ).toEqual(["종류", "사람"]);
+    ).toEqual(["종류", "사람", "에이전트"]);
   });
 
   test("기간·종류 값마다 개수 API가 같은 조건으로 센 수가 붙고, 고른 기간은 목록과 같은 창을 센다", async () => {
@@ -472,6 +485,314 @@ describe("설정 › 감사 기록", () => {
     expect(screen.queryByRole("group", { name: "적용한 필터" })).toBeNull();
   });
 
+  test("에이전트를 고르면 목록·개수·내보내기가 모두 그 agent_id로 읽고, 칩은 에이전트 이름을 말한다", async () => {
+    const asked: URLSearchParams[] = [];
+    const one = { count: 1, more: false };
+    const { api } = renderAt(PAGE, {
+      ...routes((request?: Request) =>
+        request?.headers.get("accept") === CONTRACT_MEDIA_TYPE
+          ? new Response(`{"kind":"end","rows":0}\n`, {
+              headers: { "content-type": CONTRACT_MEDIA_TYPE },
+            })
+          : page([row({})]),
+      ),
+      [COUNTS]: (request?: Request) => {
+        asked.push(new URL(request?.url ?? "http://x").searchParams);
+        return json(200, {
+          counts: { decision: one, receipt: one },
+          total: one,
+        });
+      },
+    });
+    await table();
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "필터" }));
+    const panel = await screen.findByRole("dialog", { name: "필터" });
+    await user.click(within(panel).getByRole("button", { name: "에이전트" }));
+    const choices = within(panel).getByRole("list", { name: "에이전트" });
+    expect(
+      within(choices)
+        .getAllByRole("button")
+        .map((choice) => choice.textContent),
+    ).toEqual(["모든 에이전트", "배포 지기", "리뷰어"]);
+    await user.click(
+      within(choices).getByRole("button", { name: "배포 지기" }),
+    );
+    await waitFor(() => expect(asked.at(-1)?.get("agent_id")).toBe(AGENT_ID));
+    await user.keyboard("{Escape}");
+    const chips = await screen.findByRole("group", { name: "적용한 필터" });
+    expect(
+      within(chips)
+        .getAllByRole("listitem")
+        .map((chip) => chip.textContent),
+    ).toEqual(["에이전트 배포 지기"]);
+    const reads = () =>
+      api.calls.filter((call) => call.path === "/v1/audit/events");
+    await waitFor(() =>
+      expect(new URLSearchParams(reads().at(-1)?.search).get("agent_id")).toBe(
+        AGENT_ID,
+      ),
+    );
+
+    await user.click(screen.getByRole("button", { name: "내보내기" }));
+    expect(await screen.findByText("0행을 내보냈습니다.")).toBeTruthy();
+    const exported = reads().filter(
+      (call) => call.headers.get("accept") === CONTRACT_MEDIA_TYPE,
+    );
+    expect(
+      exported.map((call) => new URLSearchParams(call.search).get("agent_id")),
+    ).toEqual([AGENT_ID]);
+  });
+
+  test("링크가 실은 에이전트·동작·기간으로 열면 목록과 내보내기가 그 거르기로 읽고, 칩이 셋을 말하며, API가 거절할 값은 버린다", async () => {
+    const { api } = renderAt(
+      `${PAGE}?agent_id=${AGENT_ID}&action=call_mcp&period=week&kind=nope&actor_user_id=not-an-id`,
+      routes((request?: Request) =>
+        request?.headers.get("accept") === CONTRACT_MEDIA_TYPE
+          ? new Response(`{"kind":"end","rows":0}\n`, {
+              headers: { "content-type": CONTRACT_MEDIA_TYPE },
+            })
+          : page([row({})]),
+      ),
+    );
+    await table();
+    const reads = () =>
+      api.calls
+        .filter((call) => call.path === "/v1/audit/events")
+        .map((call) => ({
+          accept: call.headers.get("accept"),
+          query: new URLSearchParams(call.search),
+        }));
+    const first = reads()[0]?.query;
+    expect([...(first?.keys() ?? [])].sort()).toEqual([
+      "action",
+      "agent_id",
+      "from",
+      "limit",
+    ]);
+    expect(first?.get("agent_id")).toBe(AGENT_ID);
+    expect(first?.get("action")).toBe("call_mcp");
+    const back = Date.now() - Date.parse(first?.get("from") ?? "");
+    expect(Math.abs(back - 7 * 86_400_000)).toBeLessThan(60_000);
+
+    const chips = await screen.findByRole("group", { name: "적용한 필터" });
+    await waitFor(() =>
+      expect(
+        within(chips)
+          .getAllByRole("listitem")
+          .map((chip) => chip.textContent),
+      ).toEqual(["기간 지난 7일", "에이전트 배포 지기", "동작 call_mcp"]),
+    );
+
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "내보내기" }));
+    expect(await screen.findByText("0행을 내보냈습니다.")).toBeTruthy();
+    const exported = reads().filter(
+      (call) => call.accept === CONTRACT_MEDIA_TYPE,
+    );
+    expect(
+      exported.map((call) => [
+        call.query.get("agent_id"),
+        call.query.get("action"),
+      ]),
+    ).toEqual([[AGENT_ID, "call_mcp"]]);
+
+    const actionChip = within(chips)
+      .getAllByRole("listitem")
+      .find((chip) => chip.textContent === "동작 call_mcp") as HTMLElement;
+    await user.click(within(actionChip).getByRole("button"));
+    await waitFor(() =>
+      expect(reads().at(-1)?.query.has("action")).toBe(false),
+    );
+    expect(reads().at(-1)?.query.get("agent_id")).toBe(AGENT_ID);
+  });
+
+  test("화면에 있는 채로 다른 링크가 오면 그 링크의 거르기로 새로 읽고, `action=all`과 버전 자리가 틀린 id는 버린다", async () => {
+    const { api, history } = renderAt(
+      `${PAGE}?agent_id=${AGENT_ID}`,
+      routes(() => page([row({})])),
+    );
+    await table();
+    const lastRead = () =>
+      new URLSearchParams(
+        api.calls.filter((call) => call.path === "/v1/audit/events").at(-1)
+          ?.search,
+      );
+    expect(lastRead().get("agent_id")).toBe(AGENT_ID);
+    const notV = "11111111-1111-1111-1111-111111111111";
+    history.push(
+      `${PAGE}?agent_id=${OTHER_AGENT_ID}&action=all&actor_user_id=${notV}`,
+    );
+    await waitFor(() =>
+      expect(lastRead().get("agent_id")).toBe(OTHER_AGENT_ID),
+    );
+    expect([...lastRead().keys()].sort()).toEqual(["agent_id", "limit"]);
+    const chips = await screen.findByRole("group", { name: "적용한 필터" });
+    await waitFor(() =>
+      expect(
+        within(chips)
+          .getAllByRole("listitem")
+          .map((chip) => chip.textContent),
+      ).toEqual(["에이전트 리뷰어"]),
+    );
+  });
+
+  test("목록에 없는 에이전트를 실은 링크도 그 id로 거르고 칩에 그 id를 보인다", async () => {
+    const gone = crypto.randomUUID();
+    const { api } = renderAt(
+      `${PAGE}?agent_id=${gone}`,
+      routes(() => page([row({})])),
+    );
+    await table();
+    const chips = await screen.findByRole("group", { name: "적용한 필터" });
+    expect(
+      within(chips)
+        .getAllByRole("listitem")
+        .map((chip) => chip.textContent),
+    ).toEqual([`에이전트 ${gone}`]);
+    const read = api.calls.find((call) => call.path === "/v1/audit/events");
+    expect(new URLSearchParams(read?.search).get("agent_id")).toBe(gone);
+  });
+
+  test("129자 이상의 동작은 버려 목록이 400을 받지 않게 하고, 128자는 그대로 보낸다", async () => {
+    const { api, history } = renderAt(
+      `${PAGE}?action=${"a".repeat(129)}`,
+      routes(() => page([row({})])),
+    );
+    await table();
+    const lastRead = () =>
+      new URLSearchParams(
+        api.calls.filter((call) => call.path === "/v1/audit/events").at(-1)
+          ?.search,
+      );
+    expect(lastRead().has("action")).toBe(false);
+    history.push(`${PAGE}?action=${"a".repeat(128)}`);
+    await waitFor(() => expect(lastRead().get("action")).toBe("a".repeat(128)));
+  });
+
+  test("모르는 결과 값은 그 글 그대로 보이고, 객체의 기본 속성 이름이어도 표가 무너지지 않는다", async () => {
+    renderAt(
+      PAGE,
+      routes(() =>
+        page([
+          row({ outcome: "constructor" }),
+          row({ outcome: "toString", reason_code: "role" }),
+        ]),
+      ),
+    );
+    const grid = await table();
+    const [, first, second] = within(grid).getAllByRole("row");
+    for (const [line, name] of [
+      [first, "constructor"],
+      [second, "toString"],
+    ] as const) {
+      const status = within(line as HTMLElement).getByText(name);
+      expect(status.getAttribute("data-status")).toBe("idle");
+    }
+  });
+
+  test("MCP 호출 줄은 서버와 도구를 제 열에 보이고, 다른 줄의 두 칸은 비어 있다", async () => {
+    renderAt(
+      PAGE,
+      routes(() =>
+        page([
+          row({
+            kind: "receipt",
+            action: "call_mcp",
+            outcome: "accepted",
+            reason_code: null,
+            surface: null,
+            actor: {
+              principal_kind: null,
+              principal_id: null,
+              user_id: null,
+              agent_id: AGENT_ID,
+            },
+            target: { kind: "session", id: crypto.randomUUID() },
+            mcp: { server: "linear", tool: "create_issue" },
+          }),
+          row({}),
+        ]),
+      ),
+    );
+    const grid = await table();
+    expect(
+      within(grid)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual([
+      "시각",
+      "누가",
+      "무엇을",
+      "대상",
+      "MCP 서버",
+      "도구",
+      "결과",
+      "요청",
+    ]);
+    const [, call, other] = within(grid).getAllByRole("row");
+    // What each cell shows, without the label a narrow card puts before it.
+    const cells = (line: HTMLElement | undefined) =>
+      within(line as HTMLElement)
+        .getAllByRole("cell")
+        .map((cell) =>
+          [...cell.children]
+            .filter((part) => part.getAttribute("aria-hidden") !== "true")
+            .map((part) => part.textContent)
+            .join(""),
+        );
+    await waitFor(() => expect(cells(call)[1]).toBe("배포 지기"));
+    expect(cells(call).slice(4, 7)).toEqual(["linear", "create_issue", "접수"]);
+    expect(cells(other).slice(4, 6)).toEqual(["", ""]);
+
+    // A narrow card names the two cells only where there is a value to name.
+    const cardLabels = (line: HTMLElement | undefined) =>
+      within(line as HTMLElement)
+        .getAllByRole("cell")
+        .slice(4, 6)
+        .map(
+          (cell) =>
+            cell.querySelector("[aria-hidden=true]")?.textContent ?? null,
+        );
+    expect(cardLabels(call)).toEqual(["MCP 서버", "도구"]);
+    expect(cardLabels(other)).toEqual([null, null]);
+  });
+
+  test("한 줄에 한 값: 칸마다 두 줄째가 없고 긴 값은 줄인 채 전체를 title에 두며, 결과는 점과 글이다", async () => {
+    renderAt(
+      PAGE,
+      routes(() =>
+        page([
+          row({ outcome: "deny", reason_code: "role", surface: "slack" }),
+          row({
+            kind: "receipt",
+            action: "call_mcp",
+            outcome: "failed",
+            reason_code: "more_refusals",
+            surface: null,
+            mcp: { server: "linear", tool: null },
+          }),
+        ]),
+      ),
+    );
+    const grid = await table();
+    expect(grid.querySelector("[data-slot=row-lines]")).toBeNull();
+    const [, denied, summary] = within(grid).getAllByRole("row");
+    expect(
+      (await within(denied as HTMLElement).findByTitle("Owner · slack"))
+        .className,
+    ).toContain("truncate");
+    const status = within(denied as HTMLElement).getByText("거절");
+    expect(status.getAttribute("data-slot")).toBe("status-text");
+    expect(status.getAttribute("data-status")).toBe("failed");
+    expect(grid.querySelector("[data-slot=badge]")).toBeNull();
+    expect(
+      within(summary as HTMLElement).getByTitle(
+        auditLogKo["auditLog.moreRefusals"],
+      ).className,
+    ).toContain("truncate");
+  });
+
   test("owner의 설정 메뉴에 감사 기록이 있다", async () => {
     renderAt(
       PAGE,
@@ -483,16 +804,34 @@ describe("설정 › 감사 기록", () => {
     ).toBeGreaterThan(0);
   });
 
-  test("내보내기는 끝 줄이 온 파일만 저장하고, 상한에서 멈추면 이어서 받게 한다", async () => {
+  test("내보내기는 끝 줄이 온 파일만 저장하고, 기다리는 동안 앞선 수를 말하되 그 줄은 파일에 넣지 않는다", async () => {
     const user = await setupUser();
     const line = JSON.stringify({ ...row({}), cursor: "c-row" });
-    const exports = [
+    const encoder = new TextEncoder();
+    // Handed over when the reader pulls, as a socket's bytes are.
+    const pending: (string | null)[] = [];
+    let more = () => {};
+    const waiting = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        while (pending.length === 0) {
+          await new Promise<void>((resolve) => {
+            more = resolve;
+          });
+        }
+        const next = pending.shift();
+        if (next == null) controller.close();
+        else controller.enqueue(encoder.encode(next));
+      },
+    });
+    const send = (text: string | null) => {
+      pending.push(text);
+      more();
+    };
+    const close = () => send(null);
+    const exports: (string | ReadableStream<Uint8Array>)[] = [
       // Cut: no end line.
       `${line}\n`,
-      `${line}\n{"kind":"end","rows":${AUDIT_EXPORT_MAX_ROWS},"truncated":true,"next_cursor":"c-next"}\n`,
-      // The rest, cut once, then whole.
-      `${line}\n`,
-      `${line}\n{"kind":"end","rows":1,"truncated":false,"next_cursor":null}\n`,
+      waiting,
     ];
     const saved: Blob[] = [];
     const create = URL.createObjectURL;
@@ -539,35 +878,34 @@ describe("설정 › 감사 기록", () => {
       expect(saved.length).toBe(0);
 
       await user.click(button());
-      expect(await screen.findByText(/100,000행에서 멈췄습니다/)).toBeTruthy();
-      expect(saved.length).toBe(1);
-
-      const resume = () =>
-        screen.getByRole("button", { name: "이어서 내보내기" });
-      expect(resume().className).toContain(tall);
-      await user.click(resume());
+      // The line is split mid-way: it is read only once whole.
+      send(`{"kind":"waiting","ahead":2}\n{"kind":"wai`);
       expect(
         await screen.findByText(
-          /내보내기가 끝까지 오지 않아 파일을 저장하지 않았습니다/,
+          "차례를 기다립니다. 이 워크스페이스에서 앞선 내보내기가 2개 있습니다.",
         ),
       ).toBeTruthy();
-      expect(saved.length).toBe(1);
-
-      // The failure kept where to continue from.
-      await user.click(resume());
-      expect(await screen.findByText("1행을 내보냈습니다.")).toBeTruthy();
-      expect(saved.length).toBe(2);
-      expect(names).toHaveLength(2);
-      for (const name of names) {
-        expect(name).toMatch(/^audit-log-[\dT-]+\.ndjson$/);
-      }
-      const resumed = api.calls
-        .filter((call) => call.headers.get("accept") === CONTRACT_MEDIA_TYPE)
-        .map((call) => new URLSearchParams(call.search).get("cursor"));
-      expect(resumed).toEqual([null, null, "c-next", "c-next"]);
+      send(`ting","ahead":1}\n`);
       expect(
-        screen.queryByRole("button", { name: "이어서 내보내기" }),
-      ).toBeNull();
+        await screen.findByText(
+          "차례를 기다립니다. 이 워크스페이스에서 앞선 내보내기가 1개 있습니다.",
+        ),
+      ).toBeTruthy();
+      expect(saved.length).toBe(0);
+      send(`${line}\n`);
+      send(`{"kind":"end","rows":1}\n`);
+      close();
+      expect(await screen.findByText("1행을 내보냈습니다.")).toBeTruthy();
+      expect(screen.queryByText(/차례를 기다립니다/)).toBeNull();
+      expect(saved.length).toBe(1);
+      expect(await saved[0]?.text()).toBe(`${line}\n{"kind":"end","rows":1}\n`);
+      expect(names).toHaveLength(1);
+      expect(names[0]).toMatch(/^audit-log-[\dT-]+\.ndjson$/);
+      expect(
+        api.calls
+          .filter((call) => call.headers.get("accept") === CONTRACT_MEDIA_TYPE)
+          .map((call) => new URLSearchParams(call.search).get("cursor")),
+      ).toEqual([null, null]);
     } finally {
       URL.createObjectURL = create;
       URL.revokeObjectURL = revoke;
@@ -605,10 +943,9 @@ describe("설정 › 감사 기록", () => {
       await screen.findByRole("heading", { level: 1, name: "성과 규칙" });
       expect(signal?.aborted).toBe(true);
       answer(
-        new Response(
-          `{"kind":"end","rows":0,"truncated":false,"next_cursor":null}\n`,
-          { headers: { "content-type": CONTRACT_MEDIA_TYPE } },
-        ),
+        new Response(`{"kind":"end","rows":0}\n`, {
+          headers: { "content-type": CONTRACT_MEDIA_TYPE },
+        }),
       );
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(saved.length).toBe(0);
@@ -646,7 +983,7 @@ describe("설정 › 감사 기록", () => {
             }),
     });
     const grid = await table();
-    await within(grid).findByText("Late");
+    await within(grid).findByText("Late · web");
     expect(
       api.calls
         .filter((call) => call.path === "/v1/members")
@@ -654,7 +991,7 @@ describe("설정 › 감사 기록", () => {
     ).toEqual([null, "m2"]);
   });
 
-  test("다른 내보내기가 진행 중이면 그렇다고 말한다", async () => {
+  test("줄 서기 전 API가 둘째 내보내기를 429로 거절하면 다른 내보내기가 진행 중이라고 말한다", async () => {
     const user = await setupUser();
     renderAt(
       PAGE,
@@ -677,12 +1014,20 @@ describe("exportEnd", () => {
 
   test("reads the end line", async () => {
     expect(
-      await exportEnd(
-        file(
-          `{"kind":"decision"}\n{"kind":"end","rows":1,"truncated":true,"next_cursor":"c1"}\n`,
-        ),
-      ),
-    ).toEqual({ kind: "end", rows: 1, truncated: true, next_cursor: "c1" });
+      await exportEnd(file(`{"kind":"decision"}\n{"kind":"end","rows":1}\n`)),
+    ).toEqual({ kind: "end", rows: 1 });
+  });
+
+  test("an export cut while it waited is a file with no end line", async () => {
+    const waits: (number | null)[] = [];
+    const body = new Response(
+      `{"kind":"waiting","ahead":1}\n{"kind":"waiting","ahead":1}\n`,
+    ).body;
+    if (!body) throw new Error("no body");
+    const file = await readExport(body, (ahead) => waits.push(ahead));
+    expect(waits).toEqual([1, 1, null]);
+    expect(await file.text()).toBe("");
+    expect(await exportEnd(file)).toBeNull();
   });
 
   test("a stream cut before its end line, or cut mid-line, has none", async () => {
@@ -700,6 +1045,8 @@ describe("exportEnd", () => {
         from: undefined,
         kind: undefined,
         actor: undefined,
+        agent: undefined,
+        action: undefined,
       }),
     ).toEqual({});
     expect(
@@ -708,11 +1055,15 @@ describe("exportEnd", () => {
         from: "2026-11-13T00:00:00.000Z",
         kind: "decision",
         actor: MEMBER_ID,
+        agent: AGENT_ID,
+        action: "call_mcp",
       }),
     ).toEqual({
       from: "2026-11-13T00:00:00.000Z",
       kind: "decision",
       actor_user_id: MEMBER_ID,
+      agent_id: AGENT_ID,
+      action: "call_mcp",
     });
   });
 
@@ -726,7 +1077,6 @@ describe("exportEnd", () => {
 
   test("the copies are the contract's", () => {
     expect(AUDIT_EXPORT_MEDIA_TYPE).toBe(CONTRACT_MEDIA_TYPE);
-    expect(AUDIT_EXPORT_MAX_ROWS).toBe(CONTRACT_MAX_ROWS);
   });
 
   test("a row continues the request of the row above only with the same id", () => {

@@ -40,6 +40,9 @@ const MIGRATIONS_ONLY = [
   "constraint agents.agents_managing_team_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // An agent is made with an admin row; checked at commit.
   "constraint agents.agents_start_with_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
+  // 0549: older rows may hold a host past 253 characters, so the CHECK is added
+  // NOT VALID and never validated; retention deletes those rows.
+  "constraint egress_denials.egress_denials_host_check CHECK ((char_length(host) <= 253)) NOT VALID",
   "constraint member_team_members.member_team_members_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint member_teams.member_teams_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // Every workspace keeps a live admin; checked at commit.
@@ -78,6 +81,15 @@ const MIGRATIONS_ONLY = [
   "function agents_start_with_admin() trigger language plpgsql volatility=v parallel=u body md5 dbbc9dfae62c0f6988a6c3ff88729d5f",
   // 0255: a restore names only checkpoints it verified.
   "function assert_checkpoint_restore_verified(retained text[]) void language plpgsql volatility=v parallel=u body md5 64da19d35e4bc31cabef612fb0cf91cf",
+  // 0572: once the export has started, an audit row is marked for export as
+  // it is written, and its mark comes down only with the bundle that holds
+  // it; the start waits for a table's writes under way, and only the backlog
+  // moves on over the rows from before. All by the owner's right, and PUBLIC
+  // may not run them.
+  "function audit_export_backlog(p_table_name text, p_max_rows integer) TABLE(marked integer, done boolean) language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 866afda834f1ac68f310461d9c2426a4",
+  "function audit_export_confirm(p_object_key text, p_version_id text, p_sha256 text, p_table_name text, p_workspace_id uuid, p_first_at timestamp with time zone, p_last_at timestamp with time zone, p_rows jsonb) integer language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 d96528bcf92a65e9f20d69b056f29cd7",
+  "function audit_export_mark() trigger language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 5f40c8bad3425fdc7bc9a616e24dfb43",
+  "function audit_export_start(p_table_name text) void language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp,lock_timeout=200ms body md5 33bd2a8b999dc78b87bbc32eedf1c403",
   // The rows of an audit table past retention, deleted by the owner's right
   // for a caller that may not delete there; PUBLIC may not run it. Its twin
   // for tool_call_audits is below.
@@ -100,6 +112,9 @@ const MIGRATIONS_ONLY = [
   "function checkpoints_forget_bundle_verdicts() trigger language plpgsql volatility=v parallel=u body md5 51ee9d3f7a50cb11454d910627e52424",
   // 0143: an agent identity's credential name is never an agent's.
   "function credential_bindings_exclusive_target() trigger language plpgsql volatility=v parallel=u body md5 55270e3870adbfee5a5edd2ab0daf6a8",
+  // 0508: a row an older image takes from the old allowed addresses takes the
+  // host:port's allows out of every bundle of its workspace.
+  "function egress_destination_removed() trigger language plpgsql volatility=v parallel=u body md5 9593cca6b075475e0ffe3375bad973c6",
   // 0249: a session's copied variable values go when it closes, by one write
   // every close path passes through.
   "function env_start_without_values(snapshot jsonb) jsonb language sql volatility=i parallel=u body md5 961af7aed215f5220cdabdca4a5a3e41",
@@ -199,6 +214,7 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER agent_versions_insert_only BEFORE DELETE OR UPDATE ON public.agent_versions FOR EACH ROW EXECUTE FUNCTION agents_reject_mutation() enabled=O",
   "trigger CREATE TRIGGER agents_draft_catalog_mcp_retired BEFORE UPDATE OF draft_version_id ON public.agents FOR EACH ROW WHEN (((new.draft_version_id IS DISTINCT FROM old.draft_version_id) AND version_names_catalog_mcp(new.draft_version_id))) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
   "trigger CREATE TRIGGER authz_decisions_append_only BEFORE UPDATE ON public.authz_decisions FOR EACH ROW EXECUTE FUNCTION authz_decisions_refuse_update() enabled=O",
+  "trigger CREATE TRIGGER authz_decisions_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.authz_decisions FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER catalog_repositories_settings_generation AFTER INSERT OR DELETE OR UPDATE ON public.catalog_repositories FOR EACH ROW EXECUTE FUNCTION bump_settings_generation() enabled=O",
   "trigger CREATE TRIGGER checkpoint_outputs_count_delete AFTER DELETE ON public.checkpoint_outputs REFERENCING OLD TABLE AS removed_rows FOR EACH STATEMENT EXECUTE FUNCTION checkpoint_output_objects_forget() enabled=O",
   "trigger CREATE TRIGGER checkpoint_outputs_count_insert AFTER INSERT ON public.checkpoint_outputs REFERENCING NEW TABLE AS added_rows FOR EACH STATEMENT EXECUTE FUNCTION checkpoint_output_objects_add() enabled=O",
@@ -206,6 +222,8 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER checkpoints_count_release AFTER UPDATE ON public.checkpoints REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION checkpoint_output_objects_release() enabled=O",
   "trigger CREATE TRIGGER checkpoints_forget_bundle_verdicts AFTER DELETE OR UPDATE OF manifest_ref, manifest_sha256, manifest_version, collected_at ON public.checkpoints FOR EACH ROW EXECUTE FUNCTION checkpoints_forget_bundle_verdicts() enabled=O",
   "trigger CREATE TRIGGER credential_bindings_exclusive_target BEFORE INSERT OR UPDATE ON public.credential_bindings FOR EACH ROW EXECUTE FUNCTION credential_bindings_exclusive_target() enabled=O",
+  "trigger CREATE TRIGGER egress_accesses_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.egress_accesses FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
+  "trigger CREATE TRIGGER egress_denials_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.egress_denials FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER memberships_hold_new_admin AFTER INSERT OR UPDATE OF role, disabled_at, user_id, workspace_id ON public.memberships FOR EACH ROW WHEN (((new.role = 'admin'::text) AND (new.disabled_at IS NULL))) EXECUTE FUNCTION memberships_hold_new_admin() enabled=O",
   "trigger CREATE TRIGGER memory_revisions_immutable BEFORE DELETE OR UPDATE ON public.memory_revisions FOR EACH ROW EXECUTE FUNCTION memory_revisions_immutable() enabled=O",
   "trigger CREATE TRIGGER provider_connections_judging_since BEFORE INSERT OR UPDATE OF disabled_at ON public.provider_connections FOR EACH ROW WHEN ((((new.definition ->> 'kind'::text) = 'openai_decisions'::text) AND (new.disabled_at IS NULL))) EXECUTE FUNCTION provider_connections_judging_since() enabled=O",
@@ -216,6 +234,7 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER provider_usage_count_truncate AFTER TRUNCATE ON public.provider_usage FOR EACH STATEMENT EXECUTE FUNCTION provider_usage_totals_clear() enabled=O",
   "trigger CREATE TRIGGER push_requests_carried_binding BEFORE INSERT ON public.push_requests FOR EACH ROW WHEN ((new.repository_binding IS NOT NULL)) EXECUTE FUNCTION push_requests_carried_binding() enabled=O",
   "trigger CREATE TRIGGER receipts_agent_workspace_mcp_word AFTER INSERT ON public.receipts FOR EACH ROW WHEN (((new.operation = 'set_agent_workspace_mcp'::text) AND (new.status = 'succeeded'::receipt_status))) EXECUTE FUNCTION agent_workspace_mcp_receipt_word() enabled=O",
+  "trigger CREATE TRIGGER receipts_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.receipts FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER sessions_clear_env_values_trg BEFORE UPDATE OF admission_state ON public.sessions FOR EACH ROW WHEN (((new.admission_state = 'closed'::admission_state) AND (old.admission_state IS DISTINCT FROM 'closed'::admission_state) AND (new.env_start IS NOT NULL))) EXECUTE FUNCTION sessions_clear_env_values() enabled=O",
   "trigger CREATE TRIGGER sessions_clear_pause_reason BEFORE UPDATE ON public.sessions FOR EACH ROW WHEN (((new.pause_reason IS NOT NULL) AND (new.admission_state <> ALL (ARRAY['pausing'::admission_state, 'paused'::admission_state])))) EXECUTE FUNCTION sessions_clear_pause_reason() enabled=O",
   "trigger CREATE TRIGGER sessions_pin_required_insert BEFORE INSERT ON public.sessions FOR EACH ROW WHEN (((new.status <> ALL (ARRAY['failed'::session_status, 'stopped'::session_status])) AND ((new.agent_release_id IS NULL) OR (new.runtime_spec IS NULL) OR ((new.runtime_spec ->> 'model'::text) IS DISTINCT FROM new.model)))) EXECUTE FUNCTION sessions_pin_required() enabled=O",
@@ -226,11 +245,19 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER setup_link_epoch_on_membership_delete AFTER DELETE ON public.memberships FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
   "trigger CREATE TRIGGER setup_link_epoch_on_user_disable AFTER UPDATE OF disabled_at ON public.users FOR EACH ROW WHEN (((old.disabled_at IS NULL) AND (new.disabled_at IS NOT NULL))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
   "trigger CREATE TRIGGER tool_call_audits_append_only BEFORE UPDATE ON public.tool_call_audits FOR EACH ROW EXECUTE FUNCTION tool_call_audits_refuse_update() enabled=O",
+  "trigger CREATE TRIGGER tool_call_audits_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.tool_call_audits FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER tool_calls_count_delete AFTER DELETE ON public.tool_calls REFERENCING OLD TABLE AS removed_rows FOR EACH STATEMENT EXECUTE FUNCTION tool_call_outcomes_recount() enabled=O",
   "trigger CREATE TRIGGER tool_calls_count_insert AFTER INSERT ON public.tool_calls REFERENCING NEW TABLE AS added_rows FOR EACH STATEMENT EXECUTE FUNCTION tool_call_outcomes_add() enabled=O",
   "trigger CREATE TRIGGER tool_calls_count_truncate AFTER TRUNCATE ON public.tool_calls FOR EACH STATEMENT EXECUTE FUNCTION tool_call_outcomes_clear() enabled=O",
   "trigger CREATE TRIGGER tool_calls_count_update AFTER UPDATE ON public.tool_calls REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION tool_call_outcomes_move() enabled=O",
   "trigger CREATE TRIGGER worker_credentials_carried_binding BEFORE INSERT ON public.worker_credentials FOR EACH ROW WHEN ((new.purpose = 'repository'::text)) EXECUTE FUNCTION worker_credentials_carried_binding() enabled=O",
+  "trigger CREATE TRIGGER workspace_egress_destinations_removed AFTER DELETE ON public.workspace_egress_destinations FOR EACH ROW EXECUTE FUNCTION egress_destination_removed() enabled=O",
+];
+
+// The same 0549 CHECK as schema.ts declares it, without the NOT VALID the
+// migration leaves it with.
+const SCHEMA_ONLY = [
+  "constraint egress_denials.egress_denials_host_check CHECK ((char_length(host) <= 253))",
 ];
 
 const databases: TempDatabase[] = [];
@@ -271,7 +298,7 @@ integrationTest(
     const migrated = await database({ migrate: true });
     expect(
       diffCatalogs(await readCatalog(migrated.execute), await schemaCatalog()),
-    ).toEqual({ migrationsOnly: MIGRATIONS_ONLY, schemaOnly: [] });
+    ).toEqual({ migrationsOnly: MIGRATIONS_ONLY, schemaOnly: SCHEMA_ONLY });
   },
   60_000,
 );
@@ -301,6 +328,7 @@ integrationTest(
     ).toEqual({
       migrationsOnly: MIGRATIONS_ONLY,
       schemaOnly: [
+        ...SCHEMA_ONLY,
         "constraint worker_launches.worker_launches_launch_attempts_check CHECK ((launch_attempts >= 0))",
       ],
     });

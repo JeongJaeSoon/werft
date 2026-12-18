@@ -4,7 +4,7 @@ import type {
   SessionRefusedLimit,
 } from "@werft-ai/contracts";
 import type { BudgetChoice } from "../budget-accounts.ts";
-import type { ProviderUsage } from "../index.ts";
+import type { CallNetwork, ModelRateBook, ProviderUsage } from "../index.ts";
 
 /**
  * The ledger of provider calls the egress proxy opened before calling
@@ -51,8 +51,17 @@ export type HeldSpend = {
   costUsd: number;
   providerTokens: number;
   unknownPriceCalls: number;
+  /** The operator's word on the new call's model: it costs nothing. */
   unmetered: boolean;
-  reserves: readonly ProviderUsage[];
+  /** The session's connection's network, as its stored row says. */
+  network: CallNetwork;
+  /** The operator's rates on the session's connection, as its row says now. */
+  rates?: ModelRateBook;
+  /**
+   * Each with the word its call opened under; one without, the new call's,
+   * takes `unmetered`.
+   */
+  reserves: readonly (ProviderUsage & { unmetered?: boolean })[];
 };
 
 export type ProviderExchangeOpenResult =
@@ -76,6 +85,9 @@ export type ProviderExchangeOpenResult =
       // Whose account refused; null for the session, and for the agent's
       // own work with no team to charge.
       owner: BudgetOwnerKind | null;
+      // By the account: the call's reserved cost when only that reserve
+      // took it over its line, not what it spent. Absent otherwise.
+      reserveCostUsd?: number;
     }
   // No such attempt of that session.
   | { outcome: "unknown_attempt" }

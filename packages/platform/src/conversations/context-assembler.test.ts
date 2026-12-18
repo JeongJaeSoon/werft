@@ -5,6 +5,7 @@ import {
   engagementKindSchema,
   type ScopeKey,
   scopeKeyOf,
+  type TaskProposalId,
 } from "@werft-ai/contracts";
 import type {
   ContextFragment,
@@ -273,7 +274,9 @@ const ids = (fs: ContextFragment[]) =>
           : f.target.turnId
         : f.kind === "conversation_turn"
           ? f.turnId
-          : f.inputId,
+          : f.kind === "open_proposal"
+            ? f.proposalId
+            : f.inputId,
   );
 const fitted = (result: ReturnType<typeof fitContext>) => {
   if (result.outcome !== "fitted") throw new Error(result.outcome);
@@ -510,6 +513,48 @@ describe("fitContext", () => {
     );
     expect(result.current[0]?.body).toBe(cut);
     expect(result.fragments[0]).toMatchObject({ body: cut });
+  });
+
+  test("an open proposal is laid out last, cut last, and each of its fields to 2k", () => {
+    const long = "가".repeat(4_000);
+    const proposal: ContextFragment = {
+      kind: "open_proposal",
+      scope: OWN,
+      sources: [key("5.1")],
+      proposalId: uuid("a", 1) as TaskProposalId,
+      draft: { goal: long, doneWhen: long, repository: "werft/app" },
+      openedAt: at(1),
+    };
+    const cutDraft = {
+      goal: truncatePost(long),
+      doneWhen: truncatePost(long),
+      repository: "werft/app",
+    };
+    const shown = fitted(
+      fitContext({
+        instructions: "rules",
+        current: [now],
+        fragments: [proposal, ...all],
+      }),
+    );
+    expect(ids(shown.fragments)).toEqual(
+      ids([line1, line2, eng1, eng2, buf1, buf2, proposal]),
+    );
+    expect(shown.fragments.at(-1)).toMatchObject({ draft: cutDraft });
+    expect(fragmentText(shown.fragments.at(-1) as ContextFragment)).toBe(
+      `goal: ${cutDraft.goal} | done when: ${cutDraft.doneWhen} | repository: werft/app`,
+    );
+    const kept = { ...proposal, draft: cutDraft };
+    const cap = base + cost(kept);
+    const result = fitted(
+      fitContext({
+        instructions: "rules",
+        current: [now],
+        fragments: [proposal, ...all],
+        capBytes: cap,
+      }),
+    );
+    expect(ids(result.fragments)).toEqual(ids([proposal]));
   });
 
   test("property: the fitted context never passes the cap the call reserves on", () => {

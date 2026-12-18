@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { createServer, type Socket } from "node:net";
 import {
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
@@ -7,9 +9,14 @@ import {
   DEFAULT_POOL_MAX,
   HEARTBEAT_BATCH_STATEMENT_MS,
   HEARTBEAT_LOCK_TIMEOUT_MS,
+  LINE_RANKS,
+  runWithLineRank,
 } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
+import { createOtelTracer } from "@werft-ai/observability/otel";
 import { DEFAULT_LEASE_TTL_MS } from "@werft-ai/platform";
+import type { PoolClient } from "pg";
+import ts from "typescript";
 import {
   API_POOL_TIMEOUTS,
   createApiPool,
@@ -20,6 +27,57 @@ import {
 
 const url =
   "postgresql://user:secret@db.internal:5433/sessions?statement_timeout=0&query_timeout=0&application_name=api";
+
+test("given the server's tracer, the api pool draws a span for a statement under a request", async () => {
+  const names: string[] = [];
+  const tracer = createOtelTracer({
+    serviceName: "werft-api-test",
+    sampler: { kind: "always_on", ratio: 1 },
+    headers: {},
+    tenantHeaders: () => ({}),
+    exporter: {
+      export(batch, done) {
+        names.push(...batch.map((span) => span.name));
+        done({ code: 0 });
+      },
+      shutdown: async () => {},
+    },
+  });
+  const pool = createApiPool(url, createLogger(), API_POOL_TIMEOUTS, tracer);
+  // A client as pg hands it to the pool's connect listeners.
+  const client = { query: async (_sql: unknown) => ({ rows: [] }) };
+  pool.emit("connect", client);
+  await tracer.withSpan("request", { kind: "server" }, () =>
+    client.query("SELECT 1"),
+  );
+  await tracer.shutdown();
+  void pool.end();
+  expect(names).toEqual(["SELECT", "request"]);
+});
+
+// Without the tracer argument createApiPool still works, so a server.ts that
+// leaves it out would draw no statement span at all.
+test("server.ts hands the api pool the process tracer", () => {
+  const source = ts.createSourceFile(
+    "server.ts",
+    readFileSync(new URL("./server.ts", import.meta.url), "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const tracers: Array<string | null> = [];
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "createApiPool"
+    ) {
+      tracers.push(node.arguments[3]?.getText(source) ?? null);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  expect(tracers).toEqual(["tracer"]);
+});
 
 describe("pool configuration", () => {
   test("both pools carry the enforced limits into pg", () => {
@@ -92,5 +150,62 @@ describe("pool configuration", () => {
     expect(worst).toBe(14_000);
     expect(allowed).toBe(18_000);
     expect(worst).toBeLessThanOrEqual(allowed);
+  });
+});
+
+// AuthenticationOk and ReadyForQuery: all pg needs to call itself connected.
+const STARTUP_DONE = Buffer.from([
+  0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49,
+]);
+
+describe("the heartbeat's connections", () => {
+  test("stand outside the api pool's line: with every api connection held and finishing work waiting, beats of any rank get both at once", async () => {
+    const sockets = new Set<Socket>();
+    const server = createServer((socket) => {
+      sockets.add(socket);
+      socket.on("error", () => {});
+      socket.on("close", () => sockets.delete(socket));
+      socket.once("data", () => socket.write(STARTUP_DONE));
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const { port } = server.address() as { port: number };
+    const address = `postgresql://user@127.0.0.1:${port}/sessions`;
+    const logger = createLogger();
+    const api = createApiPool(address, logger);
+    const beat = createBeatPool(address, logger);
+    const out: PoolClient[] = [];
+    try {
+      for (let held = 0; held < api.options.max; held++) {
+        out.push(await api.connect());
+      }
+      const lined = [
+        runWithLineRank("finishing", () => api.connect()),
+        runWithLineRank("person", () => api.connect()),
+      ];
+      for (const waiter of lined) {
+        // Turned away when the pool ends below.
+        waiter.catch(() => {});
+      }
+      expect(api.waitingCount).toBe(2);
+      // Both of them, one batch on each, under every rank.
+      for (const rank of LINE_RANKS) {
+        const beats = await Promise.all(
+          Array.from({ length: HEARTBEAT_CONNECTIONS }, () =>
+            runWithLineRank(rank, () => beat.connect()),
+          ),
+        );
+        expect(beat.waitingCount).toBe(0);
+        expect(api.waitingCount).toBe(2);
+        for (const client of beats) client.release();
+      }
+    } finally {
+      for (const client of out) client.release();
+      void api.end();
+      void beat.end();
+      for (const socket of sockets) socket.destroy();
+      server.close();
+    }
   });
 });

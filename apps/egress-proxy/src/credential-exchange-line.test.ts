@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { createWaitRoom } from "./admission.ts";
 import { startCredentialProxy } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
 import type { EgressPolicy } from "./policy.ts";
+import { startEgressProxy } from "./proxy.ts";
 
 // A credential exchange past the proxy's slots: it waits its turn in the
 // line (exchange-line.ts) rather than being refused, a model call as long as
@@ -189,11 +191,7 @@ describe("a model call past the proxy's slots", () => {
   test("a call past every slot is not answered 503: it waits its turn, asking and sending nothing, and goes when a slot frees", async () => {
     const up = provider();
     const auth = authorizer(() => sessionGrant(up.port));
-    // Not a model call's wait: that is its hold, 120 s here.
-    const server = proxy(auth.url, up.port, {
-      maxExchanges: 4,
-      admissionWaitMs: 50,
-    });
+    const server = proxy(auth.url, up.port, { maxExchanges: 4 });
     const token = tokenOf();
     up.hold();
     const held = Array.from({ length: 4 }, () => messages(server.port, token));
@@ -457,8 +455,10 @@ describe("a model call past the proxy's slots", () => {
 
 describe("request body bytes in flight", () => {
   const WIDE = `{"model":"${"m".repeat(36)}"}`;
+  /** A model call's body of exactly `bytes` bytes. */
+  const sized = (bytes: number) => `{"model":"${"m".repeat(bytes - 12)}"}`;
 
-  test("below the floor a model call past the slots waits; it is not answered for its bytes", async () => {
+  test("model calls waiting for a slot hold none of the room: past the slots, three calls' bytes over the room all go in turn", async () => {
     expect(WIDE).toHaveLength(48);
     const up = provider();
     const auth = authorizer(() => sessionGrant(up.port));
@@ -469,41 +469,72 @@ describe("request body bytes in flight", () => {
     up.hold();
     const held = messages(server.port, tokenOf(), WIDE);
     await until(() => up.bodies.length === 1);
-
-    const waiting = messages(server.port, tokenOf(), WIDE);
+    const waiting = [
+      messages(server.port, tokenOf(), WIDE),
+      messages(server.port, tokenOf(), WIDE),
+    ];
     await Bun.sleep(200);
 
+    for (const one of waiting) expect(await settled(one)).toBe(false);
+    up.letAllGo();
+    for (const one of [held, ...waiting]) {
+      expect((await one).status).toBe(200);
+    }
+  });
+
+  test("a model call that finds its room full is not answered 503: it waits, asking nothing, and goes once the room frees; one that fits the room exactly goes at once", async () => {
+    expect(sized(100)).toHaveLength(100);
+    const up = provider();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const server = proxy(auth.url, up.port, {
+      bodyRooms: { stored: 100, called: 100 },
+    });
+    up.hold();
+    // Exactly the room: in at once.
+    const held = messages(server.port, tokenOf(), sized(100));
+    await until(() => up.bodies.length === 1);
+
+    const waiting = messages(server.port, tokenOf(), WIDE);
+    await Bun.sleep(300);
+
     expect(await settled(waiting)).toBe(false);
+    expect(auth.asked).toHaveLength(1);
+    up.letGo();
+    await until(() => up.bodies.length === 2);
     up.letAllGo();
     expect((await waiting).status).toBe(200);
     expect((await held).status).toBe(200);
   });
 
-  test("at the floor a model call is answered 503 with retry-after at once, waiting ones counted: a wait would hold the same bytes", async () => {
+  test("a call that finds no room within its hold is answered 503 with retry-after and ends its connection, and its bytes are let go", async () => {
     const up = provider();
     const auth = authorizer(() => sessionGrant(up.port));
+    const lineHoldMs = { conversation: 200, first: 200, second: 200 };
     const server = proxy(auth.url, up.port, {
       bodyRooms: { stored: 100, called: 100 },
-      maxExchanges: 1,
+      lineHoldMs,
     });
     up.hold();
-    const held = messages(server.port, tokenOf(), WIDE);
+    const held = messages(server.port, tokenOf(), sized(100));
     await until(() => up.bodies.length === 1);
-    // In the line for a slot, its 48 bytes held all the same.
-    const waiting = messages(server.port, tokenOf(), WIDE);
-    await Bun.sleep(50);
     const startedAt = performance.now();
 
-    const over = await messages(server.port, tokenOf(), WIDE);
+    const ended = await messages(server.port, tokenOf(), WIDE);
 
-    expect(over.status).toBe(503);
-    expect(over.headers.get("retry-after")).toBe("1");
-    expect(await over.text()).toBe("too many request bytes in flight\n");
-    expect(performance.now() - startedAt).toBeLessThan(1_000);
+    expect(ended.status).toBe(503);
+    expect(ended.headers.get("retry-after")).toBe("1");
+    expect(ended.headers.get("connection")).toBe("close");
+    expect(await ended.text()).toBe(
+      "no slot came free while the exchange waited its turn; retry in a few seconds\n",
+    );
+    between(performance.now() - startedAt, lineHoldMs.second, 2_000);
     expect(auth.asked).toHaveLength(1);
     up.letAllGo();
-    expect((await waiting).status).toBe(200);
     expect((await held).status).toBe(200);
+    // Nothing of the ended call is still held: a call the room's size goes.
+    expect((await messages(server.port, tokenOf(), sized(100))).status).toBe(
+      200,
+    );
   });
 
   test("bundles going to the object store take none of a model call's room, nor a model call any of theirs", async () => {
@@ -534,14 +565,15 @@ describe("request body bytes in flight", () => {
     await until(() => auth.asked.length === 1);
 
     const call = await messages(server.port, tokenOf(), WIDE);
-    const second = await upload(10);
+    const second = upload(10);
+    await Bun.sleep(200);
 
     expect(call.status).toBe(200);
-    expect(second.status).toBe(503);
-    expect(second.headers.get("retry-after")).toBe("1");
-    expect(await second.text()).toContain("too many request bytes in flight");
+    // The next upload waits for the object store's room; it is not refused.
+    expect(await settled(second)).toBe(false);
     answerUpload();
     expect((await bundle).status).toBe(401);
+    expect((await second).status).toBe(401);
   });
 
   /** An MCP call; `chunked` sends its body as a stream, with no length. */
@@ -603,6 +635,29 @@ describe("request body bytes in flight", () => {
     expect((await held).status).toBe(401);
   });
 
+  test("an exchange that is no model call waits its grade's hold for a slot too, not twenty seconds, and is then answered 503 with retry-after", async () => {
+    const up = provider();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const lineHoldMs = { conversation: 300, first: 300, second: 300 };
+    const server = proxy(auth.url, up.port, { lineHoldMs, maxExchanges: 1 });
+    up.hold();
+    const held = messages(server.port, tokenOf(), WIDE);
+    await until(() => up.bodies.length === 1);
+    const startedAt = performance.now();
+
+    const ended = await tool(server.port, rpc(80));
+
+    between(performance.now() - startedAt, lineHoldMs.second, 2_000);
+    expect(ended.status).toBe(503);
+    expect(ended.headers.get("retry-after")).toBe("1");
+    expect(await ended.text()).toBe(
+      "no slot came free while the exchange waited its turn; retry in a few seconds\n",
+    );
+    expect(auth.asked).toHaveLength(1);
+    up.letAllGo();
+    expect((await held).status).toBe(200);
+  });
+
   test("a chunked call that is no model call, waiting for a slot, holds none of a model call's room", async () => {
     const up = provider();
     const auth = authorizer(() => sessionGrant(up.port));
@@ -632,7 +687,7 @@ describe("request body bytes in flight", () => {
     expect((await waiting).status).toBe(200);
   });
 
-  test("a chunked call that no longer fits its room while it waits for a slot is answered 503 then, not when a slot frees", async () => {
+  test("a body larger than its whole room is answered 503 at once, slot or not: a chunked call takes its route's 32 MiB, over a room set at 100 bytes", async () => {
     const up = provider();
     const auth = authorizer(() => sessionGrant(up.port));
     const server = proxy(auth.url, up.port, {
@@ -642,18 +697,23 @@ describe("request body bytes in flight", () => {
     up.hold();
     const held = messages(server.port, tokenOf(), WIDE);
     await until(() => up.bodies.length === 1);
+    const startedAt = performance.now();
 
     const over = await tool(server.port, rpc(80), true);
 
     expect(over.status).toBe(503);
     expect(over.headers.get("retry-after")).toBe("1");
+    expect(over.headers.get("connection")).toBe("close");
     expect(await over.text()).toBe("too many request bytes in flight\n");
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
     expect(auth.asked).toHaveLength(1);
     up.letAllGo();
     expect((await held).status).toBe(200);
+    // Sent with its length, the same 80 bytes fit.
+    expect((await tool(server.port, rpc(80))).status).toBe(200);
   });
 
-  test("ten chunked calls with small bodies that are no model call, sent at once, all go: each holds what came, not the route's 32 MiB", async () => {
+  test("ten chunked calls that are no model call, sent at once, all go: four fit the 128 MiB room at 32 MiB each, and the rest wait their turn", async () => {
     const up = provider();
     const auth = authorizer(() => sessionGrant(up.port));
     const server = proxy(auth.url, up.port);
@@ -668,7 +728,7 @@ describe("request body bytes in flight", () => {
     expect(up.bodies).toHaveLength(10);
   });
 
-  test("once 128 MiB that came is held for routes that are no model call, the next is answered 503 with retry-after at once, chunked or not, while a model call goes", async () => {
+  test("once 128 MiB is held for routes that are no model call, the next waits, chunked or not, while a model call goes; they go in once the room frees", async () => {
     const up = provider();
     const { auth, answer } = heldTools(up.port);
     const server = proxy(auth.url, up.port);
@@ -676,30 +736,34 @@ describe("request body bytes in flight", () => {
     const held = Array.from({ length: 4 }, () => tool(server.port, largest));
     await until(() => auth.asked.length === 4);
 
-    const sized = await tool(server.port, rpc(80));
-    const chunked = await tool(server.port, rpc(80), true);
+    const waiting = [
+      tool(server.port, rpc(80)),
+      tool(server.port, rpc(80), true),
+    ];
     const call = await messages(server.port, tokenOf(), WIDE);
+    await Bun.sleep(200);
 
-    for (const over of [sized, chunked]) {
-      expect(over.status).toBe(503);
-      expect(over.headers.get("retry-after")).toBe("1");
-      expect(await over.text()).toBe("too many request bytes in flight\n");
-      // Its body is left unread: a request after it on the same connection
-      // would be read as that body's remainder.
-      expect(over.headers.get("connection")).toBe("close");
-    }
+    for (const one of waiting) expect(await settled(one)).toBe(false);
     expect(call.status).toBe(200);
     expect(auth.asked.filter(({ purpose }) => purpose === "mcp")).toHaveLength(
       4,
     );
     answer();
-    for (const one of held) expect((await one).status).toBe(401);
+    for (const one of [...held, ...waiting]) {
+      expect((await one).status).toBe(401);
+    }
   });
 
-  test("a 503 for its room's bytes ends its connection, however the refused body came, and a call on a new connection is answered as its own", async () => {
+  test("a 503 for its room's bytes ends its connection, however the given-up body came, and a call on a new connection is answered as its own", async () => {
     const up = provider();
     const { auth, answer } = heldTools(up.port);
-    const server = proxy(auth.url, up.port, { bodyRooms: { other: 100 } });
+    // A body with its length waits this long for room; a chunked one is
+    // larger than the room and is answered at once.
+    const lineHoldMs = { conversation: 200, first: 200, second: 200 };
+    const server = proxy(auth.url, up.port, {
+      bodyRooms: { other: 100 },
+      lineHoldMs,
+    });
     // All the room of the routes that are no model call.
     const held = tool(server.port, rpc(100));
     await until(() => auth.asked.length === 1);
@@ -845,4 +909,186 @@ describe("the time to an answer's head", () => {
       expect(JSON.stringify(report)).not.toContain(marker);
     }
   });
+});
+
+describe("exchanges waiting past their client's count", () => {
+  /**
+   * One call on a connection of its own, as a worker opening many sends it.
+   * Left open, the connection is the proxy's to close: `closedMs` says when.
+   */
+  async function rawCall(
+    port: number,
+    key: string,
+    { leaveOpen = false } = {},
+  ) {
+    const startedAt = performance.now();
+    let got = "";
+    let closedAt: number | undefined;
+    const socket = await Bun.connect({
+      hostname: "127.0.0.1",
+      port,
+      socket: {
+        data(_, bytes) {
+          got += new TextDecoder().decode(bytes);
+        },
+        close() {
+          closedAt = performance.now();
+        },
+      },
+    });
+    socket.write(
+      `POST /provider/v1/messages HTTP/1.1\r\nhost: proxy\r\nx-api-key: ${key}\r\ncontent-length: ${BODY.length}\r\n\r\n${BODY}`,
+    );
+    await until(() => /\r\n\r\n[\s\S]*\n$/.test(got), 10_000);
+    if (!leaveOpen) socket.end();
+    return {
+      got,
+      ms: performance.now() - startedAt,
+      closedMs: () =>
+        closedAt === undefined ? undefined : closedAt - startedAt,
+    };
+  }
+
+  test("one client's calls past the wait room are answered 503 at once; those waiting, 503 with retry-after 1 at their hold's end", async () => {
+    const up = provider();
+    up.hold();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const lineHoldMs = { conversation: 300, first: 300, second: 300 };
+    const server = proxy(auth.url, up.port, {
+      maxExchangesPerClient: 1,
+      waitRoom: 3,
+      lineHoldMs,
+    });
+    const key = tokenOf();
+    const held = messages(server.port, key);
+    await until(() => up.bodies.length === 1);
+
+    const answers = await Promise.all(
+      Array.from({ length: 6 }, () => rawCall(server.port, key)),
+    );
+
+    const refused = answers.filter(({ got }) =>
+      got.endsWith("\r\n\r\nproxy is at its connection limit\n"),
+    );
+    const ended = answers.filter(({ got }) =>
+      got.endsWith(
+        "\r\n\r\nno slot came free while the exchange waited its turn; retry in a few seconds\n",
+      ),
+    );
+    expect(refused).toHaveLength(3);
+    expect(ended).toHaveLength(3);
+    for (const { got, ms } of refused) {
+      expect(got).toStartWith("HTTP/1.1 503 Service Unavailable\r\n");
+      expect(got).toMatch(/\r\nretry-after: 1\r\n/i);
+      expect(ms).toBeLessThan(150);
+    }
+    for (const { got, ms } of ended) {
+      expect(got).toStartWith("HTTP/1.1 503 Service Unavailable\r\n");
+      expect(got).toMatch(/\r\nretry-after: 1\r\n/i);
+      between(ms, 300, 2_000);
+    }
+    expect(auth.asked).toHaveLength(1);
+    up.letAllGo();
+    expect((await held).status).toBe(200);
+  });
+
+  test("exchanges wait in the forward proxy's wait room: with its connections in it, the room's size in all waits and the rest are answered 503 at once", async () => {
+    const room = createWaitRoom(3);
+    const forward = await startEgressProxy({
+      hostname: "127.0.0.1",
+      logger: silent,
+      maxConnections: 1,
+      maxConnectionsPerClient: 1,
+      policy: { allow: [], allowPrivate: [] },
+      port: 0,
+      waitRoom: room,
+    });
+    const sockets = await Promise.all(
+      [0, 1].map(() =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port: forward.port,
+          socket: { data() {} },
+        }),
+      ),
+    );
+    try {
+      await until(() => room.waiting === 1);
+      const up = provider();
+      up.hold();
+      const auth = authorizer(() => sessionGrant(up.port));
+      const lineHoldMs = { conversation: 300, first: 300, second: 300 };
+      const server = proxy(auth.url, up.port, {
+        maxExchangesPerClient: 1,
+        waitRoom: room,
+        lineHoldMs,
+      });
+      const key = tokenOf();
+      const held = messages(server.port, key);
+      await until(() => up.bodies.length === 1);
+
+      const answers = await Promise.all(
+        Array.from({ length: 4 }, () => rawCall(server.port, key)),
+      );
+
+      const refused = answers.filter(({ got }) =>
+        got.endsWith("\r\n\r\nproxy is at its connection limit\n"),
+      );
+      expect(refused).toHaveLength(2);
+      for (const { ms } of refused) expect(ms).toBeLessThan(150);
+      for (const { ms } of answers.filter((one) => !refused.includes(one))) {
+        between(ms, 300, 2_000);
+      }
+      expect(room.waiting).toBe(1);
+      up.letAllGo();
+      expect((await held).status).toBe(200);
+    } finally {
+      for (const socket of sockets) socket.end();
+      forward.stop();
+    }
+  });
+
+  test("a connection its worker leaves open after the 503 is closed by the proxy: at once when refused past the wait room, on the idle clock when its hold ended", async () => {
+    const up = provider();
+    up.hold();
+    const auth = authorizer(() => sessionGrant(up.port));
+    const lineHoldMs = { conversation: 300, first: 300, second: 300 };
+    const server = proxy(auth.url, up.port, {
+      maxExchangesPerClient: 1,
+      waitRoom: 3,
+      lineHoldMs,
+      idleSeconds: 5,
+    });
+    const key = tokenOf();
+    const held = messages(server.port, key);
+    await until(() => up.bodies.length === 1);
+
+    const answers = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        rawCall(server.port, key, { leaveOpen: true }),
+      ),
+    );
+    // The hold, the idle clock from the answer, and Bun's idle clock, which
+    // ticks every 4 s: 5 s is two ticks, so past 4 s after the answer.
+    await until(
+      () => answers.every((one) => one.closedMs() !== undefined),
+      300 + 5_000 + 4_000,
+    );
+
+    const refused = answers.filter(({ got }) =>
+      got.endsWith("\r\n\r\nproxy is at its connection limit\n"),
+    );
+    const ended = answers.filter((one) => !refused.includes(one));
+    expect(refused).toHaveLength(3);
+    for (const one of refused) {
+      expect(one.got).toMatch(/\r\nconnection: close\r\n/i);
+      expect(one.closedMs()).toBeLessThan(150);
+    }
+    for (const one of ended) {
+      expect(one.got).not.toMatch(/\r\nconnection: close\r\n/i);
+      expect(one.closedMs()).toBeGreaterThan(300 + 4_000);
+    }
+    up.letAllGo();
+    expect((await held).status).toBe(200);
+  }, 15_000);
 });

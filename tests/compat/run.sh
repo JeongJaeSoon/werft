@@ -7,6 +7,12 @@
 #   3  this checkout's proxy, image and settings, under the old control-host
 #   4  this checkout's control-host in every role, the old worker image
 #
+# and with COMPAT_RESUME=1, the scene a release's restorableRuntimes rests on:
+#
+#   5  a turn that thinks and runs a tool, checkpointed on the old worker
+#   6  the new worker image for every launch, its runtime naming the old
+#      image's build as one it resumes: that session resumes on it
+#
 # The proxy goes before the control-host and never after it: the new API
 # grants no private upstream while a proxy that does not report its own
 # addresses is still running, so the two images are upgraded together or the
@@ -25,7 +31,12 @@
 #   COMPAT_NEW_CONTROL_HOST    the control-host under test, pulled; empty
 #                              builds it from this checkout
 #   COMPAT_NEW_EGRESS_PROXY    the proxy under test, the same way
-#   COMPAT_OUT                 logs and records (default: a fresh temp dir)
+#   COMPAT_RESUME=1            stages 5 and 6
+#   COMPAT_NEW_WORKER          their worker image under test, the same way
+#   COMPAT_OUT                 logs and records (default: a fresh temp dir);
+#                              `stage` names the stage last begun, and
+#                              builds.json the two worker images' runtimes
+#                              once stage 6 has read them
 #   COMPAT_MIRROR=1            CI: each checkout's tests/e2e/compose.ci-mirror.yml
 #                              over its own stack, so nothing comes from Docker Hub
 #
@@ -51,6 +62,10 @@ cd "$root"
 : "${COMPAT_OLD_WORKER:?}" "${COMPAT_OLD_EGRESS_PROXY:?}"
 new_control_host="${COMPAT_NEW_CONTROL_HOST:-}"
 new_egress_proxy="${COMPAT_NEW_EGRESS_PROXY:-}"
+new_worker="${COMPAT_NEW_WORKER:-}"
+# The image every worker role and the scheduler's launches take: the old one
+# until stage 6.
+worker_image="$COMPAT_OLD_WORKER"
 old="$(cd "$COMPAT_OLD_DIR" && pwd)"
 out="${COMPAT_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/compat.XXXXXX")}"
 mkdir -p "$out"
@@ -63,7 +78,7 @@ case "$COMPAT_ENGINE" in
   *) echo "COMPAT_ENGINE is claude_agent_sdk" >&2; exit 2 ;;
 esac
 files=(-f infra/compose.yml -f tests/e2e/compose.yml
-  ${engine_files[@]+"${engine_files[@]}"} -f tests/conformance/compose.yml -f "$model_overlay")
+  ${engine_files[@]+"${engine_files[@]}"} -f "$model_overlay")
 old_mirror=""
 if [ "${COMPAT_MIRROR:-0}" = 1 ]; then
   old_mirror="$old/tests/e2e/compose.ci-mirror.yml"
@@ -96,9 +111,24 @@ roles() {
         else empty end'
 }
 
+# The object store as the API signs for it and workers reach it: a service
+# of its own (scripts/d2-gate/chaos.ts, with no rule armed, passing every
+# request on to localstack), as an operator's store beside the stack is.
+# The stack's own localstack service is one whose addresses the scheduler
+# reads and reports as the installation's (x-inspected-services). A release
+# up to v0.6.14 gives the grant for a store at such an address no mark, and
+# its proxy let it through by its credential list; a proxy without that list
+# refuses it. So the local stack's localstack with the proxy upgraded first
+# is not a supported order (the API goes first there, or both together), and
+# stage 3 is not asked for it.
+store=compat-s3:4566
+# What the old proxy lets through while the old API has not judged the store
+# yet; this checkout's API reads it only to keep the seeded rows as private.
+export EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST="fake-git:3000,fake-messages:4010,fake-mcp:4020,${store}"
+
 # An overlay naming `image` for every service of an app role, without its
 # build; the fakes run from this checkout. A role given no image keeps the
-# build of its own compose files.
+# build of its own compose files. The API signs for `store`, which it adds.
 overlay() {
   local dir="$1" control_host="$2" egress_proxy="$3" path="$4"
   shift 4
@@ -108,7 +138,7 @@ overlay() {
       local image=""
       case "$role" in
         control-host) image="$control_host" ;;
-        worker) image="$COMPAT_OLD_WORKER" ;;
+        worker) image="$worker_image" ;;
         egress-proxy) image="$egress_proxy" ;;
       esac
       echo "  ${service}:"
@@ -123,13 +153,26 @@ overlay() {
       if [ -n "$image" ]; then
         printf '    image: %s\n    build: !reset null\n' "$image"
       fi
-      # The old worker is the current image, so every launch and every resume
+      # The worker image is the current one, so every launch and every resume
       # runs it. A previous image would also need its runtime stamp
       # (WORKER_IMAGE_PREVIOUS_RUNTIME), which this stack does not set.
       if [ "$service" = scheduler ]; then
-        printf '    environment:\n      WORKER_IMAGE: %s\n' "$COMPAT_OLD_WORKER"
+        printf '    environment:\n      WORKER_IMAGE: %s\n' "${worker_image:-$WORKER_IMAGE}"
+      fi
+      if [ "$service" = api ]; then
+        printf '    environment:\n      AWS_ENDPOINT_URL: http://%s\n' "$store"
+        printf '    depends_on:\n      compat-s3:\n        condition: service_healthy\n'
       fi
     done
+    # The same in every overlay, so no stage recreates it. The old
+    # control-host image has bun and is pulled before stage 1.
+    printf '  compat-s3:\n    image: %s\n' "$COMPAT_OLD_CONTROL_HOST"
+    printf '    entrypoint: ["bun", "run", "/app/scripts/d2-gate/chaos.ts"]\n'
+    printf '    environment:\n      CHAOS_LOG_MAX: "1"\n'
+    printf '    volumes:\n      - %s:/app:ro\n' "$root"
+    printf '    healthcheck:\n      test: ["CMD", "bun", "-e", "await fetch(%s)"]\n' \
+      "'http://127.0.0.1:8099/healthz'"
+    printf '      interval: 5s\n      timeout: 3s\n      retries: 12\n      start_period: 5s\n'
   } >"$path"
 }
 
@@ -153,6 +196,8 @@ cleanup() {
     # Named, so --rmi local keeps them: this checkout's builds.
     [ -n "$new_control_host" ] || docker image rm -f "werft-control-host:${project}-new" >/dev/null 2>&1 || true
     [ -n "$new_egress_proxy" ] || docker image rm -f "werft-egress-proxy:${project}-new" >/dev/null 2>&1 || true
+    [ "${COMPAT_RESUME:-0}" != 1 ] || [ -n "$new_worker" ] ||
+      docker image rm -f "werft-worker:${project}-new" >/dev/null 2>&1 || true
     ids="$(docker ps -aq --filter "label=werft.installation=${EXECUTION_INSTALLATION_ID}")"
     [ -z "$ids" ] || docker rm -f $ids >/dev/null 2>&1 || true
     ids="$(docker network ls -q --filter "label=werft.installation=${EXECUTION_INSTALLATION_ID}")"
@@ -164,16 +209,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
+begin() {
+  echo "== stage $1: $2" >&2
+  echo "$1" >"$out/stage"
+}
+
 drive() {
   echo "== stage $1" >&2
   COMPAT_STAGE="$1" COMPAT_STATE="$out/state.json" COMPAT_OLD_WORKER="$COMPAT_OLD_WORKER" \
+    COMPAT_NEW_WORKER="${worker_image:-$WORKER_IMAGE}" \
     env -u ANTHROPIC_API_KEY bun test ./tests/compat/upgrade.compat.ts --timeout 900000 \
     2>&1 | tee "$out/stage-$1.log"
   return "${PIPESTATUS[0]}"
 }
 
 started=$SECONDS
-echo "== stage 1: ${COMPAT_OLD_CONTROL_HOST}" >&2
+begin 1 "${COMPAT_OLD_CONTROL_HOST}"
 # From v0.6.4 the old run.sh also lays its cleanup overlay on the stack, and
 # that service runs the control-host image. Only the old overlay reads it: in
 # `files`, stages 3 and 4 would take it for a role of this checkout.
@@ -250,7 +301,7 @@ seed_credentials compat_owner_cookie "${seeds[@]}" -- \
   docker exec -i -e SEED_COOKIE "$fake_git" bun run packages/testkit/src/seed-credentials-main.ts \
   >"$out/seed.log" 2>&1 || { cat "$out/seed.log" >&2; exit 1; }
 
-echo "== stage 2: migrate of ${new_control_host:-this checkout}" >&2
+begin 2 "migrate of ${new_control_host:-this checkout}"
 built=()
 [ -n "$new_control_host" ] || built+=(migrate api)
 [ -n "$new_egress_proxy" ] || built+=("${proxies[@]}")
@@ -276,18 +327,63 @@ answered="$(compat_owner_cookie | sed 's/^/cookie: /' |
   { echo "compat: the old release answered $answered, not $expected, to the first admin's settings write after the migrate" >&2; exit 1; }
 drive 2
 
-echo "== stage 3: the proxy of ${new_egress_proxy:-this checkout}" >&2
+begin 3 "the proxy of ${new_egress_proxy:-this checkout}"
 # An upgrade applies the release's deployment config as a whole, so the proxy
 # takes this checkout's settings with its image.
 dc up -d --no-deps --wait "${proxies[@]}" >"$out/up-proxy.log" 2>&1 ||
   { tail -50 "$out/up-proxy.log" >&2; exit 1; }
 drive 3
 
-echo "== stage 4: every control-host role of ${new_control_host:-this checkout}" >&2
+begin 4 "every control-host role of ${new_control_host:-this checkout}"
 dc up -d --no-deps --wait "${control_hosts[@]}" >"$out/up-new.log" 2>&1 ||
   { tail -50 "$out/up-new.log" >&2; exit 1; }
 # The recreated api has a new ephemeral port.
 export E2E_API_URL="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
 drive 4
+
+if [ "${COMPAT_RESUME:-0}" = 1 ]; then
+  begin 5 "a checkpoint that thinks and runs a tool, on the old worker"
+  drive 5
+
+  begin 6 "every launch on the worker image of ${new_worker:-this checkout}"
+  worker_image="$new_worker"
+  workers_built=()
+  while read -r role service; do
+    [ "$role" != worker ] || workers_built+=("$service")
+  done <<<"$new_roles"
+  if [ -z "$new_worker" ]; then
+    export WORKER_IMAGE="werft-worker:${project}-new"
+    overlay "$root" "$new_control_host" "$new_egress_proxy" "$out/overlay-resume.yml"
+    docker compose -p "$project" "${files[@]}" -f "$out/overlay-resume.yml" --profile apps \
+      build "${workers_built[@]}" >"$out/build-worker.log" 2>&1 ||
+      { tail -50 "$out/build-worker.log" >&2; exit 1; }
+  else
+    overlay "$root" "$new_control_host" "$new_egress_proxy" "$out/overlay-resume.yml"
+  fi
+  # What each image says it is, as images.yml records it beside its digest.
+  image_runtime() {
+    docker run --rm -i --network none --entrypoint bun "$1" \
+      run apps/worker/src/image-runtime.ts <<<'{}' | jq -ce 'del(.profiles)'
+  }
+  old_runtime="$(image_runtime "$COMPAT_OLD_WORKER")" ||
+    { echo "compat: the old worker image prints no runtime" >&2; exit 1; }
+  new_runtime="$(image_runtime "${new_worker:-$WORKER_IMAGE}")" ||
+    { echo "compat: the new worker image prints no runtime" >&2; exit 1; }
+  jq -n --argjson old "$old_runtime" --argjson new "$new_runtime" \
+    '{old: $old, new: $new}' >"$out/builds.json"
+  # The candidate the release would record: the old build, unless it is the
+  # new one's own.
+  WORKER_IMAGE_RUNTIME="$(jq -c '
+    if .old.engine == .new.engine
+      and [.old.sdkVersion, .old.cliVersion] != [.new.sdkVersion, .new.cliVersion]
+    then .new + {restorableRuntimes: [{sdkVersion: .old.sdkVersion, cliVersion: .old.cliVersion}]}
+    else .new end' "$out/builds.json")"
+  export WORKER_IMAGE_RUNTIME
+  docker compose -p "$project" "${files[@]}" -f "$out/overlay-resume.yml" --profile apps \
+    up -d --no-deps --wait "${control_hosts[@]}" >"$out/up-resume.log" 2>&1 ||
+    { tail -50 "$out/up-resume.log" >&2; exit 1; }
+  export E2E_API_URL="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
+  drive 6
+fi
 
 echo "compat: passed in $((SECONDS - started))s" >&2

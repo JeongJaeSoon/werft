@@ -1,6 +1,11 @@
-import { describe, expect, test } from "bun:test";
-import { runtimeConfigSchema } from "@werft-ai/contracts";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import {
+  type BootstrapClaimRequest,
+  runtimeConfigSchema,
+} from "@werft-ai/contracts";
 import { realRuntimeFor } from "@werft-ai/runtime-registry/testing";
+import * as branchInstructions from "./branch-instructions.ts";
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import {
   claimFingerprint,
@@ -14,7 +19,11 @@ import {
 } from "./composition.ts";
 import type { WorkerConfig } from "./config.ts";
 import { EngineProcesses } from "./engine-processes.ts";
+import * as gatewayClient from "./gateway-client.ts";
+import * as sessionCheckpoints from "./session-checkpoints.ts";
+import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { WorkerHost } from "./worker-host.ts";
+import * as workspaceModule from "./workspace.ts";
 
 const claude = realRuntimeFor("claude_agent_sdk");
 
@@ -57,6 +66,150 @@ describe("createWorkerHost", () => {
   });
 });
 
+describe("the claim's bound egress report token, as the assembled worker's own git takes it", () => {
+  const PROXY_VARIABLES = [
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+  ] as const;
+  const undo: Array<() => void> = [];
+  afterEach(() => {
+    for (const step of undo.splice(0).reverse()) step();
+  });
+
+  /**
+   * `createWorkerHost` as the image runs it, its egress proxy answering every
+   * bind 200, and each claim carrying the next of `reports` (none for
+   * undefined). The workspace and the checkpoints are the real ones; the
+   * branch fetch only keeps the token it was handed.
+   */
+  function assembled(reports: Array<string | undefined>) {
+    const proxy = Bun.listen<undefined>({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        data(socket) {
+          socket.end("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n");
+        },
+      },
+    });
+    const saved = PROXY_VARIABLES.map((name) => [name, process.env[name]]);
+    for (const name of PROXY_VARIABLES) delete process.env[name];
+    process.env.http_proxy = `http://127.0.0.1:${proxy.port}`;
+    undo.push(() => {
+      proxy.stop(true);
+      for (const [name = "", value] of saved) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+
+    const fake = new FakeWorkerGateway();
+    const Client = gatewayClient.HttpWorkerGatewayClient;
+    const clients: Array<InstanceType<typeof Client>> = [];
+    const client = spyOn(gatewayClient, "HttpWorkerGatewayClient");
+    client.mockImplementation(((
+      options: ConstructorParameters<typeof Client>[0],
+    ) => {
+      const made = new Client({
+        ...options,
+        fetch: async (_input, init) => {
+          const claim = await fake.bootstrapClaim(
+            JSON.parse(String(init.body)) as BootstrapClaimRequest,
+          );
+          const report = reports.shift();
+          return Response.json(
+            report === undefined
+              ? claim
+              : {
+                  ...claim,
+                  egress_report: { kind: "egress_token", token: report },
+                },
+          );
+        },
+      });
+      clients.push(made);
+      return made;
+    }) as never);
+    undo.push(() => client.mockRestore());
+
+    const Workspace = workspaceModule.GitWorkspace;
+    const workspaceTokens: Array<() => string | undefined> = [];
+    const workspace = spyOn(workspaceModule, "GitWorkspace");
+    workspace.mockImplementation(((
+      ...args: ConstructorParameters<typeof Workspace>
+    ) => {
+      workspaceTokens.push(args[4] ?? (() => undefined));
+      return new Workspace(...args);
+    }) as never);
+    undo.push(() => workspace.mockRestore());
+
+    const Checkpoints = sessionCheckpoints.SessionCheckpoints;
+    const refreshes: Array<branchInstructions.RefreshInstructions | undefined> =
+      [];
+    const checkpoints = spyOn(sessionCheckpoints, "SessionCheckpoints");
+    checkpoints.mockImplementation(((
+      options: ConstructorParameters<typeof Checkpoints>[0],
+    ) => {
+      refreshes.push(options.refreshInstructions);
+      return new Checkpoints(options);
+    }) as never);
+    undo.push(() => checkpoints.mockRestore());
+
+    const fetched: Array<string | undefined> = [];
+    const fetch = spyOn(branchInstructions, "fetchBranchInstructions");
+    fetch.mockImplementation(async (input) => {
+      fetched.push(input.egressReportToken);
+      return null;
+    });
+    undo.push(() => fetch.mockRestore());
+
+    createWorkerHost(config);
+    expect(
+      [clients, workspaceTokens, refreshes].map((made) => made.length),
+    ).toEqual([1, 1, 1]);
+    return {
+      claim: () =>
+        clients[0]?.bootstrapClaim({
+          capabilities: WORKER_CAPABILITIES,
+          execution_id: config.executionId,
+          execution_generation: config.executionGeneration,
+          credential: { kind: "launch_nonce", nonce: randomUUID() },
+        }),
+      workspaceToken: () => workspaceTokens[0]?.(),
+      refreshToken: async () => {
+        await refreshes[0]?.({
+          descriptor: { repository: null },
+          into: "/nonexistent",
+          signal: new AbortController().signal,
+        });
+        return fetched.at(-1);
+      },
+    };
+  }
+
+  test("a token the proxy bound reaches the workspace's git and the branch instructions' fetch alike", async () => {
+    const report = `egr_${randomUUID()}`;
+    const worker = assembled([report]);
+    expect((await worker.claim())?.egress_report?.token === report).toBe(true);
+    // Compared, never shown: a failure prints no token.
+    expect(worker.workspaceToken() === report).toBe(true);
+    expect((await worker.refreshToken()) === report).toBe(true);
+  });
+
+  test("a later claim that carries no token leaves git none of the earlier claim's", async () => {
+    const report = `egr_${randomUUID()}`;
+    const worker = assembled([report, undefined]);
+    await worker.claim();
+    expect(worker.workspaceToken() === report).toBe(true);
+
+    await worker.claim();
+    expect(worker.workspaceToken() === undefined).toBe(true);
+    expect((await worker.refreshToken()) === undefined).toBe(true);
+  });
+});
+
 describe("workerRuntimeRegistry", () => {
   test("serves a session created for the engine this image ships", () => {
     const launcher = workerRuntimeRegistry(
@@ -83,8 +236,8 @@ describe("workerRuntimeRegistry", () => {
   });
 
   test("refuses a build of the engine this image does not ship", () => {
-    // A transcript is only replayable on the build that wrote it, so a
-    // version this image cannot provide is refused rather than approximated.
+    // A version this image cannot provide is refused rather than
+    // approximated, unless the claim names it as one the image resumes.
     expect(() =>
       workerRuntimeRegistry(config, new EngineProcesses()).launcherFor({
         kind: "claude_agent_sdk",
@@ -92,6 +245,18 @@ describe("workerRuntimeRegistry", () => {
         connection_id: "fake-connection",
       }),
     ).toThrow("this worker ships Agent SDK");
+    expect(
+      typeof workerRuntimeRegistry(config, new EngineProcesses()).launcherFor(
+        {
+          kind: "claude_agent_sdk",
+          version: "0.0.1",
+          connection_id: "fake-connection",
+        },
+        {
+          restorable_runtimes: [{ sdk_version: "0.0.1", cli_version: "2.0.1" }],
+        },
+      ).start,
+    ).toBe("function");
   });
 
   test("a run config that wants CLAUDE.md gets no engine when the workspace cannot vouch for one", () => {
@@ -466,7 +631,7 @@ describe("claimFingerprint", () => {
   });
 });
 
-describe("user variables from the claim", () => {
+describe("the claim's runtime config", () => {
   const runtimeConfig = runtimeConfigSchema.parse({
     model: "claude-sonnet-5",
     tools: ["Read"],
@@ -478,42 +643,18 @@ describe("user variables from the claim", () => {
     },
   });
   const principal = { owner_scope: "owner-a" };
-  const launch = (env?: Record<string, string>) => ({
+  const launch = () => ({
     mode: "new" as const,
     committedInstructions: () => null,
     correlationId: "corr-1",
     principal,
-    runtimeConfig:
-      env === undefined ? runtimeConfig : { ...runtimeConfig, env },
+    runtimeConfig,
   });
 
-  test("the worker announces user_env now that runtimeStart passes them on", () => {
-    expect(WORKER_CAPABILITIES.user_env).toBe(true);
-  });
-
-  test("runtimeStart hands the claim's variables to the engine side, and only then", () => {
-    expect(
-      runtimeStart(config, claude, launch({ REGION: "eu" })).config
-        .userEnvironment,
-    ).toEqual({ REGION: "eu" });
-    expect(
-      "userEnvironment" in runtimeStart(config, claude, launch()).config,
-    ).toBe(false);
-  });
-
-  test("a variable's value never moves the fingerprint a checkpoint is stamped with", () => {
-    const fingerprint = claimFingerprint(config);
-    const plain = fingerprint({ principal, runtime_config: runtimeConfig });
-    const withEnv = fingerprint({
-      principal,
-      runtime_config: { ...runtimeConfig, env: { REGION: "eu" } },
-    });
-    const other = fingerprint({
-      principal,
-      runtime_config: { ...runtimeConfig, env: { REGION: "us", EXTRA: "1" } },
-    });
-    expect(withEnv).toEqual(plain);
-    expect(other).toEqual(plain);
+  // The contract's `user_env` key goes once no worker in the support window
+  // announces it.
+  test("the worker does not announce user_env", () => {
+    expect("user_env" in WORKER_CAPABILITIES).toBe(false);
   });
 
   test("runtimeStart names the memory folder the host laid out, and none when there is none", () => {
@@ -575,4 +716,53 @@ describe("user variables from the claim", () => {
       }),
     ).toEqual(fingerprint({ principal, runtime_config: runtimeConfig }));
   });
+});
+
+describe("a transcript batch the store lost, as the assembled worker tells its host", () => {
+  test.each([
+    ["answered 500", { $metadata: { httpStatusCode: 500 } }, false],
+    ["answered 503", { $metadata: { httpStatusCode: 503 } }, false],
+    [
+      "answered 502 itself",
+      { $metadata: { httpStatusCode: 502 }, $response: { headers: {} } },
+      false,
+    ],
+    [
+      "was never reached, as the route's marked 502 says,",
+      {
+        $metadata: { httpStatusCode: 502 },
+        $response: { headers: { "x-werft-upstream-unreached": "1" } },
+      },
+      true,
+    ],
+    ["gave no answer in time", { name: "TimeoutError", $metadata: {} }, true],
+  ] as const)(
+    "a store that %s is storage_unavailable only when it gave no answer; a failure it answered is a mirror error",
+    (_label, fields, unanswered) => {
+      const Checkpoints = sessionCheckpoints.SessionCheckpoints;
+      let options: ConstructorParameters<typeof Checkpoints>[0] | undefined;
+      const made = spyOn(sessionCheckpoints, "SessionCheckpoints");
+      made.mockImplementation(((
+        given: ConstructorParameters<typeof Checkpoints>[0],
+      ) => {
+        options = given;
+        return new Checkpoints(given);
+      }) as never);
+      const told = spyOn(
+        WorkerHost.prototype,
+        "transcriptLost",
+      ).mockImplementation(() => {});
+      try {
+        createWorkerHost(config);
+        const cause = Object.assign(new Error("the store's request"), fields);
+        options?.transcriptWrites?.lost?.(
+          new Error("Transcript write failed", { cause }),
+        );
+        expect(told.mock.calls.map(([, flag]) => flag)).toEqual([unanswered]);
+      } finally {
+        made.mockRestore();
+        told.mockRestore();
+      }
+    },
+  );
 });

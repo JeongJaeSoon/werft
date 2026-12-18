@@ -25,6 +25,7 @@ import {
 } from "@werft-ai/contracts";
 import type {
   PrivateChannelPlace,
+  RequestPlace,
   SessionOrigin,
   SessionShareStore,
   SessionViewer,
@@ -43,9 +44,10 @@ import {
   scopeOf,
 } from "./action-rules.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
-import { approves } from "./approvers.ts";
+import { approves, approvesEach } from "./approvers.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
+import { routineRunSeen } from "./routine-run-private-channels.ts";
 import { AuthorizationUndecidedError } from "./service-errors.ts";
 
 export type RecordedActor = {
@@ -69,6 +71,11 @@ export type RecordedActor = {
    * A write re-reads the agent's allow list.
    */
   slackBotUserId?: string;
+  /**
+   * The routine whose run this is, for `agentId`; no person and no bot. A
+   * write re-reads the routine.
+   */
+  routineId?: string;
 };
 
 /** The partition a store reads and writes under. */
@@ -115,10 +122,7 @@ export type Caller = Principal & {
   requestId: string;
 };
 
-/**
- * `storedKey` is set only when authentication found the key's row: the
- * AUTH_MODE=none principal is an api_key named after its owner, with no row.
- */
+/** `storedKey` is set only when authentication found the key's row. */
 export function callerFor(
   principal: AuthenticatedPrincipal,
   surface: AuthorizationSurface,
@@ -167,10 +171,15 @@ export type IdentityReading =
       principal: AuthenticatedPrincipal;
       keyCreator?: { userId: string; role: WorkspaceRole };
       /**
-       * Set for an agent key, and for a Slack bot the agent allows: the one
-       * agent it reaches, with no person behind it.
+       * Set for an agent key, for a Slack bot the agent allows and for a
+       * routine's run: the one agent it reaches, with no person behind it.
        */
       keyAgentId?: string;
+      /**
+       * Set for a routine's run alone: the channel its routine posts in, as
+       * the routine's row has it now.
+       */
+      routineChannelId?: string;
     }
   | {
       status: Extract<
@@ -289,7 +298,10 @@ export const slackGuestsDisabled: SlackGuestSetting = {
 };
 
 /** Who made a session and whom it is shared with, read for every decision. */
-export type SessionAccess = Pick<SessionShareStore, "visibleTo" | "originOf"> &
+export type SessionAccess = Pick<
+  SessionShareStore,
+  "visibleTo" | "originOf" | "cleanedUp"
+> &
   Partial<Pick<SessionShareStore, "privateChannels" | "requestPlace">>;
 
 // Member checks run at once per decision; more would spend the Slack
@@ -304,6 +316,9 @@ export const workspaceWideSessions: SessionAccess = {
   },
   async originOf() {
     throw new Error("no session share store");
+  },
+  async cleanedUp() {
+    return null;
   },
 };
 
@@ -358,6 +373,18 @@ export interface AuthorizationPolicy {
     pending: boolean;
     pendingConversationIds?: string[];
   }>;
+  /**
+   * For each open request asked at `places` (in the owner's sessions the
+   * cleanup did not hide), whether this subject may answer it: what
+   * session.approve with its pending_request_id decides, the subject read
+   * once for all of them. Records nothing. Null on Slack, whose ceilings are
+   * judged a session at a time.
+   */
+  answerableAmong?(
+    subject: AuthorizationSubject,
+    ownerScope: string,
+    places: readonly RequestPlace[],
+  ): Promise<boolean[] | null>;
 }
 
 export {
@@ -451,6 +478,8 @@ type Judgement = [
   AuthorizationReason,
   SessionScope[],
   redact?: true | undefined,
+  // With cleaned_up, for one who could have seen the session.
+  cleanedUpAt?: Date,
 ];
 
 // Web and api add no ceiling of their own. On Slack the person acts through
@@ -549,7 +578,7 @@ export function createAuthorizationPolicy(
     approve: boolean,
   ): Promise<"ok" | "role" | "self_approval"> {
     // A caller from before workspaces (an operator's key CLI key, a legacy
-    // key, AUTH_MODE=none) has no members beside it to answer for, nor
+    // key) has no members beside it to answer for, nor
     // another key to approve instead: the quickstart runs on one such key.
     if (reading.principal.workspace_id === null) return "ok";
     const viewer = viewerOf(reading);
@@ -592,8 +621,8 @@ export function createAuthorizationPolicy(
   // A tool permission or question card, by the approver table. Only a
   // signed-in person answers one: a key, personal or an agent's, never does,
   // and the key that made the session is told so with its own reason. A
-  // caller from before workspaces (an operator's key CLI key, a legacy key,
-  // AUTH_MODE=none) is the installation's operator rather than a person of
+  // caller from before workspaces (an operator's key CLI key, a legacy key)
+  // is the installation's operator rather than a person of
   // the workspace, and answers as before.
   async function mayApprove(
     reading: Extract<IdentityReading, { status: "ok" }>,
@@ -779,7 +808,13 @@ export function createAuthorizationPolicy(
     if (places.length === 0 || principal.kind === "api_key") return none;
     const same = (a: string | undefined, b: string) =>
       a !== undefined && a.toLowerCase() === b.toLowerCase();
-    if (principal.kind !== "user") return none;
+    if (principal.kind !== "user") {
+      const { routineChannelId, keyAgentId } = reading;
+      return {
+        ...none,
+        seen: routineRunSeen(routineChannelId, keyAgentId, places, mode),
+      };
+    }
     const members = deps.channelMembers;
     // The signed payload stands in for the member check only; the agent
     // access is checked all the same.
@@ -886,12 +921,23 @@ export function createAuthorizationPolicy(
     const { surface } = subject;
     if (surface.kind === "slack") {
       // Only an installation speaks for Slack, and it always says who the
-      // person is to Slack. Strangers go first: they are no one to link, and
-      // the guest setting is not theirs to pass.
+      // person is to Slack, save for a routine's run, which has no person to
+      // name. Strangers go first: they are no one to link, and the guest
+      // setting is not theirs to pass.
+      const routine = surface.routine_id !== undefined;
       if (
         subject.principal.kind !== "installation" ||
-        surface.slack_user_kind === undefined ||
+        (surface.slack_user_kind === undefined) !== routine ||
         surface.agent_id === undefined
+      ) {
+        return ["error", []];
+      }
+      // A routine's run names no one: no person, no linked account, no bot.
+      if (
+        routine &&
+        (subject.linked_account !== undefined ||
+          subject.actor_user_id !== undefined ||
+          surface.slack_bot_user_id !== undefined)
       ) {
         return ["error", []];
       }
@@ -919,9 +965,11 @@ export function createAuthorizationPolicy(
       principal: subject.principal,
     });
     if (reading.status !== "ok") return [reading.status, []];
-    // An allowed bot is let in as its agent and nothing else.
+    // An allowed bot, and a routine's run, is let in as its agent and nothing
+    // else.
     if (
-      surface.slack_bot_user_id !== undefined &&
+      (surface.slack_bot_user_id !== undefined ||
+        surface.routine_id !== undefined) &&
       reading.keyAgentId?.toLowerCase() !== surface.agent_id?.toLowerCase()
     ) {
       return ["unlinked", []];
@@ -999,6 +1047,18 @@ export function createAuthorizationPolicy(
         principal.kind === "api_key" && places.length > 0
           ? "private_channel_key"
           : "not_found";
+      // The cleanup of unused sessions hides one from every action, a
+      // manager's outside its share too: an admin brings it back from the
+      // cleanup's own list. Only one who could have seen it hears when.
+      const cleanedUpAt = await sessions.cleanedUp(
+        resource.owner_scope,
+        resource.id,
+      );
+      if (cleanedUpAt !== null) {
+        return visible
+          ? ["cleaned_up", [], undefined, cleanedUpAt]
+          : [hidden, []];
+      }
       if (action === "session.share") {
         // Behind a private channel's door its share is changed only by
         // someone who passes it: its creator gone from the channel is not.
@@ -1231,6 +1291,71 @@ export function createAuthorizationPolicy(
       }
     },
 
+    async answerableAmong(subject, ownerScope, places) {
+      if (subject.surface.kind === "slack") return null;
+      const none = places.map(() => false);
+      // What decide refuses before it reaches the session, alike for each.
+      if (subject.principal === null || subject.agent !== undefined) {
+        return none;
+      }
+      try {
+        const reading = await identity.reread({
+          ...subject,
+          principal: subject.principal,
+        });
+        const scope = scopeOf("session.approve");
+        if (
+          reading.status !== "ok" ||
+          !claimedActorMatches(subject, reading) ||
+          ownerScope !== ownerScopeOf(reading.principal) ||
+          scope === undefined ||
+          !authorityScopes(reading).includes(scope)
+        ) {
+          return none;
+        }
+        const { principal } = reading;
+        // As mayApprove: an operator from before workspaces answers, within
+        // its key's agent if it has one; no other key ever does.
+        if (principal.workspace_id === null) {
+          const keyAgent = reading.keyAgentId?.toLowerCase();
+          return places.map(
+            (at) =>
+              keyAgent === undefined || at.agentId?.toLowerCase() === keyAgent,
+          );
+        }
+        if (principal.kind !== "user") return none;
+        return await approvesEach(
+          places,
+          {
+            userId: principal.id,
+            role: principal.role,
+            isAgentAdmin: (agentId) =>
+              agents.isAdmin(ownerScope, agentId, principal.id),
+          },
+          deps.channelMembers,
+          (error) => {
+            // One request's failure refuses that one, as its own decision
+            // would.
+            if (deps.storageUnavailable?.(error)) throw error;
+            deps.logger?.warn("Authorization could not decide; refusing", {
+              action: "session.approve",
+              error_name: errorName(error),
+            });
+            return false;
+          },
+        );
+      } catch (error) {
+        if (deps.storageUnavailable?.(error)) {
+          throw new AuthorizationUndecidedError(error);
+        }
+        deps.logger?.warn("Authorization could not decide; refusing", {
+          action: "session.approve",
+          error_name: errorName(error),
+        });
+        return none;
+      }
+    },
+
     async usageOfRelease(subject, ownerScope, releaseId) {
       if (
         subject.principal === null ||
@@ -1263,8 +1388,9 @@ export function createAuthorizationPolicy(
       let reason: AuthorizationReason;
       let effective_scopes: SessionScope[];
       let redact: true | undefined;
+      let cleanedUpAt: Date | undefined;
       try {
-        [reason, effective_scopes, redact] = await decide(request);
+        [reason, effective_scopes, redact, cleanedUpAt] = await decide(request);
       } catch (error) {
         if (deps.storageUnavailable?.(error)) {
           deps.logger?.warn("Authorization undecided: storage unavailable", {
@@ -1294,6 +1420,7 @@ export function createAuthorizationPolicy(
             effective_scopes,
             policy_version: POLICY_VERSION,
             decision_id,
+            ...(cleanedUpAt && { cleaned_up_at: cleanedUpAt.toISOString() }),
           };
       const parsed = authorizationRequestSchema.safeParse(request);
       if (

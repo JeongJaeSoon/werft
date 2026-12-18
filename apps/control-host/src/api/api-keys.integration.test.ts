@@ -135,7 +135,6 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -157,7 +156,6 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       },
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,
@@ -772,6 +770,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
           "id",
           "kind",
           "last_used_at",
+          "lifetime_applied_at",
           "name",
           "revoked_at",
           "scopes",

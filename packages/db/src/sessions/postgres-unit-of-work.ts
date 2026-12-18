@@ -3,6 +3,7 @@ import {
   type AuthorizationSubject,
   attemptStateSchema,
   type CheckpointBlockReason,
+  type ConversationId,
   type CountSessionsQuery,
   type CountSessionsResponse,
   type CreateSessionResponse,
@@ -25,8 +26,8 @@ import {
   readStoredEvent,
   receiptReadSchema,
   receiptSchema,
+  SESSION_COUNT_EXACT_UP_TO,
   SESSION_STATUS_VALUES,
-  type SessionEventPayload,
   type SessionExtension,
   type SessionStatus,
   type SpecSource,
@@ -41,8 +42,6 @@ import {
   taskInterpretationSchema,
   turnStatusSchema,
   UNFINISHED_TURN_STATUSES,
-  type WorkspaceLimitMode,
-  workspaceLimitModeSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -55,7 +54,6 @@ import type {
   ReadEventsQuery,
   RecordedActor,
   SessionDetailRecord,
-  SessionInputOrigin,
   SessionReader,
   SessionRecord,
   SessionUnitOfWork,
@@ -66,7 +64,6 @@ import {
   type CallerLimit,
   callerLimitDigest,
   callerLimitRefusal,
-  IN_FLIGHT_STATUSES,
   InvalidCursorError,
   projectDurability,
   publicStatus,
@@ -81,60 +78,46 @@ import {
   desc,
   eq,
   gt,
-  gte,
   inArray,
   isNotNull,
   isNull,
   max,
   ne,
   not,
-  notExists,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import {
   agentNamedInSession,
   agentReachable,
-} from "../access-control/administers.ts";
-import {
   inputRefusal,
-  lockCallerLimit,
-  pinnedLimitOf,
-  recordCallerLimited,
-  sessionReach,
-  startReach,
-} from "../access-control/agent-caller-limits.ts";
-import {
-  lockUnboundRefs,
-  recordUnboundRefusal,
-} from "../access-control/credential-bindings.ts";
-import {
-  captureEnvStart,
-  recordEnvRefusal,
-  recordEnvResolution,
-} from "../access-control/env-variables.ts";
-import {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,
+  lockCallerLimit,
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  lockUnboundRefs,
+  NO_REQUESTER,
+  pinnedLimitOf,
   type Requester,
+  recordCallerLimited,
+  recordUnboundRefusal,
+  sessionReach,
+  sessionVisibilityBranches,
+  startReach,
+  writeStartShare,
 } from "../access-control/index.ts";
-import {
-  sessionRelationIs,
-  sessionVisibleTo,
-} from "../access-control/session-shares.ts";
 import {
   pushFollowUpQueued,
   pushFollowUpRefusal,
   pushFollowUpRequester,
-} from "../action/push-follow-ups.ts";
-import { earlierInSecond, releaseLabel } from "../agents/release-labels.ts";
-import { workerRuntimeView } from "../checkpoints/checkpoint-runtime.ts";
+} from "../action/index.ts";
+import { earlierInSecond, releaseLabel } from "../agents/index.ts";
+import { workerRuntimeView } from "../checkpoints/index.ts";
 import {
-  containsPattern,
   findIdempotent,
   type IdempotencyScope,
   isUuid,
@@ -150,13 +133,13 @@ import {
   encodeTurnCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
-import { captureWorkspaceMcpStart } from "../extensions/mcp/agent-workspace-mcp.ts";
-import { captureGitHubPolicyStart } from "../github/github-settings.ts";
+import { captureWorkspaceMcpStart } from "../extensions/index.ts";
+import { captureGitHubPolicyStart } from "../github/index.ts";
 import {
   budgetAccountRefused,
+  readWorkspaceLimitMode,
   sessionLimitRefused,
-} from "../limits/exchange-budget.ts";
-import { readArchivedWorkspaceLimit } from "../limits/workspace-limit.ts";
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -167,20 +150,20 @@ import {
   events,
   executions,
   idempotencyKeys,
-  pendingRequests,
   receipts,
   sessionEventArchives,
-  sessionShares,
   sessions,
   turns,
   users,
   workerLaunches,
 } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import {
   closeWithoutSurface,
   type SessionCloseParticipation,
 } from "./close-participation.ts";
 import { contextGapAttention } from "./context-gap.ts";
+import { givenUpContext } from "./context-restart.ts";
 import { drainAttention } from "./drain.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import {
@@ -192,27 +175,33 @@ import {
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
 import {
   type InputFrom,
-  type OriginRead,
+  originOf,
   type SessionInputParticipation,
   type StartFrom,
   type TurnPlace,
   type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
-import { type LineRules, sessionWaits, waitPosition } from "./line-waits.ts";
+import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
-import { type ContinuationSources, wakeLapsedPark } from "./parked-group.ts";
+import type { ContinuationSources } from "./parked-group.ts";
 import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
   actionableOfTurn,
+  publicStatusOfSessionIs,
   READ_AT,
-  sessionNeedsInput,
 } from "./pending-status.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
+import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
+import {
+  lockedNotRunnable,
+  workspaceStopRefusesInput,
+  workspaceStopRefusesStart,
+} from "./runnable-gates.ts";
 import {
   type ArchivedEventCache,
   type ArchivedEventSource,
@@ -222,6 +211,8 @@ import {
   sameChunks,
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
+import { sessionFilter } from "./session-fleet.ts";
+import { forkLinksOf, lockCopiedFork, openFork } from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import {
   refuseWithoutSources,
@@ -229,9 +220,10 @@ import {
 } from "./source-participation.ts";
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
+import { wakeForInput } from "./token-pause.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
-import { withheldEventPayload } from "./withheld-events.ts";
+import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
 
 export const CREATE_SESSION = "create_session";
 export const APPEND_MESSAGE = "append_message";
@@ -288,18 +280,12 @@ async function recordAcceptance(
  * this can name (a caller assembled without a login) gets none; the input
  * is not refused for it.
  */
-const NO_REQUESTER: Requester = {
-  userId: null,
-  apiKeyId: null,
-  role: null,
-  keyAgentId: null,
-  slackBotUserId: null,
-};
-
 function requesterAuthOf(
   actor: RecordedActor | undefined,
   requester: Requester,
 ): RequesterAuth | null {
+  // A routine's run came in on no credential; its kind and id say whose it is.
+  if (requester.routineId !== null) return null;
   const installationId =
     actor?.principal.kind === "installation" ? actor.principal.id : null;
   if (requester.slackBotUserId !== null) {
@@ -430,58 +416,6 @@ async function insertQueuedTurn(
 }
 
 /**
- * Whether the release's agent is paused or archived, read under a share lock
- * on the agent row so a pause that commits later waits for this acceptance,
- * and one that committed earlier is seen. Approval is not read again: it is
- * recorded once and never withdrawn, so what the service saw cannot go stale.
- * An agent no one administers still starts: an admin names an admin
- * again from the console's ownerless list.
- */
-export async function lockedNotRunnable(
-  tx: Database,
-  releaseId: string,
-): Promise<"agent_inactive" | null> {
-  const [row] = await tx
-    .select({ status: agents.status })
-    .from(agentReleases)
-    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-    .where(eq(agentReleases.id, releaseId))
-    .limit(1)
-    .for("share", { of: agents });
-  if (row === undefined) return null;
-  return row.status !== "active" ? "agent_inactive" : null;
-}
-
-/**
- * The input's origin as its surface's part reads it; undefined when it gives
- * none. One the acceptance does not take throws inside its transaction,
- * which then commits nothing: a surface this build does not know, another
- * than the request's, one its part cannot read, or one that carries what
- * was read before it into a new session that opens no task (`handedOn`
- * false). An append takes that with or without a turn that hands it on: a
- * reply carries the posts its turn takes together with none.
- */
-function originOf(
-  participation: SessionInputParticipation,
-  input: { origin?: SessionInputOrigin; channel?: SurfaceKind },
-  given: { handedOn: boolean },
-): OriginRead | undefined {
-  const origin = input.origin;
-  if (origin === undefined) return undefined;
-  const surface = knownSurface(origin.surface);
-  const read =
-    surface !== null && surface === input.channel
-      ? participation.readOrigin(origin)
-      : null;
-  if (read === null || (!given.handedOn && read.carriesSources)) {
-    throw new Error(
-      `the acceptance takes no input of this origin (${surface ?? "a surface this build does not know"})`,
-    );
-  }
-  return read;
-}
-
-/**
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
@@ -545,7 +479,7 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "actor_inactive" };
         }
-        // AUTH_MODE=none and keys from before workspaces have no settings.
+        // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
         let usage: UsageDecision | null = null;
         let callerLimit: CallerLimit | null = null;
@@ -600,6 +534,9 @@ export function createPostgresSessionUnitOfWork(
           }
         } else if (input.preview) {
           return { outcome: "preview_refused" };
+        }
+        if (await workspaceStopRefusesStart(tx, scope, workspaceId)) {
+          return { outcome: "not_runnable", reason: "workspace_stopped" };
         }
         if (input.notRunnableReason !== undefined) {
           return {
@@ -676,34 +613,6 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return unbound(input.agentReleaseId);
         }
-        // After the credentials, in the same transaction: the rows are locked
-        // FOR SHARE, so the session stores the values that were checked.
-        const envCapture =
-          input.agentReleaseId === undefined
-            ? ({ outcome: "none" } as const)
-            : await captureEnvStart(tx, {
-                workspaceId: scope.principal,
-                releaseId: input.agentReleaseId,
-                names: input.envNames ?? [],
-              });
-        if (envCapture.outcome === "refused") {
-          // `agentReleaseId` is set: an empty name list never refuses.
-          const { receiptId } = await recordEnvRefusal(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            reason: envCapture.reason,
-            target: {
-              releaseId: input.agentReleaseId as string,
-              idempotencyKey: input.idempotencyKey,
-            },
-          });
-          return {
-            outcome: "variables_refused" as const,
-            reason: envCapture.reason,
-            receiptId,
-          };
-        }
         // What the input's surface refuses it for, with the locks it takes
         // for that: after every lock taken above, and before the task
         // count's lock and the GitHub policy's rows below.
@@ -723,7 +632,22 @@ export function createPostgresSessionUnitOfWork(
           limits: input.limits,
         });
         if (refused) return refused;
-        const sessionId = randomUUID();
+        // After every refusal: a fork is held only by an acceptance that
+        // will open it, and opens only once its copy has ended.
+        const fork =
+          input.fork === undefined
+            ? null
+            : await lockCopiedFork(
+                tx,
+                input.fork.id,
+                {
+                  ownerId: scope.principal,
+                  userId: input.principal.actor?.userId ?? null,
+                },
+                input.extensions,
+              );
+        if (fork !== null && "outcome" in fork) return fork;
+        const sessionId = fork?.id ?? randomUUID();
         const actor = input.principal.actor;
         const repository =
           input.repository === "none"
@@ -752,8 +676,6 @@ export function createPostgresSessionUnitOfWork(
           githubPolicySource: input.githubPolicySource ?? "release",
           githubPolicyStart,
           workspaceMcpStart,
-          envStart:
-            envCapture.outcome === "resolved" ? envCapture.envStart : null,
           title: input.title ?? null,
           titleSource: input.titleSource ?? "derived",
           channel: input.channel ?? null,
@@ -784,17 +706,13 @@ export function createPostgresSessionUnitOfWork(
                 taskClosing: taskClosingSchema.parse(input.task.closing),
               }),
         });
-        if (input.shareScope !== undefined) {
-          if (!actor?.workspaceId) {
-            throw new Error("a share scope needs the session's workspace");
-          }
-          await tx.insert(sessionShares).values({
-            sessionId,
-            ownerId: scope.principal,
-            workspaceId: actor.workspaceId,
-            scope: input.shareScope,
-          });
-        }
+        await writeStartShare(tx, {
+          sessionId,
+          ownerId: scope.principal,
+          actor,
+          scope: input.shareScope,
+          remember: input.rememberShareScope,
+        });
         await insertQueuedTurn(tx, {
           sessionId,
           sequence: 1,
@@ -826,17 +744,13 @@ export function createPostgresSessionUnitOfWork(
             text: input.task.requestText,
           });
         }
-
-        if (envCapture.outcome === "resolved") {
-          await recordEnvResolution(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            sessionId,
-            envStart: envCapture.envStart,
-          });
+        if (fork !== null) {
+          await openFork(tx, fork, sessionId);
+          const linkId = input.fork?.linkId;
+          if (linkId !== undefined) {
+            await participation.attachLink(tx, { linkId, sessionId });
+          }
         }
-
         const receiptId = randomUUID();
         const response: CreateSessionResponse = {
           session_id: sessionId,
@@ -951,6 +865,8 @@ export function createPostgresSessionUnitOfWork(
             admissionState: sessions.admissionState,
             pauseReason: sessions.pauseReason,
             checkpointPendingReason: sessions.checkpointPendingReason,
+            contextRestartRequestedAt: sessions.contextRestartRequestedAt,
+            contextResetTurnSequence: sessions.contextResetTurnSequence,
             status: sessions.status,
             takeoverRequiredAt: sessions.takeoverRequiredAt,
             sourceDeletedAt: sessions.sourceDeletedAt,
@@ -1088,6 +1004,19 @@ export function createPostgresSessionUnitOfWork(
         if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted", sessionStopped: true };
         }
+        const stopReceipt = await workspaceStopRefusesInput(
+          tx,
+          scope,
+          sessionId,
+          session.workspaceId,
+        );
+        if (stopReceipt !== null) {
+          return {
+            outcome: "emergency_stopped",
+            workspaceStopped: true,
+            receiptId: stopReceipt,
+          };
+        }
         // The session's surface holds it stopped: nothing goes in, a
         // continuation included, until it lets go.
         if (await participation.sessionHeld(tx, sessionId)) {
@@ -1171,7 +1100,8 @@ export function createPostgresSessionUnitOfWork(
               ),
             )
             .limit(1);
-          if (later) return { outcome: "superseded" };
+          if (later || givenUpContext(session, input.continueTurn))
+            return { outcome: "superseded" };
         }
         const message = lost?.message ?? input.message;
         // The sources the turn would carry, its own and those of the turns
@@ -1251,18 +1181,16 @@ export function createPostgresSessionUnitOfWork(
             now: new Date(),
           });
         }
-        // A person's input wakes a park whose requests all lapsed
-        // unanswered; a bot's, a key's or the platform's waits with it.
+        // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };
-        const resumed = await wakeLapsedPark(tx, woke, continued);
-
+        const woken = await wakeForInput(tx, woke, continued, input.limits);
         const receiptId = randomUUID();
         const turnId = String(sequence);
         const response: PostSessionMessageResponse = {
           turn_id: turnId,
           receipt_id: receiptId,
           receipt_status: "accepted",
-          ...(resumed ? { resumed: true } : {}),
+          ...woken,
         };
         await recordAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
@@ -1280,9 +1208,8 @@ export function createPostgresSessionUnitOfWork(
 }
 
 function receiptFields(row: typeof receipts.$inferSelect) {
-  // A resource or user target (the interface-track routes, account
-  // recovery) parses as stored, strict, rather than being forced into
-  // the session shape.
+  // A resource or user target (the interface-track routes, account recovery)
+  // parses as stored, strict, rather than being forced into the session shape.
   const stored = (row.targetRef ?? {}) as Partial<ReceiptSessionTarget>;
   const target =
     "resource" in stored || "user_id" in stored
@@ -1320,7 +1247,6 @@ export function receiptReadFromRow(
 }
 
 const CREATED_AT_TEXT = sql<string>`${sessions.createdAt}::text`;
-const ID_PREFIX = /^[0-9a-f-]+$/;
 // The newest event in stream order (ids are commit order within a session),
 // one index probe where max(created_at) visited every event of every listed
 // session; with none left in events, the last archived one. Qualified by
@@ -1486,15 +1412,6 @@ function withheldTitle(
     : { title: row.title, title_deleted_at: null };
 }
 
-/** A status event without the title a withheld one would show. */
-function withoutTitle(payload: SessionEventPayload): SessionEventPayload {
-  if (payload.event !== "status" || payload.data.title === undefined) {
-    return payload;
-  }
-  const { title: _title, ...data } = payload.data;
-  return { event: "status", data };
-}
-
 const byteLength = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value) ?? "");
 
@@ -1522,7 +1439,7 @@ export function createPostgresSessionReader(
     // Where archived events are read; a session with archived chunks cannot
     // be read without it.
     archivedEvents?: ArchivedEventSource | undefined;
-    line?: LineRules;
+    line?: () => Promise<LineRead>;
   } = {},
   closeParticipation: SessionCloseParticipation = closeWithoutSurface,
 ): SessionReader {
@@ -1666,40 +1583,8 @@ export function createPostgresSessionReader(
     return "unknown";
   }
 
-  // `?status=` filters on what the list shows, not on the stored column.
-  function publicStatusIs(status: SessionStatus) {
-    const waiting = actionableOfSession(db);
-    if (status === "needs_input") {
-      return and(
-        sessionNeedsInput(db),
-        // Implied by `sessionNeedsInput`, but uncorrelated: the plan can
-        // start from the few open requests instead of every session of the
-        // owner.
-        inArray(
-          sessions.id,
-          db
-            .select({ id: pendingRequests.sessionId })
-            .from(pendingRequests)
-            .where(
-              and(
-                isNull(pendingRequests.resolvedAt),
-                gt(pendingRequests.expiresAt, sql`statement_timestamp()`),
-              ),
-            ),
-        ),
-      );
-    }
-    if (status === "running") {
-      return and(
-        inArray(sessions.status, IN_FLIGHT_STATUSES),
-        notExists(waiting),
-      );
-    }
-    if (status === "idle") {
-      return and(eq(sessions.status, status), notExists(waiting));
-    }
-    return eq(sessions.status, status);
-  }
+  const publicStatusIs = (status: SessionStatus) =>
+    publicStatusOfSessionIs(db, status);
 
   // A list row says only which stage; the detail says what it waits on.
   function summaryWait(wait: InputWait | null) {
@@ -1715,6 +1600,7 @@ export function createPostgresSessionReader(
     }[],
     // READ_AT of the statement that read awaitingInput.
     readAt: string,
+    line: LineRead | undefined,
     // Whose eyes: a session whose agent this viewer may not use shows no
     // agent. Absent for a read that never reaches a person (internal).
     viewer?: SessionViewer,
@@ -1817,9 +1703,7 @@ export function createPostgresSessionReader(
           inArray(turns.status, UNFINISHED_TURN_STATUSES),
         ),
       );
-
-    const waits = await sessionWaits(executor, ids, options.line);
-
+    const waits = await sessionWaits(executor, ids, line);
     const agentIds = [...new Set(releases.map((release) => release.id))];
     const usable =
       viewer === undefined || agentIds.length === 0
@@ -1845,7 +1729,6 @@ export function createPostgresSessionReader(
                 )
             ).map((agent) => agent.id),
           );
-
     return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
@@ -1867,8 +1750,7 @@ export function createPostgresSessionReader(
                 name: release.name,
                 release_version_no: release.release_version_no,
                 release_label: releaseLabel(release.createdAt, release.earlier),
-                release_is_active:
-                  release.activeReleaseId === release.releaseId,
+                ...releaseStanding(row, release),
                 archived: release.status === "archived",
               }
             : null,
@@ -1895,37 +1777,16 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         last_turn_cut_off: cutOff.has(row.id),
+        admin_termination: row.adminStop,
+        parent_conversation_id:
+          row.parentConversationId as ConversationId | null,
+        // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
+        cost_usd: row.costUsd.toFixed(6),
         last_event_at: lastEventAt?.toISOString() ?? null,
         created_at: row.createdAt.toISOString(),
         updated_at: row.updatedAt.toISOString(),
       };
     });
-  }
-
-  // What listSessions and countSessions both read, so a count is always the
-  // list read to its end with the same filters; agent_id is the list's alone.
-  function sessionFilter(
-    ownerId: string,
-    query: CountSessionsQuery,
-    viewer: SessionViewer,
-  ) {
-    const q = query.q?.toLowerCase();
-    return and(
-      eq(sessions.ownerId, ownerId),
-      sessionVisibleTo(db, viewer),
-      query.relation === undefined || query.relation === "all"
-        ? undefined
-        : sessionRelationIs(db, viewer, query.relation),
-      q === undefined
-        ? undefined
-        : or(
-            // A title withheld for its deleted message finds nothing.
-            sql`(${sessions.title} ILIKE ${containsPattern(q)} AND ${sources.titleDeletedAt("sessions")} IS NULL)`,
-            ID_PREFIX.test(q)
-              ? sql`${sessions.id}::text LIKE ${`${q}%`}`
-              : undefined,
-          ),
-    );
   }
 
   return {
@@ -1934,46 +1795,60 @@ export function createPostgresSessionReader(
       query: CountSessionsQuery,
       viewer: SessionViewer,
     ): Promise<CountSessionsResponse> {
-      const listed = db
-        .select({
-          status: sessions.status,
-          awaitingInput: sql<boolean>`exists (${actionableOfSession(db)})`.as(
-            "awaiting_input",
+      const listed = sessionFilter(db, sources, ownerId, query, viewer);
+      // Live sessions are few (in flight, or with an open request), so they
+      // are counted to the end from the in-flight index and the requests.
+      const all = (where: SQL | undefined) =>
+        sql`(SELECT count(*)::int FROM ${sessions} WHERE ${and(listed, where)})`;
+      // Ended and idle ones pile up: each branch reads one past the figure
+      // shown, so a count costs the same over a million sessions.
+      const branches = sessionVisibilityBranches(db, viewer);
+      const upTo = (where: SQL | undefined) =>
+        sql`(SELECT count(*)::int FROM (${sql.join(
+          branches.map(
+            (branch) =>
+              sql`(${db
+                .select({ id: sessions.id })
+                .from(sessions)
+                .where(and(listed, branch, where))
+                .limit(SESSION_COUNT_EXACT_UP_TO + 1)})`,
           ),
-          // Only an idle session is counted as cut off; the rest skip the read.
-          cutOff:
-            sql<boolean>`CASE WHEN ${sessions.status} = 'idle' THEN ${LAST_TURN_CUT_OFF} ELSE false END`.as(
-              "cut_off",
-            ),
-        })
-        .from(sessions)
-        .where(sessionFilter(ownerId, query, viewer))
-        .as("listed");
+          sql` UNION `,
+        )}) AS counted)`;
+      const piled = (count: number) =>
+        Math.min(count, SESSION_COUNT_EXACT_UP_TO + 1);
       // The per-row visibility and input subqueries push the plan's cost past
       // jit_above_cost: over 50,000 sessions compiling took 296 of 331 ms and
       // the count itself 35 (P-LIST-SCALE), so JIT is off for this read.
-      const rows = await db.transaction(async (tx) => {
+      const [row] = await db.transaction(async (tx) => {
         await tx.execute(sql`SET LOCAL jit = off`);
-        return tx
-          .select({
-            status: listed.status,
-            awaitingInput: listed.awaitingInput,
-            cutOff: listed.cutOff,
-            count: sql<number>`count(*)::int`,
-          })
-          .from(listed)
-          .groupBy(listed.status, listed.awaitingInput, listed.cutOff);
+        return rowsOf<CountSessionsResponse["counts"]>(
+          await tx.execute(sql`SELECT
+            ${all(publicStatusIs("queued"))} AS queued,
+            ${all(publicStatusIs("running"))} AS running,
+            ${all(publicStatusIs("needs_input"))} AS needs_input,
+            ${upTo(and(publicStatusIs("idle"), not(LAST_TURN_CUT_OFF)))} AS idle,
+            ${upTo(and(publicStatusIs("idle"), LAST_TURN_CUT_OFF))} AS cut_off,
+            ${upTo(publicStatusIs("failed"))} AS failed,
+            ${upTo(publicStatusIs("stopped"))} AS stopped`),
+        );
       });
-      const counts = Object.fromEntries(
-        [...SESSION_STATUS_VALUES, "cut_off"].map((status) => [status, 0]),
-      ) as CountSessionsResponse["counts"];
-      let total = 0;
-      for (const row of rows) {
-        const status = publicStatus(row.status, row.awaitingInput);
-        counts[status] += row.count;
-        if (status === "idle" && row.cutOff) counts.cut_off += row.count;
-        total += row.count;
-      }
+      if (row === undefined) throw new Error("The session counts read no row");
+      const counts = {
+        queued: row.queued,
+        running: row.running,
+        needs_input: row.needs_input,
+        // Read as two parts, so the idle tab (idle less cut_off) stays above
+        // the figure shown when its own part is.
+        idle: piled(row.idle) + piled(row.cut_off),
+        cut_off: piled(row.cut_off),
+        failed: piled(row.failed),
+        stopped: piled(row.stopped),
+      } satisfies CountSessionsResponse["counts"];
+      const total = SESSION_STATUS_VALUES.reduce(
+        (sum, status) => sum + counts[status],
+        0,
+      );
       return { counts, total };
     },
 
@@ -1983,6 +1858,7 @@ export function createPostgresSessionReader(
       viewer: SessionViewer,
     ) {
       const cursor = query.cursor ? decodeCreatedAtCursor(query.cursor) : null;
+      const line = await options.line?.();
       // One snapshot, as the detail: an answer committed between the page
       // and its summary read showed needs_input beside input_wait null.
       return db.transaction(
@@ -2001,7 +1877,7 @@ export function createPostgresSessionReader(
             .from(sessions)
             .where(
               and(
-                sessionFilter(ownerId, query, viewer),
+                sessionFilter(db, sources, ownerId, query, viewer),
                 query.status ? publicStatusIs(query.status) : undefined,
                 query.last_turn_cut_off === undefined
                   ? undefined
@@ -2045,7 +1921,9 @@ export function createPostgresSessionReader(
           const page = rows.slice(0, query.limit);
           const last = page[page.length - 1];
           return {
-            items: last ? await summarize(tx, page, last.readAt, viewer) : [],
+            items: last
+              ? await summarize(tx, page, last.readAt, line, viewer)
+              : [],
             next_cursor:
               rows.length > query.limit && last
                 ? encodeCreatedAtCursor({
@@ -2058,12 +1936,12 @@ export function createPostgresSessionReader(
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
     },
-
-    getSession(
+    async getSession(
       ownerId: string,
       sessionId: string,
       viewer?: SessionViewer,
     ): Promise<SessionDetailRecord | null> {
+      const line = await options.line?.();
       // One snapshot for every field: read one by one, a turn starting
       // between two reads showed running beside current_turn_id null.
       // A reader built on a caller's transaction gets a savepoint here and
@@ -2100,6 +1978,7 @@ export function createPostgresSessionReader(
               },
             ],
             read.readAt,
+            line,
             viewer,
           );
           if (!summary) return null;
@@ -2117,49 +1996,12 @@ export function createPostgresSessionReader(
             .where(eq(attempts.sessionId, sessionId))
             .orderBy(desc(attempts.leaseEpoch))
             .limit(1);
-          let workspaceLimitMode: WorkspaceLimitMode | undefined;
-          if (lastAttempt !== undefined) {
-            const [classification] = await tx
-              .select({ payload: events.payload })
-              .from(events)
-              .where(
-                and(
-                  eq(events.sessionId, sessionId),
-                  eq(events.attemptId, lastAttempt.id),
-                  eq(events.type, "system"),
-                  sql`${events.payload}->>'subtype' = 'workspace_limit_mode'`,
-                ),
-              )
-              .orderBy(desc(events.id))
-              .limit(1);
-            const parsed = workspaceLimitModeSchema.safeParse(
-              classification?.payload,
-            );
-            if (parsed.success) workspaceLimitMode = parsed.data;
-            else if (
-              classification === undefined &&
-              archiveCache !== undefined
-            ) {
-              const chunks = await tx
-                .select()
-                .from(sessionEventArchives)
-                .where(
-                  and(
-                    eq(sessionEventArchives.sessionId, sessionId),
-                    gte(
-                      sessionEventArchives.lastCreatedAt,
-                      lastAttempt.startedAt,
-                    ),
-                  ),
-                )
-                .orderBy(desc(sessionEventArchives.fromId));
-              workspaceLimitMode = await readArchivedWorkspaceLimit(
-                archiveCache,
-                chunks,
-                lastAttempt,
-              );
-            }
-          }
+          const workspaceLimitMode = await readWorkspaceLimitMode(
+            tx,
+            sessionId,
+            lastAttempt,
+            archiveCache,
+          );
           const currentExecutionId =
             row.executionId ?? lastAttempt?.executionId ?? null;
           const [execution] = await tx
@@ -2233,7 +2075,7 @@ export function createPostgresSessionReader(
               PAUSE_REASON_VALUES.find((value) => value === row.pauseReason) ??
               null,
             pending_request_count: read.pendingCount,
-            wait_position: await waitPosition(tx, summary, options.line),
+            wait_position: await waitPosition(tx, summary, line),
             attention:
               (row.sourceDeletedAt === null
                 ? null
@@ -2259,7 +2101,7 @@ export function createPostgresSessionReader(
               row.workspaceReclaimId === null
                 ? (row.workspaceRetainedUntil?.toISOString() ?? null)
                 : null,
-            cost_usd: row.costUsd,
+            spent_usd: row.costUsd,
             provider_tokens: row.providerTokens,
             repo_url: row.repoUrl,
             branch: row.branch,
@@ -2291,6 +2133,7 @@ export function createPostgresSessionReader(
               row.taskClosing === null
                 ? null
                 : await readSessionTask(tx, sessionId, closeParticipation),
+            ...(await forkLinksOf(tx, sources, row, viewer)),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },

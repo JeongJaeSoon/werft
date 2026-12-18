@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { INSTALLATION_CONFIG } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   attempts,
@@ -38,7 +39,7 @@ import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
-import { createEgressAuthorizer } from "../apps/control-host/src/api/egress-authorizer.ts";
+import { createEgressAuthorizer } from "../apps/control-host/src/api/egress/egress-authorizer.ts";
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
 import { main } from "../apps/control-host/src/scheduler/main.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
@@ -203,6 +204,12 @@ integration(
         await client.pullImage(image);
       }
       await client.createNetwork({ Internal: false, Name: outerNetwork });
+      // The host as the proxy's network bridges it: an address of the host
+      // other than host.docker.internal, which the authorizer is reached at
+      // and so a private grant may never be.
+      const hostOnOuter = (await client.inspectNetwork(outerNetwork))?.IPAM
+        ?.Config?.[0]?.Gateway;
+      if (!hostOnOuter) throw new Error("the outer network has no gateway");
 
       database = await createTempDatabase({ prefix: "launch_claim_it" });
       pool = new Pool({ connectionString: database.url });
@@ -214,27 +221,34 @@ integration(
       });
       const messagesPort = Number(new URL(messages.url).port);
 
+      const catalog = testCatalog({
+        provider: {
+          kind: "litellm",
+          endpoint: `http://${hostOnOuter}:${messagesPort}`,
+          auth: {
+            kind: "api_key",
+            value: PROVIDER_KEY_VALUE,
+            ref: { stored: "connection:conn-1" },
+          },
+        },
+        repositories: {
+          "sample-app": {
+            url: "https://example.invalid/app.git",
+            branch: "main",
+          },
+        },
+      });
+      // Registered private: the proxy keeps no list, and opens the Messages
+      // upstream by its grant's mark alone.
+      for (const connection of Object.values(catalog.connections)) {
+        connection.network = "private";
+      }
       // The real gateway, on the host. Only the proxy may reach it, and only
-      // because the allowlist below names it.
+      // because its WORKER_GATEWAY_URL below names it.
       const gateway = createWorkerGateway({
         work: createPostgresWorkerUnitOfWork(db),
-        catalog: testCatalog({
-          provider: {
-            kind: "litellm",
-            endpoint: `http://host.docker.internal:${messagesPort}`,
-            auth: {
-              kind: "api_key",
-              value: PROVIDER_KEY_VALUE,
-              ref: { stored: "connection:conn-1" },
-            },
-          },
-          repositories: {
-            "sample-app": {
-              url: "https://example.invalid/app.git",
-              branch: "main",
-            },
-          },
-        }),
+        catalog,
+        privateUpstream: { deny: async () => ["postgres"] },
         checkpoints: acceptAllCheckpoints,
         options: {
           leaseTtlMs: 60_000,
@@ -242,7 +256,6 @@ integration(
         },
       });
       const app = createApiApp({
-        authMode: "api-key",
         registerInternalRoutes: (router) =>
           registerWorkerRoutes(router, gateway),
       });
@@ -280,15 +293,12 @@ integration(
         port: 0,
       });
 
-      await startProxy(server.port, authorizer.port, messagesPort);
+      await startProxy(server.port, authorizer.port);
 
       const accepted = await createPostgresSessionUnitOfWork(
         db,
       ).acceptInputAtomic({
-        limits: {
-          queuedInputLimitPerSession: 20,
-          storageLimitBytes: 1073741824,
-        },
+        limits: { storageLimitBytes: 1073741824 },
         // The session's workspace: its release is one of that workspace's.
         principal: { ownerId: TEST_OWNER },
         idempotencyKey: crypto.randomUUID(),
@@ -390,6 +400,11 @@ integration(
       );
       const nonce = envOf(container, "WORKER_BOOTSTRAP_NONCE");
       expect(nonce).toMatch(/^wln_/);
+      // The idle time is the console's (nothing saved: its default), read by
+      // the pass that launched it; the scheduler's env holds none.
+      expect(envOf(container, "WORKER_IDLE_TIMEOUT_SEC")).toBe(
+        String(INSTALLATION_CONFIG.worker_idle_sec.default),
+      );
       const dump = await pool.query(
         "SELECT string_agg(t::text, ' ') AS rows FROM worker_launches t",
       );
@@ -415,7 +430,6 @@ integration(
     async function startProxy(
       port: number,
       authorizerPort: number,
-      messagesPort: number,
     ): Promise<void> {
       created.push(proxyName);
       const response = await raw(
@@ -424,9 +438,10 @@ integration(
         {
           Cmd: ["bun", "run", "/app/src/main.ts"],
           Env: [
-            // The gateway is on the daemon host, which is a private address: it
-            // has to be named here or the proxy refuses to forward to it.
-            `EGRESS_PRIVATE_ALLOWLIST=host.docker.internal:${port},host.docker.internal:${messagesPort}`,
+            // The gateway on the daemon host is the one destination the
+            // proxy forwards to of its own; the Messages upstream is the
+            // credential route's alone.
+            `WORKER_GATEWAY_URL=http://host.docker.internal:${port}`,
             "EGRESS_PROXY_PORT=3128",
             `EGRESS_AUTHORIZER_URL=http://host.docker.internal:${authorizerPort}`,
             `EGRESS_AUTHORIZER_TOKEN=${AUTHORIZER_BEARER}`,

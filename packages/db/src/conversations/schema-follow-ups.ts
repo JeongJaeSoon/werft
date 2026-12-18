@@ -1,0 +1,136 @@
+import {
+  type ConversationId,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  TASK_INTERPRETATION_TEXT_MAX,
+} from "@werft-ai/contracts";
+import {
+  FOLLOW_UP_END_REASON_VALUES,
+  FOLLOW_UP_STATE_VALUES,
+  type FollowUpEndReason,
+  type FollowUpState,
+} from "@werft-ai/contracts/follow-ups";
+import { sql } from "drizzle-orm";
+import {
+  check,
+  foreignKey,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { agents } from "../schema.ts";
+import { sqlList } from "../schema-shared.ts";
+import {
+  conversations,
+  conversationTopics,
+  conversationTurns,
+} from "./schema.ts";
+
+/**
+ * A follow-up an agent's turn set in its thread, to wake a turn of the
+ * agent's own there at `due_at`. One is pending per thread: setting another
+ * replaces it. It leaves `pending` once, and its note, the agent's own
+ * words, is kept only while pending. Its place is its arming turn's, and it
+ * goes with that turn, or with the turn it woke.
+ */
+export const conversationFollowUps = pgTable(
+  "conversation_follow_ups",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    conversationId: uuid("conversation_id").$type<ConversationId>().notNull(),
+    topicId: uuid("topic_id").$type<ConversationTopicId>().notNull(),
+    armedTurnId: uuid("armed_turn_id").$type<ConversationTurnId>().notNull(),
+    // The person who asked first along its chain of woken turns.
+    askedByKind: text("asked_by_kind").$type<"user" | "slack_user">().notNull(),
+    askedById: text("asked_by_id").notNull(),
+    // The post its arming turn answered: its place alone.
+    sourceTs: text("source_ts").notNull(),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    note: text(),
+    state: text().$type<FollowUpState>().notNull(),
+    endReason: text("end_reason").$type<FollowUpEndReason>(),
+    endedByUserId: uuid("ended_by_user_id"),
+    wokenTurnId: uuid("woken_turn_id").$type<ConversationTurnId>(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: "conversation_follow_ups_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    foreignKey({
+      name: "conversation_follow_ups_conversation_fk",
+      columns: [table.conversationId],
+      foreignColumns: [conversations.id],
+    }),
+    foreignKey({
+      name: "conversation_follow_ups_topic_fk",
+      columns: [table.topicId],
+      foreignColumns: [conversationTopics.id],
+    }),
+    // A delete of the conversation's records takes its turns, and these.
+    foreignKey({
+      name: "conversation_follow_ups_armed_turn_fk",
+      columns: [table.armedTurnId],
+      foreignColumns: [conversationTurns.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "conversation_follow_ups_woken_turn_fk",
+      columns: [table.wokenTurnId],
+      foreignColumns: [conversationTurns.id],
+    }).onDelete("cascade"),
+    uniqueIndex("conversation_follow_ups_pending_uniq")
+      .on(table.agentId, table.topicId)
+      .where(sql`${table.state} = 'pending'`),
+    index("conversation_follow_ups_due_idx")
+      .on(table.dueAt)
+      .where(sql`${table.state} = 'pending'`),
+    index("conversation_follow_ups_armed_turn_idx").on(table.armedTurnId),
+    index("conversation_follow_ups_woken_turn_idx").on(table.wokenTurnId),
+    index("conversation_follow_ups_agent_idx").on(
+      table.agentId,
+      table.createdAt,
+    ),
+    check(
+      "conversation_follow_ups_state_check",
+      sql`${table.state} IN (${sql.raw(sqlList(FOLLOW_UP_STATE_VALUES))})`,
+    ),
+    check(
+      "conversation_follow_ups_end_reason_check",
+      sql`${table.endReason} IS NULL OR ${table.endReason} IN (${sql.raw(sqlList(FOLLOW_UP_END_REASON_VALUES))})`,
+    ),
+    check(
+      "conversation_follow_ups_asked_by_check",
+      sql`${table.askedByKind} IN ('user', 'slack_user') AND char_length(${table.askedById}) BETWEEN 1 AND 128`,
+    ),
+    check(
+      "conversation_follow_ups_source_check",
+      sql`${table.sourceTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+    ),
+    check(
+      "conversation_follow_ups_note_check",
+      sql`${table.note} IS NULL OR char_length(${table.note}) BETWEEN 1 AND ${sql.raw(String(TASK_INTERPRETATION_TEXT_MAX))}`,
+    ),
+    check(
+      "conversation_follow_ups_shape_check",
+      sql`${table.dueAt} > ${table.createdAt}
+        AND (${table.endedByUserId} IS NULL OR ${table.endReason} IS NOT DISTINCT FROM 'cancelled_by_person')
+        AND CASE ${table.state}
+        WHEN 'pending' THEN ${table.note} IS NOT NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NULL
+        WHEN 'woken' THEN ${table.note} IS NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL AND ${table.wokenTurnId} IS NOT NULL
+        WHEN 'replaced' THEN ${table.note} IS NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL
+        WHEN 'cancelled' THEN ${table.note} IS NULL AND ${table.endReason} IS NOT NULL AND ${table.endReason} IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
+        ELSE ${table.note} IS NULL AND ${table.endReason} IS NOT NULL AND ${table.endReason} NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
+      END`,
+    ),
+  ],
+);

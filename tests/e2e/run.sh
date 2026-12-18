@@ -8,7 +8,8 @@
 # (infra/compose.fake-model.yml — the stack docs/quickstart.md starts with
 # `--fake-model`) under a project of its own with ephemeral loopback ports
 # (tests/e2e/compose.yml), issues an API key with the key CLI, stores the
-# imported settings' keys as the first owner (scripts/lib/seed-credentials.sh), then runs
+# imported settings' keys as the first owner (scripts/lib/seed-credentials.sh),
+# saves the stack's execution settings as that owner, then runs
 # tests/e2e against the public HTTP API. The run record (command, tested
 # SHA, image ids, SDK and Claude Code versions), the test output with its
 # pass/skip list, compose logs and every worker container's log land in
@@ -72,11 +73,10 @@ model_overlay=infra/compose.fake-model.yml
 local_model=""
 # E2E_MODEL_MODE is set here alone, over whatever the shell (say, a sourced
 # vars.sh of another run) left: tests/e2e/real-model.e2e.ts picks its
-# connections from it. A model run sets the session cost limit itself, the same
-# default its overlay or compose.core.yml has, so the suite compares the
+# connections from it. A model run sets the session cost limit itself and
+# saves it as the owner (execution settings, below), so the suite compares the
 # session's limit with what the stack was given rather than a default.
 conformance=""
-conf_files=()
 shard=""
 case "$*" in
   "") unset E2E_MODEL_MODE ;;
@@ -87,7 +87,6 @@ case "$*" in
     # prompts.
     unset E2E_MODEL_MODE
     conformance="${2}"
-    conf_files=(-f tests/conformance/compose.yml)
     # Low enough that one scripted reply with a large usage spends it
     # (tests/conformance/budget.conformance.ts), high enough that the other
     # scenarios' replies never do, and above what two calls reserve at their
@@ -193,8 +192,7 @@ volume_label="${EXECUTION_VOLUME_LABEL_NAMESPACE:-werft}.installation=${EXECUTIO
 # tests/e2e/compose.ci-cache.yml to read main's image build cache.
 dc() {
   docker compose -p "$project" -f infra/compose.yml -f tests/e2e/compose.yml \
-    -f tests/e2e/compose.cleanup.yml \
-    ${conf_files[@]+"${conf_files[@]}"} ${slack_files[@]+"${slack_files[@]}"} \
+    -f tests/e2e/compose.cleanup.yml ${slack_files[@]+"${slack_files[@]}"} \
     -f "$model_overlay" \
     ${E2E_COMPOSE_OVERRIDE:+-f "$E2E_COMPOSE_OVERRIDE"} \
     ${E2E_COMPOSE_CACHE:+-f "$E2E_COMPOSE_CACHE"} --profile apps "$@"
@@ -351,6 +349,31 @@ fi
 seed_credentials e2e_owner_cookie "${seeds[@]}" -- \
   dc exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts \
   >"$out/seed.log" 2>&1 || { cat "$out/seed.log" >&2; exit 1; }
+
+echo "== execution settings" >&2
+# The worker idle time is the console's: 120 s here, the reasons in
+# tests/e2e/compose.yml. A load run (scripts/seat-load) exports its own.
+# The mode's cost limit, the real model's turn time and the conformance
+# approvals' wait are the console's too.
+settings="\"worker_idle_sec\":${WORKER_IDLE_TIMEOUT_SEC:-120}"
+if [ -n "${SESSION_COST_LIMIT_USD:-}" ]; then
+  settings+=",\"session_cost_limit_usd\":${SESSION_COST_LIMIT_USD}"
+fi
+if [ -n "$real_model" ]; then
+  settings+=",\"max_turn_seconds\":${MAX_TURN_SECONDS:-600}"
+fi
+if [ -n "$conformance" ]; then
+  # A pending approval waits 30 minutes by default, too long for a
+  # scenario: they answer within seconds, and the expiry scenario ends in
+  # about a minute and a half.
+  settings+=",\"pending_request_ttl_sec\":90"
+fi
+# shellcheck source=../../scripts/lib/scheduler-pass.sh
+. scripts/lib/scheduler-pass.sh
+{ e2e_owner_cookie | env -u ANTHROPIC_API_KEY bun run \
+  scripts/lib/execution-settings.ts "$E2E_API_URL" "{${settings}}" &&
+  wait_scheduler_pass dc exec -T scheduler; } >"$out/execution-settings.log" 2>&1 ||
+  { cat "$out/execution-settings.log" >&2; exit 1; }
 export CONFORMANCE_RUNTIME_KIND="$conformance"
 # Lets a scenario read this stack's container logs and no other stack's.
 export E2E_COMPOSE_PROJECT="$project"

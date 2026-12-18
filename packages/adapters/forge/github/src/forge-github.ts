@@ -43,7 +43,7 @@ import {
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
-import { readSkillBlobs, SKILL_BLOB_READS } from "./skill-blobs.ts";
+import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
 
 /**
  * A cached token is re-issued once it has less than this left, so a
@@ -104,7 +104,7 @@ function clientsByBase(
 function clientOf(
   apiBase: string,
   logger: Logger | undefined,
-  pacing: { retryAfterBaseMs?: number; paced?: boolean },
+  pacing: Pick<ConnectionOptions, "retryAfterBaseMs" | "paced" | "fetch">,
 ): Client {
   const onLimit =
     (limit: string) =>
@@ -142,7 +142,7 @@ function clientOf(
     log: { debug() {}, info() {}, warn() {}, error() {} },
     request: {
       fetch: (url: string, init: RequestInit) =>
-        fetch(url, {
+        (pacing.fetch ?? fetch)(url, {
           ...init,
           redirect: "error",
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -175,6 +175,8 @@ type ConnectionOptions = {
   credentials: GitHubCredentials;
   now?: () => Date;
   logger?: Logger;
+  /** What sends each request; the global `fetch` when omitted. */
+  fetch?: typeof fetch;
   /** Tests only: scale of a retry or rate-limit wait (GitHub's is seconds). */
   retryAfterBaseMs?: number;
   /** Tests only: false drops the pause between writes. */
@@ -203,7 +205,7 @@ export function createGitHubConnection(
     log: { debug() {}, info() {}, warn() {}, error() {} },
     request: {
       fetch: (url: string, init: RequestInit) =>
-        fetch(url, {
+        (options.fetch ?? fetch)(url, {
           ...init,
           redirect: "error",
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -288,15 +290,7 @@ export function createGitHubConnection(
       try {
         return await send();
       } catch (error) {
-        const status = statusOf(error) ?? null;
-        const requestId = requestIdOf(error);
-        logger?.warn("GitHub request failed", {
-          request: what,
-          ...(status === null ? {} : { status }),
-          error: error instanceof Error ? error.name : "response",
-          ...(requestId === null ? {} : { github_request_id: requestId }),
-        });
-        throw new GitHubCallError(what, status, requestId);
+        throw onceFailure(logger, what, error);
       }
     }
     async function findPullRequestForBranch(
@@ -1185,7 +1179,7 @@ export function createGitHubAppDirectory(
         const { data } = await client.request("GET /app", {
           headers: await appHeaders(auth),
         });
-        if (data === null) throw new Error("GitHub answered no App");
+        if (data === null) throw unexpected("GitHub answered no App");
         return {
           appId: Number(data.id),
           slug: data.slug ?? String(data.id),
@@ -1308,7 +1302,7 @@ function skillRepositoryOf(data: unknown): GitHubSkillRepository {
     ownerId <= 0 ||
     !plain(repo.default_branch)
   ) {
-    throw new Error(
+    throw unexpected(
       "GitHub answered a repository without its id, owner or default branch",
     );
   }
@@ -1423,7 +1417,7 @@ export function createGitHubSkillReader(
       !Number.isSafeInteger(size) ||
       size < 0
     ) {
-      throw new Error("GitHub answered a tree entry git cannot hold");
+      throw unexpected("GitHub answered a tree entry git cannot hold");
     }
     return { path, mode, type: type as GitHubTreeEntry["type"], sha, size };
   }
@@ -1450,7 +1444,7 @@ export function createGitHubSkillReader(
           });
           const found = skillRepositoryOf(data);
           if (found.id !== repositoryId) {
-            throw new Error("GitHub answered another repository than asked");
+            throw unexpected("GitHub answered another repository than asked");
           }
           return found;
         }),
@@ -1465,7 +1459,7 @@ export function createGitHubSkillReader(
           );
           const sha = (data as { sha?: unknown }).sha;
           if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) {
-            throw new Error("GitHub answered a commit without a sha");
+            throw unexpected("GitHub answered a commit without a sha");
           }
           return sha;
         }),
@@ -1552,7 +1546,7 @@ export function createGitHubSkillReader(
               );
               const blob = data as { content?: string; encoding?: string };
               if (blob.encoding !== "base64" || blob.content === undefined) {
-                throw new Error("GitHub answered a blob that is not base64");
+                throw unexpected("GitHub answered a blob that is not base64");
               }
               return {
                 path: item.path ?? "",
@@ -1584,7 +1578,7 @@ export function createGitHubSkillReader(
             typeof sha !== "string" ||
             !SHA.test(sha)
           ) {
-            throw new Error("GitHub answered another commit, or no tree");
+            throw unexpected("GitHub answered another commit, or no tree");
           }
           const { data } = await request(
             "GET /repositories/{id}/git/trees/{sha}",
@@ -1596,7 +1590,7 @@ export function createGitHubSkillReader(
             truncated?: boolean;
           };
           if (listed.sha !== sha) {
-            throw new Error("GitHub answered another tree than asked");
+            throw unexpected("GitHub answered another tree than asked");
           }
           const entries = listed.tree.map((item) =>
             treeEntryOf(item as Parameters<typeof treeEntryOf>[0]),
@@ -1604,7 +1598,7 @@ export function createGitHubSkillReader(
           if (
             new Set(entries.map((entry) => entry.path)).size !== entries.length
           ) {
-            throw new Error("GitHub answered a tree that names a path twice");
+            throw unexpected("GitHub answered a tree that names a path twice");
           }
           return { sha, truncated: listed.truncated === true, entries };
         }),
@@ -1751,7 +1745,7 @@ export function createAppBotUsers(
       const data = (await response.json()) as { id?: unknown; login?: unknown };
       const id = Number(data.id);
       if (!Number.isSafeInteger(id) || id <= 0 || data.login !== login) {
-        throw new Error("GitHub named no bot user for the App");
+        throw unexpected("GitHub named no bot user for the App");
       }
       known.set(login, { id: String(id) });
       return String(id);
@@ -1854,7 +1848,7 @@ function dateOf(raw: unknown): Date | null {
 export function createRegisteredGitHubConnections(
   options: {
     store: Pick<GitHubAppStore, "credentials"> | null;
-  } & Pick<ConnectionOptions, "logger" | "now" | "retryAfterBaseMs" | "paced">,
+  } & Omit<ConnectionOptions, "apiBase" | "credentials">,
 ) {
   const { store, ...connectionOptions } = options;
   type Held = RegisteredGitHubConnection & { version: string };
@@ -1929,6 +1923,7 @@ function onceFailure(
       (error as { response?: { headers?: Record<string, unknown> } })?.response
         ?.headers,
     ),
+    githubRetryAt(error, new Date()),
   );
 }
 
@@ -1997,10 +1992,7 @@ function githubReason(cause: unknown): {
  */
 export function connectionsOf(
   catalog: SessionCatalog,
-  options: Pick<
-    ConnectionOptions,
-    "logger" | "now" | "retryAfterBaseMs" | "paced"
-  > & {
+  options: Omit<ConnectionOptions, "apiBase" | "credentials"> & {
     /** The console's Apps, for repositories written as `{ kind: github_app }`. */
     registered?: (role: GitHubAppRole) => readonly RegisteredGitHubConnection[];
   } = {},

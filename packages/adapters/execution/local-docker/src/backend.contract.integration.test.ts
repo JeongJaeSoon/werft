@@ -41,7 +41,6 @@ describeExecutionBackendContract("LocalDockerBackend", {
         workspaceDir: "/workspace",
         volumeLabelNamespace: "werft",
         volumeNamePrefix: "werft-ws-",
-        workspaceGcMinAgeMs: 0,
         // See backend.integration.test.ts: the quota is covered by
         // workspace.integration.test.ts on a daemon that can carry one.
         workspaceQuota: OFF_QUOTA,

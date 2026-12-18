@@ -4,7 +4,11 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REQUEST_BODY_MAX_BYTES } from "@werft-ai/contracts";
-import { parseTracingSettings } from "@werft-ai/observability";
+import {
+  createLogger,
+  type IngestSizes,
+  parseTracingSettings,
+} from "@werft-ai/observability";
 import { createOtelSpanSink } from "@werft-ai/observability/otel";
 import { ambiguousPathGuard } from "../api/ambiguous-path.ts";
 import {
@@ -62,13 +66,22 @@ function settingsFor(endpoint: string, extra: Record<string, string> = {}) {
   return settings;
 }
 
+const SIZES: IngestSizes = {
+  maxRequestBytes: 4 * 1024 * 1024,
+  maxBytesPerMinute: 32 * 1024 * 1024,
+  maxBytesPerTrace: 20 * 1024 * 1024,
+};
+
 function listenerFor(
   settings: ReturnType<typeof settingsFor>,
   workspaces: Record<string, string | undefined>,
+  sizes: () => Promise<IngestSizes> = async () => SIZES,
 ) {
   const sink = createOtelSpanSink(settings);
   const listener = startIngestListener({
     settings,
+    sizes,
+    content: async () => ({ mode: "full", maxBytes: 32_768 }),
     port: 0,
     authenticator: authenticatorOf(
       Object.fromEntries(
@@ -83,6 +96,7 @@ function listenerFor(
     masker: valueMasker,
     drops: new CountingDrops(),
     guard: ambiguousPathGuard({ warn: () => {} }),
+    logger: createLogger({ sinks: [] }),
   });
   stops.push(() => listener.stop(true));
   return `http://127.0.0.1:${listener.port}/v1/traces`;
@@ -192,6 +206,18 @@ describe("two ports, one batch", () => {
       "tok",
     ).catch(() => undefined);
     expect(refused === undefined || refused.status === 413).toBe(true);
+  });
+
+  test("the request size setting, not the size the listener started with, holds a body on the socket", async () => {
+    const fake = collector("ok");
+    let maxRequestBytes = big.length - 1;
+    const url = listenerFor(settingsFor(fake.url), { tok: WS_A }, async () => ({
+      ...SIZES,
+      maxRequestBytes,
+    }));
+    expect((await send(url, big, "tok")).status).toBe(413);
+    maxRequestBytes = big.length;
+    expect((await send(url, big, "tok")).status).toBe(200);
   });
 
   test("the API listeners' own cap is still the one in listeners.ts", async () => {

@@ -50,6 +50,7 @@ export function testConfig(
     nodeSelector: {},
     objectStore: { bucket: "claude-sessions", region: "ap-northeast-1" },
     requestTimeoutMs: 30_000,
+    runtimeClassName: null,
     // busybox `sleep` as PID 1 ignores SIGTERM; a long grace would make
     // every terminate wait it out.
     stopTimeoutSeconds: 1,
@@ -60,7 +61,6 @@ export function testConfig(
     workerServiceAccount: null,
     workspaceDir: "/workspace",
     volumeNamePrefix: "werft-ws-",
-    workspaceGcMinAgeMs: 0,
     workspaceSizeBytes: 64 * 1024 * 1024,
   };
 }

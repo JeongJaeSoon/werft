@@ -7,13 +7,17 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   createPostgresConversationStore,
+  createPostgresInstallationConfigStore,
   createPostgresTaskProposalStore,
   sessions,
   workspaces,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
-import { hashJudgmentToken } from "@werft-ai/platform";
+import {
+  hashJudgmentToken,
+  InstallationConfigUnavailableError,
+} from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -72,10 +76,10 @@ integration("reconciler process on PostgreSQL", () => {
     }
   }, 60_000);
 
-  async function runChild(extra: Record<string, string>) {
-    // HEARTBEAT_TTL_SEC comes only from `extra`: whatever the shell running
-    // the suite holds must not decide which case this is.
-    const { HEARTBEAT_TTL_SEC: _inherited, ...inherited } = process.env;
+  async function runChild(
+    extra: Record<string, string>,
+    args: readonly string[] = [],
+  ) {
     const child = Bun.spawn(
       [
         process.execPath,
@@ -83,13 +87,12 @@ integration("reconciler process on PostgreSQL", () => {
         `${import.meta.dir}/../main.ts`,
         "reconciler",
         "--once",
+        ...args,
       ],
       {
         env: {
-          ...inherited,
+          ...process.env,
           DATABASE_URL: database.url,
-          RECONCILER_BATCH_SIZE: "10",
-          RECONCILER_DRY_RUN: "false",
           ...extra,
         },
         stderr: "pipe",
@@ -118,15 +121,48 @@ integration("reconciler process on PostgreSQL", () => {
     return stale?.snapshot;
   }
 
-  test("a HEARTBEAT_TTL_SEC of its own stops the process before it touches a row", async () => {
-    const { exitCode, stderr } = await runChild({ HEARTBEAT_TTL_SEC: "1" });
-    expect(exitCode).not.toBe(0);
-    expect(stderr).toContain("HEARTBEAT_TTL_SEC is read by the API only");
+  test("--dry-run purges nothing though the console says write, and the old variable no longer decides", async () => {
+    const { exitCode, stdout, stderr } = await runChild(
+      { RECONCILER_DRY_RUN: "false" },
+      ["--dry-run"],
+    );
+    expect(exitCode, stderr).toBe(0);
+    expect(stdout).toContain('"dry_run":true');
     expect(JSON.stringify(await staleSnapshot())).toContain("stale-value");
   });
 
+  test("the console's dry run, saved, purges nothing without --dry-run; a blocked one fails the pass and writes nothing", async () => {
+    const config = createPostgresInstallationConfigStore(db);
+    await config.importValue("reconciler_dry_run", true);
+    try {
+      const dry = await runChild({ RECONCILER_DRY_RUN: "false" });
+      expect(dry.exitCode, dry.stderr).toBe(0);
+      expect(dry.stdout).toContain('"dry_run":true');
+      expect(JSON.stringify(await staleSnapshot())).toContain("stale-value");
+
+      await pool.query(
+        "UPDATE installation_config SET value = $1::jsonb WHERE key = 'reconciler_dry_run'",
+        [JSON.stringify({ refused_env: "RECONCILER_DRY_RUN" })],
+      );
+      const blocked = await runChild({});
+      expect(blocked.exitCode, blocked.stdout).toBe(1);
+      expect(blocked.stderr).toContain(
+        new InstallationConfigUnavailableError("reconciler_dry_run").message,
+      );
+      expect(blocked.stdout).not.toContain("Expired lease reconciliation");
+      expect(JSON.stringify(await staleSnapshot())).toContain("stale-value");
+    } finally {
+      await pool.query(
+        "DELETE FROM installation_config WHERE key = 'reconciler_dry_run'",
+      );
+    }
+  });
+
   test("runs the lease pass and the purges once, and exits zero", async () => {
-    const { exitCode, stdout, stderr } = await runChild({});
+    // The lease length is a code value: one left set no longer stops a pass.
+    const { exitCode, stdout, stderr } = await runChild({
+      HEARTBEAT_TTL_SEC: "1",
+    });
 
     expect(exitCode, stderr).toBe(0);
     expect(stdout).toContain("Expired lease reconciliation completed");

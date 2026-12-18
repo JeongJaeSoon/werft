@@ -5,10 +5,15 @@ import {
   LocalDockerBackend,
   WorkspaceMigrator,
 } from "@werft-ai/execution-local-docker";
-import { createLogger } from "@werft-ai/observability";
+import {
+  createLogger,
+  setLogIdentity,
+  withheldParams,
+} from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { withJobDatabase } from "../job-database.ts";
+import { LOG_SERVICES } from "../role-start.ts";
 import { schedulerConfigFromEnv } from "./config.ts";
 
 const USAGE =
@@ -156,11 +161,20 @@ export async function migrateWorkspaces(
   );
 }
 
-if (import.meta.main) {
+/** The command's exit code; a failure it did not count is on stderr, exit 2. */
+export async function runMigrateWorkspace(
+  argv: string[],
+  migrate = migrateWorkspaces,
+): Promise<number> {
   try {
-    process.exitCode = await migrateWorkspaces(process.argv.slice(2));
+    return await migrate(argv);
   } catch (error) {
-    console.error(messageOf(error));
-    process.exitCode = 2;
+    console.error(withheldParams(messageOf(error)));
+    return 2;
   }
+}
+
+if (import.meta.main) {
+  setLogIdentity({ service: LOG_SERVICES.cli });
+  process.exitCode = await runMigrateWorkspace(process.argv.slice(2));
 }

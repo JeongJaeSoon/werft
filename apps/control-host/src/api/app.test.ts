@@ -2,13 +2,29 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
 import {
   apiErrorResponseSchema,
   healthResponseSchema,
+  INT4_MAX,
   postSessionMessageRequestSchema,
 } from "@werft-ai/contracts";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
-import { InstallationConfigUnavailableError } from "@werft-ai/platform";
+import {
+  ConnectionLineStalledError,
+  RequestDeadlineExceededError,
+} from "@werft-ai/db/pool";
+import {
+  MemoryLogSink,
+  PARAMS_WITHHELD,
+  StructuredLogger,
+} from "@werft-ai/observability";
+import {
+  AuthorizationUndecidedError,
+  InstallationConfigUnavailableError,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
 import {
   INTERACTIVE_CONFIGURATION_ATTRIBUTE,
   STYLE_NONCE_SCRIPT,
@@ -25,19 +41,18 @@ import {
 import { type ApiKeyStore, hashApiKey } from "./keys.ts";
 import { buildOpenApiDocument } from "./openapi.ts";
 import { recordRouteErrors } from "./route-error-coverage.ts";
+import { bearerFor } from "./test-support/bearer.ts";
 
 const createApiApp = recordRouteErrors("app.test.ts");
 
 test("serves the generated OpenAPI document without authentication", async () => {
-  const response = await createApiApp({ authMode: "api-key" }).request(
-    "/v1/openapi.json",
-  );
+  const response = await createApiApp().request("/v1/openapi.json");
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual(buildOpenApiDocument());
 });
 
 test("serves the API reference with same-origin test requests and no authentication", async () => {
-  const app = createApiApp({ authMode: "api-key" });
+  const app = createApiApp();
   const html = await app.request("/docs");
   expect(html.status).toBe(200);
   expect(html.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
@@ -116,7 +131,7 @@ test("the style nonce script gives each new <style> the page's nonce, and nothin
 test("serves the API reference from the documented package-directory launch", async () => {
   const script = `
     import { createApiApp } from ${JSON.stringify(join(import.meta.dir, "app.ts"))};
-    const app = createApiApp({ authMode: "api-key" });
+    const app = createApiApp();
     const html = await app.request("/docs");
     const scalar = await app.request("/docs/scalar.js");
     console.log(JSON.stringify({ html: html.status, scalar: scalar.status }));
@@ -147,7 +162,6 @@ function loggerWithMemory(): {
 describe("API authentication", () => {
   test("internal routes get the same idle clock management as /v1", async () => {
     const app = createApiApp({
-      authMode: "none",
       logger: loggerWithMemory().logger,
       registerInternalRoutes: (router) => {
         router.get("/poll", (context) => context.json({ ok: true }));
@@ -182,7 +196,6 @@ describe("API authentication", () => {
   test("routes to /internal only when the undecoded path starts with /internal", async () => {
     let handled = 0;
     const app = createApiApp({
-      authMode: "none",
       logger: loggerWithMemory().logger,
       registerInternalRoutes: (router) => {
         router.get("/worker/poll", (context) => {
@@ -218,7 +231,6 @@ describe("API authentication", () => {
   test("holds the idle clock above the deadline for database work and re-arms it only while an authenticated body is read", async () => {
     let bodyRead = false;
     const app = createApiApp({
-      authMode: "none",
       logger: loggerWithMemory().logger,
       registerRoutes: (router) => {
         router.get("/echo", (context) => context.json({ ok: true }));
@@ -254,7 +266,7 @@ describe("API authentication", () => {
     // response is decided (a stream keeps its own clocks).
     const ok = await app.request(
       "/v1/echo",
-      { headers: { "X-Owner-Id": "local-owner" } },
+      { headers: { Authorization: bearerFor("local-owner") } },
       env,
     );
     expect(ok.status).toBe(200);
@@ -268,7 +280,7 @@ describe("API authentication", () => {
     calls.length = 0;
     const streamed = await app.request(
       "/v1/stream",
-      { headers: { "X-Owner-Id": "local-owner" } },
+      { headers: { Authorization: bearerFor("local-owner") } },
       env,
     );
     expect(streamed.status).toBe(200);
@@ -277,7 +289,9 @@ describe("API authentication", () => {
     // POST: the body streams in under the short idle clock, then the route
     // gets the deadline's clock back; the route sees the same bytes.
     calls.length = 0;
-    const accepted = await post("{}", { "X-Owner-Id": "local-owner" });
+    const accepted = await post("{}", {
+      Authorization: bearerFor("local-owner"),
+    });
     expect(await accepted.json()).toEqual({ bytes: 2 });
     expect(calls).toEqual([
       REQUEST_IDLE_TIMEOUT_SECONDS,
@@ -300,7 +314,7 @@ describe("API authentication", () => {
     // Oversized: rejected straight from the body phase.
     calls.length = 0;
     const oversized = await post("x".repeat(65 * 1024), {
-      "X-Owner-Id": "local-owner",
+      Authorization: bearerFor("local-owner"),
     });
     expect(oversized.status).toBe(413);
     expect(calls).toEqual([
@@ -310,25 +324,26 @@ describe("API authentication", () => {
     ]);
   });
 
-  test("fails closed when AUTH_MODE is missing and ignores X-Owner-Id", async () => {
+  test("answers 401 to a /v1 request without Authorization, even with AUTH_MODE=none", async () => {
     const previous = process.env.AUTH_MODE;
-    delete process.env.AUTH_MODE;
+    process.env.AUTH_MODE = "none";
     try {
       const app = createApiApp();
-      const response = await app.request("/v1", {
-        headers: { "X-Owner-Id": "forged-owner" },
+      const bare = await app.request("/v1");
+      expect(bare.status).toBe(401);
+      expect(
+        apiErrorResponseSchema.parse(await bare.json()).error,
+      ).toMatchObject({
+        code: "UNAUTHORIZED",
+        message: "Authentication is required",
+        retryable: false,
+        details: null,
       });
-      expect(response.status).toBe(401);
-      expect(apiErrorResponseSchema.parse(await response.json())).toMatchObject(
-        {
-          error: {
-            code: "UNAUTHORIZED",
-            message: "Authentication is required",
-            retryable: false,
-            details: null,
-          },
-        },
-      );
+      // The same request with a key is served: the 401 is the missing header.
+      const keyed = await app.request("/v1", {
+        headers: { Authorization: bearerFor("owner-a") },
+      });
+      expect(keyed.status).toBe(200);
     } finally {
       if (previous === undefined) {
         delete process.env.AUTH_MODE;
@@ -338,12 +353,55 @@ describe("API authentication", () => {
     }
   });
 
-  test("treats an unknown AUTH_MODE as authenticated mode", async () => {
-    const app = createApiApp({ authMode: "unexpected" });
-    const response = await app.request("/v1", {
-      headers: { "X-Owner-Id": "forged-owner" },
+  test("X-Owner-Id grants nothing: 401 alone, and never another owner's partition", async () => {
+    const app = createApiApp();
+    const forged = await app.request("/v1", {
+      headers: { "X-Owner-Id": "owner-b" },
     });
-    expect(response.status).toBe(401);
+    expect(forged.status).toBe(401);
+    expect(await forged.text()).not.toContain("owner-b");
+    const keyed = await app.request("/v1", {
+      headers: { Authorization: bearerFor("owner-a"), "X-Owner-Id": "owner-b" },
+    });
+    expect(await keyed.json()).toEqual({ status: "ok", owner_id: "owner-a" });
+  });
+
+  test("AUTH_MODE=none with only X-Owner-Id reads and writes nothing of that owner", async () => {
+    const previous = process.env.AUTH_MODE;
+    process.env.AUTH_MODE = "none";
+    try {
+      const reached: string[] = [];
+      const app = createApiApp({
+        registerRoutes(router) {
+          router.get("/sessions", (context) => {
+            reached.push("read");
+            return context.json({ ok: true });
+          });
+          router.post("/sessions/:id/echo", (context) => {
+            reached.push("write");
+            return context.json({ ok: true });
+          });
+        },
+      });
+      const headers = { "X-Owner-Id": "owner-b" };
+      const read = await app.request("/v1/sessions", { headers });
+      const write = await app.request("/v1/sessions/s-1/echo", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      expect(read.status).toBe(401);
+      expect(write.status).toBe(401);
+      expect(await read.text()).not.toContain("owner-b");
+      expect(await write.text()).not.toContain("owner-b");
+      expect(reached).toEqual([]);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.AUTH_MODE;
+      } else {
+        process.env.AUTH_MODE = previous;
+      }
+    }
   });
 
   test("accepts one bearer key and passes its owner to the handler", async () => {
@@ -366,7 +424,7 @@ describe("API authentication", () => {
           : null;
       },
     };
-    const app = createApiApp({ authMode: "api-key", keyStore });
+    const app = createApiApp({ keyStore });
 
     const accepted = await app.request("/v1", {
       headers: { Authorization: `Bearer ${plaintext}` },
@@ -404,7 +462,7 @@ describe("API authentication", () => {
         });
       },
     };
-    const app = createApiApp({ authMode: "api-key", keyStore, logger });
+    const app = createApiApp({ keyStore, logger });
     const response = await app.request("/v1", {
       headers: { Authorization: "Bearer csp_any" },
     });
@@ -415,92 +473,207 @@ describe("API authentication", () => {
         retryable: true,
       },
     });
-    expect(sink.records).toContainEqual(
-      expect.objectContaining({
-        level: "warn",
-        message: "Storage unavailable during API request",
-      }),
-    );
+    expect(
+      sink.records.find(
+        (r) => r.message === "Storage unavailable during API request",
+      ),
+    ).toMatchObject({
+      level: "warn",
+      // Without a storagePressure there are no counts on the line.
+      fields: {
+        method: "GET",
+        path: "/v1",
+        cause: "connection_lost",
+        sqlstate: null,
+      },
+    });
     expect(sink.records.some((record) => record.level === "error")).toBe(false);
   });
 
+  // Put into every error's text and parameters: none of it may reach the log.
+  const leak = "leak-marker-q7w2";
+  const pressure = () => ({
+    pool_waiting: 3,
+    pool_total: 8,
+    pool_idle: 0,
+    heartbeat_waiting: 5,
+  });
   test.each([
-    ["pg socket drop", new Error("Connection terminated unexpectedly")],
-    ["pg connect timeout", new Error("timeout expired")],
+    [
+      "pg socket drop",
+      new Error(`Connection terminated unexpectedly ${leak}`),
+      "connection_lost",
+      null,
+    ],
+    [
+      "pg connect timeout",
+      new Error(`timeout expired ${leak}`),
+      "pool_wait",
+      null,
+    ],
     [
       "pg-pool acquisition timeout on a saturated pool",
-      new Error("timeout exceeded when trying to connect"),
+      new Error(`timeout exceeded when trying to connect ${leak}`),
+      "pool_wait",
+      null,
     ],
     [
       "pg-pool timeout wrapping a socket error",
-      new Error("Connection terminated due to connection timeout", {
-        cause: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }),
+      new Error(`Connection terminated due to connection timeout ${leak}`, {
+        cause: Object.assign(new Error(`timeout ${leak}`), {
+          code: "ETIMEDOUT",
+        }),
       }),
+      "pool_wait",
+      null,
+    ],
+    [
+      "pool line that let nobody in for 5 s",
+      new ConnectionLineStalledError(),
+      "line_stalled",
+      null,
+    ],
+    [
+      "request deadline",
+      new RequestDeadlineExceededError(),
+      "request_deadline",
+      null,
     ],
     [
       "SQLSTATE 57P01",
-      Object.assign(new Error("terminating"), { code: "57P01" }),
+      Object.assign(new Error(`terminating ${leak}`), {
+        code: "57P01",
+        detail: leak,
+      }),
+      "sqlstate",
+      "57P01",
     ],
     [
       "SQLSTATE 53300 too many connections",
-      Object.assign(new Error("too many connections"), { code: "53300" }),
+      Object.assign(new Error(`too many connections ${leak}`), {
+        code: "53300",
+      }),
+      "sqlstate",
+      "53300",
     ],
     [
       "SQLSTATE 57014 statement_timeout cancel",
-      Object.assign(new Error("canceling statement due to statement timeout"), {
-        code: "57014",
-      }),
+      Object.assign(
+        new Error(`canceling statement due to statement timeout ${leak}`),
+        { code: "57014", where: leak },
+      ),
+      "sqlstate",
+      "57014",
     ],
     [
       "SQLSTATE 40P01 deadlock",
-      Object.assign(new Error("deadlock detected"), { code: "40P01" }),
+      Object.assign(new Error(`deadlock detected ${leak}`), { code: "40P01" }),
+      "sqlstate",
+      "40P01",
     ],
     [
       "SQLSTATE 55P03 lock_timeout",
-      Object.assign(new Error("canceling statement due to lock timeout"), {
-        code: "55P03",
-      }),
+      Object.assign(
+        new Error(`canceling statement due to lock timeout ${leak}`),
+        { code: "55P03" },
+      ),
+      "sqlstate",
+      "55P03",
     ],
     [
       "SQLSTATE 40001 serialization failure",
-      Object.assign(new Error("could not serialize access"), {
+      Object.assign(new Error(`could not serialize access ${leak}`), {
         code: "40001",
       }),
+      "sqlstate",
+      "40001",
     ],
-    ["pg client query_timeout", new Error("Query read timeout")],
+    [
+      "08006 connection failure",
+      Object.assign(new Error(`connection failure ${leak}`), {
+        code: "08006",
+      }),
+      "connection_lost",
+      "08006",
+    ],
+    [
+      "pg client query_timeout",
+      new Error(`Query read timeout ${leak}`),
+      "read_timeout",
+      null,
+    ],
     [
       "database host that stopped resolving",
-      Object.assign(new Error("getaddrinfo ENOTFOUND db"), {
+      Object.assign(new Error(`getaddrinfo ENOTFOUND ${leak}`), {
         code: "ENOTFOUND",
       }),
+      "connection_lost",
+      null,
     ],
     [
       "network that went down",
-      Object.assign(new Error("connect ENETDOWN"), { code: "ENETDOWN" }),
+      Object.assign(new Error(`connect ENETDOWN ${leak}`), {
+        code: "ENETDOWN",
+      }),
+      "connection_lost",
+      null,
+    ],
+    [
+      // Five capital letters like a SQLSTATE, but a socket code.
+      "broken pipe",
+      Object.assign(new Error(`write EPIPE ${leak}`), { code: "EPIPE" }),
+      "connection_lost",
+      null,
     ],
     [
       "statement queued behind an evicted client",
       new Error(
-        "Client has encountered a connection error and is not queryable",
+        `Client has encountered a connection error and is not queryable ${leak}`,
       ),
+      "connection_lost",
+      null,
     ],
     [
       "statement queued behind a closed client",
-      new Error("Client was closed and is not queryable"),
+      new Error(`Client was closed and is not queryable ${leak}`),
+      "connection_lost",
+      null,
     ],
-  ])("maps a %s during key lookup to 503", async (_name, failure) => {
-    const keyStore: ApiKeyStore = {
-      async find() {
-        throw new Error("Failed query", { cause: failure });
-      },
-    };
-    const app = createApiApp({ authMode: "api-key", keyStore });
-    const response = await app.request("/v1", {
-      headers: { Authorization: "Bearer csp_any" },
-    });
-    expect(response.status).toBe(503);
-    expect(response.headers.get("Retry-After")).toBe("1");
-  });
+  ])(
+    "maps a %s during key lookup to 503",
+    async (_name, failure, cause, sqlstate) => {
+      const { logger, sink } = loggerWithMemory();
+      const keyStore: ApiKeyStore = {
+        async find() {
+          throw new Error(`Failed query: select $1 params: ${leak}`, {
+            cause: failure,
+          });
+        },
+      };
+      const app = createApiApp({ keyStore, logger, storagePressure: pressure });
+      const response = await app.request("/v1", {
+        headers: { Authorization: "Bearer csp_any" },
+      });
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Retry-After")).toBe("1");
+      const line = sink.records.find(
+        (r) => r.message === "Storage unavailable during API request",
+      );
+      expect(line?.fields).toEqual({
+        method: "GET",
+        path: "/v1",
+        cause,
+        sqlstate,
+        // Who holds the key is not known before its lookup.
+        line_rank: "person",
+        pool_waiting: 3,
+        pool_total: 8,
+        pool_idle: 0,
+        heartbeat_waiting: 5,
+      });
+      expect(JSON.stringify(sink.records)).not.toContain(leak);
+    },
+  );
 
   test("keeps 500 for a key lookup failure that is not a storage outage", async () => {
     const { logger, sink } = loggerWithMemory();
@@ -513,7 +686,7 @@ describe("API authentication", () => {
         });
       },
     };
-    const app = createApiApp({ authMode: "api-key", keyStore, logger });
+    const app = createApiApp({ keyStore, logger });
     const response = await app.request("/v1", {
       headers: { Authorization: "Bearer csp_any" },
     });
@@ -525,32 +698,12 @@ describe("API authentication", () => {
       expect.objectContaining({ level: "error" }),
     );
   });
-
-  test("trusts X-Owner-Id only in explicit local mode and warns", async () => {
-    const { logger, sink } = loggerWithMemory();
-    const app = createApiApp({ authMode: "none", logger });
-    const response = await app.request("/v1", {
-      headers: { "X-Owner-Id": "local-owner" },
-    });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      status: "ok",
-      owner_id: "local-owner",
-    });
-    expect(sink.records).toContainEqual(
-      expect.objectContaining({
-        level: "warn",
-        message: "API authentication is disabled",
-      }),
-    );
-  });
 });
 
 describe("API validation and errors", () => {
   test("logs every /v1 completion without request bodies or credentials", async () => {
     const { logger, sink } = loggerWithMemory();
     const app = createApiApp({
-      authMode: "none",
       logger,
       registerRoutes(router) {
         router.post("/sessions/:id/echo", async (context) => {
@@ -563,9 +716,8 @@ describe("API validation and errors", () => {
     const response = await app.request("/v1/sessions/session-actual-id/echo", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${secret}`,
+        Authorization: bearerFor("local-owner"),
         "Content-Type": "application/json",
-        "X-Owner-Id": "local-owner",
       },
       body: JSON.stringify({ message: secret }),
     });
@@ -590,12 +742,12 @@ describe("API validation and errors", () => {
     const logged = JSON.stringify(record);
     expect(logged).not.toContain("session-actual-id");
     expect(logged).not.toContain(secret);
+    expect(logged).not.toContain(bearerFor("local-owner").slice(7));
   });
 
   test("logs a worker route's completion only when it is a 5xx", async () => {
     const { logger, sink } = loggerWithMemory();
     const app = createApiApp({
-      authMode: "none",
       logger,
       registerInternalRoutes(router) {
         router.post("/worker/ok", (context) => context.json({ ok: true }));
@@ -636,7 +788,6 @@ describe("API validation and errors", () => {
 
   test("rejects unknown request fields through the contracts schema", async () => {
     const app = createApiApp({
-      authMode: "none",
       registerRoutes(router) {
         router.post("/echo", async (context) => {
           await parseJsonBody(context, postSessionMessageRequestSchema);
@@ -650,7 +801,7 @@ describe("API validation and errors", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "local-owner",
+        Authorization: bearerFor("local-owner"),
       },
       body: JSON.stringify({ message: "hello", unexpected: true }),
     });
@@ -664,7 +815,7 @@ describe("API validation and errors", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": "local-owner",
+        Authorization: bearerFor("local-owner"),
       },
       body: JSON.stringify({ message: "x".repeat(65 * 1024) }),
     });
@@ -676,7 +827,6 @@ describe("API validation and errors", () => {
 
   test("returns a stable 500 without exposing an error or stack", async () => {
     const app = createApiApp({
-      authMode: "none",
       registerRoutes(router) {
         router.get("/explode", () => {
           throw new Error("sensitive implementation detail");
@@ -684,7 +834,7 @@ describe("API validation and errors", () => {
       },
     });
     const response = await app.request("/v1/explode", {
-      headers: { "X-Owner-Id": "local-owner" },
+      headers: { Authorization: bearerFor("local-owner") },
     });
     const text = await response.text();
     expect(response.status).toBe(500);
@@ -697,12 +847,9 @@ describe("API validation and errors", () => {
 
   test("limits that cannot be read answer a retryable 503 that names the setting", async () => {
     const app = createApiApp({
-      authMode: "none",
       registerRoutes(router) {
         router.get("/blocked", () => {
-          throw new InstallationConfigUnavailableError(
-            "queued_input_limit_per_session",
-          );
+          throw new InstallationConfigUnavailableError("storage_limit_bytes");
         });
         router.get("/stale", () => {
           throw new InstallationConfigUnavailableError(null);
@@ -710,7 +857,7 @@ describe("API validation and errors", () => {
       },
     });
     const blocked = await app.request("/v1/blocked", {
-      headers: { "X-Owner-Id": "local-owner" },
+      headers: { Authorization: bearerFor("local-owner") },
     });
     expect(blocked.status).toBe(503);
     const { error } = apiErrorResponseSchema.parse(await blocked.json());
@@ -718,9 +865,9 @@ describe("API validation and errors", () => {
       code: "BACKEND_UNAVAILABLE",
       retryable: true,
     });
-    expect(error.message).toContain("queued_input_limit_per_session");
+    expect(error.message).toContain("storage_limit_bytes");
     const stale = await app.request("/v1/stale", {
-      headers: { "X-Owner-Id": "local-owner" },
+      headers: { Authorization: bearerFor("local-owner") },
     });
     expect(stale.status).toBe(503);
     expect(apiErrorResponseSchema.parse(await stale.json()).error.message).toBe(
@@ -728,9 +875,70 @@ describe("API validation and errors", () => {
     );
   });
 
+  test("an unwrapped AuthorizationUndecidedError answers the storage 503 and logs the storage warning", async () => {
+    const { logger, sink } = loggerWithMemory();
+    const app = createApiApp({
+      logger,
+      registerRoutes(router) {
+        router.get("/undecided", () => {
+          throw new AuthorizationUndecidedError(
+            Object.assign(new Error("terminating connection"), {
+              code: "57P01",
+            }),
+          );
+        });
+      },
+    });
+    const response = await app.request("/v1/undecided", {
+      headers: { Authorization: bearerFor("local-owner") },
+    });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("1");
+    expect(apiErrorResponseSchema.parse(await response.json())).toMatchObject({
+      error: {
+        code: "BACKEND_UNAVAILABLE",
+        message: "Storage is unavailable, retry later",
+        retryable: true,
+      },
+    });
+    expect(
+      sink.records.find(
+        (r) => r.message === "Storage unavailable during API request",
+      ),
+    ).toMatchObject({
+      level: "warn",
+      fields: {
+        method: "GET",
+        path: "/v1/undecided",
+        cause: "sqlstate",
+        sqlstate: "57P01",
+      },
+    });
+  });
+
+  test("a service refusal with no storage cause logs no storage warning", async () => {
+    const { logger, sink } = loggerWithMemory();
+    const app = createApiApp({
+      logger,
+      registerRoutes(router) {
+        router.get("/refused", () => {
+          throw new SessionServiceError("NOT_FOUND", "gone");
+        });
+      },
+    });
+    const response = await app.request("/v1/refused", {
+      headers: { Authorization: bearerFor("local-owner") },
+    });
+    expect(response.status).toBe(404);
+    expect(
+      sink.records.some(
+        (r) => r.message === "Storage unavailable during API request",
+      ),
+    ).toBe(false);
+  });
+
   test("validates responses before serializing them", async () => {
     const app = createApiApp({
-      authMode: "none",
       registerRoutes(router) {
         router.get("/invalid-response", (context) =>
           jsonWithSchema(context, healthResponseSchema, {
@@ -740,7 +948,7 @@ describe("API validation and errors", () => {
       },
     });
     const response = await app.request("/v1/invalid-response", {
-      headers: { "X-Owner-Id": "local-owner" },
+      headers: { Authorization: bearerFor("local-owner") },
     });
     expect(response.status).toBe(500);
     expect(
@@ -752,7 +960,6 @@ describe("API validation and errors", () => {
 describe("web console (WEB_DIST_DIR)", () => {
   async function withDist(
     run: (app: ReturnType<typeof createApiApp>) => Promise<void>,
-    authMode = "api-key",
   ) {
     const parent = await mkdtemp(join(tmpdir(), "web-dist-"));
     const dist = join(parent, "dist");
@@ -766,7 +973,7 @@ describe("web console (WEB_DIST_DIR)", () => {
       await writeFile(join(dist, "assets", "index-abc.js"), "console.log(1)");
       await writeFile(join(dist, "favicon.svg"), "<svg/>");
       await writeFile(join(parent, "outside-web-dist.txt"), "secret");
-      await run(createApiApp({ authMode, webDistDir: dist }));
+      await run(createApiApp({ webDistDir: dist }));
     } finally {
       await rm(parent, { recursive: true, force: true });
     }
@@ -821,7 +1028,7 @@ describe("web console (WEB_DIST_DIR)", () => {
     await withDist(async (app) => {
       for (const path of ["/v1/nope", "/internal/nope"]) {
         const response = await app.request(path, {
-          headers: { "X-Owner-Id": "local-owner" },
+          headers: { Authorization: bearerFor("local-owner") },
         });
         expect(response.status).toBe(404);
         expect(response.headers.get("Content-Type")).toContain(
@@ -831,7 +1038,7 @@ describe("web console (WEB_DIST_DIR)", () => {
           apiErrorResponseSchema.safeParse(await response.json()).success,
         ).toBe(true);
       }
-    }, "none");
+    });
   });
 
   test("leaves /v1 behind its authentication", async () => {
@@ -864,10 +1071,129 @@ describe("web console (WEB_DIST_DIR)", () => {
   });
 
   test("without WEB_DIST_DIR a page path is the JSON 404 it always was", async () => {
-    const response = await createApiApp({ authMode: "api-key" }).request(
-      "/login",
-    );
+    const response = await createApiApp().request("/login");
     expect(response.status).toBe(404);
     expect(response.headers.get("Content-Type")).toContain("application/json");
+  });
+});
+
+describe("a failed query in the log", () => {
+  test("keeps its statement, class and SQLSTATE, never a parameter's value", async () => {
+    const client = new PGlite();
+    const db = drizzle(client);
+    const planted = `planted-${crypto.randomUUID()}`;
+    const { logger, sink } = loggerWithMemory();
+    const app = createApiApp({
+      logger,
+      registerInternalRoutes: (router) => {
+        router.post("/out-of-range", async () => {
+          try {
+            await db.execute(
+              sql`select ${planted}::text, ${INT4_MAX + 1}::int4`,
+            );
+          } catch (error) {
+            // Copied by hand into a field, and held as a field, as some
+            // callers log it before it reaches the 500.
+            logger.warn("Query failed", {
+              error_message: (error as Error).message,
+              failure: error,
+            });
+            throw error;
+          }
+          return new Response(null, { status: 204 });
+        });
+      },
+    });
+    try {
+      const response = await app.request("/internal/out-of-range", {
+        method: "POST",
+      });
+      expect(response.status).toBe(500);
+      expect(JSON.stringify(sink.records)).not.toContain(planted);
+      const failed = sink.records.find((record) => record.level === "error");
+      expect(failed?.error).toMatchObject({
+        kind: "DrizzleQueryError",
+        code: "22003",
+      });
+      expect(failed?.error?.message).toStartWith(
+        "Failed query: select $1::text, $2::int4",
+      );
+      expect(failed?.error?.message).toEndWith(`params: ${PARAMS_WITHHELD}`);
+      const warned = sink.records.find((record) => record.level === "warn");
+      expect(warned?.fields).toMatchObject({
+        error_message: failed?.error?.message,
+        failure: { kind: "DrizzleQueryError", code: "22003" },
+      });
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe("a failed query's parameters in every shape a log line takes", () => {
+  async function failedQuery(params: string): Promise<Error> {
+    const client = new PGlite();
+    try {
+      await drizzle(client).execute(
+        sql`select ${params}::text, ${INT4_MAX + 1}::int4`,
+      );
+    } catch (error) {
+      return error as Error;
+    } finally {
+      await client.close();
+    }
+    throw new Error("the query did not fail");
+  }
+
+  // Each case logs the failure its own way at debug, where the stack is
+  // written too, and every line the sink got must be free of the parameters.
+  const shapes: Record<
+    string,
+    (logger: StructuredLogger, error: Error) => void
+  > = {
+    "a message with text before it": (logger, error) =>
+      logger.error("failed", {
+        error: new Error(`could not be read: ${error.message}`),
+      }),
+    "String(error) in a field": (logger, error) =>
+      logger.warn("failed", { rendered: String(error) }),
+    "the log message itself": (logger, error) =>
+      logger.error(`could not be read: ${error.message}`),
+  };
+
+  for (const [name, logIt] of Object.entries(shapes)) {
+    test(`${name}: no value reaches a line`, async () => {
+      const planted = [
+        `planted-${crypto.randomUUID()}`,
+        `planted-${crypto.randomUUID()}`,
+      ];
+      const error = await failedQuery(planted.join("\n"));
+      const sink = new MemoryLogSink();
+      logIt(new StructuredLogger({ sinks: [sink], level: "debug" }), error);
+
+      expect(sink.records).not.toHaveLength(0);
+      const lines = sink.records.map((record) => JSON.stringify(record));
+      for (const line of lines) {
+        for (const value of planted) expect(line).not.toContain(value);
+      }
+      // The statement stays, so the line is still a failed query's.
+      expect(lines.join("\n")).toContain("Failed query: select $1::text");
+      expect(lines.join("\n")).toContain(PARAMS_WITHHELD);
+    });
+  }
+
+  test("a debug stack is written, and carries no value", async () => {
+    const planted = `planted-${crypto.randomUUID()}\nplanted-${crypto.randomUUID()}`;
+    const error = await failedQuery(planted);
+    const sink = new MemoryLogSink();
+    new StructuredLogger({ sinks: [sink], level: "debug" }).error("failed", {
+      error,
+    });
+
+    const stack = sink.records[0]?.error?.stack ?? "";
+    expect(stack).toContain("Failed query: select $1::text");
+    for (const value of planted.split("\n")) {
+      expect(stack).not.toContain(value);
+    }
   });
 });

@@ -89,6 +89,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_managing_team",
   // A team's monthly budget limit, set, changed or taken off.
   "set_team_budget_limit",
+  // An agent's monthly budget limit, set, changed or taken off.
+  "set_agent_budget_limit",
   // Who may use an agent: its scope and teams.
   "set_agent_usage",
   // What a caller may do through an agent, per caller target.
@@ -166,6 +168,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_settings_credential",
   "set_connection_auto_mode",
   "set_connection_models",
+  // One model's charge an operator set: the model, the new value and the
+  // one it replaced.
+  "set_connection_model_billing",
   "disable_connection",
   "enable_connection",
   "disable_mcp_server",
@@ -213,6 +218,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_achievement_judge",
   // A workspace's WebFetch host check turned on or off.
   "set_web_fetch_preflight",
+  // A workspace's review of every personal MCP result turned on or off.
+  "set_personal_mcp_review_all",
   // An agent's memory setting, or its workspace's ceiling, changed; the
   // result holds the value before and after.
   "set_agent_memory_access",
@@ -279,6 +286,12 @@ export const RECEIPT_OPERATION_VALUES = [
   // counts only.
   "set_password_login",
   "set_emergency_admin",
+  // How long a sign-in and each kind of API key may live at most, for the
+  // whole installation: every kind's days before and after.
+  "set_credential_lifetimes",
+  // Keys of a workspace that had no expiry given one 30 days out by an
+  // admin: how many of each kind, and that expiry.
+  "apply_credential_lifetimes",
   // The Slack events address for the whole installation: the address saved
   // and the one before it.
   "update_slack_settings",
@@ -307,11 +320,23 @@ export const RECEIPT_OPERATION_VALUES = [
   // the person acknowledged an internal-network address.
   "allow_egress_destination",
   "remove_egress_destination",
+  // An agent's admin asked to allow a host:port the agent was refused: the
+  // request, the agent, whether it opened the request or joined the open
+  // one, and the recorded refusals it was asked on.
+  "request_egress_destination",
+  // An owner or admin allowed (with the scope and the allowed addresses'
+  // ids) or returned (with the reason) a request; `all_open` when returned
+  // with every other open request at once.
+  "decide_egress_request",
   // An attempt's egress token asked about or bound from a second source
   // address and revoked: its allowed addresses are closed for the rest of the
   // attempt. The attempt, why (`source_address_changed`) and where (`via`:
   // `forward` with the host:port asked, or the worker's `start_bind`).
   "revoke_egress_token",
+  // The installation's certificate authority for inspected HTTPS was made,
+  // or one took over from another: their ids and fingerprints, nothing else.
+  "create_egress_ca",
+  "rotate_egress_ca",
   // An admin's delete of one channel conversation's records (engagements,
   // channel summary, buffer), from the operator CLI: counts only.
   "delete_conversation_records",
@@ -333,6 +358,20 @@ export const RECEIPT_OPERATION_VALUES = [
   // An emergency stop of an agent in one Slack channel: the binding, the
   // stopper's reason and how many sessions, turns and posts it stopped.
   "emergency_stop_surface_binding",
+  // An emergency stop of the whole agent by one of its admins, and its end:
+  // the reason, how many sessions, turns and posts it stopped, and on the
+  // end the stop it ended.
+  "emergency_stop_agent",
+  "reenable_agent",
+  // An emergency stop of the whole workspace by one of its admins, and its
+  // end: the reason, how many sessions, turns and posts it stopped, and on
+  // the end the receipt of the stop it ended.
+  "emergency_stop_workspace",
+  "reenable_workspace",
+  // An attempt's call out refused by the egress authorizer while its
+  // workspace is emergency-stopped, with no actor: the attempt and the route,
+  // once per attempt.
+  "refuse_egress",
   // A person's action on one file of an agent's memory folder: a file put
   // back to an earlier revision, deleted for good, or a held revision let
   // in. The file's id, revisions and body hashes, never its text or path.
@@ -346,9 +385,24 @@ export const RECEIPT_OPERATION_VALUES = [
   // kept whole until its purge time. The period, the times, how its notice
   // went and the admission state it was hidden in; no title or text.
   "delete_inactive_session",
+  // That session brought back by an admin, as it was before: when it was
+  // deleted and when restored.
+  "restore_inactive_session",
   // A deleted session purged once its restore days ran out, with no actor:
   // the times and how many rows and objects went; no title or text.
   "purge_inactive_session",
+  // A deleted session put back by the cleanup, with no actor, as its restore
+  // days ran out with a push request or a recovery decision still open: the
+  // reason, the times and the admission state it stayed in; no title or text.
+  "defer_inactive_session",
+  // A routine made, stopped by a person, turned on again or deleted.
+  "create_routine",
+  "pause_routine",
+  "resume_routine",
+  "delete_routine",
+  // A follow-up an agent set, cancelled by a person from the console: which
+  // one and its conversation; never its note.
+  "cancel_follow_up",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

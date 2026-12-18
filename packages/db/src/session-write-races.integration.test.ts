@@ -25,6 +25,7 @@ import {
   createPostgresMemberStore,
   createPostgresPendingRequests,
 } from "./index.ts";
+import { createPostgresRoutineStore } from "./routines/routine-store.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -35,6 +36,7 @@ import {
   linkedAccounts,
   memberships,
   pendingRequests,
+  slackInstallations,
   turns,
   users,
   workspaces,
@@ -48,6 +50,7 @@ import {
   joinFixtureTeam,
 } from "./testing/fixture-team.ts";
 import { allowFor, allowOf } from "./testing/member-manage-allow.ts";
+import { routineInput } from "./testing/routines.ts";
 import {
   fixtureRelease,
   releaseSpecColumns,
@@ -61,7 +64,7 @@ const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 // A write whose turn or answer carries this pauses inside its transaction,
 // every lock it took held (the trigger installed in beforeAll).
 const HOLD = "hold-locks";
-const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 
 // The policy decides before the write opens. Each test here lets a
 // revocation commit after that decision and before the write, the window the
@@ -652,7 +655,8 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       const ws = await workspace();
       const creator = await person(ws);
       const sessionId = await session(creator);
-      for (const scope of ["private", "workspace"] as const) {
+      // People first, then private: a private session is not widened again.
+      for (const scope of ["people", "private"] as const) {
         const client = await pool.connect();
         try {
           await client.query("BEGIN");
@@ -661,7 +665,9 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
             [sessionId],
           );
           let settled = false;
-          const change = share(creator, sessionId, scope).then((result) => {
+          const change = share(creator, sessionId, scope, {
+            userIds: [idOf(creator)],
+          }).then((result) => {
             settled = true;
             return result;
           });
@@ -874,20 +880,50 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
   // The other side of each race: a write that already holds its rows makes
   // the revocation wait, so it is judged wholly before the revocation.
   describe("a write that holds its rows", () => {
+    // The backend `query` picks out, looked for until `settled` is over: null
+    // when none showed by then.
+    async function backend(
+      settled: Promise<unknown>,
+      query: string,
+      values: unknown[] = [],
+    ) {
+      const over = settled.then(
+        () => true,
+        () => true,
+      );
+      for (;;) {
+        const { rows } = await pool.query<{ pid: number }>(query, values);
+        if (rows[0]) return rows[0].pid;
+        if (await Promise.race([over, Bun.sleep(10).then(() => false)])) {
+          return null;
+        }
+      }
+    }
+
+    // Judged by what the server says of the two backends, never by which of
+    // their answers this process reads first: the server lets a write's locks
+    // go before it answers the commit, so a revocation of one statement can
+    // be answered in the same instant.
     async function revocationWaits(
       write: Promise<{ outcome: string }>,
       revoke: () => Promise<unknown>,
     ) {
-      let written = false;
-      const done = write.then((result) => {
-        written = true;
-        return result;
-      });
-      await Bun.sleep(300);
-      expect(written).toBe(false);
-      await revoke();
-      expect(written).toBe(true);
-      expect(await done).toMatchObject({ outcome: "accepted" });
+      // The write, asleep in the trigger with every lock it took held.
+      const holder = await backend(
+        write,
+        "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'",
+      );
+      expect(holder).not.toBeNull();
+      const revoked = revoke();
+      // The revocation, queued on one of those locks.
+      const queued = await backend(
+        revoked,
+        "SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+        [holder],
+      );
+      expect(queued).not.toBeNull();
+      expect(await write).toMatchObject({ outcome: "accepted" });
+      await revoked;
     }
 
     test("a key revoke and a Slack unlink wait for an input", async () => {
@@ -1006,6 +1042,69 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       );
       await revocationWaits(held(creator), () =>
         setDisabled(owner, creator, true),
+      );
+    }, 30_000);
+
+    test("a routine's stop and its delete wait for an input of its run", async () => {
+      const ws = await workspace();
+      const speaker = await person(ws);
+      const { agentId, releaseId } = await agentRelease(ws);
+      const sessionId = await session(speaker, releaseId);
+      const installationId = randomUUID();
+      await db.insert(slackInstallations).values({
+        id: installationId,
+        workspaceId: ws,
+        appId: `A${installationId.slice(0, 8)}`,
+        teamId: "T0",
+      });
+      const routines = createPostgresRoutineStore(db);
+      // A routine of the agent that is on, and the caller its run writes as.
+      const run = async () => {
+        const routine = await routines.create(
+          routineInput({
+            workspaceId: ws,
+            agentId,
+            installationId,
+            sessionId,
+          }),
+        );
+        const caller: Caller = {
+          ownerId: ws,
+          actor: {
+            principal: { kind: "installation", id: installationId },
+            userId: null,
+            workspaceId: ws,
+            apiKeyId: null,
+            agentId,
+            routineId: routine.id,
+          },
+          subject: {
+            principal: {
+              kind: "installation",
+              id: installationId,
+              owner_id: ws,
+              workspace_id: ws,
+              scopes: ["sessions:read", "sessions:write"],
+            },
+            surface: {
+              kind: "slack",
+              agent_id: agentId,
+              routine_id: routine.id,
+            },
+          },
+          requestId: randomUUID(),
+        };
+        return { routineId: routine.id, caller };
+      };
+      const stopped = await run();
+      await revocationWaits(
+        append(stopped.caller, sessionId, undefined, HOLD),
+        () => routines.pause(stopped.routineId, "person"),
+      );
+      const deleted = await run();
+      await revocationWaits(
+        append(deleted.caller, sessionId, undefined, HOLD),
+        () => routines.remove(deleted.routineId),
       );
     }, 30_000);
 

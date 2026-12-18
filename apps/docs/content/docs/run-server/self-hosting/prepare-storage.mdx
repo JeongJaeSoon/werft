@@ -1,0 +1,182 @@
+---
+title: "저장소 준비 (XFS · 체크포인트 버킷)"
+description: "작업 공간용 XFS project quota와 보호 계약에 맞는 checkpoint bucket을 준비한다"
+pageId: "P06"
+docType: "작업"
+audience: "저장소 담당자"
+outcome: "작업 공간용 XFS project quota와 보호 계약에 맞는 checkpoint bucket을 준비한다"
+---
+
+## 무엇을 하게 되나
+
+저장소 담당자가 단일 서버용 Docker data-root의 XFS `prjquota`와, 단일 서버·Kubernetes 모두에서 쓰는 S3 호환 checkpoint bucket(기본 보호 모드 `locked`와 최소 IAM 권한)을 준비한다.
+
+Kubernetes에서는 scheduler가 XFS quota를 검사하지 않으므로 Kubernetes 설치는 [2. checkpoint bucket 준비](#2-checkpoint-bucket-준비)만 수행한다.
+
+## 준비물
+
+| 대상 | 요구 사항 |
+| --- | --- |
+| XFS (단일 서버) | Linux 서버(Docker Desktop 미지원), root 권한, systemd Docker Engine, `xfsprogs`, `rsync`, 유지보수 시간 |
+| 체크포인트 버킷 | bucket 생성 권한, 비용 승인, 설치당 전용 bucket 1개, 복원 훈련용 빈 bucket 별도 1개 |
+
+단일 서버 스크립트(`scripts/prepare-xfs.sh`)는 [릴리스 번들](/run-server/self-hosting/single-server#릴리스-번들로-받기) 또는 저장소 checkout에 들어 있다. AWS 외 S3 호환 저장소는 [공통 object store 보호](/run-server/self-hosting/reference/storage#공통-object-store-보호)와 조건부 쓰기·legal hold·version 읽기/삭제를 지원해야 하며, Compose `TEST_OPS_OBJECT_STORE=s3` 경로는 AWS endpoint만 받는다.
+
+```bash
+sudo apt-get install -y xfsprogs rsync
+```
+
+## 단계
+
+### 1. XFS 디스크 준비 (단일 서버)
+
+1. Docker data-root의 현재 파일시스템과 quota 지원 여부를 확인한다. XFS·`prjquota`가 이미 적용돼 있고 probe가 성공하면 XFS 단계를 건너뛴다.
+
+```bash
+findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"
+P="quota-probe-$(date +%s)"; docker volume create --driver local --opt size=64m "$P" && docker volume rm "$P"
+```
+
+2. 번들 디렉터리에서 `--dry-run`으로 사전 검사를 돌린다. 호스트는 변경하지 않으며, root 권한·`mkfs.xfs`·`rsync`·`findmnt`, systemd Docker(live-restore 꺼짐, `/var/lib/docker`가 일반 디렉터리), 기존 `/var/lib/docker.xfs.img`·`/var/lib/docker.old`·`/etc/fstab.before-prepare-xfs` 부재, `/var/lib` 여유 공간, 임시 512M XFS loop 시험 mount를 확인한다.
+
+```bash
+sudo bash scripts/prepare-xfs.sh --dry-run
+```
+
+3. 사전 검사가 통과하면 디스크 준비를 실행한다. 기본 크기는 60G sparse 이미지(`/var/lib/docker.xfs.img`)이며 `--size 100G`처럼 정수 GB로 조정할 수 있다. Docker 29 이상이 기본으로 쓰는 containerd image store는 `/var/lib/containerd`에 쌓이므로 그 여유 공간은 따로 확인한다.
+
+```bash
+sudo bash scripts/prepare-xfs.sh
+```
+
+스크립트는 Docker 중지 → `/var/lib/docker`를 `/var/lib/docker.old`로 이동 → XFS 이미지 생성·`loop,prjquota` mount → `rsync -aHAX` 복사 → `/etc/fstab` 백업(`/etc/fstab.before-prepare-xfs`) 후 아래 항목 추가·`findmnt --verify`·`systemctl daemon-reload` → Docker 시작 → quota probe 순으로 진행하며, 실패하면 앞 단계를 거꾸로 되돌린다.
+
+```text
+/var/lib/docker.xfs.img /var/lib/docker xfs loop,prjquota 0 0
+```
+
+| 종료 코드 | 뜻 |
+| --- | --- |
+| 0 | 준비 완료, 또는 이미 준비돼 변경 없음 |
+| 1 | 사전 검사 거부(변경 없음) |
+| 2 | 인자 오류 |
+| 3 | 단계 실패 후 모두 되돌림(원래 data-root로 Docker 재실행 중) |
+| 4 | 단계 실패 후 되돌리기 일부 실패(Docker 정지 유지) |
+
+#### XFS project quota를 직접 켜기
+
+Docker data-root 전용 XFS 디스크나 파티션이 이미 있다면 mount 옵션만 켠다. `prjquota`(`pquota`)는 `mount -o remount`로 켜지지 않으므로 설정 변경 뒤 재부팅이 필요하다. LocalStack 시험 설치라면 재부팅 전에 [계획 재시작 절차](/run-server/self-hosting/try-locally#자주-막히는-곳)대로 `backup --stop`을 마치고 재부팅 뒤 `reseed`를 쓴다.
+
+1. mount 지점·장치·UUID를 확인한다. 파일시스템이 `xfs`가 아니면 중단한다.
+
+```bash
+DATA="$(docker info -f '{{.DockerRootDir}}')"
+findmnt -no TARGET,SOURCE,FSTYPE -T "$DATA"
+sudo blkid -s UUID -o value "$(findmnt -no SOURCE -T "$DATA")"
+```
+
+2. mount 지점이 루트(`/`)라면 커널 부팅 인자에 `rootflags=prjquota`를 추가하고 재부팅한다. 별도 mount 지점이라면 `/etc/fstab`을 백업한 뒤 기존 항목의 옵션에 `prjquota`를 더하거나 아래 줄을 추가한다.
+
+```bash
+sudo cp -n -p /etc/fstab /etc/fstab.before-prjquota
+```
+
+```text
+UUID=<filesystem-uuid> /var/lib/docker xfs defaults,prjquota 0 0
+```
+
+3. `findmnt --verify` 오류가 없을 때만 재부팅한다.
+
+```bash
+sudo findmnt --verify && sudo reboot
+```
+
+#### Werft가 quota를 검사하는 방식
+
+`EXECUTION_WORKSPACE_QUOTA=on`이면 scheduler는 `local` 드라이버 `size` 옵션의 probe volume(`ap-quota-probe-` 접두어)을 만들고, `SYS_ADMIN`·`MKNOD` capability를 가진 helper 컨테이너로 XFS mount·`xfs_io` project·`xfs_quota` inode 상한을 검증한다. 실패하면 worker를 띄우지 않고 멈추며 측정 모드로 자동 전환하지 않는다.
+
+`EXECUTION_WORKSPACE_QUOTA=off`를 명시한 시험 설치에서만 worker가 최소 1분 간격으로 작업 공간을 측정한다. 디스크를 준비한 뒤에는 값을 `on`으로 바꾸고 `scripts/test-ops.sh start`(LocalStack 재부팅 뒤에는 `reseed`)로 반영하며, `off`에서 만든 workspace는 [Docker 호스트 정비](/run-server/self-hosting/docker-host-maintenance) 절차로 이전한다.
+
+### 2. checkpoint bucket 준비
+
+모든 object store는 아래 공통 계약을 충족해야 한다.
+
+- versioning, Object Lock, 기본 SSE-S3(`AES256`)를 켠다.
+- public access를 모두 차단한다.
+- 기본 retention과 object version을 만료시키는 lifecycle 규칙은 두지 않는다(조직 정책에서 이 bucket을 제외).
+- 운영 자격 증명에는 bucket 생성 권한을 주지 않는다.
+
+1. 전역 유일한 `BUCKET` 이름으로 AWS S3 bucket을 만들고 암호화·퍼블릭 차단을 적용한다. Object Lock을 켜면 versioning도 함께 켜진다.
+
+```bash
+BUCKET=<unique-bucket>
+AWS_REGION=ap-northeast-1
+aws s3api create-bucket --bucket "$BUCKET" --region "$AWS_REGION" \
+  --create-bucket-configuration "LocationConstraint=$AWS_REGION" \
+  --object-lock-enabled-for-bucket
+aws s3api put-bucket-encryption --bucket "$BUCKET" --server-side-encryption-configuration \
+  '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration \
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+```
+
+2. API와 maintenance 컨테이너에 쓸 IAM 사용자(또는 EKS IRSA role)에 이 설치 bucket과 훈련 bucket(`<bucket>-drill-*`) ARN 범위로 아래 최소 권한만 부여한다. `s3:DeleteObject`와 bucket 생성 권한은 주지 않는다.
+
+| 범위 | 허용 액션 |
+| --- | --- |
+| Bucket | `s3:ListBucket`, `s3:ListBucketVersions`, `s3:GetBucketVersioning`, `s3:GetBucketObjectLockConfiguration`, `s3:GetEncryptionConfiguration` |
+| Object | `s3:PutObject`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:GetObjectLegalHold`, `s3:PutObjectLegalHold`, `s3:DeleteObjectVersion` |
+
+자격 증명은 API, maintenance, reconciler 컨테이너에만 간다. reconciler는 한 세션의 checkpoint를 bucket 안에서 새 세션 자리로 복사하고 복사본에 legal hold를 건다. role마다 IAM 정책을 따로 주는 설치는 reconciler에 객체의 `s3:GetObject`, `s3:GetObjectVersion`, `s3:PutObject`, `s3:PutObjectLegalHold`와 bucket의 `s3:ListBucket`만 준다. version 삭제와 hold 해제는 하지 않는다. `s3:ListBucket`이 없으면 S3가 없는 객체를 404 대신 403으로 답해 복사가 멈춘다.
+
+3. worker에는 AWS key를 전달하지 않는다. worker 요청은 API가 세션 범위로 서명해 egress proxy를 거친다. bucket endpoint(점이 든 bucket은 path-style endpoint)는 API가 object store 설정으로 열므로 proxy에 넘길 목록은 없다.
+
+#### 보호 모드와 기동 검사
+
+API는 `S3_BUCKET`과 `AWS_REGION`(선택 `AWS_ENDPOINT_URL`)이 없으면 기동하지 않는다.
+
+- **자격 증명**: `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`는 둘 다 주거나 둘 다 뺀다. 둘 다 빼면 AWS SDK 기본 credential chain(예: EKS IRSA, chart `secrets.objectStoreKeys: false`)을 쓴다.
+- **보호 모드(`CHECKPOINT_OBJECT_PROTECTION`)**: 기본값은 `locked`다. versioning이 꺼진 bucket은 `unversioned`를 명시해야 기동하지만 hold·GC·세션 이벤트 보관이 동작하지 않고 복원 시 digest 불일치로만 손상을 발견한다. `unversioned`에서 `locked`로 바꾸면 이전 checkpoint는 첫 복원 시 다시 해시하고 hold를 건다.
+- **object store 비활성화**: `CHECKPOINT_OBJECT_STORE=disabled`이면 모든 checkpoint가 거절되고 worker에 `409 CHECKPOINT_UNAVAILABLE`이 반환된다.
+- **암호화 검사**: 기동 시 기본 암호화가 `AES256`이 아니면(`aws:kms` 포함) 기동을 거부한다. SSE-KMS는 받지 않으며, 다른 설정으로 띄우려면 `CHECKPOINT_OBJECT_ENCRYPTION_CHECK=warn`을 명시한다.
+
+#### 비워진 bucket
+
+DB에 미수거 checkpoint 행이 있는데 bucket에 object version이 하나도 없으면(delete marker만 남은 경우 포함) API는 기동을 거부한다. 미수거 checkpoint가 있는 동안 bucket을 바꾸지 않는다.
+
+`INSTALLATION_PROFILE=test`(chart `config.installation.profile: test`)이고 `AWS_ENDPOINT_URL`의 첫 host 마디가 `localstack`인 시험 설치에서만 `CHECKPOINT_OBJECTS_LOST=forget`(chart `config.checkpoints.objectsLost: forget`)을 허용한다. 이 경우 API가 잃은 checkpoint를 포기하고 기동하며, 영향 받은 미종료 세션은 `recovery_required`로 전환되고 `/readyz`의 `detail.checkpoints_forgotten_on_boot`와 콘솔 배너에 수가 표시된다.
+
+checkpoint 바이트는 실행 설정의 저장량 한도에 포함되지 않는다. `locked`에서는 GC가 hold를 풀고 지우기 전까지 줄지 않으므로 주간 checkpoint GC와 bucket 크기를 함께 관찰한다.
+
+## 확인
+
+### XFS 확인 [#켜졌는지-확인하기]
+
+```bash
+DATA="$(docker info -f '{{.DockerRootDir}}')"
+findmnt -no TARGET,FSTYPE,OPTIONS -T "$DATA"
+sudo xfs_quota -x -c 'state -p' "$(findmnt -no TARGET -T "$DATA")"
+P="quota-probe-$(date +%s)-$$"; docker volume create --driver local --opt size=64m "$P" && docker volume rm "$P"
+```
+
+`findmnt`에 `xfs`와 `prjquota`가, `xfs_quota`의 Project quota에 Accounting·Enforcement 모두 `ON`이 나오고 probe volume 이름이 두 번 출력돼야 한다. `df -h`, `df -i`, `xfs_quota -x -c 'report -p'`로 여유를 확인한다.
+
+### 체크포인트 버킷 확인
+
+단일 서버는 [단일 서버 4단계](/run-server/self-hosting/single-server#4-s3를-명시해-검사설치)의 `TEST_OPS_OBJECT_STORE=s3` preflight가 scratch 객체의 put → hold → 확인/version 읽기 → hold 해제 → version 삭제 왕복을 통과해야 한다. API 기동 검사만으로 쓰기·hold·삭제 권한을 대신 확인하지 않는다.
+
+## 자주 막히는 곳
+
+- **`already exists` 거부(`prepare-xfs.sh`)**: 이전 실행이 남긴 `/var/lib/docker.xfs.img`·`/var/lib/docker.old`·`/etc/fstab.before-prepare-xfs`를 확인한다. `/var/lib/docker.old`는 원본이므로 지우지 말고 먼저 복원하며, 원본 복원이 끝난 뒤에만 남은 이미지와 fstab 백업을 `sudo rm -f /var/lib/docker.xfs.img /etc/fstab.before-prepare-xfs`로 정리한다.
+- **`the trial XFS loop mount` 거부**: 호스트가 loop 장치나 XFS `prjquota`를 지원하지 않으므로 다른 서버를 쓰거나 전용 XFS 디스크를 붙인다.
+- **종료 코드 4(`prepare-xfs.sh`)**: Docker가 정지 상태로 남는다. 빈 data-root로 시작하지 말고 출력된 상태대로 아래 되돌리기를 먼저 마친다.
+- **기본 retention·암호화·allowlist 오류**: 기본 retention은 scratch 삭제와 GC를 막고, 암호화(`AES256`)·versioning·Object Lock 중 하나라도 빠지면 API가 기동을 거부한다. allowlist endpoint가 맞지 않으면 worker가 checkpoint를 저장하지 못한다.
+
+## 되돌리기
+
+- **XFS**: 새 XFS 위에서 만든 데이터는 `/var/lib/docker.old`에 없으므로 필요하면 먼저 백업한다. Docker와 socket을 중지하고 새 XFS를 unmount한 뒤 `/etc/fstab`을 `/etc/fstab.before-prepare-xfs`로 복원하고 `sudo systemctl daemon-reload`를 실행한다. 원래 디렉터리가 있던 서버에서는 빈 mount 지점을 `sudo rmdir /var/lib/docker`로 지우고 `sudo mv /var/lib/docker.old /var/lib/docker`로 되돌린 뒤 Docker를 시작한다.
+- **체크포인트 버킷**: 기존 운영 bucket을 삭제하거나 hold를 일괄 해제하지 않는다. 새로 만든 빈 시험 bucket만 object version과 delete marker가 없음을 확인한 뒤 제거한다. 보존 데이터가 있으면 [백업과 복원](/run-server/self-hosting/backup-and-restore)을 먼저 수행한다.
+
+## 다음에 읽을 곳
+
+[운영용 단일 서버 설치](/run-server/self-hosting/single-server), [Kubernetes 설치](/run-server/self-hosting/kubernetes), [저장소와 상한](/run-server/self-hosting/reference/storage).

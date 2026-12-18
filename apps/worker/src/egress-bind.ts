@@ -35,6 +35,33 @@ export type EgressBindOutcome =
   | { bound: true }
   | { bound: false; reason: string };
 
+/** Binds a claim's token; `skipped` is told of a claim that carried none. */
+export type EgressBind = {
+  (token: string): Promise<EgressBindOutcome>;
+  skipped?: () => void;
+};
+
+/**
+ * `bind`, and the token it bound last, for the worker's own git: none once a
+ * later claim's bind fails or is skipped, so a claim the proxy did not bind
+ * is fetched without it.
+ */
+export function rememberingBound(bind: EgressBind): {
+  bind: EgressBind;
+  bound: () => string | undefined;
+} {
+  let bound: string | undefined;
+  const remembering: EgressBind = async (token) => {
+    const outcome = await bind(token);
+    bound = outcome.bound ? token : undefined;
+    return outcome;
+  };
+  remembering.skipped = () => {
+    bound = undefined;
+  };
+  return { bind: remembering, bound: () => bound };
+}
+
 /** Sends one bind and answers the proxy's status; throws when none came. */
 export type BindSend = (
   proxy: URL,
@@ -51,22 +78,19 @@ const PAUSE_MS = 1_000;
  * launchers set every spelling to the same plain-HTTP proxy.
  */
 export function egressProxyOf(environment: NodeJS.ProcessEnv): URL | null {
-  for (const name of [
-    "HTTPS_PROXY",
-    "https_proxy",
-    "HTTP_PROXY",
-    "http_proxy",
-  ]) {
-    const value = environment[name];
-    if (value === undefined || value === "") continue;
-    try {
-      const url = new URL(value);
-      return url.protocol === "http:" ? url : null;
-    } catch {
-      return null;
-    }
+  const value = [
+    environment.HTTPS_PROXY,
+    environment.https_proxy,
+    environment.HTTP_PROXY,
+    environment.http_proxy,
+  ].find((candidate) => candidate !== undefined && candidate !== "");
+  if (value === undefined) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" ? url : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 /**
@@ -151,11 +175,15 @@ export type EgressBindWarn = (
  */
 export async function claimWithBoundToken(
   claim: BootstrapClaimResponse,
-  bind: (token: string) => Promise<EgressBindOutcome>,
+  bind: EgressBind,
   warn: EgressBindWarn,
 ): Promise<BootstrapClaimResponse> {
   const token = claim.egress_report?.token;
-  if (token === undefined) return claim;
+  if (token === undefined) {
+    // An earlier claim's token would name its attempt, not this one.
+    bind.skipped?.();
+    return claim;
+  }
   const outcome = await bind(token);
   if (outcome.bound) return claim;
   // The reason only: the token and the addresses stay out of the logs.

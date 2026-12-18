@@ -15,7 +15,7 @@ import { type YieldVerdict, yieldsWanted } from "./yield.ts";
  * would launch in it, and turns asked before that are no longer wanted to
  * are let off. Nothing is cut here: a worker reads the ask on its poll and
  * stops before its turn's next tool. A setting that cannot be read skips
- * the stage and leaves what was asked as it is.
+ * the stage, leaves what was asked as it is, and fails the pass.
  */
 export async function requestYields(
   ctx: PassWith<
@@ -48,6 +48,7 @@ export async function requestYields(
     );
   } catch (error) {
     if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+    summary.settingsUnread = true;
     logger.warn("Turn yields skipped: the setting cannot be read", {
       setting: error.key,
     });

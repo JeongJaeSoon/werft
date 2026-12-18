@@ -1,5 +1,4 @@
 export const agentAccessKo = {
-  "agent.tabs.access": "접근",
   "agentAccess.activity.mcp": "MCP 설정 저장",
   "agentAccess.activity.summary":
     "서버 {server} · 도구 {tools} · 자격 증명 {refs}",
@@ -7,10 +6,44 @@ export const agentAccessKo = {
   "agentAccess.activity.after": "이후",
   "agentAccess.activity.none": "없음",
   "agentAccess.activity.first": "처음 저장",
+  "agentEgress.allowed.title": "허용 주소",
+  "agentEgress.allowed.description":
+    "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 허용 주소에서 바꿉니다.",
+  "agentEgress.allowed.empty": "이 에이전트에 허용된 주소가 없습니다.",
+  "agentEgress.scope.workspace": "워크스페이스 전체",
+  "agentEgress.scope.agent": "이 에이전트만",
+  "agentEgress.private": "사설 주소",
+  "agentEgress.denied.title": "막힌 주소",
+  "agentEgress.denied.description":
+    "허용 주소에 없거나 허용한 메서드·경로 밖이라 이 에이전트의 세션에서 막힌 주소입니다. turn 수는 기록된 막힌 turn 수입니다. 같은 실행 시도에서 같은 주소가 5초 안에 다시 막히면 한 번만 기록되고, 실행 시도 하나는 막힌 주소를 50줄까지만 기록합니다. 주소와 포트, 막힌 까닭, 풀어 본 요청의 메서드만 남고 경로는 남지 않습니다. 감사 기록 보존 기간이 지나면 지워집니다. 필요한 주소는 워크스페이스 관리자에게 허용을 요청할 수 있습니다.",
+  "agentEgress.denied.empty": "막힌 주소가 없습니다.",
+  "agentEgress.denied.summary":
+    "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
+  "agentEgress.state.open": "요청함",
+  "agentEgress.state.allowed": "허용됨",
+  "agentEgress.state.returned": "돌려보냄",
+  "agentEgress.state.returnedReason": "돌려보낸 이유: {reason}",
+  "agentEgress.request.action": "허용 요청",
+  "agentEgress.request.for": "{address} 허용 요청",
+  "agentEgress.request.title": "{address} 허용을 요청할까요?",
+  "agentEgress.request.body":
+    "워크스페이스 관리자가 요청을 보고 허용하거나 돌려보냅니다. 다른 에이전트가 같은 주소를 이미 요청했다면 그 요청에 함께 올라갑니다.",
+  "agentEgress.request.note": "메모 (선택)",
+  "agentEgress.request.noteHint": "관리자에게 보일 한 줄입니다.",
+  "agentEgress.request.submit": "요청",
+  "agentEgress.request.pending": "요청하는 중…",
+  "agentEgress.request.sent": "{address} 허용을 요청했습니다.",
+  "agentEgress.request.alreadyRequested":
+    "이미 요청함: 이 에이전트가 {address}을(를) 이미 요청했습니다.",
+  "agentEgress.error.already_allowed":
+    "이미 허용됨: 워크스페이스 전체나 이 에이전트에 이 주소가 이미 허용되어 있습니다.",
+  "agentEgress.error.not_denied":
+    "이 주소가 막힌 기록이 없습니다. 에이전트가 다시 이 주소에 닿으려다 막히면 요청할 수 있습니다.",
+  "agentEgress.error.web_session_required":
+    "허용 요청은 콘솔에 로그인한 세션에서만 보낼 수 있습니다.",
 } as const;
 
 export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
-  "agent.tabs.access": "Access",
   "agentAccess.activity.mcp": "MCP settings saved",
   "agentAccess.activity.summary":
     "Server {server} · tools {tools} · credentials {refs}",
@@ -18,10 +51,44 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentAccess.activity.after": "After",
   "agentAccess.activity.none": "none",
   "agentAccess.activity.first": "First save",
+  "agentEgress.allowed.title": "Allowed addresses",
+  "agentEgress.allowed.description":
+    "The addresses this agent may reach without a credential. Workspace admins change them under Allowed addresses in settings.",
+  "agentEgress.allowed.empty": "No address is allowed for this agent.",
+  "agentEgress.scope.workspace": "Whole workspace",
+  "agentEgress.scope.agent": "This agent only",
+  "agentEgress.private": "Private address",
+  "agentEgress.denied.title": "Refused addresses",
+  "agentEgress.denied.description":
+    "Addresses this agent's sessions were refused because they are not allowed or the request was outside the allowed methods and paths. The turn count is the number of recorded turns. When the same attempt is refused the same address again within 5 seconds, it is recorded once, and one attempt records at most 50 refusals. Only the host and port, why it was refused and the method of a request that was read are kept, never the path, and they go when the audit retention period ends. You can ask the workspace admins to allow an address the agent needs.",
+  "agentEgress.denied.empty": "No address was refused.",
+  "agentEgress.denied.summary":
+    "Refused in {count} turns · first {first} · last {last}",
+  "agentEgress.state.open": "Requested",
+  "agentEgress.state.allowed": "Allowed",
+  "agentEgress.state.returned": "Returned",
+  "agentEgress.state.returnedReason": "Returned because: {reason}",
+  "agentEgress.request.action": "Ask to allow",
+  "agentEgress.request.for": "Ask to allow {address}",
+  "agentEgress.request.title": "Ask to allow {address}?",
+  "agentEgress.request.body":
+    "The workspace admins see the request and allow or return it. If another agent already asked for the same address, this agent joins that request.",
+  "agentEgress.request.note": "Note (optional)",
+  "agentEgress.request.noteHint": "One line the admins see.",
+  "agentEgress.request.submit": "Ask",
+  "agentEgress.request.pending": "Asking…",
+  "agentEgress.request.sent": "Asked to allow {address}.",
+  "agentEgress.request.alreadyRequested":
+    "Already requested: this agent has already asked for {address}.",
+  "agentEgress.error.already_allowed":
+    "Already allowed: this address is allowed for the whole workspace or for this agent.",
+  "agentEgress.error.not_denied":
+    "This address has no recorded refusal. Once the agent is refused it again, you can ask for it.",
+  "agentEgress.error.web_session_required":
+    "Requests can be sent only from a signed-in console session.",
 };
 
 export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
-  "agent.tabs.access": "アクセス",
   "agentAccess.activity.mcp": "MCP設定を保存",
   "agentAccess.activity.summary":
     "サーバー {server} · ツール {tools} · 認証情報 {refs}",
@@ -29,4 +96,40 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentAccess.activity.after": "変更後",
   "agentAccess.activity.none": "なし",
   "agentAccess.activity.first": "初回の保存",
+  "agentEgress.allowed.title": "許可するアドレス",
+  "agentEgress.allowed.description":
+    "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「許可するアドレス」で変更します。",
+  "agentEgress.allowed.empty":
+    "このエージェントに許可したアドレスはありません。",
+  "agentEgress.scope.workspace": "ワークスペース全体",
+  "agentEgress.scope.agent": "このエージェントのみ",
+  "agentEgress.private": "プライベートアドレス",
+  "agentEgress.denied.title": "拒否されたアドレス",
+  "agentEgress.denied.description":
+    "許可されていない、または許可したメソッド・パスの外にあるため、このエージェントのセッションで拒否されたアドレスです。ターン数は記録されたターンの数です。同じ実行の試行で同じアドレスが 5 秒以内にもう一度拒否された場合、記録は 1 回だけです。1 回の実行の試行で記録されるのは 50 件までです。残るのはホストとポート、拒否の理由、検査したリクエストのメソッドだけでパスは残らず、監査記録の保存期間が過ぎると削除されます。必要なアドレスは、ワークスペースの管理者に許可を申請できます。",
+  "agentEgress.denied.empty": "拒否されたアドレスはありません。",
+  "agentEgress.denied.summary":
+    "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",
+  "agentEgress.state.open": "申請済み",
+  "agentEgress.state.allowed": "許可済み",
+  "agentEgress.state.returned": "差し戻し",
+  "agentEgress.state.returnedReason": "差し戻しの理由: {reason}",
+  "agentEgress.request.action": "許可を申請",
+  "agentEgress.request.for": "{address} の許可を申請",
+  "agentEgress.request.title": "{address} の許可を申請しますか？",
+  "agentEgress.request.body":
+    "ワークスペースの管理者が申請を見て、許可するか差し戻します。ほかのエージェントが同じアドレスをすでに申請していれば、その申請に加わります。",
+  "agentEgress.request.note": "メモ (任意)",
+  "agentEgress.request.noteHint": "管理者に表示される 1 行です。",
+  "agentEgress.request.submit": "申請",
+  "agentEgress.request.pending": "申請しています…",
+  "agentEgress.request.sent": "{address} の許可を申請しました。",
+  "agentEgress.request.alreadyRequested":
+    "申請済み: このエージェントは {address} をすでに申請しています。",
+  "agentEgress.error.already_allowed":
+    "許可済み: このアドレスはワークスペース全体かこのエージェントにすでに許可されています。",
+  "agentEgress.error.not_denied":
+    "このアドレスが拒否された記録はありません。エージェントがもう一度このアドレスに接続しようとして拒否されれば、申請できます。",
+  "agentEgress.error.web_session_required":
+    "許可の申請は、コンソールにログインしたセッションからだけ送れます。",
 };

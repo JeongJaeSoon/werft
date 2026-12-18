@@ -206,55 +206,63 @@ describe("bootstrap checklist", () => {
     expect(agent.id).toBe(AGENT_ID);
   });
 
-  test("만들기만 하고 활성화하지 않은 에이전트는 아직이다", async () => {
-    const server = agentServer();
-    renderAt("/", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(
-          200,
-          memberPage({
-            items: [owner, { ...owner, user_id: AGENT_ID }],
-            next_cursor: null,
-          }),
-        ),
-      "GET /v1/invites": () => json(200, { items: [] }),
-      "GET /v1/agents": server.routes["GET /v1/agents"],
-      ...noSessions,
-    });
-    const read = await states();
-    await waitFor(() =>
-      expect(read()).toEqual([
-        "done",
-        "done",
-        "done",
-        "done",
-        "pending",
-        "pending",
-      ]),
-    );
+  // An owner alone, no invites, no agents, no sessions, unless a row changes it.
+  const CHECKLIST_READS = [
+    {
+      name: "만들기만 하고 활성화하지 않은 에이전트는 아직이다",
+      routes: () => ({
+        "GET /v1/members": () =>
+          json(
+            200,
+            memberPage({
+              items: [owner, { ...owner, user_id: AGENT_ID }],
+              next_cursor: null,
+            }),
+          ),
+        "GET /v1/agents": agentServer().routes["GET /v1/agents"],
+      }),
+      states: ["done", "done", "done", "done", "pending", "pending"],
+    },
+    {
+      name: "구성원은 혼자인데 초대 조회가 실패하면 초대 단계는 모른다",
+      routes: () => ({
+        "GET /v1/invites": () => apiError(500, "INTERNAL", "boom"),
+      }),
+      states: ["done", "done", "done", "unknown", "pending", "pending"],
+    },
+    {
+      name: "소유자에게는 내 세션이 하나라도 있으면 세션 단계가 완료다",
+      routes: () => ({
+        "GET /v1/sessions": () =>
+          json(200, { items: [oneSession], next_cursor: null }),
+      }),
+      states: ["done", "done", "done", "pending", "pending", "done"],
+    },
+    {
+      name: "세션 목록을 읽지 못하면 세션 단계는 모른다",
+      routes: () => ({
+        "GET /v1/sessions": () => apiError(500, "INTERNAL", "boom"),
+      }),
+      states: ["done", "done", "done", "pending", "pending", "unknown"],
+    },
+  ];
+
+  test("the checklist reads are four rows", () => {
+    expect(CHECKLIST_READS).toHaveLength(4);
   });
 
-  test("구성원은 혼자인데 초대 조회가 실패하면 초대 단계는 모른다", async () => {
+  test.each(CHECKLIST_READS)("$name", async ({ routes, states: expected }) => {
     renderAt("/", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () => apiError(500, "INTERNAL", "boom"),
+      "GET /v1/invites": () => json(200, { items: [] }),
       "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
       ...noSessions,
+      ...routes(),
     });
     const read = await states();
-    await waitFor(() =>
-      expect(read()).toEqual([
-        "done",
-        "done",
-        "done",
-        "unknown",
-        "pending",
-        "pending",
-      ]),
-    );
+    await waitFor(() => expect(read()).toEqual(expected));
   });
 
   test("관리 권한이 없으면 시작하기를 보이지 않고 구성원·초대·에이전트 목록을 묻지 않는다", async () => {
@@ -309,51 +317,6 @@ describe("bootstrap checklist", () => {
     ).toEqual([]);
     expect(screen.queryByRole("region", { name: "시작하기" }) === null).toBe(
       true,
-    );
-  });
-
-  test("소유자에게는 내 세션이 하나라도 있으면 세션 단계가 완료다", async () => {
-    renderAt("/", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () => json(200, { items: [] }),
-      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
-      "GET /v1/sessions": () =>
-        json(200, { items: [oneSession], next_cursor: null }),
-    });
-    const read = await states();
-    await waitFor(() =>
-      expect(read()).toEqual([
-        "done",
-        "done",
-        "done",
-        "pending",
-        "pending",
-        "done",
-      ]),
-    );
-  });
-
-  test("세션 목록을 읽지 못하면 세션 단계는 모른다", async () => {
-    renderAt("/", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () => json(200, { items: [] }),
-      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
-      "GET /v1/sessions": () => apiError(500, "INTERNAL", "boom"),
-    });
-    const read = await states();
-    await waitFor(() =>
-      expect(read()).toEqual([
-        "done",
-        "done",
-        "done",
-        "pending",
-        "pending",
-        "unknown",
-      ]),
     );
   });
 
@@ -552,7 +515,6 @@ describe("홈 요약", () => {
     refreshed_at: "2026-10-23T09:00:00.000Z",
     limits: {
       execution_slot_limit: 8,
-      queued_input_limit_per_session: 20,
       storage_limit_bytes: 1073741824,
       max_turn_seconds: 3600,
       session_cost_limit_usd: "20",
@@ -616,6 +578,7 @@ describe("홈 요약", () => {
     expires_at: inDays(3),
     revoked_at: null,
     last_used_at: null,
+    lifetime_applied_at: null,
   };
   /** Each card as title, headline and its label/value rows. */
   const cards = (overview: HTMLElement) =>
@@ -1253,7 +1216,7 @@ describe("홈 요약", () => {
               "결제 담당",
               expect.stringMatching(/^(\d{4}\/)?\d{1,2}\/\d{1,2} 만료$/),
             ],
-            ["에이전트", "릴리스 1 · 초안 1"],
+            ["에이전트", "활성 1 · 초안 1"],
           ],
         },
       ]),
@@ -1301,7 +1264,7 @@ describe("홈 요약", () => {
         "에이전트 없음",
         "—",
         expect.stringMatching(/^작업 상태: 답변 대기\d+(분|시간|일)$/),
-        expect.stringMatching(/^\d+월 \d+일 (오전|오후) \d{2}:\d{2}$/),
+        "10월 1일 09:00",
         "진행 중",
       ],
       [
@@ -1309,7 +1272,7 @@ describe("홈 요약", () => {
         "에이전트 없음",
         "—",
         "작업 상태: 쉬는 중",
-        expect.stringMatching(/^\d+월 \d+일 (오전|오후) \d{2}:\d{2}$/),
+        "10월 1일 09:00",
         // No finished turn has a run time to show.
         "—",
       ],
@@ -1438,6 +1401,121 @@ describe("홈 요약", () => {
       ).toContainEqual(["성과물 저장", "300 MB 이상"]),
     );
   });
+
+  const installationAt = (idle: number | null) =>
+    ({
+      ...homeRoutes(),
+      "GET /v1/limits": () =>
+        json(200, {
+          ...limits,
+          usage: {
+            ...limits.usage,
+            sessions: {
+              queued: 0,
+              running: 4,
+              needs_input: 2,
+              idle,
+              failed: 0,
+              stopped: 0,
+              total: idle,
+            },
+          },
+        }),
+    }) as const;
+  const progress = async () =>
+    cards(await screen.findByRole("region", { name: "한눈에 보기" })).find(
+      (card) => card.title === "진행 상황",
+    );
+
+  test("설치 관리자의 진행 상황은 /v1/limits의 설치 전체 수를 쓴다", async () => {
+    renderAt("/", installationAt(1_412_003));
+    await waitFor(async () =>
+      expect(await progress()).toMatchObject({
+        value: "1,412,009",
+        rows: [
+          ["답변 대기", "2"],
+          ["작업 중", "4"],
+          ["쉬는 중", "1,412,003"],
+        ],
+      }),
+    );
+    expect(screen.getByText("설치 전체 세션")).toBeTruthy();
+  });
+
+  test("설치 전체 쉬는 중이 null(1,000 넘음)이면 진행 상황은 1,000+로 쓴다", async () => {
+    renderAt("/", installationAt(null));
+    await waitFor(async () =>
+      expect(await progress()).toMatchObject({
+        value: "1,000+",
+        rows: [
+          ["답변 대기", "2"],
+          ["작업 중", "4"],
+          ["쉬는 중", "1,000+"],
+        ],
+      }),
+    );
+  });
+
+  const mentionsWaitingAt = (count: number) =>
+    ({
+      ...homeRoutes(),
+      "GET /v1/limits": () =>
+        json(200, {
+          ...limits,
+          usage: {
+            ...limits.usage,
+            mentions_waiting: {
+              count,
+              oldest_received_at: new Date(
+                Date.now() - 10 * 60_000,
+              ).toISOString(),
+            },
+          },
+        }),
+    }) as const;
+
+  test("2분이 지나도록 답을 기다리는 부른 글이 있으면 설치 관리자의 홈에 그 수와 가장 오래된 글을 받은 때를 알리고, 차례를 기다리는 중일 수도 런타임이 멈췄을 수도 있다고 말한다", async () => {
+    renderAt("/", mentionsWaitingAt(2));
+    const title = await screen.findByText("부른 글이 답을 기다리고 있습니다");
+    // The page's minute is rounded, so ten minutes may read as nine.
+    expect(title.parentElement?.textContent).toMatch(
+      /Slack에서 에이전트를 부른 글 2개가 받은 지 2분이 지나도록 답을 기다리고 있습니다\. 가장 오래된 글은 (9|10)분 전에 받았습니다\. 다른 요청 뒤에서 차례를 기다리는 중이거나 대화 런타임이 멈춰 있을 수 있으니 상태를 확인하세요\.$/,
+    );
+  });
+
+  test("기다리는 부른 글이 하나면 가장 오래된 글이라 하지 않고 그 글을 받은 때를 알린다", async () => {
+    renderAt("/", mentionsWaitingAt(1));
+    const title = await screen.findByText("부른 글이 답을 기다리고 있습니다");
+    expect(title.parentElement?.textContent).toMatch(
+      /Slack에서 에이전트를 부른 글 1개가 받은 지 2분이 지나도록 답을 기다리고 있습니다\. (9|10)분 전에 받았습니다\. /,
+    );
+    expect(title.parentElement?.textContent).not.toContain("가장 오래된");
+  });
+
+  for (const [when, mentions] of [
+    [
+      "기다리는 부른 글이 없으면",
+      { mentions_waiting: { count: 0, oldest_received_at: null } },
+    ],
+    ["서버가 그 수를 알리지 않으면", {}],
+  ] as const) {
+    test(`${when} 알림이 없다`, async () => {
+      renderAt("/", {
+        ...homeRoutes(),
+        "GET /v1/limits": () =>
+          json(200, { ...limits, usage: { ...limits.usage, ...mentions } }),
+      });
+      const overview = await screen.findByRole("region", {
+        name: "한눈에 보기",
+      });
+      await waitFor(() =>
+        expect(
+          cards(overview).find((card) => card.title === "전체 사용량")?.rows,
+        ).toContainEqual(["성과물 저장", "300 MB"]),
+      );
+      expect(screen.queryByText("부른 글이 답을 기다리고 있습니다")).toBeNull();
+    });
+  }
 
   test("가장 오래된 요청은 세션의 갱신 시각이 아니라 요청 시각으로 고른다", async () => {
     // Updated first, asked last: updated_at would pick it.

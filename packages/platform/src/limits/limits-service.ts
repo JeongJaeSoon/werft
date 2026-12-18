@@ -1,7 +1,7 @@
 import {
-  INSTALLATION_CONFIG,
   type InstallationLimitsResponse,
   type MemberLimitsResponse,
+  SESSION_COUNT_EXACT_UP_TO,
 } from "@werft-ai/contracts";
 import {
   EXECUTION_QUEUE_HISTORY_MINUTE_SEC,
@@ -23,7 +23,29 @@ import {
   STORAGE_ACCOUNTED_CONTENT,
   sessionBudgetOf,
 } from "./installation-limits.ts";
-import type { LimitsReader } from "./ports/limits-reader.ts";
+import type {
+  InstallationSessionCounts,
+  LimitsReader,
+  PiledSessionFigure,
+} from "./ports/limits-reader.ts";
+
+/**
+ * A piled-up installation figure: exact at this read while it is at most
+ * SESSION_COUNT_EXACT_UP_TO, else the last minute's full count. Null, read
+ * as more than SESSION_COUNT_EXACT_UP_TO, for the minute at most in which
+ * that count has not passed it yet.
+ */
+export function piledFigure(
+  counts: Pick<InstallationSessionCounts, "counted" | "sampled">,
+  figure: PiledSessionFigure,
+): number | null {
+  const counted = counts.counted[figure];
+  const sampled = counts.sampled[figure];
+  if (counted <= SESSION_COUNT_EXACT_UP_TO) return counted;
+  return sampled !== null && sampled > SESSION_COUNT_EXACT_UP_TO
+    ? sampled
+    : null;
+}
 
 /**
  * A limit as a decimal string without rounding it: the parser accepts more
@@ -38,13 +60,10 @@ export function decimalUsd(value: number): string {
   return `0.${"0".repeat(Number(power) - 1)}${lead}${fraction}`;
 }
 
-/**
- * The saved setting, echoed in the fields old clients still read; it
- * enforces nothing.
- */
-export const queuedInputEcho = (limits: SessionLimits) =>
-  limits.queuedInputLimitPerSession ??
-  INSTALLATION_CONFIG.queued_input_limit_per_session.default;
+const lineWait = (wait: { waiting: number; oldestWaitSec: number } | null) =>
+  wait === null
+    ? null
+    : { waiting: wait.waiting, oldest_wait_sec: wait.oldestWaitSec };
 
 export function requireInstallationReader(
   authorization: AuthorizationPolicy,
@@ -86,7 +105,6 @@ export function createLimitsService(deps: {
         scope: "me",
         refreshed_at: new Date().toISOString(),
         limits: {
-          queued_input_limit_per_session: queuedInputEcho(limits),
           max_turn_seconds: limits.maxTurnSeconds,
           session_cost_limit_usd: decimalUsd(limits.sessionCostLimitUsd),
           session_token_limit: limits.sessionTokenLimit,
@@ -97,7 +115,10 @@ export function createLimitsService(deps: {
     // Every owner's turns, so the installation readers' alone, as the limits.
     async getExecutionQueueFlow(actor: Caller): Promise<ExecutionQueueFlow> {
       await requireInstallationReader(authorization, actor);
-      const flow = await reader.executionQueueFlow(EXECUTION_QUEUE_WINDOW_SEC);
+      const flow = await reader.executionQueueFlow(
+        EXECUTION_QUEUE_WINDOW_SEC,
+        sessionBudgetOf(await limitsNow()),
+      );
       return {
         window_sec: EXECUTION_QUEUE_WINDOW_SEC,
         refreshed_at: flow.readAt.toISOString(),
@@ -110,6 +131,11 @@ export function createLimitsService(deps: {
           execution_slots_used: flow.history.executionSlotsUsed,
           execution_slot_limit: flow.history.executionSlotLimit,
         },
+        agents: flow.agents.map(({ agent, seatLine, modelLine }) => ({
+          agent,
+          seat_line: lineWait(seatLine),
+          model_line: lineWait(modelLine),
+        })),
       };
     },
 
@@ -126,7 +152,6 @@ export function createLimitsService(deps: {
         limits: {
           execution_slot_limit: limits.executionSeats.seats,
           execution_seats_basis: limits.executionSeats.basis,
-          queued_input_limit_per_session: queuedInputEcho(limits),
           storage_limit_bytes: limits.storageLimitBytes,
           max_turn_seconds: limits.maxTurnSeconds,
           session_cost_limit_usd: decimalUsd(limits.sessionCostLimitUsd),
@@ -138,6 +163,11 @@ export function createLimitsService(deps: {
           sessions_in_line: usage.sessionsInLine,
           sessions_waiting_after_slot_return: usage.sessionsAfterSlotReturn,
           queued_input_count: usage.queuedInputCount,
+          mentions_waiting: {
+            count: usage.mentionsWaiting,
+            oldest_received_at:
+              usage.mentionsWaitingSince?.toISOString() ?? null,
+          },
           storage: {
             used_bytes: usage.storageUsedBytes,
             accounted_content: [...STORAGE_ACCOUNTED_CONTENT],
@@ -151,6 +181,15 @@ export function createLimitsService(deps: {
           archived_events: {
             used_bytes: usage.archivedEventsBytes,
             updated_at: usage.archivedEventsUpdatedAt?.toISOString() ?? null,
+          },
+          sessions: {
+            queued: usage.sessions.queued,
+            running: usage.sessions.running,
+            needs_input: usage.sessions.needsInput,
+            idle: piledFigure(usage.sessions, "idle"),
+            failed: piledFigure(usage.sessions, "failed"),
+            stopped: piledFigure(usage.sessions, "stopped"),
+            total: piledFigure(usage.sessions, "total"),
           },
         },
       };

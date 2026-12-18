@@ -6,6 +6,8 @@ import {
   BUDGET_OWNER_KIND_VALUES,
   SESSION_REFUSED_LIMIT_VALUES,
 } from "../domain/budget.ts";
+import { conversationIdSchema } from "../domain/conversation.ts";
+import { costUsdSchema } from "../domain/cost.ts";
 import { taskClosedReasonSchema } from "../domain/task.ts";
 import {
   agentIdSchema,
@@ -32,6 +34,7 @@ import {
   RUNTIME_SUBAGENT_TOOL,
   runtimeKindSchema,
 } from "../shared/runtime-kind.ts";
+import { ANSWERABLE_PENDING_REQUESTS_MAX } from "./pending.ts";
 import {
   ADDITIONAL_REPOSITORY_ID_PATTERN,
   additionalRepositoryIdUsable,
@@ -230,17 +233,27 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // tokens, so no further turn is
   // dispatched; input is still queued. With budget_owner, the session's own
   // limit was not reached: the monthly budget account its calls are charged
-  // to refused one (the requester's, `user`, or the agent team's, `team`).
+  // to refused one (the requester's, `user`, the agent team's, `team`, or
+  // the agent's own, `agent`).
   // With session_limit, what is stored is still under the session's limits:
   // a call's expected usage would have passed one (`spend`, its cost or
   // token limit), or the call named a model of unknown price, or an earlier
   // answer of the session did (`unknown_price_tokens`), so the call was
   // refused at its open. Either is told until a turn of the session
-  // completes after it.
+  // completes after it. With budget_reserve_cost_usd beside budget_owner,
+  // what the account spent was under its line: only that call's reserved
+  // cost took it over. budget_time_zone, beside budget_owner, is the
+  // installation's budget time zone whose next 1st lifts the refusal;
+  // absent for a refusal kept before it was recorded, which lifts in UTC.
+  // budget_lifts_on is that 1st, as a date in budget_time_zone; absent for
+  // a refusal kept before it was recorded.
   z.object({
     code: z.literal("BUDGET_EXCEEDED"),
     reason: z.string().min(1),
     budget_owner: z.enum(BUDGET_OWNER_KIND_VALUES).optional(),
+    budget_reserve_cost_usd: costUsdSchema.optional(),
+    budget_time_zone: z.string().min(1).optional(),
+    budget_lifts_on: z.iso.date().optional(),
     session_limit: z.enum(SESSION_REFUSED_LIMIT_VALUES).optional(),
   }),
   // A turn ran that no trusted checkpoint covers, so the next worker could
@@ -407,6 +420,7 @@ export const sessionAttachedRepositorySchema = z.object({
 export const PAUSE_REASON_VALUES = [
   "awaiting_input",
   "emergency_stopped",
+  "heavy_token_use",
 ] as const;
 export const pauseReasonSchema = z.enum(PAUSE_REASON_VALUES);
 /** Why a session's queued input has not started yet. */
@@ -499,6 +513,22 @@ export const sessionExtensionSchema = z
   .strict();
 export type SessionExtension = z.infer<typeof sessionExtensionSchema>;
 
+/**
+ * Why a session was not pinned to its agent's active release at a turn
+ * boundary, and so keeps running the release it holds.
+ */
+export const RELEASE_UNAPPLIED_REASONS = [
+  "engine_changed",
+  "connection_missing",
+  "model_removed",
+  "runtime_unshipped",
+  "credential_unbound",
+  "caller_limited",
+  "spec_unverified",
+  "skills_unresolved",
+] as const;
+export type ReleaseUnappliedReason = (typeof RELEASE_UNAPPLIED_REASONS)[number];
+
 export const sessionSummarySchema = z.object({
   id: sessionIdSchema,
   // Defaults so a reader ahead of its server, during a rollout, reads a
@@ -526,13 +556,18 @@ export const sessionSummarySchema = z.object({
       // Null from a server before the field, for the same rollout reason.
       release_is_active: z.boolean().nullable().default(null),
       // Null from a server before the field, for the same rollout reason.
+      release_unapplied_reason: z
+        .enum(RELEASE_UNAPPLIED_REASONS)
+        .nullable()
+        .default(null),
+      // Null from a server before the field, for the same rollout reason.
       archived: z.boolean().nullable().default(null),
     })
     .nullable()
     .default(null)
     .meta({
       description:
-        "The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session keeps the release it started on), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.",
+        "The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release and its skills, so it keeps the release and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.",
     }),
   preview: z.boolean().default(false).meta({
     description:
@@ -618,7 +653,24 @@ export const sessionSummarySchema = z.object({
   }),
   last_turn_cut_off: z.boolean().default(false).meta({
     description:
-      "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
+      "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
+  }),
+  admin_termination: z
+    .object({ at: timestampSchema, reason: z.string().min(1) })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field.",
+    }),
+  parent_conversation_id: conversationIdSchema.nullable().optional().meta({
+    description:
+      "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
+  }),
+  cost_usd: costUsdSchema.optional().meta({
+    description:
+      "What the session has cost so far. Absent from a server older than the field.",
   }),
   last_event_at: timestampSchema.nullable(),
   created_at: timestampSchema,
@@ -691,6 +743,24 @@ export const sessionTaskSchema = z.object({
 export type SessionTask = z.infer<typeof sessionTaskSchema>;
 export type TaskClosedBy = (typeof TASK_CLOSED_BY_VALUES)[number];
 
+/** The most recent forks a session detail lists. */
+export const SESSION_FORKS_SHOWN = 20;
+export const sessionForkedFromSchema = z.object({
+  session_id: sessionIdSchema.nullable(),
+  title: z.string().min(1).nullable(),
+  revision: revisionSchema,
+  readable: z.boolean(),
+});
+export type SessionForkedFrom = z.infer<typeof sessionForkedFromSchema>;
+export const sessionForkSchema = z.object({
+  id: sessionIdSchema,
+  title: z.string().min(1).nullable(),
+  status: sessionStatusSchema,
+  created_at: timestampSchema,
+  revision: revisionSchema,
+});
+export type SessionFork = z.infer<typeof sessionForkSchema>;
+
 export const sessionDetailSchema = sessionSummarySchema.extend({
   workspace_retained_until: timestampSchema.nullable().optional().meta({
     description:
@@ -712,11 +782,15 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   pause_reason: pauseReasonSchema.nullable().optional().meta({
     description:
-      "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again). Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
+      "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
   }),
   emergency_stop_binding_id: surfaceBindingIdSchema.nullable().optional().meta({
     description:
       "The Slack binding whose emergency stop holds the session's channel, for POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable. Null when none does.",
+  }),
+  emergency_stopped: z.boolean().optional().meta({
+    description:
+      "True while an emergency stop holds the session, of its agent or of its agent in a Slack channel it works in, whatever its `admission_state`: it then takes no message, resume, `start_fresh` or `retry_restore` (403), and `start_fresh_available` is false. Absent from a server older than the field.",
   }),
   wait_position: sessionWaitPositionSchema.nullable().optional().meta({
     description:
@@ -739,6 +813,22 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   worker_runtime: sessionWorkerRuntimeSchema.optional().meta({
     description:
       "What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent release pinned. Absent from a server older than the field.",
+  }),
+  forked_from: sessionForkedFromSchema.nullable().optional().meta({
+    description:
+      "The session this one was forked from and the checkpoint `revision` of it that became this session's first checkpoint. `readable` is false when the caller may not read that session now, cleaned up included: its `session_id` and `title` are then null. `title` is null also for a session with no title or one withheld for its deleted Slack message. Null for a session that was not forked. Absent from a server older than the field.",
+  }),
+  forks: z
+    .array(sessionForkSchema)
+    .max(SESSION_FORKS_SHOWN)
+    .optional()
+    .meta({
+      description: `The sessions forked from this one that the caller may read, newest first, at most ${SESSION_FORKS_SHOWN}; one the caller may not read is neither listed nor counted. \`revision\` is the checkpoint of this session each started from. Absent from a server older than the field.`,
+    }),
+  private_channels_pending: privateChannelsPendingSchema,
+  renamable: z.boolean().optional().meta({
+    description:
+      "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Absent from a server older than the field.",
   }),
 });
 
@@ -768,6 +858,13 @@ export const messageInputSchema = messageTextSchema
     description: `At most ${MESSAGE_MAX_BYTES} bytes of UTF-8, not whitespace alone`,
   });
 
+/** Who sees a session as it opens: its creator alone, or the workspace. */
+export const NEW_SESSION_SHARE_SCOPE_VALUES = ["private", "workspace"] as const;
+export const newSessionShareScopeSchema = z.enum(
+  NEW_SESSION_SHARE_SCOPE_VALUES,
+);
+export type NewSessionShareScope = z.infer<typeof newSessionShareScopeSchema>;
+
 export const createSessionRequestSchema = z
   .object({
     title: sessionTitleSchema.optional().meta({
@@ -775,7 +872,7 @@ export const createSessionRequestSchema = z
     }),
     repository_id: z.string().min(1).optional().meta({
       description:
-        "The catalog repository the session works on, judged by the workspace ceiling and the agent's GitHub settings. Omitted, a session of an agent with GitHub settings starts without a repository and attaches what it needs, a session of an agent with none works on the release's `repository_id` when `agent_release_id` is sent, else starts in an empty workspace with no repository of its own, pushing only to those in `attached_repository_ids`.",
+        "The catalog repository the session works on, judged by the workspace ceiling and the agent's GitHub settings. Omitted, a session of an agent with GitHub settings starts without a repository and attaches what it needs, a session of an agent with none works on the `repository_id` of the agent's settings, else starts in an empty workspace with no repository of its own, pushing only to those in `attached_repository_ids`.",
     }),
     attached_repository_ids: z
       .array(
@@ -805,23 +902,49 @@ export const createSessionRequestSchema = z
           "Accepted and ignored: a skill is on or off for the agent, and every session of the agent, from the web, Slack or the API, gets the same skills. The session runs with the bundles its workspace and agent require, unless one is forbidden; a required one that cannot be given refuses the create with `UNSUPPORTED_CAPABILITY`, `details.reason_code` naming why (`required_removed`, `required_replaced`, `forbidden_revived`, `bundle_not_approved`, `no_current_version`, `skill_name_collision`, `feature_unsupported`) and `details.bundle` the bundle name. An attachment that follows a skill's current version uses the version current at create. The resolved list is fixed at create and returned as `extensions`.",
       }),
     message: messageInputSchema,
-    // Pins the session to this release of an agent: the session belongs to
-    // that agent, runs the release's spec, and an agent's key may create it.
-    agent_release_id: agentReleaseIdSchema,
+    agent_id: agentIdSchema.optional().meta({
+      description:
+        "The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Send this or `agent_release_id`, not both (400). An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as a release that is not there does.",
+    }),
+    agent_release_id: agentReleaseIdSchema.optional().meta({
+      deprecated: true,
+      description:
+        "Deprecated: send `agent_id`; this field is removed in the next release, and a session created with it answers with a `Deprecation` header. Names the agent by any release of it; the session runs the agent's settings as they are now, whichever release is sent. A preview is the exception: it needs this field and runs the release named. An agent with no settings in use is judged on the release named. Send this or `agent_id`, not both (400).",
+    }),
     model: z.string().min(1).optional().meta({
       description:
         "One of the models the release's connection offers. Omitted, the model of the agent release's card.",
     }),
     preview: z.boolean().optional().meta({
       description:
-        "Starts a preview: the agent's admin tries `agent_release_id` before publishing it, including a release never activated. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the release's agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for a release that is not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
+        "Starts a preview: the agent's admin tries `agent_release_id` before publishing it, including a release never activated; sent with `agent_id` instead, 400. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the release's agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for a release that is not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
+    }),
+    share_scope: newSessionShareScopeSchema.optional().meta({
+      description:
+        "Who sees the session: `private`, its creator alone, or `workspace`. Omitted, `workspace`; the server never fills in the sender's remembered choice. Sent by a person signed in to the console, it also becomes their choice for this workspace, `session_defaults.share_scope` of `GET /v1/auth/me`, in the same write as the session, unless `remember_share_scope` is false; an API key's choice is not remembered. A preview is always `private`.",
+    }),
+    remember_share_scope: z.boolean().optional().meta({
+      description:
+        "False: `share_scope` opens this session alone and the sender's remembered choice stays as it was, as when the console continues a private session in a team one. Omitted, true.",
     }),
     permission_wait: permissionWaitRequestSchema.optional().meta({
       description:
-        "How long the session's permission and question requests wait for an answer, in seconds: `park_after_seconds` before the platform parks the turn and frees its worker (0 parks at once), `expire_after_seconds` from the request until it stops taking answers and is denied. Each can only shorten the installation's value; a longer one is 400 `PERMISSION_WAIT_ABOVE_LIMIT`. Omitted, the installation's values apply. A request takes the values in force when it is raised.",
+        "How long the session's permission and question requests wait for an answer, in seconds: `park_after_seconds` before the platform parks the turn and frees its worker (0 parks at once), `expire_after_seconds` from the request until it stops taking answers and is denied. Each can only shorten the installation's value; a longer one is taken as the installation's. Omitted, the installation's values apply. A request takes the values in force when it is raised.",
     }),
   })
-  .strict();
+  .strict()
+  .refine(
+    (body) =>
+      (body.agent_id === undefined) !== (body.agent_release_id === undefined),
+    {
+      message: "Send exactly one of agent_id and agent_release_id",
+      path: ["agent_id"],
+    },
+  )
+  .refine((body) => body.preview !== true || body.agent_id === undefined, {
+    message: "A preview names the release it tries: send agent_release_id",
+    path: ["agent_id"],
+  });
 export const createSessionResponseSchema = z.object({
   session_id: sessionIdSchema,
   turn_id: turnIdSchema,
@@ -874,6 +997,13 @@ export const listSessionsResponseSchema = pageSchema(
   sessionSummarySchema,
 ).extend({ private_channels_pending: privateChannelsPendingSchema });
 export const countSessionsQuerySchema = sessionFilterQuerySchema;
+/** The days back, from 00:00 UTC, an agent's or a count's `cost_usd` sums. */
+export const FLEET_COST_DAYS = 30;
+/**
+ * Sessions that pile up (idle, cut off, failed, stopped) are counted one
+ * past this and no further: a figure above it reads "more than this".
+ */
+export const SESSION_COUNT_EXACT_UP_TO = 1_000;
 const sessionCountSchema = z.number().int().nonnegative();
 export const countSessionsResponseSchema = z.object({
   counts: z
@@ -891,10 +1021,24 @@ export const countSessionsResponseSchema = z.object({
       }),
     } satisfies Record<SessionStatus | "cut_off", z.ZodType>)
     .meta({
-      description:
-        "For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page.",
+      description: `For each status, how many items GET /v1/sessions would list with that \`status\` and the same \`relation\` and \`q\`, read to the last page. \`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}: one above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}, and so does an \`idle\` above it.`,
     }),
-  total: sessionCountSchema,
+  total: sessionCountSchema.meta({
+    description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,
+  }),
+  cost_usd: costUsdSchema.optional().meta({
+    description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost. Absent from a server older than the field.`,
+  }),
+  awaiting_me: sessionCountSchema.optional().meta({
+    description:
+      "The open question and permission requests of the counted sessions the caller may answer. Absent from a server older than the field.",
+  }),
+  awaiting_me_more: z
+    .boolean()
+    .optional()
+    .meta({
+      description: `True when more than ${ANSWERABLE_PENDING_REQUESTS_MAX} were open and judged one at a time, so \`awaiting_me\` counts only the oldest.`,
+    }),
   private_channels_pending: privateChannelsPendingSchema,
 });
 export const getSessionResponseSchema = sessionDetailSchema;

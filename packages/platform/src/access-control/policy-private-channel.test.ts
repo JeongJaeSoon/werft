@@ -89,6 +89,7 @@ function sessionsSeen(viewers: SessionViewer[] = []): SessionAccess {
     async privateChannels(_ownerId, sessionId) {
       return sessionId === null || sessionId === PRIVATE_SESSION ? [PLACE] : [];
     },
+    cleanedUp: async () => null,
   };
 }
 
@@ -560,6 +561,9 @@ describe("pending requests after the requester left", () => {
         authorization: policyFor(plain),
         store: {
           async listOpen() {
+            return [];
+          },
+          async listStopCancelled() {
             return [];
           },
           async listOpenAcross() {

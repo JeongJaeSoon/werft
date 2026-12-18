@@ -21,14 +21,20 @@
 //   integration-jobs.ts select <paths>                   for a pull request's changed paths (a
 //                                                        NUL-separated file, prose left out):
 //                                                        `domains=<JSON array>` and
-//                                                        `product=true|false` (selectDomains)
+//                                                        `product=true|false` (selectDomains);
+//                                                        ci-plan.sh's fallback
+//   integration-jobs.ts check [--root <dir>]             fails unless every test file of the suite
+//                                                        belongs to exactly one job (what `files`
+//                                                        and `verify` check, run once in the plan);
+//                                                        <dir> is the repository to check, this
+//                                                        one by default
 //   integration-jobs.ts files <domain> <shard>           the files that shard runs, one ./path per line
 //   integration-jobs.ts verify <domain> <shard> <junit>  fails unless the junit report ran exactly
 //                                                        those files and skipped only what the
 //                                                        domain declares for them
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { suiteFiles, TEST_FILE } from "./test-files.ts";
 
 export type DeclaredSkip = { file: string; test: string };
@@ -58,7 +64,9 @@ export type MatrixEntry = Services & {
 
 const DECLARATION = ".github/integration-domains.yml";
 
-function readEntries(declaration: string): (IntegrationJob & Services)[] {
+type Entry = IntegrationJob & Services & { readsTree: string[] };
+
+function readEntries(declaration: string): Entry[] {
   const parsed = Bun.YAML.parse(declaration) as {
     domains?: Record<string, unknown>[];
   } | null;
@@ -67,7 +75,14 @@ function readEntries(declaration: string): (IntegrationJob & Services)[] {
     throw new Error(`${DECLARATION} has no domains list`);
   }
   return entries.map((entry, index) => {
-    const { domain, paths, skips = [], shards = 1, weights = {} } = entry;
+    const {
+      domain,
+      paths,
+      skips = [],
+      shards = 1,
+      weights = {},
+      reads_tree: readsTree = [],
+    } = entry;
     if (typeof domain !== "string" || domain === "") {
       throw new Error(`${DECLARATION} entry ${index + 1} has no domain`);
     }
@@ -84,6 +99,12 @@ function readEntries(declaration: string): (IntegrationJob & Services)[] {
       !paths.every((path) => typeof path === "string" && path !== "")
     ) {
       throw new Error(`${domain}: paths must be a non-empty list of prefixes`);
+    }
+    if (
+      !Array.isArray(readsTree) ||
+      !readsTree.every((path) => typeof path === "string" && path !== "")
+    ) {
+      throw new Error(`${domain}: reads_tree must be a list of prefixes`);
     }
     if (
       !Array.isArray(skips) ||
@@ -121,8 +142,14 @@ function readEntries(declaration: string): (IntegrationJob & Services)[] {
       skips: skips as DeclaredSkip[],
       shards,
       weights: weights as Record<string, number>,
+      readsTree: readsTree as string[],
     };
   });
+}
+
+/** Every domain's `reads_tree` prefixes, in declaration order. */
+export function treeReaders(declaration: string): string[] {
+  return readEntries(declaration).flatMap(({ readsTree }) => readsTree);
 }
 
 /** The domains declared in .github/integration-domains.yml, in order. */
@@ -254,7 +281,9 @@ export type Selection = {
 };
 
 /**
- * What a pull request's changed paths (prose left out) run. A domain runs for
+ * What the declared rules give a pull request's changed paths (prose left
+ * out): e2e and the guides always, and the domains for a path the tree no
+ * longer has or when select-observe.ts select fails. A domain runs for
  * a path under its own `paths` or its `inputs`, and every domain for a path
  * under `shared`; tests/ci-plan.test.ts follows each domain's test files and
  * fails on a path they reach that does not select it. A path runAllReason
@@ -444,6 +473,21 @@ export function assign(
   return byDomain;
 }
 
+/**
+ * The declared jobs, every test file of the suite in the repository at `cwd`,
+ * and the assignment of one to the other. Throws what `assign` throws, so the
+ * plan (`check`) and each job (`files`, `verify`) judge by one rule.
+ */
+export function assignSuite(cwd: string): {
+  jobs: IntegrationJob[];
+  files: string[];
+  assigned: Map<string, string[]>;
+} {
+  const jobs = readJobs(readFileSync(join(cwd, DECLARATION), "utf8"));
+  const files = suiteFiles(cwd);
+  return { jobs, files, assigned: assign(files, jobs) };
+}
+
 const ENTITIES: Record<string, string> = {
   amp: "&",
   apos: "'",
@@ -565,17 +609,32 @@ function main(argv: string[]): void {
     !(
       (command === "matrix" && argv.length === 2) ||
       (command === "select" && argv.length === 2) ||
+      (command === "check" &&
+        (argv.length === 1 || (argv.length === 3 && domain === "--root"))) ||
       (command === "files" && argv.length === 3) ||
       (command === "verify" && argv.length === 4)
     )
   ) {
     console.error(
-      "usage: integration-jobs.ts matrix <domains> | select <paths, NUL-separated> | files <domain> <shard> | verify <domain> <shard> <junit.xml>",
+      "usage: integration-jobs.ts matrix <domains> | select <paths, NUL-separated> | check [--root <dir>] | files <domain> <shard> | verify <domain> <shard> <junit.xml>",
     );
     process.exit(2);
   }
 
-  const cwd = join(import.meta.dir, "..", "..");
+  const cwd =
+    command === "check" && shardArg
+      ? resolve(shardArg)
+      : join(import.meta.dir, "..", "..");
+  if (command === "check") {
+    try {
+      const { files, jobs } = assignSuite(cwd);
+      console.error(`${files.length} test files belong to ${jobs.length} jobs`);
+    } catch (error) {
+      console.error((error as Error).message);
+      process.exit(1);
+    }
+    return;
+  }
   const declaration = readFileSync(join(cwd, DECLARATION), "utf8");
   if (command === "select") {
     try {
@@ -598,15 +657,14 @@ function main(argv: string[]): void {
     }
     return;
   }
-  const jobs = readJobs(declaration);
-  const files = suiteFiles(cwd);
-  let assigned: Map<string, string[]>;
+  let suite: ReturnType<typeof assignSuite>;
   try {
-    assigned = assign(files, jobs);
+    suite = assignSuite(cwd);
   } catch (error) {
     console.error((error as Error).message);
     process.exit(1);
   }
+  const { jobs, files, assigned } = suite;
   const job = jobs.find((candidate) => candidate.domain === domain);
   if (!job) {
     console.error(`no integration job named ${domain}`);

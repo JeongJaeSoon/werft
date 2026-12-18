@@ -70,6 +70,8 @@ export type FakeSlackWebApi = {
    * Posts an event to `url` as Slack would, signed with the app's secret:
    * `ageSeconds` backdates the timestamp (negative: from the future),
    * `challenge` sends a url_verification instead. Answers what came back.
+   * A `retryNum` names why that event's last delivery failed: `http_error`
+   * for an answer outside 2xx, `http_timeout` for none (or no failure seen).
    */
   sendEvent(input: SendSlackEventInput): Promise<{
     status: number;
@@ -483,19 +485,46 @@ export function createFakeSlackWebApi(
       };
     },
 
-    // Only the users set here, in one page: people are not needed by the
-    // bot picker that reads it.
+    // Only the users set here, paged as conversations.members is, with the
+    // flags users.info gives.
     "users.list"(context) {
       installedBot(context);
+      const limit = Math.min(
+        Math.max(Number(context.params.limit ?? 1000) || 1000, 1),
+        1000,
+      );
+      let offset = 0;
+      if (context.params.cursor) {
+        const match = /^offset:(\d+)$/.exec(
+          Buffer.from(context.params.cursor, "base64").toString("utf8"),
+        );
+        if (!match) throw new SlackError("invalid_cursor");
+        offset = Number(match[1]);
+      }
+      const everyone = [...users];
+      const end = offset + limit;
       return {
-        members: [...users].map(([id, user]) => ({
+        members: everyone.slice(offset, end).map(([id, user]) => ({
           id,
           team_id: user.teamId ?? teamId,
           name: user.name ?? id.toLowerCase(),
           is_bot: user.isBot ?? false,
           deleted: user.deleted ?? false,
+          is_restricted: user.isRestricted ?? false,
+          is_ultra_restricted: user.isUltraRestricted ?? false,
+          ...(user.isStranger === undefined
+            ? {}
+            : { is_stranger: user.isStranger }),
+          ...(user.isExternal === undefined
+            ? {}
+            : { is_external: user.isExternal }),
         })),
-        response_metadata: { next_cursor: "" },
+        response_metadata: {
+          next_cursor:
+            end < everyone.length
+              ? Buffer.from(`offset:${end}`).toString("base64")
+              : "",
+        },
       };
     },
 
@@ -903,6 +932,9 @@ export function createFakeSlackWebApi(
     return { code, state: query.get("state") };
   }
 
+  // Why an event's last delivery failed, as Slack names it on the retry:
+  // an answer outside 2xx is http_error, no answer http_timeout.
+  const failedDeliveries = new Map<string, "http_error" | "http_timeout">();
   async function sendEvent(input: SendSlackEventInput) {
     const app = deletedApps.get(input.appId) ?? appOf(input.appId);
     const envelope =
@@ -920,31 +952,41 @@ export function createFakeSlackWebApi(
           };
     const body = JSON.stringify(envelope);
     const sentAt = Math.floor(Date.now() / 1000) - (input.ageSeconds ?? 0);
-    const response = await fetch(input.url, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...signSlackRequest(app.signingSecret, body, sentAt),
-        ...(input.retryNum === undefined
-          ? {}
-          : {
-              "X-Slack-Retry-Num": String(input.retryNum),
-              "X-Slack-Retry-Reason": "http_timeout",
-            }),
-      },
-      body,
-      signal: AbortSignal.timeout(10_000),
-    });
+    const eventId = "event_id" in envelope ? envelope.event_id : null;
+    let response: Response;
+    try {
+      response = await fetch(input.url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...signSlackRequest(app.signingSecret, body, sentAt),
+          ...(input.retryNum === undefined
+            ? {}
+            : {
+                "X-Slack-Retry-Num": String(input.retryNum),
+                "X-Slack-Retry-Reason":
+                  (eventId === null
+                    ? undefined
+                    : failedDeliveries.get(eventId)) ?? "http_timeout",
+              }),
+        },
+        body,
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      if (eventId !== null) failedDeliveries.set(eventId, "http_timeout");
+      throw error;
+    }
+    if (eventId !== null) {
+      if (response.ok) failedDeliveries.delete(eventId);
+      else failedDeliveries.set(eventId, "http_error");
+    }
     const text = await response.text();
     let answer: unknown = text;
     try {
       answer = JSON.parse(text);
     } catch {}
-    return {
-      status: response.status,
-      body: answer,
-      eventId: "event_id" in envelope ? envelope.event_id : null,
-    };
+    return { status: response.status, body: answer, eventId };
   }
 
   async function paramsOf(request: Request, url: URL) {
@@ -1616,6 +1658,43 @@ export function slackEventEnvelope(input: {
     type: "event_callback",
     event_id: input.eventId ?? `Ev${hex(6).toUpperCase()}`,
     event_time: input.eventTime ?? Math.floor(Date.now() / 1000),
+  };
+}
+
+/**
+ * The `event` of a `user_change` or `team_join` as Slack sends it: the whole
+ * user object, name, email and status among it, with `user`'s kind flags.
+ */
+export function slackUserEvent(
+  type: "user_change" | "team_join",
+  id: string,
+  user: FakeSlackUser & { teamId: string; email: string },
+): Record<string, unknown> {
+  return {
+    type,
+    user: {
+      id,
+      team_id: user.teamId,
+      name: user.name ?? id.toLowerCase(),
+      real_name: `Person ${id}`,
+      deleted: user.deleted ?? false,
+      is_bot: user.isBot ?? false,
+      is_restricted: user.isRestricted ?? false,
+      is_ultra_restricted: user.isUltraRestricted ?? false,
+      ...(user.isStranger === undefined
+        ? {}
+        : { is_stranger: user.isStranger }),
+      ...(user.isExternal === undefined
+        ? {}
+        : { is_external: user.isExternal }),
+      profile: {
+        email: user.email,
+        real_name: `Person ${id}`,
+        status_text: "In a meeting",
+      },
+    },
+    event_ts: `${Math.floor(Date.now() / 1000)}.000100`,
+    cache_ts: Math.floor(Date.now() / 1000),
   };
 }
 

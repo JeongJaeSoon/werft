@@ -124,7 +124,7 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
     "control-slack",
   );
   expect(partOf("apps/control-host/src/slack-extra/a.test.ts")).toBe("rest");
-  expect(partOf("apps/control-host/src/api/auth.test.ts")).toBe("rest");
+  expect(partOf("apps/control-host/src/api/auth.test.ts")).toBe("control-api");
   const files = PARTS.map((unit) => {
     const paths = {
       packages: "packages/a.test.ts",
@@ -132,7 +132,10 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
       "packages-db-sessions": "packages/db/src/sessions/a.test.ts",
       "worker-web": "apps/web/a.test.ts",
       "control-slack": "apps/control-host/src/slack/a.test.ts",
-      rest: "tests/a.test.ts",
+      "control-api": "apps/control-host/src/api/a.test.ts",
+      rest: "apps/egress-proxy/a.test.ts",
+      "tests-slow": "tests/ci-a.test.ts",
+      tests: "tests/a.test.ts",
     };
     return paths[unit];
   });
@@ -169,6 +172,19 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
     );
   }
   expect(job?.permissions).toBeUndefined();
+  // The package, repository-script and test-import checks run side by side;
+  // `--parallel` fails when any of them does.
+  const scripts = JSON.parse(
+    readFileSync(join(import.meta.dir, "../package.json"), "utf8"),
+  ).scripts;
+  expect(scripts.typecheck).toBe(
+    "bun run --parallel typecheck:packages typecheck:root typecheck:test-imports",
+  );
+  expect(scripts["typecheck:packages"]).toBe("bun run --filter '*' typecheck");
+  expect(scripts["typecheck:root"]).toBe("tsc -p .");
+  expect(scripts["typecheck:test-imports"]).toBe(
+    "bun scripts/typecheck-test-imports.ts",
+  );
   // The baseline ratchet runs on pull requests against their base, and reads
   // their labels for the one way past it. Only its own job runs it, so a
   // re-run after the label repeats neither the typecheck nor the lint.
@@ -270,10 +286,13 @@ test("required check only accepts verified product or documentation results", ()
     "needs.changes.outputs.docs_only == 'true'",
   );
   expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.run).toBe(
-    "bun test --timeout=15000 ./tests" +
-      " ./apps/control-host/src/api/werft-docs.test.ts" +
-      " ./apps/control-host/src/api/werft-test-questions.test.ts" +
-      " ./packages/platform/src/extensions/builtin/parts/docs.test.ts",
+    [
+      'files=$(bun .github/scripts/unit-part.ts docs "$PART")',
+      'mapfile -t files <<<"$files"',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+      'bun test --timeout=15000 "${files[@]}"',
+      "",
+    ].join("\n"),
   );
 });
 
@@ -316,10 +335,10 @@ function productNeeds() {
   };
 }
 
-function productVerdict(needs: unknown, only = "all") {
+function productVerdict(needs: unknown, only = "all", event = "push") {
   return verdict(
     "check",
-    { RESULTS: JSON.stringify(needs), ONLY: only },
+    { RESULTS: JSON.stringify(needs), ONLY: only, EVENT: event },
     "product-results",
   );
 }
@@ -332,8 +351,10 @@ test("product results bind named jobs to the plan and selection", () => {
   expect(bindings).toEqual({
     RESULTS: `\${{ toJSON(needs) }}`,
     ONLY: `\${{ github.event.inputs.only || 'all' }}`,
+    EVENT: `\${{ github.event_name }}`,
   });
   expect(productVerdict(productNeeds())).toBe(0);
+  expect(productVerdict(productNeeds(), "all", "")).not.toBe(0);
   const main = productNeeds();
   main.changes.outputs.site = "false";
   for (const job of ["docs", "pages"] as const) main[job].result = "skipped";
@@ -448,6 +469,21 @@ test("omitted consumers must be skipped and workspace requires a product Docker 
   expect(productVerdict(withoutProduct)).toBe(0);
 });
 
+test("no pull request runs workspace-quota; a main push or manual run with docker planned must pass it", () => {
+  const pr = productNeeds();
+  expect(productVerdict(pr, "all", "pull_request")).not.toBe(0);
+  pr["workspace-quota"].result = "skipped";
+  expect(productVerdict(pr, "all", "pull_request")).toBe(0);
+  for (const event of ["push", "workflow_dispatch"]) {
+    expect(productVerdict(productNeeds(), "all", event)).toBe(0);
+    for (const result of ["skipped", "failure", "cancelled"]) {
+      const needs = productNeeds();
+      needs["workspace-quota"].result = result;
+      expect(productVerdict(needs, "all", event)).not.toBe(0);
+    }
+  }
+});
+
 test("manual only=check permits only the explicitly unselected consumers to skip", () => {
   const needs = productNeeds();
   for (const job of plannedConsumers) needs[job].result = "skipped";
@@ -470,7 +506,11 @@ test("manual only=check permits only the explicitly unselected consumers to skip
 test("product results reject malformed needs, domains and job selections", () => {
   for (const invalid of ["", "[]", "null", "{}", "not-json"]) {
     expect(
-      verdict("check", { RESULTS: invalid, ONLY: "all" }, "product-results"),
+      verdict(
+        "check",
+        { RESULTS: invalid, ONLY: "all", EVENT: "push" },
+        "product-results",
+      ),
     ).not.toBe(0);
   }
   for (const domains of ["", "not-json", "null", "{}", '"docker"', "[true]"]) {
@@ -506,6 +546,8 @@ test("required integration never treats an unplanned skip as success", () => {
     CONFORMANCE_PLAN: "false",
     CONFORMANCE: "skipped",
     QUICKSTART: "success",
+    ALL_DOMAINS: integrationDomains(),
+    DOMAINS: integrationDomains(),
   };
   expect(verdict("integration", product)).toBe(0);
   for (const result of ["failure", "cancelled", "skipped", ""]) {
@@ -526,6 +568,149 @@ test("required integration never treats an unplanned skip as success", () => {
   expect(verdict("integration", { ...docs, RESULT: "failure" })).not.toBe(0);
 });
 
+/** The integration verdict's list of every domain, as its step sets it. */
+function integrationDomains() {
+  const env = workflow.jobs.integration?.steps.find(
+    (s) => s.id === "verdict",
+  )?.env;
+  return env?.ALL_DOMAINS ?? "";
+}
+
+test("a run of some domains names the planned ones that passed and the ones not selected; a run of every domain says all passed", () => {
+  const declared = (
+    Bun.YAML.parse(
+      readFileSync(
+        join(import.meta.dir, "../.github/integration-domains.yml"),
+        "utf8",
+      ),
+    ) as { domains: { domain: string }[] }
+  ).domains.map(({ domain }) => domain);
+  expect(JSON.parse(integrationDomains())).toEqual(declared);
+  const passed = {
+    PLAN: "success",
+    TESTS: "true",
+    DOCS_ONLY: "false",
+    RESULT: "success",
+    EVENT: "pull_request",
+    ONLY: "all",
+    E2E: "success",
+    CONFORMANCE_PLAN: "false",
+    CONFORMANCE: "skipped",
+    QUICKSTART: "success",
+    ALL_DOMAINS: integrationDomains(),
+  };
+  const run = (domains: string, event = "pull_request") => {
+    const command = workflow.jobs.integration?.steps.find(
+      (s) => s.id === "verdict",
+    )?.run;
+    const result = Bun.spawnSync(["bash", "-c", command ?? "exit 9"], {
+      env: { ...Bun.env, ...passed, EVENT: event, DOMAINS: domains },
+    });
+    return { exitCode: result.exitCode, stdout: result.stdout.toString() };
+  };
+  expect(
+    run('["db","sessions","api","surface","docker","worker","policy"]'),
+  ).toEqual({
+    exitCode: 0,
+    stdout:
+      "integration: planned domains passed (db, sessions, api, surface, docker, worker, policy)\nnot selected: storage, egress\n",
+  });
+  for (const event of ["pull_request", "push"]) {
+    expect(run(integrationDomains(), event)).toEqual({
+      exitCode: 0,
+      stdout: "integration: all domains passed\n",
+    });
+  }
+  // A plan it cannot read is no pass.
+  for (const domains of ["", "not-json", "{}"]) {
+    expect(run(domains).exitCode).not.toBe(0);
+  }
+});
+
+test("a pull request that plans no integration domain skips it by an explicit verdict, and nothing else may", () => {
+  const output = (job: string, env: Record<string, string>) => {
+    const command = workflow.jobs[job]?.steps.find(
+      (s) => s.id === "verdict",
+    )?.run;
+    const run = Bun.spawnSync(["bash", "-c", command ?? "exit 9"], {
+      env: { ...Bun.env, ...env },
+    });
+    return { exitCode: run.exitCode, stdout: run.stdout.toString() };
+  };
+  for (const job of ["check", "integration"]) {
+    expect(
+      workflow.jobs[job]?.steps.find((s) => s.id === "verdict")?.env?.DOMAINS,
+    ).toBe(`\${{ needs.changes.outputs.domains }}`);
+  }
+  const integration = {
+    PLAN: "success",
+    TESTS: "true",
+    DOCS_ONLY: "false",
+    RESULT: "skipped",
+    EVENT: "pull_request",
+    ONLY: "all",
+    E2E: "success",
+    CONFORMANCE_PLAN: "false",
+    CONFORMANCE: "skipped",
+    QUICKSTART: "success",
+    DOMAINS: "[]",
+  };
+  const check = {
+    PLAN: "success",
+    STATIC: "success",
+    BASELINE: "success",
+    EVENT: "pull_request",
+    DOCS: "skipped",
+    TESTS: "true",
+    DOCS_ONLY: "false",
+    RESULT: "skipped",
+    DOMAINS: "[]",
+  };
+  const skipped =
+    "skipped; no integration domain holds a test file the changed paths reach";
+  expect(output("integration", integration)).toEqual({
+    exitCode: 0,
+    stdout: `integration: ${skipped}\n`,
+  });
+  expect(output("check", check)).toEqual({
+    exitCode: 0,
+    stdout: `check: ${skipped}\n`,
+  });
+  for (const [job, env] of [
+    ["integration", integration],
+    ["check", check],
+  ] as const) {
+    // A skip with a planned domain, or anywhere but a pull request.
+    for (const domains of ['["db"]', "", "[ ]"])
+      expect(verdict(job, { ...env, DOMAINS: domains })).not.toBe(0);
+    // Off a pull request the ratchet is skipped, so only the empty plan
+    // decides there.
+    for (const event of ["push", "workflow_dispatch"])
+      expect(
+        verdict(job, { ...env, EVENT: event, BASELINE: "skipped" }),
+      ).not.toBe(0);
+    // An empty plan whose jobs ran anyway, or failed.
+    for (const result of ["success", "failure", "cancelled", ""])
+      expect(verdict(job, { ...env, RESULT: result })).not.toBe(0);
+    expect(verdict(job, { ...env, REUSED: "run 1" })).not.toBe(0);
+    expect(verdict(job, { ...env, TESTS: "false" })).not.toBe(0);
+  }
+});
+
+test("each job behind integration-domain sets its own condition, so a skipped domain matrix skips none of them", () => {
+  const behind = Object.entries(workflow.jobs).filter(([, job]) =>
+    [job.needs ?? []].flat().includes("integration-domain"),
+  );
+  expect(behind.map(([name]) => name).sort()).toEqual([
+    "check",
+    "integration",
+    "select-observe",
+  ]);
+  for (const [, job] of behind) {
+    expect(job.if).toMatch(/^(always\(\)|!cancelled\(\))/);
+  }
+});
+
 test("integration refuses cancelled heavy jobs even after every domain passed", () => {
   // A pull request: the conformance suite is not planned and never runs.
   const passed = {
@@ -539,6 +724,8 @@ test("integration refuses cancelled heavy jobs even after every domain passed", 
     CONFORMANCE_PLAN: "false",
     CONFORMANCE: "skipped",
     QUICKSTART: "success",
+    ALL_DOMAINS: integrationDomains(),
+    DOMAINS: integrationDomains(),
   };
   expect(verdict("integration", passed)).toBe(0);
   for (const key of ["E2E", "QUICKSTART"]) {
@@ -636,7 +823,7 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     expect(job?.needs).toEqual(["changes", "main-push-delay"]);
     expect(job?.if).toMatch(
       new RegExp(
-        `^!cancelled\\(\\) && \\(needs\\.changes\\.outputs\\.${flag} == 'true' \\|\\| github\\.event\\.inputs\\.only == '${name}'\\) && `,
+        `^!cancelled\\(\\) && github\\.event_name != 'pull_request' && \\(needs\\.changes\\.outputs\\.${flag} == 'true' \\|\\| github\\.event\\.inputs\\.only == '${name}'\\) && `,
       ),
     );
     // A manual run of the job alone always starts it, and fails on a plan
@@ -669,59 +856,82 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     workflow.jobs["e2e-gate"]?.steps.find((s) => s.id === "verdict")?.if,
   ).toBe("!cancelled()");
   const e2e = (env: Record<string, string>) =>
-    verdict("e2e-gate", { PLAN: "success", REUSED: "", ...env });
+    verdict("e2e-gate", { PLAN: "success", EVENT: "push", ...env });
+  // A push (reused or not), a nightly or release manual run: the gate follows
+  // the scenario.
+  for (const EVENT of ["push", "workflow_dispatch"]) {
+    expect(
+      e2e({ EVENT, PRODUCT: "true", DOCS_ONLY: "false", SCENARIO: "success" }),
+    ).toBe(0);
+    expect(
+      e2e({ EVENT, PRODUCT: "false", DOCS_ONLY: "true", SCENARIO: "skipped" }),
+    ).toBe(0);
+    for (const state of ["failure", "cancelled", "skipped", ""]) {
+      expect(
+        e2e({ EVENT, PRODUCT: "true", DOCS_ONLY: "false", SCENARIO: state }),
+      ).not.toBe(0);
+      // A plan that never came: the job skipped with it.
+      expect(
+        e2e({
+          EVENT,
+          PLAN: state,
+          PRODUCT: "false",
+          DOCS_ONLY: "true",
+          SCENARIO: "skipped",
+        }),
+      ).not.toBe(0);
+    }
+    expect(
+      e2e({ EVENT, PRODUCT: "false", DOCS_ONLY: "false", SCENARIO: "skipped" }),
+    ).not.toBe(0);
+    expect(
+      e2e({ EVENT, PRODUCT: "false", DOCS_ONLY: "true", SCENARIO: "success" }),
+    ).not.toBe(0);
+    expect(
+      e2e({ EVENT, PRODUCT: "", DOCS_ONLY: "true", SCENARIO: "skipped" }),
+    ).not.toBe(0);
+  }
+  // No pull request runs the scenario: there the gate passes on its skip,
+  // whatever the plan, and on nothing else.
+  for (const PRODUCT of ["true", "false"]) {
+    const pr = { EVENT: "pull_request", PRODUCT, DOCS_ONLY: "false" };
+    expect(e2e({ ...pr, SCENARIO: "skipped" })).toBe(0);
+    for (const SCENARIO of ["success", "failure", "cancelled", ""]) {
+      expect(e2e({ ...pr, SCENARIO })).not.toBe(0);
+    }
+    expect(e2e({ ...pr, PLAN: "failure", SCENARIO: "skipped" })).not.toBe(0);
+  }
   expect(
-    e2e({ PRODUCT: "true", DOCS_ONLY: "false", SCENARIO: "success" }),
-  ).toBe(0);
-  expect(
-    e2e({ PRODUCT: "false", DOCS_ONLY: "true", SCENARIO: "skipped" }),
-  ).toBe(0);
+    e2e({
+      EVENT: "",
+      PRODUCT: "true",
+      DOCS_ONLY: "false",
+      SCENARIO: "skipped",
+    }),
+  ).not.toBe(0);
+  const e2eJob = workflow.jobs.e2e;
+  expect(e2eJob?.if).toContain("github.event_name != 'pull_request'");
+
+  const guides = (env: Record<string, string>) =>
+    verdict("quickstart-gate", { PLAN: "success", EVENT: "push", ...env });
+  for (const QUICKSTART of ["true", "false"]) {
+    const pr = { EVENT: "pull_request", QUICKSTART, DOCS_ONLY: "false" };
+    expect(guides({ ...pr, GUIDES: "skipped" })).toBe(0);
+    for (const GUIDES of ["success", "failure", "cancelled", ""]) {
+      expect(guides({ ...pr, GUIDES })).not.toBe(0);
+    }
+    expect(guides({ ...pr, PLAN: "failure", GUIDES: "skipped" })).not.toBe(0);
+  }
   for (const state of ["failure", "cancelled", "skipped", ""]) {
     expect(
-      e2e({ PRODUCT: "true", DOCS_ONLY: "false", SCENARIO: state }),
-    ).not.toBe(0);
-    // A plan that never came: the job skipped with it.
-    expect(
-      e2e({
-        PLAN: state,
-        PRODUCT: "false",
-        DOCS_ONLY: "true",
-        SCENARIO: "skipped",
+      guides({
+        EVENT: "workflow_dispatch",
+        QUICKSTART: "true",
+        DOCS_ONLY: "false",
+        GUIDES: state,
       }),
     ).not.toBe(0);
   }
-  // Outside a prose PR only a pull request's plan leaves e2e out of a run
-  // with tests (no changed path reaches the scenario), and e2e never runs
-  // when it is off.
-  const unreached = {
-    EVENT: "pull_request",
-    TESTS: "true",
-    PRODUCT: "false",
-    DOCS_ONLY: "false",
-    SCENARIO: "skipped",
-  };
-  expect(e2e(unreached)).toBe(0);
-  for (const EVENT of ["push", "workflow_dispatch", ""]) {
-    expect(e2e({ ...unreached, EVENT })).not.toBe(0);
-  }
-  for (const TESTS of ["false", ""]) {
-    expect(e2e({ ...unreached, TESTS })).not.toBe(0);
-  }
-  for (const SCENARIO of ["success", "failure", "cancelled", ""]) {
-    expect(e2e({ ...unreached, SCENARIO })).not.toBe(0);
-  }
-  expect(
-    e2e({ PRODUCT: "false", DOCS_ONLY: "false", SCENARIO: "skipped" }),
-  ).not.toBe(0);
-  expect(
-    e2e({ PRODUCT: "false", DOCS_ONLY: "true", SCENARIO: "success" }),
-  ).not.toBe(0);
-  expect(e2e({ PRODUCT: "", DOCS_ONLY: "true", SCENARIO: "skipped" })).not.toBe(
-    0,
-  );
-
-  const guides = (env: Record<string, string>) =>
-    verdict("quickstart-gate", { PLAN: "success", ...env });
   for (const docs of ["true", "false"]) {
     expect(
       guides({ QUICKSTART: "true", DOCS_ONLY: docs, GUIDES: "success" }),
@@ -758,6 +968,9 @@ test("e2e and quickstart start only with work, and the gate holds their results 
   expect(env("quickstart-gate")?.GUIDES).toBe(
     `\${{ needs.quickstart.result }}`,
   );
+  for (const gate of ["e2e-gate", "quickstart-gate"]) {
+    expect(env(gate)?.EVENT).toBe(`\${{ github.event_name }}`);
+  }
 });
 
 test("the required e2e and quickstart names are gate jobs of this workflow, never check runs it creates", () => {
@@ -976,7 +1189,7 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     },
   });
   expect(permissions).toEqual({ contents: "read" });
-  expect(Object.keys(jobs)).toEqual(["report", "conformance-daily"]);
+  expect(Object.keys(jobs)).toEqual(["report", "daily-suites"]);
   const report = jobs.report;
   // A cancelled push run too: a job may have failed before a newer push
   // cancelled it. main-failure-body.sh exits 3 when none did.
@@ -1033,8 +1246,8 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
   expect(report3(1).code).toBe(1);
   expect(report3(2).code).toBe(2);
 
-  // The daily conformance run: a manual CI run the bot started, its own issue.
-  const daily = jobs["conformance-daily"];
+  // The daily suite runs: manual CI runs the bot started, their own issue.
+  const daily = jobs["daily-suites"];
   expect(daily?.if).toBe(
     [
       "github.event.workflow_run.name == 'CI'",
@@ -1058,15 +1271,63 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     'main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >main.md',
   );
   expect(dailyStep?.run).toContain(
-    'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: daily conformance failed on main" body.md',
+    'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: a daily suite failed on main" body.md',
   );
+  // One line per failed suite, read from the failed job lines.
+  const dailyBody = (failed: string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), "daily-suites-issue-"));
+    try {
+      mkdirSync(join(dir, ".github/scripts"), { recursive: true });
+      const lines = failed.map((name) => `echo '- [${name}](https://x/1)'`);
+      for (const [name, script] of [
+        [
+          "main-failure-body.sh",
+          [
+            "echo '<!-- ci-main-failure -->'",
+            "echo 'Failed jobs:'",
+            ...lines,
+          ].join("\n"),
+        ],
+        ["upsert-ci-issue.sh", 'cat "$3"'],
+      ] as const) {
+        writeFileSync(join(dir, ".github/scripts", name), script, {
+          mode: 0o755,
+        });
+      }
+      const out = Bun.spawnSync(["bash", "-e", "-c", dailyStep?.run ?? ""], {
+        cwd: dir,
+      });
+      expect(out.exitCode).toBe(0);
+      return out.stdout
+        .toString()
+        .split("\n")
+        .filter((l) => l.startsWith("- failed:"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  expect(
+    dailyBody([
+      "e2e (scenario 2/3)",
+      "e2e",
+      "quickstart (docs/quickstart.md)",
+      "workspace-quota",
+      "conformance (claude_agent_sdk)",
+      "e2e-like x",
+    ]),
+  ).toEqual(
+    ["conformance", "e2e", "quickstart", "workspace-quota"].map(
+      (s) =>
+        `- failed: \`${s}\`; reproduce with \`gh workflow run ci.yml --ref main -f only=${s}\``,
+    ),
+  );
+  expect(dailyBody(["changes"])).toEqual([
+    "- failed: no suite job listed; see the failed jobs below",
+  ]);
 });
 
-describe("the daily conformance run", () => {
-  const file = join(
-    import.meta.dir,
-    "../.github/workflows/conformance-daily.yml",
-  );
+describe("the daily suite runs", () => {
+  const file = join(import.meta.dir, "../.github/workflows/daily-suites.yml");
   const daily = Bun.YAML.parse(readFileSync(file, "utf8")) as {
     on: Record<string, unknown>;
     permissions: Record<string, string>;
@@ -1083,7 +1344,7 @@ describe("the daily conformance run", () => {
     });
     expect(daily.permissions).toEqual({});
     expect(daily.concurrency).toEqual({
-      group: "conformance-daily",
+      group: "daily-suites",
       "cancel-in-progress": false,
     });
     expect(Object.keys(daily.jobs)).toEqual(["dispatch", "report-failure"]);
@@ -1098,7 +1359,7 @@ describe("the daily conformance run", () => {
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
     expect(report?.steps.at(-1)?.run).not.toContain("${{");
     expect(report?.steps.at(-1)?.run).toContain(
-      'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: daily conformance failed on main" body.md',
+      'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: a daily suite failed on main" body.md',
     );
     expect(readFileSync(file, "utf8")).not.toMatch(
       /packages:|id-token:|docker login|ghcr\.io/,
@@ -1142,23 +1403,36 @@ describe("the daily conformance run", () => {
     expect(names).toContain(`conformance (\${{ matrix.engine }})`);
   });
 
-  // The step against a fake `gh` whose ci.yml runs come from a file.
-  function dispatchWith(runs: unknown, jobs: string[], fail = false) {
-    const dir = mkdtempSync(join(tmpdir(), "conformance-daily-"));
+  // The step against a fake `gh` whose ci.yml runs come from a file; a
+  // dispatch whose `only` is listed in `refuse` fails.
+  type Row = {
+    name: string;
+    conclusion: string;
+    steps?: { name: string; conclusion: string }[];
+  };
+  function dispatchWith(
+    runs: unknown,
+    jobs: Row[],
+    fail = false,
+    refuse: string[] = [],
+  ) {
+    const dir = mkdtempSync(join(tmpdir(), "daily-suites-"));
     try {
       mkdirSync(join(dir, "bin"));
       writeFileSync(join(dir, "runs.json"), JSON.stringify(runs));
+      writeFileSync(join(dir, "jobs.json"), JSON.stringify({ jobs }));
       writeFileSync(
-        join(dir, "jobs.json"),
-        JSON.stringify({
-          jobs: jobs.map((name) => ({ name, conclusion: "success" })),
-        }),
+        join(dir, "refuse"),
+        refuse.map((o) => `only=${o}\n`).join(""),
       );
       writeFileSync(
         join(dir, "bin/gh"),
         `#!/usr/bin/env bash
 echo "$*" >>"$FAKE/calls"
-[ "$1" = workflow ] && exit 0
+if [ "$1" = workflow ]; then
+  for arg in "$@"; do grep -qxF -- "$arg" "$FAKE/refuse" && exit 1; done
+  exit 0
+fi
 shift
 q=.
 while [ $# -gt 0 ]; do
@@ -1194,32 +1468,71 @@ esac
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  const started =
-    "workflow run ci.yml --ref main -f only=conformance -f allow_parallel=true";
+  const suites = ["conformance", "e2e", "quickstart", "workspace-quota"];
+  const started = (only: string) =>
+    `workflow run ci.yml --ref main -f only=${only} -f allow_parallel=true`;
   const run = { id: 5, head_sha: "a".repeat(40), event: "workflow_dispatch" };
-  const all = ["claude_agent_sdk"].map((e) => `conformance (${e})`);
+  const passed = (name: string, step: string): Row => ({
+    name,
+    conclusion: "success",
+    steps: [{ name: step, conclusion: "success" }],
+  });
+  const rows: Record<string, Row[]> = {
+    conformance: [
+      { name: "conformance (claude_agent_sdk)", conclusion: "success" },
+    ],
+    e2e: [1, 2, 3].map((n) =>
+      passed(`e2e (scenario ${n}/3)`, "Alpha path against the compose stack"),
+    ),
+    quickstart: ["docs/quickstart.md", "reference/api-guide.mdx"].map((g) =>
+      passed(`quickstart (${g})`, g),
+    ),
+    "workspace-quota": [
+      passed(
+        "workspace-quota",
+        "Workspace suite against a quota-capable daemon",
+      ),
+    ],
+  };
+  const all = suites.flatMap((s) => rows[s] ?? []);
 
-  test("starts ci.yml only=conformance on main when the head has not passed it", () => {
+  test("starts each suite's manual ci.yml run on main when the head has not passed it", () => {
     const r = dispatchWith({ workflow_runs: [] }, []);
     expect(r.code).toBe(0);
-    expect(r.calls).toContain(started);
+    for (const only of suites) expect(r.calls).toContain(started(only));
     expect(r.out).not.toContain("::error::");
   });
 
-  test("does not run again where the head passed on every engine", () => {
+  test("does not run a suite again where the head passed it", () => {
     const r = dispatchWith({ workflow_runs: [run] }, all);
     expect(r.code).toBe(0);
     expect(r.calls).not.toContain("workflow run");
     expect(r.out).toContain("conformance: passed in ci.yml run 5");
+    expect(r.out).toContain("workspace-quota: passed in ci.yml run 5");
+    const some = dispatchWith({ workflow_runs: [run] }, [
+      ...(rows.conformance ?? []),
+      ...(rows.quickstart ?? []),
+    ]);
+    expect(some.code).toBe(0);
+    expect(some.calls).not.toContain(started("conformance"));
+    expect(some.calls).not.toContain(started("quickstart"));
+    expect(some.calls).toContain(started("e2e"));
+    expect(some.calls).toContain(started("workspace-quota"));
   });
 
-  test("an engine missing, or a lookup that fails, runs it", () => {
+  test("a job missing, or a lookup that fails, runs it", () => {
     expect(
       dispatchWith({ workflow_runs: [run] }, all.slice(0, -1)).calls,
-    ).toContain(started);
-    expect(dispatchWith({ workflow_runs: [run] }, all, true).calls).toContain(
-      started,
-    );
+    ).toContain(started("workspace-quota"));
+    const lookup = dispatchWith({ workflow_runs: [run] }, all, true);
+    for (const only of suites) expect(lookup.calls).toContain(started(only));
+  });
+
+  test("a refused dispatch still starts the others, then fails the job", () => {
+    const r = dispatchWith({ workflow_runs: [] }, [], false, ["e2e"]);
+    expect(r.code).toBe(1);
+    for (const only of suites) expect(r.calls).toContain(started(only));
+    expect(r.out).toContain("::error::could not start ci.yml for: e2e");
   });
 });
 
@@ -1231,7 +1544,7 @@ test("every e2e shard runs, and the required e2e check waits for all of them", (
     matrix: { shard: [1, 2, 3] },
   });
   expect(job?.if).toBe(
-    `!cancelled() && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')`,
+    `!cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all') && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)`,
   );
   expect(job?.steps.find((s) => s.id === "scenario")?.run).toBe(
     `tests/e2e/run.sh --shard \${{ matrix.shard }}`,
@@ -1310,22 +1623,21 @@ test("a reused PR run passes the required gates only with its URL", () => {
     ).not.toBe(0);
   }
   // conformance is planned apart from reuse (see the conformance plan test).
+  // No pull request runs the scenario, so reuse never stands in for it: a
+  // reused push with product inputs runs it and must pass it.
   const final = {
     PLAN: "success",
-    PRODUCT: "false",
+    EVENT: "push",
+    PRODUCT: "true",
     DOCS_ONLY: "false",
-    SCENARIO: "skipped",
+    REUSED: reused,
   };
-  expect(verdict("e2e-gate", { ...final, REUSED: reused })).toBe(0);
-  expect(verdict("e2e-gate", { ...final, REUSED: "" })).not.toBe(0);
-  // Reuse never excuses a scenario that ran and failed.
+  expect(verdict("e2e-gate", { ...final, SCENARIO: "success" })).toBe(0);
+  for (const SCENARIO of ["skipped", "failure", "cancelled"]) {
+    expect(verdict("e2e-gate", { ...final, SCENARIO })).not.toBe(0);
+  }
   expect(
-    verdict("e2e-gate", {
-      ...final,
-      PRODUCT: "true",
-      SCENARIO: "failure",
-      REUSED: reused,
-    }),
+    verdict("e2e-gate", { ...final, PRODUCT: "false", SCENARIO: "skipped" }),
   ).not.toBe(0);
   // The non-blocking probe has no PR run to reuse, so it still runs, also
   // for the changes of push runs ci.yml's main group cancelled.
@@ -1394,22 +1706,33 @@ test("an integration domain no changed path reaches starts no job", () => {
   expect(changes?.outputs?.integration_matrix).toBe(
     "${{ steps.domains.outputs.matrix }}",
   );
-  // The bun the plan and the planners need, before the plan selects a pull
-  // request's domains, on every run.
-  const setup = changes?.steps.find(
+  // The bun and the dependencies the plan and the planners need, before the
+  // plan selects a pull request's domains, on every run. A failed install
+  // leaves the selection to the declared rules, so it fails no plan.
+  const steps = changes?.steps ?? [];
+  const setupAt = steps.findIndex(
     (s) => s.uses === "./.github/actions/bun-setup",
   );
-  expect(setup?.if).toBeUndefined();
-  expect(changes?.steps.indexOf(setup!)).toBe(
-    changes!.steps.findIndex((s) => s.id === "plan") - 1,
-  );
+  expect(steps[setupAt]?.if).toBeUndefined();
+  const planAt = steps.findIndex((s) => s.id === "plan");
+  expect(setupAt).toBe(planAt - 2);
+  const install = steps[planAt - 1] as Step & {
+    "continue-on-error"?: boolean;
+  };
+  expect(install?.run).toBe("scripts/bun-install.sh --frozen-lockfile");
+  expect(install?.if).toBeUndefined();
+  expect(install?.["continue-on-error"]).toBe(true);
   expect(changes?.steps.find((s) => s.id === "plan")?.env?.PLAN_DOMAINS).toBe(
     "true",
   );
   const step = changes?.steps.find((s) => s.id === "domains");
   // Made before reuse is judged: ci-reuse.sh holds a reused run to these job
-  // names. A reused run still starts no domain, as its tests flag is off.
-  expect(step?.if).toBe("steps.plan.outputs.tests == 'true'");
+  // names. A reused run still starts no domain, as its tests flag is off, and
+  // a pull request whose changed paths reach no domain's test file has none.
+  expect(step?.if).toBe(
+    "steps.plan.outputs.tests == 'true' && steps.plan.outputs.domains != '[]'",
+  );
+  expect(job?.if).toContain("needs.changes.outputs.domains != '[]'");
   const ids = changes?.steps.map((s) => s.id) ?? [];
   expect(ids.indexOf("domains")).toBeGreaterThan(-1);
   expect(ids.indexOf("domains")).toBeLessThan(ids.indexOf("reuse"));

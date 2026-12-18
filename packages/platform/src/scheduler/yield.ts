@@ -135,21 +135,55 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
   for (const launch of ahead) takes(launch);
 
   // A slot held under the hold time is not taken from anyone either way.
-  let candidates = facts.turns.filter(
+  const candidates = facts.turns.filter(
     (turn) => turn.ranMs > facts.afterMs && turn.ranMs >= facts.holdMs,
   );
+  // Of two turns of one owner, only the owner's run count differs between
+  // passes of the loop below, and it is the same for both. So each owner's
+  // turns are sorted once, asked ones apart, and the loop compares the heads.
+  const byAge = (a: RunningTurn, b: RunningTurn) =>
+    Number(a.yieldedRecently) - Number(b.yieldedRecently) ||
+    b.requestedAt.getTime() - a.requestedAt.getTime() ||
+    (a.sessionId < b.sessionId ? -1 : 1);
+  const byAgeFirst = [...candidates].sort(byAge);
+  const lines: { turns: RunningTurn[]; at: number }[] = [];
+  for (const wasAsked of [true, false]) {
+    const ofOwner = new Map<QueueOwnerKey, RunningTurn[]>();
+    for (const turn of byAgeFirst) {
+      if (turn.asked !== wasAsked) continue;
+      const line = ofOwner.get(turn.owner) ?? [];
+      line.push(turn);
+      ofOwner.set(turn.owner, line);
+    }
+    for (const turns of ofOwner.values()) lines.push({ turns, at: 0 });
+  }
+  const before = (a: RunningTurn, b: RunningTurn) =>
+    Number(b.asked) - Number(a.asked) ||
+    ownerOf(b.owner).running - ownerOf(a.owner).running ||
+    byAge(a, b);
+  // What `planLaunches` answers for a turn depends on its owner and source,
+  // and on its session only when that session waits too; a turn turned down
+  // stays so until a turn is chosen and the owners' counts move.
+  const leftIds = new Set<string>(left.map((waits) => waits.sessionId));
+  let turnedDown = new Map<QueueOwnerKey, Set<QueueSourceKey>>();
   const chosen: RunningTurn[] = [];
-  while (left.length > 0 && candidates.length > 0) {
-    const [next] = [...candidates].sort(
-      (a, b) =>
-        Number(b.asked) - Number(a.asked) ||
-        ownerOf(b.owner).running - ownerOf(a.owner).running ||
-        Number(a.yieldedRecently) - Number(b.yieldedRecently) ||
-        b.requestedAt.getTime() - a.requestedAt.getTime() ||
-        (a.sessionId < b.sessionId ? -1 : 1),
-    );
-    if (next === undefined) break;
-    candidates = candidates.filter((turn) => turn !== next);
+  while (left.length > 0) {
+    let next: RunningTurn | undefined;
+    let from: (typeof lines)[number] | undefined;
+    for (const line of lines) {
+      const head = line.turns[line.at];
+      if (head === undefined) continue;
+      if (next === undefined || before(head, next) < 0) {
+        next = head;
+        from = line;
+      }
+    }
+    if (next === undefined || from === undefined) break;
+    from.at += 1;
+    const waitsToo = leftIds.has(next.sessionId);
+    if (!waitsToo && turnedDown.get(next.owner)?.has(next.source) === true) {
+      continue;
+    }
     const {
       launches: [picked],
     } = planLaunches({
@@ -172,8 +206,15 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
       picked.sessionId === next.sessionId ||
       picked.owner === next.owner
     ) {
+      if (!waitsToo) {
+        const sources = turnedDown.get(next.owner) ?? new Set<QueueSourceKey>();
+        sources.add(next.source);
+        turnedDown.set(next.owner, sources);
+      }
       continue;
     }
+    turnedDown = new Map();
+    leftIds.delete(picked.sessionId);
     chosen.push(next);
     const gives = ownerOf(next.owner);
     gives.running = Math.max(0, gives.running - 1);
@@ -182,10 +223,11 @@ export function yieldsWanted(facts: YieldFacts): YieldVerdict {
     takers.push(picked.sessionId);
     left = left.filter((waits) => waits.sessionId !== picked.sessionId);
   }
+  const wasChosen = new Set(chosen);
   return {
     ask: chosen.filter((turn) => !turn.asked).map((turn) => turn.sessionId),
     withdraw: asked
-      .filter((turn) => !chosen.includes(turn))
+      .filter((turn) => !wasChosen.has(turn))
       .map((turn) => turn.sessionId),
     takers,
   };

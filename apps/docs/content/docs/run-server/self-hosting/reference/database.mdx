@@ -35,12 +35,28 @@ egress proxy가 막은 주소(`egress_denials`)는 감사 표가 아니라 이 r
 
 `werft_app`이 다른 role의 구성원이면(예: `pg_read_server_files`) migrate가 그 role의 이름을 대며 멈춘다. 그 membership을 거둔 뒤 다시 올린다. 백업은 권한을 담지 않으며(`pg_dump --no-privileges`), 복원이 끝에 돌리는 migrate가 role과 권한을 다시 만든다.
 
-**Kubernetes(chart).** chart는 migrate Job과 앱에 같은 Secret 키 `DATABASE_URL`을 주므로, 한 role이 migrate도 하고 앱의 연결도 한다. 권장 구성은 다음과 같다.
+**Kubernetes(chart).** Secret에 DB 주소가 둘 있다. `DATABASE_URL`은 표의 주인 role의 주소이며 migrate Job과 업그레이드 전 검사만 쓴다. `APP_DATABASE_URL`은 `werft_app`의 주소이며 그 밖의 모든 workload(api·scheduler·reconciler·slack·metrics, CronJob, 끊긴 turn 다시 돌리기 hook)가 자기 `DATABASE_URL`로 받는다. migrate Job은 migration을 적용한 뒤 매번 `werft_app`에 위 표의 권한을 준다. 그래서 앱은 Compose와 같이 표를 바꾸거나 지우지 못하고 감사 행도 지우지 못한다. Secret에 `APP_DATABASE_URL`이 없으면 migrate Job이 `APP_DATABASE_URL is required`로 실패하고 설치나 업그레이드가 멈춘다. 업그레이드였다면 앞선 release가 그대로 돈다.
 
 1. `DATABASE_URL`의 role은 superuser가 아닌 전용 role로 만들고(`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`), 이 설치의 DB만 소유하게 한다. superuser 계정은 DBA만 쓰고 Secret에 넣지 않는다.
-2. 그 role에 `pg_read_server_files`를 주지 않는다. 설치 밖의 DB(관리형 DB 등)에서는 [DB 서버의 주소를 읽는 함수](#db-서버의-주소를-읽는-함수)가 불리지 않으므로 줄 이유가 없다. 함수가 불리는 배치에서는 그 절의 둘째 방법(DBA가 함수의 주인을 superuser로 바꾼다)을 쓴다. 첫째 방법은 앱이 붙는 role이 서버 파일을 읽게 한다.
+2. 그 role에 `pg_read_server_files`를 주지 않는다. 설치 밖의 DB(관리형 DB 등)에서는 [DB 서버의 주소를 읽는 함수](#db-서버의-주소를-읽는-함수)가 불리지 않으므로 줄 이유가 없다. 함수가 불리는 배치에서는 그 절의 둘째 방법(DBA가 함수의 주인을 superuser로 바꾼다)을 쓴다. 첫째 방법은 표의 주인 role이 서버 파일을 읽게 한다.
+3. 그 role은 role을 만들지 못하므로, 설치 전(이미 돌고 있는 설치는 `APP_DATABASE_URL`을 처음 넣는 업그레이드 전)에 DBA가 `werft_app`을 한 번 만든다. 로그인 말고는 아무 속성도 주지 않고, 다른 role의 구성원으로 두지 않고, role 설정(`ALTER ROLE werft_app SET …`)도 두지 않는다.
 
-이 구성에서 앱이 붙는 role은 표의 주인이라 표를 바꾸거나 지울 수 있다. 감사 표의 `DELETE`와 `receipts`의 모든 열의 `UPDATE`도 남는다(표의 주인에게서는 거둘 수 없다). 보존 기간 정리는 Compose와 같은 함수로 한다. 서버 파일 읽기와 role 만들기는 거절된다.
+```sql
+CREATE ROLE werft_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '<app-password>';
+```
+
+4. Secret의 `APP_DATABASE_URL`에 `postgresql://werft_app:<app-password>@<host>:5432/<db>`를 넣는다. host와 DB는 `DATABASE_URL`과 같은 곳이다. 비밀번호는 영문, 숫자, `.` `_` `~` `-`만 쓰고(`openssl rand -hex 16`) `DATABASE_URL`의 비밀번호와 다른 값으로 한다. 같으면 migrate가 거절한다. 비밀번호를 바꿀 때는 DBA가 `ALTER ROLE werft_app PASSWORD …`로 바꾸고 이 값을 맞춘다.
+
+`DATABASE_URL`의 role이 superuser가 아니면 migrate는 `werft_app`을 만들거나 바꾸지 않고 권한만 준다. 그 전에 role을 살펴, 다음 가운데 하나면 이름을 대며 멈춘다(설정은 이름만 대고 값은 적지 않는다). DBA가 고친 뒤 다시 올린다.
+
+- `werft_app`이 없다.
+- `SUPERUSER`, `CREATEROLE`, `CREATEDB`, `REPLICATION`, `BYPASSRLS` 가운데 하나를 가졌다. `ALTER ROLE werft_app NO<속성>`으로 끈다.
+- 다른 role의 구성원이다. 그 membership을 거둔다.
+- 설정을 저장해 두었다. 앱이 뚫리면 자기 role에 설정을 저장해 그 뒤의 모든 앱 연결에 남길 수 있다. `ALTER ROLE werft_app RESET ALL`과, DB별로 저장한 것은 `ALTER ROLE werft_app IN DATABASE <db> RESET ALL`로 지운다.
+
+`DATABASE_URL`의 role이 superuser면(로컬 시험 클러스터) migrate가 Compose와 같이 `werft_app`을 만들거나 맞추고, 비밀번호는 `APP_DATABASE_URL`의 것으로 한다.
+
+migrate는 권한을 준 끝에 `werft_app`이 실제로 가진 권한을 서버에 물어, 위 표 밖의 것이 하나라도 있으면 객체와 권한 이름, DBA가 실행할 `REVOKE` 문을 대며 멈춘다(권한은 하나도 바뀌지 않는다). 표 밖으로 보는 것은 `public`·`drizzle` schema의 일반·분할 표의 `TRUNCATE`·`TRIGGER`·`REFERENCES`(열 하나에 준 `REFERENCES` 포함), 감사 표의 `DELETE`, `drizzle` 표의 쓰기(열 하나에 준 `INSERT`·`UPDATE` 포함), `public`·`drizzle` schema와 DB의 `CREATE`, `werft_app`이 주인인 객체다. 다른 schema, view와 foreign table, large object의 권한은 보지 않는다. migrate가 거두는 것은 자기가 `public`의 표·sequence와 `public` schema에 준 권한이므로, 손으로 준 권한 가운데 다른 role이 준 것과 `drizzle`·DB 쪽 권한은 DBA가 거둔다. 다른 role이 준 권한은 그 role로 `SET ROLE`한 뒤 `REVOKE`해야 거둬지고(그 role이 열 하나에만 준 권한은 열 이름을 적어 거둔다), 메시지가 그 순서까지 적는다. 그 권한을 `werft_app`이 아니라 `PUBLIC`이 가졌으면 메시지의 문장으로는 거둬지지 않으므로 `REVOKE … FROM PUBLIC`으로 거둔다. 주인인 객체는 `REASSIGN OWNED BY werft_app TO <표 주인 role>`로 넘긴다.
 
 ## 역할별 연결 수
 
@@ -50,22 +66,22 @@ egress proxy가 막은 주소(`egress_denials`)는 감사 표가 아니라 이 r
 |---|---|---|
 | api | 8 + heartbeat 2 + readiness probe 1 + 주소 알림 2 + LISTEN 1(대화 런타임을 켜면 2) + 알림 보내기 1 | 요청을 동시에 처리한다. worker heartbeat는 연결 2개짜리 자기 풀(`werft:api-heartbeat`)을 써서 다른 요청 뒤에 줄 서지 않는다. 이 2개는 요청 풀의 10에서 뗀 것이라 api의 연결 수는 그대로다. probe는 자기 풀(상한 1)을 써서 요청과 연결을 다투지 않는다. 자기 interface 주소를 알리고 다른 컴포넌트가 알린 주소를 읽는 풀(상한 2, `api-addresses`)도 따로 둔다. 이벤트 알림을 받는 LISTEN 연결(`werft:api-listen`)은 풀 밖에 하나 둔다. 대화 런타임을 켠 api는 대화 턴 큐의 알림을 받는 LISTEN 연결(`werft:api-listen-turns`)을 하나 더 둔다. LISTEN은 DB 세션 하나를 계속 쥐는 연결에서만 알림을 받는다. transaction 모드 pooler를 거치면 알림이 오지 않는다. 그때 api는 경고 `Conversation turn notices do not arrive on the listening connection`을 한 번 남기고 턴 큐를 250 ms마다 읽는다. 트랜잭션이 낸 알림은 commit 뒤에 풀 밖의 연결 하나(`werft:api-notify`)로 보낸다 |
 | metrics | 10 | scrape 한 번이 집계 7개를 동시에 읽는다 |
-| scheduler | 4 + 주소 알림 1 + LISTEN 1 + 알림 보내기 1 | pass가 문장을 하나씩 낸다. pass lock이 연결 하나를 더 쥔다. pass를 돌리는 loop 프로세스가 자기 interface 주소를 알리는 연결을 하나 두고, pass를 깨우는 알림을 받는 LISTEN 연결(`werft:scheduler-listen`)을 풀 밖에 하나 둔다. 알림을 낸 pass는 끝날 때까지 알림을 보내는 연결(`werft:scheduler-notify`)을 풀 밖에 하나 둔다 |
+| scheduler | 6 + 주소 알림 1 + LISTEN 1 + 알림 보내기 1 | pass는 실행을 하나씩 살피고 세션의 자리를 하나씩 잡으며 연결 하나를 쓰고, 사라진 실행을 다시 만드는 start와 자리를 잡은 세션의 start를 합쳐 한꺼번에 4개까지 내보낸다. 나가 있는 start 하나가 연결 하나를 쥘 수 있다. pass lock이 연결 하나를 더 쥔다. pass를 돌리는 loop 프로세스가 자기 interface 주소를 알리는 연결을 하나 두고, pass를 깨우는 알림을 받는 LISTEN 연결(`werft:scheduler-listen`)을 풀 밖에 하나 둔다. 알림을 낸 pass는 끝날 때까지 알림을 보내는 연결(`werft:scheduler-notify`)을 풀 밖에 하나 둔다 |
 | reconciler | 4 + 주소 알림 1 + 알림 보내기 1 | pass가 문장을 하나씩 낸다. 주소 알림과 알림 보내기(`werft:reconciler-notify`)는 scheduler와 같다 |
 | slack | 7 + 주소 알림 1 + LISTEN 1 + 알림 보내기 1 | inbox 이벤트를 채널마다 하나씩, 동시에 4개까지 처리한 뒤 outbox를 비운다. 처리 하나가 연결 하나를 쥘 수 있다. 주소 알림과 알림 보내기(`werft:slack-notify`)는 scheduler와 같고, pass를 깨우는 알림을 받는 LISTEN 연결(`werft:slack-listen`)을 풀 밖에 하나 둔다 |
 | checkpoint GC, session archive, upgrade check, migrate, 운영자 CLI(`keys`·`grants` 등) | 10 | 한 번 실행하고 종료한다. 기본값(`DEFAULT_POOL_MAX`)을 쓴다 |
 
-Helm 기본값(api 2개, slack 1개, scheduler·reconciler 1개, metrics 꺼짐)으로 늘 열려 있을 수 있는 연결은 api 30 + scheduler 7 + reconciler 6 + slack 10 = 53개다. 대화 런타임을 켜면 api replica마다 하나가 더 붙는다. `metrics.enabled`를 켜면 10개가 더 붙는다. checkpoint GC(기본 일요일 04:00)와 session archive(기본 일요일 05:00)는 CronJob이고 `concurrencyPolicy: Forbid`라 각각 하나씩만 돈다. upgrade check와 migrate는 Helm hook이라 하나가 끝나야 다음이 시작하므로 동시에 하나뿐이다. 이 셋이 겹치면 최대 30개가 더 붙는다. 기본 일정에서는 GC가 한 시간 넘게 돌거나 일정을 바꿔야 GC와 session archive가 겹친다. compose는 api 15 + scheduler 8 + reconciler 6 + slack 10 = 39개다. Compose의 scheduler는 설치가 살피는 서비스의 주소를 읽는 연결(`werft:inspected-addresses`)을 하나 더 둔다. heartbeat 풀의 2개는 api 15 안에 들어 있다. 요청 풀의 10에서 뗀 것이라 합계를 늘리지 않는다. 알림을 보내는 연결은 역할마다 하나씩 합계에 들어 있다. PostgreSQL 기본 `max_connections`는 100이고 그중 3개는 superuser 몫이다. api나 slack replica를 늘리면 replica 하나에 15개(slack은 10개)씩 더해서 `max_connections`와 견준다. 관리형 DB는 인스턴스 크기에 따라 `max_connections`가 100보다 작을 수 있으니 그 값을 확인한다.
+Helm 기본값(api 2개, slack 1개, scheduler·reconciler 1개, metrics 꺼짐)으로 늘 열려 있을 수 있는 연결은 api 30 + scheduler 9 + reconciler 6 + slack 10 = 55개다. 대화 런타임을 켜면 api replica마다 하나가 더 붙는다. `metrics.enabled`를 켜면 10개가 더 붙는다. checkpoint GC(기본 일요일 04:00)와 session archive(기본 일요일 05:00)는 CronJob이고 `concurrencyPolicy: Forbid`라 각각 하나씩만 돈다. upgrade check와 migrate는 Helm hook이라 하나가 끝나야 다음이 시작하므로 동시에 하나뿐이다. 이 셋이 겹치면 최대 30개가 더 붙는다. 기본 일정에서는 GC가 한 시간 넘게 돌거나 일정을 바꿔야 GC와 session archive가 겹친다. compose는 api 15 + scheduler 10 + reconciler 6 + slack 10 = 41개다. Compose의 scheduler는 설치가 살피는 서비스의 주소를 읽는 연결(`werft:inspected-addresses`)을 하나 더 둔다. heartbeat 풀의 2개는 api 15 안에 들어 있다. 요청 풀의 10에서 뗀 것이라 합계를 늘리지 않는다. 알림을 보내는 연결은 역할마다 하나씩 합계에 들어 있다. PostgreSQL 기본 `max_connections`는 100이고 그중 3개는 superuser용이다. api나 slack replica를 늘리면 replica 하나에 15개(slack은 10개)씩 더해서 `max_connections`와 견준다. 관리형 DB는 인스턴스 크기에 따라 `max_connections`가 100보다 작을 수 있으니 그 값을 확인한다.
 
-모두 켠 최악 합은 Helm 기본값 53 + 대화 런타임 2 + metrics 10 + 겹친 job 30 = 95개다. superuser 몫을 뺀 97개에서 여유가 2개뿐이라, 운영자가 psql이나 운영자 CLI를 하나만 더 붙여도 거절될 수 있다. 이렇게 쓰는 설치는 `max_connections`를 120 이상으로 올린다. 95에 운영자 CLI 한 번(10)과 psql·모니터링 여유(5), superuser 몫(3)을 더한 113을 올린 값이다.
+모두 켠 최악 합은 Helm 기본값 55 + 대화 런타임 2 + metrics 10 + 겹친 job 30 = 97개다. superuser용 3개를 뺀 97개를 모두 쓰므로, 운영자가 psql이나 운영자 CLI를 하나만 더 붙여도 거절될 수 있다. 이렇게 쓰는 설치는 `max_connections`를 120 이상으로 올린다. 97에 운영자 CLI 한 번(10)과 psql·모니터링 여유(5), superuser용 3개를 더한 115를 올린 값이다.
 
 이벤트 알림 LISTEN 연결(`werft:api-listen`)의 알림은 세션 이벤트 스트림과, 다음 입력을 기다리는 쉬는 worker의 요청을 깨운다. 알림이 오면 api는 그 요청을 바로 다시 읽고, 알림이 없는 동안에는 5초마다 다시 읽는다. 대기열 맨 앞의 입력이 대기 중인데 아직 넘길 수 없는 세션(인계가 필요한 세션 등)은 250 ms마다 읽는다. 연결이 끊기면 다시 붙을 때 기다리던 요청을 모두 깨우고, 다시 붙지 못하는 동안에는 늦어도 5초 뒤부터 250 ms마다 읽는다. transaction 모드 pooler를 거치면 이 연결도 LISTEN은 성공하지만 알림이 오지 않는다. 대화 턴 큐와 달리 api가 이를 알아채지 못해, 쉬는 worker가 새 입력을 최대 5초 뒤에 받는다.
 
 알림을 보내는 연결(`werft:<역할>-notify`)은 트랜잭션이 낸 알림을 그 트랜잭션이 commit된 뒤에 보낸다. 알림을 10 ms 동안 모아 문장 하나로 보내고, 같은 채널의 같은 내용은 한 번만 보낸다. 롤백된 트랜잭션의 알림은 보내지 않는다. 알림을 트랜잭션 안에서 내면 그 commit이 서버 전체에 하나뿐인 잠금을 기다리므로, 일하는 트랜잭션에서 알림을 떼어 낸 것이다. api는 시작할 때 이 연결을 연다. scheduler·reconciler·slack은 pass가 처음 알림을 낼 때 열고, pass가 끝날 때 남은 알림을 보낸 뒤 닫는다. 연결이 끊기면 1초 뒤 다시 붙이고, 그동안 쌓인 알림은 다시 붙은 뒤 보낸다. commit과 보내기 사이에 프로세스가 죽으면 그 알림은 빠진다. 빠진 알림은 읽는 쪽의 주기가 메운다. 세션 이벤트 스트림은 15초, 다음 입력을 기다리는 worker와 대화 턴 큐는 5초 안에 다시 읽는다. scheduler pass는 5초, slack pass는 2초마다 돈다. 운영자 CLI와 한 번 실행하고 끝나는 job은 이 연결을 열지 않고 트랜잭션 안에서 알린다.
 
-scheduler의 LISTEN 연결(`werft:scheduler-listen`)에 알림이 오면 다음 pass가 바로 시작한다. 알림은 세션이 worker를 기다리는 줄에 설 때(worker가 없는 세션에 입력이 오거나, 재개·복구가 세션을 다시 줄에 세울 때)와 worker가 끝날 때 온다. worker가 끝났다는 알림에는 0.5초 뒤 pass를 한 번 더 돌린다. 컨테이너가 조금 늦게 끝나도 slot을 다음 주기까지 기다리지 않고 돌려받게 하려는 것이다. 100 ms 안에 몰려 온 알림은 pass 하나로 합친다. pass가 도는 동안 온 알림은 그 pass가 끝난 뒤 한 번만 더 돌린다. 실패한 pass 뒤에는 알림이 와도 주기를 지킨다. 알림이 없어도 pass는 `SCHEDULER_INTERVAL_SEC`(기본 5초)마다 돈다. 연결을 붙일 때마다 짧은 연결을 하나 더 열어 알림 하나를 보내고, 그 알림이 이 연결로 돌아오는지 본다. transaction 모드 pooler처럼 알림이 오지 않으면 경고 `Pass wake notices do not arrive on the listening connection; passes run at the interval only`를 한 번 남기고 주기로만 돈다. 연결이 끊기면 1초 뒤 다시 붙이고, 다시 붙으면 pass를 한 번 돌린다.
+scheduler의 LISTEN 연결(`werft:scheduler-listen`)에 알림이 오면 다음 pass가 바로 시작한다. 알림은 세션이 worker를 기다리는 줄에 설 때(worker가 없는 세션에 입력이 오거나, 재개·복구가 세션을 다시 줄에 세울 때)와 worker가 끝날 때 온다. worker가 끝났다는 알림에는 0.5초 뒤 pass를 한 번 더 돌린다. 컨테이너가 조금 늦게 끝나도 slot을 다음 주기까지 기다리지 않고 돌려받게 하려는 것이다. 100 ms 안에 몰려 온 알림은 pass 하나로 합친다. pass가 도는 동안 온 알림은 그 pass가 끝난 뒤 한 번만 더 돌린다. 실패한 pass 뒤에는 알림이 와도 주기를 지킨다. 알림이 없어도 pass는 5초마다 돈다. 연결을 붙일 때마다 짧은 연결을 하나 더 열어 알림 하나를 보내고, 그 알림이 이 연결로 돌아오는지 본다. transaction 모드 pooler처럼 알림이 오지 않으면 경고 `Pass wake notices do not arrive on the listening connection; passes run at the interval only`를 한 번 남기고 주기로만 돈다. 연결이 끊기면 1초 뒤 다시 붙이고, 다시 붙으면 pass를 한 번 돌린다.
 
-slack의 LISTEN 연결(`werft:slack-listen`)에 알림이 오면 다음 pass가 바로 시작한다. 알림은 api가 Slack 이벤트를 받아 기록할 때, turn이 끝날 때, 다른 역할이 outbox에 글을 넣을 때(알림 글, 승인을 기다린다는 안내, Slack 스레드로 옮길 웹 입력, rollout을 낮춰 취소한 대화 turn의 스레드 안내 등) 온다. 세션 turn은 worker가 끝낼 때, 승인을 기다리며 park할 때, lease를 잃거나 실행이 사라졌을 때, 실행을 띄우지 못해 포기할 때, 취소되거나 운영자가 결정할 때 알린다. 대화 turn은 결정을 기록할 때, 대화 turn 큐에서 끝날 때(runtime이 끝을 알리거나, lease가 다 되거나, 아무도 가져가지 않을 때), 결정 없이 끝날 때 알린다. 긴급 정지가 끊은 실행 중 turn은 알리지 않고 주기 pass가 맡는다. 알림을 묶는 방법, 도는 중에 온 알림, 실패 뒤 주기, 연결 확인과 경고, 다시 붙이기는 scheduler와 같다. 알림이 없어도 pass는 `SLACK_ROLE_INTERVAL_SEC`(기본 2초)마다 돈다. 시간이 지나야 생기는 일(진행 메시지 갱신, 잠시 붙잡아 둔 글 내보내기 등)은 이 주기 pass가 맡는다. scheduler와 slack의 pass 완료 로그에는 알림이 그 pass를 시작했는지가 `woken`으로 붙는다.
+slack의 LISTEN 연결(`werft:slack-listen`)에 알림이 오면 다음 pass가 바로 시작한다. 알림은 api가 Slack 이벤트를 받아 기록할 때, turn이 끝날 때, 다른 역할이 outbox에 글을 넣을 때(알림 글, 승인을 기다린다는 안내, Slack 스레드로 옮길 웹 입력, rollout을 낮춰 취소한 대화 turn의 스레드 안내 등) 온다. 세션 turn은 worker가 끝낼 때, 승인을 기다리며 park할 때, lease를 잃거나 실행이 사라졌을 때, 실행을 띄우지 못해 포기할 때, 취소되거나 운영자가 결정할 때 알린다. 대화 turn은 결정을 기록할 때, 대화 turn 큐에서 끝날 때(runtime이 끝을 알리거나, lease가 다 되거나, 아무도 가져가지 않을 때), 결정 없이 끝날 때 알린다. 긴급 정지가 끊은 실행 중 turn은 알리지 않고 주기 pass가 맡는다. 알림을 묶는 방법, 도는 중에 온 알림, 실패 뒤 주기, 연결 확인과 경고, 다시 붙이기는 scheduler와 같다. 알림이 없어도 pass는 2초마다 돈다. 시간이 지나야 생기는 일(진행 메시지 갱신, 잠시 붙잡아 둔 글 내보내기 등)은 이 주기 pass가 맡는다. scheduler와 slack의 pass 완료 로그에는 알림이 그 pass를 시작했는지가 `woken`으로 붙는다.
 
 ## 연결마다 거는 세션 설정
 
@@ -73,13 +89,15 @@ slack의 LISTEN 연결(`werft:slack-listen`)에 알림이 오면 다음 pass가 
 
 | 설정 | api·job 값 | migrate 값 | 뜻 |
 |---|---|---|---|
-| 연결 대기(`connectionTimeoutMillis`) | 5초 | 5초 | 풀이 비지 않으면 이 시간 뒤에 실패한다. api는 503으로 답한다 |
+| 연결 열기(`connectionTimeoutMillis`) | 5초 | 5초 | 새 연결을 이 시간 안에 열지 못하면 실패한다. api는 503으로 답한다 |
 | `statement_timeout` | 10초 | 300초 | 서버가 문장을 취소한다. 잠금을 기다리는 시간도 여기에 든다 |
 | 응답 읽기(`query_timeout`) | 20초 | 330초 | 서버가 답하지 않는 소켓을 클라이언트가 버린다 |
 | `idle_in_transaction_session_timeout` | 30초 | 30초 | 트랜잭션을 연 채 30초 동안 문장을 내지 않은 연결을 서버가 끊는다. 그 연결이 쥔 잠금도 풀린다 |
 | `application_name` | `werft:<역할>` | `werft:migrate` | `pg_stat_activity`와 서버 로그에서 역할을 가른다. `DATABASE_URL`에 `application_name`이 있으면 그 값을 쓴다 |
 
-주소 알림 풀(api의 `werft:api-addresses`, scheduler·reconciler·slack loop의 `werft:<역할>-addresses`)은 작은 문장만 내므로 앞의 세 값이 더 짧다. 연결 대기 2초, `statement_timeout` 2초, 응답 읽기 3초다. 나머지 두 설정은 표와 같다.
+풀의 연결이 모두 쓰이는 동안 온 요청은 풀 앞의 줄에 서서 차례를 기다린다. 줄은 이미 도는 일을 끝맺는 요청(`finishing`), 사람이 기다리는 요청(`person`), 그 밖(`other`) 순서로 들이고, 같은 등급 안에서는 온 순서대로 들인다. `other` 요청이 5초보다 오래 기다리면 `person` 등급으로 올라, 그 등급 안에서 처음 온 시각 순서대로 선다. 앞 요청이 연결을 돌려줘 줄이 움직이는 동안에는 줄이 길어도 실패하지 않는다. 줄이 5초 동안 한 칸도 움직이지 않으면 DB가 답하지 않는 것으로 보고 줄에 선 요청을 모두 실패로 끝낸다. api는 503으로 답하고, 경고 `Storage unavailable during API request`의 `cause`에 `line_stalled`를, `line_rank`에 그 요청의 등급을 적는다. api 요청은 줄에서도 요청 기한 30초를 넘기지 않는다. api가 멈추는 동안에도 같은 규칙이고, 멈춤의 끝에서 풀을 닫을 때 줄에 남은 요청은 5초를 기다리지 않고 곧바로 같은 503으로 끝난다. 5초는 바꾸는 설정이 없다.
+
+주소 알림 풀(api의 `werft:api-addresses`, scheduler·reconciler·slack loop의 `werft:<역할>-addresses`)은 작은 문장만 내므로 앞의 세 값이 더 짧다. 연결 열기 2초, `statement_timeout` 2초, 응답 읽기 3초다. 나머지 두 설정은 표와 같다.
 
 api의 heartbeat 풀(`werft:api-heartbeat`)은 표의 api 값에 더해 연결마다 `lock_timeout` 2초를 건다. heartbeat의 갱신은 문장 하나여서, 다른 트랜잭션이 세션 행을 2초 넘게 쥐고 있으면 그 heartbeat는 503으로 끝나고 worker가 다음 heartbeat를 보낸다.
 

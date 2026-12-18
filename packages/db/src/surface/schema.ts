@@ -55,14 +55,19 @@ import {
   SURFACE_KIND_VALUES,
   SURFACE_MEMBERSHIP_STATE_VALUES,
   type SurfaceMembershipState,
+  TASK_PROPOSAL_START_RESULT_VALUES,
   TASK_REPLY_KIND_VALUES,
+  type TaskProposalStartResult,
   type TaskReplyKind,
 } from "@werft-ai/contracts";
-import type {
-  StoredSourceSet,
-  SurfaceOutboxBody,
-  SurfaceOutboxKind,
-  SurfaceOutboxStatus,
+import {
+  type StoredSourceSet,
+  SURFACE_OUTBOX_KIND_VALUES,
+  type SurfaceOutboxBody,
+  type SurfaceOutboxKind,
+  type SurfaceOutboxStatus,
+  THREAD_POST_MODES,
+  type ThreadPostMode,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
@@ -163,8 +168,9 @@ export const slackInstallations = pgTable(
   ],
 );
 
-// Bot-started turns in one Slack thread since a person last wrote there,
-// whichever of the workspace's agents ran them. Time never resets it.
+// Read and written by this release nowhere: an earlier release in the
+// support window still counts a thread's bot-started turns here. Dropped
+// once no supported release does.
 export const slackThreadBotTurns = pgTable(
   "slack_thread_bot_turns",
   {
@@ -426,6 +432,12 @@ export const slackInboundEvents = pgTable(
     stopWord: boolean("stop_word"),
     /** The next_attempt_at of a wait for a By The Way turn's end. */
     answerWaitUntil: timestamp("answer_wait_until", { withTimezone: true }),
+    /**
+     * The traceparent of the request that delivered the event, carried as
+     * text to the session turn it becomes so the turn's trace links back to
+     * it. Null without a request span, and on rows an older image wrote.
+     */
+    traceContext: text("trace_context"),
   },
   (table) => [
     // Per app: the event_id two apps of one team receive for one message is
@@ -840,6 +852,9 @@ export const conversationJudgments = pgTable(
     targetTs: text("target_ts"),
     // An `m1_to_task` speak's alone; null otherwise, and before it (`tell`).
     taskReplyKind: text("task_reply_kind").$type<TaskReplyKind>(),
+    // What starting the thread's proposal came to, for a `start` reply; null
+    // before the start is tried.
+    startResult: text("start_result").$type<TaskProposalStartResult>(),
     // The agent's unasked turn made of it once the rollout was on: at most one.
     turnId: uuid("turn_id").$type<ConversationTurnId>(),
     // What became of it then: the turn's end, or why no turn was made.
@@ -936,9 +951,15 @@ export const conversationJudgments = pgTable(
       "conversation_judgments_answer_check",
       sql`(${table.targetTs} IS NULL OR (${table.outcome} = 'judged' AND ${table.decision} = 'speak' AND ${table.targetTs} = ANY(${table.refs})) IS TRUE) AND (${table.turnId} IS NULL OR ${table.targetTs} IS NOT NULL) AND (${table.answer} IS NULL OR (${table.targetTs} IS NOT NULL AND ${table.answer} IN (${sql.raw(sqlList(JUDGMENT_ANSWER_VALUES))})))`,
     ),
+    // `btw` and `tell` are a reply of work going on's; `start`, a reply of a
+    // thread with an open proposal, the agent's took-part grade.
     check(
       "conversation_judgments_task_reply_kind_check",
-      sql`${table.taskReplyKind} IS NULL OR (${table.taskReplyKind} IN (${sql.raw(sqlList(TASK_REPLY_KIND_VALUES))}) AND ${table.grade} = 'm1_to_task' AND ${table.outcome} = 'judged' AND ${table.decision} = 'speak')`,
+      sql`${table.taskReplyKind} IS NULL OR (${table.taskReplyKind} IN (${sql.raw(sqlList(TASK_REPLY_KIND_VALUES))}) AND (${table.taskReplyKind} = 'start') = (${table.grade} = 'm1_engaged') AND ${table.grade} IN ('m1_to_task', 'm1_engaged') AND ${table.outcome} = 'judged' AND ${table.decision} = 'speak')`,
+    ),
+    check(
+      "conversation_judgments_start_result_check",
+      sql`${table.startResult} IS NULL OR (${table.startResult} IN (${sql.raw(sqlList(TASK_PROPOSAL_START_RESULT_VALUES))}) AND ${table.taskReplyKind} IS NOT DISTINCT FROM 'start')`,
     ),
     // One unasked turn per judgment.
     uniqueIndex("conversation_judgments_turn_uniq")
@@ -1244,7 +1265,7 @@ export const slackOutbox = pgTable(
     }),
     check(
       "slack_outbox_kind_check",
-      sql`${table.kind} IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal')`,
+      sql`${table.kind} IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})`,
     ),
     // A conversation's answer, and a task the agent proposes in one, has a
     // turn and no session, and always goes in a thread: never at the top of
@@ -1388,5 +1409,56 @@ export const taskThreadMirrors = pgTable(
     ),
     index("task_thread_mirrors_session_idx").on(table.sessionId),
     check("task_thread_mirrors_rev_check", sql`${table.rev} >= 1`),
+  ],
+);
+
+/**
+ * A personal session attached to the Slack thread it was asked from, for its
+ * requester alone (ThreadPersonalSession). No session link: what reaches the
+ * thread from it goes through readers of this table.
+ */
+export const threadPersonalSessions = pgTable(
+  "thread_personal_sessions",
+  {
+    sessionId: uuid("session_id")
+      .primaryKey()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    installationId: uuid("installation_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    threadTs: text("thread_ts").notNull(),
+    /** No foreign key, like the session's owner: the session's delete takes it. */
+    requesterUserId: uuid("requester_user_id").notNull(),
+    postMode: text("post_mode").$type<ThreadPostMode>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "thread_personal_sessions_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "thread_personal_sessions_installation_fk",
+      columns: [table.workspaceId, table.installationId],
+      foreignColumns: [slackInstallations.workspaceId, slackInstallations.id],
+    }),
+    uniqueIndex("thread_personal_sessions_thread_requester_uniq").on(
+      table.installationId,
+      table.channelId,
+      table.threadTs,
+      table.requesterUserId,
+    ),
+    check(
+      "thread_personal_sessions_post_mode_check",
+      sql`${table.postMode} IN (${sqlLiterals(THREAD_POST_MODES)})`,
+    ),
+    check(
+      "thread_personal_sessions_slack_check",
+      sql`${table.channelId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.threadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+    ),
   ],
 );

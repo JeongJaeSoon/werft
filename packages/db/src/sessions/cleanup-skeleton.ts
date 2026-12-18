@@ -7,7 +7,9 @@ import {
   TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_STALLED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
+  TURN_WORKER_GONE_REASON,
   TURN_WORKER_OWNERSHIP_LOST_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
@@ -43,7 +45,9 @@ const TURN_REASON_CODES: readonly string[] = [
   TURN_TOOL_CALL_LIMIT_REASON,
   TURN_STALLED_REASON,
   TURN_WORKER_OWNERSHIP_LOST_REASON,
+  TURN_WORKER_GONE_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   ...BEFORE_INPUT_TURN_REASONS,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_SLOT_YIELDED_REASON,
@@ -68,6 +72,7 @@ const TURN_REASON_CODES: readonly string[] = [
   "workspace_quota_interrupt_unanswered",
   "tool_call_limit_interrupt_unanswered",
   "turn_stalled_interrupt_unanswered",
+  "storage_unavailable_interrupt_unanswered",
   // The Claude Agent SDK's.
   "unknown",
   "error_during_execution",
@@ -140,6 +145,8 @@ export const SESSION_SKELETON = {
   checkpoint_restore_attempt_id: NULLED,
   context_reset_turn_sequence: NULLED,
   context_reset_checkpoint_revision: NULLED,
+  context_restart_requested_at: NULLED,
+  workspace_restore_revision: NULLED,
   last_transcript_persisted_at: "keep",
   workspace_reclaim_id: "keep",
   workspace_reclaim_workspace_id: "keep",
@@ -148,6 +155,9 @@ export const SESSION_SKELETON = {
   workspace_retained_until: "keep",
   dormant_since: "keep",
   checkpoint_collection_settled_at: "keep",
+  // Where the session came from, not what it holds.
+  forked_from_session_id: "keep",
+  forked_from_revision: "keep",
   pod_id: "keep",
   pinned: "keep",
   last_turn_at: "keep",
@@ -168,11 +178,16 @@ export const SESSION_SKELETON = {
   platform_prompt: NULLED,
   cost_usd: "keep",
   provider_tokens: "keep",
+  token_pause_base: "keep",
   input_announced: "keep",
   execution_revoked_at: "keep",
   // Set with its time (sessions_execution_revoked_check), and always an
-  // operator's own words.
+  // operator's or an admin's own words.
   execution_revoked_reason: { emptied: "''", unless: [] },
+  execution_revoked_by: "keep",
+  // An admin's words with the time of their stop; a purged session is closed,
+  // so nothing is left for it to refuse.
+  admin_stop: NULLED,
   source_deleted_at: "keep",
   restore_attempt_id: "keep",
   restore_failure_count: "keep",
@@ -196,6 +211,8 @@ export const SESSION_SKELETON = {
   env_start: NULLED,
   extensions: NULLED,
   legacy_runtime_configs: NULLED,
+  release_unapplied_id: NULLED,
+  release_unapplied_reason: NULLED,
   personal_subjects: "keep",
   task_request: NULLED,
   task_interpretation: NULLED,
@@ -249,6 +266,7 @@ export const TURN_SKELETON = {
   boundary_stop_declined_at: "keep",
   sent_by_person: "keep",
   from_person_message: "keep",
+  forward_allowed_at: "keep",
 } as const satisfies Record<string, Left>;
 
 /**

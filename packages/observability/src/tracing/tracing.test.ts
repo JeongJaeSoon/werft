@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
 
-import { createLogger, MemoryLogSink } from "../index.ts";
+import { PGlite } from "@electric-sql/pglite";
+import { DrizzleQueryError, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { createLogger, MemoryLogSink, PARAMS_WITHHELD } from "../index.ts";
 import { parseTracingSettings } from "./config.ts";
 import { createOtelTracer, type OtelTracer } from "./otel-tracer.ts";
-import { turnTraceId } from "./trace-id.ts";
+import { conversationTurnTraceId, turnTraceId } from "./trace-id.ts";
 import {
   currentSpanContext,
   formatTraceparent,
@@ -18,6 +22,8 @@ interface Received {
   readonly tenant: string | null;
   readonly auth: string | null;
   readonly bytes: number;
+  // The protobuf as UTF-8: its strings stay readable.
+  readonly text: string;
 }
 
 function startFakeCollector() {
@@ -32,6 +38,7 @@ function startFakeCollector() {
         tenant: request.headers.get("x-scope-orgid"),
         auth: request.headers.get("authorization"),
         bytes: body.byteLength,
+        text: new TextDecoder().decode(body),
       });
       return new Response(null, { status: 200 });
     },
@@ -44,7 +51,7 @@ const HEX16 = /^[0-9a-f]{16}$/;
 
 describe("turnTraceId", () => {
   test("reproduces the design's test vector", () => {
-    expect(turnTraceId("00000000-0000-4000-8000-000000000001", 1)).toBe(
+    expect<string>(turnTraceId("00000000-0000-4000-8000-000000000001", 1)).toBe(
       "49195af5635b4ac7af24c52c73de7491",
     );
   });
@@ -53,6 +60,20 @@ describe("turnTraceId", () => {
     const a = turnTraceId("00000000-0000-4000-8000-000000000001", 1);
     expect(turnTraceId("00000000-0000-4000-8000-000000000002", 1)).not.toBe(a);
     expect(turnTraceId("00000000-0000-4000-8000-000000000001", 2)).not.toBe(a);
+  });
+});
+
+describe("conversationTurnTraceId", () => {
+  test("is the first 32 hex of the sha256 of its prefixed turn id, never a session turn's", () => {
+    const turnId = randomUUID();
+    const expected = createHash("sha256")
+      .update(`werft.conversation_turn:${turnId}`)
+      .digest("hex")
+      .slice(0, 32);
+    expect<string>(conversationTurnTraceId(turnId)).toBe(expected);
+    expect(conversationTurnTraceId(turnId)).toMatch(HEX32);
+    expect(conversationTurnTraceId(turnId)).not.toBe(turnTraceId(turnId, 1));
+    expect(conversationTurnTraceId(randomUUID())).not.toBe(expected);
   });
 });
 
@@ -281,6 +302,73 @@ describe("otel tracer", () => {
       auth: "Bearer t",
     });
     expect(collector.received[0]?.bytes).toBeGreaterThan(0);
+  });
+
+  test("a failed query's status keeps its statement, never a parameter's value", async () => {
+    const { collector, tracer } = setup();
+    const client = new PGlite();
+    const planted = `planted-${randomUUID()}`;
+    try {
+      await expect(
+        tracer.withSpan("slack.inbound", {}, async () => {
+          await drizzle(client).execute(
+            sql`select ${planted}::text, ${2 ** 31}::int4`,
+          );
+        }),
+      ).rejects.toBeInstanceOf(DrizzleQueryError);
+    } finally {
+      await client.close();
+    }
+    await tracer.shutdown();
+    expect(collector.received).toHaveLength(1);
+    // The status message is the only text the span carries from the error.
+    const exported = collector.received[0]?.text ?? "";
+    expect(exported).toContain(
+      `Failed query: select $1::text, $2::int4\nparams: ${PARAMS_WITHHELD}`,
+    );
+    expect(exported).not.toContain(planted);
+  });
+
+  test("the resource names the image's version as the log lines do", async () => {
+    const saved = process.env.WERFT_VERSION;
+    const versionOf = async (value: string | undefined) => {
+      if (value === undefined) delete process.env.WERFT_VERSION;
+      else process.env.WERFT_VERSION = value;
+      const resources: Array<Record<string, unknown>> = [];
+      const tracer = createOtelTracer({
+        serviceName: "werft-api",
+        sampler: { kind: "always_on", ratio: 1 },
+        headers: {},
+        tenantHeaders: () => ({}),
+        exporter: {
+          export(batch, done) {
+            for (const span of batch) resources.push(span.resource.attributes);
+            done({ code: 0 });
+          },
+          shutdown: async () => {},
+        },
+      });
+      await tracer.withSpan("s", {}, async () => undefined);
+      await tracer.shutdown();
+      return resources;
+    };
+    try {
+      expect(await versionOf(" v7.7.7 ")).toEqual([
+        {
+          "service.name": "werft-api",
+          "service.namespace": "werft",
+          "service.version": "v7.7.7",
+        },
+      ]);
+      for (const value of ["", undefined]) {
+        expect(
+          (await versionOf(value)).map((r) => r["service.version"]),
+        ).toEqual(["0.0.0-unknown"]);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.WERFT_VERSION;
+      else process.env.WERFT_VERSION = saved;
+    }
   });
 
   test("sends one batch per workspace with its tenant header, and the install tenant otherwise", async () => {

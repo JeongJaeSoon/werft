@@ -4,8 +4,8 @@ import {
   type WorkerGateway,
   WorkerGatewayError,
 } from "@werft-ai/platform";
+import { envRuntimeTokenOf } from "../../../testing/runtime-tokens.ts";
 import { createApiApp } from "../../app.ts";
-import { conversationRuntimeBearer } from "../../conversation-runtime.ts";
 import { RequestTracing } from "../../request-tracing.ts";
 import { registerInternalApiRoutes } from "./internal.ts";
 
@@ -35,7 +35,6 @@ const turns = new Proxy(
 ) as ConversationRuntimeTurns;
 
 const app = createApiApp({
-  authMode: "api-key",
   registerInternalRoutes: (router) =>
     registerInternalApiRoutes(router, {
       workers: gateway,
@@ -46,7 +45,7 @@ const app = createApiApp({
           call: () => unreachable("conversation read tools"),
           decide: () => unreachable("conversation decision tools"),
         },
-        isRuntimeBearer: conversationRuntimeBearer([RUNTIME_BEARER]),
+        runtimeTokenOf: envRuntimeTokenOf([RUNTIME_BEARER]),
       },
     }),
 });

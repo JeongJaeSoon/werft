@@ -1,7 +1,5 @@
 {{- $health := list "bun" "run" "apps/control-host/src/main.ts" "reconciler" "--health" -}}
-# Records intent in the database only; it touches no worker. No
-# HEARTBEAT_TTL_SEC: that is the api's, and the reconciler refuses to start
-# with it.
+# Records intent in the database only; it touches no worker.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -18,7 +16,7 @@ spec:
       labels:
         {{- include "ap.labels" (dict "root" . "component" "reconciler") | nindent 8 }}
     spec:
-      serviceAccountName: {{ include "ap.fullname" . }}-workload
+      serviceAccountName: {{ include "ap.fullname" . }}-reconciler
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ .Values.reconciler.terminationGracePeriodSeconds }}
       securityContext:
@@ -30,30 +28,23 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["bun", "run", "apps/control-host/src/main.ts", "reconciler"]
           env:
-            {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
-            - name: RECONCILER_INTERVAL_SEC
-              value: {{ .Values.reconciler.intervalSec | quote }}
-            - name: RECONCILER_PASS_TIMEOUT_SEC
-              value: {{ .Values.reconciler.passTimeoutSec | quote }}
-            - name: RECONCILER_MAX_CONSECUTIVE_FAILURES
-              value: {{ .Values.reconciler.maxConsecutiveFailures | quote }}
-            - name: RECONCILER_HEALTH_STALE_SEC
-              value: {{ .Values.reconciler.healthStaleSec | quote }}
-            - name: RECONCILER_BATCH_SIZE
-              value: {{ .Values.reconciler.batchSize | quote }}
+            {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             - name: JUDGMENT_BUFFER_DISK_MB
               value: {{ .Values.config.judgmentBufferDiskMb | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
+            {{- /* The api's object store: a pass copies a forked session's checkpoint inside it and holds the copies. It never deletes or lifts a hold. */}}
+            {{- include "ap.checkpointEnv" . | nindent 12 }}
             {{- include "ap.extraEnv" .Values.reconciler.extraEnv | nindent 12 }}
           # Healthy only once a pass has finished, which may take a whole
-          # pass timeout after the first interval; 30s on top for startup.
+          # pass timeout after the first interval (10s + 60s,
+          # PASS_LOOP_ROLES.reconciler); 30s on top for startup.
           startupProbe:
             exec:
               command: {{ toJson $health }}
             periodSeconds: 10
             timeoutSeconds: 5
-            failureThreshold: {{ div (add .Values.reconciler.intervalSec .Values.reconciler.passTimeoutSec 39) 10 }}
+            failureThreshold: 10
           readinessProbe:
             exec:
               command: {{ toJson $health }}

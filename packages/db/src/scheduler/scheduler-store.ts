@@ -69,6 +69,8 @@ import {
   confirmExecutionGone,
   contextCoverage,
   contextGap,
+  detachedReclaimable,
+  detachedSince,
   expireOverdueTerminations,
   hasRestorePoint,
   holdIncompatibleBeforeLaunch,
@@ -80,7 +82,10 @@ import {
   recordEvent,
   recordQueueSample,
   recordRoomWait,
+  recordSchedulerPass,
   returnSlotAfterRoomWait,
+  seatHandoverStore,
+  seatsHandedOver,
   setAsideReclaimable,
   slotOnItsWayBack,
   turnYieldStore,
@@ -110,7 +115,8 @@ const DESIRED_RUNNING = "running";
 /**
  * The one admission state a session never comes back from. Everything else
  * is resumed into the same session, and its workspace kept — `stopped`,
- * `paused` and a task set aside only until their time is up, then only via
+ * `paused`, a task set aside and an active session no worker serves only
+ * until their time is up, then only via
  * `claimWorkspaceReclaim`, which resume and launch wait for. Such a session
  * resumes from its checkpoint, restored over whatever the volume held, so
  * its volume is a cache past that point, not the session's work.
@@ -140,6 +146,15 @@ export const OVERDUE_TERMINATION_SWEEP_LIMIT = 100;
  */
 function holdsSlot() {
   return isNull(workerLaunches.slotReleasedAt);
+}
+
+/** `count` of `ids` picked at random; all of them when it is left out. */
+function pickAtRandom(ids: string[], count = ids.length): Set<string> {
+  for (let i = 0; i < Math.min(count, ids.length); i += 1) {
+    const j = i + Math.floor(Math.random() * (ids.length - i));
+    [ids[i], ids[j]] = [ids[j] as string, ids[i] as string];
+  }
+  return new Set(ids.slice(0, count));
 }
 
 /** The launch's execution is still meant to run: nothing asked it to go. */
@@ -182,9 +197,10 @@ export function createPostgresSchedulerStore(
   });
   return {
     ...turnYieldStore(db),
+    ...seatHandoverStore(db),
     acquirePassLock: () => acquireSchedulerPassLock(options.connectForLock),
 
-    async inspectDemand({ limit, excluding = [], longWork }) {
+    async inspectDemand({ limit, excluding = [], longWork, personFirst }) {
       const [active] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(workerLaunches)
@@ -199,12 +215,24 @@ export function createPostgresSchedulerStore(
         };
       }
       const eligible = awaitingLaunch(db, await budgetNow());
-      const line = { limit, excluding, eligible, longWork };
-      return { activeExecutionCount, ...(await readLineFacts(db, line)) };
+      const handedOver = await seatsHandedOver(db);
+      const line = {
+        limit,
+        excluding,
+        eligible,
+        longWork,
+        personFirst: Math.max(personFirst ?? 0, handedOver),
+      };
+      return {
+        activeExecutionCount,
+        ...(await readLineFacts(db, line)),
+        handedOver,
+      };
     },
 
     recordQueueSample: async (slotLimit) =>
       recordQueueSample(db, await budgetNow(), slotLimit),
+    recordPass: (pass) => recordSchedulerPass(db, pass),
 
     async reserveLaunch(
       input: ReserveLaunchInput,
@@ -223,7 +251,11 @@ export function createPostgresSchedulerStore(
           .where(holdsSlot());
         if ((capacity?.count ?? 0) >= input.slotLimit) return null;
         const [session] = await tx
-          .select({ ...RESERVE_FACTS, partition: sessions.partition })
+          .select({
+            ...RESERVE_FACTS,
+            partition: sessions.partition,
+            executionGeneration: sessions.executionGeneration,
+          })
           .from(sessions)
           .where(eq(sessions.id, input.sessionId))
           .limit(1)
@@ -252,7 +284,9 @@ export function createPostgresSchedulerStore(
           .limit(1);
         if (open) return null;
         // Generations are per session and every reservation writes both rows
-        // together, so the executions history is the whole of it.
+        // together, so the executions history is the whole of it, but for a
+        // forked session's first launch: its row starts at the generation its
+        // copied transcript parts end at, and the launch goes past that.
         const [latest] = await tx
           .select({ generation: max(executions.generation) })
           .from(executions)
@@ -276,7 +310,8 @@ export function createPostgresSchedulerStore(
             : null;
         const intent: StoredLaunchIntent = {
           executionId: `exec-${randomUUID()}`,
-          generation: (latest?.generation ?? 0) + 1,
+          generation:
+            Math.max(latest?.generation ?? 0, session.executionGeneration) + 1,
           image: input.image,
           operationId: randomUUID(),
           resources: parseExecutionResources(input.resources),
@@ -298,7 +333,7 @@ export function createPostgresSchedulerStore(
         // a container is actually created for this launch.
         await tx.insert(workerLaunches).values({
           backend: input.backend,
-          createdAt: input.now,
+          createdAt: DB_NOW,
           executionId: intent.executionId,
           generation: intent.generation,
           image: intent.image,
@@ -711,7 +746,7 @@ export function createPostgresSchedulerStore(
 
     async requestDrain(
       ref: ExecutionRef,
-      deadlineMs: number,
+      deadlineMs: number | null,
     ): Promise<DrainState | null> {
       return db.transaction(async (tx) => {
         // The launch row first, as a claim takes it, then the session a
@@ -763,7 +798,11 @@ export function createPostgresSchedulerStore(
           })
           .where(eq(workerLaunches.executionId, ref.executionId))
           .returning({
-            overdue: sql<boolean>`${workerLaunches.drainRequestedAt} + ${deadlineMs} * interval '1 millisecond' <= ${DB_NOW}`,
+            overdue:
+              deadlineMs === null
+                ? sql<boolean>`false`
+                : sql<boolean>`${workerLaunches.drainRequestedAt} + ${deadlineMs} * interval '1 millisecond' <= ${DB_NOW}`,
+            requestedForMs: sql<number>`floor(extract(epoch from ${DB_NOW} - ${workerLaunches.drainRequestedAt}) * 1000)::float8`,
           });
         // A worker waiting in nextInput is told now, not at its next
         // interval; only the pass that first asks says so.
@@ -792,6 +831,7 @@ export function createPostgresSchedulerStore(
         return {
           busy: open.length > 0 || startingUp,
           overdue: requested?.overdue === true,
+          requestedForMs: requested?.requestedForMs ?? 0,
         };
       });
     },
@@ -1073,12 +1113,29 @@ export function createPostgresSchedulerStore(
       const unjudgeable = sessionIds.filter((id) => !UUID.test(id));
       const judgeable = sessionIds.filter((id) => UUID.test(id));
       if (judgeable.length === 0) return unjudgeable;
+      // A launch holds its session until `confirmExecutionGone`, so that is
+      // also how long the workspace may still be mounted.
+      const launched = exists(
+        db
+          .select({ one: sql`1` })
+          .from(workerLaunches)
+          .where(and(eq(workerLaunches.sessionId, sessions.id), holdsSlot())),
+      );
       const rows = await db
-        .select({ id: sessions.id })
+        .select({
+          id: sessions.id,
+          // Retained as any active session is, until picked below.
+          detached:
+            options.detachedTtlMs === undefined
+              ? sql<boolean>`false`
+              : sql<boolean>`(${detachedSince(fromDbNow(-options.detachedTtlMs))} AND NOT ${launched})`,
+        })
         .from(sessions)
         .where(
           and(
-            inArray(sessions.id, judgeable),
+            // One parameter however many volumes there are, so no pass meets
+            // the driver's parameter count.
+            sql`${sessions.id} IN (SELECT r.id::uuid FROM jsonb_array_elements_text(${JSON.stringify(judgeable)}::jsonb) AS r(id))`,
             or(
               sql`${sessions.workspaceRetainedUntil} > ${DB_NOW}`,
               and(
@@ -1103,20 +1160,20 @@ export function createPostgresSchedulerStore(
                   ),
                 ),
               ),
-              // A launch holds its session until `confirmExecutionGone`, so
-              // that is also how long the workspace may still be mounted.
-              exists(
-                db
-                  .select({ one: sql`1` })
-                  .from(workerLaunches)
-                  .where(
-                    and(eq(workerLaunches.sessionId, sessions.id), holdsSlot()),
-                  ),
-              ),
+              launched,
             ),
           ),
         );
-      return [...unjudgeable, ...rows.map((row) => row.id)];
+      // At random: the ones a claim keeps refusing never hold the others
+      // out of every pass.
+      const candidates = pickAtRandom(
+        rows.filter((row) => row.detached).map((row) => row.id),
+        options.detachedBatch,
+      );
+      return [
+        ...unjudgeable,
+        ...rows.map((row) => row.id).filter((id) => !candidates.has(id)),
+      ];
     },
 
     async claimWorkspaceReclaim({
@@ -1124,6 +1181,7 @@ export function createPostgresSchedulerStore(
       workspaceId,
       stoppedTtlMs,
       pausedTtlMs,
+      detachedTtlMs,
     }) {
       if (!UUID.test(sessionId)) return { kind: "retained" };
       return db.transaction(async (tx) => {
@@ -1208,7 +1266,10 @@ export function createPostgresSchedulerStore(
           ) {
             return { kind: "retained" };
           }
-        } else if (!(await setAsideReclaimable(tx, sessionId))) {
+        } else if (
+          !(await setAsideReclaimable(tx, sessionId)) &&
+          !(await detachedReclaimable(tx, sessionId, now, detachedTtlMs))
+        ) {
           return { kind: "retained" };
         }
         const claim = randomUUID();

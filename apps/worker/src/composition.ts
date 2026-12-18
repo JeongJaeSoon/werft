@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
 import {
   type BootstrapClaimResponse,
+  IMAGE_PACKAGES_FILE,
   type RuntimeConfig,
   repositoryInstructionsOn,
-  type SessionRuntime,
 } from "@werft-ai/contracts";
 import {
   type CheckpointObjectStore,
@@ -19,10 +19,17 @@ import {
 } from "@werft-ai/runtime-core";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
+import { fetchBranchInstructions } from "./branch-instructions.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
+import { claimRestorable } from "./checkpoint-restore.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
-import { createEgressBind, egressProxyOf } from "./egress-bind.ts";
+import {
+  createEgressBind,
+  egressProxyOf,
+  rememberingBound,
+} from "./egress-bind.ts";
+import { writeEgressTrust } from "./egress-trust.ts";
 import { EngineProcesses } from "./engine-processes.ts";
 import {
   extensionBundlePath,
@@ -34,13 +41,16 @@ import {
   IMAGE_GIT_HOOKS,
   writeGitTrailers,
 } from "./git-trailers.ts";
+import { handInImagePackages, readImagePackages } from "./image-packages.ts";
 import { placeInstructionFiles } from "./instruction-files.ts";
 import { sessionMemoryFolder } from "./memory-folder.ts";
 import { messageOf } from "./message-of.ts";
 import {
   createWorkerObjectStore,
+  isObjectStoreUnanswered,
   ObjectStoreToken,
   resentUntilLeaseEnds,
+  TRANSCRIPT_ANSWER_WITHIN_MS,
 } from "./object-store.ts";
 import { writePackageManagerConfig } from "./package-managers.ts";
 import { createPushPrecheck } from "./push-precheck.ts";
@@ -52,6 +62,7 @@ import {
   type TelemetryFactory,
 } from "./telemetry/session.ts";
 import {
+  OUTSIDE_TURN_CHECKPOINT,
   type RuntimeLaunch,
   type RuntimeLauncher,
   type RuntimeRegistry,
@@ -92,14 +103,27 @@ export function createWorkerHost(
     overrides.engines ?? new EngineProcesses("/proc", config.runtime.cwd);
   const logger = overrides.logger ?? createConsoleLogger();
   const imageHooks = existsSync(IMAGE_GIT_HOOKS) ? IMAGE_GIT_HOOKS : undefined;
+  const warn = (message: string, fields: Record<string, unknown>) =>
+    logger.warn(message, fields);
+  // Only the image's own transport hands a list in.
+  const imageList =
+    overrides.gateway === undefined
+      ? readImagePackages(IMAGE_PACKAGES_FILE, warn)
+      : undefined;
+  const egressBind = rememberingBound(
+    createEgressBind({ proxy: egressProxyOf(process.env) }),
+  );
   const gateway =
     overrides.gateway ??
     new HttpWorkerGatewayClient({
       baseUrl: config.gatewayUrl,
       credential: config.bootstrapNonce,
       requestTimeoutMs: config.timeouts.requestTimeoutMs,
-      egressBind: createEgressBind({ proxy: egressProxyOf(process.env) }),
-      warn: (message, fields) => logger.warn(message, fields),
+      egressBind: egressBind.bind,
+      warn,
+      ...(imageList === undefined
+        ? {}
+        : { imagePackagesDigest: imageList.digest }),
     });
   const runtime = imageRuntime();
   const instructionFiles = runtime.descriptor.instructionFiles;
@@ -110,6 +134,7 @@ export function createWorkerHost(
       instructionFiles,
       config.egressCredentialUrl,
       config.attachLimits,
+      egressBind.bound,
     );
   const objectToken = new ObjectStoreToken();
   // Built before the host that learns the claim's secrets, so it asks the
@@ -125,6 +150,18 @@ export function createWorkerHost(
         ...checkpointFingerprints(config),
         gateway,
         instructionsCommit: () => workspace.instructionsCommit(),
+        // A workspace swapped in by a test has no branch to read.
+        ...(overrides.workspace === undefined
+          ? {
+              refreshInstructions: (input) =>
+                fetchBranchInstructions({
+                  ...input,
+                  instructionFiles,
+                  egressTransport: config.egressCredentialUrl,
+                  egressReportToken: egressBind.bound(),
+                }),
+            }
+          : {}),
         logger: checkpointLogger,
         objectPrefix: config.objectStore.scope,
         objects:
@@ -135,15 +172,31 @@ export function createWorkerHost(
             () => host?.ownershipUnconfirmed,
             (message, fields) => checkpointLogger.warn(message, fields),
           ),
-        resendTranscriptWrite: (write) =>
-          resentUntilLeaseEnds(write, () => host?.leaseLeftMs ?? 0, {
-            onHeld: (error) =>
-              checkpointLogger.warn("worker.transcript.held", {
-                reason: messageOf(error),
-              }),
-            onResent: (outages) =>
-              checkpointLogger.info("worker.transcript.resent", { outages }),
-          }),
+        transcriptWrites: {
+          answerWithinMs: TRANSCRIPT_ANSWER_WITHIN_MS,
+          // Held for as long as a failed publish holds the next input.
+          resend: (write) =>
+            resentUntilLeaseEnds(
+              write,
+              () => host?.leaseLeftMs ?? 0,
+              OUTSIDE_TURN_CHECKPOINT.retryHoldMs,
+              {
+                onHeld: (error) =>
+                  checkpointLogger.warn("worker.transcript.held", {
+                    reason: messageOf(error),
+                  }),
+                onResent: (outages) =>
+                  checkpointLogger.info("worker.transcript.resent", {
+                    outages,
+                  }),
+              },
+            ),
+          lost: (error) =>
+            host?.transcriptLost(
+              messageOf(error),
+              isObjectStoreUnanswered(error),
+            ),
+        },
         workspaceRoot: config.runtime.cwd,
         home: config.runtime.home,
         // Only the worker image installs the tool.
@@ -163,6 +216,7 @@ export function createWorkerHost(
     gateway,
     gitTrailers: (claim) => writeGitTrailers(config.runtime.home, claim),
     gitEnvironment: (claim) => gitEnvironmentFor(claim, imageHooks),
+    egressTrust: (claim) => writeEgressTrust(config.runtime.home, claim, warn),
     extensionBundles: (claim, signal) =>
       publishExtensionBundles({
         home: config.runtime.home,
@@ -196,6 +250,17 @@ export function createWorkerHost(
         workspace,
       ),
     imageRuntime: parseImageRuntime(runtime.imageFingerprint()),
+    ...(imageList !== undefined && gateway instanceof HttpWorkerGatewayClient
+      ? {
+          imagePackages: (claim: BootstrapClaimResponse) =>
+            handInImagePackages(
+              (request) => gateway.imagePackages(request),
+              imageList,
+              claim,
+              warn,
+            ),
+        }
+      : {}),
     logger,
     objectStoreAccess: objectToken,
     runtimes: overrides.runtimes ?? workerRuntimeRegistry(config, engines),
@@ -207,9 +272,6 @@ export function createWorkerHost(
         eventCodecFor,
       }),
     timeouts: config.timeouts,
-    ...(config.maxTurnToolCalls === undefined
-      ? {}
-      : { maxTurnToolCalls: config.maxTurnToolCalls }),
     workspace,
     ...(overrides.workspaceQuota === undefined
       ? {}
@@ -247,9 +309,9 @@ export function workerRuntimeRegistry(
 ): RuntimeRegistry {
   const installed = new InstalledRuntimes([imageRuntime()]);
   return {
-    launcherFor(session: SessionRuntime): RuntimeLauncher {
+    launcherFor(session, claim): RuntimeLauncher {
       const module = installed.require(session.kind);
-      module.assertCompatible(session);
+      module.assertCompatible(session, claimRestorable(claim ?? {}));
       const runtime = module.createRuntime({
         processObserver: engines,
         stateDir: config.runtime.claudeConfigDir,
@@ -287,6 +349,9 @@ export function runtimeStart(
           ...(launch.localTranscriptResume === true
             ? { localTranscriptResume: true as const }
             : {}),
+          ...(launch.instructionsChanged === true
+            ? { instructionsChanged: true as const }
+            : {}),
         };
   return {
     config: {
@@ -314,14 +379,12 @@ export function runtimeStart(
       ...(launch.gitEnvironment === undefined
         ? {}
         : { gitEnvironment: launch.gitEnvironment }),
+      ...(launch.egressTrust === undefined
+        ? {}
+        : { egressTrust: launch.egressTrust }),
       ...(launch.egressReportToken === undefined
         ? {}
         : { egressReportToken: launch.egressReportToken }),
-      // Not in runtimeProfile: the fingerprint must not move with a
-      // variable's value, and a resumed run reads them from its claim again.
-      ...(launch.runtimeConfig.env === undefined
-        ? {}
-        : { userEnvironment: launch.runtimeConfig.env }),
     },
     bindings: {
       ...profile.bindings,

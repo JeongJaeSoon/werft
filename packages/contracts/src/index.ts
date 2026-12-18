@@ -5,6 +5,7 @@ export * from "./domain/index.ts";
 export * from "./agents/index.ts";
 export * from "./access-control/index.ts";
 export * from "./conversations/index.ts";
+export type * from "./routines/index.ts";
 export * from "./github/index.ts";
 export * from "./shared/index.ts";
 // Not through shared/index.ts: it loads agents/, which loads shared/index.ts.

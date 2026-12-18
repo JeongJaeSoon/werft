@@ -1,5 +1,7 @@
+import type { InstallationHostsHeldReason } from "@werft-ai/contracts";
 import type { ConnectionNetwork, EgressUpstream } from "../catalog/index.ts";
 import type { EndpointNetwork } from "../sessions/index.ts";
+import { WorkerGatewayError } from "./worker-gateway-heartbeat.ts";
 
 /** What marking a registered private model endpoint takes from the host. */
 export type PrivateUpstreamGate = {
@@ -9,8 +11,6 @@ export type PrivateUpstreamGate = {
    * told, and then (or when it names none) no private grant is given.
    */
   deny: () => Promise<readonly string[] | null>;
-  /** Whether the operator's private allowlist names the URL's host:port. */
-  operatorListed: (url: string) => boolean;
 };
 
 /**
@@ -78,18 +78,54 @@ export type ProxyReads = {
   privateMark: boolean;
   /** `registered-public-deny`: a deny list on a grant under the public rules. */
   publicDeny: boolean;
+  /**
+   * `registered-upstream-routes`: the marks on every credential route, not
+   * on the MCP, model and judgment routes alone. A proxy from before drops a
+   * mark anywhere else and holds the upstream to its own lists.
+   */
+  routes: boolean;
+};
+
+/**
+ * What a proxy's authorize said it keeps to, as the request carries it:
+ * the `private` mark (the provider route's), a deny list on a public grant,
+ * and the marks on every route.
+ */
+export type ProxyAsks = {
+  registeredPrivateUpstream?: boolean | undefined;
+  registeredPublicDeny?: boolean | undefined;
+  registeredUpstreamRoutes?: boolean | undefined;
 };
 
 /** What a proxy's authorize said it keeps to, as the gateway reads it. */
-export function proxyReads(request: {
-  registeredPrivateUpstream?: boolean | undefined;
-  registeredPublicDeny?: boolean | undefined;
-}): ProxyReads {
+export function proxyReads(request: ProxyAsks): ProxyReads {
   return {
     privateMark: request.registeredPrivateUpstream === true,
     publicDeny: request.registeredPublicDeny === true,
+    routes: request.registeredUpstreamRoutes === true,
   };
 }
+
+/**
+ * The `public_https` mark on an upstream judged public, for a proxy that
+ * keeps to it on every route; plain http is never marked, and stays on the
+ * proxy's own lists.
+ */
+export function publicMarked(
+  upstream: EgressUpstream,
+  proxy: ProxyReads,
+): EgressUpstream {
+  if (!proxy.routes || URL.parse(upstream.url)?.protocol !== "https:") {
+    return upstream;
+  }
+  return { ...upstream, allow: "public_https" };
+}
+
+/** An upstream with the network its catalog row was registered under. */
+export type NetworkedUpstream = {
+  upstream: EgressUpstream;
+  network: ConnectionNetwork | undefined;
+};
 
 export type PrivateUpstreamRefusal =
   | "egress_proxy_outdated"
@@ -106,10 +142,9 @@ export const PRIVATE_UPSTREAM_REFUSALS: Record<PrivateUpstreamRefusal, string> =
 /**
  * The upstream as its grant carries it. A connection registered as private
  * gets the `private` mark and the installation's own hosts to deny, for a
- * proxy that said it reads the mark. A proxy that did not keeps to its own
- * lists, which is right only for a host the operator listed there; any
- * other is refused here, since that proxy would drop the mark and its rules
- * with it. Every other connection goes as it is.
+ * proxy that said it reads the mark. A proxy that did not is refused here:
+ * it would drop the mark and its rules with it. Every other connection goes
+ * as it is.
  */
 export async function registeredUpstream(
   upstream: EgressUpstream,
@@ -118,11 +153,7 @@ export async function registeredUpstream(
   gate: PrivateUpstreamGate | undefined,
 ): Promise<EgressUpstream | PrivateUpstreamRefusal> {
   if (network !== "private" || gate === undefined) return upstream;
-  if (!proxyReadsMark) {
-    return gate.operatorListed(upstream.url)
-      ? upstream
-      : "egress_proxy_outdated";
-  }
+  if (!proxyReadsMark) return "egress_proxy_outdated";
   const deny = await gate.deny();
   if (deny === null || deny.length === 0) return "private_deny_unavailable";
   return { ...upstream, allow: "private", deny: [...deny] };
@@ -147,6 +178,22 @@ export async function publicDenied(
 }
 
 /**
+ * A public registry, held to the public rules by its own name, off the
+ * installation's own hosts, for a proxy that keeps to the mark: marked
+ * `public_https` and given the deny list, or `installation_hosts_pending`
+ * while the list cannot be told. Plain http and an older proxy go as is.
+ */
+export async function publicRegistry(
+  url: string,
+  proxy: ProxyReads,
+  gate: PrivateUpstreamGate | undefined,
+): Promise<EgressUpstream | "installation_hosts_pending"> {
+  const upstream = publicMarked({ url, headers: [] }, proxy);
+  if (upstream.allow !== "public_https") return upstream;
+  return publicDenied(upstream, publicDenyAsked(proxy.publicDeny, gate));
+}
+
+/**
  * The installation's own hosts for `publicDenied`, asked now: beside the
  * judgment, which asks them too, not after it, where the two in a row could
  * outlast the authorizer's deadline. Undefined for a proxy that does not
@@ -162,4 +209,118 @@ export function publicDenyAsked(
   // unhandled one.
   asked.catch(() => {});
   return asked;
+}
+
+type UpstreamSession = { sessionId: string; attemptId: string };
+
+/** What marking an upstream reads of the gateway's deps, at each call. */
+export type UpstreamMarkingDeps = {
+  privateUpstream?: PrivateUpstreamGate;
+  publicUpstream?: PublicUpstreamGate;
+  onInstallationHostsHeld?: (held: {
+    sessionId: string;
+    attemptId: string;
+    cause: string | null;
+    reason: InstallationHostsHeldReason;
+  }) => Promise<unknown>;
+};
+
+export function createUpstreamMarking(deps: UpstreamMarkingDeps) {
+  // A connection registered as private goes out marked, with the
+  // installation's own hosts to deny, or is not granted at all. One judged
+  // public here goes out with them too, to a proxy that reads them.
+  async function marked(
+    upstream: EgressUpstream,
+    network: ConnectionNetwork | undefined,
+    proxy: ProxyReads,
+    session?: UpstreamSession,
+  ): Promise<EgressUpstream> {
+    const asked = judging(network)
+      ? publicDenyAsked(proxy.publicDeny, deps.privateUpstream)
+      : undefined;
+    const judged = await judgedPublic(upstream.url, network, session);
+    const out = await registeredUpstream(
+      upstream,
+      network,
+      proxy.privateMark,
+      deps.privateUpstream,
+    );
+    if (judged && typeof out === "object") {
+      const fenced = await publicDenied(out, asked);
+      if (typeof fenced === "object") return publicMarked(fenced, proxy);
+      heldPublic(fenced, session);
+    }
+    if (typeof out !== "string") return out;
+    if (out === "private_deny_unavailable") {
+      toldHeld(session, "installation_hosts_unavailable");
+    }
+    const outdated = out === "egress_proxy_outdated";
+    throw new WorkerGatewayError(
+      outdated ? 403 : 503,
+      outdated ? "FORBIDDEN" : "BACKEND_UNAVAILABLE",
+      PRIVATE_UPSTREAM_REFUSALS[out],
+      !outdated,
+      undefined,
+      out,
+    );
+  }
+  // A row from before the network column, or from the settings file, is
+  // judged public: no operator's list keeps it private any more.
+  function judging(network: ConnectionNetwork | undefined): boolean {
+    return deps.publicUpstream !== undefined && network !== "private";
+  }
+  // True when it was judged public.
+  async function judgedPublic(
+    url: string,
+    network: ConnectionNetwork | undefined,
+    session: UpstreamSession | undefined,
+  ): Promise<boolean> {
+    const gate = deps.publicUpstream;
+    if (gate === undefined || !judging(network)) return false;
+    const judged = await gate.judge(url);
+    if (judged === "public") return true;
+    if (judged === "address_not_allowed") {
+      throw new WorkerGatewayError(
+        403,
+        "FORBIDDEN",
+        "The connection's endpoint resolves to an address it may not reach, such as one of the installation's own",
+        false,
+        undefined,
+        judged,
+      );
+    }
+    heldPublic(judged, session);
+  }
+  function heldPublic(
+    judged: keyof typeof PUBLIC_UPSTREAM_UNDECIDED,
+    session: UpstreamSession | undefined,
+  ): never {
+    if (judged === "installation_hosts_pending") toldHeld(session, judged);
+    throw new WorkerGatewayError(
+      503,
+      "BACKEND_UNAVAILABLE",
+      PUBLIC_UPSTREAM_UNDECIDED[judged],
+      true,
+      undefined,
+      judged,
+    );
+  }
+  function toldHeld(
+    session: UpstreamSession | undefined,
+    reason: InstallationHostsHeldReason,
+  ): void {
+    if (session === undefined) return;
+    const stuck = deps.publicUpstream?.stuck?.();
+    if (stuck == null) return;
+    void Promise.resolve()
+      .then(() =>
+        deps.onInstallationHostsHeld?.({
+          ...session,
+          cause: stuck.cause,
+          reason,
+        }),
+      )
+      .catch(() => {});
+  }
+  return { marked, heldPublic };
 }

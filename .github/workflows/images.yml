@@ -113,7 +113,7 @@ jobs:
               case "$path" in
                 Dockerfile* | */Dockerfile* | .dockerignore | \
                   package.json | */package.json | bun.lock | scripts/bun-install.sh | bunfig.toml | tsconfig.base.json | \
-                  THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-prune.sh | \
+                  THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-packages.ts | scripts/image-prune.sh | \
                   scripts/fetch-pinned.ts | packages/adapters/runtimes/registry/* | \
                   apps/worker/git-hooks/* | apps/worker/src/image-runtime.ts | \
                   scripts/test-ops.sh | scripts/prepare-xfs.sh | infra/test-ops.env.example | tests/fixtures/test-ops-release-manifest.json | \
@@ -404,8 +404,10 @@ jobs:
   # environment, where the repository adds required reviewers. Only `publish`
 # names it: `index`, `promote` and `chart-publish` need `publish` to succeed, so
 # the one approval gates all of them and a second prompt would only repeat it.
-# The environment holds no secrets or variables, and no job here reads an OIDC
-# claim, so dropping it from the later jobs loses nothing. The `-main` jobs
+# The environment holds no secrets or variables, and nothing here checks the
+# environment claim of an OIDC token (the attestations' Sigstore certificate
+# names the workflow, ref and commit), so dropping it from the later jobs
+# loses nothing. The `-main` jobs
   # write main-<12> on a push to main, reviewed by the merge itself, so no
   # environment. sha-<12> is not reused there: a build on another day has
   # another digest, and promote would refuse the tag.
@@ -417,9 +419,15 @@ jobs:
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     environment: release
+    # id-token and attestations sign and store the attestations
+    # (see `Attest the SBOM`); no job a pull request runs holds them.
+    # id-token covers the whole job, not one step: every step here runs pinned
+    # code (actions at a commit, scripts of the commit this run was started on).
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix: &publish-matrix
@@ -590,6 +598,37 @@ jobs:
               ref: $ref, releasedAt: $releasedAt, runtime: $runtime,
               version: $version}' \
             | tee "arch-staged/${APP}-${ARCH}.json"
+      # The SBOM and build provenance of the digest every check above passed,
+      # signed keyless: a short-lived Sigstore certificate for this job's OIDC
+      # token, no key kept anywhere. They live in GitHub's attestation store
+      # only; a copy in the registry would add a tag next to the image.
+      # `gh attestation verify` finds them by digest, in any registry the image
+      # is copied to. A release release-detect finds promotes main's digests
+      # without building, so the main run that built them is the one that
+      # attests; a pushed v* tag builds again, and this job attests that build.
+      # A Syft, Sigstore or attestations API outage fails this job and with it
+      # publish-main, on purpose: a digest without its attestations is never
+      # promoted, so no tag can name one.
+      - name: SBOM of the pushed digest
+        env:
+          APP: ${{ matrix.app }}
+          ARCH: ${{ matrix.arch }}
+          NAME: ${{ steps.meta.outputs.name }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: .github/scripts/image-sbom.sh "${APP}-${ARCH}" "${NAME}@${DIGEST}" sbom
+      - name: Attest the SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.meta.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom/${{ matrix.app }}-${{ matrix.arch }}.spdx.json
+          push-to-registry: false
+      - name: Attest the build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.meta.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: false
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: arch-digest-${{ matrix.app }}-${{ matrix.arch }}
@@ -606,7 +645,9 @@ jobs:
   # CHANGELOG release heading runs it, and a manual run with only=conformance
   # covers any other commit. Before `publish`, so before its approval.
   # k8s-smoke likewise: a main push runs it only for some commits, so the
-  # tag's commit must have passed it (only=k8s-smoke for any other).
+  # tag's commit must have passed it (only=k8s-smoke for any other). So too
+  # e2e, the guides and workspace-quota, which a main push that reuses its PR
+  # run leaves out (only=e2e, only=quickstart, only=workspace-quota).
   tag-conformance:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
@@ -628,6 +669,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-auto.sh k8s-smoke
+      - name: ci.yml passed e2e, the guides and workspace-quota on this commit
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-auto.sh suites
 
   sources:
     needs: publish
@@ -676,6 +722,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     steps: &index-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -697,6 +745,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Join each image's two digests
         run: .github/scripts/image-index.sh arch-staged unverified-sources staged
+      # The index digest is what installs pin; its two platforms were attested
+      # in the publish job (see there).
+      - name: Index digests to attest
+        run: jq -r '"\(.digest | ltrimstr("sha256:"))  \(.image)"' staged/*.json | tee index-subjects.txt
+      - name: Attest the build provenance of the indexes
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: index-subjects.txt
+          push-to-registry: false
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: staged-digests
@@ -738,6 +795,19 @@ jobs:
         with:
           name: staged-digests
           path: staged
+      # A release's worker runtime names the old build whose checkpoints its
+      # image resumed in worker-compat.yml's `resume`; a pattern, because a
+      # release with none before it has no record.
+      - &restorable-download
+        if: startsWith(env.RELEASE_REF || github.ref, 'refs/tags/v')
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: restorable-runtimes
+          path: restorable
+      - &restorable-merge
+        if: startsWith(env.RELEASE_REF || github.ref, 'refs/tags/v')
+        name: The earlier builds the release's worker image resumes
+        run: .github/scripts/restorable-runtimes.sh merge restorable/restorable-runtimes/restorable-runtimes.json staged
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}
@@ -773,6 +843,8 @@ jobs:
       contents: read
       packages: write
       actions: read
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix: *publish-matrix
@@ -793,6 +865,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     steps: *index-steps
 
   # No job-level concurrency: main-<12> belongs to one commit and the workflow
@@ -983,6 +1057,13 @@ jobs:
         run: |
           ref="${RELEASE_REF:-$GITHUB_REF}"
           .github/scripts/test-ops-bundle.sh "${ref#refs/tags/}" release-manifest.json bundle-out
+      # By name, as every download of the release jobs: a release with none
+      # before it has no record, which only means no note.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        continue-on-error: true
+        with:
+          name: restorable-runtimes
+          path: restorable/restorable-runtimes
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -990,6 +1071,9 @@ jobs:
         run: |
           ref="${RELEASE_REF:-$GITHUB_REF}"
           tag="${ref#refs/tags/}"
+          # An old release whose sessions this one cannot resume says so first.
+          RELEASE_NOTE="$(.github/scripts/restorable-runtimes.sh note restorable/restorable-runtimes/restorable-runtimes.json)"
+          export RELEASE_NOTE
           .github/scripts/release-publish.sh "$tag" release-manifest.json \
             "bundle-out/werft-test-ops-${tag}.tar.gz" \
             "bundle-out/werft-test-ops-${tag}.tar.gz.sha256"
@@ -1142,6 +1226,20 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-auto.sh k8s-smoke
+      # That run ran them for this release push (ci.yml `changes` reuses no PR
+      # run for it); a retry's head needs a manual run with that only= value.
+      - name: ci.yml passed e2e, the guides and workspace-quota on this commit
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-auto.sh suites
+      # A pull request may grow a core bundle entry by 512 bytes over main, so
+      # the pull requests together can pass what no one of them shows; this
+      # holds the release commit to the total.
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - name: The core bundle entries are within the release total
+        run: bun .github/scripts/bundle-size.ts
       - name: The version is still free
         env:
           TAG: ${{ needs.release-detect.outputs.tag }}
@@ -1221,6 +1319,8 @@ jobs:
           path: unverified-release
       - name: Stage main's digests as the release's
         run: .github/scripts/release-stage.sh staged-main unverified-release staged
+      - *restorable-download
+      - *restorable-merge
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}

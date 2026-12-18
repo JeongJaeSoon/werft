@@ -110,6 +110,7 @@ function policy(options: {
       async requestPlace(_ownerId, sessionId, requestId) {
         return sessionId === SESSION && requestId === REQUEST ? at : null;
       },
+      cleanedUp: async () => null,
     },
   });
 }

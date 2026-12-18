@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ProviderUsage } from "./model-prices.ts";
+import { type ProviderUsage, storedModelRates } from "./model-prices.ts";
 import {
   admitsReservations,
   priceReservation,
@@ -64,6 +64,7 @@ describe("priceReservation", () => {
         providerTokens: 0,
         unknownPriceCalls: 0,
         unmetered: false,
+        network: "public",
         reserves: [big],
       }),
     ).toBe(true);
@@ -105,6 +106,7 @@ describe("admitsReservations", () => {
       providerTokens: 0,
       unknownPriceCalls: 0,
       unmetered: false,
+      network: "public" as const,
     };
     expect(admits({ ...held, reserves: [reserve] })).toBe(true);
     expect(admits({ ...held, reserves: [reserve, reserve] })).toBe(true);
@@ -126,6 +128,7 @@ describe("admitsReservations", () => {
       providerTokens: 0,
       unknownPriceCalls: 0,
       unmetered: false,
+      network: "public" as const,
     };
 
     test("reserves that each cost under a micro-USD are refused once they reach the cost limit together", () => {
@@ -168,6 +171,7 @@ describe("admitsReservations", () => {
       providerTokens: 0,
       unknownPriceCalls: 0,
       unmetered: true,
+      network: "private" as const,
     };
     expect(admits({ ...held, reserves: [reserve, reserve] })).toBe(true);
     expect(admits({ ...held, reserves: [reserve, reserve, reserve] })).toBe(
@@ -207,6 +211,7 @@ describe("a model of unknown price", () => {
     providerTokens: 0,
     unknownPriceCalls: 0,
     unmetered: false,
+    network: "public" as const,
   };
 
   test("a reserve for an unpriced model holds no amount", () => {
@@ -264,5 +269,97 @@ describe("a model of unknown price", () => {
     expect(byTokens({ ...session, unmetered: true, reserves: [unknown] })).toBe(
       "spend",
     );
+  });
+
+  describe("inside the operator's network", () => {
+    const inside = { ...session, network: "private" as const };
+
+    test("a call to an unpriced model opens at no amount", () => {
+      expect(admits({ ...inside, reserves: [unknown, unknown] })).toBe(true);
+      // No amount: a limit of a hundredth of a cent still admits it.
+      const tight = admitsReservations({ costUsd: 0.0001, tokens: null });
+      expect(tight({ ...inside, reserves: [unknown] })).toBe(true);
+    });
+
+    test("a call to a priced model is charged its price, on the cost limit as anywhere", () => {
+      // claude-sonnet-5 reserves 600 prompt tokens as hour-long writes at
+      // $4 and 400 output at $10 per million: $0.0064.
+      expect(
+        admitsReservations({ costUsd: 0.0065, tokens: null })({
+          ...inside,
+          reserves: [known],
+        }),
+      ).toBe(true);
+      expect(
+        admitsReservations({ costUsd: 0.0064, tokens: null })({
+          ...inside,
+          reserves: [known],
+        }),
+      ).toBe("spend");
+    });
+
+    test("an answer marked as of unknown price does not refuse the next call", () => {
+      expect(
+        admits({ ...inside, unknownPriceCalls: 1, reserves: [known] }),
+      ).toBe(true);
+    });
+  });
+});
+
+describe("a model the operator gave its own rates", () => {
+  const SET_AT = "2026-12-15T10:00:00.000Z";
+  const own: ProviderUsage = {
+    ...nothing,
+    model: "qwen3-coder-own-rates",
+    inputTokens: 1_000_000,
+    outputTokens: 100_000,
+  };
+  const rates = storedModelRates({
+    [own.model]: {
+      billing: "per_token",
+      rates: { input: "0.5", output: "2" },
+      changed_at: SET_AT,
+    },
+  });
+  const session = {
+    costUsd: 0,
+    providerTokens: 0,
+    unknownPriceCalls: 0,
+    unmetered: false,
+    network: "public" as const,
+  };
+
+  test("its reserve is priced by them, the prompt as long-lived writes at 2.5 times input: $1.25 + $0.20", () => {
+    const priced = priceReservation(own, rates);
+    expect(priced.pricedBy).toBe("admin");
+    expect(priced.ratesSetAt).toBe(SET_AT);
+    expect(priced.costUsd).toBeCloseTo(1.45, 9);
+    expect(reservationCostUsd(own, rates)).toBeCloseTo(1.45, 9);
+  });
+
+  test("a metered session on a public endpoint opens the call, counted on its cost limit", () => {
+    expect(
+      admitsReservations({ costUsd: 1.46, tokens: null })({
+        ...session,
+        rates,
+        reserves: [own],
+      }),
+    ).toBe(true);
+    expect(
+      admitsReservations({ costUsd: 1.45, tokens: null })({
+        ...session,
+        rates,
+        reserves: [own],
+      }),
+    ).toBe("spend");
+  });
+
+  test("without the rates the same call has no price and is refused", () => {
+    expect(
+      admitsReservations({ costUsd: 1_000_000, tokens: null })({
+        ...session,
+        reserves: [own],
+      }),
+    ).toBe("unknown_price_tokens");
   });
 });

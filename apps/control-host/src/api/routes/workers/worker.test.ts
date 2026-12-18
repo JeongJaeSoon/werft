@@ -8,6 +8,7 @@ import {
   checkpointRequestResponseSchema,
   finalizeResponseSchema,
   heartbeatResponseSchema,
+  INT4_MAX,
   nextInputResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   releaseResponseSchema,
@@ -30,12 +31,18 @@ import {
   launchSession,
 } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
-import { formatTraceparent, turnTraceId } from "@werft-ai/observability";
+import {
+  formatTraceparent,
+  MemoryLogSink,
+  PARAMS_WITHHELD,
+  StructuredLogger,
+  turnTraceId,
+} from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
-import { createWorkerGateway } from "@werft-ai/platform";
+import { createWorkerGateway, type WorkerGateway } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, count, eq, isNotNull } from "drizzle-orm";
+import { and, count, DrizzleQueryError, eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { testCatalog } from "../../../testing/catalog.ts";
 import { releaseIn, TEST_OWNER } from "../../../testing/releases.ts";
@@ -93,7 +100,6 @@ beforeEach(async () => {
     },
   });
   app = createApiApp({
-    authMode: "api-key",
     registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
   });
 });
@@ -104,7 +110,7 @@ afterEach(async () => {
 
 async function seedSession(extensions?: SessionExtension[]) {
   const result = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: { ownerId: TEST_OWNER },
     idempotencyKey: crypto.randomUUID(),
     payloadHash: "hash",
@@ -193,12 +199,122 @@ describe("/internal/worker", () => {
     }
   });
 
+  test("a waiting next-input is told when its caller leaves, and answers nobody once the gateway stops for it", async () => {
+    const told: Array<AbortSignal | undefined> = [];
+    const waiting = createApiApp({
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(router, {
+          authenticate: async () => ({
+            kind: "session",
+            sessionId: crypto.randomUUID(),
+            attemptId: "att_1",
+            leaseEpoch: 1,
+            executionGeneration: 1,
+            authRevision: 0,
+          }),
+          async nextInput(
+            _principal: unknown,
+            _body: unknown,
+            gone?: AbortSignal,
+          ) {
+            told.push(gone);
+            if (gone === undefined) throw new Error("not told");
+            await new Promise((resolve) =>
+              gone.addEventListener("abort", resolve, { once: true }),
+            );
+            throw gone.reason;
+          },
+        } as unknown as WorkerGateway),
+    });
+    const caller = new AbortController();
+    const answered = waiting.request("/internal/worker/next-input", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${crypto.randomUUID()}`,
+      },
+      body: JSON.stringify({
+        session_id: crypto.randomUUID(),
+        turn_id: null,
+        attempt_id: "att_1",
+        lease_epoch: 1,
+        execution_generation: 1,
+        auth_revision: 0,
+        wait_ms: 20_000,
+      }),
+      signal: caller.signal,
+    });
+    while (told.length === 0) await Bun.sleep(1);
+    expect(told[0]?.aborted).toBe(false);
+    caller.abort();
+    const response = await Promise.race([
+      answered,
+      Bun.sleep(1_000).then(() => null),
+    ]);
+    expect(told[0]?.aborted).toBe(true);
+    // Not a 500 for a caller that is gone: an empty answer nobody reads.
+    expect(response?.status).toBe(200);
+    expect(await response?.text()).toBe("");
+  });
+
+  test("a next-input that fails with another error after its caller left is still an error", async () => {
+    let reached = false;
+    const waiting = createApiApp({
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(router, {
+          authenticate: async () => ({
+            kind: "session",
+            sessionId: crypto.randomUUID(),
+            attemptId: "att_1",
+            leaseEpoch: 1,
+            executionGeneration: 1,
+            authRevision: 0,
+          }),
+          async nextInput(
+            _principal: unknown,
+            _body: unknown,
+            gone: AbortSignal,
+          ) {
+            reached = true;
+            await new Promise((resolve) =>
+              gone.addEventListener("abort", resolve, { once: true }),
+            );
+            throw new Error("storage failed after the caller left");
+          },
+        } as unknown as WorkerGateway),
+    });
+    const caller = new AbortController();
+    const answered = waiting.request("/internal/worker/next-input", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${crypto.randomUUID()}`,
+      },
+      body: JSON.stringify({
+        session_id: crypto.randomUUID(),
+        turn_id: null,
+        attempt_id: "att_1",
+        lease_epoch: 1,
+        execution_generation: 1,
+        auth_revision: 0,
+        wait_ms: 20_000,
+      }),
+      signal: caller.signal,
+    });
+    while (!reached) await Bun.sleep(1);
+    caller.abort();
+    const response = await Promise.race([
+      answered,
+      Bun.sleep(1_000).then(() => null),
+    ]);
+    expect(response?.status).toBe(500);
+  });
+
   test("a token the database cannot be asked about yet is a retryable 503, never 401", async () => {
     // What an API that restarted ahead of its database meets: PostgreSQL
     // answering that it is still starting up.
     const work = createPostgresWorkerUnitOfWork(db);
     const starting = createApiApp({
-      authMode: "api-key",
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(
           router,
@@ -246,7 +362,6 @@ describe("/internal/worker", () => {
       const { binding } = await claimed((await seedSession()).session_id);
       const work = createPostgresWorkerUnitOfWork(db);
       const conflicted = createApiApp({
-        authMode: "api-key",
         registerInternalRoutes: (router) =>
           registerWorkerRoutes(
             router,
@@ -410,6 +525,7 @@ describe("/internal/worker", () => {
     // The seeded session's owner rides the claim as the checkpoint principal.
     expect(binding.principal).toEqual({ owner_scope: TEST_OWNER });
 
+    const sent = Date.now();
     const next = nextInputResponseSchema.parse(
       await (await post("next-input", token, scope(binding))).json(),
     );
@@ -419,7 +535,12 @@ describe("/internal/worker", () => {
       .select({ deliveryStartedAt: turns.deliveryStartedAt })
       .from(turns)
       .where(eq(turns.sessionId, seeded.session_id));
-    expect(turn?.deliveryStartedAt?.toISOString()).toBe(clock.toISOString());
+    // Stamped by the database, as the turn's created_at is, not by the API's
+    // clock: the queue wait runs from one to the other.
+    expect(turn?.deliveryStartedAt?.toISOString()).toBe(
+      next.input?.delivery_started_at,
+    );
+    expect(turn?.deliveryStartedAt?.getTime()).toBeGreaterThanOrEqual(sent);
 
     clock = new Date(clock.getTime() + 400);
     // PGlite runs in this process, so its clock is Date.now().
@@ -865,7 +986,6 @@ describe("/internal/worker", () => {
     const token = binding.session_credential;
     const protocolCalls: unknown[] = [];
     const withProtocol = createApiApp({
-      authMode: "api-key",
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(
           router,
@@ -920,6 +1040,7 @@ describe("/internal/worker", () => {
       status: "ready",
       revision: 0,
       manifest_ref: `sessions/${binding.session_id}/checkpoints/0000000000/${binding.attempt_id}/manifest.json`,
+      checkpoint_workspace_limit_bytes: 10_737_418_240,
     });
     expect(protocolCalls.at(-1)).toMatchObject({
       attemptId: binding.attempt_id,
@@ -1136,7 +1257,6 @@ describe("/internal/worker bundles", () => {
     });
     const traced = (using: typeof tracer) =>
       createApiApp({
-        authMode: "api-key",
         tracer: using,
         registerInternalRoutes: (router) =>
           registerWorkerRoutes(router, gateway, new RequestTracing(using)),
@@ -1204,7 +1324,6 @@ describe("/internal/worker bundles", () => {
       },
     });
     app = createApiApp({
-      authMode: "api-key",
       tracer,
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(router, gateway, new RequestTracing(tracer)),
@@ -1277,5 +1396,201 @@ describe("/internal/worker bundles", () => {
       expect({ what, ...heartbeat }).toEqual({ what, ...nextInput });
       expect(heartbeat.status).not.toBe(200);
     }
+  });
+
+  test("a pending-control poll with nothing due is answered empty, and refused byte for byte as any other call for its token or body", async () => {
+    const { nonce, binding } = await claimed((await seedSession()).session_id);
+    const { binding: revoked } = await claimed(
+      (await seedSession()).session_id,
+    );
+    const quiet = await post("pending-control", binding.session_credential, {
+      ...scope(binding),
+      answers_after: 0,
+    });
+    expect(quiet.status).toBe(200);
+    expect(await quiet.json()).toEqual({ control: null, answers: [] });
+    await db
+      .update(schema.workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.workerCredentials.attemptId, revoked.attempt_id));
+    const said = async (response: Response) => ({
+      status: response.status,
+      type: response.headers.get("content-type"),
+      body: (await response.text()).replace(
+        /"request_id":"[^"]+"/,
+        '"request_id":""',
+      ),
+    });
+    const tokens: [string, string | null, BootstrapClaimResponse][] = [
+      ["no token", null, binding],
+      ["an unknown token", "wsc_nope", binding],
+      ["a revoked token", revoked.session_credential, revoked],
+      ["the bootstrap nonce", nonce, binding],
+      ["a token on another binding", binding.session_credential, revoked],
+    ];
+    for (const [what, token, of] of tokens) {
+      for (const extra of [{}, { unknown_field: true }]) {
+        const polled = await said(
+          await post("pending-control", token, {
+            ...scope(of),
+            answers_after: 0,
+            ...extra,
+          }),
+        );
+        const nextInput = await said(
+          await post("next-input", token, {
+            ...scope(of),
+            wait_ms: 0,
+            ...extra,
+          }),
+        );
+        expect({ what, extra, ...polled }).toEqual({
+          what,
+          extra,
+          ...nextInput,
+        });
+        expect(polled.status).not.toBe(200);
+      }
+    }
+    // A body that will not parse, under a token that holds, is a bad request.
+    expect(
+      await errorOf(
+        await post("pending-control", binding.session_credential, {
+          ...scope(binding),
+          answers_after: 0,
+          unknown_field: true,
+        }),
+      ),
+    ).toEqual({ status: 400, code: "BAD_REQUEST" });
+  });
+
+  test("a pending-control poll whose cursor is past int4 is refused for its token first, and logs no error", async () => {
+    const sink = new MemoryLogSink();
+    app = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    expect(
+      await errorOf(
+        await post("pending-control", "wsc_nope", {
+          ...scope(binding),
+          answers_after: INT4_MAX + 1,
+        }),
+      ),
+    ).toEqual({ status: 401, code: "UNAUTHORIZED" });
+    expect(sink.records.filter((record) => record.level === "error")).toEqual(
+      [],
+    );
+  });
+
+  test("a pending-control poll whose cursor is past int4 is a bad request under a token that holds, and logs no error", async () => {
+    const sink = new MemoryLogSink();
+    app = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    expect(
+      await errorOf(
+        await post("pending-control", binding.session_credential, {
+          ...scope(binding),
+          answers_after: INT4_MAX + 1,
+        }),
+      ),
+    ).toEqual({ status: 400, code: "BAD_REQUEST" });
+    expect(sink.records.filter((record) => record.level === "error")).toEqual(
+      [],
+    );
+  });
+});
+
+describe("/internal/worker over storage that fails a query", () => {
+  test("answers a retryable 503 that carries none of the failed query's parameters, and logs its statement alone", async () => {
+    const planted = `planted-${crypto.randomUUID()}`;
+    const failing = async (): Promise<never> => {
+      await db.execute(sql`select ${planted}::text, ${INT4_MAX + 1}::int4`);
+      throw new Error("the query was meant to fail");
+    };
+    await expect(failing()).rejects.toBeInstanceOf(DrizzleQueryError);
+    const sink = new MemoryLogSink();
+    const failingApp = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(
+          router,
+          createWorkerGateway({
+            work: createPostgresWorkerUnitOfWork(db),
+            catalog: { connections: {}, repositories: {} },
+            checkpoints: acceptAllCheckpoints,
+            checkpointProtocol: {
+              requestCheckpoint: failing,
+              getRestorePlan: failing,
+              protectedCommits: failing,
+            },
+            options: {
+              sessionBudget: failing,
+              leaseTtlMs: LEASE_TTL_MS,
+              now: () => clock,
+            },
+          }),
+        ),
+    });
+    const send = (path: string, token: string, body: unknown) =>
+      failingApp.request(`/internal/worker/${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+      });
+    const launch = await launchSession(db, {
+      sessionId: (await seedSession()).session_id,
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    const answers = [
+      // The setting reads (unreadable) and the checkpoint reads
+      // (checkpointInfrastructure) answer alike.
+      await send("bootstrap-claim", launch.nonce, {
+        execution_id: launch.executionId,
+        execution_generation: launch.generation,
+        credential: { kind: "launch_nonce", nonce: launch.nonce },
+      }),
+      await send(
+        "protected-commits",
+        binding.session_credential,
+        scope(binding),
+      ),
+    ];
+    const bodies: string[] = [];
+    for (const answer of answers) {
+      expect(answer.status).toBe(503);
+      const body = await answer.text();
+      bodies.push(body);
+      expect(
+        apiErrorResponseSchema.parse(JSON.parse(body)).error,
+      ).toMatchObject({ code: "BACKEND_UNAVAILABLE", retryable: true });
+    }
+    expect(bodies.join("\n")).not.toContain(planted);
+    expect(bodies.map((body) => JSON.parse(body).error.message)).toEqual([
+      "The session's cost and token limits could not be read",
+      "Checkpoint storage could not be read",
+    ]);
+    // Every line the app wrote, the request lines beside the causes.
+    expect(JSON.stringify(sink.records)).not.toContain(planted);
+    const causes = sink.records.filter(
+      (record) => record.message === "API request answered without its cause",
+    );
+    expect(causes.map(({ level, error }) => ({ level, error }))).toEqual(
+      Array.from({ length: 2 }, () => ({
+        level: "warn",
+        error: {
+          kind: "DrizzleQueryError",
+          message: `Failed query: select $1::text, $2::int4\nparams: ${PARAMS_WITHHELD}`,
+          code: "22003",
+        },
+      })),
+    );
   });
 });

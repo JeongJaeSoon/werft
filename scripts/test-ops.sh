@@ -359,6 +359,44 @@ worker_images() {
   [ -z "$WORKER_IMAGE_PREVIOUS_RUNTIME" ] || WORKER_IMAGE_PREVIOUS="$previous"
 }
 
+# Adds to the release's worker image's cached runtime the earlier builds the
+# release names (restorableRuntimes of its manifest's workerRuntime), which
+# the scheduler and the upgrade gate then resume on it. A bundle reads its
+# own release-manifest.json; a checkout fetches the manifest of the v* tag
+# at source_commit from the GitHub Release. Whatever cannot be read or is
+# not this release's adds nothing and stops nothing: the image resumes only
+# its own build, as before, and one line says why.
+release_runtime() {
+  local runtime cache from source out
+  runtime="$(worker_runtime "$WORKER_IMAGE")"
+  [ -n "$runtime" ] || return 0
+  cache="${RUNTIMES_DIR}/${WORKER_IMAGE##*@}.json"
+  if [ "$MODE" = bundle ]; then
+    from=--file
+    source="$RELEASE_MANIFEST"
+  else
+    from=--tag
+    source="$(git -C "$REPO_ROOT" tag --points-at "$SOURCE_COMMIT" --list 'v*' --sort=-version:refname | sed -n 1p)" || source=""
+  fi
+  if out="$(run_helper release-runtime "$cache" "$WORKER_IMAGE" "$SOURCE_COMMIT" "$from" "$source")"; then
+    printf '%s\n' "${out%%$'\n'*}" > "${cache}.new" && mv "${cache}.new" "$cache"
+    log "${VERB}: ${out#*$'\n'}"
+  else
+    jq -c 'del(.restorableRuntimes)' "$cache" > "${cache}.new" && mv "${cache}.new" "$cache"
+    log "${VERB}: the release's earlier builds could not be read (above); the worker image resumes only checkpoints of its own build"
+  fi
+}
+
+# verify-restore's --restorable-runtimes for an image whose cached runtime
+# names earlier builds, in RESTORABLE_ARGS: the gate asks as the scheduler
+# launches.
+restorable_args() {
+  local image="$1" file="$2"
+  RESTORABLE_ARGS=()
+  worker_runtime "$image" | jq -ce '.restorableRuntimes // empty' > "$file" || return 0
+  RESTORABLE_ARGS=(--restorable-runtimes "$file")
+}
+
 # compose on the installation's settings: the env file through --env-file,
 # the release's images, and nothing else from the caller's environment,
 # which compose would otherwise prefer to the env file.
@@ -758,7 +796,7 @@ uncollected_sessions() {
 # verdict from a broken/incomplete check; the helper falls back to every
 # uncollected session for the latter.
 upgrade_affected_sessions() {
-  local previous_worker="$1" affected="$2" all output bucket status=0
+  local previous_worker="$1" affected="$2" all output bucket restorable status=0
   all="$(mktemp)"
   output="$(mktemp)"
   if ! uncollected_sessions > "$all"; then
@@ -770,19 +808,22 @@ upgrade_affected_sessions() {
     rm -f "$all" "$output"
     return 0
   fi
+  restorable="$(mktemp)"
+  restorable_args "$WORKER_IMAGE" "$restorable"
   bucket="$(rendered api S3_BUCKET)"
   [ -n "$bucket" ] || status=1
   if [ "$status" = 0 ]; then
     if [ "$STORE" = s3 ]; then
       (with_api_store "${REPO_ROOT}/scripts/verify-restore.sh" --project "$PROJECT" \
-        --object-store env --bucket "$bucket" --image "$WORKER_IMAGE") \
+        --object-store env --bucket "$bucket" --image "$WORKER_IMAGE" ${RESTORABLE_ARGS[@]+"${RESTORABLE_ARGS[@]}"}) \
         > "$output" || status=$?
     else
       "${REPO_ROOT}/scripts/verify-restore.sh" --project "$PROJECT" \
-        --object-store localstack --bucket "$bucket" --image "$WORKER_IMAGE" \
+        --object-store localstack --bucket "$bucket" --image "$WORKER_IMAGE" ${RESTORABLE_ARGS[@]+"${RESTORABLE_ARGS[@]}"} \
         > "$output" || status=$?
     fi
   fi
+  rm -f "$restorable"
   if ! bun_script "$HELPER" upgrade-impact "$status" "$output" "$all" > "$affected"; then
     cp "$all" "$affected"
     log "upgrade: could not classify restore plans; fail-closed to every uncollected session"
@@ -801,17 +842,20 @@ upgrade_affected_sessions() {
 # helper that cannot run leaves it as it was.
 upgrade_previous_filter() {
   local previous_worker="$1" affected="$2" all="$3" bucket="$4" \
-    target_status="$5" target_output="$6" output status=0
+    target_status="$5" target_output="$6" output restorable status=0
   output="$(mktemp)"
+  restorable="$(mktemp)"
+  restorable_args "$previous_worker" "$restorable"
   if [ "$STORE" = s3 ]; then
     (with_api_store "${REPO_ROOT}/scripts/verify-restore.sh" --project "$PROJECT" \
-      --object-store env --bucket "$bucket" --image "$previous_worker") \
+      --object-store env --bucket "$bucket" --image "$previous_worker" ${RESTORABLE_ARGS[@]+"${RESTORABLE_ARGS[@]}"}) \
       > "$output" || status=$?
   else
     "${REPO_ROOT}/scripts/verify-restore.sh" --project "$PROJECT" \
-      --object-store localstack --bucket "$bucket" --image "$previous_worker" \
+      --object-store localstack --bucket "$bucket" --image "$previous_worker" ${RESTORABLE_ARGS[@]+"${RESTORABLE_ARGS[@]}"} \
       > "$output" || status=$?
   fi
+  rm -f "$restorable"
   if bun_script "$HELPER" upgrade-previous "$all" "$target_status" "$target_output" "$status" "$output" \
     > "${affected}.new"; then
     log "upgrade: $(grep -c . "$affected" || true) session(s) incompatible with the target, $(grep -c . "${affected}.new" || true) of them with the previous image $previous_worker too"
@@ -832,6 +876,7 @@ deploy() {
   preflight
   in_use_by_others
   identity > "$IDENTITY"
+  release_runtime
   start_apps
   settings_applied
   record_release "$MANIFEST" deploy
@@ -945,6 +990,7 @@ upgrade() {
   load_manifest "$MANIFEST"
   [ -r "$IDENTITY" ] || die "$IDENTITY is missing; it is written by deploy"
   preflight
+  release_runtime
   if [ "$STORE" = localstack ]; then
     bucket="$(rendered api S3_BUCKET)"
     if [ -d "$CARRY" ]; then
@@ -1302,7 +1348,7 @@ init_port() {
 
 init_config() {
   local example="${REPO_ROOT}/infra/test-ops.env.example" store="${TEST_OPS_OBJECT_STORE:-localstack}"
-  local dir s3_host="" key_id="" key="" name
+  local dir key_id="" key="" name
   local -a values=()
   [[ "$INIT_ORIGIN" =~ ^(https://([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:]+\])|http://(127\.0\.0\.1|localhost|\[::1\]))(:([0-9]+))?$ ]] \
     || die "init-config: --console-origin must be an https origin, https://<host>[:<port>] with no path or trailing /, or http on 127.0.0.1, localhost or [::1] for an SSH tunnel: '$INIT_ORIGIN'"
@@ -1329,11 +1375,6 @@ init_config() {
         || die "init-config: on s3 the API's key comes from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in this shell's environment, never the command line; export both first"
       [[ "$key_id" =~ ^[A-Za-z0-9]+$ ]] && [[ "$key" =~ ^[A-Za-z0-9/+=]+$ ]] \
         || die "init-config: AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY holds a character an AWS key does not (the value is not shown)"
-      # A dotted bucket name does not fit the virtual-hosted certificate.
-      case "$INIT_BUCKET" in
-        *.*) s3_host="s3.${INIT_REGION}.amazonaws.com:443" ;;
-        *) s3_host="${INIT_BUCKET}.s3.${INIT_REGION}.amazonaws.com:443" ;;
-      esac
       ;;
     *) die "TEST_OPS_OBJECT_STORE must be localstack or s3, not '$store'" ;;
   esac
@@ -1360,7 +1401,7 @@ init_config() {
   [ -z "$INIT_POSTGRES_PORT" ] || values+=("TEST_OPS_POSTGRES_PORT=${INIT_POSTGRES_PORT}")
   [ -z "$INIT_LOCALSTACK_PORT" ] || values+=("TEST_OPS_LOCALSTACK_PORT=${INIT_LOCALSTACK_PORT}")
   if [ "$store" = s3 ]; then
-    values+=("EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST=" "AWS_REGION=${INIT_REGION}" "S3_BUCKET=${INIT_BUCKET}"
+    values+=("AWS_REGION=${INIT_REGION}" "S3_BUCKET=${INIT_BUCKET}"
       "AWS_ACCESS_KEY_ID=${key_id}" "AWS_SECRET_ACCESS_KEY=${key}")
   fi
   # The EXIT trap runs on an interrupt too, so no copy of the secrets stays.
@@ -1371,7 +1412,7 @@ init_config() {
   CLEANUPS+=('rm -f "$INIT_TMP"')
   # Each value replaces the first line, set or commented out, of its name;
   # one the example lacks goes at the end.
-  INIT_VALUES="$(printf '%s\n' "${values[@]}")" INIT_ALLOW="$s3_host" awk '
+  INIT_VALUES="$(printf '%s\n' "${values[@]}")" awk '
     BEGIN {
       n = split(ENVIRON["INIT_VALUES"], lines, "\n")
       for (i = 1; i <= n; i++) {
@@ -1388,10 +1429,6 @@ init_config() {
       if (match(line, /^[A-Z][A-Z0-9_]*=/)) {
         name = substr(line, 1, RLENGTH - 1)
         if ((name in value) && !(name in done)) { print name "=" value[name]; done[name] = 1; next }
-        if (name == "EGRESS_CREDENTIAL_ALLOWLIST" && line == $0 && ENVIRON["INIT_ALLOW"] != "") {
-          print $0 "," ENVIRON["INIT_ALLOW"]
-          next
-        }
       }
       print
     }

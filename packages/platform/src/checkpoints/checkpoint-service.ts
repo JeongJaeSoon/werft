@@ -18,7 +18,6 @@ import type {
   CompatibilityMismatch,
   ObjectHead,
   ObjectRef,
-  RuntimeFingerprint,
   StoredOutput,
   TranscriptLimits,
   TranscriptSizeProblem,
@@ -39,6 +38,11 @@ import {
 } from "@werft-ai/runtime-core";
 import { readSetting, type Setting } from "../limits/index.ts";
 import { createCooldown, createGate } from "./bundle-throttle.ts";
+import {
+  type ChangesRequest,
+  changesBasis,
+  changesOf,
+} from "./checkpoint-changes.ts";
 import { checkpointOutputs } from "./checkpoint-outputs.ts";
 import { checkpointPushSource } from "./checkpoint-push-source.ts";
 import { checkpointRestore } from "./checkpoint-restore.ts";
@@ -50,14 +54,18 @@ import {
   keepSet,
   own,
   parentOf,
+  readBounded,
   readGate,
+  runtimeProblem,
   sha256,
+  withoutVersions,
 } from "./checkpoint-support.ts";
 import type {
   CheckpointFence,
   CheckpointPointer,
   CheckpointStore,
 } from "./ports/checkpoint-store.ts";
+import type { CheckpointChanges } from "./ports/checkpoint-verifier.ts";
 import {
   rejectUnverifiedWorkspaceBundles,
   type WorkspaceBundleFile,
@@ -77,6 +85,8 @@ export type CheckpointRequestDecision =
 
 export type ManifestVerdict =
   | {
+      /** Finalize only: what it changed, when that could be counted. */
+      changes?: CheckpointChanges;
       manifest: CheckpointManifest;
       status: "verified";
       /**
@@ -604,6 +614,8 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     shared?: SharedReads;
     /** `protectedCommits` only: the checkpoint's remembered bundle pass. */
     remembered?: RememberedVerdict;
+    /** Finalize only: git counts the changes while it has the bundles. */
+    changes?: ChangesRequest;
   }): Promise<Judgement> {
     const { checkpoint, sessionId } = input;
     const version = pinnedVersion(checkpoint.manifest_version);
@@ -683,6 +695,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     const runtimeFault = runtimeProblem(manifest.runtime, codec.engine);
     if (runtimeFault !== undefined) return rejected(runtimeFault);
     if (input.confined === true) {
+      if (manifest.version === 3) return rejected("no verifier for version 3");
       const unbuilt = unbuiltChain(manifest, input.builtOn);
       if (unbuilt !== undefined) return rejected(unbuilt);
       const over = await workspaceOverLimit(manifest);
@@ -698,6 +711,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
       input.held === true,
       input.shared,
       input.remembered,
+      input.changes,
     );
     if (bad !== undefined) {
       if (bad.damaged) return damaged(bad.reason);
@@ -770,6 +784,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     held = false,
     shared?: SharedReads,
     remembered?: RememberedVerdict,
+    changes?: ChangesRequest,
   ): Promise<Problem | undefined> {
     const reading = readGate(DIGEST_BYTES_IN_FLIGHT);
     const transcriptRefs = [
@@ -956,6 +971,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
         pinned,
         shared,
         remembered,
+        changes,
       ))
     );
   }
@@ -992,6 +1008,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     pinned?: PinnedVersions,
     shared?: SharedReads,
     remembered?: RememberedVerdict,
+    changes?: ChangesRequest,
   ): Promise<Problem | undefined> {
     const key =
       remembered === undefined
@@ -1017,7 +1034,13 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     // cheap refusals above it must not queue behind a gigabyte being hashed.
     const problem = await bundleGate(() => {
       coolingDown();
-      return readAndVerifyBundle(workspace, present.heads, pinned, shared);
+      return readAndVerifyBundle(
+        workspace,
+        present.heads,
+        pinned,
+        shared,
+        changes,
+      );
     });
     // Only here: git passed, on bundles this process read and hashed.
     if (problem === undefined && key !== undefined && begun !== undefined) {
@@ -1245,6 +1268,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     heads: readonly ObjectHead[],
     pinned?: PinnedVersions,
     shared?: SharedReads,
+    changes?: ChangesRequest,
   ): Promise<Problem | undefined> {
     const { bundle, gitCommit } = workspace;
     const chain = chainOf(workspace);
@@ -1325,6 +1349,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
           ...(files.length > 1 ? { bases: files.slice(0, -1) } : {}),
           bytes: tip.bytes,
           commit: gitCommit,
+          ...(changes?.from === undefined ? {} : { diffFrom: changes.from }),
           key: tip.key,
           path: tip.path,
           ...(workspace.sources === undefined
@@ -1343,6 +1368,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
           `workspace bundle ${bundle.key} cannot restore ${gitCommit}: ${verdict.reason}`,
         );
       }
+      if (changes !== undefined) changes.diff = verdict.diff ?? null;
     } finally {
       if (spool !== undefined) {
         await rm(spool, { force: true, recursive: true });
@@ -1587,8 +1613,10 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     const pinned = pinnedVersions();
     const reads = committedReads(sessionId);
     const builtOn = await committedChain(input.checkpoint.revision - 1, reads);
+    const changes = await changesBasis(store, input.fence, reads.manifest);
     const verdict = await validateManifest({
       ...(builtOn === undefined ? {} : { builtOn }),
+      ...(changes === undefined ? {} : { changes }),
       checkpoint: input.checkpoint,
       confined: true,
       held: protection === "locked",
@@ -1600,7 +1628,11 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
         reads,
       ),
     });
-    if (verdict.status === "verified" && protection === "locked") {
+    if (verdict.status === "rejected") return verdict;
+    const counted = changesOf(changes, verdict.manifest);
+    const verified =
+      counted === undefined ? verdict : { ...verdict, changes: counted };
+    if (protection === "locked") {
       const stray = await strayTranscriptPart(
         verdict.manifest,
         input.fence,
@@ -1609,9 +1641,9 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
       );
       if (stray !== undefined) return { status: "rejected", reason: stray };
       await holdAll(pinned.unheld());
-      return { ...verdict, versionsHeld: true };
+      return { ...verified, versionsHeld: true };
     }
-    return verdict;
+    return verified;
   }
 
   /**
@@ -2121,10 +2153,7 @@ function noop() {
   return undefined;
 }
 
-export type RestoreRuntime = {
-  runtime: RuntimeFingerprint;
-  alternates: readonly string[];
-};
+export type { RestoreRuntime } from "./checkpoint-restore.ts";
 
 type Problem = {
   damaged: boolean;
@@ -2150,27 +2179,6 @@ function damaged(reason: string): Judgement {
 
 function rejected(reason: string): ManifestVerdict {
   return { reason, status: "rejected" };
-}
-
-/**
- * The pointer row copies `runtime` so a launch can pick an image without the
- * object store. A codec is the engine's own, so the platform does not trust
- * it to have refused a fingerprint naming another engine or an empty field:
- * the row would then send the session to an image for something else.
- */
-function runtimeProblem(
-  runtime: RuntimeFingerprint,
-  engine: string,
-): string | undefined {
-  if (runtime.engine !== engine) {
-    return `manifest runtime engine ${runtime.engine} is not ${engine}`;
-  }
-  for (const field of ["cliVersion", "profileSha256", "sdkVersion"] as const) {
-    if (typeof runtime[field] !== "string" || runtime[field] === "") {
-      return `manifest runtime ${field} is empty`;
-    }
-  }
-  return undefined;
 }
 
 function checkpointRefOf(checkpoint: CheckpointPointer): CheckpointRef {
@@ -2217,38 +2225,6 @@ async function digestObject(
     await sink?.(chunk);
   }
   return { bytes, sha256: hash.digest("hex"), status: "read" };
-}
-
-/** An object's bytes, or "over" as soon as it passes `limit`. */
-async function readBounded(
-  objects: CheckpointObjectStore,
-  key: string,
-  version: string | undefined,
-  limit: number,
-): Promise<Uint8Array | "over" | undefined> {
-  const chunks = await objects.stream(key, version);
-  if (chunks === undefined) return undefined;
-  // Copied into one buffer of our own as it arrives: a store may refill the
-  // chunk it handed over, and keeping chunk after chunk would let a body
-  // split into tiny pieces cost far more than its bytes.
-  let kept = new Uint8Array(Math.min(limit, 64 * 1024));
-  let bytes = 0;
-  for await (const chunk of chunks) {
-    if (bytes + chunk.byteLength > limit) return "over";
-    if (bytes + chunk.byteLength > kept.byteLength) {
-      const grown = new Uint8Array(
-        Math.min(
-          limit,
-          Math.max(kept.byteLength * 2, bytes + chunk.byteLength),
-        ),
-      );
-      grown.set(kept.subarray(0, bytes));
-      kept = grown;
-    }
-    kept.set(chunk, bytes);
-    bytes += chunk.byteLength;
-  }
-  return kept.subarray(0, bytes);
 }
 
 /**
@@ -2310,51 +2286,6 @@ function versionSuffix(version: string | undefined): string {
 }
 
 type PinnedVersions = ReturnType<typeof pinnedVersions>;
-
-/**
- * The manifest as an `unversioned` deployment reads it: by key alone. The
- * versions are dropped rather than honoured because a store that is not
- * versioned the same way cannot answer them — a bucket restored from a backup
- * gives every object a new version id — and a plan naming them would send the
- * worker after versions that are not there.
- */
-function withoutVersions(manifest: CheckpointManifest): CheckpointManifest {
-  const strip = <T extends ObjectRef>(ref: T): T => {
-    const { version: _version, ...rest } = ref;
-    return rest as T;
-  };
-  const revision = (value: CheckpointManifest["transcripts"]["root"]) => ({
-    ...value,
-    parts: value.parts.map(strip),
-  });
-  return {
-    ...manifest,
-    ...(manifest.outputs === undefined
-      ? {}
-      : {
-          outputs: manifest.outputs.map((output) =>
-            "omitted" in output ? output : strip(output),
-          ),
-        }),
-    transcripts: {
-      root: revision(manifest.transcripts.root),
-      subagents: Object.fromEntries(
-        Object.entries(manifest.transcripts.subagents).map(([label, value]) => [
-          label,
-          revision(value),
-        ]),
-      ),
-    },
-    workspace: {
-      ...manifest.workspace,
-      ...(manifest.workspace.baseBundles === undefined
-        ? {}
-        : { baseBundles: manifest.workspace.baseBundles.map(strip) }),
-      bundle: strip(manifest.workspace.bundle),
-      untracked: manifest.workspace.untracked.map(strip),
-    },
-  };
-}
 
 /** The versions one validation read, deduplicated, and which are held. */
 function pinnedVersions() {

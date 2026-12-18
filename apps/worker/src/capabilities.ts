@@ -9,9 +9,6 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   approval_remember: true,
   platform_tool_trust: true,
   permission_rules: true,
-  // runtimeStart hands `runtime_config.env` to the engine's environment
-  // (composition.ts), so the server may send it.
-  user_env: true,
   // composition.ts hands `runtime_config.response_language` to the runtime,
   // and the Claude adapter appends its instruction.
   response_language: true,
@@ -60,4 +57,11 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // egress proxy before the claim reaches the host, and hands the host a
   // claim without the token when that fails (egress-bind.ts).
   egress_start_bind: true,
+  // session-checkpoints.ts brings the claim's `workspace_restore` back, its
+  // workspace alone, where the volume holds none, and starts a new engine
+  // session either way.
+  workspace_restore: true,
+  // egress-trust.ts writes the claim's `egress_trust` under home, and the
+  // Claude adapter points the engine's TLS variables at those files.
+  egress_trust: true,
 };

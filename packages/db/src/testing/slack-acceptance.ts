@@ -43,7 +43,7 @@ export const FIRST_TS = "1792800000.000100";
 export const SECOND_TS = "1792800000.000200";
 export const THIRD_TS = "1792800000.000300";
 
-const ROOMY = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const ROOMY = { storageLimitBytes: 1e15 };
 
 /**
  * A workspace of its own whose agent is bound to one public Slack channel, a

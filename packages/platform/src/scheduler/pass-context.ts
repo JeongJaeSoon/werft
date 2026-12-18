@@ -1,8 +1,9 @@
 import type { ExecutionIncarnation } from "../workers/ports/worker-unit-of-work.ts";
-import type {
-  SchedulerLogger,
-  SchedulerOptions,
-  SchedulerRunSummary,
+import {
+  LAUNCH_STARTS_AT_ONCE,
+  type SchedulerLogger,
+  type SchedulerOptions,
+  type SchedulerRunSummary,
 } from "./options.ts";
 import type {
   ExecutionBackend,
@@ -38,6 +39,8 @@ export type PassContext = {
   now: () => Date;
   options: SchedulerOptions;
   replacementLimit: number;
+  /** The starts out at the provider, step 1's rebuilds and step 3's alike. */
+  starts: PassStarts;
   stopDeadlineMs: number;
   store: SchedulerStore;
   summary: SchedulerRunSummary;
@@ -48,7 +51,52 @@ export type PassContext = {
   workerLimits: WorkerLimits | null;
   /** The read failed: nothing without limits of its own is built. */
   workerLimitsUnread: boolean;
+  /**
+   * The idle time a worker built this pass is started with, read once at
+   * its start; null when none is set or the read failed.
+   */
+  workerIdleSec: number | null;
+  /**
+   * The worker idle time could not be read: no launch holds one of its own,
+   * so nothing is built.
+   */
+  workerIdleUnread: boolean;
 };
+
+/**
+ * A pass's starts at the provider, as many out at once as
+ * LAUNCH_STARTS_AT_ONCE, so one that hangs holds up neither the rows nor the
+ * line behind it. Each may hold a database client, so the scheduler's pool
+ * is sized by the same number, whichever step sent them. Once one threw (the
+ * lock lost, a write failed) none more goes out this pass.
+ */
+export class PassStarts {
+  private readonly out = new Set<Promise<void>>();
+  stopped = false;
+
+  /** Returns once fewer than LAUNCH_STARTS_AT_ONCE are out. */
+  async room(): Promise<void> {
+    while (this.out.size >= LAUNCH_STARTS_AT_ONCE) await Promise.race(this.out);
+  }
+
+  /** The sender reports what its start did; this only keeps count. */
+  send(start: Promise<unknown>): void {
+    const tracked: Promise<void> = start
+      .then(
+        () => undefined,
+        () => {
+          this.stopped = true;
+        },
+      )
+      .finally(() => this.out.delete(tracked));
+    this.out.add(tracked);
+  }
+
+  /** Returns once every start out has answered. */
+  async settled(): Promise<void> {
+    while (this.out.size > 0) await Promise.all(this.out);
+  }
+}
 
 /** A step's view of the pass: of the store, only the calls it makes. */
 export type PassWith<K extends keyof SchedulerStore> = Omit<
@@ -57,14 +105,18 @@ export type PassWith<K extends keyof SchedulerStore> = Omit<
 > & { store: Pick<SchedulerStore, K> };
 
 /**
- * Building this launch waits for a pass that can read the worker limits: it
- * has none of its own, and a default nobody chose is never started.
+ * Building this launch waits for a pass that can read what it would start
+ * with: the worker limits, when it has none of its own, and always the idle
+ * time. A default nobody chose is never started.
  */
 export function heldForLimits(
-  ctx: Pick<PassContext, "workerLimitsUnread">,
+  ctx: Pick<PassContext, "workerLimitsUnread" | "workerIdleUnread">,
   stored: Pick<StoredLaunchIntent, "resources">,
 ): boolean {
-  return ctx.workerLimitsUnread && stored.resources?.workerLimits === undefined;
+  return (
+    ctx.workerIdleUnread ||
+    (ctx.workerLimitsUnread && stored.resources?.workerLimits === undefined)
+  );
 }
 
 /** Only these states mean the launch took; anything else is a failure. */

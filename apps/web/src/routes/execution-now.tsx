@@ -20,6 +20,9 @@ export function useInstallationLimits(enabled: boolean) {
     queryFn: () =>
       unwrap(client.GET("/v1/limits")) as Promise<InstallationLimitsResponse>,
     enabled,
+    // Its session figures are the overviews' "now", read as often as the
+    // viewer's own counts.
+    refetchInterval: 30_000,
     retry: false,
   });
 }
@@ -40,7 +43,7 @@ export function slotsOf(limits: InstallationLimitsResponse): SlotUseFigures {
 }
 
 /**
- * The execution limits screen's figures in use now, beside the form. Only for
+ * The execution settings screen's figures in use now, beside the form. Only for
  * the installation's readers; a failed read leaves the form as it is.
  */
 export function ExecutionNow() {

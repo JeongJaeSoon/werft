@@ -282,6 +282,104 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
     expect(items[2]).toMatchObject({ error: true, ownershipLost: "1" });
     expect(items.filter((item) => "ownershipLost" in item)).toHaveLength(1);
   });
+
+  test("each cut-off reason is marked apart: the lost lease, the gone worker, the emergency stop", () => {
+    const marks = (terminal_reason: string) => {
+      const [, cut] = chatItems(
+        [],
+        [
+          {
+            ...turn("1", "Run the ten steps", null),
+            status: "failed",
+            terminal_reason,
+            ended_at: "2026-11-23T01:01:30.000Z",
+          },
+        ],
+        () => "",
+      );
+      return cut;
+    };
+    expect(marks("worker_ownership_lost")).toMatchObject({
+      ownershipLost: "1",
+      workerGone: false,
+      emergencyStopped: false,
+    });
+    expect(marks("worker_gone")).toMatchObject({
+      ownershipLost: "1",
+      workerGone: true,
+      emergencyStopped: false,
+    });
+    expect(marks("emergency_stopped")).toMatchObject({
+      ownershipLost: "1",
+      workerGone: false,
+      emergencyStopped: true,
+    });
+    // Cut off like the others, so it carries the same action to go on.
+    expect(marks("storage_unavailable")).toMatchObject({
+      ownershipLost: "1",
+      workerGone: false,
+      emergencyStopped: false,
+    });
+  });
+
+  test("a reason with words of its own reads in them; a lost lease has none", () => {
+    const words = (terminal_reason: string) => {
+      const [, cut] = chatItems(
+        [],
+        [
+          {
+            ...turn("1", "Run the ten steps", null),
+            status: "failed",
+            terminal_reason,
+            ended_at: "2026-11-23T01:01:30.000Z",
+          },
+        ],
+        () => "",
+      );
+      return cut?.kind === "reply" ? cut.cutOffWords : null;
+    };
+    expect(words("storage_unavailable")).toBe(
+      "session.event.storageUnavailable",
+    );
+    expect(words("worker_gone")).toBe("session.event.workerGone");
+    expect(words("worker_ownership_lost")).toBeUndefined();
+  });
+
+  test("a storage outage's notice reads in each language as the product says it", async () => {
+    const { defaultMessages } = await import("../messages/index.ts");
+    expect(
+      (["ko", "en", "ja"] as const).map(
+        (locale) => defaultMessages[locale]["session.event.storageUnavailable"],
+      ),
+    ).toEqual([
+      "저장 서버에 닿지 못해 이 요청이 멈췄습니다. 이 요청에서 바뀐 파일은 저장되지 않았습니다.",
+      "Stopped because the storage server couldn't be reached. Files changed in this request weren't saved.",
+      "保存サーバーに接続できず、この依頼は止まりました。この依頼で変更したファイルは保存されていません。",
+    ]);
+  });
+
+  test("a gone worker's notice reads in each language as the product says it", async () => {
+    const { defaultMessages } = await import("../messages/index.ts");
+    expect(
+      (["ko", "en", "ja"] as const).map((locale) => [
+        defaultMessages[locale]["session.event.workerGone"],
+        defaultMessages[locale]["session.event.workerGoneNote"],
+      ]),
+    ).toEqual([
+      [
+        "하던 턴이 끊겼습니다.",
+        "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+      ],
+      [
+        "The turn was cut off.",
+        "Work done after the last save may still be there.",
+      ],
+      [
+        "作業中のターンが途切れました。",
+        "最後の保存の後に行った作業は残っている場合があります。",
+      ],
+    ]);
+  });
 });
 
 describe("chatItems for a turn stopped by the workspace limit", () => {
@@ -389,6 +487,24 @@ describe("chatItems for background work stopped while idle", () => {
     expect(items[2]?.at).toBe("2026-11-23T01:01:30.000Z");
   });
 
+  test("says the work was stopped for a waiting person when the event says so", () => {
+    const items = chatItems(
+      [
+        stopped("5", "1", {
+          commands: ["npm", "tsc"],
+          reason: "seat_handover",
+        }),
+        stopped("6", "2", { commands: ["sleep"] }),
+      ],
+      [],
+      format,
+    );
+    expect(shape(items)).toEqual([
+      ["notice", "session.event.backgroundTasksStopped.seatHandover(npm, tsc)"],
+      ["notice", "session.event.backgroundTasksStopped(sleep)"],
+    ]);
+  });
+
   test("names only the checked commands, whatever else the event carries", () => {
     const items = chatItems(
       [
@@ -438,6 +554,55 @@ describe("chatItems for a turn's wait on an answer", () => {
     ).toMatchObject([
       { kind: "notice", id: "5", text: "session.event.inputWaitParked" },
       { kind: "notice", id: "7", text: "session.event.inputWaitExpired" },
+    ]);
+  });
+});
+
+describe("chatItems for a pause for heavy token use (T14)", () => {
+  const status = (id: string, data: Record<string, unknown>) =>
+    frame(id, "1", "2", {
+      event: "status",
+      data: { phase: "idle", ...data },
+    } as SessionEventFrame["payload"]);
+
+  test("is one notice line at the pause, saying how to go on; no other status is a line", () => {
+    expect(
+      chatItems(
+        [
+          status("5", { admission_state: "active" }),
+          status("6", {
+            admission_state: "pausing",
+            pause_reason: "heavy_token_use",
+          }),
+          status("7", {
+            admission_state: "pausing",
+            pause_reason: "awaiting_input",
+          }),
+        ],
+        [],
+        (part) => part.key,
+      ),
+    ).toEqual([
+      {
+        kind: "notice",
+        id: "6",
+        at: "2026-11-23T01:02:00.000Z",
+        text: "session.event.heavyTokenUsePaused",
+      },
+    ]);
+  });
+
+  test("reads in each language as the product says it", async () => {
+    const { defaultMessages } = await import("../messages/index.ts");
+    expect(
+      (["ko", "en", "ja"] as const).map(
+        (locale) =>
+          defaultMessages[locale]["session.event.heavyTokenUsePaused"],
+      ),
+    ).toEqual([
+      "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
+      "Paused because this work has used a lot of tokens. Send a message to keep going.",
+      "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
     ]);
   });
 });

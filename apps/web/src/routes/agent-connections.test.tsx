@@ -9,6 +9,7 @@ const MCP = "/settings/workspace/mcp-servers";
 const OLD = "/settings/workspace/connections";
 const INTEGRATIONS = "/settings/workspace/integrations/slack";
 const SKILLS = "/settings/workspace/skills";
+const NETWORK = "/settings/workspace/network-access";
 const GROUP = "에이전트 연결";
 
 const owner = { "GET /v1/auth/me": () => json(200, me()) };
@@ -30,13 +31,13 @@ describe("설정 사이드바의 에이전트 연결 그룹", () => {
     ).toBe(MCP);
     expect(
       items.getAllByRole("link").map((link) => link.getAttribute("href")),
-    ).toEqual([INTEGRATIONS, MODEL, MCP, SKILLS]);
+    ).toEqual([INTEGRATIONS, MODEL, MCP, NETWORK, SKILLS]);
     expect(
       (await sidebar())
         .getAllByRole("group")
         .map((g) => g.getAttribute("aria-labelledby"))
         .map((id) => (id ? document.getElementById(id)?.textContent : null)),
-    ).toEqual(["워크스페이스", GROUP]);
+    ).toEqual(["워크스페이스", GROUP, "실행 환경"]);
   });
 
   test("워크스페이스 그룹에는 두 항목이 없고 옛 주소를 가리키는 링크도 없다", async () => {

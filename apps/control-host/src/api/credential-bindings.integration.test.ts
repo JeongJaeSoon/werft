@@ -144,7 +144,6 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
       createSessionService({
         place: { observe: async () => {} },
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,
@@ -180,7 +179,6 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
       store: credentials,
     });
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,
@@ -195,7 +193,6 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
       },
     });
     staleApp = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,
@@ -425,10 +422,21 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
     });
     bindingId = created.binding.id;
     const [receipt] = await db
-      .select({ operation: receipts.operation })
+      .select({
+        operation: receipts.operation,
+        status: receipts.status,
+        targetRef: receipts.targetRef,
+        actor: receipts.actor,
+      })
       .from(receipts)
       .where(eq(receipts.id, created.receipt_id ?? ""));
     expect(receipt?.operation).toBe("bind_credential");
+    expect(receipt?.status).toBe("succeeded");
+    expect(receipt?.targetRef).toEqual({
+      resource: { kind: "agent", id: agentId },
+      workspace_id: workspaceId,
+    });
+    expect(receipt?.actor).toMatchObject({ actor_user_id: adminId });
     // Binding again is the same binding and writes nothing.
     const again = createCredentialBindingResponseSchema.parse(
       await (
@@ -470,6 +478,22 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
     expect(body.binding.running_sessions).toBe(1);
     expect(body.binding.revoked_at).not.toBeNull();
     expect(body.revoke_notice).toBe(CREDENTIAL_REVOKE_NOTICE);
+    const [unbound] = await db
+      .select({
+        operation: receipts.operation,
+        status: receipts.status,
+        targetRef: receipts.targetRef,
+        actor: receipts.actor,
+      })
+      .from(receipts)
+      .where(eq(receipts.id, body.receipt_id));
+    expect(unbound?.operation).toBe("unbind_credential");
+    expect(unbound?.status).toBe("succeeded");
+    expect(unbound?.targetRef).toEqual({
+      resource: { kind: "agent", id: agentId },
+      workspace_id: workspaceId,
+    });
+    expect(unbound?.actor).toMatchObject({ actor_user_id: adminId });
     expect(
       (
         await send(
@@ -559,7 +583,7 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
     });
   });
 
-  test("a release no activation approved, and a paused agent, answer 409 AGENT_NOT_RUNNABLE before any credential check", async () => {
+  test("a release no activation approved is judged as the active release, and a paused agent answers 409 AGENT_NOT_RUNNABLE before any credential check", async () => {
     // A new version gives a release whose content differs, which nothing
     // has activated.
     const edited = await send(
@@ -586,6 +610,8 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
     ).release.id;
     expect(unapprovedId).not.toBe(releaseId);
 
+    // The release sent only names the agent: the start runs the active
+    // release, refused here for the credential unbound above.
     const unapproved = await createSession(
       bearer(agentKey),
       crypto.randomUUID(),
@@ -593,12 +619,8 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
     );
     expect(unapproved.status).toBe(409);
     expect(await errorOf(unapproved)).toMatchObject({
-      code: "AGENT_NOT_RUNNABLE",
-      details: {
-        reason_code: "release_unapproved",
-        agent_id: agentId,
-        release_id: unapprovedId,
-      },
+      code: "CREDENTIAL_UNBOUND",
+      details: { reason_code: "credential_unbound", agent_id: agentId },
     });
 
     await db
@@ -637,5 +659,79 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
       code: "AGENT_NOT_RUNNABLE",
       details: { reason_code: "agent_inactive" },
     });
+  });
+
+  test("an older release whose credential alone is unbound starts the session on the active release", async () => {
+    await db
+      .update(schema.agents)
+      .set({ status: "active" })
+      .where(eq(schema.agents.id, agentId));
+    // The active release names no credential; the older one names the
+    // unbound one.
+    const edited = await send(
+      "PATCH",
+      `/v1/agents/${agentId}`,
+      asCookie(cookies.admin),
+      {
+        card: {
+          ...card,
+          capabilities: { ...card.capabilities, credential_refs: [] },
+        },
+      },
+    );
+    expect(edited.status).toBe(200);
+    const versions = (await edited.json()) as { versions: { id: string }[] };
+    const created = await send(
+      "POST",
+      `/v1/agents/${agentId}/releases`,
+      asCookie(cookies.admin),
+      {
+        version_id: versions.versions.at(-1)?.id,
+        connection_id: TEST_CONNECTION_ID,
+        repository_id: "sample-app",
+      },
+    );
+    expect(created.status).toBe(200);
+    const activeId = createAgentReleaseResponseSchema.parse(
+      await created.json(),
+    ).release.id;
+    const detail = (await (
+      await send("GET", `/v1/agents/${agentId}`, asCookie(cookies.admin))
+    ).json()) as { agent: { activation_revision: number } };
+    const activated = await send(
+      "POST",
+      `/v1/agents/${agentId}/activate`,
+      asCookie(cookies.admin),
+      {
+        release_id: activeId,
+        expected_revision: detail.agent.activation_revision,
+      },
+    );
+    expect(activated.status).toBe(200);
+
+    const started = await createSession(
+      bearer(agentKey),
+      crypto.randomUUID(),
+      releaseId,
+    );
+    expect(started.status).toBe(201);
+    const { session_id } = createSessionResponseSchema.parse(
+      await started.json(),
+    );
+    const [row] = await db
+      .select({ release: schema.sessions.agentReleaseId })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, session_id));
+    expect(row?.release).toBe(activeId);
+    const read = await send(
+      "GET",
+      `/v1/sessions/${session_id}`,
+      bearer(agentKey),
+    );
+    expect(read.status).toBe(200);
+    const session = (await read.json()) as {
+      agent: { release_is_active: boolean | null } | null;
+    };
+    expect(session.agent?.release_is_active).toBe(true);
   });
 });

@@ -7,6 +7,7 @@ import {
   type ExecutionObservation,
   type ExecutionRef,
   hashWorkerToken,
+  isolationNetworkOf,
   isolationStampOf,
   isolationVerdictOf,
   type LaunchIntent,
@@ -19,6 +20,7 @@ import {
   type NetworkReconcileResult,
   outcomeUnknownOnTimeout,
   readLogTail,
+  staleOf,
   type TerminateExecutionResult,
   type TerminateOptions,
   WORKER_LIMITS_PINNED,
@@ -45,12 +47,16 @@ import {
   type VolumeInspect,
 } from "./docker-client.ts";
 import {
+  apiAtLeast,
   assertOnlyOn,
+  membersFrom,
+  type NetworkReadingLog,
   onlyOnProblem,
+  sharedNetworkStrangers,
   strangersIn,
   workerNetworkProblem,
 } from "./network-checks.ts";
-import { addressPoolRoomError, assertNetworkRoom } from "./network-room.ts";
+import { addressPoolRoomError, NetworkRoom } from "./network-room.ts";
 import {
   applyInodeLimit,
   removeStrayInodeHelpers,
@@ -73,6 +79,7 @@ export const LABELS = {
   generation: "werft.generation",
   /** Which isolation contract the container was created under. */
   isolation: "werft.isolation",
+  isolationNetwork: "werft.isolation-network",
   /** Which control host owns the container; two installations may share a daemon. */
   installation: "werft.installation",
   /**
@@ -252,7 +259,6 @@ const STRAY_PROBE_REQUEST_TIMEOUTS = 20;
 const NO_QUOTA_SUPPORT = "no quota support";
 // Docker: [a-zA-Z0-9][a-zA-Z0-9_.-]*
 const SAFE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
-
 /**
  * Deterministic per intent, so a retried create collides instead of
  * doubling. Container, network and volume names are daemon-global, so all
@@ -266,7 +272,6 @@ export function containerNameFor(
 ): string {
   return `${CONTAINER_NAME_PREFIX}${installationId}-${safeExecutionId(ref)}-g${ref.generation}`;
 }
-
 /**
  * The execution's own network, named after the same launch as its container.
  * A replacement of the same launch comes back to it; the next generation
@@ -291,7 +296,6 @@ function safeExecutionId(ref: ExecutionRef): string {
   }
   return ref.executionId;
 }
-
 /**
  * The prefix every one of this session's workspace volumes carries.
  *
@@ -447,10 +451,10 @@ export class ExecutionConflictError extends Error {
 export class IsolationContractError extends Error {
   constructor(
     readonly ref: ExecutionRef,
-    readonly found: string,
+    readonly found: string | undefined,
   ) {
     super(
-      `Container for execution ${ref.executionId} generation ${ref.generation} carries isolation ${found}, newer than this control host's ${ISOLATION_CONTRACT}; roll forward or remove it deliberately`,
+      `Container for execution ${ref.executionId} generation ${ref.generation} carries isolation ${found ?? "<none>"}, newer than this control host's ${ISOLATION_CONTRACT}; roll forward or remove it deliberately`,
     );
     this.name = "IsolationContractError";
   }
@@ -472,14 +476,22 @@ export class LocalDockerBackend implements ExecutionBackend {
    * by the next process rather than from a note this one left.
    */
   private readonly replacementWorkspaces = new Map<string, string>();
+  private readonly room: NetworkRoom;
+  private readonly debug: NetworkReadingLog | undefined;
 
-  constructor(config: LocalDockerBackendConfig, client?: DockerClient) {
+  constructor(
+    config: LocalDockerBackendConfig,
+    client?: DockerClient,
+    options: { debug?: NetworkReadingLog | undefined } = {},
+  ) {
+    this.debug = options.debug;
     this.config = validateLocalDockerConfig(config);
     this.client =
       client ??
       new DockerClient(config.dockerHost, config.apiVersion, {
         timeoutMs: config.requestTimeoutMs,
       });
+    this.room = new NetworkRoom(this.client, this.config);
   }
 
   capabilities(): ExecutionBackendCapabilities {
@@ -596,7 +608,6 @@ export class LocalDockerBackend implements ExecutionBackend {
       `${keys.managed}=true`,
       `${keys.installation}=${installationId}`,
     ]);
-    const youngerThan = Date.now() - this.config.workspaceGcMinAgeMs;
     // A migration that has not removed its source yet: the copy is not
     // known to be whole and the source is the only tree that is, so neither is
     // anyone's to reclaim until `migrate-workspace` finishes.
@@ -613,12 +624,11 @@ export class LocalDockerBackend implements ExecutionBackend {
     for (const volume of labelled) {
       if (migrating.has(volume.Name)) continue;
       const createdAt = volume.CreatedAt ? new Date(volume.CreatedAt) : null;
-      // The age gate is what keeps a launch in flight — volume created,
-      // container not yet — from being reaped between the two calls. A
-      // volume the daemon will not date cannot pass a gate it cannot be
-      // measured against, so it is left alone.
+      // The scheduler's age gate is what keeps a launch in flight — volume
+      // created, container not yet — from being reaped between the two
+      // calls. A volume the daemon will not date cannot pass a gate it
+      // cannot be measured against, so it is left alone.
       if (createdAt === null || Number.isNaN(createdAt.getTime())) continue;
-      if (createdAt.getTime() > youngerThan) continue;
       workspaces.push({
         createdAt,
         id: volume.Name,
@@ -657,29 +667,26 @@ export class LocalDockerBackend implements ExecutionBackend {
     return { outcome: "removed" };
   }
 
-  async ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+  ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+    return this.room.during(intent, () => this.ensure(intent));
+  }
+  private async ensure(intent: LaunchIntent): Promise<EnsureExecutionResult> {
     const name = containerNameFor(intent, this.config.installationId);
     const proxy = await this.egressProxy();
     // A tag is mutable: the image inspected here and the image a later create
     // resolves need not be the same one. Creating from the id that was
     // actually inspected closes that window.
     const image = await this.inspectedImage(intent.image);
-    // Before the volume, so a launch that has to wait leaves nothing behind.
-    await assertNetworkRoom(this.client, intent, {
-      name: networkNameFor(
+    // Room first, so a launch that has to wait leaves nothing behind; the
+    // volume, then the network.
+    const { network, volume } = await this.room.enter(intent, async () => ({
+      volume: await this.ensureWorkspaceVolume(intent.sessionId),
+      network: await this.ensureWorkerNetwork(
         intent,
-        this.config.installationId,
-        this.config.sharedNetwork,
+        proxy,
+        await this.launchedContainer(intent),
       ),
-      installation: this.config.installationId,
-      limit: this.config.networkLimit,
-    });
-    const volume = await this.ensureWorkspaceVolume(intent.sessionId);
-    const network = await this.ensureWorkerNetwork(
-      intent,
-      proxy,
-      await this.launchedContainer(intent),
-    );
+    }));
     // Two passes at most. The second is the one that follows a lost create
     // race, and it judges the winner by the same rules — a container that
     // appeared out of a race is not more trustworthy than one that was
@@ -788,14 +795,12 @@ export class LocalDockerBackend implements ExecutionBackend {
     // installation, other generation, other execution) must never be
     // reported as this execution's healthy resource.
     this.assertOwned(ref, container);
-    const verdict = contractVerdictOf(container.Config.Labels, this.config);
+    const labels = container.Config.Labels ?? {};
+    const verdict = contractVerdictOf(labels, this.config);
     if (verdict === "newer") {
       // Neither healthy nor ours to replace. Throwing leaves the row live and
       // the pass non-zero, which is the only honest answer.
-      throw new IsolationContractError(
-        ref,
-        container.Config.Labels?.[LABELS.isolation] ?? "<none>",
-      );
+      throw new IsolationContractError(ref, labels[LABELS.isolation]);
     }
     const state = stateOf(container.State.Status);
     const failed = state === "terminated" && container.State.ExitCode !== 0;
@@ -808,12 +813,12 @@ export class LocalDockerBackend implements ExecutionBackend {
       ...(logTail === undefined ? {} : { logTail }),
       credentialFingerprint: credentialFingerprintOf(container),
       found: true,
-      launchSpec: container.Config.Labels?.[LABELS.launchSpec] ?? null,
+      launchSpec: labels[LABELS.launchSpec] ?? null,
       observedAt,
       providerRef: container.Id,
       state,
       workerLimits: workerLimitsOfContainer(container),
-      ...(verdict === "current" ? {} : { stale: true }),
+      ...staleOf(verdict),
     };
   }
 
@@ -946,9 +951,9 @@ export class LocalDockerBackend implements ExecutionBackend {
    * Removes the worker networks whose container is gone and gives the proxy
    * back to the ones whose container is still there. The container, not a
    * launch row, is what a network is judged by: it exists for exactly one
-   * container name, and a launch the scheduler still means to run has had its
-   * container re-ensured by the time this runs. A proxy recreated by
-   * `compose up` comes back attached to none of them, which is the repair.
+   * container name; one an ensure is still building is left to the next pass
+   * (`NetworkRoom.during`). A proxy recreated by `compose up` comes back
+   * attached to none of them, which is the repair.
    *
    * A live network is held to the same shape it was created with, every
    * pass: a stranger that joined, a same-named container that is not ours,
@@ -988,7 +993,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       try {
         // A listing leaves out the members; only an inspect has them.
         const network = await this.client.inspectNetwork(listed.Id);
-        if (network === null) continue;
+        if (network === null || this.room.builds(network.Name)) continue;
         const labels = network.Labels ?? {};
         if (labels[LABELS.sharedNetwork] === "true") {
           // Kept while the setting is on; once it is off, gone with its last worker.
@@ -1091,7 +1096,13 @@ export class LocalDockerBackend implements ExecutionBackend {
     network: NetworkInspect,
     proxyIds: Set<string>,
   ): Promise<void> {
-    const strangers = await this.sharedNetworkStrangers(network, proxyIds);
+    const strangers = await sharedNetworkStrangers(
+      this.client,
+      network,
+      proxyIds,
+      this.config.installationId,
+      this.debug,
+    );
     const problem =
       workerNetworkProblem(network, null, this.config.installationId) ??
       (strangers.length > 0
@@ -1103,25 +1114,6 @@ export class LocalDockerBackend implements ExecutionBackend {
         `${problem}; ${await this.detachProxies(network, proxyIds)}`,
       );
     }
-  }
-
-  /** Members of the shared network outside `allowed` and this installation's workers. */
-  private async sharedNetworkStrangers(
-    network: NetworkInspect,
-    allowed: Set<string>,
-  ): Promise<string[]> {
-    const workers = (await this.client.listContainersOn(network))
-      .filter(
-        (container) =>
-          container.Labels?.[LABELS.installation] ===
-            this.config.installationId &&
-          (container.Labels?.[LABELS.executionId] ?? "") !== "",
-      )
-      .map((container) => container.Id);
-    return strangersIn(
-      await this.membersOf(network),
-      new Set([...allowed, ...workers]),
-    );
   }
 
   /**
@@ -1154,25 +1146,11 @@ export class LocalDockerBackend implements ExecutionBackend {
     return true;
   }
 
-  /**
-   * Everything attached to the network, id → name: the running endpoints
-   * the inspect lists and the stopped or never-started containers it
-   * leaves out, which rejoin the moment they start.
-   */
+  /** Everything attached to the network, id → name, as the daemon has it now. */
   private async membersOf(
     network: NetworkInspect,
   ): Promise<Map<string, string>> {
-    const members = new Map<string, string>();
-    for (const [id, member] of Object.entries(network.Containers ?? {})) {
-      members.set(id, member.Name);
-    }
-    for (const container of await this.client.listContainersOn(network)) {
-      members.set(
-        container.Id,
-        container.Names[0]?.replace(/^\//, "") ?? container.Id,
-      );
-    }
-    return members;
+    return membersFrom(network, await this.client.listContainersOn(network));
   }
 
   /**
@@ -1299,7 +1277,13 @@ export class LocalDockerBackend implements ExecutionBackend {
     // By id, not by name: a container under the worker's name that is not
     // this launch's was already refused by `launchedContainer`.
     const strangers = shared
-      ? await this.sharedNetworkStrangers(network, new Set([proxy.Id]))
+      ? await sharedNetworkStrangers(
+          this.client,
+          network,
+          new Set([proxy.Id]),
+          installationId,
+          this.debug,
+        )
       : strangersIn(
           await this.membersOf(network),
           new Set(worker === null ? [proxy.Id] : [proxy.Id, worker.Id]),
@@ -1835,6 +1819,7 @@ export class LocalDockerBackend implements ExecutionBackend {
         [LABELS.generation]: String(intent.generation),
         [LABELS.installation]: config.installationId,
         [LABELS.isolation]: isolationStampFor(config),
+        [LABELS.isolationNetwork]: isolationNetworkOf(config),
         ...(intent.launchSpec === null
           ? {}
           : { [LABELS.launchSpec]: intent.launchSpec }),
@@ -1939,9 +1924,7 @@ function bootstrapNoncesIn(body: ContainerCreateBody): string[] {
  */
 export function workerEnvironmentFor(
   config: LocalDockerBackendConfig,
-  intent: Pick<LaunchIntent, "executionId" | "generation" | "sessionId"> & {
-    resources?: Pick<LaunchIntent["resources"], "workerLimits">;
-  },
+  intent: Parameters<typeof workerEnvironmentHead>[1],
   bootstrapNonce: string,
 ): string[] {
   const entries: Array<[string, string]> = [
@@ -1977,28 +1960,18 @@ function workerLimitsOfContainer(
 function contractVerdictOf(
   labels: Record<string, string> | null | undefined,
   config: LocalDockerBackendConfig,
-): "current" | "newer" | "stale" {
+): ReturnType<typeof isolationVerdictOf> {
   return isolationVerdictOf(
     labels?.[LABELS.isolation],
     ISOLATION_CONTRACT,
     isolationStampFor(config),
+    [labels?.[LABELS.isolationNetwork], isolationNetworkOf(config)],
   );
 }
 
 /** The fingerprint label, or null on a container from before the label. */
 function credentialFingerprintOf(container: ContainerInspect): string | null {
   return container.Config.Labels?.[LABELS.bootstrapFingerprint] ?? null;
-}
-
-/** `"1.48"` against `[1, 48]`; anything unparsable is not at least. */
-function apiAtLeast(
-  version: string,
-  [major, minor]: readonly [number, number],
-): boolean {
-  const match = /^(\d+)\.(\d+)$/.exec(version ?? "");
-  if (match === null) return false;
-  const found = [Number(match[1]), Number(match[2])] as const;
-  return found[0] > major || (found[0] === major && found[1] >= minor);
 }
 
 /** Docker container status → the platform's execution state. */

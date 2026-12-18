@@ -1,4 +1,5 @@
 import {
+  type NewSessionShareScope,
   type SessionRelation,
   type SessionShareScope,
   WORKSPACE_MANAGER_ROLES,
@@ -53,6 +54,7 @@ import {
   approvalPlaceOf,
   insertPrincipalReceipt,
   requesterOfPlace,
+  sessionCleanedUpAt,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, insideAgent } from "./administers.ts";
@@ -168,33 +170,71 @@ function insideSessionAgent(db: Database, viewer: SessionViewer): SQL[] {
  * made.
  */
 export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
-  const workspaceWide = anyOf([
+  const scope = sql`coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace')`;
+  const byScope = anyOf([
+    sql`(${scope} = 'workspace' AND ${workspaceWide(db, viewer)})`,
+    sql`(${scope} <> 'private_channel' AND ${anyOf([...ownedBy(viewer), ...sharedWith(viewer)])})`,
+  ]);
+  // The channel goes before whoever made or was named on the session, then
+  // its scope's own rule.
+  const channel = inViewerChannel(viewer);
+  return anyOf([
+    sql`(NOT ${behindPrivateChannel} AND ${byScope})`,
+    ...(channel === null
+      ? []
+      : [
+          sql`(${behindPrivateChannel} AND ${channel} AND (${scope} = 'private_channel' OR ${byScope}))`,
+        ]),
+  ]);
+}
+
+const workspaceWide = (db: Database, viewer: SessionViewer): SQL =>
+  anyOf([
     sql`${sessions}.workspace_id IS NULL`,
     sql`NOT ${managedAgentSession}`,
     ...insideSessionAgent(db, viewer),
   ]);
-  const scope = sql`coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace')`;
-  const byScope = anyOf([
-    sql`(${scope} = 'workspace' AND ${workspaceWide})`,
-    sql`(${scope} <> 'private_channel' AND ${anyOf([...ownedBy(viewer), ...sharedWith(viewer)])})`,
-  ]);
-  // The channel goes before whoever made or was named on the session, then
-  // its scope's own rule; a key never passes it (no key is a channel member).
+
+// The session sits in one of the viewer's private channels; null when it
+// cannot, since a key never passes a channel (no key is a channel member).
+function inViewerChannel(viewer: SessionViewer): SQL | null {
   const channels = (viewer.privateChannels ?? []).flatMap((id) => {
     const value = uuidOrNull(id);
     return value === null ? [] : [value];
   });
-  return anyOf([
-    sql`(NOT ${behindPrivateChannel} AND ${byScope})`,
-    ...(viewer.apiKeyId !== null || channels.length === 0
+  if (viewer.apiKeyId !== null || channels.length === 0) return null;
+  return sql`${sessions}.parent_conversation_id IN (${sql.join(
+    channels.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )})`;
+}
+
+/**
+ * Candidate sets that together hold every session sessionVisibleTo shows
+ * `viewer`, each found from the viewer's side where an index allows: what
+ * they made, what names them or one of their teams, their private channels,
+ * and the workspace-wide rest. None is a grant: AND each with
+ * sessionVisibleTo. A count that stops early reads each one apart, so a
+ * viewer who sees few sessions is not left scanning for more.
+ */
+export function sessionVisibilityBranches(
+  db: Database,
+  viewer: SessionViewer,
+): SQL[] {
+  const userId = uuidOrNull(viewer.userId);
+  const owned = ownedBy(viewer);
+  const channel = inViewerChannel(viewer);
+  return [
+    ...(owned.length === 0 ? [] : [anyOf(owned)]),
+    ...(userId === null
       ? []
       : [
-          sql`(${behindPrivateChannel} AND ${sessions}.parent_conversation_id IN (${sql.join(
-            channels.map((id) => sql`${id}::uuid`),
-            sql`, `,
-          )}) AND (${scope} = 'private_channel' OR ${byScope}))`,
+          sql`${sessions.id} IN (SELECT st.session_id FROM ${sessionShareTargets} st WHERE st.user_id = ${userId})`,
+          sql`${sessions.id} IN (SELECT st.session_id FROM ${sessionShareTargets} st JOIN member_team_members mm ON mm.team_id = st.team_id AND mm.removed_at IS NULL WHERE mm.user_id = ${userId})`,
         ]),
-  ]);
+    ...(channel === null ? [] : [channel]),
+    workspaceWide(db, viewer),
+  ];
 }
 
 /**
@@ -321,6 +361,11 @@ async function setShare(
       .from(sessionShares)
       .where(eq(sessionShares.sessionId, sessionId));
     if (fixed?.scope === "private_channel") return { outcome: "channel_fixed" };
+    // What only its owner saw may hold what their own accounts read; the
+    // team carries on in a new session instead.
+    if (fixed?.scope === "private" && input.scope !== "private") {
+      return { outcome: "private_fixed" };
+    }
     if (teamIds.length > 0) {
       const teams = await tx
         .select({ id: memberTeams.id })
@@ -428,7 +473,7 @@ async function setShare(
  * one session of it is enough; a public channel's count only through a
  * session shared `private_channel`.
  */
-async function ownerPrivateChannels(
+export async function ownerPrivateChannels(
   db: Database,
   ownerId: string,
 ): ReturnType<SessionShareStore["privateChannels"]> {
@@ -472,6 +517,48 @@ async function ownerPrivateChannels(
   });
 }
 
+/**
+ * The share a new session starts with, and its creator's choice for the
+ * next one, in the transaction that makes the session. No row is the
+ * workspace default.
+ */
+export async function writeStartShare(
+  tx: Database,
+  start: {
+    sessionId: string;
+    ownerId: string;
+    actor: { workspaceId: string | null; userId: string | null } | undefined;
+    scope: "private" | "private_channel" | undefined;
+    remember: NewSessionShareScope | undefined;
+  },
+): Promise<void> {
+  const { actor } = start;
+  if (start.scope !== undefined) {
+    if (!actor?.workspaceId) {
+      throw new Error("a share scope needs the session's workspace");
+    }
+    await tx.insert(sessionShares).values({
+      sessionId: start.sessionId,
+      ownerId: start.ownerId,
+      workspaceId: actor.workspaceId,
+      scope: start.scope,
+    });
+  }
+  if (start.remember === undefined) return;
+  if (!actor?.workspaceId || !actor.userId) {
+    throw new Error("a remembered share scope needs the person's membership");
+  }
+  await tx
+    .update(memberships)
+    .set({ newSessionShareScope: start.remember })
+    .where(
+      and(
+        eq(memberships.workspaceId, actor.workspaceId),
+        eq(memberships.userId, actor.userId),
+      ),
+    );
+}
+
 export function createPostgresSessionShareStore(
   db: Database,
 ): SessionShareStore {
@@ -490,6 +577,11 @@ export function createPostgresSessionShareStore(
         )
         .limit(1);
       return row !== undefined;
+    },
+
+    async cleanedUp(ownerId, sessionId) {
+      if (!UUID.test(sessionId)) return null;
+      return sessionCleanedUpAt(db, ownerId, sessionId.toLowerCase());
     },
 
     async privateChannels(ownerId, sessionId) {
@@ -630,11 +722,14 @@ const sessionKey = alias(apiKeys, "session_key");
 const turnKey = alias(apiKeys, "turn_key");
 const rootKey = alias(apiKeys, "root_key");
 
-function placeQuery(db: Database, where: SQL) {
+// `turnRowId` adds the turn's row id; the other reads' statements stay as
+// they were.
+function placeQuery(db: Database, where: SQL, turnRowId = false) {
   return db
     .select({
       ownerId: sessions.ownerId,
       sessionId: sessions.id,
+      ...(turnRowId ? { turnRowId: turns.id } : {}),
       workspaceId: sessions.workspaceId,
       // Where this turn was asked; older turns kept none.
       channel: sql<
@@ -769,9 +864,10 @@ export async function turnRowPlace(
 export async function turnPlacesWithoutChannels(
   db: Database,
   where: (turnRowId: SQL) => SQL,
-): Promise<(RequestPlace & { sessionId: string })[]> {
-  return (await placeQuery(db, where(sql`${turns.id}`))).map((row) => ({
+): Promise<(RequestPlace & { sessionId: string; turnRowId: number })[]> {
+  return (await placeQuery(db, where(sql`${turns.id}`), true)).map((row) => ({
     sessionId: row.sessionId,
+    turnRowId: row.turnRowId as number,
     workspaceId: row.workspaceId,
     agentId: row.agentId,
     place: approvalPlaceOf(row),

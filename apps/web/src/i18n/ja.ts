@@ -3,19 +3,24 @@ import { achievementRulesJa } from "./achievement-rules.ts";
 import { achievementsJa } from "./achievements.ts";
 import { agentAccessJa } from "./agent-access.ts";
 import { agentAdminsJa } from "./agent-admins.ts";
+import { agentBudgetJa } from "./agent-budget.ts";
 import { agentConversationsJa } from "./agent-conversations.ts";
 import { agentCredentialsJa } from "./agent-credentials.ts";
+import { agentEmergencyStopJa } from "./agent-emergency-stop.ts";
+import { agentFollowUpsJa } from "./agent-follow-ups.ts";
 import { agentGitHubJa } from "./agent-github.ts";
 import { agentListJa } from "./agent-list.ts";
 import { agentMemoryJa } from "./agent-memory.ts";
 import { agentNewJa } from "./agent-new.ts";
 import { agentOverviewJa } from "./agent-overview.ts";
 import { agentReleasesJa } from "./agent-releases.ts";
+import { agentRoutinesJa } from "./agent-routines.ts";
 import { agentSettingsJa } from "./agent-settings.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { authJa } from "./auth.ts";
+import { budgetTimeZoneJa } from "./budget-time-zone.ts";
 import { commonJa } from "./common.ts";
 import { dmJa } from "./dm.ts";
 import { errorsJa } from "./errors.ts";
@@ -32,8 +37,11 @@ import { loginSessionsJa } from "./login-sessions.ts";
 import { membersJa } from "./members.ts";
 import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
+import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { preferencesJa } from "./preferences.ts";
+import { runtimePackagesJa } from "./runtime-packages.ts";
+import { sessionCleanupsJa } from "./session-cleanups.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
@@ -136,16 +144,16 @@ export const slackJa = {
     "Slack がこのアプリの設定の更新に応答しませんでした。新しく加わったイベントを受け取れないことがあります。「再確認」を押してください。押さない場合は、サーバーの次の起動時にもう一度試します。",
   "slack.repositoryRequired.title": "Slack からはセッションを開始できません",
   "slack.repositoryRequired.body":
-    "有効なリリース（{release}）では Slack のセッションを開始できません。リリースのリポジトリがカタログから外れているかワークスペースの上限が許可していない、またはエージェントの GitHub 設定を読み取れないためです。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。接続はできます。GitHub 設定を確認し、「詳細設定」で保存し直すと、新しいリリースが作成されます。",
+    "現在の設定（{release}）では Slack のセッションを開始できません。その設定のリポジトリがカタログから外れているかワークスペースの上限が許可していない、またはエージェントの GitHub 設定を読み取れないためです。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。接続はできます。GitHub 設定を確認し、「詳細設定」で保存し直すと、新しい設定が作成されます。",
   "slack.issuerChanged.title": "別の Slack ユーザーが作成したアプリです",
   "slack.issuerChanged.body":
     "アプリを作成した Slack ユーザー（{previous}）と、現在の App Configuration Token のユーザー（{user}）が異なります。このトークンではアプリのインストールや変更ができない場合があります。インストールに失敗したら、{previous} のトークンを登録し直すか、{user} をアプリのコラボレーターに追加してください。Slack でアプリを削除済みの場合は、危険な操作でアプリを削除して、もう一度インストールしてください。",
   "slack.releaseUnavailable.title": "Slack からはセッションを開始できません",
   "slack.releaseUnavailable.body":
-    "有効なリリース（{release}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で使える接続とモデルを選んで保存すると、新しいリリースが作成されます。",
-  "slack.noActiveRelease.title": "有効なリリースがありません",
+    "現在の設定（{release}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で使える接続とモデルを選んで保存すると、新しい設定が作成されます。",
+  "slack.noActiveRelease.title": "現在の設定がありません",
   "slack.noActiveRelease.body":
-    "リリースが有効になるまで、Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で接続とモデルを選んで保存すると、最初のリリースが作成されます。",
+    "最初の設定を使い始めるまで、Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で接続とモデルを選んで保存すると、最初の設定が作成されます。",
   "slack.state.error": "エラー",
   "slack.createInstall": "Slack アプリを作成してインストール",
   "slack.configToken.unset":
@@ -165,6 +173,8 @@ export const slackJa = {
   "slack.deleted": "Slack アプリを削除しました。",
   "slack.deletedCleanupFailed":
     "Werft では Slack アプリを削除しましたが、Slack 側の後片付けに失敗しました。Slack のアプリ管理画面（api.slack.com/apps）でアプリを削除してください。",
+  "slack.deletedTokenUnreadable":
+    "Werft では Slack アプリを削除しましたが、ボットトークンをこのサーバーで開けなかった（キーが異なるか、保存された値が壊れている）ため、Slack で失効させていません。アプリの設定画面（api.slack.com/apps の OAuth & Permissions）でご自身で失効させ、アプリがまだ残っていれば削除してください。",
   "slack.revoke": "接続を解除",
   "slack.revokeTitle": "Slack の接続を解除",
   "slack.revokeWarning":
@@ -266,12 +276,20 @@ export const slackJa = {
     "静かに聞くをオンにし、聞き取りが「すべてのメッセージ」のチャンネルにメッセージが届くと記録ができます。",
   "slack.judgments.byChannel": "チャンネル別の判断",
   "slack.judgments.count": "判断数",
+  "slack.judgments.deferred": "見送り",
+  "slack.judgments.unlistenedDropped": "聞き取り停止で破棄（累計）",
+  "slack.judgments.unjudgedDropped": "判断なしで破棄（累計）",
   "slack.judgments.speakRate": "発言の割合",
   "slack.judgments.speakOf": "{percent}%({speak}件)",
   "slack.judgments.reasons": "理由コード",
   "slack.judgments.reasonCount": "{reason} {count}",
   "slack.judgments.proposals": "直近{days}日間の作業の提案 {count}件",
   "slack.judgments.proposalResultCount": "{result} {count}件",
+  "slack.judgments.shadowSpeak": "1日経ったshadow判断: 発言したはず {count}件",
+  "slack.judgments.shadowSpeakCalled":
+    "うち後でそのスレッドで呼ばれた {count}件",
+  "slack.judgments.shadowQuietCalled": "黙った投稿で後で呼ばれた {count}件",
+  "slack.judgments.shadowSpeechHint": "返信スレッドは少なめに数えます",
   "slack.judgments.recent": "最近の判断",
   "slack.judgments.when": "判断日時",
   "slack.judgments.decision": "判断",
@@ -296,17 +314,20 @@ export const slackJa = {
   "slack.judgments.open": "Slackで表示",
   "slack.judgments.openOf": "{channel}のメッセージをSlackで表示",
   "slack.judgments.noRelease":
-    "有効なリリースがないため、判断に使うエージェント指示はありません。",
+    "現在の設定がないため、判断に使うエージェント指示はありません。",
   "slack.judgments.noSnapshot":
-    "有効なリリースは指示を残す前に作られたため、判断は固定の基準だけを使います。新しいリリースを作るとリポジトリの指示が反映されます。",
+    "現在の設定は指示を残す前に作られたため、判断は固定の基準だけを使います。設定を変更して保存するとリポジトリの指示が反映されます。",
   "slack.judgments.noRepository":
     "判断の指示はリポジトリのAGENTS.mdで決めます。リポジトリを接続すると使えます。",
-  "slack.judgments.instructions":
-    "M1の指示: リリース {release}、commit {commit}",
+  "slack.judgments.instructions": "M1の指示: 設定 {release}、commit {commit}",
   "slack.judgments.instructionsAbsent":
-    "M1の指示: リリース {release}、commit {commit}には指示ファイルがないため、固定の基準だけを使います。",
+    "M1の指示: 設定 {release}、commit {commit}には指示ファイルがないため、固定の基準だけを使います。",
   "slack.judgments.instructionsNewer":
-    "リポジトリにより新しい指示があります。新しいリリースを作ると反映されます。",
+    "リポジトリにより新しい指示があります。設定を変更して保存すると反映されます。",
+  "slack.judgments.headRefused":
+    "GitHub がリポジトリの読み取り要求を拒否したため、より新しい指示があるか分かりません。再試行しても解決しません。GitHub App の権限、リポジトリの状態、GitHub の IP allow list などを確認してください。",
+  "slack.judgments.headApiBase":
+    "GitHub がリポジトリを見つけられなかったため、より新しい指示があるか分かりません。このインストールの GitHub API アドレスと、GitHub App のリポジトリへのアクセス権限を確認してください。",
   "slack.judgments.reason.not_for_agent": "エージェント宛てではない",
   "slack.judgments.reason.human_conversation": "人どうしの会話",
   "slack.judgments.reason.already_handled": "対応済み",
@@ -318,7 +339,7 @@ export const slackJa = {
   "slack.judgments.reason.concurrency_limited": "順番待ちのため見送り",
   "slack.judgments.reason.rate_limited": "以前の版の1時間の上限超え",
   "slack.judgments.reason.input_too_large": "入力が大きすぎる",
-  "slack.judgments.reason.no_active_release": "有効なリリースなし",
+  "slack.judgments.reason.no_active_release": "現在の設定なし",
   "slack.judgments.reason.model_unavailable": "モデルを使えない",
   "slack.judgments.reason.timed_out": "時間切れ",
   "slack.judgments.reason.unreachable": "モデルに届かない",
@@ -343,7 +364,7 @@ export const slackJa = {
   "slack.mentionOnly": "メンション時のみ応答",
   "slack.bots": "応答するボット",
   "slack.botsHint":
-    "選んだボットがこのエージェントを直接 @メンションすると応答します。1 つのスレッドで人を挟まずにボット同士が 5 回やり取りすると止まり、人が書き込むと数え直します。ボットが始めた会話では個人の接続を使いません。",
+    "選んだボットがこのエージェントを直接 @メンションすると応答します。ボットが始めたターンは、人が送ったターンの後に実行枠を受け取ります。ボットが始めた会話では個人の接続を使いません。",
   "slack.botsNone": "なし",
   "slack.botsCount": "{count} 件",
   "slack.botsEdit": "変更",
@@ -458,6 +479,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentCredentialsJa,
   ...agentOverviewJa,
   ...agentAdminsJa,
+  ...agentBudgetJa,
   ...modelsJa,
   ...settingsJa,
   ...sessionsJa,
@@ -469,12 +491,17 @@ export const ja: Record<MessageKey, string> = {
   ...loginSessionsJa,
   ...dmJa,
   ...executionLimitsJa,
+  ...budgetTimeZoneJa,
   ...auditLogJa,
   ...outputsJa,
   ...sessionTaskJa,
+  ...agentEmergencyStopJa,
+  ...sessionCleanupsJa,
+  ...runtimePackagesJa,
   ...apiKeysJa,
   ...workspaceJa,
   ...workspaceMcpJa,
+  ...networkAccessJa,
   ...skillLibraryJa,
   ...skillRepositoriesJa,
   ...skillRepositoryJa,
@@ -487,6 +514,8 @@ export const ja: Record<MessageKey, string> = {
   ...agentGitHubJa,
   ...agentAccessJa,
   ...agentConversationsJa,
+  ...agentFollowUpsJa,
+  ...agentRoutinesJa,
   ...agentMemoryJa,
   ...memoryAccessJa,
   ...usageJa,

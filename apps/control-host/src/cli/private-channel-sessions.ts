@@ -24,6 +24,7 @@ import {
   type SecretKey,
   type SecretStore,
   type SurfaceAppLookup,
+  UsageError,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
@@ -33,7 +34,6 @@ import {
   masterKeyConfigured,
 } from "../api/catalog-config.ts";
 import { slackApiUrlFrom } from "../api/slack-config.ts";
-import { openJobDatabase } from "../job-database.ts";
 import {
   agentSlackBotToken,
   createSlackBotApi,
@@ -41,6 +41,7 @@ import {
   readChannelMemberPages,
 } from "../wiring/chat-slack.ts";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
+import { type DatabaseCommandIo, runIoCommand } from "./database-command.ts";
 
 // Sessions from before private channel sessions were private_channel are moved
 // by the operator.
@@ -82,8 +83,6 @@ Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usag
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export class PrivateChannelSessionsUsageError extends Error {}
-
 export type PrivateChannelSessionsCommand = {
   command: "plan" | "apply";
   filter: { workspaceId?: string; agentId?: string };
@@ -92,8 +91,7 @@ export type PrivateChannelSessionsCommand = {
 export function parsePrivateChannelSessionsCommand(
   argv: string[],
 ): PrivateChannelSessionsCommand {
-  const usage = (message?: string) =>
-    new PrivateChannelSessionsUsageError(withUsage(USAGE, message));
+  const usage = (message?: string) => new UsageError(withUsage(USAGE, message));
   const parsed = readArgs(
     argv,
     { workspace: { type: "string" }, agent: { type: "string" } },
@@ -148,16 +146,10 @@ export type PrivateChannelSessionsLogger = {
   warn(message: string, fields: Record<string, string>): void;
 };
 
-export type PrivateChannelSessionsIo = {
-  env: Record<string, string | undefined>;
-  out: (line: string) => void;
-  err: (line: string) => void;
+export type PrivateChannelSessionsIo = DatabaseCommandIo & {
   loadKey: (
     env: Record<string, string | undefined>,
   ) => Promise<SecretKey | null>;
-  openDatabase: (
-    databaseUrl: string,
-  ) => Promise<{ db: Database; close(): Promise<void> }>;
   openSlack?: (db: Database, key: SecretKey) => PrivateChannelSlack;
   logger?: PrivateChannelSessionsLogger;
 };
@@ -647,7 +639,7 @@ export async function runPrivateChannelSessions(
       await database.close();
     }
   } catch (error) {
-    if (error instanceof PrivateChannelSessionsUsageError) {
+    if (error instanceof UsageError) {
       return fail(PRIVATE_CHANNEL_SESSIONS_EXIT.usage, error.message);
     }
     if (error instanceof MasterKeyError) {
@@ -664,24 +656,13 @@ export async function runPrivateChannelSessions(
 }
 
 export async function runCommand(): Promise<void> {
-  process.exitCode = await runPrivateChannelSessions(Bun.argv.slice(2), {
-    env: process.env,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
+  await runIoCommand("private-channel-sessions", runPrivateChannelSessions, {
     logger: createLogger({
       level: "warn",
       sinks: [{ write: (record) => console.error(JSON.stringify(record)) }],
     }),
-    loadKey: async (env) =>
+    loadKey: async (env: Record<string, string | undefined>) =>
       masterKeyConfigured(env) ? loadSecretKey(env) : null,
-    async openDatabase(databaseUrl) {
-      const { db, close } = openJobDatabase(
-        "private-channel-sessions",
-        databaseUrl,
-        createLogger(),
-      );
-      return { db, close };
-    },
   });
 }
 

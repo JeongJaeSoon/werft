@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import {
   listConversationTurnsResponseSchema,
   readConversationTurnResponseSchema,
@@ -9,6 +10,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerConversationTurnRoutes } from "./conversation-turns.ts";
 
 const createApiApp = recordRouteErrors(
@@ -17,7 +19,7 @@ const createApiApp = recordRouteErrors(
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f2";
 const AGENT = "019a0000-0000-7000-8000-0000000000b2";
-const owner = { "X-Owner-Id": WORKSPACE };
+const owner = { Authorization: bearerFor(WORKSPACE) };
 const path = `/v1/agents/${AGENT}/conversation-turns`;
 
 const PAGE = listConversationTurnsResponseSchema.parse({
@@ -58,7 +60,6 @@ const unused: Read = async () => {
 
 function app(listConversationTurns: List, readConversationTurn = unused) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerConversationTurnRoutes(router, {
         listConversationTurns,
@@ -218,6 +219,35 @@ describe("GET /v1/agents/{id}/conversation-turns/{turn_id}", () => {
       answer: { body: "이 오류를 고치는 작업을 열까요?", body_state: null },
       proposal: { effect: "proposed", state: "started", result: "failed" },
     });
+  });
+
+  test("answers the places a turn read in repositories, none, or null when withheld, as given", async () => {
+    const places = [
+      {
+        kind: "file",
+        repository: "web",
+        path: "src/retry.ts",
+        number: null,
+        commit: randomBytes(20).toString("hex"),
+        read_at: "2026-11-24T00:00:04.000Z",
+      },
+      {
+        kind: "pull_request",
+        repository: "web",
+        path: null,
+        number: 42,
+        commit: null,
+        read_at: "2026-11-24T00:00:05.000Z",
+      },
+    ];
+    for (const repository_reads of [places, [], null]) {
+      const response = await app(unusedList, async () => ({
+        ...READ,
+        repository_reads,
+      })).request(`${path}/${TURN}`, { headers: owner });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ...READ, repository_reads });
+    }
   });
 
   test("refuses a turn id that is no UUID before the service, and keeps its refusals", async () => {

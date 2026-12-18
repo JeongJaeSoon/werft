@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { SecretDecryptError, SecretKey } from "@werft-ai/platform";
+import { SecretDecryptError, SecretKey, UsageError } from "@werft-ai/platform";
 import {
   parseSlackAppCommand,
   runSlackApp,
   SLACK_APP_EXIT,
   type SlackAppIo,
-  SlackAppUsageError,
 } from "./slack-app.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
@@ -33,6 +32,7 @@ const ENV = {
   DATABASE_URL: "postgres://unused",
   CONSOLE_ORIGIN: "http://127.0.0.1:3000",
   MOCK_SLACK_API_URL: "http://127.0.0.1:9/api",
+  INSTALLATION_PROFILE: "test",
 };
 const ARGS = ["create", "--workspace", WORKSPACE, "--agent", AGENT];
 
@@ -110,7 +110,7 @@ describe("slack-app command line", () => {
       ],
       ["finalize", "--agent", AGENT, "--bot", "U0REVIEW"],
     ]) {
-      expect(() => parseSlackAppCommand(argv)).toThrow(SlackAppUsageError);
+      expect(() => parseSlackAppCommand(argv)).toThrow(UsageError);
     }
   });
 
@@ -172,7 +172,7 @@ describe("slack-app command line", () => {
     [["create", "--workspace", WORKSPACE, "--agent"]],
     [[...ARGS, "--token", "x"]],
   ])("refuses %j as usage", (argv) => {
-    expect(() => parseSlackAppCommand(argv)).toThrow(SlackAppUsageError);
+    expect(() => parseSlackAppCommand(argv)).toThrow(UsageError);
   });
 
   test.each([

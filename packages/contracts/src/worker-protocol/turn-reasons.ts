@@ -9,9 +9,9 @@ export const TURN_BUDGET_EXCEEDED_REASON = "budget_exceeded";
 export const TURN_WORKSPACE_QUOTA_EXCEEDED_REASON = "workspace_quota_exceeded";
 
 /**
- * The terminal reason of a turn its worker cut at the call one past
- * `WORKER_MAX_TURN_TOOL_CALLS`. Only the turn ends: the session takes its
- * next input as after any failed turn.
+ * The terminal reason of a turn a worker of an earlier release cut for its
+ * tool call count. No worker ends a turn with it now; it is kept so those
+ * turns still read and show as they did.
  */
 export const TURN_TOOL_CALL_LIMIT_REASON = "tool_call_limit";
 
@@ -29,6 +29,14 @@ export const TURN_STALLED_REASON = "turn_stalled";
 export const TURN_WORKER_OWNERSHIP_LOST_REASON = "worker_ownership_lost";
 
 /**
+ * The terminal reason of a turn failed because its worker went away mid-turn
+ * with no word of a lease given up and no person having asked for the stop
+ * (killed, out of memory, its node gone, replaced past a drain deadline):
+ * the session stays and goes on from its last checkpoint.
+ */
+export const TURN_WORKER_GONE_REASON = "worker_gone";
+
+/**
  * The terminal reason of a turn an emergency stop of its Slack channel cut
  * off (POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop): the
  * session is paused and goes on from its last checkpoint only when a person
@@ -42,10 +50,36 @@ export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
  */
 export const DM_TURNED_OFF_REASON = "dm_turned_off";
 
+/**
+ * A cut-off turn whose worker went away mid-turn, where no person stopped
+ * it: the turn failed, the session stays, and only a person continues it.
+ * Each is a cut-off reason too, written out there rather than spread in,
+ * which would carry this list into every bundle that reads that one.
+ */
+export const LOST_WORKER_TURN_REASONS = [
+  TURN_WORKER_OWNERSHIP_LOST_REASON,
+  TURN_WORKER_GONE_REASON,
+] as const;
+
+export function isLostWorkerTurnReason(reason: string | null | undefined) {
+  return (LOST_WORKER_TURN_REASONS as readonly unknown[]).includes(reason);
+}
+
+/**
+ * The terminal reason of a turn its worker ended because the object store
+ * stayed unreachable past the time a transcript batch is held for it: what
+ * the turn did cannot be checkpointed, so the worker goes and the session
+ * goes on from its last checkpoint. The worker closes the turn itself, so
+ * it is no lost-worker turn, and nothing runs it again by itself.
+ */
+export const TURN_STORAGE_UNAVAILABLE_REASON = "storage_unavailable";
+
 /** A turn that ended before its result: a person may go on from it. */
 export const CUT_OFF_TURN_REASONS = [
   TURN_WORKER_OWNERSHIP_LOST_REASON,
+  TURN_WORKER_GONE_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
 ] as const;
 
 export function isCutOffTurnReason(reason: string | null | undefined) {

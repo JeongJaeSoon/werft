@@ -25,15 +25,17 @@ import {
   receipts,
   sessions,
   workerCredentials,
-  workspaceEgressDestinations,
 } from "../schema.ts";
+import { fixtureEgressEntry } from "../testing/egress-entry.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { placedBundle } from "./egress-destinations.ts";
 import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
 } from "./egress-forward.ts";
+import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
 /**
  * Two first questions about one forward token on separate connections: the
@@ -127,17 +129,10 @@ integration("a forward token's first questions on PostgreSQL", () => {
       .set({ workspaceId: agent.workspaceId })
       .where(eq(sessions.id, worker.sessionId));
     // Every claimed session here is the same fixture agent's: one row serves all.
-    await db
-      .insert(workspaceEgressDestinations)
-      .values({
-        id: crypto.randomUUID(),
-        workspaceId: agent.workspaceId,
-        agentId: null,
-        host: "api.example.com",
-        port: 443,
-        network: "public",
-      })
-      .onConflictDoNothing();
+    await fixtureEgressEntry(db as unknown as Database, {
+      workspaceId: agent.workspaceId,
+      host: "api.example.com",
+    });
     const [credential] = await db
       .select({ tokenHash: workerCredentials.tokenHash })
       .from(workerCredentials)
@@ -153,6 +148,8 @@ integration("a forward token's first questions on PostgreSQL", () => {
     const service = createEgressForwardService({
       read: createPostgresEgressForwardRead(asDb()),
       binding: createPostgresEgressForwardBinding(asDb()),
+      mark: createPostgresEgressForwardMark(asDb()),
+      recordAccess: async () => {},
       revoked: (move) => moves.push(move),
       credentialRoute: async () => false,
       credentialHosts: async () => [],
@@ -166,6 +163,7 @@ integration("a forward token's first questions on PostgreSQL", () => {
         host: "api.example.com",
         port: 443,
         client: peer(client),
+        entryRules: false,
       });
       if (outcome.kind !== "answer") throw new Error("not judged");
       return outcome.answer.decision === "allow"
@@ -416,5 +414,118 @@ integration("a forward token's first questions on PostgreSQL", () => {
     expect(await revocations()).toEqual([]);
     expect(await refusals()).toEqual([]);
     expect(await answer(WORKER)).toBe("allow");
+  }, 20_000);
+
+  test("an address's entry rules are read off PostgreSQL's arrays for a proxy keeping them", async () => {
+    const { worker, tokenHash } = await forwarding();
+    const [session] = await db
+      .select({ workspaceId: sessions.workspaceId })
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId));
+    const workspaceId = session?.workspaceId;
+    if (!workspaceId) throw new Error("the session has no workspace");
+    const bundleId = await placedBundle(asDb(), workspaceId, null);
+    const host = `rules-${crypto.randomUUID().slice(0, 8)}.example.com`;
+    const address = { bundleId, workspaceId, host, port: 443 };
+    await db.insert(schema.egressBundleEntries).values([
+      {
+        ...address,
+        id: crypto.randomUUID(),
+        kind: "allow",
+        network: "public",
+        methods: ["GET", "HEAD", "OPTIONS"],
+      },
+      {
+        ...address,
+        id: crypto.randomUUID(),
+        kind: "block",
+        network: null,
+        pathPatterns: ["^/admin", "^/v1/keys$"],
+      },
+    ]);
+    const read = createPostgresEgressForwardRead(asDb());
+    const found = await read.find({
+      tokenHash,
+      host,
+      port: 443,
+      entryRules: true,
+    });
+    if (found.outcome !== "listed") throw new Error(found.outcome);
+    expect(
+      [...(found.rules ?? [])].sort((a, b) => a.kind.localeCompare(b.kind)),
+    ).toEqual([
+      { kind: "allow", methods: ["GET", "HEAD", "OPTIONS"], pathPatterns: [] },
+      { kind: "block", methods: null, pathPatterns: ["^/admin", "^/v1/keys$"] },
+    ]);
+    expect(
+      await read.find({ tokenHash, host, port: 443, entryRules: false }),
+    ).toEqual({ outcome: "unlisted" });
+  });
+
+  test("a first allow waits on a fenced writer's session lock, holding nothing the writer takes next", async () => {
+    const { worker, attemptId, answer, start } = await forwarding({
+      egress_start_bind: true,
+    });
+    expect(await start(WORKER)).toEqual({ bound: true });
+    // A fenced write takes the session row, then the attempt row (lockFenceRows).
+    const writer: PoolClient = await pool.connect();
+    await writer.query("BEGIN");
+    let asked: Promise<string> | undefined;
+    let writerError: unknown = null;
+    try {
+      await writer.query("SELECT id FROM sessions WHERE id = $1 FOR UPDATE", [
+        worker.sessionId,
+      ]);
+      asked = answer(WORKER);
+      expect(await waitingOnLocks(1)).toBe(1);
+      try {
+        await writer.query("SELECT id FROM attempts WHERE id = $1 FOR UPDATE", [
+          attemptId,
+        ]);
+      } catch (error) {
+        writerError = error;
+      }
+    } finally {
+      await writer.query(writerError === null ? "COMMIT" : "ROLLBACK");
+      writer.release();
+    }
+    expect(String(writerError)).toBe("null");
+    expect(await asked).toBe("allow");
+  }, 20_000);
+
+  test("two first allows of one attempt queue on its row, and the attempt keeps the first one's time", async () => {
+    const { worker, attemptId, answer, start } = await forwarding({
+      egress_start_bind: true,
+    });
+    expect(await start(WORKER)).toEqual({ bound: true });
+    const next = await testWorkerGateway(asDb(), CATALOG).nextInput(
+      worker.principal,
+      worker.scope,
+    );
+    if (!next.input) throw new Error("no input delivered");
+    // Both read the attempt unmarked, then wait on its row. Were they not
+    // queued there, each would hold a share lock the other's write waits on.
+    const holder: PoolClient = await pool.connect();
+    await holder.query("BEGIN");
+    let asked: Promise<string[]> | undefined;
+    try {
+      await holder.query("SELECT id FROM attempts WHERE id = $1 FOR UPDATE", [
+        attemptId,
+      ]);
+      asked = Promise.all([answer(WORKER), answer(WORKER)]);
+      expect(await waitingOnLocks(2)).toBe(2);
+    } finally {
+      await holder.query("COMMIT");
+      holder.release();
+    }
+    expect(await asked).toEqual(["allow", "allow"]);
+    // The first allow marks the attempt, then its turn; the second keeps both.
+    const { rows } = await pool.query<{ kept: boolean }>(
+      `SELECT a.forward_allowed_at <= t.forward_allowed_at AS kept
+       FROM attempts a JOIN turns t ON t.attempt_id = a.id
+       WHERE a.id = $1`,
+      [attemptId],
+    );
+    expect(rows).toEqual([{ kept: true }]);
   }, 20_000);
 });

@@ -1,5 +1,6 @@
-export type * from "./agent-run.ts";
+export * from "./agent-run.ts";
 export type * from "./agent-runtime.ts";
+export * from "./app-error.ts";
 export * from "./approval.ts";
 export type * from "./checkpoint.ts";
 export * from "./checkpoint-bundle.ts";
@@ -10,6 +11,7 @@ export {
   isImmutableObjectSource,
   MAX_TRANSCRIPT_BYTES,
   MAX_TRANSCRIPT_PART_BYTES,
+  namesBuild,
   ObjectIntegrityError,
   runtimeFor,
   storedOutputs,
@@ -67,7 +69,6 @@ export * from "./platform-mcp.ts";
 export * from "./sha256.ts";
 export type * from "./tool-decision.ts";
 export * from "./transcript-store.ts";
-export * from "./user-environment.ts";
 export {
   isOwnershipLost,
   isRetryable,

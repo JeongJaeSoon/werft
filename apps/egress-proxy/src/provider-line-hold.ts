@@ -107,11 +107,73 @@ export function lineGradeOf(answer: Answer): LineGrade | null {
 
 const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 
+/**
+ * An authorizer's refusal with its fields at the top, as the authorizer has
+ * always sent it. One in the `/v1` shape (`{ error: { … } }`) reads the
+ * same, its receipt id taken from the details: a proxy meets both kinds of
+ * authorizer while an upgrade rolls through.
+ */
+export function refusalOf(body: unknown): unknown {
+  if (typeof body !== "object" || body === null || "code" in body) return body;
+  const { error } = body as { error?: unknown };
+  if (typeof error !== "object" || error === null) return body;
+  const { details } = error as { details?: unknown };
+  const receiptId =
+    typeof details === "object" && details !== null
+      ? (details as { receipt_id?: unknown }).receipt_id
+      : undefined;
+  return receiptId === undefined ? error : { ...error, receipt_id: receiptId };
+}
+
+/**
+ * The refusal an authorizer's answer carries, read as {@link refusalOf}
+ * reads it: a 403's or a 503's body. Any other status says nothing the
+ * proxy reads, and its body is let go unread.
+ */
+export async function refusalBody(response: Response): Promise<unknown> {
+  if (response.status !== 403 && response.status !== 503) {
+    await response.body?.cancel();
+    return undefined;
+  }
+  return refusalOf(await response.json().catch(() => null));
+}
+
+export const RECEIPT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function receiptOf(body: unknown): string | null {
+  if (typeof body !== "object" || body === null) return null;
+  const { receipt_id } = body as { receipt_id?: unknown };
+  return typeof receipt_id === "string" && RECEIPT_ID.test(receipt_id)
+    ? receipt_id
+    : null;
+}
+
 /** Whether the authorizer's 503 says it could not decide. */
 export function isUndecided(body: unknown): boolean {
   if (typeof body !== "object" || body === null) return false;
   const { code, retryable } = body as { code?: unknown; retryable?: unknown };
   return code === "BACKEND_UNAVAILABLE" && retryable === true;
+}
+
+/**
+ * What a worker is told of an authorizer's 503 that says asking again
+ * changes nothing: `retryable: false` with a reason code. An older
+ * authorizer never says so, and its 503 stays an outage. Null for any other
+ * answer.
+ */
+export function unanswerableOf(status: number, body: unknown): string | null {
+  if (status !== 503 || typeof body !== "object" || body === null) return null;
+  const { retryable, details } = body as {
+    retryable?: unknown;
+    details?: unknown;
+  };
+  const { reason_code } = (details ?? {}) as { reason_code?: unknown };
+  return retryable === false &&
+    typeof reason_code === "string" &&
+    REASON_CODE.test(reason_code)
+    ? `${reason_code}: egress authorization refused, so the call was not sent; asking again does not change it`
+    : null;
 }
 
 /**
@@ -170,6 +232,9 @@ export function undecidedMessage(reasonCode: string | undefined): string {
   }
   if (reasonCode === UNREACHABLE.reasonCode) {
     return `${reasonCode}: egress authorizer unreachable, so the call was not sent; retry in a few seconds`;
+  }
+  if (reasonCode === "object_store_unjudged") {
+    return "object_store_unjudged: the installation has not judged the object store's address yet, so the call was not sent; retry in a few seconds";
   }
   // Said apart from the provider's own failures: the call never left.
   return reasonCode?.startsWith("provider_line_")
@@ -317,6 +382,44 @@ export async function heldInLine<A extends Answer>(
     if (lineGradeOf(again) !== null) last = again as A & Undecided;
     wait = (lineGradeOf(again) && again.askAgainMs) || ASK_AGAIN_MS;
   }
+}
+
+/** What a log line says of the time a call stood in its provider's line. */
+export type LineWait = { line_grade: LineGrade; line_wait_ms: number };
+
+/**
+ * Times the holds of one call in its provider's line (heldInLine) for the log
+ * line that ends them. `take` hands the time over once and starts again, so
+ * a call asked for again after a caught busy answer logs only its own wait,
+ * and a call that never waited adds nothing to a line.
+ */
+export function lineWaited() {
+  let ms = 0;
+  let grade: LineGrade | undefined;
+  return {
+    async hold<A extends Answer>(
+      held: LineGrade,
+      ask: (withinMs: number) => Promise<A>,
+      waiting: A & Undecided,
+      until: number,
+      clock: HoldClock,
+    ): Promise<A> {
+      const from = clock.now();
+      grade = held;
+      try {
+        return await heldInLine(ask, waiting, until, clock);
+      } finally {
+        ms += clock.now() - from;
+      }
+    },
+    take(): LineWait | Record<string, never> {
+      if (grade === undefined) return {};
+      const taken = { line_grade: grade, line_wait_ms: Math.round(ms) };
+      ms = 0;
+      grade = undefined;
+      return taken;
+    },
+  };
 }
 
 /** The error types a provider's 503 names when it turns calls away for load. */

@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
-  CONVERSATION_CELLS_DEFAULT,
+  type ConversationTopicId,
   conversationIdSchema,
   conversationInputIdSchema,
   conversationJudgmentIdSchema,
+  conversationTopicIdSchema,
+  EGRESS_EXCHANGES_AT_ONCE,
   judgmentBatchIdSchema,
+  type TaskProposalId,
+  type TaskProposalStartResult,
 } from "@werft-ai/contracts";
 import {
   type JudgmentBatch,
@@ -29,7 +33,9 @@ import {
   type M1BatchWrite,
   type M1JudgmentStore,
   type M1ReadPost,
+  type M1ReplyStart,
   type M1ReplyWrite,
+  type M1Spoken,
   type M1Waiting,
   runReplyJudgments,
 } from "./m1-judgments.ts";
@@ -112,7 +118,7 @@ const judgeOf = (
 const judgeWaitingOnce = () =>
   judgeOf(async (subject, options) => {
     await options?.wait?.start(new Date(5_000));
-    await options?.wait?.resume(new Date(5_000));
+    await options?.wait?.resume();
     return judgedQuiet(subject);
   });
 
@@ -275,7 +281,7 @@ describe("createM1BatchJudge", () => {
     });
   });
 
-  test("a judgment waiting out a 429 gives back the batch's cell till its wait's end, and takes it back after", async () => {
+  test("a judgment waiting out a 429 tells the store it waits till its wait's end, and that it is back after", async () => {
     const batch = batchOf("1.1");
     const { store } = batchStore();
     const { waits, waiting, waited } = waitsOf();
@@ -287,33 +293,6 @@ describe("createM1BatchJudge", () => {
       ["waiting", { batch: batch.id }, 5_000],
       ["waited", { batch: batch.id }],
     ]);
-  });
-
-  test("a judgment back from its wait asks for the batch's cell under the installation's cells, till the time its judge gives", async () => {
-    const batch = batchOf("1.1");
-    const { store } = batchStore();
-    const answers: unknown[] = [];
-    const lines: unknown[] = [];
-    await createM1BatchJudge({
-      judge: judgeOf(async (subject, options) => {
-        answers.push(await options?.wait?.resume(new Date(7_000)));
-        answers.push(await options?.wait?.resume(new Date(8_000)));
-        return judgedQuiet(subject);
-      }),
-      store: {
-        ...store,
-        waited: async (on, line) => {
-          lines.push([on, line]);
-          return lines.length === 1 ? "waiting" : true;
-        },
-      },
-      cells: async () => 3,
-    }).judge(batch);
-    expect(lines).toEqual([
-      [{ batch: batch.id }, { cells: 3, until: new Date(7_000) }],
-      [{ batch: batch.id }, { cells: 3, until: new Date(8_000) }],
-    ]);
-    expect(answers).toEqual(["waiting", true]);
   });
 
   test("a batch's judgment may wait till its newest post is three minutes old, past which no answer to it is worth saying", async () => {
@@ -334,7 +313,7 @@ describe("createM1BatchJudge", () => {
     expect(tills).toEqual([newest.receivedAt.getTime() + OVERHEARD_FRESH_MS]);
   });
 
-  test("a judgment that waited its batch out, on the provider's limit or for a cell, records and removes nothing: the posts it judged stay in the batch for a catch-up, those it left go to a later batch, and it is not judged again", async () => {
+  test("a judgment that waited its batch out on the provider's limit records and removes nothing: the posts it judged stay in the batch for a catch-up, those it left go to a later batch, and it is not judged again", async () => {
     const batch = batchOf("1.1", "1.2", "1.3");
     const third = batch.inputs[2];
     if (third === undefined) throw new Error("three");
@@ -379,7 +358,7 @@ describe("createM1BatchJudge", () => {
     const roomless = batch.inputs[1]?.inputId;
     if (roomless === undefined) throw new Error("two");
     const judge = judgeOf(async (subject, options) => {
-      await options?.wait?.resume(new Date(0));
+      await options?.wait?.resume();
       return {
         record: recordOf(
           subject,
@@ -956,7 +935,7 @@ describe("runReplyJudgments", () => {
     const { store, finished } = replyStore([]);
     const lines: unknown[] = [];
     const judge = judgeOf(async (subject, options) => {
-      await options?.wait?.resume(new Date(0));
+      await options?.wait?.resume();
       return {
         record: recordOf(subject, {
           outcome: "failed",
@@ -971,8 +950,8 @@ describe("runReplyJudgments", () => {
       store: {
         ...store,
         claimReplies: async () => thread.splice(0),
-        waited: async (_on, line) => {
-          lines.push(line);
+        waited: async (on) => {
+          lines.push(on);
           return false;
         },
       },
@@ -980,8 +959,7 @@ describe("runReplyJudgments", () => {
       logger: quietLogger,
       deadline: Number.POSITIVE_INFINITY,
     });
-    // With no cells given, they are not counted: the thread alone is asked.
-    expect(lines).toEqual([{}]);
+    expect(lines).toEqual([{ reply: first.id }]);
     expect(judge.subjects).toEqual([first.subject]);
     expect(finished.map((each) => [each.id, each.options?.final])).toEqual([
       [first.id, true],
@@ -1004,7 +982,7 @@ describe("runReplyJudgments", () => {
     expect(tills).toEqual([claim.freshTill]);
   });
 
-  test("a judgment that waited its reply out, on the provider's limit or for a cell, records nothing: the reply is given up with its thread named, not failed, and the replies claimed after it, taken back by the store, are not judged", async () => {
+  test("a judgment that waited its reply out on the provider's limit records nothing: the reply is given up with its thread named, not failed, and the replies claimed after it, taken back by the store, are not judged", async () => {
     const thread = [claimOf(), claimOf()];
     const [first] = thread;
     if (first === undefined) throw new Error("two");
@@ -1103,6 +1081,113 @@ describe("runReplyJudgments", () => {
         },
       },
     ]);
+  });
+
+  describe("a reply read as starting its thread's open proposal", () => {
+    const proposalId = randomUUID() as TaskProposalId;
+    const heldClaim = (): ClaimedReplyJudgment => {
+      const claim = claimOf();
+      return {
+        ...claim,
+        held: true,
+        replier: "U1",
+        subject: {
+          ...claim.subject,
+          topicId: conversationTopicIdSchema.parse(randomUUID()),
+        },
+      };
+    };
+    const spoke = (taskReplyKind?: "start") =>
+      judgeOf(async (subject) => ({
+        record: {
+          ...recordOf(subject, {
+            outcome: "judged",
+            decision: "speak",
+            reason: "needs_agent",
+          }),
+          target: "1.1",
+          ...(taskReplyKind === undefined ? {} : { taskReplyKind, proposalId }),
+        },
+        left: [],
+        modelCalled: true,
+      }));
+    const run = async (
+      claim: ClaimedReplyJudgment,
+      judge: ReturnType<typeof spoke>,
+      result: TaskProposalStartResult | Error = "started",
+    ) => {
+      const spoken: M1Spoken[] = [];
+      const starts: M1ReplyStart[] = [];
+      const recorded: unknown[][] = [];
+      const warned: unknown[] = [];
+      await runReplyJudgments({
+        store: replyStore([claim]).store,
+        judge,
+        speaker: { speak: async (each) => void spoken.push(each) },
+        proposals: {
+          start: async (reply) => {
+            starts.push(reply);
+            if (result instanceof Error) throw result;
+            return result;
+          },
+          recordStart: async (...args) => void recorded.push(args),
+        },
+        logger: { warn: (message, fields) => warned.push({ message, fields }) },
+        deadline: Number.POSITIVE_INFINITY,
+      });
+      return { spoken, starts, recorded, warned };
+    };
+
+    test("starts it as its replier, with the reply's text, records what came of it, and makes no turn", async () => {
+      const claim = heldClaim();
+      const { spoken, starts, recorded } = await run(
+        claim,
+        spoke("start"),
+        "already_started",
+      );
+      expect(spoken).toEqual([]);
+      expect(starts).toEqual([
+        {
+          judgmentId: claim.id,
+          proposalId,
+          workspaceId: claim.subject.workspaceId,
+          agentId: claim.subject.agentId,
+          teamId: "T1",
+          channelId: "C1",
+          topicId: claim.subject.topicId as ConversationTopicId,
+          slackUserId: "U1",
+          reply: { ts: "1.1", body: "thanks all" },
+        },
+      ]);
+      expect(recorded).toEqual([[claim.id, "already_started"]]);
+    });
+
+    test("any other speak of the thread is a turn, and starts nothing", async () => {
+      const { spoken, starts } = await run(heldClaim(), spoke());
+      expect(spoken).toHaveLength(1);
+      expect(starts).toEqual([]);
+    });
+
+    test("one with no replier, or not held, starts nothing and makes no turn", async () => {
+      const { replier: _, ...unnamed } = heldClaim();
+      for (const claim of [unnamed, { ...heldClaim(), held: false }]) {
+        const { spoken, starts, warned } = await run(claim, spoke("start"));
+        expect(spoken).toEqual([]);
+        expect(starts).toEqual([]);
+        expect(warned).toHaveLength(1);
+      }
+    });
+
+    test("a start that throws is logged without the reply's text, and records nothing", async () => {
+      const { recorded, warned } = await run(
+        heldClaim(),
+        spoke("start"),
+        new Error("boom"),
+      );
+      expect(recorded).toEqual([]);
+      expect(warned).toHaveLength(1);
+      expect(JSON.stringify(warned)).not.toContain("thanks all");
+    });
   });
 });
 
@@ -1237,85 +1322,23 @@ describe("createM1JudgmentRunner", () => {
       store: { ...store, dropCaughtUp: async () => 0 },
       judge,
       logger: quietLogger,
-      cells: async () => 1,
       diskBytes: 5 * 1024 * 1024,
     });
     const { batches: run } = await runner.runOnce();
     expect(run).toEqual({ judged: 0, caughtUp: 1, failed: 0 });
-    expect(judge.subjects).toEqual([]);
     expect(judge.caughtUpSubjects).toHaveLength(1);
-    expect(disks).toEqual([5 * 1024 * 1024, 5 * 1024 * 1024]);
+    expect(judge.subjects).toEqual([]);
+    expect(disks.length).toBeGreaterThan(1);
+    expect([...new Set(disks)]).toEqual([5 * 1024 * 1024]);
   });
 
-  test("each pass reads the installation's cells again and asks both stores for a judgment under them", async () => {
+  /** Channels C1, C2, … for `count` threads of one reply each. */
+  const threadsIn = (count: number) =>
+    Array.from({ length: count }, (_, at) => [replyIn(`C${at + 1}`)]);
+
+  test("judges as many at once as the egress proxy runs exchanges for one client, the next once a place frees", async () => {
     const { store, batches } = storesOf(
-      [[replyIn("C1")], [replyIn("C2")]],
-      [batchIn("C3"), batchIn("C4")],
-    );
-    const given: [string, number | undefined][] = [];
-    const claimReplies = store.claimReplies.bind(store);
-    const closeNext = batches.closeNext.bind(batches);
-    const settings = [8, 4];
-    const runner = createM1JudgmentRunner({
-      batches: {
-        ...batches,
-        closeNext: (options) => {
-          given.push(["batch", options?.cells]);
-          return closeNext(options);
-        },
-      },
-      store: {
-        ...store,
-        claimReplies: (options) => {
-          given.push(["reply", options?.cells]);
-          return claimReplies(options);
-        },
-      },
-      judge: judgeOf(async (subject) => judgedQuiet(subject)),
-      logger: quietLogger,
-      clock: () => 0,
-      cells: async () => settings.shift() ?? 0,
-    });
-
-    await runner.runOnce();
-    const first = new Set(given.map(([, cells]) => cells));
-    given.length = 0;
-    await runner.runOnce();
-
-    expect([...first]).toEqual([8]);
-    expect([...new Set(given.map(([, cells]) => cells))]).toEqual([4]);
-  });
-
-  test("its judgments back from a wait ask for their cell under the installation's cells, the default when none is set", async () => {
-    const { store, batches } = storesOf([[replyIn("C1")]], [batchIn("C2")]);
-    const asked: [string, number | undefined][] = [];
-    const runner = createM1JudgmentRunner({
-      batches,
-      store: {
-        ...store,
-        waiting: async () => {},
-        waited: async (on, line) => {
-          asked.push(["batch" in on ? "batch" : "reply", line?.cells]);
-          return true;
-        },
-      },
-      judge: judgeOf(async (subject, options) => {
-        await options?.wait?.resume(new Date(0));
-        return judgedQuiet(subject);
-      }),
-      logger: quietLogger,
-      clock: () => 0,
-    });
-    await runner.runOnce();
-    expect(asked.sort()).toEqual([
-      ["batch", CONVERSATION_CELLS_DEFAULT],
-      ["reply", CONVERSATION_CELLS_DEFAULT],
-    ]);
-  });
-
-  test("judges as many at once as the installation has cells (4 of 4), the fifth once a place frees", async () => {
-    const { store, batches } = storesOf(
-      ["C1", "C2", "C3", "C4", "C5", "C6"].map((channel) => [replyIn(channel)]),
+      threadsIn(EGRESS_EXCHANGES_AT_ONCE + 2),
       [],
     );
     let running = 0;
@@ -1334,24 +1357,22 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
-      // Four places: one for each cell.
-      cells: 4,
     }).runOnce();
     const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
     await settle();
-    expect(judge.subjects).toHaveLength(4);
-    expect(running).toBe(4);
+    expect(judge.subjects).toHaveLength(EGRESS_EXCHANGES_AT_ONCE);
+    expect(running).toBe(EGRESS_EXCHANGES_AT_ONCE);
     releases.shift()?.();
     await settle();
-    expect(judge.subjects).toHaveLength(5);
-    expect(running).toBe(4);
+    expect(judge.subjects).toHaveLength(EGRESS_EXCHANGES_AT_ONCE + 1);
+    expect(running).toBe(EGRESS_EXCHANGES_AT_ONCE);
     while (releases.length > 0) {
       releases.shift()?.();
       await settle();
     }
     const { replies } = await pass;
-    expect(replies.judged).toBe(6);
-    expect(most).toBe(4);
+    expect(replies.judged).toBe(EGRESS_EXCHANGES_AT_ONCE + 2);
+    expect(most).toBe(EGRESS_EXCHANGES_AT_ONCE);
   });
 
   /** A judge that holds each call until released, counting those running. */
@@ -1375,10 +1396,10 @@ describe("createM1JudgmentRunner", () => {
     return { judge, state, releases, settle, releaseAll };
   }
 
-  test("while a batch waits, threads take three places and the fourth judges the batch", async () => {
+  test("while a batch waits, threads take all places but one and the last judges the batch", async () => {
     const { store, batches } = storesOf(
-      ["C1", "C2", "C3", "C4", "C5"].map((channel) => [replyIn(channel)]),
-      [batchIn("C9")],
+      threadsIn(EGRESS_EXCHANGES_AT_ONCE + 1),
+      [batchIn("C0")],
     );
     const { judge, state, settle, releaseAll } = heldJudge();
     const pass = createM1JudgmentRunner({
@@ -1387,28 +1408,27 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
-      // Four places: one for each cell.
-      cells: 4,
     }).runOnce();
     await settle();
-    expect(judge.subjects.map((subject) => subject.grade)).toEqual([
-      "m1_engaged",
-      "m1_engaged",
-      "m1_engaged",
+    expect(judge.subjects.map((subject): string => subject.grade)).toEqual([
+      ...Array.from(
+        { length: EGRESS_EXCHANGES_AT_ONCE - 1 },
+        () => "m1_engaged",
+      ),
       "buffer_m1",
     ]);
-    expect(state.running).toBe(4);
+    expect(state.running).toBe(EGRESS_EXCHANGES_AT_ONCE);
     await releaseAll();
     const { batches: batchRun, replies } = await pass;
-    expect(replies.judged).toBe(5);
+    expect(replies.judged).toBe(EGRESS_EXCHANGES_AT_ONCE + 1);
     expect(batchRun.judged).toBe(1);
-    expect(state.most).toBe(4);
+    expect(state.most).toBe(EGRESS_EXCHANGES_AT_ONCE);
   });
 
-  test("with no batch waiting, threads take all four places; a batch due meanwhile takes the next place that frees", async () => {
+  test("with no batch waiting, threads take every place; a batch due meanwhile takes the next place that frees", async () => {
     const due: JudgmentBatch[] = [];
     const { store, batches } = storesOf(
-      ["C1", "C2", "C3", "C4", "C5"].map((channel) => [replyIn(channel)]),
+      threadsIn(EGRESS_EXCHANGES_AT_ONCE + 1),
       due,
     );
     const { judge, state, releases, settle, releaseAll } = heldJudge();
@@ -1418,28 +1438,23 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
-      // Four places: one for each cell.
-      cells: 4,
     }).runOnce();
     await settle();
-    expect(judge.subjects.map((subject) => subject.channelId)).toEqual([
-      "C1",
-      "C2",
-      "C3",
-      "C4",
-    ]);
-    expect(state.running).toBe(4);
-    due.push(batchIn("C9"));
+    expect(judge.subjects.map((subject) => subject.channelId)).toEqual(
+      threadsIn(EGRESS_EXCHANGES_AT_ONCE).map((_, at) => `C${at + 1}`),
+    );
+    expect(state.running).toBe(EGRESS_EXCHANGES_AT_ONCE);
+    due.push(batchIn("C0"));
     releases.shift()?.();
     await settle();
     expect(
       judge.subjects
-        .slice(4)
+        .slice(EGRESS_EXCHANGES_AT_ONCE)
         .map((subject) => [subject.grade, subject.channelId]),
-    ).toEqual([["buffer_m1", "C9"]]);
+    ).toEqual([["buffer_m1", "C0"]]);
     await releaseAll();
     const { batches: batchRun, replies } = await pass;
-    expect(replies.judged).toBe(5);
+    expect(replies.judged).toBe(EGRESS_EXCHANGES_AT_ONCE + 1);
     expect(batchRun.judged).toBe(1);
   });
 
@@ -1493,8 +1508,6 @@ describe("createM1JudgmentRunner", () => {
       judge,
       logger: quietLogger,
       clock: () => 0,
-      // Four places: one for each cell.
-      cells: 4,
     }).runOnce();
     expect(most).toBe(1);
     expect(replies.judged).toBe(2);
@@ -1558,7 +1571,7 @@ describe("createM1JudgmentRunner", () => {
     expect(replies.judged).toBe(2);
   });
 
-  describe("a judgment that begins a wait, on the provider's limit or in line for a cell", () => {
+  describe("a judgment that begins a wait on the provider's limit", () => {
     const settle = (ms = 5) =>
       new Promise((resolve) => setTimeout(resolve, ms));
     /** What a pass a waiting judgment held on to is seen as, half a second on. */
@@ -1581,7 +1594,7 @@ describe("createM1JudgmentRunner", () => {
           waits -= 1;
           await options.wait.start(new Date(10_000));
           await over;
-          await options.wait.resume(new Date(10_000));
+          await options.wait.resume();
         }
         return judgedQuiet(subject);
       });
@@ -1594,7 +1607,7 @@ describe("createM1JudgmentRunner", () => {
       waited: async () => true,
     });
 
-    test("with one place, the pass whose batch began a wait takes the next channel's batch and ends without it; the next pass passes its channel by, and the batch is judged once its wait is over, counted in the pass after", async () => {
+    test("the pass whose batch began a wait takes the next channel's batch and ends without it; the next pass passes its channel by, and the batch is judged once its wait is over, counted in the pass after", async () => {
       const due = [batchIn("C1"), batchIn("C2")];
       const { store, batches } = storesOf([], due);
       const { judge, end } = judgeWaitingIn("C1");
@@ -1604,7 +1617,7 @@ describe("createM1JudgmentRunner", () => {
         judge,
         logger: quietLogger,
         clock: () => 0,
-        cells: 1,
+        recheckMs: 1,
       });
 
       const first = await Promise.race([runner.runOnce(), held()]);
@@ -1647,7 +1660,7 @@ describe("createM1JudgmentRunner", () => {
         judge,
         logger: quietLogger,
         clock: () => 0,
-        cells: 1,
+        recheckMs: 1,
       });
       const judgedTs = () =>
         judge.subjects.map((subject) => subject.posts[0]?.ts);
@@ -1686,7 +1699,7 @@ describe("createM1JudgmentRunner", () => {
         judge,
         logger: { info: () => {}, warn: (message) => warned.push(message) },
         clock: () => 0,
-        cells: 1,
+        recheckMs: 1,
       });
 
       const first = await Promise.race([runner.runOnce(), held()]);
@@ -1715,7 +1728,6 @@ describe("createM1JudgmentRunner", () => {
         store: waitingStore(store),
         judge,
         logger: quietLogger,
-        cells: 1,
       }).start(1);
       while (judge.subjects.length === 0) await settle(1);
       // Passes go on meanwhile, with nothing to take.

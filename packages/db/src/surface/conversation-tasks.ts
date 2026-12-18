@@ -1,8 +1,6 @@
 import {
-  DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
   type SurfaceChannelKind,
-  type UserLocale,
 } from "@werft-ai/contracts";
 import {
   asWerftNotice,
@@ -22,11 +20,13 @@ import {
   lockedDeletedSource,
   recordOpenedSession,
   releaseKeptTurnRequest,
+  withdrawForThreadWork,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { condition, joinOn, sessionOfRequestInput } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { conversationTurnLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
@@ -51,6 +51,7 @@ export function createPostgresConversationTasks(
         task_draft: ConversationTaskDraft | null;
         slack_subject: ConversationTurnSurfaceSubject | null;
         sources: StoredSourceSet | null;
+        trace_context: string | null;
         release_id: string | null;
         installation_id: string | null;
         slack_app_id: string | null;
@@ -65,7 +66,7 @@ export function createPostgresConversationTasks(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
             t.requester_kind, t.requester_id, t.task_draft, t.slack_subject,
-            t.sources, t.release_id,
+            t.sources, t.trace_context, t.release_id,
             t.slack_installation_id AS installation_id,
             (SELECT sa.id FROM slack_installations i
               JOIN slack_apps sa ON sa.app_id = i.app_id
@@ -133,6 +134,7 @@ export function createPostgresConversationTasks(
         draft: turn.task_draft,
         subject: turn.slack_subject,
         sources: turn.sources,
+        traceContext: turn.trace_context,
       } as PendingConversationTask;
     },
 
@@ -177,14 +179,11 @@ export function createPostgresConversationTasks(
         if (written.length === 0) return false;
         if (settled.effect === "opened") {
           await recordOpenedSession(tx, task.turnId, settled.sessionId);
+          await withdrawForThreadWork(tx, task);
         }
         if (line === null || task.thread.appId === null) return true;
         const { message, count: _count, ...link } = line;
-        const [requester] = rowsOf<{ locale: UserLocale | null }>(
-          await tx.execute(sql`
-            SELECT locale FROM users WHERE id::text = ${task.requesterUserId}`),
-        );
-        const locale = requester?.locale ?? DEFAULT_USER_LOCALE;
+        const locale = await conversationTurnLocale(tx, task.turnId);
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: task.workspaceId,
           agentId: task.agentId,

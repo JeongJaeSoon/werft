@@ -40,7 +40,7 @@ describe("the provider exchange ledger's reconciler pass", () => {
     };
     expect(
       await runProviderExchangeReconciler({
-        environment: { RECONCILER_BATCH_SIZE: "9" },
+        dryRun: false,
         logger: sink,
         reconcile: async (options) => {
           asked.push(options);
@@ -48,7 +48,7 @@ describe("the provider exchange ledger's reconciler pass", () => {
         },
       }),
     ).toBe(result);
-    expect(asked).toEqual([{ dryRun: false, limit: 9 }]);
+    expect(asked).toEqual([{ dryRun: false, limit: 100 }]);
     expect(sink.records).toEqual([
       {
         level: "warn",
@@ -79,7 +79,7 @@ describe("the provider exchange ledger's reconciler pass", () => {
     const sink = logger();
     const asked: unknown[] = [];
     await runProviderExchangeReconciler({
-      environment: { RECONCILER_DRY_RUN: "true" },
+      dryRun: true,
       logger: sink,
       reconcile: async (options) => {
         asked.push(options);

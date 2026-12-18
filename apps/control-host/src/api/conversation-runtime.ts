@@ -14,14 +14,19 @@ import {
   conversationDecisionTools,
   conversationIdSchema,
   conversationInputIdSchema,
+  conversationRepositoryReadTools,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   workspaceIdSchema,
 } from "@werft-ai/contracts";
+import { createPostgresConversationRuntimeTokenStore } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentStore,
   type ConversationCalls,
+  type ConversationReadTools,
+  type ConversationRuntimeToken,
+  type ConversationRuntimeTokenStore,
   type ConversationRuntimeTurns,
   type ConversationTurnLimitReached,
   type ConversationTurnOutcome,
@@ -52,11 +57,18 @@ import {
 } from "@werft-ai/platform";
 import type { Server } from "bun";
 import { z } from "zod";
-import { booleanFlag } from "../boolean-flag.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 
 // A bearer an operator could type from memory is not a lock.
 const MIN_TOKEN_LENGTH = 32;
+// A worker's bearers: its launch nonce and its session credential. The
+// runtime token table is never asked about one, so a worker's calls read
+// nothing more than they did.
+const WORKER_BEARER_PREFIXES = ["wln_", "wsc_"] as const;
+// Prefixes of bearers the server makes. The ingest listener picks its lane by
+// the bearer alone, and a token the server issued is never the API's own, so
+// a runtime bearer put in the API's environment never looks like one.
+const SERVER_MADE_PREFIXES = [...WORKER_BEARER_PREFIXES, "wrt_"] as const;
 export const DEFAULT_CONVERSATION_TURN_SOCKET =
   "/tmp/werft-conversation-turns.sock";
 
@@ -104,33 +116,18 @@ export function conversationRuntimeConfigFromEnv(
         `${name} must be at least ${MIN_TOKEN_LENGTH} characters`,
       );
     }
+    const prefix = SERVER_MADE_PREFIXES.find((made) => value?.startsWith(made));
+    if (prefix !== undefined) {
+      throw new Error(
+        `${name} must not start with ${prefix}, the prefix of a bearer the server makes`,
+      );
+    }
   }
   return {
     tokens: previous === undefined ? [current] : [current, previous],
     socketPath:
       env.CONVERSATION_TURN_SOCKET || DEFAULT_CONVERSATION_TURN_SOCKET,
   };
-}
-
-/**
- * Whether conversation turns are dispatched from people's messages. The
- * switch exists so that turning it on over a queue held in one process's
- * memory stops the API at start rather than losing turns at its next
- * restart. The Slack role's mention turns (rollout `on`) are queued in the
- * database itself, whatever it says.
- */
-export function assertConversationTurnDispatch(
-  env: Record<string, string | undefined>,
-  queue: Pick<ConversationTurnQueue, "durable">,
-): void {
-  const value = env.CONVERSATION_TURN_DISPATCH;
-  if (value === undefined || value === "") return;
-  if (!booleanFlag(value, "CONVERSATION_TURN_DISPATCH")) return;
-  if (!queue.durable) {
-    throw new Error(
-      "CONVERSATION_TURN_DISPATCH is on, but conversation turns are queued in this process's memory: a restart loses them and a second API process does not see them. Leave it off until the queue is in the database.",
-    );
-  }
 }
 
 /** Whether a bearer is one of the runtime's, compared as digests. */
@@ -147,6 +144,79 @@ export function conversationRuntimeBearer(
       if (timingSafeEqual(given, candidate)) matched = true;
     }
     return matched;
+  };
+}
+
+/**
+ * The live runtime token a bearer is, by its hash; null for no bearer, a
+ * worker's, an unknown one and a revoked one alike.
+ */
+export function conversationRuntimeTokenOf(
+  tokens: Pick<ConversationRuntimeTokenStore, "byHash">,
+): (token: string | null) => Promise<ConversationRuntimeToken | null> {
+  return async (token) => {
+    if (
+      token === null ||
+      token === "" ||
+      WORKER_BEARER_PREFIXES.some((prefix) => token.startsWith(prefix))
+    ) {
+      return null;
+    }
+    return tokens.byHash(hashToken(token));
+  };
+}
+
+/**
+ * Takes the launch environment's bearers into the token table, once per
+ * start. Logs counts and never a bearer or its hash.
+ */
+export async function adoptEnvRuntimeTokens(
+  tokens: Pick<ConversationRuntimeTokenStore, "adoptEnv">,
+  config: ConversationRuntimeConfig,
+  logger: Pick<StructuredLogger, "info" | "warn">,
+  now = new Date(),
+): Promise<void> {
+  const adoption = await tokens.adoptEnv(
+    config.tokens.map((token) => hashToken(token)),
+    now,
+  );
+  logger.info("conversation_runtime.env_tokens_adopted", {
+    adopted: adoption.adopted,
+    revoked: adoption.revoked,
+    restored: adoption.restored,
+  });
+  if (adoption.stillRevoked > 0) {
+    logger.warn("conversation_runtime.env_token_revoked", {
+      count: adoption.stillRevoked,
+      reason:
+        "환경 변수의 runtime 토큰 가운데 운영자나 서버가 까닭을 적어 거둔 것이 있어 그 값은 계속 거절합니다",
+    });
+  }
+}
+
+/**
+ * The internal listener's runtime routes, none while the runtime is off:
+ * this API's own bearers go into the token table first, and the routes'
+ * token check reads that table.
+ */
+export async function conversationRuntimeRoutes(
+  db: Parameters<typeof createPostgresConversationRuntimeTokenStore>[0],
+  config: ConversationRuntimeConfig | null,
+  logger: StructuredLogger,
+  served: {
+    turns: ConversationRuntimeTurns;
+    readTools: Pick<ConversationReadTools, "call" | "decide">;
+  },
+) {
+  if (config === null) return {};
+  const tokens = createPostgresConversationRuntimeTokenStore(db);
+  await adoptEnvRuntimeTokens(tokens, config, logger);
+  return {
+    conversationRuntime: {
+      ...served,
+      runtimeTokenOf: conversationRuntimeTokenOf(tokens),
+      logger,
+    },
   };
 }
 
@@ -408,6 +478,9 @@ export function createMentionConversationTurns(deps: {
       ...(tried.retryOf === undefined ? {} : { retryOf: tried.retryOf }),
       ...(tried.retryOf === undefined && request.carried !== undefined
         ? { carried: request.carried }
+        : {}),
+      ...(tried.retryOf === undefined && request.traceContext !== undefined
+        ? { traceContext: request.traceContext }
         : {}),
       ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
       releaseId: release.id,
@@ -785,6 +858,10 @@ export function createUnsolicitedConversationTurns(deps: {
       default:
         return { outcome: issued.outcome };
     }
+    const repositoryReadTools = conversationRepositoryReadTools(
+      "agent",
+      issued.place,
+    );
     let queued: "queued" | "duplicate" | "ended";
     try {
       const at = now();
@@ -823,6 +900,11 @@ export function createUnsolicitedConversationTurns(deps: {
               CONVERSATION_TURN_DECISION_VALUES,
             ),
           ],
+          // The repository read tools of the agent's own turn in a channel;
+          // a runtime that did not say it takes them is handed none.
+          ...(repositoryReadTools.length === 0
+            ? {}
+            : { repository_read_tools: [...repositoryReadTools] }),
         },
         {
           inputId: request.target.inputId,

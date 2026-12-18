@@ -81,6 +81,170 @@ the whole block helps, so each message's advice is enough on its own.
 {{- $id -}}
 {{- end -}}
 
+{{/*
+Where worker Pods, their start-value Secrets and workspace PVCs go, as JSON:
+{"current": <namespace>, "previous": <namespace or "">}. The scheduler as
+deployed carries the answer (EXECUTION_K8S_NAMESPACE), so an upgrade keeps
+it; one deployed without it ran its workers in the release namespace.
+With no scheduler deployed, a new install (lookup answers, and the release
+namespace holds no worker or workspace of this installation; a first install
+that failed and is run again counts) gets a namespace of its own. Under
+`helm template`, a client dry run or a GitOps tool that renders so, lookup
+reads nothing, and an existing install there must not move by itself.
+"previous" is the namespace the deployed
+scheduler used, kept while it still holds this installation's workers or
+workspaces, so the sessions running there end there.
+*/}}
+{{- define "ap.workerNamespaces" -}}
+{{- $release := .Release.Namespace }}
+{{- $deployed := "" }}
+{{- $deployedPrevious := "" }}
+{{- $found := lookup "apps/v1" "Deployment" $release (printf "%s-scheduler" (include "ap.fullname" .)) }}
+{{- if $found }}
+{{- $deployed = $release }}
+{{- range $found.spec.template.spec.containers }}
+{{- if eq .name "scheduler" }}
+{{- range .env }}
+{{- if eq .name "EXECUTION_K8S_NAMESPACE" }}{{ $deployed = .value | default $release }}{{ end }}
+{{- if eq .name "EXECUTION_K8S_PREVIOUS_NAMESPACE" }}{{ $deployedPrevious = .value | default "" }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $current := .Values.worker.namespace.name | default "" }}
+{{- if not $current }}
+{{- $current = $release }}
+{{- if $deployed }}
+{{- $current = $deployed }}
+{{- else if lookup "v1" "ServiceAccount" $release "default" }}
+{{- if not (include "ap.holdsWorkers" (dict "root" . "namespace" $release)) }}
+{{- $current = printf "%s-workers" $release | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $current) }}
+{{- fail (printf "worker.namespace.name must be a namespace name (got %q)" $current) }}
+{{- end }}
+{{- $held := "" }}
+{{- if and $deployedPrevious (ne $deployedPrevious $current) }}
+{{- $held = include "ap.holdsWorkers" (dict "root" . "namespace" $deployedPrevious) }}
+{{- end }}
+{{- $previous := "" }}
+{{- if and $deployed (ne $deployed $current) }}
+{{- if $held }}
+{{- fail (printf "worker.namespace.name: workers are still moving out of %s into %s; a move to %s waits until none is left there (the Kubernetes upgrade page of the docs site)" $deployedPrevious $deployed $current) }}
+{{- end }}
+{{- $previous = $deployed }}
+{{- else if $held }}
+{{- $previous = $deployedPrevious }}
+{{- end }}
+{{- dict "current" $current "previous" $previous | toJson }}
+{{- end -}}
+
+{{/*
+The pod-security.kubernetes.io/* labels of the worker namespace the chart
+makes, as JSON {"labels": {...}, "read": <the release namespace was read>}:
+the release namespace's, under which the workers ran before they had a
+namespace of their own, then worker.namespace.podSecurity over them.
+*/}}
+{{- define "ap.workerPodSecurity" -}}
+{{- $prefix := "pod-security.kubernetes.io/" }}
+{{- $release := lookup "v1" "Namespace" "" .Release.Namespace }}
+{{- $labels := dict }}
+{{- range $key, $value := dig "metadata" "labels" dict $release }}
+{{- if hasPrefix $prefix $key }}{{ $_ := set $labels $key $value }}{{ end }}
+{{- end }}
+{{- range $key, $value := .Values.worker.namespace.podSecurity }}
+{{- $_ := set $labels (printf "%s%s" $prefix $key) (toString $value) }}
+{{- end }}
+{{- dict "labels" $labels "read" (not (empty $release)) | toJson }}
+{{- end -}}
+
+{{- define "ap.workerPodSecurityUnread" -}}
+The release namespace was not read, so no pod-security.kubernetes.io label of it is on the worker namespace {{ (include "ap.workerNamespaces" . | fromJson).current }}: label that namespace as the release namespace is, or set worker.namespace.podSecurity.
+{{- end -}}
+
+{{/* A peer's namespaceSelector for .to, seen from .from; none within one namespace. */}}
+{{- define "ap.namespaceSelector" -}}
+{{- if ne .from .to -}}
+namespaceSelector:
+  matchLabels:
+    kubernetes.io/metadata.name: {{ .to }}
+{{- end -}}
+{{- end -}}
+
+{{/* NetworkPolicy peers for the worker Pods, in each worker namespace (ap.workerNamespaces). */}}
+{{- define "ap.workerPeers" -}}
+{{- range $namespace := compact (list $.workers.current $.workers.previous) }}
+- podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: werft
+      app.kubernetes.io/component: worker
+      werft.installation: {{ $.installation | quote }}
+  {{- with include "ap.namespaceSelector" (dict "from" $.release "to" $namespace) }}{{ . | nindent 2 }}{{ end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Non-empty while .namespace holds a worker Pod or a workspace PVC of this
+installation. A Pod counts only if a launch made it: the isolation check's
+Pod has the worker labels too, and stays behind in a namespace workers left.
+*/}}
+{{- define "ap.holdsWorkers" -}}
+{{- $installation := include "ap.installationId" .root }}
+{{- $namespace := .namespace }}
+{{- range $kind := list "Pod" "PersistentVolumeClaim" }}
+{{- $component := ternary "worker" "workspace" (eq $kind "Pod") }}
+{{- range (lookup "v1" $kind $namespace "").items }}
+{{- $labels := .metadata.labels | default dict }}
+{{- $launched := or (ne $kind "Pod") (hasKey $labels "werft.session-execution-id") }}
+{{- if and $launched (eq (get $labels "app.kubernetes.io/part-of") "werft") (eq (get $labels "app.kubernetes.io/component") $component) (eq (get $labels "werft.installation") $installation) }}held{{ end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Where the isolation check runs and what it dials, as JSON: {"namespace",
+"proxy": <host>:<port>, "closed": [<what>=<host>:<port>, ...], "unknown"}.
+In the release namespace the hosts are the kubelet's Service variables. In a
+worker namespace of its own no Service of the release gives one, so they are
+the ClusterIPs lookup reads at render; where it reads none (the first install
+there, helm template, a GitOps render, a dry run) "unknown" is true and the
+check dials nothing.
+*/}}
+{{- define "ap.isolationCheckTargets" -}}
+{{- $release := .Release.Namespace }}
+{{- $namespace := (include "ap.workerNamespaces" . | fromJson).current }}
+{{- $api := include "ap.apiHost" . }}
+{{- $targets := list (list "proxy" (include "ap.proxyHost" .) 3128) (list "api" $api 3000) (list "authorizer" (printf "%s-authorizer" $api) 3100) }}
+{{- if not .Values.networkPolicy.worker.allowDirectGateway }}
+{{- $targets = append $targets (list "internal" (include "ap.apiInternalHost" .) 3200) }}
+{{- end }}
+{{- $proxy := "" }}
+{{- $closed := list }}
+{{- $unknown := false }}
+{{- range $targets }}
+{{- $service := index . 1 }}
+{{- $host := printf "$(%s_SERVICE_HOST)" ($service | upper | replace "-" "_") }}
+{{- if ne $namespace $release }}
+{{- $host = "" }}
+{{- with lookup "v1" "Service" $release $service }}{{ $host = .spec.clusterIP | default "" }}{{ end }}
+{{- if or (not $host) (eq $host "None") }}{{ $unknown = true }}{{ end }}
+{{- end }}
+{{- $address := printf "%s:%v" $host (index . 2) }}
+{{- if eq (index . 0) "proxy" }}
+{{- $proxy = $address }}
+{{- else }}
+{{- $closed = append $closed (printf "%s=%s" (index . 0) $address) }}
+{{- end }}
+{{- end }}
+{{- dict "namespace" $namespace "proxy" $proxy "closed" $closed "unknown" $unknown | toJson }}
+{{- end -}}
+
+{{- define "ap.isolationCheckUnjudged" -}}
+Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge.
+{{- end -}}
+
 {{- define "ap.podSecurityContext" -}}
 runAsNonRoot: true
 runAsUser: 1000
@@ -117,7 +281,16 @@ imagePullSecrets:
       key: {{ .key | quote }}
 {{- end -}}
 
-{{/* The checkpoint object store settings the api and its two object store jobs share. */}}
+{{/* The apps' connection: role werft_app, which may read and write rows and nothing more. The Secret's DATABASE_URL, the tables' owner, is for migrate and the upgrade check alone. */}}
+{{- define "ap.appDatabaseEnv" -}}
+- name: DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secrets.name }}
+      key: APP_DATABASE_URL
+{{- end -}}
+
+{{/* The checkpoint object store settings the api and its object store jobs share. */}}
 {{- define "ap.checkpointEnv" -}}
 - name: AWS_REGION
   value: {{ .Values.config.aws.region | quote }}
@@ -157,9 +330,12 @@ imagePullSecrets:
 The settings the console keeps (INSTALLATION_CONFIG in packages/contracts),
 by the env names earlier releases read. No role reads them now: the migrate
 Job carries one an earlier release set in, once, while it has nothing saved.
+Those the contract gives a removedEnv (the eleven carried first, the worker
+idle time, the GC age and the three switches) it carries no more, only names
+as ignored, for one release more.
 */}}
 {{- define "ap.carriedSettingNames" -}}
-PENDING_REQUEST_TTL_SEC QUEUED_INPUT_LIMIT_PER_SESSION STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC
+PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC EXECUTION_WORKSPACE_GC_MIN_AGE_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS SSE_REPLAY_MAX_BYTES TRACE_CONTENT_MODE TRACE_CONTENT_MAX_BYTES TRACE_INGEST_MAX_REQUEST_BYTES TRACE_INGEST_MAX_BYTES_PER_MIN TRACE_MAX_BYTES_PER_TRACE SLACK_ROLE_INPUT_HOLD_SEC SLACK_ROLE_TASK_REPLY_WAIT_SEC PACKAGES_MIN_RELEASE_AGE_DAYS
 {{- end -}}
 
 {{/* config.limits as a role reads them: the carried settings left out. */}}
@@ -176,12 +352,20 @@ PENDING_REQUEST_TTL_SEC QUEUED_INPUT_LIMIT_PER_SESSION STORAGE_LIMIT_BYTES SESSI
 {{/*
 The carried settings where earlier releases took them from, in the order
 the reading role's env let win: for the worker limits and the workspace
-TTLs the scheduler's (scheduler.extraEnv, then config.limits), for the rest
-the api's (api.extraEnv, then config.limits, then api.workspaceEnforce), and
-for the archive settings sessionArchive.afterDays and dryRun alone, which
-were all its CronJob read. Not merge: it takes a 0 for unset and lets a
-later source win. An empty TTL stopped the scheduler before; migrate reads
-"" as unset, so it goes as a blank it refuses.
+TTLs the scheduler's (scheduler.extraEnv, then config.limits), for the
+workspace GC age the same and then worker.workspace.gcMinAgeSec, for the
+worker idle time the same and then worker.idleTimeoutSeconds, for the
+Slack link closing and reply wait the slack role's (slack.extraEnv, then
+config.limits), for the Slack input hold the same and then
+slack.inputHoldSec, for the reconciler dry run reconciler.extraEnv alone,
+for the rest the api's (api.extraEnv, then config.limits, then
+api.workspaceEnforce), and for the archive settings
+sessionArchive.afterDays and dryRun alone, and the checkpoint GC dry run
+checkpointGc.dryRun alone, which were all their CronJobs read. Not merge:
+it takes a 0 for unset and lets a later source win. An empty TTL, GC age
+or idle time stopped the scheduler before, an empty event replay size the
+API, and an empty Slack wait the slack role; migrate reads "" as unset, so
+it goes as a blank it refuses.
 */}}
 {{- define "ap.carriedSettingsEnv" -}}
 {{- $apiSources := list (.Values.api.extraEnv | default dict) (.Values.config.limits | default dict) -}}
@@ -189,6 +373,28 @@ later source win. An empty TTL stopped the scheduler before; migrate reads
 {{- $apiSources = append $apiSources (dict "WORKSPACE_ENFORCE" .) -}}
 {{- end }}
 {{- $schedulerSources := list (.Values.scheduler.extraEnv | default dict) (.Values.config.limits | default dict) -}}
+{{- $gcAgeSources := $schedulerSources -}}
+{{- $workspace := (.Values.worker | default dict).workspace | default dict -}}
+{{- if and (hasKey $workspace "gcMinAgeSec") (not (kindIs "invalid" $workspace.gcMinAgeSec)) }}
+{{- $gcAgeSources = append $gcAgeSources (dict "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC" $workspace.gcMinAgeSec) -}}
+{{- end }}
+{{- $idleSources := $schedulerSources -}}
+{{- $worker := .Values.worker | default dict -}}
+{{- if and (hasKey $worker "idleTimeoutSeconds") (not (kindIs "invalid" $worker.idleTimeoutSeconds)) }}
+{{- $idleSources = append $idleSources (dict "WORKER_IDLE_TIMEOUT_SEC" $worker.idleTimeoutSeconds) -}}
+{{- end }}
+{{- $slackValues := .Values.slack | default dict -}}
+{{- $slackSources := list ($slackValues.extraEnv | default dict) (.Values.config.limits | default dict) -}}
+{{- $inputHoldSources := $slackSources -}}
+{{- if and (hasKey $slackValues "inputHoldSec") (not (kindIs "invalid" $slackValues.inputHoldSec)) }}
+{{- $inputHoldSources = append $inputHoldSources (dict "SLACK_ROLE_INPUT_HOLD_SEC" $slackValues.inputHoldSec) -}}
+{{- end }}
+{{- $reconcilerSources := list ((.Values.reconciler | default dict).extraEnv | default dict) -}}
+{{- $checkpointGc := dict -}}
+{{- $checkpointGcValues := .Values.checkpointGc | default dict -}}
+{{- if and (hasKey $checkpointGcValues "dryRun") (not (kindIs "invalid" $checkpointGcValues.dryRun)) }}
+{{- $_ := set $checkpointGc "CHECKPOINT_GC_DRY_RUN" $checkpointGcValues.dryRun -}}
+{{- end }}
 {{- $archive := dict -}}
 {{- $archiveValues := .Values.sessionArchive | default dict -}}
 {{- if hasKey $archiveValues "afterDays" }}
@@ -199,18 +405,30 @@ later source win. An empty TTL stopped the scheduler before; migrate reads
 {{- end }}
 {{- range $name := splitList " " (include "ap.carriedSettingNames" .) }}
 {{- $sources := $apiSources }}
-{{- $ttl := hasPrefix "EXECUTION_WORKSPACE_" $name }}
-{{- if or $ttl (has $name (list "MAX_TURN_SECONDS" "PROVIDER_MAX_RETRIES")) }}
+{{- $ttl := or (hasPrefix "EXECUTION_WORKSPACE_" $name) (eq $name "WORKER_IDLE_TIMEOUT_SEC") }}
+{{- if eq $name "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC" }}
+{{- $sources = $gcAgeSources }}
+{{- else if eq $name "WORKER_IDLE_TIMEOUT_SEC" }}
+{{- $sources = $idleSources }}
+{{- else if or $ttl (has $name (list "MAX_TURN_SECONDS" "PROVIDER_MAX_RETRIES")) }}
 {{- $sources = $schedulerSources }}
 {{- else if hasPrefix "SESSION_ARCHIVE_" $name }}
 {{- $sources = list $archive }}
+{{- else if eq $name "CHECKPOINT_GC_DRY_RUN" }}
+{{- $sources = list $checkpointGc }}
+{{- else if eq $name "RECONCILER_DRY_RUN" }}
+{{- $sources = $reconcilerSources }}
+{{- else if eq $name "SLACK_ROLE_INPUT_HOLD_SEC" }}
+{{- $sources = $inputHoldSources }}
+{{- else if has $name (list "SLACK_ROLE_CLOSE_LINKS" "SLACK_ROLE_TASK_REPLY_WAIT_SEC") }}
+{{- $sources = $slackSources }}
 {{- end }}
 {{- $found := false }}
 {{- range $source := $sources }}
 {{- if and (not $found) (hasKey $source $name) }}
 {{- $found = true }}
 {{- $value := index $source $name | toString }}
-{{- if and $ttl (eq $value "") }}
+{{- if and (or $ttl (has $name (list "SSE_REPLAY_MAX_BYTES" "SLACK_ROLE_INPUT_HOLD_SEC" "SLACK_ROLE_TASK_REPLY_WAIT_SEC"))) (eq $value "") }}
 {{- $value = " " }}
 {{- end }}
 - name: {{ $name | quote }}
@@ -239,7 +457,7 @@ images than the scheduler launches.
 
 {{/*
 Fails when a values-named variable is one the object store reads. The api, its
-checkpoint-gc and session-archive jobs and the scheduler must read one store,
+object store jobs and the scheduler must read one store,
 mode and signer, and only ap.checkpointEnv reaches all of them; an extraEnv
 reaches one role. Every AWS_ name counts: with no endpoint or keys set, the
 SDK reads its own (AWS_ENDPOINT_URL_S3, AWS_ROLE_ARN, AWS_PROFILE, ...).
@@ -456,7 +674,7 @@ fix for all of them, where the entry checks would stop at the first.
 {{- define "ap.checkRuntime" -}}
 {{- $name := .name -}}
 {{- $runtime := .runtime -}}
-{{- with without (keys $runtime) "engine" "sdkVersion" "cliVersion" "profileDigestScheme" "profiles" "restorableSchemes" -}}
+{{- with without (keys $runtime) "engine" "sdkVersion" "cliVersion" "profileDigestScheme" "profiles" "restorableSchemes" "restorableRuntimes" -}}
 {{- fail (printf "%s has unknown field(s): %s" $name (join ", " (sortAlpha .))) -}}
 {{- end -}}
 {{- range $key := list "engine" "sdkVersion" "cliVersion" -}}
@@ -496,6 +714,26 @@ fix for all of them, where the entry checks would stop at the first.
 {{- end -}}
 {{- if not (and $valid $hasOwn) -}}
 {{- fail (printf "%s.restorableSchemes must be positive integers that include profileDigestScheme" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if hasKey $runtime "restorableRuntimes" -}}
+{{- $builds := index $runtime "restorableRuntimes" -}}
+{{- $valid := kindIs "slice" $builds -}}
+{{- if $valid -}}
+{{- range $build := $builds -}}
+{{- if not (kindIs "map" $build) -}}
+{{- $valid = false -}}
+{{- else -}}
+{{- $sdk := index $build "sdkVersion" -}}
+{{- $cli := index $build "cliVersion" -}}
+{{- if or (without (keys $build) "sdkVersion" "cliVersion") (not (and (kindIs "string" $sdk) $sdk (kindIs "string" $cli) $cli)) (and (eq $sdk (index $runtime "sdkVersion")) (eq $cli (index $runtime "cliVersion"))) -}}
+{{- $valid = false -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if not $valid -}}
+{{- fail (printf "%s.restorableRuntimes must be {sdkVersion, cliVersion} builds other than its own" $name) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -556,7 +794,6 @@ is not retracted.
 {{- end -}}
 {{- $url -}}
 {{- end -}}
-{{- define "ap.privateAllowlist" -}}{{ .Values.config.egress.privateAllowlist | default (printf "%s:3200" (include "ap.apiInternalHost" .)) }}{{- end -}}
 {{- define "ap.proxyHost" -}}{{ include "ap.fullname" . }}-egress-proxy{{- end -}}
 {{- /* Headless, every proxy Pod. Not "<proxyHost>-pods": with a 50-character fullname that passes a Service name's 63. */}}
 {{- define "ap.proxyPodsHost" -}}{{ include "ap.fullname" . }}-proxy-pods{{- end -}}
@@ -645,5 +882,42 @@ to:
 {{- end }}
 {{- if le $next 65535 }}
 - {protocol: TCP, port: {{ $next }}, endPort: 65535}
+{{- end }}
+{{- end -}}
+
+{{- define "ap.positiveInt" -}}
+{{- if not (and (or (kindIs "float64" .value) (kindIs "int64" .value) (kindIs "int" .value)) (eq (float64 .value) (floor .value)) (ge (float64 .value) 1.0)) -}}
+{{- fail (printf "%s must be a positive integer (got %v)" .name .value) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* A component's Pods over zones, then nodes; ScheduleAnyway never leaves one unscheduled. */ -}}
+{{- define "ap.topologySpread" -}}
+{{- range list "topology.kubernetes.io/zone" "kubernetes.io/hostname" }}
+- maxSkew: 1
+  topologyKey: {{ . }}
+  whenUnsatisfiable: ScheduleAnyway
+  labelSelector:
+    matchLabels:
+      {{- include "ap.selectorLabels" (dict "root" $.root "component" $.component) | nindent 6 }}
+{{- end }}
+{{- end -}}
+
+{{- /* Off renders nothing. */ -}}
+{{- define "ap.podDisruptionBudget" -}}
+{{- if .values.enabled }}
+{{- include "ap.positiveInt" (dict "name" (printf "%s.podDisruptionBudget.maxUnavailable" .label) "value" .values.maxUnavailable) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "ap.labels" (dict "root" .root "component" .component) | nindent 4 }}
+spec:
+  maxUnavailable: {{ int .values.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "ap.selectorLabels" (dict "root" .root "component" .component) | nindent 6 }}
 {{- end }}
 {{- end -}}

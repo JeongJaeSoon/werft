@@ -16,18 +16,27 @@ import {
   timestampSchema,
   workspaceIdSchema,
 } from "../shared/ids.ts";
+import {
+  CONVERSATION_TURN_TEXT_MAX,
+  conversationTurnIdSchema,
+} from "./conversation-turn.ts";
 import { runtimeProviderSchema } from "./index.ts";
+
+export {
+  CONVERSATION_TURN_TEXT_MAX,
+  type ConversationTurnId,
+  conversationTurnIdSchema,
+} from "./conversation-turn.ts";
 
 /**
  * The conversation runtime's protocol: one shared process that runs the
  * conversation turns of every agent and topic of an installation. It pulls a
  * turn from the control host, runs it, and reports its result; a turn's read
- * tools are answered there too. Nothing connects to it. Its bearer opens
- * these routes and no other.
+ * tools are answered there too. Nothing connects to it. The runtime bearer
+ * opens its own routes and the ingest listener for spans of the turn it
+ * holds, up to 300 s after that turn ends.
  */
 
-export const conversationTurnIdSchema = z.uuid().brand<"ConversationTurnId">();
-export type ConversationTurnId = z.infer<typeof conversationTurnIdSchema>;
 export const conversationTurnLeaseIdSchema = z
   .uuid()
   .brand<"ConversationTurnLeaseId">();
@@ -47,9 +56,19 @@ export const CONVERSATION_TURN_LIMIT_MS = 2 * 60_000;
  * report it. A turn not reported by then is closed as failed, never run again.
  */
 export const CONVERSATION_TURN_LEASE_MS = CONVERSATION_TURN_LIMIT_MS + 30_000;
+/**
+ * How long a lease lasts from the last beat the control host took for it,
+ * never past the lease's own end: a runtime that beats for a turn and then
+ * goes quiet holds it this long, not the turn's whole lease. A lease never
+ * beaten for runs its whole length. With beats `WORKER_HEARTBEAT_INTERVAL_MS`
+ * apart, each given up after as long, a runtime that cannot reach the control
+ * host for 25 s still holds its turns when it can again.
+ */
+export const CONVERSATION_TURN_BEAT_LEASE_MS = 30_000;
+/** The most leases one beat names: far past what a runtime runs at once. */
+const CONVERSATION_BEAT_LEASES_MAX = 256;
 /** The longest a poll for the next turn is held open. */
 export const CONVERSATION_NEXT_TURN_MAX_WAIT_MS = 20_000;
-export const CONVERSATION_TURN_TEXT_MAX = 16_000;
 /** How many provider calls one conversation turn may make. */
 export const CONVERSATION_TURN_MODEL_CALL_LIMIT = 8;
 /** How many tool calls one conversation turn may make, whatever their outcome. */
@@ -276,11 +295,40 @@ export const conversationRuntimeTurnSchema = z
       })
       .strict()
       .optional(),
+    /**
+     * The read tools an earlier try of this turn's input used, by name, in
+     * the order it first used them: a new session reads them again, as of
+     * now, before its engine's first word. Only in a turn handed to a runtime
+     * that said it takes the field (`takes`); absent on a first try, and
+     * when no earlier try read anything.
+     */
+    reads_first: z.array(z.string().min(1).max(64)).min(1).max(32).optional(),
+    /**
+     * The repository read tools the engine is given beside the read tools,
+     * by name: those of the agent's own turn in a channel. Only in a turn
+     * handed to a runtime that said it takes the field (`takes`), which
+     * offers those of them it knows.
+     */
+    repository_read_tools: z
+      .array(z.string().min(1).max(64))
+      .min(1)
+      .max(32)
+      .optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
   typeof conversationRuntimeTurnSchema
 >;
+/**
+ * The turn fields a runtime names in `takes`. A runtime reads a turn strictly,
+ * and one it cannot read holds its lease to the end, so the control host puts
+ * such a field only in a turn for a runtime that named it.
+ */
+export const CONVERSATION_TURN_TAKES = [
+  "reads_first",
+  "repository_read_tools",
+] as const;
+export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
 
 export const CONVERSATION_TURN_FAILURE_VALUES = [
   // The engine ended the turn without a clean answer.
@@ -337,6 +385,19 @@ export const conversationNextTurnRequestSchema = z
      * this field sends none, and is given none past the first four.
      */
     known_decision_tools: z.array(z.string().min(1).max(64)).max(32).optional(),
+    /**
+     * Sent by a runtime process until its first answer: the runtime before
+     * it is gone, and the turns another runtime holds end before this lease.
+     * A runtime older than this field sends none, and waits those out.
+     */
+    first_poll: z.boolean().optional(),
+    /**
+     * The turn fields past the first release's that the runtime reads
+     * (`CONVERSATION_TURN_TAKES`), by name; a runtime older than this field
+     * sends none, and is handed none of them. A name this control host does
+     * not know is passed over.
+     */
+    takes: z.array(z.string().min(1).max(64)).max(32).optional(),
   })
   .strict();
 export type ConversationNextTurnRequest = z.infer<
@@ -366,6 +427,38 @@ export const conversationTurnResultResponseSchema = z
   .strict();
 export type ConversationTurnResultResponse = z.infer<
   typeof conversationTurnResultResponseSchema
+>;
+
+/**
+ * The leases a runtime holds now, each turn it took and has not reported,
+ * told every `WORKER_HEARTBEAT_INTERVAL_MS`. It names no time: a beat's time
+ * is when the control host took it, never the runtime's clock.
+ */
+export const conversationHeartbeatRequestSchema = z
+  .object({
+    runtime_id: conversationRuntimeIdSchema,
+    leases: z
+      .array(
+        z
+          .object({
+            turn_id: conversationTurnIdSchema,
+            lease_id: conversationTurnLeaseIdSchema,
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(CONVERSATION_BEAT_LEASES_MAX),
+  })
+  .strict();
+export type ConversationHeartbeatRequest = z.infer<
+  typeof conversationHeartbeatRequestSchema
+>;
+export const conversationHeartbeatResponseSchema = z
+  // The turns named that this runtime holds no longer: it cuts them.
+  .object({ lost: z.array(conversationTurnIdSchema) })
+  .strict();
+export type ConversationHeartbeatResponse = z.infer<
+  typeof conversationHeartbeatResponseSchema
 >;
 
 /**
@@ -425,17 +518,71 @@ export const CONVERSATION_READ_TOOL_REFUSAL_VALUES = [
 export type ConversationReadToolRefusal =
   (typeof CONVERSATION_READ_TOOL_REFUSAL_VALUES)[number];
 
-export const conversationReadToolRequestSchema = z
-  .object({
-    runtime_id: conversationRuntimeIdSchema,
-    turn_id: conversationTurnIdSchema,
-    lease_id: conversationTurnLeaseIdSchema,
-    tool: conversationReadToolSchema,
-  })
-  .strict();
+/**
+ * The repository read tools the control host serves now, by the names the
+ * conversations contract gives them: a CI log, and a pull request's files
+ * and patches, come later.
+ */
+export const CONVERSATION_TURN_REPOSITORY_READ_TOOLS = [
+  "list_repositories",
+  "read_repository_tree",
+  "read_repository_file",
+  "read_pull_request",
+  "read_ci_status",
+] as const;
+/**
+ * The repository read tools a turn is given: the agent's own turn in a
+ * channel alone, as no one asked it. The server judges every call again.
+ */
+export function conversationRepositoryReadTools(
+  kind: string,
+  place: ConversationKind,
+): readonly string[] {
+  return kind === "agent" && place === "channel"
+    ? CONVERSATION_TURN_REPOSITORY_READ_TOOLS
+    : [];
+}
+
+const leaseShape = {
+  runtime_id: conversationRuntimeIdSchema,
+  turn_id: conversationTurnIdSchema,
+  lease_id: conversationTurnLeaseIdSchema,
+};
+/**
+ * A read tool call. One of the five takes no argument. A repository read
+ * names a tool the control host serves and carries that tool's arguments,
+ * whose shape is the conversations contract's: the control host reads them
+ * by it before anything is served, and refuses what it does not take.
+ */
+export const conversationReadToolRequestSchema = z.union([
+  z.object({ ...leaseShape, tool: conversationReadToolSchema }).strict(),
+  z
+    .object({
+      ...leaseShape,
+      tool: z.enum(CONVERSATION_TURN_REPOSITORY_READ_TOOLS),
+      args: z.record(z.string(), z.unknown()),
+    })
+    .strict(),
+]);
 export type ConversationReadToolRequest = z.infer<
   typeof conversationReadToolRequestSchema
 >;
+/**
+ * Why a read is refused: a read tool's reasons, and those a repository read
+ * adds, as the conversations contract names them.
+ */
+const READ_TOOL_RESPONSE_REFUSAL_VALUES = [
+  ...CONVERSATION_READ_TOOL_REFUSAL_VALUES,
+  "tool_not_allowed",
+  "channel_not_bound",
+  "audience_unconfirmed",
+  "private_repository",
+  "blocked_path",
+  "repository_not_allowed",
+  "github_disabled",
+  "ci_read_disabled",
+  "not_found",
+] as const;
 export const conversationReadToolResponseSchema = z.discriminatedUnion(
   "outcome",
   [
@@ -455,7 +602,7 @@ export const conversationReadToolResponseSchema = z.discriminatedUnion(
     z
       .object({
         outcome: z.literal("refused"),
-        reason: z.enum(CONVERSATION_READ_TOOL_REFUSAL_VALUES),
+        reason: z.enum(READ_TOOL_RESPONSE_REFUSAL_VALUES),
       })
       .strict(),
   ],
@@ -522,6 +669,10 @@ export const CONVERSATION_RUNTIME_ROUTES = {
   "/turn-result": {
     request: conversationTurnResultRequestSchema,
     response: conversationTurnResultResponseSchema,
+  },
+  "/heartbeat": {
+    request: conversationHeartbeatRequestSchema,
+    response: conversationHeartbeatResponseSchema,
   },
   "/read-tool": {
     request: conversationReadToolRequestSchema,

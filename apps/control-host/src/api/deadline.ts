@@ -1,5 +1,9 @@
 import { AUDIT_EXPORT_MEDIA_TYPE } from "@werft-ai/contracts";
-import { RequestDeadline, runWithDeadline } from "@werft-ai/db/pool";
+import {
+  RequestDeadline,
+  runWithDeadline,
+  runWithRequestSignal,
+} from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { Context, Next } from "hono";
 import type { ApiEnvironment } from "./app.ts";
@@ -67,10 +71,11 @@ export function requestDeadline(options: RequestDeadlineOptions) {
     // The response is decided, and is what the client gets even if the timer
     // was merely late: a handler that finished has nothing left to cancel.
     // Anything that keeps running for the response (an SSE stream) runs on
-    // its own clocks, as it did before the deadline existed.
+    // its own clocks.
     deadline.finish();
-    // An audit export can sit between pages longer than the default idle
-    // clock; its own deadline and watchdog bound it.
+    // An audit export can sit between pages, or wait its turn, longer than
+    // the default idle clock; its credential watchdog and stalled-write
+    // check bound it.
     const contentType = context.res.headers.get("Content-Type") ?? "";
     const streaming = STREAM_MEDIA_TYPES.some((type) =>
       contentType.startsWith(type),
@@ -87,8 +92,9 @@ export function requestDeadline(options: RequestDeadlineOptions) {
 }
 
 /**
- * Runs `work` under a deadline of its own. What a handler must still write
- * once its request has timed out, a result or a lease to let go, is otherwise
+ * Runs `work` under a deadline of its own, and apart from the client's
+ * hang-up. What a handler must still write once its request has timed out
+ * or its client has gone, a result or a lease to let go, is otherwise
  * refused by the request's deadline, which stays in force past the 503.
  */
 export function beyondRequest<A extends unknown[], T>(
@@ -97,7 +103,7 @@ export function beyondRequest<A extends unknown[], T>(
 ): (...args: A) => Promise<T> {
   return (...args) =>
     runWithDeadline(new RequestDeadline(performance.now() + deadlineMs), () =>
-      work(...args),
+      runWithRequestSignal(undefined, () => work(...args)),
     );
 }
 

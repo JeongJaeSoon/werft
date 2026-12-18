@@ -89,6 +89,7 @@ const sessions: SessionAccess = {
       ? { creatorUserId: origin.creatorUserId, creatorApiKeyId: origin.key }
       : null;
   },
+  cleanedUp: async () => null,
   // Every session's cards were asked for in the console by whoever started it.
   async requestPlace(ownerId, sessionId): Promise<RequestPlace | null> {
     const origin = ORIGIN[sessionId];
@@ -605,6 +606,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
       async listOpen() {
         return [];
       },
+      async listStopCancelled() {
+        return [];
+      },
       async listOpenAcross() {
         return [];
       },
@@ -681,6 +685,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
         async listOpen() {
           return [];
         },
+        async listStopCancelled() {
+          return [];
+        },
         async listOpenAcross() {
           return [];
         },
@@ -730,6 +737,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
       authorization: createAuthorizationPolicy({ identity, agents, sessions }),
       store: {
         async listOpen() {
+          return [];
+        },
+        async listStopCancelled() {
           return [];
         },
         async listOpenAcross() {

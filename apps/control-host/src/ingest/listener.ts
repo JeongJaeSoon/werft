@@ -1,26 +1,36 @@
 // The telemetry ingest listener's request handler: a fetch function with no
 // Bun or Postgres in it. `worker -> POST /v1/traces (OTLP/JSON, bearer session
 // credential) -> checks -> rewrite -> queue -> collector`. It answers from
-// local state only; the collector is behind the queue.
+// local state only; the collector is behind the queue. The conversation
+// runtime sends one turn's spans per request the same way, under its own
+// bearer and that turn's lease. Each credential has a lane of its own
+// (attempt-lane.ts, conversation-lane.ts); this file picks one by the bearer
+// and runs the rest alike.
 
-import type { ContentMode } from "@werft-ai/observability";
+import type { ApiErrorCode } from "@werft-ai/contracts";
+import type { ContentMode, IngestSizes } from "@werft-ai/observability";
+import {
+  type ListenerLogger,
+  listenerProblem,
+} from "../api/listener-problem.ts";
+import { attemptLane } from "./attempt-lane.ts";
+import { conversationTurnLane, leaseOf } from "./conversation-lane.ts";
 import type { ForwardQueue } from "./forward-queue.ts";
 import { AttemptRateLimiter, TraceByteBudget } from "./limits.ts";
 import { decodeTraceRequest, OtlpDecodeError } from "./otlp-json.ts";
 import type {
   AttemptAuthenticator,
   Clock,
+  ConversationRuntimeLane,
   DropCounter,
-  IngestAttempt,
+  IngestGrant,
+  IngestRefusal,
   TurnTraceDirectory,
   ValueMasker,
 } from "./ports.ts";
 import { sanitizeSpan } from "./sanitize.ts";
 
 export interface IngestLimits {
-  readonly maxRequestBytes: number;
-  readonly maxBytesPerMinute: number;
-  readonly maxBytesPerTrace: number;
   readonly fencedGraceSec: number;
   /** Requests being read or checked at once; more get a 503. */
   readonly maxConcurrent: number;
@@ -29,6 +39,8 @@ export interface IngestLimits {
 }
 
 const DEFAULT_BODY_TIMEOUT_MS = 10_000;
+// As long as the settings source waits before it reads them again.
+const SETTINGS_RETRY_AFTER_SEC = 30;
 
 export interface IngestDeps {
   readonly authenticator: AttemptAuthenticator;
@@ -37,9 +49,20 @@ export interface IngestDeps {
   readonly masker: ValueMasker;
   readonly drops: DropCounter;
   readonly limits: IngestLimits;
-  /** The installation's ceiling; a workspace's own mode is not plumbed yet. */
-  readonly contentMode: () => ContentMode;
+  /**
+   * The installation settings, read at each request: a request while they
+   * cannot be read is answered 503, to be sent again.
+   */
+  readonly sizes: () => Promise<IngestSizes>;
+  /**
+   * The installation's ceiling; a workspace's own mode is not plumbed yet.
+   * Read at each request; while it cannot be read, spans keep no content.
+   */
+  readonly contentMode: () => Promise<ContentMode>;
   readonly clock?: Clock;
+  readonly logger: ListenerLogger;
+  /** Absent while the conversation runtime is off: its bearer is then unknown here. */
+  readonly conversationRuntime?: ConversationRuntimeLane;
 }
 
 const JSON_HEADERS = { "content-type": "application/json" } as const;
@@ -113,54 +136,114 @@ export function createIngestHandler(
 ): (request: Request) => Promise<Response> {
   const clock = deps.clock ?? { now: () => Date.now() };
   const { limits } = deps;
-  const rate = new AttemptRateLimiter(limits.maxBytesPerMinute, clock);
-  const budget = new TraceByteBudget(limits.maxBytesPerTrace, clock);
+  const rate = new AttemptRateLimiter(clock);
+  const budget = new TraceByteBudget(clock);
   let inFlight = 0;
+  const problem = (
+    status: number,
+    code: ApiErrorCode,
+    message: string,
+    headers: Record<string, string> = {},
+  ) => listenerProblem(deps.logger, status, code, message, headers);
 
-  // The credential and fence as they stand now. Asked twice per request: a
-  // body can take seconds to arrive, and what was true before it is not
-  // what the spans are accepted under.
-  async function authorize(
-    token: string,
-  ): Promise<{ attempt: IngestAttempt; fenced: boolean } | Response> {
-    const attempt = await deps.authenticator.authenticate(token);
-    if (attempt === null) {
-      return reply(401, { error: "The credential is unknown or expired" });
-    }
-    if (attempt.fence.state === "lost") {
-      const lostForMs = clock.now() - attempt.fence.lostAt.getTime();
-      if (lostForMs > limits.fencedGraceSec * 1000) {
-        return reply(409, { error: "The attempt no longer owns its session" });
-      }
-      return { attempt, fenced: true };
-    }
-    return { attempt, fenced: false };
-  }
+  const graceMs = limits.fencedGraceSec * 1000;
+  const attempts = attemptLane({
+    authenticator: deps.authenticator,
+    turns: deps.turns,
+    clock,
+    graceMs,
+  });
+  const runtime = deps.conversationRuntime;
+  const runtimeTurns =
+    runtime === undefined
+      ? undefined
+      : conversationTurnLane({ turns: runtime.turns, graceMs });
 
+  // The lane is chosen once, by the bearer alone: a runtime's bearer never
+  // reaches the credential lookup, and a refusal in either lane is the
+  // answer, never a cue to ask the other.
   async function handle(request: Request): Promise<Response> {
     const token = bearer(request);
     if (token === undefined) {
-      return reply(401, { error: "A bearer session credential is required" });
+      return problem(
+        401,
+        "UNAUTHORIZED",
+        "A bearer session credential is required",
+      );
     }
-    const first = await authorize(token);
+    const runtimeToken =
+      runtimeTurns === undefined || runtime === undefined
+        ? null
+        : await runtime.runtimeTokenOf(token);
+    if (runtimeTurns !== undefined && runtimeToken !== null) {
+      const lease = leaseOf(request.headers);
+      if (lease === undefined) {
+        return problem(
+          400,
+          "BAD_REQUEST",
+          "A conversation turn's lease headers are missing or malformed",
+        );
+      }
+      // Of the lease, its turn alone is logged.
+      return deps.logger.withContext(
+        { turn_id: lease.turnId.toLowerCase() },
+        () => accept(request, () => runtimeTurns(lease, runtimeToken)),
+      );
+    }
+    return accept(request, () => attempts(token));
+  }
+
+  // The lane's answer as it stands now. Asked twice per request, of the
+  // same lane: a body can take seconds to arrive, and what was true before
+  // it is not what the spans are accepted under.
+  async function accept(
+    request: Request,
+    authorize: () => Promise<IngestGrant | IngestRefusal>,
+  ): Promise<Response> {
+    const granted = async () => {
+      const answer = await authorize();
+      return "status" in answer
+        ? problem(answer.status, answer.code, answer.message)
+        : answer;
+    };
+    const first = await granted();
     if (first instanceof Response) return first;
+    let sizes: IngestSizes;
+    try {
+      sizes = await deps.sizes();
+    } catch {
+      return problem(
+        503,
+        "BACKEND_UNAVAILABLE",
+        "The installation's trace ingest settings cannot be read",
+        { "retry-after": String(SETTINGS_RETRY_AFTER_SEC) },
+      );
+    }
 
     const bytes = await readBounded(
       request,
-      limits.maxRequestBytes,
+      sizes.maxRequestBytes,
       limits.bodyTimeoutMs ?? DEFAULT_BODY_TIMEOUT_MS,
     );
-    if (bytes === "too_large") return reply(413, { error: "Body too large" });
-    if (bytes === "timeout") return reply(408, { error: "Body too slow" });
-    const second = await authorize(token);
-    if (second instanceof Response) return second;
-    const { attempt, fenced } = second;
-    const limited = rate.admit(attempt.attemptId, bytes.byteLength);
+    if (bytes === "too_large") {
+      return problem(413, "PAYLOAD_TOO_LARGE", "Body too large");
+    }
+    if (bytes === "timeout") {
+      return problem(408, "REQUEST_TIMEOUT", "Body too slow");
+    }
+    const grant = await granted();
+    if (grant instanceof Response) return grant;
+    const limited = rate.admit(
+      grant.rateKey,
+      bytes.byteLength,
+      sizes.maxBytesPerMinute,
+    );
     if (limited !== undefined) {
       deps.drops.dropped("rate_limited", 1);
-      return reply(
+      return problem(
         429,
-        { error: "Per-minute telemetry byte limit reached" },
+        "RATE_LIMITED",
+        "Per-minute telemetry byte limit reached",
         { "retry-after": String(limited.retryAfterSec) },
       );
     }
@@ -170,13 +253,16 @@ export function createIngestHandler(
       spans = decodeTraceRequest(new TextDecoder().decode(bytes));
     } catch (error) {
       if (error instanceof OtlpDecodeError) {
-        return reply(400, { error: error.message });
+        return problem(400, "BAD_REQUEST", error.message);
       }
       throw error;
     }
 
-    const allowed = await deps.turns.traceIdsOf(attempt);
-    const contentMode = deps.contentMode();
+    const allowed: ReadonlySet<string> = await grant.traceIds();
+    // Content goes on only while the settings say it may.
+    const contentMode: ContentMode = grant.metadataOnly
+      ? "metadata"
+      : await deps.contentMode().catch((): ContentMode => "metadata");
     const accepted = [];
     let rejected = 0;
     for (const span of spans) {
@@ -190,13 +276,17 @@ export function createIngestHandler(
       const size = Buffer.byteLength(
         JSON.stringify({ ...span, resource: undefined, scope: undefined }),
       );
-      const { overBudget } = budget.charge(span.traceId, size);
+      const { overBudget } = budget.charge(
+        span.traceId,
+        size,
+        sizes.maxBytesPerTrace,
+      );
       accepted.push(
         sanitizeSpan(span, {
-          attempt,
+          identity: grant.identity,
           contentMode,
           contentDropped: overBudget,
-          fenced,
+          fenced: grant.fenced,
           masker: deps.masker,
         }),
       );
@@ -213,26 +303,28 @@ export function createIngestHandler(
   return async (request) => {
     const url = new URL(request.url);
     if (url.pathname !== "/v1/traces") {
-      return reply(404, { error: "Not found" });
+      return problem(404, "NOT_FOUND", "Not found");
     }
     if (request.method !== "POST") {
-      return reply(405, { error: "POST only" }, { allow: "POST" });
+      return problem(405, "BAD_REQUEST", "POST only", { allow: "POST" });
     }
     const type = request.headers.get("content-type") ?? "";
     if (!/^application\/json\s*(;|$)/i.test(type)) {
-      return reply(415, { error: "Send OTLP/JSON as application/json" });
+      return problem(415, "BAD_REQUEST", "Send OTLP/JSON as application/json");
     }
     if (request.headers.get("content-encoding")) {
-      return reply(415, { error: "Content-Encoding is not accepted" });
+      return problem(415, "BAD_REQUEST", "Content-Encoding is not accepted");
     }
     if (inFlight >= limits.maxConcurrent) {
-      return reply(503, { error: "Busy" }, { "retry-after": "1" });
+      return problem(503, "BACKEND_UNAVAILABLE", "Busy", {
+        "retry-after": "1",
+      });
     }
     inFlight += 1;
     try {
       return await handle(request);
     } catch {
-      return reply(500, { error: "Telemetry ingest failed" });
+      return problem(500, "INTERNAL_ERROR", "Telemetry ingest failed");
     } finally {
       inFlight -= 1;
     }

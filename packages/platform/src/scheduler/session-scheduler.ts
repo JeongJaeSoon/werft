@@ -1,6 +1,7 @@
 import {
   InstallationConfigUnavailableError,
   readSetting,
+  type Setting,
 } from "../limits/index.ts";
 import { fillSlots } from "./launch.ts";
 import {
@@ -17,20 +18,53 @@ import { reconcileNetworks, terminateOrphans } from "./orphans.ts";
 import {
   messageOf,
   type PassContext,
+  PassStarts,
   refOf,
   storedSpecOf,
 } from "./pass-context.ts";
 import type {
   ExecutionResources,
   LaunchIntent,
-  WorkerLimits,
 } from "./ports/execution-backend.ts";
 import { parseExecutionResources } from "./ports/execution-backend.ts";
-import type { StoredLaunchIntent } from "./ports/scheduler-store.ts";
+import type {
+  SchedulerPassRecord,
+  StoredLaunchIntent,
+} from "./ports/scheduler-store.ts";
 import { reconcileRows } from "./reconcile.ts";
 import { collectWorkspaces } from "./workspaces.ts";
 
 export * from "./options.ts";
+
+/** The pass time held to; one past it says so in a line of its own. */
+export const PASS_RAN_LONG_MS = 10_000;
+
+/**
+ * Whether the pass left work undone for a reason someone has to look at.
+ * The exit code, the pass totals and the summary line all read this, so the
+ * loop, the metrics and the log agree on which passes failed.
+ */
+export function passFailed(summary: SchedulerRunSummary): boolean {
+  return (
+    summary.failedLaunches.length > 0 ||
+    summary.imageUnresolved ||
+    summary.imagesRefused.length > 0 ||
+    summary.killFailed.length > 0 ||
+    // A network that could be neither removed nor repaired is a leaked
+    // address pool or a worker without egress; both need someone to look.
+    summary.networkScanFailed ||
+    summary.networksFailed.length > 0 ||
+    summary.orphansUnresolved.length > 0 ||
+    summary.reclaimFailed.length > 0 ||
+    summary.reconcileFailed.length > 0 ||
+    summary.settingsUnread ||
+    // A GC fault, not a GC judgement: `workspacesUnresolved` is deliberate
+    // and stays out of this, but a scan or a removal that threw means disk
+    // is being left behind for a reason nobody has looked at.
+    summary.workspaceScanFailed ||
+    summary.workspacesFailed.length > 0
+  );
+}
 
 /**
  * One scheduling pass. Each step is its own set of transactions so a crash
@@ -179,6 +213,8 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     slotsReturnedForRoom: [],
     idleWorkersStopped: [],
     parksHastened: [],
+    seatHandoversAsked: [],
+    seatHandoversWithdrawn: [],
     yieldsRequested: [],
     yieldsWithdrawn: [],
     waitingForRoom: [],
@@ -201,11 +237,13 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     reensured: [],
     replaced: [],
     replacementsExhausted: [],
+    settingsUnread: false,
     skipped: false,
     slotLimit,
     terminatedObserved: [],
     terminationsOverdue: 0,
     workspaceScanFailed: false,
+    workspacesScanned: 0,
     workspacesFailed: [],
     workspacesReclaimed: [],
     workspacesUnresolved: [],
@@ -213,28 +251,17 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
 }
 
 /**
- * This pass's worker limits. A read the settings refuse (a value that could
- * not be carried in, or settings unread for too long) is no limits at all,
- * not a default.
+ * A value this pass starts workers with (the worker limits, the idle time).
+ * A read the settings refuse (a value that could not be carried in, or
+ * settings unread for too long) is no value at all, not a default.
  */
-async function workerLimitsOf(options: SchedulerOptions): Promise<{
-  value: WorkerLimits | null;
-  unread: boolean;
-  key: string | null;
-}> {
-  if (options.workerLimits === undefined) {
-    return {
-      value: options.resources.workerLimits ?? null,
-      unread: false,
-      key: null,
-    };
-  }
+async function workerSettingOf<T>(
+  setting: Setting<T> | undefined,
+  absent: T | null,
+): Promise<{ value: T | null; unread: boolean; key: string | null }> {
+  if (setting === undefined) return { value: absent, unread: false, key: null };
   try {
-    return {
-      value: await readSetting(options.workerLimits),
-      unread: false,
-      key: null,
-    };
+    return { value: await readSetting(setting), unread: false, key: null };
   } catch (error) {
     if (!(error instanceof InstallationConfigUnavailableError)) throw error;
     return { value: null, unread: true, key: error.key };
@@ -246,8 +273,26 @@ async function pass(
   lock: AbortSignal,
 ): Promise<SchedulerRunSummary> {
   const now = options.now ?? (() => new Date());
+  const startedAt = now().getTime();
+  let lapFrom = startedAt;
+  const lap = (): number => {
+    const at = now().getTime();
+    const ms = Math.max(0, at - lapFrom);
+    lapFrom = at;
+    return ms;
+  };
+  const phaseMs: SchedulerPassRecord["phaseMs"] = {
+    reconcile: 0,
+    make_room: 0,
+    fill: 0,
+    workspaces: 0,
+  };
   const { backend, logger, store } = options;
-  const limits = await workerLimitsOf(options);
+  const limits = await workerSettingOf(
+    options.workerLimits,
+    options.resources.workerLimits ?? null,
+  );
+  const idle = await workerSettingOf(options.workerIdleSec, null);
   // A launch with limits of its own starts with them; one reserved before
   // they were pinned starts with this pass's.
   const resourcesOf = (stored: StoredLaunchIntent): ExecutionResources => {
@@ -271,6 +316,7 @@ async function pass(
     // A launch reserved before the spec was stored runs on the host's
     // current settings, as every launch used to.
     image: stored.image ?? options.image,
+    ...(idle.value === null ? {} : { idleTimeoutSeconds: idle.value }),
     // Only the create path calls this, so the credential a running worker
     // holds is never rotated out from under it.
     issueBootstrapNonce: () =>
@@ -292,50 +338,70 @@ async function pass(
     now,
     options,
     replacementLimit: options.replacementLimit ?? DEFAULT_REPLACEMENT_LIMIT,
+    starts: new PassStarts(),
     stopDeadlineMs: options.stopDeadlineMs ?? DEFAULT_STOP_DEADLINE_MS,
     store,
     summary,
     workerLimits: limits.value,
     workerLimitsUnread: limits.unread,
+    workerIdleSec: idle.value,
+    workerIdleUnread: idle.unread,
   };
 
-  // 1. Reconcile rows against the provider: a missing resource is re-ensured
-  // from the stored intent, an exited one is recorded and reclaimed, and one
-  // with a kill intent is torn down.
-  await reconcileRows(ctx);
-  // Every kill intent had its chance this pass; what is still unconfirmed
-  // past the deadline is reported to its caller as unknown, not as pending.
-  summary.terminationsOverdue = await store.markOverdueTerminations({
-    now: now(),
-    deadlineMs: TERMINATE_DEADLINE_MS,
-  });
-
-  // 2. Resources nobody owns: provider resources without a matching row are
-  // logged and terminated, then isolation resources whose execution is gone
-  // are removed and the ones that lost their attachments repaired. Before
-  // admission, so a launch never waits on an address pool held by a leak.
-  await terminateOrphans(ctx);
-  await reconcileNetworks(options, summary);
-
-  // 3. Fill free slots: reserve (commit) then ensure, never inside the
-  // transaction. Limits that cannot be read stop only the launches; what is
-  // running is still stopped and reclaimed.
-  if (limits.unread) {
-    logger.warn("Launches skipped: the worker limits cannot be read", {
-      setting: limits.key,
+  try {
+    // 1. Reconcile rows against the provider: a missing resource is
+    // re-ensured from the stored intent, an exited one is recorded and
+    // reclaimed, and one with a kill intent is torn down. A rebuild's start
+    // may still be out through steps 2 and 3.
+    await reconcileRows(ctx);
+    // Every kill intent had its chance this pass; what is still unconfirmed
+    // past the deadline is reported to its caller as unknown, not as pending.
+    summary.terminationsOverdue = await store.markOverdueTerminations({
+      now: now(),
+      deadlineMs: TERMINATE_DEADLINE_MS,
     });
-  } else {
-    await fillSlots(ctx).catch((error: unknown) => {
-      if (!(error instanceof InstallationConfigUnavailableError)) throw error;
-      logger.warn("Launches skipped: the session limits cannot be read", {
-        setting: error.key,
+
+    // 2. Resources nobody owns: provider resources without a matching row
+    // are logged and terminated, then isolation resources whose execution is
+    // gone are removed and the ones that lost their attachments repaired.
+    // Before admission, so a launch never waits on an address pool held by a
+    // leak.
+    await terminateOrphans(ctx);
+    await reconcileNetworks(options, summary);
+    phaseMs.reconcile = lap();
+
+    // 3. Fill free slots: reserve (commit) then ensure, never inside the
+    // transaction. Limits that cannot be read stop only the launches; what
+    // is running is still stopped and reclaimed.
+    if (limits.unread || idle.unread) {
+      summary.settingsUnread = true;
+      logger.warn("Launches skipped: the worker limits cannot be read", {
+        setting: limits.unread ? limits.key : idle.key,
       });
-    });
+    } else {
+      phaseMs.make_room = await fillSlots(ctx).catch((error: unknown) => {
+        if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+        summary.settingsUnread = true;
+        logger.warn("Launches skipped: the session limits cannot be read", {
+          setting: error.key,
+        });
+        return 0;
+      });
+    }
+  } finally {
+    // However the steps ended, every start out answers before the pass goes
+    // on or lets its lock go: none writes after the pass is over.
+    await ctx.starts.settled();
   }
+  // A rebuild that threw for the lock did so where no step saw it.
+  if (ctx.starts.stopped) lock.throwIfAborted();
+  // Waiting on step 1's starts counts as filling, as the launches' own do.
+  phaseMs.fill = Math.max(0, lap() - phaseMs.make_room);
 
   // 4. Workspaces of sessions nothing will come back to are reclaimed. Last,
   // so a slow daemon listing never delays a launch.
   await collectWorkspaces(options, summary, lock);
+  phaseMs.workspaces = lap();
 
   summary.activeAfter = (
     await store.inspectDemand({ limit: 0 })
@@ -348,9 +414,41 @@ async function pass(
   } catch (error) {
     logger.warn("Queue sample not recorded", { error: messageOf(error) });
   }
-  logger.info("Scheduling pass completed", {
+  const durationMs = Math.max(0, now().getTime() - startedAt);
+  // A failure outranks `more`: the line it left matters less than the fault.
+  const outcome: SchedulerPassRecord["outcome"] = passFailed(summary)
+    ? "failed"
+    : summary.moreToLaunch
+      ? "more"
+      : "completed";
+  // Its own transaction too: a pass the totals miss is one the metrics do
+  // not count, not one that failed.
+  try {
+    await store.recordPass({
+      durationMs,
+      outcome,
+      launches: summary.launched.length,
+      reconciled: summary.activeBefore,
+      idleStops: summary.idleWorkersStopped.length,
+      workspacesScanned: summary.workspacesScanned,
+      phaseMs,
+    });
+  } catch (error) {
+    logger.warn("Pass totals not recorded", { error: messageOf(error) });
+  }
+  if (durationMs > PASS_RAN_LONG_MS) {
+    logger.warn("Scheduling pass ran long", {
+      duration_ms: durationMs,
+      phase_ms: phaseMs,
+    });
+  }
+  const log = outcome === "failed" ? logger.error : logger.info;
+  log.call(logger, "Scheduling pass completed", {
+    outcome,
     active_after: summary.activeAfter,
     active_before: summary.activeBefore,
+    duration_ms: durationMs,
+    phase_ms: phaseMs,
     draining_count: summary.draining.length,
     drain_overdue_count: summary.drainsOverdue.length,
     failed_count: summary.failedLaunches.length,
@@ -368,6 +466,8 @@ async function pass(
     slots_returned_for_room_count: summary.slotsReturnedForRoom.length,
     idle_workers_stopped_count: summary.idleWorkersStopped.length,
     parks_hastened_count: summary.parksHastened.length,
+    seat_handovers_asked_count: summary.seatHandoversAsked.length,
+    seat_handovers_withdrawn_count: summary.seatHandoversWithdrawn.length,
     yields_requested_count: summary.yieldsRequested.length,
     yields_withdrawn_count: summary.yieldsWithdrawn.length,
     waiting_for_room_count: summary.waitingForRoom.length,
@@ -395,6 +495,7 @@ async function pass(
     workspace_failed_count: summary.workspacesFailed.length,
     workspace_reclaimed_count: summary.workspacesReclaimed.length,
     workspace_scan_failed: summary.workspaceScanFailed,
+    workspace_scanned_count: summary.workspacesScanned,
     workspace_unresolved_count: summary.workspacesUnresolved.length,
   });
   return summary;

@@ -1,7 +1,11 @@
 // The entrance other platform domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
 
-export type { BudgetChoice, BudgetRoot } from "./budget-accounts.ts";
+export {
+  type BudgetChoice,
+  type BudgetRoot,
+  budgetTakesAgentWork,
+} from "./budget-accounts.ts";
 export {
   budgetExceeded,
   DEFAULT_EXECUTION_SEATS,
@@ -22,16 +26,29 @@ export {
 export {
   createLimitsService,
   decimalUsd,
-  queuedInputEcho,
   requireInstallationReader,
 } from "./limits-service.ts";
 export { meteredCallReserve } from "./metered-calls.ts";
 export {
+  type CallNetwork,
+  chargedOn,
+  chargeSettledUsage,
+  hasListPrice,
+  type ModelBilling,
+  type ModelBillingBasis,
+  type ModelRateBook,
+  modelBillingOf,
+  modelBillingRefusal,
+  operatorUnmetered,
   PRICE_VERSION,
   type PricedBy,
   type ProviderUsage,
+  paidModelsZeroed,
   priceJudgmentUsage,
-  priceSettledUsage,
+  priceVersionOf,
+  snapshotPromptTiers,
+  storedModelBillings,
+  storedModelRates,
 } from "./model-prices.ts";
 export type { BudgetAmount } from "./ports/budget-ledger.ts";
 export type { LimitsReader } from "./ports/limits-reader.ts";

@@ -22,12 +22,14 @@ type Workflow = {
   jobs: Record<string, Job>;
 };
 
-const workflows = readdirSync(dir)
-  .filter((file) => /\.ya?ml$/.test(file))
-  .map((file) => ({
-    file,
-    workflow: Bun.YAML.parse(readFileSync(join(dir, file), "utf8")) as Workflow,
-  }));
+// GitHub runs both extensions, and only the files directly in the directory.
+const workflowFiles = (from: string) =>
+  readdirSync(from).filter((file) => /\.ya?ml$/.test(file));
+
+const workflows = workflowFiles(dir).map((file) => ({
+  file,
+  workflow: Bun.YAML.parse(readFileSync(join(dir, file), "utf8")) as Workflow,
+}));
 
 const PR_ONLY_CANCEL = "${{ github.event_name == 'pull_request' }}";
 
@@ -242,9 +244,10 @@ describe("pages.yml deploys what the site should be, not the run's ref", () => {
 });
 /**
  * Evaluates the `${{ }}` parts of a workflow string the way GitHub Actions
- * expressions do, for the subset concurrency groups use: literals, property
- * and index access, ! == != && || (which return an operand), parentheses and
- * contains/startsWith/format. Strings compare ignoring case; null, false, 0
+ * expressions do, for the subset concurrency groups and job conditions use:
+ * literals, property and index access, ! == != && || (which return an
+ * operand), parentheses and contains/startsWith/format/fromJSON/cancelled.
+ * Strings compare ignoring case; null, false, 0
  * and '' are falsy, and an array or object is truthy even when empty.
  */
 function interpolate(text: string, context: Record<string, unknown>): string {
@@ -276,10 +279,24 @@ function evaluate(source: string, context: Record<string, unknown>): unknown {
     !(v === null || v === undefined || v === false || v === 0 || v === "");
   const text = (v: unknown) =>
     v === null || v === undefined ? "" : typeof v === "object" ? "" : String(v);
+  // Operands of different types compare as numbers: null and '' are both 0,
+  // so a failed job's missing output equals ''.
+  const number = (v: unknown) =>
+    v === null || v === undefined
+      ? 0
+      : typeof v === "boolean"
+        ? Number(v)
+        : typeof v === "string"
+          ? v.trim() === ""
+            ? 0
+            : Number(v)
+          : typeof v === "number"
+            ? v
+            : Number.NaN;
   const same = (a: unknown, b: unknown) =>
     typeof a === "string" && typeof b === "string"
       ? a.toLowerCase() === b.toLowerCase()
-      : (a ?? null) === (b ?? null);
+      : (a ?? null) === (b ?? null) || number(a) === number(b);
   const functions: Record<string, (...args: unknown[]) => unknown> = {
     contains: (search, item) =>
       Array.isArray(search)
@@ -289,6 +306,9 @@ function evaluate(source: string, context: Record<string, unknown>): unknown {
       text(s).toLowerCase().startsWith(text(prefix).toLowerCase()),
     format: (f, ...args) =>
       text(f).replace(/\{(\d+)\}/g, (_, i: string) => text(args[Number(i)])),
+    fromjson: (s) => JSON.parse(text(s)),
+    // A job condition's status function: true once the run is cancelled.
+    cancelled: () => context.cancelled === true,
   };
   const primary = (): unknown => {
     const token = take();
@@ -312,7 +332,7 @@ function evaluate(source: string, context: Record<string, unknown>): unknown {
       take(")");
       const fn = functions[(token ?? "").toLowerCase()];
       if (!fn) throw new Error(`no function ${token}`);
-      return fn(...args);
+      return skipping > 0 ? null : fn(...args);
     }
     let value: unknown = context[token ?? ""];
     for (;;) {
@@ -337,12 +357,20 @@ function evaluate(source: string, context: Record<string, unknown>): unknown {
     }
     return left;
   };
+  // An operand that && or || does not reach is read but not evaluated, as
+  // Actions short-circuits: fromJSON('') there is never called.
+  let skipping = 0;
+  const unreached = (read: () => unknown) => {
+    skipping++;
+    read();
+    skipping--;
+  };
   const and = (): unknown => {
     let left = compare();
     while (peek() === "&&") {
       take();
-      const right = compare();
-      left = truthy(left) ? right : left;
+      if (truthy(left)) left = compare();
+      else unreached(compare);
     }
     return left;
   };
@@ -350,8 +378,8 @@ function evaluate(source: string, context: Record<string, unknown>): unknown {
     let left = and();
     while (peek() === "||") {
       take();
-      const right = and();
-      left = truthy(left) ? left : right;
+      if (truthy(left)) unreached(and);
+      else left = and();
     }
     return left;
   };
@@ -454,10 +482,11 @@ describe("ci.yml main push group", () => {
     Job & { needs?: string | string[]; steps?: Step[] }
   >;
   const waits = (github: Record<string, unknown>, reused = "") => {
-    const steps = jobs["main-push-delay"]?.steps ?? [];
-    expect(steps).toHaveLength(1);
+    const delay = jobs["main-push-delay"];
+    expect(delay?.steps).toHaveLength(1);
+    expect(delay?.steps?.[0]?.if).toBe(undefined);
     const needs = { changes: { outputs: { reused } } };
-    return Boolean(evaluate(steps[0]?.if ?? "", { github, needs }));
+    return Boolean(evaluate(delay?.if ?? "", { github, needs }));
   };
 
   test("only a main push a newer push can cancel waits before its heavy jobs", () => {
@@ -490,18 +519,209 @@ describe("ci.yml main push group", () => {
     expect(waits(branch)).toBe(false);
   });
 
-  test("a push that reuses its tree's PR run passes the delay without sleeping, and nothing behind it is skipped", () => {
+  test("a push that reuses its tree's PR run skips the delay", () => {
     const single = push("fix: a (#5)");
     const run = "https://github.com/o/r/actions/runs/1";
     expect(waits(single, run)).toBe(false);
-    // Only the step is skipped: a skipped delay job would skip check-part's
-    // unit parts that a reused run still has to run.
-    expect((jobs["main-push-delay"] as { if?: string } | undefined)?.if).toBe(
-      undefined,
-    );
     const checkPart = jobs["check-part"] as { if?: string } | undefined;
     expect(checkPart?.if).toContain("needs.changes.outputs.reused != ''");
     expect(jobs["check-part"]?.needs).toContain("main-push-delay");
+  });
+
+  test("a job behind the delay runs after its success or skip, never after a failure or cancellation", () => {
+    const behindDelay = Object.entries(jobs)
+      .filter(([, job]) => [job.needs ?? []].flat().includes("main-push-delay"))
+      .map(([name]) => name);
+    expect(behindDelay.sort()).toEqual(
+      [
+        "agent-sdk-compat",
+        "check-part",
+        "conformance",
+        "docs",
+        "e2e",
+        "helm-chart",
+        "integration-domain",
+        "k8s-smoke",
+        "quickstart",
+        "sdk-pack-smoke",
+        "ui-pack",
+        "workspace-quota",
+      ].sort(),
+    );
+    const outputs = {
+      tests: "true",
+      product: "true",
+      site: "true",
+      ui_pack: "true",
+      sdk_pack: "true",
+      quickstart: "true",
+      helm: "true",
+      k8s: "true",
+      conformance: "true",
+      reused: "",
+      dropped: "",
+    };
+    // check-part runs for a web-only plan and workspace-quota for one with
+    // docker, and agent-sdk-compat never on a pull request: each job gets
+    // the plan and event that start it.
+    const plans = ["pull_request", "push"].flatMap((event_name) =>
+      ['["surface"]', '["docker","surface"]'].map((domains) => ({
+        github: { event_name, ref: "refs/heads/main", event: {} },
+        changes: { result: "success", outputs: { ...outputs, domains } },
+      })),
+    );
+    const runs = (
+      name: string,
+      plan: (typeof plans)[number],
+      delay: string,
+      cancelled = false,
+    ) =>
+      Boolean(
+        evaluate(jobs[name]?.if ?? "", {
+          github: plan.github,
+          needs: {
+            changes: plan.changes,
+            static: { result: "success" },
+            "main-push-delay": { result: delay },
+          },
+          cancelled,
+        }),
+      );
+    for (const name of behindDelay) {
+      // With a status function in the condition, Actions adds no implicit
+      // success(), so the condition read here is the whole rule.
+      expect({ name, if: jobs[name]?.if }).toEqual({
+        name,
+        if: expect.stringContaining("!cancelled()"),
+      });
+      const plan = plans.find((p) => runs(name, p, "success"));
+      expect({ name, planned: plan !== undefined }).toEqual({
+        name,
+        planned: true,
+      });
+      if (!plan) continue;
+      expect({ name, skipped: runs(name, plan, "skipped") }).toEqual({
+        name,
+        skipped: true,
+      });
+      for (const delay of ["failure", "cancelled"]) {
+        expect({ name, delay, runs: runs(name, plan, delay) }).toEqual({
+          name,
+          delay,
+          runs: false,
+        });
+      }
+      expect({ name, cancelled: runs(name, plan, "success", true) }).toEqual({
+        name,
+        cancelled: false,
+      });
+      // A failed plan skips the delay; its empty outputs start nothing.
+      const failed = { ...plan, changes: { result: "failure", outputs: {} } };
+      expect({ name, failedPlan: runs(name, failed, "skipped") }).toEqual({
+        name,
+        failedPlan: false,
+      });
+    }
+  });
+
+  test("e2e, the guides and workspace-quota skip pull requests and run on every main push their plan reaches, reused or not", () => {
+    const outputs = {
+      product: "true",
+      quickstart: "true",
+      domains: '["docker","surface"]',
+      reused: "",
+    };
+    const runs = (
+      name: string,
+      event_name: string,
+      plan: Record<string, string> = {},
+    ) =>
+      Boolean(
+        evaluate(jobs[name]?.if ?? "", {
+          github: { event_name, ref: "refs/heads/main", event: {} },
+          needs: {
+            changes: { result: "success", outputs: { ...outputs, ...plan } },
+            "main-push-delay": { result: "success" },
+          },
+        }),
+      );
+    const reused = { reused: "https://github.com/o/r/actions/runs/1" };
+    for (const name of ["e2e", "quickstart", "workspace-quota"]) {
+      expect({ name, pr: runs(name, "pull_request") }).toEqual({
+        name,
+        pr: false,
+      });
+      for (const event of ["push", "workflow_dispatch"]) {
+        expect({ name, event, runs: runs(name, event) }).toEqual({
+          name,
+          event,
+          runs: true,
+        });
+      }
+      expect({ name, reused: runs(name, "push", reused) }).toEqual({
+        name,
+        reused: true,
+      });
+      // A red suite fails its run: nothing lets it pass quietly.
+      expect(
+        (jobs[name] as { "continue-on-error"?: unknown })["continue-on-error"],
+      ).toBe(undefined);
+    }
+    // Reuse leaves the plan's flags for these suites as they are.
+    const planned = (ci?.jobs.changes as { outputs?: Record<string, string> })
+      .outputs;
+    for (const key of ["product", "quickstart", "domains"]) {
+      expect(planned?.[key]).toBe(`\${{ steps.plan.outputs.${key} }}`);
+    }
+    // main-failure.yml reports a red CI push run on main in an issue.
+    const report = workflows.find((w) => w.file === "main-failure.yml")
+      ?.workflow.jobs.report;
+    expect(report?.if).toBe(
+      `github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
+    );
+  });
+
+  test("a job further behind the delay states its own condition, so a skipped delay cannot skip it", () => {
+    // Without a status function Actions adds success(), which reads every
+    // ancestor: a pull request's skipped delay would skip the job.
+    const needsOf = (name: string) => [jobs[name]?.needs ?? []].flat();
+    const behind = (name: string, seen = new Set<string>()): boolean =>
+      needsOf(name).some(
+        (need) =>
+          need === "main-push-delay" ||
+          (!seen.has(need) && (seen.add(need), behind(need, seen))),
+      );
+    const indirect = Object.keys(jobs)
+      .filter((name) => behind(name))
+      .filter((name) => !needsOf(name).includes("main-push-delay"));
+    expect(indirect.sort()).toEqual(
+      [
+        "check",
+        "e2e-gate",
+        "integration",
+        "pages",
+        "quickstart-gate",
+        "select-observe",
+      ].sort(),
+    );
+    for (const name of indirect) {
+      expect({ name, if: jobs[name]?.if }).toEqual({
+        name,
+        if: expect.stringMatching(/\b(always|cancelled)\(\)/),
+      });
+    }
+    const pages = (docs: string, cancelled = false) =>
+      Boolean(
+        evaluate(jobs.pages?.if ?? "", {
+          needs: { docs: { result: docs } },
+          cancelled,
+        }),
+      );
+    expect(pages("success")).toBe(true);
+    for (const docs of ["skipped", "failure", "cancelled"]) {
+      expect({ docs, runs: pages(docs) }).toEqual({ docs, runs: false });
+    }
+    expect(pages("success", true)).toBe(false);
   });
 
   test("the delay stays out of the baseline ratchet and the check verdict", () => {
@@ -559,5 +779,78 @@ describe("ci.yml main push group", () => {
         waits: !prompt.has(name),
       });
     }
+  });
+});
+
+// pull_request_target runs a pull request's workflow with the repository's
+// token and secrets, so no workflow may be triggered by it.
+const triggersOf = (text: string): string[] => {
+  const on = (Bun.YAML.parse(text) as { on?: unknown }).on;
+  if (typeof on === "string") return [on];
+  if (Array.isArray(on)) return on.map(String);
+  return on && typeof on === "object" ? Object.keys(on) : [];
+};
+const usesPullRequestTarget = (text: string) =>
+  triggersOf(text).includes("pull_request_target");
+const offendersIn = (from: string) =>
+  workflowFiles(from).filter((file) =>
+    usesPullRequestTarget(readFileSync(join(from, file), "utf8")),
+  );
+// Outside .github/workflows, so GitHub never runs these.
+const fixtures = join(import.meta.dir, "fixtures", "workflows-pr-target");
+
+describe("no workflow runs on pull_request_target", () => {
+  test("the workflows directory is read, not an empty or wrong path", () => {
+    expect(workflows.length).toBeGreaterThan(0);
+    expect(workflows.map((w) => w.file)).toContain("ci.yml");
+  });
+
+  test("no workflow file lists it under `on`", () => {
+    expect(offendersIn(dir)).toEqual([]);
+  });
+
+  test("a .yaml file is checked like a .yml one, and a clean file is not named", () => {
+    expect(offendersIn(fixtures)).toEqual(["pull-request-target.yaml"]);
+  });
+
+  test("a subdirectory is not read, as GitHub does not run its files", () => {
+    expect(workflowFiles(fixtures).sort()).toEqual([
+      "clean.yml",
+      "pull-request-target.yaml",
+    ]);
+  });
+
+  test("the check refuses it in the string, list and map forms of `on`", () => {
+    expect(usesPullRequestTarget("on: pull_request_target\njobs: {}\n")).toBe(
+      true,
+    );
+    expect(
+      usesPullRequestTarget("on: [push, pull_request_target]\njobs: {}\n"),
+    ).toBe(true);
+    expect(
+      usesPullRequestTarget("on:\n  - push\n  - pull_request_target\n"),
+    ).toBe(true);
+    expect(
+      usesPullRequestTarget(
+        "on:\n  push:\n    branches: [main]\n  pull_request_target:\n    types: [opened]\n",
+      ),
+    ).toBe(true);
+    expect(usesPullRequestTarget("on:\n  pull_request_target:\n")).toBe(true);
+  });
+
+  test("the check passes the triggers that look close", () => {
+    expect(usesPullRequestTarget("on: pull_request\n")).toBe(false);
+    expect(usesPullRequestTarget("on: [push, workflow_dispatch]\n")).toBe(
+      false,
+    );
+    expect(
+      usesPullRequestTarget("on:\n  pull_request:\n  workflow_run:\n"),
+    ).toBe(false);
+    // The name inside a job is not a trigger.
+    expect(
+      usesPullRequestTarget(
+        "on: push\njobs:\n  a:\n    steps:\n      - run: echo pull_request_target\n",
+      ),
+    ).toBe(false);
   });
 });

@@ -90,6 +90,7 @@ function sessionsSeen(): SessionAccess {
     async privateChannels(_ownerId, sessionId) {
       return sessionId === PRIVATE_SESSION ? [PLACE] : [];
     },
+    cleanedUp: async () => null,
   };
 }
 
@@ -562,6 +563,9 @@ describe("approving after the requester left the private channel", () => {
           async listOpen() {
             return [open(PENDING), open("toolu_other")];
           },
+          async listStopCancelled() {
+            return [];
+          },
           async listOpenAcross() {
             return [];
           },
@@ -762,7 +766,6 @@ describe("going on from a lost turn through the session service", () => {
       controls: {} as never,
       reader: { getSession: async () => null } as never,
       limits: {
-        queuedInputLimitPerSession: 10,
         storageLimitBytes: 1e9,
         sessionCostLimitUsd: 100,
         sessionTokenLimit: null,
@@ -846,7 +849,6 @@ describe("recovery decisions through the session service", () => {
       } as never,
       reader: { getSession: async () => null } as never,
       limits: {
-        queuedInputLimitPerSession: 10,
         storageLimitBytes: 1e9,
         sessionCostLimitUsd: 100,
         sessionTokenLimit: null,
@@ -1023,7 +1025,6 @@ describe("starting an unknown turn fresh through the session service", () => {
       } as never,
       reader: { getSession: async () => null } as never,
       limits: {
-        queuedInputLimitPerSession: 10,
         storageLimitBytes: 1e9,
         sessionCostLimitUsd: 100,
         sessionTokenLimit: null,

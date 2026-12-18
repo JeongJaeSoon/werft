@@ -15,6 +15,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSlackBindingRoutes } from "./slack-bindings.ts";
 
 const createApiApp = recordRouteErrors("routes/surface/slack-bindings.test.ts");
@@ -24,7 +25,10 @@ const AGENT = "019a0000-0000-7000-8000-0000000000b1";
 const BINDING = "019a0000-0000-7000-8000-0000000000d1";
 const INSTALLATION = "019a0000-0000-7000-8000-0000000000c1";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
-const owner = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const owner = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 
 const VIEW: SurfaceBinding = {
   id: BINDING,
@@ -63,7 +67,6 @@ const outage = () =>
 
 function app(service: Partial<SurfaceBindingService>) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSlackBindingRoutes(router, {
         service: service as SurfaceBindingService,

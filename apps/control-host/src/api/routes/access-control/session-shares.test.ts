@@ -17,6 +17,7 @@ import {
 import type { z } from "zod";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSessionShareRoutes } from "./session-shares.ts";
 
 const createApiApp = recordRouteErrors(
@@ -28,7 +29,10 @@ const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 const USER = "019a0000-0000-7000-8000-0000000000c1";
 const TEAM = "019a0000-0000-7000-8000-00000000b0a1";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
-const owner = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const owner = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 const PAD = "x".repeat(REQUEST_BODY_MAX_BYTES);
 
 const SHARE: SessionShareView = {
@@ -96,7 +100,6 @@ function app(
   > = {},
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSessionShareRoutes(
         router,
@@ -250,6 +253,25 @@ describe("POST /v1/sessions/{id}/audit-read", () => {
     expect(reached).toBe(false);
   });
 
+  test("a reason Postgres would not keep as sent is refused before the service", async () => {
+    let reached = false;
+    const api = app(
+      {},
+      {
+        auditRead: async () => {
+          reached = true;
+          throw new Error("unreachable");
+        },
+      },
+    );
+    for (const justification of ["a\u0000b", "a\ud800b"]) {
+      expect((await call(api, "POST", path, { justification })).status).toBe(
+        400,
+      );
+    }
+    expect(reached).toBe(false);
+  });
+
   test("a refusal keeps its reason code", async () => {
     const refused = await call(
       app({}, { auditRead: fails("FORBIDDEN") }),
@@ -366,6 +388,24 @@ describe("POST /v1/admin/sessions/{id}/terminate", () => {
         )
       ).status,
     ).toBe(413);
+  });
+
+  test("a reason Postgres would not keep as sent is refused before the service", async () => {
+    let reached = false;
+    const api = app(
+      {},
+      {
+        terminateSession: async () => {
+          reached = true;
+          throw new Error("unreachable");
+        },
+      },
+    );
+    for (const justification of ["a\u0000b", "a\ud800b"]) {
+      const body = { expected_revision: 3, justification };
+      expect((await call(api, "POST", path, body, key)).status).toBe(400);
+    }
+    expect(reached).toBe(false);
   });
 
   test("every refusal maps to its status", async () => {

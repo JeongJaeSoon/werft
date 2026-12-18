@@ -18,6 +18,10 @@ import {
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import {
+  clearSessionCleanup,
+  seedSessionCleanup,
+} from "../testing/session-cleanups.ts";
+import {
   releaseSpecColumns,
   TEST_CONNECTION_ID,
 } from "../testing/spec-pins.ts";
@@ -389,6 +393,52 @@ describe("recent achievements of a session the viewer may not read", () => {
         (id) => row(recent, id).fileChanges,
       ),
     ).toEqual([null, null, null]);
+  });
+
+  test("a row of a session the cleanup of unused sessions hid is hidden, its figures as they were, until it is restored", async () => {
+    const before = await read();
+    try {
+      await seedSessionCleanup(db, {
+        sessionId: shown,
+        workspaceId: workspace,
+        state: "deleted",
+      });
+      const during = await read();
+      const entry = row(during.recent, ids.merged);
+      expect(entry).toMatchObject({
+        hidden: true,
+        link: "https://github.com/acme/app/pull/1",
+        sessionCostUsd: "1.250000",
+        sessionAchievementCount: 2,
+        fileChanges: { added: 4, modified: 2, removed: 1 },
+      });
+      expect(Object.keys(entry)).not.toContain("sessionId");
+      expect(Object.keys(entry)).not.toContain("sessionTitle");
+      expect(Object.keys(entry)).not.toContain("title");
+      expect(JSON.stringify(entry)).not.toContain(shown);
+      expect([
+        during.sessionCount,
+        during.costUsd,
+        during.achievementCount,
+        during.needsReviewCount,
+      ]).toEqual([
+        before.sessionCount,
+        before.costUsd,
+        before.achievementCount,
+        before.needsReviewCount,
+      ]);
+      await seedSessionCleanup(db, {
+        sessionId: shown,
+        workspaceId: workspace,
+        state: "restored",
+      });
+      expect(row((await read()).recent, ids.merged)).toMatchObject({
+        hidden: false,
+        sessionId: shown,
+      });
+    } finally {
+      await clearSessionCleanup(db, shown);
+    }
   });
 
   test("hidden rows take their place within the limit", async () => {

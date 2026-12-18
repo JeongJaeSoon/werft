@@ -5,6 +5,7 @@ import {
   type ExecutionBackendCapabilities,
   type ExecutionObservation,
   type ExecutionRef,
+  isolationNetworkOf,
   isolationVerdictOf,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
@@ -14,6 +15,7 @@ import {
   type ManagedWorkspace,
   outcomeUnknownOnTimeout,
   readLogTail,
+  staleOf,
   type TerminateExecutionResult,
   type TerminateOptions,
   type WorkspaceRemovalResult,
@@ -140,6 +142,12 @@ export class KubernetesBackend implements ExecutionBackend {
    * judges by this one instead of failing the pass.
    */
   private proxyAddress: string | null = null;
+  /**
+   * Set once the previous namespace held none of this installation's
+   * workers or workspaces: no session can come back to it, so it is not
+   * read again.
+   */
+  private previousDrained = false;
 
   constructor(
     config: KubernetesBackendConfig,
@@ -165,13 +173,14 @@ export class KubernetesBackend implements ExecutionBackend {
   }
 
   async ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
-    const { config, client } = this;
+    const { client } = this;
+    const config = this.configIn(await this.namespaceFor(intent.sessionId));
     const name = podNameFor(intent, config.installationId);
     await this.resolveImage(intent.image);
     const proxyAddress = await this.refreshProxyAddress();
     // Refuses limits this host would refuse before a nonce is spent on them.
     podFor(config, intent, "", "", proxyAddress);
-    await this.ensureWorkspace(intent.sessionId);
+    await this.ensureWorkspace(intent.sessionId, config);
     const pvcCapacityBytes = await workspaceCapacity(
       client,
       config.namespace,
@@ -196,7 +205,7 @@ export class KubernetesBackend implements ExecutionBackend {
           if (
             verdict === "current" &&
             (await this.holdsAcceptedCredential(intent, existing)) &&
-            (await this.canReadItsNonce(intent, existing))
+            (await this.canReadItsNonce(intent, existing, config.namespace))
           ) {
             const spec =
               existing.metadata.annotations?.[ANNOTATIONS.launchSpec];
@@ -216,12 +225,17 @@ export class KubernetesBackend implements ExecutionBackend {
           // Older isolation, a credential the registry no longer accepts,
           // or a Pod still waiting on a Secret that never landed: none of
           // them can bind, so it goes and the create path mints anew.
-          await this.deleteAndWait(existing, config.stopTimeoutSeconds);
+          await this.deleteAndWait(
+            existing,
+            config.stopTimeoutSeconds,
+            config.namespace,
+          );
         } else {
           await this.untilGone(
             name,
             uidOf(existing),
             config.stopTimeoutSeconds * 1_000 + DELETE_SLACK_MS,
+            config.namespace,
           );
         }
       }
@@ -282,15 +296,14 @@ export class KubernetesBackend implements ExecutionBackend {
   }
 
   async inspect(ref: ExecutionRef): Promise<ExecutionObservation> {
-    const pod = await this.client.get(
-      this.config.namespace,
-      "pods",
+    const found = await this.findPod(
       podNameFor(ref, this.config.installationId),
     );
     const observedAt = new Date();
-    if (pod === null) {
+    if (found === null) {
       return { found: false, observedAt, providerRef: null, state: "unknown" };
     }
+    const { pod, namespace } = found;
     // Fail closed: a same-named Pod that is not ours is never this
     // execution's healthy resource.
     this.assertOwned(ref, pod);
@@ -316,7 +329,7 @@ export class KubernetesBackend implements ExecutionBackend {
       state === "pending" ? unschedulableOf(pod) : undefined;
     const logTail =
       state === "terminated" && pod.status?.phase === "Failed"
-        ? await this.logTailOf(pod)
+        ? await this.logTailOf(pod, namespace)
         : undefined;
     const annotations = pod.metadata.annotations ?? {};
     return {
@@ -336,7 +349,7 @@ export class KubernetesBackend implements ExecutionBackend {
       providerRef: uidOf(pod),
       state,
       workerLimits: workerLimitsOfPod(pod),
-      ...(verdict === "current" ? {} : { stale: true }),
+      ...staleOf(verdict),
     };
   }
 
@@ -347,18 +360,26 @@ export class KubernetesBackend implements ExecutionBackend {
   async assertReplaceable(intent: LaunchIntent): Promise<void> {
     await this.resolveImage(intent.image);
     podFor(this.config, intent, "", "", await this.refreshProxyAddress());
-    const claim = await this.existingWorkspace(intent.sessionId);
+    const claim = await this.existingWorkspace(
+      intent.sessionId,
+      this.configIn(await this.namespaceFor(intent.sessionId)),
+    );
     if (claim !== null) {
       this.replacementWorkspaces.set(intent.sessionId, claim);
     }
   }
 
   async listManaged(): Promise<ManagedExecution[]> {
-    const pods = await this.client.list(
-      this.config.namespace,
-      "pods",
-      selectorFor("worker", this.config.installationId),
-    );
+    const pods: Pod[] = [];
+    for (const namespace of await this.liveNamespaces()) {
+      pods.push(
+        ...(await this.client.list(
+          namespace,
+          "pods",
+          selectorFor("worker", this.config.installationId),
+        )),
+      );
+    }
     // Resolved once for the listing; unresolved, no Pod reads as current
     // and each inspect says so.
     const proxyAddress = await this.refreshProxyAddress().catch(
@@ -390,17 +411,22 @@ export class KubernetesBackend implements ExecutionBackend {
   ): Promise<TerminateExecutionResult> {
     const { config, client } = this;
     const name = podNameFor(ref, config.installationId);
-    const pod = await client.get(config.namespace, "pods", name);
-    if (pod === null) {
+    const found = await this.findPod(name);
+    if (found === null) {
       // The name encodes the generation; another one lives under another
       // name. Found only to report it.
-      const siblings = await client.list(
-        config.namespace,
-        "pods",
-        selectorFor("worker", config.installationId, {
-          [LABELS.executionId]: ref.executionId,
-        }),
-      );
+      const siblings: Pod[] = [];
+      for (const namespace of this.namespaces()) {
+        siblings.push(
+          ...(await client.list(
+            namespace,
+            "pods",
+            selectorFor("worker", config.installationId, {
+              [LABELS.executionId]: ref.executionId,
+            }),
+          )),
+        );
+      }
       const other = siblings
         .map((p) => Number(p.metadata.labels?.[LABELS.generation]))
         .find((g) => Number.isInteger(g) && g !== ref.generation);
@@ -408,6 +434,7 @@ export class KubernetesBackend implements ExecutionBackend {
         ? { outcome: "absent" }
         : { foundGeneration: other, outcome: "generation_mismatch" };
     }
+    const { pod, namespace } = found;
     const labels = pod.metadata.labels ?? {};
     if (labels[LABELS.installation] !== config.installationId) {
       throw new ExecutionConflictError(
@@ -426,14 +453,14 @@ export class KubernetesBackend implements ExecutionBackend {
     }
     if (pod.metadata.deletionTimestamp === undefined) {
       try {
-        await client.delete(config.namespace, "pods", name, {
+        await client.delete(namespace, "pods", name, {
           gracePeriodSeconds: config.stopTimeoutSeconds,
           uid,
         });
       } catch (error) {
         // The precondition held the line: the name now means a replacement.
         if (error instanceof KubernetesApiError && error.status === 409) {
-          const now = await client.get(config.namespace, "pods", name);
+          const now = await client.get(namespace, "pods", name);
           return now === null
             ? { outcome: "absent" }
             : { foundProviderRef: uidOf(now), outcome: "provider_mismatch" };
@@ -443,13 +470,14 @@ export class KubernetesBackend implements ExecutionBackend {
     }
     // The cluster would collect it with the Pod anyway; removing it now
     // keeps the nonce from outliving the terminate.
-    await this.removeNonceSecrets(ref, uid).catch(() => undefined);
+    await this.removeNonceSecrets(ref, uid, namespace).catch(() => undefined);
     const gone = await this.untilGone(
       name,
       uid,
       options.waitForExit === false
         ? Math.min(STOP_WAIT_MS, config.requestTimeoutMs)
         : config.stopTimeoutSeconds * 1_000 + DELETE_SLACK_MS,
+      namespace,
     );
     if (!gone) {
       if (options.waitForExit === false) {
@@ -462,42 +490,52 @@ export class KubernetesBackend implements ExecutionBackend {
     return { outcome: "terminated", providerRef: uid };
   }
 
+  /** A claim in the previous namespace has the id `<namespace>/<name>`. */
   async listWorkspaces(): Promise<ManagedWorkspace[]> {
-    const claims = await this.client.list(
-      this.config.namespace,
-      "persistentvolumeclaims",
-      selectorFor("workspace", this.config.installationId),
-    );
-    // The age gate keeps a launch in flight — claim created, Pod not yet —
-    // from being reaped between the two calls.
-    const youngerThan = Date.now() - this.config.workspaceGcMinAgeMs;
     const workspaces: ManagedWorkspace[] = [];
-    for (const claim of claims) {
-      if (claim.metadata.deletionTimestamp !== undefined) continue;
-      const createdAt = new Date(claim.metadata.creationTimestamp ?? "");
-      if (Number.isNaN(createdAt.getTime())) continue;
-      if (createdAt.getTime() > youngerThan) continue;
-      workspaces.push({
-        createdAt,
-        id: claim.metadata.name,
-        sessionId: claim.metadata.labels?.[LABELS.sessionId] ?? null,
-      });
+    for (const namespace of this.namespaces()) {
+      const claims = await this.client.list(
+        namespace,
+        "persistentvolumeclaims",
+        selectorFor("workspace", this.config.installationId),
+      );
+      for (const claim of claims) {
+        if (claim.metadata.deletionTimestamp !== undefined) continue;
+        // Undated, it cannot pass the scheduler's age gate, which keeps a
+        // launch in flight (claim created, Pod not yet) from being reaped.
+        const createdAt = new Date(claim.metadata.creationTimestamp ?? "");
+        if (Number.isNaN(createdAt.getTime())) continue;
+        workspaces.push({
+          createdAt,
+          id:
+            namespace === this.config.namespace
+              ? claim.metadata.name
+              : `${namespace}/${claim.metadata.name}`,
+          sessionId: claim.metadata.labels?.[LABELS.sessionId] ?? null,
+        });
+      }
     }
     return workspaces;
   }
 
   async removeWorkspace(
-    id: string,
+    workspaceId: string,
     owner?: { sessionId: string },
   ): Promise<WorkspaceRemovalResult> {
     const { config, client } = this;
+    const slash = workspaceId.indexOf("/");
+    const namespace =
+      slash === -1 ? config.namespace : workspaceId.slice(0, slash);
+    const id = workspaceId.slice(slash + 1);
+    if (
+      namespace !== config.namespace &&
+      namespace !== config.previousNamespace
+    ) {
+      return { outcome: "not_ours" };
+    }
     // Re-read rather than trusted from the listing: the name may carry
     // another session's claim by now.
-    const claim = await client.get(
-      config.namespace,
-      "persistentvolumeclaims",
-      id,
-    );
+    const claim = await client.get(namespace, "persistentvolumeclaims", id);
     if (claim === null || claim.metadata.deletionTimestamp !== undefined) {
       return { outcome: "absent" };
     }
@@ -512,7 +550,7 @@ export class KubernetesBackend implements ExecutionBackend {
     }
     // Any Pod in the namespace, ours or not: the cluster would only hold
     // the claim in Terminating under it, and a new Pod could not mount it.
-    const pods = await client.list(config.namespace, "pods");
+    const pods = await client.list(namespace, "pods");
     if (
       pods.some((pod) =>
         (pod.spec.volumes ?? []).some(
@@ -524,7 +562,7 @@ export class KubernetesBackend implements ExecutionBackend {
     }
     try {
       const deleted = await client.delete(
-        config.namespace,
+        namespace,
         "persistentvolumeclaims",
         id,
         { uid: uidOf(claim) },
@@ -545,9 +583,12 @@ export class KubernetesBackend implements ExecutionBackend {
    * claim on its way out is refused: a Pod could not mount it, and the
    * tree it held is going with it.
    */
-  private async ensureWorkspace(sessionId: string): Promise<void> {
-    const { config, client } = this;
-    const uid = await this.existingWorkspace(sessionId);
+  private async ensureWorkspace(
+    sessionId: string,
+    config: KubernetesBackendConfig,
+  ): Promise<void> {
+    const { client } = this;
+    const uid = await this.existingWorkspace(sessionId, config);
     if (uid !== null) {
       const checked = this.replacementWorkspaces.get(sessionId);
       if (checked !== undefined && checked !== uid) {
@@ -577,7 +618,7 @@ export class KubernetesBackend implements ExecutionBackend {
       if (!(error instanceof KubernetesApiError) || error.status !== 409) {
         throw error;
       }
-      if ((await this.existingWorkspace(sessionId)) === null) {
+      if ((await this.existingWorkspace(sessionId, config)) === null) {
         throw new WorkspaceClaimError(
           workspaceClaimNameFor(sessionId, config),
           "vanished as it was created",
@@ -587,25 +628,94 @@ export class KubernetesBackend implements ExecutionBackend {
   }
 
   /** The session's claim UID once it is known to be fit to mount; null when none. */
-  private async existingWorkspace(sessionId: string): Promise<string | null> {
-    const name = workspaceClaimNameFor(sessionId, this.config);
+  private async existingWorkspace(
+    sessionId: string,
+    config: KubernetesBackendConfig,
+  ): Promise<string | null> {
+    const name = workspaceClaimNameFor(sessionId, config);
     const claim = await this.client.get(
-      this.config.namespace,
+      config.namespace,
       "persistentvolumeclaims",
       name,
     );
     if (claim === null) return null;
-    const problem = workspaceClaimProblem(claim, sessionId, this.config);
+    const problem = workspaceClaimProblem(claim, sessionId, config);
     if (problem !== null) throw new WorkspaceClaimError(name, problem);
     return uidOf(claim);
+  }
+
+  /** The namespaces read: this one, then the previous one until it empties. */
+  private namespaces(): string[] {
+    const previous = this.config.previousNamespace ?? null;
+    return previous === null || this.previousDrained
+      ? [this.config.namespace]
+      : [this.config.namespace, previous];
+  }
+
+  /**
+   * `namespaces()`, once the previous one is seen to hold none of this
+   * installation's workers or workspaces; from then on it is not read. No
+   * worker is ever launched there without a workspace there.
+   */
+  private async liveNamespaces(): Promise<string[]> {
+    const [, previous] = this.namespaces();
+    if (previous === undefined) return this.namespaces();
+    const { installationId } = this.config;
+    const [pods, claims] = await Promise.all([
+      this.client.list(previous, "pods", selectorFor("worker", installationId)),
+      this.client.list(
+        previous,
+        "persistentvolumeclaims",
+        selectorFor("workspace", installationId),
+      ),
+    ]);
+    if (pods.length === 0 && claims.length === 0) this.previousDrained = true;
+    return this.namespaces();
+  }
+
+  private configIn(namespace: string): KubernetesBackendConfig {
+    return namespace === this.config.namespace
+      ? this.config
+      : { ...this.config, namespace };
+  }
+
+  /**
+   * Where the session's next worker goes: the previous namespace while its
+   * workspace claim is there and not here, as a claim cannot be mounted
+   * from another namespace.
+   */
+  private async namespaceFor(sessionId: string): Promise<string> {
+    const [current = this.config.namespace, previous] = this.namespaces();
+    if (previous === undefined) return current;
+    const name = workspaceClaimNameFor(sessionId, this.config);
+    const here = await this.client.get(current, "persistentvolumeclaims", name);
+    if (here !== null) return current;
+    const there = await this.client.get(
+      previous,
+      "persistentvolumeclaims",
+      name,
+    );
+    return there === null ? current : previous;
+  }
+
+  /** The Pod under `name`, this namespace first. */
+  private async findPod(
+    name: string,
+  ): Promise<{ pod: Pod; namespace: string } | null> {
+    for (const namespace of this.namespaces()) {
+      const pod = await this.client.get(namespace, "pods", name);
+      if (pod !== null) return { pod, namespace };
+    }
+    return null;
   }
 
   private async removeNonceSecrets(
     ref: ExecutionRef,
     podUid: string,
+    namespace: string,
   ): Promise<void> {
     const secrets = await this.client.list(
-      this.config.namespace,
+      namespace,
       "secrets",
       selectorFor("bootstrap", this.config.installationId, {
         [LABELS.executionId]: ref.executionId,
@@ -616,28 +726,24 @@ export class KubernetesBackend implements ExecutionBackend {
       if (!secret.metadata.ownerReferences?.some((o) => o.uid === podUid)) {
         continue;
       }
-      await this.client.delete(
-        this.config.namespace,
-        "secrets",
-        secret.metadata.name,
-        { uid: uidOf(secret) },
-      );
+      await this.client.delete(namespace, "secrets", secret.metadata.name, {
+        uid: uidOf(secret),
+      });
     }
   }
 
   /** Deletes exactly this Pod, then waits for it to be gone. */
-  private async deleteAndWait(pod: Pod, graceSeconds: number): Promise<void> {
+  private async deleteAndWait(
+    pod: Pod,
+    graceSeconds: number,
+    namespace: string,
+  ): Promise<void> {
     const uid = uidOf(pod);
     try {
-      await this.client.delete(
-        this.config.namespace,
-        "pods",
-        pod.metadata.name,
-        {
-          gracePeriodSeconds: graceSeconds,
-          uid,
-        },
-      );
+      await this.client.delete(namespace, "pods", pod.metadata.name, {
+        gracePeriodSeconds: graceSeconds,
+        uid,
+      });
     } catch (error) {
       // Already replaced by someone else; the next attempt judges that one.
       if (error instanceof KubernetesApiError && error.status === 409) return;
@@ -648,6 +754,7 @@ export class KubernetesBackend implements ExecutionBackend {
         pod.metadata.name,
         uid,
         graceSeconds * 1_000 + DELETE_SLACK_MS,
+        namespace,
       ))
     ) {
       throw new Error(
@@ -662,7 +769,10 @@ export class KubernetesBackend implements ExecutionBackend {
    * proxy's too, so the labels are checked here rather than trusted to the
    * caller. A read that fails costs only the tail, never the inspect.
    */
-  private async logTailOf(pod: Pod): Promise<string | undefined> {
+  private async logTailOf(
+    pod: Pod,
+    namespace: string,
+  ): Promise<string | undefined> {
     const labels = pod.metadata.labels ?? {};
     if (
       labels[LABELS.partOf] !== PART_OF ||
@@ -672,15 +782,11 @@ export class KubernetesBackend implements ExecutionBackend {
       return undefined;
     }
     return readLogTail(async (tailLines) => {
-      const log = await this.client.podLog(
-        this.config.namespace,
-        pod.metadata.name,
-        {
-          container: CONTAINER_NAME,
-          limitBytes: LOG_TAIL_READ_BYTES,
-          tailLines,
-        },
-      );
+      const log = await this.client.podLog(namespace, pod.metadata.name, {
+        container: CONTAINER_NAME,
+        limitBytes: LOG_TAIL_READ_BYTES,
+        tailLines,
+      });
       if (log === null) return null;
       // The server cuts at `limitBytes` from the front of the lines asked
       // for: a read that fills it hit the cut.
@@ -694,10 +800,11 @@ export class KubernetesBackend implements ExecutionBackend {
     name: string,
     uid: string,
     ms: number,
+    namespace: string,
   ): Promise<boolean> {
     const deadline = Date.now() + ms;
     for (;;) {
-      const now = await this.client.get(this.config.namespace, "pods", name);
+      const now = await this.client.get(namespace, "pods", name);
       if (now === null || now.metadata.uid !== uid) return true;
       if (Date.now() >= deadline) return false;
       await Bun.sleep(POLL_MS);
@@ -713,15 +820,14 @@ export class KubernetesBackend implements ExecutionBackend {
   private async canReadItsNonce(
     intent: LaunchIntent,
     pod: Pod,
+    namespace: string,
   ): Promise<boolean> {
     if (pod.status?.phase !== undefined && pod.status.phase !== "Pending") {
       return true;
     }
     const name = nonceSecretNameOf(pod);
     const secret =
-      name === null
-        ? null
-        : await this.client.get(this.config.namespace, "secrets", name);
+      name === null ? null : await this.client.get(namespace, "secrets", name);
     if (
       secret !== null &&
       secret.metadata.deletionTimestamp === undefined &&
@@ -811,11 +917,15 @@ export class KubernetesBackend implements ExecutionBackend {
   private contractVerdictOf(
     pod: Pod,
     proxyAddress: string,
-  ): "current" | "newer" | "stale" {
+  ): ReturnType<typeof isolationVerdictOf> {
     return isolationVerdictOf(
       pod.metadata.annotations?.[ANNOTATIONS.isolation],
       ISOLATION_CONTRACT,
       isolationStampFor(this.config, proxyAddress),
+      [
+        pod.metadata.annotations?.[ANNOTATIONS.isolationNetwork],
+        isolationNetworkOf(this.config, proxyAddress),
+      ],
     );
   }
 }

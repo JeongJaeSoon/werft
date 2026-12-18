@@ -126,7 +126,6 @@ export function CardEditor({
       description,
       draft,
       sendsCard,
-      saveOnly,
       connection,
     }) => {
       const sentCard = draft ? cardFromDraft(draft, base?.card) : undefined;
@@ -148,8 +147,9 @@ export function CardEditor({
                   card: sentCard,
                   ...(connection ? { connection_id: connection } : {}),
                   // An unpublished agent is published only by its own
-                  // button, never by a settings save.
-                  ...(saveOnly || unpublished ? { activate: false } : {}),
+                  // button, never by a settings save; a published one's
+                  // save is what it runs next.
+                  ...(unpublished ? { activate: false } : {}),
                 }
               : {}),
           },
@@ -171,40 +171,39 @@ export function CardEditor({
         : undefined;
       const isNew =
         saved !== undefined && !detail.versions.some((v) => v.id === saved.id);
+      // The card keeps the names it declared, and nothing reads them now.
+      const envUnused =
+        (saved?.card.capabilities.env?.length ?? 0) > 0
+          ? ` ${t("agent.save.envUnused")}`
+          : "";
       onOutcome(
         release.status === "failed"
           ? {
               kind: "error",
-              text: saved
-                ? t("agent.save.failedVersion", {
-                    version: saved.version_no,
-                    reason: saveFailureText(t, release.reason),
-                  })
-                : t("agent.save.failed", {
-                    reason: saveFailureText(t, release.reason),
-                  }),
+              text:
+                t(
+                  saved && unpublished
+                    ? "agent.save.failedSaveOnly"
+                    : "agent.save.failed",
+                  { reason: saveFailureText(t, release.reason) },
+                ) + envUnused,
             }
           : {
               kind: "notice",
-              text: !submitted.sendsCard
-                ? t("agent.identitySaved")
-                : release.status === "applied"
-                  ? t("agent.save.applied", {
-                      version: saved?.version_no ?? "",
-                    })
-                  : release.status === "saved"
-                    ? t("agent.save.savedOnly", {
-                        version: saved?.version_no ?? "",
-                      })
-                    : release.status === "superseded"
-                      ? t("agent.save.superseded")
-                      : isNew
-                        ? t("agent.saved", { version: saved.version_no })
-                        : saved && saved.id !== submitted.baseId
-                          ? t("agent.savedExisting", {
-                              version: saved.version_no,
-                            })
-                          : t("agent.savedNoChange"),
+              text:
+                (!submitted.sendsCard
+                  ? t("agent.identitySaved")
+                  : release.status === "applied"
+                    ? t("agent.save.applied")
+                    : release.status === "saved"
+                      ? t("agent.save.savedOnly")
+                      : release.status === "superseded"
+                        ? t("agent.save.superseded")
+                        : isNew
+                          ? t("agent.saved")
+                          : saved && saved.id !== submitted.baseId
+                            ? t("agent.savedExisting")
+                            : t("agent.savedNoChange")) + envUnused,
             },
       );
       if (sameEdit(latestEdit.current, submitted)) onClose(false);
@@ -307,9 +306,7 @@ export function CardEditor({
       <div className={SECTION_BODY}>
         {stale && latest ? (
           <Alert variant="amber">
-            <output>
-              {t("agent.card.stale", { version: latest.version_no })}
-            </output>
+            <output>{t("agent.card.stale")}</output>
             <AlertActions>
               <Button
                 type="button"
@@ -361,14 +358,16 @@ export function CardEditor({
             <Button type="submit" disabled={disabled}>
               {save.isPending ? t("agent.card.saving") : t("agent.card.save")}
             </Button>
-            {draft !== null ? (
+            {/* Every save of an unpublished agent is kept unused until it is
+                published, so only it gets a save that opens a test. */}
+            {draft !== null && unpublished ? (
               <Button
                 type="submit"
                 variant="outline"
                 data-save-only="true"
                 disabled={saveOnlyDisabled}
               >
-                {t("agent.card.saveOnly")}
+                {t("agents.flow.saveNext")}
               </Button>
             ) : null}
             <Button
@@ -404,7 +403,7 @@ interface Edit {
 interface Submitted extends Edit {
   /** Whether the card differs from its base; else only the row is saved. */
   readonly sendsCard: boolean;
-  /** Saves without turning the release on, then previews it. */
+  /** An unpublished agent's save that then previews its release. */
   readonly saveOnly: boolean;
   /** The connection picked when it was sent; none keeps the agent's. */
   readonly connection: string | undefined;

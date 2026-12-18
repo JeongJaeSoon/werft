@@ -9,6 +9,11 @@ import {
 } from "../conversations/conversation-inputs.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import {
+  NOTICE_LOCALE_CASES,
+  seedCardRelease,
+  seedRequester,
+} from "../testing/notice-locale-cases.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // Where a web DM message is mirrored in Slack: the DM is opened only for the
@@ -157,6 +162,34 @@ describe("a web DM message owed its Slack mirror", () => {
         dmUserId: dm.slackUserId,
       }),
     ]);
+  });
+
+  test("its sender label is in the thread's notice language: the card's, else the person's, else none (English)", async () => {
+    const read: (string | null)[] = [];
+    for (const one of NOTICE_LOCALE_CASES) {
+      const dm = await dmOf({});
+      const releaseId = `rel-${crypto.randomUUID()}`;
+      await seedCardRelease(client, {
+        releaseId,
+        agentId: dm.agentId,
+        card: one.card,
+      });
+      await client.query(
+        "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
+        [dm.agentId, releaseId],
+      );
+      await seedRequester(client, {
+        userId: dm.personId,
+        locale: one.requester,
+      });
+      const inputId = await dm.input(await dm.topic(null));
+      read.push((await owedFor(inputId))[0]?.locale ?? null);
+    }
+    expect(read).toEqual(
+      NOTICE_LOCALE_CASES.map((one) =>
+        one.card === null && one.requester === null ? null : one.expected,
+      ),
+    );
   });
 
   test("an install whose grant lacks im:write (approved before it) leaves it on the web, though the manifest asks for it", async () => {

@@ -2,11 +2,8 @@ import { readFileSync } from "node:fs";
 import {
   DEFAULT_INSTALLATION_ID,
   DEFAULT_WORKER_USER,
-  DEFAULT_WORKSPACE_GC_MIN_AGE_SEC,
   DEFAULT_WORKSPACE_QUOTA_MB,
   MIN_WORKSPACE_QUOTA_MB,
-  workerIdleTimeoutSecondsOf,
-  workerMaxTurnToolCallsOf,
 } from "@werft-ai/contracts/execution";
 import { integerSetting } from "@werft-ai/contracts/settings";
 import {
@@ -26,6 +23,12 @@ export type Toleration = Record<string, unknown>;
 export type KubernetesBackendConfig = {
   /** Where worker Pods, their nonce Secrets and workspace PVCs live. */
   namespace: string;
+  /**
+   * Where they lived before the chart moved them to `namespace`. Read until
+   * it holds none of this installation's workers or workspaces; a session
+   * whose workspace is still there keeps launching there.
+   */
+  previousNamespace?: string | null;
   /**
    * Identifies this control host in a namespace other installations may
    * share. Only resources labelled with it are listed, adopted or removed.
@@ -51,12 +54,20 @@ export type KubernetesBackendConfig = {
   imagePullSecrets: string[];
   nodeSelector: Record<string, string>;
   tolerations: Toleration[];
+  /**
+   * A RuntimeClass the cluster operator made (gVisor, for one); null runs
+   * the Pod on the node's default runtime.
+   */
+  runtimeClassName: string | null;
+  /**
+   * true sets `hostUsers: false` on the worker Pod, so its root is an
+   * unprivileged user on the node. Absent or false leaves the field out.
+   */
+  userNamespace?: boolean;
   /** The workspace PVC's requested size; enforcement depends on storage. */
   workspaceSizeBytes: number;
   /** Operator declaration covering all workspace PVCs, including existing ones. */
   workspaceEnforcedByStorage?: boolean;
-  /** See `LocalDockerBackendConfig.workspaceGcMinAgeMs`. */
-  workspaceGcMinAgeMs: number;
   /**
    * The name prefix of workspace PVCs, trailing `-` included. A claim is
    * found by this derived name, which Kubernetes cannot change, so an install
@@ -68,16 +79,6 @@ export type KubernetesBackendConfig = {
    * `WORKER_STOP_GRACE_SEC` so it sizes its drain to fit.
    */
   stopTimeoutSeconds: number;
-  /**
-   * Handed to the worker as `WORKER_IDLE_TIMEOUT_SEC`: how long it waits
-   * for input before it ends. Absent, the worker keeps its own default.
-   */
-  idleTimeoutSeconds?: number;
-  /**
-   * Handed to the worker as `WORKER_MAX_TURN_TOOL_CALLS`: the tool calls one
-   * turn may make. Absent, the worker keeps its own default.
-   */
-  maxTurnToolCalls?: number;
   /** Deadline for each API server call. */
   requestTimeoutMs: number;
   /** `uid:gid`, numeric and not root. */
@@ -166,6 +167,7 @@ export function kubernetesConfigFromEnv(
       nonEmpty(environment.EXECUTION_INSTALLATION_ID) ??
       DEFAULT_INSTALLATION_ID,
     namespace,
+    previousNamespace: nonEmpty(environment.EXECUTION_K8S_PREVIOUS_NAMESPACE),
     nodeSelector: jsonSetting(
       environment,
       "EXECUTION_K8S_WORKER_NODE_SELECTOR",
@@ -175,9 +177,8 @@ export function kubernetesConfigFromEnv(
       bucket: required(environment, "S3_BUCKET"),
       region: required(environment, "AWS_REGION"),
     },
-    idleTimeoutSeconds: workerIdleTimeoutSecondsOf(environment),
-    maxTurnToolCalls: workerMaxTurnToolCallsOf(environment),
     requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+    runtimeClassName: nonEmpty(environment.EXECUTION_K8S_WORKER_RUNTIME_CLASS),
     stopTimeoutSeconds: DEFAULT_STOP_TIMEOUT_SECONDS,
     storageClass: nonEmpty(environment.EXECUTION_K8S_STORAGE_CLASS),
     tmpfsSizeBytes: 256 * 1024 * 1024,
@@ -187,17 +188,18 @@ export function kubernetesConfigFromEnv(
       [],
     ) as Toleration[],
     user: DEFAULT_WORKER_USER,
+    userNamespace: booleanFromEnv(
+      "EXECUTION_K8S_WORKER_USER_NAMESPACE",
+      environment.EXECUTION_K8S_WORKER_USER_NAMESPACE,
+    ),
     workerServiceAccount: nonEmpty(
       environment.EXECUTION_K8S_WORKER_SERVICE_ACCOUNT,
     ),
     workspaceDir: "/workspace",
-    workspaceEnforcedByStorage: workspaceEnforcedByStorageFromEnv(environment),
-    // Zero is a real setting: reclaim as soon as the session is finished.
-    workspaceGcMinAgeMs:
-      integerSetting(environment, "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", {
-        default: DEFAULT_WORKSPACE_GC_MIN_AGE_SEC,
-        min: 0,
-      }) * 1_000,
+    workspaceEnforcedByStorage: booleanFromEnv(
+      "EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE",
+      environment.EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE,
+    ),
     workspaceSizeBytes: quotaMb * 1024 * 1024,
     volumeNamePrefix:
       nonEmpty(environment.EXECUTION_VOLUME_NAME_PREFIX) ??
@@ -214,6 +216,15 @@ export function validateKubernetesConfig(
       `EXECUTION_K8S_NAMESPACE ${config.namespace} is not a namespace name`,
     );
   }
+  const previous = config.previousNamespace ?? null;
+  if (
+    previous !== null &&
+    (!DNS_LABEL.test(previous) || previous === config.namespace)
+  ) {
+    throw new Error(
+      `EXECUTION_K8S_PREVIOUS_NAMESPACE ${previous} is not a namespace name other than EXECUTION_K8S_NAMESPACE`,
+    );
+  }
   if (!INSTALLATION_ID.test(config.installationId)) {
     throw new Error(
       `EXECUTION_INSTALLATION_ID ${config.installationId} must be a lowercase DNS label of at most 32 characters in kubernetes mode`,
@@ -222,6 +233,7 @@ export function validateKubernetesConfig(
   for (const [name, value] of [
     ["EXECUTION_K8S_WORKER_SERVICE_ACCOUNT", config.workerServiceAccount],
     ["EXECUTION_K8S_STORAGE_CLASS", config.storageClass],
+    ["EXECUTION_K8S_WORKER_RUNTIME_CLASS", config.runtimeClassName],
     ...config.imagePullSecrets.map(
       (secret) => ["EXECUTION_K8S_IMAGE_PULL_SECRETS", secret] as const,
     ),
@@ -277,12 +289,6 @@ export function validateKubernetesConfig(
       throw new Error(`${name} ${value} is not a positive integer`);
     }
   }
-  if (
-    !Number.isSafeInteger(config.workspaceGcMinAgeMs) ||
-    config.workspaceGcMinAgeMs < 0
-  ) {
-    throw new Error("workspaceGcMinAgeMs must be a non-negative integer");
-  }
   checkObjectStoreAccess(config.objectStore);
   return config;
 }
@@ -304,8 +310,8 @@ function jsonSetting(
   if (raw === null) return fallback;
   try {
     return JSON.parse(raw);
-  } catch {
-    throw new Error(`${name} is not valid JSON`);
+  } catch (error) {
+    throw new Error(`${name} is not valid JSON`, { cause: error });
   }
 }
 
@@ -322,13 +328,8 @@ function nonEmpty(value: string | undefined): string | null {
   return value === undefined || value.trim() === "" ? null : value.trim();
 }
 
-function workspaceEnforcedByStorageFromEnv(
-  environment: KubernetesBackendEnvironment,
-): boolean {
-  const value = environment.EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE;
+function booleanFromEnv(name: string, value: string | undefined): boolean {
   if (value === undefined || value === "false") return false;
   if (value === "true") return true;
-  throw new Error(
-    "EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE must be true or false",
-  );
+  throw new Error(`${name} must be true or false`);
 }

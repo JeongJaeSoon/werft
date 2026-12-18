@@ -12,6 +12,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createPostgresTurnInterrupts,
 } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
@@ -31,7 +32,7 @@ import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 // The session admission machine's recovery_required → closed by a person's
-// terminate (docs/architecture/state-machines.md, section 1), and the stops a
+// terminate (the session admission machine), and the stops a
 // terminate still makes from every other state.
 
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -182,7 +183,7 @@ async function detail(session: Session) {
 
 async function queueSecondInput(session: Session) {
   const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: { ownerId: session.ownerId },
     sessionId: session.sessionId,
     idempotencyKey: crypto.randomUUID(),
@@ -193,10 +194,21 @@ async function queueSecondInput(session: Session) {
   return appended.response.receipt_id;
 }
 
-/** failed / recovery_required: the worker was lost mid-turn, nothing bound. */
+/**
+ * failed / recovery_required: the worker was lost mid-turn with a person's
+ * interrupt of the turn still waiting, so the turn is unknown; nothing bound.
+ */
 async function lostMidTurn() {
   const session = await running();
   const queuedReceipt = await queueSecondInput(session);
+  const interrupt = await createPostgresTurnInterrupts(db).interruptAtomic({
+    principal: { ownerId: session.ownerId },
+    sessionId: session.sessionId,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: crypto.randomUUID(),
+    targetTurnId: "1",
+  });
+  if (interrupt.outcome !== "accepted") throw new Error(interrupt.outcome);
   await confirmExecutionGone(db, session.executionId);
   const row = await sessionRow(session.sessionId);
   expect({

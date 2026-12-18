@@ -114,6 +114,31 @@ export function decodeAuditCursor(value: string): AuditCursor {
   );
 }
 
+// The cleanup's admin list pages on (at, session id), `at` as the audit
+// cursor writes it, or `infinity` for a notice whose time is not set yet.
+// The list it was minted for comes with it.
+export type SessionCleanupCursor = { list: string; at: string; id: string };
+
+export function encodeSessionCleanupCursor(
+  cursor: SessionCleanupCursor,
+): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeSessionCleanupCursor(
+  value: string,
+  list: string,
+): SessionCleanupCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    parsed.list === list &&
+    typeof parsed.at === "string" &&
+    (parsed.at === "infinity" || AUDIT_AT_TEXT.test(parsed.at)) &&
+    uuidSchema.safeParse(parsed.id).success
+      ? (parsed as SessionCleanupCursor)
+      : undefined,
+  );
+}
+
 // The timeline pages several tables on (at, kind, id), newest first, `at` as
 // the audit cursor writes it. Each table's id is its own kind of text (a
 // session's uuid, a turn's number, a request's id), compared byte-wise.
@@ -204,6 +229,45 @@ export function decodeMemoryRefusalCursor(value: string): MemoryRefusalCursor {
   );
 }
 
+// Refused destinations page on (last_at, agent, host, port), newest first:
+// the last three make a line's key. A line of sessions without an agent
+// carries an empty agent, as the query orders it.
+export type EgressDenialSummaryCursor = {
+  last_at: string;
+  agent: string;
+  host: string;
+  port: number;
+};
+
+export function encodeEgressDenialSummaryCursor(
+  cursor: EgressDenialSummaryCursor,
+): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeEgressDenialSummaryCursor(
+  value: string,
+): EgressDenialSummaryCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.last_at === "string" &&
+    PG_TIMESTAMPTZ_TEXT.test(parsed.last_at) &&
+    (parsed.agent === "" || uuidSchema.safeParse(parsed.agent).success) &&
+    typeof parsed.host === "string" &&
+    parsed.host.length > 0 &&
+    parsed.host.length <= 253 &&
+    Number.isInteger(parsed.port) &&
+    (parsed.port as number) >= 1 &&
+    (parsed.port as number) <= 65535
+      ? {
+          last_at: parsed.last_at,
+          agent: parsed.agent as string,
+          host: parsed.host,
+          port: parsed.port as number,
+        }
+      : undefined,
+  );
+}
+
 // A memory folder's held revisions page on (created_at, document, revision),
 // newest first.
 export type MemoryHeldCursor = {
@@ -248,6 +312,25 @@ export function decodeTurnCursor(value: string): TurnCursor {
     parsed.sequence >= 1 &&
     parsed.sequence <= SEQUENCE_MAX
       ? { sequence: parsed.sequence }
+      : undefined,
+  );
+}
+
+// A session's checkpoints page newest first; the cursor is the last
+// revision a page showed.
+export type CheckpointCursor = { revision: number };
+
+export function encodeCheckpointCursor(cursor: CheckpointCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeCheckpointCursor(value: string): CheckpointCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.revision === "number" &&
+    Number.isInteger(parsed.revision) &&
+    parsed.revision >= 0 &&
+    parsed.revision <= SEQUENCE_MAX
+      ? { revision: parsed.revision }
       : undefined,
   );
 }
@@ -330,6 +413,22 @@ export function decodeTeamCursor(value: string): TeamCursor {
     !parsed.name.includes("\0") &&
     uuidSchema.safeParse(parsed.id).success
       ? { name: parsed.name, id: parsed.id as string }
+      : undefined,
+  );
+}
+
+// A routine's runs page on their scheduled time, newest first: a routine has
+// one row per scheduled time. `at` as the audit cursor writes it.
+export type RoutineRunCursor = { at: string };
+
+export function encodeRoutineRunCursor(cursor: RoutineRunCursor): string {
+  return encodeJsonCursor({ at: cursor.at });
+}
+
+export function decodeRoutineRunCursor(value: string): RoutineRunCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.at === "string" && AUDIT_AT_TEXT.test(parsed.at)
+      ? { at: parsed.at }
       : undefined,
   );
 }

@@ -12,8 +12,8 @@ import { storable } from "./skill-repository-listing.ts";
 export type RepositorySkillGate = {
   runner: SkillGateRunner;
   secrets: SecretScanner;
-  /** Hosts of the installation's egress allowlist, read for each run. */
-  allowedHosts: () => ReadonlySet<string>;
+  /** The hosts the skill's workspace lets its agents reach, read for each run. */
+  allowedHosts: (workspaceId: string) => Promise<ReadonlySet<string>>;
 };
 
 export type RepositoryGateJudgment =
@@ -57,6 +57,7 @@ export function gateBlockIssues(
 export async function judgeRepositoryVersion(
   gate: RepositorySkillGate,
   input: {
+    workspaceId: string;
     /** The approved version the diff starts from; null when there is none. */
     before: readonly CanonicalBundleFile[] | null;
     after: readonly CanonicalBundleFile[];
@@ -65,10 +66,15 @@ export async function judgeRepositoryVersion(
   /** Set when nobody waits on it: the push's check or the daily one. */
   scheduled?: ScheduledCheck,
 ): Promise<RepositoryGateJudgment> {
-  const run = await gate.runner.run(
-    { ...input, allowedHosts: gate.allowedHosts() },
-    scheduled,
-  );
+  const { workspaceId, ...versions } = input;
+  let allowedHosts: ReadonlySet<string>;
+  try {
+    allowedHosts = await gate.allowedHosts(workspaceId);
+  } catch {
+    // A list that cannot be read is no pass, as a gate that does not answer.
+    return { kind: "unavailable", detail: "allowed hosts unreadable" };
+  }
+  const run = await gate.runner.run({ ...versions, allowedHosts }, scheduled);
   if (run.kind === "failed") {
     return { kind: "unavailable", detail: `gate ${run.reason}` };
   }

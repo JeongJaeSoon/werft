@@ -1,20 +1,19 @@
 import { randomUUID } from "node:crypto";
 import {
   type BudgetAccountId,
-  type BudgetOwnerKind,
+  type BudgetAccountKind,
   type BudgetUnknownResolution,
   type ConversationCallId,
   conversationCallIdSchema,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   budgetAccounts,
   budgetReservations,
   conversationCalls,
-  conversationTurns,
   providerExchanges,
   turns,
 } from "../schema.ts";
@@ -23,6 +22,7 @@ import {
   UNSETTLED_TURN_STATUSES,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { TxSignal } from "../tx-abort.ts";
 import { conversationCallOf, lockBudgetCall } from "./budget-accounts.ts";
 import {
   lockProviderExchange,
@@ -41,7 +41,7 @@ export type UnknownBudgetLine = {
   callKind: UnknownBudgetCallKind;
   workspaceId: string;
   accountId: BudgetAccountId | null;
-  ownerKind: BudgetOwnerKind | null;
+  ownerKind: BudgetAccountKind | null;
   ownerId: string | null;
   periodStart: string | null;
   costUsd: number;
@@ -177,7 +177,7 @@ async function managerOf(
   )[0]?.id;
 }
 
-class OperatorGone extends Error {}
+const operatorGone = new TxSignal("operator_gone");
 
 /**
  * Resolves each named reservation whose end is unknown, in a transaction of
@@ -283,7 +283,7 @@ export async function resolveUnknownBudget(
         ),
       );
     } catch (error) {
-      if (error instanceof OperatorGone) {
+      if (operatorGone.caught(error)) {
         return { outcome: "resolved", lines, stoppedAt: callId };
       }
       throw error;
@@ -311,7 +311,7 @@ async function resolveOneIn(
     .where(eq(budgetReservations.callId, callId));
   if (!named) return { callId, outcome: "not_found" };
   const operator = await managerOf(tx, named.workspaceId, input.by, true);
-  if (operator === undefined) throw new OperatorGone();
+  if (operator === undefined) throw operatorGone.abort();
   await lockProviderExchange(tx, callId);
   await lockBudgetCall(tx, callId);
   const conversationCallId = conversationCallIdSchema.safeParse(callId);
@@ -487,14 +487,14 @@ async function closeUnknownIn(
 // The account's owner, or the workspace for a call no account held.
 function targetOf(
   workspaceId: string,
-  account: { ownerKind: BudgetOwnerKind; ownerId: string } | undefined,
+  account: { ownerKind: BudgetAccountKind; ownerId: string } | undefined,
 ) {
   if (account?.ownerKind === "user") {
     return { user_id: account.ownerId, workspace_id: workspaceId };
   }
   return {
     resource: account
-      ? { kind: "team", id: account.ownerId }
+      ? { kind: account.ownerKind, id: account.ownerId }
       : { kind: "workspace", id: workspaceId },
     workspace_id: workspaceId,
   };
@@ -507,8 +507,7 @@ function targetOf(
  */
 export const PROVIDER_CALL_MAX_MS = 3_600_000;
 
-// A session turn that ended without completing; a conversation turn has no
-// state past these.
+// A session turn that ended without completing.
 const ENDED_SESSION_TURN = ["cancelled", "failed"] as const;
 
 /**
@@ -516,11 +515,11 @@ const ENDED_SESSION_TURN = ["cancelled", "failed"] as const;
  * database's) and still be taken for the call's turn.
  */
 export const TURN_CLOCK_MARGIN_MS = 300_000;
-const ENDED_CONVERSATION_TURN = [
-  "decided",
-  "no_decision",
-  "voided_by_delete",
-] as const;
+
+/** What the settle takes from the conversations side: whether a turn ended. */
+export type DeadUnknownBudgetTurns = {
+  conversationTurnEnded: (turnId: SQL) => SQL;
+};
 
 const listOf = (values: readonly string[]) =>
   sql.join(
@@ -535,7 +534,11 @@ const listOf = (values: readonly string[]) =>
 // may be open or of unknown outcome, and every turn of the attempt within
 // TURN_CLOCK_MARGIN_MS of the call's open must be cancelled or failed. A call
 // of no turn (a judgment, a summary) is left to an operator.
-function deadUnknownCandidates(limit: number, callId?: string) {
+function deadUnknownCandidates(
+  turnsOf: DeadUnknownBudgetTurns,
+  limit: number,
+  callId?: string,
+) {
   const callMaxPast = fromDbNow(-PROVIDER_CALL_MAX_MS);
   const ofAttempt = sql`${turns.sessionId} = ${providerExchanges.sessionId} AND ${turns.attemptId} = ${providerExchanges.attemptId}`;
   const margin = sql`${TURN_CLOCK_MARGIN_MS}::double precision * interval '1 millisecond'`;
@@ -557,14 +560,13 @@ function deadUnknownCandidates(limit: number, callId?: string) {
           AND ${turns.status} NOT IN (${listOf(ENDED_SESSION_TURN)})))`;
   const conversationCallDead = sql`EXISTS (
     SELECT 1 FROM ${conversationCalls}
-    JOIN ${conversationTurns}
-      ON ${conversationTurns.id} = ${conversationCalls.conversationTurnId}
     WHERE ${conversationCallOf}
-      AND ${conversationCalls.state} = 'in_flight'
+      -- Timed out: a turn's call its lease's end took out of flight.
+      AND ${conversationCalls.state} IN ('in_flight', 'timed_out')
       AND ${conversationCalls.unknownAt} IS NOT NULL
       AND ${conversationCalls.startedAt} < ${fromDbNow(-PROVIDER_EXCHANGE_LEASE_MS)}
       AND ${conversationCalls.startedAt} < ${callMaxPast}
-      AND ${conversationTurns.state} IN (${listOf(ENDED_CONVERSATION_TURN)}))`;
+      AND ${turnsOf.conversationTurnEnded(sql`${conversationCalls.conversationTurnId}`)})`;
   return sql`
     SELECT ${budgetReservations.callId} AS call_id FROM ${budgetReservations}
     WHERE ${unknownHeld}
@@ -591,8 +593,9 @@ export type EstimatedBudgetLine = {
  * then adds its difference as an adjustment, as for any resolved row. A dry
  * run says what would be settled and changes nothing.
  */
-export async function settleDeadUnknownBudget(
+export async function settleDeadUnknownBudgetWith(
   db: Database,
+  turnsOf: DeadUnknownBudgetTurns,
   input: {
     limit: number;
     dryRun: boolean;
@@ -603,7 +606,7 @@ export async function settleDeadUnknownBudget(
   },
 ): Promise<EstimatedBudgetLine[]> {
   const ids = rowsOf<{ call_id: string }>(
-    await db.execute(deadUnknownCandidates(input.limit)),
+    await db.execute(deadUnknownCandidates(turnsOf, input.limit)),
   ).map((row) => row.call_id);
   if (input.dryRun) {
     const held =
@@ -635,7 +638,7 @@ export async function settleDeadUnknownBudget(
   const lines: EstimatedBudgetLine[] = [];
   for (const callId of ids) {
     const line = await db.transaction((tx) =>
-      settleDeadOneIn(tx, callId, input.unknownEnded),
+      settleDeadOneIn(tx, turnsOf, callId, input.unknownEnded),
     );
     if (!line) continue;
     lines.push(line);
@@ -648,6 +651,7 @@ export async function settleDeadUnknownBudget(
 // locks, so a report or a renewal that came meanwhile keeps the row.
 async function settleDeadOneIn(
   tx: Database,
+  turnsOf: DeadUnknownBudgetTurns,
   callId: string,
   unknownEnded: UnknownEnded | undefined,
 ): Promise<EstimatedBudgetLine | null> {
@@ -673,7 +677,7 @@ async function settleDeadOneIn(
     .for("update");
   if (!row || row.state !== "reserved" || row.unknownAt === null) return null;
   const still = rowsOf<{ call_id: string }>(
-    await tx.execute(deadUnknownCandidates(1, callId)),
+    await tx.execute(deadUnknownCandidates(turnsOf, 1, callId)),
   );
   if (still.length === 0) return null;
   const charged = { costUsd: row.costUsd, tokens: row.tokens };

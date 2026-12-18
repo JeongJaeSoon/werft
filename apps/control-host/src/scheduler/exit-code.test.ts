@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import type { SchedulerRunSummary } from "@werft-ai/platform";
+import {
+  LAUNCH_STARTS_AT_ONCE,
+  type SchedulerRunSummary,
+} from "@werft-ai/platform";
 import { PASS_DEGRADED_EXIT, PASS_SKIPPED_EXIT } from "../pass-loop/loop.ts";
-import { answerFor, exitCodeFor } from "./main.ts";
+import { answerFor, exitCodeFor, SCHEDULER_ROLE_POOL_MAX } from "./main.ts";
+
+test("the scheduler's pool has a client for its pass lock, one for the pass's own statements, and one for each start out at once", () => {
+  expect(SCHEDULER_ROLE_POOL_MAX).toBe(1 + 1 + LAUNCH_STARTS_AT_ONCE);
+});
 
 const clean: SchedulerRunSummary = {
   activeAfter: 0,
@@ -23,6 +30,8 @@ const clean: SchedulerRunSummary = {
   slotsReturnedForRoom: [],
   idleWorkersStopped: [],
   parksHastened: [],
+  seatHandoversAsked: [],
+  seatHandoversWithdrawn: [],
   yieldsRequested: [],
   yieldsWithdrawn: [],
   waitingForRoom: [],
@@ -44,11 +53,13 @@ const clean: SchedulerRunSummary = {
   reensured: [],
   replaced: [],
   replacementsExhausted: [],
+  settingsUnread: false,
   skipped: false,
   slotLimit: 10,
   terminatedObserved: [],
   terminationsOverdue: 0,
   workspaceScanFailed: false,
+  workspacesScanned: 0,
   workspacesFailed: [],
   workspacesReclaimed: [],
   workspacesUnresolved: [],
@@ -86,6 +97,17 @@ describe("scheduler exit code", () => {
     expect(exitCodeFor({ ...clean, orphansUnresolved: [ref] })).toBe(1);
     expect(exitCodeFor({ ...clean, reclaimFailed: [ref] })).toBe(1);
     expect(exitCodeFor({ ...clean, reconcileFailed: [ref] })).toBe(1);
+  });
+
+  test("a step skipped for a setting that cannot be read fails the pass, degraded or not", () => {
+    expect(exitCodeFor({ ...clean, settingsUnread: true })).toBe(1);
+    expect(
+      exitCodeFor({
+        ...clean,
+        launchesBackingOff: [ref],
+        settingsUnread: true,
+      }),
+    ).toBe(1);
   });
 
   test("a session backing off, given up on, or out of replacements degrades the pass without failing it", () => {

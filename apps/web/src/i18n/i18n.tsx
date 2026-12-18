@@ -39,6 +39,24 @@ export function translate(
   );
 }
 
+/**
+ * A translated line whose `words` each sit in their own <bdi>: a name or a
+ * reason written right to left would otherwise reorder the sentence around it.
+ */
+export function isolatedLine(
+  template: string,
+  words: Readonly<Record<string, string>>,
+): ReactNode {
+  return template.split(/(\{\w+\})/).map((part) => {
+    const name = part.slice(1, -1);
+    return part.startsWith("{") && Object.hasOwn(words, name) ? (
+      <bdi key={part}>{words[name]}</bdi>
+    ) : (
+      part
+    );
+  });
+}
+
 export function isMessageKey(key: string): key is MessageKey {
   return Object.hasOwn(ko, key);
 }

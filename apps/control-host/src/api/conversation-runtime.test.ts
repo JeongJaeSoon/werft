@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { hostname, tmpdir, userInfo } from "node:os";
@@ -9,7 +8,6 @@ import {
   CONVERSATION_TURN_LIMIT_MS,
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import {
   type ConversationCalls,
@@ -17,14 +15,10 @@ import {
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
   PERSON_TURN_TAKE_MS,
-  SecretKey,
 } from "@werft-ai/platform";
-import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { drizzle } from "drizzle-orm/pglite";
 import { CONVERSATION_TURN_EXIT, main } from "../cli/conversation-turn.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import {
-  assertConversationTurnDispatch,
   conversationRuntimeBearer,
   conversationRuntimeConfigFromEnv,
   createMentionConversationTurns,
@@ -93,6 +87,32 @@ describe("conversationRuntimeConfigFromEnv", () => {
       expect(message).not.toContain(PREVIOUS);
     }
   });
+
+  test("refuses a bearer, current or previous, that starts as a session credential does, without echoing it", () => {
+    const sessionLike = ["wsc", "a".repeat(40)].join("_");
+    const fresh = ["runtime", "bearer", "fresh", "a".repeat(24)].join("-");
+    for (const env of [
+      { CONVERSATION_RUNTIME_TOKEN: sessionLike },
+      {
+        CONVERSATION_RUNTIME_TOKEN: fresh,
+        CONVERSATION_RUNTIME_TOKEN_PREVIOUS: sessionLike,
+      },
+    ]) {
+      let message = "";
+      try {
+        conversationRuntimeConfigFromEnv(env);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toMatch(/must not start with wsc_/);
+      expect(message).not.toContain(sessionLike);
+    }
+    const inside = ["runtime", "wsc", "a".repeat(32)].join("_");
+    expect(
+      conversationRuntimeConfigFromEnv({ CONVERSATION_RUNTIME_TOKEN: inside })
+        ?.tokens,
+    ).toEqual([inside]);
+  });
 });
 
 describe("conversationRuntimeBearer", () => {
@@ -103,60 +123,6 @@ describe("conversationRuntimeBearer", () => {
       [false, false, false, false],
     );
     expect(conversationRuntimeBearer([CURRENT])(PREVIOUS)).toBe(false);
-  });
-});
-
-describe("assertConversationTurnDispatch", () => {
-  const memory = createMemoryConversationTurnQueue();
-
-  test("off or unset starts on the memory queue", () => {
-    for (const value of [undefined, "", "false", "0"]) {
-      expect(() =>
-        assertConversationTurnDispatch(
-          { CONVERSATION_TURN_DISPATCH: value },
-          memory,
-        ),
-      ).not.toThrow();
-    }
-  });
-
-  test("on refuses to start over a queue held in this process's memory", () => {
-    for (const value of ["true", "1"]) {
-      expect(() =>
-        assertConversationTurnDispatch(
-          { CONVERSATION_TURN_DISPATCH: value },
-          memory,
-        ),
-      ).toThrow(/queued in this process's memory/);
-    }
-    expect(() =>
-      assertConversationTurnDispatch(
-        { CONVERSATION_TURN_DISPATCH: "true" },
-        { durable: true },
-      ),
-    ).not.toThrow();
-  });
-
-  test("on starts over the queue in the database", async () => {
-    const queue = schema.createPostgresConversationTurnQueue(
-      drizzle(await migratedPGlite(), { schema }),
-      SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
-    );
-    expect(() =>
-      assertConversationTurnDispatch(
-        { CONVERSATION_TURN_DISPATCH: "true" },
-        queue,
-      ),
-    ).not.toThrow();
-  }, 60_000);
-
-  test("refuses a value that is neither", () => {
-    expect(() =>
-      assertConversationTurnDispatch(
-        { CONVERSATION_TURN_DISPATCH: "yes" },
-        memory,
-      ),
-    ).toThrow(/CONVERSATION_TURN_DISPATCH/);
   });
 });
 
@@ -576,7 +542,11 @@ describe("an operator's conversation turn", () => {
     const h = operatorHarness({ realTime: true, decided: true });
     expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
     const running = h.operator.run(h.request);
-    const turn = await h.turns.nextTurn({ runtimeId, waitMs: 2_000 });
+    const turn = await h.turns.nextTurn({
+      runtimeId,
+      waitMs: 2_000,
+      takes: ["repository_read_tools"],
+    });
     if (turn === null) throw new Error("the turn was not queued");
     expect(turn.decision_tools).toEqual([
       "reply",
@@ -584,6 +554,9 @@ describe("an operator's conversation turn", () => {
       "spawn_task",
       "no_reply",
     ]);
+    // Not the agent's own turn: no repository read tool, whatever its
+    // runtime takes.
+    expect(turn).not.toHaveProperty("repository_read_tools");
     const result = {
       outcome: "completed",
       text: "",

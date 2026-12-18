@@ -1,4 +1,5 @@
 import {
+  backgroundTasksStoppedKey,
   eventToolCall,
   eventToolResult,
   inputWaitNoticeStage,
@@ -8,6 +9,7 @@ import {
   type SessionEgressDenial,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
   unrestoredPathsOf,
@@ -23,11 +25,19 @@ import {
   CodeBlock,
   formatClockTime,
   Text,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@werft-ai/ui";
-import { type JSX, type ReactNode, useMemo } from "react";
+import { type JSX, type ReactNode, useEffect, useMemo, useRef } from "react";
 import { Markdown, turnSummaryText } from "../components/index.ts";
 import { inputText } from "../components/session/input-text.ts";
-import type { EventStreamState, SessionEventFrame } from "../sessions.ts";
+import type {
+  EventStreamRest,
+  EventStreamState,
+  SessionEventFrame,
+} from "../sessions.ts";
+import { cutOffReasonWords } from "./session-steps.ts";
 import { SlackMessageLink } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 
@@ -56,6 +66,10 @@ export type ChatItem =
        */
       readonly ownershipLost?: string;
       readonly emergencyStopped?: boolean;
+      /** Its worker went away with no word: the notice gives no cause. */
+      readonly workerGone?: boolean;
+      /** The notice's words when the reason has its own (`cutOffReasonWords`). */
+      readonly cutOffWords?: ReturnType<typeof cutOffReasonWords>;
     }
   | {
       readonly kind: "tool";
@@ -79,8 +93,8 @@ export type ChatItem =
       /**
        * A line written into the session: background work the worker stopped,
        * a turn that parked or whose requests lapsed unanswered, a request
-       * refused because no one may answer it, or a destination the egress
-       * proxy refused.
+       * refused because no one may answer it, a destination the egress
+       * proxy refused, or a pause for heavy token use.
        */
       readonly kind: "notice";
       readonly id: string;
@@ -93,7 +107,8 @@ export type ChatItem =
  * The session as a chat: each turn's instruction as the person's message,
  * the agent's replies and errors as its messages, and each tool call as one
  * folded line holding its result. Status, thinking and engine bookkeeping
- * are left out; the head's status label says where the session stands.
+ * are left out; the head's status label says where the session stands. A
+ * pause for heavy token use is the one status said, as a notice line.
  * A turn whose instruction was deleted in Slack shows a placeholder for its
  * instruction and one for its replies, and its tool calls by name alone,
  * whatever text an event streamed before the turn was read so.
@@ -197,7 +212,7 @@ export function chatItems(
           ? turnSummaryText(
               [
                 {
-                  key: "session.event.backgroundTasksStopped",
+                  key: backgroundTasksStoppedKey(payload.data),
                   params: { commands: stopped.join(", ") },
                 },
               ],
@@ -246,6 +261,24 @@ export function chatItems(
         });
       } else {
         const presented = presentTurnEvent(payload).summary;
+        // The turns from here on run other settings than the ones above it,
+        // so the person reads where that happened.
+        if (
+          presented.some(
+            (part) =>
+              "key" in part &&
+              (part.key === "session.event.agentReleaseChanged" ||
+                part.key === "session.event.agentReleaseChangedModel"),
+          )
+        ) {
+          items.push({
+            kind: "notice",
+            id: frame.id,
+            at: frame.occurredAt,
+            text: turnSummaryText(presented, formatMessage),
+          });
+          continue;
+        }
         // Every attempt that goes back records it; the same step back is one
         // loss to the reader, as it is one post in the Slack thread.
         const step = `${payload.data.pointer_revision}:${payload.data.restored_revision}`;
@@ -268,6 +301,18 @@ export function chatItems(
           });
         }
       }
+      continue;
+    }
+    if (
+      payload.event === "status" &&
+      payload.data.pause_reason === "heavy_token_use"
+    ) {
+      items.push({
+        kind: "notice",
+        id: frame.id,
+        at: frame.occurredAt,
+        text: formatMessage({ key: "session.event.heavyTokenUsePaused" }),
+      });
       continue;
     }
     if (payload.event !== "assistant" && payload.event !== "tool_use") continue;
@@ -343,6 +388,8 @@ export function chatItems(
         ownershipLost: turn.turn_id,
         emergencyStopped:
           turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON,
+        workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
+        cutOffWords: cutOffReasonWords(turn.terminal_reason),
       });
     }
   }
@@ -402,6 +449,10 @@ export interface SessionChatProps {
   readonly failedAttempts?: number;
   /** Opens a closed stream again; without it the notice says to reload. */
   readonly onReconnect?: () => void;
+  /** Whether the server let the stream rest, from `useSessionEvents`. */
+  readonly rest?: EventStreamRest;
+  /** Opens a rested stream again: once its tab is seen or turned to. */
+  readonly onWake?: () => void;
   /** Drawn under the notice of a lost turn: the way to go on from it. */
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
@@ -411,6 +462,65 @@ export interface SessionChatProps {
 // A drop or two passes unannounced: the stream is back before the reader
 // would act on a notice.
 const NOTICE_AFTER_FAILURES = 3;
+
+/**
+ * Grey and quiet: a resting tab looks as it did. The button is for a tab in
+ * view, which nothing else wakes until the person turns to it.
+ */
+export function StreamRestMark({
+  rest,
+  onWake,
+}: {
+  readonly rest: EventStreamRest;
+  readonly onWake?: (() => void) | undefined;
+}) {
+  const { t } = useBlockText();
+  if (rest === "awake") return null;
+  const dot = (
+    <span
+      aria-hidden={true}
+      className="size-2 shrink-0 rounded-full bg-current"
+    />
+  );
+  if (rest === "resuming") {
+    return (
+      <Text
+        as="span"
+        variant="meta"
+        role="status"
+        className="inline-flex items-center gap-1.5"
+      >
+        {dot}
+        {t("session.events.resuming")}
+      </Text>
+    );
+  }
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Tooltip>
+        <TooltipTrigger asChild={true}>
+          <Text
+            as="span"
+            variant="meta"
+            role="status"
+            // Keyboard users reach the note only through focus.
+            tabIndex={0}
+            className="inline-flex items-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
+          >
+            {dot}
+            {t("session.events.resting")}
+          </Text>
+        </TooltipTrigger>
+        <TooltipContent>{t("session.events.restingHint")}</TooltipContent>
+      </Tooltip>
+      {onWake ? (
+        <Button type="button" variant="outline" size="sm" onClick={onWake}>
+          {t("session.events.catchUp")}
+        </Button>
+      ) : null}
+    </span>
+  );
+}
 
 /** The session's conversation, the person on the right and the agent left. */
 export function SessionChat({
@@ -423,10 +533,35 @@ export function SessionChat({
   after,
   failedAttempts = 0,
   onReconnect,
+  rest = "awake",
+  onWake,
   lostTurnAction,
   noApproverAction,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
+  const root = useRef<HTMLDivElement>(null);
+  // A hidden tab wakes once it comes into view. One already in view wakes
+  // only when the person turns to it (its window gains focus, they type or
+  // send), never by itself: the person's visible tabs would otherwise put
+  // each other to rest in turn.
+  useEffect(() => {
+    const page = root.current?.ownerDocument;
+    const view = page?.defaultView;
+    if (rest !== "resting" || !onWake || !page || !view) return;
+    const seen = () => {
+      if (page.visibilityState === "visible") onWake();
+    };
+    page.addEventListener("visibilitychange", seen);
+    view.addEventListener("focus", seen);
+    page.addEventListener("input", seen, true);
+    page.addEventListener("submit", seen, true);
+    return () => {
+      page.removeEventListener("visibilitychange", seen);
+      view.removeEventListener("focus", seen);
+      page.removeEventListener("input", seen, true);
+      page.removeEventListener("submit", seen, true);
+    };
+  }, [rest, onWake]);
   const items = useMemo(
     () =>
       chatItems(
@@ -459,7 +594,7 @@ export function SessionChat({
   );
   const agent = agentName || t("session.chat.agent");
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <div ref={root} className="flex min-w-0 flex-col gap-6">
       <output className="sr-only">{status}</output>
       {state === "closed" ? (
         // Stays at the top of the scrolled chat: the reader is usually at
@@ -609,10 +744,16 @@ export function SessionChat({
                         {t(
                           item.emergencyStopped
                             ? "session.event.emergencyStopped"
-                            : "session.event.workerOwnershipLost",
+                            : (item.cutOffWords ??
+                                "session.event.workerOwnershipLost"),
                         )}
                       </span>
                       {lostTurnAction?.(item.ownershipLost)}
+                      {item.workerGone ? (
+                        <span className="text-muted-foreground">
+                          {t("session.event.workerGoneNote")}
+                        </span>
+                      ) : null}
                     </div>
                   ) : item.error ? (
                     <span className="whitespace-pre-wrap">{item.text}</span>

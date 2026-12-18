@@ -1,13 +1,10 @@
 import {
   AFTER_TURN_FIELD,
   BEFORE_INPUT_TURN_REASONS,
-  budgetEndedTerminal,
   type CheckpointBlockReason,
   type CheckpointRef,
-  catalogMcpSkippedEventDataSchema,
   checkpointBlockReasonSchema,
   ENDED_ATTEMPT_STATES,
-  type EnvRefusal,
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   memoryAccessSchema,
@@ -15,7 +12,6 @@ import {
   type PermissionGrant,
   RESPONSE_LANGUAGE_VALUES,
   rememberRuleSchema,
-  type SessionExtension,
   sha256HexSchema,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
@@ -27,7 +23,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   budgetExceeded,
-  CHECKPOINT_ROOT_PARENT,
+  type CheckpointChanges,
   type CheckpointPointer,
   type CheckpointStateInput,
   type CheckpointStateResult,
@@ -51,6 +47,8 @@ import {
   type FinalizeInput,
   type FinalizeResult,
   type InstalledEngine,
+  legacyExtensions,
+  mostWorkspaceServers,
   type NextInputInput,
   type NextInputPendingInput,
   type NextInputResult,
@@ -63,7 +61,7 @@ import {
   type ProviderUsageResult,
   payloadHash,
   placementRefusal,
-  pluginNamesApart,
+  priceVersionOf,
   publicStatus,
   type ReadyInput,
   type ReadyResult,
@@ -104,26 +102,21 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { builtinToolsDenyOf } from "../access-control/agent-caller-limits.ts";
 import {
-  envStartRefusal,
-  plainEnvOf,
-  recordEnvRefusal,
-} from "../access-control/env-variables.ts";
-import {
+  builtinToolsDenyOf,
   enqueueCheckpointFallbackNotices,
-  enqueueCheckpointStorageLimitNotices,
+  enqueueCheckpointRefusalNotices,
   enqueueCheckpointUnrestoredNotices,
+  enqueueTranscriptNearFullNotices,
   writeModelCut,
-} from "../access-control/model-cut-notices.ts";
-import { queuePushFollowUps } from "../action/push-follow-ups.ts";
-import { settleTurnPushIntents } from "../action/push-intents.ts";
+} from "../access-control/index.ts";
+import { queuePushFollowUps, settleTurnPushIntents } from "../action/index.ts";
 import {
   type RuntimeFingerprint,
   runtimeColumns,
   runtimeOfColumns,
   sessionRuntimeOnce,
-} from "../checkpoints/checkpoint-runtime.ts";
+} from "../checkpoints/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import {
   INPUT_RECEIPT_OPERATIONS,
@@ -131,22 +124,21 @@ import {
   parseTurnSequence,
 } from "../control-shared.ts";
 import { encodeEventCursor } from "../cursors.ts";
-import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
-import { pinnedPluginSourcesOf } from "../extensions/index.ts";
+import { DB_NOW, DB_NOW_EPOCH_MS, dbNow, fromDbNow } from "../db-clock.ts";
 import { sessionGitHubMcpOf } from "../github/index.ts";
 import {
   lockProviderExchange,
   reservedCallOf,
   settleProviderExchange,
-} from "../limits/provider-exchanges.ts";
+} from "../limits/index.ts";
 import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   catalogMismatchCause,
+  countLaunchGiveUp,
   modelRemovedCause,
   quarantineLaunch,
-  variablesRefusedCause,
-} from "../scheduler/launch-quarantine.ts";
+} from "../scheduler/index.ts";
 import {
   achievementJudgments,
   agentReleases,
@@ -162,7 +154,6 @@ import {
   providerUsage,
   queueMessages,
   receipts,
-  retiredCatalogMcpNotices,
   sessions,
   settingsGeneration,
   turnContinuations,
@@ -175,12 +166,25 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
+import { claimedColumns } from "./attempt-claim-columns.ts";
 import {
   carryStoppedTurnOn,
   endedAtBoundary,
   recordYieldResumed,
 } from "./boundary-stop.ts";
+import { budgetEnded } from "./budget-ended.ts";
+import {
+  checkpointChangeColumns,
+  insertCheckpointFileChanges,
+  parentRevisionOf,
+} from "./checkpoint-changes.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
+import {
+  applyContextRestart,
+  holdsWorkspaceRestore,
+  restartsContext,
+  workspaceRestoreOf,
+} from "./context-restart.ts";
 import {
   type ControlResultEvent,
   logControlResult,
@@ -190,27 +194,26 @@ import {
   type InputSources,
   recordCutOff,
 } from "./cut-off-input.ts";
+import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
+import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
 import { egressReportCredentials } from "./egress-forward.ts";
-import {
-  egressTurnStopped,
-  type LastHandedTurn,
-  lastHandedTurn,
-} from "./egress-turn.ts";
 import {
   carryParkedAnswers,
   closeGoneWorkerRequests,
   endOpenAttempts,
   failDrainOnUnknownTurn,
-  failOwnershipLostTurns,
+  failLostWorkerTurns,
   judgeExitSettlement,
   lockLaunchForExit,
   lockSessionForExit,
+  logCutTurnsPassedOver,
   markUnresolvedReceipts,
   markUnresolvedTurns,
   observeExecutionTerminated,
   raiseExitContextGap,
   recordExitStatus,
+  refuseExitWithoutSources,
   releaseLaunchSlot,
   revokeCredentials,
   settleCloseReceipts,
@@ -238,8 +241,14 @@ import {
 } from "./finalize-terminal.ts";
 import { recordFirstReply } from "./first-reply.ts";
 import { leaseRemainingMs } from "./heartbeat.ts";
-import { heartbeatLane } from "./heartbeat-batch.ts";
+import { type BeatBatcher, heartbeatLane } from "./heartbeat-batch.ts";
+import { launchRuntimeOf, withLaunchRuntime } from "./launch-binding.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
+import {
+  claimedExtensionsOfSession,
+  extensionPluginNamesOf,
+  pinnedExtensionsOf,
+} from "./legacy-configs.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
@@ -249,8 +258,10 @@ import {
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import { boundedReason, RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
+import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
@@ -259,8 +270,10 @@ import {
   recordStatus,
   streamClock,
 } from "./session-events.ts";
-import { refuseWithoutSources } from "./source-participation.ts";
+import { sessionRepositoryOf } from "./session-repository.ts";
+import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
+import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import {
@@ -707,26 +720,6 @@ async function restoreRef(
  * The first commit since start_fresh that takes the transcript past the
  * warning threshold says so on the event stream, once.
  */
-/**
- * What the committing attempt's state was built on: the fallback's revision
- * when the row records one for this very attempt, the pointer otherwise.
- * Another attempt's fallback says nothing about what this one restored. A
- * base at or below the revision a start_fresh decision retired is
- * no base at all: the engine session started empty, and a fallback past this
- * checkpoint must not restore the history the operator gave up.
- */
-function parentRevisionOf(session: SessionRow, attemptId: string) {
-  const base =
-    (session.checkpointRestoreAttemptId === attemptId
-      ? session.checkpointFallbackRevision
-      : null) ?? session.checkpointRevision;
-  return base !== null &&
-    session.contextResetCheckpointRevision !== null &&
-    base <= session.contextResetCheckpointRevision
-    ? CHECKPOINT_ROOT_PARENT
-    : base;
-}
-
 const OUTPUT_ROWS_PER_INSERT = 5_000;
 
 /**
@@ -788,6 +781,7 @@ export async function advanceCheckpointPointer(
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null;
+    changes?: CheckpointChanges | undefined;
   },
 ): Promise<
   | { outcome: "committed"; revision: number }
@@ -811,6 +805,8 @@ export async function advanceCheckpointPointer(
     versionsHeld: input.versionsHeld,
     parentRevision,
     turnId: input.turnRowId,
+    attemptId: input.fence.attemptId,
+    ...checkpointChangeColumns(input.changes, parentRevision),
     committedAt: input.now,
     // The runtime fingerprint in the manifest was computed from the model
     // this attempt claimed, which the session may have moved from since.
@@ -839,6 +835,8 @@ export async function advanceCheckpointPointer(
         })),
     );
   }
+  const row = { sessionId: input.fence.sessionId, revision: next };
+  await insertCheckpointFileChanges(tx, row, input.changes, parentRevision);
   if (
     input.outputs !== undefined &&
     (await outputsAreEvidence(
@@ -868,6 +866,7 @@ export async function advanceCheckpointPointer(
         // the session's state.
         checkpointFallbackRevision: null,
         checkpointRestoreAttemptId: null,
+        workspaceRestoreRevision: null,
         updatedAt: input.now,
         ...sessionRuntimeOnce(input.runtime),
         ...(resolvesPending
@@ -886,10 +885,9 @@ export async function advanceCheckpointPointer(
  * approval-wait checkpoint taken there still holds. Every condition below has
  * to hold, or the turn stays for the caller to record unknown as before:
  *
- * - the session takes work, or is pausing for the platform's own park of
- *   this wait (which then completes), and the turn is its only one in
- *   flight, asked by an attempt the session still names, with no interrupt
- *   waiting on it;
+ * - the session takes work, or is pausing for the platform's own park of this
+ *   wait (which then completes), and the turn is its only one in flight, asked
+ *   by an attempt the session still names, with no interrupt waiting on it;
  * - (i) the turn has open requests, (ii) every one of them is bound to the
  *   same checkpoint and none has expired;
  * - (iii) no answer reached the worker past the one it had applied when it
@@ -1105,7 +1103,7 @@ async function parkOnApprovalCheckpoint(
   return true;
 }
 
-async function warnNearTranscriptLimit(
+export async function warnNearTranscriptLimit(
   tx: Database,
   input: {
     fence: WorkerFence;
@@ -1150,6 +1148,7 @@ async function warnNearTranscriptLimit(
     attemptId: input.fence.attemptId,
     now: input.now,
   });
+  await enqueueTranscriptNearFullNotices(tx, input.fence.sessionId, bytes);
 }
 
 function storedPendingReason(
@@ -1209,24 +1208,6 @@ export async function readCheckpointPointer(
   };
 }
 
-function sessionRepositoryOf(
-  session: Pick<
-    SessionRow,
-    "id" | "repositoryMode" | "repositoryId" | "repoUrl" | "branch"
-  >,
-): { id: string | null; url: string; branch: string } | null {
-  if (session.repositoryMode === "none") return null;
-  // sessions_repository_mode_check rules this out.
-  if (session.repoUrl === null || session.branch === null) {
-    throw new Error(`Session ${session.id} has a repository but no URL`);
-  }
-  return {
-    id: session.repositoryId,
-    url: session.repoUrl,
-    branch: session.branch,
-  };
-}
-
 type RunnableFields = Pick<
   SessionRow,
   | "runtimeSpec"
@@ -1236,15 +1217,6 @@ type RunnableFields = Pick<
   | "repoUrl"
   | "branch"
 >;
-
-/** The connection the session's spec names; null without a spec. */
-function specConnectionId(session: {
-  runtimeSpec: Record<string, unknown> | null;
-}): string | null {
-  const id = (session.runtimeSpec?.connection as { id?: unknown } | undefined)
-    ?.id;
-  return typeof id === "string" ? id : null;
-}
 
 function specRuntime(session: {
   runtimeSpec: Record<string, unknown> | null;
@@ -1398,23 +1370,6 @@ export function runnableCondition(runnable: ClaimCatalog): SQL {
   return sql`(${onConnection} AND ${onRuntime} AND ${onRepository})`;
 }
 
-/**
- * The proxy refuses a spent session's calls, and the engine reports that as
- * whatever the refusal looked like to it: a 403 it calls an authentication
- * failure, or a connection error when the regrant cut the exchange. The
- * session's own spend is what says the budget ended the turn, so the reason
- * and the receipt follow it.
- */
-function budgetEnded(
-  terminal: FinalizeInput["terminal"],
-  session: SessionRow,
-  budget: SessionBudget,
-): FinalizeInput["terminal"] {
-  return budgetExceeded(session, budget)
-    ? budgetEndedTerminal(terminal)
-    : terminal;
-}
-
 function versionUnknownHere(
   session: RunnableFields,
   runnable: ClaimCatalog,
@@ -1426,13 +1381,12 @@ function versionUnknownHere(
 /**
  * A launch reserved for one session whose pair the catalog has since dropped
  * would wait out the worker's claim timeout, exit unclaimed, and be rebuilt
- * until the scheduler's failure limit gave it up — holding a slot
- * the whole time for an answer that is already known here. When the pinned
- * session is otherwise claimable and only the pair stands in the way, the
- * launch is given up on now, in the claim's transaction and under its launch
- * row lock. Anything else — the session bound, paused, spent, awaiting its
- * restore backoff, or the launch already asked to go — is left to the
- * ordinary "nothing to claim".
+ * until the scheduler's failure limit gave it up — holding a slot the whole
+ * time for an answer that is already known here. When the pinned session is
+ * otherwise claimable and only the pair stands in the way, the launch is given
+ * up on now, in the claim's transaction and under its launch row lock. Anything
+ * else — the session bound, paused, spent, awaiting its restore backoff, or the
+ * launch already asked to go — is left to the ordinary "nothing to claim".
  *
  * With several API replicas, the one that answers could fail a session
  * another would run. So only a host that has read the database's settings
@@ -1451,13 +1405,14 @@ async function giveUpOnCatalogMismatch(
   input: Pick<
     ClaimInput,
     | "runnable"
+    | "skillCalling"
     | "settingsGeneration"
     | "unsettledRepositoryIds"
     | "unsettledConnectionIds"
   >,
   judgedAt: { budget: SessionBudget; now: () => Promise<Date> },
   now: Date,
-): Promise<"catalog_mismatch" | "context_gap" | null> {
+): Promise<"catalog_mismatch" | "context_gap" | "followed" | null> {
   const { runnable } = input;
   const [session] = await tx
     .select()
@@ -1482,6 +1437,14 @@ async function giveUpOnCatalogMismatch(
   ) {
     return null;
   }
+  // Only the pin stands in the way: when this host runs the agent's active
+  // release, the session is pinned to it and claimed, not given up on.
+  const host = {
+    runnable,
+    skillCalling: input.skillCalling,
+    releaseMovedOnly: true,
+  };
+  if (await followActiveRelease(tx, session, host, now)) return "followed";
   // Held until the claim commits: a settings write waits for this give-up
   // rather than committing a row the claim judged without. Never waited
   // for: the give-up yields and the claim is asked again.
@@ -1583,100 +1546,6 @@ async function giveUpOnCatalogMismatch(
 }
 
 /**
- * Fails a session whose variable snapshot the claim refuses, in the claim's
- * transaction: one receipt that names the cause, the launch counted as given
- * up, the session failed and its execution asked to go.
- */
-async function refuseSessionVariables(
-  tx: Database,
-  launch: { executionId: string; generation: number },
-  session: { id: string; ownerId: string },
-  reason: EnvRefusal,
-): Promise<void> {
-  const cause = variablesRefusedCause(reason);
-  await recordEnvRefusal(tx, {
-    ownerId: session.ownerId,
-    actor: null,
-    requestId: null,
-    reason,
-    target: { sessionId: session.id },
-  });
-  await countLaunchGiveUp(tx, launch.executionId, cause.detail);
-  await quarantineLaunch(
-    tx,
-    { executionId: launch.executionId, generation: launch.generation },
-    session.id,
-    cause,
-  );
-}
-
-/**
- * As `recordLaunchFailure` gives a launch up: counted, the credential
- * revoked, nothing left to rebuild.
- */
-async function countLaunchGiveUp(
-  tx: Database,
-  executionId: string,
-  detail: string,
-): Promise<void> {
-  await tx
-    .update(workerLaunches)
-    .set({
-      launchFailureCount: sql`${workerLaunches.launchFailureCount} + 1`,
-      launchAttempts: sql`${workerLaunches.launchAttempts} + 1`,
-      lastLaunchError: detail,
-      launchRetryAt: null,
-      nonceHash: null,
-      replacementReason: null,
-    })
-    .where(eq(workerLaunches.executionId, executionId));
-}
-
-async function drainRequested(
-  tx: Database,
-  attempt: Pick<AttemptRow, "executionId" | "executionGeneration">,
-): Promise<boolean> {
-  const [launch] = await tx
-    .select({ drainRequestedAt: workerLaunches.drainRequestedAt })
-    .from(workerLaunches)
-    .where(
-      and(
-        eq(workerLaunches.executionId, attempt.executionId),
-        eq(workerLaunches.generation, attempt.executionGeneration),
-      ),
-    )
-    .limit(1);
-  return launch?.drainRequestedAt != null;
-}
-
-function launchRuntimeOf(
-  launch: typeof workerLaunches.$inferSelect,
-): ImageRuntime | undefined {
-  if (
-    launch.runtimeEngine === null ||
-    launch.runtimeSdkVersion === null ||
-    launch.runtimeCliVersion === null ||
-    launch.runtimeProfileScheme === null
-  ) {
-    return undefined;
-  }
-  return {
-    engine: launch.runtimeEngine,
-    sdkVersion: launch.runtimeSdkVersion,
-    cliVersion: launch.runtimeCliVersion,
-    profileDigestScheme: launch.runtimeProfileScheme,
-  };
-}
-
-function withLaunchRuntime(
-  binding: WorkerBinding,
-  launch: typeof workerLaunches.$inferSelect,
-): WorkerBinding {
-  const launchRuntime = launchRuntimeOf(launch);
-  return launchRuntime === undefined ? binding : { ...binding, launchRuntime };
-}
-
-/**
  * Records the refusal and gives the launch's slot back the way a kill does:
  * the bootstrap door shut and the execution asked to go. Its failure count
  * is left alone, and so is the session, which stays waiting for a launch.
@@ -1722,44 +1591,6 @@ async function refuseWorkerImage(
 
 // `at` is a database instant read after the worker sent its request, which
 // is what lets the worker count the remainder from its own send time.
-// The binding's `env`, or nothing: a session without variables binds as before.
-function envOf(session: SessionRow): { env?: Record<string, string> } {
-  const env = plainEnvOf(session.envStart);
-  return env === undefined ? {} : { env };
-}
-
-// The first claim that leaves a retired catalog server out says so in the
-// session's events; the notice row keeps a claim again from saying it twice.
-// The claim holds the session row, as every events writer must.
-async function noteRetiredCatalogMcp(
-  tx: Database,
-  input: {
-    sessionId: string;
-    attemptId: string;
-    server: string | null;
-    now: Date;
-  },
-): Promise<void> {
-  if (input.server === null) return;
-  const [noted] = await tx
-    .insert(retiredCatalogMcpNotices)
-    .values({ sessionId: input.sessionId, server: input.server })
-    .onConflictDoNothing()
-    .returning({ sessionId: retiredCatalogMcpNotices.sessionId });
-  if (noted === undefined) return;
-  await recordEvent(tx, {
-    sessionId: input.sessionId,
-    type: "system",
-    payload: catalogMcpSkippedEventDataSchema.parse({
-      type: "system",
-      subtype: "catalog_mcp_skipped",
-      server: input.server,
-    }),
-    turnRowId: null,
-    attemptId: input.attemptId,
-    now: input.now,
-  });
-}
 
 async function bindingOf(
   tx: Database,
@@ -1784,6 +1615,7 @@ async function bindingOf(
       session,
       restore === undefined ? await restoreRef(tx, session) : restore,
     )),
+    ...(await workspaceRestoreOf(tx, session)),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
@@ -1792,66 +1624,35 @@ async function bindingOf(
     ...(await releaseRunOf(tx, session)),
     skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
     platformPrompt: session.platformPrompt,
-    ...envOf(session),
     ...(await claimedExtensionsOfSession(tx, session)),
     grants: await unspentGrants(tx, session.id, attempt.id),
   };
 }
 
-/**
- * The plugin names the engine is given apart from the stored ones, worked out
- * again from the versions the session pinned: their rows are never updated,
- * so every claim gives the names its create receipt recorded.
- */
-async function extensionPluginNamesOf(
-  tx: Database,
-  session: Pick<SessionRow, "extensions">,
-): Promise<Map<string, string>> {
-  const pinned = pinnedExtensionsOf(session);
-  if (pinned.length < 2) return new Map();
-  const byId = await pinnedPluginSourcesOf(
-    tx,
-    pinned.map((pin) => pin.bundle_id),
-  );
-  return pluginNamesApart(
-    pinned.map((pin) => {
-      const row = byId.get(pin.bundle_id);
-      // Versions are never deleted: a missing one is a broken row, and a
-      // name worked out without it could differ from the receipt's.
-      if (row === undefined) {
-        throw new Error(
-          `session pins extension bundle ${pin.bundle_id}, which has no row`,
-        );
-      }
-      return { name: pin.name, ...row };
-    }),
-  );
+// A config the row keeps from before the pin moved is handed over with the
+// skills it ran with, so they count as the session's own.
+function pinsQualifiedName(
+  session: Pick<SessionRow, "extensions" | "legacyRuntimeConfigs">,
+): boolean {
+  return [
+    ...pinnedExtensionsOf(session),
+    ...legacyExtensions(session.legacyRuntimeConfigs),
+  ].some((pin) => pin.name.includes(":"));
 }
 
-async function claimedExtensionsOfSession(
-  tx: Database,
-  session: Pick<SessionRow, "extensions">,
-): Promise<Pick<WorkerBinding, "extensions">> {
-  const pinned = pinnedExtensionsOf(session);
-  if (pinned.length === 0) return {};
-  const apart = await extensionPluginNamesOf(tx, session);
-  return {
-    extensions: pinned.map((pin) => {
-      const pluginName = apart.get(pin.name);
-      return pluginName === undefined ? pin : { ...pin, pluginName };
-    }),
-  };
-}
-
-function pinsQualifiedName(session: Pick<SessionRow, "extensions">): boolean {
-  return pinnedExtensionsOf(session).some((pin) => pin.name.includes(":"));
+function keepsRenamedPlugin(
+  session: Pick<SessionRow, "legacyRuntimeConfigs">,
+): boolean {
+  return legacyExtensions(session.legacyRuntimeConfigs).some(
+    (pin) => pin.plugin_name !== undefined,
+  );
 }
 
 /**
  * What the session holds that this worker did not announce it can carry, as
  * the claim's answer; null when it can carry all of it. A new claim and a
  * retry of one are judged alike. Each of these needs an announcement of its
- * own: the session's variables; its workspace servers, and more of them than
+ * own: its workspace servers, and more of them than
  * an older worker's claim schema takes; a repository skill's
  * `<source>:<name>`, which that schema refuses; and two pinned sources whose
  * plugin names the engine would show alike, which an older worker hands over
@@ -1861,38 +1662,38 @@ async function workerCannotCarry(
   tx: Database,
   input: Pick<
     ClaimInput,
-    | "userEnv"
     | "workspaceMcp"
     | "workspaceMcpWide"
     | "workspaceMcpOrdered"
     | "qualifiedExtensionNames"
     | "renamedExtensionPlugins"
+    | "workspaceRestore"
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
-  if (input.userEnv !== true && plainEnvOf(session.envStart) !== undefined) {
-    return { outcome: "user_env_unsupported" };
+  if (input.workspaceRestore !== true && restartsContext(session)) {
+    return { outcome: "workspace_restore_unsupported" };
   }
   const servers = await sessionWorkspaceMcpOf(tx, session);
-  const mcp = workspaceMcpUncarried(input, session, servers);
+  // A config kept from another release is handed over with the servers it ran
+  // with there, so the worker's claim schema has to take those as well.
+  const mcp = workspaceMcpUncarried(
+    input,
+    session,
+    mostWorkspaceServers(servers, session.legacyRuntimeConfigs),
+  );
   if (mcp !== null) return mcp;
   if (input.qualifiedExtensionNames !== true && pinsQualifiedName(session)) {
     return { outcome: "qualified_extension_names_unsupported" };
   }
   if (
     input.renamedExtensionPlugins !== true &&
-    (await extensionPluginNamesOf(tx, session)).size > 0
+    (keepsRenamedPlugin(session) ||
+      (await extensionPluginNamesOf(tx, session)).size > 0)
   ) {
     return { outcome: "renamed_extension_plugins_unsupported" };
   }
   return null;
-}
-
-// A row from before extensions holds null; one created with none holds `[]`.
-function pinnedExtensionsOf(
-  session: Pick<SessionRow, "extensions">,
-): SessionExtension[] {
-  return (session.extensions as SessionExtension[] | null) ?? [];
 }
 
 /**
@@ -2187,97 +1988,11 @@ async function issueCredentials(
   ]);
 }
 
-// The attempt's own numbers as the fence: what has to hold is that the
-// session still names this attempt and its lease has not run out, not merely
-// that the token is unexpired. A token outlives a lost lease until the
-// reconciler gets to it; the proxy must not.
-function attemptFence(attempt: AttemptRow): WorkerFence {
-  return {
-    sessionId: attempt.sessionId,
-    attemptId: attempt.id,
-    leaseEpoch: attempt.leaseEpoch,
-    executionGeneration: attempt.executionGeneration,
-    authRevision: attempt.authRevision,
-  };
-}
-
-function egressGrant(
-  binding: string,
-  session: SessionRow,
-  attempt: AttemptRow,
-): EgressAuthorization {
-  return {
-    outcome: "ok",
-    sessionId: session.id,
-    attemptId: attempt.id,
-    binding,
-    // The session's connection, and the model the attempt claimed: a move on
-    // the session since reaches the next attempt, not the turn this one is
-    // running.
-    connectionId: specConnectionId(session),
-    model: attempt.model ?? session.model,
-    repository: sessionRepositoryOf(session),
-    githubPolicySource: session.githubPolicySource,
-    costUsd: session.costUsd,
-    providerTokens: session.providerTokens,
-  };
-}
-
-// Fenced in, but the turn the attempt was handed last was stopped: the one
-// answer both egress checks give for it.
-function turnStoppedRefusal(
-  purpose: EgressPurpose,
-  turn: LastHandedTurn,
-  owner: { session: SessionRow; attempt: AttemptRow },
-): EgressAuthorization | null {
-  if (!egressTurnStopped(purpose, turn)) return null;
-  return {
-    outcome: "turn_stopped",
-    sessionId: owner.session.id,
-    attemptId: owner.attempt.id,
-  };
-}
-
-// The egress check under the session row lock, for the call that moves an
-// attempt out of `allocated`.
-function authorizeEgressLocked(
-  db: Database,
-  input: { tokenHash: Uint8Array; purpose: EgressPurpose },
-): Promise<EgressAuthorization> {
-  return db.transaction(async (tx) => {
-    const [token] = await tx
-      .select({ binding: workerCredentials.binding, attempt: attempts })
-      .from(workerCredentials)
-      .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
-      .where(
-        and(
-          eq(workerCredentials.tokenHash, input.tokenHash),
-          eq(workerCredentials.purpose, input.purpose),
-          isNull(workerCredentials.revokedAt),
-          gt(workerCredentials.expiresAt, DB_NOW),
-        ),
-      )
-      .limit(1);
-    if (!token || token.binding === null) return { outcome: "invalid_token" };
-    const fenced = await acquireFence(tx, attemptFence(token.attempt));
-    if (fenced.outcome !== "ok") return fenced;
-    const [handed] = await tx
-      .select({
-        lastTurn: lastHandedTurn(fenced.session.id, fenced.attempt.id),
-      })
-      .from(sessions)
-      .where(eq(sessions.id, fenced.session.id));
-    return (
-      turnStoppedRefusal(input.purpose, handed?.lastTurn ?? null, fenced) ??
-      egressGrant(token.binding, fenced.session, fenced.attempt)
-    );
-  });
-}
-
-/** The surface's part a worker's side of a session reads sources through. */
+/** The surface's and the routines' parts a worker's side of a session reads through. */
 export type WorkerSources = InputSources &
   ContinuationSources &
-  Pick<SessionPlaceParticipation, "place">;
+  Pick<SessionPlaceParticipation, "place"> &
+  RoutinesParticipation;
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
@@ -2287,15 +2002,15 @@ export type WorkerSources = InputSources &
 export function createPostgresWorkerUnitOfWork(
   db: Database,
   sources: WorkerSources,
-  options: {
-    logger?: StructuredLogger;
-    // The heartbeat's own connections: see heartbeatLane.
-    heartbeatDb?: Database;
+  options: Parameters<typeof heartbeatLane>[1] & {
+    // A lane made outside, so its caller can read how many beats wait.
+    beats?: BeatBatcher;
   } = {},
 ): WorkerUnitOfWork {
-  const writeBeat = heartbeatLane(db, options);
+  const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
+  const handoverAtPoll = seatHandoverPolls(options.logger);
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -2400,45 +2115,9 @@ export function createPostgresWorkerUnitOfWork(
           }
           // Before anything below writes: a binding an older replica gave a
           // session no engine here runs is handed back by no replica of this
-          // build, and refusing its variables would fail it for nothing.
+          // build.
           if (!runtimeRunsHere(bound.session, runnable, input.engines)) {
             return { outcome: "connection_unavailable" };
-          }
-          // The retry is judged like a new claim: a replica whose reserved
-          // names grew since the first answer was lost must not hand the same
-          // binding back.
-          const replayRefusal = envStartRefusal(
-            bound.session.envStart,
-            await dbNow(tx),
-          );
-          if (replayRefusal !== null) {
-            // The first answer may have reached a worker: its token, fence
-            // and epoch die with the refusal, like a release. pod/execution
-            // stay until the backend confirms the execution gone.
-            await tx
-              .update(attempts)
-              .set({
-                state: "exited",
-                endedAt: input.now,
-                endReason: "variables_refused",
-              })
-              .where(eq(attempts.id, bound.attempt.id));
-            await revokeCredentials(tx, bound.attempt.id, input.now);
-            await tx
-              .update(sessions)
-              .set({
-                leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-                authRevision: sql`${sessions.authRevision} + 1`,
-                updatedAt: input.now,
-              })
-              .where(eq(sessions.id, bound.session.id));
-            await refuseSessionVariables(
-              tx,
-              launch,
-              bound.session,
-              replayRefusal,
-            );
-            return { outcome: "variables_refused" };
           }
           // Before anything rotates: a worker that cannot carry what the
           // session holds changes nothing and is told so.
@@ -2472,15 +2151,13 @@ export function createPostgresWorkerUnitOfWork(
           if (!session) return { outcome: "invalid_credential" };
           const [attempt] = await tx
             .update(attempts)
-            // The attempt has not started, so the replay gets a whole lease:
-            // handing back the expired one would answer "claimed" and then
-            // refuse every call the worker makes with it.
-            // It has run nothing yet either, so it takes the model the
-            // session names now, as the tokens just issued do.
+            // The attempt has run nothing, so the replay takes a whole lease,
+            // not the expired one that refuses every call, and the session's
+            // model and release now, as the tokens just issued do.
             .set({
               authRevision: session.authRevision,
               leaseExpiresAt,
-              model: session.model,
+              ...claimedColumns(session, input),
             })
             .where(eq(attempts.id, bound.attempt.id))
             .returning();
@@ -2521,7 +2198,7 @@ export function createPostgresWorkerUnitOfWork(
             .for("update", { of: unassignedSessions, skipLocked: true });
           return found;
         };
-        const candidate = await selectCandidate();
+        let candidate = await selectCandidate();
         if (!candidate) {
           const givenUp =
             launch.sessionId === null
@@ -2534,13 +2211,17 @@ export function createPostgresWorkerUnitOfWork(
                   judgedAt,
                   input.now,
                 );
-          return { outcome: givenUp ?? "no_session" };
+          if (givenUp !== "followed") {
+            return { outcome: givenUp ?? "no_session" };
+          }
+          candidate = await selectCandidate();
+          if (!candidate) return { outcome: "no_session" };
         }
 
         // The candidate query locked only the signal; the context verdict
         // below must be read under the session's own lock, or a checkpoint
         // committing alongside could make it stale before it is acted on.
-        const [locked] = await tx
+        const [held] = await tx
           .select()
           .from(sessions)
           .where(eq(sessions.id, candidate.sessionId))
@@ -2550,12 +2231,26 @@ export function createPostgresWorkerUnitOfWork(
         // and so can an exit that starts a restore backoff, or the usage
         // report of an attempt that lost the session, which spends its budget.
         if (
-          !locked ||
-          !runsHere(locked, runnable) ||
-          (await launchRefusal("claimLocked", locked, judgedAt)) !== null
+          !held ||
+          (await launchRefusal("claimLocked", held, judgedAt)) !== null
         ) {
           return { outcome: "no_session" };
         }
+        // The claim is a turn boundary: the worker bound below is handed the
+        // agent's settings as they are now, and is not sent away at its
+        // first poll to be launched again with them. A restart asked for is
+        // applied before the context verdict: the turns it gave up are no gap.
+        const locked = await applyContextRestart(
+          tx,
+          (await followActiveRelease(
+            tx,
+            held,
+            { runnable, skillCalling: input.skillCalling },
+            input.now,
+          )) ?? held,
+          input.now,
+        );
+        if (!runsHere(locked, runnable)) return { outcome: "no_session" };
         // A worker bound now would start an engine session without turns it
         // has no checkpoint for, and the user would never be told.
         // The session goes to an operator instead, and the launch is asked to
@@ -2575,15 +2270,6 @@ export function createPostgresWorkerUnitOfWork(
           return { outcome: "context_gap" };
         }
 
-        // The snapshot the session took at accept is judged again under the
-        // names the platform reserves now. A refusal fails the session here, in
-        // this transaction, as a catalog give-up does; the next input signals it
-        // again and meets the same refusal until the variables are fixed.
-        const envRefusal = envStartRefusal(locked.envStart, await dbNow(tx));
-        if (envRefusal !== null) {
-          await refuseSessionVariables(tx, launch, locked, envRefusal);
-          return { outcome: "variables_refused" };
-        }
         // Nothing is bound or written, so another worker claims the session
         // later; it never runs without what it was accepted with.
         const uncarried = await workerCannotCarry(tx, input, locked);
@@ -2621,7 +2307,7 @@ export function createPostgresWorkerUnitOfWork(
             state: "allocated",
             leaseExpiresAt,
             startedAt: input.now,
-            model: session.model,
+            ...claimedColumns(session, input),
           })
           .returning();
         if (!attempt) throw new Error("Failed to insert attempt");
@@ -2645,10 +2331,11 @@ export function createPostgresWorkerUnitOfWork(
             },
           });
         await issueCredentials(tx, input, attempt.id, session);
-        await tx
+        const [claimed] = await tx
           .update(workerLaunches)
           .set({ claimedAttemptId: attempt.id })
-          .where(eq(workerLaunches.executionId, launch.executionId));
+          .where(eq(workerLaunches.executionId, launch.executionId))
+          .returning({ epochMs: DB_NOW_EPOCH_MS });
         await tx
           .delete(unassignedSessions)
           .where(eq(unassignedSessions.sessionId, session.id));
@@ -2659,9 +2346,11 @@ export function createPostgresWorkerUnitOfWork(
           server: await retiredCatalogServerOfSession(tx, session),
           now: input.now,
         });
+        // No row, no claim time: the launch bar is left out, not guessed.
+        const claimedAt = claimed && new Date(Number(claimed.epochMs));
         return {
           outcome: "claimed",
-          binding: withLaunchRuntime(binding, launch),
+          binding: withLaunchRuntime({ ...binding, claimedAt }, launch),
         };
       });
     },
@@ -2708,53 +2397,7 @@ export function createPostgresWorkerUnitOfWork(
       tokenHash: Uint8Array;
       purpose: EgressPurpose;
     }): Promise<EgressAuthorization> {
-      // One statement, no lock: token, attempt, session and the database
-      // clock from one snapshot, judged as acquireFence judges them. Nothing
-      // is written, and the proxy acts on the answer after it is returned
-      // whichever way it is read, so waiting on the session row lock would
-      // only order this read after a writer that already holds it. A fence
-      // change committed before the statement starts is seen and refused.
-      const [row] = await db
-        .select({
-          binding: workerCredentials.binding,
-          session: sessions,
-          attempt: attempts,
-          leaseHeld: sql<boolean>`${attempts.leaseExpiresAt} > clock_timestamp()`,
-          lastTurn: lastHandedTurn(sessions.id, attempts.id),
-        })
-        .from(workerCredentials)
-        .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
-        .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
-        .where(
-          and(
-            eq(workerCredentials.tokenHash, input.tokenHash),
-            eq(workerCredentials.purpose, input.purpose),
-            isNull(workerCredentials.revokedAt),
-            gt(workerCredentials.expiresAt, DB_NOW),
-          ),
-        )
-        .limit(1);
-      if (!row || row.binding === null) return { outcome: "invalid_token" };
-      const { session, attempt } = row;
-      const rejected = fenceRejection(
-        { session, attempt },
-        attemptFence(attempt),
-        row.leaseHeld,
-      );
-      if (rejected?.outcome === "lease_expired") {
-        // A renewal may hold the row with its commit still to come; under
-        // the lock the clock is read after it lands, as it always was.
-        return authorizeEgressLocked(db, input);
-      }
-      if (rejected) return rejected;
-      // The first accepted call closes the claim replay, a write: that one
-      // takes the row lock and judges again under it, the turn too.
-      if (attempt.state === "allocated")
-        return authorizeEgressLocked(db, input);
-      return (
-        turnStoppedRefusal(input.purpose, row.lastTurn, row) ??
-        egressGrant(row.binding, session, attempt)
-      );
+      return authorizeEgress(db, input);
     },
 
     recordModelCutAtomic(input: {
@@ -2815,17 +2458,15 @@ export function createPostgresWorkerUnitOfWork(
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") return fenced;
         const leaseExpiresAt = fenced.attempt.leaseExpiresAt;
-        // A draining attempt is on its way out. Handing it a queued turn
-        // would both walk its state back to running and leave that turn
-        // unfinished once the execution goes, which costs the session a
-        // recovery decision it never needed.
-        // So is one the scheduler asked to drain, under the session lock
-        // `requestDrain` and `requestIdleStop` take before they judge it:
-        // told so on a poll that hands it nothing, an idle worker stops
-        // the way an idle timeout stops it, its room free for another.
-        const draining =
-          fenced.attempt.state === "draining" ||
-          (await drainRequested(tx, fenced.attempt));
+        // A draining attempt is on its way out. Handing it a queued turn would
+        // both walk its state back to running and leave that turn unfinished
+        // once the execution goes, which costs the session a recovery decision
+        // it never needed. So is one the scheduler asked to drain, under the
+        // session lock `requestDrain` and `requestIdleStop` take before they
+        // judge it: told so on a poll that hands it nothing, an idle worker
+        // stops the way an idle timeout stops it, its room free for another.
+        const asks = await launchAsks(tx, fenced.attempt);
+        const draining = fenced.attempt.state === "draining" || asks.drain;
         // The session's model left its connection's list after this attempt
         // claimed it: it finishes what it holds and goes, and the session's
         // next claim stops it with the reason, its queue kept.
@@ -2877,6 +2518,14 @@ export function createPostgresWorkerUnitOfWork(
         if (await engineUninstalled(tx, fenced, input.engines)) {
           return { ...none, draining: true as const };
         }
+        if (await pauseForTokens(tx, sources, fenced, input, now)) return none;
+        // A seat handover asked of this launch: told on a poll that hands
+        // out nothing, taken back for a turn. A worker already going goes.
+        const handover =
+          asks.handover && !draining && !modelGone && !overBudget
+            ? await handoverAtPoll(tx, fenced.attempt)
+            : null;
+        if (handover !== null) return { ...none, ...handover };
         if (!head) return none;
         const { message, turn } = head;
 
@@ -2908,6 +2557,16 @@ export function createPostgresWorkerUnitOfWork(
         if (!redelivery && (await handsSlotBack(tx, seat))) {
           return { ...none, draining: true as const };
         }
+        // A turn boundary: the turn about to be handed over runs the agent's
+        // settings as they are now, on the worker the next claim binds. So
+        // does one after a restart: this engine holds the context given up.
+        if (
+          !redelivery &&
+          (session.contextRestartRequestedAt !== null ||
+            (await leavesForRelease(tx, session, attempt, input, now)))
+        ) {
+          return { ...none, draining: true as const };
+        }
         // Reading the input may wait on a delete's source mark locks: the
         // lease is judged again after it, before anything is handed over.
         const delivered = await deliveredTurnInput(
@@ -2926,7 +2585,7 @@ export function createPostgresWorkerUnitOfWork(
         if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
           return { outcome: "lease_expired" };
         }
-        const deliveryStartedAt = turn.deliveryStartedAt ?? now;
+        let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
           await recordCutOff(tx, turn.id, delivered.record);
           await tx
@@ -2937,16 +2596,18 @@ export function createPostgresWorkerUnitOfWork(
               visibleAt: now,
             })
             .where(eq(queueMessages.id, message.id));
-          await tx
+          const [started] = await tx
             .update(turns)
             .set({
               status: "running",
               attemptId: fence.attemptId,
               startedAt: now,
-              deliveryStartedAt,
+              deliveryStartedAt: DB_NOW,
               ...(memoryAccess === null ? {} : { memoryAccess }),
             })
-            .where(and(eq(turns.id, turn.id), eq(turns.status, "queued")));
+            .where(and(eq(turns.id, turn.id), eq(turns.status, "queued")))
+            .returning({ at: turns.deliveryStartedAt });
+          deliveryStartedAt = started?.at ?? deliveryStartedAt;
           const [continued] = await tx
             .select({ parkedTurnId: turnContinuations.parkedTurnId })
             .from(turnContinuations)
@@ -2993,6 +2654,7 @@ export function createPostgresWorkerUnitOfWork(
             deliveryStartedAt,
             actorId: turn.actorId,
             traceContext: turn.traceContext,
+            ...(redelivery ? {} : { queuedAt: turn.createdAt }),
             // A turn an older API handed out was never judged: its place is
             // not known, so the folder stays closed to it.
             memoryAccess:
@@ -3033,7 +2695,7 @@ export function createPostgresWorkerUnitOfWork(
             SELECT 1 FROM ${workerLaunches}
             WHERE ${workerLaunches.executionId} = ${attempts.executionId}
               AND ${workerLaunches.generation} = ${attempts.executionGeneration}
-              AND ${workerLaunches.drainRequestedAt} IS NOT NULL
+              AND ${launchAskUnread()}
           )`,
           // The head nextInputAtomic reads: still queued, or a turn this
           // attempt already holds.
@@ -3369,6 +3031,7 @@ export function createPostgresWorkerUnitOfWork(
             ...(input.checkpointRuntime === undefined
               ? {}
               : { runtime: input.checkpointRuntime }),
+            changes: input.checkpointChanges,
           });
           if (advanced.outcome === "not_next") {
             // An interrupt has no second capture to wait for: its checkpoint
@@ -3591,6 +3254,7 @@ export function createPostgresWorkerUnitOfWork(
             })
             .where(openDrainReceipt(fence.sessionId));
         }
+        await pauseForTokens(tx, sources, fenced, input, now, options.logger);
         // The attempt's first turn was told them in its input.
         await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
         return {
@@ -3663,6 +3327,7 @@ export function createPostgresWorkerUnitOfWork(
           ...(input.checkpointRuntime === undefined
             ? {}
             : { runtime: input.checkpointRuntime }),
+          changes: input.checkpointChanges,
         });
         if (advanced.outcome === "not_next") {
           return {
@@ -3721,15 +3386,10 @@ export function createPostgresWorkerUnitOfWork(
               now: input.now,
             });
           }
-          if (
-            pendingReason !== input.pendingReason &&
-            input.pendingReason === "workspace_too_large" &&
-            input.workspaceLimitBytes !== undefined
-          ) {
-            await enqueueCheckpointStorageLimitNotices(tx, {
+          if (pendingReason !== input.pendingReason) {
+            await enqueueCheckpointRefusalNotices(tx, input, {
               sessionId: fence.sessionId,
               pointerRevision: fenced.session.checkpointRevision ?? -1,
-              limitBytes: input.workspaceLimitBytes,
             });
           }
           expectFenced(
@@ -3753,6 +3413,9 @@ export function createPostgresWorkerUnitOfWork(
             ...fenced.session,
             checkpointPendingReason: pendingReason,
           }),
+          ...(holdsWorkspaceRestore(fenced.session)
+            ? { workspaceRestore: true as const }
+            : {}),
           pendingReason,
         };
       });
@@ -3972,9 +3635,11 @@ export function createPostgresWorkerUnitOfWork(
           if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
             return { outcome: "lease_expired" };
           }
+          // A restart's new context restores no conversation, only a workspace.
           if (
-            !hasRestorePoint(session) ||
-            session.checkpointRevision !== input.restoredRevision
+            !holdsWorkspaceRestore(session) &&
+            (!hasRestorePoint(session) ||
+              session.checkpointRevision !== input.restoredRevision)
           ) {
             await failResume(tx, {
               sessionId: session.id,
@@ -4046,18 +3711,11 @@ export function confirmExecutionGone(
   sources: WorkerSources,
   options: { logger?: StructuredLogger } = {},
 ): (input: ConfirmExecutionGoneInput) => Promise<ConfirmExecutionGoneResult> {
-  refuseWithoutSources(sources, [
-    "lockedDeletedSource",
-    "inputReadable",
-    "continuedSources",
-  ]);
-  // Without it a turn's memory access could not be judged on its place.
-  if (typeof sources.place !== "function") {
-    throw new Error("the session runtime needs its surface's part in sources");
-  }
+  refuseExitWithoutSources(sources);
   return (input) => {
     const { executionId, now } = input;
     const controlResults: ControlResultEvent[] = [];
+    let passedOver: Parameters<typeof logCutTurnsPassedOver>[1];
     const transaction = db.transaction(async (tx) => {
       // Every path takes its locks in the same order — launch, session,
       // attempt, execution — so a heartbeat and an exit observation that
@@ -4094,26 +3752,23 @@ export function confirmExecutionGone(
         endReason: input.endReason,
         now,
       });
-      const lostTurns =
-        ownership === "lost"
-          ? await failOwnershipLostTurns(tx, {
-              sessionId: session.id,
-              now,
-              controlResults,
-              settlePushIntents: (turnRowId) =>
-                settleTurnPushIntents(tx, {
-                  turnRowId,
-                  completedRevision: null,
-                }),
-            })
-          : [];
+      const lost = await failLostWorkerTurns(tx, {
+        session,
+        now,
+        ownership,
+        requesters: sources,
+        controlResults,
+        settlePushIntents: (turnRowId) =>
+          settleTurnPushIntents(tx, { turnRowId, completedRevision: null }),
+      });
+      passedOver = { sessionId: session.id, turns: lost.passedOver };
       const unresolved = await markUnresolvedTurns(tx, {
         sessionId: session.id,
         now,
         controlResults,
       });
       // Each thread's failure line is the Slack role's to post.
-      if (lostTurns.length + unresolved.length > 0) {
+      if (lost.turns.length + unresolved.length > 0) {
         await wakeSlack(tx, "turn_ended");
       }
       await closeGoneWorkerRequests(tx, session.id, now);
@@ -4127,7 +3782,7 @@ export function confirmExecutionGone(
         session,
         launch,
         unresolved,
-        lostTurns,
+        lost,
       });
       await writeExitSession(tx, session, settlement, now);
       const startupOutcome = await settleRunEnd(tx, session, settlement, now);
@@ -4156,6 +3811,7 @@ export function confirmExecutionGone(
       for (const controlResult of controlResults) {
         logControlResult(options.logger, controlResult);
       }
+      logCutTurnsPassedOver(options.logger, passedOver);
       return result;
     });
   };
@@ -4187,13 +3843,14 @@ export async function recordProviderUsageIn(
     .limit(1)
     .for("update");
   if (!pair) return { outcome: "unknown_attempt" };
-  // What the call's open reserved for, while its row is still there:
-  // the settlement below deletes it.
-  const reserved = await reservedCallOf(tx, input);
-  const priced = input.priceFor({
-    unmetered: pair.unmetered,
-    requestModel: reserved?.requestModel ?? null,
-  });
+  // What the call's open reserved for, read before the settlement deletes it.
+  const { priceVersion: reservedWith, ...reserved } = await reservedCallOf(
+    tx,
+    input,
+  );
+  const priced = input.priceFor(reserved);
+  const priceVersion = input.priceVersion && priceVersionOf(priced);
+  const tokens = reservationTokens(input.usage);
   // What makes two reports the same call. The price is left out: it
   // may have moved between them.
   const call = {
@@ -4222,9 +3879,10 @@ export async function recordProviderUsageIn(
       ...call,
       costUsd: sql`LEAST(ceil(${priced.costUsd}::numeric * 1000000) / 1000000, ${MAX_SESSION_COST_USD})`,
       pricedBy: priced.pricedBy,
-      requestModel: reserved?.requestModel ?? null,
-      priceVersion: input.priceVersion ?? null,
+      requestModel: reserved.requestModel,
+      priceVersion: priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
+      adminZeroed: reserved.unmetered,
       firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })
@@ -4262,7 +3920,7 @@ export async function recordProviderUsageIn(
     }
     const ledger = await settleProviderExchange(tx, {
       ...input,
-      actual: { costUsd, tokens: reservationTokens(input.usage) },
+      actual: { costUsd, tokens },
     });
     return {
       outcome: "replayed",
@@ -4279,20 +3937,16 @@ export async function recordProviderUsageIn(
     .where(eq(sessions.id, input.sessionId));
   const ledger = await settleProviderExchange(tx, {
     ...input,
-    actual: {
-      costUsd: inserted.costUsd,
-      tokens: reservationTokens(input.usage),
-    },
+    actual: { costUsd: inserted.costUsd, tokens },
   });
-  const reservedWith = reserved?.priceVersion ?? null;
   return {
     outcome: "recorded",
     costUsd: inserted.costUsd,
     pricedBy: inserted.pricedBy,
     ...(ledger.foreignRow ? { ledgerForeignRow: true as const } : {}),
     ...(reservedWith !== null &&
-    input.priceVersion !== undefined &&
-    reservedWith !== input.priceVersion
+    priceVersion !== undefined &&
+    reservedWith !== priceVersion
       ? { reservedWithPriceVersion: reservedWith }
       : {}),
   };

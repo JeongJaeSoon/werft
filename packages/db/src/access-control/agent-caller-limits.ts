@@ -20,6 +20,7 @@ import {
   type CallerLimitGate,
   type CallerLimitRuleFacts,
   type CallerLimitsFacts,
+  callerLimitDigest,
   callerLimitedEntry,
   callerLimitRefusal,
   mergeCallerLimit,
@@ -32,7 +33,11 @@ import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
-import { agentGitHubSettingsOf, sessionGitHubMcpOf } from "../github/index.ts";
+import {
+  agentGitHubSettingsOf,
+  captureGitHubPolicyStart,
+  sessionGitHubMcpOf,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentCallerLimits,
@@ -44,6 +49,7 @@ import {
   memberTeamMembers,
   memberTeams,
   retiredCatalogMcp,
+  turns,
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockAgentUsageForWrite, lockEditRight } from "../usage/index.ts";
@@ -362,7 +368,10 @@ function releaseBuiltinTools(release: ReleaseFacts): string[] {
   return effective.success ? effective.data.tools : [];
 }
 
-// A session started on a release always runs that release's tools.
+// What a session reaches as it starts on a release: that release's tools. A
+// turn boundary may pin it to its agent's active release later; `sessionReach`
+// reads the release the session holds then, and the boundary leaves the pin
+// alone while a turn in line may not reach what the active release does.
 export async function startReach(
   tx: Database,
   input: {
@@ -380,6 +389,85 @@ export async function startReach(
     githubPolicySource: input.githubPolicySource,
     repositories: input.repositoryIds,
   });
+}
+
+/** What a session holds of its start (`sessions`' columns of the same names). */
+export type SessionStarts = {
+  workspaceMcpStart: WorkspaceMcpStart | null;
+  githubPolicyStart: unknown;
+  callerLimit: CallerLimit | null;
+  callerLimitDigest: string | null;
+};
+
+/**
+ * What a session would hold of its agent's MCP servers, GitHub settings and
+ * caller limits if it started on release `releaseId` now: for the person who
+ * started it, on the channel its first turn came from, as a create takes
+ * them, but read without locks, as a turn boundary reads them after the
+ * session row. `caller_limited` when that person's limit would refuse such a
+ * start; null when the release is gone.
+ */
+export async function sessionStartsNow(
+  tx: Database,
+  session: {
+    id: string;
+    workspaceId: string | null;
+    createdByUserId: string | null;
+    repositoryId: string | null;
+    attachedRepositoryIds: readonly string[] | null;
+    githubPolicySource: string;
+    githubPolicyStart: unknown;
+  },
+  releaseId: string,
+): Promise<SessionStarts | "caller_limited" | null> {
+  const release = await releaseFacts(tx, releaseId);
+  if (release === null) return null;
+  const [first] = await tx
+    .select({ own: turns.callerChannel, slack: turns.slackMessage })
+    .from(turns)
+    .where(eq(turns.sessionId, session.id))
+    .orderBy(asc(turns.sequence))
+    .limit(1);
+  const limit =
+    session.workspaceId === null
+      ? null
+      : await callerLimitOf(
+          tx,
+          {
+            workspaceId: session.workspaceId,
+            agentId: release.agentId,
+            userId: session.createdByUserId?.toLowerCase() ?? null,
+            channelId: first?.own ?? first?.slack?.channel_id ?? null,
+          },
+          false,
+        );
+  const workspaceMcpStart = await captureWorkspaceMcpStart(
+    tx,
+    releaseId,
+    limit?.mcp_servers ?? null,
+    false,
+  );
+  if (limit !== null) {
+    const reach = await reachOf(tx, releaseId, release, {
+      builtinTools: releaseBuiltinTools(release),
+      workspaceMcpStart,
+      githubPolicySource: session.githubPolicySource,
+      repositories: [
+        ...(session.repositoryId === null ? [] : [session.repositoryId]),
+        ...(session.attachedRepositoryIds ?? []),
+      ],
+    });
+    if (callerLimitRefusal(limit, reach) !== null) return "caller_limited";
+  }
+  return {
+    workspaceMcpStart,
+    githubPolicyStart:
+      session.githubPolicySource === "agent"
+        ? await captureGitHubPolicyStart(tx, releaseId, false)
+        : session.githubPolicyStart,
+    callerLimit: limit,
+    callerLimitDigest: limit === null ? null : callerLimitDigest(limit),
+  };
 }
 
 // A session whose attached list is null may attach any repository its GitHub

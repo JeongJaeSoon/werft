@@ -40,13 +40,15 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { errorOf } from "../testing/api-error.ts";
 import { testCatalog } from "../testing/catalog.ts";
+import { authorizerError } from "../testing/listener-refusal.ts";
 import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,
   githubMcpGrantKeyOf,
   werftMcpGrantKeyOf,
-} from "./egress-authorizer.ts";
+} from "./egress/egress-authorizer.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 
 const AUTHORIZER_BEARER = "authorizer-bearer-for-tests-0123456789abcdef";
@@ -283,7 +285,7 @@ async function seeded(
       )
     : write());
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal: {
       ownerId: workspaceId,
       actor: {
@@ -611,6 +613,14 @@ describe("the built-in github MCP server on stored rows", () => {
       }),
     );
     expect(unsigned.status).toBe(401);
+    // The engine's MCP client reads only the status; the body is the
+    // authorizer's `/v1` shape, as each of its other answers.
+    expect(await errorOf(unsigned)).toEqual(
+      authorizerError({
+        code: "UNAUTHORIZED",
+        message: "A GitHub MCP grant is required",
+      }),
+    );
     const granted = (await (
       await authorize({
         token,

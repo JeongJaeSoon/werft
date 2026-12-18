@@ -6,18 +6,31 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, normalize } from "node:path";
+import { dirname, join, normalize, relative } from "node:path";
 import {
   assign,
   readJobs,
   selectDomains,
   WORKSPACE_QUOTA_SUITES,
 } from "../.github/scripts/integration-jobs.ts";
+import {
+  filesUnder,
+  ownPaths,
+  reach,
+  repoPaths,
+  source,
+  valueSpecs,
+} from "../.github/scripts/reach.ts";
+import { selectByReach } from "../.github/scripts/select-observe.ts";
 import { suiteFiles } from "../.github/scripts/test-files.ts";
+import {
+  partOf,
+  reachedParts,
+  withoutSurface,
+} from "../.github/scripts/unit-part.ts";
 
 const root = mkdtempSync(join(tmpdir(), "ci-plan-"));
 const script = join(import.meta.dir, "../.github/scripts/ci-plan.sh");
@@ -65,6 +78,55 @@ function fixture(before: string[] = ["README.md"], after: string[] = []) {
   return { repo, base, temporary, output: join(temporary, "output") };
 }
 
+/**
+ * A `bun` that runs `selectObserve` (shell) for select-observe.ts and
+ * `integrationJobs` for integration-jobs.ts, and is the real bun otherwise.
+ */
+function fakeBun(selectObserve: string, integrationJobs = "") {
+  const directory = mkdtempSync(join(root, "bun-"));
+  writeFileSync(
+    join(directory, "bun"),
+    [
+      "#!/usr/bin/env bash",
+      'case "$1" in',
+      `  */select-observe.ts) ${selectObserve} ;;`,
+      ...(integrationJobs
+        ? [`  */integration-jobs.ts) ${integrationJobs} ;;`]
+        : []),
+      "esac",
+      `exec ${JSON.stringify(process.execPath)} "$@"`,
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  return directory;
+}
+
+/** ci.yml's plan of a pull request (or `event`) with a `bun` from fakeBun. */
+function planWith(
+  bun: string,
+  paths: string[],
+  event = "pull_request",
+  env: Record<string, string> = {},
+) {
+  return plan(
+    fixture(undefined, paths),
+    event,
+    undefined,
+    "main",
+    "tagged",
+    "",
+    {
+      PLAN_DOMAINS: "true",
+      PATH: `${bun}:${Bun.env.PATH}`,
+      ...env,
+    },
+  );
+}
+
+/** A `bun` on which select-observe.ts select fails. */
+const SELECT_FAILS = "echo 'select-observe: no reach' >&2; exit 1";
+
 /** A `gh` that answers every tag lookup the same way, or runs `script`. */
 function fakeGh(answer: "tagged" | "untagged" | "down" | { script: string }) {
   const directory = mkdtempSync(join(root, "gh-"));
@@ -106,8 +168,8 @@ function plan(
       GITHUB_OUTPUT: f.output,
       GH_REPO: "owner/repo",
       HEAD_SHA: head,
-      PATH: `${fakeGh(gh)}:${Bun.env.PATH}`,
       ...env,
+      PATH: `${fakeGh(gh)}:${env.PATH ?? Bun.env.PATH}`,
     },
   });
   const written = existsSync(f.output) ? readFileSync(f.output, "utf8") : "";
@@ -164,6 +226,7 @@ const allDomains = [
   "docker",
   "egress",
   "worker",
+  "policy",
 ];
 
 const full = {
@@ -454,6 +517,7 @@ const PUBLISH_PATHS = [
   "apps/web/package.json",
   "THIRD_PARTY_NOTICES.md",
   "scripts/third-party-notices.ts",
+  "scripts/image-packages.ts",
   "tests/e2e/owner-cookie.ts",
   "tests/e2e/client.ts",
   "tests/fixtures/settings/fake-model.json",
@@ -523,7 +587,7 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     quickstart: "true",
     docs_only: "false",
     domains:
-      '["db","sessions","api","surface","storage","docker","egress","worker"]',
+      '["db","sessions","api","surface","storage","docker","egress","worker","policy"]',
   };
   /**
    * main: base, then one commit per entry of `chain` (oldest first, each
@@ -589,8 +653,12 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
 
   test("a dropped code change names no pull request selection", () => {
     // The push carries what its PR run never saw: ci-reuse.sh must judge
-    // every domain.
-    const env = { ...dropping, PLAN_DOMAINS: "true" };
+    // every domain. The declared rules choose, which needs no reach.
+    const env = {
+      ...dropping,
+      PLAN_DOMAINS: "true",
+      PATH: `${fakeBun(SELECT_FAILS)}:${Bun.env.PATH}`,
+    };
     const code = [{ path: "apps/worker/src/a.ts", run: "completed cancelled" }];
     const dropped = burst(code, env, "apps/worker/src/b.ts").result;
     expect(dropped.exitCode).toBe(0);
@@ -602,7 +670,7 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
       "apps/worker/src/b.ts",
     ).result;
     expect(passed.selected).toBe(
-      '["api","storage","docker","egress","worker"]',
+      '["api","storage","docker","egress","worker","policy"]',
     );
   });
 
@@ -1159,155 +1227,6 @@ function accepted(fn: string, paths: string[]) {
   return new Set(out.stdout.toString().split("\n").filter(Boolean));
 }
 
-/**
- * What a job's files reach: relative imports, CSS @import and @source, the
- * workspace packages they import (as each package.json), and relative path
- * strings such as "../../docs/openapi.json" (and with `rootStrings`, ones from
- * the repository root such as "infra/compose.yml"). Not followed: paths built
- * from pieces, which a reviewer of the job's own files has to catch.
- */
-function reach(entries: string[], { rootStrings = false } = {}) {
-  const repo = join(import.meta.dir, "..");
-  const isFile = (p: string) =>
-    statSync(join(repo, p), { throwIfNoEntry: false })?.isFile() ?? false;
-  // name -> the directory an importer reaches: src/ when every export
-  // points there, else the whole package.
-  const workspaces = new Map<string, string>();
-  for (const pattern of JSON.parse(
-    readFileSync(join(repo, "package.json"), "utf8"),
-  ).workspaces as string[]) {
-    const parent = pattern.replace(/\/\*$/, "");
-    for (const name of readdirSync(join(repo, parent))) {
-      const manifest = join(repo, parent, name, "package.json");
-      if (!existsSync(manifest)) continue;
-      const { name: pkg, exports } = JSON.parse(readFileSync(manifest, "utf8"));
-      const targets =
-        JSON.stringify(exports ?? null).match(/"\.\/[^"]*"/g) ?? [];
-      const keys =
-        typeof exports === "object" && exports !== null
-          ? Object.keys(exports)
-          : [];
-      const srcOnly =
-        targets.length > 0 &&
-        targets
-          .filter((target) => !keys.includes(target.slice(1, -1)))
-          .every((target) => target.startsWith('"./src/'));
-      workspaces.set(pkg, `${parent}/${name}${srcOnly ? "/src" : ""}`);
-    }
-  }
-  const seen = new Set<string>();
-  const reached = new Set<string>();
-  const stack = [...entries];
-  // A compose file a test names starts containers whose commands run files.
-  const leaf = (path: string) => {
-    if (rootStrings && /\.ya?ml$/.test(path)) stack.push(path);
-    else reached.add(path);
-  };
-  while (stack.length > 0) {
-    const file = stack.pop() ?? "";
-    if (seen.has(file)) continue;
-    seen.add(file);
-    reached.add(file);
-    if (!/\.(sh|bash|ya?ml|m?[jt]sx?|css)$/.test(file)) continue;
-    const text = readFileSync(join(repo, file), "utf8");
-    // A container that mounts the repository at /app imports or runs a file
-    // by that path; a path with more after it (`:269:13`, `:ro`) is not one.
-    if (rootStrings)
-      for (const [, path = ""] of text.matchAll(
-        /(?:^|[\s"'`=([])\/app\/((?:apps|packages|tests|docs|deploy|scripts|infra|examples)\/[^\s"'`:,)\]]*)(?=$|[\s"'`,)\]])/gm,
-      )) {
-        const stat = statSync(join(repo, path), { throwIfNoEntry: false });
-        if (stat?.isFile()) stack.push(path);
-        else if (stat?.isDirectory())
-          reached.add(`${path.replace(/\/$/, "")}/`);
-      }
-    if (/\.(sh|bash)$/.test(file)) {
-      // A script names what it reads from the repository root.
-      for (const path of repoPaths(text)) reached.add(path);
-      continue;
-    }
-    if (!/\.(m?[jt]sx?|css)$/.test(file)) continue;
-    const resolve = (spec: string) => normalize(join(dirname(file), spec));
-    for (const [, spec = ""] of text.matchAll(
-      /(?:\bfrom\s*|\bimport\s*\(?\s*|@source\s+|@import\s+)["']([^"']+)["']/g,
-    )) {
-      if (spec.startsWith(".")) {
-        const base = resolve(spec);
-        const found = [
-          base,
-          `${base}.ts`,
-          `${base}.tsx`,
-          `${base}/index.ts`,
-          `${base}/index.tsx`,
-          base.replace(/\.js$/, ".ts"),
-          base.replace(/\.js$/, ".tsx"),
-        ].find(isFile);
-        if (found) stack.push(found);
-        else reached.add(`${base}/`);
-      } else {
-        const parts = spec.split("/");
-        const name = spec.startsWith("@")
-          ? parts.slice(0, 2).join("/")
-          : parts[0];
-        // All of what it exports, and through it what that imports in turn.
-        const dir = workspaces.get(name ?? "");
-        if (dir)
-          stack.push(
-            `${dir.replace(/\/src$/, "")}/package.json`,
-            ...source(dir),
-          );
-      }
-    }
-    // Such a string may be relative to a root the file names (join(ROOT,
-    // "../../LICENSE")), not to the file: every ancestor's reading that exists
-    // counts, and with none the file's own reading must match.
-    for (const [, spec = ""] of text.matchAll(
-      /["'`]((?:\.\.\/)+[^"'`$]+)["'`]/g,
-    )) {
-      const readings: string[] = [];
-      for (let dir = dirname(file); dir !== "."; dir = dirname(dir))
-        readings.push(normalize(join(dir, spec)));
-      const existing = readings.filter((path) => existsSync(join(repo, path)));
-      for (const path of existing.length > 0 ? existing : [resolve(spec)])
-        if (isFile(path)) leaf(path);
-        else reached.add(`${path.replace(/\/$/, "")}/`);
-    }
-    // Test code reads repository files by such strings; elsewhere they are
-    // mostly names in messages.
-    if (!rootStrings || !(entries.includes(file) || file.startsWith("tests/")))
-      continue;
-    for (const [, spec = ""] of text.matchAll(
-      /["']((?:apps|packages|tests|docs|deploy|scripts|infra|examples)\/[^"'$\s]*)["']/g,
-    )) {
-      const path = spec.replace(/\/$/, "");
-      const stat = statSync(join(repo, path), { throwIfNoEntry: false });
-      if (stat?.isFile()) leaf(path);
-      else if (stat?.isDirectory()) reached.add(`${path}/`);
-    }
-  }
-  return [...reached].filter((path) => !path.startsWith(".."));
-}
-
-/**
- * The repository paths a shell text names: each token that is a file or a
- * directory from the root (a glob is cut at its first *).
- */
-function repoPaths(text: string) {
-  const repo = join(import.meta.dir, "..");
-  const out = new Set<string>();
-  for (const [token = ""] of text.matchAll(/[\w.-]+(?:\/[\w.*-]+)*/g)) {
-    const path = token.replace(/\/?[^/]*\*.*$/, "").replace(/\/$/, "");
-    // A bare word counts only as a root file with an extension or a capital
-    // name (README.md, LICENSE), not as every directory a word names.
-    if (path.startsWith("..") || path === "") continue;
-    if (!token.includes("/") && !/\.|^[A-Z]+$/.test(path)) continue;
-    const stat = statSync(join(repo, path), { throwIfNoEntry: false });
-    if (stat?.isFile()) out.add(path);
-    else if (stat?.isDirectory() && token.includes("/")) out.add(`${path}/`);
-  }
-  return [...out];
-}
-
 /** What the steps of these ci.yml jobs name: scripts they run, cache keys, -f values. */
 function stepPaths(...jobs: string[]) {
   const workflow = Bun.YAML.parse(
@@ -1317,24 +1236,6 @@ function stepPaths(...jobs: string[]) {
     repoPaths(JSON.stringify(workflow.jobs[id]?.steps ?? [])),
   );
 }
-
-function filesUnder(dir: string): string[] {
-  const repo = join(import.meta.dir, "..");
-  return readdirSync(join(repo, dir), { withFileTypes: true }).flatMap(
-    (entry) => {
-      if (
-        ["node_modules", "dist", "out"].includes(entry.name) ||
-        entry.name.startsWith(".")
-      )
-        return [];
-      const path = `${dir}/${entry.name}`;
-      return entry.isDirectory() ? filesUnder(path) : [path];
-    },
-  );
-}
-
-const source = (dir: string) =>
-  filesUnder(dir).filter((file) => !/\.test\.[jt]sx?$/.test(file));
 
 test.each([
   // The job's own files, and what its steps name (ci.yml).
@@ -1399,50 +1300,137 @@ test("a pull request of a path no conditional job builds from leaves them all ou
   });
 });
 
-describe("a pull request runs the integration domains its changed paths reach", () => {
+describe("a pull request runs the integration domains that hold a test file its changed paths reach", () => {
+  const ALL = JSON.stringify(allDomains);
+
+  test("a pull request plans what select-observe.ts select gives it, and a main push of the same diff names that as `selected` and runs every domain", () => {
+    const repo = join(import.meta.dir, "..");
+    const declaration = readFileSync(
+      join(repo, ".github/integration-domains.yml"),
+      "utf8",
+    );
+    // A path the tree has, so reach follows it.
+    const path = "packages/storage/src/index.ts";
+    expect(existsSync(join(repo, path))).toBe(true);
+    const expected = selectByReach({
+      cwd: repo,
+      declaration,
+      domains: assign(suiteFiles(repo), readJobs(declaration)),
+      changed: [path],
+    });
+    // Narrower than every domain, so the plan does not merely run them all.
+    expect(expected.domains.length).toBeGreaterThan(0);
+    expect(expected.domains.length).toBeLessThan(allDomains.length);
+    const real = process.execPath.replace(/\/[^/]+$/, "");
+    const pr = planWith(real, [path]);
+    expect(pr.exitCode).toBe(0);
+    expect(pr.stdout).not.toContain("::warning::");
+    expect(pr.stderr).toContain(`domains: ${expected.reason}`);
+    expect(pr.output).toMatchObject({
+      tests: "true",
+      domains: JSON.stringify(expected.domains),
+      product: String(expected.product),
+    });
+    expect(pr.selected).toBe("");
+    const push = planWith(real, [path], "push");
+    expect(push.exitCode).toBe(0);
+    expect(push.output).toMatchObject({ tests: "true", domains: ALL });
+    expect(push.selected).toBe(JSON.stringify(expected.domains));
+  }, 120_000);
+
+  test("no domain holding such a file plans none on a pull request; a main push still runs every domain and names none", () => {
+    const none = fakeBun("printf 'domains=[]\\nproduct=false\\n'; exit 0");
+    const pr = planWith(none, ["apps/worker/src/a.ts"]);
+    expect(pr.exitCode).toBe(0);
+    expect(pr.output).toMatchObject({
+      tests: "true",
+      docs_only: "false",
+      domains: "[]",
+      product: "false",
+      quickstart: "false",
+    });
+    const push = planWith(none, ["apps/worker/src/a.ts"], "push");
+    expect(push.exitCode).toBe(0);
+    expect(push.output).toMatchObject({ tests: "true", domains: ALL });
+    // ci-reuse.sh then judges every domain.
+    expect(push.selected).toBe("");
+  });
+
+  test("a failed selection falls back to the declared rules with a warning; both failing fails a pull request and names none on a push", () => {
+    const declaration = readFileSync(
+      join(import.meta.dir, "../.github/integration-domains.yml"),
+      "utf8",
+    );
+    const paths = ["apps/worker/src/a.ts"];
+    const fallback = planWith(fakeBun(SELECT_FAILS), paths);
+    expect(fallback.exitCode).toBe(0);
+    expect(fallback.stdout).toContain(
+      "::warning::select-observe.ts select failed",
+    );
+    expect(fallback.output.domains).toBe(
+      JSON.stringify(selectDomains(declaration, paths).domains),
+    );
+    const neither = fakeBun(SELECT_FAILS, "exit 1");
+    expect(planWith(neither, paths).exitCode).not.toBe(0);
+    const push = planWith(neither, paths, "push");
+    expect(push.exitCode).toBe(0);
+    expect(push.output.domains).toBe(ALL);
+    expect(push.selected).toBe("");
+    // Garbage from the selection is no plan either.
+    const garbage = fakeBun("echo 'domains=[\"db\"]'; exit 0");
+    expect(planWith(garbage, paths).exitCode).not.toBe(0);
+  });
+});
+
+describe("the declared rules choose a pull request's integration domains when the selection by reach fails", () => {
   const declaration = readFileSync(
     join(import.meta.dir, "../.github/integration-domains.yml"),
     "utf8",
   );
-  // ci.yml's plan: PLAN_DOMAINS selects the domains of a pull request.
-  const selected = (paths: string[], event = "pull_request") =>
-    plan(fixture(undefined, paths), event, undefined, "main", "tagged", "", {
-      PLAN_DOMAINS: "true",
-    });
+  // ci.yml's plan: PLAN_DOMAINS selects the domains of a pull request. Here
+  // select-observe.ts select fails, so integration-jobs.ts select chooses.
+  const selected = (paths: string[], event = "pull_request", asked = true) => {
+    const result = planWith(fakeBun(SELECT_FAILS), paths, event);
+    const warning =
+      "::warning::select-observe.ts select failed; the declared rules choose the integration domains (integration-jobs.ts select)";
+    if (asked) expect(result.stdout).toContain(warning);
+    else expect(result.stdout).not.toContain(warning);
+    return result;
+  };
   const ALL = JSON.stringify(allDomains);
 
   // [changed paths, domains, e2e and the guides run, why everything runs]
   test.each([
     [
       ["apps/worker/src/a.ts"],
-      '["api","storage","docker","egress","worker"]',
+      '["api","storage","docker","egress","worker","policy"]',
       "true",
       "",
     ],
     [
       ["apps/control-host/src/a.ts"],
-      '["api","surface","storage","docker","egress","worker"]',
+      '["api","surface","storage","docker","egress","worker","policy"]',
       "true",
       "",
     ],
     [
       ["packages/storage/src/a.ts"],
-      '["api","storage","docker","egress","worker"]',
+      '["api","storage","docker","egress","worker","policy"]',
       "true",
       "",
     ],
-    [["packages/client/src/a.ts"], '["surface","worker"]', "true", ""],
+    [["packages/client/src/a.ts"], '["surface","worker","policy"]', "true", ""],
     // egress's container imports /app/tests/object-route-fixture.ts, which
     // reaches the codecs.
     [
       ["tests/object-route-fixture.ts"],
-      '["storage","egress","worker"]',
+      '["storage","egress","worker","policy"]',
       "false",
       "",
     ],
     [
       ["packages/adapters/runtimes/codecs/src/index.ts"],
-      '["api","surface","storage","docker","egress","worker"]',
+      '["api","surface","storage","docker","egress","worker","policy"]',
       "true",
       "",
     ],
@@ -1451,7 +1439,7 @@ describe("a pull request runs the integration domains its changed paths reach", 
       [
         "packages/adapters/execution/local-docker/src/workspace.integration.test.ts",
       ],
-      '["docker","egress","worker"]',
+      '["docker","egress","worker","policy"]',
       "true",
       "",
     ],
@@ -1459,32 +1447,42 @@ describe("a pull request runs the integration domains its changed paths reach", 
       [
         "packages/adapters/execution/local-docker/src/workspace-migration.integration.test.ts",
       ],
-      '["docker","egress","worker"]',
+      '["docker","egress","worker","policy"]',
       "true",
       "",
     ],
     [
       ["packages/adapters/execution/kubernetes/src/a.ts"],
-      '["docker","worker"]',
+      '["docker","worker","policy"]',
       "true",
       "",
     ],
-    [["deploy/helm/werft/values.yaml"], '["docker","worker"]', "true", ""],
+    [
+      ["deploy/helm/werft/values.yaml"],
+      '["docker","worker","policy"]',
+      "true",
+      "",
+    ],
     // Another suite's test file, examples/ and tests/ outside the stacks'
     // own files reach neither the images nor the guides.
-    [["tests/architecture.test.ts"], '["worker"]', "false", ""],
-    [["tests/checkpoint-flow.test.ts"], '["storage","worker"]', "false", ""],
-    [["examples/sdk-push/a.ts"], '["surface","worker"]', "false", ""],
+    [["tests/architecture.test.ts"], '["worker","policy"]', "false", ""],
     [
-      ["apps/worker/src/a.test.ts"],
-      '["api","storage","docker","egress","worker"]',
+      ["tests/checkpoint-flow.test.ts"],
+      '["storage","worker","policy"]',
       "false",
       "",
     ],
-    [["tests/e2e/client.ts"], '["worker"]', "true", ""],
+    [["examples/sdk-push/a.ts"], '["surface","worker","policy"]', "false", ""],
+    [
+      ["apps/worker/src/a.test.ts"],
+      '["api","storage","docker","egress","worker","policy"]',
+      "false",
+      "",
+    ],
+    [["tests/e2e/client.ts"], '["worker","policy"]', "true", ""],
     [
       ["tests/architecture.test.ts", "apps/worker/src/a.ts"],
-      '["api","storage","docker","egress","worker"]',
+      '["api","storage","docker","egress","worker","policy"]',
       "true",
       "",
     ],
@@ -1551,11 +1549,15 @@ describe("a pull request runs the integration domains its changed paths reach", 
   });
 
   test("prose, the web console alone, a main push and images.yml keep their plans", () => {
-    expect(selected(["docs/guide.md"]).output).toMatchObject({
+    expect(
+      selected(["docs/guide.md"], "pull_request", false).output,
+    ).toMatchObject({
       domains: "[]",
       product: "false",
     });
-    expect(selected(["apps/web/src/a.tsx"]).output).toMatchObject({
+    expect(
+      selected(["apps/web/src/a.tsx"], "pull_request", false).output,
+    ).toMatchObject({
       domains: '["surface"]',
       product: "true",
     });
@@ -1566,7 +1568,9 @@ describe("a pull request runs the integration domains its changed paths reach", 
       quickstart: "true",
     });
     // It only names what a pull request with its diff would run (ci-reuse.sh).
-    expect(push.selected).toBe('["api","storage","docker","egress","worker"]');
+    expect(push.selected).toBe(
+      '["api","storage","docker","egress","worker","policy"]',
+    );
     expect(selected(["apps/worker/src/a.ts"]).selected).toBe("");
     // images.yml: no PLAN_DOMAINS, no bun needed.
     expect(
@@ -1581,26 +1585,31 @@ describe("a pull request runs the integration domains its changed paths reach", 
     expect(
       selected(["tests/architecture.test.ts", "docs/quickstart.md"]).output,
     ).toMatchObject({
-      domains: '["worker"]',
+      domains: '["worker","policy"]',
       product: "false",
       quickstart: "true",
     });
   });
 
+  /** What a domain's job loads: the bunfig preload, then its test files. */
+  function jobEntries(domain: string) {
+    const repo = join(import.meta.dir, "..");
+    const owned = assign(suiteFiles(repo), readJobs(declaration)).get(domain);
+    expect(owned?.length).toBeGreaterThan(0);
+    // bun test loads the root bunfig's preload before every file of a job.
+    const { preload } = (
+      Bun.TOML.parse(readFileSync(join(repo, "bunfig.toml"), "utf8")) as {
+        test: { preload: string[] };
+      }
+    ).test;
+    expect(preload.length).toBeGreaterThan(0);
+    return [...preload.map((p) => normalize(p)), ...(owned ?? [])];
+  }
+
   test.each(readJobs(declaration).map(({ domain }) => domain))(
     "every path the %s domain's test files reach selects it",
     (domain) => {
-      const repo = join(import.meta.dir, "..");
-      const owned = assign(suiteFiles(repo), readJobs(declaration)).get(domain);
-      expect(owned?.length).toBeGreaterThan(0);
-      // bun test loads the root bunfig's preload before every file of a job.
-      const { preload } = (
-        Bun.TOML.parse(readFileSync(join(repo, "bunfig.toml"), "utf8")) as {
-          test: { preload: string[] };
-        }
-      ).test;
-      expect(preload.length).toBeGreaterThan(0);
-      const entries = [...preload.map((p) => normalize(p)), ...(owned ?? [])];
+      const entries = jobEntries(domain);
       // Not reads: a whole top-level directory is a root a test joins paths
       // onto ("../.."), and sessions.test.ts sends "../docs" as an escape.
       const missing = reach(entries, { rootStrings: true }).filter(
@@ -1612,6 +1621,145 @@ describe("a pull request runs the integration domains its changed paths reach", 
       expect(missing).toEqual([]);
     },
   );
+
+  // The guard above holds the declaration to the package rule, so a file
+  // graph that only narrows it cannot select less than the declaration does.
+  test.each(readJobs(declaration).map(({ domain }) => domain))(
+    "the file graph of the %s domain's test files reaches only paths the package rule reaches",
+    (domain) => {
+      const entries = jobEntries(domain);
+      const byPackage = new Set(reach(entries, { rootStrings: true }));
+      const byFile = reach(entries, { rootStrings: true, precision: "file" });
+      expect(byFile.length).toBeGreaterThan(0);
+      expect(byFile.filter((path) => !byPackage.has(path))).toEqual([]);
+    },
+  );
+
+  // A module loaded inside a function, which no process that only imports
+  // the file loads (tests/module-load.ts), still decides what a test runs.
+  test("the file graph follows what a module loads, not what only types it", () => {
+    // Bare names no workspace has, so this file's own reach takes none.
+    const text = [
+      'import type { A } from "fixture-a";',
+      'import { type B } from "fixture-b";',
+      'import { c } from "fixture-c";',
+      'export type { D } from "fixture-d";',
+      'export * from "fixture-e";',
+      'export { f } from "fixture-f";',
+      'export async function g() { return import("fixture-g"); }',
+      'const h = require("fixture-h");',
+      'const code = `import { i } from "fixture-i"`;',
+      'import "fixture-x";',
+    ].join("\n");
+    expect(valueSpecs("fixture/value-specs.ts", text).sort()).toEqual([
+      "fixture-c",
+      "fixture-e",
+      "fixture-f",
+      "fixture-g",
+      "fixture-h",
+      "fixture-i",
+      "fixture-x",
+    ]);
+  });
+
+  // #3642 B1: a fixture a test reads by its own place selected no domain.
+  test("the paths a module names from its own place, and the ones it builds from pieces no string gives", () => {
+    // A module of its own name next to the sessions fixtures: ownPaths keeps
+    // what it read by name, and no real module has this one.
+    const text = [
+      'const fixtures = join(import.meta.dir, "__fixtures__");',
+      'read(join(fixtures, "proc-net", name));',
+      'read(resolve(import.meta.dir, "../scheduler"));',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the module's own template
+      "read(`${import.meta.dir}/../../migrations/${name}`);",
+      'read(new URL("../schema.ts?raw=1", import.meta.url));',
+      'read(fileURLToPath(new URL("./emergency-stop.ts", import.meta.url)));',
+      'read(import.meta.dir + "/emergency-stop.ts");',
+      'for (const part of ["package.json", "drizzle.config.ts"]) read(join(import.meta.dir, "../..", part));',
+      'function other(fixtures) { return join(fixtures, "scheduler"); }',
+      'Bun.resolveSync("typescript", import.meta.dir);',
+      'const root = join(import.meta.dir, "../../../..");',
+      "read(join(root, path));",
+      "read(join(import.meta.dir, name));",
+      "read(new URL(path, import.meta.url));",
+    ].join("\n");
+    const own = ownPaths("packages/db/src/sessions/own-paths-probe.ts", text);
+    expect(own.paths.sort()).toEqual([
+      "packages/db/drizzle.config.ts",
+      "packages/db/migrations/",
+      "packages/db/package.json",
+      "packages/db/src/scheduler/",
+      "packages/db/src/schema.ts",
+      "packages/db/src/sessions/__fixtures__/proc-net/",
+      "packages/db/src/sessions/emergency-stop.ts",
+    ]);
+    expect(own.computed).toEqual([
+      "13: join(import.meta.dir, name)",
+      "14: new URL(path, import.meta.url)",
+    ]);
+    // Its own directory handed on as it is is read whole.
+    expect(
+      ownPaths(
+        "packages/db/src/sessions/own-paths-listing.ts",
+        "readdirSync(import.meta.dir);",
+      ).paths,
+    ).toEqual(["packages/db/src/sessions/"]);
+  });
+
+  describe("the file graph of a workspace package import", () => {
+    // reach() reads the repository, so the entry is a file of the temp dir
+    // named relative to it, with a name of its own: reads are cached by path.
+    let entries = 0;
+    const reachOf = (text: string) => {
+      const name = `reach-entry-${entries++}.ts`;
+      put(root, name, text);
+      return reach([relative(join(import.meta.dir, ".."), join(root, name))], {
+        precision: "file",
+      });
+    };
+    const contracts = source("packages/contracts/src");
+
+    test("reaches the whole package when its exports do not name the subpath", () => {
+      expect(contracts.length).toBeGreaterThan(0);
+      expect(reachOf('import "@werft-ai/contracts/not-exported";')).toEqual(
+        expect.arrayContaining(contracts),
+      );
+      // A subpath it does name reaches that file and what it loads, not all.
+      const named = reachOf('import "@werft-ai/contracts/settings";');
+      expect(named).toContain("packages/contracts/src/shared/settings.ts");
+      expect(contracts.filter((file) => !named.includes(file))).not.toEqual([]);
+    });
+
+    test("reaches the package.json of the package it imports", () => {
+      expect(reachOf('import "@werft-ai/contracts/settings";')).toContain(
+        "packages/contracts/package.json",
+      );
+    });
+  });
+
+  test("a pull request that changes one test file runs the domains whose paths hold it", () => {
+    const jobs = readJobs(declaration);
+    const files = suiteFiles(join(import.meta.dir, ".."));
+    expect(files.length).toBeGreaterThan(0);
+    const wrong: string[] = [];
+    for (const file of files) {
+      const owners = jobs
+        .filter(({ paths }) => paths.some((prefix) => file.startsWith(prefix)))
+        .map(({ domain }) => domain);
+      const { domains, reason } = selectDomains(declaration, [file]);
+      // A path no domain lists runs everything, which hides a missing owner.
+      if (
+        owners.length === 0 ||
+        reason.includes("no domain lists it") ||
+        !owners.every((domain) => domains.includes(domain))
+      ) {
+        wrong.push(
+          `${file}: owners [${owners}], selected [${domains}], ${reason}`,
+        );
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
 
   test("a malformed or empty selection fails instead of running less", () => {
     expect(() => selectDomains(declaration, [])).toThrow("no changed paths");
@@ -1643,6 +1791,49 @@ describe("a pull request runs the integration domains its changed paths reach", 
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe("the policy domain", () => {
+    const repo = join(import.meta.dir, "..");
+    const suite = suiteFiles(repo);
+    const policy = assign(suite, readJobs(declaration)).get("policy") ?? [];
+
+    test.each([
+      "apps/worker/src/a.ts",
+      "apps/web/src/a.tsx",
+      "packages/storage/src/a.ts",
+      "tests/a.test.ts",
+      "scripts/a.sh",
+      "docs/a.json",
+      "deploy/a.yaml",
+      "infra/a.yml",
+      "examples/a/a.ts",
+    ])("runs for a change to %s", (path) => {
+      expect(selectDomains(declaration, [path]).domains).toContain("policy");
+    });
+
+    test("owns the generated-file and bundle budget checks", () => {
+      expect(policy).toEqual(
+        expect.arrayContaining([
+          "apps/control-host/src/api/openapi.test.ts",
+          "packages/client/src/schema.gen.test.ts",
+          "packages/core/src/bundle-budget.test.ts",
+          "tests/architecture.test.ts",
+        ]),
+      );
+    });
+
+    // A web-only plan runs no policy job: the unit parts outside surface
+    // carry its files instead.
+    test("a web-only pull request runs its files in the unit parts", () => {
+      const parts = reachedParts(suite, declaration, ["apps/web/src/a.tsx"]);
+      const outsideSurface = new Set(withoutSurface(suite, declaration));
+      const missing = policy.filter(
+        (file) => !outsideSurface.has(file) || !parts.has(partOf(file)),
+      );
+      expect(policy.length).toBeGreaterThan(0);
+      expect(missing).toEqual([]);
+    });
   });
 
   test("the quota suites are the files the workspace-quota job runs", () => {

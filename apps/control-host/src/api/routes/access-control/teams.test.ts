@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerTeamRoutes } from "./teams.ts";
 
 const createApiApp = recordRouteErrors("routes/access-control/teams.test.ts");
@@ -26,7 +27,10 @@ const TEAM = "019a0000-0000-7000-8000-00000000b0a1";
 const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
 const USER = "019a0000-0000-7000-8000-0000000000c1";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
-const owner = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const owner = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 
 const TEAM_VIEW: TeamView = {
   id: TEAM,
@@ -84,7 +88,6 @@ function app(
   agentAdmins: Partial<AgentAdminService> = {},
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerTeamRoutes(
         router,
@@ -248,6 +251,40 @@ describe("GET /v1/teams/{team_id}", () => {
     expect(
       (await call(app({ getTeam: outage }), "GET", `/v1/teams/${TEAM}`)).status,
     ).toBe(503);
+  });
+
+  test("answers the whole team and the public one each as the service gave it", async () => {
+    const person = crypto.randomUUID();
+    for (const team of [
+      {
+        ...TEAM_VIEW,
+        members: [
+          {
+            user_id: person,
+            email: "lead@example.com",
+            display_name: "Lead",
+            role: "lead" as const,
+            added_by: null,
+            added_at: "2026-10-12T00:00:00.000Z",
+            disabled_at: null,
+          },
+        ],
+      },
+      {
+        ...TEAM_VIEW,
+        members: [
+          { user_id: person, display_name: "Lead", role: "lead" as const },
+        ],
+      },
+    ]) {
+      const read = await call(
+        app({ getTeam: async () => team }),
+        "GET",
+        `/v1/teams/${TEAM}`,
+      );
+      expect(read.status).toBe(200);
+      expect(await read.json()).toEqual(team);
+    }
   });
 });
 

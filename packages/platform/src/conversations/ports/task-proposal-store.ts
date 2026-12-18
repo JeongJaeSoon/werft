@@ -8,6 +8,7 @@ import type {
   TaskProposalState,
   UserId,
 } from "@werft-ai/contracts";
+import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import type { ConversationTaskDraft } from "../conversation-tasks.ts";
 import type { StoredSourceSet } from "../source-sets.ts";
 import type {
@@ -41,6 +42,8 @@ export interface TaskProposalStore {
     proposalId: TaskProposalId;
     agentId: string;
     starter: UserId;
+    /** The reply it is started with, in its thread; none for a press. */
+    replyTs?: string;
   }): Promise<TaskProposalStart>;
   /**
    * Moves up to `limit` open proposals at or past their expiry to `expired`,
@@ -97,11 +100,15 @@ export type StartableTaskProposal = StartedTaskProposal & {
   /** Set once started; the session stays null until it is opened. */
   startedByUserId: string | null;
   startedSessionId: string | null;
+  /** The reply it was started with, in its thread; null for a press's. */
+  startReplyTs: string | null;
   /** The message it is made from, in the topic's thread. */
   sourceTs: string;
   /** Its turn's sources, which its task's first turn carries on. */
   sources: StoredSourceSet | null;
   sourcesOverflow: boolean;
+  /** The repository places its turn read, the first read first; never text. */
+  repositoryReads: RepositoryReadLocation[];
   /** Its turn's release, or the agent's active one; null for neither. */
   releaseId: string | null;
   thread: {

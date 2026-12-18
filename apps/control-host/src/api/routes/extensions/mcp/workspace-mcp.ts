@@ -3,10 +3,9 @@ import type { OutboundHttp } from "@werft-ai/platform";
 import {
   entryHostPort,
   parseEgressAllowlist,
-} from "../../../egress-allowlist.ts";
+} from "../../../egress/egress-allowlist.ts";
 import {
   createProviderRequest,
-  hostPortOf,
   type NetworkPolicy,
   type PinnedRequest,
 } from "../../../oidc/provider-http.ts";
@@ -16,81 +15,56 @@ const entriesOf = (raw: string | undefined): string[] =>
   parseEgressAllowlist(raw).map(entryHostPort);
 
 /**
- * The egress proxy's credential allowlists as the api is given them. A model
- * connection's endpoint must be on one, and the console warns about one
- * outside `credential`; null when neither is set. A workspace server needs
- * neither: only `private` opens plain http and private addresses to it.
+ * The hosts on the private credential list, read for one thing alone: the
+ * start pass that keeps a connection, repository or MCP server from before
+ * its network was written down as `private` when its host is named here. No
+ * call, grant or allowed address is judged by it. A host on the public list
+ * too is left out, as the egress proxy held such a host to the public rules.
  */
-export type WorkspaceMcpHosts = {
-  credential: readonly string[];
-  private: readonly string[];
-};
-
-export function workspaceMcpHostsFromEnv(
+export function carriedPrivateHostsFromEnv(
   env: Record<string, string | undefined>,
-): WorkspaceMcpHosts | null {
+): string[] {
   const open = entriesOf(env.EGRESS_CREDENTIAL_ALLOWLIST);
-  // The proxy holds a host on both lists to the public one; so does the api.
-  const inside = entriesOf(env.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST).filter(
+  return entriesOf(env.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST).filter(
     (entry) => !open.includes(entry),
   );
-  if (open.length === 0 && inside.length === 0) return null;
-  return { credential: [...open, ...inside], private: inside };
-}
-
-/** Why a model connection's endpoint may not be called; null when it may. */
-export function connectionEndpointProblem(
-  hosts: WorkspaceMcpHosts | null,
-  value: string,
-): string | null {
-  if (hosts === null) return "credential_allowlist_unset";
-  const url = new URL(value);
-  const hostPort = hostPortOf(url);
-  if (url.protocol !== "https:") {
-    if (url.protocol !== "http:" || !hosts.private.includes(hostPort)) {
-      return "url_insecure";
-    }
-  }
-  return hosts.credential.includes(hostPort) ? null : "host_not_allowed";
 }
 
 /**
- * A model connection's model list: the private allowlist's hosts may be plain
- * http and private, under the address rules every request keeps. With
- * `own`, such a host may be none of the installation's own, as for a
- * workspace server below, and any other host is held as a connection
- * registered as public is: a connection from before its network was written
- * down is asked under this policy, with its stored key.
+ * What the API says at start of the two credential lists still set. The
+ * public one is to go with the private one, not before: it keeps a host on
+ * both from being carried as private.
  */
-export function connectionModelsOutbound(
-  hosts: WorkspaceMcpHosts | null,
-  request: PinnedRequest = createProviderRequest(),
-  own?: () => Promise<ReadonlySet<string> | null>,
-): OutboundHttp {
-  const listed = outboundUnder(
-    {
-      plainHttp: "refuse",
-      privateHosts: hosts?.private ?? [],
-      ...(own === undefined ? {} : { privateHostsOwn: own }),
-    },
-    request,
-  );
-  if (own === undefined) return listed;
-  const outside = publicConnectionOutbound(own, request);
-  return (outbound) => {
-    const url = URL.parse(outbound.url);
-    return url !== null && hosts?.private.includes(hostPortOf(url))
-      ? listed(outbound)
-      : outside(outbound);
-  };
+export function credentialListNotes(
+  env: Record<string, string | undefined>,
+): string[] {
+  const notes: string[] = [];
+  if ((env.EGRESS_CREDENTIAL_ALLOWLIST ?? "").trim() !== "")
+    notes.push(
+      "EGRESS_CREDENTIAL_ALLOWLIST opens nothing and is read only to leave its hosts out of what EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST keeps as private; remove it with that list",
+    );
+  if ((env.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST ?? "").trim() !== "")
+    notes.push(
+      "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing and is read only to keep the connections, repositories and MCP servers it names as private; remove it once they are kept",
+    );
+  return notes;
+}
+
+/**
+ * Why a model connection not registered as private may not be called; null
+ * when it may. Https only; where it may go is judged by its addresses on
+ * every request, not by a list.
+ */
+export function connectionEndpointProblem(value: string): string | null {
+  return new URL(value).protocol === "https:" ? null : "url_insecure";
 }
 
 /**
  * Requests control-host itself sends a model connection registered as
- * public (its model list): https, public addresses, and none of the
- * installation's `own` hosts, judged on every request; while those cannot be
- * told nothing is sent (`installation_hosts_pending`), as a public answer may
- * be one of them.
+ * public, or from before its network was written down (its model list):
+ * https, public addresses, and none of the installation's `own` hosts,
+ * judged on every request; while those cannot be told nothing is sent
+ * (`installation_hosts_pending`), as a public answer may be one of them.
  */
 export function publicConnectionOutbound(
   own: () => Promise<ReadonlySet<string> | null>,
@@ -103,23 +77,11 @@ export function publicConnectionOutbound(
 }
 
 /**
- * What a workspace server and its authorization server are held to: https
- * and public addresses, but the private allowlist's hosts, which may be plain
- * http and must resolve privately, as the egress proxy holds them. With
- * `own`, such a host may be none of the installation's own, by name or by
- * what it resolves to: a private server's authorization server on another
- * origin is sent to under this policy.
+ * What a workspace server from before the network column and an
+ * authorization server are held to: https and public addresses.
  */
-export function workspaceMcpPolicy(
-  hosts: WorkspaceMcpHosts | null,
-  own?: () => Promise<ReadonlySet<string> | null>,
-): NetworkPolicy {
-  return {
-    plainHttp: "refuse",
-    privateHosts: hosts?.private ?? [],
-    privateHostsStayPrivate: true,
-    ...(own === undefined ? {} : { privateHostsOwn: own }),
-  };
+export function workspaceMcpPolicy(): NetworkPolicy {
+  return { plainHttp: "refuse", privateHosts: [] };
 }
 
 /**
@@ -141,29 +103,13 @@ export function workspaceMcpServerUrlProblem(
 }
 
 /**
- * Where the credential allowlists put a server URL's host:port: `private`
- * only on the private one, `public` on `EGRESS_CREDENTIAL_ALLOWLIST`, null on
- * neither.
- */
-export function workspaceMcpListed(
-  hosts: WorkspaceMcpHosts | null,
-  url: string,
-): "public" | "private" | null {
-  const hostPort = hostPortOf(new URL(url));
-  if (hosts?.private.includes(hostPort)) return "private";
-  return hosts?.credential.includes(hostPort) ? "public" : null;
-}
-
-/**
  * Requests control-host sends a workspace server and its authorization
  * server under `workspaceMcpPolicy`; no redirect followed, 10 seconds, 1 MB.
  */
 export function workspaceMcpOutbound(
-  hosts: WorkspaceMcpHosts | null,
   request: PinnedRequest = createProviderRequest(),
-  own?: () => Promise<ReadonlySet<string> | null>,
 ): OutboundHttp {
-  return outboundUnder(workspaceMcpPolicy(hosts, own), request);
+  return outboundUnder(workspaceMcpPolicy(), request);
 }
 
 /** The console page an authorization server sends the admin back to. */

@@ -20,6 +20,7 @@ import {
   type CommittedInstructions,
   type CommittedTree,
   firstCommittedInstructions,
+  OutsideError,
   planWorkspacePreparation,
   type WorkspaceObservation,
   type WorkspacePlan,
@@ -29,9 +30,19 @@ import {
   gitCommand,
   gitConfigEnv,
   killProcessGroup,
+  REDACTED,
+  SecretScrubber,
   UNTRUSTED_GIT_CONFIG,
   UNTRUSTED_GIT_ENV,
 } from "@werft-ai/system";
+import {
+  bypassProxyFor,
+  type GitExtras,
+  hostVariables,
+  type Remote,
+  SCOPED_HELPER,
+  type Secret,
+} from "./git-environment.ts";
 import { messageOf } from "./message-of.ts";
 
 /** What the host needs from a workspace before it starts an engine in it. */
@@ -200,6 +211,8 @@ export class GitWorkspace implements WorkspacePreparer {
      */
     private readonly egressTransport: string | null = null,
     private readonly attachLimits: AttachLimits = DEFAULT_ATTACH_LIMITS,
+    /** The claim's `egress_report` token, which a claim keeps once bound. */
+    private readonly egressReportToken = (): string | undefined => undefined,
   ) {}
 
   committedInstructions(): string | null {
@@ -228,6 +241,7 @@ export class GitWorkspace implements WorkspacePreparer {
     const git: Git = (args, options = {}) =>
       runGit(args, {
         cwd: options.cwd ?? this.root,
+        egressReportToken: this.egressReportToken(),
         network: options.network === true ? remote : null,
         overrides: neutralized,
         redact,
@@ -348,6 +362,7 @@ export class GitWorkspace implements WorkspacePreparer {
     const git: Git = (args, options = {}) =>
       runGit(args, {
         cwd: options.cwd ?? this.root,
+        egressReportToken: this.egressReportToken(),
         network: options.network === true ? remote : null,
         overrides: [],
         redact: redactor(
@@ -800,14 +815,26 @@ async function cloneStaged(root: string): Promise<boolean> {
 
 /**
  * What a session without a repository keeps out of its checkpoints, having
- * no `.gitignore` of its own: dependencies and caches an engine rebuilds,
- * which would otherwise fill the bundle up to its limit.
+ * no `.gitignore` of its own: dependencies, caches and build output an
+ * engine rebuilds, whose many small files would otherwise fill the bundle up
+ * to its limit. A restore does not bring them back. Build output is left out
+ * at the top only: a deeper folder of the same name (`src/build/`) is as
+ * likely the engine's own source. `out/` stays in: it is where an engine
+ * leaves what it made for the person.
  */
 const LOCAL_WORKSPACE_EXCLUDES = [
   "node_modules/",
   ".venv/",
   "__pycache__/",
   ".cache/",
+  "/dist/",
+  "/build/",
+  "/target/",
+  "/.next/",
+  "/.nuxt/",
+  "/.svelte-kit/",
+  "/.turbo/",
+  "/.gradle/",
 ] as const;
 
 const LOCAL_WORKSPACE_IDENTITY = {
@@ -884,7 +911,7 @@ const WORKER_SCRATCH_NAME = /^werft-[a-z]+-[A-Za-z0-9]{6}$/;
  * Resolves `rev` to the commit it names now and reads `file` from that
  * commit, so the text and the commit a checkpoint later pins are the same.
  */
-async function pinInstructions(
+export async function pinInstructions(
   git: Git,
   cwd: string,
   rev: string,
@@ -941,11 +968,7 @@ export async function readCommittedInstructions(
 function gitTree(git: Git, cwd: string, rev: string): CommittedTree {
   const run = async (args: string[], what: string) => {
     const result = await git(args, { cwd });
-    if (result.code !== 0) {
-      throw new Error(
-        `git ${what} failed (exit ${result.code}): ${result.stderr.trim()}`,
-      );
-    }
+    await check(Promise.resolve(result), what);
     return result.stdout;
   };
   return {
@@ -980,30 +1003,7 @@ function gitTree(git: Git, cwd: string, rev: string): CommittedTree {
   };
 }
 
-type Secret = {
-  host: string;
-  password: string;
-  username: string;
-};
-
-/** The egress proxy's repository route and the token it takes. */
-type Route = { token: string; url: string };
-
-type Remote = {
-  /**
-   * Where the network calls go instead of `url` when the claim gave this
-   * attempt a repository token: the proxy puts the repository's
-   * own credential on each request, so none reaches this process.
-   */
-  route?: Route;
-  /** What git may store: the URL without userinfo. */
-  url: string;
-  /** The one transport the network calls may use. */
-  protocol: string;
-  secret: Secret | null;
-};
-
-function routed(
+export function routed(
   remote: Remote,
   access: WorkspaceRepository["access"],
   transport: string | null,
@@ -1028,7 +1028,7 @@ function routed(
   };
 }
 
-function splitSecret(url: string): Remote {
+export function splitSecret(url: string): Remote {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -1060,37 +1060,6 @@ export function storableRepositoryUrl(url: string): string {
   return splitSecret(url).url;
 }
 
-/** What git needs from the host: its binary, a HOME, and the egress proxy. */
-const GIT_HOST_VARIABLES = [
-  "PATH",
-  "HOME",
-  "HTTP_PROXY",
-  "HTTPS_PROXY",
-  "NO_PROXY",
-  "http_proxy",
-  "https_proxy",
-  "no_proxy",
-] as const;
-
-/**
- * Answers `get` only for the descriptor's protocol and host; git writes
- * `protocol=` and `host=` lines on stdin. Quoted case patterns match
- * literally.
- */
-const SCOPED_HELPER = [
-  "!f() {",
-  'test "$1" = get || exit 0;',
-  "p=; h=;",
-  'while IFS= read -r line; do case "$line" in',
-  '"protocol=$WORKER_GIT_PROTOCOL") p=1;;',
-  '"host=$WORKER_GIT_HOST") h=1;;',
-  "esac; done;",
-  'test -n "$p" && test -n "$h" || exit 0;',
-  'echo "username=$WORKER_GIT_USERNAME";',
-  'echo "password=$WORKER_GIT_PASSWORD";',
-  "}; f",
-].join(" ");
-
 /**
  * Every filter driver the checkout's config defines, emptied: git runs no
  * filter whose command is empty, and `required=false` keeps it from failing
@@ -1109,7 +1078,7 @@ export async function filterOverrides(
   // Exit 1 is "no such key"; anything else leaves the drivers unknown.
   if (listed.code === 1) return [];
   if (listed.code !== 0) {
-    throw new Error(
+    throw gitFailed(
       `git config failed (exit ${listed.code}): ${listed.stderr}`,
     );
   }
@@ -1130,16 +1099,6 @@ export async function filterOverrides(
   );
 }
 
-/**
- * What a caller adds to the hardened environment: more configuration (it
- * still outranks the repository's own) and variables such as `GIT_DIR` or
- * `GIT_INDEX_FILE` that point a command at something other than the root.
- */
-export type GitExtras = {
-  config?: Array<[string, string]>;
-  env?: Record<string, string>;
-};
-
 /** Long enough for a large clone; a local command gets far less. */
 const NETWORK_DEADLINE_MS = 30 * 60_000;
 export const LOCAL_DEADLINE_MS = 2 * 60_000;
@@ -1149,16 +1108,15 @@ function gitEnvironment(
   network: Remote | null,
   overrides: Array<[string, string]>,
   extra: GitExtras = {},
+  egressReportToken?: string,
 ): Record<string, string> {
   const env: Record<string, string> = {
     // A credential prompt would hang the claim; fail instead.
     ...UNTRUSTED_GIT_ENV,
     GIT_ALLOW_PROTOCOL: network?.protocol ?? "file",
+    // Only a call that leaves this machine names the attempt to the proxy.
+    ...hostVariables(network === null ? undefined : egressReportToken),
   };
-  for (const name of GIT_HOST_VARIABLES) {
-    const value = process.env[name];
-    if (value !== undefined) env[name] = value;
-  }
   // Config through the environment outranks the repository's own, which
   // the last attempt's engine could write.
   const config: Array<readonly [string, string]> = [
@@ -1197,27 +1155,14 @@ function gitEnvironment(
   return env;
 }
 
-/**
- * The route is plain http on the worker network and must not go through the
- * forward proxy, which would refuse it: adds its host to whichever of
- * `NO_PROXY`/`no_proxy` is set, or to both when neither is.
- */
-function bypassProxyFor(env: Record<string, string>, hostname: string): void {
-  const names = (["NO_PROXY", "no_proxy"] as const).filter(
-    (name) => env[name] !== undefined,
-  );
-  for (const name of names.length === 0 ? ["NO_PROXY", "no_proxy"] : names) {
-    const current = env[name] ?? "";
-    env[name] = current === "" ? hostname : `${current},${hostname}`;
-  }
-}
-
 export type GitRunOptions = {
   cwd: string;
   /** Written to git's stdin; unset, git reads nothing. */
   input?: string;
   /** For tests; otherwise set by whether git may reach the network. */
   deadlineMs?: number;
+  /** The userinfo of a network call's proxy variables (`hostVariables`). */
+  egressReportToken?: string | undefined;
   extra?: GitExtras;
   /**
    * Caps git and every helper it forks (Linux only, see `gitCommand`); one
@@ -1232,22 +1177,23 @@ export type GitRunOptions = {
 };
 
 /** Git wrote more to stdout than the caller would hold; the child was killed. */
-export class GitOutputLimitError extends Error {
+export class GitOutputLimitError extends OutsideError {
   constructor(readonly limit: number) {
-    super(`git wrote more than ${limit} bytes`);
-    this.name = "GitOutputLimitError";
+    super("git", `git wrote more than ${limit} bytes`);
   }
 }
 
+const FILE_SIZE_LIMIT = /SIGXFSZ|signal 25\b|file too large/i;
 /**
  * A git run under `GitRunOptions.limits` ran out of memory, file size, CPU
  * or its deadline. Thrown rather than returned as an exit code, so that
  * callers which read a failed probe as an answer do not read this one as one.
  */
-export class GitResourceLimitError extends Error {
+export class GitResourceLimitError extends OutsideError {
+  readonly limit: "file_size" | "other";
   constructor(detail: string) {
-    super(`git ran out of its resource limits: ${detail}`);
-    this.name = "GitResourceLimitError";
+    super("git", `git ran out of its resource limits: ${detail}`);
+    this.limit = FILE_SIZE_LIMIT.test(detail) ? "file_size" : "other";
   }
 }
 
@@ -1305,12 +1251,17 @@ export async function runGitBytes(
   args: string[],
   options: GitRunOptions & { maxStdoutBytes?: number },
 ): Promise<{ code: number; stderr: string; stdout: Uint8Array }> {
-  const { network, redact, signal } = options;
+  const { egressReportToken, network, redact, signal } = options;
   signal.throwIfAborted();
   const child = Bun.spawn(gitCommand(args, options.limits), {
     cwd: options.cwd,
     detached: true,
-    env: gitEnvironment(network, options.overrides, options.extra),
+    env: gitEnvironment(
+      network,
+      options.overrides,
+      options.extra,
+      egressReportToken,
+    ),
     stderr: "pipe",
     stdin:
       options.input === undefined
@@ -1350,7 +1301,7 @@ export async function runGitBytes(
   const [stdout, stderr, code] = collected;
   signal.throwIfAborted();
   if (stdout.overflowed) throw new GitOutputLimitError(limit);
-  const said = redact(stderr);
+  const said = new SecretScrubber([egressReportToken]).scrub(redact(stderr));
   const late = `git ran past its ${deadlineMs}ms deadline`;
   if (options.limits !== undefined) {
     if (timedOut) throw new GitResourceLimitError(late);
@@ -1488,26 +1439,23 @@ export async function check(
 ): Promise<void> {
   const { code, stderr } = await result;
   if (code !== 0) {
-    throw new Error(`git ${step} failed (exit ${code}): ${stderr.trim()}`);
+    throw gitFailed(`git ${step} failed (exit ${code}): ${stderr.trim()}`);
   }
 }
 
+const gitFailed = (message: string) => new OutsideError("git", message);
+
 /** Replaces the URL, the credential, and any userinfo git echoes back. */
-function redactor(
+export function redactor(
   url: string,
   secret: Secret | null,
   extra: readonly string[] = [],
 ): (text: string) => string {
-  return (text) => {
-    let redacted = text.split(url).join("<repository>");
-    if (secret !== null && secret.password !== "") {
-      redacted = redacted.split(secret.password).join("<redacted>");
-    }
-    for (const value of extra) {
-      if (value !== "") redacted = redacted.split(value).join("<redacted>");
-    }
-    return redacted.replace(/(\/\/)[^/@\s]+@/g, "$1<redacted>@");
-  };
+  const scrubber = new SecretScrubber([secret?.password, ...extra]);
+  return (text) =>
+    scrubber
+      .scrub(text.split(url).join("<repository>"))
+      .replace(/(\/\/)[^/@\s]+@/g, `$1${REDACTED}@`);
 }
 
 function isMissing(error: unknown): boolean {

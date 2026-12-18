@@ -1,10 +1,11 @@
 import { forgetLostCheckpoints, hasUncollectedCheckpoint } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
+import { createLogger, setLogIdentity } from "@werft-ai/observability";
 import {
   checkpointStorageConfigFromEnv,
   forgetLostCheckpointObjects,
 } from "../api/checkpoints.ts";
-import { withJobDatabase } from "../job-database.ts";
+import { runReported, withJobDatabase } from "../job-database.ts";
+import { LOG_SERVICES } from "../role-start.ts";
 
 /**
  * Gives up the checkpoints an emptied bucket lost, so the API starts again
@@ -48,5 +49,6 @@ export async function runCommand(): Promise<void> {
 }
 
 if (import.meta.main) {
-  await runCommand();
+  setLogIdentity({ service: LOG_SERVICES.cli });
+  await runReported(runCommand);
 }

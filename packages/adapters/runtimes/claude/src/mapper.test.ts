@@ -78,6 +78,27 @@ describe("native SDK message mapping", () => {
     expect(JSON.stringify(frame.envelope)).not.toContain("not_run");
   });
 
+  test("a user message's text, the notice a resume puts ahead of its input included, is no event: what the person wrote is shown from the turn", () => {
+    const frame = frameFromNativeMessage(
+      {
+        type: "user",
+        message: {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "지침이 바뀌었어요. 새 지침이 앞 것보다 우선해요:",
+            },
+            { type: "text", text: "what the person wrote" },
+          ],
+        },
+      },
+      "correlation-1",
+      "cursor",
+    );
+    expect(frame.events).toEqual([]);
+  });
+
   test("keeps partials only in the native envelope and versions unknown events", () => {
     const partial = frameFromNativeMessage(
       { type: "stream_event", event: { type: "content_block_delta" } },
@@ -327,7 +348,8 @@ describe("native SDK message mapping", () => {
       "run --api-key=[REDACTED] --verbose",
     );
 
-    // Where the value's end is unclear, nothing is shown.
+    // Where the value's end is unclear, the text up to the name is shown
+    // and nothing after it.
     for (const command of [
       `API_KEY=$'${value} two' ./run`,
       `API_KEY="${value}\\"two" ./run`,
@@ -344,7 +366,13 @@ describe("native SDK message mapping", () => {
       `password: [REDACTED] ${value}`,
       `api_key=x:${value}"`,
     ]) {
-      expect(shown(command)).toBe("[REDACTED]");
+      const kept = shown(command);
+      expect(kept).toEndWith("[REDACTED]");
+      expect(kept).not.toContain(value);
+      expect(command.startsWith(kept.slice(0, -"[REDACTED]".length))).toBe(
+        true,
+      );
+      expect(kept.length).toBeGreaterThan("[REDACTED]".length);
     }
   });
 
@@ -352,7 +380,7 @@ describe("native SDK message mapping", () => {
     const command = `${"api_key=x:".repeat(50_000)}"`;
     const event = approvalView("Bash", { command });
     expect(event.kind === "permission" ? event.display : null).toEqual({
-      command: "[REDACTED]",
+      command: "api_key=[REDACTED]",
     });
   });
 

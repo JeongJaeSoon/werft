@@ -41,6 +41,7 @@ import {
   OPERATIONS_MESSAGES,
   OperationsHead,
   type OperationsTab,
+  QueueAgents,
   QueueFlow,
   QueueHistoryChart,
   SessionCounts,
@@ -53,14 +54,22 @@ import {
   ToolsSummary,
   ToolTable,
   UsageBasis,
+  UsageCard,
+  UsageCell,
   UsageCostTable,
   UsageDailyCost,
   UsageFilters,
+  UsageGrid,
   UsageInitiatorSplit,
   UsageKpis,
   UsageOutcomes,
   type UsagePeriod,
+  UsageReadAt,
   UsageTokenMix,
+  UsageTotalsCard,
+  UsageTrendCard,
+  type UsageTrendKind,
+  viewerSessionCounts,
 } from "@werft-ai/react/components";
 import {
   Badge,
@@ -82,10 +91,16 @@ import {
 } from "./operations-search.ts";
 import { builtinToolNote } from "./operations-tool-notes.ts";
 import { SESSION_FILTERS } from "./sessions.tsx";
+import { UsageAdminZeroed } from "./usage-admin-zeroed.tsx";
 
 const DAY_MS = 86_400_000;
 const USAGE_STALE_MS = 60_000;
 const TOP_AGENTS = 3;
+const USAGE_TRENDS: readonly UsageTrendKind[] = [
+  "sessions",
+  "runTime",
+  "tokens",
+];
 
 // Cut at the next UTC midnight so the query key stays the same all day.
 export function usagePeriod(
@@ -229,6 +244,9 @@ function ExecutionQueue() {
       {flow.isError || (flow.data && !flow.data.history) ? null : (
         <QueueHistoryChart history={flow.data?.history} />
       )}
+      {flow.isError || (flow.data && !flow.data.agents) ? null : (
+        <QueueAgents agents={flow.data?.agents} />
+      )}
     </>
   );
 }
@@ -306,6 +324,9 @@ export function OperationsOverviewScreen() {
     retry: false,
   });
   const limits = useInstallationLimits(filters.operator);
+  const installationCounts = filters.operator
+    ? limits.data?.usage.sessions
+    : undefined;
   // The KPIs add up the series: the summary is slow over a long period.
   const series = useQuery({
     ...usageSeriesQuery(client, filters.scope, since, until),
@@ -331,7 +352,15 @@ export function OperationsOverviewScreen() {
     >
       <PrivateChannelsPending pending={privateChannelsPending(counts.data)} />
       <SessionCounts
-        counts={counts.data?.counts}
+        // The whole installation's for its operator; a server older than
+        // those figures, or anyone else, gets the ones they can see.
+        installation={installationCounts !== undefined}
+        counts={
+          installationCounts ??
+          (filters.operator && !limits.isError && !limits.data
+            ? undefined
+            : counts.data && viewerSessionCounts(counts.data.counts))
+        }
         slots={
           !filters.operator || limits.isError
             ? undefined
@@ -453,6 +482,7 @@ type UsageSet = {
   readonly key: string;
   readonly scope: UsageSummaryScope;
   readonly series: Answer<UsageSeriesResponse>;
+  readonly trends: Answer<UsageSeriesResponse>;
   readonly models: Answer<UsageBreakdownResponse>;
   readonly agents: Answer<UsageBreakdownResponse>;
   readonly outcomes: Answer<UsageOutcomesResponse>;
@@ -468,6 +498,13 @@ export function OperationsUsageScreen() {
   const { since, until } = period;
   const series = useQuery({
     ...usageSeriesQuery(client, filters.scope, since, until),
+    placeholderData: keepPreviousData,
+    staleTime: USAGE_STALE_MS,
+  });
+  // The session, run time and token charts take the buckets the API picks
+  // for the period (weeks over 90 days); the cost cards keep days.
+  const trends = useQuery({
+    ...usageSeriesQuery(client, filters.scope, since, until, "auto"),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
@@ -498,8 +535,8 @@ export function OperationsUsageScreen() {
   // picked scope and period and none is fetching, or at once when the picked
   // period is already cached; otherwise the set on screen stays.
   const queries = seesPeople
-    ? [series, models, agents, outcomes, people]
-    : [series, models, agents, outcomes];
+    ? [series, trends, models, agents, outcomes, people]
+    : [series, trends, models, agents, outcomes];
   const key = `${filters.scope} ${since} ${until}`;
   const answered = queries.every(
     (query) => !query.isPlaceholderData && (query.isSuccess || query.isError),
@@ -511,6 +548,7 @@ export function OperationsUsageScreen() {
       key,
       scope: filters.scope,
       series: { data: series.data, error: series.error },
+      trends: { data: trends.data, error: trends.error },
       models: { data: models.data, error: models.error },
       agents: { data: agents.data, error: agents.error },
       outcomes: { data: outcomes.data, error: outcomes.error },
@@ -542,35 +580,52 @@ export function OperationsUsageScreen() {
       <LoadFailure error={error} onRetry={() => void retry()} />
     </Card>
   );
+  // Inside a card, which frames it already.
+  const cardFailure = (error: Error, retry: () => unknown) => (
+    <div className="px-4">
+      <LoadFailure error={error} onRetry={() => void retry()} />
+    </div>
+  );
   const table = (
     shownAnswer: Answer<UsageBreakdownResponse> | undefined,
     retry: () => unknown,
     by: UsageBreakdownBy,
     label: string,
     head: string,
-  ) =>
-    shownAnswer?.error ? (
-      failure(shownAnswer.error, retry)
-    ) : (
-      <UsageCostTable
-        label={label}
-        head={head}
-        by={by}
-        rows={shownAnswer?.data?.rows}
-        conversation={by === "agent"}
-        judgmentLink={(agentId, children) => (
-          <Link
-            to="/agents/$id"
-            params={{ id: agentId }}
-            search={{ tab: "slack" }}
-            hash="slack-judgments"
-            className={linkVariants()}
-          >
-            {children}
-          </Link>
-        )}
-      />
-    );
+  ) => (
+    <UsageCard card={by === "agent" ? "byAgent" : "byModel"} title={label}>
+      {shownAnswer?.error ? (
+        cardFailure(shownAnswer.error, retry)
+      ) : (
+        <UsageCostTable
+          label={label}
+          head={head}
+          by={by}
+          rows={shownAnswer?.data?.rows}
+          conversation={by === "agent"}
+          framed={false}
+          judgmentLink={(agentId, children) => (
+            <Link
+              to="/agents/$id"
+              params={{ id: agentId }}
+              search={{ tab: "slack" }}
+              hash="slack-judgments"
+              className={linkVariants()}
+            >
+              {children}
+            </Link>
+          )}
+        />
+      )}
+    </UsageCard>
+  );
+  const totals = (
+    <UsageTotalsCard
+      buckets={shown?.series.data?.buckets}
+      unknownPrice={shown?.series.data?.unknown_price}
+      mix={shown?.models.error ? null : shown?.models.data?.totals}
+    />
+  );
   return (
     <>
       <UsageFilters
@@ -579,34 +634,85 @@ export function OperationsUsageScreen() {
           : {})}
         days={filters.days}
         onDaysChange={filters.setDays}
+        basis={
+          shown?.series.error || empty ? undefined : (
+            <UsageReadAt
+              refreshedAt={shown?.series.data?.refreshed_at}
+              className="leading-4"
+            />
+          )
+        }
       />
       {shown?.series.error ? (
         <div aria-busy={fetching || undefined}>
           {failure(shown.series.error, series.refetch)}
         </div>
-      ) : (
+      ) : empty ? (
         <div
           aria-busy={fetching || undefined}
           className="flex min-w-0 flex-col gap-8"
         >
-          <UsageKpis
-            buckets={shown?.series.data?.buckets}
-            unknownPrice={shown?.series.data?.unknown_price}
-          />
-          {empty ? (
-            <EmptyState title={t("operations.usageEmpty")} />
-          ) : (
-            <>
-              <UsageBasis
-                scope={shown?.scope ?? filters.scope}
-                period={shown?.series.data?.period ?? period}
-                refreshedAt={shown?.series.data?.refreshed_at}
-                className="-mt-4 leading-4"
-              />
+          <UsageGrid>
+            <UsageCell span={12}>{totals}</UsageCell>
+          </UsageGrid>
+          <EmptyState title={t("operations.usageEmpty")} />
+        </div>
+      ) : (
+        <div
+          aria-busy={fetching || undefined}
+          className="flex min-w-0 flex-col gap-4"
+        >
+          <UsageGrid>
+            <UsageCell span={8}>
               <UsageDailyCost
                 buckets={shown?.series.data?.buckets}
                 days={shown?.series.data?.buckets.length ?? filters.days}
               />
+            </UsageCell>
+            <UsageCell span={4}>{totals}</UsageCell>
+            {USAGE_TRENDS.map((kind) => (
+              <UsageCell key={kind} span={4}>
+                <UsageTrendCard
+                  kind={kind}
+                  buckets={shown?.trends.data?.buckets}
+                  unit={shown?.trends.data?.bucket}
+                  error={
+                    shown?.trends.error ? (
+                      <LoadFailure
+                        error={shown.trends.error}
+                        onRetry={() => void trends.refetch()}
+                      />
+                    ) : undefined
+                  }
+                />
+              </UsageCell>
+            ))}
+            {/* The agents' rows run long with their conversation lines; the
+                models' and the token mix stack beside them. */}
+            <UsageCell span={7} tall>
+              {table(
+                shown?.agents,
+                agents.refetch,
+                "agent",
+                t("operations.byAgent"),
+                t("operations.agent"),
+              )}
+            </UsageCell>
+            <UsageCell span={5}>
+              {table(
+                shown?.models,
+                models.refetch,
+                "model",
+                t("operations.byModel"),
+                t("operations.model"),
+              )}
+            </UsageCell>
+            <UsageCell span={5}>
+              {shown?.models.error ? null : (
+                <UsageTokenMix totals={shown?.models.data?.totals} />
+              )}
+            </UsageCell>
+            <UsageCell span={6}>
               {shown?.agents.error ? null : (
                 <div className="flex min-w-0 flex-col gap-3">
                   <UsageInitiatorSplit
@@ -623,39 +729,32 @@ export function OperationsUsageScreen() {
                     : null}
                 </div>
               )}
+            </UsageCell>
+            <UsageCell span={6}>
               <UsageOutcomes
                 data={shown?.outcomes.error ? undefined : shown?.outcomes.data}
                 error={
-                  shown?.outcomes.error
-                    ? failure(shown.outcomes.error, outcomes.refetch)
-                    : undefined
+                  shown?.outcomes.error ? (
+                    <LoadFailure
+                      error={shown.outcomes.error}
+                      onRetry={() => void outcomes.refetch()}
+                    />
+                  ) : undefined
                 }
               />
-              {shown?.models.error ? null : (
-                <UsageTokenMix totals={shown?.models.data?.totals} />
-              )}
-              <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-                <Section title={t("operations.byModel")}>
-                  {table(
-                    shown?.models,
-                    models.refetch,
-                    "model",
-                    t("operations.byModel"),
-                    t("operations.model"),
-                  )}
-                </Section>
-                <Section title={t("operations.byAgent")}>
-                  {table(
-                    shown?.agents,
-                    agents.refetch,
-                    "agent",
-                    t("operations.byAgent"),
-                    t("operations.agent"),
-                  )}
-                </Section>
-              </div>
-            </>
-          )}
+            </UsageCell>
+            <UsageCell span={12}>
+              <UsageAdminZeroed
+                scope={filters.scope}
+                since={since}
+                until={until}
+              />
+            </UsageCell>
+          </UsageGrid>
+          <UsageBasis
+            scope={shown?.scope ?? filters.scope}
+            period={shown?.series.data?.period ?? period}
+          />
         </div>
       )}
     </>

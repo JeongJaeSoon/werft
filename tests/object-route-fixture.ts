@@ -6,6 +6,7 @@ import {
   createPostgresWorkerUnitOfWork,
 } from "@werft-ai/db";
 import { migrate } from "@werft-ai/db/migrate";
+import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import {
   confirmExecutionGone,
   launchSession,
@@ -17,8 +18,9 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { createObjectRouteSigner } from "@werft-ai/storage";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createEgressAuthorizer } from "../apps/control-host/src/api/egress-authorizer.ts";
-import { routeEgressReports } from "../apps/control-host/src/api/egress-forward.ts";
+import { createEgressAuthorizer } from "../apps/control-host/src/api/egress/egress-authorizer.ts";
+import { routeEgressReports } from "../apps/control-host/src/api/egress/egress-forward.ts";
+import { hostPortOf } from "../apps/control-host/src/api/oidc/provider-http.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   releaseIn,
@@ -72,6 +74,11 @@ export async function startObjectRouteFixture(options: {
     region: string;
     secretAccessKey: string;
   };
+  /**
+   * The store's host as the API judged it, which marks its grants; absent,
+   * they go unmarked and only a proxy given a list of its own reaches it.
+   */
+  objectStoreNetwork?: "public" | "private";
   hostname?: string;
   port?: number;
 }): Promise<ObjectRouteFixture> {
@@ -117,11 +124,20 @@ export async function startObjectRouteFixture(options: {
         logger: createLogger({ sinks: [] }),
         token: authorizerToken,
         installationHosts: async () => OWN_HOSTS,
-        listed: null,
+        objectStoreUrl: null,
       },
       createEgressAuthorizer({
         gateway,
         privateDeny: async () => OWN_HOSTS,
+        ...(options.objectStoreNetwork === undefined
+          ? {}
+          : {
+              objectStoreAt: {
+                hostPort: hostPortOf(new URL(options.objectStore.endpoint)),
+                network: () => options.objectStoreNetwork ?? null,
+                deny: async () => OWN_HOSTS,
+              },
+            }),
         logger: createLogger({ sinks: [] }),
         objectStore: createObjectRouteSigner({
           bucket: options.objectStore.bucket,
@@ -140,7 +156,7 @@ export async function startObjectRouteFixture(options: {
   const sessions = createPostgresSessionUnitOfWork(db);
   async function openSession(): Promise<ObjectRouteSession> {
     const accepted = await sessions.acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: TEST_OWNER },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -165,8 +181,7 @@ export async function startObjectRouteFixture(options: {
           .update(schema.sessions)
           .set({ workspaceId: TEST_OWNER })
           .where(eq(schema.sessions.id, sessionId));
-        await db.insert(schema.workspaceEgressDestinations).values({
-          id: crypto.randomUUID(),
+        await fixtureEgressEntry(db, {
           workspaceId: TEST_OWNER,
           host,
           port,

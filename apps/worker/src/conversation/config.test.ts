@@ -27,10 +27,10 @@ describe("conversationRuntimeConfigFromEnv", () => {
         ...env,
         CONVERSATION_STATUS_FILE: "/run/status.json",
         WORKER_REQUEST_TIMEOUT_SEC: "5",
-      }),
+      } as Parameters<typeof conversationRuntimeConfigFromEnv>[0]),
     ).toMatchObject({
       statusFile: "/run/status.json",
-      requestTimeoutMs: 5_000,
+      requestTimeoutMs: 30_000,
     });
   });
 
@@ -67,7 +67,6 @@ describe("conversationRuntimeConfigFromEnv", () => {
       LOG_LEVEL: 0,
       WORKER_EGRESS_CREDENTIAL_URL: 0,
       WORKER_GATEWAY_URL: 0,
-      WORKER_REQUEST_TIMEOUT_SEC: 0,
     } satisfies Record<
       keyof Parameters<typeof conversationRuntimeConfigFromEnv>[0],
       0

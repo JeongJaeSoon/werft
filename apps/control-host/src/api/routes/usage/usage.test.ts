@@ -5,12 +5,12 @@ import {
   createUsageService,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerUsageRoutes } from "./usage.ts";
 
 const createApiApp = recordRouteErrors("routes/usage/usage.test.ts");
 
 const app = createApiApp({
-  authMode: "none",
   registerRoutes: (router) =>
     registerUsageRoutes(
       router,
@@ -18,7 +18,6 @@ const app = createApiApp({
         authorization: createAuthorizationPolicy(),
         limits: {
           executionSeats: { seats: 1, basis: "configured" },
-          queuedInputLimitPerSession: 3,
           storageLimitBytes: 1e15,
           maxTurnSeconds: 60,
           sessionCostLimitUsd: 1,
@@ -32,6 +31,8 @@ const app = createApiApp({
             sessionsInLine: 0,
             sessionsAfterSlotReturn: 0,
             queuedInputCount: 0,
+            mentionsWaiting: 0,
+            mentionsWaitingSince: null,
             storageUsedBytes: 0,
             storageUpdatedAt: null,
             outputsUsedBytes: 0,
@@ -39,6 +40,13 @@ const app = createApiApp({
             outputsComplete: true,
             archivedEventsBytes: 0,
             archivedEventsUpdatedAt: null,
+            sessions: {
+              queued: 0,
+              running: 0,
+              needsInput: 0,
+              counted: { idle: 0, failed: 0, stopped: 0, total: 0 },
+              sampled: { idle: null, failed: null, stopped: null, total: null },
+            },
           }),
           executionQueueFlow: async () => {
             throw new Error("not read in these tests");
@@ -49,6 +57,9 @@ const app = createApiApp({
             throw new Error("not read in these tests");
           },
           unknownPriceUsage: async () => {
+            throw new Error("not read in these tests");
+          },
+          adminZeroedUsage: async () => {
             throw new Error("not read in these tests");
           },
           usageSummaryGroups: async () => {
@@ -86,28 +97,19 @@ const app = createApiApp({
     ),
 });
 
-const headers = { "X-Owner-Id": "owner-a" };
+const headers = { Authorization: bearerFor("owner-a") };
 
-// AUTH_MODE=none lets anyone name an owner, so nobody is the installation's
-// owner and nobody started a session of their own.
-test("refuses installation figures and a summary of one's own sessions under AUTH_MODE=none", async () => {
+test("refuses installation figures to a key that is not the installation's owner", async () => {
   for (const path of [
     "/v1/limits",
     "/v1/execution-queue",
     "/v1/usage/summary?scope=installation&since=2026-10-01",
-    "/v1/usage/summary?scope=me&since=2026-10-01",
     "/v1/usage/series?scope=installation&since=2026-10-01",
-    "/v1/usage/series?scope=me&since=2026-10-01",
     "/v1/usage/breakdown?scope=installation&since=2026-10-01&by=model",
-    "/v1/usage/breakdown?scope=me&since=2026-10-01&by=agent",
     "/v1/usage/tools?scope=installation&since=2026-10-01",
-    "/v1/usage/tools?scope=me&since=2026-10-01",
     "/v1/usage/tools/Bash/calls?scope=installation&since=2026-10-01",
-    "/v1/usage/tools/Bash/calls?scope=me&since=2026-10-01",
     "/v1/usage/outcomes?scope=installation&since=2026-10-01",
-    "/v1/usage/outcomes?scope=me&since=2026-10-01",
     "/v1/usage/achievements?scope=installation&since=2026-10-01",
-    "/v1/usage/achievements?scope=me&since=2026-10-01",
     "/v1/usage/people?since=2026-10-01",
   ]) {
     const response = await app.request(path, { headers });
@@ -126,7 +128,9 @@ test("answers 400 for a summary query it cannot read", async () => {
     "scope=me&since=2026-10-02&until=2026-10-01",
     "scope=agent&since=2026-10-01",
     `scope=agent&agent_id=${crypto.randomUUID()}&since=2026-10-01&group_by=user`,
-    `scope=me&agent_id=${crypto.randomUUID()}&since=2026-10-01`,
+    // scope=me takes agent_id and team_id as a narrowing, ids alone.
+    "scope=me&agent_id=not-a-uuid&since=2026-10-01",
+    "scope=me&team_id=not-a-uuid&since=2026-10-01",
   ]) {
     const response = await app.request(`/v1/usage/summary?${query}`, {
       headers,
@@ -145,7 +149,8 @@ test("answers 400 for an outcomes query it cannot read, and 404 for an agent the
     "scope=agent&since=2026-10-01",
     `scope=agent&agent_id=${crypto.randomUUID()}&since=2026-10-01&group_by=agent`,
     "scope=me&since=2026-10-01&group_by=user",
-    `scope=me&agent_id=${crypto.randomUUID()}&since=2026-10-01`,
+    "scope=me&agent_id=not-a-uuid&since=2026-10-01",
+    "scope=me&team_id=not-a-uuid&since=2026-10-01",
   ]) {
     const response = await app.request(`/v1/usage/outcomes?${query}`, {
       headers,
@@ -225,10 +230,14 @@ test("answers 400 for a tools query it cannot read", async () => {
 test("answers 400 for a series query it cannot read", async () => {
   for (const query of [
     "scope=me",
-    "scope=me&since=2026-10-01&bucket=week",
+    "scope=me&since=2026-10-01&bucket=month",
     "scope=me&since=2026-10-02&until=2026-10-01",
     // 367 days: past the longest series.
     "scope=me&since=2025-10-01&until=2026-10-03",
+    // 32 days of hours: past the longest hour series.
+    "scope=me&since=2026-10-01&until=2026-11-02&bucket=hour",
+    "scope=me&since=2026-10-01&team_id=not-a-uuid",
+    "scope=me&since=2026-10-01&agent_id=not-a-uuid",
   ]) {
     const response = await app.request(`/v1/usage/series?${query}`, {
       headers,
@@ -240,12 +249,29 @@ test("answers 400 for a series query it cannot read", async () => {
   }
 });
 
+test("takes 31 days of hours and any bucket up to the read, which refuses this key the installation", async () => {
+  for (const bucket of [
+    "bucket=hour&until=2026-11-01",
+    "bucket=day",
+    "bucket=week",
+    "bucket=auto",
+  ]) {
+    const response = await app.request(
+      `/v1/usage/series?scope=installation&since=2026-10-01&${bucket}`,
+      { headers },
+    );
+    expect(response.status, bucket).toBe(403);
+  }
+});
+
 test("answers 400 for a breakdown query it cannot read", async () => {
   for (const query of [
     "scope=me&since=2026-10-01",
     "scope=me&since=2026-10-01&by=team",
     "scope=me&since=2026-10-02&until=2026-10-01&by=model",
     "scope=me&since=2025-10-01&until=2026-10-03&by=agent",
+    "scope=me&since=2026-10-01&by=agent&team_id=not-a-uuid",
+    "scope=me&since=2026-10-01&by=agent&agent_id=not-a-uuid",
   ]) {
     const response = await app.request(`/v1/usage/breakdown?${query}`, {
       headers,
@@ -262,6 +288,7 @@ test("answers 400 for a people query it cannot read, and 404 for an agent it doe
     "",
     "since=2026-10-02&until=2026-10-01",
     "since=2026-10-01&agent_id=not-a-uuid",
+    "since=2026-10-01&team_id=not-a-uuid",
     "since=2025-10-01&until=2026-10-03",
   ]) {
     const response = await app.request(`/v1/usage/people?${query}`, {

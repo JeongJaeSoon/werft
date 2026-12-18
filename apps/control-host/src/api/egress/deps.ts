@@ -9,6 +9,7 @@ import type {
   WorkerGateway,
 } from "@werft-ai/platform";
 import type { ObjectRouteSigner } from "@werft-ai/storage";
+import type { StoragePressure } from "../app.ts";
 
 /**
  * Whose model call asks the line: a session's attempt, a turn's permit, or
@@ -31,8 +32,12 @@ export type EgressAuthorizerDeps = {
     | "recordJudgmentUsage"
     | "authorizeMeteredCallEgress"
     | "recordMeteredCallUsage"
-  >;
+  > &
+    // Absent, an MCP server's refusal report answers 404 as an older API does.
+    Partial<Pick<WorkerGateway, "recordMcpServerRefusal">>;
   logger: StructuredLogger;
+  /** Logged beside an undecided answer for storage; absent, no counts. */
+  storagePressure?: StoragePressure;
   /** Absent, the exchanges route answers 404 as an older API does. */
   exchanges?: ProviderExchanges;
   /** Absent, a judgment's exchange answers 404 as an older API does. */
@@ -67,11 +72,31 @@ export type EgressAuthorizerDeps = {
   /** Absent when the API runs without an object store: the route refuses. */
   objectStore?: ObjectRouteSigner;
   /**
+   * The object store's host as the installation judged it of late
+   * (`public`, `private`, `refused` for addresses never reached, or null
+   * with no judgment yet or one that could not tell), and the installation's
+   * own hosts without it, null when they cannot all be told. `hostPort` is
+   * the one `host:port` that judgment and that list are of: a signed URL
+   * anywhere else gets no mark. Absent, its grants go unmarked and the
+   * proxy, which keeps no list, refuses them.
+   */
+  objectStoreAt?: {
+    hostPort: string;
+    network: () => "public" | "private" | "refused" | null;
+    deny: () => Promise<readonly string[] | null>;
+  };
+  /**
    * The installation's own hosts as they are now, null when they cannot
    * all be told: what a private grant's deny list is made of. Absent, the
    * route answers 404 as an older API does and no grant says to ask.
    */
   privateDeny?: () => Promise<readonly string[] | null>;
+  /**
+   * The hosts (`host:port`) a package registry's redirect or an LFS object
+   * may be fetched from, as the installation saved them. Absent, no grant
+   * names them and the proxy follows its own list.
+   */
+  packagesRedirectHosts?: () => Promise<readonly string[]>;
   /**
    * The built-in `github` MCP server, reached by the proxy at
    * GITHUB_MCP_UPSTREAM_PATH with a grant this listener's gateway signed.

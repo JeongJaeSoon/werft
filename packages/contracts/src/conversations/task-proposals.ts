@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { CONVERSATION_PROPOSAL_EFFECT_VALUES } from "../domain/task.ts";
+import { agentIdSchema } from "../shared/ids.ts";
 
 // A task an agent proposes in a thread on its own. It starts only when a
 // person starts it; until then it is open, and it ends started, expired, or
-// withdrawn (its source message went away).
+// withdrawn (its source message went away, or other work took its thread).
 
 export type TaskProposalId = string & z.core.$brand<"TaskProposalId">;
 
@@ -14,6 +15,17 @@ export const TASK_PROPOSAL_STATE_VALUES = [
   "withdrawn",
 ] as const;
 export type TaskProposalState = (typeof TASK_PROPOSAL_STATE_VALUES)[number];
+
+/**
+ * Why a proposal was withdrawn: its source message was deleted, or work was
+ * opened in its thread by another way than its [Start].
+ */
+export const TASK_PROPOSAL_WITHDRAWN_REASON_VALUES = [
+  "source_deleted",
+  "thread_work",
+] as const;
+export type TaskProposalWithdrawnReason =
+  (typeof TASK_PROPOSAL_WITHDRAWN_REASON_VALUES)[number];
 
 /** What came of a proposal, recorded with no score. */
 export const TASK_PROPOSAL_OUTCOME_VALUES = [
@@ -40,25 +52,45 @@ export const TASK_PROPOSAL_START_RESULT_VALUES = [
 export type TaskProposalStartResult =
   (typeof TASK_PROPOSAL_START_RESULT_VALUES)[number];
 
-/** The results the console can name; nothing records `ignored` yet. */
-export const taskProposalResultSchema = z
-  .enum(TASK_PROPOSAL_OUTCOME_VALUES)
-  .exclude(["ignored"]);
+/** The results the console can name. */
+export const taskProposalResultSchema = z.enum(TASK_PROPOSAL_OUTCOME_VALUES);
 
 /**
  * A turn's proposal as the console shows it. `effect` is null until the
  * decision's effect ran; `state` is null when it posted no proposal. `result`
  * is null while the proposal is open, once it is withdrawn, and when there is
- * none.
+ * none. `id` names a posted proposal in a turn's own read; a list and an
+ * older server leave it out.
  */
 export const taskProposalViewSchema = z
   .object({
+    id: z.uuid().optional(),
     effect: z.enum(CONVERSATION_PROPOSAL_EFFECT_VALUES).nullable(),
     state: z.enum(TASK_PROPOSAL_STATE_VALUES).nullable(),
     result: taskProposalResultSchema.nullable(),
   })
   .strict();
 export type TaskProposalView = z.infer<typeof taskProposalViewSchema>;
+
+export const taskProposalParamsSchema = z.object({
+  id: agentIdSchema,
+  proposal_id: z.uuid(),
+});
+
+/**
+ * What a console press of a proposal's [Start] came to. `reason` is
+ * `unlinked` when the person has no Slack account linked in the proposal's
+ * team, so nothing was pressed; null otherwise.
+ */
+export const startTaskProposalResponseSchema = z
+  .object({
+    result: z.enum(TASK_PROPOSAL_START_RESULT_VALUES),
+    reason: z.enum(["unlinked"]).nullable(),
+  })
+  .strict();
+export type StartTaskProposalResponse = z.infer<
+  typeof startTaskProposalResponseSchema
+>;
 
 /** How long a proposal stays open by default before it expires: 24 hours. */
 export const TASK_PROPOSAL_OPEN_FOR_MS = 24 * 60 * 60 * 1000;

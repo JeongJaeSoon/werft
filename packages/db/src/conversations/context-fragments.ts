@@ -6,12 +6,14 @@ import {
   type EngagementKind,
   type ScopeKey,
   scopeKeyOf,
+  type TaskProposalId,
 } from "@werft-ai/contracts";
 import {
   type ContextFragment,
   type ContextFragmentSource,
   type ContextRead,
   type ConversationKey,
+  type ConversationTaskDraft,
   type JudgmentContexts,
   judgmentContexts,
   type SourceKey,
@@ -298,6 +300,45 @@ export function createPostgresContextFragmentSource(
               turnId: row.turn_id,
               answer,
               endedAt: new Date(row.ended_at),
+            });
+          }
+          // A thread has one proposal open at a time.
+          const [proposal] = rowsOf<
+            ConversationColumns & {
+              proposal_id: TaskProposalId;
+              draft: ConversationTaskDraft;
+              opened_at: Date | string;
+              source_ts: string;
+            }
+          >(
+            await tx.execute(sql`
+              SELECT p.id AS proposal_id, p.draft, p.opened_at, p.source_ts,
+                ${conversationColumns("c")}
+              FROM task_proposals p
+              JOIN conversations c ON c.id = p.conversation_id
+              WHERE c.id = ${conversation.id}::uuid
+                AND p.topic_id = ${options.topicId}::uuid
+                AND p.agent_id = c.agent_id
+                AND p.state = 'open' AND p.expires_at > now()
+              ORDER BY p.opened_at DESC LIMIT 1`),
+          );
+          if (proposal !== undefined && conversation.kind === "channel") {
+            fragments.push({
+              kind: "open_proposal",
+              scope: scopeOfRow(proposal),
+              sources: [
+                {
+                  inputId: null,
+                  place: {
+                    teamId: conversation.team_id as string,
+                    channelId: conversation.channel_id as string,
+                    ts: proposal.source_ts,
+                  },
+                },
+              ],
+              proposalId: proposal.proposal_id,
+              draft: proposal.draft,
+              openedAt: new Date(proposal.opened_at),
             });
           }
         }

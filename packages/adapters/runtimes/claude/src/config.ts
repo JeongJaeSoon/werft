@@ -1,8 +1,4 @@
-import type {
-  GitEnvironment,
-  TranscriptMirror,
-  UserEnvironment,
-} from "@werft-ai/runtime-core";
+import type { GitEnvironment, TranscriptMirror } from "@werft-ai/runtime-core";
 
 import type { DriverConfig } from "./driver.ts";
 
@@ -103,12 +99,6 @@ export type ClaudeRuntimeConfig = DriverConfig & {
   /** The userinfo of the engine's proxy variables (`proxyUrlWithReportToken`). */
   egressReportToken?: string;
   /**
-   * The session's user variables. Merged into the engine's environment
-   * before the adapter's own keys, so a platform key always wins. Never in
-   * the fingerprint: they are read from the claim at every start.
-   */
-  userEnvironment?: UserEnvironment;
-  /**
    * Required for every plugin and for every MCP server that is not plain
    * data; a run missing one is refused before it starts, because no
    * checkpoint it took could say what it was compatible with.
@@ -148,9 +138,10 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * The checkpoint fingerprint takes the switch, not the text or the file's
    * name, so a branch that changed its instruction file, or moved it from
    * CLAUDE.md to AGENTS.md, does not make a session's checkpoints
-   * unresumable. A resumed run keeps the text it started with anyway: the
-   * engine replays the system prompt it recorded (`snapshot`) until the
-   * conversation is compacted, and after that carries this run's `contents`.
+   * unresumable. The system prompt of a resumed run keeps the text it
+   * started with: the engine replays the one it recorded (`snapshot`) until
+   * the conversation is compacted, and after that carries this run's
+   * `contents`. A change reaches it through `instructionsChanged`.
    */
   repositoryClaudeMd?: { contents: string | null };
   /**
@@ -188,6 +179,13 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * silently replay whatever the disk happens to hold.
    */
   localTranscriptResume?: true;
+  /**
+   * A resume whose `repositoryClaudeMd` differs from the one the session
+   * started with. The engine replays the system prompt it recorded
+   * (`snapshot`), so the new text reaches it only as `instructionsChangedNotice`
+   * ahead of the first input.
+   */
+  instructionsChanged?: true;
   settingSources?: [] | ["project"];
   /**
    * PEM bundle the engine trusts in addition to the system store, for a
@@ -197,4 +195,11 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * credential-bearing API traffic.
    */
   trustedCaBundle?: string;
+  /**
+   * PEM bundle of the system roots and the platform's authorities, for the
+   * TLS variables that replace a tool's roots rather than add to them
+   * (`SSL_CERT_FILE`, `GIT_SSL_CAINFO`, `CURL_CA_BUNDLE`,
+   * `REQUESTS_CA_BUNDLE`). Named by the composer, as `trustedCaBundle` is.
+   */
+  combinedCaBundle?: string;
 };

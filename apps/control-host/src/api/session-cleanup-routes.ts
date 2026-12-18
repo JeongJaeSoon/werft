@@ -1,0 +1,35 @@
+import {
+  createPostgresExecutionRevocationAdmin,
+  createPostgresSessionCleanupAdmin,
+} from "@werft-ai/db";
+import {
+  type AuthorizationPolicy,
+  createExecutionRevocationAdminService,
+  createSessionCleanupAdminService,
+} from "@werft-ai/platform";
+import type { ApiRouter } from "./app.ts";
+import { registerExecutionRevocationRoutes } from "./routes/sessions/execution-revocations.ts";
+import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups.ts";
+
+/**
+ * The admin's session routes that need only the database and the policy: the
+ * unused-session cleanup's list and restore, and the revocation of a
+ * session's execution Grant.
+ */
+export function sessionCleanupRoutes(deps: {
+  db: Parameters<typeof createPostgresSessionCleanupAdmin>[0];
+  authorization: AuthorizationPolicy;
+}): (router: ApiRouter) => void {
+  const service = createSessionCleanupAdminService({
+    authorization: deps.authorization,
+    store: createPostgresSessionCleanupAdmin(deps.db),
+  });
+  const revocations = createExecutionRevocationAdminService({
+    authorization: deps.authorization,
+    store: createPostgresExecutionRevocationAdmin(deps.db),
+  });
+  return (router) => {
+    registerSessionCleanupRoutes(router, service);
+    registerExecutionRevocationRoutes(router, revocations);
+  };
+}

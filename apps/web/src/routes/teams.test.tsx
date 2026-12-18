@@ -862,7 +862,7 @@ describe("팀 화면", () => {
       "mate@example.com",
       "구성원",
       "활성",
-      "10월 11일 오전 09:0010/11",
+      "10월 11일 09:0010월 11일",
     ]);
     for (const control of ["팀 이름 바꾸기", "구성원 추가", "팀 삭제"])
       expect(
@@ -1141,7 +1141,7 @@ describe("팀 화면", () => {
       "mate@example.com",
       "구성원",
       "활성",
-      "10월 11일 오전 09:0010/11",
+      "10월 11일 09:0010월 11일",
       "",
     ]);
     expect(within(mateRow).queryByRole("combobox")).toBeNull();
@@ -2523,7 +2523,7 @@ describe("에이전트 관리자", () => {
   });
 
   test("관리자 추가가 거절되면 목록은 그대로이고, 사유가 남고, 토스트 없이 칸이 풀린다", async () => {
-    const refusal = "더 이상 없는 항목입니다 — 목록을 다시 불러오세요.";
+    const refusal = "대상을 찾을 수 없습니다 — 목록에서 다시 여세요.";
     const { api } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
@@ -2537,7 +2537,10 @@ describe("에이전트 관리자", () => {
     })) as HTMLInputElement;
     await screen.findByText("Mate");
     await pick(user, picker, "결제");
-    expect(await screen.findByText(refusal)).toBeDefined();
+    // Load-failure panels on the page show the same 404 words; the refusal is the alert.
+    expect(
+      await screen.findByText(refusal, { selector: "[role=alert]" }),
+    ).toBeDefined();
     await waitFor(() => expect(picker.disabled).toBe(false));
     // Nothing was added, nothing is announced as done.
     // 결제팀 also names the team page, so look for its admin row. `=== null`,
@@ -2558,7 +2561,7 @@ describe("에이전트 관리자", () => {
   });
 
   test("관리자 빼기가 거절되면 그 사람은 목록에 남고, 사유가 남고, 토스트가 없다", async () => {
-    const refusal = "더 이상 없는 항목입니다 — 목록을 다시 불러오세요.";
+    const refusal = "대상을 찾을 수 없습니다 — 목록에서 다시 여세요.";
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
@@ -2573,7 +2576,9 @@ describe("에이전트 관리자", () => {
     );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "빼기" }));
-    expect(await screen.findByText(refusal)).toBeDefined();
+    expect(
+      await screen.findByText(refusal, { selector: "[role=alert]" }),
+    ).toBeDefined();
     // The dialog is gone and the row stays: the server did not remove them.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(
@@ -2760,7 +2765,9 @@ describe("에이전트 관리자", () => {
       [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
         apiError(503, "BACKEND_UNAVAILABLE", "Backend unavailable"),
     });
-    const alert = await screen.findByRole("alert");
+    await screen.findByRole("tabpanel");
+    const people = document.getElementById("acc-people") as HTMLElement;
+    const alert = await within(people).findByRole("alert");
     expect(alert.textContent).toContain(
       "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요.",
     );

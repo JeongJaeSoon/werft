@@ -44,7 +44,11 @@ import {
   type CheckpointPointer,
   type CheckpointStore,
 } from "./ports/checkpoint-store.ts";
-import type { WorkspaceBundleVerifier } from "./ports/workspace-bundle-verifier.ts";
+import type {
+  WorkspaceBundleVerifier,
+  WorkspaceDiff,
+  WorkspaceDiffBase,
+} from "./ports/workspace-bundle-verifier.ts";
 
 const sessionId = "11111111-1111-4111-8111-111111111111";
 const attemptId = "attempt-1";
@@ -2687,6 +2691,32 @@ describe("finalize", () => {
     expect(checkpoints.pointer()).toBeNull();
   });
 
+  test("never commits a version 3 checkpoint until its bundles can be verified without the remote", async () => {
+    const base = manifest();
+    const { checkpoint } = await upload({
+      ...base,
+      version: 3,
+      workspace: {
+        ...base.workspace,
+        remoteBase: {
+          commits: [base.workspace.gitCommit],
+          needs: [base.workspace.gitCommit],
+        },
+      },
+    });
+
+    expect(
+      await finalizeWith(service, {
+        checkpoint,
+        fence: fence(),
+        now: new Date(),
+        sessionId,
+        turnId: "1",
+      }),
+    ).toEqual({ outcome: "rejected", reason: "no verifier for version 3" });
+    expect(checkpoints.pointer()).toBeNull();
+  });
+
   test("keeps the last healthy pointer when the next commit is not restorable", async () => {
     // The failure this guards: revision 0 is good, revision 1 names a commit
     // nothing can produce, and promoting it would retire the one checkpoint
@@ -3126,6 +3156,29 @@ describe("getRestorePlan", () => {
     });
   });
 
+  test("plans the workspace alone of a checkpoint a different runtime build wrote: no conversation is resumed, so no runtime is refused", async () => {
+    const { checkpoint } = await upload(
+      manifest({ runtime: { ...runtime, sdkVersion: "0.3.100" } }),
+    );
+    await finalizeWith(service, {
+      checkpoint,
+      fence: fence(),
+      now: new Date(),
+      sessionId,
+      turnId: "1",
+    });
+
+    const plan = await service.getRestorePlan({
+      runtime,
+      sessionId,
+      workspaceOnly: true,
+    });
+    expect(plan).toMatchObject({
+      status: "ready",
+      plan: { revision: 0, manifestRef: checkpoint.manifest_ref },
+    });
+  });
+
   test("refuses to restore a checkpoint written under a different config profile", async () => {
     const { checkpoint } = await upload(
       manifest({ runtime: { ...runtime, profileSha256: "9".repeat(64) } }),
@@ -3311,6 +3364,41 @@ describe("getRestorePlan falls back to an earlier revision", () => {
     ).toMatchObject({ status: "incompatible" });
   });
 
+  test("a worker of a later build resumes a checkpoint of an earlier build its image names", async () => {
+    await commitRevisions(0);
+    const later = { ...runtime, sdkVersion: "9.9.9", cliVersion: "8.8.8" };
+    const sealed = {
+      sdkVersion: runtime.sdkVersion,
+      cliVersion: runtime.cliVersion,
+    };
+
+    expect(
+      await service.getRestorePlan({ runtime: later, sessionId }),
+    ).toMatchObject({ status: "incompatible" });
+    expect(
+      await service.getRestorePlan({
+        runtime: later,
+        restorableRuntimes: [sealed],
+        sessionId,
+      }),
+    ).toMatchObject({ status: "ready", plan: { revision: 0 } });
+    expect(
+      await service.getRestorePlan({
+        runtime: later,
+        restorableRuntimes: [{ ...sealed, cliVersion: "0.0.1" }],
+        sessionId,
+      }),
+    ).toMatchObject({ status: "incompatible" });
+    // The build is named, the config is still held to its digest.
+    expect(
+      await service.getRestorePlan({
+        runtime: { ...later, profileSha256: "c".repeat(64) },
+        restorableRuntimes: [sealed],
+        sessionId,
+      }),
+    ).toMatchObject({ status: "incompatible" });
+  });
+
   test("walks down past every broken revision and lists each one it skipped", async () => {
     const [, second, third] = await commitRevisions(2);
     objects.remove(third?.manifest_ref as string);
@@ -3437,6 +3525,24 @@ describe("getRestorePlan falls back to an earlier revision", () => {
         store: checkpoints.store,
       }),
     ).toThrow(/maxRestoreFallbacks/);
+  });
+
+  test("for a workspace alone, a broken pointer is unavailable: an earlier revision's workspace never stands in for it", async () => {
+    const [, second] = await commitRevisions(1);
+    objects.remove(second?.manifest_ref as string);
+
+    // The same pointer falls back when a conversation is resumed from it.
+    expect(await service.getRestorePlan({ runtime, sessionId })).toMatchObject({
+      status: "ready",
+      plan: { revision: 0, fallback: {} },
+    });
+    expect(
+      await service.getRestorePlan({
+        runtime,
+        sessionId,
+        workspaceOnly: true,
+      }),
+    ).toMatchObject({ status: "unavailable" });
   });
 
   test("an object store that throws is an outage, not a reason to restore something older", async () => {
@@ -3619,6 +3725,148 @@ describe("getRestorePlan falls back to an earlier revision", () => {
       }),
     ).toThrow(/from 0 to 10/);
   });
+});
+
+describe("finalize counts what the checkpoint changed", () => {
+  const counted: WorkspaceDiff = {
+    additions: 5,
+    deletions: 2,
+    files: [
+      {
+        additions: 5,
+        binary: false,
+        deletions: 2,
+        path: "src/a.ts",
+        previousPath: null,
+      },
+    ],
+    filesChanged: 1,
+  };
+
+  function counting(
+    basis: Awaited<ReturnType<NonNullable<CheckpointStore["checkpointBasis"]>>>,
+    diff: WorkspaceDiff | null = counted,
+  ) {
+    const asked: Array<WorkspaceDiffBase | undefined> = [];
+    const workspaceBundles: WorkspaceBundleVerifier = {
+      async verify(input) {
+        asked.push(input.diffFrom);
+        const verdict = await structuralBundleVerifier.verify(input);
+        return verdict.status === "restorable" && input.diffFrom !== undefined
+          ? { ...verdict, diff }
+          : verdict;
+      },
+    };
+    const counter = createCheckpointService({
+      codecs: { [runtime.engine]: codec },
+      objectProtection: "unversioned",
+      newPublishId: () => PUBLISH_ID,
+      objects,
+      store: { ...checkpoints.store, checkpointBasis: async () => basis },
+      workspaceBundles,
+    });
+    return { asked, counter };
+  }
+
+  test("the first of a history is counted against the upstream, its untracked files as added", async () => {
+    const { asked, counter } = counting({
+      parentRevision: null,
+      repository: true,
+    });
+    const { checkpoint } = await upload(manifest());
+    const verdict = await counter.verifyAttemptManifest({
+      checkpoint,
+      fence: fence(),
+    });
+    expect(asked).toEqual([{ upstream: true }]);
+    expect(verdict).toMatchObject({
+      status: "verified",
+      changes: {
+        additions: 5,
+        baseRevision: null,
+        deletions: 2,
+        files: [
+          { ...counted.files[0], untracked: false },
+          {
+            additions: null,
+            binary: false,
+            deletions: null,
+            path: "notes.md",
+            previousPath: null,
+            untracked: true,
+          },
+        ],
+        filesChanged: 2,
+      },
+    });
+  });
+
+  test("a revision built on a restored one is counted against that one's commit", async () => {
+    const restored = createHash("sha1")
+      .update(crypto.randomUUID())
+      .digest("hex");
+    const base = await upload(
+      manifest({ workspace: workspace({ gitCommit: restored }) }),
+    );
+    checkpoints.history.push({
+      committedAt: new Date(),
+      manifestRef: base.checkpoint.manifest_ref,
+      manifestSha256: base.checkpoint.manifest_sha256,
+      revision: 0,
+      turnId: "1",
+    });
+    const { asked, counter } = counting({
+      parentRevision: 0,
+      repository: true,
+    });
+    const { checkpoint } = await upload(manifest({ revision: 1 }));
+    const verdict = await counter.verifyAttemptManifest({
+      checkpoint,
+      fence: fence(),
+    });
+    expect(asked).toEqual([{ commit: restored }]);
+    // notes.md is what the restored revision held, so it is no change.
+    expect(verdict).toMatchObject({
+      status: "verified",
+      changes: { baseRevision: 0, filesChanged: 1 },
+    });
+  });
+
+  test("a base that cannot be read is not counted, and the checkpoint still verifies", async () => {
+    const { asked, counter } = counting({
+      parentRevision: 0,
+      repository: true,
+    });
+    const { checkpoint } = await upload(manifest({ revision: 1 }));
+    const verdict = await counter.verifyAttemptManifest({
+      checkpoint,
+      fence: fence(),
+    });
+    expect(asked).toEqual([undefined]);
+    expect(verdict.status).toBe("verified");
+    expect(verdict).not.toHaveProperty("changes");
+  });
+
+  test.each([
+    ["git could not count", { parentRevision: null, repository: true }, null],
+    [
+      "the session has no repository",
+      { parentRevision: null, repository: false },
+      counted,
+    ],
+  ] as const)(
+    "when %s the checkpoint verifies uncounted",
+    async (_, basis, diff) => {
+      const { counter } = counting(basis, diff);
+      const { checkpoint } = await upload(manifest());
+      const verdict = await counter.verifyAttemptManifest({
+        checkpoint,
+        fence: fence(),
+      });
+      expect(verdict.status).toBe("verified");
+      expect(verdict).not.toHaveProperty("changes");
+    },
+  );
 });
 
 function ready() {

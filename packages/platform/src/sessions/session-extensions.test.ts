@@ -141,6 +141,8 @@ function setup(options: {
         github_app_repositories: "listed",
       }),
       notRunnableReason: async () => null,
+      activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
+      activeReleaseOfAgent: async () => null,
       async resolveRelease(_workspaceId, releaseId) {
         return {
           id: releaseId,
@@ -204,7 +206,6 @@ function setup(options: {
       readEvents: unreached,
     },
     limits: {
-      queuedInputLimitPerSession: 10,
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
       sessionTokenLimit: null,

@@ -21,9 +21,14 @@ import type {
   AnswerRequestResult,
   PendingRequestDisplayReader,
   PendingRequestStore,
+  RequestPlace,
   SurfacePendingPrompt,
 } from "@werft-ai/platform";
-import { receiptActorOf } from "@werft-ai/platform";
+import {
+  isRequestStopReason,
+  REQUEST_STOP_REASONS,
+  receiptActorOf,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -37,14 +42,17 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import type { PgSelect } from "drizzle-orm/pg-core";
 import {
   lockApprover,
   lockPreviewFeed,
   lockRequester,
+  ownerPrivateChannels,
   requestPlace,
+  turnPlacesWithoutChannels,
 } from "../access-control/index.ts";
-import { toolSummaryContext } from "../action/push-requests.ts";
-import { agentNameOfRelease } from "../agents/index.ts";
+import { toolSummaryContext } from "../action/index.ts";
+import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
 import {
   findIdempotent,
   lockIdempotencyScope,
@@ -60,6 +68,7 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
   type ControlStageMeasure,
@@ -543,6 +552,65 @@ const openNow = (db: Database, sessionId: string, requestId: string) =>
     sql`${sessionId}::uuid`,
   )})`;
 
+// A request of a turn whose instruction Slack deleted shows its input to no
+// one, so it is not listed.
+export const sourceKept = (
+  sources: Pick<PendingRequestSources, "directSourceDeletedAt">,
+) =>
+  sql`${sources.directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`;
+
+/**
+ * The requests a client can still answer under `where`, as GET
+ * /v1/pending-requests lists them, by where each was raised, oldest first.
+ */
+export function answerableRefs(
+  db: Database,
+  sources: Pick<PendingRequestSources, "directSourceDeletedAt">,
+  where: SQL | undefined,
+  limit: number,
+) {
+  return db
+    .select({
+      sessionId: pendingRequests.sessionId,
+      requestId: pendingRequests.requestId,
+      agentId: agentIdOfRelease(sessions.agentReleaseId),
+    })
+    .from(pendingRequests)
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
+    .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
+    .where(and(where, answerable(DB_NOW), sourceKept(sources)))
+    .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId))
+    .limit(limit);
+}
+
+// `query` (a dynamic select from pending_requests) narrowed to the requests a
+// client can still answer under `where`.
+function openFrom<Query extends PgSelect>(
+  query: Query,
+  sources: Pick<PendingRequestSources, "directSourceDeletedAt">,
+  where: SQL | undefined,
+) {
+  return query
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
+    .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
+    .where(
+      and(
+        where,
+        sourceKept(sources),
+        // The cleanup of unused sessions keeps out only a request still
+        // before its expiry: one held past it can stand on a hidden session.
+        sql`NOT ${sessionCleanedUp(sql`${sessions.id}`)}`,
+      ),
+    );
+}
+
+const OLDEST_FIRST = [
+  asc(pendingRequests.createdAt),
+  asc(pendingRequests.requestId),
+] as const;
+
 // The requests a client can still answer under `where`, oldest first.
 function openRows(
   db: Database,
@@ -550,39 +618,115 @@ function openRows(
   where: SQL | undefined,
   limit?: number,
 ) {
-  const query = db
-    .select({
-      sessionId: pendingRequests.sessionId,
-      // As the session's own reads serve it: withheld once Slack deleted
-      // the message it was made from.
-      sessionTitle: sql<string | null>`${sources.servedTitle("sessions")}`,
-      agentName: agentNameOfRelease(sessions.agentReleaseId),
-      requestId: pendingRequests.requestId,
-      turnSequence: turns.sequence,
-      attemptId: pendingRequests.attemptId,
-      payload: pendingRequests.payload,
-      createdAt: pendingRequests.createdAt,
-      expiresAt: pendingRequests.expiresAt,
-      parkAt: pendingRequests.parkAt,
-      parkedAt: pendingRequests.parkedAt,
-      admission: sessions.admissionState,
-      pauseReason: sessions.pauseReason,
-      held: sql<boolean>`(${heldAfterExpiry(DB_NOW)})`,
-    })
-    .from(pendingRequests)
-    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
-    .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
-    .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
-    .where(
-      and(
-        where,
-        // A request of a turn whose instruction Slack deleted shows its
-        // input to no one, so it is not listed.
-        sql`${sources.directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`,
-      ),
-    )
-    .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId));
+  const query = openFrom(
+    db
+      .select({
+        sessionId: pendingRequests.sessionId,
+        // As the session's own reads serve it: withheld once Slack deleted
+        // the message it was made from.
+        sessionTitle: sql<string | null>`${sources.servedTitle("sessions")}`,
+        agentName: agentNameOfRelease(sessions.agentReleaseId),
+        requestId: pendingRequests.requestId,
+        turnSequence: turns.sequence,
+        attemptId: pendingRequests.attemptId,
+        payload: pendingRequests.payload,
+        createdAt: pendingRequests.createdAt,
+        expiresAt: pendingRequests.expiresAt,
+        parkAt: pendingRequests.parkAt,
+        parkedAt: pendingRequests.parkedAt,
+        admission: sessions.admissionState,
+        pauseReason: sessions.pauseReason,
+        held: sql<boolean>`(${heldAfterExpiry(DB_NOW)})`,
+      })
+      .from(pendingRequests)
+      .$dynamic(),
+    sources,
+    where,
+  ).orderBy(...OLDEST_FIRST);
   return limit === undefined ? query : query.limit(limit);
+}
+
+/**
+ * Every request of `ownerId`'s sessions a client can still answer under
+ * `where`, oldest first, with where it was asked: read from the open
+ * requests, so its cost follows how many are open, not how many sessions
+ * there are.
+ */
+export async function openPlaces(
+  db: Database,
+  sources: Pick<PendingRequestSources, "directSourceDeletedAt">,
+  ownerId: string,
+  where: SQL | undefined,
+): Promise<{ sessionId: string; requestId: string; place: RequestPlace }[]> {
+  const open = (half: SQL | undefined) =>
+    openFrom(
+      db
+        .select({
+          sessionId: pendingRequests.sessionId,
+          requestId: pendingRequests.requestId,
+          turnRowId: pendingRequests.turnId,
+          conversationId: sessions.parentConversationId,
+          createdAt: pendingRequests.createdAt,
+        })
+        .from(pendingRequests)
+        .$dynamic(),
+      sources,
+      and(eq(sessions.ownerId, ownerId), answerable(DB_NOW), where, half),
+    );
+  // Two halves, each read from an index of its own rather than from every
+  // request ever asked: those not yet resolved, and those held past their
+  // expiry, resolved as expired, on a session still paused on them.
+  const [unresolved, held] = await Promise.all([
+    open(isNull(pendingRequests.resolvedAt)),
+    open(
+      and(
+        isNotNull(pendingRequests.resolvedAt),
+        eq(sessions.admissionState, "paused"),
+        eq(sessions.pauseReason, "awaiting_input"),
+      ),
+    ),
+  ]);
+  const refs = [...unresolved, ...held].sort(
+    (a, b) =>
+      a.createdAt.getTime() - b.createdAt.getTime() ||
+      (a.requestId < b.requestId ? -1 : a.requestId > b.requestId ? 1 : 0),
+  );
+  if (refs.length === 0) return [];
+  // One array, so the statement stays one however many are open.
+  const turnIds = `{${[...new Set(refs.map((ref) => ref.turnRowId))].join(",")}}`;
+  const places = new Map(
+    (
+      await turnPlacesWithoutChannels(
+        db,
+        (turnRowId) => sql`${turnRowId} = ANY(${turnIds}::bigint[])`,
+      )
+    ).map(({ sessionId: _, turnRowId, ...at }) => [turnRowId, at]),
+  );
+  const behind = [...places.values()].some(
+    (at) => at.place === "private_channel",
+  );
+  // What privateChannels(owner, session) gives each such session: the
+  // channel conversation it was opened in.
+  const channels = behind ? await ownerPrivateChannels(db, ownerId) : [];
+  return refs.flatMap((ref) => {
+    const at = places.get(ref.turnRowId);
+    if (at === undefined) return [];
+    return [
+      {
+        sessionId: ref.sessionId,
+        requestId: ref.requestId,
+        place:
+          at.place === "private_channel"
+            ? {
+                ...at,
+                channels: channels.filter(
+                  (channel) => channel.conversationId === ref.conversationId,
+                ),
+              }
+            : at,
+      },
+    ];
+  });
 }
 
 // The same line a Slack card shows; a GitHub tool's input holds only ids, so
@@ -764,6 +908,7 @@ export function createPostgresPendingRequests(
           createdAt: pendingRequests.createdAt,
           expiresAt: pendingRequests.expiresAt,
           expired: sql<boolean>`${pendingRequests.expiresAt} <= ${DB_NOW}`,
+          settledReason: pendingRequests.settledReason,
           admissionState: sessions.admissionState,
           open: openNow(db, sessionId, requestId),
         })
@@ -815,11 +960,13 @@ export function createPostgresPendingRequests(
         closedReason:
           state !== "closed"
             ? null
-            : row.expired
-              ? ("expired" as const)
-              : SESSION_ENDED_STATES.has(row.admissionState)
-                ? ("session_closed" as const)
-                : ("stale" as const),
+            : isRequestStopReason(row.settledReason)
+              ? row.settledReason
+              : row.expired
+                ? ("expired" as const)
+                : SESSION_ENDED_STATES.has(row.admissionState)
+                  ? ("session_closed" as const)
+                  : ("stale" as const),
         createdAt: row.createdAt.toISOString(),
         expiresAt: row.expiresAt.toISOString(),
       };
@@ -882,11 +1029,40 @@ export function createPostgresPendingRequests(
       return Promise.all(rows.map((row) => listedRequest(db, row)));
     },
 
-    async listOpenAcross(ownerId, limit) {
+    async listStopCancelled(ownerId, sessionId) {
+      // One read per reason, so each item says which stop cancelled it.
+      const listed = [];
+      for (const reason of REQUEST_STOP_REASONS) {
+        const rows = await openRows(
+          db,
+          sources,
+          and(
+            eq(pendingRequests.sessionId, sessionId),
+            eq(sessions.ownerId, ownerId),
+            eq(pendingRequests.settledReason, reason),
+          ),
+        );
+        for (const row of rows) {
+          listed.push({
+            ...(await listedRequest(db, row)),
+            closed_reason: reason,
+          });
+        }
+      }
+      return listed.sort((a, b) => a.created_at.localeCompare(b.created_at));
+    },
+
+    async listOpenAcross(ownerId, limit, requestIds) {
       const rows = await openRows(
         db,
         sources,
-        and(eq(sessions.ownerId, ownerId), answerable(DB_NOW)),
+        and(
+          eq(sessions.ownerId, ownerId),
+          answerable(DB_NOW),
+          requestIds === undefined
+            ? undefined
+            : inArray(pendingRequests.requestId, [...requestIds]),
+        ),
         limit,
       );
       return Promise.all(
@@ -897,6 +1073,10 @@ export function createPostgresPendingRequests(
           request: await listedRequest(db, row),
         })),
       );
+    },
+
+    openPlacesAcross(ownerId) {
+      return openPlaces(db, sources, ownerId, undefined);
     },
 
     answerAtomic(input: AnswerRequestInput): Promise<AnswerRequestResult> {
@@ -997,6 +1177,12 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!pending) return { outcome: "not_found" };
+        if (isRequestStopReason(pending.settledReason)) {
+          return {
+            outcome: "emergency_stopped",
+            reason: pending.settledReason,
+          };
+        }
         if (pending.answeredAt !== null) return { outcome: "expired" };
         // Only the draining turn's own question is still answered: a park
         // left by an earlier turn would wait for a resume that never comes.

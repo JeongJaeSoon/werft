@@ -78,11 +78,12 @@ chmod 700 "$run"
 
 # The same overrides as tests/e2e/compose.yml: ephemeral loopback ports, so
 # this stack never fights another one (this machine's 3000 may be taken);
-# no service restarting on its own after a daemon crash, and loops that do
-# not give up for want of a restart; at most VERIFY_EXECUTION_NETWORK_LIMIT
-# worker networks on the daemon; idle workers that end after 120 seconds
-# unless WORKER_IDLE_TIMEOUT_SEC says otherwise (the reasons are in that
-# file).
+# no service restarting on its own after a daemon crash, but the scheduler,
+# reconciler and slack loops restarting on a failed exit, as the product's
+# do after three failed passes in a row; at most VERIFY_EXECUTION_NETWORK_LIMIT
+# worker networks on the daemon. Idle workers end after 120 seconds unless
+# WORKER_IDLE_TIMEOUT_SEC says otherwise (the reasons are in that file): a
+# console setting, which ap_store_keys (lib.sh) saves as the owner.
 # fake-messages gets a memory limit too: without one, a leak or a heavy load
 # lets it grow until the shared Docker VM's OOM killer picks it.
 umask 077
@@ -105,25 +106,19 @@ services:
     ports: !override
       - "127.0.0.1:${console_port}:3000"
   scheduler:
-    restart: "no"
+    restart: on-failure
     environment:
       EXECUTION_NETWORK_LIMIT: "${VERIFY_EXECUTION_NETWORK_LIMIT:-$default_network_limit}"
-      SCHEDULER_MAX_CONSECUTIVE_FAILURES: "1000"
-      WORKER_IDLE_TIMEOUT_SEC: "${WORKER_IDLE_TIMEOUT_SEC:-120}"
   egress-proxy:
     restart: "no"
   conversation-runtime:
     restart: "no"
   reconciler:
-    restart: "no"
-    environment:
-      RECONCILER_MAX_CONSECUTIVE_FAILURES: "1000"
+    restart: on-failure
   maintenance:
     restart: "no"
   slack:
-    restart: "no"
-    environment:
-      SLACK_ROLE_MAX_CONSECUTIVE_FAILURES: "1000"
+    restart: on-failure
 EOF
 
 {
@@ -146,6 +141,7 @@ EOF
   printf 'export EGRESS_PROXY_IMAGE=%q\n' "werft-egress-proxy:$project"
   printf 'VERIFY_BUILT_FROM=%q\n' "$("$repo/scripts/verify/tree-id.sh" "$repo")"
 } >"$run/state.env"
+echo "VERIFY_WORKER_IDLE_SEC=${WORKER_IDLE_TIMEOUT_SEC:-120}" >>"$run/state.env"
 echo "run: $run (project $project)" >&2
 echo "run id: $run_id  (record it; later: lib.sh $run_id, doctor.sh $run_id, down.sh $run_id)" >&2
 

@@ -29,6 +29,10 @@ import {
   webInputTurnRefusal,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import {
+  workspaceStopHolds,
+  workspaceStoppedOf,
+} from "../access-control/index.ts";
 import { releaseSnapshotOf } from "../agents/index.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import {
@@ -58,7 +62,8 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "../surface/index.ts";
-import { tellCellFreed } from "./conversation-turn-queue.ts";
+import { TxSignal } from "../tx-abort.ts";
+import { tellPlaceFreed } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import {
   CLOSED_WORK_ADMISSION_STATES,
@@ -71,8 +76,8 @@ const CALL_LIMITS = {
   channelClass: CHANNEL_LIMITED_CLASS,
 };
 
-/** Thrown to take back what a turn call held when its permit ran out meanwhile. */
-class TurnPermitLapsed extends Error {}
+/** Takes back what a turn call held when its permit ran out meanwhile. */
+const turnPermitLapsed = new TxSignal("turn_permit_lapsed");
 
 function issueIn(
   db: Database,
@@ -216,21 +221,35 @@ function issueIn(
 /**
  * The agent's row, shared, before anything else a turn's issue locks: a
  * change of its rollout and an approval of its channel lock it before the
- * binding, and each waits for the turn or the turn for it.
+ * binding, and each waits for the turn or the turn for it. Says whether an
+ * emergency stop of the agent holds, read under that share: the stop writes
+ * the row, so it waits for a turn written first and ends it, and a turn
+ * after it reads the stop here. One of the agent's whole workspace is read
+ * the same way, under a share of the workspace's row, taken after the
+ * agent's.
  */
-async function shareAgentRow(tx: Database, agentId: string) {
-  await tx
-    .select({ id: agents.id })
+export async function shareAgentRow(tx: Database, agentId: string) {
+  const [agent] = await tx
+    .select({
+      stoppedAt: agents.emergencyStoppedAt,
+      workspaceId: agents.workspaceId,
+    })
     .from(agents)
     .where(eq(agents.id, agentId))
     .for("share");
+  if (agent == null) return { stopped: false };
+  return {
+    stopped:
+      agent.stoppedAt !== null ||
+      (await workspaceStopHolds(tx, agent.workspaceId, "share")),
+  };
 }
 
-/** Thrown to take back a mention's turn whose message another turn engaged first. */
-class MentionEngaged extends Error {}
+/** Takes back a mention's turn whose message another turn engaged first. */
+const mentionEngaged = new TxSignal("mention_engaged");
 
-/** Thrown to take back an unasked turn whose judgment another one took first. */
-class JudgmentTaken extends Error {}
+/** Takes back an unasked turn whose judgment another one took first. */
+const judgmentTaken = new TxSignal("judgment_taken");
 
 /** A DM conversation of an agent with one-to-one conversations off. */
 const dmOffIn = (conversationId: string) =>
@@ -310,7 +329,7 @@ async function turnScopeIn(
 }
 
 /** The permit of a turn written in `tx`. */
-async function insertTurnPermitIn(
+export async function insertTurnPermitIn(
   tx: Database,
   input: Omit<ConversationTurnPermitInput, "requester" | "root">,
   root: BudgetRoot,
@@ -372,14 +391,17 @@ export function createPostgresConversationCalls(
   options: { mentionCarried?: MentionTurnCarried } = {},
 ): ConversationCallStore {
   return {
-    ...createPostgresCallLedger(db, { unknownEnded: tellCellFreed }),
+    ...createPostgresCallLedger(db, { unknownEnded: tellPlaceFreed }),
     issueAtomic: (input) => issueIn(db, input),
 
     issueTurnPermitAtomic(input) {
       return db.transaction(
         async (tx): Promise<ConversationTurnPermitIssue> => {
+          const { stopped } = await shareAgentRow(tx, input.agentId);
           const refused = await turnScopeIn(tx, input);
           if (refused !== null) return refused;
+          // The agent as a whole stopped: no turn, as in a stopped channel.
+          if (stopped) return { outcome: "channel_stopped" };
           await tx.insert(conversationTurns).values({
             id: input.turnId,
             workspaceId: input.workspaceId,
@@ -417,16 +439,21 @@ export function createPostgresConversationCalls(
       });
       return db
         .transaction(async (tx) => {
-          await shareAgentRow(tx, input.agentId);
+          const { stopped } = await shareAgentRow(tx, input.agentId);
           const refused = await turnScopeIn(tx, input);
           if (refused !== null) return refused;
+          // The agent as a whole stopped: no turn, as in a stopped channel.
+          if (stopped) return { outcome: "channel_stopped" as const };
           // A try again carries nothing: it answers what the try it follows
           // held, so it holds that try's sources.
           const [followed] =
             input.retryOf === undefined
               ? []
               : await tx
-                  .select({ sources: conversationTurns.sources })
+                  .select({
+                    sources: conversationTurns.sources,
+                    traceContext: conversationTurns.traceContext,
+                  })
                   .from(conversationTurns)
                   .where(eq(conversationTurns.id, input.retryOf));
           const sources = followed?.sources ?? first;
@@ -520,6 +547,10 @@ export function createPostgresConversationCalls(
             slackSubject: input.surfaceSubject ?? null,
             // Its writer's until queued: no pass ends it in between.
             slackStatusClaimedAt: sql`now()`,
+            traceContext:
+              input.retryOf === undefined
+                ? (input.traceContext ?? null)
+                : (followed?.traceContext ?? null),
           });
           // A retry of the event, or two passes at once, meets the first
           // turn's engagement: this turn goes back with the transaction.
@@ -557,7 +588,7 @@ export function createPostgresConversationCalls(
                     ),
                   )
                   .returning({ ts: conversationEngagements.ts });
-          if (engaged === undefined) throw new MentionEngaged();
+          if (engaged === undefined) throw mentionEngaged.abort();
           // The posts released with the mention, its one turn's too: a mention
           // among them is engaged by it, so its other event finds it taken. As
           // a reply: the turn's mention, which its readers take it by, stays
@@ -602,7 +633,7 @@ export function createPostgresConversationCalls(
           });
         })
         .catch((error: unknown) => {
-          if (error instanceof MentionEngaged) {
+          if (mentionEngaged.caught(error)) {
             return { outcome: "duplicate" as const };
           }
           throw error;
@@ -617,9 +648,11 @@ export function createPostgresConversationCalls(
       });
       return db.transaction(
         async (tx): Promise<ConversationWebInputTurnIssue> => {
-          await shareAgentRow(tx, input.agentId);
+          const { stopped } = await shareAgentRow(tx, input.agentId);
           const refused = await turnScopeIn(tx, input);
           if (refused !== null) return refused;
+          // The agent or its whole workspace stopped: no turn.
+          if (stopped) return { outcome: "agent_inactive" };
           // A DM's alone: a channel's web input would need the channel's
           // binding and listening judged, which no web path does yet. No
           // binding's emergency stop is read for a DM either: the stop is
@@ -787,7 +820,7 @@ export function createPostgresConversationCalls(
       return db
         .transaction(async (tx): Promise<ConversationUnsolicitedTurnIssue> => {
           // Before the scope: a record of `shadow` kept no topic for a turn.
-          await shareAgentRow(tx, input.agentId);
+          const { stopped } = await shareAgentRow(tx, input.agentId);
           const [before] = await tx
             .select({ rollout: agents.conversationRollout })
             .from(agents)
@@ -797,6 +830,9 @@ export function createPostgresConversationCalls(
           }
           const refused = await turnScopeIn(tx, input);
           if (refused !== null) return refused;
+          // The agent or its whole workspace stopped: no turn, as in a
+          // stopped channel.
+          if (stopped) return { outcome: "channel_stopped" };
           // A try again answers what the try it follows held, and follows
           // only one its topic's place was refused to whose end its queue
           // still knows, not one a stop ended: else another pass moved on.
@@ -952,11 +988,11 @@ export function createPostgresConversationCalls(
                     AND o.id <> conversation_judgments.id))
               RETURNING id`),
           );
-          if (taken.length === 0) throw new JudgmentTaken();
+          if (taken.length === 0) throw judgmentTaken.abort();
           return insertTurnPermitIn(tx, input, { kind: "none" });
         })
         .catch((error: unknown) => {
-          if (error instanceof JudgmentTaken) {
+          if (judgmentTaken.caught(error)) {
             return { outcome: "duplicate" as const };
           }
           throw error;
@@ -969,7 +1005,15 @@ export function createPostgresConversationCalls(
       const [row] = await db
         .select({ connectionId: conversationTurnPermits.connectionId })
         .from(conversationTurnPermits)
-        .where(eq(conversationTurnPermits.tokenHash, input.tokenHash))
+        .where(
+          and(
+            eq(conversationTurnPermits.tokenHash, input.tokenHash),
+            // No call goes out for a turn of an emergency-stopped workspace.
+            sql`NOT EXISTS (SELECT 1 FROM conversation_turns ct
+              WHERE ct.id = ${conversationTurnPermits.turnId}
+                AND ${workspaceStoppedOf(sql`ct.workspace_id`)})`,
+          ),
+        )
         .limit(1);
       return row ?? null;
     },
@@ -1055,10 +1099,16 @@ export function createPostgresConversationCalls(
             refusal: ConversationTurnCallRefusal,
             refusedBy: ConversationCallRefusedBy | null = null,
             unknownPriceToo: boolean | null = null,
+            refusedReserveCostUsd: number | null = null,
           ) =>
             tx
               .update(p)
-              .set({ refusal, refusedBy, unknownPriceToo })
+              .set({
+                refusal,
+                refusedBy,
+                unknownPriceToo,
+                refusedReserveCostUsd,
+              })
               .where(eq(p.turnId, permit.turnId));
           const limited = await holdConversationCallLimitsIn(
             tx,
@@ -1121,6 +1171,9 @@ export function createPostgresConversationCalls(
               "budget",
               reserved.by ?? "budget",
               reserved.alsoBy === "unknown_price_tokens",
+              reserved.limitBy?.reason === "reserve"
+                ? reserved.limitBy.reserveCostUsd
+                : null,
             );
             return {
               outcome: "refused",
@@ -1137,7 +1190,7 @@ export function createPostgresConversationCalls(
           }
           // The lock waits above may have outlived the permit.
           if (permit.expiresAt <= (await dbNow(tx)))
-            throw new TurnPermitLapsed();
+            throw turnPermitLapsed.abort();
           const row = await insertTurnCallIn(tx, {
             id: input.callId,
             workspaceId: permit.workspaceId,
@@ -1176,7 +1229,7 @@ export function createPostgresConversationCalls(
         },
       );
       return granted.catch((error: unknown) => {
-        if (error instanceof TurnPermitLapsed) {
+        if (turnPermitLapsed.caught(error)) {
           return { outcome: "invalid_token" as const };
         }
         throw error;

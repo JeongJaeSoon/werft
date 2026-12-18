@@ -85,7 +85,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
 });
 const HASH = "a".repeat(64);
 const CHANNEL = "C0OPS";
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const TIMED_PARK: TimedParkSettings = {
   parkAfterMs: 300_000,
   parkedTtlMs: 604_800_000,

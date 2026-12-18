@@ -34,6 +34,7 @@ import {
   ObjectIntegrityError,
   type ObjectRef,
   type RuntimeFingerprint,
+  readCheckpointSizeRefusal,
   readGitBundleHeader,
   type TranscriptMirror,
   type TranscriptRevision,
@@ -47,9 +48,14 @@ import {
 } from "@werft-ai/testkit/checkpoint-objects";
 import { isolatedGit } from "@werft-ai/testkit/git";
 
+import { fetchBranchInstructions } from "./branch-instructions.ts";
 import type { CaptureRefusal } from "./checkpoint.ts";
 import { stageCheckpointBundle } from "./checkpoint-restore.ts";
-import { RestoreRefused, SessionCheckpoints } from "./session-checkpoints.ts";
+import {
+  RestoreRefused,
+  SessionCheckpoints,
+  type SessionCheckpointsOptions,
+} from "./session-checkpoints.ts";
 import {
   FakeWorkerGateway,
   type FakeWorkerGatewayOptions,
@@ -165,6 +171,7 @@ function harness(
       claim: BootstrapClaimResponse,
     ) => RuntimeFingerprint[];
     instructionsCommit?: () => string | null;
+    refreshInstructions?: SessionCheckpointsOptions["refreshInstructions"];
     sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
     random?: () => number;
     engineStateDir?: string;
@@ -215,6 +222,9 @@ function harness(
     ...(options.instructionsCommit === undefined
       ? {}
       : { instructionsCommit: options.instructionsCommit }),
+    ...(options.refreshInstructions === undefined
+      ? {}
+      : { refreshInstructions: options.refreshInstructions }),
     ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
     ...(options.random === undefined ? {} : { random: options.random }),
     ...(options.engineStateDir === undefined
@@ -301,6 +311,52 @@ describe("SessionCheckpoints", () => {
         },
       })),
     );
+  });
+
+  // The wait is not endless: the startup budget stops the worker, and the
+  // stop names the budget alone, so the wait's own last line says the cause.
+  test("an object store that never answers ends the wait when the startup budget stops the worker, with one error line of what the store last said", async () => {
+    // As the egress proxy words an object store the installation has not
+    // judged yet (its 503 body's Message, which the S3 client hands on).
+    const unjudged =
+      "object_store_unjudged: the installation has not judged the object store's address yet, so the call was not sent; retry in a few seconds";
+    const budget = new AbortController();
+    let elapsed = 0;
+    const h = harness({
+      sleep: async (ms) => {
+        elapsed += ms;
+        if (elapsed >= 60_000) budget.abort();
+      },
+    });
+    h.objects.list = async () => {
+      throw Object.assign(new Error(unjudged), {
+        $metadata: { httpStatusCode: 503 },
+      });
+    };
+
+    await expect(
+      h.port.restorePlan(await claimOf(h.gateway), budget.signal),
+    ).rejects.toThrow();
+
+    expect(
+      h.warnings.map(({ event, fields }) => [
+        event,
+        fields?.reason,
+        fields?.retry_in_ms,
+      ]),
+    ).toEqual(
+      [1, 2, 4, 8, 16, 30].map((seconds) => [
+        "worker.checkpoint.store_unavailable",
+        unjudged,
+        seconds * 1_000,
+      ]),
+    );
+    expect(h.errors).toEqual([
+      {
+        event: "worker.checkpoint.store_wait_ended",
+        fields: { reason: unjudged, tries: 6 },
+      },
+    ]);
   });
 
   test("keeps a fresh engine's transcripts on the workspace volume, not in HOME", async () => {
@@ -1145,7 +1201,7 @@ describe("a publish that fails for a reason other than the mirror", () => {
         options: async () => ({
           captureWorkspace: async () => ({
             status: "refused",
-            reason: "5000 untracked files, over the 10 a checkpoint carries",
+            reason: "an untracked file's name is not valid UTF-8",
           }),
         }),
       },
@@ -1448,109 +1504,76 @@ describe("a publish that fails for a reason other than the mirror", () => {
     ).toEqual([]);
   });
 
-  test("an upload answered 503 waits the retry-after it names, and the backoff when it names none", async () => {
-    const slept: number[] = [];
-    const h = harness({
-      captureWorkspace: captured(),
-      gateway: handing(),
-      sleep: async (ms) => {
-        slept.push(ms);
-      },
-      random: () => 0,
-    });
-    const { claim, mirror } = await opened(h);
-    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
-    const putImmutable = h.objects.putImmutable.bind(h.objects);
-    const answers = [
-      answered(503, "7"),
-      answered(503, "0"),
-      answered(503, "soon"),
-      answered(503, "1"),
-    ];
-    h.objects.putImmutable = async (key, body, options) => {
-      const next = key.endsWith(".bundle") ? answers.shift() : undefined;
-      if (next !== undefined) throw next;
-      return putImmutable(key, body, options);
-    };
+  // Per row: the retry-after header of each 503 (undefined: none), the draws
+  // the spread takes in order (then `fallback`), the waits, and the draws left.
+  test.each([
+    [
+      "an upload answered 503 waits the retry-after it names, and the backoff when it names none",
+      ["7", "0", "soon", "1"],
+      [],
+      0,
+      [7_000, 2_000, 4_000, 1_000],
+      [],
+    ],
+    [
+      // The backoff with no retry-after takes no spread and no draw.
+      "a retry-after wait gets up to a second of spread, so busy workers do not resend together",
+      ["1", "1", "1", undefined],
+      [0, 0.5, 0.999],
+      0,
+      [1_000, 1_500, 1_999, 8_000],
+      [],
+    ],
+    [
+      "a retry-after of a day or past the timer's range waits at most 30 seconds",
+      ["86400", "2147484", "30"],
+      [],
+      0.999,
+      [30_000, 30_000, 30_000],
+      [],
+    ],
+  ] as const)(
+    "%s",
+    async (
+      _name,
+      retryAfters,
+      given,
+      fallback,
+      expectedSlept,
+      expectedDraws,
+    ) => {
+      const slept: number[] = [];
+      const draws: number[] = [...given];
+      const h = harness({
+        captureWorkspace: captured(),
+        gateway: handing(),
+        sleep: async (ms) => {
+          slept.push(ms);
+        },
+        random: () => draws.shift() ?? fallback,
+      });
+      const { claim, mirror } = await opened(h);
+      await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+      const putImmutable = h.objects.putImmutable.bind(h.objects);
+      const answers = retryAfters.map((retryAfter) =>
+        answered(503, retryAfter),
+      );
+      h.objects.putImmutable = async (key, body, options) => {
+        const next = key.endsWith(".bundle") ? answers.shift() : undefined;
+        if (next !== undefined) throw next;
+        return putImmutable(key, body, options);
+      };
 
-    const ref = await h.port.capture(ready, {
-      scope: scopeOf(claim),
-      recheck: async () => ready,
-    });
+      const ref = await h.port.capture(ready, {
+        scope: scopeOf(claim),
+        recheck: async () => ready,
+      });
 
-    expect(ref).not.toBeNull();
-    expect(slept).toEqual([7_000, 2_000, 4_000, 1_000]);
-  });
-
-  test("a retry-after wait gets up to a second of spread, so busy workers do not resend together", async () => {
-    const slept: number[] = [];
-    const draws = [0, 0.5, 0.999];
-    const h = harness({
-      captureWorkspace: captured(),
-      gateway: handing(),
-      sleep: async (ms) => {
-        slept.push(ms);
-      },
-      random: () => draws.shift() ?? 0,
-    });
-    const { claim, mirror } = await opened(h);
-    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
-    const putImmutable = h.objects.putImmutable.bind(h.objects);
-    const answers = [
-      answered(503, "1"),
-      answered(503, "1"),
-      answered(503, "1"),
-      answered(503),
-    ];
-    h.objects.putImmutable = async (key, body, options) => {
-      const next = key.endsWith(".bundle") ? answers.shift() : undefined;
-      if (next !== undefined) throw next;
-      return putImmutable(key, body, options);
-    };
-
-    const ref = await h.port.capture(ready, {
-      scope: scopeOf(claim),
-      recheck: async () => ready,
-    });
-
-    expect(ref).not.toBeNull();
-    // The backoff with no retry-after takes no spread and no draw.
-    expect(slept).toEqual([1_000, 1_500, 1_999, 8_000]);
-    expect(draws).toEqual([]);
-  });
-
-  test("a retry-after of a day or past the timer's range waits at most 30 seconds", async () => {
-    const slept: number[] = [];
-    const h = harness({
-      captureWorkspace: captured(),
-      gateway: handing(),
-      sleep: async (ms) => {
-        slept.push(ms);
-      },
-      random: () => 0.999,
-    });
-    const { claim, mirror } = await opened(h);
-    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
-    const putImmutable = h.objects.putImmutable.bind(h.objects);
-    const answers = [
-      answered(503, "86400"),
-      answered(503, "2147484"),
-      answered(503, "30"),
-    ];
-    h.objects.putImmutable = async (key, body, options) => {
-      const next = key.endsWith(".bundle") ? answers.shift() : undefined;
-      if (next !== undefined) throw next;
-      return putImmutable(key, body, options);
-    };
-
-    const ref = await h.port.capture(ready, {
-      scope: scopeOf(claim),
-      recheck: async () => ready,
-    });
-
-    expect(ref).not.toBeNull();
-    expect(slept).toEqual([30_000, 30_000, 30_000]);
-  });
+      expect(ref).not.toBeNull();
+      expect(slept).toEqual([...expectedSlept]);
+      expect(draws).toEqual([...expectedDraws]);
+    },
+  );
 
   test("a retry-after past the timer's range does not resend in a hot loop", async () => {
     const abandonment = new AbortController();
@@ -1856,12 +1879,96 @@ describe("a publish that fails for a reason other than the mirror", () => {
         detail: expect.stringMatching(/pin 22 bytes .* over the 20 /),
       },
     ]);
+    // What the thread is told the workspace came to.
+    const [report] = h.gateway.checkpointRequests
+      .map((request) => request.preparation)
+      .filter((preparation) => preparation.status === "rejected");
+    expect(
+      readCheckpointSizeRefusal(
+        report?.status === "rejected" ? report.detail : "",
+      ),
+    ).toEqual({ kind: "workspace", value: 22, allowed: 20 });
     expect(refusals).toEqual([
       { reason: "workspace_too_large", infrastructure: false },
     ]);
     // The transcript mirror flushes on its own; no checkpoint object goes up.
     expect(keys.filter((key) => !key.includes("/transcripts/"))).toEqual([]);
   });
+
+  // The bundle is 12 bytes and the untracked file 10: 22 pinned. Past the
+  // size check the publish reads the untracked file back, which needs procfs,
+  // so only whether the size refused it is asserted.
+  const refusedForSizeAt = async (claimed: number, answered?: number) => {
+    const h = harness({
+      captureWorkspace: captured([
+        {
+          bytes: new TextEncoder().encode("0123456789"),
+          executable: false,
+          path: "big.bin",
+        },
+      ]),
+      gateway: new FakeWorkerGateway({
+        checkpoints: {
+          commit: async () => {},
+          requestCheckpoint: async (request) =>
+            request.preparation.status === "rejected"
+              ? {
+                  status: "blocked",
+                  reason: request.preparation.reason,
+                  detail: request.preparation.detail,
+                }
+              : {
+                  status: "ready",
+                  revision: 0,
+                  manifest_ref: manifestRef,
+                  ...(answered !== undefined && {
+                    checkpoint_workspace_limit_bytes: answered,
+                  }),
+                },
+          restorePlan: async () => ({ status: "none" }),
+        },
+      }),
+    });
+    const claim = {
+      ...(await claimOf(h.gateway)),
+      checkpoint_workspace_limit_bytes: claimed,
+    };
+    const plan = await h.port.restorePlan(claim, new AbortController().signal);
+    if (plan.mode !== "new" || plan.sessionStore === undefined) {
+      throw new Error("expected a fresh plan with a mirror");
+    }
+    await (plan.sessionStore as TranscriptMirror).append(root, [
+      { type: "user", uuid: "u1", message: "hi" },
+    ]);
+
+    const refusals: CaptureRefusal[] = [];
+    await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+      refused: (refusal) => refusals.push(refusal),
+    });
+    return refusals.some((refusal) => refusal.reason === "workspace_too_large");
+  };
+
+  test.each([
+    ["raised", 20, 40, false],
+    ["lowered", 40, 20, true],
+  ] as const)(
+    "the limit the ready answer carries, %s since the claim, is the one a capture is held to",
+    async (_, claimed, answered, refusedForSize) => {
+      expect(await refusedForSizeAt(claimed, answered)).toBe(refusedForSize);
+    },
+  );
+
+  test.each([
+    [20, true],
+    [40, false],
+  ] as const)(
+    "a ready answer with no limit, as an older control plane sends, holds a capture to the claim's %d",
+    async (claimed, refusedForSize) => {
+      expect(await refusedForSizeAt(claimed)).toBe(refusedForSize);
+    },
+  );
 
   test.each([
     [true, "workspace_too_large"],
@@ -2498,6 +2605,7 @@ function restoring(
     ) => RuntimeFingerprint[];
     sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
     engineStateDir?: string;
+    refreshInstructions?: SessionCheckpointsOptions["refreshInstructions"];
   } = {},
 ) {
   const gateway = new PlanningGateway(
@@ -2517,7 +2625,91 @@ function restoring(
     ...(options.engineStateDir === undefined
       ? {}
       : { engineStateDir: options.engineStateDir }),
+    ...(options.refreshInstructions === undefined
+      ? {}
+      : { refreshInstructions: options.refreshInstructions }),
   });
+}
+
+/** A bare remote holding the workspace's history, its `main` the session's branch. */
+async function originOfWorkspace(): Promise<string> {
+  const origin = join(scratch, "origin.git");
+  await git(scratch, "clone", "--quiet", "--bare", workspace, origin);
+  return origin;
+}
+
+/** One commit on `origin`'s main that rewrites CLAUDE.md; its id. */
+async function pushInstructions(origin: string, text: string): Promise<string> {
+  return pushChange(origin, (clone) =>
+    writeFile(join(clone, "CLAUDE.md"), text),
+  );
+}
+
+/** One commit on `origin`'s main of whatever `change` does to a clone; its id. */
+async function pushChange(
+  origin: string,
+  change: (clone: string) => Promise<unknown>,
+): Promise<string> {
+  const clone = join(scratch, "upstream");
+  await git(scratch, "clone", "--quiet", origin, clone);
+  await change(clone);
+  await git(clone, "add", "--all");
+  await git(clone, "commit", "--quiet", "-m", "pushed");
+  await git(clone, "push", "--quiet", "origin", "HEAD:main");
+  return (await git(clone, "rev-parse", "HEAD")).trim();
+}
+
+/** What the composition wires: the real fetch, reading `url`'s main. */
+function refreshFrom(
+  url: string,
+): SessionCheckpointsOptions["refreshInstructions"] {
+  return (input) =>
+    fetchBranchInstructions({
+      ...input,
+      descriptor: { repository: { id: "sample-app", url, branch: "main" } },
+      instructionFiles: ["AGENTS.md", "CLAUDE.md"],
+      egressTransport: null,
+    });
+}
+
+/** The instructions commit the next capture after `h`'s restore pins. */
+async function nextPin(
+  h: ReturnType<typeof harness>,
+  claim: BootstrapClaimResponse,
+  objects: MemoryCheckpointObjectStore,
+): Promise<string | null> {
+  return pinOf(await nextCapture(h, claim, objects));
+}
+
+/** The checkpoint the next capture after `h`'s restore publishes. */
+async function nextCapture(
+  h: ReturnType<typeof harness>,
+  claim: BootstrapClaimResponse,
+  objects: MemoryCheckpointObjectStore,
+): Promise<Published> {
+  await writeFile(join(workspace, "README.md"), "edited again\n");
+  const ref = await h.port.capture(ready, {
+    scope: scopeOf(claim),
+    recheck: async () => ready,
+  });
+  if (ref === null) throw new Error(`nothing published: ${h.warnings}`);
+  const bytes = await objects.get(ref.manifest_ref);
+  if (bytes === undefined) throw new Error("manifest missing");
+  return { manifest: claudeCheckpointCodec.decode(bytes), objects, ref };
+}
+
+/** The instructions commit `published`'s bundle pins. */
+async function pinOf({ manifest, objects }: Published): Promise<string | null> {
+  const bundle = await objects.get(manifest.workspace.bundle.key);
+  if (bundle === undefined) throw new Error("bundle missing");
+  await writeFile(join(scratch, "next.bundle"), bundle);
+  const staged = await stageCheckpointBundle({
+    bundle: join(scratch, "next.bundle"),
+    gitCommit: manifest.workspace.gitCommit,
+    repository: join(scratch, "next.git"),
+    signal: neverStopped(),
+  });
+  return staged.instructions;
 }
 
 /** An S3 client error as the SDK throws it, with the status it answered. */
@@ -2831,6 +3023,180 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     expect(staged.instructions).toBe(pinned);
   });
 
+  test("hands the engine the instructions at the session branch's tip, not the checkpoint's, and pins that commit once an input went to the engine", async () => {
+    const from = await published({ instructions: true });
+    const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
+    const origin = await originOfWorkspace();
+    const tip = await pushInstructions(origin, "rules as changed\n");
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.committedInstructions?.()).toBe("rules as changed\n");
+    expect(plan.instructionsChanged).toBe(true);
+    expect(h.warnings).toEqual([]);
+    expect(
+      h.infos.find(
+        ({ event }) => event === "worker.checkpoint.instructions_refreshed",
+      )?.fields,
+    ).toEqual({
+      pinned_commit: pinned,
+      commit: tip,
+      changed: true,
+      bytes: "rules as changed\n".length,
+    });
+    // The checkout is the checkpoint's: only the worker's own repository fetched.
+    expect(await readFile(join(workspace, "CLAUDE.md"), "utf8")).toBe(
+      "rules the engine wrote\n",
+    );
+    expect(await git(workspace, "rev-parse", "HEAD")).toBe(`${pinned}\n`);
+    h.port.inputSent();
+    expect(await nextPin(h, claim, from.objects)).toBe(tip);
+  });
+
+  test("a turn that ended before its input went to the engine pins the checkpoint's instructions, so the next restore finds them changed again", async () => {
+    const from = await published({ instructions: true });
+    const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
+    const origin = await originOfWorkspace();
+    await pushInstructions(origin, "rules as changed\n");
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+    const plan = await h.port.restorePlan(claim, neverStopped());
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.instructionsChanged).toBe(true);
+
+    // The turn's own capture, with no input sent; the attempt ends there.
+    const next = await nextCapture(h, claim, from.objects);
+    expect(await pinOf(next)).toBe(pinned);
+
+    await replaceWorkspaceWithLeftovers();
+    const again = restoring(next, { refreshInstructions: refreshFrom(origin) });
+    const resumed = await again.port.restorePlan(
+      await claimOf(again.gateway),
+      neverStopped(),
+    );
+    if (resumed.mode !== "resume") throw new Error("expected a resume plan");
+    expect(resumed.committedInstructions?.()).toBe("rules as changed\n");
+    expect(resumed.instructionsChanged).toBe(true);
+  });
+
+  test("a branch whose instructions did not change resumes with them and says nothing changed", async () => {
+    const from = await published({ instructions: true });
+    const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
+    const origin = await originOfWorkspace();
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.committedInstructions?.()).toBe("rules as fetched\n");
+    expect(plan.instructionsChanged).toBeUndefined();
+    expect(await nextPin(h, claim, from.objects)).toBe(pinned);
+  });
+
+  test("a branch that changed only other files says nothing changed and pins its tip next", async () => {
+    const from = await published({ instructions: true });
+    const origin = await originOfWorkspace();
+    const tip = await pushChange(origin, (clone) =>
+      writeFile(join(clone, "README.md"), "unrelated\n"),
+    );
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.committedInstructions?.()).toBe("rules as fetched\n");
+    expect(plan.instructionsChanged).toBeUndefined();
+    expect(await nextPin(h, claim, from.objects)).toBe(tip);
+  });
+
+  test("a branch whose instruction files were removed resumes with none and says they changed", async () => {
+    const from = await published({ instructions: true });
+    const origin = await originOfWorkspace();
+    const tip = await pushChange(origin, (clone) =>
+      git(clone, "rm", "--quiet", "--ignore-unmatch", "AGENTS.md", "CLAUDE.md"),
+    );
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.committedInstructions?.()).toBeNull();
+    expect(plan.instructionsChanged).toBe(true);
+    expect(h.warnings).toEqual([]);
+    h.port.inputSent();
+    expect(await nextPin(h, claim, from.objects)).toBe(tip);
+  });
+
+  test("a branch whose instruction file the worker refuses resumes with the checkpoint's and logs why", async () => {
+    const from = await published({ instructions: true });
+    const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
+    const origin = await originOfWorkspace();
+    // Links that only lead to each other pass any hop limit.
+    await pushChange(origin, async (clone) => {
+      await rm(join(clone, "CLAUDE.md"));
+      await symlink("CLAUDE.md", join(clone, "AGENTS.md"));
+      await symlink("AGENTS.md", join(clone, "CLAUDE.md"));
+    });
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.committedInstructions?.()).toBe("rules as fetched\n");
+    expect(plan.instructionsChanged).toBeUndefined();
+    expect(h.warnings).toEqual([
+      {
+        event: "worker.checkpoint.instructions_unrefreshed",
+        fields: {
+          pinned_commit: pinned,
+          reason: "it links through too many symlinks",
+        },
+      },
+    ]);
+    expect(await nextPin(h, claim, from.objects)).toBe(pinned);
+  });
+
+  test("a fetch of the branch that fails resumes with the checkpoint's instructions and logs why", async () => {
+    const from = await published({ instructions: true });
+    const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, {
+      refreshInstructions: refreshFrom(join(scratch, "gone.git")),
+    });
+    const claim = await claimOf(h.gateway);
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.restoredRevision).toBe(from.ref.revision);
+    expect(plan.committedInstructions?.()).toBe("rules as fetched\n");
+    expect(plan.instructionsChanged).toBeUndefined();
+    expect(h.errors).toEqual([]);
+    expect(h.warnings).toEqual([
+      {
+        event: "worker.checkpoint.instructions_unrefreshed",
+        fields: {
+          pinned_commit: pinned,
+          reason: expect.stringContaining("git fetch failed"),
+        },
+      },
+    ]);
+    expect(await nextPin(h, claim, from.objects)).toBe(pinned);
+  });
+
   test("refuses a checkpoint the gateway calls incompatible, before touching the workspace", async () => {
     const from = await published();
     await replaceWorkspaceWithLeftovers();
@@ -3022,6 +3388,34 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
         neverStopped(),
       ),
     ).rejects.toMatchObject({ code: "INCOMPATIBLE_CHECKPOINT" });
+  });
+
+  test("a worker of a later build resumes a checkpoint of the earlier build its claim names, and only that one", async () => {
+    const from = await published();
+    await replaceWorkspaceWithLeftovers();
+    const later = { ...runtime, sdkVersion: "9.9.9", cliVersion: "8.8.8" };
+    const sealed = {
+      sdk_version: runtime.sdkVersion,
+      cli_version: runtime.cliVersion,
+    };
+    const h = restoring(from, { fingerprint: later });
+    const claimed = await claimOf(h.gateway);
+
+    await expect(
+      h.port.restorePlan(
+        { ...claimed, restorable_runtimes: [{ ...sealed, cli_version: "1" }] },
+        neverStopped(),
+      ),
+    ).rejects.toMatchObject({ code: "INCOMPATIBLE_CHECKPOINT" });
+    const plan = await h.port.restorePlan(
+      { ...claimed, restorable_runtimes: [sealed] },
+      neverStopped(),
+    );
+
+    expect(plan.mode).toBe("resume");
+    expect(h.gateway.restorePlans.at(-1)).toMatchObject({
+      runtime: { sdk_version: "9.9.9", cli_version: "8.8.8" },
+    });
   });
 
   test("holds the manifest to this worker's runtime even when the gateway plans it", async () => {
@@ -3221,7 +3615,13 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
       h.port.restorePlan(await claimOf(h.gateway), stop.signal),
     ).rejects.toThrow("stopped");
     expect(h.warnings.length).toBeGreaterThan(1);
-    expect(h.errors).toEqual([]);
+    // The stop says only that it stopped: the wait's last line says why.
+    expect(h.errors).toEqual([
+      {
+        event: "worker.checkpoint.store_wait_ended",
+        fields: { reason: "connect ECONNREFUSED", tries: h.warnings.length },
+      },
+    ]);
   });
 
   test("never replaces the workspace once stopped", async () => {
@@ -3243,6 +3643,195 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
       "stale\n",
     );
     expect(h.port.mirror()).toBeUndefined();
+  });
+});
+
+// A restarted session: the claim names no checkpoint to resume and keeps the
+// retired one for its workspace alone.
+describe("SessionCheckpoints bringing back a workspace without its conversation", () => {
+  async function restarted(
+    from: Published,
+    options: Parameters<typeof restoring>[1] = {},
+  ) {
+    const h = restoring(from, options);
+    const claim: BootstrapClaimResponse = {
+      ...(await claimOf(h.gateway)),
+      restore: null,
+      workspace_restore: from.ref,
+    };
+    return { h, claim };
+  }
+
+  async function workspaceGone(): Promise<void> {
+    await rm(workspace, { force: true, recursive: true });
+    await mkdir(workspace);
+  }
+
+  test("keeps the workspace the volume still holds as it is, and asks for no plan", async () => {
+    const from = await published({ instructions: true });
+    // Written after the last checkpoint: only the volume has it.
+    await writeFile(join(workspace, "README.md"), "edited since the save\n");
+    await writeFile(join(workspace, "later.txt"), "never saved\n");
+    const { h, claim } = await restarted(from);
+
+    expect(await h.port.workspaceRestore(claim)).toBeNull();
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    expect(h.errors).toEqual([]);
+    expect(plan.mode).toBe("new");
+    expect(plan.sessionStore).toBeDefined();
+    expect(h.gateway.restorePlans).toEqual([]);
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited since the save\n",
+    );
+    expect(await readFile(join(workspace, "later.txt"), "utf8")).toBe(
+      "never saved\n",
+    );
+  });
+
+  test("brings the checkpoint's tree back onto an empty volume, uncommitted edits included, and starts a new engine session with no transcript", async () => {
+    const from = await published({ instructions: true });
+    await workspaceGone();
+    const config = join(scratch, "home", ".claude");
+    const { h, claim } = await restarted(from, { engineStateDir: config });
+
+    expect(await h.port.workspaceRestore(claim)).toEqual(from.ref);
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    expect(h.errors).toEqual([]);
+    expect(h.gateway.restorePlans).toMatchObject([{ workspace_only: true }]);
+    // No conversation: nothing to resume, and no transcript on the volume.
+    expect(plan).toMatchObject({ mode: "new" });
+    expect("resume" in plan).toBe(false);
+    expect(plan.sessionStore).toBeDefined();
+    expect(await plan.sessionStore?.load(root)).toBeNull();
+    expect(
+      existsSync(join(config, "projects", root.projectKey, `${resume}.jsonl`)),
+    ).toBe(false);
+    // The files, as the turn left them: uncommitted before, uncommitted again.
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+    expect(await git(workspace, "status", "--porcelain")).toBe(
+      " M CLAUDE.md\n M README.md\n",
+    );
+    // CLAUDE.md as fetched, which the preparer read none of.
+    expect(plan.committedInstructions?.()).toBe("rules as fetched\n");
+  });
+
+  test.skipIf(!existsSync("/proc/self/fd"))(
+    "brings back a file the turn created but never added, still untracked",
+    async () => {
+      const from = await published({ untracked: true });
+      await workspaceGone();
+      const { h, claim } = await restarted(from);
+
+      await h.port.restorePlan(claim, neverStopped());
+
+      expect(h.errors).toEqual([]);
+      expect(await readFile(join(workspace, "notes", "new.txt"), "utf8")).toBe(
+        "never added\n",
+      );
+      expect(
+        await git(workspace, "status", "--porcelain", "--untracked-files=all"),
+      ).toBe(" M README.md\n?? notes/new.txt\n");
+    },
+  );
+
+  test("starts over a restore an earlier attempt was stopped in the middle of", async () => {
+    const from = await published();
+    await workspaceGone();
+    // What that attempt left: its spool, and part of a tree.
+    await mkdir(join(workspace, ".werft-restore-a1B2c3"));
+    await writeFile(join(workspace, "README.md"), "half written\n");
+    const { h, claim } = await restarted(from);
+
+    expect(await h.port.workspaceRestore(claim)).toEqual(from.ref);
+    await h.port.restorePlan(claim, neverStopped());
+
+    expect(h.errors).toEqual([]);
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+    expect(existsSync(join(workspace, ".werft-restore-a1B2c3"))).toBe(false);
+  });
+
+  test("brings back a workspace another runtime build saved: the same checkpoint is refused only when its conversation is resumed", async () => {
+    const from = await published();
+    await workspaceGone();
+    const other = { ...runtime, sdkVersion: "9.9.9" };
+    const { h, claim } = await restarted(from, { fingerprint: other });
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    expect(plan.mode).toBe("new");
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+
+    await workspaceGone();
+    const resuming = restoring(from, { fingerprint: other });
+    await expect(
+      resuming.port.restorePlan(
+        await claimOf(resuming.gateway),
+        neverStopped(),
+      ),
+    ).rejects.toMatchObject({ code: "INCOMPATIBLE_CHECKPOINT" });
+  });
+
+  test("fails the claim when the gateway cannot plan the workspace, rather than start on an empty one", async () => {
+    const from = await published();
+    await workspaceGone();
+    const { h, claim } = await restarted(from, {
+      answer: () => ({
+        status: "unavailable",
+        code: "CHECKPOINT_UNAVAILABLE",
+        reason: "the bundle is gone",
+      }),
+    });
+
+    await expect(
+      h.port.restorePlan(claim, neverStopped()),
+    ).rejects.toMatchObject({ code: "CHECKPOINT_UNAVAILABLE" });
+    expect(h.port.mirror()).toBeUndefined();
+  });
+
+  test("the first checkpoint after it stands on its own: no bundle of the retired ones under it, and the new conversation's id", async () => {
+    const from = await published();
+    await workspaceGone();
+    const { h, claim } = await restarted(from);
+    // As on the server: the pointer still stands at the retired checkpoint,
+    // so the next revision is the one right after it.
+    h.gateway.checkpointRevision = from.ref.revision;
+    const plan = await h.port.restorePlan(claim, neverStopped());
+    if (plan.sessionStore === undefined) throw new Error("no mirror");
+    const fresh = {
+      projectKey: root.projectKey,
+      sessionId: "engine-session-2",
+    };
+    await plan.sessionStore.append(fresh, [
+      { type: "user", uuid: "n1", message: "again" },
+    ]);
+    await writeFile(
+      join(workspace, "README.md"),
+      "edited in the new context\n",
+    );
+
+    const renewed: CheckpointPreparation = {
+      status: "ready",
+      checkpoint: { ...engineBuild, resume: fresh.sessionId },
+    };
+    const next = await h.port.capture(renewed, {
+      scope: scopeOf(claim),
+      recheck: async () => renewed,
+    });
+
+    if (next === null) throw new Error(`nothing published: ${h.warnings}`);
+    const bytes = await from.objects.get(next.manifest_ref);
+    if (bytes === undefined) throw new Error("manifest missing");
+    const manifest = claudeCheckpointCodec.decode(bytes);
+    expect(manifest.workspace.baseBundles ?? []).toEqual([]);
+    expect(manifest.resume).toBe(fresh.sessionId);
   });
 });
 
@@ -3732,7 +4321,9 @@ describe("SessionCheckpoints for a session without a repository", () => {
     expect(await git(workspace, "remote")).toBe("");
     expect(
       await readFile(join(workspace, ".git", "info", "exclude"), "utf8"),
-    ).toBe("node_modules/\n.venv/\n__pycache__/\n.cache/\n");
+    ).toBe(
+      "node_modules/\n.venv/\n__pycache__/\n.cache/\n/dist/\n/build/\n/target/\n/.next/\n/.nuxt/\n/.svelte-kit/\n/.turbo/\n/.gradle/\n",
+    );
   });
 
   test.skipIf(!existsSync("/proc/self/fd"))(

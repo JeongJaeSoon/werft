@@ -3,19 +3,24 @@ import { achievementRulesKo } from "./achievement-rules.ts";
 import { achievementsKo } from "./achievements.ts";
 import { agentAccessKo } from "./agent-access.ts";
 import { agentAdminsKo } from "./agent-admins.ts";
+import { agentBudgetKo } from "./agent-budget.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
 import { agentCredentialsKo } from "./agent-credentials.ts";
+import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
+import { agentFollowUpsKo } from "./agent-follow-ups.ts";
 import { agentGitHubKo } from "./agent-github.ts";
 import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
 import { agentNewKo } from "./agent-new.ts";
 import { agentOverviewKo } from "./agent-overview.ts";
 import { agentReleasesKo } from "./agent-releases.ts";
+import { agentRoutinesKo } from "./agent-routines.ts";
 import { agentSettingsKo } from "./agent-settings.ts";
 import { agentSkillsKo } from "./agent-skills.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
+import { budgetTimeZoneKo } from "./budget-time-zone.ts";
 import { commonKo } from "./common.ts";
 import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
@@ -31,8 +36,11 @@ import { loginSessionsKo } from "./login-sessions.ts";
 import { membersKo } from "./members.ts";
 import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
+import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { preferencesKo } from "./preferences.ts";
+import { runtimePackagesKo } from "./runtime-packages.ts";
+import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
@@ -144,16 +152,16 @@ export const slackKo = {
     "Slack이 이 앱의 설정 갱신에 답하지 않았습니다. 새로 더해진 이벤트를 받지 못할 수 있습니다. 다시 확인을 누르세요. 누르지 않으면 서버가 다음에 시작할 때 다시 시도합니다.",
   "slack.repositoryRequired.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.repositoryRequired.body":
-    "활성 릴리스({release})로는 Slack 세션이 시작되지 못합니다. 릴리스의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 상세 설정에서 다시 저장하면 새 릴리스가 만들어집니다.",
+    "지금 설정({release})으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 상세 설정에서 다시 저장하면 새 설정이 만들어집니다.",
   "slack.issuerChanged.title": "다른 Slack 사용자가 만든 앱입니다",
   "slack.issuerChanged.body":
     "앱을 만든 Slack 사용자({previous})와 지금 App Configuration Token의 사용자({user})가 다릅니다. 이 토큰으로는 앱을 설치하거나 고치지 못할 수 있습니다. 설치가 실패하면 {previous}의 토큰을 다시 등록하거나 {user}를 앱 공동 작업자로 추가하세요. 앱을 Slack에서 이미 지웠다면 위험 구역에서 앱을 삭제하고 다시 설치하세요.",
   "slack.releaseUnavailable.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.releaseUnavailable.body":
-    "활성 릴리스({release})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 릴리스가 만들어집니다.",
-  "slack.noActiveRelease.title": "활성 릴리스가 없습니다",
+    "지금 설정({release})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
+  "slack.noActiveRelease.title": "지금 설정이 없습니다",
   "slack.noActiveRelease.body":
-    "릴리스가 켜지기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 상세 설정에서 연결과 모델을 골라 저장하면 첫 릴리스가 만들어집니다.",
+    "첫 설정을 쓰기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 상세 설정에서 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "slack.state.error": "오류",
   "slack.createInstall": "Slack 앱 만들고 설치",
   "slack.configToken.unset":
@@ -173,6 +181,8 @@ export const slackKo = {
   "slack.deleted": "Slack 앱을 삭제했습니다.",
   "slack.deletedCleanupFailed":
     "Werft에서는 Slack 앱을 삭제했지만 Slack 쪽 정리에 실패했습니다. Slack 앱 관리 화면(api.slack.com/apps)에서 앱을 지워 주세요.",
+  "slack.deletedTokenUnreadable":
+    "Werft에서는 Slack 앱을 삭제했지만 봇 토큰을 이 서버에서 열지 못해(키가 다르거나 저장된 값이 망가짐) Slack에서 철회하지 못했습니다. 앱 설정 화면(api.slack.com/apps의 OAuth & Permissions)에서 직접 철회하고, 앱이 아직 남아 있으면 지워 주세요.",
   "slack.revoke": "연결 해제",
   "slack.revokeTitle": "Slack 연결 해제",
   "slack.revokeWarning":
@@ -270,12 +280,20 @@ export const slackKo = {
     "조용히 듣기를 켜고 듣기가 '모든 글'인 채널에 글이 쌓이면 판단 기록이 생깁니다.",
   "slack.judgments.byChannel": "채널별 판단",
   "slack.judgments.count": "판단 수",
+  "slack.judgments.deferred": "미룸",
+  "slack.judgments.unlistenedDropped": "듣기 끔으로 지움(누적)",
+  "slack.judgments.unjudgedDropped": "판단 없이 지움(누적)",
   "slack.judgments.speakRate": "끼어들기 비율",
   "slack.judgments.speakOf": "{percent}% ({speak}건)",
   "slack.judgments.reasons": "이유 코드",
   "slack.judgments.reasonCount": "{reason} {count}",
   "slack.judgments.proposals": "최근 {days}일 작업 제안 {count}건",
   "slack.judgments.proposalResultCount": "{result} {count}건",
+  "slack.judgments.shadowSpeak": "하루 지난 shadow 판단: 말했을 것 {count}건",
+  "slack.judgments.shadowSpeakCalled":
+    "그중 그 스레드에서 나중에 부름 {count}건",
+  "slack.judgments.shadowQuietCalled": "조용히 둔 글에 나중에 부름 {count}건",
+  "slack.judgments.shadowSpeechHint": "답글 스레드는 덜 셈",
   "slack.judgments.recent": "최근 판단",
   "slack.judgments.when": "판단 시각",
   "slack.judgments.decision": "판단",
@@ -300,16 +318,20 @@ export const slackKo = {
   "slack.judgments.open": "Slack에서 보기",
   "slack.judgments.openOf": "{channel}의 글을 Slack에서 보기",
   "slack.judgments.noRelease":
-    "활성 릴리스가 없어 판단에 쓰는 에이전트 지침이 없습니다.",
+    "지금 설정이 없어 판단에 쓰는 에이전트 지침이 없습니다.",
   "slack.judgments.noSnapshot":
-    "활성 릴리스는 지침을 남기기 전에 만들어 판단은 고정 기준만 씁니다. 새 릴리스를 만들면 저장소의 지침이 반영됩니다.",
+    "지금 설정은 지침을 남기기 전에 만들어 판단은 고정 기준만 씁니다. 설정을 바꿔 저장하면 저장소의 지침이 반영됩니다.",
   "slack.judgments.noRepository":
     "판단 지침은 저장소의 AGENTS.md로 정합니다. 저장소를 연결하면 쓸 수 있습니다.",
-  "slack.judgments.instructions": "M1 지침: 릴리스 {release}, commit {commit}",
+  "slack.judgments.instructions": "M1 지침: 설정 {release}, commit {commit}",
   "slack.judgments.instructionsAbsent":
-    "M1 지침: 릴리스 {release}, commit {commit}에 지침 파일이 없어 고정 기준만 씁니다.",
+    "M1 지침: 설정 {release}, commit {commit}에 지침 파일이 없어 고정 기준만 씁니다.",
   "slack.judgments.instructionsNewer":
-    "저장소에 더 새 지침이 있습니다. 새 릴리스를 만들면 반영됩니다.",
+    "저장소에 더 새 지침이 있습니다. 설정을 바꿔 저장하면 반영됩니다.",
+  "slack.judgments.headRefused":
+    "GitHub가 저장소 읽기 요청을 거절해 더 새 지침이 있는지 모릅니다. 다시 해도 낫지 않습니다. GitHub App의 권한, 저장소 상태, GitHub의 IP allow list 등을 확인하세요.",
+  "slack.judgments.headApiBase":
+    "GitHub가 저장소를 찾지 못해 더 새 지침이 있는지 모릅니다. 설치의 GitHub API 주소와 GitHub App의 저장소 접근 권한을 확인하세요.",
   "slack.judgments.reason.not_for_agent": "에이전트에게 한 말이 아님",
   "slack.judgments.reason.human_conversation": "사람끼리의 대화",
   "slack.judgments.reason.already_handled": "이미 처리됨",
@@ -321,7 +343,7 @@ export const slackKo = {
   "slack.judgments.reason.concurrency_limited": "순서를 기다려 미룸",
   "slack.judgments.reason.rate_limited": "이전 판의 시간당 상한 넘김",
   "slack.judgments.reason.input_too_large": "입력이 너무 큼",
-  "slack.judgments.reason.no_active_release": "활성 릴리스 없음",
+  "slack.judgments.reason.no_active_release": "지금 설정 없음",
   "slack.judgments.reason.model_unavailable": "모델을 쓸 수 없음",
   "slack.judgments.reason.timed_out": "시간 초과",
   "slack.judgments.reason.unreachable": "모델에 닿지 못함",
@@ -346,7 +368,7 @@ export const slackKo = {
   "slack.mentionOnly": "멘션했을 때만 반응",
   "slack.bots": "답할 봇",
   "slack.botsHint":
-    "고른 봇이 이 에이전트를 직접 @멘션하면 답합니다. 한 스레드에서 사람 없이 봇끼리 5번 주고받으면 멈추고, 사람이 글을 쓰면 다시 셉니다. 봇이 연 대화는 개인 연결을 쓰지 않습니다.",
+    "고른 봇이 이 에이전트를 직접 @멘션하면 답합니다. 봇이 시작한 턴은 사람이 보낸 턴보다 뒤에 실행 자리를 받습니다. 봇이 연 대화는 개인 연결을 쓰지 않습니다.",
   "slack.botsNone": "없음",
   "slack.botsCount": "{count}개",
   "slack.botsEdit": "변경",
@@ -458,6 +480,7 @@ export const ko = {
   ...agentCredentialsKo,
   ...agentOverviewKo,
   ...agentAdminsKo,
+  ...agentBudgetKo,
   ...modelsKo,
   ...settingsKo,
   ...sessionsKo,
@@ -469,12 +492,17 @@ export const ko = {
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
+  ...budgetTimeZoneKo,
   ...auditLogKo,
   ...outputsKo,
   ...sessionTaskKo,
+  ...agentEmergencyStopKo,
+  ...sessionCleanupsKo,
+  ...runtimePackagesKo,
   ...apiKeysKo,
   ...workspaceKo,
   ...workspaceMcpKo,
+  ...networkAccessKo,
   ...skillLibraryKo,
   ...skillRepositoriesKo,
   ...skillRepositoryKo,
@@ -487,6 +515,8 @@ export const ko = {
   ...agentGitHubKo,
   ...agentAccessKo,
   ...agentConversationsKo,
+  ...agentFollowUpsKo,
+  ...agentRoutinesKo,
   ...agentMemoryKo,
   ...memoryAccessKo,
   ...usageKo,

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { Caller } from "../access-control/index.ts";
 import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
 import {
@@ -154,22 +155,14 @@ describe("the thread session router", () => {
     ]);
   });
 
-  test("opening makes the session under the link's id, marks it taken, then fills the link", async () => {
+  test("opening makes the session under the link's id, then fills the link", async () => {
     const { router, calls } = routerOf({});
-    const order: string[] = [];
-    await router.open(
-      caller,
-      link(),
-      {
-        message: "hello",
-        shareScope: "private_channel",
-        parent: { conversationId: "conv-1" as never, placeObserved: ["C1"] },
-        origin: { kind: "origin" } as never,
-      },
-      () => {
-        order.push(`created after ${calls.length} calls`);
-      },
-    );
+    await router.open(caller, link(), {
+      message: "hello",
+      shareScope: "private_channel",
+      parent: { conversationId: "conv-1" as never, placeObserved: ["C1"] },
+      origin: { kind: "origin" } as never,
+    });
     expect(calls).toEqual([
       [
         "createSession",
@@ -184,28 +177,43 @@ describe("the thread session router", () => {
       ],
       ["attachSession", "link-1", "sess-new"],
     ]);
-    expect(order).toEqual(["created after 1 calls"]);
   });
 
   test("opening with no parent and no share scope names neither", async () => {
     const { router, calls } = routerOf({});
-    await router.open(
-      caller,
-      link(),
-      {
-        message: "hello",
-        shareScope: undefined,
-        parent: null,
-        origin: { kind: "origin" } as never,
-      },
-      () => {},
-    );
+    await router.open(caller, link(), {
+      message: "hello",
+      shareScope: undefined,
+      parent: null,
+      origin: { kind: "origin" } as never,
+    });
     expect(calls[0]).toEqual([
       "createSession",
       {
         idempotencyKey: "link-1",
         body: { agent_release_id: "rel", message: "hello" },
         origin: { kind: "origin" },
+      },
+    ]);
+  });
+
+  test("an opening that names its session gives the name as the session's title; one that does not leaves it to the message", async () => {
+    const { router, calls } = routerOf({});
+    await router.open(caller, link(), {
+      message: "hello",
+      title: "Monday pull requests",
+      shareScope: undefined,
+      parent: null,
+    });
+    expect(calls[0]).toEqual([
+      "createSession",
+      {
+        idempotencyKey: "link-1",
+        body: {
+          agent_release_id: "rel",
+          message: "hello",
+          title: "Monday pull requests",
+        },
       },
     ]);
   });
@@ -241,20 +249,36 @@ describe("the thread session router", () => {
     ]);
   });
 
+  test("an opening's trace context is its session's first turn's", async () => {
+    const { router, calls } = routerOf({});
+    const traceContext = `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
+    await router.open(caller, link(), {
+      message: "hello",
+      shareScope: undefined,
+      parent: null,
+      origin: { kind: "origin" } as never,
+      traceContext,
+    });
+    expect(calls[0]).toEqual([
+      "createSession",
+      {
+        idempotencyKey: "link-1",
+        body: { agent_release_id: "rel", message: "hello" },
+        origin: { kind: "origin" },
+        traceContext,
+      },
+    ]);
+  });
+
   test("a link that already holds another session fails the opening", async () => {
     const { router } = routerOf({ attachedSession: "sess-other" });
     await expect(
-      router.open(
-        caller,
-        link(),
-        {
-          message: "hello",
-          shareScope: undefined,
-          parent: null,
-          origin: { kind: "origin" } as never,
-        },
-        () => {},
-      ),
+      router.open(caller, link(), {
+        message: "hello",
+        shareScope: undefined,
+        parent: null,
+        origin: { kind: "origin" } as never,
+      }),
     ).rejects.toThrow("Slack thread link-1 already holds another session");
   });
 

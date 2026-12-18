@@ -3,6 +3,30 @@ import {
   type ReceiptOperation,
   type ReceiptRead,
 } from "@werft-ai/contracts";
+import { NOT_FOUND } from "../access-control/index.ts";
+
+/**
+ * The agent whose settings a receipt records: a change to the agent itself
+ * or to one of its Slack bindings, read as agent.settings_read
+ * (agent-rbac (b)). Null for any other receipt. A start refused for unbound
+ * credentials also targets the agent, but records only what its caller
+ * asked for, so it stays readable as before.
+ */
+export function settingsAgentOf(receipt: ReceiptRead): string | null {
+  const target = receipt.target_ref;
+  if (!("resource" in target) || receipt.operation === "create_session") {
+    return null;
+  }
+  if (target.resource.kind === "agent") return target.resource.id;
+  if (target.resource.kind !== "surface_binding") return null;
+  const agentId = (receipt.result as { agent_id?: unknown } | null)?.agent_id;
+  // Every binding receipt names its agent; one that does not is shown to
+  // nobody rather than to everybody.
+  if (typeof agentId !== "string") {
+    throw NOT_FOUND();
+  }
+  return agentId;
+}
 
 /**
  * Where a receipt names an agent or one of its releases, so a
@@ -73,9 +97,15 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     delete_slack_app: { agents: ["agent_id"] },
     revoke_slack_notice: { target: "agent", agents: ["agent_id"] },
     set_conversation_rollout: { target: "agent", agents: ["agent_id"] },
+    emergency_stop_agent: { target: "agent" },
+    reenable_agent: { target: "agent" },
+    set_agent_budget_limit: { target: "agent" },
     // An allowed address of the workspace; its agent, null for the whole one.
     allow_egress_destination: { agents: ["agent_id"] },
     remove_egress_destination: { agents: ["agent_id"] },
+    // The agent that asked; the agents a decided request was asked by.
+    request_egress_destination: { agents: ["agent_id"] },
+    decide_egress_request: { agents: ["agent_ids"] },
     // A key made for an agent, or revoked.
     create_api_key: { agents: ["agent_id"] },
     revoke_api_key: { agents: ["agent_id"] },

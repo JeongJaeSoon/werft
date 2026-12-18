@@ -106,7 +106,6 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       grant_policy: true,
       platform_tool_trust: true,
       permission_rules: true,
-      user_env: true,
       response_language: true,
       web_fetch_preflight: true,
       answer_surface: true,
@@ -120,8 +119,10 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       agent_memory: true,
       boundary_stop: true,
       egress_start_bind: true,
+      egress_trust: true,
       werft_mcp: true,
       session_allow_check: true,
+      workspace_restore: true,
     });
   });
 
@@ -140,7 +141,6 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         grant_policy: true,
         platform_tool_trust: true,
         permission_rules: true,
-        user_env: true,
         response_language: true,
         web_fetch_preflight: true,
         answer_surface: true,
@@ -154,15 +154,16 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
       {
         approval_remember: true,
         classifier_approval: true,
         grant_policy: true,
         permission_rules: true,
-        user_env: true,
         response_language: true,
         web_fetch_preflight: true,
         answer_surface: true,
@@ -176,8 +177,10 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
     ]);
   });
@@ -208,7 +211,6 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         grant_policy: true,
         platform_tool_trust: true,
         permission_rules: true,
-        user_env: true,
         response_language: true,
         web_fetch_preflight: true,
         answer_surface: true,
@@ -222,15 +224,16 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
       {
         approval_remember: true,
         classifier_approval: true,
         grant_policy: true,
         permission_rules: true,
-        user_env: true,
         response_language: true,
         web_fetch_preflight: true,
         answer_surface: true,
@@ -244,15 +247,16 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
       {
         approval_remember: true,
         classifier_approval: true,
         grant_policy: true,
         permission_rules: true,
-        user_env: true,
         response_language: true,
         web_fetch_preflight: true,
         answer_surface: true,
@@ -266,8 +270,10 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
     ]);
   });
@@ -350,8 +356,10 @@ describe("claim against a control-host older than user_env", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
       {
         approval_remember: true,
@@ -372,8 +380,10 @@ describe("claim against a control-host older than user_env", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
     ]);
   });
@@ -406,8 +416,10 @@ describe("claim against a control-host older than user_env", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
       {
         approval_remember: true,
@@ -427,8 +439,10 @@ describe("claim against a control-host older than user_env", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
     ]);
   });
@@ -479,8 +493,10 @@ describe("claim against a control-host older than user_env", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
       {
         approval_remember: true,
@@ -501,8 +517,10 @@ describe("claim against a control-host older than user_env", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
       {
         approval_remember: true,
@@ -523,8 +541,10 @@ describe("claim against a control-host older than user_env", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
       {
         approval_remember: true,
@@ -544,8 +564,10 @@ describe("claim against a control-host older than user_env", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
     ]);
   });
@@ -578,8 +600,10 @@ describe("claim against a control-host older than user_env", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
       {
         approval_remember: true,
@@ -600,8 +624,10 @@ describe("claim against a control-host older than user_env", () => {
         agent_memory: true,
         boundary_stop: true,
         egress_start_bind: true,
+        egress_trust: true,
         werft_mcp: true,
         session_allow_check: true,
+        workspace_restore: true,
       },
     ]);
   });
@@ -617,10 +643,11 @@ describe("claim against a control-host older than user_env", () => {
     "web_fetch_preflight",
     "boundary_stop",
     "repository_instructions",
+    "workspace_restore",
   ] as const;
 
-  test("the table of keys refused alone has ten rows", () => {
-    expect(REFUSED_ALONE).toHaveLength(10);
+  test("the table of keys refused alone has eleven rows", () => {
+    expect(REFUSED_ALONE).toHaveLength(11);
   });
 
   test.each(REFUSED_ALONE)(

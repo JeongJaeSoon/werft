@@ -10,6 +10,12 @@ export type InstallationUsage = {
   /** Of those, the ones that gave a slot back with work still queued. */
   sessionsAfterSlotReturn: number;
   queuedInputCount: number;
+  /**
+   * Mention tries still in their queue `MENTION_TURN_LATE_LINE_MS` after
+   * their mention came in, and when the oldest's came in (null with none).
+   */
+  mentionsWaiting: number;
+  mentionsWaitingSince: Date | null;
   storageUsedBytes: number;
   /** null until the storage counter row exists. */
   storageUpdatedAt: Date | null;
@@ -23,7 +29,25 @@ export type InstallationUsage = {
   archivedEventsBytes: number;
   /** null while no chunk was archived. */
   archivedEventsUpdatedAt: Date | null;
+  sessions: InstallationSessionCounts;
 };
+
+/** Every owner's sessions not cleaned up, by the status their lists show. */
+export type InstallationSessionCounts = {
+  queued: number;
+  running: number;
+  needsInput: number;
+  /** Each counted at this read up to one past SESSION_COUNT_EXACT_UP_TO. */
+  counted: Record<PiledSessionFigure, number>;
+  /**
+   * Each counted to the end at the last minute the scheduler sampled; null
+   * when no recent enough sample holds it.
+   */
+  sampled: Record<PiledSessionFigure, number | null>;
+};
+
+/** The installation figures that pile up rather than end. */
+export type PiledSessionFigure = "idle" | "failed" | "stopped" | "total";
 
 /** The execution queue over the window ending at `readAt`, read at once. */
 export type ExecutionQueueFlowRecord = {
@@ -33,6 +57,20 @@ export type ExecutionQueueFlowRecord = {
   /** Over the turns a worker took in the window; null when it took none. */
   claimWaitP95Ms: number | null;
   history: ExecutionQueueHistoryRecord;
+  /** Only agents with something waiting in either line, longest wait first. */
+  agents: ExecutionQueueAgentRecord[];
+};
+
+type LineWaitRecord = { waiting: number; oldestWaitSec: number };
+
+/**
+ * One agent's sessions in the scheduler's line and model calls in a
+ * provider's line, each null with none; `agent` null for no agent.
+ */
+export type ExecutionQueueAgentRecord = {
+  agent: { id: string; slug: string; name: string } | null;
+  seatLine: LineWaitRecord | null;
+  modelLine: LineWaitRecord | null;
 };
 
 /**
@@ -49,5 +87,9 @@ export type ExecutionQueueHistoryRecord = {
 export interface LimitsReader {
   /** `budget` judges which sessions the scheduler's line holds. */
   installationUsage(budget: SessionBudget): Promise<InstallationUsage>;
-  executionQueueFlow(windowSec: number): Promise<ExecutionQueueFlowRecord>;
+  /** `budget` judges which sessions the scheduler's line holds. */
+  executionQueueFlow(
+    windowSec: number,
+    budget: SessionBudget,
+  ): Promise<ExecutionQueueFlowRecord>;
 }

@@ -46,6 +46,20 @@ export const DEFAULT_STOPPED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
 export const DEFAULT_PAUSED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
 
 /**
+ * How long an active session keeps its workspace once no worker serves it.
+ * Past it, with a checkpoint that covers its last turn, the volume is only
+ * disk: its next input restores that checkpoint on a new one. Not a setting.
+ */
+export const DETACHED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
+
+/**
+ * Detached sessions one pass takes the workspace of. The first pass after an
+ * upgrade meets every volume kept until then, and each removal is a call to
+ * the provider inside the pass's time; the others go in later passes.
+ */
+export const DETACHED_RECLAIM_BATCH = 100;
+
+/**
  * How long a claimed resource on an older isolation contract is left to
  * finish its turn before it is replaced anyway. The control host
  * derives it from the installation's turn limit; this covers callers that
@@ -63,13 +77,23 @@ export const DEFAULT_DRAIN_DEADLINE_MS = 30 * 60_000;
 export const ROOM_WAIT_BEFORE_SLOT_RETURN_MS = 15 * 60_000;
 
 /**
- * How many pass intervals a pass goes on launching for, from its first
- * launch, before it leaves the rest of the line to the next pass. While a
+ * How many pass intervals a pass goes on reserving launches for, from its
+ * first one, before it leaves the rest of the line to the next pass. While a
  * pass launches, no exited worker's slot comes back and no kill is carried
  * out, so a long line must not keep one pass at it; two intervals is what a
  * pass may take without anyone noticing it was not one.
  */
 export const LAUNCH_PASS_INTERVALS = 2;
+
+/**
+ * How many starts a pass has out at the provider at once, step 1's rebuilds
+ * and step 3's launches together. Not how much work is taken: the slots
+ * decide that. With this many out, the next rebuild or the next session in
+ * line waits until one of them has answered, so one start that hangs does
+ * not hold up what comes behind it. Each start may hold a database client,
+ * so the scheduler's pool grows by as many.
+ */
+export const LAUNCH_STARTS_AT_ONCE = 4;
 
 /** Past its turn limit a draining worker still finalizes and checkpoints. */
 export const DRAIN_FINALIZE_GRACE_MS = 5 * 60_000;
@@ -126,7 +150,7 @@ export type ProxyRefusal =
 export function proxyRefusalText(refusal: ProxyRefusal): string {
   return refusal.kind === "unconfirmed"
     ? "the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason."
-    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL.`;
+    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its WORKER_GATEWAY_URL must name the same host and port as the scheduler's.`;
 }
 
 export type SchedulerOptions = {
@@ -164,7 +188,7 @@ export type SchedulerOptions = {
   now?: () => Date;
   /**
    * The interval the caller runs passes at. With it, a pass that has been
-   * launching for `LAUNCH_PASS_INTERVALS` of it reserves nothing more and
+   * reserving launches for `LAUNCH_PASS_INTERVALS` of it reserves no more and
    * says `moreToLaunch`; the caller then runs the next pass at once, which
    * reclaims and kills before it goes on down the line. Left out, a pass
    * launches until the line or the free slots run out.
@@ -186,6 +210,13 @@ export type SchedulerOptions = {
    * is judged against them: what runs keeps the limits it was started with.
    */
   workerLimits?: Setting<WorkerLimits>;
+  /**
+   * How long a worker built this pass waits for input before it ends, read
+   * once per pass and not stored with the launch: a running worker keeps
+   * the value it was started with. Left out, the worker keeps its own
+   * default. While a read fails nothing is built, rebuilds included.
+   */
+  workerIdleSec?: Setting<number>;
   slotLimit: number;
   /**
    * The percent of the slots from which an owner runs many (`ownerThreshold`),
@@ -214,6 +245,14 @@ export type SchedulerOptions = {
    */
   workspaceTtls?: Setting<WorkspaceTtls>;
   /**
+   * How old a listed workspace must be before a reclaim judges it, in
+   * seconds, read once per reclaim: a launch makes its workspace before its
+   * worker, and a younger one may be such a launch's. Left out,
+   * `DEFAULT_WORKSPACE_GC_MIN_AGE_SEC`. While a read fails no listed
+   * workspace is reclaimed.
+   */
+  workspaceGcMinAgeSec?: Setting<number>;
+  /**
    * Shutdown: the pass stops where it would stop on losing its lock, so
    * nothing is reserved or launched after it and the next pass re-observes
    * whatever was in flight.
@@ -226,9 +265,14 @@ export type SchedulerOptions = {
 
 export type ReclaimOptions = Pick<
   SchedulerOptions,
-  "backend" | "logger" | "store" | "workspaceTtls"
+  "backend" | "logger" | "store" | "workspaceTtls" | "workspaceGcMinAgeSec"
 >;
 
+/**
+ * `launched` is in line order, and so are the `failedLaunches` step 3 adds,
+ * after step 1's. What the starts add to the other lists (rebuilds, kills,
+ * room waits, give-ups) and step 1's failures are in the order they ended.
+ */
 export type SchedulerRunSummary = {
   /** true when another pass held the lock and this one did nothing. */
   skipped: boolean;
@@ -306,6 +350,15 @@ export type SchedulerRunSummary = {
    * over due requests and goes on once it is answered.
    */
   parksHastened: ExecutionRef[];
+  /**
+   * Idle workers asked this pass to stop the background work their session
+   * left running, so a session a person waits on gets their slot. Each
+   * stops it at its next poll and goes once it has captured; one whose
+   * capture fails stays, and its session goes on there.
+   */
+  seatHandoversAsked: ExecutionRef[];
+  /** Workers asked on an earlier pass, not told yet, and let off on this one. */
+  seatHandoversWithdrawn: ExecutionRef[];
   /**
    * Running turns asked this pass to stop before their next tool, so a
    * session of another owner gets their slot. Each goes on by itself in a
@@ -388,6 +441,13 @@ export type SchedulerRunSummary = {
   networksRepaired: string[];
   /** true when the backend could not even list its worker networks. */
   networkScanFailed: boolean;
+  /**
+   * true when this pass skipped a step, the launches or the reclaim of
+   * listed workspaces, because an installation setting it needs could not
+   * be read. The rest of the pass still ran; the exit code carries it as a
+   * failure.
+   */
+  settingsUnread: boolean;
   /** Terminate receipts flipped to unknown because the kill took too long. */
   terminationsOverdue: number;
   /**
@@ -397,6 +457,11 @@ export type SchedulerRunSummary = {
    * judgement, so the exit code carries it.
    */
   workspaceScanFailed: boolean;
+  /**
+   * Workspaces the backend listed, every one of them, young or not. The
+   * sessions of the old enough ones go to the store in one query.
+   */
+  workspacesScanned: number;
   /** Workspaces whose removal threw; neither reclaimed nor deliberately kept. */
   workspacesFailed: string[];
   /** Workspaces of finished sessions, reclaimed by this pass. */

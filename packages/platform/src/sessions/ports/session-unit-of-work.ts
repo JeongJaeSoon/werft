@@ -7,11 +7,11 @@ import type {
   CountSessionsQuery,
   CountSessionsResponse,
   CreateSessionResponse,
-  EnvRefusal,
   GitHubPolicySource,
   InputOrigin,
   ListSessionsQuery,
   ListTurnsQuery,
+  NewSessionShareScope,
   PermissionWaitRequest,
   PostSessionMessageResponse,
   ReceiptRead,
@@ -31,15 +31,17 @@ import type {
   CallerLimitDimension,
   Principal,
 } from "../../access-control/index.ts";
+import type { SessionForkStatus } from "../../checkpoints/ports/session-fork-store.ts";
+import type { SessionBudget } from "../../limits/index.ts";
 import type { SessionViewer } from "./session-share-store.ts";
 import type { SessionTitleSource } from "./session-title-store.ts";
 
 // Checked inside the acceptance transaction, after an idempotent replay has
 // been answered: a replay is never refused for a limit.
 export type InputLimits = {
-  /** Read by nothing: a session queues every input it is given. */
-  queuedInputLimitPerSession?: number;
   storageLimitBytes: number;
+  /** Left out, a person's input does not wake a heavy token use pause. */
+  budget?: SessionBudget;
 };
 
 // A function is asked only for a new input and throws while the limits
@@ -133,14 +135,13 @@ export type AcceptSessionInput = {
   // only a replay of an earlier acceptance goes through, and the check runs
   // before the unbound one.
   notRunnableReason?: "agent_inactive" | "release_unapproved";
-  // The variable names the release's card declares. The accept resolves them
-  // against the agent's and the workspace's variables and keeps the values
-  // with the session. Left out or empty, the session takes none and nothing
-  // about its acceptance changes.
-  envNames?: readonly string[];
   // A session started in a direct message is seen by its creator alone;
   // left out, by the whole workspace.
   shareScope?: "private" | "private_channel";
+  // What its creator, a person signed in to the console, chose: kept as
+  // their choice for the next session in this workspace, written with the
+  // session so a refused or replayed start leaves it as it was.
+  rememberShareScope?: NewSessionShareScope;
   // The conversation the session belongs to, kept with it; a task's open
   // tasks are counted per conversation. Left out, none (a standalone
   // session).
@@ -154,11 +155,24 @@ export type AcceptSessionInput = {
   // Set for a task a conversation turn opens; needs parentConversationId,
   // and its origin.
   task?: AcceptSessionTask;
+  /**
+   * Opens the session a copied fork (session_forks) waits to be: the session
+   * takes the fork's id and its copied checkpoint as its first, in this one
+   * transaction, and `linkId` names a surface link reserved for it, filled
+   * in the same. A fork not copied yet opens nothing (`fork_not_copied`), and
+   * neither does one whose session would start with other extensions than
+   * its source ran with (`fork_extensions_changed`).
+   */
+  fork?: { id: string; linkId?: string };
   message: string;
   limits: InputLimitsSource;
 };
 
 export type AcceptSessionResult =
+  /** `status` is where the fork stands; null when the owner has no such fork. */
+  | { outcome: "fork_not_copied"; status: SessionForkStatus | null }
+  /** A copied fork, left copied: no checkpoint of its source would restore. */
+  | { outcome: "fork_extensions_changed" }
   | { outcome: "accepted" | "replayed"; response: CreateSessionResponse }
   | { outcome: "conflict" | "unsupported" }
   | { outcome: "actor_inactive" }
@@ -171,16 +185,24 @@ export type AcceptSessionResult =
   | { outcome: "preview_refused" }
   | {
       outcome: "not_runnable";
-      reason: "agent_inactive" | "release_unapproved";
+      /** `workspace_stopped`: the whole workspace is emergency-stopped. */
+      reason: "agent_inactive" | "release_unapproved" | "workspace_stopped";
     }
   | { outcome: "credential_unbound"; receiptId: string }
-  /** A declared name has no value for this agent; no session was created. */
-  | { outcome: "variables_refused"; reason: EnvRefusal; receiptId: string }
   /** A source the input came from was deleted; no session was created. */
   | { outcome: "source_deleted" }
   /** An admin emergency-stopped the agent where the input came from. */
   | { outcome: "emergency_stopped" }
   | InputLimitRefusal;
+
+/**
+ * An emergency stop holds the session: one of its Slack channel or its
+ * agent, or, with `workspaceStopped`, one of its whole workspace, whose
+ * refusal left the failed receipt `receiptId`.
+ */
+export type EmergencyStoppedRefusal =
+  | { outcome: "emergency_stopped"; workspaceStopped?: undefined }
+  | { outcome: "emergency_stopped"; workspaceStopped: true; receiptId: string };
 
 export type AppendMessageInput = {
   principal: Principal;
@@ -242,8 +264,9 @@ export type AppendMessageResult =
   // `reason` is the stored text, which may be one a newer build recorded.
   | { outcome: "checkpoint_unavailable"; reason: string }
   | { outcome: "awaiting_takeover" }
-  // An admin emergency-stopped the agent where the session came from.
-  | { outcome: "emergency_stopped" }
+  // An admin emergency-stopped the agent where the session came from, or
+  // its whole workspace.
+  | EmergencyStoppedRefusal
   | { outcome: "actor_inactive" }
   | { outcome: "credential_unbound"; agentId: string; receiptId: string }
   // The input would revive a failed session that has no spec pin on its own
@@ -267,7 +290,7 @@ export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   spec: SpecSource | null;
   // What the session has spent; the service turns it into `attention`
   // against the current limit, so a changed limit applies at once.
-  cost_usd: number;
+  spent_usd: number;
   provider_tokens: number;
   // What the claim matches against the catalog, so the service can say the
   // catalog no longer allows it. Never exposed: the URL may embed
@@ -284,8 +307,16 @@ export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   holds_execution: boolean;
   // Whose budget account refused one of the session's calls since its last
   // completed turn; null when none did. The service makes it `attention`
-  // only below the session's own limit, which outranks it.
-  budget_account_refused: BudgetOwnerKind | null;
+  // only below the session's own limit, which outranks it. `reserveCostUsd`:
+  // only the call's reserve took the account over its line, at that cost.
+  // `timeZone`: the one its month lifts in; none for a refusal an older
+  // image kept, which lifts in UTC. `liftsOn`: the day there.
+  budget_account_refused: {
+    owner: BudgetOwnerKind;
+    reserveCostUsd: number | null;
+    timeZone?: string | null;
+    liftsOn?: string | null;
+  } | null;
   // Which of the session's own limits refused a call at its open since its
   // last completed turn; null when none did. Never exposed as is.
   session_limit_refused: SessionRefusedLimit | null;

@@ -5,6 +5,7 @@
   "private": true,
   "license": "PolyForm-Small-Business-1.0.0",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
     "./settings": "./src/shared/settings.ts",
@@ -12,7 +13,11 @@
     "./agent-card": "./src/shared/agent-card.ts",
     "./queue-keys": "./src/access-control/queue-keys.ts",
     "./execution-queue": "./src/api/execution-queue.ts",
-    "./github-rules": "./src/github/github-rules.ts"
+    "./github-rules": "./src/github/github-rules.ts",
+    "./follow-ups": "./src/conversations/follow-ups.ts",
+    "./follow-ups-api": "./src/conversations/follow-ups-api.ts",
+    "./repository-reads": "./src/conversations/repository-reads.ts",
+    "./errors": "./src/shared/error-definitions.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

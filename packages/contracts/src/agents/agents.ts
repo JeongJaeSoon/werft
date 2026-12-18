@@ -1,5 +1,5 @@
 import { z } from "zod";
-
+import { costUsdSchema } from "../domain/cost.ts";
 import {
   AGENT_GITHUB_ACTIONS_ALLOW_MAX,
   AGENT_GITHUB_REF_MAX_LENGTH,
@@ -30,6 +30,7 @@ import {
   paginationQuerySchema,
   privateChannelsPendingSchema,
   receiptIdSchema,
+  sessionIdSchema,
   sha256HexSchema,
   timestampSchema,
   userIdSchema,
@@ -39,17 +40,21 @@ import { providerKindSchema } from "../shared/provider-kind.ts";
 import { isRecord } from "../shared/record.ts";
 import { forbiddenIssue } from "./card-forbidden.ts";
 import { cardEnvDeclarationSchema } from "./env-variables.ts";
+import { releaseInstructionsSchema } from "./release-instructions.ts";
 
 export {
   AGENT_DESCRIPTION_MAX_LENGTH,
   agentsMdSchema,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../shared/agent-card.ts";
 export {
   CARD_FORBIDDEN_MCP_ISSUE,
   CARD_FORBIDDEN_REMOVED_MESSAGE,
   CARD_FORBIDDEN_SHAPE_ISSUE,
 } from "./card-forbidden.ts";
+export * from "./release-instructions.ts";
 
 export const AGENT_STATUS_VALUES = ["active", "paused", "archived"] as const;
 export const agentStatusSchema = z.enum(AGENT_STATUS_VALUES);
@@ -181,9 +186,9 @@ export type McpStart = z.infer<typeof mcpStartSchema>;
 
 /**
  * How many workspace servers a reader older than SESSION_WORKSPACE_MCP_SERVERS_MAX
- * takes from a snapshot or a claim. Agents are no longer held to it.
+ * takes from a snapshot or a claim. Agents are not held to it.
  */
-export const AGENT_WORKSPACE_MCP_SERVERS_MAX = 8;
+export const LEGACY_WORKER_MCP_SERVERS = 8;
 
 /**
  * How many workspace servers a reader older than SESSION_EXTENSIONS_BYTES
@@ -191,7 +196,7 @@ export const AGENT_WORKSPACE_MCP_SERVERS_MAX = 8;
  * read a larger snapshot as no servers, and its worker refuses a claim with
  * more, so a claim that holds more (or names servers left out) goes only to
  * a worker that announced `workspace_mcp_ordered`. A claim of more than
- * AGENT_WORKSPACE_MCP_SERVERS_MAX still also needs `workspace_mcp_wide`.
+ * LEGACY_WORKER_MCP_SERVERS still also needs `workspace_mcp_wide`.
  */
 export const SESSION_WORKSPACE_MCP_SERVERS_MAX = 64;
 
@@ -406,7 +411,33 @@ export const agentSchema = z
     managing_team_id: z.uuid(),
     /** The managing team's name, for whoever reads the row, team member or not. */
     managing_team_name: z.string().min(1),
+    /**
+     * True when a `workspace` session of the agent reaches only those inside
+     * it: its managing team is not the holding team that took agents which
+     * had none. Absent from a server before the field.
+     */
+    audience_limited: z.boolean().optional(),
     status: agentStatusSchema,
+    emergency_stop: z
+      .object({
+        stopped_at: timestampSchema,
+        /**
+         * Null when no person is recorded, and to an agent key. A person who
+         * leaves the workspace keeps their user row, so it still names them.
+         */
+        stopped_by: z
+          .object({ user_id: userIdSchema, name: z.string() })
+          .strict()
+          .nullable(),
+        reason: z.string(),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+      }),
     active_release_id: agentReleaseIdSchema.nullable(),
     activation_revision: activationRevisionSchema,
     /**
@@ -766,14 +797,15 @@ export function pushDecisionOf(policy: {
 }
 
 /**
- * The agent's settings as a session read them when it started
- * (`sessions.github_policy_start`). The envelope is not strict so a later
+ * The agent's settings as a session read them when it started, or at the
+ * turn boundary that last read them again (`sessions.github_policy_start`).
+ * The envelope is not strict so a later
  * image may add a field; `settings` is but for its `features`
  * (`storedAgentGitHubSettingsSchema`), so a list this image cannot read
  * closes the session instead of being guessed at.
  */
 export const githubPolicyStartSchema = z.object({
-  /** `agents.github_enabled` at start: off then stays off for the session. */
+  /** `agents.github_enabled` at start: off then stays off until the next turn. */
   enabled: z.boolean(),
   /** `agent_github_settings.revision` the snapshot was taken from. */
   revision: z.number().int(),
@@ -898,75 +930,6 @@ export const releaseLabelSchema = z
  * edit cannot change an in-flight session. Everything but `created_by`,
  * `approved_by`, `label` and the timestamps goes into the release id.
  */
-/** How much of an agent's instruction file its conversation judgment reads. */
-export const JUDGMENT_INSTRUCTIONS_MAX_BYTES = 4_096;
-
-export const instructionsCommitSchema = z
-  .string()
-  .regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
-const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
-
-/**
- * The repository's root instruction file as it was when the release was made,
- * chosen by the rules a session's worker reads it by. The conversation
- * judgment reads only this, never the repository: a push reaches it with
- * the next release. Sessions still read the whole file at their own commit.
- */
-export const releaseInstructionsSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("no_repository") }).strict(),
-  z
-    .object({
-      kind: z.literal("absent"),
-      repository_id: z.string().min(1).max(128),
-      commit: instructionsCommitSchema,
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal("text"),
-      repository_id: z.string().min(1).max(128),
-      commit: instructionsCommitSchema,
-      /** The file name the text was found under (an import's target). */
-      file: z.string().min(1).max(4096),
-      /** At most JUDGMENT_INSTRUCTIONS_MAX_BYTES UTF-8 bytes. */
-      text: z
-        .string()
-        .refine((text) => utf8Bytes(text) <= JUDGMENT_INSTRUCTIONS_MAX_BYTES),
-      /** The file's UTF-8 bytes before the cut. */
-      bytes: z.number().int().nonnegative(),
-      /** Only its start is kept: the file passed JUDGMENT_INSTRUCTIONS_MAX_BYTES. */
-      truncated: z.boolean(),
-    })
-    .strict(),
-  // The file is there and the rules refuse it, as a session's worker would.
-  z
-    .object({
-      kind: z.literal("refused"),
-      repository_id: z.string().min(1).max(128),
-      commit: instructionsCommitSchema,
-      reason: z.string().min(1).max(500),
-    })
-    .strict(),
-  // Nothing was read; the release was made anyway.
-  z
-    .object({
-      kind: z.literal("read_failed"),
-      repository_id: z.string().min(1).max(128),
-      reason: z.enum(["not_on_github", "branch_missing", "github_failed"]),
-    })
-    .strict(),
-]);
-export type ReleaseInstructions = z.infer<typeof releaseInstructionsSchema>;
-
-/** The text a conversation judgment adds to its fixed criteria, or null. */
-export function judgmentInstructionsOf(
-  snapshot: ReleaseInstructions | null,
-): string | null {
-  return snapshot?.kind === "text" && snapshot.text.trim() !== ""
-    ? snapshot.text
-    : null;
-}
-
 export const agentReleaseSchema = z
   .object({
     id: agentReleaseIdSchema,
@@ -986,6 +949,13 @@ export const agentReleaseSchema = z
     policy_pins: policyPinsSchema,
     /** Null on a release made before the snapshot was taken. */
     instructions_snapshot: releaseInstructionsSchema.nullable(),
+    /**
+     * The whole instruction file's JS string length when the snapshot read it,
+     * else null (no file, or a release made before it was kept). A column of
+     * its own, outside the snapshot and the release id, so a build that does
+     * not know it still reads the row. Absent from an API older than it.
+     */
+    instructions_length: z.number().int().nonnegative().nullable().optional(),
     created_by: userIdSchema.nullable(),
     created_at: timestampSchema,
     /** Set by the first activation, never by creating the release. */
@@ -1196,6 +1166,20 @@ export const agentSummarySchema = z
      * the clock parked that no one has answered yet.
      */
     parked_wait_count: z.number().int().nonnegative(),
+    // Absent from a server older than them. The cost sums the visible sessions
+    // created in the FLEET_COST_DAYS before today's 00:00 UTC; the task is the
+    // newest running or needing input; the count, requests the caller may answer.
+    cost_usd: costUsdSchema.optional(),
+    current_task: z
+      .object({ session_id: sessionIdSchema, title: z.string().nullable() })
+      .strict()
+      .nullable()
+      .optional(),
+    awaiting_me_count: z.number().int().nonnegative().optional(),
+    awaiting_me_more: z.boolean().optional().meta({
+      description:
+        "True when this page's agents had more open requests than the oldest ones `awaiting_me_count` judges, so any agent's count may be short. Absent from a server older than the field.",
+    }),
     /**
      * The first thing the agent's Slack tab asks a person to do, or null
      * when it asks nothing (no app, or one that is set up). Not installed:

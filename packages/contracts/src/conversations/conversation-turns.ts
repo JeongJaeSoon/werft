@@ -19,7 +19,7 @@ import {
   userIdSchema,
 } from "../shared/ids.ts";
 import { timestampSchema } from "../shared/index.ts";
-import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
+import { conversationTurnIdSchema } from "../worker-protocol/conversation-turn.ts";
 import { taskProposalViewSchema } from "./task-proposals.ts";
 
 // An agent's conversation turns as its admins read them: when, for whom, how
@@ -37,6 +37,7 @@ export const CONVERSATION_TURN_REQUESTER_KIND_VALUES = [
   "slack_bot",
   "operator",
   "agent",
+  "routine",
 ] as const;
 export type ConversationTurnRequesterKind =
   (typeof CONVERSATION_TURN_REQUESTER_KIND_VALUES)[number];
@@ -76,6 +77,10 @@ const knownConversationTurnRequesterSchema = z.discriminatedUnion("kind", [
   z
     .object({ kind: z.literal("agent") })
     .strict(),
+  // A routine's run; which routine stays with the agent's routines.
+  z
+    .object({ kind: z.literal("routine") })
+    .strict(),
 ]);
 
 const KNOWN_KINDS: readonly string[] = CONVERSATION_TURN_REQUESTER_KIND_VALUES;
@@ -114,6 +119,12 @@ export const conversationTurnItemSchema = z
      * a call of its account (with none, its agent) this month.
      */
     refusal: z.enum(CONVERSATION_CALL_REFUSED_BY_VALUES).nullable(),
+    /**
+     * Beside a `budget` refusal: the call's reserved cost, when only that
+     * reserve took the account over its line and what it spent did not.
+     * Null otherwise; absent from an older server.
+     */
+    refusal_reserve_cost_usd: costUsdSchema.nullable().optional(),
     /**
      * Why a `no_decision` turn ended: its runtime's report, the queue's own
      * end, or a call its permit refused. Null for any other turn, and for one
@@ -247,6 +258,31 @@ export const readConversationTurnResponseSchema = z
      * other turn. Absent from an older server.
      */
     proposal: taskProposalViewSchema.nullable().optional(),
+    /**
+     * The places in repositories the agent's own turn read, first read
+     * first, as the server saw them: never what was read. Null when
+     * `withheld`; none for a turn that read no repository. Absent from an
+     * older server.
+     */
+    repository_reads: z
+      .array(
+        z
+          .object({
+            // tree, file, pull_request, ci_status, ci_log, or one a later
+            // release added.
+            kind: z.string(),
+            /** The catalog id, as a task draft's repository names it. */
+            repository: z.string(),
+            path: z.string().nullable(),
+            /** A pull request's, or a CI run's. */
+            number: z.number().int().positive().nullable(),
+            commit: z.string().nullable(),
+            read_at: timestampSchema,
+          })
+          .strict(),
+      )
+      .nullable()
+      .optional(),
   })
   .strict();
 

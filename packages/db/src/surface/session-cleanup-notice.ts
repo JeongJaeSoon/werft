@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { cleanupNoticeText, DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
+import {
+  cleanupNoticeText,
+  DEFAULT_USER_LOCALE,
+  SLACK_NOTICE_MESSAGES,
+} from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import { sessionNoticeThread } from "../access-control/index.ts";
 import { slackOutbox } from "../schema.ts";
@@ -18,6 +22,14 @@ const SESSION_CLEANUP_NOTICE_KEY_PREFIX = "session_cleanup_notice:";
  */
 const cleanupNoticeKey = (noticeId: SQL) =>
   sql`(${SESSION_CLEANUP_NOTICE_KEY_PREFIX} || (${noticeId})::uuid::text)`;
+
+/**
+ * The outbox key of the line telling a thread its session's cleanup was put
+ * off: the notice's key and a suffix, so a muted thread takes it too and a
+ * deletion is put off with one line.
+ */
+const cleanupDeferredKey = (noticeId: SQL) =>
+  sql`(${cleanupNoticeKey(noticeId)} || ':deferred')`;
 
 /**
  * Whether outbox row `row` is that line. A muted thread, and one told of no
@@ -39,6 +51,34 @@ export const cleanupNoticeRow = (row: SQL) => sql`(
  * failed.
  */
 export const slackSessionCleanupNotices: SessionCleanupNotices = {
+  async deferred(tx, notice) {
+    const link = await sessionNoticeThread(tx, notice.sessionId, "any");
+    if (!link) return false;
+    const locale = link.locale ?? DEFAULT_USER_LOCALE;
+    await tx.insert(slackOutbox).values({
+      id: randomUUID(),
+      workspaceId: link.workspaceId,
+      agentId: link.agentId,
+      slackAppId: link.slackAppId,
+      installationId: link.installationId,
+      kind: "failure_notice",
+      channelId: link.channelId,
+      threadTs: link.threadTs,
+      slackUserId: null,
+      sessionId: notice.sessionId,
+      sessionLinkId: link.id,
+      body: {
+        text: SLACK_NOTICE_MESSAGES[locale][
+          notice.task ? "cleanupDeferredTask" : "cleanupDeferredSession"
+        ],
+        locale,
+      },
+      dedupeKey: cleanupDeferredKey(sql`${notice.noticeId}`),
+    });
+    await wakeSlack(tx, "outbox");
+    return true;
+  },
+
   async tell(tx, notice) {
     const link = await sessionNoticeThread(tx, notice.sessionId, "any");
     if (!link) return false;

@@ -3,8 +3,15 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { OperatorCloseResult } from "@werft-ai/db";
-import { createLogger, MemoryLogSink } from "@werft-ai/observability";
+import {
+  createLogger,
+  MemoryLogSink,
+  PARAMS_WITHHELD,
+} from "@werft-ai/observability";
 import type { IdentityStore, IssueSetupLinkInput } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { withJobDatabase } from "../job-database.ts";
 import {
   ADMIN_USAGE,
   auditLogger,
@@ -15,6 +22,7 @@ import {
   describeCloseSessionResult,
   parseBootstrapOwnerArgs,
   parseCloseSessionArgs,
+  runAdmin,
   setupLinkFile,
 } from "./admin.ts";
 
@@ -379,9 +387,9 @@ describe("closeSession", () => {
     expect(sink.records).toHaveLength(1);
     expect(sink.records[0]).toMatchObject({
       event: "session_close_requested",
+      session_id: SESSION,
       fields: {
         by: "operator_cli",
-        session_id: SESSION,
         owner_id: "ws-1",
         receipt_id: "r-1",
         admission_state: "closing",
@@ -406,4 +414,56 @@ describe("closeSession", () => {
       expect(sink.records).toHaveLength(0);
     },
   );
+});
+
+describe("runAdmin over a database that fails the query", () => {
+  test("prints the failed statement on stderr, never a parameter's value", async () => {
+    // Each command fails at the query that carries the planted value: the
+    // session's lookup by id, the setup link's insert with its email.
+    const client = await migratedPGlite();
+    await client.exec(`
+      ALTER TABLE sessions RENAME COLUMN admission_state TO admission_gone;
+      ALTER TABLE setup_links RENAME COLUMN email TO email_gone;
+    `);
+    const withDatabase: typeof withJobDatabase = (_name, _url, _log, work) =>
+      work({ db: drizzle(client) as never, pool: undefined as never });
+    const sessionId = crypto.randomUUID();
+    const planted = `planted-${crypto.randomUUID()}`;
+    const { dir, cleanup } = await scratch();
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const env = { DATABASE_URL: "unused" };
+      expect(
+        await runAdmin(
+          ["close-session", sessionId, "--reason", "spam"],
+          env,
+          withDatabase,
+        ),
+      ).toBe(1);
+      expect(
+        await runAdmin(
+          [
+            "bootstrap-owner",
+            "--email",
+            `${planted}@example.com`,
+            "--out",
+            join(dir, "setup-link"),
+          ],
+          env,
+          withDatabase,
+        ),
+      ).toBe(1);
+      const printed = stderr.mock.calls
+        .map((call) => call.map(String).join(" "))
+        .join("\n");
+      expect(printed).not.toContain(sessionId);
+      expect(printed).not.toContain(planted);
+      expect(printed.match(/^Failed query: /gm)).toHaveLength(2);
+      expect(printed.split(`\nparams: ${PARAMS_WITHHELD}`)).toHaveLength(3);
+    } finally {
+      stderr.mockRestore();
+      await client.close();
+      await cleanup();
+    }
+  });
 });

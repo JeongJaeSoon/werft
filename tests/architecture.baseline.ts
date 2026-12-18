@@ -26,6 +26,22 @@ export type Baseline = {
   kielToWacheImports: readonly string[];
   /** A4: contracts classes, async functions and handler-named exports, per "<file> <kind>". */
   contractsBehaviour: Readonly<Record<string, number>>;
+  /**
+   * E2: error classes that extend Error itself, per product file from the
+   * repository root. The egress proxy imports no package and the SDK and
+   * client are published alone, so theirs stay here.
+   */
+  plainErrorClasses: Readonly<Record<string, number>>;
+  /**
+   * E3: `new ApiHttpError(<number>, …)` and `new WorkerGatewayError(<number>,
+   * …)` per product file from the repository root; a conditional whose two
+   * branches are numbers counts as one.
+   */
+  numberedStatuses: Readonly<Record<string, number>>;
+  /** E5: branches on the words of an error's message, per product file. */
+  errorMessageSearches: Readonly<Record<string, number>>;
+  /** E4: a catch's new Error thrown without `{ cause }`, per product file. */
+  rethrowsWithoutCause: Readonly<Record<string, number>>;
   /** R4: platform surface/ <-> action/ imports, as pairs. */
   surfaceActionImports: readonly string[];
   /** R7: `fetch` references (call, typeof, default) per platform file. */
@@ -54,86 +70,117 @@ export type Baseline = {
    * with every route it documents.
    */
   lineCap: Readonly<Record<string, number>>;
+  /**
+   * E6: classes with no member at all that extend a name ending in "Error",
+   * per product file written from the repository root.
+   */
+  emptyErrorClasses: Readonly<Record<string, number>>;
 };
 
 export const baseline: Baseline = {
-  crossDomainImports: [
-    // Files that sat directly under packages/db/src, which A2 does not read,
-    // until they moved into the domain that owns them, and the domain files
-    // that imported them there.
-    "packages/db/src/access-control/action-notices.ts -> surface/link-posting.ts",
-    "packages/db/src/access-control/agent-admins.ts -> agents/agents.ts",
-    "packages/db/src/access-control/login-providers.ts -> sessions/installation-settings.ts",
-    "packages/db/src/access-control/login-settings.ts -> sessions/installation-settings.ts",
-    "packages/db/src/access-control/member-teams.ts -> limits/budget-accounts.ts",
-    "packages/db/src/action/push-requests.ts -> access-control/action-notices.ts",
-    "packages/db/src/action/push-requests.ts -> github/github-settings.ts",
-    "packages/db/src/agents/agent-summaries.ts -> access-control/administers.ts",
-    "packages/db/src/agents/agent-summaries.ts -> access-control/session-shares.ts",
-    "packages/db/src/agents/agent-summaries.ts -> sessions/pending-status.ts",
-    "packages/db/src/agents/agents.ts -> access-control/administers.ts",
-    "packages/db/src/agents/agents.ts -> access-control/agent-admins.ts",
-    "packages/db/src/agents/agents.ts -> access-control/agent-identities.ts",
-    "packages/db/src/agents/agents.ts -> access-control/api-keys.ts",
-    "packages/db/src/agents/agents.ts -> surface/slack-apps.ts",
-    "packages/db/src/extensions/bundles/extension-bundles.ts -> agents/agents.ts",
-    "packages/db/src/extensions/mcp/agent-workspace-mcp.ts -> agents/agents.ts",
-    "packages/db/src/github/agent-github.ts -> agents/agents.ts",
-    "packages/db/src/github/agent-github.ts -> sessions/postgres-unit-of-work.ts",
-    "packages/db/src/github/catalog-repositories.ts -> sessions/installation-settings.ts",
-    "packages/db/src/github/github-webhook-settings.ts -> sessions/installation-settings.ts",
-    "packages/db/src/limits/exchange-budget.ts -> sessions/session-events.ts",
-    "packages/db/src/sessions/control-unit-of-work.ts -> agents/rename-control.ts",
-    "packages/db/src/sessions/cut-off-input.ts -> action/push-follow-ups.ts",
-    "packages/db/src/sessions/emergency-stop.ts -> action/push-intents.ts",
-    "packages/db/src/sessions/installation-settings.ts -> secrets/secret-values.ts",
-    "packages/db/src/sessions/pending-requests.ts -> action/push-requests.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/administers.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/agent-caller-limits.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/credential-bindings.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/env-variables.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/session-shares.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> action/push-follow-ups.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> agents/release-labels.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> checkpoints/checkpoint-runtime.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> extensions/mcp/agent-workspace-mcp.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> github/github-settings.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> limits/exchange-budget.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> limits/workspace-limit.ts",
-    "packages/db/src/sessions/settings-document.ts -> github/catalog-repositories.ts",
-    "packages/db/src/sessions/settings-document.ts -> secrets/secret-values.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> access-control/agent-caller-limits.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> access-control/env-variables.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> access-control/model-cut-notices.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> action/push-follow-ups.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> action/push-intents.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> checkpoints/checkpoint-runtime.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> limits/provider-exchanges.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> scheduler/launch-quarantine.ts",
-    "packages/db/src/surface/slack-outbox.ts -> agents/agents.ts",
-    "packages/db/src/usage/metrics-reader.ts -> sessions/input-limits.ts",
-    "packages/db/src/usage/usage-reader.ts -> sessions/input-limits.ts",
-  ],
+  crossDomainImports: [],
   kielToWacheImports: [
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
-    "packages/db/src/action/pull-request-drain.ts -> packages/db/src/surface/schema.ts",
-    "packages/db/src/action/pull-request-drain.ts -> packages/platform/src/surface/action-notice.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/turn-sources.ts",
-    "packages/db/src/limits/budget-unknown.ts -> packages/db/src/conversations/schema.ts",
+    // A foreign key declaration, kept on purpose: the database guards it.
     "packages/db/src/limits/schema.ts -> packages/db/src/conversations/schema.ts",
+    // A foreign key declaration, kept on purpose: the database guards it.
     "packages/db/src/sessions/schema.ts -> packages/db/src/conversations/schema.ts",
-    "packages/db/src/sessions/schema.ts -> packages/platform/src/conversations/source-sets.ts",
   ],
   contractsBehaviour: {},
+  plainErrorClasses: {
+    "apps/control-host/src/api/api-settings.ts": 1,
+    "apps/control-host/src/api/catalog-config.ts": 1,
+    "apps/control-host/src/api/github-api-config.ts": 1,
+    "apps/control-host/src/api/oidc/errors.ts": 3,
+    "apps/control-host/src/api/provider-login.ts": 1,
+    "apps/control-host/src/api/slack-config.ts": 1,
+    "apps/control-host/src/api/startup-wait.ts": 1,
+    "apps/control-host/src/cli/settings.ts": 1,
+    "apps/control-host/src/ingest/otlp-json.ts": 1,
+    "apps/egress-proxy/src/credential.ts": 2,
+    "apps/egress-proxy/src/request-bodies.ts": 2,
+    "apps/worker/src/checkpoint-restore.ts": 1,
+    "apps/worker/src/extension-bundles.ts": 1,
+    "apps/worker/src/session-checkpoints.ts": 2,
+    "apps/worker/src/workspace.ts": 1,
+    "packages/adapters/chat/slack/src/slack-inbox.ts": 2,
+    "packages/adapters/chat/slack/src/slack-session-handler.ts": 1,
+    "packages/adapters/execution/kubernetes/src/backend.ts": 4,
+    "packages/adapters/execution/local-docker/src/backend.ts": 8,
+    "packages/adapters/execution/local-docker/src/workspace-migration.ts": 1,
+    "packages/adapters/runtimes/claude/src/component-identity.ts": 1,
+    "packages/adapters/runtimes/claude/src/plugin-skills.ts": 2,
+    "packages/adapters/runtimes/claude/src/session-store.ts": 1,
+    "packages/client/src/errors.ts": 1,
+    "packages/db/src/app-role.ts": 1,
+    "packages/db/src/control-shared.ts": 1,
+    "packages/db/src/request-deadline.ts": 1,
+    "packages/db/src/sessions/database-server-addresses.ts": 1,
+    "packages/db/src/sessions/egress-allow-requests.ts": 1,
+    "packages/db/src/surface/slack-outbox.ts": 2,
+    "packages/platform/src/access-control/ports/identity-store.ts": 3,
+    "packages/platform/src/action/change-request/pull-request-template.ts": 1,
+    "packages/platform/src/agents/release-ids.ts": 1,
+    "packages/platform/src/catalog/credentials.ts": 1,
+    "packages/platform/src/conversations/conversation-read-tools.ts": 1,
+    "packages/platform/src/conversations/ports/conversation-call-store.ts": 2,
+    "packages/platform/src/extensions/bundles/bundle-service.ts": 1,
+    "packages/platform/src/github/ports/github-gate.ts": 2,
+    "packages/platform/src/limits/installation-limits.ts": 2,
+    "packages/platform/src/scheduler/ports/execution-backend.ts": 3,
+    "packages/platform/src/secrets/secret-cipher.ts": 2,
+    "packages/platform/src/sessions/achievements/achievement-judge.ts": 1,
+    "packages/platform/src/sessions/ports/session-unit-of-work.ts": 1,
+    "packages/platform/src/sessions/settings-document.ts": 1,
+    "packages/runtime-core/src/checkpoint-manifest.ts": 1,
+    "packages/runtime-core/src/extension-bundle-archive.ts": 1,
+    "packages/runtime-core/src/module.ts": 2,
+    "packages/runtime-core/src/transcript-store.ts": 1,
+    "packages/runtime-core/src/worker-gateway-client.ts": 1,
+    "packages/sdk/src/core/errors.ts": 1,
+    "packages/storage/src/scoped-objects.ts": 1,
+  },
+  errorMessageSearches: {
+    "apps/web/src/components/agent-refusal.ts": 2,
+    "packages/adapters/forge/github/src/retry-at.ts": 1,
+    "packages/db/src/pool.ts": 1,
+    "packages/observability/src/tracing/config.ts": 1,
+    "packages/storage/src/s3.ts": 1,
+  },
+  rethrowsWithoutCause: {
+    "apps/control-host/src/cli/upgrade-check.ts": 1,
+    "apps/egress-proxy/src/config.ts": 2,
+    "packages/observability/src/tracing/config.ts": 4,
+    "packages/platform/src/scheduler/execution-urls.ts": 1,
+  },
+  numberedStatuses: {
+    "apps/control-host/src/api/app.ts": 6,
+    "apps/control-host/src/api/egress/exchanges.ts": 3,
+    "apps/control-host/src/api/egress/object-store.ts": 2,
+    "apps/control-host/src/api/egress/provider.ts": 1,
+    "apps/control-host/src/api/routes/access-control/auth.ts": 1,
+    "apps/control-host/src/api/routes/access-control/linked-accounts.ts": 2,
+    "apps/control-host/src/api/routes/errors.ts": 4,
+    "apps/control-host/src/api/routes/sessions/events.ts": 2,
+    "apps/control-host/src/api/routes/sessions/sessions.ts": 1,
+    "apps/control-host/src/api/routes/sessions/timeline.ts": 1,
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts": 12,
+    "apps/control-host/src/api/routes/workers/worker.ts": 1,
+    "packages/platform/src/workers/egress-refusals.ts": 5,
+    "packages/platform/src/workers/finalize-answer.ts": 6,
+    "packages/platform/src/workers/private-upstream.ts": 3,
+    "packages/platform/src/workers/provider-exchanges.ts": 2,
+    "packages/platform/src/workers/worker-gateway-heartbeat.ts": 4,
+    "packages/platform/src/workers/worker-gateway.ts": 64,
+  },
   surfaceActionImports: [],
   directFetch: {},
   slackFiles: [],
   slackExports: {
-    "access-control/agent-identity-service.ts": 1,
     "access-control/policy.ts": 2,
-    "access-control/ports/agent-identity-store.ts": 2,
     "access-control/ports/workspace-settings.ts": 1,
   },
   testRelativeImports: [
@@ -142,8 +189,6 @@ export const baseline: Baseline = {
     // test registers none, so going through it leaves every later DOM test in
     // the same process without its portals.
     "apps/web/src/i18n/i18n.test.ts -> ../../../../packages/react/src/components/operations/messages.ts",
-    "apps/worker/src/workspace-storage-declaration.integration.test.ts -> ../../../packages/adapters/execution/kubernetes/src/specs.ts",
-    "apps/worker/src/workspace-storage-declaration.integration.test.ts -> ../../control-host/src/scheduler/config.ts",
     "packages/sdk/src/client.test.ts -> ../../../docs/openapi.json",
   ],
   undeclaredImports: [
@@ -156,29 +201,37 @@ export const baseline: Baseline = {
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",
   ],
   lineCap: {
-    "apps/control-host/src/api/server.ts": 2656,
-    "apps/egress-proxy/src/credential.ts": 4275,
+    "apps/control-host/src/api/server.ts": 2635,
+    "apps/egress-proxy/src/credential.ts": 2028,
     "apps/web/src/routes/achievement-rules.tsx": 1785,
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
     "apps/worker/src/session-checkpoints.ts": 2052,
-    "apps/worker/src/worker-host.ts": 5471,
-    "apps/worker/src/workspace.ts": 1520,
+    "apps/worker/src/worker-host.ts": 3344,
     "packages/adapters/chat/slack/src/slack-prompts.ts": 1547,
-    "packages/adapters/chat/slack/src/slack-session-handler.ts": 3209,
-    "packages/adapters/execution/local-docker/src/backend.ts": 2022,
-    "packages/adapters/forge/github/src/forge-github.ts": 2048,
+    "packages/adapters/chat/slack/src/slack-session-handler.ts": 3133,
+    "packages/adapters/execution/local-docker/src/backend.ts": 2011,
+    "packages/adapters/forge/github/src/forge-github.ts": 2040,
     "packages/contracts/src/worker-protocol/index.ts": 1963,
     "packages/db/src/access-control/identity.ts": 1640,
     "packages/db/src/access-control/surface-bindings.ts": 1734,
     "packages/db/src/extensions/bundles/extension-bundles.ts": 1589,
     "packages/db/src/extensions/skills/skill-repositories.ts": 1839,
-    "packages/db/src/sessions/postgres-unit-of-work.ts": 2604,
-    "packages/db/src/sessions/worker-unit-of-work.ts": 4299,
-    "packages/db/src/surface/slack-outbox.ts": 2854,
-    "packages/platform/src/action/change-request/pull-request-service.ts": 1584,
-    "packages/platform/src/checkpoints/checkpoint-service.ts": 2377,
-    "packages/platform/src/sessions/session-service.ts": 1893,
-    "packages/platform/src/workers/worker-gateway.ts": 3973,
+    "packages/db/src/sessions/postgres-unit-of-work.ts": 2578,
+    "packages/db/src/sessions/worker-unit-of-work.ts": 4177,
+    "packages/db/src/surface/slack-outbox.ts": 2847,
+    "packages/platform/src/action/change-request/pull-request-service.ts": 1578,
+    "packages/platform/src/checkpoints/checkpoint-service.ts": 2331,
+    "packages/platform/src/sessions/session-service.ts": 1865,
+    "packages/platform/src/workers/worker-gateway.ts": 3972,
+  },
+  emptyErrorClasses: {
+    "apps/control-host/src/api/github-api-config.ts": 1,
+    "apps/control-host/src/api/slack-config.ts": 1,
+    "apps/control-host/src/ingest/otlp-json.ts": 1,
+    "apps/egress-proxy/src/credential.ts": 1,
+    "apps/egress-proxy/src/request-bodies.ts": 2,
+    "packages/platform/src/conversations/conversation-read-tools.ts": 1,
+    "packages/platform/src/sessions/achievements/achievement-judge.ts": 1,
   },
 };
 
@@ -212,6 +265,7 @@ export const dbRootFiles: readonly string[] = [
   "packages/db/src/sql-literals.ts",
   "packages/db/src/statement-rows.ts",
   "packages/db/src/succeeded-receipt.ts",
+  "packages/db/src/tx-abort.ts",
 ];
 
 /**
@@ -226,8 +280,12 @@ export const pathFixed: readonly string[] = [
   // package.json `exports` subpaths of the packages the moves touch
   "packages/contracts/src/access-control/queue-keys.ts",
   "packages/contracts/src/api/execution-queue.ts",
+  "packages/contracts/src/conversations/follow-ups.ts",
+  "packages/contracts/src/conversations/follow-ups-api.ts",
+  "packages/contracts/src/conversations/repository-reads.ts",
   "packages/contracts/src/github/github-rules.ts",
   "packages/contracts/src/shared/agent-card.ts",
+  "packages/contracts/src/shared/error-definitions.ts",
   "packages/contracts/src/shared/execution.ts",
   "packages/contracts/src/shared/settings.ts",
   "packages/db/src/migrate.ts",
@@ -236,6 +294,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/slack-wake.ts",
   "packages/db/src/testing/checkpoints.ts",
   "packages/db/src/testing/decision-model.ts",
+  "packages/db/src/testing/egress-entry.ts",
   "packages/db/src/testing/empty-admin-team.ts",
   "packages/db/src/testing/fixture-agent.ts",
   "packages/db/src/testing/fixture-team.ts",
@@ -281,26 +340,9 @@ export const pathFixed: readonly string[] = [
   "apps/control-host/src/cli/grants.ts",
   "apps/control-host/src/cli/keys.ts",
   "apps/control-host/src/cli/session-archive.ts",
+  "apps/control-host/src/cli/session-purge.ts",
   "apps/control-host/src/cli/settings.ts",
   "apps/control-host/src/cli/slack-app.ts",
   "apps/control-host/src/cli/slack-install.ts",
   "apps/control-host/src/cli/upgrade-check.ts",
-  // a command's path before it moved to cli/, which docs and charts of
-  // earlier releases still run; kept until the next release
-  "apps/control-host/src/api/budget-unknown.ts",
-  "apps/control-host/src/api/checkpoint-gc.ts",
-  "apps/control-host/src/api/conversation-records.ts",
-  "apps/control-host/src/api/conversation-turn.ts",
-  "apps/control-host/src/api/forget-lost-checkpoints.ts",
-  "apps/control-host/src/api/grants.ts",
-  "apps/control-host/src/api/keys.ts",
-  "apps/control-host/src/api/login-recovery.ts",
-  "apps/control-host/src/api/private-channel-sessions.ts",
-  "apps/control-host/src/api/session-archive.ts",
-  "apps/control-host/src/api/settings.ts",
-  "apps/control-host/src/api/slack-app.ts",
-  "apps/control-host/src/api/slack-inbound-payloads.ts",
-  "apps/control-host/src/api/slack-install.ts",
-  "apps/control-host/src/api/slack-notice.ts",
-  "apps/control-host/src/api/upgrade-check.ts",
 ];

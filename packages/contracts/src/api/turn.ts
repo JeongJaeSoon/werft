@@ -34,7 +34,12 @@ export const postSessionMessageResponseSchema = z.object({
   // Absent from a server older than it, and whenever the input woke nothing.
   resumed: z.literal(true).optional().meta({
     description:
-      "Present when this input woke a session paused on expired requests.",
+      "Present when this input woke a session paused on expired requests or for heavy token use.",
+  }),
+  // Absent from a server older than it, and whenever nothing held the input.
+  held_by: z.literal("session_limit").optional().meta({
+    description:
+      "Present when a person's input did not wake a session paused for heavy token use because its spend is past the session's cost or token limit: the input stays queued until an admin raises the limit.",
   }),
 });
 
@@ -157,7 +162,7 @@ export const turnSummarySchema = z.object({
   terminal_reason: z.string().min(1).nullable(),
   prepended_turn_id: turnIdSchema.nullable().default(null).meta({
     description:
-      "The turn right before this one, which ended `failed` with `terminal_reason` `worker_ownership_lost`, whose input the worker was given first, after a line saying that request was cut off midway: that input came after the checkpoint this turn starts from. Recorded when the turn is first handed to a worker, and a retried delivery gives it once, never twice. Null when no such turn came right before, when the turn was started by continuing it (`POST /v1/sessions/{id}/turns/{turn_id}/continue`), when its message was deleted, when the turn has not yet been handed over, and from a server before the field.",
+      "The turn right before this one, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `storage_unavailable`, whose input the worker was given first, after a line saying that request was cut off midway: that input came after the checkpoint this turn starts from. Recorded when the turn is first handed to a worker, and a retried delivery gives it once, never twice. Null when no such turn came right before, when the turn was started by continuing it (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, or the platform running it again by itself), when that turn left a trace of reaching outside (a call let out to an allowed address, an accepted MCP tool call), when its message was deleted, when the turn has not yet been handed over, and from a server before the field.",
   }),
   checkpoint_revision: revisionSchema.nullable().meta({
     description:

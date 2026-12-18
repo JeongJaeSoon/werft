@@ -22,7 +22,9 @@ import {
  *
  * R1. a worker that stops heartbeating (docker pause) loses its lease; the
  *     periodic pass fences it and asks for its removal, and the scheduler
- *     removes it and settles the open turn outcome_unknown;
+ *     removes it and fails the open turn as gone, the session kept: no
+ *     person asked for that stop. The turn left no trace of reaching
+ *     outside, so its input is queued again;
  * R2. a worker that keeps heartbeating but cannot end an interrupted turn
  *     (its finalize refused by the fault injector) is sent down the
  *     terminate path once the interrupt is past its deadline, and the
@@ -124,7 +126,7 @@ describe.skipIf(env === null)("periodic reconciler sweep", () => {
     await db?.end();
   });
 
-  test("R1: a worker whose heartbeat stopped is fenced by the periodic pass and its turn settled unknown", async () => {
+  test("R1: a worker whose heartbeat stopped is fenced by the periodic pass, and its turn fails as gone with the session kept", async () => {
     const spec = {
       id: `R1-${crypto.randomUUID().slice(0, 8)}`,
       // Long enough that the turn is still open when the lease runs out.
@@ -168,9 +170,10 @@ describe.skipIf(env === null)("periodic reconciler sweep", () => {
         async () => {
           const found = await one<{
             status: string;
+            terminal_reason: string | null;
             outcome_unknown: boolean;
           }>(
-            "SELECT status, outcome_unknown FROM turns WHERE session_id = $1 AND sequence = 1",
+            "SELECT status, terminal_reason, outcome_unknown FROM turns WHERE session_id = $1 AND sequence = 1",
             [sessionId],
           );
           return found.status === "running" ? null : found;
@@ -190,8 +193,21 @@ describe.skipIf(env === null)("periodic reconciler sweep", () => {
         r1_session_after: session,
         r1_reconciler: lines,
       });
-      expect(turn.outcome_unknown).toBe(true);
-      expect(session.admission_state).toBe("recovery_required");
+      // The sweep is no person's stop: the turn is cut off, not unknown.
+      expect(turn).toEqual({
+        status: "failed",
+        terminal_reason: "worker_gone",
+        outcome_unknown: false,
+      });
+      expect(session.admission_state).toBe("active");
+      // It left no trace of reaching outside: the platform queued its input
+      // again by itself, to launch after the backoff.
+      expect(
+        await one<{ status: string; prepend_skip_reason: string | null }>(
+          "SELECT status, prepend_skip_reason FROM turns WHERE session_id = $1 AND sequence = 2",
+          [sessionId],
+        ),
+      ).toEqual({ status: "queued", prepend_skip_reason: "retry" });
       // One step for the reconciler's fence, one for the scheduler's
       // confirmed removal; a second fence would make it three.
       expect(session.lease_epoch).toBe(before.lease_epoch + 2);

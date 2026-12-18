@@ -10,6 +10,7 @@ import * as schema from "@werft-ai/db";
 import {
   apiKeys,
   createDatabaseIdentityReader,
+  createPostgresConsoleChanges,
   createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionShareStore,
@@ -33,6 +34,7 @@ import {
 import {
   type AuthorizationPolicy,
   createAuthorizationPolicy,
+  createConsoleChanges,
   createSessionService,
 } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -47,10 +49,13 @@ import {
   startingInWorkspace,
 } from "../testing/releases.ts";
 import { createApiApp } from "./app.ts";
+import { ConsoleNotifier } from "./console-notifier.ts";
 import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
+import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { PostgresSessionNotifier } from "./session-notifier.ts";
+import { bearerFor, storedKeys } from "./test-support/bearer.ts";
 
 const databaseUrl = process.env.QUEUE_DATABASE_URL;
 const integration = databaseUrl ? describe : describe.skip;
@@ -162,6 +167,8 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
   let notifier: PostgresSessionNotifier;
   let app: ReturnType<typeof createApiApp>;
   let apiKeyApp: ReturnType<typeof createApiApp>;
+  let consoleApp: ReturnType<typeof createApiApp>;
+  let consoleNotifier: ConsoleNotifier;
   const sink = new WatchedLogSink();
   // Owners are workspaces: a session runs a release of its own workspace.
   const owner = crypto.randomUUID();
@@ -193,7 +200,6 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       createSessionService({
         place: { observe: async () => {} },
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,
@@ -230,7 +236,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     expect(notifier.listening).toBe(true);
     const logger = createLogger({ sinks: [sink] });
     app = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(db),
       logger,
       registerRoutes: (router) => {
         registerSessionRoutes(router, service);
@@ -242,7 +248,6 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       },
     });
     apiKeyApp = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       registerRoutes: (router) => {
@@ -254,9 +259,31 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
         });
       },
     });
+    // The console's stream as the server wires it: the same listening
+    // connection feeds a notifier that reads through the real tables.
+    consoleNotifier = new ConsoleNotifier({
+      feed: notifier,
+      changes: createConsoleChanges({
+        authorization: createAuthorizationPolicy(),
+        reader: createPostgresConsoleChanges(db),
+      }),
+      logger,
+    });
+    consoleApp = createApiApp({
+      keyStore: storedKeys(db),
+      logger,
+      registerRoutes: (router) =>
+        registerConsoleRoutes(router, {
+          notifier: consoleNotifier,
+          wakeup: notifier,
+          keepaliveMs: KEEPALIVE_MS,
+          logger,
+        }),
+    });
   }, 60_000);
 
   afterAll(async () => {
+    consoleNotifier.close();
     await notifier.close();
     for (const ownerId of [owner, stranger]) {
       const owned = await db
@@ -286,7 +313,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Owner-Id": ownerId,
+        Authorization: bearerFor(ownerId),
         "Idempotency-Key": crypto.randomUUID(),
       },
       body: JSON.stringify({
@@ -334,7 +361,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     init: RequestInit = {},
   ) {
     return target.request(`/v1/sessions/${sessionId}/events`, {
-      headers: { "X-Owner-Id": owner, ...headers },
+      headers: { Authorization: bearerFor(owner), ...headers },
       ...init,
     });
   }
@@ -415,7 +442,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       sink.records.some(
         (record) =>
           record.message === "Stored event does not match the contract" &&
-          record.fields?.session_id === sessionId,
+          record.session_id === sessionId,
       ),
     ).toBe(true);
 
@@ -559,6 +586,45 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     await reader.cancel();
   }, 15_000);
 
+  test("a NOTIFY on the channel reaches an open console stream as one sessions frame", async () => {
+    const sessionId = await createdSession();
+    const response = await consoleApp.request("/v1/console/stream", {
+      headers: { Authorization: bearerFor(owner) },
+    });
+    expect(response.status).toBe(200);
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("no body");
+    // The stream subscribes before it says it is open.
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe(
+      ": connected\n\n",
+    );
+
+    await appendLikeWorker(sessionId, 1);
+    let text = "";
+    const deadline = Date.now() + 10_000;
+    while (!parseFrames(text).some((f) => f.event === "sessions")) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error("no sessions frame");
+      const chunk = await Promise.race([
+        reader.read(),
+        Bun.sleep(remaining).then(() => ({ done: true, value: undefined })),
+      ]);
+      if (chunk.value) text += new TextDecoder().decode(chunk.value);
+      else if (chunk.done) throw new Error("no sessions frame");
+    }
+    await reader.cancel();
+    const frame = parseFrames(text).find((f) => f.event === "sessions");
+    expect(JSON.parse(frame?.data ?? "null")).toEqual({
+      items: [
+        {
+          session_id: sessionId,
+          status: expect.any(String),
+          open_request_ids: [],
+        },
+      ],
+    });
+  }, 15_000);
+
   test("a revoked API key ends the stream within one keepalive", async () => {
     const sessionId = await createdSession();
     const store = new DatabaseApiKeyStore(db);
@@ -610,7 +676,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     const closedRecord = await sink.next(
       (record) =>
         record.message === "SSE stream closed" &&
-        record.fields?.session_id === sessionId,
+        record.session_id === sessionId,
     );
     expect(closedRecord.fields?.reason).toBe("credential_revoked");
     // And the key opens nothing new.
@@ -649,7 +715,9 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
 
   test("another owner gets 404, a bad cursor 400, both as JSON", async () => {
     const sessionId = await createdSession();
-    const foreign = await stream(sessionId, { "X-Owner-Id": stranger });
+    const foreign = await stream(sessionId, {
+      Authorization: bearerFor(stranger),
+    });
     expect(foreign.status).toBe(404);
     expect(foreign.headers.get("Content-Type")).toContain("application/json");
     const bad = await stream(sessionId, { "Last-Event-ID": "ev_zz!" });

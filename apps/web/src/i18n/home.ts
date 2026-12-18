@@ -11,7 +11,7 @@ export const homeKo = {
   "home.checklist.inviteHint": "구성원 화면에서 초대 링크를 만듭니다.",
   "home.checklist.agent": "에이전트 준비하기",
   "home.checklist.agentHint":
-    "모델 연결과 모델을 골라 저장하면 첫 릴리스가 만들어져 준비됩니다.",
+    "모델 연결과 모델을 골라 저장하면 첫 설정이 만들어져 준비됩니다.",
   "home.checklist.session": "첫 세션 확인하기",
   "home.checklist.sessionHint": "API로 시작한 세션이 목록에 보입니다.",
   "home.checklist.unknown": "확인할 수 없음",
@@ -24,8 +24,9 @@ export const homeKo = {
   "home.overview.waiting": "답변 대기",
   "home.overview.oldest": "가장 오래된 요청",
   "home.overview.sessionsNote": "내가 볼 수 있는 세션",
+  "home.overview.installationSessionsNote": "설치 전체 세션",
   "home.overview.agents": "에이전트",
-  "home.overview.agentsNote": "릴리스 {active} · 초안 {draft}",
+  "home.overview.agentsNote": "활성 {active} · 초안 {draft}",
   "home.overview.agentsWithheld": "전체 목록은 어드민만 봅니다",
   "home.recent.title": "최근 세션",
   "home.glance.installation": "설치 전체 · 설치 운영자만 볼 수 있음",
@@ -45,6 +46,11 @@ export const homeKo = {
   "home.glance.keyExpires": "{when} 만료",
   "home.glance.attentionFooter": "답은 담당자가, 조치는 관리자가 합니다",
   "home.glance.toWaiting": "대기 세션 보기",
+  "home.mentionsWaiting.title": "부른 글이 답을 기다리고 있습니다",
+  "home.mentionsWaiting.body":
+    "Slack에서 에이전트를 부른 글 {count}개가 받은 지 2분이 지나도록 답을 기다리고 있습니다. 가장 오래된 글은 {since}에 받았습니다. 다른 요청 뒤에서 차례를 기다리는 중이거나 대화 런타임이 멈춰 있을 수 있으니 상태를 확인하세요.",
+  "home.mentionsWaiting.body.one":
+    "Slack에서 에이전트를 부른 글 1개가 받은 지 2분이 지나도록 답을 기다리고 있습니다. {since}에 받았습니다. 다른 요청 뒤에서 차례를 기다리는 중이거나 대화 런타임이 멈춰 있을 수 있으니 상태를 확인하세요.",
   "home.glance.mine": "내 사용량",
   "home.glance.mineTitle": "내가 시작한 세션 기준",
   "home.glance.runTime": "실행 시간",
@@ -119,7 +125,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.checklist.inviteHint": "Create an invite link under Members.",
   "home.checklist.agent": "Set up an agent",
   "home.checklist.agentHint":
-    "Ready once you choose a model connection and model and save, which makes the first release.",
+    "Ready once you choose a model connection and model and save, which makes the first settings.",
   "home.checklist.session": "Check for the first session",
   "home.checklist.sessionHint": "Sessions started via the API show up here.",
   "home.checklist.unknown": "Unknown",
@@ -132,8 +138,9 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.overview.waiting": "Waiting for an answer",
   "home.overview.oldest": "Oldest request",
   "home.overview.sessionsNote": "Sessions you can see",
+  "home.overview.installationSessionsNote": "Sessions across the installation",
   "home.overview.agents": "Agents",
-  "home.overview.agentsNote": "Released {active} · Draft {draft}",
+  "home.overview.agentsNote": "Active {active} · Draft {draft}",
   "home.overview.agentsWithheld": "Only admins see the full list",
   "home.recent.title": "Recent sessions",
   "home.glance.installation":
@@ -154,6 +161,11 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.glance.keyExpires": "Expires {when}",
   "home.glance.attentionFooter": "Assignees answer; admins take action",
   "home.glance.toWaiting": "Waiting sessions",
+  "home.mentionsWaiting.title": "Mentions are waiting for an answer",
+  "home.mentionsWaiting.body":
+    "{count} Slack posts that mention an agent have waited 2 minutes or more for an answer. The oldest came in {since}. They may be waiting their turn behind other requests, or the conversation runtime may have stopped; check its status.",
+  "home.mentionsWaiting.body.one":
+    "A Slack post that mentions an agent has waited 2 minutes or more for an answer. It came in {since}. It may be waiting its turn behind other requests, or the conversation runtime may have stopped; check its status.",
   "home.glance.mine": "My usage",
   "home.glance.mineTitle": "Sessions you started",
   "home.glance.runTime": "Run time",
@@ -231,7 +243,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.checklist.inviteHint": "メンバー画面で招待リンクを作成します。",
   "home.checklist.agent": "エージェントを準備",
   "home.checklist.agentHint":
-    "モデル接続とモデルを選んで保存すると最初のリリースが作成され、準備完了です。",
+    "モデル接続とモデルを選んで保存すると最初の設定が作成され、準備完了です。",
   "home.checklist.session": "最初のセッションを確認",
   "home.checklist.sessionHint":
     "API で開始したセッションが一覧に表示されます。",
@@ -245,8 +257,9 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.overview.waiting": "回答待ち",
   "home.overview.oldest": "最も古いリクエスト",
   "home.overview.sessionsNote": "閲覧できるセッション",
+  "home.overview.installationSessionsNote": "インストール全体のセッション",
   "home.overview.agents": "エージェント",
-  "home.overview.agentsNote": "リリース済み {active} · 下書き {draft}",
+  "home.overview.agentsNote": "有効 {active} · 下書き {draft}",
   "home.overview.agentsWithheld": "全件はアドミンのみ表示できます",
   "home.recent.title": "最近のセッション",
   "home.glance.installation":
@@ -267,6 +280,11 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.glance.keyExpires": "{when}に期限切れ",
   "home.glance.attentionFooter": "回答は担当者、対応は管理者が行います",
   "home.glance.toWaiting": "待機中のセッション",
+  "home.mentionsWaiting.title": "呼ばれた投稿が回答を待っています",
+  "home.mentionsWaiting.body":
+    "Slack でエージェントを呼んだ投稿 {count} 件が、2 分以上回答を待っています。最も古い投稿は{since}に届きました。他のリクエストの順番を待っているか、会話ランタイムが停止している可能性があります。状態を確認してください。",
+  "home.mentionsWaiting.body.one":
+    "Slack でエージェントを呼んだ投稿 1 件が、2 分以上回答を待っています。{since}に届きました。他のリクエストの順番を待っているか、会話ランタイムが停止している可能性があります。状態を確認してください。",
   "home.glance.mine": "自分の使用量",
   "home.glance.mineTitle": "自分が開始したセッションが対象",
   "home.glance.runTime": "実行時間",

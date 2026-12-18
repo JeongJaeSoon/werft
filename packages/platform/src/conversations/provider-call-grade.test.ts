@@ -10,6 +10,7 @@ const session = (sentByPerson: boolean, fromPersonMessage: boolean) =>
   providerCallGrade({
     call: "session",
     turn: { sentByPerson, fromPersonMessage },
+    attemptEndedTurn: true,
   });
 
 const conversation = (
@@ -28,14 +29,49 @@ describe("providerCallGrade", () => {
     expect(session(false, false)).toBe("second");
   });
 
-  test("a session call with no running turn is first", () => {
-    expect(providerCallGrade({ call: "session", turn: null })).toBe("first");
+  test("a session call between the attempt's turns is second", () => {
+    expect(
+      providerCallGrade({
+        call: "session",
+        turn: null,
+        attemptEndedTurn: true,
+      }),
+    ).toBe("second");
+  });
+
+  test("a session call before the attempt's first turn ended is first", () => {
+    expect(
+      providerCallGrade({
+        call: "session",
+        turn: null,
+        attemptEndedTurn: false,
+      }),
+    ).toBe("first");
+  });
+
+  test("a running turn a person sent stays first, whatever the attempt ended before", () => {
+    for (const attemptEndedTurn of [false, true]) {
+      expect(
+        providerCallGrade({
+          call: "session",
+          turn: { sentByPerson: true, fromPersonMessage: false },
+          attemptEndedTurn,
+        }),
+      ).toBe("first");
+    }
   });
 
   test("an m2 turn a person called for or a thread reply is first, an overheard one second", () => {
     expect(conversation("m2", "called")).toBe("first");
     expect(conversation("m2", "engaged")).toBe("first");
     expect(conversation("m2", "overheard")).toBe("second");
+  });
+
+  test("an m2 turn that woke on a schedule is second; called and engaged stay first", () => {
+    expect(conversation("m2", "scheduled")).toBe("second");
+    expect(conversation("m2", "called")).toBe("first");
+    expect(conversation("m2", "engaged")).toBe("first");
+    expect(conversation(null, "scheduled")).toBe("first");
   });
 
   test("judgment and summary calls are second, whatever the turn", () => {

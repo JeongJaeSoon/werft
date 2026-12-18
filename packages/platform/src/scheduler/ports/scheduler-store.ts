@@ -5,6 +5,7 @@ import type {
 } from "@werft-ai/contracts/queue-keys";
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import type { ExecutionIncarnation } from "../../workers/ports/worker-unit-of-work.ts";
+import type { AskedHandover, BackgroundWorker } from "../handover.ts";
 import type { OwnerFacts, WaitingSession } from "../launch-order.ts";
 import type { PointerRuntime } from "../worker-images.ts";
 import type { RunningTurn } from "../yield.ts";
@@ -29,6 +30,40 @@ export type ReplaceReason =
   | "spec_mismatch"
   | "stale_isolation";
 
+/**
+ * Upper bounds, in seconds, of the pass-duration histogram. 10 is the line a
+ * pass is held to; a change here changes what the stored counts mean.
+ */
+export const SCHEDULER_PASS_DURATION_BUCKETS = [
+  0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 180,
+] as const;
+
+export const SCHEDULER_PASS_PHASES = [
+  "reconcile",
+  "make_room",
+  "fill",
+  "workspaces",
+] as const;
+
+export type SchedulerPassPhase = (typeof SCHEDULER_PASS_PHASES)[number];
+
+/** One pass that ran under the lock, as the metrics count it. */
+export type SchedulerPassRecord = {
+  durationMs: number;
+  /**
+   * `more`: it stopped launching at its time with sessions still in line.
+   * `failed`: `passFailed`, whichever else it did; the pass loop counts the
+   * same passes as failures.
+   */
+  outcome: "completed" | "more" | "failed";
+  launches: number;
+  /** Executions step 1 went through. */
+  reconciled: number;
+  idleStops: number;
+  workspacesScanned: number;
+  phaseMs: Record<SchedulerPassPhase, number>;
+};
+
 export type SchedulerDemand = {
   /** Reserved launch slots: rows that have not given their slot back. */
   activeExecutionCount: number;
@@ -41,6 +76,25 @@ export type SchedulerDemand = {
   owners: OwnerFacts[];
   /** Some owner's source had more sessions waiting than were read. */
   truncated: boolean;
+  /**
+   * Slots a seat handover gave back within `SEAT_RULES.yieldEntrustMs`:
+   * `planLaunches`' `personFirst` seats. Left out, none.
+   */
+  handedOver?: number;
+  /**
+   * Warm seats this pass could give: workers started ahead of any session.
+   * `planLaunches`' `personFirst` seats too, beside a handover's, and none
+   * is kept empty: with nobody a person waits on they go by the line. Left
+   * out, none; nothing starts a worker ahead yet, so no store says any.
+   */
+  warm?: number;
+  /**
+   * The sessions in line that gave their slot up by a yield within
+   * `SEAT_RULES.yieldEntrustMs` on the storage clock, counted in the whole
+   * line and not only in `waiting`: `planLaunches`' `entrusted` seats. Left
+   * out, those of `waiting`.
+   */
+  entrusted?: number;
 };
 
 /** What makes work long: a last turn that ran `turnSec`. */
@@ -266,8 +320,10 @@ export type IdleWorkers = {
    */
   idle: Array<ClaimedWorker & { idleSince: Date }>;
   /**
-   * Asked to drain, still holding their slot, and with no turn open: room
-   * on its way. One a replacement drains while its turn runs is in neither.
+   * Asked to drain, or asked to hand their seat over (told, or until then
+   * asked, within `SEAT_RULES.handoverUntoldMs`), still holding their slot,
+   * and with no turn open: room on its way. One a replacement drains while
+   * its turn runs is in neither.
    */
   stopping: ClaimedWorker[];
 };
@@ -284,6 +340,38 @@ export type IdleStopOutcome =
   | "not_idle"
   | "uncovered"
   | "moved_on";
+
+/** Claimed workers of one backend that bear on a seat handover. */
+export type BackgroundWaits = {
+  /**
+   * Workers nothing asked to go or to hand over, whose active session, past
+   * its startup, owes a checkpoint only for the background work their own
+   * attempt left running. Whether each may be asked is `seatHandoversWanted`'s
+   * to say, from the facts read here.
+   */
+  workers: Array<ExecutionRef & BackgroundWorker>;
+  /**
+   * Handovers asked and not taken back: of workers not on their way out,
+   * and of those on it that were told within `SEAT_RULES.handoverUntoldMs`,
+   * whose slot comes back a waiting person's.
+   */
+  asked: Array<ExecutionRef & AskedHandover>;
+  /**
+   * Slots on their way back as `IdleWorkers.stopping` counts them, less the
+   * handovers in `asked`: the ones the line shares out in its own order. A
+   * worker that goes later than that after it was told is one of them.
+   */
+  stopping: number;
+};
+
+/**
+ * What `requestSeatHandover` found. `requested`: the ask is written.
+ * `not_waiting`: a turn open or queued since, its background work done and
+ * captured, idle for less than the idle time, or told before in this idle
+ * stretch. `moved_on`: asked already, asked to drain, its slot given back,
+ * no longer meant to run, or bound to no session.
+ */
+export type SeatHandoverOutcome = "requested" | "not_waiting" | "moved_on";
 
 /**
  * A turn that runs in a held slot of a worker nothing asked to go, with
@@ -340,6 +428,17 @@ export type WorkspaceTtls = {
   stoppedTtlMs?: number;
   /** Absent: a paused session's workspace is never reclaimed. */
   pausedTtlMs?: number;
+  /**
+   * For an active session no worker serves, from when its row last changed:
+   * its worker leaving stamps it, so never earlier than that. Absent: its
+   * workspace is never reclaimed.
+   */
+  detachedTtlMs?: number;
+  /**
+   * How many such sessions one `filterRetainedSessions` lets through, picked
+   * at random; the others are retained until a later call. Absent: all.
+   */
+  detachedBatch?: number;
 };
 
 export type WorkspaceReclaimClaim =
@@ -360,8 +459,13 @@ export type DrainState = {
    * still open, or it has not asked for its first input (still starting up).
    */
   busy: boolean;
-  /** The first request is at least the deadline old, on the storage clock. */
+  /**
+   * The first request is at least the deadline old, on the storage clock.
+   * Never, for a drain with no deadline.
+   */
   overdue: boolean;
+  /** How long ago the first request was, on the storage clock. */
+  requestedForMs: number;
 };
 
 /**
@@ -384,6 +488,13 @@ export interface SchedulerStore {
     excluding?: readonly string[];
     /** Left out, `SEAT_RULES`'s. */
     longWork?: LongWorkTimes;
+    /**
+     * With any, or with any `SchedulerDemand.handedOver` or `warm`, the sessions
+     * `planLaunches` gives a person's seat are read past `limit` too: of
+     * each owner's source as many as `limit`, never fewer than this, those
+     * a person waits on counted apart from those only long in line.
+     */
+    personFirst?: number;
   }): Promise<SchedulerDemand>;
   /**
    * This minute's queue sample on the store's clock: the sessions in line,
@@ -391,6 +502,8 @@ export interface SchedulerStore {
    * first; samples past their keep are deleted a few at a time.
    */
   recordQueueSample(slotLimit: number): Promise<void>;
+  /** Adds one finished pass to the running totals the metrics role reads. */
+  recordPass(pass: SchedulerPassRecord): Promise<void>;
   /**
    * Commits the launch intent for a session that is still eligible and a slot
    * is free, or returns null when either no longer holds (raced by a claim,
@@ -473,13 +586,15 @@ export interface SchedulerStore {
    * replaced for a contract it no longer meets: from the first
    * call on, the worker is handed no new turn, so the one it runs is its
    * last. Idempotent — the first request's time is kept and the deadline
-   * counts from it. Answered under the lock a worker's next-input takes, so
-   * `busy: false` means no turn can start on it any more. Null when the
-   * launch holds no binding, has given its slot back, or was asked to go.
+   * counts from it, whichever deadline a later call passes; null waits for
+   * the turn however long it runs. Answered under the lock a worker's
+   * next-input takes, so `busy: false` means no turn can start on it any
+   * more. Null when the launch holds no binding, has given its slot back,
+   * or was asked to go.
    */
   requestDrain(
     ref: ExecutionRef,
-    deadlineMs: number,
+    deadlineMs: number | null,
   ): Promise<DrainState | null>;
   /**
    * The replacement landed: the resource built from the intent is up. Clears
@@ -583,6 +698,31 @@ export interface SchedulerStore {
    * tells it to stop, the way an idle timeout ends it.
    */
   requestIdleStop(ref: ExecutionRef): Promise<IdleStopOutcome>;
+  /** See `BackgroundWaits`; claimed launches that hold a slot on `backend`. */
+  backgroundWaits(backend: ExecutionBackendKind): Promise<BackgroundWaits>;
+  /**
+   * Some session in line has a queued turn a person waits on, eligible to
+   * launch or not: a pass that finds none reads the line no further for a
+   * seat handover.
+   */
+  personInLine(): Promise<boolean>;
+  /**
+   * Asks an idle worker to stop the background work its session left
+   * running, capture, and go: its slot is a waiting person's. Not a drain:
+   * a worker whose capture fails stays, and its session goes on there.
+   * Written only while the worker still waits as `seatHandoversWanted` asks
+   * of it, idle for `idleSec`, judged under the lock a worker's next-input
+   * takes. Its next poll tells it, unless a turn came first.
+   */
+  requestSeatHandover(
+    ref: ExecutionRef,
+    idleSec: number,
+  ): Promise<SeatHandoverOutcome>;
+  /**
+   * Takes back an ask no poll has told its worker of. False when it was
+   * told meanwhile, or there was none left to take back.
+   */
+  withdrawSeatHandover(ref: ExecutionRef): Promise<boolean>;
   /**
    * The running turns of `backend` a yield bears on: those that ran
    * `afterSec` by the database's clock, and those asked already whatever
@@ -713,7 +853,10 @@ export interface SchedulerStore {
    * `claimWorkspaceReclaim` decides whether its workspace goes. A `paused`
    * session with a checkpoint is the same past `pausedTtlMs` from its
    * `paused_at`. Without `stoppedTtlMs` every stopped session is retained,
-   * and without `pausedTtlMs` every paused one.
+   * and without `pausedTtlMs` every paused one. An active session with a
+   * checkpoint and no worker is the same past `detachedTtlMs`, at most
+   * `detachedBatch` of them a call. However many ids: they travel as one
+   * parameter.
    */
   filterRetainedSessions(
     sessionIds: string[],
@@ -724,7 +867,9 @@ export interface SchedulerStore {
    * Decides, under the session's lock, whether this workspace may be removed.
    * `unclaimed`: nothing can come back to the session (closed, or no row), so
    * the removal needs no claim. `claimed`: a stopped session past its TTL, or
-   * a paused one past its TTL with a checkpoint its resume would restore;
+   * a paused one past its TTL with a checkpoint its resume would restore, or
+   * an active one no worker served for `detachedTtlMs` whose checkpoint
+   * covers its last turn and never failed a restore;
    * resume, an answer that would resume it and a parked turn's interrupt
    * refuse until `finishWorkspaceReclaim` settles the claim. Anything else —
    * resumed since, stopped or paused too recently, no restorable checkpoint,

@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { discover } from "../.github/scripts/test-files.ts";
 import {
+  DOCS_PARTS,
+  docsFiles,
+  docsPart,
   matrix,
   PARTS,
   partOf,
@@ -47,9 +50,25 @@ describe("unit-part.ts", () => {
     expect(partOf("apps/worker/src/worker-host.test.ts")).toBe("worker-web");
     expect(partOf("apps/web/src/routes/agents.test.tsx")).toBe("worker-web");
     expect(partOf("apps/workers/a.test.ts")).toBe("rest");
-    expect(partOf("apps/control-host/src/api/auth.test.ts")).toBe("rest");
-    expect(partOf("tests/architecture.test.ts")).toBe("rest");
+    expect(partOf("apps/control-host/src/api/auth.test.ts")).toBe(
+      "control-api",
+    );
+    expect(partOf("apps/control-host/src/apix/a.test.ts")).toBe("rest");
+    expect(partOf("apps/egress-proxy/src/credential.test.ts")).toBe("rest");
+    expect(partOf("tests/architecture.test.ts")).toBe("tests");
+    expect(partOf("tests/dev/hot-restart.test.ts")).toBe("tests");
+    for (const slow of [
+      "tests/module-load.slice-1.test.ts",
+      "tests/ci-plan.test.ts",
+      "tests/test-ops.test.ts",
+    ]) {
+      expect(partOf(slow)).toBe("tests-slow");
+    }
+    expect(partOf("tests/dev/ci-plan.test.ts")).toBe("tests");
+    expect(partOf("tests/module-loader.test.ts")).toBe("tests");
+    expect(partOf("scripts/agent-sdk-compat/a.test.ts")).toBe("rest");
     expect(partOf("xapps-e2e/a.test.ts")).toBe("rest");
+    expect(partOf("xtests/a.test.ts")).toBe("rest");
     expect(partOf("apps/control-host/packages/x.test.ts")).toBe("rest");
   });
 
@@ -69,7 +88,7 @@ describe("unit-part.ts", () => {
     for (const outcome of outcomes) expect(outcome.exitCode).toBe(0);
     expect(new Set(all).size).toBe(all.length);
     expect(all.sort()).toEqual(suite);
-    expect(outcomes[PARTS.indexOf("rest")]?.lines).toContain(
+    expect(outcomes[PARTS.indexOf("tests")]?.lines).toContain(
       "./tests/unit-part.test.ts",
     );
   });
@@ -196,7 +215,13 @@ describe("unit-part.ts", () => {
       const units = unitsOf([webPath]);
       expect(units).not.toContain("packages-db");
       expect(units).not.toContain("packages-db-sessions");
-      expect(units).toEqual(["packages", "worker-web", "rest"]);
+      expect(units).toEqual([
+        "packages",
+        "worker-web",
+        "control-api",
+        "tests-slow",
+        "tests",
+      ]);
     });
 
     test("a db or contracts path beside the web path keeps the db part", () => {
@@ -326,10 +351,62 @@ describe("unit-part.ts", () => {
       ["matrix", "--paths", "x"],
       ["matrix", "--exclude-surface", "--paths"],
       ["packages", "--paths", "x"],
+      ["docs"],
+      ["docs", "0"],
+      ["docs", "4"],
+      ["docs", "1.5"],
+      ["docs", "1", "2"],
     ]) {
       const outcome = await part(args);
       expect(outcome.exitCode).toBe(2);
       expect(outcome.stderr).toContain("usage:");
     }
+  });
+});
+
+describe("docs-checks parts", () => {
+  const pageTests = [
+    "./apps/control-host/src/api/werft-docs.test.ts",
+    "./apps/control-host/src/api/werft-test-questions.test.ts",
+    "./packages/platform/src/extensions/builtin/parts/docs.test.ts",
+  ];
+
+  test("the parts cover tests/ and the docs page tests exactly once", async () => {
+    const outcomes = await Promise.all(
+      Array.from({ length: DOCS_PARTS }, (_, i) => part(["docs", `${i + 1}`])),
+    );
+    for (const outcome of outcomes) {
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.lines.length).toBeGreaterThan(0);
+    }
+    const all = outcomes.flatMap((outcome) => outcome.lines);
+    expect(new Set(all).size).toBe(all.length);
+    const tests = discover(repo, ["tests/"])
+      .filter((path) => path.startsWith("tests/"))
+      .map((path) => `./${path}`);
+    expect(all.sort()).toEqual([...tests, ...pageTests].sort());
+    expect(all).toContain("./tests/unit-part.test.ts");
+  });
+
+  test("a docs page test that moves fails the plan, not a quiet skip", () => {
+    const suite = discover(repo, ["tests", "packages", "apps", "examples"]);
+    expect(() =>
+      docsFiles(suite.filter((path) => !path.endsWith("werft-docs.test.ts"))),
+    ).toThrow("docs tests missing from the suite");
+    expect(() => docsPart(["tests/a.test.ts"], 2)).toThrow(
+      "docs part 2 has no files",
+    );
+  });
+
+  test("the workflow runs one job per part", () => {
+    const workflow = Bun.YAML.parse(
+      readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8"),
+    );
+    const job = workflow.jobs["docs-checks"];
+    expect(job.strategy).toEqual({
+      "fail-fast": false,
+      matrix: { part: Array.from({ length: DOCS_PARTS }, (_, i) => i + 1) },
+    });
+    expect(job.name).toBe(`docs-checks (\${{ matrix.part }}/${DOCS_PARTS})`);
   });
 });

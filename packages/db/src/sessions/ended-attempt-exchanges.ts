@@ -1,5 +1,7 @@
 import {
+  chargeSettledUsage,
   endedAttemptSettlement,
+  type ModelRateBook,
   PRICE_VERSION,
   type PricedBy,
   type ProviderUsage,
@@ -86,10 +88,7 @@ export async function settleEstimatedIn(
     sessionId: row.sessionId,
     attemptId: row.attemptId,
     usage,
-    priceFor: (session) =>
-      session.unmetered
-        ? { costUsd: 0, pricedBy: "unmetered" }
-        : priceSettledUsage(usage, session.requestModel),
+    priceFor: (session) => chargeSettledUsage(usage, session),
     priceVersion: PRICE_VERSION,
   });
   if (recorded.outcome !== "recorded") return { outcome: recorded.outcome };
@@ -111,9 +110,15 @@ function dryLine(row: {
   sessionId: string;
   attemptId: string;
   reserve: ProviderUsage;
+  rates: ModelRateBook;
 }): EndedAttemptSettledLine {
   const usage = endedAttemptSettlement(row.reserve);
-  const priced = priceSettledUsage(usage, row.reserve.model);
+  const priced = priceSettledUsage(
+    usage,
+    row.reserve.model,
+    "public",
+    row.rates,
+  );
   return {
     exchangeId: row.exchangeId,
     sessionId: row.sessionId,

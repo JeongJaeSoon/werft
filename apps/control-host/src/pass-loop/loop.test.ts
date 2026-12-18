@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { checkHealth, judgeHealth, readStatus } from "./health.ts";
 import {
@@ -311,10 +312,7 @@ describe("pass loop", () => {
   }, 30_000);
 
   test("the healthcheck reads the status file the loop writes", async () => {
-    const environment = {
-      RECONCILER_STATUS_FILE: config.statusFile,
-      RECONCILER_HEALTH_STALE_SEC: "5",
-    };
+    const environment = { RECONCILER_STATUS_FILE: config.statusFile };
     expect((await checkHealth(environment, RECONCILER)).healthy).toBe(false);
     const controller = new AbortController();
     await runPassLoop({
@@ -334,7 +332,7 @@ describe("pass loop", () => {
         await checkHealth(
           environment,
           RECONCILER,
-          new Date(Date.now() + 10_000),
+          new Date(Date.now() + (RECONCILER.healthStaleSec + 5) * 1_000),
         )
       ).healthy,
     ).toBe(false);
@@ -838,68 +836,47 @@ describe("pass loop configuration", () => {
     });
   });
 
-  test("each role reads only its own prefix", () => {
+  test("defaults: the slack role's", () => {
+    expect(passLoopConfigFromEnv({}, PASS_LOOP_ROLES.slack)).toEqual({
+      intervalMs: 2_000,
+      passTimeoutMs: 60_000,
+      killGraceMs: 10_000,
+      maxConsecutiveFailures: 3,
+      statusFile: "/tmp/slack-status.json",
+    });
+  });
+
+  test("reads only the status file from the environment, each role its own", () => {
+    const set = Object.fromEntries(
+      REMOVED_TIMER_SETTINGS.map((name) => [name, "0"]),
+    );
     const environment = {
-      RECONCILER_INTERVAL_SEC: "20",
-      SCHEDULER_INTERVAL_SEC: "7",
+      ...set,
       SCHEDULER_STATUS_FILE: "/run/scheduler.json",
     };
-    expect(passLoopConfigFromEnv(environment, RECONCILER)).toMatchObject({
-      intervalMs: 20_000,
-      statusFile: "/tmp/reconciler-status.json",
-    });
-    expect(passLoopConfigFromEnv(environment, SCHEDULER)).toMatchObject({
-      intervalMs: 7_000,
+    expect(passLoopConfigFromEnv(environment, RECONCILER)).toEqual(
+      passLoopConfigFromEnv({}, RECONCILER),
+    );
+    expect(passLoopConfigFromEnv(environment, SCHEDULER)).toEqual({
+      ...passLoopConfigFromEnv({}, SCHEDULER),
       statusFile: "/run/scheduler.json",
     });
   });
 
-  test("reads every setting from the environment", () => {
-    expect(
-      passLoopConfigFromEnv(
-        {
-          RECONCILER_INTERVAL_SEC: "30",
-          RECONCILER_PASS_TIMEOUT_SEC: "90",
-          RECONCILER_MAX_CONSECUTIVE_FAILURES: "5",
-          RECONCILER_HEALTH_STALE_SEC: "180",
-          RECONCILER_STATUS_FILE: "/run/status.json",
-        },
-        RECONCILER,
-      ),
-    ).toEqual({
-      intervalMs: 30_000,
-      passTimeoutMs: 90_000,
-      killGraceMs: 10_000,
-      maxConsecutiveFailures: 5,
-      statusFile: "/run/status.json",
-    });
-  });
-
-  test("refuses values that are not positive integers", () => {
-    for (const RECONCILER_INTERVAL_SEC of ["0", "-1", "1.5", "ten"]) {
-      expect(() =>
-        passLoopConfigFromEnv({ RECONCILER_INTERVAL_SEC }, RECONCILER),
-      ).toThrow("RECONCILER_INTERVAL_SEC must be a positive integer");
+  test("every role's stale window outlasts a full pass plus the interval", () => {
+    const windows = Object.entries(PASS_LOOP_ROLES).map(([name, role]) => [
+      name,
+      role.healthStaleSec,
+      role.intervalSec + role.passTimeoutSec,
+    ]);
+    expect(windows).toEqual([
+      ["reconciler", 90, 70],
+      ["scheduler", 200, 185],
+      ["slack", 90, 62],
+    ]);
+    for (const [name, stale, pass] of windows) {
+      expect(stale, String(name)).toBeGreaterThan(Number(pass));
     }
-    expect(() =>
-      passLoopConfigFromEnv({ RECONCILER_PASS_TIMEOUT_SEC: "0" }, RECONCILER),
-    ).toThrow("RECONCILER_PASS_TIMEOUT_SEC must be a positive integer");
-  });
-
-  test("refuses a stale window that every healthy loop would fall outside", () => {
-    expect(() =>
-      passLoopConfigFromEnv(
-        { RECONCILER_INTERVAL_SEC: "30", RECONCILER_HEALTH_STALE_SEC: "90" },
-        RECONCILER,
-      ),
-    ).toThrow(
-      "RECONCILER_HEALTH_STALE_SEC must be greater than RECONCILER_INTERVAL_SEC + RECONCILER_PASS_TIMEOUT_SEC",
-    );
-    expect(() =>
-      passLoopConfigFromEnv({ SCHEDULER_HEALTH_STALE_SEC: "60" }, SCHEDULER),
-    ).toThrow(
-      "SCHEDULER_HEALTH_STALE_SEC must be greater than SCHEDULER_INTERVAL_SEC + SCHEDULER_PASS_TIMEOUT_SEC",
-    );
   });
 });
 

@@ -3,15 +3,16 @@
 // closing keyword closes an issue on merge, and an HTML comment hides text
 // from the reader. A zero-width space keeps each visible but inert.
 
+import {
+  maskSecretShapes,
+  PRIVATE_KEY_BEGIN,
+  PRIVATE_KEY_END,
+  REDACTED,
+} from "@werft-ai/system";
+
 const ZWSP = "​";
 export const PULL_REQUEST_TITLE_MAX = 256;
 const TRUNCATED = "\n\n…(truncated)";
-const REDACTED_LINE = "[REDACTED]";
-const keyBegin = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
-const keyEnd = /-----END [A-Z ]*PRIVATE KEY-----/;
-// Credential shapes a forge or chat hands out that the shared redactor does
-// not know, checked before it.
-const credentialLine = /github_pat_\w|\bxox[a-z]-\w/;
 
 const closingKeyword =
   /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(\s*:?\s+)(?=#\d|[A-Za-z0-9-]+\/[A-Za-z0-9._-]+#\d|https?:\/\/)/gi;
@@ -62,9 +63,9 @@ export function cut(text: string, max: number, suffix: string): string {
 }
 
 /**
- * A body or comment as the forge may take it: each line through `redact`
- * (a secret-shaped line becomes a placeholder), references neutralized,
- * cut to `max` characters.
+ * A body or comment as the forge may take it: each line with its
+ * secret-shaped values replaced and through `redact`, references
+ * neutralized, cut to `max` characters.
  */
 export function cleanBody(
   text: string,
@@ -96,10 +97,10 @@ export function lineRedactor(
 ): (line: string) => string {
   let inKey = false;
   return (line) => {
-    if (keyBegin.test(line)) inKey = true;
-    const hidden = inKey || credentialLine.test(line);
-    if (keyEnd.test(line)) inKey = false;
-    return hidden ? REDACTED_LINE : redact(line);
+    if (PRIVATE_KEY_BEGIN.test(line)) inKey = true;
+    const hidden = inKey;
+    if (PRIVATE_KEY_END.test(line)) inKey = false;
+    return hidden ? REDACTED : redact(maskSecretShapes(line));
   };
 }
 
@@ -109,9 +110,8 @@ export function cleanTitle(
   redact: (line: string) => string,
 ): string {
   const flat = text.replace(/\s+/g, " ").trim();
-  const line =
-    keyBegin.test(flat) || credentialLine.test(flat)
-      ? REDACTED_LINE
-      : redact(flat);
+  const line = PRIVATE_KEY_BEGIN.test(flat)
+    ? REDACTED
+    : redact(maskSecretShapes(flat));
   return cut(neutralizeReferences(line), PULL_REQUEST_TITLE_MAX, "…");
 }

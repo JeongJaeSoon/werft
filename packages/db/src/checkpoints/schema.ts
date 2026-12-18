@@ -46,6 +46,11 @@ export const checkpoints = pgTable(
     // Set once a collection pass after collected_at deleted every object it
     // found; output usage counts the revision's outputs until then.
     objectsPurgedAt: timestamp("objects_purged_at", { withTimezone: true }),
+    // Set when the session's context was given up (start_fresh, a restart)
+    // while this revision was its pointer or the fallback base it ran on: no
+    // later checkpoint is built on it, and collection keeps what its manifest
+    // names all the same, for a context given up is not a record deleted.
+    contextRetiredAt: timestamp("context_retired_at", { withTimezone: true }),
     // The attempt's model.
     model: text(),
     // The verified manifest's RuntimeFingerprint, so a launch can pick an
@@ -66,6 +71,16 @@ export const checkpoints = pgTable(
     // checkpointOutputsDigest of the manifest's out/ list, recorded with
     // outputs_recorded; null when it names no file or was not recorded.
     outputsDigest: text("outputs_digest"),
+    // The attempt that committed it; null on rows from before the column.
+    attemptId: text("attempt_id"),
+    // What the revision changed against the one it was built on, as git
+    // counted it at finalize, with checkpoint_file_changes naming the files.
+    // All three null when it was not counted: no repository, git failed or
+    // ran out of time, the base could not be read, or a row from before.
+    // Untracked files count in changed_files only.
+    changedFiles: integer("changed_files"),
+    linesAdded: integer("lines_added"),
+    linesDeleted: integer("lines_deleted"),
   },
   (table) => [
     primaryKey({ columns: [table.sessionId, table.revision] }),

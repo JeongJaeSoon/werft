@@ -2,10 +2,11 @@ import {
   createPostgresSchedulerStore,
   recordExecutionSeats,
 } from "@werft-ai/db";
-import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
 import {
+  LAUNCH_STARTS_AT_ONCE,
   messageOf,
+  passFailed,
   runScheduler,
   type SchedulerRunSummary,
 } from "@werft-ai/platform";
@@ -16,7 +17,6 @@ import {
   PASS_LOOP_ROLES,
   PASS_SKIPPED_EXIT,
   type PassAnswer,
-  passLoopConfigFromEnv,
 } from "../pass-loop/loop.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { schedulerBackendFor } from "./backend.ts";
@@ -24,6 +24,13 @@ import { schedulerConfigFromEnv, stopDeadlineMsOf } from "./config.ts";
 import { latchOnConnectionLoss } from "./connection-latch.ts";
 import { proxyRefusalNotice } from "./proxy-refusal.ts";
 import { QUOTA_PREFLIGHT_MARKER_ENV } from "./quota-preflight.ts";
+
+/**
+ * The pass lock's client, one for the pass's own statements, and one for
+ * each start out at the provider at once (see the connection budget in the
+ * self-hosting database reference).
+ */
+export const SCHEDULER_ROLE_POOL_MAX = 1 + 1 + LAUNCH_STARTS_AT_ONCE;
 
 /**
  * One scheduling pass (`main.ts scheduler --once`); the scheduler role runs
@@ -47,8 +54,11 @@ export async function main(
       const { backend, preflight } = await schedulerBackendFor(
         config.execution,
         environment,
+        logger,
       );
       const installationConfig = installationConfigOf(db, logger);
+      const workspaceGcMinAgeSec = () =>
+        installationConfig.get("workspace_gc_min_age_sec");
       // The API runs its line by this row, not by the scheduler's env. A
       // write that fails leaves the API on the last row, or on the default;
       // this pass still runs under its own count.
@@ -84,6 +94,7 @@ export async function main(
         ),
         store,
         workspaceTtls: installationConfig.workspaceTtls,
+        workspaceGcMinAgeSec,
       });
       const summary = await runScheduler({
         backend,
@@ -98,15 +109,12 @@ export async function main(
           installedDescriptors.find((descriptor) => descriptor.kind === kind)
             ?.checkpointEngine,
         logger,
-        // The loop's own interval, read as the loop reads it: how long a
-        // pass launches for follows from it, with no setting of its own.
-        passIntervalMs: passLoopConfigFromEnv(
-          environment,
-          PASS_LOOP_ROLES.scheduler,
-        ).intervalMs,
+        // How long a pass launches for follows from the loop's interval.
+        passIntervalMs: PASS_LOOP_ROLES.scheduler.intervalSec * 1000,
         proxyRefusalNotice,
         resources: config.resources,
         workerLimits: installationConfig.workerLimits,
+        workerIdleSec: () => installationConfig.get("worker_idle_sec"),
         slotLimit: config.slotLimit,
         ownerSharePercent: () =>
           installationConfig.get("queue_owner_share_percent"),
@@ -115,6 +123,7 @@ export async function main(
         stopDeadlineMs: stopDeadlineMsOf(config.execution),
         store,
         workspaceTtls: installationConfig.workspaceTtls,
+        workspaceGcMinAgeSec,
         ...(options.stop === undefined ? {} : { stop: options.stop }),
       });
       // The pass records a lost connection against each execution it was
@@ -124,7 +133,7 @@ export async function main(
       if (lost !== undefined) throw lost;
       return summary;
     },
-    { max: SEQUENTIAL_ROLE_POOL_MAX },
+    { max: SCHEDULER_ROLE_POOL_MAX },
   );
 }
 
@@ -137,26 +146,7 @@ export async function main(
  */
 export function exitCodeFor(summary: SchedulerRunSummary): number {
   if (summary.skipped) return PASS_SKIPPED_EXIT;
-  if (
-    summary.failedLaunches.length > 0 ||
-    summary.imageUnresolved ||
-    summary.imagesRefused.length > 0 ||
-    summary.killFailed.length > 0 ||
-    // A network that could be neither removed nor repaired is a leaked
-    // address pool or a worker without egress; both need someone to look.
-    summary.networkScanFailed ||
-    summary.networksFailed.length > 0 ||
-    summary.orphansUnresolved.length > 0 ||
-    summary.reclaimFailed.length > 0 ||
-    summary.reconcileFailed.length > 0 ||
-    // A GC fault, not a GC judgement: `workspacesUnresolved` is deliberate
-    // and stays out of this, but a scan or a removal that threw means disk
-    // is being left behind for a reason nobody has looked at.
-    summary.workspaceScanFailed ||
-    summary.workspacesFailed.length > 0
-  ) {
-    return 1;
-  }
+  if (passFailed(summary)) return 1;
   // A launch waiting out its backoff is one that is failing; one given up
   // on failed its session's input; so did a session out of replacements.
   // Each is one session's trouble, kept in the database, that a restart of

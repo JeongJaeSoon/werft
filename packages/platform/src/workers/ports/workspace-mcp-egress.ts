@@ -96,6 +96,26 @@ export type WorkspaceMcpRefusalRecord = RefusalRecord<{
 }>;
 
 /**
+ * A workspace server's own 401 or 403 to an exchange it was sent, as the
+ * egress proxy reported it. Not Werft's refusal: the call went out.
+ */
+export type WorkspaceMcpServerRefusalRecord = RefusalRecord<{
+  attempt_id: string;
+  agent_id: string;
+  release_id: string;
+  server_id: string;
+  workspace_server_id: string;
+  /** The connection's generation when reported; null when the row is gone. */
+  connection_generation: number | null;
+  /** Null for a GET or DELETE. */
+  method: string | null;
+  /** Null for any method but tools/call. */
+  tool: string | null;
+  upstream_status: 401 | 403;
+  reason: "mcp_server_unauthorized" | "mcp_server_forbidden";
+}>;
+
+/**
  * A tool call forwarded to a workspace server, under the connection whose
  * credential it carries. Whether the server ran it is not seen.
  */
@@ -127,9 +147,12 @@ export interface WorkspaceMcpEgressStore {
     attemptId: string;
     server: string;
   }): Promise<WorkspaceMcpSessionState | null>;
-  /** As `McpEgressStore.recordRefusal`. */
+  /** As `McpEgressStore.recordRefusal`; a server's own refusal takes no cap. */
   recordRefusal(
-    record: WorkspaceMcpRefusalRecord | McpCallRefusalRecord,
+    record:
+      | WorkspaceMcpRefusalRecord
+      | McpCallRefusalRecord
+      | WorkspaceMcpServerRefusalRecord,
     cap?: McpRefusalCap,
   ): Promise<RefusalReceiptId>;
   /**

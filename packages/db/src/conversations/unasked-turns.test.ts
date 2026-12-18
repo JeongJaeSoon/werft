@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  CONVERSATION_CELLS_DEFAULT,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationJudgmentId,
   type ConversationTopicId,
@@ -35,10 +34,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { memberTeams } from "../schema.ts";
+import { installationConfig, memberTeams } from "../schema.ts";
 import {
   createPostgresJudgmentAnswers,
   createPostgresM1JudgmentStore,
+  recordProposalStart,
 } from "../surface/m1-judgments.ts";
 import { createPostgresMentionTurnRetries } from "../surface/mention-turn-retries.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
@@ -364,6 +364,22 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
     });
   }
 
+  test("an emergency stop of the agent's whole workspace: no turn, as in a stopped channel", async () => {
+    const at = await place();
+    const judgmentId = await spoke(at);
+    // The fixture may name a workspace it writes no row for.
+    await client.query(
+      `INSERT INTO workspaces (id, slug, name, settings)
+       VALUES ($1, 'unasked-stop', 'unasked-stop', '{"kill_switch": true}')
+       ON CONFLICT (id) DO UPDATE SET settings = excluded.settings`,
+      [WORKSPACE],
+    );
+    expect((await issue(at, judgmentId).issued).outcome).toBe(
+      "channel_stopped",
+    );
+    expect((await turnsOf()).rows).toEqual([]);
+  });
+
   test("an engaged reply still speaks while the channel hears mentions alone", async () => {
     const at = await place();
     const judgmentId = await spoke(
@@ -474,6 +490,56 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
     expect(String(error)).toContain(
       "conversation_judgments_task_reply_kind_check",
     );
+  });
+
+  test("start is a speak of a reply in a thread the agent took part in (m1_engaged) alone, and what came of it is written once", async () => {
+    const at = await place();
+    const refused = async (sql: string, id: string, check: string) => {
+      let error: unknown;
+      try {
+        await client.query(sql, [id]);
+      } catch (thrown) {
+        error = thrown;
+      }
+      expect(String(error)).toContain(check);
+    };
+    const ofTask = await spoke(at, "100.000002", ["100.000002"], "m1_to_task");
+    await refused(
+      "UPDATE conversation_judgments SET task_reply_kind = 'start' WHERE id = $1",
+      ofTask,
+      "conversation_judgments_task_reply_kind_check",
+    );
+    const engaged = await spoke(at, "100.000003", ["100.000003"], "m1_engaged");
+    await refused(
+      "UPDATE conversation_judgments SET task_reply_kind = 'btw' WHERE id = $1",
+      engaged,
+      "conversation_judgments_task_reply_kind_check",
+    );
+    // What came of it is a start's alone.
+    await recordProposalStart(db, engaged, "started");
+    await refused(
+      "UPDATE conversation_judgments SET start_result = 'started' WHERE id = $1",
+      engaged,
+      "conversation_judgments_start_result_check",
+    );
+    await client.query(
+      "UPDATE conversation_judgments SET task_reply_kind = 'start' WHERE id = $1",
+      [engaged],
+    );
+    await recordProposalStart(db, engaged, "already_started");
+    await recordProposalStart(db, engaged, "started");
+    await refused(
+      "UPDATE conversation_judgments SET start_result = 'declined' WHERE id = $1",
+      engaged,
+      "conversation_judgments_start_result_check",
+    );
+    const { rows } = await client.query(
+      "SELECT task_reply_kind, start_result FROM conversation_judgments WHERE id = $1",
+      [engaged],
+    );
+    expect(rows).toEqual([
+      { task_reply_kind: "start", start_result: "already_started" },
+    ]);
   });
 
   for (const [name, admission] of [
@@ -948,6 +1014,21 @@ describe("the endings pass and an unasked turn", () => {
   });
 });
 
+/** The 1st after today in `zone`: the day a refusal told now lifts on. */
+function nextFirstIn(zone: string): string {
+  const [year, month] = new Date()
+    .toLocaleDateString("en-CA", { timeZone: zone })
+    .split("-")
+    .map(Number);
+  return new Date(Date.UTC(year ?? 0, month ?? 0, 1))
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** An English notice as told now in UTC: "the 1st of next month" is that day. */
+const toldNow = (text: string) =>
+  text.replaceAll("the 1st of next month", nextFirstIn("UTC"));
+
 describe("an unasked turn the budget refused, told in its thread", () => {
   /** An unasked turn of a `grade` judgment, ended with no decision on `refusal`. */
   async function refused(
@@ -997,7 +1078,93 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("duplicate");
     expect(await lines()).toEqual([
       {
-        text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].budgetAccountTeam,
+        text: toldNow(
+          SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].budgetAccountTeam,
+        ),
+        thread_ts: "100.000001",
+      },
+    ]);
+  });
+
+  /** The permit's refusal as a grant of this image keeps it. */
+  const keptAs = (
+    turnId: string,
+    fields: { reserve: number | null; unknownPriceToo?: boolean },
+  ) =>
+    client.query(
+      `UPDATE conversation_turn_permits SET refused_by = 'budget',
+         refused_reserve_cost_usd = $2, unknown_price_too = $3
+       WHERE turn_id = $1`,
+      [turnId, fields.reserve, fields.unknownPriceToo ?? false],
+    );
+
+  test("a reply only the call's reserve refused is told that, at its cost, not the limit reached", async () => {
+    const turnId = await refused("m1_engaged");
+    await keptAs(turnId, { reserve: 2.8672 });
+    expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+    expect(await lines()).toEqual([
+      {
+        text: "This conversation call's highest expected cost ($2.87) goes past what is left of the budget, so I did not answer. Mention me and it is handled as a person's request",
+        thread_ts: "100.000001",
+      },
+    ]);
+  });
+
+  test("a reply whose account spent to its line keeps the limit's line", async () => {
+    const turnId = await refused("m1_engaged");
+    await keptAs(turnId, { reserve: null });
+    expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+    expect(await lines()).toEqual([
+      {
+        text: `The agent team's monthly budget limit was reached, so the model could not be called. It lifts on ${nextFirstIn("UTC")} (UTC), or sooner when a workspace admin raises the limit`,
+        thread_ts: "100.000001",
+      },
+    ]);
+  });
+
+  test("a reply whose account spent to its line names the budget time zone its month lifts in", async () => {
+    await db
+      .insert(installationConfig)
+      .values({ key: "budget_time_zone", value: "Asia/Seoul" });
+    const turnId = await refused("m1_engaged");
+    await keptAs(turnId, { reserve: null, unknownPriceToo: true });
+    expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+    expect(await lines()).toEqual([
+      {
+        text: `The agent team's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on ${nextFirstIn("Asia/Seoul")} (Asia/Seoul); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin`,
+        thread_ts: "100.000001",
+      },
+    ]);
+  });
+
+  test("a refusal an older image kept (no refused_by, no reserve cost) keeps the limit's line", async () => {
+    const turnId = await refused("m1_engaged");
+    const [permit] = (
+      await client.query<{ refused_by: string | null; cost: string | null }>(
+        `SELECT refused_by, refused_reserve_cost_usd::text AS cost
+         FROM conversation_turn_permits WHERE turn_id = $1`,
+        [turnId],
+      )
+    ).rows;
+    expect(permit).toEqual({ refused_by: null, cost: null });
+    expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+    expect(await lines()).toEqual([
+      {
+        text: `The agent team's monthly budget limit was reached, so the model could not be called. It lifts on ${nextFirstIn("UTC")} (UTC), or sooner when a workspace admin raises the limit`,
+        thread_ts: "100.000001",
+      },
+    ]);
+  });
+
+  test("a reserve refusal a model of unknown price refused too keeps the line naming both", async () => {
+    const turnId = await refused("m1_engaged");
+    await keptAs(turnId, { reserve: 2.8672, unknownPriceToo: true });
+    expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+    expect(await lines()).toEqual([
+      {
+        text: toldNow(
+          SLACK_NOTICE_MESSAGES.en.budgetAccountTeamAndUnknownPrice,
+        ),
         thread_ts: "100.000001",
       },
     ]);
@@ -1700,7 +1867,6 @@ describe("an unasked turn its topic's place was refused, tried again", () => {
         runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
         now: new Date(),
         leaseMs: CONVERSATION_TURN_LEASE_MS,
-        cells: CONVERSATION_CELLS_DEFAULT,
       });
 
     expect(await lease()).toBeNull();

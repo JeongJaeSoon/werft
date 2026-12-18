@@ -3,13 +3,16 @@ import type {
   AttemptState,
   CheckpointBlockReason,
   CheckpointRef,
+  CheckpointRequest,
   EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
+  ImagePackagesDigest,
   MemoryAccess,
   ModelCutCause,
   PauseBlockedReason,
   PermissionGrant,
   PlatformPrompt,
+  RuntimeKind,
   SanitizedToolDecision,
   SessionExtension,
   SpecSource,
@@ -18,7 +21,11 @@ import type {
   WorkspaceRepository,
 } from "@werft-ai/contracts";
 import { TURN_WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/contracts";
-import type { ImageRuntime, RuntimeFingerprint } from "@werft-ai/runtime-core";
+import type {
+  ImageRuntime,
+  RuntimeFingerprint,
+  SkillCalling,
+} from "@werft-ai/runtime-core";
 import type {
   ClaimCatalog,
   InstalledEngine,
@@ -26,8 +33,13 @@ import type {
   SessionWorkspaceMcp,
 } from "../../catalog/index.ts";
 import type { CheckpointPointer } from "../../checkpoints/ports/checkpoint-store.ts";
-import type { CheckpointOutputObject } from "../../checkpoints/ports/checkpoint-verifier.ts";
 import type {
+  CheckpointChanges,
+  CheckpointOutputObject,
+} from "../../checkpoints/ports/checkpoint-verifier.ts";
+import type {
+  CallNetwork,
+  ModelRateBook,
   PricedBy,
   ProviderUsage,
   SessionBudget,
@@ -75,6 +87,11 @@ export type WorkerBinding = {
   // The lease left on the database clock at an instant read after the claim
   // arrived; what the worker tracks, on its own monotonic clock.
   leaseRemainingMs: number;
+  // When the scheduler reserved the launch the attempt claimed, and when the
+  // claim took it: both on the database clock. A replayed claim has no
+  // claimedAt, since the time it first took the launch is not kept.
+  launchedAt?: Date;
+  claimedAt?: Date | undefined;
   // The session's spec, verified against its digests: what the claim runs.
   spec: SpecSource;
   specDigest: string;
@@ -89,6 +106,10 @@ export type WorkerBinding = {
   // Null for a session accepted without a repository.
   repository: WorkspaceRepository | null;
   restore: CheckpointRef | null;
+  // The retired pointer of a session whose context was restarted, while no
+  // checkpoint of the new one has committed: `restore` is then null, and the
+  // worker brings this one's workspace back where the volume holds none.
+  workspaceRestore?: CheckpointRef;
   // `sessions.legacy_runtime_configs` as stored: the run configs the earlier
   // checkpoints were made under, before the session's model moved.
   // Unvalidated; the claim reads what still parses. Absent or null when it
@@ -126,14 +147,12 @@ export type WorkerBinding = {
   // The combination the launch was reserved under; absent when it assumed
   // none. The claim's engine version comes from it, not the catalog: a
   // launch on the previous image runs that image's engine.
-  launchRuntime?: ImageRuntime;
-  // The plain values the session took when it was accepted, by name. Absent
-  // when it took none, so a session without variables binds as before.
-  env?: Readonly<Record<string, string>>;
+  launchRuntime?: ImageRuntime | undefined;
 };
 
 export type ClaimInput = {
   runnable: ClaimCatalog;
+  skillCalling?: SkillCallingOf;
   // The installation settings generation that catalog was read at; null
   // before its first read. A replica behind the database's gives up on
   // nothing: the row a session needs may be one it has not read.
@@ -158,6 +177,8 @@ export type ClaimInput = {
    * launch was reserved under; absent from a worker that predates it.
    */
   imageRuntime?: ImageRuntime;
+  /** The package list digest the worker's image announced, kept on the attempt. */
+  imagePackagesDigest?: ImagePackagesDigest;
   /**
    * The engines this build installs. A worker of another, by what it
    * reports or else by its launch, is bound to nothing, and neither is a
@@ -176,14 +197,11 @@ export type ClaimInput = {
   credentialTtlMs: number;
   leaseTtlMs: number;
   now: Date;
-  // The worker announced `user_env`. A session that holds variables is not
-  // bound to one that did not: its claim could not carry them.
-  userEnv?: true;
   // The worker announced `workspace_mcp`. A session with workspace servers
-  // is not bound to one that did not, as with `userEnv`.
+  // is not bound to one that did not: its claim could not carry them.
   workspaceMcp?: true;
   // The worker announced `workspace_mcp_wide`. A session whose claim would
-  // hold more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers is not
+  // hold more than LEGACY_WORKER_MCP_SERVERS workspace servers is not
   // bound to one that did not: that worker's claim schema refuses them.
   workspaceMcpWide?: true;
   // The worker announced `workspace_mcp_ordered`. A session whose claim would
@@ -199,9 +217,17 @@ export type ClaimInput = {
   // sources give the engine one plugin name is not bound to one that did not:
   // that worker would hand the engine both under it.
   renamedExtensionPlugins?: true;
+  // The worker announced `workspace_restore`. A session whose context was
+  // restarted is not bound to one that did not: where the volume is gone
+  // that worker would clone anew and the uncommitted files would be lost.
+  workspaceRestore?: true;
   // The worker announced `egress_start_bind`: its `egress_report` token waits
   // for the worker's own bind, and no `/forward` question binds it.
   egressStartBind?: true;
+  // The fingerprints of the authorities the claim hands the worker
+  // (`egress_trust`), kept on the attempt as what it trusts; absent when it
+  // hands none.
+  egressCaFingerprints?: string[];
 };
 
 export type EgressPurpose = (typeof EGRESS_PURPOSE_VALUES)[number];
@@ -262,25 +288,36 @@ export type EgressAuthorization =
   // The attempt still owns its session, but the turn it was handed last was
   // stopped (interrupted, cancelled, emergency stopped) or a stop of it was
   // accepted. Its next turn, on the same attempt, goes out again.
-  | { outcome: "turn_stopped"; sessionId: string; attemptId: string };
+  | { outcome: "turn_stopped"; sessionId: string; attemptId: string }
+  // The attempt still owns its session, but an admin emergency-stopped the
+  // session's whole workspace: nothing goes out until it is turned on again.
+  | { outcome: "workspace_stopped"; sessionId: string; attemptId: string };
 
 // One Messages call the egress proxy metered. The ids are the ones the
 // proxy's grant carried, so the attempt may have ended since. `priceFor` is
 // asked with the session row locked, since whether the session is billed
 // decides the price. `requestModel` is the model the call's open reserved
 // for, read from its exchange row; null when the report finds no row of its
-// own. A call priced by `unknown` has no amount (`costUsd` 0): it is marked,
-// and a metered session calls no model after it.
+// own. `network` and the operator's `rates` are the session's connection's,
+// from its stored row. A call priced by `unknown` has no amount (`costUsd`
+// 0): it is marked, and the session calls no model of unknown price after it.
 export type ProviderUsageInput = {
   exchangeId: string;
   sessionId: string;
   attemptId: string;
   usage: ProviderUsage;
-  priceFor(session: { unmetered: boolean; requestModel: string | null }): {
+  priceFor(session: {
+    unmetered: boolean;
+    requestModel: string | null;
+    network: CallNetwork;
+    rates: ModelRateBook;
+  }): {
     costUsd: number;
     pricedBy: PricedBy;
+    ratesSetAt?: string;
   };
-  // The price data `priceFor` reads, recorded with the call.
+  // The price data `priceFor` reads, recorded with the call; a call the
+  // operator's rates priced records those (`admin@<when they were set>`).
   priceVersion?: string;
   // How long the answer's head took from the request's going, when the
   // proxy said: a time, and nothing of the request or the answer.
@@ -324,16 +361,9 @@ export type ClaimResult =
   // in the same transaction: the session is `failed` with CATALOG_MISMATCH
   // and the launch is asked to go.
   | { outcome: "catalog_mismatch" }
-  // The session's variable snapshot is refused under the names the platform
-  // reserves now. The session is `failed` and its launch given up in the same
-  // transaction, one `reject_session_env` receipt written; nothing was bound.
-  | { outcome: "variables_refused" }
-  // The session holds variables and this worker did not announce `user_env`.
-  // Nothing was bound and nothing changed: another worker, or this one after
-  // an update, claims it later.
-  | { outcome: "user_env_unsupported" }
   // The session has workspace servers and this worker did not announce
-  // `workspace_mcp`. Nothing was bound and nothing changed, as above.
+  // `workspace_mcp`. Nothing was bound and nothing changed: another worker,
+  // or this one after an update, claims it later.
   | { outcome: "workspace_mcp_unsupported" }
   // The session has more workspace servers than this worker announced it
   // takes (`workspace_mcp_wide`). Nothing was bound and no token rotated.
@@ -346,6 +376,9 @@ export type ClaimResult =
   // The session's pins need a plugin renamed and this worker did not announce
   // `renamed_extension_plugins`. Nothing was bound and no token rotated.
   | { outcome: "renamed_extension_plugins_unsupported" }
+  // The session's context was restarted and this worker did not announce
+  // `workspace_restore`. Nothing was bound, counted or marked.
+  | { outcome: "workspace_restore_unsupported" }
   // The worker runs another combination than its launch was reserved under:
   // the image's configured runtime is wrong. Nothing was bound and the
   // session is untouched; the launch was asked to go and the image refused
@@ -398,7 +431,15 @@ export type NextInputInput = {
    * Absent, the list is not read.
    */
   runnable?: ClaimCatalog;
+  skillCalling?: SkillCallingOf;
 };
+
+/**
+ * How each runtime kind this build installs hands a skill to its model. With
+ * it, a turn boundary pins the session to the skills its agent holds now as
+ * well; absent, the session keeps the skills it holds.
+ */
+export type SkillCallingOf = (kind: RuntimeKind) => SkillCalling | null;
 export type DeliveredInput = {
   turnId: string;
   inputId: string;
@@ -408,6 +449,8 @@ export type DeliveredInput = {
   actorId: string | null;
   /** The traceparent of the request that queued the turn; null when untraced. */
   traceContext: string | null;
+  /** When the turn was queued; absent on a redelivery. */
+  queuedAt?: Date;
   /**
    * How the agent's memory folder reaches the turn, as its row says. A turn
    * an older API handed out has none: nobody judged its place, so it is `off`.
@@ -429,6 +472,18 @@ export type NextInputResult =
        * has spent its budget. The worker should release its slot.
        */
       blocked?: "BUDGET_EXCEEDED";
+      /**
+       * A seat handover was asked of the attempt's launch and no turn waits:
+       * the worker stops its background work, captures, and goes or stays.
+       */
+      stopBackground?: true;
+      /**
+       * A seat handover is asked of the attempt's launch, and another
+       * transaction held the launch row: nothing was read of the ask and
+       * nothing handed out. The poll reads again at its next wake, a short
+       * interval on, and not a whole long wait later.
+       */
+      handoverUnread?: true;
     }
   | FenceRejection;
 export type NextInputPendingInput = {
@@ -519,6 +574,7 @@ export type FinalizeInput = {
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
   checkpointRuntime?: RuntimeFingerprint;
+  checkpointChanges?: CheckpointChanges | undefined;
 };
 export type FinalizeOutcome = {
   turnId: string;
@@ -561,6 +617,7 @@ export type CommitCheckpointInput = {
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
   checkpointRuntime?: RuntimeFingerprint;
+  checkpointChanges?: CheckpointChanges | undefined;
 };
 export type CheckpointCommitted = {
   outcome: "committed" | "replayed";
@@ -603,6 +660,9 @@ export type CheckpointStateInput = {
   // With `workspace_too_large`: the limit the thread is told the workspace
   // went over, when that reason is first recorded.
   workspaceLimitBytes?: number;
+  // The runtime's verdict as sent: a size refusal's detail tells the thread
+  // what went over, when it reads as one.
+  preparation?: CheckpointRequest["preparation"];
   // Set for a verdict on a checkpoint committed outside a turn: the reason
   // is recorded only while that turn still takes one, judged under the fence.
   outsideTurnId?: string;
@@ -625,6 +685,9 @@ export type CheckpointStateResult =
       // a blocking reason, and not retired by a start_fresh decision. The next
       // revision still counts from `pointer` either way.
       restorable: boolean;
+      // Set when that pointer is the one a restart retired and left for its
+      // workspace alone (`WorkerBinding.workspaceRestore`).
+      workspaceRestore?: true;
       pendingReason: CheckpointBlockReason | null;
     }
   | FenceRejection;

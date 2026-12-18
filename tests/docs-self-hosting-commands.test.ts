@@ -69,10 +69,9 @@ describe("self-hosting command fixtures", () => {
 
   test("the published-chart kind trial needs no repository checkout", () => {
     for (const suffix of ["", ".en", ".ja"]) {
-      const text = readFileSync(join(root, `try-kind${suffix}.mdx`), "utf8");
+      const text = readFileSync(join(root, `try-locally${suffix}.mdx`), "utf8");
       const start = text.indexOf("### 2.");
-      const end =
-        text.slice(start).search(/^(?:<a id="확인" \/>|## )/m) + start;
+      const end = text.indexOf("### 3.", start);
       expect(start).toBeGreaterThan(-1);
       expect(end).toBeGreaterThan(start);
       const section = text.slice(start, end);
@@ -84,9 +83,7 @@ describe("self-hosting command fixtures", () => {
       expect(commands).toContain("kind create cluster --name werft-try");
       for (const checkout of ["git clone", "deploy/", "infra/", "cd werft"])
         expect(commands).not.toContain(checkout);
-      expect(section).toContain(
-        "(/run-server/self-hosting/try-chart-dependencies)",
-      );
+      expect(section).toContain("(#3-chart-시험용-db와-object-store)");
     }
   });
 
@@ -98,18 +95,18 @@ describe("self-hosting command fixtures", () => {
       readFileSync(join(examples, name), "utf8"),
     );
     for (const suffix of ["", ".en", ".ja"]) {
-      const path = `try-chart-dependencies${suffix}`;
+      const path = `try-locally${suffix}`;
       const text = readFileSync(join(root, `${path}.mdx`), "utf8");
-      const step2 = text.slice(text.indexOf("### 2."), text.indexOf("### 3."));
-      expect(step2).toContain(
+      const step3 = text.slice(text.indexOf("### 3."), text.indexOf("### 4."));
+      expect(step3).toContain(
         'helm pull oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" --untar --untardir werft-chart',
       );
-      expect(step2).toContain(
+      expect(step3).toContain(
         "cp werft-chart/werft/examples/test-deps.yaml werft-chart/werft/examples/values-test.yaml .",
       );
-      expect(step2).toContain("kubectl -n werft apply -f test-deps.yaml");
+      expect(step3).toContain("kubectl -n werft apply -f test-deps.yaml");
       const start = text.search(
-        /^(?:<a id="examples가-없는-chart" \/>|## examples가 없는 chart)$/m,
+        /^## (?:examples가 없는 chart|[^\n]*\[#examples가-없는-chart\])$/m,
       );
       expect(start, path).toBeGreaterThan(-1);
       const fallback = text.slice(start);
@@ -124,13 +121,16 @@ describe("self-hosting command fixtures", () => {
 
   // An agent running the install is stopped by any command that names the
   // env file, so step 2 runs init-config, which needs no file name.
-  test.each(["single-server", "try-localstack"])(
-    "%s step 2 makes the env file with init-config, naming no env file",
-    (page) => {
+  test.each([
+    ["single-server", "### 2.", "### 3."],
+    ["try-locally", "### 4.", "#### "],
+  ] as const)(
+    "%s makes the env file with init-config, naming no env file",
+    (page, startMarker, endMarker) => {
       for (const suffix of ["", ".en", ".ja"]) {
         const text = readFileSync(join(root, `${page}${suffix}.mdx`), "utf8");
-        const start = text.indexOf("### 2.");
-        const end = text.indexOf("### 3.", start);
+        const start = text.indexOf(startMarker);
+        const end = text.indexOf(endMarker, start);
         expect(start).toBeGreaterThan(-1);
         expect(end).toBeGreaterThan(start);
         const commands = [
@@ -148,7 +148,7 @@ describe("self-hosting command fixtures", () => {
 
   test("the kind trial verify block exits non-zero when any request fails", () => {
     const run = (suffix: string, failing: string[]) => {
-      const text = readFileSync(join(root, `try-kind${suffix}.mdx`), "utf8");
+      const text = readFileSync(join(root, `try-locally${suffix}.mdx`), "utf8");
       const block = [
         ...text.matchAll(/^\x60\x60\x60bash\n([\s\S]*?)^\x60\x60\x60$/gm),
       ]

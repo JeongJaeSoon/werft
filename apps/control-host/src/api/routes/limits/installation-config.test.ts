@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   apiErrorResponseSchema,
+  INSTALLATION_CONFIG,
   type InstallationConfig,
   installationConfigSchema,
   updateInstallationConfigResponseSchema,
@@ -8,6 +9,7 @@ import {
 import { SessionServiceError } from "@werft-ai/platform";
 import type { InstallationConfigAdmin } from "../../installation-config.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerInstallationConfigRoutes } from "./installation-config.ts";
 
 const createApiApp = recordRouteErrors(
@@ -32,7 +34,6 @@ const CONFIG: InstallationConfig = {
     saved: true,
     blocked: false,
   },
-  queued_input_limit_per_session: unsaved(20),
   storage_limit_bytes: unsaved(1_073_741_824),
   session_cost_limit_usd: {
     value: 25,
@@ -44,22 +45,25 @@ const CONFIG: InstallationConfig = {
   workspace_enforce: unsaved("warn" as const),
   max_turn_seconds: unsaved(3600),
   provider_max_retries: unsaved(2),
+  worker_idle_sec: unsaved(INSTALLATION_CONFIG.worker_idle_sec.default),
   session_archive_after_days: unsaved(180),
   session_archive_dry_run: unsaved(true),
+  checkpoint_gc_dry_run: unsaved(false),
+  reconciler_dry_run: unsaved(false),
+  session_cleanup_after_days: unsaved(0),
   workspace_stopped_ttl_sec: unsaved(86_400),
   workspace_paused_ttl_sec: unsaved(86_400),
+  workspace_gc_min_age_sec: unsaved(3600),
   checkpoint_workspace_limit_bytes: unsaved(10_737_418_240),
-  judgment_buffer_limit_per_channel: unsaved(100),
   pending_request_park_after_sec: unsaved(300),
   parked_request_ttl_sec: unsaved(604_800),
-  timed_park_enabled: unsaved(false),
   slack_events_global_per_minute: unsaved(1000),
   slack_events_agent_per_minute: unsaved(600),
   slack_events_bot_per_minute: unsaved(120),
+  slack_close_links: unsaved(true),
   turn_stall_after_sec: unsaved(1800),
   queue_owner_share_percent: unsaved(25),
   queue_slot_hold_sec: unsaved(90),
-  queue_long_share_percent: unsaved(60),
   queue_long_turn_sec: unsaved(240),
   queue_long_session_sec: unsaved(1200),
   turn_yield_enabled: unsaved(true),
@@ -67,6 +71,17 @@ const CONFIG: InstallationConfig = {
   conversation_cells: unsaved(16),
   task_proposal_open_sec: unsaved(86_400),
   task_proposals_closed_per_pass: unsaved(50),
+  packages_redirect_hosts: unsaved([] as string[]),
+  event_replay_batch_bytes: unsaved(1_048_576),
+  trace_content_mode: unsaved("full" as const),
+  trace_content_bytes: unsaved(32_768),
+  trace_ingest_request_bytes: unsaved(4_194_304),
+  trace_ingest_bytes_per_minute: unsaved(33_554_432),
+  trace_bytes_per_trace: unsaved(20_971_520),
+  slack_input_hold_sec: unsaved(3600),
+  slack_task_reply_wait_sec: unsaved(30),
+  packages_min_release_age_days: unsaved(7),
+  budget_time_zone: unsaved("UTC"),
   session_archive: { available: false, reason: "unversioned" },
 };
 
@@ -76,7 +91,6 @@ function request(
   body?: unknown,
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerInstallationConfigRoutes(
         router,
@@ -84,7 +98,10 @@ function request(
       ),
   }).request(PATH, {
     method,
-    headers: { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" },
+    headers: {
+      Authorization: bearerFor(WORKSPACE),
+      "Content-Type": "application/json",
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
@@ -114,6 +131,9 @@ describe("installation config routes", () => {
       { session_cost_limit_usd: 0.5, session_token_limit: 0 },
       { workspace_enforce: "fail" },
       { session_archive_after_days: 0, session_archive_dry_run: false },
+      { session_cleanup_after_days: 30 },
+      { session_cleanup_after_days: 3650 },
+      { session_cleanup_after_days: 0 },
       { turn_yield_enabled: false, turn_yield_after_sec: 60 },
       { turn_yield_enabled: true, turn_yield_after_sec: 604_800 },
       { conversation_cells: 2 },
@@ -145,7 +165,6 @@ describe("installation config routes", () => {
     [{ pending_request_ttl_sec: 1.5 }, "pending_request_ttl_sec"],
     [{ pending_request_ttl_sec: "3600" }, "pending_request_ttl_sec"],
     [{ pending_request_ttl_sec: null }, "pending_request_ttl_sec"],
-    [{ queued_input_limit_per_session: 0 }, "queued_input_limit_per_session"],
     [{ storage_limit_bytes: 0 }, "storage_limit_bytes"],
     [{ session_cost_limit_usd: 0 }, "session_cost_limit_usd"],
     [{ session_token_limit: -1 }, "session_token_limit"],
@@ -153,6 +172,10 @@ describe("installation config routes", () => {
     [{ session_archive_after_days: 29 }, "session_archive_after_days"],
     [{ session_archive_after_days: 3651 }, "session_archive_after_days"],
     [{ session_archive_dry_run: "false" }, "session_archive_dry_run"],
+    [{ session_cleanup_after_days: 29 }, "session_cleanup_after_days"],
+    [{ session_cleanup_after_days: 3651 }, "session_cleanup_after_days"],
+    [{ session_cleanup_after_days: 30.5 }, "session_cleanup_after_days"],
+    [{ session_cleanup_after_days: -1 }, "session_cleanup_after_days"],
     [{ slack_events_global_per_minute: 0 }, "slack_events_global_per_minute"],
     [
       { slack_events_global_per_minute: 100_001 },
@@ -165,8 +188,6 @@ describe("installation config routes", () => {
     ],
     [{ slack_events_bot_per_minute: 0 }, "slack_events_bot_per_minute"],
     [{ slack_events_bot_per_minute: "120" }, "slack_events_bot_per_minute"],
-    [{ queue_long_share_percent: 0 }, "queue_long_share_percent"],
-    [{ queue_long_share_percent: 101 }, "queue_long_share_percent"],
     [{ queue_long_turn_sec: 0 }, "queue_long_turn_sec"],
     [{ queue_long_turn_sec: 1.5 }, "queue_long_turn_sec"],
     [{ queue_long_session_sec: 86_401 }, "queue_long_session_sec"],
@@ -181,9 +202,18 @@ describe("installation config routes", () => {
     [{ conversation_cells: 1025 }, "conversation_cells"],
     [{ conversation_cells: 8.5 }, "conversation_cells"],
     [{ conversation_cells: "8" }, "conversation_cells"],
+    [{ budget_time_zone: "+09:00" }, "budget_time_zone"],
+    [{ budget_time_zone: "Asia/Nowhere" }, "budget_time_zone"],
+    [{ budget_time_zone: "asia/seoul" }, "budget_time_zone"],
     // The key it was called before is no longer taken: a saved row under it
     // is read, a request naming it is refused.
     [{ conversation_slots: 8 }, ""],
+    // Removed keys are refused like any unknown key, even with a value the
+    // release before took.
+    [{ queued_input_limit_per_session: 20 }, ""],
+    [{ judgment_buffer_limit_per_channel: 100 }, ""],
+    [{ queue_long_share_percent: 70 }, ""],
+    [{ timed_park_enabled: true }, ""],
     // The status is the deployment's, not a setting.
     [{ session_archive: { available: true, reason: null } }, ""],
     // An unknown key is the body's fault, not a key's.
@@ -204,6 +234,7 @@ describe("installation config routes", () => {
       expect(response.status).toBe(400);
       expect(called).toBe(false);
       const { error } = apiErrorResponseSchema.parse(await response.json());
+      expect(error.code).toBe("BAD_REQUEST");
       expect(
         (error.details as { issues: { path: string }[] }).issues.map(
           (issue) => issue.path,

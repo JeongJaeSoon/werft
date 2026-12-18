@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { ApiErrorCode } from "@werft-ai/contracts";
 import {
   flowEn,
   flowJa,
@@ -13,6 +14,7 @@ import {
 } from "@werft-ai/react";
 import {
   ERROR_GUIDANCE,
+  ERROR_GUIDANCE_BY_LOCALE,
   RECEIPT_OPERATION_LABEL,
 } from "@werft-ai/react/components";
 import { OPERATIONS_MESSAGES } from "../../../../packages/react/src/components/operations/messages.ts";
@@ -28,6 +30,7 @@ import {
 } from "./achievements.ts";
 import { agentAccessEn, agentAccessJa, agentAccessKo } from "./agent-access.ts";
 import { agentAdminsEn, agentAdminsJa, agentAdminsKo } from "./agent-admins.ts";
+import { agentBudgetEn, agentBudgetJa, agentBudgetKo } from "./agent-budget.ts";
 import {
   agentConversationsEn,
   agentConversationsJa,
@@ -38,6 +41,16 @@ import {
   agentCredentialsJa,
   agentCredentialsKo,
 } from "./agent-credentials.ts";
+import {
+  agentEmergencyStopEn,
+  agentEmergencyStopJa,
+  agentEmergencyStopKo,
+} from "./agent-emergency-stop.ts";
+import {
+  agentFollowUpsEn,
+  agentFollowUpsJa,
+  agentFollowUpsKo,
+} from "./agent-follow-ups.ts";
 import { agentGitHubEn, agentGitHubJa, agentGitHubKo } from "./agent-github.ts";
 import { agentListEn, agentListJa, agentListKo } from "./agent-list.ts";
 import { agentMemoryEn, agentMemoryJa, agentMemoryKo } from "./agent-memory.ts";
@@ -53,6 +66,11 @@ import {
   agentReleasesKo,
 } from "./agent-releases.ts";
 import {
+  agentRoutinesEn,
+  agentRoutinesJa,
+  agentRoutinesKo,
+} from "./agent-routines.ts";
+import {
   agentSettingsEn,
   agentSettingsJa,
   agentSettingsKo,
@@ -61,6 +79,11 @@ import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
+import {
+  budgetTimeZoneEn,
+  budgetTimeZoneJa,
+  budgetTimeZoneKo,
+} from "./budget-time-zone.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
 import { en, slackEn } from "./en.ts";
@@ -115,8 +138,23 @@ import {
   memoryAccessKo,
 } from "./memory-access.ts";
 import { modelsEn, modelsJa, modelsKo } from "./models.ts";
+import {
+  networkAccessEn,
+  networkAccessJa,
+  networkAccessKo,
+} from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
+import {
+  runtimePackagesEn,
+  runtimePackagesJa,
+  runtimePackagesKo,
+} from "./runtime-packages.ts";
+import {
+  sessionCleanupsEn,
+  sessionCleanupsJa,
+  sessionCleanupsKo,
+} from "./session-cleanups.ts";
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
@@ -293,40 +331,38 @@ describe("i18n", () => {
     }
   });
 
-  test("audit retention says an admin changes it, in every locale", () => {
-    expect(ko["workspace.retentionFoot"]).toBe(
-      "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
-    );
-    expect(en["workspace.retentionFoot"]).toBe(
-      "At least 30 days. Only an admin can change this.",
-    );
-    expect(ja["workspace.retentionFoot"]).toBe(
-      "最短 30 日です。変更できるのはアドミンのみです。",
-    );
+  const ADMIN_ONLY_HINTS = [
+    {
+      name: "audit retention says an admin changes it, in every locale",
+      key: "workspace.retentionFoot",
+      ko: "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
+      en: "At least 30 days. Only an admin can change this.",
+      ja: "最短 30 日です。変更できるのはアドミンのみです。",
+    },
+    {
+      name: "the webhook-failed hint for a member asks an admin, in every locale",
+      key: "github.newApp.webhookFailedHintMember",
+      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
+      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Integrations > GitHub.",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。アドミンに 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+    },
+    {
+      name: "the workspace memory ceiling hint names admins alone, in every locale",
+      key: "memoryAccess.ceiling.hint",
+      ko: "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 어드민이 바꿀 수 있습니다.",
+      en: "No agent's memory works above this ceiling. Admins can change it.",
+      ja: "どのエージェントのメモリ設定も、この上限より高くは動きません。アドミンが変更できます。",
+    },
+  ] as const;
+
+  test("the admin-only hints are three rows", () => {
+    expect(ADMIN_ONLY_HINTS).toHaveLength(3);
   });
 
-  test("the webhook-failed hint for a member asks an admin, in every locale", () => {
-    expect(ko["github.newApp.webhookFailedHintMember"]).toBe(
-      "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
-    );
-    expect(en["github.newApp.webhookFailedHintMember"]).toBe(
-      "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Integrations > GitHub.",
-    );
-    expect(ja["github.newApp.webhookFailedHintMember"]).toBe(
-      "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。アドミンに 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
-    );
-  });
-
-  test("the workspace memory ceiling hint names admins alone, in every locale", () => {
-    expect(ko["memoryAccess.ceiling.hint"]).toBe(
-      "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 어드민이 바꿀 수 있습니다.",
-    );
-    expect(en["memoryAccess.ceiling.hint"]).toBe(
-      "No agent's memory works above this ceiling. Admins can change it.",
-    );
-    expect(ja["memoryAccess.ceiling.hint"]).toBe(
-      "どのエージェントのメモリ設定も、この上限より高くは動きません。アドミンが変更できます。",
-    );
+  test.each(ADMIN_ONLY_HINTS)("$name", (hint) => {
+    expect(ko[hint.key]).toBe(hint.ko);
+    expect(en[hint.key]).toBe(hint.en);
+    expect(ja[hint.key]).toBe(hint.ja);
   });
 
   test("menu paths use one separator, '>', in every locale", () => {
@@ -421,22 +457,22 @@ describe("i18n", () => {
     const expected = {
       ko: {
         all: workspaceMcpKo,
-        http: "(http는 운영자가 사설 목록에 둔 호스트만 됩니다)",
-        insecure: "사설 목록",
+        http: "(http는 사설 주소로만 풀리는 서버만 됩니다)",
+        insecure: "사설 주소로만 풀리는 호스트",
         invalid:
           "URL이 올바르지 않습니다. URL 형식이어야 하고, 계정 정보(user@)나 #이 없어야 하며, https 주소는 IP 주소가 아닌 호스트 이름이어야 합니다.",
       },
       en: {
         all: workspaceMcpEn,
-        http: "(http works only for a host the operator put on the private allowlist)",
-        insecure: "private allowlist",
+        http: "(http works only for a server that resolves to private addresses alone)",
+        insecure: "a host that resolves to private addresses alone",
         invalid:
           "That is not a valid URL. It must be a URL with no credentials (user@) and no #, and an https address must use a host name, not an IP address.",
       },
       ja: {
         all: workspaceMcpJa,
-        http: "（http は運用者がプライベート許可リストに入れたホストに限られます）",
-        insecure: "プライベート許可リスト",
+        http: "（http はプライベートアドレスにだけ解決されるサーバーに限られます）",
+        insecure: "プライベートアドレスにだけ解決されるホスト",
         invalid:
           "URL が正しくありません。URL の形式で、認証情報（user@）や # を含まず、https のアドレスは IP アドレスではなくホスト名である必要があります。",
       },
@@ -476,6 +512,7 @@ describe("i18n", () => {
         agentCredentialsKo,
         agentOverviewKo,
         agentAdminsKo,
+        agentBudgetKo,
         modelsKo,
         sessionsKo,
         sessionListKo,
@@ -486,12 +523,17 @@ describe("i18n", () => {
         loginSessionsKo,
         dmKo,
         executionLimitsKo,
+        budgetTimeZoneKo,
         auditLogKo,
         outputsKo,
         sessionTaskKo,
+        agentEmergencyStopKo,
+        sessionCleanupsKo,
+        runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
         workspaceMcpKo,
+        networkAccessKo,
         skillLibraryKo,
         skillRepositoriesKo,
         skillRepositoryKo,
@@ -504,6 +546,8 @@ describe("i18n", () => {
         agentGitHubKo,
         agentAccessKo,
         agentConversationsKo,
+        agentFollowUpsKo,
+        agentRoutinesKo,
         agentMemoryKo,
         memoryAccessKo,
         usageKo,
@@ -531,6 +575,7 @@ describe("i18n", () => {
         agentCredentialsJa,
         agentOverviewJa,
         agentAdminsJa,
+        agentBudgetJa,
         modelsJa,
         sessionsJa,
         sessionListJa,
@@ -541,12 +586,17 @@ describe("i18n", () => {
         loginSessionsJa,
         dmJa,
         executionLimitsJa,
+        budgetTimeZoneJa,
         auditLogJa,
         outputsJa,
         sessionTaskJa,
+        agentEmergencyStopJa,
+        sessionCleanupsJa,
+        runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
         workspaceMcpJa,
+        networkAccessJa,
         skillLibraryJa,
         skillRepositoriesJa,
         skillRepositoryJa,
@@ -559,6 +609,8 @@ describe("i18n", () => {
         agentGitHubJa,
         agentAccessJa,
         agentConversationsJa,
+        agentFollowUpsJa,
+        agentRoutinesJa,
         agentMemoryJa,
         memoryAccessJa,
         usageJa,
@@ -586,6 +638,7 @@ describe("i18n", () => {
         agentCredentialsEn,
         agentOverviewEn,
         agentAdminsEn,
+        agentBudgetEn,
         modelsEn,
         sessionsEn,
         sessionListEn,
@@ -596,12 +649,17 @@ describe("i18n", () => {
         loginSessionsEn,
         dmEn,
         executionLimitsEn,
+        budgetTimeZoneEn,
         auditLogEn,
         outputsEn,
         sessionTaskEn,
+        agentEmergencyStopEn,
+        sessionCleanupsEn,
+        runtimePackagesEn,
         apiKeysEn,
         workspaceEn,
         workspaceMcpEn,
+        networkAccessEn,
         skillLibraryEn,
         skillRepositoriesEn,
         skillRepositoryEn,
@@ -614,6 +672,8 @@ describe("i18n", () => {
         agentGitHubEn,
         agentAccessEn,
         agentConversationsEn,
+        agentFollowUpsEn,
+        agentRoutinesEn,
         agentMemoryEn,
         memoryAccessEn,
         usageEn,
@@ -650,8 +710,20 @@ describe("i18n", () => {
 
   test("an error code without its own words falls back to the neutral one", () => {
     expect(errorKey("RATE_LIMITED")).toBe("error.RATE_LIMITED");
-    expect(errorKey("SESSION_CLOSED")).toBe("error.UNKNOWN");
+    expect(errorKey("NOT_A_SERVER_CODE")).toBe("error.UNKNOWN");
     expect(errorKey("__proto__")).toBe("error.UNKNOWN");
+  });
+
+  test("every API error code reads as the guidance table says, in every locale", () => {
+    for (const locale of LOCALES) {
+      const guidance = ERROR_GUIDANCE_BY_LOCALE[locale];
+      for (const code of Object.keys(guidance) as ApiErrorCode[]) {
+        expect([locale, translate(locale, errorKey(code))]).toEqual([
+          locale,
+          guidance[code],
+        ]);
+      }
+    }
   });
 
   describe("initial locale", () => {
@@ -763,6 +835,21 @@ describe("no profile in copy", () => {
         expect(table[key]).toContain(where);
         expect(table[key]).not.toContain(fullPathStart);
       }
+    },
+  );
+
+  // The send and approve buttons say what the personal chat says after ten
+  // seconds in line, minus its promise to answer, which a button has not made.
+  test.each([
+    ["ko", sessionsKo, dmKo],
+    ["en", sessionsEn, dmEn],
+    ["ja", sessionsJa, dmJa],
+  ] as const)(
+    "%s button wait line is the first sentence of the chat's queued line",
+    (_locale, sessions, dm) => {
+      expect(
+        dm["dm.wait.queued"].startsWith(sessions["session.wait.queued"]),
+      ).toBe(true);
     },
   );
 });

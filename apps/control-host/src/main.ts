@@ -2,6 +2,7 @@
 //
 //   bun run src/main.ts <api|metrics>
 //   bun run src/main.ts <scheduler|reconciler|slack> [--once|--health|--serve]
+//   bun run src/main.ts reconciler --once --dry-run
 //   bun run src/main.ts admin bootstrap-owner --email <address> --out <file>
 //   bun run src/main.ts admin close-session <session_id> --reason <text>
 //
@@ -14,6 +15,7 @@
 // an execution backend.
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { setLogIdentity } from "@werft-ai/observability";
 import { queueDatabaseUrl } from "./database-url.ts";
 import type {
   PassAnswer,
@@ -22,7 +24,7 @@ import type {
   PassWakeup,
 } from "./pass-loop/loop.ts";
 import type { PassWakeListener } from "./pass-loop/wake.ts";
-import { onStopSignals } from "./role-start.ts";
+import { LOG_SERVICES, onStopSignals } from "./role-start.ts";
 
 const ROLES = ["api", "metrics", "scheduler", "reconciler", "slack"] as const;
 const MODES = ["--once", "--health", "--serve"] as const;
@@ -30,15 +32,23 @@ type Role = (typeof ROLES)[number];
 type Mode = (typeof MODES)[number] | undefined;
 
 const USAGE =
-  "usage: bun run src/main.ts <api|metrics> | <scheduler|reconciler|slack> [--once|--health|--serve]";
+  "usage: bun run src/main.ts <api|metrics> | <scheduler|reconciler|slack> [--once|--health|--serve] | reconciler --once --dry-run";
 
-function parse(args: readonly string[]): { role: Role; mode: Mode } | string {
+function parse(
+  args: readonly string[],
+): { role: Role; mode: Mode; dryRun: boolean } | string {
   const [role, mode, ...rest] = args;
   if (!(ROLES as readonly (string | undefined)[]).includes(role)) {
     return `${USAGE} (got ${role ?? "nothing"})`;
   }
-  if (rest.length > 0) return `${USAGE} (got ${args.join(" ")})`;
-  if (mode === undefined) return { role: role as Role, mode };
+  // One reconciler pass that writes nothing, whatever the console says.
+  const dryRun =
+    role === "reconciler" &&
+    mode === "--once" &&
+    rest.length === 1 &&
+    rest[0] === "--dry-run";
+  if (rest.length > 0 && !dryRun) return `${USAGE} (got ${args.join(" ")})`;
+  if (mode === undefined) return { role: role as Role, mode, dryRun };
   if (
     role === "api" ||
     role === "metrics" ||
@@ -46,11 +56,12 @@ function parse(args: readonly string[]): { role: Role; mode: Mode } | string {
   ) {
     return `${USAGE} (got ${args.join(" ")})`;
   }
-  return { role: role as Role, mode: mode as Mode };
+  return { role: role as Role, mode: mode as Mode, dryRun };
 }
 
 // `admin <command>`: an operator's one-shot command (cli/admin.ts), not a role.
 if (process.argv[2] === "admin") {
+  setLogIdentity({ service: LOG_SERVICES.cli });
   const { runAdmin } = await import("./cli/admin.ts");
   process.exit(await runAdmin(process.argv.slice(3)));
 }
@@ -60,9 +71,19 @@ if (typeof parsed === "string") {
   console.error(parsed);
   process.exit(2);
 }
-const { role, mode } = parsed;
+const { role, mode, dryRun } = parsed;
+// Before any role module loads: a logger made at its top names the role too.
+setLogIdentity({ service: LOG_SERVICES[role] });
 
 if (role === "api") {
+  const { removedTimerSettingsWarning } = await import(
+    "@werft-ai/contracts/settings"
+  );
+  const ignored = removedTimerSettingsWarning(process.env);
+  if (ignored !== undefined) {
+    const { createLogger } = await import("@werft-ai/observability");
+    createLogger().warn(ignored, {});
+  }
   // Serves until a signal stops it (api/shutdown.ts).
   await import("./api/server.ts");
 } else if (role === "metrics") {
@@ -91,7 +112,7 @@ if (role === "api") {
     );
     stop = controller.signal;
   }
-  process.exitCode = (await runOnce(role, stop)).code;
+  process.exitCode = (await runOnce(role, stop, dryRun)).code;
 } else if (mode === "--serve") {
   const { servePasses } = await import("./pass-loop/loop.ts");
   servePasses((stop) => runOnce(role, stop), {
@@ -104,12 +125,13 @@ if (role === "api") {
 async function runOnce(
   role: PassLoopRoleName,
   stop: AbortSignal | undefined,
+  dryRun = false,
 ): Promise<PassAnswer> {
   if (role === "reconciler") {
     // No SIGTERM handler: every write is a transaction re-judged under row
     // locks, so ending the pass anywhere loses nothing.
     const { main } = await import("./reconciler/main.ts");
-    await main();
+    await main(process.env, { dryRun });
     return { code: 0 };
   }
   if (role === "slack") {
@@ -146,24 +168,31 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     watchMs: number;
   } | null = null;
   let wakeDatabaseUrl: string | undefined;
+  let startupWarnings: string[] = [];
   // The passes would refuse a bad setting one by one; refuse it here, once.
   if (role === "scheduler") {
-    const { assertPassOutlastsStop, schedulerConfigFromEnv } = await import(
+    const { schedulerConfigFromEnv, schedulerEnvWarnings } = await import(
       "./scheduler/config.ts"
     );
-    const { QUOTA_PREFLIGHT_MARKER_ENV } = await import(
+    startupWarnings = schedulerEnvWarnings(process.env);
+    const { QUOTA_PREFLIGHT_MARKER_ENV, quotaOffNoteOf } = await import(
       "./scheduler/quota-preflight.ts"
     );
     const { databaseUrl, execution, image, resources, retractedImages } =
       schedulerConfigFromEnv(process.env);
     wakeDatabaseUrl = databaseUrl;
+    const { ptraceScopeWarningFor } = await import(
+      "./scheduler/ptrace-scope.ts"
+    );
+    const ptrace = ptraceScopeWarningFor(execution);
+    if (ptrace !== undefined) startupWarnings.push(ptrace);
     everyImageRetracted = retractedImages.some(
       (retracted) => retracted.image === image,
     );
-    assertPassOutlastsStop(config.passTimeoutMs, execution);
     // The first pass of every loop probes the workspace quota afresh.
     const marker = `${config.statusFile}.quota-verified`;
     await rm(marker, { force: true });
+    await rm(quotaOffNoteOf(marker), { force: true });
     passEnv = { [QUOTA_PREFLIGHT_MARKER_ENV]: marker };
     const { nodeCapacityCheckFor } = await import(
       "./scheduler/node-capacity.ts"
@@ -179,12 +208,11 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     await slackRoleStartup(process.env);
     wakeDatabaseUrl = queueDatabaseUrl(process.env);
   } else {
-    const { reconcilerSettings } = await import("./reconciler/reconcile.ts");
     queueDatabaseUrl(process.env);
-    reconcilerSettings(process.env);
   }
   const logger = createLogger({ level });
   // Once per loop, not per pass: the settings do not change under it.
+  for (const warning of startupWarnings) logger.warn(warning, {});
   if (everyImageRetracted) {
     logger.error(
       "Every worker image in WORKER_IMAGES is retracted: no session launches until an unretracted image is listed; sessions with a checkpoint stop as runtime_retired",
@@ -192,6 +220,11 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     );
   }
   await checkNodes?.(logger);
+  const { removedTimerSettingsWarning } = await import(
+    "@werft-ai/contracts/settings"
+  );
+  const ignored = removedTimerSettingsWarning(process.env);
+  if (ignored !== undefined) logger.warn(ignored, {});
   if (role === "slack") {
     const { slackApiUrlWarnings } = await import("./api/slack-config.ts");
     for (const warning of slackApiUrlWarnings(process.env)) {

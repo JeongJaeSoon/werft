@@ -16,8 +16,8 @@ export const SESSION_COST_LIMIT_USD_MAX = 1_000_000;
 export const SESSION_ARCHIVE_AFTER_DAYS_MIN = 30;
 export const SESSION_ARCHIVE_AFTER_DAYS_MAX = 3650;
 
-/** The default of `judgment_buffer_limit_per_channel`, which nothing enforces. */
-export const JUDGMENT_BUFFER_LIMIT_PER_CHANNEL = 100;
+export const SESSION_CLEANUP_AFTER_DAYS_MIN = 30;
+export const SESSION_CLEANUP_AFTER_DAYS_MAX = 3650;
 
 /** Per api process and minute, for each Slack events limit. */
 export const SLACK_EVENTS_PER_MINUTE_MAX = 100_000;
@@ -39,8 +39,6 @@ export const CHECKPOINT_WORKSPACE_LIMIT_BYTES_MAX = 1024 ** 4;
 export const QUEUE_OWNER_SHARE_PERCENT_DEFAULT = 10;
 /** Seconds a session keeps its slot before it competes for it again. */
 export const QUEUE_SLOT_HOLD_SEC_DEFAULT = 120;
-/** The part of the slots long work is newly given, in percent. */
-export const QUEUE_LONG_SHARE_PERCENT_DEFAULT = 70;
 /** Seconds a turn is open before it is long work. */
 export const QUEUE_LONG_TURN_SEC_DEFAULT = 300;
 /** Read by nothing; kept with its key for two releases. */
@@ -49,53 +47,87 @@ export const QUEUE_LONG_SESSION_SEC_DEFAULT = 1800;
 export const TURN_YIELD_ENABLED_DEFAULT = true;
 /** Read by nothing; kept with its key for two releases. */
 export const TURN_YIELD_AFTER_SEC_DEFAULT = 1800;
-/** The model calls conversations hold at once over the installation. */
+/** Read by nothing; kept with its key until the contract drops it. */
 export const CONVERSATION_CELLS_DEFAULT = 8;
+
+const MIB = 1024 * 1024;
+/** A replay page is held while it is written, by up to 32 streams at once. */
+export const EVENT_REPLAY_BATCH_BYTES_MAX = 16 * MIB;
+export const TRACE_CONTENT_BYTES_MAX = MIB;
+/** The ingest listener's body size is set to this when it starts. */
+export const TRACE_INGEST_REQUEST_BYTES_MAX = 64 * MIB;
+export const TRACE_INGEST_BYTES_MAX = 1024 * MIB;
+
+/** A day: a web input's post that Slack has not placed by then never will be. */
+const SLACK_INPUT_HOLD_SEC_MAX = 24 * 60 * 60;
+/** An hour: the thread, and the channel's events, wait on it that long. */
+const SLACK_TASK_REPLY_WAIT_SEC_MAX = 60 * 60;
+/** Ten years, as the API's own parser took. */
+const PACKAGES_MIN_RELEASE_AGE_DAYS_MAX = 3650;
+
+/** `host:port`, or `[address]:port`, as the egress proxy's lists write one. */
+const hostPortSchema = z
+  .string()
+  .regex(
+    /^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):\d{1,5}$/,
+  )
+  .refine((value) => {
+    const port = Number(value.slice(value.lastIndexOf(":") + 1));
+    return port >= 1 && port <= 65_535;
+  }, "port must be 1 to 65535");
+
+let ianaZones: ReadonlySet<string> | undefined;
+
+/**
+ * An IANA zone name as the runtime lists it, exactly: no offset such as
+ * `+09:00`, no alias the list does not carry. The database is asked too
+ * when one is saved.
+ */
+export function isIanaTimeZone(name: string): boolean {
+  ianaZones ??= new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]);
+  return ianaZones.has(name);
+}
+
+export const budgetTimeZoneSchema = z
+  .string()
+  .refine(isIanaTimeZone, "must be an IANA time zone name, such as Asia/Seoul");
 
 /**
  * The settings of the whole installation an owner keeps in the console, by
  * key. `env` is the variable they were read from before: migrate carries it
  * in once, while the key has no saved value, and nothing reads it again. A
- * key born in the console has none.
+ * key born in the console has none. `removedEnv` is such a variable a
+ * release on carries no more: migrate only says it ignored it, and a row it
+ * refused before still names it.
  */
 export const INSTALLATION_CONFIG = {
   /** How long a registered permission or question takes answers. */
   pending_request_ttl_sec: {
-    env: "PENDING_REQUEST_TTL_SEC",
+    removedEnv: "PENDING_REQUEST_TTL_SEC",
     schema: z.number().int().min(1).max(PENDING_REQUEST_TTL_SEC_MAX),
     default: 1800,
   },
-  /**
-   * Taken and saved, and enforced nowhere: a session queues every input it
-   * is given. Kept for the clients that still send or read it; the next
-   * release drops it.
-   */
-  queued_input_limit_per_session: {
-    env: "QUEUED_INPUT_LIMIT_PER_SESSION",
-    schema: z.number().int().min(1).max(100_000),
-    default: 20,
-  },
   /** Retained input bytes across the installation; the next input answers 413. */
   storage_limit_bytes: {
-    env: "STORAGE_LIMIT_BYTES",
+    removedEnv: "STORAGE_LIMIT_BYTES",
     schema: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
     default: 1_073_741_824,
   },
   /** A session that has spent this much is dispatched nothing further. */
   session_cost_limit_usd: {
-    env: "SESSION_COST_LIMIT_USD",
+    removedEnv: "SESSION_COST_LIMIT_USD",
     schema: z.number().positive().max(SESSION_COST_LIMIT_USD_MAX),
     default: 25,
   },
   /** Provider tokens a session may use over its lifetime; 0 sets none. */
   session_token_limit: {
-    env: "SESSION_TOKEN_LIMIT",
+    removedEnv: "SESSION_TOKEN_LIMIT",
     schema: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     default: 0,
   },
   /** What a worker does when its workspace outgrows its quota. */
   workspace_enforce: {
-    env: "WORKSPACE_ENFORCE",
+    removedEnv: "WORKSPACE_ENFORCE",
     schema: workspaceEnforceSchema,
     default: "warn",
   },
@@ -108,7 +140,7 @@ export const INSTALLATION_CONFIG = {
    * launch.
    */
   max_turn_seconds: {
-    env: "MAX_TURN_SECONDS",
+    removedEnv: "MAX_TURN_SECONDS",
     schema: z.number().int().min(1).max(MAX_TURN_SECONDS_MAX),
     default: 3600,
   },
@@ -117,16 +149,28 @@ export const INSTALLATION_CONFIG = {
    * at the first. Fixed per worker, as the turn time is.
    */
   provider_max_retries: {
-    env: "PROVIDER_MAX_RETRIES",
+    removedEnv: "PROVIDER_MAX_RETRIES",
     schema: z.number().int().min(0).max(PROVIDER_MAX_RETRIES_MAX),
     default: 2,
+  },
+  /**
+   * How long a worker with no input waits before it ends and gives its room
+   * back. A worker is started with it and keeps it; a change reaches the
+   * next launch, and never makes a running worker one to replace.
+   */
+  worker_idle_sec: {
+    removedEnv: "WORKER_IDLE_TIMEOUT_SEC",
+    schema: z.number().int().min(60).max(7200),
+    // A worker started again inside the five-minute prompt cache still reads
+    // nearly all of it, so coming back after two minutes costs about 3 s.
+    default: 120,
   },
   /**
    * Days a session stays idle before its events move into held objects;
    * 0 archives nothing.
    */
   session_archive_after_days: {
-    env: "SESSION_ARCHIVE_AFTER_DAYS",
+    removedEnv: "SESSION_ARCHIVE_AFTER_DAYS",
     schema: z.union([
       z.literal(0),
       z
@@ -139,9 +183,43 @@ export const INSTALLATION_CONFIG = {
   },
   /** True only counts what archiving would move. */
   session_archive_dry_run: {
-    env: "SESSION_ARCHIVE_DRY_RUN",
+    removedEnv: "SESSION_ARCHIVE_DRY_RUN",
     schema: z.boolean(),
     default: true,
+  },
+  /**
+   * True only reports what a checkpoint GC run would delete; read at the
+   * start of each run.
+   */
+  checkpoint_gc_dry_run: {
+    removedEnv: "CHECKPOINT_GC_DRY_RUN",
+    schema: z.boolean(),
+    default: false,
+  },
+  /**
+   * True only reports what a reconciler pass would settle, expire or close;
+   * read at the start of each pass.
+   */
+  reconciler_dry_run: {
+    removedEnv: "RECONCILER_DRY_RUN",
+    schema: z.boolean(),
+    default: false,
+  },
+  /**
+   * Days a session goes unused before it is gone: told seven days before,
+   * hidden then, and purged seven days after unless an admin restores it.
+   * 0 tells and hides none; sessions already hidden are still purged.
+   */
+  session_cleanup_after_days: {
+    schema: z.union([
+      z.literal(0),
+      z
+        .number()
+        .int()
+        .min(SESSION_CLEANUP_AFTER_DAYS_MIN)
+        .max(SESSION_CLEANUP_AFTER_DAYS_MAX),
+    ]),
+    default: 0,
   },
   /**
    * How long a `stopped` session keeps its workspace before a scheduler
@@ -149,7 +227,7 @@ export const INSTALLATION_CONFIG = {
    * restores from the checkpoint.
    */
   workspace_stopped_ttl_sec: {
-    env: "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
+    removedEnv: "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
     schema: z.number().int().min(0).max(WORKSPACE_TTL_SEC_MAX),
     default: 86_400,
   },
@@ -158,9 +236,19 @@ export const INSTALLATION_CONFIG = {
    * resume from; a paused session without one keeps its workspace.
    */
   workspace_paused_ttl_sec: {
-    env: "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
+    removedEnv: "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
     schema: z.number().int().min(0).max(WORKSPACE_TTL_SEC_MAX),
     default: 86_400,
+  },
+  /**
+   * How old a workspace must be before a scheduler pass may reclaim it at
+   * all, so a launch whose workspace exists before its worker is never
+   * reclaimed in between; 0 judges every workspace at once.
+   */
+  workspace_gc_min_age_sec: {
+    removedEnv: "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
+    schema: z.number().int().min(0).max(WORKSPACE_TTL_SEC_MAX),
+    default: 3600,
   },
   /**
    * What one checkpoint may pin of a session's workspace: its git bundles
@@ -175,15 +263,6 @@ export const INSTALLATION_CONFIG = {
       .min(CHECKPOINT_WORKSPACE_LIMIT_BYTES_MIN)
       .max(CHECKPOINT_WORKSPACE_LIMIT_BYTES_MAX),
     default: CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
-  },
-  /**
-   * Taken and saved, and enforced nowhere: a channel's held unmentioned
-   * messages wait for their judgment however many there are. Kept for the
-   * clients that still send or read it; the next release drops it.
-   */
-  judgment_buffer_limit_per_channel: {
-    schema: z.number().int().min(1).max(100_000),
-    default: JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   },
   /**
    * A permission or question unanswered this long parks its turn and frees
@@ -208,15 +287,6 @@ export const INSTALLATION_CONFIG = {
     default: 604_800,
   },
   /**
-   * Taken and saved, and read nowhere: a request that can park always
-   * does. Kept for the clients that still send or read it; the next
-   * release drops it.
-   */
-  timed_park_enabled: {
-    schema: z.boolean(),
-    default: false,
-  },
-  /**
    * Signed Slack events one api process takes a minute, for every agent
    * together; past it Slack is answered 429 and retries. Counted only once
    * the signature holds.
@@ -234,6 +304,16 @@ export const INSTALLATION_CONFIG = {
   slack_events_bot_per_minute: {
     schema: slackEventsPerMinute,
     default: 120,
+  },
+  /**
+   * Whether a closed session's Slack thread lets go of it once its last
+   * report is in, so the thread's next mention starts a new session; off,
+   * the thread keeps the closed session. Read at each Slack pass.
+   */
+  slack_close_links: {
+    removedEnv: "SLACK_ROLE_CLOSE_LINKS",
+    schema: z.boolean(),
+    default: true,
   },
   /**
    * A turn that goes this long with no model request and no tool output is
@@ -262,15 +342,6 @@ export const INSTALLATION_CONFIG = {
   queue_slot_hold_sec: {
     schema: z.number().int().min(0).max(86_400),
     default: QUEUE_SLOT_HOLD_SEC_DEFAULT,
-  },
-  /**
-   * Read by nothing: long work waits only behind short work in line. The
-   * key and its stored value stay for two releases, so a web or api of the
-   * release before still reads and saves it, and are removed after.
-   */
-  queue_long_share_percent: {
-    schema: z.number().int().min(1).max(100),
-    default: QUEUE_LONG_SHARE_PERCENT_DEFAULT,
   },
   /**
    * How long a session's last turn ran, within the last day, before it is
@@ -310,12 +381,11 @@ export const INSTALLATION_CONFIG = {
     default: TURN_YIELD_AFTER_SEC_DEFAULT,
   },
   /**
-   * How many conversation turns and judgments run at once over the whole
-   * installation. Any of them may take a free cell; while they run short, a
-   * turn a person called takes the next one first.
-   *
-   * Called `conversation_slots` before: the settings source reads a row saved
-   * under that key while this key has none.
+   * Read by nothing: how many turns run at once is the conversation runtime's
+   * to say by its memory, and M1 judgments wait only in the egress proxy's
+   * line and the provider's. A save is taken and changes nothing. The key
+   * leaves the contract in the next release; its stored value follows the
+   * two-release rule.
    */
   conversation_cells: {
     schema: z.number().int().min(2).max(1024),
@@ -343,6 +413,104 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(1).max(10_000),
     default: 50,
   },
+  /**
+   * Where a package registry's redirect, or a repository's LFS object, may be
+   * fetched from: the egress proxy follows one only to a host:port here, with
+   * nothing the grant added. Sent on those grants to a proxy that reads it;
+   * a proxy keeps no list of its own. Its bound is the proxy's on a grant's
+   * lists.
+   */
+  packages_redirect_hosts: {
+    removedEnv: "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
+    schema: z.array(hostPortSchema).max(256),
+    default: [] as string[],
+  },
+  /**
+   * Payload bytes of one replay page an event stream sends, past its first
+   * event; read when a stream opens.
+   */
+  event_replay_batch_bytes: {
+    env: "SSE_REPLAY_MAX_BYTES",
+    schema: z.number().int().min(1).max(EVENT_REPLAY_BATCH_BYTES_MAX),
+    default: MIB,
+  },
+  /**
+   * Whether prompts, answers and tool input and output go on a worker's
+   * spans. A workspace may only turn them off. Read at each claim and input.
+   */
+  trace_content_mode: {
+    env: "TRACE_CONTENT_MODE",
+    schema: z.enum(["full", "metadata"]),
+    default: "full",
+  },
+  /** Bytes of one content attribute on a span; read at each claim. */
+  trace_content_bytes: {
+    env: "TRACE_CONTENT_MAX_BYTES",
+    schema: z.number().int().min(1).max(TRACE_CONTENT_BYTES_MAX),
+    default: 32_768,
+  },
+  /** Bytes of one request the trace ingest takes; read at each request. */
+  trace_ingest_request_bytes: {
+    env: "TRACE_INGEST_MAX_REQUEST_BYTES",
+    schema: z.number().int().min(1).max(TRACE_INGEST_REQUEST_BYTES_MAX),
+    default: 4 * MIB,
+  },
+  /**
+   * Bytes the trace ingest takes from one attempt in a minute; past them it
+   * answers 429 with Retry-After. Read at each request.
+   */
+  trace_ingest_bytes_per_minute: {
+    env: "TRACE_INGEST_MAX_BYTES_PER_MIN",
+    schema: z.number().int().min(1).max(TRACE_INGEST_BYTES_MAX),
+    default: 32 * MIB,
+  },
+  /**
+   * Bytes the trace ingest forwards of one trace with their content; past
+   * them its spans go on without it. Read at each request.
+   */
+  trace_bytes_per_trace: {
+    env: "TRACE_MAX_BYTES_PER_TRACE",
+    schema: z.number().int().min(1).max(TRACE_INGEST_BYTES_MAX),
+    default: 20 * MIB,
+  },
+  /**
+   * How long a Slack row held for a web input's post waits for Slack to
+   * place that post before it closes unsent. Read at each Slack pass.
+   */
+  slack_input_hold_sec: {
+    env: "SLACK_ROLE_INPUT_HOLD_SEC",
+    schema: z.number().int().min(1).max(SLACK_INPUT_HOLD_SEC_MAX),
+    default: 3600,
+  },
+  /**
+   * With the conversation rollout on, how long a reply in an open work's
+   * thread waits for its M1 judgment, and a reply judged By The Way for the
+   * turn that answers it; 0 waits for none. Read at each Slack pass.
+   */
+  slack_task_reply_wait_sec: {
+    env: "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+    schema: z.number().int().min(0).max(SLACK_TASK_REPLY_WAIT_SEC_MAX),
+    default: 30,
+  },
+  /**
+   * Days a public registry's release must be out before a session gets it;
+   * 0 takes every release. Read at each package grant.
+   */
+  packages_min_release_age_days: {
+    env: "PACKAGES_MIN_RELEASE_AGE_DAYS",
+    schema: z.number().int().min(0).max(PACKAGES_MIN_RELEASE_AGE_DAYS_MAX),
+    default: 7,
+  },
+  /**
+   * The time zone budget accounts cut months in: team and person accounts
+   * alike, and the month an unknown price is held to. A change cuts from the
+   * 1st of the next month as the zone in force counts it; the month under
+   * way keeps the boundary it began with.
+   */
+  budget_time_zone: {
+    schema: budgetTimeZoneSchema,
+    default: "UTC",
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -351,6 +519,14 @@ export function installationConfigEnvOf(
 ): string | undefined {
   const entry = INSTALLATION_CONFIG[key];
   return "env" in entry ? entry.env : undefined;
+}
+
+/** The env variable a key was carried from once, and is carried from no more. */
+export function installationConfigRemovedEnvOf(
+  key: InstallationConfigKey,
+): string | undefined {
+  const entry = INSTALLATION_CONFIG[key];
+  return "removedEnv" in entry ? entry.removedEnv : undefined;
 }
 
 export type InstallationConfigKey = keyof typeof INSTALLATION_CONFIG;
@@ -400,27 +576,25 @@ export const sessionArchiveStatusSchema = z
 export const installationConfigEntriesSchema = z
   .object({
     pending_request_ttl_sec: entrySchema(rule("pending_request_ttl_sec")),
-    queued_input_limit_per_session: entrySchema(
-      rule("queued_input_limit_per_session"),
-    ),
     storage_limit_bytes: entrySchema(rule("storage_limit_bytes")),
     session_cost_limit_usd: entrySchema(rule("session_cost_limit_usd")),
     session_token_limit: entrySchema(rule("session_token_limit")),
     workspace_enforce: entrySchema(rule("workspace_enforce")),
     max_turn_seconds: entrySchema(rule("max_turn_seconds")),
     provider_max_retries: entrySchema(rule("provider_max_retries")),
+    worker_idle_sec: entrySchema(rule("worker_idle_sec")),
     session_archive_after_days: entrySchema(rule("session_archive_after_days")),
     session_archive_dry_run: entrySchema(rule("session_archive_dry_run")),
+    checkpoint_gc_dry_run: entrySchema(rule("checkpoint_gc_dry_run")),
+    reconciler_dry_run: entrySchema(rule("reconciler_dry_run")),
+    session_cleanup_after_days: entrySchema(rule("session_cleanup_after_days")),
     workspace_stopped_ttl_sec: entrySchema(rule("workspace_stopped_ttl_sec")),
     workspace_paused_ttl_sec: entrySchema(rule("workspace_paused_ttl_sec")),
-    judgment_buffer_limit_per_channel: entrySchema(
-      rule("judgment_buffer_limit_per_channel"),
-    ),
+    workspace_gc_min_age_sec: entrySchema(rule("workspace_gc_min_age_sec")),
     pending_request_park_after_sec: entrySchema(
       rule("pending_request_park_after_sec"),
     ),
     parked_request_ttl_sec: entrySchema(rule("parked_request_ttl_sec")),
-    timed_park_enabled: entrySchema(rule("timed_park_enabled")),
     checkpoint_workspace_limit_bytes: entrySchema(
       rule("checkpoint_workspace_limit_bytes"),
     ),
@@ -433,10 +607,10 @@ export const installationConfigEntriesSchema = z
     slack_events_bot_per_minute: entrySchema(
       rule("slack_events_bot_per_minute"),
     ),
+    slack_close_links: entrySchema(rule("slack_close_links")),
     turn_stall_after_sec: entrySchema(rule("turn_stall_after_sec")),
     queue_owner_share_percent: entrySchema(rule("queue_owner_share_percent")),
     queue_slot_hold_sec: entrySchema(rule("queue_slot_hold_sec")),
-    queue_long_share_percent: entrySchema(rule("queue_long_share_percent")),
     queue_long_turn_sec: entrySchema(rule("queue_long_turn_sec")),
     queue_long_session_sec: entrySchema(rule("queue_long_session_sec")),
     turn_yield_enabled: entrySchema(rule("turn_yield_enabled")),
@@ -446,22 +620,74 @@ export const installationConfigEntriesSchema = z
     task_proposals_closed_per_pass: entrySchema(
       rule("task_proposals_closed_per_pass"),
     ),
+    packages_redirect_hosts: entrySchema(rule("packages_redirect_hosts")),
+    event_replay_batch_bytes: entrySchema(rule("event_replay_batch_bytes")),
+    trace_content_mode: entrySchema(rule("trace_content_mode")),
+    trace_content_bytes: entrySchema(rule("trace_content_bytes")),
+    trace_ingest_request_bytes: entrySchema(rule("trace_ingest_request_bytes")),
+    trace_ingest_bytes_per_minute: entrySchema(
+      rule("trace_ingest_bytes_per_minute"),
+    ),
+    trace_bytes_per_trace: entrySchema(rule("trace_bytes_per_trace")),
+    slack_input_hold_sec: entrySchema(rule("slack_input_hold_sec")),
+    slack_task_reply_wait_sec: entrySchema(rule("slack_task_reply_wait_sec")),
+    packages_min_release_age_days: entrySchema(
+      rule("packages_min_release_age_days"),
+    ),
+    budget_time_zone: entrySchema(rule("budget_time_zone")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
+  .strict();
+
+/**
+ * A saved budget time zone that does not cut months yet: until `applies_from`
+ * the month under way keeps `previous`'s boundary.
+ */
+export const budgetTimeZoneChangeSchema = z
+  .object({ previous: z.string(), applies_from: timestampSchema })
   .strict();
 
 export const installationConfigSchema = installationConfigEntriesSchema
   .extend({
     session_archive: sessionArchiveStatusSchema,
     /**
+     * Null when the saved budget time zone already cuts months. Absent from
+     * an API older than this field.
+     */
+    budget_time_zone_change: budgetTimeZoneChangeSchema.nullable().optional(),
+    /**
      * How many turns the conversation runtime runs at once, worked out from
-     * its memory, as it last said when asking for a turn: conversation cells
-     * past it are used by judgments alone. Null when no runtime ever asked,
-     * or the last one is older than this field; absent from an API older
-     * than it.
+     * its memory, as it last said when asking for a turn. Null when no
+     * runtime ever asked, or the last one is older than this field; absent
+     * from an API older than it.
      */
     conversation_turns_at_once: z.number().int().min(1).nullable().optional(),
     /** When the runtime last asked; null when none ever did. */
     conversation_turns_reported_at: timestampSchema.nullable().optional(),
+    /**
+     * The package download hosts, as saved, that some workspace also allows
+     * its agents to reach directly; saved before saving refused that.
+     * Absent from an API older than this field.
+     */
+    packages_redirect_overlaps: z.array(z.string()).optional(),
+    /**
+     * Saved allowed addresses of any workspace, public or private, that the
+     * console would refuse there now, each `host:port` once with why; the
+     * rows stay. Absent from an API older than this field.
+     */
+    allowed_address_refusals: z
+      .array(
+        z
+          .object({
+            host: z.string(),
+            reason: z.enum([
+              "credential_route_host",
+              "packages_redirect_host",
+              "resolves_to_private",
+            ]),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 
@@ -469,27 +695,25 @@ export const installationConfigSchema = installationConfigEntriesSchema
 export const updateInstallationConfigRequestSchema = z
   .object({
     pending_request_ttl_sec: rule("pending_request_ttl_sec").optional(),
-    queued_input_limit_per_session: rule(
-      "queued_input_limit_per_session",
-    ).optional(),
     storage_limit_bytes: rule("storage_limit_bytes").optional(),
     session_cost_limit_usd: rule("session_cost_limit_usd").optional(),
     session_token_limit: rule("session_token_limit").optional(),
     workspace_enforce: rule("workspace_enforce").optional(),
     max_turn_seconds: rule("max_turn_seconds").optional(),
     provider_max_retries: rule("provider_max_retries").optional(),
+    worker_idle_sec: rule("worker_idle_sec").optional(),
     session_archive_after_days: rule("session_archive_after_days").optional(),
     session_archive_dry_run: rule("session_archive_dry_run").optional(),
+    checkpoint_gc_dry_run: rule("checkpoint_gc_dry_run").optional(),
+    reconciler_dry_run: rule("reconciler_dry_run").optional(),
+    session_cleanup_after_days: rule("session_cleanup_after_days").optional(),
     workspace_stopped_ttl_sec: rule("workspace_stopped_ttl_sec").optional(),
     workspace_paused_ttl_sec: rule("workspace_paused_ttl_sec").optional(),
-    judgment_buffer_limit_per_channel: rule(
-      "judgment_buffer_limit_per_channel",
-    ).optional(),
+    workspace_gc_min_age_sec: rule("workspace_gc_min_age_sec").optional(),
     pending_request_park_after_sec: rule(
       "pending_request_park_after_sec",
     ).optional(),
     parked_request_ttl_sec: rule("parked_request_ttl_sec").optional(),
-    timed_park_enabled: rule("timed_park_enabled").optional(),
     checkpoint_workspace_limit_bytes: rule(
       "checkpoint_workspace_limit_bytes",
     ).optional(),
@@ -500,10 +724,10 @@ export const updateInstallationConfigRequestSchema = z
       "slack_events_agent_per_minute",
     ).optional(),
     slack_events_bot_per_minute: rule("slack_events_bot_per_minute").optional(),
+    slack_close_links: rule("slack_close_links").optional(),
     turn_stall_after_sec: rule("turn_stall_after_sec").optional(),
     queue_owner_share_percent: rule("queue_owner_share_percent").optional(),
     queue_slot_hold_sec: rule("queue_slot_hold_sec").optional(),
-    queue_long_share_percent: rule("queue_long_share_percent").optional(),
     queue_long_turn_sec: rule("queue_long_turn_sec").optional(),
     queue_long_session_sec: rule("queue_long_session_sec").optional(),
     turn_yield_enabled: rule("turn_yield_enabled").optional(),
@@ -513,6 +737,21 @@ export const updateInstallationConfigRequestSchema = z
     task_proposals_closed_per_pass: rule(
       "task_proposals_closed_per_pass",
     ).optional(),
+    packages_redirect_hosts: rule("packages_redirect_hosts").optional(),
+    event_replay_batch_bytes: rule("event_replay_batch_bytes").optional(),
+    trace_content_mode: rule("trace_content_mode").optional(),
+    trace_content_bytes: rule("trace_content_bytes").optional(),
+    trace_ingest_request_bytes: rule("trace_ingest_request_bytes").optional(),
+    trace_ingest_bytes_per_minute: rule(
+      "trace_ingest_bytes_per_minute",
+    ).optional(),
+    trace_bytes_per_trace: rule("trace_bytes_per_trace").optional(),
+    slack_input_hold_sec: rule("slack_input_hold_sec").optional(),
+    slack_task_reply_wait_sec: rule("slack_task_reply_wait_sec").optional(),
+    packages_min_release_age_days: rule(
+      "packages_min_release_age_days",
+    ).optional(),
+    budget_time_zone: rule("budget_time_zone").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -527,6 +766,7 @@ export type InstallationConfigEntries = z.infer<
   typeof installationConfigEntriesSchema
 >;
 export type SessionArchiveStatus = z.infer<typeof sessionArchiveStatusSchema>;
+export type BudgetTimeZoneChange = z.infer<typeof budgetTimeZoneChangeSchema>;
 export type InstallationConfig = z.infer<typeof installationConfigSchema>;
 export type UpdateInstallationConfigRequest = z.infer<
   typeof updateInstallationConfigRequestSchema

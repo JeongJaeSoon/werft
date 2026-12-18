@@ -134,6 +134,26 @@ patched = sys.argv[1] == "patched"
 sys.exit(0 if copies == (patched, patched) and kept == (0o444, False, 0o444) else 1)
 '
 
+# The package list the worker announces at claim time (IMAGE_PACKAGES.json),
+# read the way the worker reads it: a list it would announce, within what the
+# gateway takes, naming what the image ships. Prints its size.
+image_packages_probe='
+const { IMAGE_PACKAGES_FILE } = await import("/app/packages/contracts/src/index.ts");
+const { readImagePackages } = await import("/app/apps/worker/src/image-packages.ts");
+const read = readImagePackages(IMAGE_PACKAGES_FILE, (message, fields) => {
+  throw new Error(`${message} ${JSON.stringify(fields)}`);
+});
+if (read === undefined) throw new Error("no package list the worker would announce");
+const list = JSON.parse(read.text);
+const missing = [
+  ...["pypdf", "reportlab", "openpyxl", "pdfplumber"].filter((name) => !(name in list.python)),
+  ...["git", "poppler-utils", "python3"].filter((name) => !(name in list.system)),
+  ...["bun", "claude", "gh", "git", "pdftotext", "python3"].filter((name) => !list.commands.includes(name)),
+];
+if (missing.length > 0) throw new Error("the list leaves out " + missing.join(", "));
+console.log(`image packages: ${Object.keys(list.python).length} Python, ${Object.keys(list.system).length} Debian, ${list.commands.length} commands, ${read.text.length} bytes, digest ${read.digest}`);
+'
+
 skill_gate_probe='
 const { skillGateProcess } = await import("/app/apps/control-host/src/wiring/skill-gate.ts");
 const enc = (s) => new TextEncoder().encode(s);
@@ -224,7 +244,7 @@ assert_init_reaps() {
 egress_proxy_smoke() {
   local image="$1" cid status code exit_code
   cid="$(docker run -d --label "$smoke_label" \
-    -e EGRESS_ALLOWLIST=allowed.example.invalid:443 "$image")"
+    -e WORKER_GATEWAY_URL=http://gateway.example.invalid:3200 "$image")"
   for _ in $(seq 1 30); do
     status="$(docker exec "$cid" bun -e "const r = await fetch('http://127.0.0.1:3128/healthz'); console.log(r.status)" 2>/dev/null || true)"
     [ "$status" = 200 ] && break
@@ -278,16 +298,21 @@ case "$app" in
     grep -q '^2\.1\.334 ' <<<"$version" || { echo "expected 2.1.334"; exit 1; }
     # No other engine's package is in the image.
     docker run --rm "$image" test ! -e node_modules/@openai
-    docker run --rm "$image" sh -c 'test "$(id -u)" = 1000 && git --version && git lfs version && gh --version && test -d /workspace'
+    docker run --rm "$image" sh -c 'test "$(id -u)" = 1000 && git --version && git lfs version && test -d /workspace'
+    # gh: the pinned source build (THIRD_PARTY_NOTICES.md).
+    gh_version="$(docker run --rm "$image" gh --version)"
+    echo "gh --version: $gh_version"
+    [ "${gh_version%%$'\n'*}" = "gh version 2.107.0" ] || { echo "expected gh version 2.107.0" >&2; exit 1; }
     docker run --rm "$image" bun build --target=bun --outdir=/tmp/resolve apps/worker/src/main.ts >/dev/null
     # What skill scripts import: a session cannot install it.
     docker run --rm "$image" sh -c 'python3 -c "import pypdf, reportlab, openpyxl, docx, pdfplumber, pptx, pypdfium2, defusedxml.ElementTree, lxml.etree, pdf2image, PIL.Image, xlsxwriter, cryptography.hazmat.primitives.ciphers" && pdftotext -v && pdftoppm -v && ! command -v pip pip3'
+    docker run --rm "$image" bun -e "$image_packages_probe"
     docker run --rm "$image" python3 -c "$skill_copy_probe" patched
     docker run --rm "$image" python3 -S -c "$skill_copy_probe" unpatched
     # THIRD_PARTY_NOTICES: the reportlab wheel's all-rights-reserved fonts are not shipped.
     docker run --rm "$image" sh -c 'cd /usr/local/lib/python3.13/dist-packages/reportlab/fonts && test "$(echo *.pfb)" = "DarkGardenMK.pfb callig15.pfb"'
     # a commit in a fresh repository needs no identity of its own
-    # and carries the one the site page operate/images-and-supply-chain names.
+    # and carries the one the site page explanation/isolation names.
     ident="$(docker run --rm "$image" sh -c 'cd "$(mktemp -d)" && git init -q && git commit -q --allow-empty -m smoke && git log -1 --format="%an <%ae>|%cn <%ce>"')"
     echo "default commit identity: $ident"
     expected="Werft <noreply@werft.invalid>"

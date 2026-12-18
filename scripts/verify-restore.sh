@@ -22,6 +22,12 @@
 # incompatible. Without --image each plan is asked with the checkpoint's own
 # runtime, and the image check is printed as SKIP.
 #
+# --restorable-runtimes <file> (with --image, not --record) asks the plans as
+# a worker of that image whose release names the earlier SDK and CLI builds
+# in <file> (a JSON array of {sdkVersion, cliVersion}) as ones it resumes: a
+# pointer sealed under one of them is held to its own build, as the
+# scheduler launches it on that image.
+#
 # --record (with --image) writes one checkpoint_restore_check row per live
 # checkpoint of the image's engine build: ok, mismatch or error, bound to the
 # manifest sha256 it read and the image's content id. A checkpoint a pointer
@@ -40,7 +46,7 @@
 #
 # Usage: scripts/verify-restore.sh --project <project> [--bucket claude-sessions]
 #                                  [--object-store localstack|env]
-#                                  [--image <worker image> [--record]]
+#                                  [--image <worker image> [--record | --restorable-runtimes <file>]]
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/backup-lib.sh"
@@ -49,9 +55,10 @@ PROJECT=""
 BUCKET=claude-sessions
 IMAGE=""
 RECORD=""
+RESTORABLE=""
 
 usage() {
-  sed -n '2,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,48p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -62,6 +69,7 @@ while [ $# -gt 0 ]; do
     --object-store) set_object_store "$2"; shift 2 ;;
     --image) [ -n "${2:-}" ] || usage; IMAGE="$2"; shift 2 ;;
     --record) RECORD=1; shift ;;
+    --restorable-runtimes) [ -n "${2:-}" ] || usage; RESTORABLE="$2"; shift 2 ;;
     -h|--help) usage ;;
     *) log "unknown argument: $1"; usage ;;
   esac
@@ -69,11 +77,15 @@ done
 [ -n "$PROJECT" ] || usage
 require_tools docker jq git bun
 [ -z "$RECORD" ] || [ -n "$IMAGE" ] || die "--record needs --image: only a worker image can say whether it restores a checkpoint"
+[ -z "$RESTORABLE" ] || [ -n "$IMAGE" ] || die "--restorable-runtimes needs --image: the builds are the ones that image resumes"
+[ -z "$RESTORABLE" ] || [ -z "$RECORD" ] || die "--restorable-runtimes is for the upgrade gate's plans; --record keeps each image's verdict on its own build"
+[ -z "$RESTORABLE" ] || [ -r "$RESTORABLE" ] || die "--restorable-runtimes file $RESTORABLE not found"
 PLANS_ARGS=()
 if [ -n "$IMAGE" ]; then
   log "verify: plans asked for image $IMAGE with the database's settings"
   PLANS_ARGS=(--image "$IMAGE")
   [ -z "$RECORD" ] || PLANS_ARGS+=(--record)
+  [ -z "$RESTORABLE" ] || PLANS_ARGS+=(--restorable-runtimes "$RESTORABLE")
 fi
 
 WORK="$(mktemp -d)"
@@ -127,18 +139,37 @@ check_ref() {
 # rows the pointer does not name. A pointer whose checkpoint was collected is
 # left out, like any collected row: its objects were given up (a start that
 # found the bucket empty), nothing restores from it, and reading it would
-# only fail the check for every other session.
+# only fail the check for every other session. So is a session no restore
+# brings back (UNRESTORABLE_SESSIONS_SQL in scripts/lib/checkpoint-pins.ts):
+# the restore left its rows unpinned for the next purge run. One deleted past
+# its restore days with a decision still open is put back by the cleanup and
+# read like any other; DEFER_REASON is SESSION_DEFER_REASON_SQL
+# (packages/db/src/sessions/cleanup-sweep.ts) as it reads.
+DEFER_REASON="CASE
+  WHEN EXISTS (
+    SELECT 1 FROM push_requests p
+    WHERE p.session_id = s.id AND p.state = 'requested') THEN 'push_request_undecided'
+  WHEN s.task_closing IS NULL AND s.admission_state = 'recovery_required'
+    THEN 'recovery_required'
+  END"
+UNRESTORABLE="EXISTS (SELECT 1 FROM session_cleanups k WHERE k.session_id = s.id
+         AND (k.state = 'purging' OR (k.state = 'deleted' AND k.purge_after <= now()
+           AND ($DEFER_REASON) IS NULL)))"
 QUERY="SELECT s.id, s.checkpoint_revision, coalesce(c.manifest_ref, ''), coalesce(c.manifest_sha256, ''),
               coalesce(c.manifest_version, ''), coalesce(c.versions_held, false), 1
        FROM sessions s LEFT JOIN checkpoints c
          ON c.session_id = s.id AND c.revision = s.checkpoint_revision
-       WHERE s.checkpoint_revision IS NOT NULL AND c.collected_at IS NULL
+       WHERE s.checkpoint_revision IS NOT NULL AND c.collected_at IS NULL AND NOT $UNRESTORABLE
        UNION ALL
        SELECT c.session_id, c.revision, c.manifest_ref, c.manifest_sha256,
               coalesce(c.manifest_version, ''), c.versions_held, 0
        FROM checkpoints c JOIN sessions s ON s.id = c.session_id
-       WHERE s.checkpoint_revision IS DISTINCT FROM c.revision AND c.collected_at IS NULL
+       WHERE s.checkpoint_revision IS DISTINCT FROM c.revision AND c.collected_at IS NULL AND NOT $UNRESTORABLE
        ORDER BY 1, 2"
+SKIPPED="$(psql_in "$PROJECT" -Atc "SELECT count(*) FROM sessions s WHERE $UNRESTORABLE
+  AND EXISTS (SELECT 1 FROM checkpoints c WHERE c.session_id = s.id AND c.collected_at IS NULL)")" \
+  || die "could not count the sessions no restore brings back in project '$PROJECT'"
+[ "$SKIPPED" = 0 ] || echo "SKIP $SKIPPED session(s) no restore brings back (being purged, or deleted past their restore days); the next purge run finishes them"
 # Read the rows up front: a query that fails inside a process substitution
 # would look like an empty database and let the run exit 0.
 ROWS_TEXT="$(psql_in "$PROJECT" -Atc "$QUERY")" || die "could not read checkpoints from project '$PROJECT'"

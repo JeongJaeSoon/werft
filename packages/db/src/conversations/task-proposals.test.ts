@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationId,
@@ -27,7 +27,10 @@ import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
-import { createPostgresTaskProposalStore } from "./task-proposals.ts";
+import {
+  createPostgresTaskProposalStore,
+  withdrawForThreadWork,
+} from "./task-proposals.ts";
 
 const TEAM = "T0PROPOSE";
 const CHANNEL = "C0PROPOSE";
@@ -725,6 +728,82 @@ describe("task proposals", () => {
     ).rejects.toThrow(/task_proposals_state_check/);
   });
 
+  const reasonOf = async (id: TaskProposalId) =>
+    (
+      await client.query<{ state: string; withdrawn_reason: string | null }>(
+        "SELECT state, withdrawn_reason FROM task_proposals WHERE id = $1",
+        [id],
+      )
+    ).rows[0];
+
+  test("a withdrawal says why: a source deleted, or work opened in the thread", async () => {
+    const deleted = await opened({ sourceTs: "1700000000.000800" });
+    await store().withdrawOfSource({
+      workspaceId,
+      teamId: TEAM,
+      channelId: CHANNEL,
+      ts: "1700000000.000800",
+    });
+    expect(await reasonOf(deleted)).toEqual({
+      state: "withdrawn",
+      withdrawn_reason: "source_deleted",
+    });
+    const taken = await opened();
+    await withdrawForThreadWork(db, { agentId, topicId });
+    expect(await reasonOf(taken)).toEqual({
+      state: "withdrawn",
+      withdrawn_reason: "thread_work",
+    });
+  });
+
+  test("work opened in a thread withdraws the agent's open proposal there alone", async () => {
+    const other = await newTopic("1700000000.000900");
+    const elsewhere = await opened({
+      topicId: other,
+      turnId: await turn({ topic: other }),
+    });
+    const started = await opened();
+    await store().startAtomic({
+      proposalId: started,
+      agentId,
+      starter: await newUser(),
+    });
+    const open = await opened();
+    await withdrawForThreadWork(db, { agentId: randomUUID(), topicId });
+    expect((await reasonOf(open))?.state).toBe("open");
+    await withdrawForThreadWork(db, { agentId, topicId });
+    expect(await reasonOf(open)).toEqual({
+      state: "withdrawn",
+      withdrawn_reason: "thread_work",
+    });
+    expect((await reasonOf(started))?.state).toBe("started");
+    expect((await reasonOf(elsewhere))?.state).toBe("open");
+  });
+
+  test("the table refuses a reason on a proposal not withdrawn, or one it does not know; an older image's withdrawal with none stands", async () => {
+    const id = await opened();
+    await expect(
+      client.query(
+        "UPDATE task_proposals SET withdrawn_reason = 'thread_work' WHERE id = $1",
+        [id],
+      ),
+    ).rejects.toThrow(/task_proposals_withdrawn_check/);
+    await expect(
+      client.query(
+        "UPDATE task_proposals SET state = 'withdrawn', ended_at = now(), withdrawn_reason = 'declined' WHERE id = $1",
+        [id],
+      ),
+    ).rejects.toThrow(/task_proposals_withdrawn_check/);
+    await client.query(
+      "UPDATE task_proposals SET state = 'withdrawn', ended_at = now() WHERE id = $1",
+      [id],
+    );
+    expect(await reasonOf(id)).toEqual({
+      state: "withdrawn",
+      withdrawn_reason: null,
+    });
+  });
+
   describe("what a press of [Start] reads and writes", () => {
     const INSTALL = randomUUID();
     const SOURCE = "1700000000.000200";
@@ -779,9 +858,11 @@ describe("task proposals", () => {
         state: "open",
         startedByUserId: null,
         startedSessionId: null,
+        startReplyTs: null,
         sourceTs: SOURCE,
         sources,
         sourcesOverflow: false,
+        repositoryReads: [],
         releaseId: release,
         thread: {
           installationId: INSTALL,
@@ -796,7 +877,106 @@ describe("task proposals", () => {
       await store().startAtomic({ proposalId: id, agentId, starter });
       expect(
         await store().startable({ proposalId: id, agentId }),
-      ).toMatchObject({ state: "started", startedByUserId: starter });
+      ).toMatchObject({
+        state: "started",
+        startedByUserId: starter,
+        startReplyTs: null,
+      });
+    });
+
+    test("startable reads the places its turn read of repositories, the first read first, as places only", async () => {
+      const turnId = await turn();
+      await slackPlace(turnId, "public_channel");
+      const id = await opened({ turnId });
+      const [tree, file] = [
+        randomBytes(20).toString("hex"),
+        randomBytes(20).toString("hex"),
+      ];
+      const read = (
+        at: string,
+        kind: string,
+        path: string | null,
+        number: number | null,
+        commit: string | null,
+      ) =>
+        client.query(
+          `INSERT INTO conversation_turn_repository_reads
+             (turn_id, repository, kind, path, number, commit_sha, read_at)
+           VALUES ($1, 'acme-api', $2, $3, $4, $5, $6)`,
+          [turnId, kind, path, number, commit, at],
+        );
+      await read("2026-12-16T00:00:03Z", "ci_log", null, 9001, null);
+      await read("2026-12-16T00:00:01Z", "tree", "", null, tree);
+      await read("2026-12-16T00:00:02Z", "file", "src/a.ts", null, file);
+      await read("2026-12-16T00:00:02Z", "pull_request", null, 412, null);
+      const other = await turn();
+      await client.query(
+        `INSERT INTO conversation_turn_repository_reads
+           (turn_id, repository, kind, path, number, commit_sha)
+         VALUES ($1, 'acme-web', 'ci_log', NULL, 7, NULL)`,
+        [other],
+      );
+      expect(
+        (await store().startable({ proposalId: id, agentId }))?.repositoryReads,
+      ).toEqual([
+        {
+          kind: "tree",
+          repository: "acme-api",
+          path: "",
+          number: null,
+          commit: tree,
+        },
+        {
+          kind: "file",
+          repository: "acme-api",
+          path: "src/a.ts",
+          number: null,
+          commit: file,
+        },
+        {
+          kind: "pull_request",
+          repository: "acme-api",
+          path: null,
+          number: 412,
+          commit: null,
+        },
+        {
+          kind: "ci_log",
+          repository: "acme-api",
+          path: null,
+          number: 9001,
+          commit: null,
+        },
+      ]);
+    });
+
+    test("a start by a reply keeps the reply's place alone, no text; the table refuses a place on a proposal not started", async () => {
+      const turnId = await turn();
+      await slackPlace(turnId, "public_channel");
+      const id = await opened({ turnId });
+      const REPLY = "1700000000.000300";
+      await expect(
+        client.query(
+          "UPDATE task_proposals SET start_reply_ts = $1 WHERE id = $2",
+          [REPLY, id],
+        ),
+      ).rejects.toThrow(/task_proposals_start_reply_check/);
+      const starter = await newUser();
+      await store().startAtomic({
+        proposalId: id,
+        agentId,
+        starter,
+        replyTs: REPLY,
+      });
+      expect(
+        await store().startable({ proposalId: id, agentId }),
+      ).toMatchObject({ state: "started", startReplyTs: REPLY });
+      await expect(
+        client.query(
+          "UPDATE task_proposals SET start_reply_ts = 'not a ts' WHERE id = $1",
+          [id],
+        ),
+      ).rejects.toThrow(/task_proposals_start_reply_check/);
     });
 
     test("startable takes the agent's active release when the turn has none, and a public channel shares nothing", async () => {

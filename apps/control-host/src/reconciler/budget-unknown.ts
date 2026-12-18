@@ -2,14 +2,10 @@ import {
   type Database,
   type EstimatedBudgetLine,
   settleDeadUnknownBudget,
-  tellCellFreed,
+  tellPlaceFreed,
   type UnknownBudgetHeld,
 } from "@werft-ai/db";
-import {
-  type ReconcilerEnvironment,
-  type ReconcilerLogger,
-  reconcilerSettings,
-} from "./reconcile.ts";
+import { RECONCILER_BATCH_SIZE, type ReconcilerLogger } from "./reconcile.ts";
 
 export type UnknownBudgetReport = {
   accounts: UnknownBudgetHeld[];
@@ -27,7 +23,7 @@ export type UnknownBudgetReport = {
  * and logs each: money moved without an operator.
  */
 export async function runDeadUnknownBudgetSettle(input: {
-  environment?: ReconcilerEnvironment;
+  dryRun: boolean;
   logger: ReconcilerLogger;
   settle(options: {
     dryRun: boolean;
@@ -35,14 +31,12 @@ export async function runDeadUnknownBudgetSettle(input: {
     onSettled: (line: EstimatedBudgetLine) => void;
   }): Promise<EstimatedBudgetLine[]>;
 }): Promise<EstimatedBudgetLine[]> {
-  const { limit, dryRun } = reconcilerSettings(
-    input.environment ?? process.env,
-  );
+  const { dryRun } = input;
   // Logged as each commits: a later call's failure must not lose the record
   // of money already moved.
   return input.settle({
     dryRun,
-    limit,
+    limit: RECONCILER_BATCH_SIZE,
     onSettled: (line) =>
       input.logger.warn(
         "Budget reservation of unknown end settled as estimated",
@@ -61,14 +55,14 @@ export async function runDeadUnknownBudgetSettle(input: {
 
 /**
  * The settle the reconciler's pass runs over `db`: each call it takes out of
- * flight frees the installation slot it held, and a lease waiting on the
- * slots is told so in that call's transaction.
+ * flight frees the topic's call place it held, and a lease waiting on that
+ * place is told so in that call's transaction.
  */
 export function settleDeadUnknownIn(
   db: Database,
 ): Parameters<typeof runDeadUnknownBudgetSettle>[0]["settle"] {
   return (options) =>
-    settleDeadUnknownBudget(db, { ...options, unknownEnded: tellCellFreed });
+    settleDeadUnknownBudget(db, { ...options, unknownEnded: tellPlaceFreed });
 }
 
 /**
@@ -78,12 +72,10 @@ export function settleDeadUnknownIn(
  * runDeadUnknownBudgetSettle once their call can no longer run.
  */
 export async function runUnknownBudgetReport(input: {
-  environment?: ReconcilerEnvironment;
   logger: ReconcilerLogger;
   unknownByAccount(limit: number): Promise<UnknownBudgetReport>;
 }): Promise<UnknownBudgetReport> {
-  const { limit } = reconcilerSettings(input.environment ?? process.env);
-  const report = await input.unknownByAccount(limit);
+  const report = await input.unknownByAccount(RECONCILER_BATCH_SIZE);
   for (const account of report.accounts) {
     input.logger.warn("Budget reservations of unknown end held", {
       account_id: account.accountId,

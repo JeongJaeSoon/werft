@@ -3,12 +3,14 @@ import type {
   CreateSettingsConnectionRequest,
   DiscoverConnectionModelsResponse,
   ListSettingsConnectionsResponse,
+  SetConnectionModelBillingRequest,
   SettingsChangeResponse,
   SettingsConnection,
   SettingsConnectionImpactResponse,
   SettingsCredentialView,
   SettingsEntryOrigin,
   SettingsEntryState,
+  SettingsModelBilling,
 } from "@werft-ai/contracts";
 import { connectionKindSchema } from "@werft-ai/contracts";
 import {
@@ -28,6 +30,7 @@ import {
   CONNECTION_ENDPOINT_DEFAULTS,
   type ConnectionNetwork,
   connectionKindOf,
+  connectionNetworkOf,
   isRegisteredGitHubApp,
   MIN_CREDENTIAL_BYTES,
   resolveCredential,
@@ -38,6 +41,12 @@ import {
   installationHostsUnknown,
 } from "../extensions/ports/installation-hosts.ts";
 import { rsaPrivateKey } from "../github/index.ts";
+import {
+  modelBillingOf,
+  modelBillingRefusal,
+  snapshotPromptTiers,
+  storedModelRates,
+} from "../limits/index.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
 import { listProviderModels, ModelDiscoveryError } from "./model-discovery.ts";
 import type {
@@ -104,6 +113,50 @@ function credentialOf(
     : { source: "none" };
 }
 
+/** What modelBillingOf reads of a stored connection row. */
+function billingInputsOf(provider: Provider, row: SettingsRow) {
+  return {
+    billing: provider.billing,
+    billingOverrides: Object.fromEntries(
+      Object.entries(row.billingOverrides ?? {}).map(([model, set]) => [
+        model,
+        set.billing,
+      ]),
+    ),
+    rates: storedModelRates(row.billingOverrides),
+    network: connectionNetworkOf({
+      network: row.network,
+      endpoint: provider.endpoint,
+    }),
+  };
+}
+
+/**
+ * Each listed model's charge and why, with who set it and when; none for
+ * the achievement judge's connection, whose judgments are always priced.
+ */
+function modelBillingView(
+  provider: Provider,
+  row: SettingsRow,
+): SettingsModelBilling[] | undefined {
+  if (provider.kind === "openai_decisions") return undefined;
+  const inputs = billingInputsOf(provider, row);
+  return (row.models ?? []).map((model) => {
+    const set = row.billingOverrides?.[model];
+    const charge = modelBillingOf(model, inputs);
+    return {
+      model,
+      ...charge,
+      ...(set?.rates === undefined ? {} : { rates: set.rates }),
+      ...(charge.basis === "litellm" && snapshotPromptTiers(model)
+        ? { not_carried: "prompt_tiers" as const }
+        : {}),
+      changed_by: set?.changed_by ?? null,
+      changed_at: set?.changed_at ?? null,
+    };
+  });
+}
+
 /**
  * A connection's value as the catalog will take it, refused before it is
  * sealed: a value the catalog refuses would leave the row out on every
@@ -143,11 +196,6 @@ export function createSettingsConsoleService(deps: {
   /** This replica's `<kind>:<id>` rows whose credential did not resolve. */
   leftOut: () => ReadonlyArray<{ entry: string }>;
   secretStoreOn: boolean;
-  /**
-   * The credential allowlists as `host:port`, read as the egress proxy
-   * reads them; null when neither is given.
-   */
-  credentialHosts: readonly string[] | null;
   /** Reads the settings again after a write committed; never throws. */
   reread: () => Promise<void>;
   /**
@@ -229,6 +277,7 @@ export function createSettingsConsoleService(deps: {
         created_at: string;
         disabled_at: string | null;
         models: readonly string[];
+        row: SettingsRow;
       },
     ) => T | null,
   ): Promise<T[]> {
@@ -242,6 +291,7 @@ export function createSettingsConsoleService(deps: {
         created_at: row.createdAt.toISOString(),
         disabled_at: row.disabledAt?.toISOString() ?? null,
         models: row.models ?? [],
+        row,
       });
       if (item !== null) items.push({ id: row.id, item });
     }
@@ -290,7 +340,16 @@ export function createSettingsConsoleService(deps: {
     switch (result.outcome) {
       case "done":
         await deps.reread();
-        return { id, receipt_id: result.receiptId };
+        return {
+          id,
+          receipt_id: result.receiptId,
+          ...((result.zeroedModels ?? []).length === 0
+            ? {}
+            : {
+                warning: "paid_model_zeroed" as const,
+                zeroed_models: [...(result.zeroedModels ?? [])],
+              }),
+        };
       case "actor_inactive":
         throw OUTRANKED();
       case "not_found":
@@ -313,7 +372,9 @@ export function createSettingsConsoleService(deps: {
                     ? `${id} cannot be enabled: its stored value is gone, make a new connection instead`
                     : result.reason === "kind_unsupported"
                       ? `${id}: a connection of this kind is no longer accepted; it may only be disabled`
-                      : `${id} is disabled`,
+                      : result.reason === "model_not_listed"
+                        ? `${id} no longer lists the model`
+                        : `${id} is disabled`,
           undefined,
           { reason_code: result.reason },
         );
@@ -440,6 +501,7 @@ export function createSettingsConsoleService(deps: {
           if (!connectionKindSchema.safeParse(provider.kind).success) {
             return null;
           }
+          const view = modelBillingView(provider, meta.row);
           return {
             id,
             origin: meta.origin,
@@ -453,13 +515,15 @@ export function createSettingsConsoleService(deps: {
             credential: credentialOf(provider.auth, meta.last4),
             created_at: meta.created_at,
             disabled_at: meta.disabled_at,
+            ...(view === undefined ? {} : { model_billing: view }),
           };
         },
       );
       return {
         items,
-        credential_hosts:
-          deps.credentialHosts === null ? null : [...deps.credentialHosts],
+        // No list of the operator's opens a connection any more; kept, null,
+        // for a console from before that still reads it.
+        credential_hosts: null,
         endpoint_defaults: { ...CONNECTION_ENDPOINT_DEFAULTS },
       };
     },
@@ -487,8 +551,9 @@ export function createSettingsConsoleService(deps: {
 
     /**
      * Asks the connection's provider which models it serves, with the
-     * connection's own key, and marks the saved ones. Writes nothing; only
-     * the API's credential allowlist may be called, closed when it is unset.
+     * connection's own key, and marks the saved ones. Writes nothing; the
+     * endpoint is held to the rules of its registered network, as the
+     * egress proxy holds the connection's calls, never to an env list.
      */
     async discoverConnectionModels(
       caller: Caller,
@@ -539,7 +604,7 @@ export function createSettingsConsoleService(deps: {
         throw new SessionServiceError(
           "BACKEND_UNAVAILABLE",
           `${id}'s credential is not resolved on this server yet; try again`,
-          undefined,
+          { afterSeconds: 5 },
           { reason_code: "credential_unresolved" },
         );
       }
@@ -709,6 +774,55 @@ export function createSettingsConsoleService(deps: {
       return onRow(caller, "connection", id, (actor) =>
         store.setConnectionModels(id, { models }, actor),
       );
+    },
+
+    /**
+     * One listed model's charge. Making one the price data prices cost
+     * nothing is allowed only inside the operator's network, and the answer
+     * warns of it; `per_token` only for a model with a list price, or with
+     * the operator's own rates for a model no price table names.
+     */
+    setConnectionModelBilling(
+      caller: Caller,
+      id: string,
+      request: SetConnectionModelBillingRequest,
+    ) {
+      return onRow(caller, "connection", id, async (actor) => {
+        const row = (await store.listRows("connection")).find(
+          (listed) => listed.id === id,
+        );
+        if (row === undefined) return { outcome: "not_found" as const };
+        const provider = row.entry as Provider;
+        const refuse = (why: string) =>
+          new SessionServiceError(
+            "BAD_REQUEST",
+            `connections.${id}.model_billing.${request.model}: ${why}`,
+            undefined,
+            { reason_code: "invalid_entry" },
+          );
+        if (provider.kind === "openai_decisions") {
+          throw refuse("a judgment is always priced");
+        }
+        if (!(row.models ?? []).includes(request.model)) {
+          throw refuse("not one of the connection's models");
+        }
+        const refused = modelBillingRefusal(
+          request.model,
+          request.billing,
+          billingInputsOf(provider, row).network,
+          request.rates !== undefined,
+        );
+        if (refused !== null) throw refuse(refused);
+        return store.setConnectionModelBilling(
+          id,
+          {
+            model: request.model,
+            billing: request.billing,
+            ...(request.rates === undefined ? {} : { rates: request.rates }),
+          },
+          actor,
+        );
+      });
     },
 
     disable(caller: Caller, kind: SettingsKind, id: string) {

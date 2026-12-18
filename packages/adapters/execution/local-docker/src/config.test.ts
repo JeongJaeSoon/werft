@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { localDockerConfigFromEnv } from "./config.ts";
+import {
+  DOCKER_STOP_TIMEOUT_SECONDS,
+  localDockerConfigFromEnv,
+  MIN_STOP_GRACE_SECONDS,
+} from "./config.ts";
 
 const base = {
   AWS_REGION: "ap-northeast-1",
@@ -24,15 +28,12 @@ describe("localDockerConfigFromEnv", () => {
         region: "ap-northeast-1",
       },
       requestTimeoutMs: 30_000,
-      idleTimeoutSeconds: 1800,
-      maxTurnToolCalls: 500,
       stopTimeoutSeconds: 120,
       tmpfsSizeBytes: 256 * 1024 * 1024,
       user: "1000:1000",
       volumeLabelNamespace: "werft",
       volumeNamePrefix: "werft-ws-",
       workspaceDir: "/workspace",
-      workspaceGcMinAgeMs: 3_600_000,
       workspaceQuota: {
         helperImage: "werft-worker:dev",
         inodes: 1_000_000,
@@ -41,6 +42,15 @@ describe("localDockerConfigFromEnv", () => {
       },
     });
   });
+
+  test.each(["600", "59", "soon"])(
+    "WORKER_IDLE_TIMEOUT_SEC=%j is not read: the scheduler takes the console's",
+    (value) => {
+      expect(
+        localDockerConfigFromEnv({ ...base, WORKER_IDLE_TIMEOUT_SEC: value }),
+      ).toEqual(localDockerConfigFromEnv(base));
+    },
+  );
 
   test("an install whose volumes carry other names points the two settings at them", () => {
     expect(
@@ -181,22 +191,13 @@ describe("localDockerConfigFromEnv", () => {
         EXECUTION_WORKSPACE_QUOTA_MB: "1023",
       }),
     ).toThrow("under the 1024 a checkpoint restore needs");
-    expect(() =>
+    // The GC age is the console's now: a leftover value stops nothing.
+    expect(
       localDockerConfigFromEnv({
         ...base,
         EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "-1",
       }),
-    ).toThrow(
-      "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC must be a non-negative integer",
-    );
-    // Zero says "reclaim as soon as the session is finished with it", which
-    // is what the tests that want a deterministic pass ask for.
-    expect(
-      localDockerConfigFromEnv({
-        ...base,
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
-      }).workspaceGcMinAgeMs,
-    ).toBe(0);
+    ).toEqual(localDockerConfigFromEnv(base));
   });
 
   test("the worker network limit is off unless set, and a set one is a positive integer", () => {
@@ -399,43 +400,25 @@ describe("localDockerConfigFromEnv", () => {
     ).toThrow("EXECUTION_INSTALLATION_ID");
   });
 
-  test("the Docker request deadline is configured in seconds", () => {
+  test("the removed Docker request and stop timeouts are ignored", () => {
     expect(
-      localDockerConfigFromEnv({
-        ...base,
-        EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC: "5",
-      }).requestTimeoutMs,
-    ).toBe(5_000);
-    expect(() =>
       localDockerConfigFromEnv({
         ...base,
         EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC: "0",
-      }),
-    ).toThrow("EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC");
-  });
-
-  test("refuses a stop grace too short for a worker to drain in", () => {
-    expect(() =>
-      localDockerConfigFromEnv({
-        ...base,
         EXECUTION_DOCKER_STOP_TIMEOUT_SEC: "10",
       }),
-    ).toThrow("at least 30");
-    expect(
-      localDockerConfigFromEnv({
-        ...base,
-        EXECUTION_DOCKER_STOP_TIMEOUT_SEC: "30",
-      }).stopTimeoutSeconds,
-    ).toBe(30);
+    ).toMatchObject({ requestTimeoutMs: 30_000, stopTimeoutSeconds: 120 });
+  });
+
+  test("the stop grace leaves a worker room to drain", () => {
+    expect(DOCKER_STOP_TIMEOUT_SECONDS).toBe(120);
+    expect(MIN_STOP_GRACE_SECONDS).toBe(30);
+    expect(DOCKER_STOP_TIMEOUT_SECONDS).toBeGreaterThanOrEqual(
+      MIN_STOP_GRACE_SECONDS,
+    );
   });
 
   test("numeric settings must be positive integers", () => {
-    expect(() =>
-      localDockerConfigFromEnv({
-        ...base,
-        EXECUTION_DOCKER_STOP_TIMEOUT_SEC: "0",
-      }),
-    ).toThrow("EXECUTION_DOCKER_STOP_TIMEOUT_SEC");
     expect(() =>
       localDockerConfigFromEnv({
         ...base,

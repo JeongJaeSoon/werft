@@ -21,7 +21,7 @@ export const MIN_WORKERS_PER_NODE = 2;
 export function nodeCapacityCheckFromEnv(environment: {
   [key: string]: string | undefined;
 }): boolean {
-  const value = environment[NODE_CAPACITY_CHECK_ENV];
+  const value = environment.SCHEDULER_NODE_CAPACITY_CHECK;
   if (value === undefined || value === "" || value === "false") return false;
   if (value === "true") return true;
   throw new Error(`${NODE_CAPACITY_CHECK_ENV} must be true or false`);

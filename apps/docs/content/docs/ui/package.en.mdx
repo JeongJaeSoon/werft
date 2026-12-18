@@ -1,21 +1,29 @@
 ---
-title: "Install in an app outside the repository"
-description: "Pack @werft-ai/ui into a tarball and install it in another React app"
+title: "Use @werft-ai/ui in an external app"
+description: "Build and install the @werft-ai/ui tarball in a React app outside the Werft repository, and configure styles, fonts, and themes."
 ---
 
-This page shows how to use `@werft-ai/ui` in a React app outside this repository. You build the package in the repository, pack it into a tarball, and `npm install` that file in the app. The app does not need Tailwind.
+This page shows SDK and API developers building a React app outside the Werft repository how to build and install `@werft-ai/ui` as a tarball and configure its styles, fonts, and dark theme.
+
+## Package scope and license
+
+`@werft-ai/ui` is the presentation layer shared by the Werft web console. It includes design tokens (`tokens.css`), Tailwind v4 token mappings (`theme.css`), primitives (`Button`, `Card`, `Dialog`, `Tabs`, `Skeleton`, and others), and pattern components (`ConfirmDialog`, `EmptyState`, `ErrorState`, `PageHeader`, `Stepper`, and others).
+
+`@werft-ai/ui` only renders state passed into it; it does not call the API or make permission decisions. `@werft-ai/react` (hooks and session blocks) is internal to this repository and cannot be distributed or installed in external apps.
 
 <Callout type="warn">
-The package is not published to a registry yet, so for now the tarball below is the only way to install it. `@werft-ai/react` (the hooks and session blocks) is not distributed, so apps outside the repository cannot use it.
+`@werft-ai/ui` is not published to a registry yet (`private`, version `0.0.0`). For now, install it from a tarball built directly in the repository.
 </Callout>
 
 <Callout type="info">
-This repository is source-available under the PolyForm Small Business License 1.0.0, and the package carries the repository's `LICENSE`. A company with fewer than 100 employees and independent contractors and less than USD 1,000,000 (2019, adjusted for inflation) total revenue in the prior tax year may use it free of charge, counting every organization that controls it, is controlled by it, or is under common control with it; a larger company needs a commercial license. Evaluation and commercial licensing inquiries: jaesoon@94soon.dev
+This repository is source-available under the PolyForm Small Business License 1.0.0, and the built package carries the repository's `LICENSE`. A company with fewer than 100 employees and independent contractors and less than USD 1,000,000 (2019, adjusted for inflation) total revenue in the prior tax year may use it free of charge, counting every organization that controls it, is controlled by it, or is under common control with it; a larger company needs a commercial license. Inquiries: jaesoon@94soon.dev
 </Callout>
 
-## Make the tarball
+## Build and install the tarball
 
-Run these at the repository root. You need the Bun the repository pins, 1.4.5 (`packageManager` in the root `package.json`), and npm.
+Your external app does not need Tailwind CSS to use `@werft-ai/ui`. Follow these steps to build the tarball and install it in your app.
+
+1. Build and pack `@werft-ai/ui` from the Werft repository root. You need Bun `1.4.5` (pinned in the root `package.json` `packageManager`) and `npm`.
 
 ```sh
 bun install
@@ -23,35 +31,33 @@ bun run --cwd packages/ui build:package
 npm pack ./packages/ui/dist
 ```
 
-`build:package` writes the built JavaScript and type declarations, the CSS, a `package.json` for distribution, and `LICENSE` into `packages/ui/dist`. `npm pack` packs that directory into `werft-ai-ui-<version>.tgz` in the current directory. The version is the `version` in `packages/ui/package.json`.
+`build:package` writes compiled JavaScript, type declarations, prebuilt CSS, a distribution `package.json`, and `LICENSE` to `packages/ui/dist`. `npm pack` creates `werft-ai-ui-<version>.tgz` in the current directory (using `version` from `packages/ui/package.json`).
 
-## Install it in an app
-
-The example is a Vite + React + TypeScript app. If you do not have one, create it with `npm create vite@latest my-app -- --template react-ts`.
-
-`@werft-ai/ui` takes `react` and `react-dom` `^19.3.0` as peer dependencies. If the app's React is older, upgrade it first, then install the tarball you made.
+2. Install the required peer dependencies (`react` and `react-dom` `^19.3.0`) and the tarball in your target React app. If you do not have an app yet, create a Vite + React + TypeScript app with `npm create vite@latest my-app -- --template react-ts`.
 
 ```sh
 npm install react@^19.3.0 react-dom@^19.3.0
-npm install <path to the repository>/werft-ai-ui-0.0.0.tgz
+npm install /path/to/werft/werft-ai-ui-0.0.0.tgz
 ```
 
-Radix, `class-variance-authority`, `clsx`, `tailwind-merge`, and `lucide-react` are dependencies of the package and are installed with it.
+Radix UI packages, `class-variance-authority`, `clsx`, `tailwind-merge`, and `lucide-react` are package dependencies and install automatically.
 
-## Import the CSS
-
-Import the prebuilt `styles.css` once. It holds the tokens, the rules for the kit's elements, and the utility classes the kit uses, so the components render without Tailwind.
+3. Import the prebuilt `styles.css` once in your app entry point and render components.
 
 ```tsx title="src/main.tsx"
 import "@werft-ai/ui/styles.css";
 import { Button, Card } from "@werft-ai/ui";
 ```
 
-`styles.css` does not include Tailwind's preflight (its global reset). It sets one global rule: every element's default `border-color` is `--werft-color-border`, so an element the app gives a `border-width` and `border-style` but no colour draws in that colour (the `border` shorthand sets a colour too, so it is not affected). The resets the kit expects (borders, margins, button backgrounds, link underlines, and so on) apply only to the kit's elements and what is inside them, at zero specificity. App markup you put inside a kit component also loses the browser's default margins and underlines. The kit's rules sit in a cascade layer, so the app's CSS outside any layer always wins.
+## Styles and Tailwind v4
 
-### Tailwind v4 apps
+`styles.css` bundles design tokens, kit element rules, and every utility class the kit uses. It omits Tailwind's global preflight reset and sets only one global rule: the default `border-color` on all elements is `--werft-color-border` (affecting elements that specify `border-width` and `border-style` without a colour).
 
-To use the kit's utility names (`bg-primary`, `text-control`, `rounded-control`, and others) in the app's own markup, import `theme.css` after `styles.css` in the app's CSS. `theme.css` connects the tokens to Tailwind utilities.
+Resets expected by the kit (borders, margins, button backgrounds, link underlines) apply only to kit elements and their descendants at zero specificity. App markup placed inside a kit component also drops browser default margins and underlines.
+
+### Using kit utilities in Tailwind v4 apps
+
+To use kit utility names such as `bg-primary`, `text-control`, and `rounded-control` in your own markup, import `theme.css` after `styles.css` in your app stylesheet. Because kit component classes are already compiled into `styles.css`, you do not need to scan `node_modules` with `@source`.
 
 ```css title="src/index.css"
 @import "tailwindcss";
@@ -59,17 +65,17 @@ To use the kit's utility names (`bg-primary`, `text-control`, `rounded-control`,
 @import "@werft-ai/ui/theme.css";
 ```
 
-The classes the kit's components use are already in `styles.css`, so you do not need to scan `node_modules` with `@source`.
-
 ## Fonts
 
-The package ships no fonts. The font lists live in `--werft-font-sans` (Geist, then Pretendard Variable) and `--werft-font-mono` (Geist Mono first), but `styles.css` applies them only to the kit's `werft-*` elements. Controls such as buttons and segmented controls inherit the app's font, so if the app sets no font on `body` (or `:root`), they render in the browser's default font, usually a serif such as Times. Put one line in the app's CSS:
+The package ships no font files. `--werft-font-sans` (Geist, then Pretendard Variable) and `--werft-font-mono` (starting with Geist Mono) are defined, but `styles.css` applies them only to `werft-*` elements.
+
+Controls such as buttons and segmented controls inherit the app font, so without a font on `body` they fall back to the browser default (usually a serif). Add one line to your app CSS so text falls back cleanly to system fonts even without loading Geist or Pretendard.
 
 ```css title="src/app.css"
 body { font-family: var(--werft-font-sans); }
 ```
 
-With it, text falls back to the system fonts at the end of the list even when the app loads neither Geist nor Pretendard. To show Hangul in Pretendard, the app loads it itself. This repository's web console uses the dynamic subset from the `pretendard` package.
+To render Hangul with Pretendard, install the `pretendard` package and import its dynamic subset CSS in your app.
 
 ```sh
 npm install pretendard
@@ -79,21 +85,34 @@ npm install pretendard
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 ```
 
-## Theme
+## Theme and style overrides
 
-Light is the default. Turning on the dark theme works the same as in [Apply the theme](/ui/theme).
+Light is the default theme. Dark mode activates automatically from the OS setting (`prefers-color-scheme: dark`) or manually through `data-theme` on `<html>`. Setting `"dark"` forces dark mode and `"light"` forces light mode regardless of OS settings.
+
+```ts
+document.documentElement.dataset.theme = "dark";
+```
+
+Components do not use Tailwind's `dark:` variant because `dark:` ignores manual `data-theme` switching. Use `var(--werft-color-…)` tokens in your app CSS so both mechanisms stay in sync.
+
+Rules from `tokens.css` and `styles.css` live in `@layer werft`, which sits after Tailwind's `utilities` layer. Two consequences follow:
+
+- Components styled with `werft-*` classes (`ConfirmDialog`, `DestructiveActionDialog`, `EmptyState`, `ErrorState`, `Skeleton`) ignore conflicting Tailwind utilities passed through `className`.
+- Unlayered app CSS always wins over `@layer werft`. Override kit styles with unlayered rules in your app stylesheet.
+
+## Times in tables
+
+`TableTime` decides today and yesterday by the Asia/Seoul calendar. A time from today reads `Today 1:52 PM`, one from yesterday `Yesterday 5:31 PM`, and anything older `Dec 9, 9:02 AM`. Korean reads `오늘 13:52`, `어제 17:31`, `12월 9일 09:02`, and Japanese `今日 13:52`, `昨日 17:31`, `12月9日 9:02`. Korean and Japanese use a 24-hour clock, English a 12-hour one. Hovering or reaching the time with the keyboard shows the relative time, such as `5 hr ago`. For yesterday and older times, that text uses the same wording and clock as the cell (`Yesterday 5:31 PM` in English). When a screen stays open past midnight, a single timer for the page redraws the cells, so `Today` turns into `Yesterday`.
+
+For the same wording elsewhere, use `formatTableDateTime(iso, locale, { now, timeZone })`. Only with `now` does it name today and yesterday; without it, every time gets a date. `timeZone` defaults to Asia/Seoul.
 
 ## Import paths
 
 | Path | Contents |
 | --- | --- |
-| `@werft-ai/ui` | The two layers below and all of foundations (`cn` and others) |
-| `@werft-ai/ui/primitives` | `Button`, `Card`, `Dialog`, `Tabs`, `Input`, `Skeleton`, and others |
-| `@werft-ai/ui/patterns` | `ConfirmDialog`, `EmptyState`, `ErrorState`, `PageHeader`, `Stepper`, and others |
-| `@werft-ai/ui/styles.css` | The prebuilt CSS. Usually the only one you import |
-| `@werft-ai/ui/theme.css` | The token connection for Tailwind v4 apps |
-| `@werft-ai/ui/tokens.css` | Only the `--werft-*` variables |
-
-## Next steps
-
-- [Apply the theme](/ui/theme): the dark theme and the override rules
+| `@werft-ai/ui` | All of `primitives`, `patterns`, and `foundations` (`cn`, etc.) |
+| `@werft-ai/ui/primitives` | `Button`, `Card`, `Dialog`, `Tabs`, `Input`, `Skeleton`, etc. |
+| `@werft-ai/ui/patterns` | `ConfirmDialog`, `EmptyState`, `ErrorState`, `PageHeader`, `Stepper`, etc. |
+| `@werft-ai/ui/styles.css` | Prebuilt CSS (default import) |
+| `@werft-ai/ui/theme.css` | Token mapping for Tailwind v4 |
+| `@werft-ai/ui/tokens.css` | `--werft-*` CSS variables only |

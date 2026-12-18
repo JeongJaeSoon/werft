@@ -52,18 +52,48 @@ export type RuntimeFingerprint = {
 };
 
 /**
- * The fingerprint a manifest is held to: `runtime`, or `runtime` with the
- * manifest's own config digest when that is one the session ran before its
- * model moved. Engine, CLI and SDK versions must still match.
+ * An earlier build of an image's own engine whose transcripts the image's
+ * engine resumes, as the release that published the image found by resuming
+ * one. Directional: the image that names it resumes the earlier build's
+ * checkpoints, never the reverse.
+ */
+export type RestorableRuntime = Pick<
+  RuntimeFingerprint,
+  "sdkVersion" | "cliVersion"
+>;
+
+/** Whether `restorable` names the SDK and CLI build `runtime` ran. */
+export function namesBuild(
+  restorable: readonly RestorableRuntime[],
+  runtime: RestorableRuntime,
+): boolean {
+  return restorable.some(
+    (each) =>
+      each.sdkVersion === runtime.sdkVersion &&
+      each.cliVersion === runtime.cliVersion,
+  );
+}
+
+/**
+ * The fingerprint a manifest is held to: `runtime`, with the manifest's own
+ * config digest when that is one the session ran before its model moved,
+ * and with the manifest's SDK and CLI versions when `restorable` names that
+ * build of the same engine.
  */
 export function runtimeFor(
   manifest: { readonly runtime: RuntimeFingerprint },
   runtime: RuntimeFingerprint,
   alternates: readonly string[],
+  restorable: readonly RestorableRuntime[] = [],
 ): RuntimeFingerprint {
-  return alternates.includes(manifest.runtime.profileSha256)
-    ? { ...runtime, profileSha256: manifest.runtime.profileSha256 }
-    : runtime;
+  const sealed = manifest.runtime;
+  const build =
+    sealed.engine === runtime.engine && namesBuild(restorable, sealed)
+      ? { sdkVersion: sealed.sdkVersion, cliVersion: sealed.cliVersion }
+      : {};
+  return alternates.includes(sealed.profileSha256)
+    ? { ...runtime, ...build, profileSha256: sealed.profileSha256 }
+    : { ...runtime, ...build };
 }
 
 /**
@@ -183,6 +213,12 @@ export type CheckpointWorkspace = {
   readonly baseBundles?: readonly ObjectRef[];
   readonly gitCommit: string;
   /**
+   * Present exactly on a version 3 manifest, whose bundles leave out the
+   * history a remote already has: a restore fetches `commits` from the
+   * session's remote by id before it opens the bundles.
+   */
+  readonly remoteBase?: CheckpointRemoteBase;
+  /**
    * Local branches other than the snapshot, by short name, each with the
    * commit it was at: what a push request may name as its source. Absent
    * when the workspace had none, which keeps such a manifest byte for byte
@@ -194,6 +230,21 @@ export type CheckpointWorkspace = {
   }>;
   /** Files git does not track, uploaded individually so restore is exact. */
   readonly untracked: readonly WorkspaceArtifact[];
+};
+
+export type CheckpointRemoteBase = {
+  /**
+   * What a restore fetches from the remote by commit id: only commits the
+   * worker itself fetched from it, never what `refs/remotes/origin/*` says,
+   * since the engine can move those onto a commit no remote has.
+   */
+  readonly commits: readonly string[];
+  /**
+   * The commits the bundle header lists as prerequisites, each one of
+   * `commits` or an ancestor of one. The bundle carries their trees but no
+   * file contents.
+   */
+  readonly needs: readonly string[];
 };
 
 /**
@@ -382,8 +433,12 @@ export type CheckpointManifest = {
    * shapes cannot both be called 1 — a reader would have to guess which it has.
    * No version 1 manifest is decoded: nothing outside tests has ever written
    * one, since the capture path lands in.
+   *
+   * 3 when `workspace.remoteBase` is present and 2 when it is not; a reader
+   * refuses any other pairing. A build that knows only 2 refuses a 3 rather
+   * than restoring it without the history it leaves out.
    */
-  readonly version: 2;
+  readonly version: 2 | 3;
   /** Absent unless the turn was parked, which keeps every other manifest's bytes. */
   readonly workerState?: WorkerCheckpointState;
   readonly workspace: CheckpointWorkspace;
@@ -535,6 +590,18 @@ export interface CheckpointObjectStore {
    * a hold.
    */
   hold?(key: string, version: string): Promise<void>;
+  /**
+   * Copies one version to another key inside the store, without the bytes
+   * passing through the caller, and answers the version the copy got;
+   * undefined when the store no longer has the source version. `bytes` is the
+   * source's size, which bounds the wait. Not create-only: the caller owns
+   * the destination key. Only a store with versions offers it, and only the
+   * control plane is handed one that does.
+   */
+  copy?(
+    source: { bytes: number; key: string; version: string },
+    toKey: string,
+  ): Promise<string | undefined>;
 }
 
 /**

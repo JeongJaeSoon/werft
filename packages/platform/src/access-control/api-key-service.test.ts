@@ -4,6 +4,7 @@ import {
   SESSION_SCOPE_VALUES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { createApiKeyService } from "./api-key-service.ts";
 import {
@@ -65,6 +66,7 @@ function fakeStore() {
         expiresAt: input.expiresAt,
         revokedAt: null,
         lastUsedAt: null,
+        lifetimeAppliedAt: null,
       };
       keys.set(key.id, key);
       return { outcome: "issued", key };
@@ -251,6 +253,7 @@ describe("issuing a key", () => {
         "actor_inactive",
         "outranked",
         "scope_not_grantable",
+        "expiry_beyond_lifetime",
       ]),
     ).toEqual({
       issued: null,
@@ -258,6 +261,8 @@ describe("issuing a key", () => {
       actor_inactive: "role",
       outranked: "role",
       scope_not_grantable: "scope_not_grantable",
+      // A bad request by someone who may issue: the allow stands.
+      expiry_beyond_lifetime: null,
     });
     expect(
       table(keyRevokeRefusal, [
@@ -285,6 +290,19 @@ describe("issuing a key", () => {
       }),
     );
     expect(error.code).toBe("BAD_REQUEST");
+  });
+
+  test("the expiry asked for reaches the store as it is, a blank one as null: the store puts it inside the lifetime", async () => {
+    const { keys, issued } = service();
+    await keys.issue(user(MEMBER, "member"), personal);
+    await keys.issue(user(MEMBER, "member"), {
+      ...personal,
+      expires_at: "2031-10-11T00:00:00.000Z",
+    });
+    expect(issued.map((input) => input.expiresAt)).toEqual([
+      null,
+      new Date("2031-10-11T00:00:00.000Z"),
+    ]);
   });
 });
 
@@ -315,4 +333,134 @@ describe("revoking a key", () => {
     );
     expect((await keys.revoke(caller, bound.id)).key.revoked_at).not.toBeNull();
   });
+});
+
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const RECEIPT = crypto.randomUUID();
+  const KEY: WorkspaceKey = {
+    id: crypto.randomUUID(),
+    workspaceId: WORKSPACE,
+    kind: "personal",
+    name: null,
+    agentId: null,
+    createdByUserId: ADMIN,
+    createdByDisplayName: "Issuer",
+    scopes: ["sessions:read"],
+    createdAt: new Date("2026-10-11T00:00:00.000Z"),
+    expiresAt: null,
+    revokedAt: null,
+    lastUsedAt: null,
+    lifetimeAppliedAt: null,
+  };
+  const keysAnswering = (result: Record<string, unknown>) =>
+    createApiKeyService({
+      authorization: createAuthorizationPolicy({ agents }),
+      store: {
+        issue: async () => result as never,
+        revoke: async () => result as never,
+        find: async () => KEY,
+        list: async () => ({ items: [], nextCursor: null }),
+      },
+      mint: () => ({ secret: "minted", hash: new Uint8Array([1]) }),
+      newId: () => RECEIPT,
+      now: () => new Date("2026-10-11T00:00:00.000Z"),
+    });
+  const RUN = {
+    issue: (s: ReturnType<typeof keysAnswering>) =>
+      s.issue(user(ADMIN, "admin"), personal),
+    revoke: (s: ReturnType<typeof keysAnswering>) =>
+      s.revoke(user(ADMIN, "admin"), KEY.id),
+  };
+
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+  ) => ({ code, message, status, retry: undefined, details });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const INACTIVE = error(
+    "FORBIDDEN",
+    "This principal is no longer a member of the workspace",
+    403,
+  );
+  const OUTRANKED = error(
+    "FORBIDDEN",
+    "The caller no longer holds this right",
+    403,
+    { reason_code: "role" },
+  );
+
+  const ROWS: [keyof typeof RUN, Record<string, unknown>, unknown][] = [
+    ["issue", { outcome: "issued", key: KEY }, RECEIPT],
+    ["issue", { outcome: "actor_inactive" }, INACTIVE],
+    ["issue", { outcome: "outranked" }, OUTRANKED],
+    ["issue", { outcome: "agent_not_found" }, NOT_FOUND],
+    [
+      "issue",
+      {
+        outcome: "scope_not_grantable",
+        beyond: ["sessions:write", "sessions:read"],
+      },
+      error(
+        "SCOPE_NOT_GRANTABLE",
+        "The issuer does not hold sessions:write, sessions:read",
+        403,
+      ),
+    ],
+    [
+      "issue",
+      { outcome: "expiry_beyond_lifetime", maxDays: 30 },
+      error(
+        "BAD_REQUEST",
+        "expires_at is at most 30 days from now for this kind of key",
+        400,
+        { reason_code: "expires_beyond_max", max_days: 30 },
+      ),
+    ],
+    ["revoke", { outcome: "revoked", key: KEY }, RECEIPT],
+    ["revoke", { outcome: "already_revoked", key: KEY }, null],
+    ["revoke", { outcome: "not_found" }, NOT_FOUND],
+    ["revoke", { outcome: "actor_inactive" }, INACTIVE],
+    ["revoke", { outcome: "outranked" }, OUTRANKED],
+    // A kind no write answers, or a name every object inherits: an issue
+    // that did not issue is not found; a revoke goes the success way, where
+    // there is no key.
+    ...(
+      [
+        ["issue", NOT_FOUND],
+        ["revoke", { thrown: "TypeError" }],
+      ] as const
+    ).flatMap(
+      ([method, answer]): [
+        keyof typeof RUN,
+        Record<string, unknown>,
+        unknown,
+      ][] =>
+        ["somewhere_else", "toString", "constructor", "__proto__"].map(
+          (outcome) => [method, { outcome }, answer],
+        ),
+    ),
+  ];
+
+  for (const [method, result, expected] of ROWS) {
+    test(`${method} → ${result.outcome}`, async () => {
+      let seen: unknown;
+      try {
+        seen = (await RUN[method](keysAnswering(result))).receipt_id;
+      } catch (thrown) {
+        seen =
+          thrown instanceof SessionServiceError
+            ? {
+                code: thrown.code,
+                message: thrown.message,
+                status: API_ERROR_DEFINITIONS[thrown.code].status,
+                retry: thrown.retry,
+                details: thrown.details,
+              }
+            : { thrown: (thrown as object).constructor.name };
+      }
+      expect(seen).toEqual(expected);
+    });
+  }
 });

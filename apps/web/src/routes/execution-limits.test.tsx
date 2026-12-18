@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { InstallationConfig } from "@werft-ai/contracts";
+import {
+  INSTALLATION_CONFIG,
+  type InstallationConfig,
+  type InstallationConfigKey,
+} from "@werft-ai/contracts";
+import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   executionLimitsEn,
@@ -12,12 +17,21 @@ import {
   ARCHIVE_DAYS,
   ARCHIVE_DRY_RUN_ENV,
   archiveDaysOf,
+  CLEANUP_DAYS,
+  CONTENT_MODE_ENV,
+  CONTENT_MODE_VALUES,
+  cleanupDaysOf,
   ENFORCE_ENV,
   ENFORCE_VALUES,
   limitValueOf,
+  REDIRECTS_ENV,
+  redirectHostsOf,
+} from "./execution-limits.tsx";
+import {
   NUMBER_LIMITS,
   type NumberLimit,
-} from "./execution-limits.tsx";
+  SWITCH_SETTINGS,
+} from "./execution-limits-data.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -26,6 +40,8 @@ const API = "/v1/installation-config";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
 const LABEL = "응답 대기 시간 (초)";
 const INVALID = "1부터 604,800까지의 정수(초)를 적으세요.";
+
+const IDLE_DEFAULT = INSTALLATION_CONFIG.worker_idle_sec.default;
 
 const entry = <T,>(value: T, saved = false, blocked = false) => ({
   value,
@@ -36,29 +52,31 @@ const entry = <T,>(value: T, saved = false, blocked = false) => ({
 
 const DEFAULTS: InstallationConfig = {
   pending_request_ttl_sec: entry(1800),
-  queued_input_limit_per_session: entry(20),
   storage_limit_bytes: entry(1_073_741_824),
   session_cost_limit_usd: entry(25),
   session_token_limit: entry(0),
   workspace_enforce: entry("warn" as const),
   max_turn_seconds: entry(3600),
   provider_max_retries: entry(2),
+  worker_idle_sec: entry(IDLE_DEFAULT),
   session_archive_after_days: entry(180),
   session_archive_dry_run: entry(true),
+  session_cleanup_after_days: entry(0),
   workspace_stopped_ttl_sec: entry(86_400),
   workspace_paused_ttl_sec: entry(86_400),
+  workspace_gc_min_age_sec: entry(3600),
+  checkpoint_gc_dry_run: entry(false),
+  reconciler_dry_run: entry(false),
+  slack_close_links: entry(true),
   checkpoint_workspace_limit_bytes: entry(10_737_418_240),
-  judgment_buffer_limit_per_channel: entry(100),
   pending_request_park_after_sec: entry(300),
   parked_request_ttl_sec: entry(604_800),
-  timed_park_enabled: entry(false),
   slack_events_global_per_minute: entry(1000),
   slack_events_agent_per_minute: entry(600),
   slack_events_bot_per_minute: entry(120),
   turn_stall_after_sec: entry(1800),
   queue_owner_share_percent: entry(25),
   queue_slot_hold_sec: entry(90),
-  queue_long_share_percent: entry(60),
   queue_long_turn_sec: entry(240),
   queue_long_session_sec: entry(1200),
   turn_yield_enabled: entry(true),
@@ -66,6 +84,17 @@ const DEFAULTS: InstallationConfig = {
   conversation_cells: entry(16),
   task_proposal_open_sec: entry(86_400),
   task_proposals_closed_per_pass: entry(50),
+  packages_redirect_hosts: entry([] as string[]),
+  event_replay_batch_bytes: entry(1_048_576),
+  trace_content_mode: entry("full" as const),
+  trace_content_bytes: entry(32_768),
+  trace_ingest_request_bytes: entry(4_194_304),
+  trace_ingest_bytes_per_minute: entry(33_554_432),
+  trace_bytes_per_trace: entry(20_971_520),
+  slack_input_hold_sec: entry(3600),
+  slack_task_reply_wait_sec: entry(30),
+  packages_min_release_age_days: entry(7),
+  budget_time_zone: entry("UTC"),
   session_archive: { available: true, reason: null },
 };
 
@@ -94,7 +123,7 @@ const field = (area: HTMLElement, label = LABEL) =>
   within(area).getByRole("spinbutton", { name: label }) as HTMLInputElement;
 const saveButton = () => screen.getByRole("button", { name: "저장" });
 
-describe("설정 › 실행 한도의 응답 대기 시간", () => {
+describe("설정 › 실행 설정의 응답 대기 시간", () => {
   test("저장한 값이 없으면 기본값을 보여 주고 그렇다고 적는다", async () => {
     renderAt(
       PAGE,
@@ -200,7 +229,7 @@ describe("설정 › 실행 한도의 응답 대기 시간", () => {
   });
 });
 
-describe("설정 › 실행 한도의 세션 한도", () => {
+describe("설정 › 실행 설정의 세션 한도", () => {
   test("비용 한도는 소수 금액을 그 키만 보내 저장하고, 0은 보내지 않는다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -329,7 +358,7 @@ describe("설정 › 실행 한도의 세션 한도", () => {
   });
 });
 
-describe("설정 › 실행 한도의 작업자 한도", () => {
+describe("설정 › 실행 설정의 작업자 한도", () => {
   test("턴 시간과 재시도는 각각 그 키만 보내 저장하고, 재시도 0도 받는다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -412,9 +441,69 @@ describe("설정 › 실행 한도의 작업자 한도", () => {
     const retries = await sectionOf("모델 요청 재시도");
     expect(within(retries).queryByRole("status") === null).toBe(true);
   });
+
+  test("쉬는 작업자 대기 시간은 다음에 뜨는 작업자부터라고 알리고, 60부터 7200까지만 그 키만 보내 저장한다", async () => {
+    let current = DEFAULTS;
+    const { api } = renderAt(PAGE, {
+      ...routes(() => current),
+      [`PATCH ${API}`]: async (request) => {
+        const body = (await request.json()) as { worker_idle_sec?: number };
+        if (body.worker_idle_sec !== undefined) {
+          current = {
+            ...current,
+            worker_idle_sec: {
+              ...entry(body.worker_idle_sec, true),
+              default: IDLE_DEFAULT,
+            },
+          };
+        }
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const user = await setupUser();
+    const idle = await sectionOf("쉬는 작업자");
+    const idleField = () => field(idle, "쉬는 작업자 대기 시간 (초)");
+    await waitFor(() => expect(idleField().value).toBe(String(IDLE_DEFAULT)));
+    expect(idle.textContent).toContain(
+      "저장하면 다음에 뜨는 작업자부터 적용됩니다.",
+    );
+    for (const refused of ["59", "7201"]) {
+      await user.clear(idleField());
+      await user.type(idleField(), refused);
+      await user.click(saveButton());
+      await waitFor(() =>
+        expect(idle.textContent).toContain(
+          "60부터 7,200까지의 정수(초)를 적으세요.",
+        ),
+      );
+    }
+    await user.clear(idleField());
+    await user.type(idleField(), "600");
+    await user.click(saveButton());
+    await screen.findByText("쉬는 작업자 대기 시간을 저장했습니다.");
+    expect(
+      api.calls
+        .filter((call) => call.method === "PATCH")
+        .map((call) => call.body),
+    ).toEqual([{ worker_idle_sec: 600 }]);
+  });
+
+  test("막힌 쉬는 작업자 대기 시간은 옮겨 오지 못한 변수 이름을 알린다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...DEFAULTS,
+        worker_idle_sec: entry(IDLE_DEFAULT, false, true),
+      })),
+    );
+    const area = await sectionOf("쉬는 작업자");
+    const status = within(area).getByRole("status").textContent ?? "";
+    expect(status).toContain("WORKER_IDLE_TIMEOUT_SEC");
+    expect(status).toContain("값을 저장할 때까지 새 작업자를 띄우지 않습니다.");
+  });
 });
 
-describe("설정 › 실행 한도의 작업 공간 용량", () => {
+describe("설정 › 실행 설정의 작업 공간 용량", () => {
   test("고른 동작을 그 키만 보내 저장한다", async () => {
     let current = DEFAULTS;
     const { api } = renderAt(PAGE, {
@@ -450,7 +539,566 @@ describe("설정 › 실행 한도의 작업 공간 용량", () => {
   });
 });
 
-describe("설정 › 실행 한도의 턴 양보", () => {
+describe("설정 › 실행 설정의 예산의 달 시간대", () => {
+  test("고른 시간대를 그 키만 보내 저장하고, 다음 달 1일부터라는 것과 그때까지의 기준을 보인다", async () => {
+    let current = DEFAULTS;
+    const { api } = renderAt(PAGE, {
+      ...routes(() => current),
+      [`PATCH ${API}`]: () => {
+        current = {
+          ...DEFAULTS,
+          budget_time_zone: { ...entry("Asia/Seoul", true), default: "UTC" },
+          budget_time_zone_change: {
+            previous: "UTC",
+            applies_from: "2027-01-01T00:00:00.000Z",
+          },
+        };
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const user = await setupUser();
+    const area = await sectionOf("예산의 달 시간대");
+    const select = within(area).getByRole("combobox", {
+      name: "예산의 달을 나누는 시간대",
+    }) as HTMLSelectElement;
+    expect(select.value).toBe("UTC");
+    expect(area.textContent).toContain(
+      "바꾸면 다음 달 1일부터 적용됩니다. 이번 달은 지금 경계 그대로 셉니다.",
+    );
+    expect(area.textContent).not.toContain("그 전까지는");
+    await user.selectOptions(select, "Asia/Seoul");
+    await user.click(saveButton());
+    await screen.findByText("예산의 달 시간대를 저장했습니다.");
+    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
+      budget_time_zone: "Asia/Seoul",
+    });
+    expect(select.value).toBe("Asia/Seoul");
+    expect(area.textContent).toContain(
+      `Asia/Seoul은 ${formatTimestamp("2027-01-01T00:00:00.000Z", "ko")}부터 달을 나눕니다. 그 전까지는 UTC 기준입니다.`,
+    );
+  });
+
+  test("서버가 시간대를 거절하면 그 칸에 까닭을 적고 아무것도 바뀌지 않는다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => DEFAULTS),
+      [`PATCH ${API}`]: () =>
+        apiError(400, "BAD_REQUEST", "unknown", false, {
+          reason_code: "unknown_time_zone",
+          issues: [{ path: "budget_time_zone", message: "unknown" }],
+        }),
+    });
+    const user = await setupUser();
+    const area = await sectionOf("예산의 달 시간대");
+    const select = within(area).getByRole("combobox", {
+      name: "예산의 달을 나누는 시간대",
+    }) as HTMLSelectElement;
+    await user.selectOptions(select, "Asia/Seoul");
+    await user.click(saveButton());
+    expect(
+      await within(area).findByText(
+        "이 서버가 아는 IANA 시간대 이름을 골라 주세요.",
+      ),
+    ).toBeDefined();
+    expect(select.getAttribute("aria-invalid")).toBe("true");
+    expect(api.calls.filter((call) => call.method === "PATCH")).toHaveLength(1);
+  });
+});
+
+describe("설정 › 실행 설정의 새 작업 공간 보호와 세 스위치", () => {
+  const SWITCHES = [
+    {
+      key: "checkpoint_gc_dry_run",
+      title: "체크포인트 정리 시험 실행",
+      label: "체크포인트 정리를 세기만 함",
+      env: "CHECKPOINT_GC_DRY_RUN",
+      saved: "체크포인트 정리 시험 실행 설정을 저장했습니다.",
+      refused: "체크포인트 정리가 아무것도 지우지 않고 실패로 끝납니다.",
+      shown: "꺼짐",
+    },
+    {
+      key: "reconciler_dry_run",
+      title: "상태 맞추기 시험 실행",
+      label: "상태 맞추기를 기록만 함",
+      env: "RECONCILER_DRY_RUN",
+      saved: "상태 맞추기 시험 실행 설정을 저장했습니다.",
+      refused: "상태 맞추기가 주기마다 그 회차를 건너뜁니다.",
+      shown: "꺼짐",
+    },
+    {
+      key: "slack_close_links",
+      title: "끝난 세션의 Slack 스레드 연결",
+      label: "끝난 세션의 스레드 연결 닫기",
+      env: "SLACK_ROLE_CLOSE_LINKS",
+      saved: "Slack 스레드 연결 설정을 저장했습니다.",
+      refused: "스레드 연결을 닫지 않습니다.",
+      shown: "켜짐",
+    },
+  ] as const;
+
+  for (const each of SWITCHES) {
+    test(`${each.title}: 기본값을 보이고, 바꾸면 그 키만 반대 값으로 보낸다`, async () => {
+      const { api } = renderAt(PAGE, {
+        ...routes(() => DEFAULTS),
+        [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+      });
+      const user = await setupUser();
+      const area = await sectionOf(each.title);
+      const toggle = within(area).getByRole("switch", { name: each.label });
+      const on = DEFAULTS[each.key].value;
+      expect(toggle.getAttribute("aria-checked")).toBe(`${on}`);
+      expect(area.textContent).toContain(
+        `저장한 값이 없어 기본값(${each.shown})을 씁니다.`,
+      );
+      await user.click(toggle);
+      await user.click(saveButton());
+      await screen.findByText(each.saved);
+      expect(
+        api.calls
+          .filter((call) => call.method === "PATCH")
+          .map((call) => call.body),
+      ).toEqual([{ [each.key]: !on }]);
+    });
+
+    test(`${each.title}: 막히면 옮겨 오지 못한 변수 이름과 멈추는 일을 알리고, 보이는 값 그대로 저장할 수 있다`, async () => {
+      const { api } = renderAt(PAGE, {
+        ...routes(() => ({
+          ...DEFAULTS,
+          [each.key]: entry(DEFAULTS[each.key].value, false, true),
+        })),
+        [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+      });
+      const user = await setupUser();
+      const area = await sectionOf(each.title);
+      const status = within(area).getByRole("status").textContent ?? "";
+      expect(status).toContain(each.env);
+      expect(status).toContain(each.refused);
+      await user.click(saveButton());
+      await screen.findByText(each.saved);
+      expect(
+        api.calls
+          .filter((call) => call.method === "PATCH")
+          .map((call) => call.body),
+      ).toEqual([{ [each.key]: DEFAULTS[each.key].value }]);
+    });
+  }
+
+  test("새 작업 공간 보호는 0을 받고, 범위 밖은 보내지 않으며, 그 키만 보낸다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => DEFAULTS),
+      [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await sectionOf("새 작업 공간 보호");
+    const age = () => field(area, "회수 전 최소 나이 (초)");
+    await waitFor(() => expect(age().value).toBe("3600"));
+    expect(area.textContent).toContain(
+      "저장한 값이 없어 기본값(3,600초)을 씁니다.",
+    );
+    for (const refused of ["315360001", "1.5"]) {
+      await user.clear(age());
+      await user.type(age(), refused);
+      await user.click(saveButton());
+      await waitFor(() =>
+        expect(area.textContent).toContain(
+          "0부터 315,360,000까지의 정수(초)를 적으세요.",
+        ),
+      );
+    }
+    expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
+    await user.clear(age());
+    await user.type(age(), "0");
+    await user.click(saveButton());
+    await screen.findByText("새 작업 공간 보호 시간을 저장했습니다.");
+    expect(
+      api.calls
+        .filter((call) => call.method === "PATCH")
+        .map((call) => call.body),
+    ).toEqual([{ workspace_gc_min_age_sec: 0 }]);
+  });
+
+  test("막힌 새 작업 공간 보호는 옮겨 오지 못한 변수 이름과 회수하지 않는다는 것을 알린다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...DEFAULTS,
+        workspace_gc_min_age_sec: entry(3600, false, true),
+      })),
+    );
+    const area = await sectionOf("새 작업 공간 보호");
+    const status = within(area).getByRole("status").textContent ?? "";
+    expect(status).toContain("EXECUTION_WORKSPACE_GC_MIN_AGE_SEC");
+    expect(status).toContain("목록에서 찾은 작업 공간을 회수하지 않습니다.");
+  });
+
+  test("옛 API가 네 키 없이 답하면 네 칸은 없고, 다른 한도는 저장한다", async () => {
+    const {
+      workspace_gc_min_age_sec: _age,
+      checkpoint_gc_dry_run: _checkpoint,
+      reconciler_dry_run: _reconciler,
+      slack_close_links: _links,
+      ...older
+    } = DEFAULTS;
+    const { api } = renderAt(
+      PAGE,
+      {
+        ...routes(() => older as typeof DEFAULTS),
+        [`PATCH ${API}`]: () =>
+          json(200, {
+            ...older,
+            session_token_limit: entry(1000, true),
+            receipt_id: RECEIPT,
+          }),
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    const area = await sectionOf("세션 토큰");
+    for (const name of [
+      "새 작업 공간 보호",
+      ...SWITCHES.map((each) => each.title),
+    ]) {
+      expect(screen.queryByRole("group", { name }) === null).toBe(true);
+    }
+    screen.getByText("저장하지 않은 변경이 없습니다.");
+    const tokens = field(area, "세션 토큰 한도");
+    await user.clear(tokens);
+    await user.type(tokens, "1000");
+    await user.click(saveButton());
+    await screen.findByText("세션 토큰 한도를 저장했습니다.");
+    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
+      session_token_limit: 1000,
+    });
+  });
+});
+
+describe("설정 › 실행 설정의 이벤트 다시 보내기와 트레이스", () => {
+  const SIZES = [
+    {
+      key: "event_replay_batch_bytes",
+      title: "이벤트 다시 보내기 묶음",
+      label: "묶음 하나의 크기 (바이트)",
+      env: "SSE_REPLAY_MAX_BYTES",
+      shown: "1,048,576바이트",
+      max: "16777216",
+      invalid: "1부터 16,777,216까지의 정수(바이트)를 적으세요.",
+      refused:
+        "새로 여는 이벤트 스트림을 받지 않고, 잠시 뒤 다시 열라고 답합니다.",
+      saved: "이벤트 다시 보내기 묶음 크기를 저장했습니다.",
+    },
+    {
+      key: "trace_content_bytes",
+      title: "트레이스 내용 하나의 크기",
+      label: "내용 하나의 크기 (바이트)",
+      env: "TRACE_CONTENT_MAX_BYTES",
+      shown: "32,768바이트",
+      max: "1048576",
+      invalid: "1부터 1,048,576까지의 정수(바이트)를 적으세요.",
+      refused: "트레이스에 내용을 싣지 않습니다. 트레이스는 계속 보냅니다.",
+      saved: "트레이스 내용 하나의 크기를 저장했습니다.",
+    },
+    {
+      key: "trace_ingest_request_bytes",
+      title: "트레이스 요청 하나의 크기",
+      label: "요청 하나의 크기 (바이트)",
+      env: "TRACE_INGEST_MAX_REQUEST_BYTES",
+      shown: "4,194,304바이트",
+      max: "67108864",
+      invalid: "1부터 67,108,864까지의 정수(바이트)를 적으세요.",
+      refused: "트레이스를 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
+      saved: "트레이스 요청 하나의 크기를 저장했습니다.",
+    },
+    {
+      key: "trace_ingest_bytes_per_minute",
+      title: "작업자 하나의 1분 트레이스",
+      label: "1분에 받는 크기 (바이트)",
+      env: "TRACE_INGEST_MAX_BYTES_PER_MIN",
+      shown: "33,554,432바이트",
+      max: "1073741824",
+      invalid: "1부터 1,073,741,824까지의 정수(바이트)를 적으세요.",
+      refused: "트레이스를 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
+      saved: "작업자 하나의 1분 트레이스 크기를 저장했습니다.",
+    },
+    {
+      key: "trace_bytes_per_trace",
+      title: "트레이스 하나의 크기",
+      label: "트레이스 하나의 크기 (바이트)",
+      env: "TRACE_MAX_BYTES_PER_TRACE",
+      shown: "20,971,520바이트",
+      max: "1073741824",
+      invalid: "1부터 1,073,741,824까지의 정수(바이트)를 적으세요.",
+      refused: "트레이스를 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
+      saved: "트레이스 하나의 크기를 저장했습니다.",
+    },
+  ] as const;
+  const MODE_TITLE = "트레이스 내용";
+  const MODE_LABEL = "트레이스에 싣는 것";
+
+  for (const each of SIZES) {
+    test(`${each.title}: 기본값을 보이고, 위 끝 하나 위와 0은 보내지 않으며, 위 끝은 그 키만 보낸다`, async () => {
+      const { api } = renderAt(PAGE, {
+        ...routes(() => DEFAULTS),
+        [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+      });
+      const user = await setupUser();
+      const area = await sectionOf(each.title);
+      const size = () => field(area, each.label);
+      expect(area.textContent).toContain(
+        `저장한 값이 없어 기본값(${each.shown})을 씁니다.`,
+      );
+      for (const refused of [`${BigInt(each.max) + 1n}`, "0"]) {
+        await user.clear(size());
+        await user.type(size(), refused);
+        await user.click(saveButton());
+        await waitFor(() => expect(area.textContent).toContain(each.invalid));
+      }
+      expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
+      await user.clear(size());
+      await user.type(size(), each.max);
+      await user.click(saveButton());
+      await screen.findByText(each.saved);
+      expect(
+        api.calls
+          .filter((call) => call.method === "PATCH")
+          .map((call) => call.body),
+      ).toEqual([{ [each.key]: Number(each.max) }]);
+    });
+
+    test(`${each.title}: 막히면 옮겨 오지 못한 변수 이름과 막힌 동안의 일을 알린다`, async () => {
+      renderAt(
+        PAGE,
+        routes(() => ({
+          ...DEFAULTS,
+          [each.key]: entry(DEFAULTS[each.key].value, false, true),
+        })),
+      );
+      const area = await sectionOf(each.title);
+      const status = within(area).getByRole("status").textContent ?? "";
+      expect(status).toContain(each.env);
+      expect(status).toContain(each.refused);
+    });
+  }
+
+  test("트레이스 내용은 기본값 내용까지를 내용 크기 바로 위에 보이고, 메타데이터만을 고르면 그 키만 보낸다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => DEFAULTS),
+      [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await sectionOf(MODE_TITLE);
+    const select = within(area).getByRole("combobox", {
+      name: MODE_LABEL,
+    }) as HTMLSelectElement;
+    expect(select.value).toBe("full");
+    expect(area.textContent).toContain(
+      "저장한 값이 없어 기본값(내용까지)을 씁니다.",
+    );
+    expect(area.nextElementSibling).toBe(
+      await sectionOf("트레이스 내용 하나의 크기"),
+    );
+    await user.selectOptions(select, "metadata");
+    await user.click(saveButton());
+    await screen.findByText("트레이스 내용 설정을 저장했습니다.");
+    expect(
+      api.calls.filter((call) => call.method === "PATCH").map((c) => c.body),
+    ).toEqual([{ trace_content_mode: "metadata" }]);
+  });
+
+  test("막힌 트레이스 내용은 TRACE_CONTENT_MODE와 내용을 싣지 않는다는 것을 알리고, 보이는 값 그대로 저장할 수 있다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => ({
+        ...DEFAULTS,
+        trace_content_mode: entry("full" as const, false, true),
+      })),
+      [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await sectionOf(MODE_TITLE);
+    const status = within(area).getByRole("status").textContent ?? "";
+    expect(status).toContain("TRACE_CONTENT_MODE");
+    expect(status).toContain(
+      "트레이스에 내용을 싣지 않습니다. 트레이스는 계속 보냅니다.",
+    );
+    await user.click(saveButton());
+    await screen.findByText("트레이스 내용 설정을 저장했습니다.");
+    expect(
+      api.calls.filter((call) => call.method === "PATCH").map((c) => c.body),
+    ).toEqual([{ trace_content_mode: "full" }]);
+  });
+
+  test("옛 API가 여섯 키 없이 답하면 여섯 칸은 없고, 다른 한도는 저장한다", async () => {
+    const {
+      event_replay_batch_bytes: _replay,
+      trace_content_mode: _mode,
+      trace_content_bytes: _content,
+      trace_ingest_request_bytes: _request,
+      trace_ingest_bytes_per_minute: _minute,
+      trace_bytes_per_trace: _trace,
+      ...older
+    } = DEFAULTS;
+    const { api } = renderAt(
+      PAGE,
+      {
+        ...routes(() => older as typeof DEFAULTS),
+        [`PATCH ${API}`]: () =>
+          json(200, {
+            ...older,
+            session_token_limit: entry(1000, true),
+            receipt_id: RECEIPT,
+          }),
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    const area = await sectionOf("세션 토큰");
+    for (const name of [MODE_TITLE, ...SIZES.map((each) => each.title)]) {
+      expect(screen.queryByRole("group", { name }) === null).toBe(true);
+    }
+    screen.getByText("저장하지 않은 변경이 없습니다.");
+    const tokens = field(area, "세션 토큰 한도");
+    await user.clear(tokens);
+    await user.type(tokens, "1000");
+    await user.click(saveButton());
+    await screen.findByText("세션 토큰 한도를 저장했습니다.");
+    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
+      session_token_limit: 1000,
+    });
+  });
+
+  test("여섯 칸의 문구는 세 언어 모두 받는 크기로 말하고, 상한이나 제한이라 하지 않는다", () => {
+    const names = [
+      "replayBytes",
+      "contentMode",
+      "contentBytes",
+      "ingestRequestBytes",
+      "ingestMinuteBytes",
+      "traceBytes",
+    ];
+    const texts = [executionLimitsKo, executionLimitsEn, executionLimitsJa]
+      .flatMap((messages) => Object.entries(messages))
+      .filter(([key]) =>
+        names.some((name) => key.startsWith(`limits.${name}.`)),
+      )
+      .map(([, text]) => text);
+    expect(texts.length).toBe(3 * (5 * 10 + 9));
+    expect(
+      texts.filter((text) => /상한|제한|上限|制限|\blimit/i.test(text)),
+    ).toEqual([]);
+  });
+});
+
+describe("설정 › 실행 설정의 Slack 기다림과 패키지 보류", () => {
+  const WAITS = [
+    {
+      key: "slack_input_hold_sec",
+      title: "웹 입력의 Slack 글 기다림",
+      label: "글을 기다리는 시간 (초)",
+      env: "SLACK_ROLE_INPUT_HOLD_SEC",
+      shown: "3,600초",
+      below: "0",
+      max: "86400",
+      invalid: "1부터 86,400까지의 정수(초)를 적으세요.",
+      refused:
+        "기다리는 Slack 글을 닫지 않고 그대로 둡니다. 다른 Slack 글은 계속 보냅니다.",
+      saved: "웹 입력의 Slack 글 기다림 시간을 저장했습니다.",
+    },
+    {
+      key: "slack_task_reply_wait_sec",
+      title: "작업 중 답글의 판단 기다림",
+      label: "판단을 기다리는 시간 (초)",
+      env: "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+      shown: "30초",
+      below: "-1",
+      max: "3600",
+      invalid: "0부터 3,600까지의 정수(초)를 적으세요.",
+      refused:
+        "열린 작업의 스레드에 단 답글을 미루고, 설정을 읽을 수 있을 때 처리합니다. 다른 Slack 이벤트는 계속 처리합니다.",
+      saved: "작업 중 답글의 판단 기다림 시간을 저장했습니다.",
+    },
+    {
+      key: "packages_min_release_age_days",
+      title: "새 패키지 버전 보류",
+      label: "보류하는 일수 (일)",
+      env: "PACKAGES_MIN_RELEASE_AGE_DAYS",
+      shown: "7일",
+      below: "-1",
+      max: "3650",
+      invalid: "0부터 3,650까지의 정수(일)를 적으세요.",
+      refused:
+        "공개 레지스트리의 패키지 받기를 거절합니다. 저장소 받기는 계속합니다.",
+      saved: "새 패키지 버전 보류 일수를 저장했습니다.",
+    },
+  ] as const;
+
+  for (const each of WAITS) {
+    test(`${each.title}: 기본값을 보이고, 위 끝 하나 위와 아래 끝 하나 아래는 보내지 않으며, 위 끝은 그 키만 보낸다`, async () => {
+      const { api } = renderAt(PAGE, {
+        ...routes(() => DEFAULTS),
+        [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+      });
+      const user = await setupUser();
+      const area = await sectionOf(each.title);
+      const wait = () => field(area, each.label);
+      expect(area.textContent).toContain(
+        `저장한 값이 없어 기본값(${each.shown})을 씁니다.`,
+      );
+      for (const refused of [`${Number(each.max) + 1}`, each.below]) {
+        await user.clear(wait());
+        await user.type(wait(), refused);
+        await user.click(saveButton());
+        await waitFor(() => expect(area.textContent).toContain(each.invalid));
+      }
+      expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
+      await user.clear(wait());
+      await user.type(wait(), each.max);
+      await user.click(saveButton());
+      await screen.findByText(each.saved);
+      expect(
+        api.calls
+          .filter((call) => call.method === "PATCH")
+          .map((call) => call.body),
+      ).toEqual([{ [each.key]: Number(each.max) }]);
+    });
+
+    test(`${each.title}: 막히면 옮겨 오지 못한 변수 이름과 막힌 동안의 일을 알린다`, async () => {
+      renderAt(
+        PAGE,
+        routes(() => ({
+          ...DEFAULTS,
+          [each.key]: entry(DEFAULTS[each.key].value, false, true),
+        })),
+      );
+      const area = await sectionOf(each.title);
+      const status = within(area).getByRole("status").textContent ?? "";
+      expect(status).toContain(each.env);
+      expect(status).toContain(each.refused);
+    });
+  }
+
+  test("옛 API가 세 키 없이 답하면 세 칸은 없다", async () => {
+    const {
+      slack_input_hold_sec: _hold,
+      slack_task_reply_wait_sec: _wait,
+      packages_min_release_age_days: _age,
+      ...older
+    } = DEFAULTS;
+    renderAt(
+      PAGE,
+      routes(() => older as typeof DEFAULTS),
+      "ko",
+      "warn",
+    );
+    await sectionOf("세션 토큰");
+    for (const each of WAITS) {
+      expect(screen.queryByRole("group", { name: each.title }) === null).toBe(
+        true,
+      );
+    }
+  });
+});
+
+describe("설정 › 실행 설정의 턴 양보", () => {
   const yieldSection = () => sectionOf("턴 양보");
   const toggle = (area: HTMLElement) =>
     within(area).getByRole("switch", { name: "오래 돈 턴에 양보 요청" });
@@ -559,7 +1207,7 @@ describe("설정 › 실행 한도의 턴 양보", () => {
   });
 });
 
-describe("설정 › 실행 한도의 세션 기록 보관", () => {
+describe("설정 › 실행 설정의 세션 기록 보관", () => {
   const archiveSection = () => sectionOf("세션 기록 보관");
   const days = (area: HTMLElement) =>
     within(area).getByRole("spinbutton", {
@@ -730,9 +1378,9 @@ describe("설정 › 실행 한도의 세션 기록 보관", () => {
   });
 });
 
-describe("설정 › 실행 한도의 대화 칸", () => {
+describe("설정 › 실행 설정의 대화 턴", () => {
   const REPORTED_AT = "2026-12-08T03:00:00.000Z";
-  const cellsOf = (
+  const turnsOf = (
     turns: number | null | undefined,
     reportedAt: string | null = turns == null ? null : REPORTED_AT,
   ): InstallationConfig => ({
@@ -744,57 +1392,38 @@ describe("설정 › 실행 한도의 대화 칸", () => {
           conversation_turns_reported_at: reportedAt,
         }),
   });
-  const TURNS_OVER =
-    "대화 런타임은 메모리에 맞춰 대화 턴을 8개 함께 돌립니다. 그보다 많은 칸은 판단만 씁니다.";
   const UNKNOWN = "대화 런타임이 대화 턴을 몇 개 함께 돌리는지 아직 모릅니다.";
 
-  test("칸이 런타임이 함께 돌리는 턴보다 많으면 그 수와 넘는 칸은 판단만 쓴다는 것을 적는다", async () => {
+  test("대화 칸 줄은 없고, 읽기 전용 줄 '대화 턴'에 런타임이 함께 돌리는 턴 수와 알린 시각을 적는다", async () => {
     renderAt(
       PAGE,
-      routes(() => cellsOf(8)),
+      routes(() => turnsOf(30)),
     );
-    const area = await sectionOf("대화 칸");
-    await waitFor(() => expect(area.textContent).toContain(TURNS_OVER));
-  });
-
-  test("칸이 그 수 이하이면 수만 적고, 고쳐 쓰는 칸 값을 따라 바뀐다", async () => {
-    renderAt(
-      PAGE,
-      routes(() => cellsOf(30)),
+    const area = await sectionOf("대화 턴");
+    await waitFor(() =>
+      expect(area.textContent).toContain(
+        "대화 런타임은 메모리에 맞춰 대화 턴을 30개 함께 돌립니다.",
+      ),
     );
-    const user = await setupUser();
-    const area = await sectionOf("대화 칸");
-    const turns = "대화 런타임은 메모리에 맞춰 대화 턴을 30개 함께 돌립니다.";
-    await waitFor(() => expect(area.textContent).toContain(turns));
-    expect(area.textContent).not.toContain("판단만 씁니다");
-    await user.clear(field(area, "대화 칸 (개)"));
-    await user.type(field(area, "대화 칸 (개)"), "31");
-    expect(area.textContent).toContain("그보다 많은 칸은 판단만 씁니다.");
+    expect(area.textContent).toContain(
+      "런타임이 2026. 12. 08. 12:00에 턴을 받으러 오며 마지막으로 알린 값입니다.",
+    );
+    expect(within(area).queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByRole("group", { name: "대화 칸" })).toBeNull();
+    expect(
+      screen.queryByRole("spinbutton", { name: "대화 칸 (개)" }),
+    ).toBeNull();
   });
 
   const unknownShown = async (turns: null | undefined) => {
     renderAt(
       PAGE,
-      routes(() => cellsOf(turns)),
+      routes(() => turnsOf(turns)),
     );
-    const area = await sectionOf("대화 칸");
+    const area = await sectionOf("대화 턴");
     await waitFor(() => expect(area.textContent).toContain(UNKNOWN));
     expect(area.textContent).not.toContain("개 함께 돌립니다");
   };
-
-  test("런타임이 마지막으로 알린 수와 그 시각을 적는다(턴이 모두 오래 돌아 받으러 오지 않는 동안에도)", async () => {
-    renderAt(
-      PAGE,
-      routes(() => cellsOf(8)),
-    );
-    const area = await sectionOf("대화 칸");
-    await waitFor(() =>
-      expect(area.textContent).toContain(
-        "런타임이 2026. 12. 08. 12:00에 턴을 받으러 오며 마지막으로 알린 값입니다.",
-      ),
-    );
-    expect(area.textContent).not.toContain(UNKNOWN);
-  });
 
   test("런타임이 한 번도 알리지 않았으면 모른다고 적고, 8로 꾸미지 않는다", async () => {
     await unknownShown(null);
@@ -805,40 +1434,39 @@ describe("설정 › 실행 한도의 대화 칸", () => {
   });
 
   const COPY = [
-    ["ko", executionLimitsKo, "대화 칸", "칸", /최대|상한|한도/],
+    ["ko", executionLimitsKo, "대화 턴", /최대|상한|한도/],
     [
       "en",
       executionLimitsEn,
-      "Conversation cells",
-      "cells",
+      "Conversation turns",
       /\b(cap|limit|max|maximum|up to|at most)\b/i,
     ],
-    ["ja", executionLimitsJa, "会話の枠", "枠", /上限|最大/],
+    ["ja", executionLimitsJa, "会話のターン", /上限|最大/],
   ] as const;
 
-  for (const [locale, copy, title, unit, capWords] of COPY) {
-    test(`${locale} 화면 문구는 대화 칸 이름과 단위로 읽히고 상한을 뜻하는 말이 없다`, () => {
-      expect(copy["limits.conversationCells.title"]).toBe(title);
-      expect(copy["limits.conversationCells.unit"]).toBe(unit);
-      expect(copy["limits.conversationCells.value"]).toContain(unit);
+  for (const [locale, copy, title, capWords] of COPY) {
+    test(`${locale} 화면 문구에 대화 턴 줄이 있고, 대화 칸 문구는 없으며, 상한을 뜻하는 말이 없다`, () => {
+      expect(copy["limits.conversationTurns.title"]).toBe(title);
       const names = Object.keys(copy).filter((key) =>
-        key.startsWith("limits.conversationCells."),
+        key.startsWith("limits.conversationTurns."),
       );
-      expect(names).toHaveLength(14);
+      expect(names).toHaveLength(5);
       for (const key of names) {
         const text = copy[key as keyof typeof copy].replace(/\{[a-z]+\}/g, "");
         expect(text).not.toMatch(capWords);
       }
       expect(
-        Object.keys(copy).filter((key) =>
-          key.startsWith("limits.conversationSlots."),
+        Object.keys(copy).filter(
+          (key) =>
+            key.startsWith("limits.conversationCells.") ||
+            key.startsWith("limits.conversationSlots."),
         ),
       ).toEqual([]);
     });
   }
 });
 
-describe("설정 › 실행 한도의 한 번 저장", () => {
+describe("설정 › 실행 설정의 한 번 저장", () => {
   const COST = "세션 비용 한도 (USD)";
   const COST_INVALID = "0보다 크고 1,000,000 이하인 금액(USD)을 적으세요.";
 
@@ -978,7 +1606,480 @@ describe("설정 › 실행 한도의 한 번 저장", () => {
   });
 });
 
-describe("설정 › 실행 한도의 문구", () => {
+describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
+  const CLEANUPS = "GET /v1/admin/session-cleanups";
+  const withCleanup = (
+    value: number,
+    saved = value !== 0,
+  ): InstallationConfig => ({
+    ...DEFAULTS,
+    session_cleanup_after_days: { ...entry(value, saved), default: 0 },
+  });
+  const newer = (answers: Parameters<typeof renderAt>[1]) =>
+    renderAt(PAGE, answers);
+  const cleanupSection = () => sectionOf("안 쓰는 세션 정리");
+  const days = (area: HTMLElement) =>
+    within(area).getByRole("spinbutton", {
+      name: "지우기까지 쓰지 않은 기간 (일)",
+    }) as HTMLInputElement;
+  const patches = (api: { calls: { method: string; body: unknown }[] }) =>
+    api.calls.filter((call) => call.method === "PATCH").map((c) => c.body);
+  const counted = (deleted: number) => ({
+    [CLEANUPS]: () =>
+      json(200, {
+        counts: { notified: 0, deleted, purging: 0, purged: 0, deferred: 0 },
+        items: [],
+        next_cursor: null,
+      }),
+  });
+  /** An admin who also lists the cleanup's sessions, as the server's role gives. */
+  const lister = () => {
+    const self = me();
+    return {
+      ...self,
+      permissions: [...self.permissions, "session.admin_list" as const],
+    };
+  };
+
+  test("옛 API가 키 없이 답하면 칸이 없고, 다른 한도는 저장한다", async () => {
+    const { session_cleanup_after_days: _, ...older } = DEFAULTS;
+    // The client only warns on a missing key, as in production, where a
+    // strict check would fail the whole read.
+    const { api } = renderAt(
+      PAGE,
+      {
+        ...routes(() => older as InstallationConfig),
+        [`PATCH ${API}`]: () => json(200, { ...older, receipt_id: RECEIPT }),
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    const wait = await section();
+    expect(screen.queryByRole("group", { name: "안 쓰는 세션 정리" })).toBe(
+      null,
+    );
+    await user.clear(field(wait));
+    await user.type(field(wait), "60");
+    await user.click(saveButton());
+    await screen.findByText("응답 대기 시간을 저장했습니다.");
+    expect(patches(api)).toEqual([{ pending_request_ttl_sec: 60 }]);
+  });
+
+  test("키가 있으면 기본값 꺼짐을 보이고, 지우는 것과 남기는 것을 적는다", async () => {
+    newer(routes(() => withCleanup(0)));
+    const area = await cleanupSection();
+    expect(days(area).value).toBe("0");
+    expect(area.textContent).toContain(
+      "저장한 값이 없어 기본값(정리하지 않음(0))을 씁니다.",
+    );
+    expect(area.textContent).toContain("작업 공간의 파일도 지워집니다.");
+    expect(area.textContent).toContain(
+      "사용량·비용 기록과 PR 목록은 남습니다.",
+    );
+  });
+
+  test("29일과 3,651일은 보내지 않고 칸에 이유를 둔다", async () => {
+    const { api } = newer(routes(() => withCleanup(0)));
+    const user = await setupUser();
+    const area = await cleanupSection();
+    for (const typed of ["29", "3651", "-1"]) {
+      await user.clear(days(area));
+      await user.type(days(area), typed);
+      await user.click(saveButton());
+      expect(area.textContent).toContain(
+        "0(정리하지 않음) 또는 30부터 3,650까지의 정수(일)를 적으세요.",
+      );
+      expect(document.activeElement === days(area)).toBe(true);
+    }
+    expect(patches(api)).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBe(null);
+  });
+
+  test("꺼진 것을 켜면 확인 글을 한 번 보이고, 켜기를 눌러야 30일을 보낸다", async () => {
+    let current = withCleanup(0);
+    const { api } = newer({
+      ...routes(() => current),
+      [`PATCH ${API}`]: () => {
+        current = withCleanup(30);
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const user = await setupUser();
+    const area = await cleanupSection();
+    await user.clear(days(area));
+    await user.type(days(area), "30");
+    await user.click(saveButton());
+    let dialog = await screen.findByRole("dialog", {
+      name: "안 쓰는 세션 정리를 켤까요?",
+    });
+    expect(dialog.textContent).toContain(
+      "30일 동안 쓰지 않은 세션을 지웁니다.",
+    );
+    expect(dialog.textContent).toContain("작업 공간의 파일도 지워집니다.");
+    expect(dialog.textContent).toContain(
+      "지운 세션은 7일 동안 워크스페이스 관리자가 되살릴 수 있습니다.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(patches(api)).toEqual([]);
+    await user.click(saveButton());
+    dialog = await screen.findByRole("dialog", {
+      name: "안 쓰는 세션 정리를 켤까요?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "켜기" }));
+    await screen.findByText("안 쓰는 세션 정리 설정을 저장했습니다.");
+    expect(patches(api)).toEqual([{ session_cleanup_after_days: 30 }]);
+    expect(days(area).value).toBe("30");
+  });
+
+  test("켜진 기간만 바꾸면 확인 글 없이 저장한다", async () => {
+    let current = withCleanup(30);
+    const { api } = newer({
+      ...routes(() => current),
+      [`PATCH ${API}`]: () => {
+        current = withCleanup(90);
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const user = await setupUser();
+    const area = await cleanupSection();
+    await user.clear(days(area));
+    await user.type(days(area), "90");
+    await user.click(saveButton());
+    await screen.findByText("안 쓰는 세션 정리 설정을 저장했습니다.");
+    expect(screen.queryByRole("dialog")).toBe(null);
+    expect(patches(api)).toEqual([{ session_cleanup_after_days: 90 }]);
+  });
+
+  test("끄려고 0을 적으면 지운 세션이 정해진 날에 완전히 지워진다고 수와 함께 알리고, 확인 없이 0을 보낸다", async () => {
+    let current = withCleanup(30);
+    const { api } = newer({
+      ...routes(() => current),
+      "GET /v1/auth/me": () => json(200, lister()),
+      ...counted(3),
+      [`PATCH ${API}`]: () => {
+        current = withCleanup(0, true);
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const user = await setupUser();
+    const area = await cleanupSection();
+    expect(within(area).queryByRole("status")).toBe(null);
+    await user.clear(days(area));
+    await user.type(days(area), "0");
+    const notice = await within(area).findByText(
+      "지운 세션 3개는 되살리지 않으면 정해진 날에 완전히 지워집니다.",
+    );
+    expect(days(area).getAttribute("aria-describedby")).toContain(notice.id);
+    within(area).getByRole("link", { name: "지운 세션 보기" });
+    await user.click(saveButton());
+    await screen.findByText("안 쓰는 세션 정리 설정을 저장했습니다.");
+    expect(screen.queryByRole("dialog")).toBe(null);
+    expect(patches(api)).toEqual([{ session_cleanup_after_days: 0 }]);
+  });
+
+  test("지운 세션 수를 볼 수 없으면 수 없이 알리고 목록 링크를 두지 않는다", async () => {
+    const { api } = newer(routes(() => withCleanup(30)));
+    const user = await setupUser();
+    const area = await cleanupSection();
+    await user.clear(days(area));
+    await user.type(days(area), "0");
+    await within(area).findByText(
+      "이미 지운 세션은 되살리지 않으면 정해진 날에 완전히 지워집니다.",
+    );
+    expect(within(area).queryByRole("link", { name: "지운 세션 보기" })).toBe(
+      null,
+    );
+    expect(
+      api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
+    ).toBe(false);
+  });
+
+  test("지운 세션이 없으면 끌 때 알리지 않는다", async () => {
+    const { api } = newer({
+      ...routes(() => withCleanup(30)),
+      "GET /v1/auth/me": () => json(200, lister()),
+      ...counted(0),
+    });
+    const user = await setupUser();
+    const area = await cleanupSection();
+    await user.clear(days(area));
+    await user.type(days(area), "0");
+    await waitFor(() =>
+      expect(
+        api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
+      ).toBe(true),
+    );
+    expect(within(area).queryByRole("status")).toBe(null);
+  });
+});
+
+describe("설정 › 실행 설정의 패키지 다운로드 주소", () => {
+  const LABEL_HOSTS = "패키지 다운로드 주소 (한 줄에 호스트:포트 하나)";
+  const withHosts = (
+    value: string[],
+    saved = value.length > 0,
+    blocked = false,
+  ): InstallationConfig => ({
+    ...DEFAULTS,
+    packages_redirect_hosts: { ...entry(value, saved, blocked), default: [] },
+  });
+  const hostsSection = () => sectionOf("패키지 다운로드 주소");
+  const hosts = (area: HTMLElement) =>
+    within(area).getByRole("textbox", { name: LABEL_HOSTS });
+  const patches = (api: { calls: { method: string; body: unknown }[] }) =>
+    api.calls.filter((call) => call.method === "PATCH").map((c) => c.body);
+
+  test("저장한 값이 없으면 빈 칸과 기본값 없음을 보이고, 적은 줄을 목록으로 그 키만 보낸다", async () => {
+    const saved = ["cdn.example.com:443", "[fd00::1]:8443"];
+    const { api } = renderAt(PAGE, {
+      ...routes(() => withHosts([])),
+      [`PATCH ${API}`]: () =>
+        json(200, { ...withHosts(saved), receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await hostsSection();
+    expect(hosts(area)).toHaveProperty("value", "");
+    expect(area.textContent).toContain(
+      "저장한 값이 없어 기본값(없음)을 씁니다.",
+    );
+    // `[[` types one `[`: user-event reads a lone one as a key name.
+    await user.type(
+      hosts(area),
+      " cdn.example.com:443{Enter}{Enter}[[fd00::1]:8443 ",
+    );
+    await user.click(saveButton());
+    await screen.findByText("패키지 다운로드 주소를 저장했습니다.");
+    expect(patches(api)).toEqual([{ packages_redirect_hosts: saved }]);
+    expect(hosts(area)).toHaveProperty("value", saved.join("\n"));
+  });
+
+  test("같은 목록이면 보내지 않고, 줄을 지우면 빈 목록을 보낸다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => withHosts(["cdn.example.com:443"])),
+      [`PATCH ${API}`]: () =>
+        json(200, { ...withHosts([], true), receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await hostsSection();
+    await user.type(hosts(area), "{Enter}");
+    expect(screen.getByText("저장하지 않은 변경이 없습니다.")).toBeTruthy();
+    await user.clear(hosts(area));
+    await user.click(saveButton());
+    await screen.findByText("패키지 다운로드 주소를 저장했습니다.");
+    expect(patches(api)).toEqual([{ packages_redirect_hosts: [] }]);
+  });
+
+  test("포트가 없거나 범위 밖인 줄은 보내지 않고 칸에 이유를 둔다", async () => {
+    const { api } = renderAt(
+      PAGE,
+      routes(() => withHosts([])),
+    );
+    const user = await setupUser();
+    const area = await hostsSection();
+    for (const typed of ["cdn.example.com", "cdn.example.com:0", "a b:443x"]) {
+      await user.clear(hosts(area));
+      await user.type(hosts(area), typed);
+      await user.click(saveButton());
+      expect(area.textContent).toContain(
+        "한 줄에 하나씩 호스트:포트(예: cdn.example.com:443)를 256개까지 적으세요.",
+      );
+      expect(document.activeElement === hosts(area)).toBe(true);
+    }
+    expect(patches(api)).toEqual([]);
+  });
+
+  test("막힌 키는 옮겨 오지 못한 변수 이름을 알리고, 보이는 빈 목록 그대로 저장할 수 있다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => withHosts([], false, true)),
+      [`PATCH ${API}`]: () =>
+        json(200, { ...withHosts([], true), receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await hostsSection();
+    expect(area.textContent).toContain("EGRESS_PACKAGES_REDIRECT_ALLOWLIST");
+    expect(area.textContent).toContain(
+      "패키지 저장소가 넘겨주는 주소와 LFS 파일을 어디에서도 받아 오지 않습니다.",
+    );
+    await user.click(saveButton());
+    await screen.findByText("패키지 다운로드 주소를 저장했습니다.");
+    expect(patches(api)).toEqual([{ packages_redirect_hosts: [] }]);
+  });
+
+  test("워크스페이스 허용 주소와 겹쳐 거절되면 이 칸에만 겹친 주소를 두고 칸으로 돌아간다", async () => {
+    const LONG_TURN = "긴 턴 시간 (초)";
+    renderAt(PAGE, {
+      ...routes(() => withHosts([])),
+      [`PATCH ${API}`]: () =>
+        apiError(400, "BAD_REQUEST", "overlap", false, {
+          reason_code: "allowed_address_overlap",
+          issues: [{ path: "packages_redirect_hosts", message: "overlap" }],
+          hosts: ["cdn.example.com:443", "[fd00::1]:8443"],
+        }),
+    });
+    const user = await setupUser();
+    const area = await hostsSection();
+    const longTurn = await sectionOf("긴 턴 시간");
+    await user.clear(field(longTurn, LONG_TURN));
+    await user.type(field(longTurn, LONG_TURN), "400");
+    await user.type(hosts(area), "cdn.example.com:443");
+    await user.click(saveButton());
+    await waitFor(() =>
+      expect(area.textContent).toContain(
+        "워크스페이스의 허용 주소에도 있는 주소입니다: cdn.example.com:443, [fd00::1]:8443. 그 워크스페이스의 허용 주소에서 지우거나 이 목록에서 빼세요.",
+      ),
+    );
+    expect(area.textContent).not.toContain("256개까지 적으세요");
+    expect(longTurn.textContent).not.toContain("워크스페이스의 허용 주소");
+    expect(document.activeElement === hosts(area)).toBe(true);
+  });
+
+  test("이미 겹쳐 저장된 주소가 있으면 칸에 경고 한 줄을 두고 칸의 설명으로 잇는다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...withHosts(["cdn.example.com:443", "free.example.com:443"]),
+        packages_redirect_overlaps: ["cdn.example.com:443"],
+      })),
+    );
+    const area = await hostsSection();
+    const warning =
+      "워크스페이스의 허용 주소에도 있는 주소가 저장되어 있습니다: cdn.example.com:443. 에이전트가 이 주소에 바로 닿습니다. 두 목록 중 한쪽에서 지우세요.";
+    expect(within(area).getByRole("status").textContent).toBe(warning);
+    const described = (hosts(area).getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(described).toContain(warning);
+  });
+
+  test("[보안] 콘솔이 지금은 받지 않을 허용 주소가 저장되어 있으면 까닭과 함께 경고 한 줄을 두고, 겹침 줄은 그 안에 든다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...withHosts(["cdn.example.com:443"]),
+        packages_redirect_overlaps: ["cdn.example.com:443"],
+        allowed_address_refusals: [
+          { host: "cdn.example.com:443", reason: "packages_redirect_host" },
+          { host: "github.com:443", reason: "credential_route_host" },
+          { host: "db.corp:5432", reason: "resolves_to_private" },
+        ],
+      })),
+    );
+    const area = await hostsSection();
+    const warning =
+      "지금은 허용 주소로 받지 않는 주소가 워크스페이스의 허용 주소에 저장되어 있습니다: cdn.example.com:443 (패키지 다운로드 주소), github.com:443 (자격 증명이 실려 가는 주소), db.corp:5432 (사설 주소로 풀리는 이름, IP 주소로 다시 더하세요). 예전 목록에서 옮겨졌거나 그렇게 되기 전에 더한 주소라 그대로 남아 있습니다. 그 워크스페이스의 허용 주소에서 지우세요. 패키지 다운로드 주소는 이 목록에서 빼도 됩니다.";
+    expect(within(area).getByRole("status").textContent).toBe(warning);
+    expect(area.textContent).not.toContain("두 목록 중 한쪽에서 지우세요");
+    const described = (hosts(area).getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(described).toContain(warning);
+  });
+
+  test("콘솔이 받지 않을 저장 주소가 없다고 답하면 경고가 없다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...withHosts(["cdn.example.com:443"]),
+        packages_redirect_overlaps: [],
+        allowed_address_refusals: [],
+      })),
+    );
+    const area = await hostsSection();
+    expect(within(area).queryByRole("status")).toBe(null);
+  });
+
+  test("[보안] 계약에 없는 까닭이 와도 화면은 서 있고 경고 줄에 주소와 까닭 글자가 그대로 보인다", async () => {
+    renderAt(
+      PAGE,
+      routes(
+        () =>
+          ({
+            ...withHosts(["cdn.example.com:443"]),
+            allowed_address_refusals: [
+              { host: "c.example.com:443", reason: "trace_collector_host" },
+              { host: "d.example.com:443", reason: "toString" },
+            ],
+          }) as unknown as InstallationConfig,
+      ),
+      "ko",
+      "warn",
+    );
+    const area = await hostsSection();
+    const warning = within(area).getByRole("status").textContent ?? "";
+    expect(warning).toContain("c.example.com:443 (trace_collector_host)");
+    expect(warning).toContain("d.example.com:443 (toString)");
+  });
+
+  test("겹친 주소가 없으면 경고가 없다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...withHosts(["cdn.example.com:443"]),
+        packages_redirect_overlaps: [],
+      })),
+    );
+    const area = await hostsSection();
+    expect(area.textContent).not.toContain("워크스페이스의 허용 주소");
+    expect(within(area).queryByRole("status")).toBe(null);
+  });
+
+  test("옛 API가 겹친 주소 필드 없이 답해도 칸은 그대로다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => withHosts(["cdn.example.com:443"])),
+    );
+    const area = await hostsSection();
+    expect(hosts(area)).toHaveProperty("value", "cdn.example.com:443");
+    expect(area.textContent).not.toContain("워크스페이스의 허용 주소");
+  });
+
+  test("옛 API가 키 없이 답하면 칸이 없다", async () => {
+    const { packages_redirect_hosts: _, ...older } = DEFAULTS;
+    renderAt(
+      PAGE,
+      routes(() => older as InstallationConfig),
+      "ko",
+      "warn",
+    );
+    await section();
+    expect(screen.queryByRole("group", { name: "패키지 다운로드 주소" })).toBe(
+      null,
+    );
+  });
+});
+
+describe("redirectHostsOf", () => {
+  test("takes host:port entries by line or comma, and nothing looser", () => {
+    expect(redirectHostsOf(" a.example:443,\n[::1]:1\n\n")).toEqual([
+      "a.example:443",
+      "[::1]:1",
+    ]);
+    for (const text of [
+      "a.example",
+      "a.example:0",
+      "a.example:65536",
+      "-a:1",
+    ]) {
+      expect([text, redirectHostsOf(text)]).toEqual([text, null]);
+    }
+    const many = Array.from({ length: 257 }, (_, i) => `h${i}.example:443`);
+    expect(redirectHostsOf(many.slice(0, 256).join("\n"))).toHaveLength(256);
+    expect(redirectHostsOf(many.join("\n"))).toBe(null);
+  });
+});
+
+describe("cleanupDaysOf", () => {
+  test("takes 0 and whole days from 30 to 3650 only", () => {
+    expect(
+      ["0", "30", "3650", "29", "3651", "30.5", "-1", "", "1e2"].map(
+        cleanupDaysOf,
+      ),
+    ).toEqual([0, 30, 3650, null, null, null, null, null, null]);
+  });
+});
+
+describe("설정 › 실행 설정의 문구", () => {
   test("한국어 문구는 내부 이름이나 영어 용어 대신 우리말과 용어집의 말을 쓴다", () => {
     const english =
       /\b(control[- ]host|workers?|schedulers?|checkpoints?|object stores?|objects?|restore[sd]?|volumes?)\b/i;
@@ -990,7 +2091,7 @@ describe("설정 › 실행 한도의 문구", () => {
 
   test("영어 부제는 두 문장으로, 무엇인지와 전에는 어디서 정했는지를 말한다", () => {
     expect(executionLimitsEn["limits.description"]).toBe(
-      "These limits apply to every workspace of this installation. They used to be set with server environment variables.",
+      "These settings apply to every workspace of this installation. They used to be set with server environment variables.",
     );
   });
 });
@@ -999,7 +2100,7 @@ describe("설정 › 실행 한도의 문구", () => {
 // here. What it can pin is the two things that decide it: the row's words are
 // the ones that match the scheduler's boundary, and nothing in the row opts
 // out of wrapping.
-describe("설정 › 실행 한도의 먼저 내주는 기준 줄", () => {
+describe("설정 › 실행 설정의 먼저 내주는 기준 줄", () => {
   const checkRow = async (
     locale: "ko" | "en" | "ja",
     copy: Record<keyof typeof executionLimitsKo, string>,
@@ -1062,28 +2163,33 @@ describe("limitValueOf", () => {
 
   test("each range and variable name equals the contract's", async () => {
     const {
-      INSTALLATION_CONFIG,
       INSTALLATION_CONFIG_KEYS,
       installationConfigEnvOf,
+      installationConfigRemovedEnvOf,
     } = await import("@werft-ai/contracts");
+    // A row blocked by a carry still names its variable, carried or no more.
+    const nameOf = (key: InstallationConfigKey) =>
+      installationConfigEnvOf(key) ?? installationConfigRemovedEnvOf(key);
     expect(
       [
         ...NUMBER_LIMITS.map((limit) => limit.key),
+        ...SWITCH_SETTINGS.map((setting) => setting.key),
         "workspace_enforce",
         "session_archive_after_days",
         "session_archive_dry_run",
+        "session_cleanup_after_days",
         "turn_yield_enabled",
-        // Taken and ignored until the next release drops them.
-        "queued_input_limit_per_session",
-        "judgment_buffer_limit_per_channel",
+        "packages_redirect_hosts",
+        "trace_content_mode",
+        "budget_time_zone",
         // Taken and read by nothing: off this screen, dropped two releases on.
-        "queue_long_share_percent",
         "queue_long_session_sec",
         "turn_yield_after_sec",
+        // Taken and read by nothing: off this screen, out of the contract next.
+        "conversation_cells",
         // Not on this screen yet: saved through the API.
         "pending_request_park_after_sec",
         "parked_request_ttl_sec",
-        "timed_park_enabled",
         "slack_events_global_per_minute",
         "slack_events_agent_per_minute",
         "slack_events_bot_per_minute",
@@ -1091,10 +2197,19 @@ describe("limitValueOf", () => {
         "task_proposals_closed_per_pass",
       ].sort(),
     ).toEqual([...INSTALLATION_CONFIG_KEYS].sort());
+    // The screen has no row for a removed key, and the contract no longer
+    // names it, so a save from this screen cannot carry one.
+    for (const removed of ["queue_long_share_percent", "timed_park_enabled"]) {
+      expect(INSTALLATION_CONFIG_KEYS as readonly string[]).not.toContain(
+        removed,
+      );
+    }
     const archive = INSTALLATION_CONFIG.session_archive_after_days;
-    expect(ARCHIVE_DAYS.env).toBe(archive.env);
-    expect(ARCHIVE_DRY_RUN_ENV).toBe(
-      INSTALLATION_CONFIG.session_archive_dry_run.env,
+    expect<string | undefined>(ARCHIVE_DAYS.env).toBe(
+      nameOf("session_archive_after_days"),
+    );
+    expect<string | undefined>(ARCHIVE_DRY_RUN_ENV).toBe(
+      nameOf("session_archive_dry_run"),
     );
     for (const probe of [
       0,
@@ -1109,11 +2224,45 @@ describe("limitValueOf", () => {
         archive.schema.safeParse(probe).success,
       ]);
     }
+    const cleanup = INSTALLATION_CONFIG.session_cleanup_after_days;
+    expect(installationConfigEnvOf("session_cleanup_after_days")).toBe(
+      undefined,
+    );
+    for (const probe of [
+      0,
+      1,
+      CLEANUP_DAYS.min - 1,
+      CLEANUP_DAYS.min,
+      CLEANUP_DAYS.max,
+      CLEANUP_DAYS.max + 1,
+    ]) {
+      expect([probe, cleanupDaysOf(`${probe}`) !== null]).toEqual([
+        probe,
+        cleanup.schema.safeParse(probe).success,
+      ]);
+    }
+    const redirects = INSTALLATION_CONFIG.packages_redirect_hosts;
+    // Carried no more, but a row refused before still names it.
+    expect(REDIRECTS_ENV).toBe(redirects.removedEnv);
+    for (const probe of [
+      ["a.example:443", "[fd00::1]:8443", "10.0.0.5:1"],
+      ["a.example"],
+      ["a.example:0"],
+      ["a.example:65535"],
+      ["a.example:65536"],
+      ["-a.example:443"],
+      ["a.example.:443"],
+      Array.from({ length: 256 }, (_, i) => `h${i}.example:443`),
+      Array.from({ length: 257 }, (_, i) => `h${i}.example:443`),
+    ]) {
+      expect([probe, redirectHostsOf(probe.join("\n")) !== null]).toEqual([
+        probe,
+        redirects.schema.safeParse(probe).success,
+      ]);
+    }
     for (const limit of NUMBER_LIMITS) {
       const rule = INSTALLATION_CONFIG[limit.key];
-      expect<string | undefined>(limit.env).toBe(
-        installationConfigEnvOf(limit.key),
-      );
+      expect<string | undefined>(limit.env).toBe(nameOf(limit.key));
       const probes = [
         limit.min - 1,
         limit.min,
@@ -1133,22 +2282,32 @@ describe("limitValueOf", () => {
         ]);
       }
     }
+    for (const setting of SWITCH_SETTINGS) {
+      expect<string | undefined>(setting.env).toBe(nameOf(setting.key));
+      const rule = INSTALLATION_CONFIG[setting.key].schema;
+      expect([true, false].map((on) => rule.safeParse(on).success)).toEqual([
+        true,
+        true,
+      ]);
+    }
     const enforce = INSTALLATION_CONFIG.workspace_enforce;
-    expect(ENFORCE_ENV).toBe(enforce.env);
+    expect<string | undefined>(ENFORCE_ENV).toBe(nameOf("workspace_enforce"));
     for (const value of ENFORCE_VALUES) {
       expect(enforce.schema.safeParse(value).success).toBe(true);
     }
     expect(enforce.schema.options).toEqual([...ENFORCE_VALUES]);
+    const contentMode = INSTALLATION_CONFIG.trace_content_mode;
+    expect(CONTENT_MODE_ENV).toBe(contentMode.env);
+    expect(contentMode.schema.options).toEqual([...CONTENT_MODE_VALUES]);
   });
 });
 
-describe("설정 › 실행 한도의 지금 쓰는 값", () => {
+describe("설정 › 실행 설정의 지금 쓰는 값", () => {
   const LIMITS = {
     scope: "installation",
     refreshed_at: "2026-10-24T12:40:00.000Z",
     limits: {
       execution_slot_limit: 8,
-      queued_input_limit_per_session: 20,
       storage_limit_bytes: 10737418240,
       max_turn_seconds: 3600,
       session_cost_limit_usd: "25.00",

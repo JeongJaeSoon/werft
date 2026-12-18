@@ -34,6 +34,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 
@@ -327,6 +328,25 @@ describe("the thread's task a By The Way turn reads", () => {
         })
       )?.sessionId,
     ).toBe(id);
+  });
+
+  test("a session the cleanup of unused sessions hid is no task until it is restored", async () => {
+    const ts = newThread();
+    const id = await session();
+    await link(id, ts);
+    const viewer = { userId, apiKeyId: null, privateChannels: [] };
+    expect((await taskIn(turnIn(ts), viewer))?.sessionId).toBe(id);
+    for (const state of ["deleted", "purging", "purged"] as const) {
+      await seedSessionCleanup(db, { sessionId: id, workspaceId: ws, state });
+      expect(await taskIn(turnIn(ts), viewer), state).toBeNull();
+      expect(await taskIn(turnIn(ts), null), state).toBeNull();
+    }
+    await seedSessionCleanup(db, {
+      sessionId: id,
+      workspaceId: ws,
+      state: "restored",
+    });
+    expect((await taskIn(turnIn(ts), viewer))?.sessionId).toBe(id);
   });
 
   test("a By The Way turn reads its thread's task and last steps through the session reader", async () => {

@@ -5,7 +5,7 @@ import {
   conversationTurnIdSchema,
   type WebSessionId,
 } from "@werft-ai/contracts";
-import { type Caller, callerFor } from "@werft-ai/platform";
+import { type Caller, callerFor, providerCallGrade } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -25,7 +25,7 @@ import {
 } from "../testing/slack-acceptance.ts";
 import { fixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
-import { personTurn } from "./queue-keys.ts";
+import { personTurn, turnPersonFlags } from "./queue-keys.ts";
 import { sessionCallTargetOf } from "./session-connection.ts";
 
 // Whether a person sent a turn's input themselves, as each entrance writes
@@ -290,6 +290,109 @@ describe("whether a person sent the turn, as each entrance writes it", () => {
     });
     expect(line[1]?.grade).toBe("second");
   });
+
+  test("a session call between its attempt's turns stands second in the provider's line; before the attempt ended a turn, or in a person's turn, first", async () => {
+    const s = await slackAcceptanceStage(db);
+    const sessionId = await started(slackStart(s));
+    expect(
+      (await uow().appendInputAtomic(slackReply(s, sessionId))).outcome,
+    ).toBe("accepted");
+    const target = await sessionCallTargetOf(db, sessionId);
+    await keepProviderThrottle(db, {
+      connectionId: target?.connectionId as string,
+      model: target?.model as string,
+      retryAfterSeconds: 30,
+    });
+    const ran = randomUUID();
+    const asks = (attemptId: string) =>
+      askProviderLineFor(db, { sessionId, attemptId }, randomUUID());
+    const turnIs = (
+      sequence: number,
+      set: Partial<typeof turns.$inferInsert>,
+    ) =>
+      db
+        .update(turns)
+        .set(set)
+        .where(
+          and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)),
+        );
+
+    await turnIs(1, {
+      status: "running",
+      attemptId: ran,
+      startedAt: new Date(),
+    });
+    expect(await asks(ran)).toMatchObject({ go: false, grade: "first" });
+
+    await turnIs(1, { status: "completed", endedAt: new Date() });
+    expect(await asks(ran)).toMatchObject({ go: false, grade: "second" });
+    expect(await asks(randomUUID())).toMatchObject({
+      go: false,
+      grade: "first",
+    });
+
+    // A turn the attempt ran that waits on its input has not ended.
+    const waits = randomUUID();
+    await turnIs(2, {
+      status: "needs_input",
+      attemptId: waits,
+      startedAt: new Date(),
+    });
+    expect(await asks(waits)).toMatchObject({ go: false, grade: "first" });
+
+    const [between] = await db
+      .select({ grade: providerCallLine.grade })
+      .from(providerCallLine)
+      .where(eq(providerCallLine.lineKey, `attempt:${ran}`));
+    expect(between).toEqual({ grade: "second" });
+  });
+
+  test("a task turn's row in the provider's line is under its turn's slot owner: a person's turn the person's, the agent's own the agent's, and an attempt running no turn no one's", async () => {
+    const s = await slackAcceptanceStage(db);
+    const person = await started(slackStart(s));
+    const agentKey = await key(s.workspaceId, "agent", { agentId: s.agentId });
+    const own = await started(apiStart(s, agentKey));
+    const target = await sessionCallTargetOf(db, person);
+    await keepProviderThrottle(db, {
+      connectionId: target?.connectionId as string,
+      model: target?.model as string,
+      retryAfterSeconds: 30,
+    });
+    const idle = randomUUID();
+    for (const asks of [
+      { sessionId: person, attemptId: await lastTurnRunning(person) },
+      { sessionId: own, attemptId: await lastTurnRunning(own) },
+      { sessionId: own, attemptId: idle },
+    ]) {
+      expect((await askProviderLineFor(db, asks, randomUUID())).go).toBe(false);
+    }
+    const owners = Object.fromEntries(
+      (
+        await db
+          .select({
+            key: providerCallLine.lineKey,
+            owner: providerCallLine.ownerKey,
+          })
+          .from(providerCallLine)
+      ).map((row) => [row.key, row.owner]),
+    );
+    const turnOf = async (sessionId: string) =>
+      (
+        await db
+          .select({ id: turns.id, owner: turns.queueOwner })
+          .from(turns)
+          .where(eq(turns.sessionId, sessionId))
+      )[0];
+    const personTurnRow = await turnOf(person);
+    const ownTurnRow = await turnOf(own);
+    expect(personTurnRow?.owner as string | undefined).toBe(`user:${s.userId}`);
+    expect(ownTurnRow?.owner as string | undefined).toBe(`agent:${s.agentId}`);
+    expect(owners).toEqual({
+      [`turn:${personTurnRow?.id}`]: `user:${s.userId}`,
+      [`turn:${ownTurnRow?.id}`]: `agent:${s.agentId}`,
+      [`attempt:${idle}`]: null,
+    });
+  });
 });
 
 describe("whether a requester is a person who sent the input", () => {
@@ -329,6 +432,24 @@ describe("whether a requester is a person who sent the input", () => {
     expect(personTurn({ requesterKind: "user", requesterAuth: null })).toBe(
       false,
     );
+  });
+
+  test("not a routine's run, whose model calls are second-grade", () => {
+    for (const requesterAuth of [null, { method: "routine" }]) {
+      const flags = turnPersonFlags({
+        requesterKind: "routine",
+        requesterAuth,
+        handedOn: false,
+      });
+      expect(flags).toEqual({ sentByPerson: false, fromPersonMessage: false });
+      expect(
+        providerCallGrade({
+          call: "session",
+          turn: flags,
+          attemptEndedTurn: false,
+        }),
+      ).toBe("second");
+    }
   });
 
   test("not a person's turn carried on from another", () => {

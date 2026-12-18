@@ -1,6 +1,8 @@
 import type {
   EgressDestinationId,
   EgressDestinationNetwork,
+  EgressDestinationSource,
+  EgressEntryMethod,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { InstallationHostsCause } from "../../extensions/index.ts";
@@ -13,6 +15,11 @@ export type EgressDestinationRecord = {
   host: string;
   port: number;
   network: EgressDestinationNetwork;
+  source: EgressDestinationSource;
+  /** Null: every method. */
+  methods: EgressEntryMethod[] | null;
+  /** None: every path. */
+  pathPatterns: string[];
   createdBy: { userId: string; displayName: string } | null;
   createdAt: Date;
 };
@@ -27,8 +34,17 @@ export type EgressDestinationChange = {
 export type EgressDestinationStore = {
   list(workspaceId: string): Promise<EgressDestinationRecord[]>;
   /**
+   * The rows that apply to one agent: the whole workspace's and its own.
+   * Null when it is no live agent of the workspace.
+   */
+  listOfAgent(
+    workspaceId: string,
+    agentId: string,
+  ): Promise<EgressDestinationRecord[] | null>;
+  /**
    * Adds the row with its receipt, or answers the row the workspace already
-   * has for that scope and host:port, writing nothing.
+   * has for that scope, host:port, methods and path patterns, writing
+   * nothing.
    */
   add(
     input: EgressDestinationChange & {
@@ -37,18 +53,25 @@ export type EgressDestinationStore = {
       host: string;
       port: number;
       network: EgressDestinationNetwork;
+      /** Left out: every method and every path. */
+      methods?: EgressEntryMethod[] | null;
+      pathPatterns?: string[];
     },
   ): Promise<
     | { outcome: "added"; record: EgressDestinationRecord }
     | { outcome: "existing"; record: EgressDestinationRecord }
     | { outcome: "actor_inactive" }
     | { outcome: "agent_not_found" }
+    /** A package download host saved since the address was judged. */
+    | { outcome: "packages_redirect_host" }
   >;
   remove(
     input: EgressDestinationChange & { id: EgressDestinationId },
   ): Promise<{ outcome: "removed" | "not_found" | "actor_inactive" }>;
   /** Every model connection's endpoint URL, enabled or not. */
   connectionEndpoints(): Promise<string[]>;
+  /** Every repository's git URL that is not removed. */
+  repositoryUrls(): Promise<string[]>;
 };
 
 /**

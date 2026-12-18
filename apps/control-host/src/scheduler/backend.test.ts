@@ -1,12 +1,19 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KubernetesBackend } from "@werft-ai/execution-kubernetes";
-import { LocalDockerBackend } from "@werft-ai/execution-local-docker";
+import {
+  LABELS,
+  LocalDockerBackend,
+  networkNameFor,
+} from "@werft-ai/execution-local-docker";
 import type { PreflightContext } from "./backend.ts";
+import * as backendModule from "./backend.ts";
 import { schedulerBackendFor } from "./backend.ts";
 import { schedulerConfigFromEnv } from "./config.ts";
+import { main } from "./main.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "scheduler-backend-"));
 afterAll(() => rm(dir, { force: true, recursive: true }));
@@ -17,7 +24,6 @@ const base = {
   EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
   EXECUTION_INSTALLATION_ID: "dev-a",
   EXECUTION_SLOT_LIMIT: "10",
-  QUEUED_INPUT_LIMIT_PER_SESSION: "20",
   S3_BUCKET: "claude-sessions",
   SESSION_COST_LIMIT_USD: "25",
   STORAGE_LIMIT_BYTES: "1073741824",
@@ -77,5 +83,173 @@ users:
     expect(backend.kind).toBe("kubernetes");
     // Nothing reaches the API server, the store or the logger.
     await preflight(untouchable);
+  });
+});
+
+describe("the quota-off warning", () => {
+  const off = { ...base, EXECUTION_WORKSPACE_QUOTA: "off" };
+
+  /** One pass of a loop: a fresh backend, as each pass is its own process. */
+  async function pass(
+    environment: Record<string, string>,
+    quotaMarker: string,
+    warnings: string[],
+  ) {
+    const { execution } = schedulerConfigFromEnv(environment);
+    const { backend, preflight } = await schedulerBackendFor(
+      execution,
+      environment,
+    );
+    spyOn(
+      backend as LocalDockerBackend,
+      "verifyNetworkIsolation",
+    ).mockResolvedValue();
+    await preflight({
+      logger: {
+        error: () => undefined,
+        info: () => undefined,
+        warn: (message: string) => warnings.push(message),
+      },
+      // As the scheduler passes it: the quota probe writes its own fingerprint
+      // beside the warning's note and must not displace it.
+      probeQuota: true,
+      quotaMarker,
+    } as unknown as PreflightContext);
+  }
+
+  test("is given once however many passes run", async () => {
+    const warnings: string[] = [];
+    const quotaMarker = join(dir, "once.quota-verified");
+    for (let n = 0; n < 5; n += 1) await pass(off, quotaMarker, warnings);
+    expect(warnings).toEqual([
+      "Worker workspaces have no disk or inode quota (EXECUTION_WORKSPACE_QUOTA=off); each worker measures its own at most once a minute and stops a turn that outgrows 4294967296 bytes or 1000000 inodes, so a workspace can pass them between two measurements",
+    ]);
+  });
+
+  test("is given again when the quota values change", async () => {
+    const warnings: string[] = [];
+    const quotaMarker = join(dir, "changed.quota-verified");
+    for (let n = 0; n < 3; n += 1) await pass(off, quotaMarker, warnings);
+    const smaller = { ...off, EXECUTION_WORKSPACE_QUOTA_MB: "1024" };
+    for (let n = 0; n < 3; n += 1) await pass(smaller, quotaMarker, warnings);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[1]).toContain(
+      "outgrows 1073741824 bytes or 1000000 inodes",
+    );
+  });
+});
+
+describe("the scheduler pass", () => {
+  test("hands its own logger to the backend it builds", async () => {
+    const stop = new Error("stopped at the backend");
+    const built = spyOn(backendModule, "schedulerBackendFor").mockRejectedValue(
+      stop,
+    );
+    try {
+      await expect(main(base)).rejects.toBe(stop);
+
+      expect(typeof built.mock.calls[0]?.[2]?.debug).toBe("function");
+    } finally {
+      built.mockRestore();
+    }
+  });
+});
+
+describe("the shared worker network", () => {
+  test("stops a production scheduler by name and starts a test one", () => {
+    const shared = { ...base, EXECUTION_TEST_SHARED_NETWORK: "1" };
+    for (const profile of [{}, { INSTALLATION_PROFILE: "production" }])
+      expect(() => schedulerConfigFromEnv({ ...shared, ...profile })).toThrow(
+        "EXECUTION_TEST_SHARED_NETWORK is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration",
+      );
+    const { execution } = schedulerConfigFromEnv({
+      ...shared,
+      INSTALLATION_PROFILE: "test",
+    });
+    expect(execution.backend === "local_docker" && execution.docker).toEqual(
+      expect.objectContaining({ sharedNetwork: true }),
+    );
+  });
+
+  test("left empty, a production scheduler starts", () => {
+    expect(() =>
+      schedulerConfigFromEnv({ ...base, EXECUTION_TEST_SHARED_NETWORK: "" }),
+    ).not.toThrow();
+  });
+
+  test("the backend it builds logs a member keyed by its endpoint at the logger's debug", async () => {
+    const endpoint = randomBytes(8).toString("hex");
+    const container = randomBytes(32).toString("hex");
+    const network = {
+      Id: randomBytes(32).toString("hex"),
+      Name: networkNameFor({ executionId: "", generation: 0 }, "dev-a", true),
+    };
+    const inspected = {
+      ...network,
+      Containers: { [`ep-${endpoint}`]: { Name: "worker-joining" } },
+      Labels: {
+        [LABELS.installation]: "dev-a",
+        [LABELS.sharedNetwork]: "true",
+        [LABELS.workerNetwork]: "true",
+      },
+    };
+    const worker = {
+      Id: container,
+      Labels: {
+        [LABELS.executionId]: "exec-joining",
+        [LABELS.installation]: "dev-a",
+      },
+      Names: ["/worker-joining"],
+      NetworkSettings: {
+        Networks: { [network.Name]: { EndpointID: endpoint } },
+      },
+      State: "created",
+    };
+    const daemon = Bun.serve({
+      fetch: (request) => {
+        const { pathname, searchParams } = new URL(request.url);
+        const path = pathname.replace(/^\/v[\d.]+/, "");
+        const onNetwork = searchParams.get("filters")?.includes('"network"');
+        if (path === "/networks") return Response.json([inspected]);
+        if (path.startsWith("/networks/")) return Response.json(inspected);
+        if (path === "/containers/json") {
+          return Response.json(onNetwork ? [worker] : []);
+        }
+        return Response.json({ message: "not found" }, { status: 404 });
+      },
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    try {
+      const environment = {
+        ...base,
+        DOCKER_HOST: `tcp://127.0.0.1:${daemon.port}`,
+        EXECUTION_TEST_SHARED_NETWORK: "1",
+        INSTALLATION_PROFILE: "test",
+      };
+      const logged: Array<[string, unknown]> = [];
+      const { backend } = await schedulerBackendFor(
+        schedulerConfigFromEnv(environment).execution,
+        environment,
+        { debug: (message, fields) => logged.push([message, fields]) },
+      );
+
+      await (backend as LocalDockerBackend).reconcileNetworks();
+
+      expect(logged).toEqual([
+        [
+          "Network member keyed by its endpoint taken for its container",
+          {
+            by: "endpoint_id",
+            container,
+            key: `ep-${endpoint}`,
+            network: network.Name,
+            reading: 1,
+          },
+        ],
+      ]);
+    } finally {
+      await daemon.stop(true);
+    }
   });
 });

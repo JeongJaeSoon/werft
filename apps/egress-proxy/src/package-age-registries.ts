@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { type HeldRelease, npmReadOf, packagePathOf } from "./package-age.ts";
+import { pypiFileOf } from "./pypi-index.ts";
 
 /**
  * What a packages route path reads, for the registries whose releases wait:
@@ -7,9 +8,10 @@ import { type HeldRelease, npmReadOf, packagePathOf } from "./package-age.ts";
  * or (Go) an answer that carries its own release time.
  */
 export type AgedRead =
-  | { registry: "npm" | "rubygems"; kind: "listing"; name: string }
+  | { registry: "npm" | "rubygems" | "pypi"; kind: "listing"; name: string }
   | {
-      registry: "npm" | "rubygems";
+      // PyPI's files are read through `pypi-files`, and judged as PyPI's.
+      registry: "npm" | "rubygems" | "pypi";
       kind: "download";
       name: string;
       version: string;
@@ -33,6 +35,8 @@ export const AGED_REGISTRIES: ReadonlySet<string> = new Set([
   "npm",
   "rubygems",
   "go",
+  "pypi",
+  "pypi-files",
 ]);
 
 export function agedReadOf(registry: string, raw: string): AgedRead | null {
@@ -56,6 +60,21 @@ export function agedReadOf(registry: string, raw: string): AgedRead | null {
   }
   if (registry === "rubygems") return rubygemsReadOf(path);
   if (registry === "go") return goReadOf(path);
+  if (registry === "pypi") {
+    const name = /^\/simple\/([^/]+)\/?$/.exec(path)?.[1];
+    if (name === undefined) return null;
+    return {
+      registry,
+      kind: "listing",
+      name: name.toLowerCase().replace(/[-_.]+/g, "-"),
+    };
+  }
+  if (registry === "pypi-files") {
+    const file = pypiFileOf(path.slice(path.lastIndexOf("/") + 1));
+    return file === null
+      ? null
+      : { registry: "pypi", kind: "download", ...file };
+  }
   return null;
 }
 
@@ -69,6 +88,9 @@ export function unjudgedPackagePath(registry: string, path: string): boolean {
   if (registry === "rubygems")
     return /^\/(?:info|gems|downloads)\//i.test(path);
   if (registry === "go") return /\/@(?:v\/|latest)/i.test(path);
+  // PyPI's project index and distribution files alone are read: any other
+  // path (the JSON API, a name that is no distribution's) waits.
+  if (registry === "pypi" || registry === "pypi-files") return true;
   return false;
 }
 
@@ -223,6 +245,30 @@ export function goVersionsToCheck(versions: readonly string[]): string[] {
     .slice(0, GO_LIST_LOOKUPS);
 }
 
+/**
+ * The versions whose go.mod may carry the retractions the
+ * go command heeds: the highest of all, and the one it calls latest, the
+ * highest release, which is not `+incompatible` when a module-aware release
+ * stands beside it. Reading each keeps the list from dropping less than go.
+ */
+export function goRetractionSources(checked: readonly string[]): string[] {
+  const release = (v: string) => !v.replace(/\+.*$/, "").includes("-");
+  const compatible = (v: string) => !v.endsWith("+incompatible");
+  return [
+    ...new Set(
+      [
+        checked[0],
+        checked.find((v) => release(v) && compatible(v)),
+        checked.find(release),
+        checked.find(compatible),
+      ].filter((v) => v !== undefined),
+    ),
+  ];
+}
+
+/** go's own bound on a go.mod it reads; one past it is not read. */
+export const MAX_GO_MOD_BYTES = 16 * 1024 * 1024;
+
 /** The list without the versions known to be published after `cutoff`. */
 export function withholdYoungList(
   versions: readonly string[],
@@ -237,4 +283,62 @@ export function withholdYoungList(
     return false;
   });
   return { body: kept.map((version) => `${version}\n`).join(""), held };
+}
+
+/** The versions a go.mod `retract` takes back: one version when equal. */
+export type GoRetraction = { low: string; high: string };
+
+const GO_VERSION = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/**
+ * The `retract` directives of a go.mod: a line or a `retract ( … )` block,
+ * each naming a version or a `[low, high]` span, comments dropped. Null for
+ * a body that is no go.mod or a directive not understood, so that nothing
+ * is taken out on a guess.
+ */
+export function goRetractionsOf(text: string): GoRetraction[] | null {
+  const found: GoRetraction[] = [];
+  let module = false;
+  let block: string | null = null;
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/\/\/.*$/, "").trim();
+    if (line === "") continue;
+    if (block !== null) {
+      if (line === ")") block = null;
+      else if (block === "retract") {
+        const one = goRetractionOf(line);
+        if (one === null) return null;
+        found.push(one);
+      }
+      continue;
+    }
+    const [, verb = "", rest = ""] = /^([a-z]+)\s*(.*)$/.exec(line) ?? [];
+    if (verb === "module") module = true;
+    if (rest === "(") block = verb;
+    else if (verb === "retract") {
+      const one = goRetractionOf(rest);
+      if (one === null) return null;
+      found.push(one);
+    }
+  }
+  return module && block === null ? found : null;
+}
+
+function goRetractionOf(entry: string): GoRetraction | null {
+  const span = /^\[\s*([^,\s]+)\s*,\s*([^\]\s]+)\s*\]$/.exec(entry);
+  const [low = "", high = ""] = (
+    span === null ? [entry, entry] : [span[1], span[2]]
+  ).map((version) => version?.replace(/^"(.*)"$/, "$1"));
+  return GO_VERSION.test(low) && GO_VERSION.test(high) ? { low, high } : null;
+}
+
+export function goRetracted(
+  version: string,
+  retractions: readonly GoRetraction[],
+): boolean {
+  return retractions.some(
+    ({ low, high }) =>
+      Bun.semver.order(low, version) <= 0 &&
+      Bun.semver.order(version, high) <= 0,
+  );
 }

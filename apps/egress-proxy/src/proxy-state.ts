@@ -3,9 +3,48 @@
  * upstream address it dials for one (proxy.ts).
  */
 import type { Socket } from "bun";
+import type { EntryRule } from "./entry-rules.ts";
+import type { EgressDecision } from "./policy.ts";
 import type { Queue } from "./proxy-sockets.ts";
-import type { BodyFramer, ProxyRequest } from "./request.ts";
+import type {
+  BodyFramer,
+  InspectedAuthority,
+  ProxyRequest,
+} from "./request.ts";
 import type { ClientHelloCursor } from "./tls.ts";
+import type { UnlistedOpen } from "./unlisted.ts";
+
+/**
+ * A CONNECT this proxy ends TLS on, because an entry for its address names
+ * methods or paths: every request read inside is judged by `rules` and sent
+ * only to an address the CONNECT was judged at (intercept.ts).
+ */
+export type Inspected = InspectedAuthority & {
+  rules: readonly EntryRule[];
+  decision: Extract<EgressDecision, { allowed: true }>;
+  opened: UnlistedOpen;
+  /** The CONNECT's `egress_report` token, for a refusal's report. */
+  token: string | undefined;
+  /** Its ClientHello named the authority, so the certificate was shown. */
+  named: boolean;
+  /** The handshake finished. */
+  shaken: boolean;
+  /** A handshake that failed has been told once. */
+  failed: boolean;
+  /** The upstream addresses the workspace's watch already stands on. */
+  settled: Set<string>;
+  /** Names the upstream connections kept for this connection alone. */
+  id: number;
+};
+
+/** The one thing a test needs to hold open: how an upstream is dialled. */
+export type UpstreamDialer = (options: {
+  hostname: string;
+  port: number;
+  socket: NonNullable<Parameters<typeof Bun.connect<undefined>>[0]>["socket"];
+  /** An inspected connection's upstream: TLS, verified for this name. */
+  tls?: { serverName: string };
+}) => Promise<Socket<undefined>>;
 
 /** The line a request stands in: the control API's, or all other work's. */
 export type Lane = "work" | "control";
@@ -113,6 +152,8 @@ export type ClientState = {
   waitingSince: number;
   /** The CONNECT authority the ClientHello's server name is held to. */
   tunnelHost: string | null;
+  /** Set once this proxy ends the connection's TLS itself. */
+  inspect: Inspected | null;
   remote: string;
   /** Armed while a queue sits over its cap; a peer that never drains dies. */
   stallTimer: ReturnType<typeof setTimeout> | undefined;
@@ -129,3 +170,26 @@ export type ClientState = {
   resend: Queue | null;
   upstream: Socket<undefined> | null;
 };
+
+/** What the connection's two queues hold together, in bytes. */
+export function owed(state: ClientState): number {
+  return state.toClient.bytes + state.toUpstream.bytes;
+}
+
+export function clearStallTimer(state: ClientState): void {
+  if (state.stallTimer === undefined) return;
+  clearTimeout(state.stallTimer);
+  state.stallTimer = undefined;
+}
+
+export function clearHelloTimer(state: ClientState): void {
+  if (state.helloTimer === undefined) return;
+  clearTimeout(state.helloTimer);
+  state.helloTimer = undefined;
+}
+
+export function clearHeadTimer(state: ClientState): void {
+  if (state.headTimer === undefined) return;
+  clearTimeout(state.headTimer);
+  state.headTimer = undefined;
+}

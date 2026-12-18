@@ -1,21 +1,29 @@
 ---
-title: "저장소 밖 앱에 설치"
-description: "@werft-ai/ui를 tarball로 묶어 다른 React 앱에 설치한다"
+title: "외부 앱에서 @werft-ai/ui 쓰기"
+description: "Werft 저장소 밖의 React 앱에 @werft-ai/ui tarball을 빌드해 설치하고 스타일·폰트·테마를 적용합니다."
 ---
 
-`@werft-ai/ui`를 이 저장소 밖의 React 앱에서 쓰는 방법이다. 저장소에서 패키지를 빌드해 tarball로 묶고, 앱에서 그 파일을 `npm install`한다. 앱에 Tailwind는 없어도 된다.
+이 페이지에서는 Werft 저장소 밖의 React 앱을 개발하는 SDK·API 개발자가 `@werft-ai/ui`를 tarball로 빌드해 설치하고, 스타일·폰트·어두운 테마까지 적용하는 방법을 설명한다.
+
+## 패키지 범위와 라이선스
+
+`@werft-ai/ui`는 Werft 웹 콘솔의 표현 계층 패키지다. 디자인 토큰(`tokens.css`), Tailwind v4 토큰 연결(`theme.css`), 기본 primitive(`Button`, `Card`, `Dialog`, `Tabs`, `Skeleton` 등), 패턴 컴포넌트(`ConfirmDialog`, `EmptyState`, `ErrorState`, `PageHeader`, `Stepper` 등)를 포함한다.
+
+`@werft-ai/ui`는 전달받은 상태를 그리기만 하며, API를 호출하거나 권한을 판정하지 않는다. API 요청과 세션 블록을 담당하는 `@werft-ai/react`는 저장소 내부 전용이므로 외부 앱에 배포하거나 설치할 수 없다.
 
 <Callout type="warn">
-아직 레지스트리에 게시하지 않았다. 그래서 지금은 아래처럼 tarball 파일로만 설치할 수 있다. `@werft-ai/react`(hook과 세션 블록)는 배포 대상이 아니라서 저장소 밖 앱에서는 쓸 수 없다.
+`@werft-ai/ui`는 아직 레지스트리에 게시되지 않았다(`private`, 버전 `0.0.0`). 저장소에서 직접 빌드한 tarball 파일로만 설치할 수 있다.
 </Callout>
 
 <Callout type="info">
-이 저장소는 PolyForm Small Business License 1.0.0을 따르는 source-available 저장소다. 패키지에도 저장소의 `LICENSE`가 들어 있다. 직원·독립 계약자 100명 미만이고 직전 과세연도 총매출 100만 달러(2019년 기준, 물가 보정) 미만인 회사는 무료로 쓸 수 있고(회사를 지배하거나 회사가 지배하는 조직, 회사와 같은 지배를 받는 조직도 합쳐서 센다), 그보다 큰 회사는 상용 라이선스가 필요하다. 평가·상용 라이선스 문의: jaesoon@94soon.dev
+이 저장소는 PolyForm Small Business License 1.0.0을 따르는 source-available 저장소이며, 빌드된 패키지에도 `LICENSE`가 포함된다. 직원·독립 계약자 100명 미만이고 직전 과세연도 총매출이 100만 달러(2019년 기준, 물가 보정) 미만인 회사는 무료로 쓸 수 있다(회사를 지배하거나 회사가 지배하는 조직, 같은 지배를 받는 조직을 합쳐서 센다). 그보다 큰 회사는 상용 라이선스가 필요하다. 문의: jaesoon@94soon.dev
 </Callout>
 
-## tarball 만들기
+## tarball 빌드하고 설치하기
 
-저장소 루트에서 실행한다. 저장소가 고정한 Bun 1.4.5(루트 `package.json`의 `packageManager`)와 npm이 필요하다.
+외부 앱에 Tailwind CSS가 없어도 `@werft-ai/ui`를 쓸 수 있다. 아래 순서대로 tarball을 만들고 앱에 설치한다.
+
+1. Werft 저장소 루트에서 패키지를 빌드하고 tarball로 묶는다. 저장소가 고정한 Bun `1.4.5`(루트 `package.json`의 `packageManager`)와 `npm`이 필요하다.
 
 ```sh
 bun install
@@ -23,35 +31,33 @@ bun run --cwd packages/ui build:package
 npm pack ./packages/ui/dist
 ```
 
-`build:package`가 `packages/ui/dist`에 빌드된 JavaScript와 타입 선언, CSS, 배포용 `package.json`, `LICENSE`를 만든다. `npm pack`은 그 디렉터리를 묶어 현재 디렉터리에 `werft-ai-ui-<버전>.tgz`를 둔다. 버전은 `packages/ui/package.json`의 `version`이다.
+`build:package`는 `packages/ui/dist`에 빌드된 JavaScript, 타입 선언, 미리 빌드한 CSS, 배포용 `package.json`, `LICENSE`를 생성한다. `npm pack`은 현재 디렉터리에 `werft-ai-ui-<버전>.tgz` 파일을 만든다(버전은 `packages/ui/package.json`의 `version`).
 
-## 앱에 설치하기
-
-Vite + React + TypeScript 앱을 예로 든다. 앱이 없으면 `npm create vite@latest my-app -- --template react-ts`로 만든다.
-
-`@werft-ai/ui`는 `react`와 `react-dom` `^19.3.0`을 peer dependency로 받는다. 앱의 React가 이보다 낮으면 먼저 올리고, 만든 tarball을 설치한다.
+2. 대상 React 앱에서 peer dependency(`react`, `react-dom` `^19.3.0`)를 맞추고 tarball을 설치한다. Vite + React + TypeScript 앱이 없다면 `npm create vite@latest my-app -- --template react-ts`로 먼저 만든다.
 
 ```sh
 npm install react@^19.3.0 react-dom@^19.3.0
-npm install <저장소 경로>/werft-ai-ui-0.0.0.tgz
+npm install /path/to/werft/werft-ai-ui-0.0.0.tgz
 ```
 
-Radix, `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react`는 패키지의 dependency라서 함께 설치된다.
+Radix UI 패키지, `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react`는 `@werft-ai/ui`의 의존성으로 함께 설치된다.
 
-## CSS 가져오기
-
-미리 빌드한 `styles.css`를 한 번 import한다. 토큰, 키트 요소의 규칙, 키트가 쓰는 유틸리티 클래스가 모두 들어 있어서 Tailwind 없이 그려진다.
+3. 앱 진입점에서 미리 빌드한 `styles.css`를 한 번 가져오고 컴포넌트를 사용한다.
 
 ```tsx title="src/main.tsx"
 import "@werft-ai/ui/styles.css";
 import { Button, Card } from "@werft-ai/ui";
 ```
 
-`styles.css`에는 Tailwind의 preflight(전역 리셋)가 없다. 전역에 거는 규칙은 하나뿐이다. 모든 요소의 기본 `border-color`를 `--werft-color-border`로 둬서, 앱이 `border-width`와 `border-style`만 주고 색을 정하지 않은 요소는 이 색으로 그려진다(`border` 단축 속성은 색도 정하므로 해당하지 않는다). 키트가 기대하는 리셋(테두리, margin, 버튼 배경, 링크 밑줄 등)은 키트 요소와 그 안쪽에만 specificity 0으로 걸린다. 그래서 키트 안에 넣은 앱 마크업도 브라우저 기본 margin과 밑줄이 빠진다. 키트 규칙은 cascade layer 안에 있어서 layer 밖에 쓴 앱의 CSS가 항상 이긴다.
+## 스타일과 Tailwind v4
 
-### Tailwind v4 앱
+`styles.css`에는 디자인 토큰, 키트 요소 규칙, 키트가 쓰는 유틸리티 클래스가 모두 미리 빌드되어 있다. Tailwind의 전역 preflight(전역 리셋)는 포함하지 않지만, 모든 요소의 기본 `border-color`를 `--werft-color-border`로 지정하는 규칙 하나만 전역에 둔다(`border-width`와 `border-style`만 주고 색을 생략한 요소에 적용된다).
 
-앱의 마크업에서도 키트의 유틸리티 이름(`bg-primary`, `text-control`, `rounded-control` 등)을 쓰려면 앱 CSS에서 `styles.css` 뒤에 `theme.css`를 import한다. `theme.css`가 토큰을 Tailwind 유틸리티에 잇는다.
+테두리·margin·버튼 배경·링크 밑줄 같은 리셋은 키트 요소와 그 안쪽에만 specificity 0으로 걸린다. 키트 안에 배치한 앱 마크업도 브라우저 기본 margin과 밑줄이 제거된다.
+
+### Tailwind v4 앱에서 유틸리티 이름 쓰기
+
+앱 마크업에서도 `bg-primary`, `text-control`, `rounded-control` 같은 키트 유틸리티 이름을 쓰려면 앱 CSS에서 `styles.css` 뒤에 `theme.css`를 가져온다. 키트가 쓰는 클래스는 이미 `styles.css`에 들어 있으므로 `node_modules`를 `@source`로 스캔할 필요가 없다.
 
 ```css title="src/index.css"
 @import "tailwindcss";
@@ -59,17 +65,17 @@ import { Button, Card } from "@werft-ai/ui";
 @import "@werft-ai/ui/theme.css";
 ```
 
-키트 컴포넌트가 쓰는 클래스는 `styles.css`에 이미 있어서 `node_modules`를 `@source`로 스캔하지 않아도 된다.
+## 폰트 설정
 
-## 폰트
+배포 패키지에는 폰트 파일이 들어 있지 않다. `--werft-font-sans`(Geist, Pretendard Variable 순)와 `--werft-font-mono`(Geist Mono 시작) 변수는 정의되어 있지만 `styles.css`는 이 변수를 `werft-*` 요소에만 적용한다.
 
-패키지는 폰트를 싣지 않는다. 글꼴 목록은 `--werft-font-sans`(Geist, Pretendard Variable 순)와 `--werft-font-mono`(Geist Mono부터)에 있지만, `styles.css`는 이 변수를 키트의 `werft-*` 요소에만 건다. 버튼·세그먼트 컨트롤 같은 컨트롤은 앱의 글꼴을 물려받으므로, 앱이 `body`(또는 `:root`)에 글꼴을 주지 않으면 브라우저 기본 글꼴(대개 Times 같은 serif)로 그려진다. 앱 CSS에 한 줄을 둔다.
+버튼·세그먼트 컨트롤 같은 요소는 앱 글꼴을 물려받으므로, `body`에 글꼴을 지정하지 않으면 브라우저 기본 글꼴(대개 serif)로 그려진다. 앱 CSS에 아래 한 줄을 넣으면 별도 폰트를 로드하지 않아도 목록 끝의 시스템 폰트로 폴백한다.
 
 ```css title="src/app.css"
 body { font-family: var(--werft-font-sans); }
 ```
 
-이렇게 두면 앱이 Geist·Pretendard를 로드하지 않아도 목록 끝의 시스템 폰트로 그려진다. 한글을 Pretendard로 보이려면 앱이 직접 로드한다. 이 저장소의 웹 콘솔은 `pretendard` 패키지의 dynamic subset을 쓴다.
+한글을 Pretendard로 표시하려면 앱에서 `pretendard` 패키지를 직접 설치하고 dynamic subset CSS를 가져온다.
 
 ```sh
 npm install pretendard
@@ -79,21 +85,34 @@ npm install pretendard
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 ```
 
-## 테마
+## 테마와 스타일 덮어쓰기
 
-라이트가 기본이다. 어두운 테마를 켜는 방법은 [테마 적용](/ui/theme)과 같다.
+기본 테마는 라이트다. 어두운 테마는 운영체제 설정(`prefers-color-scheme: dark`)을 따르거나, `<html>`의 `data-theme` 속성으로 직접 고정할 수 있다. `"dark"`는 항상 어둡게, `"light"`는 항상 밝게 표시한다.
+
+```ts
+document.documentElement.dataset.theme = "dark";
+```
+
+컴포넌트는 Tailwind의 `dark:` variant를 쓰지 않는다(`dark:`는 `data-theme` 전환을 감지하지 못한다). 앱 CSS에서도 색을 바꿀 때 `var(--werft-color-…)` 토큰을 쓰면 두 방식 모두 일관되게 동작한다.
+
+`tokens.css`와 `styles.css`의 규칙은 `@layer werft` 안에 선언되어 있으며, 이 레이어는 Tailwind의 `utilities` 뒤에 온다. 따라서 두 가지 규칙이 적용된다.
+
+- `ConfirmDialog`, `DestructiveActionDialog`, `EmptyState`, `ErrorState`, `Skeleton`처럼 `werft-*` 클래스로 그리는 컴포넌트는 `className`으로 넘긴 Tailwind 유틸리티가 같은 속성을 덮어쓰지 못한다.
+- 어떤 cascade layer에도 속하지 않은 앱 CSS는 `@layer werft`를 항상 이긴다. 키트 모양을 바꾸려면 layer 밖 앱 CSS로 덮어쓴다.
+
+## 표의 시각
+
+`TableTime`은 표 칸의 시각을 Asia/Seoul 날짜로 가른다. 오늘이면 `오늘 13:52`, 어제면 `어제 17:31`, 그보다 앞이면 `12월 9일 09:02`로 적는다. 영어는 `Today 1:52 PM`, `Yesterday 5:31 PM`, `Dec 9, 9:02 AM`, 일본어는 `今日 13:52`, `昨日 17:31`, `12月9日 9:02`다. 한국어와 일본어는 24시간제, 영어는 12시간제다. 마우스를 올리거나 키보드로 닿으면 `5시간 전` 같은 상대 시각이 보인다. 어제나 그보다 앞이면 이 설명도 칸과 같은 말투와 시간제로 적는다(영어는 `Yesterday 5:31 PM`). 화면을 연 채 자정을 넘기면 페이지에 하나뿐인 타이머가 칸을 다시 그려 `오늘`이 `어제`로 바뀐다.
+
+같은 꼴의 글이 필요하면 `formatTableDateTime(iso, locale, { now, timeZone })`을 쓴다. `now`를 넘겨야 오늘과 어제를 말로 적고, 빼면 늘 날짜를 적는다. `timeZone`을 빼면 Asia/Seoul이다.
 
 ## 가져올 수 있는 경로
 
 | 경로 | 내용 |
 | --- | --- |
-| `@werft-ai/ui` | 아래 두 층과 foundations(`cn` 등) 전부 |
+| `@werft-ai/ui` | `primitives`, `patterns`, `foundations`(`cn` 등) 전체 |
 | `@werft-ai/ui/primitives` | `Button`, `Card`, `Dialog`, `Tabs`, `Input`, `Skeleton` 등 |
 | `@werft-ai/ui/patterns` | `ConfirmDialog`, `EmptyState`, `ErrorState`, `PageHeader`, `Stepper` 등 |
-| `@werft-ai/ui/styles.css` | 미리 빌드한 CSS. 보통 이것 하나만 import한다 |
-| `@werft-ai/ui/theme.css` | Tailwind v4 앱용 토큰 연결 |
-| `@werft-ai/ui/tokens.css` | `--werft-*` 변수만 |
-
-## 다음 단계
-
-- [테마 적용](/ui/theme): 어두운 테마와 덮어쓰기 규칙
+| `@werft-ai/ui/styles.css` | 미리 빌드한 CSS (기본 import 대상) |
+| `@werft-ai/ui/theme.css` | Tailwind v4용 토큰 연결 |
+| `@werft-ai/ui/tokens.css` | `--werft-*` CSS 변수만 |

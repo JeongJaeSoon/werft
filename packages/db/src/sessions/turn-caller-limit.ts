@@ -3,11 +3,12 @@ import {
   type CallerLimitDimension,
   callerLimitedMessage,
 } from "@werft-ai/platform";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import {
   callerRefusalNow,
   enqueueCallerLimitedNotice,
   recordCallerLimited,
+  type SessionStarts,
   turnRowPlace,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
@@ -98,6 +99,46 @@ export async function carriedTurnRefusal(
   return dimension;
 }
 
+/**
+ * What a session would hold were a turn boundary to pin it to other settings:
+ * its release, and the starts it took again for that release.
+ */
+export type HeldOn = { agentReleaseId: string } & Partial<
+  Omit<SessionStarts, "callerLimitDigest">
+>;
+
+/**
+ * Whether the caller limits would refuse a turn waiting in the session's line
+ * if the session held `on`: each turn's requester, on its channel, as an
+ * input of theirs to a session holding that would be refused now. The turns
+ * were let in against what the session holds, and another release, or
+ * servers and settings taken again, may reach what one of their requesters
+ * may not. Nothing is refused or recorded here: the turns stay in line.
+ */
+export async function queuedTurnLimitedOn(
+  tx: Database,
+  sessionId: string,
+  on: HeldOn,
+): Promise<boolean> {
+  const waiting = await tx
+    .select({ id: turns.id, sequence: turns.sequence })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "queued")))
+    .orderBy(asc(turns.sequence));
+  for (const turn of waiting) {
+    const place = await turnRowPlace(tx, async () => [], turn.id);
+    const { dimension } = await turnCaller(
+      tx,
+      sessionId,
+      String(turn.sequence),
+      place?.requesterUserId ?? null,
+      on,
+    );
+    if (dimension !== null) return true;
+  }
+  return false;
+}
+
 /** What a command's response says of a turn a caller limit held back. */
 export function callerLimitedRefusal(dimension: CallerLimitDimension) {
   return { reason_code: "caller_limited" as const, dimension };
@@ -113,6 +154,8 @@ async function turnCaller(
   sessionId: string,
   turnId: string,
   requesterUserId: string | null,
+  /** Judged as if the session held this, not what it holds. */
+  on?: HeldOn,
 ) {
   const sequence = parseTurnSequence(turnId);
   if (sequence === null) {
@@ -180,10 +223,11 @@ async function turnCaller(
             )
             .limit(1);
   }
-  const dimension = await callerRefusalNow(tx, session, {
-    userId: requesterUserId,
-    channelId,
-  });
+  const dimension = await callerRefusalNow(
+    tx,
+    on === undefined ? session : { ...session, ...on },
+    { userId: requesterUserId, channelId },
+  );
   return { dimension, session, channelId };
 }
 

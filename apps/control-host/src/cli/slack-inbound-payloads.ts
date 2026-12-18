@@ -1,11 +1,14 @@
 import {
   countSlackInboundPayloads,
-  type Database,
   purgeProcessedSlackInboundPayloads,
 } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
-import { openJobDatabase } from "../job-database.ts";
+import { UsageError } from "@werft-ai/platform";
 import { readArgs, withUsage } from "./cli-args.ts";
+import {
+  type DatabaseCommandIo,
+  runDatabaseCommand,
+  runIoCommand,
+} from "./database-command.ts";
 
 /** Part of the CLI contract: the docs branch on these. */
 export const SLACK_INBOUND_PAYLOADS_EXIT = {
@@ -36,13 +39,10 @@ Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usag
             3 processed rows still hold a payload afterwards; a host on an earlier release is
               still running. Run it again once it is gone.`;
 
-export class SlackInboundPayloadsUsageError extends Error {}
-
 export function parseSlackInboundPayloadsCommand(argv: string[]): {
   batchSize: number;
 } {
-  const usage = (message: string) =>
-    new SlackInboundPayloadsUsageError(withUsage(USAGE, message));
+  const usage = (message: string) => new UsageError(withUsage(USAGE, message));
   const { values } = readArgs(
     argv,
     { "batch-size": { type: "string" } },
@@ -60,13 +60,7 @@ export function parseSlackInboundPayloadsCommand(argv: string[]): {
   return { batchSize };
 }
 
-export type SlackInboundPayloadsIo = {
-  env: Record<string, string | undefined>;
-  out(line: string): void;
-  err(line: string): void;
-  openDatabase(
-    databaseUrl: string,
-  ): Promise<{ db: Database; close(): Promise<void> }>;
+export type SlackInboundPayloadsIo = DatabaseCommandIo & {
   /** Milliseconds; tests fix it. */
   now?: () => number;
 };
@@ -76,36 +70,29 @@ export async function runSlackInboundPayloads(
   argv: string[],
   io: SlackInboundPayloadsIo,
 ): Promise<number> {
-  const fail = (code: number, message: string) => {
-    io.err(`slack-inbound-payloads: ${message}`);
-    return code;
-  };
-  try {
-    const { batchSize } = parseSlackInboundPayloadsCommand(argv);
-    const databaseUrl = io.env.DATABASE_URL;
-    if (!databaseUrl) {
-      return fail(
-        SLACK_INBOUND_PAYLOADS_EXIT.usage,
-        "DATABASE_URL is required",
-      );
-    }
-    const now = io.now ?? (() => performance.now());
-    const database = await io.openDatabase(databaseUrl);
-    try {
+  const now = io.now ?? (() => performance.now());
+  return runDatabaseCommand(argv, io, {
+    name: "slack-inbound-payloads",
+    exit: SLACK_INBOUND_PAYLOADS_EXIT,
+    parse: parseSlackInboundPayloadsCommand,
+    async run({ batchSize }, db) {
       const started = now();
-      const before = await countSlackInboundPayloads(database.db, {
+      const before = await countSlackInboundPayloads(db, {
         pageSize: COUNT_PAGE,
       });
       const { cleared, batches } = await purgeProcessedSlackInboundPayloads(
-        database.db,
+        db,
         { batchSize },
       );
-      const after = await countSlackInboundPayloads(database.db, {
+      const after = await countSlackInboundPayloads(db, {
         pageSize: COUNT_PAGE,
       });
       const incomplete = after.processed > 0;
-      io.out(
-        JSON.stringify({
+      return {
+        exit: incomplete
+          ? SLACK_INBOUND_PAYLOADS_EXIT.incomplete
+          : SLACK_INBOUND_PAYLOADS_EXIT.ok,
+        line: {
           outcome: incomplete ? "incomplete" : "cleared",
           before,
           after,
@@ -113,39 +100,14 @@ export async function runSlackInboundPayloads(
           batches,
           batch_size: batchSize,
           duration_ms: Math.round(now() - started),
-        }),
-      );
-      return incomplete
-        ? SLACK_INBOUND_PAYLOADS_EXIT.incomplete
-        : SLACK_INBOUND_PAYLOADS_EXIT.ok;
-    } finally {
-      await database.close();
-    }
-  } catch (error) {
-    if (error instanceof SlackInboundPayloadsUsageError) {
-      return fail(SLACK_INBOUND_PAYLOADS_EXIT.usage, error.message);
-    }
-    return fail(
-      SLACK_INBOUND_PAYLOADS_EXIT.unexpected,
-      `unexpected error: ${error instanceof Error ? error.name : typeof error}`,
-    );
-  }
+        },
+      };
+    },
+  });
 }
 
 export async function runCommand(): Promise<void> {
-  process.exitCode = await runSlackInboundPayloads(Bun.argv.slice(2), {
-    env: process.env,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-    async openDatabase(databaseUrl) {
-      const { db, close } = openJobDatabase(
-        "slack-inbound-payloads",
-        databaseUrl,
-        createLogger(),
-      );
-      return { db, close };
-    },
-  });
+  await runIoCommand("slack-inbound-payloads", runSlackInboundPayloads);
 }
 
 if (import.meta.main) {

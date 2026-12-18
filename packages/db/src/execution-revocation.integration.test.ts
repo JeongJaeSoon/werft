@@ -128,7 +128,7 @@ integration("execution Grant revocation on PostgreSQL", () => {
   async function queuedSession(partition: string) {
     const ownerId = crypto.randomUUID();
     const result = await inputs().acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -296,7 +296,7 @@ integration("execution Grant revocation on PostgreSQL", () => {
   test("one transaction moves auth_revision and the epoch, revokes the tokens, blocks dispatch and records the kill", async () => {
     const { session, launch: l, claimed } = await running("tx");
     const appended = await inputs().appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: session.ownerId },
       sessionId: session.session_id,
       idempotencyKey: crypto.randomUUID(),
@@ -576,7 +576,11 @@ integration("execution Grant revocation on PostgreSQL", () => {
     // claim refuses it on the column alone.
     await db
       .update(sessions)
-      .set({ executionRevokedAt: null, executionRevokedReason: null })
+      .set({
+        executionRevokedAt: null,
+        executionRevokedReason: null,
+        executionRevokedBy: null,
+      })
       .where(eq(sessions.id, session.session_id));
     const l = await launch(session.session_id);
     await db
@@ -584,6 +588,7 @@ integration("execution Grant revocation on PostgreSQL", () => {
       .set({
         executionRevokedAt: stopped.executionRevokedAt,
         executionRevokedReason: stopped.executionRevokedReason,
+        executionRevokedBy: stopped.executionRevokedBy,
       })
       .where(eq(sessions.id, session.session_id));
     expect(await failure(claim(l))).toEqual({

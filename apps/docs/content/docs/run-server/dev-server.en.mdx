@@ -46,7 +46,7 @@ The first run builds the images from this checkout, so it takes a few minutes to
 {"status":"ready","checks":{"database":"ok","schema":"ok","config":"ok"}}
 ```
 
-With `--fake-model`, model calls are received by a fake Messages API inside compose. A real Claude Code runs inside the worker, and the fake answers according to the script written in the message ([Create your first session](/getting-started/quickstart)). If you start without the option, with `scripts/local.sh up`, it calls the real Claude and costs money. The model key is only ever a value stored encrypted in the database. Enter it on the console with **Set API key** on the `anthropic` connection under **Settings > Agent connections > Model connections**, or pass the shell's `ANTHROPIC_API_KEY` and `up` stores it through the API as the demo owner. Started without a key, the stack does not switch to the fake: it comes up with no key on the model connection.
+With `--fake-model`, model calls are received by a fake Messages API inside compose. A real Claude Code runs inside the worker, and the fake answers according to the script written in the message ([Create your first session](/getting-started/quickstart)). If you start without the option, with `scripts/local.sh up`, it calls the real Claude and costs money. So `local.sh` puts two values into the execution settings as the demo owner, a session cost of 3 USD and a turn time of 600 seconds, and reads them back to check them. If it cannot save them, it stops the stack and `up` fails. The model key is only ever a value stored encrypted in the database. Enter it on the console with **Set API key** on the `anthropic` connection under **Settings > Agent connections > Model connections**, or pass the shell's `ANTHROPIC_API_KEY` and `up` stores it through the API as the demo owner. Started without a key, the stack does not switch to the fake: it comes up with no key on the model connection.
 
 ## Check the status
 
@@ -72,7 +72,7 @@ csp_…
 
 `key_id` is the id of the key, printed to stderr. The key itself is printed to stdout only once. You cannot see it again, so keep it only in a variable. `quickstart` is the key's owner name, and sessions created with this key belong to that owner. Scopes are described in [API key](/api-keys).
 
-Pass the server address (`API`) to the SDK as `baseUrl` and this key as `apiKey` ([Install the SDK](/getting-started/install#create-a-client)). An environment variable such as `WERFT_API_KEY="$KEY"` works too. The HTTP API examples keep using `API` and `KEY` in the same terminal.
+Pass the server address (`API`) to the SDK as `baseUrl` and this key as `apiKey` ([Install the SDK](/getting-started/quickstart#create-a-client)). An environment variable such as `WERFT_API_KEY="$KEY"` works too. The HTTP API examples keep using `API` and `KEY` in the same terminal.
 
 ## Stop the stack
 
@@ -95,5 +95,5 @@ To stop while preserving data and removing worker containers and networks, use `
 
 ## Next steps
 
-- [Install the SDK](/getting-started/install): Connect to this server with the SDK and create your first session
+- [Install the SDK](/getting-started/quickstart): Connect to this server with the SDK and create your first session
 - [Self-hosting](/run-server/self-hosting): Run a server that several people use

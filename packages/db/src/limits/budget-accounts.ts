@@ -1,4 +1,4 @@
-import type { BudgetAccountId } from "@werft-ai/contracts";
+import type { BudgetAccountId, BudgetAccountKind } from "@werft-ai/contracts";
 import {
   admitsBudgetReserve,
   assertBudgetAmount,
@@ -9,6 +9,7 @@ import {
   type BudgetReserveInput,
   type BudgetReserveResult,
   type BudgetSettleResult,
+  budgetRefusalReason,
   personLimitOf,
   ROOT_NONE_LIMIT_PERCENT,
 } from "@werft-ai/platform";
@@ -31,23 +32,33 @@ import {
   budgetReservations,
   conversationCalls,
 } from "../schema.ts";
+import { budgetMonthRow, budgetMonthStart } from "./budget-month.ts";
 
 /** What a budget limit row is for. */
 export type BudgetLimitTarget =
   | { kind: "person_default" }
   | { kind: "user"; userId: string }
-  | { kind: "team"; teamId: string };
+  | { kind: "team"; teamId: string }
+  | { kind: "agent"; agentId: string };
 
 function subjectOf(target: BudgetLimitTarget) {
-  return {
-    subject: target.kind,
-    subjectId:
-      target.kind === "user"
-        ? target.userId
-        : target.kind === "team"
-          ? target.teamId
-          : null,
-  };
+  return { subject: target.kind, subjectId: subjectIdOf(target) };
+}
+
+function subjectIdOf(target: BudgetLimitTarget): string | null {
+  switch (target.kind) {
+    case "person_default":
+      return null;
+    case "user":
+      return target.userId;
+    case "team":
+      return target.teamId;
+    case "agent":
+      return target.agentId;
+  }
+  throw new Error(
+    `budget limit of unknown subject: ${(target as BudgetLimitTarget).kind}`,
+  );
 }
 
 function subjectIs(workspaceId: string, target: BudgetLimitTarget) {
@@ -130,24 +141,24 @@ export async function budgetLimitOf(
     })
     .from(budgetLimits)
     .where(
-      owner.kind === "team"
-        ? subjectIs(workspaceId, { kind: "team", teamId: owner.teamId })
-        : or(
-            subjectIs(workspaceId, { kind: "user", userId: owner.userId }),
+      owner.kind === "user"
+        ? or(
+            subjectIs(workspaceId, owner),
             subjectIs(workspaceId, { kind: "person_default" }),
-          ),
+          )
+        : subjectIs(workspaceId, owner),
     );
   const of = (subject: string): BudgetLimit | null => {
     const row = rows.find((candidate) => candidate.subject === subject);
     return row ? { costUsd: row.costUsd, tokens: row.tokens } : null;
   };
-  return owner.kind === "team"
-    ? of("team")
-    : personLimitOf(of("user"), of("person_default"));
+  return owner.kind === "user"
+    ? personLimitOf(of("user"), of("person_default"))
+    : of(owner.kind);
 }
 
-// The month an account period covers. a0 cuts months in UTC.
-const periodStartNow = sql<string>`date_trunc('month', ${DB_NOW} AT TIME ZONE 'UTC')::date::text`;
+// The month an account period covers, in the installation's budget zone.
+const periodStartNow = budgetMonthStart(DB_NOW);
 
 // Read once per reserve so the insert and the lock name the same month
 // across a boundary.
@@ -163,10 +174,21 @@ async function currentPeriodStart(tx: Database): Promise<string> {
 export const toStoredCost = (costUsd: number) =>
   Math.round(costUsd * 1e6) / 1e6;
 
-function ownerColumns(owner: BudgetOwner) {
-  return owner.kind === "user"
-    ? { ownerKind: "user" as const, ownerId: owner.userId }
-    : { ownerKind: "team" as const, ownerId: owner.teamId };
+function ownerColumns(owner: BudgetOwner): {
+  ownerKind: BudgetAccountKind;
+  ownerId: string;
+} {
+  switch (owner.kind) {
+    case "user":
+      return { ownerKind: "user", ownerId: owner.userId };
+    case "team":
+      return { ownerKind: "team", ownerId: owner.teamId };
+    case "agent":
+      return { ownerKind: "agent", ownerId: owner.agentId };
+  }
+  throw new Error(
+    `budget account of unknown owner kind: ${(owner as BudgetOwner).kind}`,
+  );
 }
 
 /** This month's account row of an owner, made if missing, locked. */
@@ -286,7 +308,7 @@ export async function reserveBudgetIn(
       : await lockCurrentAccount(tx, input.workspaceId, owner);
   const limit =
     owner === null ? null : await budgetLimitOf(tx, input.workspaceId, owner);
-  const admitted = admitsBudgetReserve({
+  const judged = {
     rootKind: input.choice.rootKind,
     limit,
     held: account && {
@@ -296,15 +318,32 @@ export async function reserveBudgetIn(
         tokens: account.reservedTokens,
       },
     },
+  };
+  const admitted = admitsBudgetReserve({
+    ...judged,
     reserve: { costUsd, tokens },
   });
   const accountId = account?.id ?? null;
   const unknownPriceAdmits =
     admitsUnknownPrice === undefined || (await admitsUnknownPrice(accountId));
   if (!admitted) {
+    const limitBy =
+      budgetRefusalReason(judged) === "spent"
+        ? ({ reason: "spent" } as const)
+        : ({
+            reason: "reserve",
+            // No amount to name: a call that bills nothing, or a model
+            // nothing prices, went past the token line.
+            reserveCostUsd: costUsd > 0 ? costUsd : null,
+          } as const);
     return unknownPriceAdmits
-      ? { outcome: "refused", accountId }
-      : { outcome: "refused", accountId, alsoBy: "unknown_price_tokens" };
+      ? { outcome: "refused", accountId, limitBy }
+      : {
+          outcome: "refused",
+          accountId,
+          alsoBy: "unknown_price_tokens",
+          limitBy,
+        };
   }
   if (!unknownPriceAdmits) {
     return { outcome: "refused", accountId, by: "unknown_price_tokens" };
@@ -507,7 +546,7 @@ export async function markBudgetUnknownIn(
 /** Reserved reservations of unknown end, summed per account (null: none). */
 export type UnknownBudgetHeld = {
   accountId: BudgetAccountId | null;
-  ownerKind: "user" | "team" | null;
+  ownerKind: BudgetAccountKind | null;
   ownerId: string | null;
   count: number;
   costUsd: number;
@@ -587,11 +626,15 @@ export type BudgetPartUsage = {
   reserved: number;
   /** The agent's own work is refused now; null: this part has no limit. */
   agentStopped: boolean | null;
+  /** Every call is refused now; null: this part has no limit. */
+  stopped: boolean | null;
 };
 
 /** An owner's account this month, as the reserve reads it. */
 export type BudgetUsage = {
   periodStart: string;
+  /** The budget time zone that cut this month. */
+  timeZone: string;
   agentStopPercent: number;
   /** Charged calls whose amount is still an estimate. */
   estimatedCallCount: number;
@@ -642,6 +685,7 @@ export async function budgetUsageOf(
   const [row] = await db
     .select({
       periodStart: sql<string>`now_month.start`,
+      timeZone: sql<string>`now_month.time_zone`,
       spentCostUsd: budgetAccounts.spentCostUsd,
       spentTokens: budgetAccounts.spentTokens,
       reservedCostUsd: budgetAccounts.reservedCostUsd,
@@ -651,7 +695,7 @@ export async function budgetUsageOf(
         WHERE ${budgetReservations.accountId} = ${budgetAccounts.id}
           AND ${chargedFromEstimate(usageEstimated)})`.mapWith(Number),
     })
-    .from(sql`(SELECT ${periodStartNow} AS start) AS now_month`)
+    .from(sql`${budgetMonthRow(DB_NOW)} AS now_month`)
     .leftJoin(
       budgetAccounts,
       and(
@@ -669,9 +713,10 @@ export async function budgetUsageOf(
       tokens: row.reservedTokens ?? 0,
     },
   };
-  const stopped = (part: BudgetLimit) =>
+  // A person's call (root `user`) is held to the whole limit.
+  const stopped = (part: BudgetLimit, rootKind: "none" | "user") =>
     !admitsBudgetReserve({
-      rootKind: "none",
+      rootKind,
       limit: part,
       held,
       reserve: { costUsd: 0, tokens: 0 },
@@ -682,10 +727,12 @@ export async function budgetUsageOf(
   ): BudgetPartUsage => ({
     spent: pick(held.spent),
     reserved: pick(held.reserved),
-    agentStopped: part === null ? null : stopped(part),
+    agentStopped: part === null ? null : stopped(part, "none"),
+    stopped: part === null ? null : stopped(part, "user"),
   });
   return {
     periodStart: row.periodStart,
+    timeZone: row.timeZone,
     agentStopPercent: ROOT_NONE_LIMIT_PERCENT,
     estimatedCallCount: row.estimated ?? 0,
     costUsd: partOf(
