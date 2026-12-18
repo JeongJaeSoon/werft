@@ -455,6 +455,8 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 세션 하나나 기간 전체에 비용이 얼마나 들었는지 본다.
 
+비용 추이 `GET /v1/usage/series`의 `bucket`은 `hour`·`day`·`week`·`auto`이고 생략하면 `day`다. `auto`는 기간이 하루 이하면 `hour`, 31일 이하면 `day`, 그보다 길면 `week`로 묶으며, `hour`는 31일 이하 기간에만 쓸 수 있다(더 길면 `400 BAD_REQUEST`).
+
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
 curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${H[@]}"
