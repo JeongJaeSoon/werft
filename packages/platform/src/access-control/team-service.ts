@@ -1,16 +1,19 @@
 import type {
   CreateTeamRequest,
   DeleteTeamResponse,
+  GetTeamResponse,
   ListMyTeamsQuery,
   ListMyTeamsResponse,
   ListTeamsQuery,
   ListTeamsResponse,
   PutTeamBudgetLimitRequest,
   PutTeamBudgetLimitResponse,
+  SetTeamManagingChannelRequest,
   SetTeamMemberRoleRequest,
   TeamBudgetLimitResponse,
   TeamChangeResponse,
   TeamDetail as TeamDetailView,
+  TeamPublicDetail,
   TeamView,
   UpdateTeamRequest,
 } from "@werft-ai/contracts";
@@ -24,16 +27,17 @@ import type {
   TeamDetail,
   TeamStore,
 } from "./ports/team-store.ts";
-import { requirePermitted } from "./require-permitted.ts";
+import { requirePermitted, wouldAllow } from "./require-permitted.ts";
 import {
   MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   SessionServiceError,
 } from "./service-errors.ts";
 
-// Teams. Every route asks the policy for `team.manage` on the workspace (owner,
-// admin), and the store re-reads that role under a share lock in the
-// transaction that writes.
+// Teams. Reading which teams there are and who is in them asks
+// `workspace.read`; every other route asks the policy for `team.manage` on the
+// workspace (admin), and the store re-reads that role under a share lock in
+// the transaction that writes.
 
 type AgentIds = { agentIds: readonly string[] };
 
@@ -102,6 +106,7 @@ export function teamView(team: Team): TeamView {
     created_by: team.createdBy,
     created_at: team.createdAt.toISOString(),
     revision: team.revision,
+    managing_slack_channel_id: team.managingSlackChannelId,
   };
 }
 
@@ -120,6 +125,20 @@ function detailView(team: TeamDetail): TeamDetailView {
   };
 }
 
+// The member list is where emails, and who is inactive, are read.
+function publicDetailView(team: TeamDetail): TeamPublicDetail {
+  return {
+    ...teamView(team),
+    members: team.members
+      .filter((member) => member.disabledAt === null)
+      .map((member) => ({
+        user_id: member.userId,
+        display_name: member.displayName,
+        role: member.role,
+      })),
+  };
+}
+
 const budgetLimitView = (limit: TeamBudgetLimit) => ({
   cost_usd: limit.costUsd,
   tokens: limit.tokens,
@@ -133,6 +152,7 @@ const budgetPartView = (part: TeamBudgetPartUsage) => ({
 
 const budgetUsageView = (usage: TeamBudgetUsage) => ({
   period_start: usage.periodStart,
+  time_zone: usage.timeZone,
   agent_stop_percent: usage.agentStopPercent,
   estimated_call_count: usage.estimatedCallCount,
   cost_usd: budgetPartView(usage.costUsd),
@@ -197,7 +217,10 @@ export function createTeamService(deps: {
       caller: Caller,
       query: ListTeamsQuery,
     ): Promise<ListTeamsResponse> {
-      await manager(caller);
+      await requirePermitted(authorization, caller, "workspace.read", {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
       const page = await store.list(caller.ownerId, query);
       return { items: page.items.map(teamView), next_cursor: page.nextCursor };
     },
@@ -228,20 +251,32 @@ export function createTeamService(deps: {
       };
     },
 
-    // A team's own members read it, read only and asking no policy, as with
-    // their list of teams (changing it stays with managers).
-    async getTeam(caller: Caller, teamId: string): Promise<TeamDetailView> {
+    // A team's own members read all of it asking no policy, as with their
+    // list of teams, and so do those who manage teams; any other member of
+    // the workspace reads its public view. Changing it stays with managers.
+    async getTeam(caller: Caller, teamId: string): Promise<GetTeamResponse> {
       const userId = caller.actor?.userId;
       const workspaceId = caller.actor?.workspaceId;
+      const workspace = { kind: "workspace", id: caller.ownerId } as const;
       const member =
         caller.subject.principal?.kind === "user" &&
         !!userId &&
         !!workspaceId &&
         (await store.isMember(workspaceId, teamId, userId));
-      if (!member) await manager(caller);
+      const whole =
+        member ||
+        (await wouldAllow(authorization, caller, "team.manage", workspace));
+      if (!whole) {
+        await requirePermitted(
+          authorization,
+          caller,
+          "workspace.read",
+          workspace,
+        );
+      }
       const team = await store.get(caller.ownerId, teamId);
       if (!team) throw NOT_FOUND();
-      return detailView(team);
+      return whole ? detailView(team) : publicDetailView(team);
     },
 
     async createTeam(
@@ -270,6 +305,57 @@ export function createTeamService(deps: {
       const receiptId = newId();
       const result = accepted(
         await store.rename({ actor, receiptId, teamId, name: request.name }),
+      );
+      return {
+        team: teamView(result.team),
+        receipt_id: result.outcome === "unchanged" ? null : receiptId,
+      };
+    },
+
+    // The team's own members name it as well as the managers: they administer
+    // its agents, and the first one published asks for it.
+    async setManagingChannel(
+      caller: Caller,
+      teamId: string,
+      request: SetTeamManagingChannelRequest,
+    ): Promise<TeamChangeResponse> {
+      const userId = caller.actor?.userId;
+      const workspaceId = caller.actor?.workspaceId;
+      if (
+        caller.subject.principal?.kind !== "user" ||
+        !userId ||
+        !workspaceId
+      ) {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "Only a signed-in person names a team's channel",
+          undefined,
+          { reason_code: "role" },
+        );
+      }
+      if (!(await store.isMember(workspaceId, teamId, userId))) {
+        await requirePermitted(authorization, caller, "team.manage", {
+          kind: "workspace",
+          id: caller.ownerId,
+        });
+      }
+      const receiptId = newId();
+      const result = accepted(
+        await store.setManagingChannel({
+          actor: { principal: caller, workspaceId, userId },
+          receiptId,
+          teamId,
+          channelId: request.channel_id,
+        }),
+        {
+          actor_inactive: () =>
+            new SessionServiceError(
+              "FORBIDDEN",
+              "The caller is no longer a team member or an admin",
+              undefined,
+              { reason_code: "role" },
+            ),
+        },
       );
       return {
         team: teamView(result.team),

@@ -42,7 +42,7 @@ export const settingsKo = {
   "settings.enableFor": "{id} 다시 켜기",
   "settings.enableTitle": "{id}를 다시 켤까요?",
   "settings.connections.enableConsequence":
-    "이 연결을 다시 쓸 수 있게 됩니다. 설정을 다시 읽은 뒤, 이 연결로 만든 릴리스가 다시 실행됩니다. 키를 읽지 못하면 목록에 그 상태로 표시됩니다.",
+    "이 연결을 다시 쓸 수 있게 됩니다. 설정을 다시 읽은 뒤, 이 연결을 쓰는 에이전트가 다시 동작합니다. 키를 읽지 못하면 목록에 그 상태로 표시됩니다.",
   "settings.done.enabled": "{id}를 다시 켰습니다.",
   "settings.error.not_disabled": "이미 사용 중인 연결입니다.",
   "settings.error.definition_active":
@@ -55,7 +55,7 @@ export const settingsKo = {
   "settings.connections.impact.warning":
     "이 연결을 사용 중지하면 아래 대상은 이후 모델 호출이 거절되거나 끊길 수 있습니다.",
   "settings.connections.impact.agents":
-    "이 연결로 도는 활성 릴리스의 에이전트: {count}개",
+    "지금 설정이 이 연결로 도는 에이전트: {count}개",
   "settings.connections.impact.sessions": "끝나지 않은 세션: {count}개",
   "settings.connections.impact.judge":
     "성과 판정 설정이 이 연결을 가리키고 있습니다.",
@@ -125,9 +125,9 @@ export const settingsKo = {
   "settings.models.truncated":
     "목록이 길어 앞부분만 보입니다. 빠진 모델은 저장된 것만 아래에 남습니다.",
   "settings.models.error.url_insecure":
-    "엔드포인트가 https가 아니어서 키를 보낼 수 없습니다. http는 사설 허용 목록의 호스트만 씁니다.",
+    "엔드포인트가 https가 아니어서 키를 보낼 수 없습니다. http는 사설 주소로만 풀리는 엔드포인트만 씁니다.",
   "settings.models.error.address_not_allowed":
-    "엔드포인트가 사설 주소로 풀려 막았습니다. 사설 서버라면 운영자가 EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST에 더해야 합니다.",
+    "이 엔드포인트로는 키를 보낼 수 없습니다. 이름은 공개 주소로만 또는 사설 주소로만 풀려야 하고, loopback·link-local·metadata 주소나 이 설치의 구성 요소 주소로 풀리면 거절합니다.",
   "settings.models.error.provider_unauthorized":
     "공급자가 이 키를 거절했습니다. 키 값을 확인하세요.",
   "settings.models.error.provider_answered":
@@ -236,7 +236,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.enableFor": "Enable {id} again",
   "settings.enableTitle": "Enable {id} again?",
   "settings.connections.enableConsequence":
-    "This connection can be used again. Once the settings are read again, releases made on it run again. If its key cannot be read, the list shows it in that state.",
+    "This connection can be used again. Once the settings are read again, agents that use it run again. If its key cannot be read, the list shows it in that state.",
   "settings.done.enabled": "{id} is enabled again.",
   "settings.error.not_disabled": "This connection is already in use.",
   "settings.error.definition_active":
@@ -249,7 +249,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.impact.warning":
     "If you disable this connection, model calls from the following can be refused or cut off from then on.",
   "settings.connections.impact.agents":
-    "Agents whose active release runs on this connection: {count}",
+    "Agents whose current settings run on this connection: {count}",
   "settings.connections.impact.sessions": "Sessions not yet ended: {count}",
   "settings.connections.impact.judge":
     "A workspace's achievement judge setting points at this connection.",
@@ -320,9 +320,9 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.models.truncated":
     "The list is long, so only its first part shows. Saved models beyond it stay below.",
   "settings.models.error.url_insecure":
-    "The endpoint is not https, so the key cannot be sent there. Only hosts on the private allowlist use http.",
+    "The endpoint is not https, so the key cannot be sent there. Only an endpoint that resolves to private addresses alone uses http.",
   "settings.models.error.address_not_allowed":
-    "The endpoint resolved to a private address and was blocked. For a private server, an operator must add it to EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST.",
+    "The key cannot be sent to this endpoint. Its name must resolve to public addresses alone or to private addresses alone, and is refused when it resolves to a loopback, link-local or metadata address or to one of this installation's components.",
   "settings.models.error.provider_unauthorized":
     "The provider refused this key. Check the key's value.",
   "settings.models.error.provider_answered":
@@ -432,7 +432,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.enableFor": "{id} を再び有効にする",
   "settings.enableTitle": "{id} を再び有効にしますか？",
   "settings.connections.enableConsequence":
-    "この接続を再び使えるようになります。設定を読み直したあと、この接続で作ったリリースが再び動きます。キーを読めない場合は、一覧にその状態で表示されます。",
+    "この接続を再び使えるようになります。設定を読み直したあと、この接続を使うエージェントが再び動きます。キーを読めない場合は、一覧にその状態で表示されます。",
   "settings.done.enabled": "{id} を再び有効にしました。",
   "settings.error.not_disabled": "すでに使用中の接続です。",
   "settings.error.definition_active":
@@ -445,7 +445,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.impact.warning":
     "この接続を使用停止すると、以下の対象は以後のモデル呼び出しが拒否されたり切断されたりすることがあります。",
   "settings.connections.impact.agents":
-    "この接続で動く有効なリリースのエージェント: {count}件",
+    "現在の設定がこの接続で動くエージェント: {count}件",
   "settings.connections.impact.sessions": "終了していないセッション: {count}件",
   "settings.connections.impact.judge":
     "成果判定の設定がこの接続を指しています。",
@@ -515,9 +515,9 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.models.truncated":
     "一覧が長いため、先頭の一部だけを表示しています。それより後の保存済みモデルは下に残ります。",
   "settings.models.error.url_insecure":
-    "エンドポイントが https ではないため、キーを送れません。http はプライベート許可リストのホストだけが使います。",
+    "エンドポイントが https ではないため、キーを送れません。http はプライベートアドレスにだけ解決されるエンドポイントだけが使います。",
   "settings.models.error.address_not_allowed":
-    "エンドポイントがプライベートアドレスに解決されたため止めました。プライベートなサーバーなら、運用者が EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST に加える必要があります。",
+    "このエンドポイントにはキーを送れません。名前は公開アドレスだけ、またはプライベートアドレスだけに解決される必要があり、loopback・link-local・metadata のアドレスやこのインストールのコンポーネントのアドレスに解決されると拒否します。",
   "settings.models.error.provider_unauthorized":
     "プロバイダーがこのキーを拒否しました。キーの値を確認してください。",
   "settings.models.error.provider_answered":

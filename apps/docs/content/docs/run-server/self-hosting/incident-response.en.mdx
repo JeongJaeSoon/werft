@@ -1,0 +1,165 @@
+---
+title: "Security incident response (cutting off a suspect session)"
+description: "Stop a suspect session, take back its rights and connections, collect the records, then close it and move to a new session"
+pageId: "P41"
+docType: "Task"
+audience: "Security incident responders"
+outcome: "Cut off a suspect session, collect its records, close it and move to a new session"
+---
+
+## What you will do [#무엇을-하게-되나]
+
+When an agent session behaves suspiciously (it tries to reach an unknown address, calls tools nobody asked for, or a key is reported leaked), the operator cuts it off in this order: terminate the session, revoke its execution rights, cut allowed addresses, MCP and keys, collect the records, then close the session and start a new one. Bringing a stalled session back is covered in [Recovery](/run-server/self-hosting/recover); do not use that path on a session involved in an incident.
+
+## Before you begin [#준비물]
+
+- **Session id**: read it from the session page address, or find it on the worker container's or Pod's `werft.session-id` label ([Close a session without an API key](/run-server/self-hosting/recover#api-key-없이-세션-내리기)).
+- **Terminate and close**: the sign-in of someone who can control the session, or an API key with the `sessions:read` and `sessions:control` scopes. To send the recovery decision `close` in step 5, the same key also needs the `sessions:recover` scope. For a session outside your share scope, a workspace admin's sign-in session.
+- **Revoke**: an operator who can run commands in this installation's API container (or api Pod).
+- **Cutting off and records**: a workspace admin's sign-in session, and host or cluster access that can read the egress proxy logs.
+
+## Steps [#단계]
+
+### 1. Terminate the suspect session [#1-의심-세션-종료]
+
+Stop the session first, with the **Terminate session** button on the session page or the API below. For a session that is not in `recovery_required`, the transaction that stores the terminate moves the lease epoch on, so from that moment the server refuses that worker's writes and its outbound connection checks. Waiting input is cancelled, open questions close and the execution is brought down. A running turn may end `outcome_unknown`, which holds the session in `recovery_required`. Nothing already done outside (commits, pushes, API calls) is reverted (`external_effects_reverted: false`).
+
+A terminate sent to a session already in `recovery_required` does not stop it; it closes the session on the spot (if an execution is bound, it records the kill intent, and the receipt finishes once the execution is seen gone). This page has not confirmed whether the lease epoch moves in that case, or where a closed session's worker writes are refused. A closed session cannot be revoked in step 2 either, so for a `recovery_required` session, revoke in step 2 before you terminate.
+
+```sh
+# KEY: an API key with the sessions:read and sessions:control scopes
+REV=$(curl -sS "$API/v1/sessions/$SESSION" -H "Authorization: Bearer $KEY" | jq .revision)
+curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
+```
+
+For an open session in the console's session list, press **Admin stop** at the end of its row and enter a reason. For a session outside the share scope, which the list does not show, an admin calls `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`) with a sign-in session. API keys are refused. Either way, the requester cannot resume that session. If several sessions of one agent look suspicious, [emergency-stop the agent](/agents/create#emergency-stop) to stop all of its sessions at once and refuse new ones. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns ([Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)).
+
+### 2. Revoke the execution rights [#2-실행-권한-회수]
+
+After a terminate alone, the session's owner can still carry on. The operator revokes the execution rights in the API container (`--reason` is required).
+
+```bash
+API_CONTAINER='<api-container-id-from-this-installation>'
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
+
+kubectl -n werft exec deploy/werft-api -c api -- \
+  bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
+```
+
+In one transaction it does everything a terminate does, revokes every worker token of the session (the next request is `401`), and keeps the session from being launched again until the operator restores it. Until then, resume and `start_fresh` are refused. It does not touch the session's owner or any other session. Output starting with `revoked` or `already_revoked` exits 0, and the session record gets an `execution_revoked` event and a receipt. A closed session cannot be revoked (`session <id> is closed`, exit 1), so do this step before the close in step 5.
+
+### 3. Cut allowed addresses, MCP and keys [#3-허용-주소-mcp-키-끊기]
+
+Take back the connections and credentials the session used. All of these take a person's sign-in session; an API key cannot do them. Allowed addresses are for workspace owners and admins, MCP servers and members for admins, and revoking a key for whoever may issue that kind of key. In the console, use **Members** (`/members`) and **Workspace settings** (`/settings/workspace`) in the **Workspace** group of the left menu, and revoke a personal key under **Personal settings** › **API keys** (`/settings/api-keys`).
+
+| What to cut | Console | API | Effect |
+| --- | --- | --- | --- |
+| Allowed address | Agent connections › **Allowed addresses** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | Refused from the next new connection (at most 5 s later). Connections already open are asked about again every 30 s and cut |
+| A workspace MCP server's credential | Agent connections › **MCP servers** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | Deletes the stored tokens and asks the authorization server to revoke them. Agents' next calls are refused |
+| One MCP tool | The same page | `PUT /v1/workspace/mcp-servers/{id}/tools` | A blocked tool is refused at the next `tools/call`, in running sessions too (`tool_not_allowed`) |
+| API key | **Revoke** on the **API keys** or **Organization admin keys** page | `DELETE /v1/api-keys/{id}` | Refused from that key's next request. Running sessions are not stopped, so steps 1 and 2 come first |
+| Person | **Members** page | `POST /v1/members/{user_id}/disable` | Takes back that person's sign-ins, personal keys and Slack link at once |
+
+Find the key that started the session by `created_by_api_key_id` in the admin list `GET /v1/admin/sessions`. An operator can also revoke it from a checkout with `scripts/test-ops.sh key revoke <key_id>` ([Revocation contacts and execution rights](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)). For the detailed rules of allowed addresses and MCP tools, see [Allowed addresses](/agents/network-access) and [Workspace MCP servers](/agents/permissions#workspace-mcp-servers).
+
+### 4. Collect the records [#4-기록-모으기]
+
+Before closing the session, collect where it tried to go and what it called. Closing a session does not delete these records.
+
+| Record | Where | What is kept |
+| --- | --- | --- |
+| Refused connections | `GET /v1/sessions/{id}/egress-denials`, the **Refused addresses** tab of Allowed addresses | The host and port the proxy refused, and the turn. No path is kept. An admin or an admin of that agent reads them with a sign-in session; API keys are refused |
+| Tool calls | `GET /v1/sessions/{id}/turns`, `GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | Per turn, the tool name, kind, target and whether it failed. For `run`, the target is the command's name only |
+| Allowed connections | `Egress allowed` lines of the egress proxy log | One line once the connection is open. Host, port, the address connected to, and `session_id` and `attempt_id`. When the proxy cannot tell whose connection it is, there is no `session_id`, only `identity_missing` |
+| Connections opened by a workspace allowance | `Egress allowed by the workspace` lines | An extra line only for connections opened through an allowed address. Host, port, the address connected to, and the scope. There is no `session_id`; match it by time and host with the `Egress allowed` line of the same connection |
+| Refused connections in the log | `Egress denied` lines | Host, port and the reason. There is no `session_id`; match by time and host |
+| Connections whose name did not resolve | `Egress lookup failed` (DNS could not resolve the name, so it was refused) and `Egress lookup timed out` (the lookup did not finish in time) lines | Host, port and the reason. There is no `session_id`; match by time and host |
+| Connections cut while open | `Egress cut` lines | The workspace no longer allowed a connection that was open, so it was cut. Host, port and the reason. There is no `session_id`; match by time and host |
+| Authorization decisions | The **Audit log** page, `GET /v1/audit/events` | Refused decisions, and allowed admin actions and approvals. Export them as NDJSON |
+
+```sh
+# KEY: an API key with the sessions:read scope
+curl -sS "$API/v1/sessions/$SESSION/turns" -H "Authorization: Bearer $KEY" > turns.json
+curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Authorization: Bearer $KEY" > tool-calls-<turn_id>.json
+```
+
+The egress proxy log exists only on the process's stdout. Save it to a file before it rotates away. Only the `Egress allowed` line carries a session id, so make two files: one filtered by session id, and one collecting the lines that have none.
+
+```bash
+SESSION='<suspect-session-id>'
+PROXY_CONTAINER='<egress-proxy-container-id-from-this-installation>'
+docker logs --since 24h "$PROXY_CONTAINER" > egress-proxy.log 2>&1
+grep "\"session_id\":\"$SESSION\"" egress-proxy.log > egress-allowed-session.log
+grep -E '"Egress (denied|lookup failed|lookup timed out|allowed by the workspace|cut: the workspace no longer allows it)"' egress-proxy.log > egress-no-session.log
+```
+
+```bash
+kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tail=-1 --since=24h > egress-proxy.log
+```
+
+On Kubernetes, run the same two `grep` commands on the `egress-proxy.log` you saved. `egress-no-session.log` mixes the lines of every session, so pick this session's by time and host.
+
+The scheduler removes the worker container or Pod after a terminate, so only the worker logs already sent to a log collector remain ([Observability, logs and traces](/run-server/self-hosting/observability)). The audit log is not deleted from the database when the workspace's retention passes; the audit log screen shows only what is within it ([Audit log and retention](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)).
+
+### 5. Close the session and move to a new one [#5-세션을-닫고-새-세션으로]
+
+Do not carry on a session involved in an incident. A resume empties the work folder and brings it back from the last checkpoint (its git bundle and untracked files), so files the session planted in the work folder come back too. The recovery decision `start_fresh` restores no checkpoint, but while the session's workspace volume still exists the new worker mounts that same volume. For a sound checkout of the same repository it only checks out the fetched branch, so changed and untracked files stay. Use neither path; close the session instead. A closed session is never opened again.
+
+```sh
+# KEY: an API key with the sessions:read, sessions:control and sessions:recover scopes
+REV=$(curl -sS "$API/v1/sessions/$SESSION" -H "Authorization: Bearer $KEY" | jq .revision)
+curl -sS -X POST "$API/v1/sessions/$SESSION/close" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
+
+# Same $KEY (sessions:read, sessions:control, sessions:recover), when close answers 409 RECOVERY_REQUIRED or 409 SESSION_STOPPED
+curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d "$(jq -nc --argjson r "$REV" '{decision: "close", expected_revision: $r, reason: "suspected compromise"}')"
+```
+
+A session that is `stopped` after the terminate and can be resumed from its checkpoint closes at once with `close`. A session in `recovery_required` because a running turn ended `outcome_unknown`, or a `stopped` session that cannot be resumed, gets `409 RECOVERY_REQUIRED`, and a `stopping` session whose terminate has not finished gets `409 SESSION_STOPPED`. For all three, send the recovery decision `close` (it accepts `stopping` too). For a session outside the share scope, an admin sends the same decision to `POST /v1/admin/sessions/{id}/recovery-decisions`.
+
+Without an API key, the operator can use `admin close-session` from [Close a session without an API key](/run-server/self-hosting/recover#api-key-없이-세션-내리기), but it closes only `active` and `paused` sessions and a `stopped` one that can be resumed. For a `recovery_required` session or a `stopped` one that cannot be resumed, it prints `needs a recovery decision, not a close` and exits 1. There are two ways to close such a session without a key.
+
+- A `recovery_required` session: send the terminate once more with the console's **Terminate session** button (a sign-in session). A terminate sent to a `recovery_required` session closes it, as the recovery decision `close` does.
+- Any other session (a `stopped` one that cannot be resumed, or `stopping`): an admin sends `{"decision": "close", …}` to `POST /v1/admin/sessions/{id}/recovery-decisions` with a sign-in session.
+
+Then start the same work in a new session. A new session starts on a new workspace volume and clones the repository from scratch. Terminating and revoking do not revert a push already made, so check the commits on that branch in the repository before starting the new session.
+
+## Verify [#확인]
+
+- The session detail's `admission_state` is `closed` and the close receipt is `succeeded`.
+- The session record has an `execution_revoked` event.
+- The allowed address list no longer has the rows you cut, the MCP server shows as disconnected, and the API key list shows the key as revoked.
+- The files from step 4 (turns and tool calls, the proxy log, the audit log export) and the refused address list are attached to the incident record.
+
+## Troubleshooting [#자주-막히는-곳]
+
+| Symptom | Cause and fix |
+| --- | --- |
+| Terminate or close answers `409 REVISION_CONFLICT` | The session's revision moved in between. Read the session again and send the new revision |
+| Terminate answers `404` | The session is outside your share scope. An admin uses the admin terminate with a sign-in session |
+| `grants.ts revoke` prints `session <id> is closed` and exits 1 | The session is already closed (a terminate sent to a `recovery_required` session closes it too). Nothing can run on it again, so go on to step 3 |
+| `grants.ts revoke` prints `session <id> runs on a legacy pod binding with no kill path` and exits 1 | The session runs on a legacy pod binding, so the server has no way to bring its worker down. Terminate and `admin close-session` are refused for the same reason. Cut connections and keys in step 3, and have the operator take that Pod down in the cluster directly |
+| `close` answers `409 RECOVERY_REQUIRED` | A turn is `outcome_unknown` or there is no checkpoint to resume from. Send the recovery decision `close` |
+| `close` answers `409 SESSION_STOPPED` | The session is `stopping`; its terminate has not finished. The recovery decision `close` accepts `stopping`, so send that |
+| `admin close-session` prints `needs a recovery decision, not a close` and exits 1 | The session is `recovery_required`, or `stopped` and cannot be resumed. Use the ways to close without a key in step 5 |
+| The refused connection API answers `403` | It was called with an API key, or by someone who is neither an admin nor an admin of the agent. Read it with a sign-in session that has that right |
+| An `Egress allowed` line in the proxy log has no `session_id` | When the proxy cannot tell whose connection it is, it records only the reason in `identity_missing`. Match by time and host |
+
+## Roll back [#되돌리기]
+
+- Terminating, revoking and closing do not revert anything already done outside (commits, pushes, API calls).
+- A close cannot be undone.
+- A revocation can be lifted with `grants.ts restore`, but only once the execution is observed gone, and revoked tokens do not come back. Do not lift it on a session involved in an incident.
+- Add back the allowed addresses and reconnect the MCP servers you cut once the cause is dealt with. A revoked key is not brought back; issue a new one.
+
+## Next steps [#다음에-읽을-곳]
+
+[Recovery](/run-server/self-hosting/recover), [First admin and user keys](/run-server/self-hosting/users-and-keys), [Isolation](/run-server/self-hosting/explanation/isolation), [Closing and terminating sessions](/sessions/close).

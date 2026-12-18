@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   type AuthorizationDecision,
   type ConversationInputId,
@@ -54,6 +54,7 @@ function service(allow = true, exists = true) {
       },
       turn: async () => null,
       texts: async () => ({ inputs: new Map(), answer: null }),
+      repositoryReads: async () => [],
     },
     postTexts: { texts: async () => new Map() },
   });
@@ -217,6 +218,7 @@ function world() {
   }
   const textReads: unknown[] = [];
   const slackAsked: unknown[] = [];
+  const placeReads: ConversationTurnId[] = [];
   const recorded: { action: string; outcome: string }[] = [];
   const store: ConversationTurnListStore = {
     page: async () => ({
@@ -234,6 +236,10 @@ function world() {
     texts: async (input) => {
       textReads.push(input);
       return { inputs: new Map(), answer: "SECRET ANSWER" };
+    },
+    repositoryReads: async (turnId) => {
+      placeReads.push(turnId);
+      return [READ_PLACE];
     },
   };
   const postTexts: ThreadPostTexts = {
@@ -288,8 +294,17 @@ function world() {
     if (!row) throw new Error("no row");
     return { id: row.item.id, conversationId };
   };
-  return { list, turn, rows, textReads, slackAsked, recorded };
+  return { list, turn, rows, textReads, slackAsked, placeReads, recorded };
 }
+
+const READ_PLACE = {
+  kind: "file",
+  repository: "web",
+  path: "src/retry.ts",
+  number: null,
+  commit: randomBytes(20).toString("hex"),
+  read_at: "2026-12-07T05:00:04.000Z",
+};
 
 async function code(promise: Promise<unknown>) {
   const error = await promise.then(
@@ -397,6 +412,52 @@ describe("a turn's text, by who reads it", () => {
         }).toEqual({ who, place, got: expected });
       }
     }
+  });
+
+  test("a turn's repository places as its text: another's DM and a private channel the admin is not in withhold them, unread", async () => {
+    const want: Record<
+      Exclude<Who, "other">,
+      Record<"public" | "private" | "dm", "shown" | "withheld">
+    > = {
+      admin: { public: "shown", private: "withheld", dm: "withheld" },
+      agentAdmin: { public: "shown", private: "withheld", dm: "withheld" },
+      channelMember: { public: "shown", private: "shown", dm: "withheld" },
+      self: { public: "shown", private: "withheld", dm: "shown" },
+    };
+    for (const [who, places] of Object.entries(want)) {
+      for (const [place, expected] of Object.entries(places)) {
+        const { list, turn, placeReads } = world();
+        const id =
+          place === "public" ? PUBLIC : place === "private" ? PRIVATE : DM;
+        const read = await list.readConversationTurn(
+          caller(who as Who),
+          AGENT,
+          turn(id).id,
+        );
+        expect<unknown>({
+          who,
+          place,
+          places: read.repository_reads,
+          asked: placeReads,
+        }).toEqual({
+          who,
+          place,
+          places: expected === "shown" ? [READ_PLACE] : null,
+          asked: expected === "shown" ? [turn(id).id] : [],
+        });
+      }
+    }
+  });
+
+  test("an API key reads no turn and so no repository place, whatever it holds", async () => {
+    const { list, turn, placeReads } = world();
+    const key = testCaller(WORKSPACE);
+    for (const id of [PUBLIC, PRIVATE, DM]) {
+      expect(
+        await code(list.readConversationTurn(key, AGENT, turn(id).id)),
+      ).toBe("FORBIDDEN");
+    }
+    expect(placeReads).toEqual([]);
   });
 
   test("another's DM: neither Werft's text nor Slack is read, and the refusal is recorded", async () => {
@@ -539,6 +600,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
           inputs: texts.inputs ?? new Map(),
           answer: texts.answer ?? null,
         }),
+        repositoryReads: async () => [],
       },
       postTexts: { texts: async () => slack },
     }).readConversationTurn(caller("admin"), AGENT, row.item.id);
@@ -625,6 +687,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
           page: async () => ({ items: [], nextCursor: null }),
           turn: async () => ({ ...row, closed: !allow }),
           texts: async () => ({ inputs: new Map(), answer: "답" }),
+          repositoryReads: async () => [],
         },
         postTexts: {
           texts: async () => {

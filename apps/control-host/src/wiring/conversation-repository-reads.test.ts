@@ -145,6 +145,7 @@ function wired() {
         places.push(place);
         return "recorded";
       },
+      tallyRepositoryRead: async () => {},
     },
     // The reader the API asks with: the agent's own app and bot token.
     sharing: createSlackChannelSharingReader({

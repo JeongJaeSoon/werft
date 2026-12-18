@@ -151,7 +151,9 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover
 ```
 
-The plaintext key appears on stdout only once; stderr reports the key id. Deliver the plaintext securely to the intended user without storing it in public logs. Per-user key owner identifiers are separate from web console accounts. Limit each API key's scopes to the tasks it needs.
+The plaintext key appears on stdout only once; stderr reports the key id and, as `expires_at`, when the key expires. Deliver the plaintext securely to the intended user without storing it in public logs. Per-user key owner identifiers are separate from web console accounts. Limit each API key's scopes to the tasks it needs.
+
+A key expires 90 days after it is issued. `--expires-in-days <days>` names another length, up to the installation's maximum for that kind of key (365 days unless an admin changed it); past the maximum the command makes no key and exits 1. See [Maximum lifetime of sign-ins and API keys](#로그인과-키의-최대-수명).
 
 <a id="3-폐기-연락과-실행-권한" />
 ### 3. Revocation contacts and execution grants
@@ -172,6 +174,10 @@ Replace API_CONTAINER with the API container id identified from this installatio
 | key revoke | Blocks subsequent API authentication with that key. It does not stop sessions already executing |
 | grants revoke | Revokes the specified session's execution grant and credentials and requests execution termination |
 | grants restore | Restores the execution grant after execution is confirmed absent. It does not revive a revoked API key |
+
+A workspace admin does the same revoke and restore from a signed-in web session, without entering a container: send `{"reason": "<text>"}` to `POST /v1/admin/sessions/{id}/execution-revocation` and `POST /v1/admin/sessions/{id}/execution-restore`. It reaches only that workspace's sessions, and only by a session id already known. It works whatever the session's share scope or private channel, and neither the answer nor the records carry the session's content. An API key cannot call it.
+
+A session the host operator revoked with `grants revoke` is restored only by the operator with `grants restore`. An admin's restore of it is refused with 409 `REQUEST_STALE` (`details.reason_code` is `operator_revoked`) and changes nothing. A revocation with no record of who made it counts as the operator's. The `reason` stays on the session's events, where anyone who can see the session, members included, reads it.
 
 <a id="4-개인-key" />
 ### 4. Personal keys
@@ -195,16 +201,16 @@ An admin calls `POST /v1/members/{user_id}/disable` (body `{}` or `{"reason": "�
 - Open sessions that person requested wait for takeover. They finish only the running turn, and new messages are refused with `409 TAKEOVER_REQUIRED`. An admin lists them with `GET /v1/takeovers` and takes one over with `POST /v1/sessions/{id}/takeover`, becoming its requester.
 - `POST /v1/members/{user_id}/enable` restores only the membership. Revoked sign-in sessions, personal keys and Slack links do not come back, so the person signs in again and gets new keys. Sessions nobody took over yet go back to that person.
 - To block the whole account, use `POST /v1/users/{user_id}/disable` and `/enable`. It is allowed only when the target belongs only to workspaces where the caller is an admin.
-- There is no sync with an external directory (SCIM). Removing a person from your company SSO is not reflected here, so call this API separately.
+- There is no sync with an external directory (SCIM). Removing a person from your company SSO is not reflected here, so call this API separately. Until you do, the [maximum lifetime of a sign-in](#로그인과-키의-최대-수명) bounds how long their sign-in lasts, and their Slack link keeps working.
 
 <a id="6-감사-기록과-보존-기간" />
 ### 6. Audit log and retention
 
 Authorization decisions record denials and the allows of management actions, approvals and Slack input in the audit log. Records cannot be changed. A row's `request_id` is the response's `X-Request-Id` and matches the receipt that request left.
 
-- **Reading.** An admin filters by period, kind and person, follows the rows of one request, and exports an NDJSON file under Settings > Workspace > Audit log in the console. The same content is read from a sign-in session with `GET /v1/audit/events` (`limit` default 50, max 200). Members and API keys get `403`.
+- **Reading.** An admin filters by period, kind, person and agent, follows the rows of one request, and exports an NDJSON file under Settings > Workspace > Audit log in the console. An MCP call's row shows its server and tool. A link can carry the filters too (`?agent_id=`, `action=`, `period=day|week|month`, `kind=`, `actor_user_id=`). The same content is read from a sign-in session with `GET /v1/audit/events` (`limit` default 50, max 200). Members and API keys get `403`.
 - **Export.** With `Accept: application/x-ndjson`, every filtered row is sent one per line, and the last line is `{"kind":"end","rows":N}`. It is not cut for its row count or the time it takes: it reads page by page and sends every matching row. Each API process runs one per workspace at a time, and a second in the same process is not refused but waits its turn. While it waits, its response carries only `{"kind":"waiting","ahead":N}` lines (`N` is how many exports go first, sent when it changes and every 15 seconds). A file without the end line is incomplete, so call again with the `cursor` of the last line received.
-- **Retention.** 90 days by default. An admin changes it from a sign-in session with `POST /v1/workspaces/{id}/audit-retention` (`{"audit_retention_days": …}`, 30 to 3650). The current value is in `workspace.settings` of `GET /v1/auth/me`. The reconciler deletes decision rows past the period. Receipts are not deleted, but the audit log shows only those inside the retention period.
+- **Retention.** 90 days by default. An admin changes it from a sign-in session with `POST /v1/workspaces/{id}/audit-retention` (`{"audit_retention_days": …}`, 30 to 3650). The current value is in `workspace.settings` of `GET /v1/auth/me`. Decision rows and receipts past the period are not deleted from the database either. The audit log shows only those inside the retention period.
 
 <a id="7-공유-범위-밖의-세션" />
 ### 7. Sessions outside the share scope
@@ -213,7 +219,7 @@ Even for admins, a session outside its share scope does not appear in lists, det
 
 - **Admin list.** `GET /v1/admin/sessions` shows admins the workspace's sessions, newest first, whatever their scope. Entries hold metadata only, such as who made it, the agent release, state and share scope; no messages, titles or summaries.
 - **Audit read.** `POST /v1/sessions/{id}/audit-read` (`{"justification": "…"}`) returns the session detail and one page of turns (`cursor`, `limit`), and every read adds one audit record. It only reads, so messages, answers and termination stay `404` afterwards.
-- **Admin terminate.** `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`) lets admins stop a session whatever its scope. The reason becomes the stop reason.
+- **Admin terminate.** `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`) lets admins stop a session whatever its scope. The reason becomes the stop reason and also shows on the requester's session screen. Resume and `start_fresh` on such a session return `403` (`reason_code: admin_terminated`), so the requester opens a new session to carry on. For an open session in the console's session list, **Admin stop** at the end of its row does the same.
 - **Admin recovery.** `POST /v1/admin/sessions/{id}/recovery-decisions` lets only admins decide recovery whatever the scope. The body is the recovery decision of [Session recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구), and its `reason` is the justification.
 - **Takeover.** When a departed member's session is outside what the person taking it over can see, send `{"justification": "…"}` to `POST /v1/sessions/{id}/takeover`. Without it the answer is `403` (`reason_code: justification_required`).
 - **Taking over a private channel's session.** A `private_channel` session is taken over through the same route by a current member of its channel who may write to it, with no justification asked. An admin outside the channel gets `404`.
@@ -227,6 +233,26 @@ A person sees and ends only their own sign-ins, from a sign-in session of their 
 - `DELETE /v1/auth/me/login-sessions/{id}` ends that one sign-in, and `POST /v1/auth/me/login-sessions/revoke-others` ends every one but the sign-in asking. Ending the sign-in asking also clears that browser's cookie.
 - An ended sign-in gets `401` from its next request. A session screen (event stream) open under that sign-in closes as soon as the sign-in ends and receives no event that comes after. The same holds for a sign-in ended by logout, a password reset or admin recovery.
 - Some sign-ins end without the person ending them, and the same holds for all of them: those ended by disabling a member or an account, turning SSO off, removing a sign-in method or closing password sign-in, and the oldest sign-in, pushed out when a new one takes a person past 10.
+
+<a id="로그인과-키의-최대-수명" />
+#### Maximum lifetime of sign-ins and API keys
+
+The installation has a maximum, in days, for a sign-in and for each kind of API key. An admin reads and changes them from a sign-in session with `GET` and `PATCH /v1/credential-lifetimes`; an API key cannot (`403`). No environment variable sets them. In the console, **Maximum lifetime of sign-ins and API keys** under **Settings > Workspace > Login** sets the days for each kind, and **Apply to existing keys** below it moves the keys with no expiry. In an admin's key list, a key with no expiry, or one that expires later than a key issued today could, carries **Beyond maximum lifetime**. A member does not see it.
+
+| Kind | Field | Default | Allowed |
+| --- | --- | --- | --- |
+| Sign-in (cookie) | `web_session_max_days` | 90 | 1 to 365, or `null` for no maximum |
+| Personal key | `personal_key_max_days` | 365 | 1 to 365, or `null` |
+| Agent key | `agent_key_max_days` | 365 | 1 to 365, or `null` |
+| Operator key (key CLI, `<owner_id>`) | `operator_key_max_days` | 365 | 1 to 365, or `null` |
+| Organization admin key (not issued yet) | `org_admin_key_max_days` | 90 | 1 to 365; `null` is refused |
+
+- **Sign-ins.** A sign-in still ends after 14 days without use. It also ends when it reaches the maximum counted from the sign-in itself, however much it is used. The person then signs in again; agent sessions keep running on the server meanwhile. The maximum is read on every request, so a lowered value holds at once, and a sign-in already older than it signs in again on its next request.
+- **Keys.** The maximum is put on a key when it is issued. A key issued without an expiry gets 90 days, or the maximum when that is shorter, and an expiry later than the maximum is refused (`400 BAD_REQUEST`, `details.reason_code: expires_beyond_max`). A key that exists is not changed by a new maximum, whatever expiry it has or lacks.
+- **No maximum.** With `null`, that kind has no end of its own: a sign-in slides for as long as it is used, and a key issued without an expiry lives until revoked.
+- **Receipt.** Each change leaves a `set_credential_lifetimes` receipt with every kind's days before and after.
+- **Applying to keys with no expiry.** A key with no expiry gets one only when an admin applies the lifetimes. The admin first reads `GET /v1/credential-lifetimes/existing-keys`: how many keys of each kind would move, with the latest use among them, and how many operator keys have no expiry. `POST /v1/credential-lifetimes/existing-keys/apply` then gives every live personal and agent key of the workspace that has no expiry an expiry 30 days from then, so no key ends that day. Applied to existing keys, this gives 30 days of grace whatever the kind's maximum lifetime; a key issued from now on follows the maximum lifetime. A kind set to no maximum, keys that already have an expiry (however far), and operator keys stay as they are. A key moved carries `lifetime_applied_at`, which the key list (`GET /v1/api-keys`) shows to whoever sees that key: a personal key's issuer, an agent key's agent admins. No separate notice (Slack, email) is sent. When keys moved, an `apply_credential_lifetimes` receipt holds how many of each kind and their expiry; when none had to, nothing is written. Both requests are a signed-in admin's only (an API key gets `403`).
+- **What the sign-in maximum covers.** With password sign-in closed (`emergency_only`), signing in again is when your company's provider is asked whether the person still has an account. With passwords open, a person removed from the provider can still sign in with their password, so disable the member ([step 5](#5-멤버-내보내기와-인수)).
 
 <a id="9-slack-운영자-cli" />
 ### 9. Slack operator CLI

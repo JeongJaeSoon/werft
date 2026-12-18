@@ -17,6 +17,7 @@ import type {
   ConversationRepositoryRead,
   ConversationRepositoryReadRefusal,
 } from "@werft-ai/contracts/repository-reads";
+import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { SessionReader } from "../sessions/ports/session-unit-of-work.ts";
 import type {
@@ -501,12 +502,14 @@ export function createConversationReadTools(deps: {
      * is written as the turn's record here, the turn's first; the turn's end
      * leaves it be.
      */
-    async decide(request: {
-      runtimeId: ConversationRuntimeId;
-      turnId: ConversationTurnId;
-      leaseId: ConversationTurnLeaseId;
-      decision: ConversationDecision;
-    }): Promise<ConversationDecisionToolOutcome> {
+    async decide(
+      request: {
+        runtimeId: ConversationRuntimeId;
+        turnId: ConversationTurnId;
+        leaseId: ConversationTurnLeaseId;
+        decision: ConversationDecision;
+      } & ConversationRuntimeTokenCaller,
+    ): Promise<ConversationDecisionToolOutcome> {
       const { decision, ...lease } = request;
       const admitted = await deps.store.admit({
         ...lease,
@@ -567,6 +570,7 @@ export function createConversationReadTools(deps: {
         turnId: turn.turnId,
         leaseId: lease.leaseId,
         runtimeId: lease.runtimeId,
+        ...(lease.token === undefined ? {} : { token: lease.token }),
         decision,
       });
       // Another decision of the turn was written first.
@@ -581,13 +585,15 @@ export function createConversationReadTools(deps: {
         runtimeId: ConversationRuntimeId;
         turnId: ConversationTurnId;
         leaseId: ConversationTurnLeaseId;
-      } & ({ tool: ConversationReadTool } | ConversationRepositoryRead),
+      } & ConversationRuntimeTokenCaller &
+        ({ tool: ConversationReadTool } | ConversationRepositoryRead),
     ): Promise<ConversationReadToolOutcome> {
-      const { runtimeId, turnId, leaseId, ...read } = request;
+      const { runtimeId, turnId, leaseId, token, ...read } = request;
       const admitted = await deps.store.admit({
         runtimeId,
         turnId,
         leaseId,
+        ...(token === undefined ? {} : { token }),
         tool: read.tool,
         now: now(),
       });

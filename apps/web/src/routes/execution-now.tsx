@@ -20,6 +20,9 @@ export function useInstallationLimits(enabled: boolean) {
     queryFn: () =>
       unwrap(client.GET("/v1/limits")) as Promise<InstallationLimitsResponse>,
     enabled,
+    // Its session figures are the overviews' "now", read as often as the
+    // viewer's own counts.
+    refetchInterval: 30_000,
     retry: false,
   });
 }

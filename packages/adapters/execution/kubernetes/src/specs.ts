@@ -56,6 +56,17 @@ export const ANNOTATIONS = {
   workspaceSize: "werft.workspace-size",
 } as const;
 
+/**
+ * Keep Cluster Autoscaler and Karpenter from emptying a node a worker runs
+ * on: a worker evicted mid-turn loses that turn. Werft stops its workers
+ * itself and leaves a node to the autoscaler once none is left on it. Not in
+ * the isolation stamp, so running Pods without them are not replaced.
+ */
+export const KEEP_NODE_ANNOTATIONS = {
+  "cluster-autoscaler.kubernetes.io/safe-to-evict": "false",
+  "karpenter.sh/do-not-disrupt": "true",
+} as const;
+
 export { ENV } from "@werft-ai/contracts/execution";
 
 /** The key in the nonce Secret the worker's env reads. */
@@ -137,6 +148,12 @@ function stampOf(
     config.stopTimeoutSeconds,
     limits,
     config.ephemeralStorageBytes,
+    // Only when set, so turning it on replaces running Pods while an
+    // install without it keeps the stamps its Pods already carry.
+    ...(config.runtimeClassName === null ? [] : [config.runtimeClassName]),
+    // Likewise: a Pod made without a user namespace is not what the
+    // setting promises, so turning it on replaces running Pods.
+    ...(config.userNamespace === true ? ["hostUsers=false"] : []),
   ]);
 }
 
@@ -203,6 +220,18 @@ export function cpuQuantity(cpus: number): string {
 }
 
 /**
+ * The memory a worker Pod requests of `memoryBytes`, what a node counts
+ * toward the workers it holds: the configured request, never above the
+ * memory itself (a Pod requesting more than its limit is invalid).
+ */
+export function memoryRequestOf(
+  config: Pick<KubernetesBackendConfig, "memoryRequestBytes">,
+  memoryBytes: number,
+): number {
+  return Math.min(config.memoryRequestBytes ?? memoryBytes, memoryBytes);
+}
+
+/**
  * The worker Pod. The nonce is not in here: the env entry for it names the
  * Secret that holds it, created right after the Pod and owned by it.
  *
@@ -233,6 +262,13 @@ export function podFor(
     "ephemeral-storage": String(config.ephemeralStorageBytes),
     memory: String(memoryBytes),
   };
+  const requests =
+    config.memoryRequestBytes === undefined
+      ? resources
+      : {
+          ...resources,
+          memory: String(memoryRequestOf(config, memoryBytes)),
+        };
   const [uid, gid = uid] = config.user.split(":").map(Number);
   const tmpfs = { medium: "Memory", sizeLimit: String(config.tmpfsSizeBytes) };
   return {
@@ -250,6 +286,7 @@ export function podFor(
           ? {}
           : { [ANNOTATIONS.launchSpec]: intent.launchSpec }),
         [ANNOTATIONS.operationId]: intent.operationId,
+        ...KEEP_NODE_ANNOTATIONS,
       },
       labels: {
         ...baseLabels("worker", config.installationId),
@@ -261,6 +298,23 @@ export function podFor(
       namespace: config.namespace,
     },
     spec: {
+      // Workers gather on nodes that already run one, so the nodes they
+      // leave can empty out instead of each keeping a last idle worker.
+      affinity: {
+        podAffinity: {
+          preferredDuringSchedulingIgnoredDuringExecution: [
+            {
+              podAffinityTerm: {
+                labelSelector: {
+                  matchLabels: baseLabels("worker", config.installationId),
+                },
+                topologyKey: "kubernetes.io/hostname",
+              },
+              weight: 100,
+            },
+          ],
+        },
+      },
       automountServiceAccountToken: false,
       containers: [
         {
@@ -275,8 +329,9 @@ export function podFor(
           imagePullPolicy: "IfNotPresent",
           name: CONTAINER_NAME,
           // Requests equal to limits: Guaranteed QoS, so a busy node evicts
-          // other Pods' burst before a worker's turn.
-          resources: { limits: resources, requests: resources },
+          // other Pods' burst before a worker's turn. A smaller memory
+          // request trades that for more workers on a node.
+          resources: { limits: resources, requests },
           securityContext: {
             allowPrivilegeEscalation: false,
             capabilities: { drop: ["ALL"] },
@@ -300,6 +355,7 @@ export function podFor(
       // namespace; it is told the two it needs.
       enableServiceLinks: false,
       hostAliases: [{ hostnames: [proxyHostOf(config)], ip: proxyAddress }],
+      ...(config.userNamespace === true ? { hostUsers: false } : {}),
       ...(config.imagePullSecrets.length === 0
         ? {}
         : {
@@ -310,7 +366,18 @@ export function podFor(
       ...(Object.keys(config.nodeSelector).length === 0
         ? {}
         : { nodeSelector: config.nodeSelector }),
+      ...(config.priorityClasses === undefined
+        ? {}
+        : {
+            priorityClassName:
+              intent.forPerson === false
+                ? config.priorityClasses.background
+                : config.priorityClasses.person,
+          }),
       restartPolicy: "Never",
+      ...(config.runtimeClassName === null
+        ? {}
+        : { runtimeClassName: config.runtimeClassName }),
       securityContext: {
         fsGroup: gid,
         runAsGroup: gid,

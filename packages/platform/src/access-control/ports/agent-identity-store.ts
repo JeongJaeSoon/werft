@@ -1,7 +1,8 @@
 import type {
   AgentIdentityProvider,
   AgentIdentityStatus,
-  SlackEventDropReason,
+  SlackEventAgent,
+  SlackEventKey,
   WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { Principal } from "../index.ts";
@@ -44,31 +45,6 @@ export type RevokeAgentIdentityResult =
   | { outcome: "not_found" }
   | { outcome: "actor_inactive" }
   | { outcome: "outranked" };
-
-/**
- * The agent a Slack event's app and team resolve to now. Only `resolved`
- * moves an agent; a drop names why, so the channel can log it.
- */
-export type SlackEventAgent =
-  | {
-      status: "resolved";
-      workspaceId: string;
-      agentId: string;
-      identity: { id: string; revision: number };
-      installationId: string;
-      botUserId: string;
-      credentialRef: string;
-      /** Other Slack bots whose direct mention the agent answers. */
-      allowedBotUserIds: readonly string[];
-      /**
-       * The bot users of every Slack app this Werft install has in the
-       * event's team, this one's among them. Agents do not talk over Slack.
-       */
-      werftBotUserIds: readonly string[];
-    }
-  | { status: "dropped"; reason: SlackEventDropReason };
-
-export type SlackEventKey = { appId: string; teamId: string };
 
 export interface AgentIdentityStore {
   /**

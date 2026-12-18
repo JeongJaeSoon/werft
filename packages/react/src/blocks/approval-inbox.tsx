@@ -22,6 +22,7 @@ import {
 import { shortSessionId } from "../components/session/session-overview.tsx";
 import { useMinute } from "../components/session/use-minute.ts";
 import { useWerft } from "../provider.tsx";
+import { useAnswering } from "../sessions.ts";
 import {
   type ApprovalLayout,
   focusLost,
@@ -69,6 +70,12 @@ interface InboxSession {
   readonly id: string;
   readonly title: string | null;
   readonly agent: string;
+}
+
+interface InboxLine {
+  readonly session: InboxSession;
+  /** Its requests when the inbox read them with the list. */
+  readonly items?: readonly PendingRequest[];
 }
 
 function inboxSession(
@@ -197,10 +204,7 @@ export function ApprovalInbox({
   // A session listed as waiting whose own list came back empty was answered
   // or lapsed since the waiting list was read: it is left out, and the
   // waiting list read again so the count and the shell's badge catch up.
-  const shown: readonly {
-    session: InboxSession;
-    items?: readonly PendingRequest[];
-  }[] = across
+  const shown: readonly InboxLine[] = across
     ? [...groups.values()]
     : sessions
         .filter((_, index) => lists[index]?.data?.items.length !== 0)
@@ -208,6 +212,17 @@ export function ApprovalInbox({
   // Past `limit` a session is not drawn: it leaves the list as an answered
   // one does.
   const drawn = limit === undefined ? shown : shown.slice(0, limit);
+  // A line whose last request an answer is on its way for leaves at once,
+  // but stays, hidden, until the answer settles: a refused one comes back
+  // with its typed text and the refusal.
+  const answering = useAnswering();
+  const lastDrawn = useRef<readonly InboxLine[]>([]);
+  const held = lastDrawn.current.filter(
+    (line) =>
+      answering.has(line.session.id) &&
+      !drawn.some((other) => other.session.id === line.session.id),
+  );
+  lastDrawn.current = [...held, ...drawn];
   const summary = layout === "summary";
   // Read only once a line is drawn, so a reader with nothing waiting pays
   // for none of them.
@@ -266,66 +281,84 @@ export function ApprovalInbox({
       : // The host's error state carries its own frame.
         renderError(read.error, () => void read.refetch());
   } else {
-    const more = across
-      ? answerable.data?.more === true
-      : waiting.data?.next_cursor != null;
-    const left = shown.length - drawn.length;
-    if (shown.length > 0) {
+    // A server that counts every open request says how many sessions wait
+    // on the caller; an older one leaves the list's own count, at least.
+    const counted = across ? answerable.data?.session_count : undefined;
+    const more =
+      counted === undefined &&
+      (across
+        ? answerable.data?.more === true
+        : waiting.data?.next_cursor != null);
+    const total = Math.max(counted ?? 0, shown.length);
+    const left = total - drawn.length;
+    if (total > 0) {
       count = (
         <Badge variant="amber">
           <span aria-hidden="true">
-            {shown.length}
+            {total}
             {more ? "+" : ""}
           </span>
           <span className="sr-only">
             {t(more ? "inbox.countMore" : "inbox.count", {
-              count: shown.length,
+              count: total,
             })}
           </span>
         </Badge>
       );
     }
-    body =
-      shown.length === 0 ? (
-        (empty ?? (
-          <p
+    // Held lines go first, where a list's dividers do not reach them; the
+    // list stays while one is held, so a line that comes back keeps its state.
+    body = (
+      <>
+        {shown.length === 0
+          ? (empty ?? (
+              <p
+                className={cn(
+                  "m-0 text-muted-foreground text-body",
+                  FRAME,
+                  FRAME_PADDING,
+                )}
+              >
+                {t("inbox.empty")}
+              </p>
+            ))
+          : null}
+        {lastDrawn.current.length === 0 ? null : (
+          <ul
+            hidden={shown.length === 0}
             className={cn(
-              "m-0 text-muted-foreground text-body",
-              FRAME,
-              FRAME_PADDING,
+              "m-0 flex list-none flex-col p-0",
+              summary
+                ? cn("divide-y", FRAME)
+                : "gap-[var(--werft-space-block)]",
             )}
           >
-            {t("inbox.empty")}
-          </p>
-        ))
-      ) : (
-        <ul
-          className={cn(
-            "m-0 flex list-none flex-col p-0",
-            summary ? cn("divide-y", FRAME) : "gap-[var(--werft-space-block)]",
-          )}
-        >
-          {drawn.map(({ session, items }) => (
-            <WaitingSession
-              key={session.id}
-              session={session}
-              items={items}
-              unavailable={unavailable}
-              refusal={refusal}
-              renderError={renderError}
-              layout={layout}
-              now={givenNow ?? now}
-              onAnswered={() => setSent((count) => count + 1)}
-              reason={summary ? reasonOf(session.id) : undefined}
-            />
-          ))}
-          {left > 0 && moreLine !== undefined ? (
-            <li className={cn("text-control", summary ? FRAME_PADDING : null)}>
-              {moreLine(`${left}${more ? "+" : ""}`)}
-            </li>
-          ) : null}
-        </ul>
-      );
+            {lastDrawn.current.map(({ session, items }) => (
+              <WaitingSession
+                key={session.id}
+                session={session}
+                items={items}
+                hidden={held.some((line) => line.session.id === session.id)}
+                unavailable={unavailable}
+                refusal={refusal}
+                renderError={renderError}
+                layout={layout}
+                now={givenNow ?? now}
+                onAnswered={() => setSent((count) => count + 1)}
+                reason={summary ? reasonOf(session.id) : undefined}
+              />
+            ))}
+            {left > 0 && moreLine !== undefined ? (
+              <li
+                className={cn("text-control", summary ? FRAME_PADDING : null)}
+              >
+                {moreLine(`${left}${more ? "+" : ""}`)}
+              </li>
+            ) : null}
+          </ul>
+        )}
+      </>
+    );
   }
   return (
     <section
@@ -361,6 +394,7 @@ export function ApprovalInbox({
 function WaitingSession({
   session,
   items,
+  hidden = false,
   unavailable,
   refusal,
   renderError,
@@ -372,6 +406,8 @@ function WaitingSession({
   readonly session: InboxSession;
   /** Its requests when the inbox already read them; else the line reads them. */
   readonly items?: readonly PendingRequest[] | undefined;
+  /** The line has left, but an answer from it is still on its way. */
+  readonly hidden?: boolean;
   readonly renderError: ApprovalInboxProps["renderError"];
   readonly layout: ApprovalInboxProps["layout"];
   readonly now: number;
@@ -381,7 +417,6 @@ function WaitingSession({
 }) {
   const { t, locale } = useBlockText();
   const { renderLink, client } = useWerft();
-  const queryClient = useQueryClient();
   const read = useQuery({
     ...pendingRequestsQuery(client, session.id),
     enabled: items === undefined,
@@ -456,9 +491,12 @@ function WaitingSession({
     );
   };
   // The inbox leaves out a session whose list came back empty.
-  if (pending.data?.items.length === 0) return null;
+  if (!hidden && pending.data?.items.length === 0) return null;
   return (
-    <li className={cn("flex min-w-0 flex-col", summary ? null : "gap-2")}>
+    <li
+      hidden={hidden}
+      className={cn("flex min-w-0 flex-col", summary ? null : "gap-2")}
+    >
       {pending.data ? (
         <PendingAnswers
           sessionId={session.id}
@@ -471,19 +509,8 @@ function WaitingSession({
           announceSent={false}
           unavailable={unavailable}
           refusal={refusal}
-          // No event stream is open here; the badge and this list learn the
-          // session moved on from the next read.
-          onAnswered={() => {
-            onAnswered();
-            void queryClient.invalidateQueries({
-              ...waitingSessionsQuery(client),
-              exact: true,
-            });
-            void queryClient.invalidateQueries({
-              ...answerablePendingRequestsQuery(client),
-              exact: true,
-            });
-          }}
+          // The answer reads the badge's and this list's lists again itself.
+          onAnswered={onAnswered}
         />
       ) : pending.error ? (
         <div

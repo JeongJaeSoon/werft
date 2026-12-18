@@ -5,11 +5,20 @@ import {
   BUILTIN_RETRY_AFTER_SECONDS,
   TURN_STOPPED,
   UNDECIDED_RETRY_AFTER_SECONDS,
+  UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
 import type { ProxyLogger } from "./logger.ts";
+import { messageOf } from "./message-of.ts";
 import { undecidedMessage } from "./provider-line-hold.ts";
 import type { EgressPurpose } from "./purposes.ts";
 import { BodyTooLargeError } from "./request-bodies.ts";
+import { unanswered } from "./upstream-http.ts";
+
+/** Marks an answer given because the upstream was never reached. */
+export function unreached(answer: Response): Response {
+  answer.headers.set(UPSTREAM_UNREACHED_HEADER, "1");
+  return answer;
+}
 
 /** The answers the credential routes give in place of an upstream's. */
 export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
@@ -56,6 +65,20 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     // sent after it would be read as the body's remainder.
     response.headers.set("connection", "close");
     return response;
+  }
+
+  /** A failed upstream call, marked when the upstream gave no answer. */
+  function upstreamFailed(
+    error: unknown,
+    purpose: EgressPurpose,
+    fields: Record<string, unknown>,
+  ): Response {
+    logger.warn("Credential route upstream failed", {
+      ...fields,
+      error: messageOf(error),
+    });
+    const failed = reply(502, "upstream connection failed", purpose);
+    return unanswered(error) ? unreached(failed) : failed;
   }
 
   /**
@@ -119,8 +142,8 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     );
   }
 
-  // The turn's reason comes from the session's spend at finalize, not from
-  // this text.
+  // The turn's reason comes at finalize from the session's spend or the
+  // refusal the API kept on the turn, not from this text.
   function budgetExceededReply(): Response {
     return messagesRefusal(
       `${BUDGET_EXCEEDED}: a cost or token limit, or a cost that cannot be counted, refused the call`,
@@ -140,6 +163,7 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     retryLater,
     undecidedReply,
     stalledReply,
+    upstreamFailed,
     crowded,
     unread,
     bodyRefused,

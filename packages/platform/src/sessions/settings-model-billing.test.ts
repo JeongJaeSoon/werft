@@ -94,7 +94,6 @@ function service(rows: SettingsRow[], result?: SettingsConsoleResult) {
     store,
     leftOut: () => [],
     secretStoreOn: true,
-    credentialHosts: [],
     reread: async () => {
       rereads += 1;
     },

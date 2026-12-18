@@ -14,7 +14,10 @@ export type Team = {
   createdBy: string | null;
   createdAt: Date;
   revision: number;
+  /** Active people only: a disabled member is in no team's count. */
   memberCount: number;
+  /** Where the announcements of the agents the team manages go; null: none. */
+  managingSlackChannelId: string | null;
 };
 
 export type TeamMember = {
@@ -48,6 +51,15 @@ export type CreateTeamResult =
 export type RenameTeamResult =
   | { outcome: "renamed" | "unchanged"; team: Team }
   | { outcome: "not_found" | "name_taken" | "actor_inactive" };
+
+/**
+ * `actor_inactive`: the person is no longer a live admin of the workspace nor
+ * a live member of the team. `unchanged`: the channel already was this; no
+ * receipt.
+ */
+export type SetTeamManagingChannelResult =
+  | { outcome: "set" | "unchanged"; team: Team }
+  | { outcome: "not_found" | "actor_inactive" };
 
 /**
  * `manages_agents`: the team is the managing team of these live agents.
@@ -88,10 +100,12 @@ export type TeamBudgetPartUsage = {
   agentStopped: boolean | null;
 };
 
-/** The team's account this month (UTC), as the budget ledger keeps it. */
+/** The team's account this month, as the budget ledger keeps it. */
 export type TeamBudgetUsage = {
-  /** YYYY-MM-DD, the month's first day. */
+  /** YYYY-MM-DD, the month's first day in `timeZone`. */
   periodStart: string;
+  /** The installation's budget time zone that cut this month. */
+  timeZone: string;
   agentStopPercent: number;
   estimatedCallCount: number;
   costUsd: TeamBudgetPartUsage;
@@ -119,6 +133,14 @@ export interface TeamStore {
   rename(
     input: Write & { teamId: string; name: string },
   ): Promise<RenameTeamResult>;
+  /**
+   * Names the Slack channel the team's agents announce themselves in, or
+   * takes it off with null. Open to the workspace's admins and to the team's
+   * own live members, who administer its agents.
+   */
+  setManagingChannel(
+    input: Write & { teamId: string; channelId: string | null },
+  ): Promise<SetTeamManagingChannelResult>;
   /**
    * Archives the team and drops every agent it administered; refused while
    * it manages a live agent.

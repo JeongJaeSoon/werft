@@ -859,7 +859,12 @@ describe("에이전트 GitHub 탭", () => {
     });
     const bar = region.parentElement as HTMLElement;
     expect(bar.className.split(" ")).toEqual(
-      expect.arrayContaining(["sticky", "bottom-0", "bg-background"]),
+      // On a phone it stands on the tab line, not under it.
+      expect.arrayContaining([
+        "sticky",
+        "bottom-(--werft-shell-foot)",
+        "bg-background",
+      ]),
     );
     // Below every section, the push section included, so it is in view there.
     expect(
@@ -1052,9 +1057,7 @@ describe("에이전트 GitHub 탭", () => {
     }) as HTMLButtonElement;
     expect(save.disabled).toBe(false);
     await user.click(save);
-    await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 릴리스는 만들지 않았습니다.",
-    );
+    await screen.findByText("GitHub 설정을 저장했습니다.");
     expect(sent).toEqual([
       {
         expected_revision: null,
@@ -1099,9 +1102,7 @@ describe("에이전트 GitHub 탭", () => {
     await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
     await user.selectOptions(screen.getByLabelText("첨부 저장소 push"), "deny");
     await user.click(await screen.findByRole("button", { name: "저장" }));
-    await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 릴리스는 만들지 않았습니다.",
-    );
+    await screen.findByText("GitHub 설정을 저장했습니다.");
     expect(sent).toEqual([
       {
         expected_revision: null,
@@ -1230,9 +1231,7 @@ describe("에이전트 GitHub 탭", () => {
     await user.click(switchNamed(WORKFLOWS));
     await user.click(await screen.findByRole("button", { name: "저장" }));
 
-    await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 릴리스는 만들지 않았습니다.",
-    );
+    await screen.findByText("GitHub 설정을 저장했습니다.");
     expect(sent).toEqual([
       {
         expected_revision: 3,
@@ -1288,9 +1287,7 @@ describe("에이전트 GitHub 탭", () => {
     await user.selectOptions(select, "allow");
     await screen.findByText(/첨부 저장소는 사람 승인 없이 붙으므로/);
     await user.click(await screen.findByRole("button", { name: "저장" }));
-    await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 릴리스는 만들지 않았습니다.",
-    );
+    await screen.findByText("GitHub 설정을 저장했습니다.");
     expect(sent).toEqual([
       {
         expected_revision: 3,
@@ -2017,9 +2014,7 @@ describe("에이전트 GitHub 탭", () => {
     expect(save.disabled).toBe(false);
 
     await user.click(screen.getByRole("button", { name: "저장" }));
-    await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 릴리스는 만들지 않았습니다.",
-    );
+    await screen.findByText("GitHub 설정을 저장했습니다.");
     expect(sent).toEqual([
       {
         expected_revision: null,

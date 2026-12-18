@@ -15,8 +15,9 @@ describe("PageFrame", () => {
     const frame = container.querySelector('[data-slot="page-frame"]');
     for (const gutter of [
       "p-4",
-      "md:px-6",
-      "md:py-[var(--werft-space-page-top)]",
+      "md:px-[var(--werft-gutter)]",
+      "md:pt-[var(--werft-space-page-top)]",
+      "md:pb-[var(--werft-space-page-bottom)]",
       "flex-1",
     ]) {
       expect(frame?.className.split(" ")).toContain(gutter);

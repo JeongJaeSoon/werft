@@ -15,7 +15,7 @@ description: 権限リクエストと質問に回答し、セッションを pau
 ```ts
 await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
+    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
 });
 let pending = await werft.sessions.requests.list(sessionId);
 while (pending.length === 0) {
@@ -36,7 +36,7 @@ curl -sS "$API/v1/sessions/$SID/messages" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
   | jq -r .turn_id
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
   sleep 2
@@ -61,11 +61,11 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY
 
 ### セッション中の許可（`remember: "session"`）
 
-リクエストがルールを提案しているツール権限は、`allow` 応答に `remember: "session"`（Slack カードの **このセッション中は許可**、Web コンソール未対応）を付けると同一セッションでの再確認を省けます。この許可は承認者に紐づき毎回 `session.approve`（非公開チャンネルは現在メンバー）を再確認します。別 worker へ移ると引き継がれません（park 後の worker 切替時のみ引継ぎ）。`deny`、ルール提案のないリクエスト、質問、`auto` モードの要確認リスト、サーバー許可リスト外のツールには使えません。
+リクエストがルールを提案しているツール権限は、`allow` 応答に `remember: "session"`（Slack カードの **このセッション中は許可**、Webコンソール未対応）を付けると同一セッションでの再確認を省けます。この許可は承認者に紐づき毎回 `session.approve`（非公開チャンネルは現在メンバー）を再確認します。別 worker へ移ると引き継がれません（park 後の worker 切替時のみ引継ぎ）。`deny`、ルール提案のないリクエスト、質問、`auto` モードの要確認リスト、サーバー許可リスト外のツールには使えません。
 
 ## 2. 権限リクエストに回答する
 
-ワークスペース API キーでは回答できないため、Web コンソール・Slack または Web ログイン cookie（`EMAIL`・`PASSWORD`）で `POST /v1/sessions/{id}/answers` を呼びます。
+ワークスペース API キーでは回答できないため、Webコンソール・Slack または Web ログイン cookie（`EMAIL`・`PASSWORD`）で `POST /v1/sessions/{id}/answers` を呼びます。
 
 ```bash
 COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
@@ -199,7 +199,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admissio
 
 ### 新しく始める（`restart`）
 
-`restart` は未コミットの作業ファイルを含めそのまま残しつつ会話文脈だけ初期化して同じセッションを続けます（実行中ターンは停止し、待機メッセージとリクエストは破棄されます）。Web コンソールの **新しく始める** を押すか、[`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) を空本文で呼びます。
+`restart` は未コミットの作業ファイルを含めそのまま残しつつ会話文脈だけ初期化して同じセッションを続けます（実行中ターンは停止し、待機メッセージとリクエストは破棄されます）。Webコンソールの **新しく始める** を押すか、[`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) を空本文で呼びます。
 
 ```bash
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
@@ -207,7 +207,7 @@ curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY"
 
 ## 大量トークン使用で自動一時停止したセッション
 
-課金しない接続のセッションは、前回の一時停止からモデルトークンを 10,000,000（固定値）消費するたびにターン間で自動一時停止します（`pause_reason: heavy_token_use`、実行中ターンは正常終了）。Web 会話に「トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。」が残り、Slack スレッドでメンションせず返信すると一時停止ごとに一度通知されます。
+課金しない接続のセッションは、前回の一時停止からモデルトークンを 10,000,000（固定値）消費するたびにターン間で自動一時停止します（`pause_reason: heavy_token_use`、実行中ターンは正常終了）。Web 会話に「トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。」が残り、Slack スレッドでメンションせず返信すると一時停止ごとに一度通知されます。課金の有無にかかわらず、routine に 1回あたりの最大トークンを設定した場合も、開いている回がその数を使うとターン間で同じ一時停止（`heavy_token_use`）になります（[定期実行](/integrations/slack-use#routine)）。
 
 - **再開方法**: 人のメッセージ（Web、Slack メンション、個人キー）で再開し応答に `resumed: true` が付きます。ボットメンション・エージェントキー・メンションなしの Slack 返信は待機入力として積まれるだけで、API 専用セッションは `resume` で再開します。
 - **セッション予算に達している場合**: 費用またはトークン予算に達していると人のメッセージも待機扱いになり `held_by: "session_limit"` が返ります。`resume` も `403 BUDGET_EXCEEDED` で拒否されるため、admin が[使用量と予算](/usage-and-limits)で予算を引き上げてから再開します。

@@ -3,6 +3,12 @@ import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, type WaitRoom } from "./admission.ts";
 import { tracked } from "./answer-body.ts";
 import {
+  budgetRefusalLog,
+  isBudgetRefusal,
+  type PackagesOff,
+  packagesOffOf,
+} from "./authorizer-refusals.ts";
+import {
   arrivingBody,
   bodyReservation,
   lfsAnswer,
@@ -12,7 +18,6 @@ import {
   untilEnded,
 } from "./credential-bodies.ts";
 import {
-  BUDGET_EXCEEDED,
   BUILTIN_CONNECT_TIMEOUT_MS,
   BUILTIN_RETRY_BACKOFF_MS,
   BUILTIN_RETRY_BUDGET_MS,
@@ -62,6 +67,7 @@ import {
   secretsOf,
   upstreamRequestHeaders,
 } from "./credential-headers.ts";
+import { builtinRefusal, serverUnauthorized } from "./credential-mcp-401.ts";
 import { createPackageReads } from "./credential-package-reads.ts";
 import { createRedirects } from "./credential-redirects.ts";
 import { createCredentialReplies } from "./credential-replies.ts";
@@ -73,12 +79,13 @@ import {
   lfsBatchForWorker,
   lfsDownloadBatch,
   lfsDownloadHref,
+  type McpCall,
   mcpCallOf,
-  type Parse,
   pushNotice,
   REDIRECT_STATUSES,
   routeOf,
 } from "./credential-route.ts";
+import type { McpServerRefusal } from "./denial-report.ts";
 import { createExchangeLine } from "./exchange-line.ts";
 import { waitTurn } from "./exchange-wait.ts";
 import { outsideLimits } from "./granted-request.ts";
@@ -132,7 +139,6 @@ import {
   lineWaited,
   PROVIDER_REQUEST_TOO_LARGE,
   providerBusy,
-  RECEIPT_ID,
   receiptOf,
   refusalBody,
   refusalOf,
@@ -302,6 +308,7 @@ export type CredentialProxyOptions = {
    * a loaded runner gets round to it.
    */
   exchangeDeadline?: (timeoutMs: number) => AbortSignal;
+  goRetractionsTimeoutMs?: number;
   hostname?: string;
   /**
    * Bun's idle clock, in seconds, where nothing else sets it: before a
@@ -323,6 +330,8 @@ export type CredentialProxyOptions = {
   policy: EgressPolicy;
   /** Where a download refused for its release's age is reported; nowhere when absent. */
   reportPackageHold?: (hold: PackageHold) => void;
+  /** Where a workspace MCP server's own 401 or 403 is reported; nowhere when absent. */
+  reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
   port?: number;
   regrantGraceMs?: number;
   regrantIntervalMs?: number;
@@ -374,33 +383,6 @@ export type Authorized =
   | { kind: "granted"; grant: EgressGrant }
   | Refused
   | Undecided;
-
-type PackagesOff = { agentId: string | null; cause: string | null };
-
-/** The agent and cause a packages_off refusal names, each null when absent. */
-function packagesOffOf(body: unknown): PackagesOff {
-  const { agent_id, cause } = ((body as { details?: unknown }).details ??
-    {}) as { agent_id?: unknown; cause?: unknown };
-  return {
-    // A uuid, as a receipt id is: only that goes to the log.
-    agentId:
-      typeof agent_id === "string" && RECEIPT_ID.test(agent_id)
-        ? agent_id
-        : null,
-    cause:
-      typeof cause === "string" && PACKAGES_OFF_REASONS.has(cause)
-        ? cause
-        : null,
-  };
-}
-
-function isBudgetRefusal(body: unknown): boolean {
-  return (
-    typeof body === "object" &&
-    body !== null &&
-    (body as { code?: unknown }).code === BUDGET_EXCEEDED
-  );
-}
 
 export function startCredentialProxy(
   options: CredentialProxyOptions,
@@ -466,6 +448,7 @@ export function startCredentialProxy(
     retryLater,
     undecidedReply,
     stalledReply,
+    upstreamFailed,
     crowded,
     unread,
     bodyRefused,
@@ -649,13 +632,13 @@ export function startCredentialProxy(
     }
   }
 
-  // A billed call's open in the exchange ledger: "open" lets it go upstream, "budget" is the session's limit, and
+  // A billed call's open in the exchange ledger: "open" lets it go upstream, a budget's refusal comes back as its body, and
   // anything else, an older API's 404 included, is "failed".
   async function openLedger(
     body: Readonly<Record<string, unknown>>,
     signal: AbortSignal,
     title: boolean,
-  ): Promise<"open" | "budget" | "failed"> {
+  ): Promise<"open" | "failed" | object> {
     try {
       const response = await fetch(exchangesUrl, {
         method: "POST",
@@ -684,7 +667,7 @@ export function startCredentialProxy(
       ) {
         return "open";
       }
-      if (response.status === 403 && isBudgetRefusal(answer)) return "budget";
+      if (response.status === 403 && isBudgetRefusal(answer)) return answer;
       logger.warn("Exchange ledger did not open the call", {
         status: response.status,
         state: typeof state === "string" ? state : null,
@@ -763,11 +746,11 @@ export function startCredentialProxy(
   const {
     listingForWorker,
     pypiForWorker,
-    releaseTimesAt,
+    registryReader,
     refusedYoung,
     manifestForWorker,
     datedForWorker,
-  } = createPackageReads({ logger, releaseTimes, reply, send });
+  } = createPackageReads({ logger, releaseTimes, reply, send }, options);
 
   async function exchange(
     request: Request,
@@ -796,6 +779,8 @@ export function startCredentialProxy(
     since?: ExchangeSince,
     // Told of a download refused for its release's age.
     onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
+    // Told of an MCP server's own 401 or 403.
+    onMcpRefused?: (status: 401 | 403) => void,
   ): Promise<Response> {
     const who = {
       purpose: route.purpose,
@@ -1036,11 +1021,7 @@ export function startCredentialProxy(
       if (signal.reason instanceof BodyStalledError) {
         return stalledReply(route.purpose, fields);
       }
-      logger.warn("Credential route upstream failed", {
-        ...fields,
-        error: messageOf(error),
-      });
-      return reply(502, "upstream connection failed", route.purpose);
+      return upstreamFailed(error, route.purpose, fields);
     }
     const firstHeaderMs = Math.round(performance.now() - sentAt);
     if (grant.providerLine !== undefined) {
@@ -1134,8 +1115,13 @@ export function startCredentialProxy(
       headers.set("content-length", length);
     }
     if (route.purpose === "mcp") {
-      // The service account's credential is the operator's to fix; a 401 and
-      // its challenge would send the worker's client after a login of its own.
+      // A built-in server's answer is the API's own, not the server's.
+      if (!grant.builtin && [401, 403].includes(response.status)) {
+        onMcpRefused?.(response.status as 401 | 403);
+      }
+      // No challenge is the worker's to answer.
+      if (response.status === 401 && !grant.builtin)
+        return serverUnauthorized(response, reply);
       headers.delete("www-authenticate");
     }
     if (!response.ok) {
@@ -1147,9 +1133,7 @@ export function startCredentialProxy(
         { ...fields, path: route.path },
         grant.conversationCallId !== null,
       );
-      return route.purpose === "mcp" && relayed.status === 401
-        ? new Response(relayed.body, { status: 403, headers: relayed.headers })
-        : relayed;
+      return route.purpose === "mcp" ? builtinRefusal(relayed) : relayed;
     }
     const encoding = response.headers.get("content-encoding");
     if (encoding !== null && encoding.toLowerCase() !== "identity") {
@@ -1186,17 +1170,15 @@ export function startCredentialProxy(
       // Where a version's release time is read: the same registry, at the
       // address the request went to.
       const goBase = aged.registry === "go" ? aged.base : "";
+      const { at, retractionsOf } = registryReader(
+        upstream,
+        dialled,
+        base,
+        goBase,
+        grant,
+        signal,
+      );
       const timesOf = (version: string) => {
-        const at = (path: string, accept: string, parse: Parse) =>
-          releaseTimesAt(
-            upstream,
-            dialled,
-            `${base}${path}`,
-            accept,
-            parse,
-            grant,
-            signal,
-          );
         if (aged.registry === "npm") {
           return at(packumentPathOf(aged.name), "application/json", (body) =>
             releaseTimesOf(JSON.parse(new TextDecoder().decode(body))),
@@ -1222,6 +1204,7 @@ export function startCredentialProxy(
           bunClient,
           fields,
           timesOf,
+          retractionsOf,
         );
       }
       if (aged.kind === "dated" && request.method === "GET") {
@@ -1813,10 +1796,8 @@ export function startCredentialProxy(
                   opened = true;
                   return null;
                 }
-                if (answer === "budget") {
-                  logger.warn("Provider call refused: session budget", {
-                    session_id: sessionId,
-                  });
+                if (typeof answer === "object") {
+                  logger.warn(...budgetRefusalLog(answer, sessionId));
                   return budgetExceededReply();
                 }
                 // The API may have opened it and lost only its answer.
@@ -1876,6 +1857,13 @@ export function startCredentialProxy(
                     token,
                     attemptId: authorized.grant.attemptId,
                   }),
+            (status) =>
+              options.reportMcpServerRefusal?.({
+                token,
+                server: route.server ?? "",
+                ...(question.rpc as McpCall),
+                status,
+              }),
           );
         // The exchange a caught busy answer ended is over: the call waits its
         // turn and goes as a new one, with its own ledger entry and regrants.

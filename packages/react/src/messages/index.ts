@@ -1,6 +1,16 @@
 import { flowEn, flowJa, flowKo } from "./flow.ts";
 import { formsEn, formsJa, formsKo } from "./forms.ts";
 import { receiptEn, receiptJa, receiptKo } from "./receipt.ts";
+import {
+  sessionForksEn,
+  sessionForksJa,
+  sessionForksKo,
+} from "./session-forks.ts";
+import {
+  sessionFrameEn,
+  sessionFrameJa,
+  sessionFrameKo,
+} from "./session-frame.ts";
 import { sessionsEn, sessionsJa, sessionsKo } from "./sessions.ts";
 import { statusEn, statusJa, statusKo } from "./status.ts";
 
@@ -27,6 +37,8 @@ export type Locale = (typeof LOCALES)[number];
 
 export type ModuleMessageKey =
   | keyof typeof sessionsKo
+  | keyof typeof sessionForksKo
+  | keyof typeof sessionFrameKo
   | keyof typeof flowKo
   | keyof typeof formsKo
   | keyof typeof receiptKo
@@ -34,7 +46,31 @@ export type ModuleMessageKey =
 export type ModuleMessages = Readonly<Record<ModuleMessageKey, string>>;
 
 export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
-  ko: { ...sessionsKo, ...flowKo, ...formsKo, ...receiptKo, ...statusKo },
-  ja: { ...sessionsJa, ...flowJa, ...formsJa, ...receiptJa, ...statusJa },
-  en: { ...sessionsEn, ...flowEn, ...formsEn, ...receiptEn, ...statusEn },
+  ko: {
+    ...sessionsKo,
+    ...sessionForksKo,
+    ...sessionFrameKo,
+    ...flowKo,
+    ...formsKo,
+    ...receiptKo,
+    ...statusKo,
+  },
+  ja: {
+    ...sessionsJa,
+    ...sessionForksJa,
+    ...sessionFrameJa,
+    ...flowJa,
+    ...formsJa,
+    ...receiptJa,
+    ...statusJa,
+  },
+  en: {
+    ...sessionsEn,
+    ...sessionForksEn,
+    ...sessionFrameEn,
+    ...flowEn,
+    ...formsEn,
+    ...receiptEn,
+    ...statusEn,
+  },
 };

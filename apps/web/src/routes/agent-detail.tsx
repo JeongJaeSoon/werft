@@ -14,7 +14,6 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
-  buttonVariants,
   Page,
   Tabs,
   TabsContent,
@@ -22,7 +21,6 @@ import {
   TabsTrigger,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
 import {
@@ -43,12 +41,13 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { AccessTab } from "./agent-detail/access-tab.tsx";
-import { AdminsTab } from "./agent-detail/admins-tab.tsx";
 import { AgentNotFound } from "./agent-detail/agent-not-found.tsx";
-import { CardTab } from "./agent-detail/card-tab.tsx";
 import { ConversationsTab } from "./agent-detail/conversations.tsx";
 import { saveFailureText } from "./agent-detail/effective-behavior.tsx";
+import {
+  EmergencyStopBanner,
+  useCanEmergencyStop,
+} from "./agent-detail/emergency-stop.tsx";
 import { GitHubPanel, SlackPanel } from "./agent-detail/lazy-tabs.tsx";
 import { MemoryTab } from "./agent-detail/memory.tsx";
 import {
@@ -63,15 +62,18 @@ import {
   useNewSessionStart,
 } from "./agent-detail/new-session.tsx";
 import { OverviewTab } from "./agent-detail/overview-tab.tsx";
+import { PermissionsTab } from "./agent-detail/permissions-tab.tsx";
 import {
+  LandOnHash,
   type Place,
   type Placed,
   PlacedOutcome,
 } from "./agent-detail/placement.tsx";
+import { RoutinesTab } from "./agent-detail/routines.tsx";
 import {
-  ReleaseTab,
+  SettingsTab,
   useReleaseActivation,
-} from "./agent-detail/release-tab.tsx";
+} from "./agent-detail/settings-tab.tsx";
 import { shownVersion } from "./agent-detail/versions.tsx";
 
 // 24px under the tabs, sections 32px apart.
@@ -156,12 +158,14 @@ function AgentView({
   const access = useAgentAccess(agent);
   const administers = useAgentAdmin(agent) === "admin";
   const manages = access === "manage";
-  const releaseTab = useRef<HTMLButtonElement>(null);
+  const canStop = useCanEmergencyStop(administers);
+  const agentName = useRef<HTMLSpanElement>(null);
+  const releaseSection = useRef<HTMLDivElement>(null);
   const credentialsTitle = useRef<HTMLHeadingElement>(null);
   const activation = useReleaseActivation({
     detail,
     onOutcome: outcomeAt("releases"),
-    openRelease: () => open("release"),
+    openRelease: () => open("settings"),
   });
   const newSession = useNewSessionStart(detail);
 
@@ -187,7 +191,7 @@ function AgentView({
       type="button"
       variant="outline"
       className="self-start"
-      onClick={() => open("release", releaseTab)}
+      onClick={() => open("settings", releaseSection)}
     >
       {t("agent.tabs.toRelease")}
     </Button>
@@ -198,7 +202,8 @@ function AgentView({
       <Link
         to="/agents/$id"
         params={{ id: agent.id }}
-        search={{ tab: "release" }}
+        search={{ tab: "settings" }}
+        hash="set-release"
         replace
         onClick={(event) => {
           // A modified click opens the address elsewhere.
@@ -211,7 +216,7 @@ function AgentView({
           )
             return;
           event.preventDefault();
-          open("release", releaseTab);
+          open("settings", releaseSection);
         }}
       >
         {t("agent.tabs.toRelease")}
@@ -225,17 +230,14 @@ function AgentView({
       onValueChange={(next) => open(next as AgentTab)}
       className="min-w-0 gap-[var(--werft-space-block)]"
     >
+      <LandOnHash />
       {/* overflow-y-hidden: the active underline overhangs the row by 1px, and
           overflow-x alone makes y `auto` (a vertical scrollbar where scrollbars
           take space). */}
       <div ref={tabRow} className="overflow-x-auto overflow-y-hidden border-b">
         <TabsList variant="line" aria-label={t("agent.tabs.label")}>
           {AGENT_TABS.map((name) => (
-            <TabsTrigger
-              key={name}
-              value={name}
-              ref={name === "release" ? releaseTab : undefined}
-            >
+            <TabsTrigger key={name} value={name}>
               {t(`agent.tabs.${name}`)}
             </TabsTrigger>
           ))}
@@ -248,35 +250,23 @@ function AgentView({
           releaseLink={releaseLink}
         />
       </TabsContent>
-      <TabsContent {...tabPanel("conversations")}>
-        <ConversationsTab
-          agent={agent}
-          manages={manages}
-          mounted={hasShown("conversations")}
-        />
-      </TabsContent>
-      <TabsContent {...tabPanel("card")}>
-        <CardTab
+      <TabsContent {...tabPanel("settings")}>
+        <SettingsTab
           detail={detail}
           manages={manages}
+          shown={tab === "settings"}
           placed={placed}
-          onOutcome={outcomeAt("card")}
-          toRelease={toRelease}
-        />
-      </TabsContent>
-      <TabsContent {...tabPanel("release")}>
-        <ReleaseTab
-          detail={detail}
-          shown={tab === "release"}
-          placed={placed}
+          outcomeAt={outcomeAt}
           activation={activation}
           onReload={onReload}
-          onGoCredentials={() => open("access", credentialsTitle)}
+          onGoCredentials={() => open("permissions", credentialsTitle)}
+          releaseSection={releaseSection}
         />
       </TabsContent>
-      <TabsContent {...tabPanel("access")}>
-        <AccessTab
+      <TabsContent {...tabPanel("permissions")}>
+        <PermissionsTab
           detail={detail}
+          manages={manages}
           placed={placed}
           outcomeAt={outcomeAt}
           unbound={activation.unbound}
@@ -290,12 +280,11 @@ function AgentView({
           mounted={hasShown("memory")}
         />
       </TabsContent>
-      <TabsContent {...tabPanel("admins")}>
-        <AdminsTab
-          agent={agent}
+      <TabsContent {...tabPanel("routines")}>
+        <RoutinesTab
+          agentId={agent.id}
           manages={manages}
-          onOutcome={outcomeAt("admins")}
-          result={<PlacedOutcome placed={placed} at="admins" />}
+          mounted={hasShown("routines")}
         />
       </TabsContent>
       <TabsContent {...tabPanel("slack")}>
@@ -308,6 +297,13 @@ function AgentView({
       <TabsContent {...tabPanel("github")}>
         <GitHubPanel detail={detail} mounted={hasShown("github")} />
       </TabsContent>
+      <TabsContent {...tabPanel("conversations")}>
+        <ConversationsTab
+          agent={agent}
+          manages={manages}
+          mounted={hasShown("conversations")}
+        />
+      </TabsContent>
     </Tabs>
   );
 
@@ -315,14 +311,19 @@ function AgentView({
   const description = agent.description ?? shownVersion(detail)?.card.role;
   return (
     <Page
-      // Below 1024 the two buttons leave the name too little room to keep
-      // its tag beside it, so they go under the title, the way back at the
-      // row's right end.
+      // Below 1024 the button leaves the name too little room to keep its
+      // tag beside it, so it goes under the title.
       stackBelow="lg"
       title={
         <span className="flex min-w-0 items-center gap-3">
           <AgentAvatar name={agent.name} />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{agent.name}</span>
+          <span
+            ref={agentName}
+            tabIndex={-1}
+            className="min-w-0 outline-none [overflow-wrap:anywhere]"
+          >
+            {agent.name}
+          </span>
         </span>
       }
       titleAside={<AgentStateBadge agent={agent} />}
@@ -331,21 +332,12 @@ function AgentView({
           <span className="[overflow-wrap:anywhere]">{description}</span>
         ) : undefined
       }
+      // The way back is the trail above the title alone.
       actions={
-        // The way back ends the row, the command before it.
-        <div className="flex flex-1 flex-wrap items-start gap-2">
-          <NewSessionButton start={newSession} />
-          <Link
-            to="/agents"
-            className={buttonVariants({
-              variant: "outline",
-              className: "ms-auto",
-            })}
-          >
-            <ArrowLeft strokeWidth={1.5} aria-hidden="true" />
-            {t("agent.back")}
-          </Link>
-        </div>
+        <NewSessionButton
+          start={newSession}
+          audienceLimited={agent.audience_limited}
+        />
       }
     >
       <NewSessionReason
@@ -353,7 +345,15 @@ function AgentView({
         action={newSession.fixedOnReleaseTab ? releaseLink : undefined}
       />
       <OutcomeLine outcome={placed?.at === "page" ? placed.outcome : null} />
-      <OwnerlessAlert agent={agent} onAdmins={() => open("admins")} />
+      <EmergencyStopBanner
+        agent={agent}
+        canAct={canStop}
+        landing={agentName}
+        onDone={(text) =>
+          onPlaced({ at: "page", outcome: { kind: "notice", text } })
+        }
+      />
+      <OwnerlessAlert agent={agent} onAdmins={() => open("permissions")} />
       {manages &&
       agent.active_release_id === null &&
       agent.status !== "archived" ? (
@@ -437,6 +437,7 @@ function UnpublishedAlert({
           if (!busy) setConfirming(open);
         }}
         team={detail.agent.managing_team_name}
+        teamId={detail.agent.managing_team_id}
         busy={busy}
         onConfirm={() => {
           if (release) activation.activate(release);

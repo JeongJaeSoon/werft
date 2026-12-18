@@ -8,6 +8,7 @@ import {
   assignOwnerlessAgentAdminResponseSchema,
   createTeamRequestSchema,
   deleteTeamResponseSchema,
+  getTeamResponseSchema,
   listAdministeredAgentsResponseSchema,
   listMyTeamsQuerySchema,
   listMyTeamsResponseSchema,
@@ -18,10 +19,10 @@ import {
   putTeamBudgetLimitResponseSchema,
   setAgentManagingTeamRequestSchema,
   setAgentManagingTeamResponseSchema,
+  setTeamManagingChannelRequestSchema,
   setTeamMemberRoleRequestSchema,
   teamBudgetLimitResponseSchema,
   teamChangeResponseSchema,
-  teamDetailSchema,
   teamIdParamsSchema,
   teamMemberParamsSchema,
   updateTeamRequestSchema,
@@ -61,13 +62,27 @@ export function registerTeamRoutes(
   apiRoute(router, "getTeam", async (context) => {
     const params = requireParams(context, teamIdParamsSchema);
     const team = await teams.getTeam(context.get("caller"), params.team_id);
-    return jsonWithSchema(context, teamDetailSchema, team);
+    return jsonWithSchema(context, getTeamResponseSchema, team);
   });
 
   apiRoute(router, "updateTeam", async (context) => {
     const params = requireParams(context, teamIdParamsSchema);
     const body = await parseJsonBody(context, updateTeamRequestSchema);
     const changed = await teams.renameTeam(
+      context.get("caller"),
+      params.team_id,
+      body,
+    );
+    return jsonWithSchema(context, teamChangeResponseSchema, changed);
+  });
+
+  apiRoute(router, "setTeamManagingChannel", async (context) => {
+    const params = requireParams(context, teamIdParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      setTeamManagingChannelRequestSchema,
+    );
+    const changed = await teams.setManagingChannel(
       context.get("caller"),
       params.team_id,
       body,

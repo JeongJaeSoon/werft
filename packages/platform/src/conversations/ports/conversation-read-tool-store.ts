@@ -11,7 +11,9 @@ import type {
 import type {
   ConversationRepositoryReadTool,
   RepositoryReadLocation,
+  RepositoryReadOutcome,
 } from "@werft-ai/contracts/repository-reads";
+import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { SourceKey, SourcePlace } from "../index.ts";
 
@@ -110,23 +112,26 @@ export type ConversationTopicTurn = {
  */
 export interface ConversationReadToolStore {
   /**
-   * The turn, when `runtimeId` holds it under `leaseId` and the lease is
-   * not over; counts the call, and a thread read, on the turn's permit.
+   * The turn, when `runtimeId` holds it under `leaseId` and the caller's
+   * token (`holdsLease`), and the lease is not over; counts the call, and a
+   * thread read, on the turn's permit.
    */
-  admit(input: {
-    turnId: ConversationTurnId;
-    leaseId: ConversationTurnLeaseId;
-    runtimeId: ConversationRuntimeId;
-    /**
-     * A read tool, a repository read tool, or a decision tool: each counts
-     * the same. Only a read tool's name is kept as what the turn read.
-     */
-    tool:
-      | ConversationReadTool
-      | ConversationRepositoryReadTool
-      | ConversationTurnDecision;
-    now: Date;
-  }): Promise<ConversationToolAdmission>;
+  admit(
+    input: {
+      turnId: ConversationTurnId;
+      leaseId: ConversationTurnLeaseId;
+      runtimeId: ConversationRuntimeId;
+      /**
+       * A read tool, a repository read tool, or a decision tool: each counts
+       * the same. Only a read tool's name is kept as what the turn read.
+       */
+      tool:
+        | ConversationReadTool
+        | ConversationRepositoryReadTool
+        | ConversationTurnDecision;
+      now: Date;
+    } & ConversationRuntimeTokenCaller,
+  ): Promise<ConversationToolAdmission>;
   /**
    * The binding of a channel turn's channel as it stands now, read for every
    * repository read. Null when the agent is not bound there: the binding is
@@ -145,18 +150,25 @@ export interface ConversationReadToolStore {
     turnId: ConversationTurnId,
     place: RepositoryReadLocation,
   ): Promise<"recorded" | "turn_ended">;
+  /** Counts one repository read, every agent's alike, for the metrics. */
+  tallyRepositoryRead(
+    tool: ConversationRepositoryReadTool,
+    outcome: RepositoryReadOutcome,
+  ): Promise<void>;
   /**
    * Writes the turn's decision, once it was admitted and allowed: the first
    * one, while the turn runs. A message the turn read that was deleted voids it
    * (locked and checked just before the write).
    */
-  recordDecision(input: {
-    turnId: ConversationTurnId;
-    /** Held still, checked again as the decision is written. */
-    leaseId: ConversationTurnLeaseId;
-    runtimeId: ConversationRuntimeId;
-    decision: ConversationDecision;
-  }): Promise<
+  recordDecision(
+    input: {
+      turnId: ConversationTurnId;
+      /** Held still, under the caller's token, checked again as the decision is written. */
+      leaseId: ConversationTurnLeaseId;
+      runtimeId: ConversationRuntimeId;
+      decision: ConversationDecision;
+    } & ConversationRuntimeTokenCaller,
+  ): Promise<
     | { outcome: "recorded"; state: "decided" | "voided_by_delete" }
     | { outcome: "turn_not_held" }
   >;

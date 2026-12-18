@@ -11,7 +11,7 @@ export const homeKo = {
   "home.checklist.inviteHint": "구성원 화면에서 초대 링크를 만듭니다.",
   "home.checklist.agent": "에이전트 준비하기",
   "home.checklist.agentHint":
-    "모델 연결과 모델을 골라 저장하면 첫 릴리스가 만들어져 준비됩니다.",
+    "모델 연결과 모델을 골라 저장하면 첫 설정이 만들어져 준비됩니다.",
   "home.checklist.session": "첫 세션 확인하기",
   "home.checklist.sessionHint": "API로 시작한 세션이 목록에 보입니다.",
   "home.checklist.unknown": "확인할 수 없음",
@@ -24,8 +24,9 @@ export const homeKo = {
   "home.overview.waiting": "답변 대기",
   "home.overview.oldest": "가장 오래된 요청",
   "home.overview.sessionsNote": "내가 볼 수 있는 세션",
+  "home.overview.installationSessionsNote": "설치 전체 세션",
   "home.overview.agents": "에이전트",
-  "home.overview.agentsNote": "릴리스 {active} · 초안 {draft}",
+  "home.overview.agentsNote": "활성 {active} · 초안 {draft}",
   "home.overview.agentsWithheld": "전체 목록은 어드민만 봅니다",
   "home.recent.title": "최근 세션",
   "home.glance.installation": "설치 전체 · 설치 운영자만 볼 수 있음",
@@ -43,6 +44,7 @@ export const homeKo = {
   "home.glance.staleWait": "30분 넘게 대기",
   "home.glance.sessionCount": "{count}개 세션",
   "home.glance.keyExpires": "{when} 만료",
+  "home.glance.keyLifetimeApplied": "최대 수명 적용 · {when} 만료",
   "home.glance.attentionFooter": "답은 담당자가, 조치는 관리자가 합니다",
   "home.glance.toWaiting": "대기 세션 보기",
   "home.mentionsWaiting.title": "부른 글이 답을 기다리고 있습니다",
@@ -88,6 +90,7 @@ export const homeKo = {
   "home.todo.cta.reinstall": "앱 다시 설치",
   "home.todo.cta.home_unset": "홈 채널 고르기",
   "home.todo.cta.channel_pending": "채널 승인",
+  "home.todo.cta.managing_channel_unset": "관리 채널 고르기",
   "home.todo.cta.parked": "요청 보기",
   "home.todo.parked": "승인을 기다리며 멈춘 세션 {count}개",
   "home.todo.effect.parked": "답하면 이어서 하고, 답이 없으면 만료됩니다.",
@@ -99,6 +102,8 @@ export const homeKo = {
   "home.todo.effect.home_unset": "홈 채널을 고르면 채널을 연결할 수 있습니다",
   "home.todo.effect.channel_pending":
     "승인 전에는 그 채널에서 답하지 않습니다.",
+  "home.todo.effect.managing_channel_unset":
+    "담당 팀의 관리 채널을 정하면 게시 안내를 올릴 수 있습니다",
   "home.requests.title": "답이 필요한 요청",
   "home.requests.all": "전체 보기",
   "home.requests.more": "다른 세션 {count}개 더 보기",
@@ -124,7 +129,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.checklist.inviteHint": "Create an invite link under Members.",
   "home.checklist.agent": "Set up an agent",
   "home.checklist.agentHint":
-    "Ready once you choose a model connection and model and save, which makes the first release.",
+    "Ready once you choose a model connection and model and save, which makes the first settings.",
   "home.checklist.session": "Check for the first session",
   "home.checklist.sessionHint": "Sessions started via the API show up here.",
   "home.checklist.unknown": "Unknown",
@@ -137,8 +142,9 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.overview.waiting": "Waiting for an answer",
   "home.overview.oldest": "Oldest request",
   "home.overview.sessionsNote": "Sessions you can see",
+  "home.overview.installationSessionsNote": "Sessions across the installation",
   "home.overview.agents": "Agents",
-  "home.overview.agentsNote": "Released {active} · Draft {draft}",
+  "home.overview.agentsNote": "Active {active} · Draft {draft}",
   "home.overview.agentsWithheld": "Only admins see the full list",
   "home.recent.title": "Recent sessions",
   "home.glance.installation":
@@ -157,6 +163,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.glance.staleWait": "Waiting over 30 minutes",
   "home.glance.sessionCount": "{count} sessions",
   "home.glance.keyExpires": "Expires {when}",
+  "home.glance.keyLifetimeApplied": "Maximum lifetime applied · expires {when}",
   "home.glance.attentionFooter": "Assignees answer; admins take action",
   "home.glance.toWaiting": "Waiting sessions",
   "home.mentionsWaiting.title": "Mentions are waiting for an answer",
@@ -203,6 +210,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.cta.reinstall": "Reinstall app",
   "home.todo.cta.home_unset": "Choose home channel",
   "home.todo.cta.channel_pending": "Approve channel",
+  "home.todo.cta.managing_channel_unset": "Choose managing channel",
   "home.todo.cta.parked": "View requests",
   "home.todo.parked": "{count} sessions paused, waiting for approval",
   "home.todo.effect.parked": "Answer to continue; with no answer, it expires.",
@@ -216,6 +224,8 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
     "Pick a home channel before connecting channels",
   "home.todo.effect.channel_pending":
     "It won't answer in that channel until approved.",
+  "home.todo.effect.managing_channel_unset":
+    "Pick the responsible team's managing channel so the publication notice can go out",
   "home.requests.title": "Requests waiting on you",
   "home.requests.all": "View all",
   "home.requests.more": "{count} more sessions",
@@ -241,7 +251,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.checklist.inviteHint": "メンバー画面で招待リンクを作成します。",
   "home.checklist.agent": "エージェントを準備",
   "home.checklist.agentHint":
-    "モデル接続とモデルを選んで保存すると最初のリリースが作成され、準備完了です。",
+    "モデル接続とモデルを選んで保存すると最初の設定が作成され、準備完了です。",
   "home.checklist.session": "最初のセッションを確認",
   "home.checklist.sessionHint":
     "API で開始したセッションが一覧に表示されます。",
@@ -255,8 +265,9 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.overview.waiting": "回答待ち",
   "home.overview.oldest": "最も古いリクエスト",
   "home.overview.sessionsNote": "閲覧できるセッション",
+  "home.overview.installationSessionsNote": "インストール全体のセッション",
   "home.overview.agents": "エージェント",
-  "home.overview.agentsNote": "リリース済み {active} · 下書き {draft}",
+  "home.overview.agentsNote": "有効 {active} · 下書き {draft}",
   "home.overview.agentsWithheld": "全件はアドミンのみ表示できます",
   "home.recent.title": "最近のセッション",
   "home.glance.installation":
@@ -275,6 +286,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.glance.staleWait": "30分以上待機",
   "home.glance.sessionCount": "{count} セッション",
   "home.glance.keyExpires": "{when}に期限切れ",
+  "home.glance.keyLifetimeApplied": "最大有効期間を適用 · {when}に期限切れ",
   "home.glance.attentionFooter": "回答は担当者、対応は管理者が行います",
   "home.glance.toWaiting": "待機中のセッション",
   "home.mentionsWaiting.title": "呼ばれた投稿が回答を待っています",
@@ -321,6 +333,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.cta.reinstall": "アプリを再インストール",
   "home.todo.cta.home_unset": "ホームチャンネルを選ぶ",
   "home.todo.cta.channel_pending": "チャンネルを承認",
+  "home.todo.cta.managing_channel_unset": "管理チャンネルを選ぶ",
   "home.todo.cta.parked": "リクエストを見る",
   "home.todo.parked": "承認待ちで停止中のセッション {count} 件",
   "home.todo.effect.parked":
@@ -334,6 +347,8 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
     "ホームチャンネルを選ぶとチャンネルを接続できます",
   "home.todo.effect.channel_pending":
     "承認するまでそのチャンネルでは応答しません。",
+  "home.todo.effect.managing_channel_unset":
+    "担当チームの管理チャンネルを選ぶと、公開のお知らせを投稿できます",
   "home.requests.title": "対応が必要なリクエスト",
   "home.requests.all": "すべて表示",
   "home.requests.more": "ほか {count} 件のセッション",

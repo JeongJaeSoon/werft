@@ -12,7 +12,9 @@ export {
   channelConversationIds,
   endUnstartedAgentTurns,
   endWaitingDmTries,
+  stopAgentConversationTurns,
   stopChannelConversationTurns,
+  stopWorkspaceConversationTurns,
 } from "./channel-turn-stops.ts";
 export {
   dropInputMirror,

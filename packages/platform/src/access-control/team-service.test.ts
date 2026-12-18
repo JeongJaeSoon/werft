@@ -11,6 +11,7 @@ import {
   type Caller,
   callerFor,
   createAuthorizationPolicy,
+  type IdentityReader,
   MANAGEMENT_ROLES,
 } from "./policy.ts";
 import type {
@@ -18,7 +19,12 @@ import type {
   AgentAdminSubject,
 } from "./ports/agent-admin-store.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
-import type { Team, TeamBudgetUsage, TeamStore } from "./ports/team-store.ts";
+import type {
+  Team,
+  TeamBudgetUsage,
+  TeamMember,
+  TeamStore,
+} from "./ports/team-store.ts";
 import { SessionServiceError } from "./service-errors.ts";
 import { createTeamService, type TeamService } from "./team-service.ts";
 
@@ -93,8 +99,46 @@ function keyCaller(): Caller {
   );
 }
 
+/** A key `who` made, or AGENT's key when no one is named. */
+function storedKeyCaller(who?: Who): Caller {
+  return callerFor(
+    {
+      kind: "api_key",
+      id: crypto.randomUUID(),
+      owner_id: WORKSPACE,
+      workspace_id: WORKSPACE,
+      scopes: ["sessions:read"],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
+    who === undefined
+      ? { creatorId: null, agentId: AGENT, kind: "agent" }
+      : { creatorId: USERS[who], kind: "personal" },
+  );
+}
+
+// As authentication reads a stored key: a personal key as the person who
+// made it, any other as AGENT's.
+const keys: IdentityReader = {
+  async reread(subject) {
+    const { principal } = subject;
+    if (principal.kind !== "api_key") return { status: "ok", principal };
+    const creator = Object.entries(USERS).find(
+      ([, id]) => id === subject.actor_user_id,
+    )?.[0] as Who | undefined;
+    return creator === undefined
+      ? { status: "ok", principal, keyAgentId: AGENT }
+      : {
+          status: "ok",
+          principal,
+          keyCreator: { userId: USERS[creator], role: ROLE[creator] },
+        };
+  },
+};
+
 const USAGE: TeamBudgetUsage = {
   periodStart: "2026-12-01",
+  timeZone: "UTC",
   agentStopPercent: 80,
   estimatedCallCount: 2,
   costUsd: { spent: 41.6, reserved: 0.5, agentStopped: true },
@@ -109,7 +153,30 @@ const TEAM_ROW: Team = {
   createdAt: new Date("2026-10-11T00:00:00Z"),
   revision: 1,
   memberCount: 1,
+  managingSlackChannelId: null,
 };
+
+// The team lead is active; the other's workspace membership is off.
+const PEOPLE: TeamMember[] = [
+  {
+    userId: USERS.team_member,
+    email: "lead@example.com",
+    displayName: "Lead",
+    role: "lead",
+    addedBy: USERS.owner,
+    addedAt: new Date("2026-10-12T00:00:00Z"),
+    disabledAt: null,
+  },
+  {
+    userId: USERS.agent_admin,
+    email: "off@example.com",
+    displayName: null,
+    role: "member",
+    addedBy: USERS.admin,
+    addedAt: new Date("2026-10-13T00:00:00Z"),
+    disabledAt: new Date("2026-10-14T00:00:00Z"),
+  },
+];
 
 function recordingStore() {
   const calls: string[] = [];
@@ -121,6 +188,13 @@ function recordingStore() {
     async rename(input) {
       calls.push(`rename:${input.actor.userId}`);
       return { outcome: "renamed", team: { ...TEAM_ROW, name: input.name } };
+    },
+    async setManagingChannel(input) {
+      calls.push(`channel:${input.actor.userId}:${input.channelId}`);
+      return {
+        outcome: "set",
+        team: { ...TEAM_ROW, managingSlackChannelId: input.channelId },
+      };
     },
     async delete(input) {
       calls.push(`delete:${input.actor.userId}`);
@@ -142,8 +216,9 @@ function recordingStore() {
       calls.push(`list:${JSON.stringify(query)}`);
       return { items: [TEAM_ROW], nextCursor: "next" };
     },
-    async get() {
-      return { ...TEAM_ROW, members: [] };
+    async get(_workspaceId, teamId) {
+      calls.push(`get:${teamId}`);
+      return { ...TEAM_ROW, members: PEOPLE };
     },
     async getBudgetLimit(_workspaceId, teamId) {
       calls.push(`budget:${teamId}`);
@@ -183,7 +258,11 @@ function services() {
       });
     },
   };
-  const authorization = createAuthorizationPolicy({ agents, decisions });
+  const authorization = createAuthorizationPolicy({
+    agents,
+    decisions,
+    identity: keys,
+  });
   const { store, calls } = recordingStore();
   return {
     teams: createTeamService({ authorization, store }),
@@ -249,36 +328,23 @@ describe("team.manage by role (design 4.1, D23)", () => {
         ]);
       });
     }
+    // Reading teams is every member's and their personal keys'; changing one
+    // is no key's, an admin's personal key included.
     test(`an API key may not ${name} a team`, async () => {
-      const s = services();
-      expect(await refusal(run(s, keyCaller()))).toMatchObject({
-        code: "FORBIDDEN",
-      });
-      expect(s.calls).toEqual([]);
+      for (const key of [
+        keyCaller(),
+        storedKeyCaller(),
+        storedKeyCaller("member"),
+        storedKeyCaller("admin"),
+      ]) {
+        const s = services();
+        expect(await refusal(run(s, key))).toMatchObject({
+          code: "FORBIDDEN",
+        });
+        expect(s.calls).toEqual([]);
+      }
     });
   }
-
-  test("reading teams is the same right", async () => {
-    const s = services();
-    expect(
-      await refusal(s.teams.listTeams(caller("member"), PAGE)),
-    ).toMatchObject({
-      code: "FORBIDDEN",
-    });
-    const page = await s.teams.listTeams(caller("admin"), {
-      limit: 2,
-      cursor: "c",
-    });
-    expect(page.items).toHaveLength(1);
-    expect(page.next_cursor).toBe("next");
-    expect(s.calls).toContain(
-      `list:${JSON.stringify({ limit: 2, cursor: "c" })}`,
-    );
-    expect(await s.teams.getTeam(caller("admin"), TEAM)).toMatchObject({
-      id: TEAM,
-      members: [],
-    });
-  });
 
   test("a store refusal maps to the API's codes", async () => {
     const { store } = recordingStore();
@@ -337,6 +403,7 @@ test("a team's budget reads its limit and its account this month in the API's wo
     revision: "1",
     usage: {
       period_start: "2026-12-01",
+      time_zone: "UTC",
       agent_stop_percent: 80,
       estimated_call_count: 2,
       cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },
@@ -605,34 +672,153 @@ describe("agent.admin.manage by role (design 4.1)", () => {
   });
 });
 
-describe("a team's own members read it (94S-719)", () => {
-  test("a member of the team reads it, asking no policy", async () => {
+describe("every member reads the teams (item 2014)", () => {
+  const TEAM_VIEW = {
+    id: TEAM,
+    workspace_id: WORKSPACE,
+    name: "research",
+    member_count: 1,
+    created_by: USERS.owner,
+    created_at: "2026-10-11T00:00:00.000Z",
+    revision: 1,
+    managing_slack_channel_id: null,
+  };
+  // What main answered an admin and the team's own members, byte for byte.
+  const WHOLE = {
+    ...TEAM_VIEW,
+    members: [
+      {
+        user_id: USERS.team_member,
+        email: "lead@example.com",
+        display_name: "Lead",
+        role: "lead" as const,
+        added_by: USERS.owner,
+        added_at: "2026-10-12T00:00:00.000Z",
+        disabled_at: null,
+      },
+      {
+        user_id: USERS.agent_admin,
+        email: "off@example.com",
+        display_name: null,
+        role: "member" as const,
+        added_by: USERS.admin,
+        added_at: "2026-10-13T00:00:00.000Z",
+        disabled_at: "2026-10-14T00:00:00.000Z",
+      },
+    ],
+  };
+  const PUBLIC = {
+    ...TEAM_VIEW,
+    members: [
+      {
+        user_id: USERS.team_member,
+        display_name: "Lead",
+        role: "lead" as const,
+      },
+    ],
+  };
+
+  test("an admin and the team's own member read the whole team as before", async () => {
+    for (const who of ["admin", "team_member"] as const) {
+      const s = services();
+      expect(await s.teams.getTeam(caller(who), TEAM)).toEqual(WHOLE);
+      expect(s.calls).toEqual([`get:${TEAM}`]);
+    }
+  });
+
+  test("any other member reads names and team roles of the active people only", async () => {
     const s = services();
-    expect(await s.teams.getTeam(caller("team_member"), TEAM)).toMatchObject({
-      id: TEAM,
-      members: [],
-    });
+    const read = await s.teams.getTeam(caller("member"), TEAM);
+    expect(read).toEqual(PUBLIC);
+    expect(JSON.stringify(read)).not.toContain("@example.com");
+    expect(JSON.stringify(read)).not.toContain(USERS.agent_admin);
+    // Probing for team.manage is no refusal to record.
     expect(s.recorded).toEqual([]);
   });
 
-  test("anyone else is refused as before: another team, a plain member, an API key", async () => {
-    const other = "019a0000-0000-7000-8000-00000000b0b1";
-    for (const [who, teamId] of [
-      [caller("team_member"), other],
-      [caller("member"), TEAM],
-      [caller("agent_admin"), TEAM],
-      [keyCaller(), TEAM],
-    ] as const) {
+  test("a personal key reads the public view, also one the team's member or an admin made", async () => {
+    for (const who of ["member", "team_member", "admin"] as const) {
       const s = services();
-      expect(await refusal(s.teams.getTeam(who, teamId))).toMatchObject({
+      expect(await s.teams.getTeam(storedKeyCaller(who), TEAM)).toEqual(PUBLIC);
+    }
+  });
+
+  test("an agent's key and a key with no one behind it are 403 and reach no store", async () => {
+    for (const key of [storedKeyCaller(), keyCaller()]) {
+      const s = services();
+      expect(await refusal(s.teams.getTeam(key, TEAM))).toEqual({
         code: "FORBIDDEN",
+        details: { reason_code: "role" },
+      });
+      expect(await refusal(s.teams.listTeams(key, PAGE))).toEqual({
+        code: "FORBIDDEN",
+        details: { reason_code: "role" },
+      });
+      expect(s.calls).toEqual([]);
+    }
+  });
+
+  test("the list is every member's and a personal key's, the same page for each", async () => {
+    const query = { limit: 2, cursor: "c" };
+    for (const who of [
+      caller("admin"),
+      caller("member"),
+      storedKeyCaller("member"),
+    ]) {
+      const s = services();
+      expect(await s.teams.listTeams(who, query)).toEqual({
+        items: [TEAM_VIEW],
+        next_cursor: "next",
+      });
+      expect(s.calls).toEqual([`list:${JSON.stringify(query)}`]);
+    }
+  });
+
+  test("one in two teams reads both whole and a third by its public view, the list naming all three", async () => {
+    const SECOND = "019a0000-0000-7000-8000-00000000b0a2";
+    const THIRD = "019a0000-0000-7000-8000-00000000b0a3";
+    const rows = [TEAM, SECOND, THIRD].map((id) => ({ ...TEAM_ROW, id }));
+    const { store } = recordingStore();
+    const teams = createTeamService({
+      authorization: createAuthorizationPolicy({ agents, identity: keys }),
+      store: {
+        ...store,
+        list: async () => ({ items: rows, nextCursor: null }),
+        get: async (_workspaceId, teamId) => ({
+          ...TEAM_ROW,
+          id: teamId,
+          members: PEOPLE,
+        }),
+        isMember: async (_workspaceId, teamId, userId) =>
+          userId === USERS.member && teamId !== THIRD,
+      },
+    });
+    const person = caller("member");
+    expect(
+      (await teams.listTeams(person, PAGE)).items.map((team) => team.id),
+    ).toEqual([TEAM, SECOND, THIRD]);
+    expect(await teams.getTeam(person, TEAM)).toEqual(WHOLE);
+    expect(await teams.getTeam(person, SECOND)).toEqual({
+      ...WHOLE,
+      id: SECOND,
+    });
+    expect(await teams.getTeam(person, THIRD)).toEqual({
+      ...PUBLIC,
+      id: THIRD,
+    });
+  });
+
+  test("a team gone is 404 to whoever reads it", async () => {
+    const { store } = recordingStore();
+    const teams = createTeamService({
+      authorization: createAuthorizationPolicy({ agents, identity: keys }),
+      store: { ...store, get: async () => null },
+    });
+    for (const who of [caller("admin"), caller("member")]) {
+      expect(await refusal(teams.getTeam(who, TEAM))).toMatchObject({
+        code: "NOT_FOUND",
       });
     }
-    const s = services();
-    await refusal(s.teams.getTeam(caller("member"), TEAM));
-    expect(s.recorded).toEqual([
-      { action: "team.manage", outcome: "deny", reason: "role" },
-    ]);
   });
 });
 
@@ -799,6 +985,68 @@ describe("agent.ownerless.manage: the workspace's admins only", () => {
   });
 });
 
+describe("naming the channel a team's agents announce themselves in", () => {
+  const name = (s: ReturnType<typeof services>, c: Caller) =>
+    s.teams.setManagingChannel(c, TEAM, { channel_id: "C0123ABCD" });
+
+  test("an admin may, under team.manage", async () => {
+    const s = services();
+    expect(await refusal(name(s, caller("admin")))).toBe("allowed");
+    expect(s.calls).toEqual([`channel:${USERS.admin}:C0123ABCD`]);
+    expect(s.recorded).toEqual([
+      { action: "team.manage", outcome: "allow", reason: "ok" },
+    ]);
+  });
+
+  test("a member of the team may, with no manager's right asked", async () => {
+    const s = services();
+    expect(await refusal(name(s, caller("team_member")))).toBe("allowed");
+    expect(s.calls).toEqual([`channel:${USERS.team_member}:C0123ABCD`]);
+    expect(s.recorded).toEqual([]);
+  });
+
+  test("a member of another team, or of none, may not", async () => {
+    for (const who of ["member", "agent_admin"] as const) {
+      const s = services();
+      expect(await refusal(name(s, caller(who)))).toEqual({
+        code: "FORBIDDEN",
+        details: { reason_code: "role" },
+      });
+      expect(s.calls).toEqual([]);
+      expect(s.recorded).toEqual([
+        { action: "team.manage", outcome: "deny", reason: "role" },
+      ]);
+    }
+  });
+
+  test("no API key may, an admin's personal key included", async () => {
+    for (const key of [
+      keyCaller(),
+      storedKeyCaller(),
+      storedKeyCaller("team_member"),
+      storedKeyCaller("admin"),
+    ]) {
+      const s = services();
+      expect(await refusal(name(s, key))).toMatchObject({ code: "FORBIDDEN" });
+      expect(s.calls).toEqual([]);
+    }
+  });
+
+  test("null is passed on to take the channel off", async () => {
+    const s = services();
+    await s.teams.setManagingChannel(caller("admin"), TEAM, {
+      channel_id: null,
+    });
+    expect(s.calls).toEqual([`channel:${USERS.admin}:null`]);
+  });
+
+  test("the team it answers with carries the channel", async () => {
+    const s = services();
+    const answer = await name(s, caller("admin"));
+    expect(answer.team.managing_slack_channel_id).toBe("C0123ABCD");
+  });
+});
+
 describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
   const RECEIPT = crypto.randomUUID();
   const AGENT_IDS = [crypto.randomUUID(), crypto.randomUUID()];
@@ -810,6 +1058,11 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     rename: [
       "rename",
       (t: TeamService, c: Caller) => t.renameTeam(c, TEAM, { name: "x" }),
+    ],
+    channel: [
+      "setManagingChannel",
+      (t: TeamService, c: Caller) =>
+        t.setManagingChannel(c, TEAM, { channel_id: "C0123ABCD" }),
     ],
     delete: ["delete", (t: TeamService, c: Caller) => t.deleteTeam(c, TEAM)],
     add: [
@@ -853,6 +1106,12 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
   const OUTRANKED = error(
     "FORBIDDEN",
     "The caller no longer holds team.manage",
+    403,
+    { reason_code: "role" },
+  );
+  const NOT_TEAM_MEMBER = error(
+    "FORBIDDEN",
+    "The caller is no longer a team member or an admin",
     403,
     { reason_code: "role" },
   );
@@ -905,6 +1164,10 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     ["rename", { outcome: "not_found" }, NOT_FOUND],
     ["rename", { outcome: "name_taken" }, NAME_TAKEN],
     ["rename", { outcome: "actor_inactive" }, OUTRANKED],
+    ["channel", { outcome: "set", team: TEAM_ROW }, { receipt_id: RECEIPT }],
+    ["channel", { outcome: "unchanged", team: TEAM_ROW }, { receipt_id: null }],
+    ["channel", { outcome: "not_found" }, NOT_FOUND],
+    ["channel", { outcome: "actor_inactive" }, NOT_TEAM_MEMBER],
     ["delete", { outcome: "deleted" }, { receipt_id: RECEIPT }],
     ["delete", { outcome: "not_found" }, NOT_FOUND],
     ["delete", { outcome: "actor_inactive" }, OUTRANKED],
