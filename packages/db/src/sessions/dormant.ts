@@ -150,7 +150,8 @@ export async function setAsideReclaimable(
 
 /**
  * Whether the workspace volume of an active session no worker has served
- * since `before` may go, judged under the session's lock the caller holds.
+ * for `ttlMs` before `now` may go, judged under the session's lock the
+ * caller holds. Without `ttlMs`, never.
  * Its next input restores its checkpoint on a new volume, so the volume
  * stays wherever that restore could come back short: no restore point, a
  * checkpoint short of the last turn that ran (a capture refused or never
@@ -164,8 +165,10 @@ export async function setAsideReclaimable(
 export async function detachedReclaimable(
   tx: Database,
   sessionId: string,
-  before: Date,
+  now: Date,
+  ttlMs: number | undefined,
 ): Promise<boolean> {
+  if (ttlMs === undefined) return false;
   const [session] = await tx
     .select(RECLAIM_FACTS)
     .from(sessions)
@@ -173,7 +176,7 @@ export async function detachedReclaimable(
     .limit(1);
   if (
     session?.admissionState !== "active" ||
-    session.updatedAt.getTime() > before.getTime() ||
+    session.updatedAt.getTime() > now.getTime() - ttlMs ||
     session.restoreFailureCount !== 0 ||
     session.podId !== null ||
     session.executionId !== null ||

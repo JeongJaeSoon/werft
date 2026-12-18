@@ -1268,14 +1268,7 @@ export function createPostgresSchedulerStore(
           }
         } else if (
           !(await setAsideReclaimable(tx, sessionId)) &&
-          !(
-            detachedTtlMs !== undefined &&
-            (await detachedReclaimable(
-              tx,
-              sessionId,
-              new Date(now.getTime() - detachedTtlMs),
-            ))
-          )
+          !(await detachedReclaimable(tx, sessionId, now, detachedTtlMs))
         ) {
           return { kind: "retained" };
         }
