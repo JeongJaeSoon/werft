@@ -18,6 +18,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {
+  memberships,
   receipts,
   secretValues,
   workspaceMcpConnections,
@@ -213,6 +214,19 @@ describe("how a workspace MCP connection signs in", () => {
         .from(workspaceMcpConnections)
         .where(eq(workspaceMcpConnections.serverId, serverId))
     ).sort((a, b) => a.subject.localeCompare(b.subject));
+  const workspaceGenerationOf = async (serverId: string) => {
+    const [row] = await db
+      .select({ generation: workspaceMcpConnections.generation })
+      .from(workspaceMcpConnections)
+      .where(
+        and(
+          eq(workspaceMcpConnections.serverId, serverId),
+          eq(workspaceMcpConnections.subject, "workspace"),
+        ),
+      );
+    if (row === undefined) throw new Error("no workspace connection");
+    return row.generation;
+  };
   const secretsOf = async (serverId: string, ref: string) =>
     (
       await db
@@ -656,6 +670,7 @@ describe("how a workspace MCP connection signs in", () => {
     await connect(ws, serverId, userOf(userId), "oauth", {
       mcp_access_token: access,
     });
+    const generation = await workspaceGenerationOf(serverId);
     const saved = await store().setAcceptedAuthKinds({
       ...by(admin, ws),
       serverId,
@@ -673,6 +688,9 @@ describe("how a workspace MCP connection signs in", () => {
       { subject: `user:${userId}`, authKind: "oauth", state: "active" },
       { subject: "workspace", authKind: null, state: "none" },
     ]);
+    // A tool list fetched under the cut connection is stale on its
+    // generation, not only on its state.
+    expect(await workspaceGenerationOf(serverId)).toBe(generation + 1);
     expect(await secretsOf(serverId, "workspace")).toEqual([]);
     expect(await read(ws, serverId, WORKSPACE_MCP_WORKSPACE)).toBeNull();
     expect(await read(ws, serverId, userOf(userId))).toMatchObject({
@@ -771,6 +789,85 @@ describe("how a workspace MCP connection signs in", () => {
       kind: "bearer",
       token,
     });
+  });
+
+  test("an admin demoted after the service's check changes no kinds and cuts no connection", async () => {
+    const { ws, admin } = await world();
+    const serverId = await register(
+      ws,
+      admin,
+      "bearer",
+      ["bearer", "oauth"],
+      fake(),
+    );
+    const userId = randomUUID();
+    await connect(ws, serverId, userOf(userId), "oauth", {
+      mcp_access_token: fake(),
+    });
+    const before = await connectionsOf(serverId);
+    const generation = await workspaceGenerationOf(serverId);
+    // The workspace keeps a live admin, as a demotion requires.
+    await person(db, ws, "admin");
+    await db
+      .update(memberships)
+      .set({ role: "member" })
+      .where(
+        and(
+          eq(memberships.workspaceId, ws),
+          eq(memberships.userId, idOf(admin)),
+        ),
+      );
+    const saved = await store().setAcceptedAuthKinds({
+      ...by(admin, ws),
+      serverId,
+      accepted: ["oauth"],
+      oauth: null,
+      acknowledgeDisconnects: true,
+    });
+    expect(saved).toEqual({ outcome: "actor_inactive" });
+    expect(await serverRow(serverId)).toEqual({
+      authKind: "bearer",
+      accepted: ["bearer", "oauth"],
+    });
+    expect(await connectionsOf(serverId)).toEqual(before);
+    expect(await workspaceGenerationOf(serverId)).toBe(generation);
+    expect(await secretsOf(serverId, "workspace")).toEqual([
+      "mcp_bearer_token",
+    ]);
+    const changed = await db
+      .select({ id: receipts.id })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, ws),
+          eq(receipts.operation, "set_workspace_mcp_accepted_auth_kinds"),
+        ),
+      );
+    expect(changed).toEqual([]);
+  });
+
+  test("a connection that signs in with a token is never refreshed, even on a server that takes OAuth", async () => {
+    const { ws, admin } = await world();
+    const serverId = await register(
+      ws,
+      admin,
+      "bearer",
+      ["bearer", "oauth"],
+      fake(),
+    );
+    const agentId = randomUUID();
+    await connect(ws, serverId, agentOf(agentId), "bearer", {
+      mcp_bearer_token: fake(),
+    });
+    let asked = 0;
+    const decide = async () => {
+      asked += 1;
+      return { kind: "keep" as const };
+    };
+    for (const subject of [WORKSPACE_MCP_WORKSPACE, agentOf(agentId)]) {
+      expect(await store().refresh(ws, serverId, subject, decide)).toBeNull();
+    }
+    expect(asked).toBe(0);
   });
 
   test("a connection whose kind the server no longer takes sends nothing", async () => {
