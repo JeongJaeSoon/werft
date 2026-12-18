@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { type PlatformMetricsSnapshot, TOOL_DENIAL_BASES } from "@werft-ai/db";
+import {
+  OPEN_SESSION_HOLDINGS,
+  type PlatformMetricsSnapshot,
+  TOOL_DENIAL_BASES,
+} from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import {
   firstSeen,
@@ -20,6 +24,7 @@ function snapshot(
   overrides: Partial<PlatformMetricsSnapshot> = {},
 ): PlatformMetricsSnapshot {
   return {
+    openSessions: [],
     recentEgressDenials: { total: 0, topSession: 0 },
     recentToolDenials: TOOL_DENIAL_BASES.map((basis) => ({ basis, count: 0 })),
     sessions: [],
@@ -153,6 +158,7 @@ describe("label values", () => {
 // Labels whose values come from a small set, or from the capped names.
 const ALLOWED_LABELS: Record<string, string[]> = {
   sessions: ["state", "status", "admission"],
+  sessions_open: ["agent", "holding"],
   sessions_by_worker_image: ["image"],
   turns_total: ["status"],
   turn_duration_seconds: ["status", "le"],
@@ -260,6 +266,11 @@ describe("cardinality", () => {
       sent: 1,
     })),
     schedulerPasses: PASSES,
+    openSessions: Array.from({ length: 80 }, (_, i) => ({
+      agent: `agent-${i}`,
+      holding: OPEN_SESSION_HOLDINGS[i % OPEN_SESSION_HOLDINGS.length] ?? "seat",
+      count: 1,
+    })),
   });
 
   test("every label is a known one and no value is an id", () => {
@@ -720,6 +731,54 @@ describe("provider throttles", () => {
     expect(
       out.filter((line) => line.startsWith("werft_provider_throttle")),
     ).toEqual([]);
+  });
+});
+
+describe("open sessions", () => {
+  const lines = (openSessions: PlatformMetricsSnapshot["openSessions"]) =>
+    renderMetrics(snapshot({ openSessions }))
+      .split("\n")
+      .filter((line) => /^(# TYPE )?werft_sessions_open[{ ]/.test(line));
+
+  test("one gauge by agent and holding, as read; their sum is every open session", () => {
+    const rendered = lines([
+      { agent: "helper", holding: "seat", count: 2 },
+      { agent: "helper", holding: "volume", count: 5 },
+      { agent: "triage", holding: "checkpoint", count: 7 },
+      { agent: "_none", holding: "paused", count: 1 },
+    ]);
+    expect(rendered).toEqual([
+      "# TYPE werft_sessions_open gauge",
+      'werft_sessions_open{agent="helper",holding="seat"} 2',
+      'werft_sessions_open{agent="helper",holding="volume"} 5',
+      'werft_sessions_open{agent="triage",holding="checkpoint"} 7',
+      'werft_sessions_open{agent="_none",holding="paused"} 1',
+    ]);
+    const sum = rendered
+      .slice(1)
+      .reduce((total, line) => total + Number(line.split(" ")[1]), 0);
+    expect(sum).toBe(15);
+  });
+
+  test("labelled by agent alone: no team, workspace or session label", () => {
+    const family = metricFamilies(
+      snapshot({
+        openSessions: OPEN_SESSION_HOLDINGS.map((holding) => ({
+          agent: "helper",
+          holding,
+          count: 1,
+        })),
+      }),
+    ).find((f) => f.name === "sessions_open");
+    expect(family?.samples).toHaveLength(OPEN_SESSION_HOLDINGS.length);
+    for (const sample of family?.samples ?? []) {
+      expect(Object.keys(sample.labels).sort()).toEqual(["agent", "holding"]);
+    }
+    expect(family?.help).not.toMatch(/team/i);
+  });
+
+  test("no open session: the family is there with no sample", () => {
+    expect(lines([])).toEqual(["# TYPE werft_sessions_open gauge"]);
   });
 });
 
