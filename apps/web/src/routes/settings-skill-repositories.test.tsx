@@ -4608,7 +4608,9 @@ describe("승인 대기", () => {
     });
     const list = await screen.findByRole("list", { name: "승인 대기" });
     const card = (name: string) =>
-      within(list).getByText(`${name} v4 승인 대기`).closest("li") as HTMLElement;
+      within(list)
+        .getByText(`${name} v4 승인 대기`)
+        .closest("li") as HTMLElement;
     expect(card("pdf").textContent).toContain(
       "실행 환경에 없는 모듈: reportlab, pandas",
     );

@@ -581,14 +581,26 @@ describe("modules a script imports (notices, whole version)", () => {
     expect(
       gate({
         after: skill,
-        pythonModules: new Set(["json", "os", "pypdf", "PIL", "reportlab", "pandas"]),
+        pythonModules: new Set([
+          "json",
+          "os",
+          "pypdf",
+          "PIL",
+          "reportlab",
+          "pandas",
+        ]),
       }).notices,
     ).toEqual([]);
   });
 
   test("with no list naming the modules, scripts that import any notice modules_unjudged", () => {
-    const ownOnly = text("skills/pdf/scripts/own.py", "from . import a\nimport helpers\n");
-    expect(gate({ after: [...skill, ownOnly], pythonModules: null }).notices).toEqual([
+    const ownOnly = text(
+      "skills/pdf/scripts/own.py",
+      "from . import a\nimport helpers\n",
+    );
+    expect(
+      gate({ after: [...skill, ownOnly], pythonModules: null }).notices,
+    ).toEqual([
       {
         rule: "modules_unjudged",
         paths: ["skills/pdf/scripts/fill.py", "skills/pdf/scripts/helpers.py"],
