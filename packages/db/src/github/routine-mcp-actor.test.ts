@@ -10,12 +10,12 @@ import * as schema from "../schema.ts";
 import { receipts, routineRuns, sessions, turns, users } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { newPartitionedSession } from "../testing/sessions.ts";
 import {
   type RoutineWorld,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresGitHubMcpStore } from "./mcp-egress.ts";
 
 // Who a routine's GitHub MCP calls act as, which turn is a routine's, and
@@ -198,7 +198,7 @@ describe("who a session's GitHub MCP calls act as", () => {
     const sender = await person();
     const store = createPostgresGitHubMcpStore(db);
     const installation = {
-      principal: { kind: "installation", id: world.installationId },
+      principal: { kind: "installation" as const, id: world.installationId },
       actor_user_id: null,
       agent_id: world.agentId,
     };
@@ -306,9 +306,7 @@ describe("a routine's turn", () => {
     await db
       .update(turns)
       .set({ status: "completed" })
-      .where(
-        and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 1)),
-      );
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 1)));
     await runningTurn(attemptId, { kind: "user", id: await person() }, 2);
     expect(
       await createPostgresGitHubMcpStore(db).routineTurn({
