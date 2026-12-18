@@ -102,22 +102,21 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { builtinToolsDenyOf } from "../access-control/agent-caller-limits.ts";
 import {
+  builtinToolsDenyOf,
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointRefusalNotices,
   enqueueCheckpointUnrestoredNotices,
   enqueueTranscriptNearFullNotices,
   writeModelCut,
-} from "../access-control/model-cut-notices.ts";
-import { queuePushFollowUps } from "../action/push-follow-ups.ts";
-import { settleTurnPushIntents } from "../action/push-intents.ts";
+} from "../access-control/index.ts";
+import { queuePushFollowUps, settleTurnPushIntents } from "../action/index.ts";
 import {
   type RuntimeFingerprint,
   runtimeColumns,
   runtimeOfColumns,
   sessionRuntimeOnce,
-} from "../checkpoints/checkpoint-runtime.ts";
+} from "../checkpoints/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import {
   INPUT_RECEIPT_OPERATIONS,
@@ -131,7 +130,7 @@ import {
   lockProviderExchange,
   reservedCallOf,
   settleProviderExchange,
-} from "../limits/provider-exchanges.ts";
+} from "../limits/index.ts";
 import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -139,7 +138,7 @@ import {
   countLaunchGiveUp,
   modelRemovedCause,
   quarantineLaunch,
-} from "../scheduler/launch-quarantine.ts";
+} from "../scheduler/index.ts";
 import {
   achievementJudgments,
   agentReleases,
@@ -195,7 +194,7 @@ import {
   type InputSources,
   recordCutOff,
 } from "./cut-off-input.ts";
-import type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
+import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
 import { egressReportCredentials } from "./egress-forward.ts";
@@ -274,7 +273,7 @@ import {
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
-import { pauseForTokensIfDue } from "./token-pause.ts";
+import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import {
@@ -1993,7 +1992,7 @@ async function issueCredentials(
 export type WorkerSources = InputSources &
   ContinuationSources &
   Pick<SessionPlaceParticipation, "place"> &
-  CutTurnRequesterParticipation;
+  RoutinesParticipation;
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
@@ -2519,7 +2518,7 @@ export function createPostgresWorkerUnitOfWork(
         if (await engineUninstalled(tx, fenced, input.engines)) {
           return { ...none, draining: true as const };
         }
-        if (await pauseForTokensIfDue(tx, fenced, input, now)) return none;
+        if (await pauseForTokens(tx, sources, fenced, input, now)) return none;
         // A seat handover asked of this launch: told on a poll that hands
         // out nothing, taken back for a turn. A worker already going goes.
         const handover =
@@ -3255,7 +3254,7 @@ export function createPostgresWorkerUnitOfWork(
             })
             .where(openDrainReceipt(fence.sessionId));
         }
-        await pauseForTokensIfDue(tx, fenced, input, now, options.logger);
+        await pauseForTokens(tx, sources, fenced, input, now, options.logger);
         // The attempt's first turn was told them in its input.
         await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
         return {

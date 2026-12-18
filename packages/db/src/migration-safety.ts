@@ -13,6 +13,8 @@ export const GROWING_TABLES: readonly string[] = [
   "agent_activation_events",
   "approval_checkpoints",
   "attempts",
+  "audit_export_bundles",
+  "audit_export_marks",
   "authz_decisions",
   "channel_contexts",
   "channel_summaries",

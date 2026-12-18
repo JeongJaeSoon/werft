@@ -1,3 +1,4 @@
+export { lockCatalogWrites } from "./catalog-repositories.ts";
 export {
   agentGitHubSettingsOf,
   agentGitHubSettingsRowOf,

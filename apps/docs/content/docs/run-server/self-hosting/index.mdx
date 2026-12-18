@@ -39,10 +39,10 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 | 1 | 첫 admin 로그인 | `/login` | [첫 admin 만들기](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
 | 2 | 모델 연결과 기본 모델 | `/settings/workspace/model-connections` | [콘솔 연결과 모델 목록](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
 | 3 | 팀 생성과 구성원 초대·역할 | `/members/teams`, `/members` | [구성원](/members), [권한](/agents/permissions) |
-| 4 | 에이전트 생성·카드 편집·게시 | `/agents/new`, `/agents/<agent-id>?tab=card` | [에이전트 만들기](/agents/create), [지시와 역할](/agents/instructions-and-roles) |
+| 4 | 에이전트 생성·카드 편집·게시 | `/agents/new`, `/agents/<agent-id>?tab=settings` | [에이전트 만들기](/agents/create), [지시와 역할](/agents/instructions-and-roles) |
 | 5 | Slack 연결·홈 채널·게스트 설정 | `/settings/workspace/integrations/slack`, `/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack), [첫 설치](/run-server/self-hosting/first-install) |
 | 6 | GitHub App·저장소·계정 연결 | `/settings/workspace/integrations/github`, `/settings/linked-accounts/github` | [GitHub](/integrations/github) |
-| 7 | 워크스페이스 MCP 서버와 스킬 | `/settings/workspace/mcp-servers`, `/settings/workspace/skills`, `/agents/<agent-id>?tab=access` | [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers), [스킬](/agents/skills) |
+| 7 | 워크스페이스 MCP 서버와 스킬 | `/settings/workspace/mcp-servers`, `/settings/workspace/skills`, `/agents/<agent-id>?tab=settings#set-mcp` | [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers), [스킬](/agents/skills) |
 | 8 | 팀 월 예산 한도와 실행 한도 | `/members/teams/<team-id>`, `/settings/workspace/limits` | [사용량과 한도](/usage-and-limits) |
 | 9 | 기억(단계 선택 포함, 기본 `off`)·사용량·감사 기록 | `/agents/<agent-id>?tab=memory`, `/operations/usage`, `/settings/workspace/audit-log` | [기억](/agents/memory), [감사 기록](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
