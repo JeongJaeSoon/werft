@@ -895,27 +895,21 @@ export function createPostgresSessionUnitOfWork(
         if (!session) {
           return { outcome: "not_found" };
         }
-        // Before any check of the input itself: a follow-up already queued is
-        // the answer, whatever the session would say to a new one now.
-        if (
-          platform !== undefined &&
-          (await pushFollowUpQueued(tx, sessionId, platform.pushRequestId))
-        ) {
-          return { outcome: "already_queued" };
-        }
-        // No person sends the follow-up, so no sender's limit is read below;
-        // the person of the turn that pushed is held to theirs instead.
-        const followUpLimited =
-          platform === undefined
-            ? null
-            : await pushFollowUpRefusal(
-                tx,
-                continued.notices,
-                sessionId,
-                platform.pushRequestId,
-              );
-        if (followUpLimited !== null) {
-          return { outcome: "caller_limited", dimension: followUpLimited };
+        if (platform !== undefined) {
+          // Before any check of the input itself: a follow-up already queued
+          // is the answer, whatever the session would say to a new one now.
+          if (await pushFollowUpQueued(tx, sessionId, platform.pushRequestId))
+            return { outcome: "already_queued" };
+          // No person sends the follow-up, so no sender's limit is read
+          // below; the person of the turn that pushed is held to theirs instead.
+          const dimension = await pushFollowUpRefusal(
+            tx,
+            continued.notices,
+            sessionId,
+            platform.pushRequestId,
+          );
+          if (dimension !== null)
+            return { outcome: "caller_limited", dimension };
         }
         if (!(await keyReaches(tx, requester, session.agentReleaseId))) {
           return { outcome: "actor_inactive" };

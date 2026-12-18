@@ -1967,6 +1967,7 @@ export function createPostgresWorkerUnitOfWork(
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
   const handoverAtPoll = seatHandoverPolls(options.logger);
+  const { notices } = sources;
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -2161,7 +2162,7 @@ export function createPostgresWorkerUnitOfWork(
               ? null
               : await giveUpOnCatalogMismatch(
                   tx,
-                  sources.notices,
+                  notices,
                   launch,
                   launch.sessionId,
                   { ...input, runnable },
@@ -2201,7 +2202,7 @@ export function createPostgresWorkerUnitOfWork(
           tx,
           (await followActiveRelease(
             tx,
-            sources.notices,
+            notices,
             held,
             { runnable, skillCalling: input.skillCalling },
             input.now,
@@ -2399,7 +2400,7 @@ export function createPostgresWorkerUnitOfWork(
           )
           .limit(1);
         if (seen) return { recorded: false };
-        await sources.notices.writeModelCut(tx, input);
+        await notices.writeModelCut(tx, input);
         return { recorded: true };
       });
     },
@@ -2521,14 +2522,7 @@ export function createPostgresWorkerUnitOfWork(
         if (
           !redelivery &&
           (session.contextRestartRequestedAt !== null ||
-            (await leavesForRelease(
-              tx,
-              sources.notices,
-              session,
-              attempt,
-              input,
-              now,
-            )))
+            (await leavesForRelease(tx, notices, session, attempt, input, now)))
         ) {
           return { ...none, draining: true as const };
         }
@@ -2978,7 +2972,7 @@ export function createPostgresWorkerUnitOfWork(
         let checkpointRevision: number | null = null;
         if (input.checkpoint) {
           const advanced = await advanceCheckpointPointer(tx, {
-            notices: sources.notices,
+            notices,
             fence,
             session: fenced.session,
             checkpoint: input.checkpoint,
@@ -3165,7 +3159,7 @@ export function createPostgresWorkerUnitOfWork(
         // A parked turn keeps them: the answer starts a turn that takes
         // them over (continueParkedTurn).
         if (terminal !== undefined && parked.length === 0) {
-          await settleTurnPushIntents(tx, sources.notices, {
+          await settleTurnPushIntents(tx, notices, {
             turnRowId: terminal.id,
             completedRevision:
               input.terminal.status === "completed" ? checkpointRevision : null,
@@ -3174,9 +3168,7 @@ export function createPostgresWorkerUnitOfWork(
         // A parked turn resumes later and may still open the pull request;
         // an unknown outcome puts the session in recovery, which keeps holds.
         if (terminal !== undefined && parked.length === 0 && !unknownOutcome) {
-          await queuePushFollowUps(tx, sources.notices, {
-            session: fenced.session,
-          });
+          await queuePushFollowUps(tx, notices, { session: fenced.session });
         }
         // The Nth turn's end is when an every_n_turns judgment is due.
         await queueAchievementJudgment(tx, fence.sessionId, {
@@ -3277,7 +3269,7 @@ export function createPostgresWorkerUnitOfWork(
           return { outcome: "lease_expired" };
         }
         const advanced = await advanceCheckpointPointer(tx, {
-          notices: sources.notices,
+          notices,
           fence,
           session: fenced.session,
           checkpoint: input.checkpoint,
@@ -3356,7 +3348,7 @@ export function createPostgresWorkerUnitOfWork(
             });
           }
           if (pendingReason !== input.pendingReason) {
-            await sources.notices.enqueueCheckpointRefusalNotices(tx, input, {
+            await notices.enqueueCheckpointRefusalNotices(tx, input, {
               sessionId: fence.sessionId,
               pointerRevision: fenced.session.checkpointRevision ?? -1,
             });
@@ -3475,7 +3467,7 @@ export function createPostgresWorkerUnitOfWork(
           turnRowId: null,
           now: input.now,
         });
-        await sources.notices.enqueueCheckpointFallbackNotices(tx, {
+        await notices.enqueueCheckpointFallbackNotices(tx, {
           sessionId: fence.sessionId,
           pointerRevision: input.pointerRevision,
           restoredRevision: base,
@@ -3631,7 +3623,7 @@ export function createPostgresWorkerUnitOfWork(
           input.unrestoredPaths.count > 0 &&
           input.restoredRevision !== null
         ) {
-          await recordUnrestoredPaths(tx, sources.notices, {
+          await recordUnrestoredPaths(tx, notices, {
             sessionId: session.id,
             attemptId: fence.attemptId,
             restoredRevision: input.restoredRevision,
