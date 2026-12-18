@@ -650,6 +650,31 @@ describe("settled turns read from their totals, as a count over every turn", () 
     await expectSame();
   });
 
+  test("a settle where storage_usage has no row yet is counted, and adds the row the charge would, at zero bytes", async () => {
+    const running = await timedTurn(await session(), "running", 7);
+    const kept = await client.query<{ bytes: string }>(
+      "SELECT bytes FROM storage_usage WHERE scope = 'installation'",
+    );
+    await client.query("DELETE FROM storage_usage");
+    try {
+      await client.query(
+        "UPDATE turns SET status = 'completed', ended_at = now() WHERE id = $1",
+        [running],
+      );
+      const usage = await client.query(
+        "SELECT scope, bytes::int AS bytes FROM storage_usage",
+      );
+      expect(usage.rows).toEqual([{ scope: "installation", bytes: 0 }]);
+      await expectSame();
+    } finally {
+      await client.query(
+        `INSERT INTO storage_usage (scope, bytes) VALUES ('installation', $1)
+         ON CONFLICT (scope) DO UPDATE SET bytes = EXCLUDED.bytes`,
+        [kept.rows[0]?.bytes ?? 0],
+      );
+    }
+  });
+
   test("the migration's backfill counts the turns already there", async () => {
     await everyKind(await session());
     const folder = join(import.meta.dir, "../../migrations");
