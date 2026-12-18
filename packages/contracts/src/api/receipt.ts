@@ -82,6 +82,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // receipt on that member, so it is also their notice of the change.
   "create_team",
   "rename_team",
+  "set_team_managing_channel",
   "delete_team",
   "add_team_member",
   "remove_team_member",
@@ -289,6 +290,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // How long a sign-in and each kind of API key may live at most, for the
   // whole installation: every kind's days before and after.
   "set_credential_lifetimes",
+  // Keys of a workspace that had no expiry given one 30 days out by an
+  // admin: how many of each kind, and that expiry.
+  "apply_credential_lifetimes",
   // The Slack events address for the whole installation: the address saved
   // and the one before it.
   "update_slack_settings",
@@ -312,6 +316,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // on, or with a skill attached: before and after.
   "set_workspace_mcp_default_install",
   "set_skill_default_install",
+  // The kinds of sign-in a workspace MCP server takes, before and after, and
+  // how many connections the change disconnected.
+  "set_workspace_mcp_accepted_auth_kinds",
   // An allowed address added to or removed from a workspace: the row's id,
   // host:port, scope (the workspace or one agent), its network and whether
   // the person acknowledged an internal-network address.

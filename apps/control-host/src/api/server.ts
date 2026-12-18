@@ -356,6 +356,7 @@ import {
   noDiskQuotaFromEnv,
   noDiskQuotaWarning,
   objectStoreOnBeat,
+  privateConnectionAllowsUrl,
   privateConnectionOutbound,
   proxyAddressesDirect,
   proxyAddressesEndpoint,
@@ -1349,11 +1350,9 @@ const workspaceMcp = createWorkspaceMcpService({
   },
   privateRemote: {
     http: privateConnectionOutbound(installationHosts),
-    allowsUrl: (url) => {
-      const { protocol } = new URL(url);
-      return protocol === "https:" || protocol === "http:";
-    },
+    allowsUrl: privateConnectionAllowsUrl,
   },
+  logger: { warn: (message, fields) => logger.warn(message, fields) },
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });
@@ -1372,6 +1371,11 @@ const shares = createSessionShareService({
 const teams = createTeamService({
   authorization,
   store: createPostgresTeamStore(db),
+  slackChannels: {
+    searchPublic: async (workspaceId, query) =>
+      (await slackChannels.searchWorkspacePublicChannels(workspaceId, query))
+        .page,
+  },
 });
 const judgeConnections = settingsJudgeConnections(catalogRegistry);
 const achievementRules = createAchievementRuleService({

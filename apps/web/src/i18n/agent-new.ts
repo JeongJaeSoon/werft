@@ -54,6 +54,9 @@ export const agentNewKo = {
     "게시하면 담당 팀 {team}이(가) 이 에이전트를 쓸 수 있습니다.",
   "agents.publish.confirm": "게시",
   "agents.publish.publishing": "게시하는 중…",
+  "agents.publish.channelLabel": "관리 Slack 채널",
+  "agents.publish.channelHint":
+    "담당 팀 {team}에 아직 관리 채널이 없습니다. 이 에이전트의 게시 안내가 올라갈 채널을 정해야 게시할 수 있습니다. 공개 채널은 이름 일부로 찾아 고르고, 비공개 채널은 채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣으세요.",
   "agents.summary.title": "만드는 에이전트",
   "agents.summary.none": "아직 없음",
   "agents.summary.state": "상태",
@@ -138,6 +141,9 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
     "Once published, the responsible team {team} can use this agent.",
   "agents.publish.confirm": "Publish",
   "agents.publish.publishing": "Publishing…",
+  "agents.publish.channelLabel": "Managing Slack channel",
+  "agents.publish.channelHint":
+    "The responsible team {team} has no managing channel yet. Name the channel this agent's publication notice goes to before publishing. Find a public channel by part of its name, or for a private channel paste a channel ID (it starts with C or G) or a channel link.",
   "agents.summary.title": "Agent being made",
   "agents.summary.none": "Not yet",
   "agents.summary.state": "State",
@@ -221,6 +227,9 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
     "公開すると、担当チーム {team} がこのエージェントを使えます。",
   "agents.publish.confirm": "公開",
   "agents.publish.publishing": "公開中…",
+  "agents.publish.channelLabel": "管理用 Slack チャンネル",
+  "agents.publish.channelHint":
+    "担当チーム {team} にはまだ管理チャンネルがありません。公開する前に、このエージェントの公開のお知らせを投稿するチャンネルを指定してください。公開チャンネルは名前の一部で探して選び、非公開チャンネルはチャンネル ID（C または G で始まる）かチャンネルのリンクを貼り付けてください。",
   "agents.summary.title": "作成中のエージェント",
   "agents.summary.none": "未設定",
   "agents.summary.state": "状態",

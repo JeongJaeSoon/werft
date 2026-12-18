@@ -73,7 +73,7 @@ API `/readyz` alone does not guarantee a safe upgrade. Database schema, worker p
 - **Current and previous image support window**: the scheduler selects the image matching a checkpoint pointer's runtime combination (engine, SDK, CLI, profile digest scheme) in current → previous order. If neither matches, the session stops in `recovery_required`. The window spans one release; resume or close older-image sessions before the next worker upgrade.
 - **Rolling update order**: migrations and control-host must lead workers so strict APIs do not reject new worker reports. Features such as `billing: none`, session prompts, transcript reasons, and `outputs` write durable DB state, so disabling a setting is not equivalent to rolling back binaries.
 - **Checkpoints and restoration**: incremental bundle chains and release tool lists belong to the restore contract. Formats unknown to an older build fail even when `/readyz` succeeds, and `start_fresh` discards previous context rather than preserving compatibility.
-- **Schemas and running workers**: migrations run before rollout and follow expand → switch → contract. Replacing a worker image does not kill running containers immediately; workers whose isolation stamp changed drain at turn boundaries. Isolation contract bumps, egress proxy address/credential port changes, and retracted worker images enforce a drain deadline (turn time + `5` minutes), ending overdue turns as `worker_gone` for human resume ([Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)).
+- **Schemas and running workers**: migrations run before rollout and follow expand → switch → contract. Replacing a worker image does not kill running containers immediately; workers whose isolation stamp changed drain at turn boundaries. After a version upgrade, a worker whose background build was running stays on the old image for up to about 32 minutes. Isolation contract bumps, egress proxy address/credential port changes, and retracted worker images enforce a drain deadline (turn time + `5` minutes), ending overdue turns as `worker_gone` for human resume ([Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)).
 
 ## Pre-upgrade gates [#실행-전-게이트]
 
@@ -131,6 +131,11 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 
 <a id="v0615로-올릴-때" />
 ### Upgrading to `v0.6.15`
+
+<a id="작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스" />
+#### The release that removes the workspace of a session its worker left 24 hours ago
+
+From this release the scheduler removes the workspace (a Docker volume; a PVC on Kubernetes) of an open session whose worker ended more than 24 hours ago, up to 100 a pass, and the session's next input is restored from its checkpoint onto a new workspace (files `.gitignore` leaves out are installed again). Only a session whose checkpoint covers its last turn and never failed a restore loses its workspace, and the 24 hours are not a setting. Upgrading and rolling back need nothing done, and there is no migration.
 
 <a id="스냅샷-단가를-운영자-단가로-옮겨-적는-릴리스" />
 #### The release that carries the snapshot's rates into operator rates
@@ -256,6 +261,15 @@ From this release a session already started also settles its skill list again fr
 
 - **Upgrade the web before the api, or together with it.** When no new list can be settled and a session keeps running on its previous list, the api sends the new value `skills_unresolved` in `agent.release_unapplied_reason` of the session response. An earlier web does not know the value and shows no reason on the session screen.
 - Nothing to remove on rollback. After a rollback a session keeps the skill list it has to the end.
+
+<a id="감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스" />
+#### Release that no longer deletes audit rows after their retention
+
+From this release authorization decisions (`authz_decisions`), tool call audits (`tool_call_audits`) and refused addresses (`egress_denials`) are not deleted from the database when the workspace's audit retention (`audit_retention_days`) passes. The retention only sets the period the audit screens show. Migration `0582_audit_rows_kept` turns the cleanup functions `authz_decisions_expire` and `tool_call_audits_expire` into functions that delete no row, and the apps' role step of migrate takes back the role's `DELETE` on `egress_denials`. The two functions stay by name and are dropped in the next release.
+
+- **Bring control-host up right after migrate finishes.** In between, the reconciler of the previous release gets a permission error (`42501`) deleting refused addresses and ends that pass as failed. While a pass has failed the reconciler's healthcheck is unhealthy, and when three in a row fail the role restarts and repeats it. A new control-host ends it.
+- **Cleanup that waits meanwhile.** The previous reconciler does not reach the steps after that delete: deleting expired web session rows, clearing copied session variable values, cleaning up long-unused sessions, settling ended-attempt, judgment and provider exchanges and budgets (including reporting unknown budgets), conversation call cleanup, expiring task proposals and copying session forks. Nothing is lost; the new reconciler picks it up on its next pass.
+- **The audit tables keep growing.** The database and its backups grow by the audit rows, so watch disk and backup size.
 
 <a id="v0614로-올릴-때" />
 ### Upgrading to `v0.6.14`

@@ -243,6 +243,61 @@ describe("searching an agent's Slack channels", () => {
     expect((await search("random")).page.items[0]?.is_member).toBe(true);
   });
 
+  test("the workspace picker lists public channels only: a private one the bot is in does not show", async () => {
+    const { service } = world();
+    const publicOf = (
+      q: string,
+      more: Partial<SearchSlackChannelsQuery> = {},
+    ) => service.searchWorkspacePublicChannels(WORKSPACE, query(q, more));
+    expect(names(await publicOf("dev-"))).toEqual(["dev-ops"]);
+    expect(names(await publicOf(""))).toEqual([
+      "deploy",
+      "design",
+      "dev",
+      "dev-ops",
+      "general",
+      "random",
+    ]);
+    // The agent's own picker still lists the private channel the bot is in.
+    expect(
+      names(await service.searchSlackChannels(admin, AGENT, query("dev-"))),
+    ).toEqual(["dev-ops", "dev-private"]);
+    expect((await publicOf("random")).page.items[0]).toMatchObject({
+      is_private: false,
+      is_member: true,
+    });
+  });
+
+  test("the workspace picker pages over the public channels, never counting a private one", async () => {
+    const { service } = world();
+    const first = await service.searchWorkspacePublicChannels(
+      WORKSPACE,
+      query("de", { limit: 2 }),
+    );
+    expect(names(first)).toEqual(["deploy", "design"]);
+    const second = await service.searchWorkspacePublicChannels(
+      WORKSPACE,
+      query("de", { limit: 2, cursor: first.page.next_cursor ?? "" }),
+    );
+    expect(names(second)).toEqual(["dev", "dev-ops"]);
+    expect(second.page.next_cursor).toBeNull();
+  });
+
+  test("with no agent app installed in the workspace the picker answers SLACK_NOT_INSTALLED", async () => {
+    const { service } = world({ botToken: false });
+    const error = await refusal(
+      service.searchWorkspacePublicChannels(WORKSPACE, query("")),
+    );
+    expect(error.code).toBe("SLACK_NOT_INSTALLED");
+    const other = await refusal(
+      service.searchWorkspacePublicChannels(
+        "019a0000-0000-7000-8000-0000000000f2",
+        query(""),
+      ),
+    );
+    expect(other.code).toBe("SLACK_NOT_INSTALLED");
+  });
+
   test("pages with our cursor to the end, and refuses a cursor for another search", async () => {
     const { search, listCalls } = world();
     const first = await search("de", { limit: 2 });

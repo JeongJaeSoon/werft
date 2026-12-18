@@ -8,6 +8,9 @@ import type {
   ListTeamsResponse,
   PutTeamBudgetLimitRequest,
   PutTeamBudgetLimitResponse,
+  SearchSlackChannelsQuery,
+  SearchSlackChannelsResponse,
+  SetTeamManagingChannelRequest,
   SetTeamMemberRoleRequest,
   TeamBudgetLimitResponse,
   TeamChangeResponse,
@@ -16,6 +19,7 @@ import type {
   TeamView,
   UpdateTeamRequest,
 } from "@werft-ai/contracts";
+import { SLACK_BINDING_MESSAGES } from "@werft-ai/contracts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type {
   Team,
@@ -105,6 +109,7 @@ export function teamView(team: Team): TeamView {
     created_by: team.createdBy,
     created_at: team.createdAt.toISOString(),
     revision: team.revision,
+    managing_slack_channel_id: team.managingSlackChannelId,
   };
 }
 
@@ -161,6 +166,16 @@ export function createTeamService(deps: {
   authorization: AuthorizationPolicy;
   store: TeamStore;
   newId?: () => string;
+  /**
+   * The public channels of the workspace's installed Slack app, for the
+   * picker of a team's managing channel; absent where Slack is not wired.
+   */
+  slackChannels?: {
+    searchPublic(
+      workspaceId: string,
+      query: SearchSlackChannelsQuery,
+    ): Promise<SearchSlackChannelsResponse>;
+  };
 }) {
   const { authorization, store } = deps;
   const newId = deps.newId ?? (() => crypto.randomUUID());
@@ -183,6 +198,27 @@ export function createTeamService(deps: {
       );
     }
     return { principal: caller, workspaceId, userId };
+  }
+
+  /** A signed-in person who is in the team or manages teams, else refused. */
+  async function channelNamer(caller: Caller, teamId: string) {
+    const userId = caller.actor?.userId;
+    const workspaceId = caller.actor?.workspaceId;
+    if (caller.subject.principal?.kind !== "user" || !userId || !workspaceId) {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only a signed-in person names a team's channel",
+        undefined,
+        { reason_code: "role" },
+      );
+    }
+    if (!(await store.isMember(workspaceId, teamId, userId))) {
+      await requirePermitted(authorization, caller, "team.manage", {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
+    }
+    return { userId, workspaceId };
   }
 
   async function changeMember(
@@ -303,6 +339,55 @@ export function createTeamService(deps: {
       const receiptId = newId();
       const result = accepted(
         await store.rename({ actor, receiptId, teamId, name: request.name }),
+      );
+      return {
+        team: teamView(result.team),
+        receipt_id: result.outcome === "unchanged" ? null : receiptId,
+      };
+    },
+
+    // The channels a person may pick from are those they may name: the same
+    // rule, so the picker never offers what the PUT would refuse.
+    async searchSlackChannels(
+      caller: Caller,
+      teamId: string,
+      query: SearchSlackChannelsQuery,
+    ): Promise<SearchSlackChannelsResponse> {
+      await channelNamer(caller, teamId);
+      if (deps.slackChannels === undefined) {
+        throw new SessionServiceError(
+          "SLACK_NOT_INSTALLED",
+          SLACK_BINDING_MESSAGES.notInstalled,
+        );
+      }
+      return deps.slackChannels.searchPublic(caller.ownerId, query);
+    },
+
+    // The team's own members name it as well as the managers: they administer
+    // its agents, and the first one published asks for it.
+    async setManagingChannel(
+      caller: Caller,
+      teamId: string,
+      request: SetTeamManagingChannelRequest,
+    ): Promise<TeamChangeResponse> {
+      const { userId, workspaceId } = await channelNamer(caller, teamId);
+      const receiptId = newId();
+      const result = accepted(
+        await store.setManagingChannel({
+          actor: { principal: caller, workspaceId, userId },
+          receiptId,
+          teamId,
+          channelId: request.channel_id,
+        }),
+        {
+          actor_inactive: () =>
+            new SessionServiceError(
+              "FORBIDDEN",
+              "The caller is no longer a team member or an admin",
+              undefined,
+              { reason_code: "role" },
+            ),
+        },
       );
       return {
         team: teamView(result.team),
