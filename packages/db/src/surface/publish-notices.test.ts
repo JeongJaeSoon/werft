@@ -49,6 +49,9 @@ type Options = {
   botToken?: boolean;
   teamArchived?: boolean;
   status?: "active" | "paused";
+  appState?: "creating" | "created" | "failed";
+  identityStatus?: "active" | "revoked";
+  installStatus?: "pending" | "revoked";
   publisher?: { name: string; locale: "ko" | "en" | "ja" | null };
   language?: "ko" | "en" | "ja";
   summary?: string | null;
@@ -63,6 +66,9 @@ async function world(options: Options = {}) {
     botToken = true,
     teamArchived = false,
     status = "active",
+    appState = "created",
+    identityStatus = "active",
+    installStatus = "pending",
   } = options;
   const workspaceId = options.workspaceId ?? randomUUID();
   if (options.workspaceId === undefined) {
@@ -141,7 +147,7 @@ async function world(options: Options = {}) {
       workspaceId,
       kind: "agent",
       agentId,
-      state: "created",
+      state: appState,
       appId: slackAppId,
       clientId: `1.${agentId.slice(0, 8)}`,
       redirectUrl: "https://example.invalid/slack/callback",
@@ -154,6 +160,8 @@ async function world(options: Options = {}) {
       workspaceId,
       appId: slackAppId,
       teamId: "T1",
+      status: installStatus,
+      revokedAt: installStatus === "revoked" ? new Date() : null,
     });
     await db.insert(agentIdentities).values({
       id: randomUUID(),
@@ -163,7 +171,8 @@ async function world(options: Options = {}) {
       installationId,
       externalPrincipalId: "U1",
       credentialRef: `slack_app:${installationId}/slack_bot_token`,
-      status: "active",
+      status: identityStatus,
+      revokedAt: identityStatus === "revoked" ? new Date() : null,
     });
     // The home channel is set, so the setup steps before it are done.
     await db.insert(surfaceBindings).values({
@@ -249,6 +258,10 @@ test.each([
   ["has an app with no bot token", { botToken: false }],
   ["belongs to an archived team", { teamArchived: true }],
   ["is paused", { status: "paused" as const }],
+  ["has an app still being created", { appState: "creating" as const }],
+  ["has an app whose creation failed", { appState: "failed" as const }],
+  ["has a Slack bot identity revoked", { identityStatus: "revoked" as const }],
+  ["has a revoked install", { installStatus: "revoked" as const }],
 ] satisfies [string, Options][])(
   "an agent that %s is owed nothing yet",
   async (_label, options) => {
