@@ -50,8 +50,12 @@ export type SchedulerPassPhase = (typeof SCHEDULER_PASS_PHASES)[number];
 /** One pass that ran under the lock, as the metrics count it. */
 export type SchedulerPassRecord = {
   durationMs: number;
-  /** `more`: it stopped launching at its time with sessions still in line. */
-  outcome: "completed" | "more";
+  /**
+   * `more`: it stopped launching at its time with sessions still in line.
+   * `failed`: `passFailed`, whichever else it did; the pass loop counts the
+   * same passes as failures.
+   */
+  outcome: "completed" | "more" | "failed";
   launches: number;
   /** Executions step 1 went through. */
   reconciled: number;
@@ -77,6 +81,13 @@ export type SchedulerDemand = {
    * `planLaunches`' `personFirst` seats. Left out, none.
    */
   handedOver?: number;
+  /**
+   * Warm seats this pass could give: workers started ahead of any session.
+   * `planLaunches`' `personFirst` seats too, beside a handover's, and none
+   * is kept empty: with nobody a person waits on they go by the line. Left
+   * out, none; nothing starts a worker ahead yet, so no store says any.
+   */
+  warm?: number;
   /**
    * The sessions in line that gave their slot up by a yield within
    * `SEAT_RULES.yieldEntrustMs` on the storage clock, counted in the whole
@@ -478,7 +489,7 @@ export interface SchedulerStore {
     /** Left out, `SEAT_RULES`'s. */
     longWork?: LongWorkTimes;
     /**
-     * With any, or with any `SchedulerDemand.handedOver`, the sessions
+     * With any, or with any `SchedulerDemand.handedOver` or `warm`, the sessions
      * `planLaunches` gives a person's seat are read past `limit` too: of
      * each owner's source as many as `limit`, never fewer than this, those
      * a person waits on counted apart from those only long in line.

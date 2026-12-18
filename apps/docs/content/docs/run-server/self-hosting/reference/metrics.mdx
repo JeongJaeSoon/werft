@@ -47,7 +47,7 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_launch_queue_sessions` | gauge | 없음 | worker launch를 기다리는 세션 수 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | 없음 | launch 대기열에서 가장 오래 기다린 세션의 대기 시간. 비면 0 |
 | `werft_scheduler_pass_duration_seconds` | histogram | `le` | scheduler pass 하나의 길이. bucket 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 180초 |
-| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass 수. `completed`, `more`(제 시간에 띄우기를 끊고 줄을 남김) |
+| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass 수. `completed`, `more`(제 시간에 띄우기를 끊고 줄을 남김), `failed`(한 단계가 실패해 pass가 0 아닌 코드로 끝남. `more`보다 앞선다) |
 | `werft_scheduler_pass_launches_total` | counter | 없음 | pass들이 띄운 worker 수 |
 | `werft_scheduler_pass_reconciled_total` | counter | 없음 | pass들이 provider와 맞춰 본 실행 수의 합 |
 | `werft_scheduler_pass_idle_stops_total` | counter | 없음 | 기다리는 세션에 자리를 주려고 pass들이 내려가라고 한 쉬는 worker 수 |

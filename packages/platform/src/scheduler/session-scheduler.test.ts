@@ -15,7 +15,12 @@ import {
   hashWorkerToken,
   launchNonceFingerprint,
 } from "../workers/worker-gateway.ts";
-import { type OwnerFacts, ownerThreshold, SEAT_RULES } from "./launch-order.ts";
+import {
+  type OwnerFacts,
+  ownerThreshold,
+  planLaunches,
+  SEAT_RULES,
+} from "./launch-order.ts";
 import type { ProxyRefusal, TurnYieldSettings } from "./options.ts";
 import type {
   EnsureExecutionResult,
@@ -280,9 +285,13 @@ class MemoryStore implements SchedulerStore {
       owners: [],
       truncated: false,
       handedOver: this.handedOver,
+      ...(this.warm === undefined ? {} : { warm: this.warm }),
       ...(this.entrusted === undefined ? {} : { entrusted: this.entrusted }),
     };
   }
+
+  /** Warm seats the store could give; left out as a store that counts none. */
+  warm: number | undefined;
 
   /** Sessions that just yielded, as the store counts them in the whole line. */
   entrusted: number | undefined;
@@ -6423,6 +6432,24 @@ describe("a pass that launches past its time", () => {
     return { ...h, clock, line, order };
   }
 
+  test("a pass whose workspace step failed is a failed pass, not more, though its other steps ran and left a line", async () => {
+    const { backend, records, run, store } = slowLine();
+    backend.workspaces.set("ap-ws-done", crypto.randomUUID());
+    store.failRetained = true;
+
+    const summary = await run();
+
+    expect(summary.launched).toHaveLength(4);
+    expect(summary.moreToLaunch).toBe(true);
+    expect(summary.workspaceScanFailed).toBe(true);
+    expect(store.passes).toMatchObject([{ outcome: "failed", launches: 4 }]);
+    expect(
+      records.filter((r) => r.message === "Scheduling pass completed"),
+    ).toMatchObject([
+      { level: "error", fields: { outcome: "failed", more_to_launch: true } },
+    ]);
+  });
+
   test("stops reserving two intervals after its first launch and says more; the passes after it take the rest of the line in order", async () => {
     const { line, order, records, run } = slowLine();
 
@@ -7066,7 +7093,7 @@ describe("queue samples", () => {
 
 describe("pass totals", () => {
   test("a pass adds what it launched, and the next the executions it went through", async () => {
-    const { run, store } = harness(3);
+    const { records, run, store } = harness(3);
     store.addUnassigned(2);
 
     await run();
@@ -7082,6 +7109,12 @@ describe("pass totals", () => {
     ).toEqual([
       { outcome: "completed", launches: 2, reconciled: 0, idleStops: 0 },
       { outcome: "completed", launches: 0, reconciled: 2, idleStops: 0 },
+    ]);
+    expect(
+      records.filter((r) => r.message === "Scheduling pass completed"),
+    ).toMatchObject([
+      { level: "info", fields: { outcome: "completed" } },
+      { level: "info", fields: { outcome: "completed" } },
     ]);
   });
 
@@ -7633,6 +7666,41 @@ describe("runScheduler workspace GC", () => {
     expect(summary.workspacesReclaimed).toEqual([]);
     expect(summary.workspaceScanFailed).toBe(true);
     expect(backend.workspaces.has("ap-ws-done")).toBe(true);
+  });
+
+  test("a refused session query logs the driver's own words and the id count, not the statement or its values", async () => {
+    const { backend, records, run, store } = harness();
+    const sessionId = crypto.randomUUID();
+    backend.workspaces.set("ap-ws-done", sessionId);
+    const cause = Object.assign(
+      new Error("bind message has 4467 parameter formats but 0 parameters"),
+      { code: "08P01" },
+    );
+    store.filterRetainedSessions = async (ids) => {
+      throw new Error(
+        `Failed query: select "id" from "sessions" where "sessions"."id" in ($1)\nparams: ${ids.join(",")}`,
+        { cause },
+      );
+    };
+
+    const summary = await run();
+
+    expect(summary.workspaceScanFailed).toBe(true);
+    const failed = records.filter((r) =>
+      r.message.startsWith("Listing workspaces for reclaim failed"),
+    );
+    expect(failed).toEqual([
+      {
+        level: "error",
+        message: "Listing workspaces for reclaim failed; none reclaimed",
+        fields: {
+          error: "bind message has 4467 parameter formats but 0 parameters",
+          error_code: "08P01",
+          session_count: 1,
+        },
+      },
+    ]);
+    expect(JSON.stringify(failed)).not.toContain(sessionId);
   });
 
   test("a backend that does not own its workspaces runs no GC", async () => {
@@ -10034,6 +10102,166 @@ describe("idle workers whose session left background work running", () => {
       none.first,
       none.key,
     ]);
+  });
+
+  describe("warm seats", () => {
+    /** The first session in line held a slot before and goes on with its work. */
+    function goesOn(h: ReturnType<typeof harness>, sessionId: string) {
+      const inspect = h.store.inspectDemand.bind(h.store);
+      h.store.inspectDemand = async (input) => {
+        const demand = await inspect(input);
+        return {
+          ...demand,
+          waiting: demand.waiting.map((w) =>
+            w.sessionId === sessionId ? { ...w, releasedAt: w.since } : w,
+          ),
+        };
+      };
+    }
+
+    test("a warm seat goes to a session a person waits on, ahead of one going on with its work before them in line; with no person waiting it goes by the line", async () => {
+      const setUp = (warm: number | undefined) => {
+        const h = harness(1, IDLE);
+        const [ahead] = h.store.addUnassigned(1) as [string];
+        goesOn(h, ahead);
+        const person = personWaiting(h);
+        h.store.warm = warm;
+        // Less than `personSeatOpensAfterMs`: the session going on takes no
+        // person's seat yet.
+        for (const id of [ahead, person]) h.store.waitedFor.set(id, MINUTE);
+        return { h, ahead, person };
+      };
+
+      const warm = setUp(1);
+      expect(launchedSessions(warm.h, (await warm.h.run()).launched)).toEqual([
+        warm.person,
+      ]);
+
+      // The same line with no warm seat, said or not: the one in line first.
+      for (const none of [setUp(0), setUp(undefined)]) {
+        expect(launchedSessions(none.h, (await none.h.run()).launched)).toEqual(
+          [none.ahead],
+        );
+      }
+
+      // Nobody a person waits on: the warm seat is not kept empty.
+      const nobody = harness(1, IDLE);
+      const [only] = nobody.store.addUnassigned(1);
+      nobody.store.warm = 1;
+      expect(launchedSessions(nobody, (await nobody.run()).launched)).toEqual([
+        only,
+      ]);
+    });
+
+    test("warm seats are a person's beside a handover's slot, after the seats the line's yields keep", async () => {
+      const setUp = (warm: number) => {
+        const h = harness(3, IDLE);
+        const first = personWaiting(h);
+        const [key] = h.store.addUnassigned(1) as [string];
+        const second = personWaiting(h);
+        const third = personWaiting(h);
+        h.store.entrusted = 1;
+        h.store.handedOver = 1;
+        h.store.warm = warm;
+        for (const id of [first, key, second, third]) {
+          h.store.waitedFor.set(id, MINUTE);
+        }
+        return { h, first, key, second, third };
+      };
+
+      // The yield's seat goes by the line, the handover's to the next
+      // person, and the warm one to the person after them.
+      const one = setUp(1);
+      expect(launchedSessions(one.h, (await one.h.run()).launched)).toEqual([
+        one.first,
+        one.second,
+        one.third,
+      ]);
+
+      // No warm seat: the third seat goes by the line, to the key's session
+      // and not the third person's.
+      const none = setUp(0);
+      expect(launchedSessions(none.h, (await none.h.run()).launched)).toEqual([
+        none.first,
+        none.second,
+        none.key,
+      ]);
+    });
+
+    test("with no warm seat a pass launches what planLaunches gives without one, and reads the line as it does today", async () => {
+      await assertProperty(
+        fc.asyncProperty(
+          fc.integer({ min: 1, max: 5 }),
+          fc.array(fc.boolean(), { minLength: 0, maxLength: 8 }),
+          fc.integer({ min: 0, max: 2 }),
+          async (slots, people, handedOver) => {
+            const run = async (warm: number | undefined) => {
+              const h = harness(slots, IDLE);
+              const ids = people.map((person) => {
+                if (person) return personWaiting(h);
+                const [id] = h.store.addUnassigned(1) as [string];
+                return id;
+              });
+              for (const id of ids) h.store.waitedFor.set(id, MINUTE);
+              h.store.handedOver = handedOver;
+              h.store.warm = warm;
+              const { waiting, owners } = await h.store.inspectDemand({
+                limit: slots,
+              });
+              h.store.personFirstReads.length = 0;
+              const launched = launchedSessions(h, (await h.run()).launched);
+              // Session ids are each harness's own: compared by place in line.
+              const place = (id: string | undefined) => ids.indexOf(id ?? "");
+              return {
+                launched: launched.map(place),
+                planned: planLaunches({
+                  seats: slots,
+                  slotLimit: slots,
+                  owners,
+                  waiting,
+                  personFirst: handedOver,
+                }).launches.map((launch) => place(launch.sessionId)),
+                reads: [...h.store.personFirstReads],
+              };
+            };
+
+            const unsaid = await run(undefined);
+            expect(unsaid.launched).toEqual(unsaid.planned);
+            expect(await run(0)).toEqual(unsaid);
+          },
+        ),
+      );
+    });
+
+    test("with no warm seat the line is read on past a session passed over as it is today, asking for no person first", async () => {
+      for (const warm of [undefined, 0]) {
+        const h = harness(2, IDLE);
+        const [first] = h.store.addUnassigned(3) as [string, string, string];
+        h.store.warm = warm;
+        // The first in line is raced for: its slot goes on to the next, so
+        // the line is read again for the one seat left.
+        const reserve = h.store.reserveLaunch.bind(h.store);
+        h.store.reserveLaunch = async (input) =>
+          input.sessionId === first ? null : reserve(input);
+        const reads: Array<{ limit: number; personFirst: number }> = [];
+        const inspect = h.store.inspectDemand.bind(h.store);
+        h.store.inspectDemand = async (input) => {
+          // A read of no line (`limit` 0) only counts what is waiting.
+          if (input.limit > 0) {
+            reads.push({
+              limit: input.limit,
+              personFirst: input.personFirst ?? 0,
+            });
+          }
+          return inspect(input);
+        };
+        await h.run();
+        expect(reads).toEqual([
+          { limit: 2, personFirst: 0 },
+          { limit: 1, personFirst: 0 },
+        ]);
+      }
+    });
   });
 
   test("a handover under way counts as a slot coming back: no turn is asked to yield for the same session, and no idle worker to go", async () => {
