@@ -84,6 +84,7 @@ export * from "./surface/worker-image-replaced-notice.ts";
 export * from "./surface/ports/agent-welcomable.ts";
 export * from "./surface/ports/approvable.ts";
 export * from "./surface/channel-introduction.ts";
+export * from "./surface/channel-introduction-pass.ts";
 export * from "./surface/ports/channel-introduction-store.ts";
 export * from "./surface/ports/channel-joinable.ts";
 export * from "./surface/ports/channel-member-checkable.ts";

@@ -202,6 +202,8 @@ export type ConversationTurnEndReason =
 /**
  * The one decision a conversation turn ends with. `propose_task` is an agent's
  * own turn's alone: it proposes a task in the thread and starts none.
+ * `introduce` is the agent's own turn's in a channel a person invited it to,
+ * once: its words to the channel and the tasks it could take on there.
  */
 export const CONVERSATION_TURN_DECISION_VALUES = [
   "reply",
@@ -209,6 +211,7 @@ export const CONVERSATION_TURN_DECISION_VALUES = [
   "spawn_task",
   "no_reply",
   "propose_task",
+  "introduce",
 ] as const;
 export type ConversationTurnDecision =
   (typeof CONVERSATION_TURN_DECISION_VALUES)[number];

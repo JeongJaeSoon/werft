@@ -55,6 +55,7 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     locale: "en",
     routine_id: crypto.randomUUID(),
   },
+  channel_introduction: { text: "Hi, I can help here.\n\n1. Triage issues" },
 };
 
 function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
@@ -71,6 +72,7 @@ function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
     threadTs:
       kind === "welcome" ||
       kind === "channel_notice" ||
+      kind === "channel_introduction" ||
       kind === "emergency_stop_notice"
         ? ""
         : "100.000100",
