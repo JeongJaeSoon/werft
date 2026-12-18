@@ -554,6 +554,7 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/slack-guest",
         "/v1/workspaces/{id}/memory-ceiling",
         "/v1/workspaces/{id}/web-fetch-preflight",
+        "/v1/workspaces/{id}/personal-mcp-review",
         "/v1/workspaces/{id}/slack/apps",
         "/v1/workspaces/{id}/github-app",
         "/v1/workspaces/{id}/github-apps",
@@ -653,6 +654,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/dm/settings",
         "/v1/agents/{id}/emergency-stop",
         "/v1/agents/{id}/reenable",
+        "/v1/workspaces/{id}/emergency-stop",
+        "/v1/workspaces/{id}/reenable",
         "/v1/agents/{id}/budget-limit",
         "/v1/agents/{id}/routines",
         "/v1/agents/{id}/routines/preview",
@@ -1103,13 +1106,16 @@ describe("OpenAPI document", () => {
     expect(receipt.required).not.toContain("actor");
   });
 
-  test("a session names its release; its repository_id is optional and judged by the ceiling", () => {
+  test("a session names its agent, the release field deprecated; its repository_id is optional and judged by the ceiling", () => {
     const request = buildOpenApiDocument().components.schemas
       .CreateSessionRequest as {
       required: string[];
-      properties: Record<string, { description?: string }>;
+      properties: Record<string, { description?: string; deprecated?: true }>;
     };
-    expect(request.required).toContain("agent_release_id");
+    expect(request.required).not.toContain("agent_id");
+    expect(request.required).not.toContain("agent_release_id");
+    expect(request.properties.agent_id?.deprecated).toBeUndefined();
+    expect(request.properties.agent_release_id?.deprecated).toBe(true);
     expect(request.required).not.toContain("repository_id");
     expect(request.properties.repository_id?.description).toContain(
       "workspace ceiling",
