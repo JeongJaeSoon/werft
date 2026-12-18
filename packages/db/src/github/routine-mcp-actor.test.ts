@@ -270,6 +270,53 @@ describe("the record a call leaves in a session a routine opened", () => {
     });
     expect(row.actor).toMatchObject({ actor_user_id: sender });
   });
+
+  describe("names the routine only for a requester kind on the allow list", () => {
+    const bare = (attemptId: string) => ({
+      attempt_id: attemptId,
+      server_id: "github",
+      tool: "dispatch_workflow",
+    });
+
+    test("a turn with no requester kind names no routine", async () => {
+      await routineRun();
+      await startedBy(null);
+      const attemptId = crypto.randomUUID();
+      await runningTurn(attemptId, null);
+      expect((await callReceipt(attemptId)).result).toEqual(bare(attemptId));
+    });
+
+    test("a turn with an unknown requester kind names no routine", async () => {
+      await routineRun();
+      await startedBy(null);
+      const attemptId = crypto.randomUUID();
+      await runningTurn(attemptId, {
+        kind: `kind-${crypto.randomUUID()}`,
+        id: crypto.randomUUID(),
+      });
+      expect((await callReceipt(attemptId)).result).toEqual(bare(attemptId));
+    });
+
+    test("a person's turn in a session a routine opened names no routine", async () => {
+      await routineRun();
+      await startedBy(null);
+      const attemptId = crypto.randomUUID();
+      await runningTurn(attemptId, { kind: "user", id: await person() });
+      expect((await callReceipt(attemptId)).result).toEqual(bare(attemptId));
+    });
+
+    test("a routine's own turn names the routine and its run", async () => {
+      const { routine, runId } = await routineRun();
+      await startedBy(null);
+      const attemptId = crypto.randomUUID();
+      await runningTurn(attemptId, { kind: "routine", id: routine.id });
+      expect((await callReceipt(attemptId)).result).toEqual({
+        ...bare(attemptId),
+        routine_id: routine.id,
+        routine_run_id: runId,
+      });
+    });
+  });
 });
 
 describe("who a session's GitHub MCP calls act as", () => {

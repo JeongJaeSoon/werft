@@ -123,12 +123,20 @@ function routineActorOf(
   };
 }
 
+/** An allow list: a person's turn is the person's, and a missing or unknown kind names nothing. */
+const ROUTINE_NAMING_REQUESTER_KINDS = new Set<string>([
+  "routine",
+  "agent",
+  "api_key",
+  "slack_bot",
+]);
+
 /**
  * The routine a session was opened by, for a call's receipt to name: the run
  * the running turn follows, else (no run at that turn) only the routine of
  * the agent's latest run on the session. Nothing when no routine of this
- * agent ran there, or when a person sent the running turn: that turn is the
- * person's, whoever opened the session.
+ * agent ran there, or when the running turn's requester kind is not in
+ * ROUTINE_NAMING_REQUESTER_KINDS.
  */
 async function routineOfCall(
   db: Database,
@@ -146,7 +154,9 @@ async function routineOfCall(
         ),
       )
       .limit(1);
-    if (turn?.requesterKind === "user") return {};
+    if (!ROUTINE_NAMING_REQUESTER_KINDS.has(turn?.requesterKind ?? "")) {
+      return {};
+    }
   }
   const runs = await db
     .select({
