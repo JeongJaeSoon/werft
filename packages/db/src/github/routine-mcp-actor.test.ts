@@ -251,7 +251,13 @@ describe("the record a call leaves in a session a routine opened", () => {
   test("a routine's turn of the same sequence on another session names no routine here", async () => {
     const { routine } = await routineRun();
     await startedBy(null);
-    const other = await newPartitionedSession(db, "other");
+    // A lookup by sequence alone reads the unique (session_id, sequence)
+    // index in session id order, so the other session must sort first for a
+    // missing session condition to find its turn before this session's.
+    let other = await newPartitionedSession(db, "other");
+    while (other.sessionId > world.sessionId) {
+      other = await newPartitionedSession(db, "other");
+    }
     await db
       .update(turns)
       .set({ requesterKind: "routine", requesterId: routine.id })
