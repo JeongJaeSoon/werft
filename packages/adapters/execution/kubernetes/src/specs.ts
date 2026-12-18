@@ -151,6 +151,9 @@ function stampOf(
     // Only when set, so turning it on replaces running Pods while an
     // install without it keeps the stamps its Pods already carry.
     ...(config.runtimeClassName === null ? [] : [config.runtimeClassName]),
+    // Likewise: a Pod made without a user namespace is not what the
+    // setting promises, so turning it on replaces running Pods.
+    ...(config.userNamespace === true ? ["hostUsers=false"] : []),
   ]);
 }
 
@@ -332,6 +335,7 @@ export function podFor(
       // namespace; it is told the two it needs.
       enableServiceLinks: false,
       hostAliases: [{ hostnames: [proxyHostOf(config)], ip: proxyAddress }],
+      ...(config.userNamespace === true ? { hostUsers: false } : {}),
       ...(config.imagePullSecrets.length === 0
         ? {}
         : {
