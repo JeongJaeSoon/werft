@@ -253,6 +253,8 @@ describe("the publish notice goes to the team's channel", () => {
     h.state.now += 31_000;
     expect(await sweep(h)).toMatchObject({ sent: 1 });
     expect(h.rows).toHaveLength(1);
+    // Told for good: no wait is kept for it.
+    expect(h.retryAt.has("agent-1")).toBe(false);
   });
 
   test("a private channel the app is not in is not told: the invite is marked as needed, and once invited it is told once and the mark goes", async () => {
