@@ -142,6 +142,7 @@ function setup(options: {
       }),
       notRunnableReason: async () => null,
       activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
+      activeReleaseOfAgent: async () => null,
       async resolveRelease(_workspaceId, releaseId) {
         return {
           id: releaseId,

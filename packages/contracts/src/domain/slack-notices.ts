@@ -9,6 +9,7 @@ import {
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_GONE_REASON,
 } from "../worker-protocol/turn-reasons.ts";
+import type { BudgetOwnerKind } from "./budget.ts";
 import { noticeUsd } from "./cost.ts";
 
 // What the person a Slack decision refused sees, only them and once per
@@ -98,6 +99,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   dmOff: "이 에이전트는 지금 개인 대화를 받지 않아요",
   agentInactive:
     "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하세요",
+  // A mention while the agent's whole workspace is emergency-stopped.
+  workspaceStopped:
+    "워크스페이스 관리자가 이 워크스페이스를 긴급 정지했어요. 다시 켤 때까지 새 요청을 받지 않아요. 워크스페이스 관리자에게 문의하세요",
   // A mention in a channel the agent has no binding for, once a day per
   // person in the channel; only that person sees it.
   channelUnbound:
@@ -162,6 +166,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀려요",
   budgetAccountTeam:
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
+  budgetAccountAgent:
+    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
   // The account's limit refused only for the call's reserve, its `{cost}`:
   // what it spent is still under the line. The unasked line is an agent's
   // own turn's, which a mention makes a person's request.
@@ -342,6 +348,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "'{name}' 정해진 시간 실행을 멈췄어요. 회차가 {count}번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
   routinePausedRunTokenMax:
     "'{name}' 정해진 시간 실행을 멈췄어요. 앞 회차가 한 회차 최대 토큰을 넘겨 멈춘 채 {count}번 건너뛰었어요. 웹 콘솔에서 다시 켤 수 있어요.",
+  routinePausedThreadGone:
+    "'{name}' 정해진 시간 실행을 멈췄어요. 만든 스레드를 찾을 수 없어 회차가 {count}번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
   routineRunInterrupted:
     "'{name}' 정해진 시간 실행의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
   routineRunTokenMax:
@@ -436,6 +444,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     dmOff: "このエージェントは現在、1対1の会話を受け付けていません",
     agentInactive:
       "このエージェントは現在停止しています。エージェントの管理者にお問い合わせください",
+    workspaceStopped:
+      "ワークスペースの管理者がこのワークスペースを緊急停止しました。再開されるまで新しい依頼は受け付けません。ワークスペースの管理者にお問い合わせください",
     channelUnbound:
       "このチャンネルはまだこのエージェントに接続されていません。ワークスペースの管理者に、エージェントのSlackタブでこのチャンネルを接続してもらってください",
     pendingApproval:
@@ -480,6 +490,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます",
     budgetAccountTeam:
       "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+    budgetAccountAgent:
+      "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
     budgetReserve:
       "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
     budgetReserveUnasked:
@@ -598,6 +610,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "定期実行「{name}」を停止しました。{count}回続けて実行できませんでした。Webコンソールで再開できます。",
     routinePausedRunTokenMax:
       "定期実行「{name}」を停止しました。前の実行が1回あたりの最大トークンを超えて止まったまま、{count}回スキップしました。Webコンソールで再開できます。",
+    routinePausedThreadGone:
+      "定期実行「{name}」を停止しました。作成したスレッドが見つからず、{count}回続けて実行できませんでした。Webコンソールで再開できます。",
     routineRunInterrupted:
       "定期実行「{name}」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
     routineRunTokenMax:
@@ -681,6 +695,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     channelOff: "This agent is turned off in this channel",
     dmOff: "This agent is not taking one-to-one conversations right now",
     agentInactive: "This agent is stopped right now. Contact the agent's admin",
+    workspaceStopped:
+      "A workspace admin emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace admin",
     channelUnbound:
       "This channel isn't connected to this agent yet. Ask a workspace admin to connect it in the agent's Slack tab",
     pendingApproval:
@@ -725,6 +741,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC)",
     budgetAccountTeam:
       "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+    budgetAccountAgent:
+      "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
     budgetReserve:
       "This call's highest expected cost ({cost}) goes past what is left of the budget, so the model was not called",
     budgetReserveUnasked:
@@ -842,6 +860,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The scheduled run '{name}' is paused. {count} runs in a row didn't go through. You can turn it back on in the web console.",
     routinePausedRunTokenMax:
       "The scheduled run '{name}' is paused. Its last run stopped past its per-run token maximum and {count} runs were skipped after it. You can turn it back on in the web console.",
+    routinePausedThreadGone:
+      "The scheduled run '{name}' is paused. The thread it was made in could not be found, so {count} runs in a row didn't go through. You can turn it back on in the web console.",
     routineRunInterrupted:
       "This run of the scheduled run '{name}' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
     routineRunTokenMax:
@@ -859,6 +879,15 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseUnavailable:
       "The scheduled run couldn't be paused right now. Press again in a moment",
   },
+};
+
+/** Whose monthly limit a budget account's refusal names. */
+export const BUDGET_ACCOUNT_NOTICE: Readonly<
+  Record<BudgetOwnerKind, SlackNoticeMessage>
+> = {
+  user: "budgetAccountUser",
+  team: "budgetAccountTeam",
+  agent: "budgetAccountAgent",
 };
 
 // Every refusal has a notice, so a new reason code cannot reach Slack as
@@ -1107,7 +1136,7 @@ export type RoutineNotice =
   | {
       kind: "paused_itself";
       name: string;
-      cause: "missed" | "run_token_max";
+      cause: "missed" | "run_token_max" | "thread_gone";
       count: number;
       mentionUserIds: readonly string[];
     }
@@ -1160,12 +1189,16 @@ export function routineNoticeText(
       if (bad !== undefined) {
         throw new RangeError("mentionUserIds must be Slack user ids");
       }
+      const key = {
+        missed: "routinePausedMissed",
+        run_token_max: "routinePausedRunTokenMax",
+        thread_gone: "routinePausedThreadGone",
+      } as const;
       const text = named(
-        messages[
-          notice.cause === "missed"
-            ? "routinePausedMissed"
-            : "routinePausedRunTokenMax"
-        ].replaceAll("{count}", wholeAboveZero("count", notice.count)),
+        messages[key[notice.cause]].replaceAll(
+          "{count}",
+          wholeAboveZero("count", notice.count),
+        ),
         notice.name,
       );
       return [text, ...notice.mentionUserIds.map((id) => `<@${id}>`)].join(" ");

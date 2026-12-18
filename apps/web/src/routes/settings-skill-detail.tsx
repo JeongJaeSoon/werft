@@ -25,7 +25,6 @@ import {
   NativeSelectOption,
   Page,
   PageBreadcrumb,
-  PageBreadcrumbCurrent,
   PageBreadcrumbLink,
   RelativeTime,
   RowAction,
@@ -91,7 +90,6 @@ export function SkillDetailScreen() {
           {t("skills.title")}
         </Link>
       </PageBreadcrumbLink>
-      <PageBreadcrumbCurrent>{name}</PageBreadcrumbCurrent>
     </PageBreadcrumb>
   );
   if (skills.isPending)

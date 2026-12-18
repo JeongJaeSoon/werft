@@ -2,7 +2,10 @@
 // Every name, label and help line lives here; apps/docs/content/docs/run-server/self-hosting/reference/metrics.mdx is
 // their reference for operators.
 import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
-import type { PlatformMetricsSnapshot } from "@werft-ai/db";
+import {
+  type PlatformMetricsSnapshot,
+  SEAT_HANDOVER_BUCKETS,
+} from "@werft-ai/db";
 import {
   type ProviderCallGrade,
   publicStatus,
@@ -310,7 +313,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     passes === null ? [] : [{ labels: {}, value: value(passes) }];
   const passDurations: Sample[] = [];
   if (passes !== null) {
-    const count = passes.completed + passes.more;
+    const count = passes.completed + passes.more + passes.failed;
     SCHEDULER_PASS_DURATION_BUCKETS.forEach((bound, i) => {
       passDurations.push({
         suffix: "_bucket",
@@ -331,6 +334,15 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       type: "gauge",
       help: "Sessions by state, with the public status and the admission state it is read from.",
       samples: sessions.samples(),
+    },
+    {
+      name: "sessions_open",
+      type: "gauge",
+      help: "Sessions not stopping, stopped, closing or closed, by the agent's slug and what each holds, under the first that fits: seat (a launch holds a worker slot), paused (pausing or paused), checkpoint (set aside by a task's time rules, its volume reclaimable once a restore point covers it), volume (its workspace volume and no worker). Only agents with an open session. agent _none is a session no agent runs, _unknown one whose agent is not read back.",
+      samples: snapshot.openSessions.map((row) => ({
+        labels: { agent: row.agent, holding: row.holding },
+        value: row.count,
+      })),
     },
     {
       name: "sessions_by_worker_image",
@@ -456,6 +468,37 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
           : [{ labels: {}, value: snapshot.launchQueue.oldestWaitSeconds }],
     },
     {
+      name: "seat_handover_requested_total",
+      type: "counter",
+      help: "Idle workers told to stop the background work their session left running so a waiting person gets their slot, each launch once. Less seat_handover_duration_seconds_count: the workers that kept their slot (a capture that failed, or one that stops for no one) and the few still stopping. One that kept it says so in its own log: worker.handover.kept, metric seat_handover_kept_total.",
+      samples: [{ labels: {}, value: snapshot.seatHandovers.told }],
+    },
+    {
+      name: "seat_handover_duration_seconds",
+      type: "histogram",
+      help: "From the scheduler's ask to the slot coming back, for the workers of seat_handover_requested_total that gave their slot up.",
+      samples: [
+        ...SEAT_HANDOVER_BUCKETS.map((bound, i) => ({
+          suffix: "_bucket",
+          labels: { le: String(bound) },
+          value: snapshot.seatHandovers.le[i] ?? 0,
+        })),
+        {
+          suffix: "_bucket",
+          labels: { le: "+Inf" },
+          value: snapshot.seatHandovers.handed,
+        },
+        { suffix: "_sum", labels: {}, value: snapshot.seatHandovers.seconds },
+        { suffix: "_count", labels: {}, value: snapshot.seatHandovers.handed },
+      ],
+    },
+    {
+      name: "seat_handover_late_total",
+      type: "counter",
+      help: "Of the workers of seat_handover_duration_seconds, those whose slot came back more than 120 seconds after they were told: the scheduler had stopped counting on that slot and asked the next worker for the same person.",
+      samples: [{ labels: {}, value: snapshot.seatHandovers.late }],
+    },
+    {
       name: "scheduler_pass_duration_seconds",
       type: "histogram",
       help: "Wall-clock time of each scheduler pass that ran under the pass lock, from taking the lock to its summary line.",
@@ -464,13 +507,14 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "scheduler_passes_total",
       type: "counter",
-      help: "Scheduler passes that ran under the pass lock: completed, or more (it stopped launching at its time with sessions still in line).",
+      help: "Scheduler passes that ran under the pass lock: completed, more (it stopped launching at its time with sessions still in line), or failed (a step failed, the pass exited non-zero; it outranks more).",
       samples:
         passes === null
           ? []
           : [
               { labels: { outcome: "completed" }, value: passes.completed },
               { labels: { outcome: "more" }, value: passes.more },
+              { labels: { outcome: "failed" }, value: passes.failed },
             ],
     },
     {
@@ -500,7 +544,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "scheduler_pass_phase_seconds_total",
       type: "counter",
-      help: "Time the scheduler passes spent in each phase: reconcile (rows against the provider, orphans, networks), make_room (idle stops, parks, yields), fill (launches), workspaces (volume reclaim).",
+      help: "Time the scheduler passes spent in each phase: reconcile (rows against the provider, orphans, networks), make_room (idle stops, parks, seat handovers, yields), fill (launches), workspaces (volume reclaim).",
       samples:
         passes === null
           ? []

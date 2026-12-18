@@ -1,19 +1,18 @@
 import type { UsageOutcomesResponse } from "@werft-ai/contracts";
 import {
-  Card,
   EmptyState,
   GridTable,
   GridTableCell,
   GridTableColumnHeader,
   GridTableHeader,
   GridTableRow,
-  Section,
   Text,
 } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
 import type { UsageOutcomesMessages } from "./messages.ts";
 import { Value } from "./placeholders.tsx";
+import { HEAD_SLOT, ROW_SLOT, TABLE_SLOT, UsageCard } from "./usage-card.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 /** What counts as an outcome; each kind is one row, in this order. */
@@ -87,67 +86,74 @@ export function UsageOutcomes({
   }));
   const none = !loading && rows.every((row) => row.count === 0);
   return (
-    <Section title={messages.title} description={messages.description}>
+    <UsageCard
+      card="outcomes"
+      title={messages.title}
+      description={messages.description}
+    >
       {error ? (
-        error
+        <div className="px-4">{error}</div>
       ) : none ? (
-        <EmptyState title={messages.empty} />
+        <div className="px-4">
+          <EmptyState title={messages.empty} />
+        </div>
       ) : (
         <div className="flex min-w-0 flex-col gap-2">
-          <Card flush>
-            <GridTable
-              aria-label={messages.title}
-              aria-busy={loading || undefined}
-              columns="minmax(0,1fr) max-content max-content"
-              align={["start", "end", "end"]}
-            >
-              <GridTableHeader>
-                <GridTableColumnHeader>
-                  {messages.outcome}
-                </GridTableColumnHeader>
-                <GridTableColumnHeader>{messages.count}</GridTableColumnHeader>
-                <GridTableColumnHeader>
-                  {messages.costEach}
-                </GridTableColumnHeader>
-              </GridTableHeader>
-              {rows.map((row) => (
-                <GridTableRow key={row.kind}>
-                  <GridTableCell>
-                    <span className="flex min-w-0 flex-col">
-                      {messages.kind[row.kind]}
-                      {row.fileChanges === null || row.count === 0 ? null : (
-                        <Text
-                          as="span"
-                          className="text-caption text-subtle-foreground"
-                        >
-                          {fileChangesText(
-                            messages,
-                            format.count,
-                            row.count,
-                            row.fileChanges,
-                          )}
-                        </Text>
-                      )}
-                    </span>
-                  </GridTableCell>
-                  <GridTableCell className="tabular-nums">
-                    <Value loading={loading} width="2rem">
-                      {format.count(row.count)}
-                    </Value>
-                  </GridTableCell>
-                  <GridTableCell className="tabular-nums">
-                    <Value loading={loading}>
-                      {row.costEachUsd === null
-                        ? "—"
-                        : format.usd(row.costEachUsd)}
-                    </Value>
-                  </GridTableCell>
-                </GridTableRow>
-              ))}
-            </GridTable>
-          </Card>
+          <GridTable
+            aria-label={messages.title}
+            aria-busy={loading || undefined}
+            columns="minmax(0,1fr) max-content max-content"
+            align={["start", "end", "end"]}
+            {...TABLE_SLOT}
+          >
+            <GridTableHeader>
+              <GridTableColumnHeader {...HEAD_SLOT}>
+                {messages.outcome}
+              </GridTableColumnHeader>
+              <GridTableColumnHeader {...HEAD_SLOT}>
+                {messages.count}
+              </GridTableColumnHeader>
+              <GridTableColumnHeader {...HEAD_SLOT}>
+                {messages.costEach}
+              </GridTableColumnHeader>
+            </GridTableHeader>
+            {rows.map((row) => (
+              <GridTableRow key={row.kind} {...ROW_SLOT}>
+                <GridTableCell>
+                  <span className="flex min-w-0 flex-col">
+                    {messages.kind[row.kind]}
+                    {row.fileChanges === null || row.count === 0 ? null : (
+                      <Text
+                        as="span"
+                        className="text-caption text-subtle-foreground"
+                      >
+                        {fileChangesText(
+                          messages,
+                          format.count,
+                          row.count,
+                          row.fileChanges,
+                        )}
+                      </Text>
+                    )}
+                  </span>
+                </GridTableCell>
+                <GridTableCell className="tabular-nums">
+                  <Value loading={loading} width="2rem">
+                    {format.count(row.count)}
+                  </Value>
+                </GridTableCell>
+                <GridTableCell className="tabular-nums">
+                  <Value loading={loading}>
+                    {row.costEachUsd === null
+                      ? "—"
+                      : format.usd(row.costEachUsd)}
+                  </Value>
+                </GridTableCell>
+              </GridTableRow>
+            ))}
+          </GridTable>
           {data ? (
-            <Text as="p" className="text-caption text-subtle-foreground">
+            <Text as="p" className="px-4 text-caption text-subtle-foreground">
               {messages.basis(
                 format.count(data.session_count),
                 format.usd(data.cost_usd),
@@ -160,6 +166,6 @@ export function UsageOutcomes({
           ) : null}
         </div>
       )}
-    </Section>
+    </UsageCard>
   );
 }

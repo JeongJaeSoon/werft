@@ -3,6 +3,7 @@ import { achievementRulesJa } from "./achievement-rules.ts";
 import { achievementsJa } from "./achievements.ts";
 import { agentAccessJa } from "./agent-access.ts";
 import { agentAdminsJa } from "./agent-admins.ts";
+import { agentBudgetJa } from "./agent-budget.ts";
 import { agentConversationsJa } from "./agent-conversations.ts";
 import { agentCredentialsJa } from "./agent-credentials.ts";
 import { agentEmergencyStopJa } from "./agent-emergency-stop.ts";
@@ -13,11 +14,13 @@ import { agentMemoryJa } from "./agent-memory.ts";
 import { agentNewJa } from "./agent-new.ts";
 import { agentOverviewJa } from "./agent-overview.ts";
 import { agentReleasesJa } from "./agent-releases.ts";
+import { agentRoutinesJa } from "./agent-routines.ts";
 import { agentSettingsJa } from "./agent-settings.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { authJa } from "./auth.ts";
+import { budgetTimeZoneJa } from "./budget-time-zone.ts";
 import { commonJa } from "./common.ts";
 import { dmJa } from "./dm.ts";
 import { errorsJa } from "./errors.ts";
@@ -476,6 +479,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentCredentialsJa,
   ...agentOverviewJa,
   ...agentAdminsJa,
+  ...agentBudgetJa,
   ...modelsJa,
   ...settingsJa,
   ...sessionsJa,
@@ -487,6 +491,7 @@ export const ja: Record<MessageKey, string> = {
   ...loginSessionsJa,
   ...dmJa,
   ...executionLimitsJa,
+  ...budgetTimeZoneJa,
   ...auditLogJa,
   ...outputsJa,
   ...sessionTaskJa,
@@ -510,6 +515,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentAccessJa,
   ...agentConversationsJa,
   ...agentFollowUpsJa,
+  ...agentRoutinesJa,
   ...agentMemoryJa,
   ...memoryAccessJa,
   ...usageJa,

@@ -7,10 +7,12 @@
 import { randomBytes } from "node:crypto";
 import {
   BOT_SCOPES,
+  SLACK_PEOPLE_KINDS_MAX_AGE_MS,
   type SlackAppCleanup,
   type SlackAppSecretPurpose,
   type SlackInboundDropReason,
   type SlackInboundEventStatus,
+  type SlackUserKind,
 } from "@werft-ai/contracts";
 import {
   type AgentIdentityRecord,
@@ -34,6 +36,7 @@ import {
   type SurfaceInboundReceipt,
   type SurfaceInstallState,
   type SurfaceInstallStore,
+  type SurfacePeopleKindStore,
   secretOwnerRef,
 } from "@werft-ai/platform";
 import {
@@ -1309,4 +1312,73 @@ export function createMemorySlackSourceMarkStore() {
     },
   };
   return { store, deleted, edited, editedBodies };
+}
+
+/**
+ * The people kinds table's rules, in memory: an older word never replaces a
+ * newer one, within a second a guest or external wins, an event is kept
+ * before any whole read too, and a read older than the max age is not kept.
+ * `calls` counts every call that writes.
+ */
+export function createMemorySlackPeopleKindStore(clock: () => number) {
+  const people = new Map<
+    string,
+    Map<string, { kind: SlackUserKind; seenAt: number }>
+  >();
+  const reads = new Map<string, number>();
+  const calls = { applyChange: 0, rememberRead: 0 };
+  const put = (
+    installationId: string,
+    slackUserId: string,
+    kind: SlackUserKind,
+    seenAt: number,
+  ) => {
+    const known = people.get(installationId) ?? new Map();
+    people.set(installationId, known);
+    const held = known.get(slackUserId);
+    const wins =
+      held === undefined ||
+      ((held.kind === "member") === (kind === "member")
+        ? held.seenAt < seenAt
+        : kind === "member"
+          ? held.seenAt + 1_000 < seenAt
+          : seenAt + 1_000 >= held.seenAt);
+    if (wins) known.set(slackUserId, { kind, seenAt });
+  };
+  const store: SurfacePeopleKindStore = {
+    async kindsOf(installationId, slackUserIds) {
+      const known = people.get(installationId);
+      const kinds = new Map<string, SlackUserKind>();
+      for (const id of slackUserIds) {
+        const held = known?.get(id);
+        if (held !== undefined) kinds.set(id, held.kind);
+      }
+      const readAt = reads.get(installationId);
+      return {
+        readAt: readAt === undefined ? null : new Date(readAt),
+        checkedAt: new Date(clock()),
+        kinds,
+      };
+    },
+    async rememberRead(installationId, listed, startedAt) {
+      calls.rememberRead += 1;
+      const at = startedAt.getTime();
+      if (at <= clock() - SLACK_PEOPLE_KINDS_MAX_AGE_MS) return "stale";
+      for (const person of listed) {
+        put(installationId, person.slackUserId, person.kind, at);
+      }
+      reads.set(installationId, Math.max(reads.get(installationId) ?? 0, at));
+      return "kept";
+    },
+    async applyChange(input) {
+      calls.applyChange += 1;
+      put(
+        input.installationId,
+        input.slackUserId,
+        input.kind,
+        input.seenAt.getTime(),
+      );
+    },
+  };
+  return { store, people, reads, calls };
 }

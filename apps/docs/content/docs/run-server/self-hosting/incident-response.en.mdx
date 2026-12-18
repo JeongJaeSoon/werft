@@ -35,7 +35,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
   -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-For a session outside the share scope, an admin calls `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`) with a sign-in session. The console has no button for it and API keys are refused. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns ([Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)).
+For an open session in the console's session list, press **Admin stop** at the end of its row and enter a reason. For a session outside the share scope, which the list does not show, an admin calls `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`) with a sign-in session. API keys are refused. Either way, the requester cannot resume that session. If several sessions of one agent look suspicious, [emergency-stop the agent](/agents/create#emergency-stop) to stop all of its sessions at once and refuse new ones. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns ([Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)).
 
 ### 2. Revoke the execution rights [#2-실행-권한-회수]
 
@@ -102,7 +102,7 @@ kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tai
 
 On Kubernetes, run the same two `grep` commands on the `egress-proxy.log` you saved. `egress-no-session.log` mixes the lines of every session, so pick this session's by time and host.
 
-The scheduler removes the worker container or Pod after a terminate, so only the worker logs already sent to a log collector remain ([Observability, logs and traces](/run-server/self-hosting/observability)). The audit log is deleted once the workspace's retention passes, so export it ([Audit log and retention](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)).
+The scheduler removes the worker container or Pod after a terminate, so only the worker logs already sent to a log collector remain ([Observability, logs and traces](/run-server/self-hosting/observability)). The audit log is not deleted from the database when the workspace's retention passes; the audit log screen shows only what is within it ([Audit log and retention](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)).
 
 ### 5. Close the session and move to a new one [#5-세션을-닫고-새-세션으로]
 
