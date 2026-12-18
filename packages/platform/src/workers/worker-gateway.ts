@@ -19,7 +19,6 @@ import type {
   FinalizeRequest,
   FinalizeResponse,
   GitHubPackagesRegistry,
-  ImagePackagesRequest,
   InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
@@ -50,7 +49,6 @@ import type {
   SessionAllowRequest,
   SessionAllowResponse,
   SessionId,
-  StartupReportRequest,
   TraceContentMode,
   WorkerEvent,
   WorkerReadyRequest,
@@ -275,6 +273,8 @@ import {
   unanswerable,
   WorkerGatewayError,
 } from "./worker-gateway-heartbeat.ts";
+import { workerReportCalls } from "./worker-report-calls.ts";
+import type { WorkerStartupReportDeps } from "./worker-startup-report.ts";
 
 // The repository binding of a session without a repository of its own:
 // its repository route reaches only attached ones, each through the gate.
@@ -286,11 +286,6 @@ export {
   WorkerGatewayError,
   type WorkerGatewayStatus,
 } from "./worker-gateway-heartbeat.ts";
-
-import {
-  recordWorkerStartup,
-  type WorkerStartupReportDeps,
-} from "./worker-startup-report.ts";
 
 /** The public registries switch of a session's agent, as it stands. */
 export type PackagesSwitch = {
@@ -3444,17 +3439,7 @@ export function createWorkerGateway(deps: {
       };
     },
 
-    imagePackages: (
-      principal: WorkerPrincipal,
-      request: ImagePackagesRequest,
-    ) => imagePackages.keep(requireScope(principal, request), request),
-
-    startup: (principal: WorkerPrincipal, request: StartupReportRequest) =>
-      recordWorkerStartup(
-        deps.startups,
-        requireScope(principal, request),
-        request,
-      ),
+    ...workerReportCalls(requireScope, imagePackages.keep, deps.startups),
 
     // The committed checkpoint as a download list, or the reason there is
     // none the worker may resume from. Fenced like every post-claim call: a

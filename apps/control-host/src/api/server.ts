@@ -40,7 +40,6 @@ import {
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookSettingsStore,
-  createPostgresImagePackages,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
@@ -90,7 +89,6 @@ import {
   createPostgresWebFetchPreflightSetting,
   createPostgresWerftStatusStore,
   createPostgresWorkerPendingStore,
-  createPostgresWorkerStartups,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
   createPostgresWorkspaceMcpEgressStore,
@@ -323,6 +321,7 @@ import {
   egressTrustSource,
   installationHostsHeldRecorder,
   toolAuditLogger,
+  workerReportStores,
 } from "./gateway-wiring.ts";
 import {
   githubApiEnvWarnings,
@@ -1957,8 +1956,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  imagePackages: { store: createPostgresImagePackages(db), logger },
-  startups: { store: createPostgresWorkerStartups(db), logger },
+  ...workerReportStores(db, logger),
   memory: agentMemory,
   attribution: {
     store: sessionAttribution,

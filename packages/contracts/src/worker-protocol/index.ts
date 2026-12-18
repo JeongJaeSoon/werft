@@ -62,15 +62,12 @@ import {
   turnIdSchema,
 } from "../shared/index.ts";
 import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
-import {
-  imagePackagesClaimSchema,
-  imagePackagesRoute,
-} from "./image-packages.ts";
+import { imagePackagesClaimSchema } from "./image-packages.ts";
 import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
-import { startupReportRoute } from "./startup-report.ts";
+import { workerReportRoutes } from "./report-routes.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
   BOUNDARY_STOP_REASON_VALUES,
@@ -1936,7 +1933,6 @@ export const WORKER_PROTOCOL_ROUTES = {
     request: releaseRequestSchema,
     response: releaseResponseSchema,
   },
-  "/image-packages": imagePackagesRoute,
-  "/startup": startupReportRoute,
+  ...workerReportRoutes,
 } as const;
 export type WorkerProtocolRoute = keyof typeof WORKER_PROTOCOL_ROUTES;
