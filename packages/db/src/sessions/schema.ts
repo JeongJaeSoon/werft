@@ -839,6 +839,13 @@ export const events = pgTable(
       .where(
         sql`${table.type} = 'result' AND (${table.neutral} ->> 'after_turn') IS NOT NULL`,
       ),
+    // The wakeup notices a worker writes, a few per attempt, which every
+    // session list reads (session-wakeups.ts, whose filter must match).
+    index("events_wakeup_idx")
+      .on(table.sessionId, table.attemptId, table.id)
+      .where(
+        sql`${table.type} = 'system' AND (${table.payload} ->> 'subtype') IN ('wakeup_set', 'wakeup_dropped', 'wakeup_fired')`,
+      ),
   ],
 );
 
