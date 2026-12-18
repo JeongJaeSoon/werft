@@ -305,6 +305,10 @@ export {
   turnAwaitsInput,
 } from "./usage-record.ts";
 export {
+  readWorkerStartupTotals,
+  type WorkerStartupTotals,
+} from "./worker-startup-totals.ts";
+export {
   confirmExecutionGone,
   readCheckpointPointer,
   type WorkerSources,

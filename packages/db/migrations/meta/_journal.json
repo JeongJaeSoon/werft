@@ -3279,10 +3279,10 @@
       "breakpoints": true
     },
     {
-      "idx": 600,
+      "idx": 599,
       "version": "7",
-      "when": 1797590119836,
-      "tag": "0600_api_connections",
+      "when": 1797589968937,
+      "tag": "0599_worker_startup_totals",
       "breakpoints": true
     }
   ]
