@@ -1,5 +1,9 @@
 import { AUDIT_EXPORT_MEDIA_TYPE } from "@werft-ai/contracts";
-import { RequestDeadline, runWithDeadline } from "@werft-ai/db/pool";
+import {
+  RequestDeadline,
+  runWithDeadline,
+  runWithRequestSignal,
+} from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { Context, Next } from "hono";
 import type { ApiEnvironment } from "./app.ts";
@@ -88,8 +92,9 @@ export function requestDeadline(options: RequestDeadlineOptions) {
 }
 
 /**
- * Runs `work` under a deadline of its own. What a handler must still write
- * once its request has timed out, a result or a lease to let go, is otherwise
+ * Runs `work` under a deadline of its own, and apart from the client's
+ * hang-up. What a handler must still write once its request has timed out
+ * or its client has gone, a result or a lease to let go, is otherwise
  * refused by the request's deadline, which stays in force past the 503.
  */
 export function beyondRequest<A extends unknown[], T>(
@@ -98,7 +103,7 @@ export function beyondRequest<A extends unknown[], T>(
 ): (...args: A) => Promise<T> {
   return (...args) =>
     runWithDeadline(new RequestDeadline(performance.now() + deadlineMs), () =>
-      work(...args),
+      runWithRequestSignal(undefined, () => work(...args)),
     );
 }
 

@@ -21,13 +21,14 @@
     "stop-and-remove",
     "capacity",
     "diagnose-database",
+    "observability",
     "collect-metrics",
     "recover",
+    "incident-response",
     "docker-host-maintenance",
     "build-images",
     "---레퍼런스·설명---",
     "reference",
-    "explanation",
-    "operate"
+    "explanation"
   ]
 }

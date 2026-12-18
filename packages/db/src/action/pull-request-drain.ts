@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { openPullRequestRequestSchema } from "@werft-ai/contracts";
 import {
-  type ActionNotice,
   PULL_REQUEST_MAX_ATTEMPTS,
   type PullRequestDrainOutcome,
   type PullRequestDrainStore,
@@ -13,6 +12,8 @@ import { enqueueActionNotice } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { pushRequests, sessions } from "../schema.ts";
 import { findPullRequest, savePullRequestIn } from "./pull-requests.ts";
+
+type ActionNotice = Parameters<typeof enqueueActionNotice>[1]["notice"];
 
 // Parenthesized as a whole: it sits inside `and(...)`, where a bare top-level
 // OR binds looser than its neighbours and lets its other branch ignore them.

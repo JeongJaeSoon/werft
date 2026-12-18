@@ -1,4 +1,8 @@
-import type { GitHubRepositoryId, RuntimeKind } from "@werft-ai/contracts";
+import type {
+  GitHubRepositoryId,
+  RuntimeKind,
+  SessionExtension,
+} from "@werft-ai/contracts";
 import type { SkillCalling } from "@werft-ai/runtime-core";
 import type {
   ExtensionBundle,
@@ -7,6 +11,7 @@ import type {
 import { repositoryVersionUsable } from "../skills/repository-version-usable.ts";
 import {
   type ExtensionRef,
+  type ExtensionRefusal,
   type ExtensionResolution,
   resolveExtensions,
   type ScopeEntry,
@@ -123,6 +128,46 @@ export async function resolveSessionExtensions(
     skills: deps.skillCalling(input.runtimeKind),
     tools: input.tools,
   });
+}
+
+/**
+ * The skills a session of the agent holds on a release: what a new session
+ * is created with, and what a session is pinned to again at a turn boundary.
+ * `plugins` are the names the engine is given apart from the stored ones, as
+ * the create receipt records them.
+ */
+export async function sessionExtensionsOf(
+  deps: SessionExtensionsDeps,
+  input: {
+    workspaceId: string;
+    agentId: string;
+    runtimeKind: RuntimeKind;
+    tools: readonly string[];
+  },
+): Promise<
+  | {
+      ok: true;
+      extensions: SessionExtension[];
+      plugins: { name: string; plugin_name: string }[];
+    }
+  | { ok: false; refusal: ExtensionRefusal }
+> {
+  const resolved = await resolveSessionExtensions(deps, input);
+  if (!resolved.ok) return resolved;
+  return {
+    ok: true,
+    extensions: resolved.extensions.map((e) => ({
+      bundle_id: e.bundleId,
+      name: e.name,
+      digest: e.digest,
+      scope: e.scope,
+    })),
+    plugins: resolved.extensions.flatMap((e) =>
+      e.pluginName === undefined
+        ? []
+        : [{ name: e.name, plugin_name: e.pluginName }],
+    ),
+  };
 }
 
 /** Activation's check: the list each new session of the agent starts with. */

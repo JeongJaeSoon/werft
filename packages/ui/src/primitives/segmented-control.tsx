@@ -15,25 +15,34 @@ import { ItemCount, type ItemCountTone } from "./item-count.tsx";
  * One choice out of a few, such as a list filter or a sort order. The items
  * are toggle buttons in a named group, each a Tab stop of its own, not a
  * tablist: picking one filters what is already on screen instead of showing
- * another panel. The track is a borderless grey pill as tall as a control
+ * another panel. The track is a borderless grey bar as tall as a control
  * (the search field beside it), with the picked item raised on it as a white
  * thumb. Too many items wrap inside the track rather than scroll, so no
  * scroll box clips a focus outline. `scroll` keeps them on one line instead,
  * in a scroll box padded wider than the outline.
  */
 
-// The default TabsList draws the same track and thumb from the same tokens
-// (segment-track, segment-thumb, shadow-segment-thumb).
+// The default TabsList colours its track and thumb from the same tokens
+// (segment-track, segment-thumb, shadow-segment-thumb); its radius and
+// padding are its own.
 const segmentTrackClassName =
   // w-fit: as a flex item in a column, stretch would carry the track past
-  // the last item to the column's edge. 3px padding around 26px items makes
+  // the last item to the column's edge. 2px padding around 28px items makes
   // the 32px control height.
-  "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-card bg-segment-track p-[3px]";
-const segmentItemHeightClassName = "h-[calc(var(--werft-control-height)-6px)]";
+  "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-control bg-segment-track p-0.5";
+// Item height, side padding and text size per track size. `sm` is a 28px
+// track around 24px items: 12px text, 8px sides.
+const segmentItemSizeClassNames = {
+  default: "h-[var(--werft-control-height-sm)] px-3 text-control",
+  sm: "h-6 px-2 text-caption",
+} as const;
+
+export type SegmentedControlSize = keyof typeof segmentItemSizeClassNames;
 
 type SegmentedControlContextValue = {
   readonly value: string;
   readonly onValueChange: (value: string) => void;
+  readonly size: SegmentedControlSize;
 };
 
 const SegmentedControlContext =
@@ -50,6 +59,8 @@ export type SegmentedControlProps = Omit<
   readonly onValueChange: (value: string) => void;
   /** One line that scrolls sideways when it does not fit, instead of wrapping. */
   readonly scroll?: boolean | undefined;
+  /** `sm` is the compact bar of a dense toolbar; default is a full control. */
+  readonly size?: SegmentedControlSize | undefined;
 };
 
 export function SegmentedControl({
@@ -57,6 +68,7 @@ export function SegmentedControl({
   value,
   onValueChange,
   scroll = false,
+  size = "default",
   ...props
 }: SegmentedControlProps): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
@@ -102,7 +114,7 @@ export function SegmentedControl({
     />
   );
   return (
-    <SegmentedControlContext.Provider value={{ value, onValueChange }}>
+    <SegmentedControlContext.Provider value={{ value, onValueChange, size }}>
       {scroll ? (
         // 4px around the track holds an item's 2px outline at 2px offset;
         // the negative margin keeps the track where it would be.
@@ -126,7 +138,7 @@ export type SegmentedControlItemProps = Omit<
 > & {
   readonly value: string;
   /** Drawn after the label, 0 included; omit for no count. */
-  readonly count?: number | undefined;
+  readonly count?: number | string | undefined;
   /**
    * Screen-reader text for the count, e.g. "3개 실행 중". Without it the
    * number itself is read after the label.
@@ -163,9 +175,11 @@ export function SegmentedControlItem({
         if (!event.defaultPrevented) group.onValueChange(value);
       }}
       className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-control border-0 bg-transparent px-3 font-medium text-control text-subtle-foreground transition-[color,background-color,box-shadow] hover:text-foreground motion-reduce:transition-none",
-        segmentItemHeightClassName,
-        "aria-pressed:bg-segment-thumb aria-pressed:text-foreground aria-pressed:shadow-segment-thumb",
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[var(--werft-radius-sm)] border-0 bg-transparent font-normal text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground motion-reduce:transition-none",
+        segmentItemSizeClassNames[group.size],
+        // Only the picked item is medium, so an item sized by its words is a
+        // little wider while picked.
+        "aria-pressed:bg-segment-thumb aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-segment-thumb",
         // A quiet count on the thumb reads one step darker than off it.
         "aria-pressed:[&_[data-slot=item-count]:not([data-tone])]:text-muted-foreground",
         "focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",

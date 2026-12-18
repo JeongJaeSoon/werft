@@ -10,6 +10,8 @@
     "start": "bun run src/main.ts"
   },
   "devDependencies": {
+    "@werft-ai/platform": "workspace:*",
+    "@werft-ai/storage": "workspace:*",
     "@werft-ai/testkit": "workspace:*"
   }
 }

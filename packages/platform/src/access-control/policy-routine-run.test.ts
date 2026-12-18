@@ -5,10 +5,15 @@ import type {
   AuthorizationSubject,
   Principal,
 } from "@werft-ai/contracts";
+import type {
+  PrivateChannelPlace,
+  SessionViewer,
+} from "../sessions/ports/session-share-store.ts";
 import {
   type AgentAuthority,
   createAuthorizationPolicy,
   type IdentityReader,
+  type SessionAccess,
 } from "./policy.ts";
 
 // A routine's run asks as its installation with the routine's id and no
@@ -204,5 +209,144 @@ describe("a routine's run", () => {
     const agent = { kind: "agent" as const, id: AGENT, owner_scope: WORKSPACE };
     expect(await reason(policy, run(), agent, "routine.manage")).toBe("role");
     expect(await reason(policy, run(), agent, "agent.manage")).toBe("role");
+  });
+});
+
+// A private channel's session is its members'. A routine's run is no member:
+// it passes the door of the channel its routine posts in, as the routine's
+// agent, and no other door. The channel is the routine row's, as the reader
+// read it, not what the run's subject says of itself.
+describe("a routine's run at a private channel's door", () => {
+  const CONVERSATION = crypto.randomUUID();
+  const DOOR: PrivateChannelPlace = {
+    conversationId: CONVERSATION,
+    agentId: AGENT,
+    channelId: "C0A1",
+  };
+
+  /** A policy over one session behind `door`, and who its door was asked for. */
+  function behind(
+    reading: Awaited<ReturnType<IdentityReader["reread"]>>,
+    door: PrivateChannelPlace = DOOR,
+  ) {
+    const viewers: SessionViewer[] = [];
+    const sessions: SessionAccess = {
+      // As sessionVisibleTo has it: behind the door, the channel alone.
+      async visibleTo(_ownerId, _sessionId, viewer) {
+        viewers.push(viewer);
+        return (
+          viewer.apiKeyId === null &&
+          (viewer.privateChannels ?? []).includes(CONVERSATION)
+        );
+      },
+      async originOf() {
+        return { creatorUserId: USER, creatorApiKeyId: null };
+      },
+      async privateChannels() {
+        return [door];
+      },
+      cleanedUp: async () => null,
+    };
+    const policy = createAuthorizationPolicy({
+      identity: { reread: async () => reading },
+      agents,
+      credentials: { unboundRefs: async () => [] },
+      sessions,
+    });
+    return { policy, read: [] as AuthorizationSubject[], viewers };
+  }
+
+  const routineOf = (channelId: string) =>
+    ({
+      status: "ok",
+      principal: INSTALLATION,
+      keyAgentId: AGENT,
+      routineChannelId: channelId,
+    }) as const;
+
+  test("of a routine of that channel, for that agent, passes: it adds its turn", async () => {
+    const policy = behind(routineOf("C0A1"));
+    expect(await reason(policy, run(), session(SESSION))).toBe("ok");
+    expect(policy.viewers.map((viewer) => viewer.privateChannels)).toEqual([
+      [CONVERSATION],
+    ]);
+  });
+
+  test("of a routine of another channel does not pass: the session is not found", async () => {
+    const policy = behind(routineOf("C0B2"));
+    expect(await reason(policy, run(), session(SESSION))).toBe("not_found");
+    expect(policy.viewers.map((viewer) => viewer.privateChannels)).toEqual([
+      [],
+    ]);
+  });
+
+  test("of a routine in that channel passes no door of another agent's conversation there", async () => {
+    const policy = behind(routineOf("C0A1"), {
+      ...DOOR,
+      agentId: OTHER_AGENT,
+    });
+    expect(await reason(policy, run(), session(SESSION))).toBe("not_found");
+  });
+
+  test("the routine's row names the channel, not the run's subject: a subject that names the door's channel for a routine of another does not pass, and one that names another for a routine of that channel does", async () => {
+    expect(
+      await reason(
+        behind(routineOf("C0B2")),
+        run({ channel_id: "C0A1" }),
+        session(SESSION),
+      ),
+    ).toBe("not_found");
+    expect(
+      await reason(
+        behind(routineOf("C0A1")),
+        run({ channel_id: "C0B2" }),
+        session(SESSION),
+      ),
+    ).toBe("ok");
+  });
+
+  test("an allowed bot, which is no routine's run, does not pass, though it speaks in that channel for that agent", async () => {
+    const { routine_id: _dropped, ...surface } = run().surface;
+    const policy = behind({
+      status: "ok",
+      principal: INSTALLATION,
+      keyAgentId: AGENT,
+    });
+    expect(
+      await reason(
+        policy,
+        {
+          principal: INSTALLATION,
+          surface: {
+            ...surface,
+            slack_user_kind: "member",
+            slack_bot_user_id: "U0BOT",
+          },
+        },
+        session(SESSION),
+      ),
+    ).toBe("not_found");
+    expect(policy.viewers.map((viewer) => viewer.privateChannels)).toEqual([
+      [],
+    ]);
+  });
+
+  test("a channel whose kind no binding knows is held private, and its door is passed the same way", async () => {
+    const unknown = { ...DOOR, kindUnknown: true as const };
+    expect(
+      await reason(behind(routineOf("C0A1"), unknown), run(), session(SESSION)),
+    ).toBe("ok");
+    expect(
+      await reason(behind(routineOf("C0B2"), unknown), run(), session(SESSION)),
+    ).toBe("not_found");
+  });
+
+  test("a read across sessions passes no door: the routine's run is let in to one session at a time", async () => {
+    const { policy } = behind(routineOf("C0A1"));
+    expect(await policy.privateChannelsOf?.(run(), WORKSPACE)).toEqual({
+      conversationIds: [],
+      pending: false,
+      pendingConversationIds: [],
+    });
   });
 });

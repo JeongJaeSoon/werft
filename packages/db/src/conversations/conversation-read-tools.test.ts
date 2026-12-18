@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryReadTool } from "@werft-ai/contracts/repository-reads";
 import {
+  type ConversationRuntimeToken,
   conversationTurnLimitReached,
   createConversationReadTools,
   hashConversationCallToken,
@@ -163,6 +164,8 @@ describe("the read tools' store on PostgreSQL", () => {
       tryOf?: { inputId: string; attempt: number };
       /** The Slack install the turn came through; the fixture's own. */
       installationId?: string;
+      /** The runtime token its lease was taken under; none by default. */
+      tokenId?: string;
     } = {},
   ) {
     const topicId = await topicOf(conversationId);
@@ -201,11 +204,13 @@ describe("the read tools' store on PostgreSQL", () => {
     });
     await db.execute(sql`
       INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
-        state, take_by, take_ms, lease_id, runtime_id, lease_expires_at)
+        state, take_by, take_ms, lease_id, runtime_id, lease_expires_at,
+        runtime_token_id)
       VALUES (${turnId}::uuid, ${options.tryOf?.inputId ?? randomUUID()}::uuid,
         ${options.tryOf?.attempt ?? 1}, ${topicId}::uuid,
         'leased', now(), 0, ${leaseId}::uuid, ${runtimeId}::uuid,
-        now() + make_interval(secs => ${(options.leaseMs ?? 150_000) / 1000}))`);
+        now() + make_interval(secs => ${(options.leaseMs ?? 150_000) / 1000}),
+        ${options.tokenId ?? null}::uuid)`);
     return { turnId, leaseId, runtimeId, topicId, conversationId };
   }
 
@@ -216,6 +221,7 @@ describe("the read tools' store on PostgreSQL", () => {
       runtimeId: ConversationRuntimeId;
     },
     tool: ConversationReadTool | ConversationRepositoryReadTool = "read_turns",
+    token?: ConversationRuntimeToken,
   ) =>
     store().admit({
       turnId: turn.turnId,
@@ -223,7 +229,13 @@ describe("the read tools' store on PostgreSQL", () => {
       runtimeId: turn.runtimeId,
       tool,
       now: new Date(),
+      ...(token === undefined ? {} : { token }),
     });
+  const tokenOf = (origin: ConversationRuntimeToken["origin"]) => ({
+    id: randomUUID(),
+    seat: `runtime-${randomUUID()}`,
+    origin,
+  });
 
   const permitOf = async (turnId: ConversationTurnId) =>
     (
@@ -318,12 +330,14 @@ describe("the read tools' store on PostgreSQL", () => {
         runtimeId: ConversationRuntimeId;
       },
       decision: ConversationDecision,
+      token?: ConversationRuntimeToken,
     ) =>
       store().recordDecision({
         turnId: turn.turnId,
         leaseId: turn.leaseId,
         runtimeId: turn.runtimeId,
         decision,
+        ...(token === undefined ? {} : { token }),
       });
     const end = (turnId: ConversationTurnId) =>
       createPostgresConversationCalls(db).endTurnAtomic({
@@ -536,6 +550,26 @@ describe("the read tools' store on PostgreSQL", () => {
       }
     });
 
+    test("B3 a decision under another runtime token than the lease's, or under none, is not written; the holder's is", async () => {
+      const decision = DECISIONS[3] as ConversationDecision;
+      const mine = tokenOf("enrolled");
+      const turn = await leased(open, { tokenId: mine.id });
+      expect([
+        await decide(turn, decision, tokenOf("enrolled")),
+        await decide(turn, decision, tokenOf("env")),
+        await decide(turn, decision),
+      ]).toEqual([
+        { outcome: "turn_not_held" },
+        { outcome: "turn_not_held" },
+        { outcome: "turn_not_held" },
+      ]);
+      expect((await rowOf(turn.turnId))?.state).toBe("running");
+      expect(await decide(turn, decision, mine)).toEqual({
+        outcome: "recorded",
+        state: "decided",
+      });
+    });
+
     test("two decisions of one turn at once: one is written, the other finds the turn ended", async () => {
       const turn = await leased(open, { sources: [read] });
       const both = await Promise.all([
@@ -704,6 +738,31 @@ describe("the read tools' store on PostgreSQL", () => {
     const ran = await leased(open, { leaseMs: -1_000 });
     expect(await admit(ran)).toEqual({ outcome: "lease_expired" });
     expect((await permitOf(turn.turnId))?.toolCalls).toBe(0);
+  });
+
+  test("B2 a tool call under another runtime token than the lease's, or under none, is not admitted and not counted; a lease that names no token is the env tokens' alone", async () => {
+    const mine = tokenOf("enrolled");
+    const turn = await leased(open, { tokenId: mine.id });
+    expect([
+      await admit(turn, "read_turns", tokenOf("enrolled")),
+      await admit(turn, "read_turns", tokenOf("env")),
+      await admit(turn),
+    ]).toEqual([
+      { outcome: "not_holder" },
+      { outcome: "not_holder" },
+      { outcome: "not_holder" },
+    ]);
+    expect((await permitOf(turn.turnId))?.toolCalls).toBe(0);
+    expect((await admit(turn, "read_turns", mine)).outcome).toBe("admitted");
+
+    const untokened = await leased();
+    expect(await admit(untokened, "read_turns", tokenOf("enrolled"))).toEqual({
+      outcome: "not_holder",
+    });
+    expect((await admit(untokened, "read_turns", tokenOf("env"))).outcome).toBe(
+      "admitted",
+    );
+    expect((await permitOf(untokened.turnId))?.toolCalls).toBe(1);
   });
 
   test("two thread reads a turn, then none; a 429 closes them early", async () => {

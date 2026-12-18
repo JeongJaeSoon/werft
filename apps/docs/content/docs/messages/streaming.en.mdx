@@ -1,13 +1,13 @@
 ---
-title: "Receiving a stream"
-description: Receive session events over SSE, and resume with Last-Event-ID after a disconnect
+title: "Event streaming"
+description: Subscribe to session SSE events, extract assistant and tool output, and reconnect with Last-Event-ID.
 ---
 
-`sessions.events.stream` (`GET /v1/sessions/{id}/events`) receives the session's events as Server-Sent Events. It first replays the events already stored from the beginning, then continues with new events as they are created. The scope is `sessions:read`. Use the session from [Send](/messages/send) (`sessionId` in the SDK, `SID` in the HTTP API).
+This page shows SDK and HTTP API developers how to stream session events over SSE (`GET /v1/sessions/{id}/events`, scope `sessions:read`), parse model and tool output, and resume after disconnects using `Last-Event-ID`.
 
-## Receive
+A stream replays stored events from the start, then sends live events with a 15-second keepalive so healthy connections stay open. The examples below connect to the session from [Send a message](/messages/send) (`sessionId` / `SID`) for 5 seconds (close via `signal`/`stream.close()` in the SDK or `--max-time` in `curl`).
 
-The stream sends a keepalive every 15 seconds, so it does not close even when everything is normal. The example below cuts it off after 5 seconds. The SDK cuts it off with `signal` or `stream.close()`, and curl with `--max-time`.
+## 1. Subscribe to the event stream
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -29,18 +29,7 @@ for (const event of seen) counts.set(event.kind, (counts.get(event.kind) ?? 0) +
 console.log(counts);
 ```
 
-```text
-Map(6) {
-  'status' => 5,
-  'system' => 8,
-  'assistant' => 2,
-  'result' => 2,
-  'tool_use' => 1,
-  'tool_result' => 1
-}
-```
-
-The SDK's event has `id`, `turn_id`, `attempt_id`, `occurred_at`, `kind` (the event in the table below), and `payload` (the inner `data`).
+Each SDK event exposes `id`, `turn_id`, `attempt_id`, `occurred_at`, `kind` (the SSE `event`), and `payload` (inner `data`).
 
 </Tab>
 <Tab>
@@ -51,45 +40,27 @@ curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" -H "Authorization: Bearer 
 grep '^event:' events.txt | sort | uniq -c
 ```
 
-```text
-curl: (28) Operation timed out after 5001 milliseconds with 9315 bytes received
-   2 event: assistant
-   2 event: result
-   5 event: status
-   8 event: system
-   1 event: tool_result
-   1 event: tool_use
-```
-
 Reference: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)
 
 </Tab>
 </Tabs>
 
-All events of this session's two turns (the preparation message and `ls`) arrived. One frame is three lines, `event:`, `data:`, and `id:`, plus a blank line.
+Each SSE frame carries `event:`, `data:` (JSON with `schema_version`, `session_id`, `turn_id`, `attempt_id`, `occurred_at`, and inner `data`), and `id:`.
 
-```text
-event: tool_use
-data: {"schema_version":1,"session_id":"…","turn_id":"2","attempt_id":"att_…","occurred_at":"…","data":{…}}
-id: ev_3m
-```
-
-`data` is JSON. It identifies the session, turn, and attempt the event belongs to, includes a timestamp, and holds the event content in the nested `data` field.
-
-| event | Inner `data` |
+| `event` | Inner `data` payload |
 | --- | --- |
-| `system` | Start and configuration information from the engine |
-| `assistant` | A model message. The text is in `text`, the thinking in `thinking` |
-| `tool_use` | The tool the model called and its input (`id`, `name` and `input` of `tool_call`) |
-| `tool_result` | The tool's result (`tool_call_id` and `text` of `tool_result`). `is_error: true` on failure |
-| `question` | A permission request or question was raised. How to answer: [Waiting for approval and resuming](/sessions/waiting-and-resume) |
-| `result` | The engine finished the turn. This is not a completion verdict |
-| `status` | The session state changed (`phase`: `running`, `idle`, and so on) |
-| `error` | An execution error |
+| `system` | Engine startup and runtime notices |
+| `assistant` | Model text (`text`) and thinking (`thinking`) |
+| `tool_use` | Tool call (`tool_call.id`, `name`, `input`) |
+| `tool_result` | Tool output (`tool_result.tool_call_id`, `text`, `is_error: true` on failure) |
+| `question` | Permission request or question ([Waiting for approval and resuming](/sessions/waiting-and-resume)) |
+| `result` | Engine finished turn (not a completion verdict) |
+| `status` | Session state changed (`phase`: `running`, `idle`, etc.) |
+| `error` | Execution error |
 
-Inner fields not in this table (`message`, `session_id` and so on) differ by engine. They can go away or change shape with another engine, so do not read them.
+Ignore inner fields not listed above (`message`, `session_id`, etc.)—they depend on the underlying engine.
 
-## Extract text and tool results
+## 2. Extract text and tool results
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -106,12 +77,6 @@ for (const event of seen) {
 }
 ```
 
-```text
-ready
-{ is_error: false }
-listed
-```
-
 </Tab>
 <Tab>
 
@@ -122,22 +87,14 @@ awk '/^event: tool_result/ { getline; sub(/^data: /, ""); print }' events.txt \
   | jq -c '.data.tool_result | {is_error}'
 ```
 
-```text
-ready
-listed
-{"is_error":false}
-```
-
-Reference: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)
-
 </Tab>
 </Tabs>
 
-Check whether a turn has finished with the turn's `status`, not with events ([Send](/messages/send#read-the-result)). Judge whether the work was done from the contents of `assistant` and `tool_result`.
+Judge whether a turn ended from the turn `status` ([Send a message](/messages/send)), and whether the task succeeded from `assistant` and `tool_result` content.
 
-## Resume after a disconnect
+## 3. Reconnect with `Last-Event-ID`
 
-Pass the last `id` you received to receive from the next event on. The SDK passes `stream.lastEventId` as the `lastEventId` option, and the HTTP API passes it in the `Last-Event-ID` header. When the connection drops, the SDK reconnects on its own with this value. Events you already received do not come again.
+Pass the last received `id` to resume from the next event without duplicates. The SDK reconnects automatically with `stream.lastEventId`.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -156,10 +113,6 @@ try {
 console.log(count);
 ```
 
-```text
-0
-```
-
 </Tab>
 <Tab>
 
@@ -170,24 +123,15 @@ curl -sSN --max-time 3 "$API/v1/sessions/$SID/events" \
 grep -c '^event:' more.txt || true
 ```
 
-```text
-curl: (28) Operation timed out after 3005 milliseconds with 0 bytes received
-0
-```
-
-Reference: the `Last-Event-ID` header of [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)
-
 </Tab>
 </Tabs>
 
-No new events came after that, so nothing arrived. If you sent the next message in the meantime, that turn's events would arrive.
-
-| Response | Meaning |
+| Response | Cause and action |
 | --- | --- |
-| 410 `CURSOR_EXPIRED` | That `id` is outside the retention range. Re-read the session and turns over HTTP and connect anew. The server currently does not delete events and so does not send this response, but clients should handle it |
-| 429 | Too many streams are open at the same time |
+| `410 CURSOR_EXPIRED` | Cursor outside retention — reload session/turns via HTTP and reconnect (not emitted today, handle defensively) |
+| `429` | Too many concurrent streams open — close idle streams and retry |
 
 ## Next steps
 
-- [Attachments and input limits](/messages/send#attachments)
-- [Request](/approvals/request): send the commit a session made to the repository
+- [Attachments and input rules](/messages/send#attachments)
+- [Push requests and receipts](/approvals/request): export session commits to a repository branch

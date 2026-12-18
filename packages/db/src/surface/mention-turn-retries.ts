@@ -7,6 +7,7 @@ import {
   type ConversationTurnId,
   type ConversationTurnPriorityClass,
   DEFAULT_USER_LOCALE,
+  inBudgetTimeZone,
   type SlackNoticeMessage,
   slackNoticeText,
   type UserId,
@@ -42,6 +43,7 @@ import {
   placeRefusedTry,
   releaseKeptTurnRequest,
 } from "../conversations/index.ts";
+import { budgetTimeZoneNow } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
@@ -389,6 +391,8 @@ export function createPostgresMentionTurnRetries(
                                 ? "budgetAccountUserAndUnknownPrice"
                                 : "budgetAccountUser";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
+      // A budget line lifts on the next 1st of the month under way.
+      const lift = line === "budget" ? await budgetTimeZoneNow(db) : null;
       const { slack_app_id, installation_id, channel_id, thread_ts } = turn;
       const enqueue = (
         store: ReturnType<typeof createPostgresSlackOutboxStore>,
@@ -405,10 +409,14 @@ export function createPostgresMentionTurnRetries(
           sessionLinkId: null,
           sessionId: null,
           body: asWerftNotice({
-            text: slackNoticeText(locale, {
-              message: text,
-              ...(reserveCost === undefined ? {} : { cost: reserveCost }),
-            }),
+            text: inBudgetTimeZone(
+              slackNoticeText(locale, {
+                message: text,
+                ...(reserveCost === undefined ? {} : { cost: reserveCost }),
+              }),
+              lift?.timeZone,
+              lift?.liftsOn,
+            ),
             locale,
           }),
           // The last line is the turn's one line, as its answer would be.

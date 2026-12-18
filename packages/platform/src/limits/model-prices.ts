@@ -18,7 +18,7 @@
  * calls have no amount, and no other model's rates stand in.
  */
 
-import { modelRatesSchema } from "@werft-ai/contracts";
+import { type ModelRates, modelRatesSchema } from "@werft-ai/contracts";
 import {
   CLAUDE_CACHE_WRITE_1H as CACHE_WRITE_1H,
   CLAUDE_CACHE_WRITE_5M as CACHE_WRITE_5M,
@@ -28,6 +28,7 @@ import {
   WEB_SEARCH_MICRO_USD,
 } from "./model-prices-claude.ts";
 import {
+  type LiteLlmRates,
   liteLlmDecisionRatesFor,
   liteLlmRatesFor,
   PRICE_VERSION,
@@ -554,6 +555,156 @@ export function modelBillingOf(
     default:
       return { billing, basis: charged.pricedBy };
   }
+}
+
+/** The snapshot's lookup, the module's own unless a test hands its rows. */
+export type SnapshotLookup = typeof liteLlmRatesFor;
+
+/** Whether a table names `model`, or the name past its first `/`. */
+function namedByTables(model: string): boolean {
+  const slash = model.indexOf("/");
+  return [model, ...(slash > 0 ? [model.slice(slash + 1)] : [])].some(
+    (name) => Object.hasOwn(CLAUDE_CARDS, name) || openAiNames(name),
+  );
+}
+
+const RATE_PARTS = [
+  "input",
+  "output",
+  "cacheRead",
+  "cacheWrite",
+  "cacheWriteLong",
+] as const;
+
+/**
+ * The snapshot's rates for `model`, every part filled, by the name, else
+ * by the name past its first `/`, as a call is priced. None for a model a
+ * table names, whatever the snapshot says: without the snapshot its calls
+ * go to the table. `prompt_tiers` when the rates change with the prompt's
+ * length, which an operator's rates cannot say.
+ */
+function snapshotRatesOf(
+  model: string,
+  lookup: SnapshotLookup,
+): LiteLlmRates | "prompt_tiers" | undefined {
+  if (namedByTables(model)) return undefined;
+  const slash = model.indexOf("/");
+  const writes = { short: NON_CLAUDE_SHORT_WRITE, long: NON_CLAUDE_LONG_WRITE };
+  const at = (promptTokens: number) =>
+    lookup(model, promptTokens, writes) ??
+    (slash > 0
+      ? lookup(model.slice(slash + 1), promptTokens, writes)
+      : undefined);
+  const shortest = at(0);
+  const longest = at(Number.MAX_SAFE_INTEGER);
+  if (shortest === undefined || longest === undefined) return undefined;
+  return RATE_PARTS.some((part) => shortest[part] !== longest[part])
+    ? "prompt_tiers"
+    : shortest;
+}
+
+/** Whether migrate leaves `model` uncarried for its prompt-length tiers. */
+export function snapshotPromptTiers(
+  model: string,
+  lookup: SnapshotLookup = liteLlmRatesFor,
+): boolean {
+  return snapshotRatesOf(model, lookup) === "prompt_tiers";
+}
+
+/**
+ * USD per million tokens as the contract spells it, rounded up to the
+ * micro-dollar: never below the snapshot's rate. A product's last bit is
+ * rounded away first, so 0.1 × 1.25 stays 0.125.
+ */
+function usdPerMtokText(usd: number): string {
+  const micro = Math.ceil(Math.round(usd * 1e9) / 1e3);
+  const fraction = String(micro % 1e6)
+    .padStart(6, "0")
+    .replace(/0+$/, "");
+  const whole = String(Math.floor(micro / 1e6));
+  return fraction === "" ? whole : `${whole}.${fraction}`;
+}
+
+/** What migrate carries into one connection and what it leaves out. */
+export type SnapshotCarry = {
+  rates: Record<string, ModelRates>;
+  /** Listed models left out for their prompt-length tiers. */
+  notCarried: string[];
+};
+
+/**
+ * The snapshot's rates migrate writes as one connection's operator rates,
+ * once, before a release without the snapshot: each listed model the
+ * snapshot prices, and each listed name the snapshot does not know that
+ * calls asked for while the answer named a model it does (`answered`, by
+ * the name asked), at the dearest part of those answers. None for a model
+ * the operator set (`set`), on a connection that charges nothing, or
+ * priced by prompt length: those are named in `notCarried`.
+ */
+export function snapshotCarryFor(
+  connection: {
+    billing?: ModelBilling | undefined;
+    models: readonly string[];
+    set: ReadonlySet<string>;
+  },
+  answered: ReadonlyMap<string, readonly string[]>,
+  lookup: SnapshotLookup = liteLlmRatesFor,
+): SnapshotCarry {
+  const carry: SnapshotCarry = { rates: {}, notCarried: [] };
+  if (connection.billing === "none") return carry;
+  for (const model of new Set(connection.models)) {
+    if (connection.set.has(model) || namedByTables(model)) continue;
+    const own = snapshotRatesOf(model, lookup);
+    const found =
+      own === undefined
+        ? (answered.get(model) ?? []).flatMap((name) => {
+            const rates = snapshotRatesOf(name, lookup);
+            return rates === undefined ? [] : [rates];
+          })
+        : [own];
+    if (found.length === 0) continue;
+    if (found.includes("prompt_tiers")) {
+      carry.notCarried.push(model);
+      continue;
+    }
+    const dearest = (found as LiteLlmRates[]).reduce((a, b) => ({
+      input: Math.max(a.input, b.input),
+      output: Math.max(a.output, b.output),
+      cacheRead: Math.max(a.cacheRead, b.cacheRead),
+      cacheWrite: Math.max(a.cacheWrite, b.cacheWrite),
+      cacheWriteLong: Math.max(a.cacheWriteLong, b.cacheWriteLong),
+    }));
+    carry.rates[model] = carriedRates(dearest);
+  }
+  return carry;
+}
+
+/**
+ * Rates as an operator's, leaving out a cache part operatorRatesFor fills
+ * to the same number: it fills as the snapshot does, so the carried model
+ * costs to the bit what it did, where a part spelled out would round.
+ */
+function carriedRates(rates: LiteLlmRates): ModelRates {
+  const text: Record<string, string> = {
+    input: usdPerMtokText(rates.input),
+    output: usdPerMtokText(rates.output),
+  };
+  const own: OperatorRates = {
+    input: Number(text.input),
+    output: 0,
+    setAt: "",
+  };
+  // In order: a long-lived write's fill reads the read and the write.
+  for (const [name, part] of [
+    ["cache_read", "cacheRead"],
+    ["cache_write", "cacheWrite"],
+    ["cache_write_long", "cacheWriteLong"],
+  ] as const) {
+    if (rates[part] === operatorRatesFor({ own }, "own")?.[part]) continue;
+    text[name] = usdPerMtokText(rates[part]);
+    own[part] = Number(text[name]);
+  }
+  return modelRatesSchema.parse(text);
 }
 
 /**

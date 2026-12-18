@@ -20,8 +20,8 @@ import {
   type WorkerGateway,
   WorkerGatewayError,
 } from "@werft-ai/platform";
+import { envRuntimeTokenOf } from "../../../testing/runtime-tokens.ts";
 import { createApiApp } from "../../app.ts";
-import { conversationRuntimeBearer } from "../../conversation-runtime.ts";
 import { registerConversationRuntimeRoutes } from "./conversation-runtime.ts";
 import { registerWorkerRoutes } from "./worker.ts";
 
@@ -31,6 +31,8 @@ const PREVIOUS = ["runtime", "bearer", "previous", "0123456789abcdef"].join(
 );
 const WORKER = ["a", "session", "worker", "token"].join("-");
 const runtimeId = crypto.randomUUID();
+// The env token a call under CURRENT is, as the route hands it on.
+const ENV_TOKEN = { id: expect.any(String), seat: "default", origin: "env" };
 
 function harness() {
   const readCalls: unknown[] = [];
@@ -81,7 +83,7 @@ function harness() {
       registerConversationRuntimeRoutes(router, {
         turns,
         readTools,
-        isRuntimeBearer: conversationRuntimeBearer([CURRENT, PREVIOUS]),
+        runtimeTokenOf: envRuntimeTokenOf([CURRENT, PREVIOUS]),
       });
       registerWorkerRoutes(router, gateway);
     },
@@ -373,6 +375,34 @@ describe("the conversation runtime's routes", () => {
     expect(await h.next()).toBeNull();
   });
 
+  test("a report or beat under another bearer than the one the turn was taken under is refused, with the runtime's and the lease's own ids", async () => {
+    const h = harness();
+    const turnId = await h.enqueue();
+    const turn = await h.next(CURRENT);
+    if (turn === null) throw new Error("no turn");
+    const result = { outcome: "completed", text: "answer" };
+    const body = {
+      runtime_id: runtimeId,
+      turn_id: turn.turn_id,
+      lease_id: turn.lease_id,
+      result,
+    };
+
+    expect(
+      await errorOf(
+        await h.post("/conversation-runtime/turn-result", PREVIOUS, body),
+      ),
+    ).toEqual({ status: 403, code: "FORBIDDEN" });
+    const beat = await h.post("/conversation-runtime/heartbeat", PREVIOUS, {
+      runtime_id: runtimeId,
+      leases: [{ turn_id: turn.turn_id, lease_id: turn.lease_id }],
+    });
+    expect([beat.status, await beat.json()]).toEqual([200, { lost: [turnId] }]);
+    expect(
+      (await h.post("/conversation-runtime/turn-result", CURRENT, body)).status,
+    ).toBe(200);
+  });
+
   test("a beat answers the turns its runtime holds no longer, by the API's clock: none while it beats, another runtime's all, and a lease not beaten for 30 s, whose report then finds the turn closed", async () => {
     const h = harness();
     await h.enqueue();
@@ -478,6 +508,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.decideCalls).toEqual([
       {
         runtimeId: call.runtime_id,
+        token: ENV_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         decision: call.decision,
@@ -542,6 +573,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.readCalls).toEqual([
       {
         runtimeId: call.runtime_id,
+        token: ENV_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         tool: "read_thread",
@@ -598,6 +630,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.readCalls).toEqual([
       {
         runtimeId: call.runtime_id,
+        token: ENV_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         tool: "read_repository_file",
@@ -826,7 +859,7 @@ describe("the conversation runtime's routes", () => {
               call: async () => ({ outcome: "read", text: "{}" }),
               decide: async () => ({ outcome: "accepted" }),
             },
-            isRuntimeBearer: conversationRuntimeBearer([CURRENT]),
+            runtimeTokenOf: envRuntimeTokenOf([CURRENT]),
             stop: api.signal,
           }),
       });

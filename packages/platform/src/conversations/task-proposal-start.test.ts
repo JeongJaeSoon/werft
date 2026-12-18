@@ -1,15 +1,17 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type {
-  AuthorizationDecision,
-  AuthorizationReason,
-  AuthorizationRequest,
-  AuthorizationSubject,
-  ConversationId,
-  ConversationTopicId,
-  ConversationTurnId,
-  SlackNotice,
-  TaskProposalId,
-  TaskProposalState,
+import { randomBytes } from "node:crypto";
+import {
+  type AuthorizationDecision,
+  type AuthorizationReason,
+  type AuthorizationRequest,
+  type AuthorizationSubject,
+  type ConversationId,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  MESSAGE_MAX_BYTES,
+  type SlackNotice,
+  type TaskProposalId,
+  type TaskProposalState,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import type {
@@ -19,6 +21,7 @@ import type {
 import type { StartableTaskProposal } from "./ports/task-proposal-store.ts";
 import { SOURCE_SET_LIMIT } from "./source-sets.ts";
 import {
+  PROPOSAL_READS_LABEL,
   type ProposalPresserJudgment,
   type ProposalPressPlace,
   type ProposalStarterWords,
@@ -63,6 +66,7 @@ let reread: { slackUserId: string; ts: string }[];
 let closed: string[];
 let closeError: Error | null;
 let warned: string[];
+let infos: { message: string; fields: Record<string, unknown> | undefined }[];
 
 const presser = () => crypto.randomUUID();
 let PRESSER: string;
@@ -190,7 +194,9 @@ const run = (input = press(), words?: ProposalStarterWords) =>
       },
       connectUrl: CONNECT,
       logger: {
-        info() {},
+        info(message, fields) {
+          infos.push({ message, fields });
+        },
         warn(message) {
           warned.push(message);
         },
@@ -225,6 +231,7 @@ beforeEach(() => {
       inherited: [],
     },
     sourcesOverflow: false,
+    repositoryReads: [],
     releaseId: RELEASE,
     thread: {
       installationId: INSTALL,
@@ -257,6 +264,7 @@ beforeEach(() => {
   closed = [];
   closeError = null;
   warned = [];
+  infos = [];
 });
 
 describe("a press of a proposal's [Start]", () => {
@@ -676,5 +684,180 @@ describe("a reply read as starting the proposal", () => {
     expect(await run(press(), words)).toBe("unavailable");
     expect(starts).toEqual([]);
     expect(opened).toEqual([]);
+  });
+});
+
+describe("the repository places the proposal's turn read", () => {
+  const sha = () => randomBytes(20).toString("hex");
+  const REPO = "acme-api";
+  const bytes = (text: string) => new TextEncoder().encode(text).length;
+
+  test("end the task's first message as places only, the first read first, and nothing else is added", async () => {
+    const [tree, file, commit] = [sha(), sha(), sha()];
+    proposal.repositoryReads = [
+      { kind: "tree", repository: REPO, path: "", number: null, commit: tree },
+      {
+        kind: "file",
+        repository: REPO,
+        path: "src/build/nightly.ts",
+        number: null,
+        commit: file,
+      },
+      {
+        kind: "pull_request",
+        repository: REPO,
+        path: null,
+        number: 412,
+        commit: null,
+      },
+      {
+        kind: "pull_request",
+        repository: REPO,
+        path: "src/cache.ts",
+        number: 412,
+        commit: null,
+      },
+      {
+        kind: "ci_status",
+        repository: REPO,
+        path: null,
+        number: 412,
+        commit: null,
+      },
+      { kind: "ci_status", repository: REPO, path: null, number: null, commit },
+      {
+        kind: "ci_log",
+        repository: REPO,
+        path: null,
+        number: 9001,
+        commit: null,
+      },
+    ];
+    expect(await run()).toBe("started");
+    const message = [
+      proposal.draft.goal,
+      "",
+      PROPOSAL_READS_LABEL,
+      `- tree ${REPO} / at ${tree}`,
+      `- file ${REPO} src/build/nightly.ts at ${file}`,
+      `- pull_request ${REPO} #412`,
+      `- pull_request ${REPO} #412 src/cache.ts`,
+      `- ci_status ${REPO} pull request #412`,
+      `- ci_status ${REPO} at ${commit}`,
+      `- ci_log ${REPO} run 9001`,
+    ].join("\n");
+    const opening = opened[0]?.opening;
+    expect(opening?.message).toBe(message);
+    expect(opening?.task?.requestText).toBe(message);
+    expect(infos.map((i) => i.message)).not.toContain(
+      "Task proposal's read places left out: too long",
+    );
+  });
+
+  test("follow the starter's words, and are shared as the session is: a private channel's with its members", async () => {
+    proposal.shareScope = "private_channel";
+    const commit = sha();
+    proposal.repositoryReads = [
+      {
+        kind: "file",
+        repository: REPO,
+        path: "README.md",
+        number: null,
+        commit,
+      },
+    ];
+    const words = { text: "go ahead", ts: "1761300000.000300" };
+    expect(await run(press(), words)).toBe("started");
+    const message = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${words.text}\n\n${PROPOSAL_READS_LABEL}\n- file ${REPO} README.md at ${commit}`;
+    expect(opened[0]?.opening).toMatchObject({
+      message,
+      shareScope: "private_channel",
+      task: { requestText: message },
+    });
+  });
+
+  test("none read: the first message and request are the draft's byte for byte, with the starter's words or without", async () => {
+    expect(await run()).toBe("started");
+    expect(opened[0]?.opening.message).toBe(proposal.draft.goal);
+    expect(opened[0]?.opening.task?.requestText).toBe(proposal.draft.goal);
+
+    proposal.state = "open";
+    held = null;
+    const words = { text: "go ahead", ts: "1761300000.000300" };
+    expect(await run(press(), words)).toBe("started");
+    const message = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
+    expect(opened[1]?.opening.message).toBe(message);
+    expect(opened[1]?.opening.task?.requestText).toBe(message);
+  });
+
+  // The starter's words sized so the message with the place is `size` bytes.
+  const sized = (size: number, commit: string) => {
+    const block = `\n\n${PROPOSAL_READS_LABEL}\n- file ${REPO} a.ts at ${commit}`;
+    const head = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n`;
+    return {
+      text: "w".repeat(size - bytes(head) - bytes(block)),
+      ts: "1761300000.000300",
+    };
+  };
+
+  test("kept at a session message's full size", async () => {
+    const commit = sha();
+    proposal.repositoryReads = [
+      { kind: "file", repository: REPO, path: "a.ts", number: null, commit },
+    ];
+    expect(await run(press(), sized(MESSAGE_MAX_BYTES, commit))).toBe(
+      "started",
+    );
+    const message = opened[0]?.opening.message ?? "";
+    expect(bytes(message)).toBe(MESSAGE_MAX_BYTES);
+    expect(message.endsWith(`- file ${REPO} a.ts at ${commit}`)).toBe(true);
+  });
+
+  test("left out, and logged with their count, one byte past it: the task opens as one with none", async () => {
+    const commit = sha();
+    proposal.repositoryReads = [
+      { kind: "file", repository: REPO, path: "a.ts", number: null, commit },
+      { kind: "file", repository: REPO, path: "a.ts", number: null, commit },
+    ];
+    // Two lines of the same length: sized for one, plus one line and a byte.
+    const line = `\n- file ${REPO} a.ts at ${commit}`;
+    const words = sized(MESSAGE_MAX_BYTES + 1 - bytes(line), commit);
+    expect(await run(press(), words)).toBe("started");
+    const message = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
+    expect(opened[0]?.opening.message).toBe(message);
+    expect(opened[0]?.opening.task?.requestText).toBe(message);
+    expect(recorded).toHaveLength(1);
+    expect(
+      infos.filter(
+        (i) => i.message === "Task proposal's read places left out: too long",
+      ),
+    ).toEqual([
+      {
+        message: "Task proposal's read places left out: too long",
+        fields: {
+          proposal_id: proposal.proposalId,
+          agent_id: AGENT,
+          dropped_places: 2,
+        },
+      },
+    ]);
+  });
+
+  test("counted in UTF-8 bytes, not characters: multi-byte words that leave the place under the limit in characters still drop it", async () => {
+    const commit = sha();
+    proposal.repositoryReads = [
+      { kind: "file", repository: REPO, path: "a.ts", number: null, commit },
+    ];
+    const head = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n`;
+    const room = MESSAGE_MAX_BYTES - 10 - bytes(head);
+    const text = "가".repeat(Math.floor(room / 3)) + "w".repeat(room % 3);
+    const message = `${head}${text}`;
+    expect(bytes(message)).toBe(MESSAGE_MAX_BYTES - 10);
+    expect(message.length).toBeLessThan(MESSAGE_MAX_BYTES / 2);
+    expect(await run(press(), { text, ts: "1761300000.000300" })).toBe(
+      "started",
+    );
+    expect(opened[0]?.opening.message).toBe(message);
+    expect(opened[0]?.opening.task?.requestText).toBe(message);
   });
 });

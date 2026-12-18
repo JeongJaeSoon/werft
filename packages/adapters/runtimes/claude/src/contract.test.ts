@@ -8,6 +8,7 @@ import {
   type ApprovalRequested,
   approvalInputHash,
   type ObservedToolDecision,
+  pendingWakeupsOf,
   type RuntimeEvent,
   type TurnEnded,
 } from "@werft-ai/runtime-core";
@@ -119,6 +120,14 @@ function scriptedDriver() {
     noteSettled(toolUseId: string, delivered: boolean) {
       if (hooks === undefined) throw new Error("not started");
       hooks.noteSettled?.(toolUseId, delivered);
+    },
+    wakeupScheduled(toolUseId: string, response: unknown) {
+      if (hooks === undefined) throw new Error("not started");
+      hooks.wakeupScheduled?.(toolUseId, response);
+    },
+    unpromptedAnswerBegan() {
+      if (hooks === undefined) throw new Error("not started");
+      hooks.unpromptedAnswerBegan?.();
     },
     ask(
       toolUseId: string,
@@ -772,6 +781,17 @@ describe("claudeContractRun events", () => {
     });
   });
 
+  test("a result that ends the engine's own answer says so on its turn.ended, and only that one", async () => {
+    const result = { type: "result", subtype: "success", session_id: "s1" };
+    const marks = (
+      await eventsFor({ ...frame(result), unprompted: true }, frame(result))
+    ).flatMap((event) =>
+      event.type === "turn.ended" ? [event.turn.unprompted ?? null] : [],
+    );
+
+    expect(marks).toEqual([true, null]);
+  });
+
   test("costs each result from the running total across turns", async () => {
     const result = (total: number) =>
       frame({ type: "result", subtype: "success", total_cost_usd: total });
@@ -802,6 +822,46 @@ describe("claudeContractRun events", () => {
       kind: "transcript_mirror_failed",
       detail: { error },
     });
+  });
+
+  test("holds the wakeup the engine set, drops it on a stop, and warns of one with no time", async () => {
+    const script = scriptedDriver();
+    const run = claudeContractRun((hooks) => script.start(hooks));
+    const events = run.events()[Symbol.asyncIterator]();
+    expect(pendingWakeupsOf(run)).toEqual([]);
+
+    script.wakeupScheduled("toolu_1", { scheduledFor: 1_800_000_000_000 });
+    expect(pendingWakeupsOf(run)).toEqual([1_800_000_000_000]);
+
+    const warned = collect(events, 1);
+    script.wakeupScheduled("toolu_2", { clampedDelaySeconds: 60 });
+    expect(await warned).toEqual([
+      {
+        type: "runtime.warning",
+        kind: "wakeup_unreadable",
+        detail: { tool_call_id: "toolu_2" },
+      },
+    ]);
+    expect(pendingWakeupsOf(run)).toEqual([1_800_000_000_000]);
+
+    script.wakeupScheduled("toolu_3", { stopped: true, cancelledWakeups: 1 });
+    expect(pendingWakeupsOf(run)).toEqual([]);
+    script.end();
+    expect(await collect(events, 1)).toEqual([]);
+  });
+
+  test("an answer the engine begins on its own clears a wakeup that is due, not one still ahead", () => {
+    const script = scriptedDriver();
+    const run = claudeContractRun((hooks) => script.start(hooks));
+    const ahead = Date.now() + 3_600_000;
+
+    script.wakeupScheduled("toolu_1", { scheduledFor: ahead });
+    script.unpromptedAnswerBegan();
+    expect(pendingWakeupsOf(run)).toEqual([ahead]);
+
+    script.wakeupScheduled("toolu_2", { scheduledFor: Date.now() - 1_000 });
+    script.unpromptedAnswerBegan();
+    expect(pendingWakeupsOf(run)).toEqual([]);
   });
 
   test("names each call right after the public event that carries it", async () => {
@@ -990,6 +1050,25 @@ describe("gitEnvironment", () => {
       config: { ...start.config, gitEnvironment: git },
     };
     expect(claudeRuntimeModule.fingerprint(withGit)).toEqual(
+      claudeRuntimeModule.fingerprint(start),
+    );
+  });
+
+  test("egressTrust reaches both bundles of the run's config and leaves the fingerprint as it is", () => {
+    const egressTrust = {
+      authorities: "/tenant/home/.werft/egress-trust/authorities.pem",
+      bundle: "/tenant/home/.werft/egress-trust/bundle.pem",
+    };
+    const trusting = { ...start, config: { ...start.config, egressTrust } };
+    const config = claudeStartConfig(trusting, deps);
+    expect([config.trustedCaBundle, config.combinedCaBundle]).toEqual([
+      "/tenant/home/.werft/egress-trust/authorities.pem",
+      "/tenant/home/.werft/egress-trust/bundle.pem",
+    ]);
+    expect(claudeStartConfig(start, deps)).not.toHaveProperty(
+      "combinedCaBundle",
+    );
+    expect(claudeRuntimeModule.fingerprint(trusting)).toEqual(
       claudeRuntimeModule.fingerprint(start),
     );
   });

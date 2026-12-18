@@ -7,7 +7,8 @@
 #   deploy/kind/up.sh        create (or reuse) the cluster and registry, build,
 #                            push, install, check
 #   deploy/kind/up.sh down   delete the cluster and the registry container
-#                            (with CLUSTER_PROVIDER=orbstack, NAMESPACE alone)
+#                            (with CLUSTER_PROVIDER=orbstack, NAMESPACE and
+#                            its default worker namespace alone)
 #
 # Images go through a registry container connected to the kind network (the
 # kind + registry:2 pattern), so they have the digests the chart requires.
@@ -30,13 +31,19 @@
 # CLUSTER_PROVIDER=orbstack uses OrbStack's built-in cluster (`orb start k8s`)
 # instead of kind: it shares the Docker engine, so the images are built
 # locally and referenced by their local digest, with no registry container.
-# `down` then deletes only NAMESPACE; the cluster stays as OrbStack keeps it.
+# `down` then deletes only NAMESPACE and NAMESPACE-workers; the cluster stays
+# as OrbStack keeps it.
 # STATE_DIR defaults to ~/.cache/werft/orbstack/<namespace>.
 # The images are tagged IMAGE_TAG (default kind-dev), apart from the tags
 # the compose stacks give the same repositories.
 #
 # EXTRA_VALUES names one more values file, laid over all the others (for example
 # fewer replicas on a laptop).
+#
+# RELEASE_POD_SECURITY (restricted, baseline or privileged) labels NAMESPACE
+# to enforce that Pod Security level on the chart's Pods. The label goes on
+# once the stand-ins are up: they would not pass restricted, and a label
+# turns no running Pod away.
 #
 # CHART_PACKAGE names a packaged chart (.github/scripts/chart-package.ts) to
 # install instead of the checkout's, with the images its values name: nothing
@@ -92,6 +99,10 @@ if [ "$CLUSTER_PROVIDER" = orbstack ]; then
   chmod 600 "$KUBECONFIG"
   if [ "${1:-}" = down ]; then
     kubectl delete namespace "$NAMESPACE" --ignore-not-found --wait
+    # The chart's default worker namespace, kept by helm on uninstall.
+    workers="${NAMESPACE}-workers"
+    workers="${workers:0:63}"
+    kubectl delete namespace "${workers%-}" --ignore-not-found --wait
     exit 0
   fi
 fi
@@ -232,6 +243,11 @@ if [ -z "${CHART_PACKAGE:-}" ]; then
 fi
 
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+# A second run may roll a stand-in, whose new Pod an earlier run's level
+# would turn away; RELEASE_POD_SECURITY goes back on below.
+if [ -n "${RELEASE_POD_SECURITY:-}" ]; then
+  kubectl label namespace "$NAMESPACE" --overwrite pod-security.kubernetes.io/enforce=privileged
+fi
 kubectl -n "$NAMESPACE" create configmap localstack-init \
   --from-file=10-create-resources.sh="$root/infra/localstack/init/10-create-resources.sh" \
   --dry-run=client -o yaml | kubectl apply -f -
@@ -314,6 +330,14 @@ if [ "$(kubectl -n "$NAMESPACE" get secret werft -o 'go-template={{if .data.CONV
   kubectl -n "$NAMESPACE" patch secret werft --patch-file "$bearer_patch" >/dev/null
   rm -f "${bearer_patch:?}"
 fi
+# The apps' URL, as role werft_app; migrate, as the superuser above, makes
+# the role with this password. A Secret from before it gets one.
+if [ "$(kubectl -n "$NAMESPACE" get secret werft -o 'go-template={{if .data.APP_DATABASE_URL}}set{{end}}')" != set ]; then
+  app_patch="$(mktemp)"
+  printf '{"data":{"APP_DATABASE_URL":"%s"}}' "$(printf 'postgresql://werft_app:%s@postgres:5432/sessions' "$(openssl rand -hex 16)" | base64 | tr -d '\n')" >"$app_patch"
+  kubectl -n "$NAMESPACE" patch secret werft --patch-file "$app_patch" >/dev/null
+  rm -f "${app_patch:?}"
+fi
 # Kept unexported for the seed below, so no command before it inherits it.
 kind_model_key="${ANTHROPIC_API_KEY:-}"
 unset ANTHROPIC_API_KEY
@@ -321,6 +345,14 @@ unset ANTHROPIC_API_KEY
 for dep in "${deps[@]}"; do
   kubectl -n "$NAMESPACE" rollout status "deploy/$dep" --timeout=300s
 done
+case "${RELEASE_POD_SECURITY:-}" in
+  "") ;;
+  restricted | baseline | privileged)
+    kubectl label namespace "$NAMESPACE" --overwrite \
+      "pod-security.kubernetes.io/enforce=${RELEASE_POD_SECURITY}"
+    ;;
+  *) echo "RELEASE_POD_SECURITY must be restricted, baseline or privileged, not '${RELEASE_POD_SECURITY}'" >&2; exit 1 ;;
+esac
 
 # The chart directory and its name come from the checkout, which may differ
 # from this script's expectations (another default Secret, another path).
@@ -393,6 +425,22 @@ if [ "$KIND_MODEL" != none ] && [ "$status" = 0 ]; then
   fi
   seed_credentials kind_owner_cookie "${seeds[@]}" repositories:sample-app -- kind_seed ||
     { echo "storing the settings' keys failed" >&2; status=1; }
+  # The execution settings, as the owner: an unowned workspace, and a
+  # stopped session's, is reclaimed on the next pass, as smoke.sh's reclaim
+  # step needs within 180 s, where the product waits an hour and a day. On
+  # the real model a session spends a dollar at most and a turn runs ten
+  # minutes before it goes on in a new one.
+  settings='"workspace_gc_min_age_sec":0,"workspace_stopped_ttl_sec":0'
+  [ "$KIND_MODEL" != real ] ||
+    settings+=',"session_cost_limit_usd":1,"max_turn_seconds":600'
+  if [ "$status" = 0 ]; then
+    # shellcheck source=../../scripts/lib/scheduler-pass.sh
+    . "$root/scripts/lib/scheduler-pass.sh"
+    { kind_owner_cookie | bun run "$root/scripts/lib/execution-settings.ts" \
+      "http://127.0.0.1:${FORWARD_PORT}" "{${settings}}" &&
+      wait_scheduler_pass kubectl -n "$NAMESPACE" exec "deploy/${fullname}-scheduler" --; } ||
+      { echo "saving the execution settings failed" >&2; status=1; }
+  fi
   # The keys went through one replica; the others read them on their next
   # catalog refresh. A restart has every replica read them now.
   if [ "$status" = 0 ]; then

@@ -4,6 +4,7 @@ import {
   type SessionTitleStore,
 } from "@werft-ai/platform";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { workspaceStoppedOf } from "../access-control/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -93,6 +94,8 @@ export function createPostgresSessionTitleStore(
             gt(sessionTitleRequests.expiresAt, DB_NOW),
             eq(sessionTitleRequests.authRevision, sessions.authRevision),
             isNull(sessions.executionRevokedAt),
+            // No call goes out for an emergency-stopped workspace.
+            sql`NOT ${workspaceStoppedOf(sql`${sessions.workspaceId}`)}`,
           ),
         )
         .limit(1);

@@ -1,8 +1,10 @@
 import {
   type MutationFunctionContext,
   type QueryClient,
+  type QueryKey,
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -19,12 +21,16 @@ import {
 import {
   eventToolCall,
   eventToolResult,
+  type ListAnswerablePendingRequestsResponse,
+  type ListPendingRequestsResponse,
+  type ListSessionsResponse,
   type PostSessionAnswerResponse,
   type PostSessionMessageResponse,
   type ReceiptAcceptedResponse,
   type RecoveryDecisionResponse,
   type RestartSessionResponse,
   type ResumeSessionResponse,
+  type SessionDetail,
   type SessionEgressDenial,
   type SessionEventPayload,
   type TerminateSessionResponse,
@@ -32,7 +38,10 @@ import {
 import {
   agentQuery,
   agentSessionListsFilter,
+  answerablePendingRequestsQuery,
+  answerListKeys,
   pendingRequestsQuery,
+  scopedKey,
   sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
   sessionOutcomesQuery,
@@ -44,6 +53,11 @@ import {
   waitingSessionsQuery,
 } from "@werft-ai/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  answerKey,
+  dropEndedFrame,
+  lastConsoleFrame,
+} from "./console-stream.ts";
 import { useWerft } from "./provider.tsx";
 
 /*
@@ -199,28 +213,250 @@ function refreshSession(
 // an explicit undefined the client's types refuse.
 type Body = components["schemas"];
 
-// Each mutation refreshes the cache only once the server took the command; a
-// refused one leaves every query as it was and hands the caller the error.
+// Each mutation but an answer refreshes the cache only once the server took
+// the command; a refused one leaves every query as it was and hands the
+// caller the error.
 
-/** Answers one of the session's pending permission or question requests. */
+type PendingItem = ListPendingRequestsResponse["items"][number];
+type AnswerableItem = ListAnswerablePendingRequestsResponse["items"][number];
+type WaitingItem = ListSessionsResponse["items"][number];
+
+/** An item an answer took out of a list, and where it stood. */
+interface Taken<T> {
+  readonly item: T;
+  readonly index: number;
+  /** What the list held once the item was out. */
+  readonly left: readonly T[];
+  readonly writtenAt: number | undefined;
+}
+
+/** What an answer took out of the cache as it went. */
+interface AnswerTaken {
+  readonly pending: Taken<PendingItem> | undefined;
+  readonly answerable: Taken<AnswerableItem> | undefined;
+  readonly waiting: Taken<WaitingItem> | undefined;
+  /** The count of the session's last console frame when the answer went. */
+  readonly frameSeq: number | undefined;
+}
+
+function takeOut<T>(
+  queryClient: QueryClient,
+  key: QueryKey,
+  match: (item: T) => boolean,
+): Taken<T> | undefined {
+  const list = queryClient.getQueryData<{ items: T[] }>(key);
+  const index = list?.items.findIndex(match) ?? -1;
+  if (list === undefined || index < 0) return undefined;
+  const left = list.items.filter((_, at) => at !== index);
+  queryClient.setQueryData(key, { ...list, items: left });
+  return {
+    item: list.items[index] as T,
+    index,
+    left,
+    writtenAt: queryClient.getQueryState(key)?.dataUpdatedAt,
+  };
+}
+
+/** Puts a taken item back where it stood, unless the list holds it again. */
+function putBack<T>(
+  queryClient: QueryClient,
+  key: QueryKey,
+  taken: Taken<T> | undefined,
+  match: (item: T) => boolean,
+) {
+  const list = queryClient.getQueryData<{ items: T[] }>(key);
+  if (taken === undefined || list === undefined || list.items.some(match)) {
+    return;
+  }
+  const items = [...list.items];
+  items.splice(Math.min(taken.index, items.length), 0, taken.item);
+  queryClient.setQueryData(key, { ...list, items });
+}
+
+const isRequest =
+  (id: string, requestId: string) =>
+  (item: AnswerableItem): boolean =>
+    item.session_id === id && item.request.request_id === requestId;
+
+/**
+ * Takes the answered request out of the lists that show it, and its session
+ * out of the waiting list (the badge) when it was the session's last.
+ */
+async function takeAnswered(
+  queryClient: QueryClient,
+  client: ApiClient,
+  id: string,
+  requestId: string,
+): Promise<AnswerTaken> {
+  const keys = answerListKeys(client, id);
+  const ownList = { ...pendingRequestsQuery(client, id), exact: true };
+  // A read on its way would put the request back.
+  await Promise.all(
+    [
+      ownList,
+      answerablePendingRequestsQuery(client),
+      waitingSessionsQuery(client),
+    ].map((list) => queryClient.cancelQueries({ ...list, exact: true })),
+  );
+  const pending = takeOut<PendingItem>(
+    queryClient,
+    keys.pending,
+    (request) => request.request_id === requestId,
+  );
+  const answerable = takeOut(
+    queryClient,
+    keys.answerable,
+    isRequest(id, requestId),
+  );
+  // The list the page reads says whether another request keeps the session
+  // waiting: the session's own while something reads it, else the
+  // workspace's that an answer from Home came from, beside which an unread
+  // copy of the session's own may be old.
+  const ownRead =
+    queryClient.getQueryCache().find(ownList)?.isActive() ?? false;
+  const last =
+    answerable !== undefined && !ownRead
+      ? !answerable.left.some((item) => item.session_id === id)
+      : pending?.left.length === 0;
+  return {
+    pending,
+    answerable,
+    frameSeq: lastConsoleFrame(queryClient, client, id)?.seq,
+    waiting: last
+      ? takeOut<WaitingItem>(
+          queryClient,
+          keys.waiting,
+          (session) => session.id === id,
+        )
+      : undefined,
+  };
+}
+
+/**
+ * How long an answer may go without a reply. Past it the answer counts as
+ * failed: its card comes back and the reads say whether it went. It is not
+ * sent again.
+ */
+export const ANSWER_WAIT_MS = 30_000;
+
+/** The sessions an answer from this page is still on its way for. */
+export function useAnswering(): ReadonlySet<string> {
+  const { client } = useWerft();
+  return new Set(
+    useMutationState({
+      filters: { mutationKey: scopedKey(client, "answer"), status: "pending" },
+      select: (mutation) => String(mutation.options.mutationKey?.[2]),
+    }),
+  );
+}
+
+/**
+ * Answers one of the session's pending permission or question requests. The
+ * request leaves the cache as it goes; a refusal puts back what was there,
+ * and either way the reads then say what the server holds.
+ */
 export function useAnswer(id: string) {
   const { client } = useWerft();
   const queryClient = useQueryClient();
   return useMutation<
     PostSessionAnswerResponse,
     ApiError,
-    Body["PostSessionAnswerRequest"]
+    Body["PostSessionAnswerRequest"],
+    AnswerTaken
   >({
-    onMutate: newCommand,
-    mutationFn: (body, context) =>
-      unwrap(
-        client.POST("/v1/sessions/{id}/answers", {
-          params: commandParams(id, context),
-          body,
-        }),
-      ) as Promise<PostSessionAnswerResponse>,
-    onSuccess: () =>
-      refreshSession(queryClient, client, id, ["detail", "pending"]),
+    mutationKey: answerKey(client, id),
+    onMutate: (body, context) => {
+      newCommand(body, context);
+      return takeAnswered(queryClient, client, id, body.request_id);
+    },
+    mutationFn: async (body, context) => {
+      const late = new AbortController();
+      const timer = setTimeout(() => late.abort(), ANSWER_WAIT_MS);
+      try {
+        return await Promise.race([
+          unwrap(
+            client.POST("/v1/sessions/{id}/answers", {
+              params: commandParams(id, context),
+              body,
+              signal: late.signal,
+            }),
+          ) as Promise<PostSessionAnswerResponse>,
+          // A fetch that does not heed the signal still lets go here.
+          new Promise<never>((_, reject) =>
+            late.signal.addEventListener("abort", () =>
+              reject(
+                new ApiError(0, "NETWORK_ERROR", "The answer got no reply."),
+              ),
+            ),
+          ),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    onError: (_error, body, taken) => {
+      const keys = answerListKeys(client, id);
+      // A frame about the session since the answer went says whether the
+      // request closed meanwhile, as when the answer took despite the error,
+      // and whether the session still waits.
+      const last = lastConsoleFrame(queryClient, client, id);
+      const frame =
+        last === undefined || last.seq === taken?.frameSeq
+          ? undefined
+          : last.change;
+      if (frame?.open_request_ids.includes(body.request_id) === false) {
+        if (frame.status !== "needs_input") return;
+        return putBack<WaitingItem>(
+          queryClient,
+          keys.waiting,
+          taken?.waiting,
+          (session) => session.id === id,
+        );
+      }
+      // A read of the session's own list since the answer went says what the
+      // server holds. The shared lists are written by other sessions' answers
+      // and frames too, so there only the item itself tells.
+      if (
+        taken?.pending !== undefined &&
+        queryClient.getQueryState(keys.pending)?.dataUpdatedAt ===
+          taken.pending.writtenAt
+      ) {
+        putBack<PendingItem>(
+          queryClient,
+          keys.pending,
+          taken.pending,
+          (request) => request.request_id === body.request_id,
+        );
+      }
+      putBack(
+        queryClient,
+        keys.answerable,
+        taken?.answerable,
+        isRequest(id, body.request_id),
+      );
+      putBack<WaitingItem>(
+        queryClient,
+        keys.waiting,
+        taken?.waiting,
+        (session) => session.id === id,
+      );
+    },
+    // Someone else may have answered first, or the request lapsed.
+    onSettled: () => {
+      refreshSession(queryClient, client, id, ["detail", "pending"]);
+      // This answer still counts as pending until its callbacks are done.
+      dropEndedFrame(queryClient, client, id, 1);
+      // A read of the shared lists would bring back what another answer still
+      // on its way took out; the last answer to settle reads them.
+      const answers = { mutationKey: scopedKey(client, "answer") };
+      if (queryClient.isMutating(answers) > 1) return;
+      for (const query of [
+        waitingSessionsQuery(client),
+        answerablePendingRequestsQuery(client),
+      ]) {
+        void queryClient.invalidateQueries({ ...query, exact: true });
+      }
+    },
   });
 }
 
@@ -359,6 +595,45 @@ export function useContinueTurn(id: string) {
   });
 }
 
+/**
+ * Renames the session. The detail shows the new title at once and goes back
+ * to the one it had when the server refuses.
+ */
+export function useRenameSession(id: string) {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const detail = { ...sessionQuery(client, id), exact: true };
+  return useMutation<
+    unknown,
+    ApiError,
+    Body["UpdateSessionRequest"],
+    { readonly before: SessionDetail["title"] | undefined }
+  >({
+    onMutate: async ({ title }) => {
+      await queryClient.cancelQueries(detail);
+      const before =
+        queryClient.getQueriesData<SessionDetail>(detail)[0]?.[1]?.title;
+      queryClient.setQueriesData<SessionDetail>(detail, (shown) =>
+        shown ? { ...shown, title } : shown,
+      );
+      return { before };
+    },
+    mutationFn: (body) =>
+      unwrap(
+        client.PATCH("/v1/sessions/{id}", { params: { path: { id } }, body }),
+      ),
+    // Only the title goes back: the stream may have moved the rest meanwhile.
+    onError: (_error, _body, context) =>
+      queryClient.setQueriesData<SessionDetail>(detail, (shown) =>
+        shown && context?.before !== undefined
+          ? { ...shown, title: context.before }
+          : shown,
+      ),
+    onSettled: () =>
+      refreshSession(queryClient, client, id, ["list", "detail"]),
+  });
+}
+
 export type SessionControl =
   | {
       readonly action: "interrupt";
@@ -428,6 +703,36 @@ export function useSessionControl(id: string) {
     },
     // A terminate closes the open requests too, and so does a restart; a
     // restart cancels the queued turns as well.
+    onSuccess: () =>
+      refreshSession(queryClient, client, id, [
+        "list",
+        "detail",
+        "pending",
+        "turns",
+      ]),
+  });
+}
+
+/**
+ * An admin's stop of any session in the workspace, with the reason they
+ * give: its requester can no longer resume it.
+ */
+export function useAdminTerminateSession(id: string) {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  return useMutation<
+    TerminateSessionResponse,
+    ApiError,
+    { readonly revision: number; readonly justification: string }
+  >({
+    onMutate: newCommand,
+    mutationFn: ({ revision, justification }, context) =>
+      unwrap(
+        client.POST("/v1/admin/sessions/{id}/terminate", {
+          params: commandParams(id, context),
+          body: { expected_revision: revision, justification },
+        }),
+      ) as Promise<TerminateSessionResponse>,
     onSuccess: () =>
       refreshSession(queryClient, client, id, [
         "list",
@@ -684,9 +989,11 @@ export function useSessionEvents(id: string, enabled: boolean) {
         here.last = frame.id;
         const { payload } = frame;
         for (const part of EVENT_STALES[payload.event] ?? []) stale.add(part);
+        // The detail names the release the session runs.
         if (
           payload.event === "system" &&
-          payload.data.subtype === "workspace_limit_mode"
+          (payload.data.subtype === "workspace_limit_mode" ||
+            payload.data.subtype === "agent_release_changed")
         )
           stale.add("detail");
         if (stale.size > 0 && flush === undefined) {

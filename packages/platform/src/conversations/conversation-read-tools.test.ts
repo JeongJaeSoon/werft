@@ -152,6 +152,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     async recordRepositoryRead() {
       throw new Error("The read tools keep no place themselves");
     },
+    async tallyRepositoryRead() {
+      throw new Error("The read tools count no repository read themselves");
+    },
   };
   const tools = createConversationReadTools({
     store,

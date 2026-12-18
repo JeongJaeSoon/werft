@@ -69,6 +69,11 @@ export interface SettingsDocumentStore {
     options: {
       dryRun: boolean;
       actor: TeamActor | null;
+      /**
+       * An added repository's git host network by id, kept on its row and
+       * in its receipt; one not named is written with none.
+       */
+      repositoryNetworks?: ReadonlyMap<string, ConnectionNetwork>;
     },
   ): Promise<SettingsImportResult>;
 
@@ -188,7 +193,8 @@ export type SettingsRow = {
 
 /**
  * One model's charge as an operator set it, who and when: `changed_by` null
- * when the operator's CLI or seed imported it, with no person to name.
+ * when the operator's CLI or seed imported it, or migrate carried it, with
+ * no person to name.
  */
 export type StoredModelBilling = {
   billing: ModelBilling;
@@ -196,6 +202,8 @@ export type StoredModelBilling = {
   rates?: ModelRates;
   changed_by: UserId | null;
   changed_at: string;
+  /** The snapshot's PRICE_VERSION when migrate carried the rates from it. */
+  carried_from?: string;
 };
 
 export type SettingsConsoleResult =

@@ -139,7 +139,7 @@ describe("the compose healthcheck script", () => {
     const child = Bun.spawn(["bun", "run", join(import.meta.dir, "main.ts")], {
       env: {
         ...process.env,
-        EGRESS_PRIVATE_ALLOWLIST: "api:3000",
+        WORKER_GATEWAY_URL: "http://api:3000",
         EGRESS_PROXY_HOST: "127.0.0.1",
         EGRESS_PROXY_PORT: String(port),
         LOG_LEVEL: "error",

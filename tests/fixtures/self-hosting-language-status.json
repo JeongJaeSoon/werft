@@ -219,7 +219,11 @@
     }
   },
   "P30": {
-    "paths": ["run-server/self-hosting/explanation/compatibility"],
+    "paths": [
+      "run-server/self-hosting/upgrade-compose",
+      "run-server/self-hosting/upgrade-kubernetes"
+    ],
+    "mergedInto": "P11",
     "locales": {
       "ko": "implemented",
       "en": "implemented",
@@ -295,22 +299,38 @@
       "ja": "implemented"
     }
   },
-  "H01": {
-    "paths": ["run-server/self-hosting/operate/session-data-flow"],
-    "held": true,
+  "P40": {
+    "paths": ["run-server/self-hosting/observability"],
     "locales": {
-      "ko": "unchanged",
-      "en": "unchanged",
-      "ja": "unchanged"
+      "ko": "implemented",
+      "en": "implemented",
+      "ja": "implemented"
+    }
+  },
+  "P41": {
+    "paths": ["run-server/self-hosting/incident-response"],
+    "locales": {
+      "ko": "implemented",
+      "en": "implemented",
+      "ja": "implemented"
+    }
+  },
+  "H01": {
+    "paths": ["run-server/self-hosting/observability"],
+    "mergedInto": "P40",
+    "locales": {
+      "ko": "implemented",
+      "en": "implemented",
+      "ja": "implemented"
     }
   },
   "H02": {
-    "paths": ["run-server/self-hosting/operate/monitoring-datadog"],
-    "held": true,
+    "paths": ["run-server/self-hosting/observability"],
+    "mergedInto": "P40",
     "locales": {
-      "ko": "unchanged",
-      "en": "unchanged",
-      "ja": "unchanged"
+      "ko": "implemented",
+      "en": "implemented",
+      "ja": "implemented"
     }
   }
 }

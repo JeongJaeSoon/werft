@@ -42,7 +42,7 @@ export const settingsKo = {
   "settings.enableFor": "{id} 다시 켜기",
   "settings.enableTitle": "{id}를 다시 켤까요?",
   "settings.connections.enableConsequence":
-    "이 연결을 다시 쓸 수 있게 됩니다. 설정을 다시 읽은 뒤, 이 연결로 만든 릴리스가 다시 실행됩니다. 키를 읽지 못하면 목록에 그 상태로 표시됩니다.",
+    "이 연결을 다시 쓸 수 있게 됩니다. 설정을 다시 읽은 뒤, 이 연결을 쓰는 에이전트가 다시 동작합니다. 키를 읽지 못하면 목록에 그 상태로 표시됩니다.",
   "settings.done.enabled": "{id}를 다시 켰습니다.",
   "settings.error.not_disabled": "이미 사용 중인 연결입니다.",
   "settings.error.definition_active":
@@ -55,7 +55,7 @@ export const settingsKo = {
   "settings.connections.impact.warning":
     "이 연결을 사용 중지하면 아래 대상은 이후 모델 호출이 거절되거나 끊길 수 있습니다.",
   "settings.connections.impact.agents":
-    "이 연결로 도는 활성 릴리스의 에이전트: {count}개",
+    "지금 설정이 이 연결로 도는 에이전트: {count}개",
   "settings.connections.impact.sessions": "끝나지 않은 세션: {count}개",
   "settings.connections.impact.judge":
     "성과 판정 설정이 이 연결을 가리키고 있습니다.",
@@ -125,9 +125,9 @@ export const settingsKo = {
   "settings.models.truncated":
     "목록이 길어 앞부분만 보입니다. 빠진 모델은 저장된 것만 아래에 남습니다.",
   "settings.models.error.url_insecure":
-    "엔드포인트가 https가 아니어서 키를 보낼 수 없습니다. http는 사설 허용 목록의 호스트만 씁니다.",
+    "엔드포인트가 https가 아니어서 키를 보낼 수 없습니다. http는 사설 주소로만 풀리는 엔드포인트만 씁니다.",
   "settings.models.error.address_not_allowed":
-    "엔드포인트가 사설 주소로 풀려 막았습니다. 사설 서버라면 운영자가 EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST에 더해야 합니다.",
+    "이 엔드포인트로는 키를 보낼 수 없습니다. 이름은 공개 주소로만 또는 사설 주소로만 풀려야 하고, loopback·link-local·metadata 주소나 이 설치의 구성 요소 주소로 풀리면 거절합니다.",
   "settings.models.error.provider_unauthorized":
     "공급자가 이 키를 거절했습니다. 키 값을 확인하세요.",
   "settings.models.error.provider_answered":
@@ -152,17 +152,32 @@ export const settingsKo = {
   "settings.billing.setFor": "{id}의 모델별 비용",
   "settings.billing.title": "모델별 비용",
   "settings.billing.description":
-    "모델마다 호출을 토큰당으로 셀지 0원으로 둘지 정합니다. 바꾼 값은 그 모델의 다음 호출부터 적용됩니다. 이미 받은 세션의 '과금 없음' 표시는 세션을 받을 때의 값을 그대로 씁니다.",
+    "모델마다 호출을 토큰당으로 셀지 0원으로 둘지 정합니다. Claude·OpenAI 가격표에 없는 모델에는 단가를 넣을 수 있습니다. 바꾼 값은 그 모델의 다음 호출부터 적용됩니다. 이미 받은 세션의 '과금 없음' 표시는 세션을 받을 때의 값을 그대로 씁니다.",
   "settings.billing.per_token": "토큰당 과금",
   "settings.billing.none": "0원",
   "settings.billing.adminZeroed": "관리자가 0원으로 바꿈",
   "settings.billing.unlisted": "단가 표에 없는 모델",
+  "settings.billing.rates.legend": "{model} 단가 (백만 토큰당 USD)",
+  "settings.billing.rates.input": "입력",
+  "settings.billing.rates.output": "출력",
+  "settings.billing.rates.cache_read": "캐시 읽기",
+  "settings.billing.rates.cache_write": "캐시 쓰기",
+  "settings.billing.rates.cache_write_long": "긴 캐시 쓰기",
+  "settings.billing.rates.exactName":
+    "단가는 이 이름 그대로에만 붙습니다. 답이 가격표에 있는 모델 이름으로 오면 둘 중 비싼 쪽으로 셉니다.",
+  "settings.billing.rates.cacheFill":
+    "캐시 칸을 비우면 입력 단가에서 채웁니다: 캐시 읽기는 입력과 같게, 캐시 쓰기는 입력의 1.25배, 긴 캐시 쓰기는 입력의 2.5배입니다. 캐시 쓰기를 입력보다, 긴 캐시 쓰기를 캐시 쓰기나 캐시 읽기보다 낮게 넣어도 그 값까지 올려 셉니다.",
+  "settings.billing.rates.block":
+    "이 모델을 막으려면 연결의 모델 목록에서 빼세요. 돌고 있는 turn은 끝까지 가고, 그 뒤로 이 모델의 새 turn과 대화 호출은 나가지 않습니다.",
+  "settings.billing.rates.required": "이 칸은 꼭 넣어야 합니다.",
+  "settings.billing.rates.invalid":
+    "0부터 {max}까지, 소수 {decimals}자리까지의 숫자로 넣으세요.",
   "settings.billing.basis.table": "단가표의 단가로 셉니다.",
   "settings.billing.basis.litellm": "LiteLLM 단가표의 단가로 셉니다.",
   "settings.billing.basis.private_unlisted":
-    "사설망 연결이라 0원으로 셉니다. 단가를 몰라 토큰당으로 바꿀 수 없습니다.",
+    "사설망 연결이라 0원으로 셉니다. 단가를 넣으면 그 단가로 토큰당 셉니다.",
   "settings.billing.basis.unpriced":
-    "공개 주소 연결이라 세션에서 이 모델을 부르지 않습니다. 단가를 몰라 토큰당으로 셀 수 없습니다.",
+    "공개 주소 연결이고 단가를 몰라 세션에서 이 모델을 부르지 않습니다. 단가를 넣으면 그 단가로 셉니다.",
   "settings.billing.basis.admin": "관리자가 정한 값입니다.",
   "settings.billing.basis.admin_carried":
     "연결을 만들 때 비용 집계를 하지 않도록 둔 값입니다.",
@@ -218,7 +233,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.enableFor": "Enable {id} again",
   "settings.enableTitle": "Enable {id} again?",
   "settings.connections.enableConsequence":
-    "This connection can be used again. Once the settings are read again, releases made on it run again. If its key cannot be read, the list shows it in that state.",
+    "This connection can be used again. Once the settings are read again, agents that use it run again. If its key cannot be read, the list shows it in that state.",
   "settings.done.enabled": "{id} is enabled again.",
   "settings.error.not_disabled": "This connection is already in use.",
   "settings.error.definition_active":
@@ -231,7 +246,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.impact.warning":
     "If you disable this connection, model calls from the following can be refused or cut off from then on.",
   "settings.connections.impact.agents":
-    "Agents whose active release runs on this connection: {count}",
+    "Agents whose current settings run on this connection: {count}",
   "settings.connections.impact.sessions": "Sessions not yet ended: {count}",
   "settings.connections.impact.judge":
     "A workspace's achievement judge setting points at this connection.",
@@ -302,9 +317,9 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.models.truncated":
     "The list is long, so only its first part shows. Saved models beyond it stay below.",
   "settings.models.error.url_insecure":
-    "The endpoint is not https, so the key cannot be sent there. Only hosts on the private allowlist use http.",
+    "The endpoint is not https, so the key cannot be sent there. Only an endpoint that resolves to private addresses alone uses http.",
   "settings.models.error.address_not_allowed":
-    "The endpoint resolved to a private address and was blocked. For a private server, an operator must add it to EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST.",
+    "The key cannot be sent to this endpoint. Its name must resolve to public addresses alone or to private addresses alone, and is refused when it resolves to a loopback, link-local or metadata address or to one of this installation's components.",
   "settings.models.error.provider_unauthorized":
     "The provider refused this key. Check the key's value.",
   "settings.models.error.provider_answered":
@@ -329,18 +344,33 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.billing.setFor": "Cost per model for {id}",
   "settings.billing.title": "Cost per model",
   "settings.billing.description":
-    "Choose for each model whether its calls are counted per token or cost nothing. A change applies from that model's next call. A session already accepted keeps the “Not billed” mark it was accepted with.",
+    "Choose for each model whether its calls are counted per token or cost nothing. A model not in the Claude or OpenAI price tables can take rates you enter. A change applies from that model's next call. A session already accepted keeps the “Not billed” mark it was accepted with.",
   "settings.billing.per_token": "Per token",
   "settings.billing.none": "No cost",
   "settings.billing.adminZeroed": "Set to no cost by an admin",
   "settings.billing.unlisted": "Not in the price tables",
+  "settings.billing.rates.legend": "Rates for {model} (USD per million tokens)",
+  "settings.billing.rates.input": "Input",
+  "settings.billing.rates.output": "Output",
+  "settings.billing.rates.cache_read": "Cache read",
+  "settings.billing.rates.cache_write": "Cache write",
+  "settings.billing.rates.cache_write_long": "Long cache write",
+  "settings.billing.rates.exactName":
+    "Rates apply to this exact name only. If an answer names a model in the price tables, the call is counted at the dearer of the two.",
+  "settings.billing.rates.cacheFill":
+    "A cache field left empty is filled from the input rate: cache read at the input rate, cache write at 1.25 times it, long cache write at 2.5 times it. A cache write entered below input, or a long cache write below cache write or cache read, is counted at that floor.",
+  "settings.billing.rates.block":
+    "To block this model, take it off the connection's model list. A turn already running finishes; after that, no new turn or conversation call goes to this model.",
+  "settings.billing.rates.required": "This field is required.",
+  "settings.billing.rates.invalid":
+    "Enter a number from 0 to {max} with at most {decimals} decimal places.",
   "settings.billing.basis.table": "Counted at the price table's rate.",
   "settings.billing.basis.litellm":
     "Counted at the LiteLLM price table's rate.",
   "settings.billing.basis.private_unlisted":
-    "Costs nothing on a private-network connection. With no known price, it can't be set to per token.",
+    "Costs nothing on a private-network connection. Enter rates to count it per token at them.",
   "settings.billing.basis.unpriced":
-    "Sessions don't call this model on a public connection. With no known price, it can't be counted per token.",
+    "On a public connection with no known price, sessions don't call this model. Enter rates to count it at them.",
   "settings.billing.basis.admin": "Set by an admin.",
   "settings.billing.basis.admin_carried":
     "Set when the connection was made without cost tracking.",
@@ -396,7 +426,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.enableFor": "{id} を再び有効にする",
   "settings.enableTitle": "{id} を再び有効にしますか？",
   "settings.connections.enableConsequence":
-    "この接続を再び使えるようになります。設定を読み直したあと、この接続で作ったリリースが再び動きます。キーを読めない場合は、一覧にその状態で表示されます。",
+    "この接続を再び使えるようになります。設定を読み直したあと、この接続を使うエージェントが再び動きます。キーを読めない場合は、一覧にその状態で表示されます。",
   "settings.done.enabled": "{id} を再び有効にしました。",
   "settings.error.not_disabled": "すでに使用中の接続です。",
   "settings.error.definition_active":
@@ -409,7 +439,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.impact.warning":
     "この接続を使用停止すると、以下の対象は以後のモデル呼び出しが拒否されたり切断されたりすることがあります。",
   "settings.connections.impact.agents":
-    "この接続で動く有効なリリースのエージェント: {count}件",
+    "現在の設定がこの接続で動くエージェント: {count}件",
   "settings.connections.impact.sessions": "終了していないセッション: {count}件",
   "settings.connections.impact.judge":
     "成果判定の設定がこの接続を指しています。",
@@ -479,9 +509,9 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.models.truncated":
     "一覧が長いため、先頭の一部だけを表示しています。それより後の保存済みモデルは下に残ります。",
   "settings.models.error.url_insecure":
-    "エンドポイントが https ではないため、キーを送れません。http はプライベート許可リストのホストだけが使います。",
+    "エンドポイントが https ではないため、キーを送れません。http はプライベートアドレスにだけ解決されるエンドポイントだけが使います。",
   "settings.models.error.address_not_allowed":
-    "エンドポイントがプライベートアドレスに解決されたため止めました。プライベートなサーバーなら、運用者が EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST に加える必要があります。",
+    "このエンドポイントにはキーを送れません。名前は公開アドレスだけ、またはプライベートアドレスだけに解決される必要があり、loopback・link-local・metadata のアドレスやこのインストールのコンポーネントのアドレスに解決されると拒否します。",
   "settings.models.error.provider_unauthorized":
     "プロバイダーがこのキーを拒否しました。キーの値を確認してください。",
   "settings.models.error.provider_answered":
@@ -506,17 +536,32 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.billing.setFor": "{id} のモデルごとの費用",
   "settings.billing.title": "モデルごとの費用",
   "settings.billing.description":
-    "モデルごとに、呼び出しをトークン単位で数えるか0円にするかを決めます。変更はそのモデルの次の呼び出しから適用されます。受け付け済みのセッションの「課金なし」表示は、受け付けたときの値のままです。",
+    "モデルごとに、呼び出しをトークン単位で数えるか0円にするかを決めます。Claude・OpenAI の単価表にないモデルには単価を入力できます。変更はそのモデルの次の呼び出しから適用されます。受け付け済みのセッションの「課金なし」表示は、受け付けたときの値のままです。",
   "settings.billing.per_token": "トークン単位で課金",
   "settings.billing.none": "0円",
   "settings.billing.adminZeroed": "管理者が0円に変更",
   "settings.billing.unlisted": "単価表にないモデル",
+  "settings.billing.rates.legend": "{model} の単価（100万トークンあたり USD）",
+  "settings.billing.rates.input": "入力",
+  "settings.billing.rates.output": "出力",
+  "settings.billing.rates.cache_read": "キャッシュ読み取り",
+  "settings.billing.rates.cache_write": "キャッシュ書き込み",
+  "settings.billing.rates.cache_write_long": "長期キャッシュ書き込み",
+  "settings.billing.rates.exactName":
+    "単価はこの名前そのものにだけ付きます。応答が単価表にあるモデル名で返ると、2つのうち高いほうで数えます。",
+  "settings.billing.rates.cacheFill":
+    "キャッシュの欄を空にすると入力の単価から埋めます: キャッシュ読み取りは入力と同じ、キャッシュ書き込みは入力の1.25倍、長期キャッシュ書き込みは入力の2.5倍です。キャッシュ書き込みを入力より、長期キャッシュ書き込みをキャッシュ書き込みやキャッシュ読み取りより低く入力しても、その値まで引き上げて数えます。",
+  "settings.billing.rates.block":
+    "このモデルを止めるには、接続のモデル一覧から外してください。実行中の turn は最後まで進み、その後はこのモデルの新しい turn と会話呼び出しは行われません。",
+  "settings.billing.rates.required": "この欄は必須です。",
+  "settings.billing.rates.invalid":
+    "0から{max}まで、小数{decimals}桁までの数値を入力してください。",
   "settings.billing.basis.table": "単価表の単価で数えます。",
   "settings.billing.basis.litellm": "LiteLLM 単価表の単価で数えます。",
   "settings.billing.basis.private_unlisted":
-    "プライベートネットワークの接続のため0円で数えます。単価が分からないため、トークン単位には変更できません。",
+    "プライベートネットワークの接続のため0円で数えます。単価を入力すると、その単価でトークン単位に数えます。",
   "settings.billing.basis.unpriced":
-    "公開アドレスの接続のため、セッションではこのモデルを呼び出しません。単価が分からないため、トークン単位では数えられません。",
+    "公開アドレスの接続で単価が分からないため、セッションではこのモデルを呼び出しません。単価を入力すると、その単価で数えます。",
   "settings.billing.basis.admin": "管理者が決めた値です。",
   "settings.billing.basis.admin_carried":
     "接続を作成したときに、コストを集計しないとした値です。",

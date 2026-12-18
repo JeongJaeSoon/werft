@@ -30,6 +30,7 @@ import { READ_TOOL_DATA_NOTE } from "./conversation-read-tools.ts";
 import {
   createConversationRepositoryReads,
   REPOSITORY_READ_SHARING_FRESH_MS,
+  REPOSITORY_READ_TALLY_FAILED_EVENT,
 } from "./conversation-repository-reads.ts";
 import type {
   ConversationChannelBinding,
@@ -161,6 +162,7 @@ function setup(
     api: null as Error | "never" | null,
     recorded: "recorded" as "recorded" | "turn_ended",
     closed: false,
+    tally: null as Error | null,
     clock: NOW,
   };
   const seen = {
@@ -170,6 +172,7 @@ function setup(
     listings: [] as unknown[],
     calls: [] as string[],
     places: [] as RepositoryReadLocation[],
+    tallies: [] as string[],
     logs: [] as { message: string; fields: Record<string, unknown> }[],
     closes: 0,
     // Whether each log read's signal had stopped it, once it ended.
@@ -302,6 +305,10 @@ function setup(
       async repositoryReadsClosed(turnId) {
         expect(turnId).toBe(turn.turnId);
         return state.closed;
+      },
+      async tallyRepositoryRead(tool, outcome) {
+        if (state.tally !== null) throw state.tally;
+        seen.tallies.push(`${tool} ${outcome}`);
       },
     },
     sharing: {
@@ -460,6 +467,7 @@ describe("the agent's own turn reads a repository it may read", () => {
       },
       store: {
         channelBinding: async () => s.state.binding,
+        tallyRepositoryRead: async () => {},
         recordRepositoryRead: () => {
           order.push("place asked");
           return new Promise((resolve) => {
@@ -1258,6 +1266,68 @@ describe("the log of a repository read", () => {
   });
 });
 
+describe("the count of repository reads", () => {
+  test("each read and each refusal is counted once by its tool and outcome; a turn that ended meanwhile is neither", async () => {
+    const s = setup();
+    await s.read(FILE);
+    await s.read({ tool: "list_repositories", args: {} });
+    await s.read({
+      tool: "read_repository_file",
+      args: { repository: "web", path: ".env" },
+    });
+    s.state.gate = new GitHubGateError("repository_not_allowed", null);
+    await s.read(FILE);
+    s.state.gate = null;
+    s.state.recorded = "turn_ended";
+    expect(await s.read(FILE)).toEqual({ outcome: "not_holder" });
+    expect(s.seen.tallies).toEqual([
+      "read_repository_file read",
+      "list_repositories read",
+      "read_repository_file blocked_path",
+      "read_repository_file repository_not_allowed",
+    ]);
+  });
+
+  test("a count that cannot be written leaves the answer as it was, and is logged with no path", async () => {
+    const s = setup();
+    const counted = await s.read(FILE);
+    expect(s.seen.logs.map((line) => line.message)).not.toContain(
+      REPOSITORY_READ_TALLY_FAILED_EVENT,
+    );
+    s.state.tally = new Error("connection reset");
+    const failed = await s.read(FILE);
+    expect(failed.outcome).toBe("read");
+    expect(failed).toEqual(counted);
+    s.state.binding = null;
+    expect(await s.read(FILE)).toEqual(refused("channel_not_bound"));
+    // Both reads kept their place; only the one before the failure counted.
+    expect(s.seen.places).toHaveLength(2);
+    expect(s.seen.tallies).toEqual(["read_repository_file read"]);
+    expect(
+      s.seen.logs.filter(
+        (line) => line.message === REPOSITORY_READ_TALLY_FAILED_EVENT,
+      ),
+    ).toEqual([
+      {
+        message: REPOSITORY_READ_TALLY_FAILED_EVENT,
+        fields: {
+          tool: "read_repository_file",
+          outcome: "read",
+          error: "Error",
+        },
+      },
+      {
+        message: REPOSITORY_READ_TALLY_FAILED_EVENT,
+        fields: {
+          tool: "read_repository_file",
+          outcome: "channel_not_bound",
+          error: "Error",
+        },
+      },
+    ]);
+  });
+});
+
 describe("what the agent may read now, as one string", () => {
   test("is the same for the same repositories and CI switch, and another once a repository is taken away or the switch turns", async () => {
     const listed = (ids: string[], ci: boolean) =>
@@ -1278,6 +1348,7 @@ describe("what the agent may read now, as one string", () => {
           recordRepositoryRead: async () => "recorded",
           closeRepositoryReads: async () => {},
           repositoryReadsClosed: async () => false,
+          tallyRepositoryRead: async () => {},
         },
         sharing: { sharingOf: async () => null },
         catalog: { repositories: {} } as never,

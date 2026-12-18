@@ -717,6 +717,10 @@ export const conversationTurnQueue = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // The runtime token the lease was taken under, kept past its end as the
+    // lease's ids are; null on a lease an older API took, or one taken by a
+    // caller that named none.
+    runtimeTokenId: uuid("runtime_token_id"),
   },
   (table) => [
     foreignKey({

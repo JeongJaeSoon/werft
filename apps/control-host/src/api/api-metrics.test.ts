@@ -6,7 +6,13 @@ import type { SlackEventsService } from "@werft-ai/chat-slack";
 import { createLogger } from "@werft-ai/observability";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import {
+  apiCounters,
+  countingAnswers,
+  countingFront,
+  createEgressAuthorizerRefusals,
   createSlackEventResponses,
+  EGRESS_AUTHORIZER_REFUSALS_METRIC,
+  EGRESS_AUTHORIZER_REFUSED_EVENT,
   SLACK_EVENT_RESPONSES_METRIC,
   serveApiMetrics,
 } from "./api-metrics.ts";
@@ -125,6 +131,79 @@ describe("the Slack events route counts what it answers", () => {
     const { responses, send } = post(() => new Promise(() => {}), 50);
     expect(await send()).toBe(503);
     expect(sample(responses.render(), "503")).toBe("1");
+  });
+});
+
+describe("the egress authorizer listener's refusals", () => {
+  const refusals = (text: string, code: string) =>
+    text
+      .split("\n")
+      .find((line) =>
+        line.startsWith(
+          `${EGRESS_AUTHORIZER_REFUSALS_METRIC}{code="${code}"} `,
+        ),
+      )
+      ?.split(" ")[1];
+
+  test("401 and 409 have a series from the start; nothing else is counted, and each counted one writes the event a log count reads", async () => {
+    const lines: Record<string, unknown>[] = [];
+    const counter = createEgressAuthorizerRefusals(
+      createLogger({
+        sinks: [{ write: (record) => void lines.push({ ...record }) }],
+      }),
+    );
+    expect(refusals(counter.render(), "401")).toBe("0");
+    expect(refusals(counter.render(), "409")).toBe("0");
+    const answers = [401, 200, 409, 401, 403, 503, 204, 400];
+    const listener = countingAnswers(
+      counter,
+      async () => new Response(null, { status: answers.shift() ?? 500 }),
+    );
+    for (let i = 0; i < 8; i++) {
+      await listener(new Request("http://authorizer.internal/authorize"));
+    }
+    const text = counter.render();
+    expect(text).toContain(
+      `# TYPE ${EGRESS_AUTHORIZER_REFUSALS_METRIC} counter`,
+    );
+    expect(refusals(text, "401")).toBe("2");
+    expect(refusals(text, "409")).toBe("1");
+    expect(text.trimEnd().split("\n")).toHaveLength(4);
+    expect(
+      lines.map((line) => [
+        line.event,
+        (line.fields as { status: number }).status,
+      ]),
+    ).toEqual([
+      [EGRESS_AUTHORIZER_REFUSED_EVENT, 401],
+      [EGRESS_AUTHORIZER_REFUSED_EVENT, 409],
+      [EGRESS_AUTHORIZER_REFUSED_EVENT, 401],
+    ]);
+  });
+
+  test("the guarded listener counts what the handler behind the guard answers, and /metrics serves both counters", async () => {
+    const counters = apiCounters(logger);
+    const listener = countingFront(
+      ambiguousPathGuard({ warn: () => undefined }),
+      counters.authorizerRefusals,
+    )("egress-authorizer", async () => new Response(null, { status: 409 }));
+    const answer = await listener(new Request("http://authorizer.internal/x"));
+    expect(answer.status).toBe(409);
+    counters.slackEventResponses.count(429);
+    const server = serveApiMetrics(
+      { METRICS_PORT: "0" },
+      counters,
+      logger,
+      "127.0.0.1",
+    );
+    if (server === undefined) throw new Error("no metrics listener");
+    servers.push(server);
+    const text = await (
+      await fetch(`http://127.0.0.1:${server.port}/metrics`)
+    ).text();
+    expect(refusals(text, "409")).toBe("1");
+    expect(refusals(text, "401")).toBe("0");
+    expect(sample(text, "429")).toBe("1");
   });
 });
 

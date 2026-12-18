@@ -24,7 +24,12 @@ import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import { claimRestorable } from "./checkpoint-restore.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
-import { createEgressBind, egressProxyOf } from "./egress-bind.ts";
+import {
+  createEgressBind,
+  egressProxyOf,
+  rememberingBound,
+} from "./egress-bind.ts";
+import { writeEgressTrust } from "./egress-trust.ts";
 import { EngineProcesses } from "./engine-processes.ts";
 import {
   extensionBundlePath,
@@ -42,8 +47,10 @@ import { sessionMemoryFolder } from "./memory-folder.ts";
 import { messageOf } from "./message-of.ts";
 import {
   createWorkerObjectStore,
+  isObjectStoreUnanswered,
   ObjectStoreToken,
   resentUntilLeaseEnds,
+  TRANSCRIPT_ANSWER_WITHIN_MS,
 } from "./object-store.ts";
 import { writePackageManagerConfig } from "./package-managers.ts";
 import { createPushPrecheck } from "./push-precheck.ts";
@@ -55,6 +62,7 @@ import {
   type TelemetryFactory,
 } from "./telemetry/session.ts";
 import {
+  OUTSIDE_TURN_CHECKPOINT,
   type RuntimeLaunch,
   type RuntimeLauncher,
   type RuntimeRegistry,
@@ -102,13 +110,16 @@ export function createWorkerHost(
     overrides.gateway === undefined
       ? readImagePackages(IMAGE_PACKAGES_FILE, warn)
       : undefined;
+  const egressBind = rememberingBound(
+    createEgressBind({ proxy: egressProxyOf(process.env) }),
+  );
   const gateway =
     overrides.gateway ??
     new HttpWorkerGatewayClient({
       baseUrl: config.gatewayUrl,
       credential: config.bootstrapNonce,
       requestTimeoutMs: config.timeouts.requestTimeoutMs,
-      egressBind: createEgressBind({ proxy: egressProxyOf(process.env) }),
+      egressBind: egressBind.bind,
       warn,
       ...(imageList === undefined
         ? {}
@@ -123,6 +134,7 @@ export function createWorkerHost(
       instructionFiles,
       config.egressCredentialUrl,
       config.attachLimits,
+      egressBind.bound,
     );
   const objectToken = new ObjectStoreToken();
   // Built before the host that learns the claim's secrets, so it asks the
@@ -146,6 +158,7 @@ export function createWorkerHost(
                   ...input,
                   instructionFiles,
                   egressTransport: config.egressCredentialUrl,
+                  egressReportToken: egressBind.bound(),
                 }),
             }
           : {}),
@@ -159,15 +172,31 @@ export function createWorkerHost(
             () => host?.ownershipUnconfirmed,
             (message, fields) => checkpointLogger.warn(message, fields),
           ),
-        resendTranscriptWrite: (write) =>
-          resentUntilLeaseEnds(write, () => host?.leaseLeftMs ?? 0, {
-            onHeld: (error) =>
-              checkpointLogger.warn("worker.transcript.held", {
-                reason: messageOf(error),
-              }),
-            onResent: (outages) =>
-              checkpointLogger.info("worker.transcript.resent", { outages }),
-          }),
+        transcriptWrites: {
+          answerWithinMs: TRANSCRIPT_ANSWER_WITHIN_MS,
+          // Held for as long as a failed publish holds the next input.
+          resend: (write) =>
+            resentUntilLeaseEnds(
+              write,
+              () => host?.leaseLeftMs ?? 0,
+              OUTSIDE_TURN_CHECKPOINT.retryHoldMs,
+              {
+                onHeld: (error) =>
+                  checkpointLogger.warn("worker.transcript.held", {
+                    reason: messageOf(error),
+                  }),
+                onResent: (outages) =>
+                  checkpointLogger.info("worker.transcript.resent", {
+                    outages,
+                  }),
+              },
+            ),
+          lost: (error) =>
+            host?.transcriptLost(
+              messageOf(error),
+              isObjectStoreUnanswered(error),
+            ),
+        },
         workspaceRoot: config.runtime.cwd,
         home: config.runtime.home,
         // Only the worker image installs the tool.
@@ -187,6 +216,7 @@ export function createWorkerHost(
     gateway,
     gitTrailers: (claim) => writeGitTrailers(config.runtime.home, claim),
     gitEnvironment: (claim) => gitEnvironmentFor(claim, imageHooks),
+    egressTrust: (claim) => writeEgressTrust(config.runtime.home, claim, warn),
     extensionBundles: (claim, signal) =>
       publishExtensionBundles({
         home: config.runtime.home,
@@ -349,11 +379,12 @@ export function runtimeStart(
       ...(launch.gitEnvironment === undefined
         ? {}
         : { gitEnvironment: launch.gitEnvironment }),
+      ...(launch.egressTrust === undefined
+        ? {}
+        : { egressTrust: launch.egressTrust }),
       ...(launch.egressReportToken === undefined
         ? {}
         : { egressReportToken: launch.egressReportToken }),
-      // `launch.runtimeConfig.env`, which only an older server sends, is
-      // dropped unread: user variables are retired.
     },
     bindings: {
       ...profile.bindings,

@@ -189,6 +189,25 @@ describe("claudeEventCodec", () => {
     ).toBeUndefined();
   });
 
+  test("the wakeup notices are the platform's; a subtype the list lacks is read as the engine's", () => {
+    const engine = (data: Record<string, unknown>) =>
+      neutral("system", { type: "system", ...data }).engine_event;
+    expect(
+      engine({ subtype: "wakeup_set", at: "2027-01-15T08:00:00.000Z" }),
+    ).toBeUndefined();
+    expect(
+      engine({ subtype: "wakeup_dropped", reason: "idle_exit" }),
+    ).toBeUndefined();
+    expect(
+      engine({ subtype: "wakeup_fired", at: "2027-01-15T08:00:00.000Z" }),
+    ).toBeUndefined();
+    // What a control plane older than a worker's notice stores beside it.
+    expect(engine({ subtype: "wakeup_snoozed" })).toEqual({
+      name: "wakeup_snoozed",
+      category: "other",
+    });
+  });
+
   test("fields already there are kept and nothing more is added", () => {
     const event = sessionEventPayloadSchema.parse({
       event: "assistant",
