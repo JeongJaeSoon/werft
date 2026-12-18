@@ -37,6 +37,7 @@ import {
 import type { Database } from "../queries.ts";
 import { textArrayLiteral } from "../schema-shared.ts";
 import {
+  HEAVY_TOKEN_USE,
   insertAcceptance,
   lastTurnStatus,
   principalReceipt,
@@ -529,7 +530,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           ? sql``
           : sql`AND u.scheduled_at < ${decodeRoutineRunCursor(page.cursor).at}::timestamptz`;
       const rows = rowsOf<
-        RunRow & { session_tokens_now: Big | null; cursor_at: string }
+        RunRow & {
+          session_tokens_now: Big | null;
+          paused_for_tokens: boolean;
+          cursor_at: string;
+        }
       >(
         await db
           .execute(sql`
@@ -537,6 +542,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               CASE WHEN u.state = 'open'
                 THEN ${sessionProviderTokens(sql`u.session_id`)}
               END AS session_tokens_now,
+              u.state = 'open' AND EXISTS (
+                SELECT 1 FROM sessions s
+                WHERE s.id = u.session_id
+                  AND s.admission_state IN ('pausing', 'paused')
+                  AND s.pause_reason = ${HEAVY_TOKEN_USE}
+              ) AS paused_for_tokens,
               ${microsecondText(sql`u.scheduled_at`)} AS cursor_at
             FROM routine_runs u
             WHERE u.routine_id = ${routineId}::uuid ${before}
@@ -551,6 +562,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           (row): RoutineRunRead => ({
             ...runOf(row),
             sessionTokensNow: numberOrNull(row.session_tokens_now),
+            pausedForTokens: row.paused_for_tokens,
           }),
         ),
         nextCursor:

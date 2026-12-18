@@ -96,6 +96,8 @@ export type RoutineRunRecord = {
 export type RoutineRunRead = RoutineRunRecord & {
   /** Its session's provider tokens now; read only while the run is open. */
   sessionTokensNow: number | null;
+  /** The run is open and its session is paused, or pausing, for its tokens. */
+  pausedForTokens: boolean;
 };
 
 export type RoutineRunPage = {

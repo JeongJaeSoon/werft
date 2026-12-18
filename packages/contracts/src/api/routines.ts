@@ -119,6 +119,10 @@ export const routineRunSchema = z
     missed_count: z.int().min(0),
     session_id: sessionIdSchema.nullable(),
     tokens_used: z.int().min(0).nullable(),
+    paused_for_tokens: z.boolean().optional().meta({
+      description:
+        "True while the run is open and its session is `pausing` or `paused` with `pause_reason` `heavy_token_use`: the run used the tokens its routine allows one run (`run_token_max`), or its session reached the heavy token use pause. A person's line in its thread carries it on. Absent from a server older than the field.",
+    }),
     ended_at: timestampSchema.nullable(),
     github_write_blocked_at: timestampSchema.nullable().meta({
       description:

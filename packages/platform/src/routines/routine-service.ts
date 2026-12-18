@@ -371,6 +371,7 @@ export function createRoutineService(deps: {
             endTokens: run.sessionTokensAtEnd,
             nowTokens: run.sessionTokensNow,
           }),
+          paused_for_tokens: run.pausedForTokens,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
           github_write_blocked_at:
             run.githubWriteBlockedAt === null

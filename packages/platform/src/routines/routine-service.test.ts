@@ -739,6 +739,7 @@ describe("a routine's runs", () => {
       sessionTokensAtStart: null,
       sessionTokensAtEnd: null,
       sessionTokensNow: null,
+      pausedForTokens: false,
       endedAt: NOW,
       githubWriteBlockedAt: null,
       ...over,
@@ -748,6 +749,7 @@ describe("a routine's runs", () => {
         state: "open",
         sessionTokensAtStart: 100,
         sessionTokensNow: 250,
+        pausedForTokens: true,
         endedAt: null,
       }),
       run({ sessionTokensAtStart: 100, sessionTokensAtEnd: 400 }),
@@ -760,11 +762,12 @@ describe("a routine's runs", () => {
         r.reason,
         r.missed_count,
         r.tokens_used,
+        r.paused_for_tokens,
       ]),
     ).toEqual([
-      ["open", null, 0, 150],
-      ["ended", null, 0, 300],
-      ["skipped", "server_down", 3, null],
+      ["open", null, 0, 150, true],
+      ["ended", null, 0, 300, false],
+      ["skipped", "server_down", 3, null, false],
     ]);
   });
 

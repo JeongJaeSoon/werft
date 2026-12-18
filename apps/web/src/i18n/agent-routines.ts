@@ -92,6 +92,8 @@ export const agentRoutinesKo = {
     "봇이 채널에 있는지 확인하지 못했습니다",
   "agent.routines.run.githubWriteBlocked":
     "GitHub 쓰기(push, PR, workflow, 리뷰)를 하려다 막혔습니다. 정해진 시간 실행은 아직 GitHub을 읽기만 합니다",
+  "agent.routines.run.pausedForTokens":
+    "토큰을 많이 써서 멈췄습니다. 스레드에 한 줄 남기면 이어 갑니다.",
   "agent.routines.run.openSession": "세션 열기",
   "agent.routines.form.title": "정해진 시간 실행 만들기",
   "agent.routines.form.hint":
@@ -232,6 +234,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "Could not confirm the bot is in the channel",
   "agent.routines.run.githubWriteBlocked":
     "A GitHub write (push, pull request, workflow, review) was refused. Scheduled runs only read GitHub for now",
+  "agent.routines.run.pausedForTokens":
+    "Paused because it used a lot of tokens. A line in the thread carries it on.",
   "agent.routines.run.openSession": "Open session",
   "agent.routines.form.title": "Create a scheduled run",
   "agent.routines.form.hint":
@@ -373,6 +377,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "ボットがチャンネルにいるか確認できませんでした",
   "agent.routines.run.githubWriteBlocked":
     "GitHub への書き込み (push、PR、ワークフロー、レビュー) が拒否されました。定期実行はまだ GitHub を読むだけです",
+  "agent.routines.run.pausedForTokens":
+    "トークンを多く使ったため止まりました。スレッドに一言書くと続きます。",
   "agent.routines.run.openSession": "セッションを開く",
   "agent.routines.form.title": "定期実行を作成",
   "agent.routines.form.hint":
