@@ -1372,6 +1372,11 @@ const shares = createSessionShareService({
 const teams = createTeamService({
   authorization,
   store: createPostgresTeamStore(db),
+  slackChannels: {
+    searchPublic: async (workspaceId, query) =>
+      (await slackChannels.searchWorkspacePublicChannels(workspaceId, query))
+        .page,
+  },
 });
 const judgeConnections = settingsJudgeConnections(catalogRegistry);
 const achievementRules = createAchievementRuleService({

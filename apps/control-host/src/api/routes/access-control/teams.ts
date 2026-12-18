@@ -17,6 +17,8 @@ import {
   listTeamsResponseSchema,
   putTeamBudgetLimitRequestSchema,
   putTeamBudgetLimitResponseSchema,
+  searchSlackChannelsQuerySchema,
+  searchSlackChannelsResponseSchema,
   setAgentManagingTeamRequestSchema,
   setAgentManagingTeamResponseSchema,
   setTeamManagingChannelRequestSchema,
@@ -74,6 +76,17 @@ export function registerTeamRoutes(
       body,
     );
     return jsonWithSchema(context, teamChangeResponseSchema, changed);
+  });
+
+  apiRoute(router, "searchTeamSlackChannels", async (context) => {
+    const params = requireParams(context, teamIdParamsSchema);
+    const query = requireQuery(context, searchSlackChannelsQuerySchema);
+    const found = await teams.searchSlackChannels(
+      context.get("caller"),
+      params.team_id,
+      query,
+    );
+    return jsonWithSchema(context, searchSlackChannelsResponseSchema, found);
   });
 
   apiRoute(router, "setTeamManagingChannel", async (context) => {

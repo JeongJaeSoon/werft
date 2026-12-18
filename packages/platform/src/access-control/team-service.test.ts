@@ -1047,6 +1047,74 @@ describe("naming the channel a team's agents announce themselves in", () => {
   });
 });
 
+describe("searching the public Slack channels for a team's managing channel", () => {
+  const PAGE_OUT = {
+    items: [
+      { id: "C0DEPLOY1", name: "deploy", is_private: false, is_member: true },
+    ],
+    next_cursor: null,
+    truncated: false,
+    stale: false,
+  };
+  function picker(wired = true) {
+    const asked: string[] = [];
+    const { store, calls } = recordingStore();
+    const teams = createTeamService({
+      authorization: createAuthorizationPolicy({ agents }),
+      store,
+      ...(wired
+        ? {
+            slackChannels: {
+              searchPublic: async (
+                workspaceId: string,
+                query: { q: string },
+              ) => {
+                asked.push(`${workspaceId}:${query.q}`);
+                return PAGE_OUT;
+              },
+            },
+          }
+        : {}),
+    });
+    return { teams, asked, calls };
+  }
+  const QUERY = { q: "dep", limit: 20 };
+
+  test("an admin and a member of the team may, and the page comes back as the Slack side gave it", async () => {
+    for (const who of ["admin", "team_member"] as const) {
+      const { teams, asked } = picker();
+      expect(await teams.searchSlackChannels(caller(who), TEAM, QUERY)).toEqual(
+        PAGE_OUT,
+      );
+      expect(asked).toEqual([`${WORKSPACE}:dep`]);
+    }
+  });
+
+  test("anyone who may not name the team's channel may not search for it, and Slack is not asked", async () => {
+    for (const who of ["member", "agent_admin"] as const) {
+      const { teams, asked } = picker();
+      expect(
+        await refusal(teams.searchSlackChannels(caller(who), TEAM, QUERY)),
+      ).toEqual({ code: "FORBIDDEN", details: { reason_code: "role" } });
+      expect(asked).toEqual([]);
+    }
+    for (const key of [keyCaller(), storedKeyCaller("admin")]) {
+      const { teams, asked } = picker();
+      expect(
+        await refusal(teams.searchSlackChannels(key, TEAM, QUERY)),
+      ).toMatchObject({ code: "FORBIDDEN" });
+      expect(asked).toEqual([]);
+    }
+  });
+
+  test("where Slack is not wired the answer is SLACK_NOT_INSTALLED", async () => {
+    const { teams } = picker(false);
+    expect(
+      await refusal(teams.searchSlackChannels(caller("admin"), TEAM, QUERY)),
+    ).toMatchObject({ code: "SLACK_NOT_INSTALLED" });
+  });
+});
+
 describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
   const RECEIPT = crypto.randomUUID();
   const AGENT_IDS = [crypto.randomUUID(), crypto.randomUUID()];

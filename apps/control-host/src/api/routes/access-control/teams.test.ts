@@ -395,6 +395,53 @@ describe("PUT /v1/teams/{team_id}/managing-slack-channel", () => {
   });
 });
 
+describe("GET /v1/teams/{team_id}/slack-channels", () => {
+  const path = `/v1/teams/${TEAM}/slack-channels`;
+  const PAGE_OF_CHANNELS = {
+    items: [
+      { id: "C0DEPLOY1", name: "deploy", is_private: false, is_member: true },
+    ],
+    next_cursor: null,
+    truncated: false,
+    stale: false,
+  };
+  const conflict = async () => {
+    throw new SessionServiceError("SLACK_NOT_INSTALLED", "no app");
+  };
+
+  test("answers one page and passes the team and the query on", async () => {
+    const asked: unknown[] = [];
+    const found = await call(
+      app({
+        searchSlackChannels: async (_caller, teamId, query) => {
+          asked.push([teamId, query]);
+          return PAGE_OF_CHANNELS;
+        },
+      }),
+      "GET",
+      `${path}?q=%23dep&limit=5`,
+    );
+    expect(found.status).toBe(200);
+    expect(await found.json()).toEqual(PAGE_OF_CHANNELS);
+    expect(asked).toEqual([[TEAM, { q: "#dep", limit: 5 }]]);
+  });
+
+  test("a bad query is refused before the service, and every refusal of the service maps to its status", async () => {
+    expect((await call(app({}), "GET", `${path}?limit=0`)).status).toBe(400);
+    expect((await call(app({}), "GET", `${path}?other=1`)).status).toBe(400);
+    for (const [fail, status] of [
+      [forbidden, 403],
+      [notFound, 404],
+      [conflict, 409],
+      [outage, 503],
+    ] as const) {
+      expect(
+        (await call(app({ searchSlackChannels: fail }), "GET", path)).status,
+      ).toBe(status);
+    }
+  });
+});
+
 describe("/v1/teams/{team_id}/budget-limit", () => {
   const path = `/v1/teams/${TEAM}/budget-limit`;
   const LIMIT = { cost_usd: 50, tokens: null };
