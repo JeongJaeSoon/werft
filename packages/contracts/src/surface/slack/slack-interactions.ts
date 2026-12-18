@@ -56,6 +56,11 @@ export const SLACK_INTERACTION_ACTIONS = {
   mcpAskDecline: "mcp_ask.decline",
   mcpAskRemember: "mcp_ask.remember",
   mcpAskConnect: "mcp_ask.connect",
+  /**
+   * [Start] on a routine a person asked for in a thread: the presser turns
+   * it on. Its value is a {@link slackProposalValueSchema} naming the draft.
+   */
+  routineProposalStart: "routine_proposal.start",
 } as const;
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
 /** Retired with its button: a modal still open submits nothing. */

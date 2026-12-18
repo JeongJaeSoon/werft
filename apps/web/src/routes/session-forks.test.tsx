@@ -255,16 +255,22 @@ describe("세션 화면: 갈라진 세션", () => {
     expect(within(forks).getAllByRole("listitem").length).toBe(20);
   });
 
-  test("갈라진 곳도 갈라진 세션도 없으면 줄도 상세 탭도 없고, 상세 탭 주소는 대화를 연다", async () => {
+  test("갈라진 곳도 갈라진 세션도 없으면 줄도 묶음도 없고, 상세 탭은 값 목록부터 보인다", async () => {
     at({ forked_from: null, forks: [] }, "?tab=info");
     await heading();
     expect(forkLine()).toBeNull();
     expect(
-      screen.getAllByRole("tab").map((tab) => tab.textContent?.trim()),
-    ).toEqual(["대화", expect.stringMatching(/^성과물/)]);
-    expect(
-      screen.getByRole("tab", { name: "대화" }).getAttribute("aria-selected"),
-    ).toBe("true");
+      screen
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent?.trim().replace(/\d+$/, "")),
+    ).toEqual(["결과물", "활동", "상세"]);
+    const tab = screen.getByRole("tab", { name: "상세" });
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    const panel = screen.getByRole("tabpanel", { name: "상세" });
+    expect(panel.querySelector("[data-slot=session-forks]")).toBeNull();
+    expect(panel.firstElementChild?.getAttribute("data-slot")).toBe(
+      "session-info",
+    );
   });
 });
 
@@ -276,24 +282,37 @@ describe("세션 화면: 이름 바꾸기", () => {
       forks: [fork(FORK_ID, "v2 브랜치에도 고치기", "running", 4)],
     });
     await heading();
-    await screen.findByText("결제 봇");
+    // Once in the head line, once in the details.
+    expect(await screen.findAllByText("결제 봇")).toHaveLength(2);
     expect(forkLine()).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "이름 바꾸기" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "이름 바꾸기", hidden: true }),
+    ).toBeNull();
   });
 
-  test("서버가 바꿀 수 있다고 한 사람에게는 제목 아래에 단추가 있다", async () => {
+  test("서버가 바꿀 수 있다고 한 사람에게는 상세 탭 제목 칸에 단추가 있다", async () => {
     at({ renamable: true });
     const h1 = await heading();
+    // Not in the head: a tab away.
+    expect(
+      within(h1.closest("header") as HTMLElement).queryByRole("button", {
+        name: "이름 바꾸기",
+        hidden: true,
+      }),
+    ).toBeNull();
+    await (await setupUser()).click(screen.getByRole("tab", { name: "상세" }));
     const button = await screen.findByRole("button", { name: "이름 바꾸기" });
-    expect(follows(h1, button)).toBe(true);
-    expect(follows(button, screen.getByRole("tablist"))).toBe(true);
+    const info = button.closest("[data-slot=session-info]") as HTMLElement;
+    const row = button.closest("dd")?.previousElementSibling;
+    expect(info === null).toBe(false);
+    expect(row?.textContent).toBe("제목");
   });
 
   test("저장이 거절되면 제목이 원래 이름으로 돌아오고 실패를 알린다", async () => {
     const user = await setupUser();
     let renamed = false;
     let refuse: () => void = () => {};
-    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...routes(() =>
         // After the refusal the detail is not read again: only the rename's
         // own undo can bring the title back.
@@ -337,7 +356,7 @@ describe("세션 화면: 이름 바꾸기", () => {
 
   test("빈 제목은 보내지 않고 입력란에 이유를 붙인다", async () => {
     const user = await setupUser();
-    const { api } = at({ renamable: true });
+    const { api } = at({ renamable: true }, "?tab=info");
     await heading();
     await user.click(
       await screen.findByRole("button", { name: "이름 바꾸기" }),
@@ -358,7 +377,7 @@ describe("세션 화면: 이름 바꾸기", () => {
   test("저장하면 새 이름을 보내 제목에 두고 이름 바꾸기 단추로 초점이 돌아온다", async () => {
     const user = await setupUser();
     let title = "웹훅 재시도 고치기";
-    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...routes(() => json(200, detail({ title, renamable: true }))),
       [`PATCH /v1/sessions/${SESSION_ID}`]: () => {
         title = "v2 웹훅 재시도";
@@ -391,7 +410,7 @@ describe("세션 화면: 이름 바꾸기", () => {
 
   test("취소하면 보내지 않고 이름 바꾸기 단추로 초점이 돌아온다", async () => {
     const user = await setupUser();
-    const { api } = at({ renamable: true });
+    const { api } = at({ renamable: true }, "?tab=info");
     await heading();
     await user.click(
       await screen.findByRole("button", { name: "이름 바꾸기" }),
@@ -452,9 +471,11 @@ describe("세션 화면: 이름 바꾸기", () => {
       ).getByRole("link", { name: "웹훅 재시도 고치기" }),
     );
     await heading();
+    await user.click(screen.getByRole("tab", { name: "상세" }));
     await user.click(
       await screen.findByRole("button", { name: "이름 바꾸기" }),
     );
+    expect(screen.getByRole("textbox", { name: "세션 제목" })).toBeTruthy();
     await user.click(
       within(forkLine() as HTMLElement).getByRole("link", {
         name: "v2 브랜치에도 고치기",
@@ -464,8 +485,13 @@ describe("세션 화면: 이름 바꾸기", () => {
     await waitFor(() =>
       expect(h1.textContent).toContain("v2 브랜치에도 고치기"),
     );
-    expect(screen.queryByRole("textbox", { name: "세션 제목" })).toBeNull();
-    expect(screen.getByRole("button", { name: "이름 바꾸기" })).toBeTruthy();
+    // The link opens the fork on its outputs: look in the hidden tab too.
+    expect(
+      screen.queryByRole("textbox", { name: "세션 제목", hidden: true }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "이름 바꾸기", hidden: true }),
+    ).toBeTruthy();
     expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
   });
 });

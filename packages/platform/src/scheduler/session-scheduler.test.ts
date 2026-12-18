@@ -15,7 +15,12 @@ import {
   hashWorkerToken,
   launchNonceFingerprint,
 } from "../workers/worker-gateway.ts";
-import { type OwnerFacts, ownerThreshold, SEAT_RULES } from "./launch-order.ts";
+import {
+  type OwnerFacts,
+  ownerThreshold,
+  planLaunches,
+  SEAT_RULES,
+} from "./launch-order.ts";
 import type { ProxyRefusal, TurnYieldSettings } from "./options.ts";
 import type {
   EnsureExecutionResult,
@@ -67,14 +72,20 @@ import {
   DEFAULT_LAUNCH_FAILURE_LIMIT,
   DEFAULT_PAUSED_WORKSPACE_TTL_MS,
   DEFAULT_STOPPED_WORKSPACE_TTL_MS,
+  DETACHED_RECLAIM_BATCH,
+  DETACHED_WORKSPACE_TTL_MS,
   DRAIN_FINALIZE_GRACE_MS,
+  IDLE_BACKGROUND_WAIT_MS,
   LAUNCH_STARTS_AT_ONCE,
   launchRetryDelayMs,
+  type ReplacementDrainFacts,
   reclaimNetworks,
   reclaimWorkspaces,
+  replacementWaits,
   runScheduler,
   type SchedulerLogger,
   type SchedulerRunSummary,
+  uncoveredWaitMs,
 } from "./session-scheduler.ts";
 import type { PointerRuntime } from "./worker-images.ts";
 
@@ -278,9 +289,13 @@ class MemoryStore implements SchedulerStore {
       owners: [],
       truncated: false,
       handedOver: this.handedOver,
+      ...(this.warm === undefined ? {} : { warm: this.warm }),
       ...(this.entrusted === undefined ? {} : { entrusted: this.entrusted }),
     };
   }
+
+  /** Warm seats the store could give; left out as a store that counts none. */
+  warm: number | undefined;
 
   /** Sessions that just yielded, as the store counts them in the whole line. */
   entrusted: number | undefined;
@@ -605,7 +620,14 @@ class MemoryStore implements SchedulerStore {
     return "confirmed";
   }
 
-  async requestDrain(ref: ExecutionRef, deadlineMs: number | null) {
+  /** The wait each drain was asked with, by execution, the last one kept. */
+  readonly drainWaits = new Map<string, number | null>();
+
+  async requestDrain(
+    ref: ExecutionRef,
+    deadlineMs: number | null,
+    uncoveredWaitMs: number | null = null,
+  ) {
     const row = this.executions.get(ref.executionId);
     if (
       !row ||
@@ -616,9 +638,28 @@ class MemoryStore implements SchedulerStore {
     ) {
       return null;
     }
+    this.drainWaits.set(ref.executionId, uncoveredWaitMs);
+    const busy = this.busySessions.has(row.sessionId);
+    if (
+      replacementWaits({
+        asked: row.drainRequestedAt !== undefined,
+        busy,
+        uncovered: this.uncoveredSessions.has(row.sessionId),
+        idleForMs: this.storageNow() - (this.idleSince.get(row.sessionId) ?? 0),
+        waitMs: uncoveredWaitMs,
+      })
+    ) {
+      return {
+        awaitsCheckpoint: true,
+        busy: false,
+        overdue: false,
+        requestedForMs: 0,
+      };
+    }
     row.drainRequestedAt ??= this.storageNow();
     return {
-      busy: this.busySessions.has(row.sessionId),
+      awaitsCheckpoint: false,
+      busy,
       overdue:
         deadlineMs !== null &&
         row.drainRequestedAt + deadlineMs <= this.storageNow(),
@@ -628,6 +669,11 @@ class MemoryStore implements SchedulerStore {
 
   /** When each session's worker went idle, on the storage clock; unset: 0. */
   readonly idleSince = new Map<string, number>();
+
+  /** The session's last turn ended `idleForMs` ago, on the storage clock. */
+  wentIdle(sessionId: string, idleForMs: number): void {
+    this.idleSince.set(sessionId, this.storageNow() - idleForMs);
+  }
 
   private claimedWorkers(backend: string): Launch[] {
     return [...this.executions.values()].filter(
@@ -2330,6 +2376,180 @@ describe("worker image per session", () => {
       expect(backend.terminateCalls).toEqual([ref]);
     });
 
+    describe("idle, with a checkpoint that does not cover its last turn", () => {
+      const IDLE_SEC = 120;
+      const WAIT_MS =
+        IDLE_SEC * 1_000 + IDLE_BACKGROUND_WAIT_MS + DRAIN_FINALIZE_GRACE_MS;
+      const WAIT_LINE =
+        "Claimed execution left to checkpoint before its replacement";
+      /** On an image its session moves off, its last turn ended just now. */
+      const idleOnOld = async (options: Parameters<typeof harness>[1] = {}) => {
+        const h = await claimedOn("sha256:old", {
+          workerIdleSec: async () => IDLE_SEC,
+          ...options,
+        });
+        h.backend.imageIds.set("worker:test", "sha256:new");
+        h.store.wentIdle(h.sessionId, 0);
+        return h;
+      };
+
+      test("the wait is the idle time, the thirty minutes background work is left running, and the drain's five", () => {
+        expect(uncoveredWaitMs(IDLE_SEC)).toBe(WAIT_MS);
+        expect(WAIT_MS).toBe(2_220_000);
+        expect(uncoveredWaitMs(null)).toBe(Number.POSITIVE_INFINITY);
+      });
+
+      test("the wait counts from its last turn's end: a millisecond short of it waits, on it does not, and any other fact ends it", () => {
+        const endedAt = Date.parse("2026-12-16T00:00:00Z");
+        const at = (now: number, over: Partial<ReplacementDrainFacts> = {}) =>
+          replacementWaits({
+            asked: false,
+            busy: false,
+            uncovered: true,
+            idleForMs: now - endedAt,
+            waitMs: WAIT_MS,
+            ...over,
+          });
+        expect(at(endedAt)).toBe(true);
+        expect(at(endedAt + WAIT_MS - 1)).toBe(true);
+        expect(at(endedAt + WAIT_MS)).toBe(false);
+        expect(at(endedAt + WAIT_MS + 1)).toBe(false);
+        // Covered, it has nothing to lose to a drain.
+        expect(at(endedAt, { uncovered: false })).toBe(false);
+        expect(at(endedAt, { busy: true })).toBe(false);
+        expect(at(endedAt, { asked: true })).toBe(false);
+        // A security reason passes no wait.
+        expect(at(endedAt, { waitMs: null })).toBe(false);
+        // Without the idle time no worker is known to be past its time.
+        expect(
+          at(endedAt + 100 * WAIT_MS, { waitMs: uncoveredWaitMs(null) }),
+        ).toBe(true);
+      });
+
+      test("no drain is asked while it may still capture and go by itself, and it is replaced once that time has passed", async () => {
+        const { backend, records, ref, row, run, sessionId, store } =
+          await idleOnOld();
+        store.uncoveredSessions.add(sessionId);
+
+        const first = await run();
+        expect(first.replacementsWaiting).toEqual([ref]);
+        expect(first.draining).toEqual([]);
+        expect(first.replaced).toEqual([]);
+        expect(row.drainRequestedAt).toBeUndefined();
+        expect(backend.terminateCalls).toEqual([]);
+        expect(store.drainWaits.get(ref.executionId)).toBe(WAIT_MS);
+        expect(records.filter((r) => r.message === WAIT_LINE)).toEqual([
+          {
+            level: "info",
+            message: WAIT_LINE,
+            fields: {
+              execution_id: ref.executionId,
+              generation: 1,
+              reasons: ["image_superseded"],
+              session_id: sessionId,
+            },
+          },
+        ]);
+        expect(
+          records
+            .filter((r) => r.message === "Scheduling pass completed")
+            .at(-1)?.fields,
+        ).toMatchObject({ draining_count: 0, replacement_waiting_count: 1 });
+
+        store.elapse(WAIT_MS - 1);
+        const before = await run();
+        expect(before.replacementsWaiting).toEqual([ref]);
+        expect(before.replaced).toEqual([]);
+        expect(row.drainRequestedAt).toBeUndefined();
+
+        store.elapse(1);
+        const due = await run();
+        expect(due.replacementsWaiting).toEqual([]);
+        expect(due.replaced).toEqual([ref]);
+        expect(row.drainRequestedAt).toBeDefined();
+        expect(backend.terminateCalls).toEqual([ref]);
+        expect(store.confirmedGone).toContain(ref.executionId);
+      });
+
+      test.each([
+        [true, "is left unasked"],
+        [false, "is replaced on the first pass"],
+      ] as const)(
+        "the checkpoint alone decides: with uncovered %p the same worker %s",
+        async (uncovered) => {
+          const { backend, ref, row, run, sessionId, store } =
+            await idleOnOld();
+          if (uncovered) store.uncoveredSessions.add(sessionId);
+          const summary = await run();
+          expect(summary.replacementsWaiting).toEqual(uncovered ? [ref] : []);
+          expect(summary.replaced).toEqual(uncovered ? [] : [ref]);
+          expect(row.drainRequestedAt === undefined).toBe(uncovered);
+          expect(backend.terminateCalls).toEqual(uncovered ? [] : [ref]);
+        },
+      );
+
+      test("once it has captured, the next pass replaces it", async () => {
+        const { ref, run, sessionId, store } = await idleOnOld();
+        store.uncoveredSessions.add(sessionId);
+        expect((await run()).replacementsWaiting).toEqual([ref]);
+        store.elapse(60_000);
+        store.uncoveredSessions.delete(sessionId);
+        const captured = await run();
+        expect(captured.replacementsWaiting).toEqual([]);
+        expect(captured.replaced).toEqual([ref]);
+      });
+
+      test("a turn that comes while it waits is its own to run: the drain is asked during that turn, and it goes once the turn has ended", async () => {
+        const { backend, ref, row, run, sessionId, store } = await idleOnOld();
+        store.uncoveredSessions.add(sessionId);
+        expect((await run()).replacementsWaiting).toEqual([ref]);
+        // Nothing was written, so its poll is handed the turn.
+        expect(row.drainRequestedAt).toBeUndefined();
+
+        store.busySessions.add(sessionId);
+        const during = await run();
+        expect(during.replacementsWaiting).toEqual([]);
+        expect(during.draining).toEqual([ref]);
+        expect(during.replaced).toEqual([]);
+        expect(row.drainRequestedAt).toBeDefined();
+        expect(backend.terminateCalls).toEqual([]);
+
+        // Asked during its turn, it goes at the turn's end as any drained
+        // worker does, whether or not that turn was captured.
+        store.busySessions.delete(sessionId);
+        store.wentIdle(sessionId, 0);
+        const ended = await run();
+        expect(ended.replacementsWaiting).toEqual([]);
+        expect(ended.replaced).toEqual([ref]);
+        expect(backend.terminateCalls).toEqual([ref]);
+      });
+
+      test("a pass that cannot read the idle time knows no worker to be past its time, and leaves it", async () => {
+        let unread = false;
+        const { backend, ref, run, sessionId, store } = await idleOnOld({
+          workerIdleSec: async () => {
+            if (unread) {
+              throw new InstallationConfigUnavailableError("worker_idle_sec");
+            }
+            return IDLE_SEC;
+          },
+        });
+        store.uncoveredSessions.add(sessionId);
+        store.elapse(100 * WAIT_MS);
+        unread = true;
+        const left = await run();
+        expect(left.replacementsWaiting).toEqual([ref]);
+        expect(left.replaced).toEqual([]);
+        expect(store.drainWaits.get(ref.executionId)).toBe(
+          Number.POSITIVE_INFINITY,
+        );
+        expect(backend.terminateCalls).toEqual([]);
+
+        unread = false;
+        expect((await run()).replaced).toEqual([ref]);
+      });
+    });
+
     test("an image taken off the list without a retraction: its worker goes once its turn ends, for the listed build its session restores on", async () => {
       const options: Parameters<typeof harness>[1] = { ...twoImages };
       const { backend, records, ref, run, sessionId, store } = await claimedOn(
@@ -3282,6 +3502,106 @@ describe("runScheduler", () => {
           .filter((r) => r.message === "Scheduling pass completed")
           .map((r) => r.fields),
       ).toMatchObject([{ draining_count: 1 }, { draining_count: 1 }]);
+    });
+
+    describe("idle, with a checkpoint that does not cover its last turn", () => {
+      // 120 s idle, 30 min of background work, the drain's 5 min.
+      const WAIT_MS = 2_220_000;
+      const idleSec = { workerIdleSec: async () => 120 };
+
+      test.each([
+        ["a turn time that moved", pinnedAt(60), false, "worker_limits"],
+        ["isolation settings that moved", current, true, "isolation_settings"],
+      ] as const)(
+        "a claimed launch with %s is not asked to drain until it would have gone by itself",
+        async (_, resources, settingsOnly, reason) => {
+          const { backend, records, run, store } = harness(10, {
+            resources: current,
+            ...idleSec,
+          });
+          const { ref, sessionId } = running(store, backend, {
+            claimed: true,
+            resources,
+          });
+          if (settingsOnly) {
+            backend.staleFor.add("exec-1#1");
+            backend.settingsOnlyFor.add("exec-1#1");
+          }
+          store.uncoveredSessions.add(sessionId);
+          store.wentIdle(sessionId, 0);
+
+          for (const step of [0, WAIT_MS - 1]) {
+            store.elapse(step);
+            const pass = await run();
+            expect(pass.replacementsWaiting).toEqual([ref]);
+            expect(pass.draining).toEqual([]);
+            expect(pass.replaced).toEqual([]);
+          }
+          expect(store.executions.get("exec-1")?.drainRequestedAt).toBe(
+            undefined,
+          );
+          expect(backend.terminateCalls).toEqual([]);
+          expect(
+            records.find((r) => r.message.includes("left to checkpoint"))
+              ?.fields,
+          ).toMatchObject({ reasons: [reason] });
+
+          store.elapse(1);
+          const due = await run();
+          expect(due.replacementsWaiting).toEqual([]);
+          expect(due.replaced).toEqual([ref]);
+          expect(backend.terminateCalls).toEqual([ref]);
+        },
+      );
+
+      test.each([
+        ["an older isolation contract", true, false, undefined],
+        ["a moved proxy address or credential port", true, true, undefined],
+        ["a retracted image", false, false, "sha256:worker:previous"],
+      ] as const)(
+        "a claimed launch on %s is replaced at once all the same",
+        async (_, stale, networkMoved, image) => {
+          const { backend, run, store } = harness(10, {
+            resources: current,
+            retractedImages: RETRACTED,
+            ...idleSec,
+          });
+          const { ref, sessionId } = running(store, backend, {
+            claimed: true,
+            ...(image === undefined ? {} : { image }),
+            resources: current,
+          });
+          if (stale) backend.staleFor.add("exec-1#1");
+          if (networkMoved) backend.networkMovedFor.add("exec-1#1");
+          store.uncoveredSessions.add(sessionId);
+          store.wentIdle(sessionId, 0);
+
+          const summary = await run();
+          expect(summary.replacementsWaiting).toEqual([]);
+          expect(summary.replaced).toEqual([ref]);
+          expect(store.drainWaits.get("exec-1")).toBeNull();
+          expect(backend.terminateCalls).toEqual([ref]);
+          expect(store.confirmedGone).toEqual(["exec-1"]);
+        },
+      );
+
+      test("a security reason found beside one that waits still replaces it at once", async () => {
+        const { backend, run, store } = harness(10, {
+          resources: current,
+          retractedImages: RETRACTED,
+          ...idleSec,
+        });
+        const { ref, sessionId } = running(store, backend, {
+          claimed: true,
+          image: "sha256:worker:previous",
+          resources: current,
+        });
+        backend.staleFor.add("exec-1#1");
+        backend.settingsOnlyFor.add("exec-1#1");
+        store.uncoveredSessions.add(sessionId);
+        store.wentIdle(sessionId, 0);
+        expect((await run()).replaced).toEqual([ref]);
+      });
     });
 
     test("an unclaimed launch reserved with other limits is given back, and its session launches with the current ones", async () => {
@@ -6421,6 +6741,24 @@ describe("a pass that launches past its time", () => {
     return { ...h, clock, line, order };
   }
 
+  test("a pass whose workspace step failed is a failed pass, not more, though its other steps ran and left a line", async () => {
+    const { backend, records, run, store } = slowLine();
+    backend.workspaces.set("ap-ws-done", crypto.randomUUID());
+    store.failRetained = true;
+
+    const summary = await run();
+
+    expect(summary.launched).toHaveLength(4);
+    expect(summary.moreToLaunch).toBe(true);
+    expect(summary.workspaceScanFailed).toBe(true);
+    expect(store.passes).toMatchObject([{ outcome: "failed", launches: 4 }]);
+    expect(
+      records.filter((r) => r.message === "Scheduling pass completed"),
+    ).toMatchObject([
+      { level: "error", fields: { outcome: "failed", more_to_launch: true } },
+    ]);
+  });
+
   test("stops reserving two intervals after its first launch and says more; the passes after it take the rest of the line in order", async () => {
     const { line, order, records, run } = slowLine();
 
@@ -7064,7 +7402,7 @@ describe("queue samples", () => {
 
 describe("pass totals", () => {
   test("a pass adds what it launched, and the next the executions it went through", async () => {
-    const { run, store } = harness(3);
+    const { records, run, store } = harness(3);
     store.addUnassigned(2);
 
     await run();
@@ -7080,6 +7418,12 @@ describe("pass totals", () => {
     ).toEqual([
       { outcome: "completed", launches: 2, reconciled: 0, idleStops: 0 },
       { outcome: "completed", launches: 0, reconciled: 2, idleStops: 0 },
+    ]);
+    expect(
+      records.filter((r) => r.message === "Scheduling pass completed"),
+    ).toMatchObject([
+      { level: "info", fields: { outcome: "completed" } },
+      { level: "info", fields: { outcome: "completed" } },
     ]);
   });
 
@@ -7633,6 +7977,41 @@ describe("runScheduler workspace GC", () => {
     expect(backend.workspaces.has("ap-ws-done")).toBe(true);
   });
 
+  test("a refused session query logs the driver's own words and the id count, not the statement or its values", async () => {
+    const { backend, records, run, store } = harness();
+    const sessionId = crypto.randomUUID();
+    backend.workspaces.set("ap-ws-done", sessionId);
+    const cause = Object.assign(
+      new Error("bind message has 4467 parameter formats but 0 parameters"),
+      { code: "08P01" },
+    );
+    store.filterRetainedSessions = async (ids) => {
+      throw new Error(
+        `Failed query: select "id" from "sessions" where "sessions"."id" in ($1)\nparams: ${ids.join(",")}`,
+        { cause },
+      );
+    };
+
+    const summary = await run();
+
+    expect(summary.workspaceScanFailed).toBe(true);
+    const failed = records.filter((r) =>
+      r.message.startsWith("Listing workspaces for reclaim failed"),
+    );
+    expect(failed).toEqual([
+      {
+        level: "error",
+        message: "Listing workspaces for reclaim failed; none reclaimed",
+        fields: {
+          error: "bind message has 4467 parameter formats but 0 parameters",
+          error_code: "08P01",
+          session_count: 1,
+        },
+      },
+    ]);
+    expect(JSON.stringify(failed)).not.toContain(sessionId);
+  });
+
   test("a backend that does not own its workspaces runs no GC", async () => {
     const { backend, run, store } = harness(10, { workspaceGc: false });
     expect(backend.listWorkspaces).toBeUndefined();
@@ -7642,6 +8021,12 @@ describe("runScheduler workspace GC", () => {
     expect(summary.workspacesReclaimed).toEqual([]);
     expect(store.retainedQueries).toEqual([]);
   });
+
+  /** No setting: a day, and a hundred a pass. */
+  const DETACHED = {
+    detachedTtlMs: DETACHED_WORKSPACE_TTL_MS,
+    detachedBatch: DETACHED_RECLAIM_BATCH,
+  };
 
   test("a stopped session past its TTL loses its workspace through a claim", async () => {
     const { backend, run, store } = harness();
@@ -7659,12 +8044,17 @@ describe("runScheduler workspace GC", () => {
     const defaults = {
       stoppedTtlMs: DEFAULT_STOPPED_WORKSPACE_TTL_MS,
       pausedTtlMs: DEFAULT_PAUSED_WORKSPACE_TTL_MS,
+      ...DETACHED,
     };
     expect(store.retainedTtls).toEqual([defaults]);
     expect(store.claimTtls).toEqual([defaults]);
   });
 
-  test("the configured TTLs are the ones the store judges by", async () => {
+  test("the configured TTLs are the ones the store judges by, a detached session's a day and a hundred a pass whatever they are", async () => {
+    expect(DETACHED).toEqual({
+      detachedTtlMs: 24 * 60 * 60 * 1_000,
+      detachedBatch: 100,
+    });
     const { backend, run, store } = harness(10, {
       workspaceTtls: async () => ({ stoppedTtlMs: 0, pausedTtlMs: 3_600_000 }),
     });
@@ -7672,7 +8062,20 @@ describe("runScheduler workspace GC", () => {
 
     await run();
 
-    const ttls = { stoppedTtlMs: 0, pausedTtlMs: 3_600_000 };
+    const ttls = { stoppedTtlMs: 0, pausedTtlMs: 3_600_000, ...DETACHED };
+    expect(store.retainedTtls).toEqual([ttls]);
+    expect(store.claimTtls).toEqual([ttls]);
+  });
+
+  test("a caller that names a detached session's TTL and batch is judged by its own", async () => {
+    const ttls = { stoppedTtlMs: 0, detachedTtlMs: 1_000, detachedBatch: 2 };
+    const { backend, run, store } = harness(10, {
+      workspaceTtls: async () => ttls,
+    });
+    backend.workspaces.set("ap-ws-stopped", "session-stopped");
+
+    await run();
+
     expect(store.retainedTtls).toEqual([ttls]);
     expect(store.claimTtls).toEqual([ttls]);
   });
@@ -10008,6 +10411,166 @@ describe("idle workers whose session left background work running", () => {
       none.first,
       none.key,
     ]);
+  });
+
+  describe("warm seats", () => {
+    /** The first session in line held a slot before and goes on with its work. */
+    function goesOn(h: ReturnType<typeof harness>, sessionId: string) {
+      const inspect = h.store.inspectDemand.bind(h.store);
+      h.store.inspectDemand = async (input) => {
+        const demand = await inspect(input);
+        return {
+          ...demand,
+          waiting: demand.waiting.map((w) =>
+            w.sessionId === sessionId ? { ...w, releasedAt: w.since } : w,
+          ),
+        };
+      };
+    }
+
+    test("a warm seat goes to a session a person waits on, ahead of one going on with its work before them in line; with no person waiting it goes by the line", async () => {
+      const setUp = (warm: number | undefined) => {
+        const h = harness(1, IDLE);
+        const [ahead] = h.store.addUnassigned(1) as [string];
+        goesOn(h, ahead);
+        const person = personWaiting(h);
+        h.store.warm = warm;
+        // Less than `personSeatOpensAfterMs`: the session going on takes no
+        // person's seat yet.
+        for (const id of [ahead, person]) h.store.waitedFor.set(id, MINUTE);
+        return { h, ahead, person };
+      };
+
+      const warm = setUp(1);
+      expect(launchedSessions(warm.h, (await warm.h.run()).launched)).toEqual([
+        warm.person,
+      ]);
+
+      // The same line with no warm seat, said or not: the one in line first.
+      for (const none of [setUp(0), setUp(undefined)]) {
+        expect(launchedSessions(none.h, (await none.h.run()).launched)).toEqual(
+          [none.ahead],
+        );
+      }
+
+      // Nobody a person waits on: the warm seat is not kept empty.
+      const nobody = harness(1, IDLE);
+      const [only] = nobody.store.addUnassigned(1);
+      nobody.store.warm = 1;
+      expect(launchedSessions(nobody, (await nobody.run()).launched)).toEqual([
+        only,
+      ]);
+    });
+
+    test("warm seats are a person's beside a handover's slot, after the seats the line's yields keep", async () => {
+      const setUp = (warm: number) => {
+        const h = harness(3, IDLE);
+        const first = personWaiting(h);
+        const [key] = h.store.addUnassigned(1) as [string];
+        const second = personWaiting(h);
+        const third = personWaiting(h);
+        h.store.entrusted = 1;
+        h.store.handedOver = 1;
+        h.store.warm = warm;
+        for (const id of [first, key, second, third]) {
+          h.store.waitedFor.set(id, MINUTE);
+        }
+        return { h, first, key, second, third };
+      };
+
+      // The yield's seat goes by the line, the handover's to the next
+      // person, and the warm one to the person after them.
+      const one = setUp(1);
+      expect(launchedSessions(one.h, (await one.h.run()).launched)).toEqual([
+        one.first,
+        one.second,
+        one.third,
+      ]);
+
+      // No warm seat: the third seat goes by the line, to the key's session
+      // and not the third person's.
+      const none = setUp(0);
+      expect(launchedSessions(none.h, (await none.h.run()).launched)).toEqual([
+        none.first,
+        none.second,
+        none.key,
+      ]);
+    });
+
+    test("with no warm seat a pass launches what planLaunches gives without one, and reads the line as it does today", async () => {
+      await assertProperty(
+        fc.asyncProperty(
+          fc.integer({ min: 1, max: 5 }),
+          fc.array(fc.boolean(), { minLength: 0, maxLength: 8 }),
+          fc.integer({ min: 0, max: 2 }),
+          async (slots, people, handedOver) => {
+            const run = async (warm: number | undefined) => {
+              const h = harness(slots, IDLE);
+              const ids = people.map((person) => {
+                if (person) return personWaiting(h);
+                const [id] = h.store.addUnassigned(1) as [string];
+                return id;
+              });
+              for (const id of ids) h.store.waitedFor.set(id, MINUTE);
+              h.store.handedOver = handedOver;
+              h.store.warm = warm;
+              const { waiting, owners } = await h.store.inspectDemand({
+                limit: slots,
+              });
+              h.store.personFirstReads.length = 0;
+              const launched = launchedSessions(h, (await h.run()).launched);
+              // Session ids are each harness's own: compared by place in line.
+              const place = (id: string | undefined) => ids.indexOf(id ?? "");
+              return {
+                launched: launched.map(place),
+                planned: planLaunches({
+                  seats: slots,
+                  slotLimit: slots,
+                  owners,
+                  waiting,
+                  personFirst: handedOver,
+                }).launches.map((launch) => place(launch.sessionId)),
+                reads: [...h.store.personFirstReads],
+              };
+            };
+
+            const unsaid = await run(undefined);
+            expect(unsaid.launched).toEqual(unsaid.planned);
+            expect(await run(0)).toEqual(unsaid);
+          },
+        ),
+      );
+    });
+
+    test("with no warm seat the line is read on past a session passed over as it is today, asking for no person first", async () => {
+      for (const warm of [undefined, 0]) {
+        const h = harness(2, IDLE);
+        const [first] = h.store.addUnassigned(3) as [string, string, string];
+        h.store.warm = warm;
+        // The first in line is raced for: its slot goes on to the next, so
+        // the line is read again for the one seat left.
+        const reserve = h.store.reserveLaunch.bind(h.store);
+        h.store.reserveLaunch = async (input) =>
+          input.sessionId === first ? null : reserve(input);
+        const reads: Array<{ limit: number; personFirst: number }> = [];
+        const inspect = h.store.inspectDemand.bind(h.store);
+        h.store.inspectDemand = async (input) => {
+          // A read of no line (`limit` 0) only counts what is waiting.
+          if (input.limit > 0) {
+            reads.push({
+              limit: input.limit,
+              personFirst: input.personFirst ?? 0,
+            });
+          }
+          return inspect(input);
+        };
+        await h.run();
+        expect(reads).toEqual([
+          { limit: 2, personFirst: 0 },
+          { limit: 1, personFirst: 0 },
+        ]);
+      }
+    });
   });
 
   test("a handover under way counts as a slot coming back: no turn is asked to yield for the same session, and no idle worker to go", async () => {

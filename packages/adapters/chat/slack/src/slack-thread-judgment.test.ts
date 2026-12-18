@@ -2,15 +2,23 @@ import { describe, expect, test } from "bun:test";
 import {
   type ConversationRollout,
   MESSAGE_MAX_BYTES,
+  type SlackChannelSharing,
+  scopesForRole,
 } from "@werft-ai/contracts";
 import {
+  createAuthorizationPolicy,
   createThreadSessionRouter,
+  type DecisionLog,
+  type MentionTurnRequest,
   type StoppedWork,
   type SurfaceInboundClaim,
+  type SurfaceInboundFollower,
   type TaskReplyRoute,
 } from "@werft-ai/platform";
+import { createSlackAudience } from "./slack-audience.ts";
 import { SlackInboundDeferred } from "./slack-inbox.ts";
 import { createSlackSessionHandler } from "./slack-session-handler.ts";
+import { createMemorySlackNoticeSink } from "./testing/slack-fakes.ts";
 
 // The handler over the test's fake stores, its router made from them.
 const createRoutedHandler = (deps: Record<string, unknown>) =>
@@ -557,5 +565,350 @@ describe("once the rollout is on, a bound thread's unmentioned reply is routed b
       }),
     ).rejects.toThrow(WENT_ON);
     expect(lastTaskReplies).toEqual([]);
+  });
+});
+
+// The installing team's members, and someone of the organization that
+// shares the channel (Slack Connect).
+const MEMBER = "U0MEMBER";
+const COLLEAGUE = "U0COLLEAGUE";
+const PARTNER = "U0PARTNER";
+const TEAM = "T1";
+
+/**
+ * The handler with the real audience and the real decision over a channel
+ * whose sharing Slack reports as `sharing`, the rollout on: what turns it
+ * starts, what it decides, and what it logs.
+ */
+function sharedChannelHandler(options: {
+  sharing: SlackChannelSharing;
+  /** The thread's work closed, so its mentions behind are let go together. */
+  closedWork?: boolean;
+}) {
+  const workspaceId = crypto.randomUUID();
+  const agentId = crypto.randomUUID();
+  const installationId = crypto.randomUUID();
+  const bindingId = crypto.randomUUID();
+  const releaseId = crypto.randomUUID();
+  // Slack user id → the person their linked account names.
+  const people = new Map<string, string>([
+    [MEMBER, crypto.randomUUID()],
+    [COLLEAGUE, crypto.randomUUID()],
+  ]);
+  const turns: MentionTurnRequest[] = [];
+  const decisions: Parameters<DecisionLog["record"]>[0][] = [];
+  const logged: { message: string; fields: Record<string, unknown> }[] = [];
+  const logger = {
+    info: (message: string, fields: Record<string, unknown> = {}) => {
+      logged.push({ message, fields });
+    },
+    warn: (message: string, fields: Record<string, unknown> = {}) => {
+      logged.push({ message, fields });
+    },
+  };
+  const userInfo = async (_token: string, id: string) => ({
+    id,
+    team_id: id === PARTNER ? "T0PARTNER" : TEAM,
+  });
+  const live = {
+    status: "ready",
+    mode: "on",
+    listen: "free",
+    approvedAt: null,
+    channelKind: "public_channel",
+  };
+  const binding = {
+    id: bindingId,
+    workspaceId,
+    agentId,
+    installationId,
+    channelId: "C1",
+    channelKind: "public_channel",
+    mode: "on",
+    listen: "free",
+    ceiling: {
+      actions: [
+        "session.read",
+        "session.submit",
+        "session.control",
+        "session.approve",
+      ],
+      disclosure: "full",
+    },
+    status: "ready",
+    approvedAt: null,
+    revision: 1,
+  };
+  const authorization = createAuthorizationPolicy({
+    identity: {
+      async reread(subject) {
+        const userId = subject.actor_user_id;
+        if (userId === undefined || ![...people.values()].includes(userId)) {
+          return { status: "unlinked" };
+        }
+        return {
+          status: "ok",
+          principal: {
+            kind: "user",
+            id: userId,
+            workspace_id: workspaceId,
+            role: "member",
+            scopes: [...scopesForRole("member")],
+          },
+        };
+      },
+    },
+    slackGuests: { enabled: async () => false },
+    credentials: { unboundRefs: async () => [] },
+    agents: {
+      agentOf: async () => agentId,
+      agentOfRelease: async () => agentId,
+      isAdmin: async () => false,
+      isInside: async () => true,
+    },
+    decisions: {
+      record: async (entry) => {
+        decisions.push(entry);
+      },
+    },
+  });
+  const deps = {
+    agents: {
+      resolveSlackEvent: async () => ({
+        status: "resolved",
+        workspaceId,
+        agentId,
+        identity: { id: "id", revision: 1 },
+        installationId,
+        botUserId: BOT,
+        allowedBotUserIds: [],
+        werftBotUserIds: [],
+      }),
+    },
+    authorization,
+    links: {
+      resolveLinkedSubject: async (ref: { externalUserId: string }) => {
+        const userId = people.get(ref.externalUserId);
+        return userId === undefined
+          ? { status: "unlinked" }
+          : {
+              status: "linked",
+              userId,
+              workspaceId,
+              role: "member",
+              linkedAccount: {
+                id: `account-${ref.externalUserId}`,
+                revision: 1,
+              },
+            };
+      },
+    },
+    sessionLinks: {
+      find: async () => null,
+      closedSessions: async () =>
+        options.closedWork === true ? ["closed-session"] : [],
+      slackTurn: async () => null,
+    },
+    leaseMs: 60_000,
+    buffer: {
+      place: async () => ({
+        rollout: "on",
+        agentActive: true,
+        channelState: "active",
+      }),
+      engagedThread: async () => false,
+    },
+    bindings: {
+      findLiveSlackChannel: async () => live,
+      resolveSlackChannel: async () => binding,
+      findPendingApproval: async () => null,
+      requireApproval: async () => null,
+      unconfirmExternalShared: async () => undefined,
+    },
+    settings: { getSettings: async () => null },
+    audience: createSlackAudience({
+      slack: { userInfo, channelSharing: async () => options.sharing },
+      bindings: { recordExternalShared: async () => true },
+      logger,
+    }),
+    botToken: async () => "bot-token",
+    conversations: {
+      findOrCreateConversation: async () => ({ id: "conv-1" }),
+      findOrCreateThreadTopic: async () => ({ id: "topic-1" }),
+    },
+    stops: { stoppedBefore: async () => false },
+    slack: {
+      userInfo,
+      channelPlace: async () => ({
+        kind: "public_channel",
+        sharing: options.sharing,
+      }),
+      setStatus: async () => undefined,
+    },
+    boundReplies: {
+      hiddenWork: async () => null,
+      engagedBefore: async () => false,
+      closedWork: async () => null,
+    },
+    agentDetails: {
+      get: async () => ({ active_release: { id: releaseId } }),
+    },
+    mentionTurns: {
+      start: async (request: MentionTurnRequest) => {
+        turns.push(request);
+        return { outcome: "queued", turnId: `turn-${turns.length}` };
+      },
+    },
+    notices: createMemorySlackNoticeSink().sink,
+    logger,
+    connectUrl: "https://werft.example/connect",
+    agentsUrl: "",
+  };
+  let row = 0;
+  const claimOf = (event: Record<string, unknown>) =>
+    ({
+      id: `row-${++row}`,
+      eventId: `Ev${row}`,
+      appId: "A1",
+      teamId: TEAM,
+      agentId,
+      workspaceId,
+      slackAppId: "sa",
+      attempts: 1,
+      claimToken: "claim",
+      payload: { event },
+    }) as unknown as SurfaceInboundClaim;
+  return {
+    agentId,
+    turns,
+    decisions,
+    logged,
+    receive: async (
+      event: Record<string, unknown>,
+      followers: Record<string, unknown>[] = [],
+    ) => {
+      const claim = claimOf(event);
+      const behind: SurfaceInboundFollower[] = followers.map((follower) => ({
+        id: `row-behind-${String(follower.ts)}`,
+        eventId: `Ev-behind-${String(follower.ts)}`,
+        conversationKey: "C1:1.0",
+        payload: { event: follower },
+        deleted: false,
+      }));
+      return (await createRoutedHandler({
+        ...deps,
+        inbox: {
+          followers: async () => behind,
+          renew: async () => ({ installationStatus: "active" }),
+        },
+      })(claim)) as Record<string, unknown> | undefined;
+    },
+  };
+}
+
+const mentionBy = (
+  user: string,
+  ts: string,
+  text: string,
+  threadTs?: string,
+) => ({
+  type: "app_mention",
+  channel: "C1",
+  ts,
+  ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
+  user,
+  text: `<@${BOT}> ${text}`,
+});
+
+const postBy = (user: string, ts: string, text: string, threadTs?: string) => ({
+  type: "message",
+  channel: "C1",
+  channel_type: "channel",
+  ts,
+  ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
+  user,
+  text,
+});
+
+describe("a channel shared with another organization (Slack Connect): unheard unless the agent is called", () => {
+  test("a member's mention is answered by a turn, a partner's is refused as external_user, and an unmentioned post is not heard", async () => {
+    const shared = sharedChannelHandler({ sharing: "external" });
+
+    await shared.receive(mentionBy(MEMBER, "5.0", "can you check the deploy"));
+    expect(
+      shared.turns.map((turn) => ({
+        ts: turn.message.ts,
+        text: turn.text,
+        carried: turn.carried,
+      })),
+    ).toEqual([
+      { ts: "5.0", text: "can you check the deploy", carried: undefined },
+    ]);
+    expect(shared.decisions.map((entry) => entry.decision)).toEqual([
+      expect.objectContaining({ outcome: "allow" }),
+    ]);
+
+    await shared.receive(mentionBy(PARTNER, "6.0", "can you check ours"));
+    expect(shared.turns).toHaveLength(1);
+    expect(shared.decisions.map((entry) => entry.decision)).toEqual([
+      expect.objectContaining({ outcome: "allow" }),
+      expect.objectContaining({
+        outcome: "deny",
+        reason_code: "external_user",
+      }),
+    ]);
+
+    const unmentioned = await shared.receive(
+      postBy(MEMBER, "7.0", "the deploy looks slow today"),
+    );
+    expect(unmentioned).toBeUndefined();
+    expect(shared.turns).toHaveLength(1);
+    expect(
+      shared.logged
+        .filter(
+          (line) => line.message === "Slack message not held for the judgment",
+        )
+        .map((line) => line.fields.reason),
+    ).toEqual(["external_shared_channel"]);
+
+    // The same post where no other organization shares the channel is heard.
+    const internal = sharedChannelHandler({ sharing: "internal" });
+    expect(
+      await internal.receive(
+        postBy(MEMBER, "7.0", "the deploy looks slow today"),
+      ),
+    ).toMatchObject({
+      ts: "7.0",
+      buffered: { body: "the deploy looks slow today", slackUserId: MEMBER },
+    });
+  });
+
+  test("in a thread whose work closed, a member's mention is answered alone: no post behind it is carried, and a mention behind it is its own turn", async () => {
+    const shared = sharedChannelHandler({
+      sharing: "external",
+      closedWork: true,
+    });
+
+    await shared.receive(
+      mentionBy(MEMBER, "3.0", "pick this up again", "1.0"),
+      [
+        mentionBy(COLLEAGUE, "3.1", "and the logs too", "1.0"),
+        postBy(COLLEAGUE, "3.2", "fine by me", "1.0"),
+      ],
+    );
+    await shared.receive(
+      mentionBy(COLLEAGUE, "3.1", "and the logs too", "1.0"),
+    );
+
+    expect(
+      shared.turns.map((turn) => ({
+        ts: turn.message.ts,
+        text: turn.text,
+        carried: turn.carried,
+      })),
+    ).toEqual([
+      { ts: "3.0", text: "pick this up again", carried: undefined },
+      { ts: "3.1", text: "and the logs too", carried: undefined },
+    ]);
   });
 });

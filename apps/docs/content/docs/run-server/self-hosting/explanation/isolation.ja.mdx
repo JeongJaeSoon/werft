@@ -222,6 +222,8 @@ claim 済みコンテナが stale の場合、scheduler は直ちに破棄せず
 | `isolation_settings` | 同一契約バージョンでの bucket・region・容量など他設定変更 | なし（turn 完了まで待機） |
 | `worker_limits` | コンソールの turn 時間またはモデル要求再試行の変更 | なし（turn 完了まで待機） |
 
+上の表で期限のない理由と、新しい worker イメージへの移行では、実行中の turn がなくても最後の turn が checkpoint に入っていない worker（バックグラウンドのビルドが動いている worker など）には手順 1 の要求を書き込みません。要求を書き込むと worker がバックグラウンド作業を直ちに止め、保存を一度だけ試みるためです。この worker は届いた turn をそのまま受け取り、自分で保存して終了すると次の launch が新しいイメージで起動します。turn が届くと、その turn の実行中に要求を書き込み、turn が終わった後に交換します。worker は待機 worker の待ち時間（`worker_idle_sec`）とバックグラウンド待ち `30` 分が過ぎると自分でバックグラウンド作業を止め、保存して終了するため、既定値（`120` 秒）ではバージョンを上げた後も、バックグラウンドのビルドが動いていた worker は最大で約 32 分、旧イメージのまま残ります。保存が失敗し続け、最後の turn が終わった時点からその時間 + `5` 分が過ぎても残っていれば、その時点で交換します。この時間は pass がいま読んだ `worker_idle_sec` の値で数えるため、worker の起動後に値を変えた場合はその分だけずれます。待っている worker の数は pass 要約の `replacement_waiting_count` に、worker ごとにログ `Claimed execution left to checkpoint before its replacement` に残ります。期限のある理由では、この worker も直ちに交換します。
+
 複数理由が重なる場合、セキュリティ事由が 1 つでもあれば最初の `drain_requested_at` を起点に期限が適用されます。期限の turn 時間は `worker_launches.resources` の固定値（なければコンテナ・Pod env `WORKER_MAX_TURN_SEC`、読めなければ最大 `604800` 秒）+ `5` 分です。ログには `reasons`、`deadline_ms`（期限なしは `null`）、`draining_for_ms` が残ります。期限なし drain が長引く場合は対象 `session_id` の停止を確認したうえで[terminate](/sessions/close#terminate)（`POST /v1/sessions/{id}/terminate`、scope `sessions:control`）により即時終了できます（進行中 turn は `outcome_unknown`）。
 
 <a id="turn-시간과-재시도를-바꿀-때" />

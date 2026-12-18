@@ -443,6 +443,7 @@ describe("database schema", () => {
       "key_hash",
       "kind",
       "last_used_at",
+      "lifetime_applied_at",
       "name",
       "owner_id",
       "revoked_at",

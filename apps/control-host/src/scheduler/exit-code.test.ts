@@ -15,6 +15,7 @@ const clean: SchedulerRunSummary = {
   activeBefore: 0,
   draining: [],
   drainsOverdue: [],
+  replacementsWaiting: [],
   failedLaunches: [],
   imageUnresolved: false,
   imagesRefused: [],

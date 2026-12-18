@@ -11,6 +11,7 @@ import type {
   ApiKeyView,
   CreateApiKeyRequest,
   CreateApiKeyResponse,
+  CredentialLifetimes,
   RevokeApiKeyResponse,
   SessionScope,
 } from "@werft-ai/contracts";
@@ -78,6 +79,7 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { credentialLifetimesQuery } from "./login-settings.tsx";
 
 const ICON = "size-3.5 shrink-0";
 // 24px, pulled into the meta gaps.
@@ -251,6 +253,27 @@ function expiryOf(day: string): string | undefined {
 }
 
 const SOON_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A live key that outlives its kind's maximum as it stands now: one with no
+ * expiry, or one ending later than a key issued today could. Counted from
+ * today, not from its issue, so an old key an admin applied the maximum to
+ * (now + 30 days) is inside it.
+ */
+export function beyondLifetime(
+  key: ApiKeyView,
+  lifetimes: CredentialLifetimes | undefined,
+): boolean {
+  if (lifetimes === undefined || key.revoked_at !== null) return false;
+  const maxDays =
+    lifetimes[
+      key.kind === "agent" ? "agent_key_max_days" : "personal_key_max_days"
+    ];
+  if (maxDays === null) return false;
+  if (key.expires_at === null) return true;
+  return new Date(key.expires_at).getTime() > Date.now() + maxDays * DAY_MS;
+}
 
 export function expiryState(
   expiresAt: string | null,
@@ -488,16 +511,36 @@ function MetaDot() {
   );
 }
 
-/** Expiry, or revocation, in the state tokens: a key that never ends warns. */
+/**
+ * Expiry, or revocation, in the state tokens: a key that never ends warns,
+ * and one an admin gave an expiry says so from the moment it was given.
+ */
 function ExpiryMeta({
   expiresAt,
   revokedAt,
+  lifetimeAppliedAt,
 }: {
   readonly expiresAt: string | null;
   readonly revokedAt: string | null;
+  readonly lifetimeAppliedAt: string | null | undefined;
 }) {
   const { t, locale } = useI18n();
   const state = revokedAt ? "revoked" : expiryState(expiresAt);
+  if (lifetimeAppliedAt && expiresAt && (state === "later" || state === "soon"))
+    return (
+      <Text
+        as="span"
+        variant="meta"
+        data-tone="caution"
+        data-expiry="applied"
+        className="inline-flex items-center gap-1 font-medium text-[var(--werft-tone-fg)]"
+      >
+        <Clock aria-hidden="true" className={ICON} />
+        {t("apiKeys.lifetimeApplied", {
+          at: formatTimestamp(expiresAt, locale),
+        })}
+      </Text>
+    );
   if (state === "later" && expiresAt)
     return (
       <Text as="span" variant="meta">
@@ -549,6 +592,13 @@ function KeyList({
   const agentName = useAgentNames(
     items.flatMap((key) => (key.agent_id === null ? [] : [key.agent_id])),
   );
+  // Only an admin reads the maximum lifetimes; anyone else sees the expiry.
+  const lifetimes = useQuery(
+    credentialLifetimesQuery(
+      client,
+      useHasPermission("installation.settings.manage"),
+    ),
+  ).data?.lifetimes;
   const [confirming, setConfirming] = useState<ApiKeyView | null>(null);
 
   const revoke = useMutation<RevokeApiKeyResponse, ApiError, ApiKeyView>({
@@ -629,6 +679,11 @@ function KeyList({
                   >
                     {t(approves ? "apiKeys.approveYes" : "apiKeys.approveNo")}
                   </Badge>
+                  {beyondLifetime(key, lifetimes) ? (
+                    <Badge variant="amber" data-beyond-lifetime="true">
+                      {t("apiKeys.beyondLifetime")}
+                    </Badge>
+                  ) : null}
                 </div>
                 <Text as="span" variant="meta">
                   {scopes}
@@ -659,6 +714,7 @@ function KeyList({
                   <ExpiryMeta
                     expiresAt={key.expires_at}
                     revokedAt={key.revoked_at}
+                    lifetimeAppliedAt={key.lifetime_applied_at}
                   />
                 </Text>
                 {copyFailed.has(key.id) ? (

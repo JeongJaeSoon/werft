@@ -32,10 +32,7 @@ import {
   PURGED_BY,
   type SessionPurgeParticipation,
 } from "./cleanup-purge.ts";
-import {
-  createPostgresEgressDenialRead,
-  expireEgressDenials,
-} from "./egress-denials.ts";
+import { createPostgresEgressDenialRead } from "./egress-denials.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { INCOMPATIBLE_CHECKPOINT_REASON } from "./restore-failures.ts";
 import { checkStorageCounter } from "./storage-counter-check.ts";
@@ -300,6 +297,18 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId},
       'example.invalid', 443)`);
   await db.execute(sql`
+    INSERT INTO tool_call_audits (owner_id, session_id, turn_id, attempt_id,
+      call_key, phase, tool_name, decision, basis, source, record_version)
+    VALUES (${ownerId}, ${id}, ${turnId}, ${attemptId}, ${randomUUID()},
+      'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1)`);
+  await db.execute(sql`
+    INSERT INTO authz_decisions (id, owner_id, surface, action, resource_kind,
+      resource_id, session_id, outcome, reason_code, policy_version,
+      request_id)
+    VALUES (gen_random_uuid(), ${ownerId}, '{"kind":"api"}'::jsonb,
+      'session.read', 'session', ${sessionId}, ${id}, 'deny', 'role', 'v1',
+      ${randomUUID()})`);
+  await db.execute(sql`
     INSERT INTO egress_accesses (id, session_id, attempt_id, turn_id, route,
       host, port, network, connections)
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId}, 'forward',
@@ -511,6 +520,8 @@ async function keptRowsOf(s: Seeded): Promise<Record<string, number>> {
     "attempts",
     "provider_usage",
     "egress_denials",
+    "tool_call_audits",
+    "authz_decisions",
     "tool_calls",
     "tool_descriptions",
     "pull_requests",
@@ -775,6 +786,8 @@ describe("the rows of a purged session", () => {
       attempts: 1,
       egress_accesses: 1,
       egress_denials: 1,
+      tool_call_audits: 1,
+      authz_decisions: 1,
     });
     await run();
     expect(await keptRowsOf(s)).toEqual(before);
@@ -835,27 +848,20 @@ describe("the rows of a purged session", () => {
       );
     });
 
-    test("go only when the workspace's audit retention takes them, purged session or not", async () => {
+    test("stay past the workspace's audit retention once the session is purged", async () => {
       const s = await closedSession();
       await fill(s);
       await deleted(s.sessionId);
       await refusedDaysAgo(s, "old.invalid", 100);
       await run();
       expect(await stateOf(s.sessionId)).toBe("purged");
-
-      expect(await expireEgressDenials(db, { limit: 10, dryRun: true })).toBe(
-        1,
-      );
-      expect(await expireEgressDenials(db, { limit: 10, dryRun: false })).toBe(
-        1,
-      );
       expect(
         rowsOf<{ host: string }>(
           await db.execute(sql`
             SELECT host FROM egress_denials
-            WHERE session_id = ${s.sessionId}::uuid`),
+            WHERE session_id = ${s.sessionId}::uuid ORDER BY host`),
         ).map((row) => row.host),
-      ).toEqual(["example.invalid"]);
+      ).toEqual(["example.invalid", "old.invalid"]);
     });
 
     test("are not counted among the rows its receipt says the purge deleted", async () => {

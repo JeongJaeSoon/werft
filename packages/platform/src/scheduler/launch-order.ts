@@ -2,6 +2,7 @@ import {
   QUEUE_LONG_TURN_SEC_DEFAULT,
   QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   QUEUE_SLOT_HOLD_SEC_DEFAULT,
+  type RequesterAuth,
   type RequesterKind,
   type SessionId,
   TURN_YIELD_ENABLED_DEFAULT,
@@ -80,6 +81,27 @@ export const SEAT_RULES = {
 export const BOT_STARTED_REQUESTER_KIND = "slack_bot" satisfies RequesterKind;
 
 /**
+ * The credential of a turn a wait woke. No person waits on it either, so
+ * it stands in line as a bot's turn does.
+ */
+export const WAIT_WOKEN_REQUESTER_METHOD =
+  "wait" satisfies RequesterAuth["method"];
+
+/** Whether a turn's requester stands in line as long work however short. */
+export function startedWithNoOneWaiting(turn: {
+  requesterKind: string | null;
+  requesterAuth: unknown;
+}): boolean {
+  const auth = turn.requesterAuth;
+  return (
+    turn.requesterKind === BOT_STARTED_REQUESTER_KIND ||
+    (typeof auth === "object" &&
+      auth !== null &&
+      (auth as { method?: unknown }).method === WAIT_WOKEN_REQUESTER_METHOD)
+  );
+}
+
+/**
  * The slots from which an owner counts as running many: at a turn's end its
  * session hands its slot at once to an owner running fewer.
  */
@@ -106,8 +128,8 @@ export type WaitingSession = {
    */
   waitedMs: number;
   /**
-   * Its last turn ran the long-turn time, within the window, or a bot
-   * started its first queued turn (`BOT_STARTED_REQUESTER_KIND`).
+   * Its last turn ran the long-turn time, within the window, or a bot or a
+   * wait started its first queued turn (`startedWithNoOneWaiting`).
    */
   long: boolean;
   /**
@@ -258,7 +280,8 @@ export function planLaunches(input: {
   entrusted?: number;
   /**
    * The seats after the entrusted ones, which go to sessions a person waits
-   * on while any waits; left out, none.
+   * on while any waits: the slots a handover gave back and the warm seats.
+   * Left out, none.
    */
   personFirst?: number;
 }): LaunchPlan {

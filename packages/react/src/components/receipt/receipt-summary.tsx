@@ -145,6 +145,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_password_login: "비밀번호 로그인 설정",
   set_emergency_admin: "비상 관리자 지정",
   set_credential_lifetimes: "로그인·API 키 최대 수명 변경",
+  apply_credential_lifetimes: "만료 없는 API 키에 최대 수명 적용",
   update_slack_settings: "Slack 이벤트 주소 변경",
   update_github_webhook_settings: "GitHub webhook 주소 변경",
   update_installation_config: "실행 설정 변경",
@@ -192,6 +193,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   disconnect_workspace_mcp_server: "워크스페이스 MCP 서버 연결 끊기",
   set_workspace_mcp_tools: "워크스페이스 MCP 도구 허용·차단 변경",
   set_workspace_mcp_default_install: "워크스페이스 MCP 서버 기본 설치 변경",
+  set_workspace_mcp_accepted_auth_kinds:
+    "워크스페이스 MCP 서버가 받는 인증 방식 변경",
   set_skill_default_install: "스킬 기본 설치 변경",
   allow_egress_destination: "허용한 주소 추가",
   remove_egress_destination: "허용한 주소 삭제",

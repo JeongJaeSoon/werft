@@ -3232,8 +3232,29 @@
     {
       "idx": 575,
       "version": "7",
-      "when": 1797563321086,
-      "tag": "0575_mcp_account_asks",
+      "when": 1797564206624,
+      "tag": "0575_api_key_lifetime_applied",
+      "breakpoints": true
+    },
+    {
+      "idx": 581,
+      "version": "7",
+      "when": 1797572264718,
+      "tag": "0581_scheduler_pass_failed",
+      "breakpoints": true
+    },
+    {
+      "idx": 582,
+      "version": "7",
+      "when": 1797579634699,
+      "tag": "0582_audit_rows_kept",
+      "breakpoints": true
+    },
+    {
+      "idx": 586,
+      "version": "7",
+      "when": 1797582446758,
+      "tag": "0586_mcp_connection_auth_kinds",
       "breakpoints": true
     }
   ]
