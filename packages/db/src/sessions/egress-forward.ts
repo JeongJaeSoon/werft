@@ -20,6 +20,10 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import {
+  recordEgressStopRefusal,
+  workspaceStoppedOf,
+} from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW, type fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -161,6 +165,10 @@ export function createPostgresEgressForwardRead(
           owns: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))}`,
           workspaceId: sessions.workspaceId,
           agentId: agentIdOfRelease(sessions.agentReleaseId),
+          stopped: workspaceStoppedOf(sql`${sessions.workspaceId}`),
+          ownerId: sessions.ownerId,
+          sessionId: sessions.id,
+          attemptId: attempts.id,
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -174,6 +182,18 @@ export function createPostgresEgressForwardRead(
         .limit(1);
       if (!token?.live) return { outcome: "invalid_token" };
       if (!token.owns) return { outcome: "stale" };
+      // Its workspace is emergency-stopped: nothing opens, a destination on
+      // the proxy's own lists included, as for an attempt fenced out; on
+      // record once per attempt.
+      if (token.stopped) {
+        await recordEgressStopRefusal(db, {
+          ownerId: token.ownerId,
+          sessionId: token.sessionId,
+          attemptId: token.attemptId,
+          purpose: "forward",
+        });
+        return { outcome: "stale" };
+      }
       // A session of no workspace has no allowed addresses.
       if (token.workspaceId === null) return { outcome: "unlisted" };
       const agentId = token.agentId;
@@ -292,7 +312,8 @@ export function createPostgresEgressForwardRead(
         .select({
           sessionId: attempts.sessionId,
           attemptId: attempts.id,
-          holds: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))}`,
+          // Not while its workspace is emergency-stopped.
+          holds: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))} AND NOT ${workspaceStoppedOf(sql`${sessions.workspaceId}`)}`,
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))

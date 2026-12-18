@@ -6,7 +6,7 @@
 - 주인이 아닌 폴더가 표를 읽어야 하면, 주인 폴더의 `index.ts`가 내는 함수를 부릅니다.
 - `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞춥니다. 주인이 아닌 폴더의 쓰기와 읽기는 시험이 찾지 않고 리뷰가 봅니다.
 - 표를 더하는 PR은 같은 PR에서 이 표에 줄을 더합니다.
-- 표는 주인 폴더의 `schema.ts`에 선언합니다. `sessions`는 `schema.ts`·`schema-executions.ts`·`schema-achievements.ts`·`schema-cleanups.ts`·`schema-forks.ts`로, `conversations`는 `schema.ts`·`schema-follow-ups.ts`·`schema-runtime-tokens.ts`로, `extensions`는 `skills`·`bundles`·`mcp` 아래의 `schema.ts`로 나눕니다. `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 하고, 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
+- 표는 주인 폴더의 `schema.ts`에 선언합니다. `sessions`는 `schema.ts`·`schema-executions.ts`·`schema-achievements.ts`·`schema-audit-exports.ts`·`schema-cleanups.ts`·`schema-forks.ts`로, `conversations`는 `schema.ts`·`schema-follow-ups.ts`·`schema-runtime-tokens.ts`로, `extensions`는 `skills`·`bundles`·`mcp` 아래의 `schema.ts`로 나눕니다. `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 하고, 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
 
 주인은 지금 그 표에 가장 많이 쓰는 폴더로 정했습니다. 설계가 다른 주인을 정한 표와, 아무 폴더도 쓰지 않는 표(trigger가 쓰거나 이전 기능의 표)는 비고에 그 까닭을 적었습니다.
 
@@ -136,6 +136,10 @@
 | `approval_checkpoint_voids` | `sessions` | Kiel |
 | `approval_checkpoints` | `sessions` | Kiel |
 | `attempts` | `sessions` | Kiel |
+| `audit_export_backfills` | `sessions` | Kiel. 감사 표마다 한 줄. 내보내기를 시작하기 전의 줄에 표시를 올리는 훑기가 어디까지 왔는지와 끝났는지(`sessions/audit-exports.ts`). 줄은 함수 `audit_export_start`가 만든다 |
+| `audit_export_bundles` | `sessions` | Kiel. 버킷에 올린 감사 줄 묶음 하나(키, version, sha256, 줄 수, 첫·끝 시각). 함수 `audit_export_confirm`만 쓰고 고치지 않는다. 앱 role은 읽기만 한다 |
+| `audit_export_marks` | `sessions` | Kiel. 아직 버킷에 올리지 않은 감사 줄의 표시(표, 줄 id, 판 번호). 내보내기가 시작된 뒤 다섯 감사 표(`receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses`)의 trigger가 그 줄을 쓰는 transaction에서 올리고, 함수 `audit_export_confirm`이 묶음 줄과 함께 내린다. 앱 role은 읽고 더하기만 하고, 고치거나 지우지 못한다 |
+| `audit_export_start` | `sessions` | Kiel. 설치에 한 줄. 내보내기를 처음 켠 때. 이 줄이 없으면 trigger가 아무것도 쓰지 않는다. 함수 `audit_export_start`만 쓰고, 꺼도 지우지 않는다. 앱 role은 읽기만 한다 |
 | `checkpoint_file_changes` | `sessions` | Kiel |
 | `checkpoint_output_objects` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |
 | `checkpoint_output_totals` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |
@@ -198,6 +202,7 @@
 | `worker_launches` | `sessions` | Kiel |
 | `workers` | `sessions` | Kiel |
 | `workspace_egress_destinations` | `sessions` | Kiel. 묶음 전의 허용 주소. 옛 image만 읽고 쓴다. 이 판은 콘솔에서 항목을 뺄 때 같은 붙인 곳의 행을 지우기만 하고, 다음 릴리스가 표와 trigger를 지운다(`sessions/egress-destinations.ts`) |
+| `channel_introductions` | `surface` | Wache. 사람이 에이전트를 채널에 처음 초대했을 때의 소개 한 번. 채널마다 하나이고 모델을 부르기 전에 쓴다. 글 본문은 두지 않는다 |
 | `conversation_judgments` | `surface` | Wache |
 | `deleted_sources` | `surface` | Wache |
 | `edited_sources` | `surface` | Wache |
@@ -211,6 +216,8 @@
 | `slack_installations` | `surface` | Wache |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
+| `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다 |
+| `slack_people_reads` | `surface` | Wache. 설치의 사람 목록을 끝까지 읽은 읽기가 시작된 때 |
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_thread_status` | `surface` | Wache |

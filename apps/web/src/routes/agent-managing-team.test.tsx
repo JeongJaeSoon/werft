@@ -314,12 +314,11 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
       screen.queryByRole("button", { name: "상세 설정 편집", hidden: true }),
     ).toBeNull();
     const user = await setupUser();
-    await user.click(screen.getByRole("tab", { name: "변경 이력" }));
     await screen.findByRole("tabpanel");
     expect(
       screen.queryByRole("button", { name: "새 릴리스", hidden: true }),
     ).toBeNull();
-    await user.click(screen.getByRole("tab", { name: "관리자" }));
+    await user.click(screen.getByRole("tab", { name: "권한" }));
     expect(await screen.findByText("재무")).toBeDefined();
     expect(screen.queryByLabelText("담당 팀으로 정할 팀")).toBeNull();
     expect(

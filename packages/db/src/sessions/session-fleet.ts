@@ -9,7 +9,7 @@ import { and, desc, eq, inArray, not, or, sql } from "drizzle-orm";
 import {
   sessionRelationIs,
   sessionVisibleTo,
-} from "../access-control/session-shares.ts";
+} from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";

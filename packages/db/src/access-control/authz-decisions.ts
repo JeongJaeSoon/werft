@@ -396,6 +396,14 @@ export function expireAuthzDecisions(
 }
 
 /**
+ * authz_decisions as the audit export reads it: the table and the column
+ * that dates a row.
+ */
+export function authzDecisionsAuditSource() {
+  return { table: authzDecisions, at: "at" } as const;
+}
+
+/**
  * Rows of an audit table past their workspace's retention. They are deleted
  * by the table's own function, a migration's: the role a Compose
  * installation's apps connect as may not delete an audit row itself. That

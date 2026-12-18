@@ -17,9 +17,9 @@ const client = new Werft({
   defaultHeaders: { "x-werft-sample": "sdk-reliability" },
 });
 const signal = AbortSignal.timeout(5 * 60_000);
-const agent_release_id = process.env.WERFT_AGENT_RELEASE_ID ?? "";
-if (!agent_release_id) {
-  throw new Error("set WERFT_AGENT_RELEASE_ID to the agent release to run");
+const agent_id = process.env.WERFT_AGENT_ID ?? "";
+if (!agent_id) {
+  throw new Error("set WERFT_AGENT_ID to the agent to run");
 }
 
 const script = (id: string, final: string) =>
@@ -46,7 +46,7 @@ async function run(): Promise<void> {
   // 1. One Idempotency-Key, one session: a repeat replays the first answer.
   const key = crypto.randomUUID();
   const keyed: MutationOptions = { idempotencyKey: key, signal };
-  const body = { agent_release_id, message: script("rel1", "once") };
+  const body = { agent_id, message: script("rel1", "once") };
   const created = await client.sessions.create(body, keyed);
   const again = await client.sessions.create(body, keyed);
   console.log(

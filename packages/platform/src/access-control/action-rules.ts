@@ -47,6 +47,7 @@ const EVERY_ROLE: readonly WorkspaceRole[] = WORKSPACE_ROLE_VALUES;
 const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "workspace.read": { judged: "workspace_read", readOnly: true },
   "workspace.manage": { roles: MANAGERS },
+  "workspace.emergency_stop": { roles: MANAGERS },
   "audit_retention.manage": { roles: MANAGERS },
   "audit_log.read": { roles: MANAGERS },
   "member.manage": { roles: MANAGERS, outOfShare: true },

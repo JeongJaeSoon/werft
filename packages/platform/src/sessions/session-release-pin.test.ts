@@ -97,6 +97,8 @@ function setup(
     approvedAt?: string | null;
     /** The agent's active release; absent, the release named. */
     activeRelease?: string | null;
+    /** AGENT's active release when named by id, read at each start; absent, rel-1. */
+    agentActive?: { release: string | null };
     /** The session getSession and appendMessage find. */
     session?: SessionDetailRecord;
     /** What listSessions finds. */
@@ -191,6 +193,12 @@ function setup(
           ? options.activeRelease === undefined
             ? releaseId
             : options.activeRelease
+          : null,
+      activeReleaseOfAgent: async (_workspaceId, agentId) =>
+        agentId === AGENT
+          ? options.agentActive === undefined
+            ? "rel-1"
+            : options.agentActive.release
           : null,
       async resolveRelease(_workspaceId, releaseId) {
         if (!KNOWN_RELEASES.includes(releaseId)) {
@@ -341,6 +349,37 @@ describe("a session pinned to an agent release", () => {
       release_id: "rel-1",
     });
     expect(accepted[0]?.agentReleaseId).toBe("rel-1");
+  });
+
+  test("a start by agent_id runs the agent's active release as it is at that start", async () => {
+    const agentActive = { release: "rel-1" as string | null };
+    const s = setup({ agentActive });
+    const start = () =>
+      s.service.createSession(s.caller, {
+        idempotencyKey: crypto.randomUUID(),
+        body: { agent_id: AGENT, message: "hi" },
+      });
+    await start();
+    // A save makes a new release and activates it.
+    agentActive.release = "rel-active";
+    await start();
+    expect(s.accepted.map((input) => input.agentReleaseId)).toEqual([
+      "rel-1",
+      "rel-active",
+    ]);
+  });
+
+  test("a start by agent_id of an agent with no active release, or not in the workspace, is 404 and accepts nothing", async () => {
+    const s = setup({ agentActive: { release: null } });
+    for (const agentId of [AGENT, crypto.randomUUID()]) {
+      await expect(
+        s.service.createSession(s.caller, {
+          idempotencyKey: crypto.randomUUID(),
+          body: { agent_id: agentId, message: "hi" },
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    expect(s.accepted).toEqual([]);
   });
 
   test("limits that cannot be read refuse a new session; a detail leaves only its budget line out", async () => {

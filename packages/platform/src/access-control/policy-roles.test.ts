@@ -166,6 +166,12 @@ const TABLE: [
   ["설정·비용 상한 변경", "workspace.manage", onWorkspace, "oxxxx"],
   ["멤버 초대·역할 변경", "member.manage", onWorkspace, "oxxxx"],
   ["Slack guest 사용 켜기·끄기", "workspace.manage", onWorkspace, "oxxxx"],
+  [
+    "개인 연결 결과 모두 검토 켜기·끄기",
+    "workspace.manage",
+    onWorkspace,
+    "oxxxx",
+  ],
   ["감사 보존 기간 변경", "audit_retention.manage", onWorkspace, "oxxxx"],
   // Figures summed over every admin, the personal keys included in the
   // refusal.

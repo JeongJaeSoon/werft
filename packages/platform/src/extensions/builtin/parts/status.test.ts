@@ -345,6 +345,18 @@ describe("the status tool", () => {
     expect("repositories" in answer.github).toBe(false);
     expect("channels" in answer.slack).toBe(false);
     expect(answer.github.setup.path).toBe(`/agents/${AGENT}?tab=github`);
+    expect(answer.mcp_servers.setup.path).toBe(
+      `/agents/${AGENT}?tab=settings#set-mcp`,
+    );
+    expect(answer.skills.setup.path).toBe(
+      `/agents/${AGENT}?tab=settings#set-mcp`,
+    );
+    expect(answer.tools.setup.menu).toBe(
+      "Agents > this agent > Settings > Change history",
+    );
+    expect(answer.tools.setup.path).toBe(
+      `/agents/${AGENT}?tab=settings#set-release`,
+    );
     const text = JSON.stringify(answer);
     for (const name of ["acme/api", "general", "launch-plans", "board"]) {
       expect(text).not.toContain(name);
