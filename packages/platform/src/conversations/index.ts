@@ -21,3 +21,9 @@ export {
   type ThreadRoute,
   type ThreadSessionRouter,
 } from "./thread-sessions.ts";
+export {
+  continueThreadWork,
+  type ThreadWorkChoice,
+  threadWorkChoice,
+  threadWorkTarget,
+} from "./thread-work.ts";

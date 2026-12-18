@@ -6,6 +6,15 @@
 {{- end -}}
 {{- end -}}
 
+{{/*
+A worker PriorityClass, `kind` person or background. Cluster-scoped: named
+for the namespace and fullname both, hashed apart as the node reader is.
+*/}}
+{{- define "ap.workerPriorityClass" -}}
+{{- $fullname := include "ap.fullname" .root -}}
+{{- printf "%s-worker-%s-%s" $fullname .kind (printf "%s/%s" .root.Release.Namespace $fullname | sha256sum | trunc 10) -}}
+{{- end -}}
+
 {{/* Labels every resource carries; `component` names the workload. */}}
 {{- define "ap.labels" -}}
 {{ include "ap.selectorLabels" . }}
@@ -271,6 +280,20 @@ imagePullSecrets:
   - name: {{ . }}
 {{- end }}
 {{- end }}
+{{- end -}}
+
+{{/*
+"true" when worker.userNamespace is on, nothing when off, a failed render for
+anything but a boolean: a template `if` reads the text "false" or "no" as on,
+the opposite of what its writer meant. The scheduler and the isolation check
+both ask here, so they cannot disagree.
+*/}}
+{{- define "ap.workerUserNamespace" -}}
+{{- $value := .Values.worker.userNamespace -}}
+{{- if not (kindIs "bool" $value) -}}
+{{- fail (printf "worker.userNamespace must be true or false (got %q)" (toString $value)) -}}
+{{- end -}}
+{{- if $value -}}true{{- end -}}
 {{- end -}}
 
 {{- define "ap.secretEnv" -}}

@@ -247,7 +247,7 @@ worker Pod 안의 root(uid 0)는 기본으로 노드의 root와 같은 uid다. u
    - **컨테이너 런타임**: user namespace를 지원하는 containerd나 CRI-O이어야 한다. 노드 커널과 OCI 런타임(runc·crun)도 그에 맞아야 한다.
    - **볼륨 종류**: worker Pod가 쓰는 workspace PVC의 볼륨(StorageClass의 드라이버)과 `/tmp`·홈의 메모리 볼륨이 idmapped mount를 지원해야 한다. 지원하지 않는 볼륨은 마운트가 거절된다.
 
-2. values 파일에 적고 같은 `VERSION`으로 4단계 명령을 다시 실행한다. 값을 `false`로 두거나 지우면 원래대로 돌아간다.
+2. values 파일에 적고 같은 `VERSION`으로 4단계 명령을 다시 실행한다. 값을 `false`로 두거나 지우면 원래대로 돌아간다. 값은 불리언 `true`·`false`만 받고, 문자열(`"false"`, `"no"`, `--set-string`으로 준 값 포함)은 렌더가 실패한다.
 
 ```yaml
 worker:
