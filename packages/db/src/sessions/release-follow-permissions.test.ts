@@ -12,10 +12,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentGitHubSettingsOf } from "../github/index.ts";
-import {
-  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
-  createPostgresWorkspaceMcpEgressStore,
-} from "../index.ts";
+import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   finishTurn,

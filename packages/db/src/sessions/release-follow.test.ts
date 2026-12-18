@@ -18,10 +18,7 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import {
-  createPostgresSessionReader,
-  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
-} from "../index.ts";
+import { createPostgresSessionReader } from "../index.ts";
 import * as schema from "../schema.ts";
 import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
