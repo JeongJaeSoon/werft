@@ -1,11 +1,16 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { scopesForRole } from "@werft-ai/contracts";
-import type { SurfaceBindingRecord } from "@werft-ai/platform";
+import type {
+  SurfaceBindingRecord,
+  SurfacePersonKind,
+} from "@werft-ai/platform";
 import { callerFor } from "@werft-ai/platform";
 import {
   signSlackRequest,
   slackEventEnvelope,
+  slackUserEvent,
 } from "@werft-ai/testkit/fake-slack-api";
+import { createSlackChannelGuests } from "./slack-channel-guests.ts";
 import {
   createSlackEventsService,
   createSlackSigningSecrets,
@@ -17,6 +22,7 @@ import {
   createMemorySlackAppStore,
   createMemorySlackInboundEventStore,
   createMemorySlackInstallStore,
+  createMemorySlackPeopleKindStore,
   createMemorySlackSourceMarkStore,
   fakeSlackValue,
   openSlackEventsGate,
@@ -97,6 +103,7 @@ function world(
   const identities = createMemoryAgentIdentityStore(installs.installations);
   const inbox = createMemorySlackInboundEventStore();
   const marks = createMemorySlackSourceMarkStore();
+  const people = createMemorySlackPeopleKindStore(() => clock.getTime());
   const signingSecrets = createSlackSigningSecrets({
     apps: counted,
     secrets: secrets.store,
@@ -142,6 +149,7 @@ function world(
         return "no_candidate";
       },
     },
+    people: people.store,
     bindings: {
       findLiveSlackChannel: async (_installationId, channelId) => {
         const kind = readyChannels.get(channelId);
@@ -242,6 +250,7 @@ function world(
     signingSecrets,
     inbox,
     marks,
+    people,
     installs,
     identities,
     apps,
@@ -1838,5 +1847,224 @@ describe("Slack edits and deletes", () => {
       reason: "agent_mismatch",
     });
     expect(w.marks.deleted.size).toBe(0);
+  });
+});
+
+describe("user_change and team_join", () => {
+  const email = () => `person-${crypto.randomUUID()}@example.test`;
+
+  // The install read whole once, so events change its kinds.
+  async function readWhole(
+    w: ReturnType<typeof world>,
+    people: SurfacePersonKind[] = [{ slackUserId: "U0PERSON", kind: "member" }],
+  ) {
+    await w.install();
+    const agent = await w.identities.store.resolveSlackEvent({
+      appId: APP_ID,
+      teamId: TEAM,
+    });
+    if (agent.status !== "resolved") throw new Error("not installed");
+    await w.people.store.rememberRead(
+      agent.installationId,
+      people,
+      new Date(NOW.getTime() - 60_000),
+    );
+    return agent.installationId;
+  }
+
+  test("a guest made a member (user_change) reads absent from the next judgment; a member made a guest reads present", async () => {
+    const w = world();
+    const installationId = await readWhole(w, [
+      { slackUserId: "U0PERSON", kind: "member" },
+      { slackUserId: "U0GUEST", kind: "guest" },
+    ]);
+    const guests = createSlackChannelGuests({
+      members: {
+        cached: async () => ({
+          memberIds: ["U0PERSON", "U0GUEST"],
+          checkedAt: NOW,
+          fetchedAt: NOW,
+          voidedAt: null,
+        }),
+      },
+      fillMembers: () => {},
+      people: w.people.store,
+      slack: { listPeople: async () => ({ people: [], nextCursor: null }) },
+      botToken: async () => null,
+      logger: { warn: () => {} },
+      now: () => NOW.getTime(),
+    });
+    const ask = () =>
+      guests.guests({
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        installationId,
+        teamId: TEAM,
+        channelId: "C0CHAN",
+      });
+    const change = (id: string, guest: boolean, eventTime: number) =>
+      w.service.receive(
+        w.signed(
+          w.event(
+            slackUserEvent("user_change", id, {
+              teamId: TEAM,
+              email: email(),
+              isRestricted: guest,
+            }),
+            { eventTime },
+          ),
+        ),
+      );
+    expect(await ask()).toBe("present");
+    await change("U0GUEST", false, NOW_SECONDS);
+    expect(await ask()).toBe("absent");
+    await change("U0PERSON", true, NOW_SECONDS + 1);
+    expect(await ask()).toBe("present");
+  });
+
+  test("a person's kind is taken where the event arrives; no row and nothing of the profile is kept", async () => {
+    const w = world();
+    const installationId = await readWhole(w);
+    const address = email();
+    const changed = await w.service.receive(
+      w.signed(
+        w.event(
+          slackUserEvent("user_change", "U0PERSON", {
+            teamId: TEAM,
+            email: address,
+            isRestricted: true,
+          }),
+        ),
+      ),
+    );
+    expect(changed).toMatchObject({ kind: "ack", result: "applied" });
+    const joined = await w.service.receive(
+      w.signed(
+        w.event(
+          slackUserEvent("team_join", "U0NEWGUEST", {
+            teamId: TEAM,
+            email: email(),
+            isUltraRestricted: true,
+          }),
+        ),
+      ),
+    );
+    expect(joined).toMatchObject({ kind: "ack", result: "applied" });
+    const known = await w.people.store.kindsOf(installationId, [
+      "U0PERSON",
+      "U0NEWGUEST",
+    ]);
+    expect(Object.fromEntries(known.kinds)).toEqual({
+      U0PERSON: "guest",
+      U0NEWGUEST: "guest",
+    });
+    expect(w.inbox.rows.size).toBe(0);
+    expect(w.inbox.calls.record).toBe(0);
+    const kept = JSON.stringify(
+      [...w.people.people.values()].map((m) => [...m]),
+    );
+    expect(kept).not.toContain(address);
+    expect(kept).not.toContain("In a meeting");
+  });
+
+  test("a word older than the kind kept does not replace it", async () => {
+    const w = world();
+    const installationId = await readWhole(w);
+    const send = (eventTime: number, guest: boolean) =>
+      w.service.receive(
+        w.signed(
+          w.event(
+            slackUserEvent("user_change", "U0PERSON", {
+              teamId: TEAM,
+              email: email(),
+              isRestricted: guest,
+            }),
+            { eventTime },
+          ),
+        ),
+      );
+    await send(NOW_SECONDS, true);
+    await send(NOW_SECONDS - 30, false);
+    const known = await w.people.store.kindsOf(installationId, ["U0PERSON"]);
+    expect(known.kinds.get("U0PERSON")).toBe("guest");
+  });
+
+  test("an event's second counts to its end: a read the database began within the next second does not undo a demotion", async () => {
+    const w = world();
+    await w.install();
+    const agent = await w.identities.store.resolveSlackEvent({
+      appId: APP_ID,
+      teamId: TEAM,
+    });
+    if (agent.status !== "resolved") throw new Error("not installed");
+    await w.service.receive(
+      w.signed(
+        w.event(
+          slackUserEvent("user_change", "U0PERSON", {
+            teamId: TEAM,
+            email: email(),
+            isRestricted: true,
+          }),
+          { eventTime: NOW_SECONDS },
+        ),
+      ),
+    );
+    // Slack's clock and the database's differ: this first whole read may
+    // have listed the person before the change.
+    await w.people.store.rememberRead(
+      agent.installationId,
+      [{ slackUserId: "U0PERSON", kind: "member" }],
+      new Date((NOW_SECONDS + 1) * 1000 + 500),
+    );
+    const known = await w.people.store.kindsOf(agent.installationId, [
+      "U0PERSON",
+    ]);
+    expect(known.kinds.get("U0PERSON")).toBe("guest");
+  });
+
+  test("another app's event or another agent's install changes nothing", async () => {
+    const event = (w: ReturnType<typeof world>, appId = APP_ID) =>
+      w.event(
+        slackUserEvent("user_change", "U0PERSON", {
+          teamId: TEAM,
+          email: email(),
+          isRestricted: true,
+        }),
+        { appId },
+      );
+    const read = world();
+    await readWhole(read);
+    await read.service.receive(read.signed(event(read, "A0OTHERAPP")));
+    const mismatched = world({ linkTo: OTHER_AGENT });
+    await readWhole(mismatched);
+    await mismatched.service.receive(mismatched.signed(event(mismatched)));
+    for (const w of [read, mismatched]) {
+      const [kinds] = [...w.people.people.values()];
+      expect(kinds?.get("U0PERSON")?.kind).toBe("member");
+    }
+  });
+
+  test("every other event is judged by the envelope schema as before: a user object elsewhere is still refused", async () => {
+    const w = world();
+    await w.install();
+    const objectUser = { id: "U0PERSON", team_id: TEAM, real_name: "Person" };
+    for (const type of ["app_mention", "message", "user_profile_changed"]) {
+      expect(
+        await w.service.receive(
+          w.signed(w.event({ ...MENTION, type, user: objectUser })),
+        ),
+      ).toEqual({ kind: "bad_request" });
+    }
+    // A user_change without its user object is taken nowhere.
+    expect(
+      await w.service.receive(w.signed(w.event({ type: "user_change" }))),
+    ).toEqual({ kind: "bad_request" });
+    expect(w.inbox.rows.size).toBe(0);
+    expect(await w.service.receive(w.signed(w.event(MENTION)))).toMatchObject({
+      kind: "ack",
+      result: "recorded",
+      status: "received",
+    });
+    expect(w.people.calls.applyChange).toBe(0);
   });
 });

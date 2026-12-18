@@ -95,7 +95,7 @@ Werft はセッション削除 API を持ちません。[未使用セッショ�
 | セッション・turn・入力・receipt・ツール監査・PR・使用量台帳 | PostgreSQL | 無期限 | 未使用セッション整理で本文・push のみ削除 | 実行設定「未使用セッション整理」 |
 | セッションイベント | PostgreSQL / `session-archive/` | 無期限 | 保管 job 移動後に DB 削除、purge で削除 | 実行設定「セッション記録保管」・「未使用セッション整理」 |
 | セッション複製の一般変数値 | PostgreSQL | 終了まで（未終了は `30` 日） | 終了時即時または reconciler | なし |
-| 権限判定記録 | PostgreSQL | 既定 `90` 日（`30`–`3650` 日） | reconciler | `POST /v1/workspaces/{id}/audit-retention` |
+| 権限判定・ツール監査・ブロック先の記録 | PostgreSQL | 無期限。監査ログには既定 `90` 日（`30`–`3650` 日）以内のものだけが表示されます | なし | `POST /v1/workspaces/{id}/audit-retention`（表示する期間） |
 | ログインセッション | PostgreSQL | `14` 日（ユーザーあたり直近 `10` 件） | 再ログインまたは期限 `30` 日後に reconciler | なし |
 | Slack プライベートチャンネルメンバーキャッシュ | PostgreSQL | `5` 分 | reconciler・メンバー変動・アプリ解除時即時 | なし |
 | Slack 設置 state | PostgreSQL | `600` 秒 | 使用または再発行時 | なし |

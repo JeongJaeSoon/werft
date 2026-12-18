@@ -11,6 +11,7 @@ import type { SessionCatalogView } from "../catalog/index.ts";
 import type { SessionExtensionsDeps } from "../extensions/index.ts";
 import type { SessionLimits, Setting } from "../limits/index.ts";
 import { readInputLimits } from "./input-limits.ts";
+import type { AgentReleaseLookup } from "./named-release.ts";
 import type { OriginWording } from "./ports/origin-wording.ts";
 import type { SessionControl } from "./ports/session-control.ts";
 import type { SessionFleetReader } from "./ports/session-fleet.ts";
@@ -32,7 +33,7 @@ export type SessionServiceDeps = {
   reader: SessionReader;
   catalog: SessionCatalogView;
   // Resolves a release a session pins; absent, no session may name one.
-  releases?: {
+  releases?: AgentReleaseLookup & {
     resolveRelease(
       workspaceId: string,
       releaseId: string,

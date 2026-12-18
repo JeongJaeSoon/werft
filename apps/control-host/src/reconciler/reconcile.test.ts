@@ -66,18 +66,6 @@ describe("reconciler run", () => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return [{ sessionId: "session-e", phase: "running" }];
       },
-      expireDecisions: async (options) => {
-        expect(options).toEqual({ dryRun: false, limit: 100 });
-        return 5;
-      },
-      expireToolAudits: async (options) => {
-        expect(options).toEqual({ dryRun: false, limit: 100 });
-        return 7;
-      },
-      expireEgressDenials: async (options) => {
-        expect(options).toEqual({ dryRun: false, limit: 100 });
-        return 9;
-      },
       deleteExpiredWebSessions: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return 6;
@@ -159,9 +147,6 @@ describe("reconciler run", () => {
     expect(result.parkedDue).toEqual(["session-p"]);
     expect(result.parkedExpired).toEqual(["session-f"]);
     expect(result.reminded).toEqual(["session-r"]);
-    expect(result.decisionsExpired).toBe(5);
-    expect(result.toolAuditsExpired).toBe(7);
-    expect(result.egressDenialsExpired).toBe(9);
     expect(result.webSessionsDeleted).toBe(6);
     expect(result.envStartsPurged).toBe(4);
     expect(result.slackInboundPayloadsPurged).toBe(8);
@@ -238,21 +223,6 @@ describe("reconciler run", () => {
           announced_count: 1,
           session_ids: ["session-e"],
         },
-      }),
-      expect.objectContaining({
-        level: "info",
-        message: "Expired authorization decisions deleted",
-        fields: { dry_run: false, deleted_count: 5 },
-      }),
-      expect.objectContaining({
-        level: "info",
-        message: "Expired tool call audits deleted",
-        fields: { dry_run: false, deleted_count: 7 },
-      }),
-      expect.objectContaining({
-        level: "info",
-        message: "Expired egress denials deleted",
-        fields: { dry_run: false, deleted_count: 9 },
       }),
       expect.objectContaining({
         level: "info",
@@ -411,18 +381,6 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return [];
       },
-      expireDecisions: async ({ dryRun }) => {
-        seen.push(dryRun);
-        return 0;
-      },
-      expireToolAudits: async ({ dryRun }) => {
-        seen.push(dryRun);
-        return 0;
-      },
-      expireEgressDenials: async ({ dryRun }) => {
-        seen.push(dryRun);
-        return 0;
-      },
       deleteExpiredWebSessions: async ({ dryRun }) => {
         seen.push(dryRun);
         return 0;
@@ -482,9 +440,6 @@ describe("reconciler run", () => {
     });
 
     expect(seen).toEqual([
-      true,
-      true,
-      true,
       true,
       true,
       true,
@@ -565,9 +520,6 @@ describe("reconciler run", () => {
         expireParked: async () => [],
         remindParked: async () => [],
         announceInputReturns: async () => [],
-        expireDecisions: async () => 0,
-        expireToolAudits: async () => 0,
-        expireEgressDenials: async () => 0,
         deleteExpiredWebSessions: async () => 0,
         purgeExpiredEnvStart: async () => 0,
         purgeFailedSlackInboundPayloads: async () => 0,
@@ -650,9 +602,6 @@ describe("reconciler run", () => {
         later.push("announceInputReturns");
         return [];
       },
-      expireDecisions: async () => 0,
-      expireToolAudits: async () => 0,
-      expireEgressDenials: async () => 0,
       deleteExpiredWebSessions: async () => 0,
       purgeExpiredEnvStart: async () => 0,
       purgeFailedSlackInboundPayloads: async () => 0,

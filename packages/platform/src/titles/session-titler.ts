@@ -21,9 +21,13 @@ const TITLE_TOKEN_TTL_MS = 2 * 60_000;
 // Under the proxy's 30s regrant: the token is used up by the first grant,
 // so an exchange still open then is cut.
 const TITLE_CALL_TIMEOUT_MS = 25_000;
-export const TITLE_MAX_TOKENS = 64;
+const TITLE_MAX_TOKENS = 64;
 // The one call a title token may make; the proxy holds it to these.
-export const TITLE_PROVIDER_PATH = SMALL_CALL_PATH;
+export const titleRequestLimits = (model: string) => ({
+  path: SMALL_CALL_PATH,
+  model,
+  max_tokens: TITLE_MAX_TOKENS,
+});
 // What of the first turn the model is shown; a title needs the gist only.
 const EXCERPT_CHARS = 2_000;
 

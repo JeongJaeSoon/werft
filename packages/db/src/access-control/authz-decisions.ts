@@ -1,6 +1,4 @@
 import {
-  AUDIT_RETENTION_DEFAULT_DAYS,
-  AUDIT_RETENTION_MIN_DAYS,
   type AuthorizationReason,
   auditRetentionDaysSchema,
 } from "@werft-ai/contracts";
@@ -12,24 +10,9 @@ import {
   type RefusalOf,
   type UnrecordedAllow,
 } from "@werft-ai/platform";
-import {
-  and,
-  eq,
-  getTableName,
-  inArray,
-  isNull,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import {
-  authzDecisions,
-  memberships,
-  type toolCallAudits,
-  users,
-  workspaces,
-} from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { authzDecisions, memberships, users, workspaces } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockActorAccount } from "./people-locks.ts";
 
@@ -193,54 +176,10 @@ export function createPostgresAuditRetention(
   };
 }
 
-export function expireAuthzDecisions(
-  db: Database,
-  input: { limit: number; dryRun: boolean },
-): Promise<number> {
-  return expireByAuditRetention(db, authzDecisions, input);
-}
-
 /**
- * Rows of an audit table past their workspace's retention. They are deleted
- * by the table's own function, a migration's: the role a Compose
- * installation's apps connect as may not delete an audit row itself. That
- * function decides what is expired by the same rule as the dry run here.
+ * authz_decisions as the audit export reads it: the table and the column
+ * that dates a row.
  */
-export async function expireByAuditRetention(
-  db: Database,
-  table: typeof authzDecisions | typeof toolCallAudits,
-  input: { limit: number; dryRun: boolean },
-): Promise<number> {
-  if (!input.dryRun) {
-    const expire = sql.identifier(`${getTableName(table)}_expire`);
-    const deleted = await db.execute<{ id: string }>(
-      sql`SELECT id FROM ${expire}(${input.limit}::int) AS id`,
-    );
-    return rowsOf<{ id: string }>(deleted).length;
-  }
-  const expired = sql`
-    SELECT d.id FROM ${table} d
-    WHERE ${pastAuditRetention(sql`d.at`, sql`d.workspace_id`)}
-    ORDER BY d.at
-    LIMIT ${input.limit}`;
-  const result = await db.execute<{ id: string }>(expired);
-  return rowsOf<{ id: string }>(result).length;
-}
-
-/**
- * Whether a row stamped `at` in workspace `workspaceId` is past that
- * workspace's audit retention: its setting, never below the floor, the
- * default without one (or without a workspace).
- */
-export function pastAuditRetention(at: SQL, workspaceId: SQL): SQL {
-  return sql`${at} < statement_timestamp() - make_interval(days => ${AUDIT_RETENTION_MIN_DAYS}::int)
-      AND ${at} < statement_timestamp() - make_interval(days => greatest(
-      ${AUDIT_RETENTION_MIN_DAYS}::int,
-      coalesce(
-        (SELECT CASE WHEN jsonb_typeof(w.settings -> 'audit_retention_days') = 'number'
-          THEN floor((w.settings ->> 'audit_retention_days')::numeric)::int END
-          FROM ${workspaces} w WHERE w.id = ${workspaceId}),
-        ${AUDIT_RETENTION_DEFAULT_DAYS}::int
-      )
-    ))`;
+export function authzDecisionsAuditSource() {
+  return { table: authzDecisions, at: "at" } as const;
 }

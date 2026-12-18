@@ -19,7 +19,6 @@ import { publicStatus, receiptActorOf } from "@werft-ai/platform";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { PoolClient } from "pg";
-import { renameAtomic } from "../agents/rename-control.ts";
 import { sendNoticesAs } from "../commit-notices.ts";
 import {
   BindingMoved,
@@ -70,6 +69,7 @@ import {
   resumeAtomic,
   type SessionResumeParticipation,
 } from "./recovery-control.ts";
+import { renameAtomic } from "./rename-control.ts";
 import { openResumeReceipt } from "./resume-control.ts";
 import {
   announceInputWaitEnded,

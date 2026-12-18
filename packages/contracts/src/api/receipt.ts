@@ -218,6 +218,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_achievement_judge",
   // A workspace's WebFetch host check turned on or off.
   "set_web_fetch_preflight",
+  // A workspace's review of every personal MCP result turned on or off.
+  "set_personal_mcp_review_all",
   // An agent's memory setting, or its workspace's ceiling, changed; the
   // result holds the value before and after.
   "set_agent_memory_access",
@@ -287,6 +289,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // How long a sign-in and each kind of API key may live at most, for the
   // whole installation: every kind's days before and after.
   "set_credential_lifetimes",
+  // Keys of a workspace that had no expiry given one 30 days out by an
+  // admin: how many of each kind, and that expiry.
+  "apply_credential_lifetimes",
   // The Slack events address for the whole installation: the address saved
   // and the one before it.
   "update_slack_settings",
@@ -358,6 +363,15 @@ export const RECEIPT_OPERATION_VALUES = [
   // end the stop it ended.
   "emergency_stop_agent",
   "reenable_agent",
+  // An emergency stop of the whole workspace by one of its admins, and its
+  // end: the reason, how many sessions, turns and posts it stopped, and on
+  // the end the receipt of the stop it ended.
+  "emergency_stop_workspace",
+  "reenable_workspace",
+  // An attempt's call out refused by the egress authorizer while its
+  // workspace is emergency-stopped, with no actor: the attempt and the route,
+  // once per attempt.
+  "refuse_egress",
   // A person's action on one file of an agent's memory folder: a file put
   // back to an earlier revision, deleted for good, or a held revision let
   // in. The file's id, revisions and body hashes, never its text or path.

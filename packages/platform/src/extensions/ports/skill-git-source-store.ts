@@ -1,6 +1,4 @@
 import type {
-  SkillAutoApprovalReason,
-  SkillCheckFinding,
   SkillGitAccess,
   SkillSyncResult,
   SkillSyncTriggerKind,
@@ -24,15 +22,6 @@ export type SkillSyncCheck = {
   result: SkillSyncResult;
   versionId: string | null;
   issues: SkillSyncIssue[];
-  /** How auto-approve judged the version; null when it did not. */
-  autoApproval: SkillAutoApproval | null;
-};
-
-export type SkillAutoApproval = {
-  result: "approved" | "pending";
-  reason: SkillAutoApprovalReason | null;
-  /** The fixed-rule checks the version failed; empty when none. */
-  checks: SkillCheckFinding[];
 };
 
 /** Where a GitHub version was read, kept on the version. */

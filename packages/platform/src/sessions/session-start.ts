@@ -26,6 +26,8 @@ import { sessionExtensionsOf } from "../extensions/index.ts";
 import { operatorUnmetered } from "../limits/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { deriveSessionTitle } from "../titles/index.ts";
+import { namedRelease } from "./named-release.ts";
+import { notRunnable } from "./not-runnable.ts";
 import type {
   AcceptSessionTask,
   SessionInputOrigin,
@@ -49,7 +51,6 @@ export function sessionStart(
   {
     accepted,
     credentialUnbound,
-    notRunnable,
     sourceDeleted,
   }: ReturnType<typeof sessionRefusals>,
 ) {
@@ -83,26 +84,22 @@ export function sessionStart(
     if ((actor.subject.principal?.workspace_id ?? null) === null) {
       throw NOT_FOUND();
     }
+    const named = await namedRelease(deps.releases, actor.ownerId, body);
+    if (named == null) throw NOT_FOUND();
     const seen = await authorization.usageOfRelease?.(
       actor.subject,
       actor.ownerId,
-      body.agent_release_id,
+      named,
     );
     if (seen && (!seen.usage.allowed || !seen.inside)) {
-      return {
-        hidden: true,
-        agentId: seen.agentId,
-        releaseId: body.agent_release_id,
-      };
+      return { hidden: true, agentId: seen.agentId, releaseId: named };
     }
     // The release sent names the agent; only a preview runs it as named.
     const id =
-      body.preview === true
-        ? body.agent_release_id
-        : ((await deps.releases.activeReleaseOf(
-            actor.ownerId,
-            body.agent_release_id,
-          )) ?? body.agent_release_id);
+      body.preview === true || body.agent_id !== undefined
+        ? named
+        : ((await deps.releases.activeReleaseOf(actor.ownerId, named)) ??
+          named);
     const release = await deps.releases.resolveRelease(actor.ownerId, id);
     return { hidden: false, release };
   }

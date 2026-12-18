@@ -17,6 +17,7 @@ import {
 import type { CallerLimitDimension } from "../access-control/ports/agent-caller-limits-store.ts";
 import type { ExtensionRefusal } from "../extensions/index.ts";
 import { adminContactsFrom } from "./admin-contacts.ts";
+import { workspaceStoppedError } from "./not-runnable.ts";
 import { PLAIN_ORIGIN_WORDS } from "./plain-origin-words.ts";
 import type { OriginRefusal } from "./ports/origin-wording.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
@@ -122,12 +123,6 @@ export const CLOSE_REJECTIONS: Record<
   closed: ["SESSION_CLOSED", "Session is closed"],
 };
 
-const NOT_RUNNABLE_MESSAGES = {
-  agent_inactive: "This agent is paused or archived and starts no new session",
-  release_unapproved:
-    "This release was never approved; activate it before starting a session on it",
-} as const;
-
 const storageExhausted = (): SessionServiceError =>
   new SessionServiceError(
     "STORAGE_LIMIT_EXCEEDED",
@@ -167,8 +162,12 @@ export function sessionRefusals(
     );
   }
 
-  // 403 as for a revocation: only turning the channel on again changes it.
-  function sessionEmergencyStopped(): never {
+  // 403 as for a revocation: only turning the channel on again changes it,
+  // or, for a stop of the whole workspace, turning the workspace on.
+  function sessionEmergencyStopped(
+    result: { workspaceStopped?: true; receiptId?: string } = {},
+  ): never {
+    if (result.workspaceStopped) throw workspaceStoppedError(result.receiptId);
     throw new SessionServiceError(
       "FORBIDDEN",
       originWords("emergency_stopped"),
@@ -215,22 +214,6 @@ export function sessionRefusals(
       "Only a person who manages this agent, signed in to the console, feeds its preview session",
       undefined,
       { reason_code: "role" },
-    );
-  }
-
-  function notRunnable(
-    reason: "agent_inactive" | "release_unapproved",
-    release: { id: string; agent_id: string },
-  ) {
-    return new SessionServiceError(
-      "AGENT_NOT_RUNNABLE",
-      NOT_RUNNABLE_MESSAGES[reason],
-      undefined,
-      {
-        reason_code: reason,
-        agent_id: release.agent_id,
-        release_id: release.id,
-      },
     );
   }
 
@@ -368,7 +351,6 @@ export function sessionRefusals(
   return {
     accepted,
     credentialUnbound,
-    notRunnable,
     sessionSourceDeleted,
     sourceDeleted,
   };

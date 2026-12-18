@@ -29,15 +29,16 @@ import {
   SessionServiceError,
 } from "../../access-control/index.ts";
 import { hashToken } from "../../token-hash.ts";
-import type {
-  ManagerCheck,
-  WorkspaceMcpCredential,
-  WorkspaceMcpNetwork,
-  WorkspaceMcpOAuthPin,
-  WorkspaceMcpRevocation,
-  WorkspaceMcpServerNetwork,
-  WorkspaceMcpServerRecord,
-  WorkspaceMcpStore,
+import {
+  type ManagerCheck,
+  WORKSPACE_MCP_WORKSPACE,
+  type WorkspaceMcpCredential,
+  type WorkspaceMcpNetwork,
+  type WorkspaceMcpOAuthPin,
+  type WorkspaceMcpRevocation,
+  type WorkspaceMcpServerNetwork,
+  type WorkspaceMcpServerRecord,
+  type WorkspaceMcpStore,
 } from "../ports/workspace-mcp-store.ts";
 import { createWorkspaceMcpCredentials } from "./credentials.ts";
 import { createWorkspaceMcpNetwork } from "./network.ts";
@@ -199,7 +200,11 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   ): Promise<WorkspaceMcpServerRecord> {
     let credential: WorkspaceMcpCredential | null;
     try {
-      credential = await credentialFor(record.workspaceId, record.id);
+      credential = await credentialFor(
+        record.workspaceId,
+        record.id,
+        WORKSPACE_MCP_WORKSPACE,
+      );
     } catch (error) {
       if (error instanceof WorkspaceMcpRemoteError) return record;
       throw error;
@@ -654,7 +659,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       const check = await manager(caller);
       const record = await existing(caller, serverId);
       const credential = await remoteCall(() =>
-        credentialFor(record.workspaceId, record.id),
+        credentialFor(record.workspaceId, record.id, WORKSPACE_MCP_WORKSPACE),
       );
       if (credential === null) {
         throw new SessionServiceError(

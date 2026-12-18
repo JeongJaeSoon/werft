@@ -330,6 +330,8 @@ export const audienceRefSchema = z
 export const AUTHORIZATION_ACTION_VALUES = [
   "workspace.read",
   "workspace.manage",
+  // Stopping all of a workspace's work at once, and turning it on again.
+  "workspace.emergency_stop",
   "audit_retention.manage",
   // Listing and exporting the workspace's decision rows and receipts: each
   // read is itself on record.
@@ -455,6 +457,7 @@ const ACTION_RESOURCE_KINDS: Record<
 > = {
   "workspace.read": new Set(["workspace"]),
   "workspace.manage": new Set(["workspace"]),
+  "workspace.emergency_stop": new Set(["workspace"]),
   "audit_retention.manage": new Set(["workspace"]),
   "audit_log.read": new Set(["workspace"]),
   "member.manage": new Set(["workspace", "session"]),
