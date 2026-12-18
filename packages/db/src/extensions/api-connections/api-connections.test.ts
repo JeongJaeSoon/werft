@@ -36,6 +36,7 @@ import { fixtureTeam } from "../../testing/fixture-team.ts";
 import { idOf, person } from "../../testing/people.ts";
 import {
   type ApiConnectionField,
+  type CreateApiConnectionInput,
   createApiConnection,
   deleteApiConnection,
   dropApiConnectionKeysOf,
@@ -46,16 +47,36 @@ import {
 /** A value no fixture holds, with characters base64 and percent-encoding change. */
 const fakeKey = () => `${randomBytes(24).toString("base64")}+/=`;
 
-/** The constraint that refused the write, or "accepted". */
+/**
+ * The constraint that refused the write, "not null" for an empty column
+ * (Postgres names those constraints in some versions only), or "accepted".
+ */
 async function refusedBy(write: Promise<unknown>): Promise<string> {
   try {
     await write;
   } catch (error) {
-    const cause = (error as { cause?: { constraint?: string } }).cause;
+    const cause = (error as { cause?: { constraint?: string; code?: string } })
+      .cause;
+    if (cause?.code === "23502") return "not null";
     return cause?.constraint ?? String(error);
   }
   return "accepted";
 }
+
+/** Each case's label with what the database said to its write. */
+async function verdicts(
+  cases: readonly (readonly [string, () => Promise<unknown>, string])[],
+): Promise<[string, string][]> {
+  const said: [string, string][] = [];
+  for (const [label, write] of cases) {
+    said.push([label, await refusedBy(write())]);
+  }
+  return said;
+}
+
+const expected = (
+  cases: readonly (readonly [string, () => Promise<unknown>, string])[],
+): [string, string][] => cases.map(([label, , want]) => [label, want]);
 
 const WORKSPACE: WorkspaceMcpSubject = { kind: "workspace" };
 const agentOf = (id: string): WorkspaceMcpSubject => ({
@@ -115,28 +136,73 @@ describe("API connections as stored", () => {
     );
   }
 
-  /** A connection of two fields; returns its id and the fields' names. */
-  async function connection(
+  const create = (
     ws: WorkspaceId,
-    envNames = [envName(), envName()],
-  ) {
-    const id = randomUUID();
-    const created = await db.transaction((tx) =>
+    input: Partial<Omit<CreateApiConnectionInput, "fields">> & {
+      fields?: readonly ApiConnectionField[] | readonly string[];
+    } = {},
+  ) => {
+    const id = input.id ?? randomUUID();
+    const fields = (input.fields ?? [envName(), envName()]).map((given, at) =>
+      typeof given === "string" ? field(at + 1, given) : given,
+    );
+    return db.transaction((tx) =>
       createApiConnection(tx, {
-        id,
-        workspaceId: ws,
         name: `Datadog ${id.slice(0, 8)}`,
         subjectKinds: [],
         methods: null,
         pathPatterns: [],
         createdByUserId: null,
         hosts: [{ host: "api.datadoghq.com", port: 443 }],
-        fields: envNames.map((name, at) => field(at + 1, name)),
+        ...input,
+        id,
+        workspaceId: ws,
+        fields,
       }),
     );
-    expect(created).toEqual({ outcome: "created" });
+  };
+
+  /** A connection of two fields named `envNames`; returns its id. */
+  async function connection(
+    ws: WorkspaceId,
+    envNames = [envName(), envName()],
+  ) {
+    const id = randomUUID();
+    expect(await create(ws, { id, fields: envNames })).toEqual({
+      outcome: "created",
+    });
     return id;
   }
+
+  /** A connection of no hosts and no fields. */
+  async function bareConnection(ws: WorkspaceId) {
+    const id = randomUUID();
+    expect(await create(ws, { id, hosts: [], fields: [] })).toEqual({
+      outcome: "created",
+    });
+    return id;
+  }
+
+  const attemptPut = (
+    ws: WorkspaceId,
+    connectionId: string,
+    subject: WorkspaceMcpSubject,
+    values: ReadonlyMap<number, string>,
+    setByUserId: string | null = null,
+  ) =>
+    db.transaction((tx) =>
+      putApiConnectionKey(tx, key, {
+        workspaceId: ws,
+        connectionId,
+        subject,
+        values,
+        setByUserId: setByUserId === null ? null : parseUserId(setByUserId),
+      }),
+    );
+
+  /** Fresh values for fields `fieldNos`. */
+  const valuesFor = (...fieldNos: number[]) =>
+    new Map(fieldNos.map((fieldNo) => [fieldNo, fakeKey()]));
 
   async function put(
     ws: WorkspaceId,
@@ -214,7 +280,7 @@ describe("API connections as stored", () => {
     );
   });
 
-  test("다른 워크스페이스의 연결 id로 readApiConnectionKey를 부르면 null이다", async () => {
+  test("a connection id of another workspace reads as null", async () => {
     const owner = await world();
     const outsider = await world();
     const conn = await connection(owner.ws);
@@ -591,5 +657,735 @@ describe("API connections as stored", () => {
       "api_connections.name",
       "secret_values.nonce",
     ]);
+  });
+
+  test("a connection without a key reads as null though another of the workspace has one", async () => {
+    const { ws } = await world();
+    const bare = await connection(ws);
+    const keyed = await connection(ws);
+    const values = await put(ws, keyed, WORKSPACE);
+
+    expect(await read(ws, bare, WORKSPACE)).toBeNull();
+    expect(await valuesOf(ws, keyed, WORKSPACE)).toEqual(values);
+  });
+
+  test("a created connection holds the name, levels, methods, paths, setter, hosts and fields it was given", async () => {
+    const { ws, admin } = await world();
+    const id = randomUUID();
+    const name = `Datadog ${randomUUID().slice(0, 8)}`;
+    const fields: ApiConnectionField[] = [
+      {
+        fieldNo: 1,
+        envName: envName(),
+        placement: "header",
+        paramName: "dd-api-key",
+        fakePrefix: "dd_",
+        fakeLength: 40,
+      },
+      {
+        fieldNo: 2,
+        envName: envName(),
+        placement: "basic_password",
+        paramName: null,
+        fakePrefix: "",
+        fakeLength: null,
+      },
+    ];
+    const hosts = [
+      { host: "api.datadoghq.com", port: 443 },
+      { host: "api.datadoghq.eu", port: 8443 },
+    ];
+    expect(
+      await create(ws, {
+        id,
+        name,
+        subjectKinds: ["workspace", "agent"],
+        methods: ["GET", "POST"],
+        pathPatterns: ["^/api/v1/"],
+        createdByUserId: parseUserId(idOf(admin)),
+        hosts,
+        fields,
+      }),
+    ).toEqual({ outcome: "created" });
+
+    const [row] = await db
+      .select()
+      .from(apiConnections)
+      .where(eq(apiConnections.id, id));
+    expect(row).toMatchObject({
+      workspaceId: ws,
+      name,
+      subjectKinds: ["workspace", "agent"],
+      methods: ["GET", "POST"],
+      pathPatterns: ["^/api/v1/"],
+      createdByUserId: idOf(admin),
+    });
+    expect(
+      await db
+        .select({
+          workspaceId: apiConnectionHosts.workspaceId,
+          host: apiConnectionHosts.host,
+          port: apiConnectionHosts.port,
+        })
+        .from(apiConnectionHosts)
+        .where(eq(apiConnectionHosts.connectionId, id))
+        .orderBy(apiConnectionHosts.host),
+    ).toEqual(hosts.map((host) => ({ workspaceId: ws, ...host })));
+    expect(
+      await db
+        .select({
+          workspaceId: apiConnectionFields.workspaceId,
+          fieldNo: apiConnectionFields.fieldNo,
+          envName: apiConnectionFields.envName,
+          placement: apiConnectionFields.placement,
+          paramName: apiConnectionFields.paramName,
+          fakePrefix: apiConnectionFields.fakePrefix,
+          fakeLength: apiConnectionFields.fakeLength,
+        })
+        .from(apiConnectionFields)
+        .where(eq(apiConnectionFields.connectionId, id))
+        .orderBy(apiConnectionFields.fieldNo),
+    ).toEqual(fields.map((given) => ({ workspaceId: ws, ...given })));
+    // Every method and every level: none of those is written as all.
+    const open = await connection(ws);
+    const [plain] = await db
+      .select({
+        subjectKinds: apiConnections.subjectKinds,
+        methods: apiConnections.methods,
+        pathPatterns: apiConnections.pathPatterns,
+        createdByUserId: apiConnections.createdByUserId,
+      })
+      .from(apiConnections)
+      .where(eq(apiConnections.id, open));
+    expect(plain).toEqual({
+      subjectKinds: [],
+      methods: null,
+      pathPatterns: [],
+      createdByUserId: null,
+    });
+  });
+
+  test("a connection's name is one connection's in a workspace, and free in another", async () => {
+    const { ws } = await world();
+    const name = `Datadog ${randomUUID().slice(0, 8)}`;
+    const names = [envName(), envName()];
+    expect(await create(ws, { name, fields: names })).toEqual({
+      outcome: "created",
+    });
+    const second = randomUUID();
+
+    // The name is reported before a variable name the first one holds.
+    expect(await create(ws, { id: second, name, fields: names })).toEqual({
+      outcome: "name_taken",
+    });
+    expect(
+      await db
+        .select({ id: apiConnections.id })
+        .from(apiConnections)
+        .where(eq(apiConnections.id, second)),
+    ).toEqual([]);
+    expect(await create((await world()).ws, { name, fields: names })).toEqual({
+      outcome: "created",
+    });
+    // Past the store, the table itself refuses the second name.
+    expect(
+      await refusedBy(
+        db
+          .insert(apiConnections)
+          .values({ id: randomUUID(), workspaceId: ws, name }),
+      ),
+    ).toBe("api_connections_name_key");
+  });
+
+  test("a refused or repeated variable name is reported by name wherever it stands, refused first", async () => {
+    const { ws } = await world();
+    const low = `DD_A${randomBytes(6).toString("hex").toUpperCase()}`;
+    const high = `DD_Z${randomBytes(6).toString("hex").toUpperCase()}`;
+    await connection(ws, [high, low]);
+    const repeated = envName();
+
+    expect(await create(ws, { fields: [envName(), "HTTPS_PROXY"] })).toEqual({
+      outcome: "env_name_refused",
+      envName: "HTTPS_PROXY",
+      problem: "reserved",
+    });
+    expect(
+      await create(ws, { fields: [envName(), repeated, repeated] }),
+    ).toEqual({ outcome: "env_name_taken", envName: repeated });
+    expect(
+      await create(ws, { fields: ["HTTPS_PROXY", "HTTPS_PROXY"] }),
+    ).toEqual({
+      outcome: "env_name_refused",
+      envName: "HTTPS_PROXY",
+      problem: "reserved",
+    });
+    // Repeated within the request is told before taken by another connection.
+    expect(await create(ws, { fields: [high, repeated, repeated] })).toEqual({
+      outcome: "env_name_taken",
+      envName: repeated,
+    });
+    // Of two names other connections hold, the first in sort order.
+    expect(await create(ws, { fields: [high, low] })).toEqual({
+      outcome: "env_name_taken",
+      envName: low,
+    });
+  });
+
+  test("a put naming another workspace's connection is not found and writes nothing", async () => {
+    const owner = await world();
+    const outsider = await world();
+    const conn = await connection(owner.ws);
+
+    expect(
+      await attemptPut(outsider.ws, conn, WORKSPACE, valuesFor(1, 2)),
+    ).toEqual({ outcome: "not_found" });
+    expect(await subjectsOf(conn)).toEqual([]);
+    expect(await secretOwnersOf(conn)).toEqual([]);
+  });
+
+  test("a put carries exactly the connection's fields, and names the first value it refuses", async () => {
+    const { ws } = await world();
+    const conn = await connection(ws);
+    const bare = await bareConnection(ws);
+    const mismatch = { outcome: "fields_mismatch" } as const;
+
+    expect(await attemptPut(ws, bare, WORKSPACE, new Map())).toEqual(mismatch);
+    expect(await attemptPut(ws, conn, WORKSPACE, valuesFor(1, 2, 3))).toEqual(
+      mismatch,
+    );
+    expect(await attemptPut(ws, conn, WORKSPACE, valuesFor(1, 3))).toEqual(
+      mismatch,
+    );
+    expect(
+      await attemptPut(
+        ws,
+        conn,
+        WORKSPACE,
+        new Map([
+          [1, fakeKey()],
+          [2, "short"],
+        ]),
+      ),
+    ).toEqual({ outcome: "invalid_value", fieldNo: 2 });
+    expect(await subjectsOf(conn)).toEqual([]);
+    expect(await subjectsOf(bare)).toEqual([]);
+    expect(await secretOwnersOf(conn)).toEqual([]);
+  });
+
+  test("a put reports its first fault: the value, the subject, the connection, the level, then the fields", async () => {
+    const { ws, admin } = await world();
+    const conn = await connection(ws);
+    const stranger = await person(db, (await world()).ws, "member");
+    await db
+      .update(apiConnections)
+      .set({ subjectKinds: ["workspace"] })
+      .where(eq(apiConnections.id, conn));
+
+    expect(
+      await attemptPut(ws, conn, userOf(stranger), new Map([[1, "short"]])),
+    ).toEqual({ outcome: "invalid_value", fieldNo: 1 });
+    expect(
+      await attemptPut(ws, randomUUID(), userOf(stranger), valuesFor(1, 2)),
+    ).toEqual({ outcome: "subject_not_found" });
+    expect(
+      await attemptPut(ws, conn, agentOf(await agent(ws, admin)), valuesFor(1)),
+    ).toEqual({ outcome: "subject_not_taken" });
+  });
+
+  test("each put returns the version it stored, and the key keeps who set it last and when", async () => {
+    const { ws, admin } = await world();
+    const conn = await connection(ws);
+    const member = await person(db, ws, "member");
+    const keyRow = async () => {
+      const [row] = await db
+        .select({
+          setByUserId: apiConnectionKeys.setByUserId,
+          setAt: apiConnectionKeys.setAt,
+        })
+        .from(apiConnectionKeys)
+        .where(eq(apiConnectionKeys.connectionId, conn));
+      return row;
+    };
+    const settersOfValues = async () =>
+      (
+        await db
+          .select({ updatedBy: secretValues.updatedBy })
+          .from(secretValues)
+          .where(like(secretValues.ownerRef, `api_connection:${conn}:%`))
+      ).map((row) => row.updatedBy);
+
+    expect(
+      await attemptPut(ws, conn, WORKSPACE, valuesFor(1, 2), idOf(admin)),
+    ).toEqual({ outcome: "stored", version: 1 });
+    expect((await keyRow())?.setByUserId).toBe(idOf(admin));
+    expect(await settersOfValues()).toEqual([idOf(admin), idOf(admin)]);
+    const long = new Date("2000-01-01T00:00:00Z");
+    await db
+      .update(apiConnectionKeys)
+      .set({ setAt: long })
+      .where(eq(apiConnectionKeys.connectionId, conn));
+
+    expect(
+      await attemptPut(ws, conn, WORKSPACE, valuesFor(1, 2), idOf(member)),
+    ).toEqual({ outcome: "stored", version: 2 });
+    const row = await keyRow();
+    expect(row?.setByUserId).toBe(idOf(member));
+    expect(row?.setAt.getTime()).toBeGreaterThan(long.getTime());
+    expect(await settersOfValues()).toEqual([idOf(member), idOf(member)]);
+  });
+
+  test("deleting a connection takes the one named, whichever of the workspace's was made first", async () => {
+    for (const named of [0, 1]) {
+      const { ws } = await world();
+      const made = [await connection(ws), await connection(ws)];
+      const gone = made[named] ?? "";
+      const stays = made[1 - named] ?? "";
+
+      expect(
+        await db.transaction((tx) => deleteApiConnection(tx, ws, gone)),
+      ).toBe(true);
+      expect(
+        await db
+          .select({ id: apiConnections.id })
+          .from(apiConnections)
+          .where(eq(apiConnections.workspaceId, ws)),
+      ).toEqual([{ id: stays }]);
+    }
+  });
+
+  test("dropping a person's keys in one workspace leaves their keys in another", async () => {
+    const { ws } = await world();
+    const elsewhere = (await world()).ws;
+    const conn = await connection(ws);
+    const farConn = await connection(elsewhere);
+    const leaver = await person(db, ws, "member");
+    await db
+      .insert(memberships)
+      .values({ workspaceId: elsewhere, userId: idOf(leaver), role: "member" });
+    await put(ws, conn, userOf(leaver));
+    const farValues = await put(elsewhere, farConn, userOf(leaver));
+    const subject = userOf(leaver);
+    if (subject.kind !== "user") throw new Error("not a person");
+
+    expect(
+      await db.transaction((tx) => dropApiConnectionKeysOf(tx, ws, subject)),
+    ).toBe(1);
+    expect(await subjectsOf(conn)).toEqual([]);
+    expect(await secretOwnersOf(conn)).toEqual([]);
+    expect(await valuesOf(elsewhere, farConn, subject)).toEqual(farValues);
+  });
+
+  test("each table refuses a row that breaks any one of its rules, and takes one at each edge", async () => {
+    const { ws, admin } = await world();
+    const bare = await bareConnection(ws);
+    const agentId = await agent(ws, admin);
+    const CONNECTION = "api_connections_value_check";
+    const HOST = "api_connection_hosts_value_check";
+    const FIELD = "api_connection_fields_value_check";
+    const KEY = "api_connection_keys_value_check";
+    const OK = "accepted";
+    const connectionRow =
+      (given: Partial<typeof apiConnections.$inferInsert>) => () =>
+        db.insert(apiConnections).values({
+          id: randomUUID(),
+          workspaceId: ws,
+          name: `Datadog ${randomUUID().slice(0, 8)}`,
+          ...given,
+        });
+    const hostRow =
+      (host: string, port = 443) =>
+      () =>
+        db
+          .insert(apiConnectionHosts)
+          .values({ connectionId: bare, workspaceId: ws, host, port });
+    let nextFieldNo = 10;
+    const fieldRow =
+      (given: Partial<typeof apiConnectionFields.$inferInsert>) => () =>
+        db.insert(apiConnectionFields).values({
+          connectionId: bare,
+          workspaceId: ws,
+          fieldNo: nextFieldNo++,
+          envName: envName(),
+          placement: "bearer",
+          paramName: null,
+          ...given,
+        });
+    const keyRow =
+      (subject: string, version = 1) =>
+      () =>
+        db
+          .insert(apiConnectionKeys)
+          .values({ connectionId: bare, workspaceId: ws, subject, version });
+    const nameOf = (length: number) =>
+      `${randomUUID().replaceAll("-", "")}${"x".repeat(64)}`.slice(0, length);
+    const id = () => randomUUID();
+
+    const cases = [
+      ["name of one character", connectionRow({ name: "x" }), OK],
+      ["name of 64 characters", connectionRow({ name: nameOf(64) }), OK],
+      ["empty name", connectionRow({ name: "" }), CONNECTION],
+      [
+        "name of 65 characters",
+        connectionRow({ name: nameOf(65) }),
+        CONNECTION,
+      ],
+      [
+        "name with a leading space",
+        connectionRow({ name: " Datadog" }),
+        CONNECTION,
+      ],
+      [
+        "name with a trailing space",
+        connectionRow({ name: "Datadog " }),
+        CONNECTION,
+      ],
+      [
+        "every level",
+        connectionRow({ subjectKinds: ["workspace", "agent", "user"] }),
+        OK,
+      ],
+      [
+        "a level that is none of the three",
+        connectionRow({ subjectKinds: ["team" as never] }),
+        CONNECTION,
+      ],
+      [
+        "every method",
+        connectionRow({
+          methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        }),
+        OK,
+      ],
+      ["no method listed", connectionRow({ methods: [] }), CONNECTION],
+      [
+        "a method outside the list",
+        connectionRow({ methods: ["GET", "TRACE" as never] }),
+        CONNECTION,
+      ],
+      ["a path pattern", connectionRow({ pathPatterns: ["^/v1/"] }), OK],
+      [
+        "an empty path pattern",
+        connectionRow({ pathPatterns: [""] }),
+        CONNECTION,
+      ],
+      [
+        "an empty path pattern after another",
+        connectionRow({ pathPatterns: ["^/v1/", ""] }),
+        CONNECTION,
+      ],
+      ["port 1", hostRow("one.example.com", 1), OK],
+      ["port 65535", hostRow("top.example.com", 65535), OK],
+      ["port 0", hostRow("zero.example.com", 0), HOST],
+      ["port 65536", hostRow("over.example.com", 65536), HOST],
+      ["empty host", hostRow(""), HOST],
+      ["upper-case host", hostRow("API.example.com"), HOST],
+      ["wildcard host", hostRow("*.example.com"), HOST],
+      ["host with a path", hostRow("example.com/v1"), HOST],
+      ["host with a space", hostRow("example .com"), HOST],
+      ["field number 1", fieldRow({ fieldNo: 1 }), OK],
+      ["field number 0", fieldRow({ fieldNo: 0 }), FIELD],
+      ["lower-case variable name", fieldRow({ envName: "dd_api_key" }), FIELD],
+      ["variable name led by a digit", fieldRow({ envName: "1DD_KEY" }), FIELD],
+      [
+        "variable name of 64 characters",
+        fieldRow({ envName: `DD_${nameOf(61).toUpperCase()}` }),
+        OK,
+      ],
+      [
+        "variable name of 65 characters",
+        fieldRow({ envName: `DD_${nameOf(62).toUpperCase()}` }),
+        FIELD,
+      ],
+      [
+        "placement outside the list",
+        fieldRow({ placement: "body" as never }),
+        FIELD,
+      ],
+      [
+        "header of a lower-case name",
+        fieldRow({ placement: "header", paramName: "dd-api_key2" }),
+        OK,
+      ],
+      [
+        "header of an upper-case name",
+        fieldRow({ placement: "header", paramName: "Dd-Api-Key" }),
+        FIELD,
+      ],
+      [
+        "header name led by a dash",
+        fieldRow({ placement: "header", paramName: "-dd" }),
+        FIELD,
+      ],
+      [
+        "query parameter",
+        fieldRow({ placement: "query", paramName: "dd" }),
+        OK,
+      ],
+      [
+        "empty query parameter",
+        fieldRow({ placement: "query", paramName: "" }),
+        FIELD,
+      ],
+      ...["a&b", "a=b", "a#b", "a b"].map(
+        (paramName) =>
+          [
+            `query parameter ${JSON.stringify(paramName)}`,
+            fieldRow({ placement: "query", paramName }),
+            FIELD,
+          ] as const,
+      ),
+      [
+        "bearer with a name",
+        fieldRow({ placement: "bearer", paramName: "x" }),
+        FIELD,
+      ],
+      ["basic password", fieldRow({ placement: "basic_password" }), OK],
+      [
+        "basic password with a name",
+        fieldRow({ placement: "basic_password", paramName: "x" }),
+        FIELD,
+      ],
+      ["printable stand-in prefix", fieldRow({ fakePrefix: "dd_!~" }), OK],
+      ["stand-in prefix with a space", fieldRow({ fakePrefix: "dd x" }), FIELD],
+      ["stand-in prefix past ASCII", fieldRow({ fakePrefix: "ddé" }), FIELD],
+      [
+        "stand-in one longer than its prefix",
+        fieldRow({ fakePrefix: "sk-", fakeLength: 4 }),
+        OK,
+      ],
+      [
+        "stand-in no longer than its prefix",
+        fieldRow({ fakePrefix: "sk-", fakeLength: 3 }),
+        FIELD,
+      ],
+      ["stand-in of 4096", fieldRow({ fakeLength: 4096 }), OK],
+      ["stand-in of 4097", fieldRow({ fakeLength: 4097 }), FIELD],
+      ["workspace key", keyRow("workspace"), OK],
+      ["agent key", keyRow(`agent:${agentId}`), OK],
+      ["person key", keyRow(`user:${idOf(admin)}`), OK],
+      ["version 0", keyRow(`agent:${id()}`, 0), KEY],
+      ["level outside the three", keyRow(`team:${id()}`), KEY],
+      ["workspace with an id", keyRow(`workspace:${id()}`), KEY],
+      ["upper-case id", keyRow(`agent:${id().toUpperCase()}`), KEY],
+      ["id that is no uuid", keyRow(`user:${id().slice(0, 35)}`), KEY],
+      ["id with more after it", keyRow(`user:${id()}0`), KEY],
+    ] as const;
+
+    expect(await verdicts(cases)).toEqual(expected(cases));
+  });
+
+  test("each row stays with its connection's workspace and is one of its kind", async () => {
+    const { ws, admin } = await world();
+    const other = await world();
+    const conn = await connection(ws);
+    const otherConn = await connection(other.ws);
+    const agentId = await agent(ws, admin);
+    await put(ws, conn, WORKSPACE);
+    const switchRow = (workspaceId: string, connectionId: string) => () =>
+      db
+        .insert(agentApiConnections)
+        .values({ agentId, workspaceId, connectionId });
+
+    const cases = [
+      [
+        "a connection of no workspace",
+        () =>
+          db.insert(apiConnections).values({
+            id: randomUUID(),
+            workspaceId: randomUUID(),
+            name: "Datadog",
+          }),
+        "api_connections_workspace_id_workspaces_id_fk",
+      ],
+      [
+        "a second host of one address",
+        () =>
+          db.insert(apiConnectionHosts).values({
+            connectionId: conn,
+            workspaceId: ws,
+            host: "api.datadoghq.com",
+            port: 443,
+          }),
+        "api_connection_hosts_pk",
+      ],
+      [
+        "a host under another workspace's connection",
+        () =>
+          db.insert(apiConnectionHosts).values({
+            connectionId: otherConn,
+            workspaceId: ws,
+            host: "api.example.com",
+            port: 443,
+          }),
+        "api_connection_hosts_connection_fk",
+      ],
+      [
+        "a second field of one number",
+        () =>
+          db.insert(apiConnectionFields).values({
+            connectionId: conn,
+            workspaceId: ws,
+            fieldNo: 1,
+            envName: envName(),
+            placement: "bearer",
+          }),
+        "api_connection_fields_pk",
+      ],
+      [
+        "a field under another workspace's connection",
+        () =>
+          db.insert(apiConnectionFields).values({
+            connectionId: otherConn,
+            workspaceId: ws,
+            fieldNo: 9,
+            envName: envName(),
+            placement: "bearer",
+          }),
+        "api_connection_fields_connection_fk",
+      ],
+      [
+        "a second key of one level",
+        () =>
+          db.insert(apiConnectionKeys).values({
+            connectionId: conn,
+            workspaceId: ws,
+            subject: "workspace",
+          }),
+        "api_connection_keys_pk",
+      ],
+      [
+        "a key under another workspace's connection",
+        () =>
+          db.insert(apiConnectionKeys).values({
+            connectionId: otherConn,
+            workspaceId: ws,
+            subject: "workspace",
+          }),
+        "api_connection_keys_connection_fk",
+      ],
+      ["a switch", switchRow(ws, conn), "accepted"],
+      [
+        "a second switch of one agent and connection",
+        switchRow(ws, conn),
+        "agent_api_connections_agent_id_connection_id_pk",
+      ],
+      [
+        "a switch for another workspace's connection",
+        switchRow(ws, otherConn),
+        "agent_api_connections_connection_fk",
+      ],
+      [
+        "a switch for another workspace's agent",
+        switchRow(other.ws, otherConn),
+        "agent_api_connections_agent_fk",
+      ],
+    ] as const;
+
+    expect(await verdicts(cases)).toEqual(expected(cases));
+  });
+
+  test("no column a rule or a lookup reads is left empty", async () => {
+    const { ws, admin } = await world();
+    const conn = await connection(ws);
+    const agentId = await agent(ws, admin);
+    const empty = null as never;
+    const connectionRow =
+      (given: Partial<typeof apiConnections.$inferInsert>) => () =>
+        db.insert(apiConnections).values({
+          id: randomUUID(),
+          workspaceId: ws,
+          name: `Datadog ${randomUUID().slice(0, 8)}`,
+          ...given,
+        });
+    const fieldRow =
+      (given: Partial<typeof apiConnectionFields.$inferInsert>) => () =>
+        db.insert(apiConnectionFields).values({
+          connectionId: conn,
+          workspaceId: ws,
+          fieldNo: 9,
+          envName: envName(),
+          placement: "bearer",
+          ...given,
+        });
+    const keyRow =
+      (given: Partial<typeof apiConnectionKeys.$inferInsert>) => () =>
+        db.insert(apiConnectionKeys).values({
+          connectionId: conn,
+          workspaceId: ws,
+          subject: "workspace",
+          ...given,
+        });
+    const NOT_NULL = "not null";
+
+    const cases = [
+      [
+        "connection's workspace",
+        connectionRow({ workspaceId: empty }),
+        NOT_NULL,
+      ],
+      ["connection's name", connectionRow({ name: empty }), NOT_NULL],
+      ["connection's levels", connectionRow({ subjectKinds: empty }), NOT_NULL],
+      ["connection's paths", connectionRow({ pathPatterns: empty }), NOT_NULL],
+      ["connection's creation", connectionRow({ createdAt: empty }), NOT_NULL],
+      [
+        "host's workspace",
+        () =>
+          db.insert(apiConnectionHosts).values({
+            connectionId: conn,
+            workspaceId: empty,
+            host: "api.example.com",
+            port: 443,
+          }),
+        NOT_NULL,
+      ],
+      ["field's workspace", fieldRow({ workspaceId: empty }), NOT_NULL],
+      ["field's variable name", fieldRow({ envName: empty }), NOT_NULL],
+      ["field's placement", fieldRow({ placement: empty }), NOT_NULL],
+      ["field's stand-in prefix", fieldRow({ fakePrefix: empty }), NOT_NULL],
+      ["key's workspace", keyRow({ workspaceId: empty }), NOT_NULL],
+      ["key's version", keyRow({ version: empty }), NOT_NULL],
+      ["key's time set", keyRow({ setAt: empty }), NOT_NULL],
+      [
+        "switch's workspace",
+        () =>
+          db.insert(agentApiConnections).values({
+            agentId,
+            workspaceId: empty,
+            connectionId: conn,
+          }),
+        NOT_NULL,
+      ],
+      [
+        "switch's time",
+        () =>
+          db.insert(agentApiConnections).values({
+            agentId,
+            workspaceId: ws,
+            connectionId: conn,
+            enabledAt: empty,
+          }),
+        NOT_NULL,
+      ],
+    ] as const;
+
+    expect(await verdicts(cases)).toEqual(expected(cases));
+  });
+
+  test("a workspace's delete takes its connections", async () => {
+    // No member: a membership's foreign key would hold the workspace.
+    const id = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id, slug: `ws-${id.slice(0, 8)}`, name: "ws" });
+    const ws = parseWorkspaceId(id);
+    const conn = await connection(ws);
+
+    await db.delete(workspaces).where(eq(workspaces.id, ws));
+    expect(
+      await db
+        .select({ id: apiConnections.id })
+        .from(apiConnections)
+        .where(eq(apiConnections.id, conn)),
+    ).toEqual([]);
   });
 });
