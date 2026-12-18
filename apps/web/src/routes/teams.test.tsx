@@ -1960,7 +1960,7 @@ describe("팀 화면", () => {
       expect(puts(api)).toHaveLength(0);
     });
 
-    test("속한 팀의 구성원은 관리 권한이 없어도 정하고, 속하지 않은 구성원은 읽기만 한다", async () => {
+    test("속한 팀의 구성원은 관리 권한이 없어도 채널 칸과 저장 단추를 받는다", async () => {
       const held = {
         id: TEAM_ID,
         workspace_id: WORKSPACE_ID,
