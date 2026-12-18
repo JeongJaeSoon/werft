@@ -8,7 +8,11 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { AuthorizationRequest, Principal } from "@werft-ai/contracts";
+import type {
+  AuthorizationRequest,
+  AuthorizationSurface,
+  Principal,
+} from "@werft-ai/contracts";
 import {
   AuthorizationUndecidedError,
   callerFor,
@@ -457,7 +461,7 @@ describe("the decision log", () => {
      * (null where none is), whether that count's hour is the UTC hour of the
      * row's own time, and whether its last time is no earlier than that.
      */
-    async function keptOf(asked: DecisionEntry) {
+    async function keptWhere(where: string, param: unknown) {
       const { rows } = await client.query<{
         id: string;
         request_id: string;
@@ -470,10 +474,31 @@ describe("the decision log", () => {
                 r.last_at >= d.at AS last_after
          FROM authz_decisions d
          LEFT JOIN authz_decision_repeats r ON r.decision_id = d.id
-         WHERE d.principal_id = $1`,
-        [asked.request.subject.principal?.id],
+         WHERE ${where}`,
+        [param],
       );
       return rows.sort((a, b) => (a.id < b.id ? -1 : 1));
+    }
+    const keptOf = (asked: DecisionEntry) =>
+      keptWhere("d.principal_id = $1", asked.request.subject.principal?.id);
+    /** The rows of these decisions alone, whoever asked. */
+    const keptOfDecisions = (...asked: DecisionEntry[]) =>
+      keptWhere(
+        "d.id = ANY($1::uuid[])",
+        asked.map((one) => one.decision.decision_id),
+      );
+
+    /** The columns two decisions' rows differ in, but for the id, the request's and the time. */
+    async function columnsApart(a: DecisionEntry, b: DecisionEntry) {
+      const { rows } = await client.query<{ differs: string[] }>(
+        `SELECT array_agg(k ORDER BY k) AS differs
+         FROM authz_decisions x
+         JOIN authz_decisions y ON x.id = $1 AND y.id = $2,
+         LATERAL jsonb_object_keys(to_jsonb(x) - 'id' - 'request_id' - 'at') k
+         WHERE to_jsonb(x) -> k IS DISTINCT FROM to_jsonb(y) -> k`,
+        [a.decision.decision_id, b.decision.decision_id],
+      );
+      return rows[0]?.differs ?? [];
     }
 
     const counted = (asked: DecisionEntry, count: number) => ({
@@ -492,6 +517,187 @@ describe("the decision log", () => {
     });
     const byId = <Kept extends { id: string }>(rows: Kept[]) =>
       rows.sort((a, b) => (a.id < b.id ? -1 : 1));
+
+    /**
+     * One person's ordinary allow of reading one agent through one API key, as
+     * often as asked: the same each time but for its decision and its request,
+     * unless `as` names what this one changes.
+     */
+    function agentReads() {
+      const owner = `owner-${randomUUID()}`;
+      const workspaceId = randomUUID();
+      const person = randomUUID();
+      const agentId = randomUUID();
+      const keyId = randomUUID();
+      return (
+        as: {
+          action?: AuthorizationRequest["action"];
+          keyId?: string;
+          surface?: AuthorizationSurface;
+        } = {},
+      ): DecisionEntry => ({
+        request: {
+          subject: {
+            principal: {
+              kind: "api_key",
+              id: as.keyId ?? keyId,
+              owner_id: owner,
+              workspace_id: workspaceId,
+              scopes: ["sessions:read"],
+            },
+            actor_user_id: person,
+            linked_account: { id: "linked-1", revision: 1 },
+            agent: { agent_id: agentId, release_id: "release-1" },
+            surface: as.surface ?? { kind: "api" },
+            justification: "an audit",
+          },
+          action: as.action ?? "agent.read",
+          resource: { kind: "agent", id: agentId, owner_scope: owner },
+          request_id: randomUUID(),
+        },
+        decision: {
+          outcome: "allow",
+          reason_code: "ok",
+          effective_scopes: ["sessions:read"],
+          policy_version: "m17",
+          decision_id: randomUUID(),
+        },
+        ordinary: true,
+      });
+    }
+
+    const subjectOf = (
+      one: DecisionEntry,
+      subject: Partial<DecisionEntry["request"]["subject"]>,
+    ): DecisionEntry => ({
+      ...one,
+      request: {
+        ...one.request,
+        subject: { ...one.request.subject, ...subject },
+      },
+    });
+    const resourceOf = (
+      one: DecisionEntry,
+      resource: Partial<DecisionEntry["request"]["resource"]>,
+    ): DecisionEntry => ({
+      ...one,
+      request: {
+        ...one.request,
+        resource: { ...one.request.resource, ...resource },
+      },
+    });
+    const decisionOf = (
+      one: DecisionEntry,
+      decision: Partial<DecisionEntry["decision"]>,
+    ): DecisionEntry => ({
+      ...one,
+      decision: { ...one.decision, ...decision },
+    });
+    const principalOf = (one: DecisionEntry, principal: Partial<Principal>) =>
+      subjectOf(one, {
+        principal: {
+          ...one.request.subject.principal,
+          ...principal,
+        } as Principal,
+      });
+    const agentOf = (
+      one: DecisionEntry,
+      agent: { agent_id?: string; release_id?: string },
+    ) =>
+      subjectOf(one, {
+        agent: {
+          agent_id: "",
+          release_id: "",
+          ...one.request.subject.agent,
+          ...agent,
+        },
+      });
+
+    /**
+     * What a read can differ in, one per column the decision row holds: the
+     * entry it leaves of a read of `agentReads`, whose other columns are the
+     * same. A pair where the column can only differ from a value other than the
+     * base's: a reason other than "ok" goes with a deny.
+     */
+    const agentReadChanges: Record<
+      string,
+      [
+        from: (one: DecisionEntry) => DecisionEntry,
+        to: (one: DecisionEntry) => DecisionEntry,
+      ]
+    > = {
+      owner_id: [
+        (one) => one,
+        (one) => resourceOf(one, { owner_scope: `owner-${randomUUID()}` }),
+      ],
+      workspace_id: [
+        (one) => one,
+        (one) => principalOf(one, { workspace_id: randomUUID() }),
+      ],
+      principal_kind: [
+        (one) => one,
+        (one) => principalOf(one, { kind: "user", role: "member" }),
+      ],
+      principal_id: [
+        (one) => one,
+        (one) => principalOf(one, { id: randomUUID() }),
+      ],
+      actor_user_id: [
+        (one) => one,
+        (one) => subjectOf(one, { actor_user_id: randomUUID() }),
+      ],
+      agent_id: [
+        (one) => one,
+        (one) => agentOf(one, { agent_id: randomUUID() }),
+      ],
+      agent_release_id: [
+        (one) => one,
+        (one) => agentOf(one, { release_id: "release-2" }),
+      ],
+      linked_account_id: [
+        (one) => one,
+        (one) =>
+          subjectOf(one, { linked_account: { id: "linked-2", revision: 1 } }),
+      ],
+      linked_account_revision: [
+        (one) => one,
+        (one) =>
+          subjectOf(one, { linked_account: { id: "linked-1", revision: 2 } }),
+      ],
+      surface: [
+        (one) => one,
+        (one) => subjectOf(one, { surface: { kind: "web" } }),
+      ],
+      action: [
+        (one) => one,
+        (one) => ({
+          ...one,
+          request: { ...one.request, action: "agent.settings_read" },
+        }),
+      ],
+      resource_kind: [
+        (one) => one,
+        (one) => resourceOf(one, { kind: "agent_release" }),
+      ],
+      resource_id: [
+        (one) => one,
+        (one) => resourceOf(one, { id: randomUUID() }),
+      ],
+      outcome: [(one) => one, (one) => decisionOf(one, { outcome: "redact" })],
+      reason_code: [
+        (one) => decisionOf(one, { outcome: "deny", reason_code: "role" }),
+        (one) =>
+          decisionOf(one, { outcome: "deny", reason_code: "agent_private" }),
+      ],
+      justification: [
+        (one) => one,
+        (one) => subjectOf(one, { justification: "another audit" }),
+      ],
+      policy_version: [
+        (one) => one,
+        (one) => decisionOf(one, { policy_version: "m18" }),
+      ],
+    };
 
     test("a read that comes again within the hour is counted on the hour's one row, its first request's, with how often and when last", async () => {
       const log = createPostgresDecisionLog(db);
@@ -635,6 +841,69 @@ describe("the decision log", () => {
         byId([counted(mine, 2), counted(elsewhere, 1)]),
       );
       expect(await keptOf(theirs)).toEqual([counted(theirs, 2)]);
+
+      // The same person, on the same agent: another action, another key, and
+      // another surface are each a row of their own.
+      const reads = agentReads();
+      const first = reads();
+      const settings = reads({ action: "agent.settings_read" });
+      const otherKey = reads({ keyId: randomUUID() });
+      const onWeb = reads({ surface: { kind: "web" } });
+      for (const one of [first, settings, otherKey, onWeb, reads()]) {
+        await log.record(one);
+      }
+      expect(await keptOfDecisions(first, settings, otherKey, onWeb)).toEqual(
+        byId([
+          counted(first, 2),
+          counted(settings, 1),
+          counted(otherKey, 1),
+          counted(onWeb, 1),
+        ]),
+      );
+    });
+
+    test("a read that differs from another in any one column the row holds is a row of its own, and the columns tried are all it holds", async () => {
+      const log = createPostgresDecisionLog(db);
+      const tried = new Set<string>();
+      for (const [column, [from, to]] of Object.entries(agentReadChanges)) {
+        // Each column's pair is of a reader of its own, else the next pair's first read counts on this pair's.
+        const reads = agentReads();
+        const first = from(reads());
+        const second = to(reads());
+        await log.record(first);
+        await log.record(second);
+        expect(await keptOfDecisions(first, second), column).toEqual(
+          byId([counted(first, 1), counted(second, 1)]),
+        );
+        expect(await columnsApart(first, second), column).toEqual([column]);
+        tried.add(column);
+      }
+      const { rows } = await client.query<{ column_name: string }>(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'authz_decisions'",
+      );
+      // What no read of an agent carries is left to the other actions' rows.
+      const unread = new Set([
+        "id",
+        "at",
+        "request_id",
+        "ordinary_allow",
+        "access_axis",
+        "session_id",
+        "turn_id",
+        "via",
+        "granted",
+        "rule_mode",
+        "access_policy_revision",
+        "rule_id",
+        "rule_position",
+        "team_snapshot",
+      ]);
+      expect(
+        rows
+          .map((r) => r.column_name)
+          .filter((c) => !unread.has(c))
+          .sort(),
+      ).toEqual([...tried].sort());
     });
 
     test("reads made while a write is under way are counted by the one statement after it, which carries that moment's other decisions too", async () => {
