@@ -265,7 +265,7 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 <a id="감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스" />
 #### 監査記録を保存期間のあとも削除しないリリース
 
-このリリースから、権限判定(`authz_decisions`)・ツール監査(`tool_call_audits`)・拒否されたアドレス(`egress_denials`)は、ワークスペースの監査記録の保存期間(`audit_retention_days`)が過ぎてもデータベースから削除されません。保存期間は、監査記録の画面に表示する期間だけを決めます。migration `0576_audit_rows_kept` が整理用の関数 `authz_decisions_expire` と `tool_call_audits_expire` を、どの行も削除しない関数に置き換え、migrate のアプリ role の手順が `egress_denials` に対する role の `DELETE` を取り戻します。2 つの関数は名前だけ残し、次のリリースで削除します。
+このリリースから、権限判定(`authz_decisions`)・ツール監査(`tool_call_audits`)・拒否されたアドレス(`egress_denials`)は、ワークスペースの監査記録の保存期間(`audit_retention_days`)が過ぎてもデータベースから削除されません。保存期間は、監査記録の画面に表示する期間だけを決めます。migration `0582_audit_rows_kept` が整理用の関数 `authz_decisions_expire` と `tool_call_audits_expire` を、どの行も削除しない関数に置き換え、migrate のアプリ role の手順が `egress_denials` に対する role の `DELETE` を取り戻します。2 つの関数は名前だけ残し、次のリリースで削除します。
 
 - **migrate が終わったら、control-host をすぐに上げます。** その間、前のリリースの reconciler は拒否アドレスの削除で権限エラー(`42501`)を受け、その pass を失敗として終えます。失敗がある間は reconciler の healthcheck が unhealthy になり、失敗が 3 回続くとその role が再起動して同じことを繰り返します。新しい control-host が起動すると止まります。
 - **その間に先送りされる整理。** 前の reconciler は、その削除より後の手順に進めません。期限切れの Web セッション行の削除、コピーされたセッション変数の値の消去、長く使われていないセッションの整理、終わった試行・判定・プロバイダーの exchange と budget の精算(不明な budget の報告を含む)、会話呼び出しの整理、タスク提案の期限切れ、セッション fork のコピーが含まれます。失われるものはなく、新しい reconciler が次の pass で続きを行います。
