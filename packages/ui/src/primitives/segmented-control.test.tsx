@@ -92,7 +92,7 @@ describe("SegmentedControl", () => {
     // happy-dom does no layout: a 200px box, 90px items 100px apart.
     let intoView = 0;
     const originalRect = Element.prototype.getBoundingClientRect;
-    const originalIntoView = HTMLElement.prototype.scrollIntoView;
+    const originalIntoView = Element.prototype.scrollIntoView;
     Element.prototype.getBoundingClientRect = function (this: Element) {
       const box = this.closest<HTMLElement>(
         "[data-slot=segmented-control-scroll]",
@@ -102,7 +102,7 @@ describe("SegmentedControl", () => {
       const x = items.indexOf(this as HTMLButtonElement) * 100;
       return new DOMRect(x - (box?.scrollLeft ?? 0), 4, 90, 26);
     };
-    HTMLElement.prototype.scrollIntoView = () => {
+    Element.prototype.scrollIntoView = () => {
       intoView += 1;
     };
     try {
@@ -121,7 +121,7 @@ describe("SegmentedControl", () => {
       expect(intoView).toBe(0);
     } finally {
       Element.prototype.getBoundingClientRect = originalRect;
-      HTMLElement.prototype.scrollIntoView = originalIntoView;
+      Element.prototype.scrollIntoView = originalIntoView;
     }
   });
 

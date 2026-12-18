@@ -85,6 +85,11 @@ import {
 } from "./session-actions.tsx";
 import { SessionChat, StreamRestMark } from "./session-chat.tsx";
 import {
+  hasForkLinks,
+  SessionForkGroup,
+  SessionUnderTitle,
+} from "./session-forks.tsx";
+import {
   blockedReason,
   SessionInputNeeded,
   SessionProgress,
@@ -151,7 +156,7 @@ export interface SessionDetailProps extends SessionActionProps {
   readonly viewerUserId?: string | undefined;
 }
 
-export type SessionDetailTab = "chat" | "outputs";
+export type SessionDetailTab = "chat" | "outputs" | "info";
 
 /** What the outputs tab lists, for its label. */
 export interface SessionOutputsSummary {
@@ -226,13 +231,15 @@ export function SessionDetail({
     setDraftFor(id);
     setDraft("");
   }
-  const current = onTabChange ? (tab ?? "chat") : ownTab;
+  const asked = onTabChange ? (tab ?? "chat") : ownTab;
   const changeTab = onTabChange ?? setOwnTab;
   const lostAccess =
     isApiError(session.error, "NOT_FOUND") ||
     isApiError(session.error, "FORBIDDEN");
   const cleanedUp = cleanedUpAt(session.error);
   const detail = lostAccess ? undefined : session.data;
+  // The details tab holds the fork links alone for now: without any, no tab.
+  const current = asked === "info" && !hasForkLinks(detail) ? "chat" : asked;
   const readable = detail !== undefined;
   const usage = useSessionUsage(id, readable);
   // A session with no repository opens no pull request: nothing to read.
@@ -548,6 +555,12 @@ export function SessionDetail({
                 ) : null}
               </span>
             </h1>
+            <SessionUnderTitle
+              // A rename begun here is this session's, never the next one's.
+              key={detail.id}
+              session={detail}
+              onShowForks={() => changeTab("info")}
+            />
           </div>
           <div className="flex min-h-[var(--werft-control-height-sm)] flex-wrap items-center gap-x-4 gap-y-2">
             <StreamRestMark rest={events.rest} onWake={events.wake} />
@@ -630,6 +643,9 @@ export function SessionDetail({
             >
               {t("session.tabs.outputs")}
             </TabsTrigger>
+            {hasForkLinks(detail) ? (
+              <TabsTrigger value="info">{t("session.tabs.info")}</TabsTrigger>
+            ) : null}
           </TabsList>
         </div>
         <TabsContent
@@ -645,6 +661,14 @@ export function SessionDetail({
           {/* Mounted anew for another session, so it reports for that one. */}
           <Fragment key={detail.id}>{panelSections?.(detail, report)}</Fragment>
         </TabsContent>
+        {hasForkLinks(detail) ? (
+          <TabsContent
+            {...tabPanel("info")}
+            className={`flex min-w-0 flex-col ${inactiveHidden}`}
+          >
+            <SessionForkGroup session={detail} />
+          </TabsContent>
+        ) : null}
       </Tabs>
     </PageFrame>
   );
@@ -723,7 +747,9 @@ function ClosedRequests({
             {t(
               request.closed_reason === "agent_emergency_stopped"
                 ? "session.pending.closedEmergencyStop"
-                : "session.pending.closed",
+                : request.closed_reason === "workspace_emergency_stopped"
+                  ? "session.pending.closedWorkspaceEmergencyStop"
+                  : "session.pending.closed",
             )}
           </Text>
         </li>

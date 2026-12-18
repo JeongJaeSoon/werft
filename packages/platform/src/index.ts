@@ -82,12 +82,15 @@ export * from "./surface/release-unapplied-notice.ts";
 export * from "./surface/worker-image-replaced-notice.ts";
 export * from "./surface/ports/agent-welcomable.ts";
 export * from "./surface/ports/approvable.ts";
+export * from "./surface/channel-introduction.ts";
+export * from "./surface/ports/channel-introduction-store.ts";
 export * from "./surface/ports/channel-joinable.ts";
 export * from "./surface/ports/channel-member-checkable.ts";
 export * from "./surface/ports/channel-kind-readable.ts";
 export * from "./surface/ports/delivery.ts";
 export * from "./surface/ports/notifiable.ts";
 export * from "./surface/ports/session-link-store.ts";
+export * from "./surface/ports/thread-personal-session-store.ts";
 export * from "./surface/surface-binding-service.ts";
 export * from "./access-control/team-service.ts";
 export * from "./access-control/ports/agent-admin-store.ts";
@@ -242,6 +245,7 @@ export * from "./workers/ports/worker-unit-of-work.ts";
 export * from "./workers/ports/workspace-mcp-egress.ts";
 export * from "./checkpoints/ports/workspace-bundle-verifier.ts";
 export * from "./access-control/ports/workspace-settings.ts";
+export * from "./access-control/workspace-emergency-stop.ts";
 export { messageOf } from "./scheduler/pass-context.ts";
 export * from "./token-hash.ts";
 export { payloadHash } from "./payload-hash.ts";
@@ -337,6 +341,11 @@ export * from "./github/egress/github-packages-egress.ts";
 export * from "./workers/package-registries.ts";
 export { publicUpstreamJudge } from "./workers/private-upstream.ts";
 export * from "./workers/worker-gateway.ts";
+export { restorePlanOnWire } from "./workers/restore-plan-wire.ts";
+export type {
+  EgressAccess,
+  EgressGrant,
+} from "./workers/worker-gateway-egress-record.ts";
 export * from "./extensions/bundles/bundle-service.ts";
 export * from "./extensions/bundles/bundle-validator.ts";
 export * from "./extensions/bundles/resolve.ts";
@@ -379,6 +388,7 @@ export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
+export * from "./extensions/mcp/post-mode.ts";
 export * from "./extensions/mcp/server-view.ts";
 export * from "./extensions/mcp/session-extension-order.ts";
 export * from "./extensions/mcp/service.ts";

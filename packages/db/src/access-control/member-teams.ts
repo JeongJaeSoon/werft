@@ -33,7 +33,7 @@ import {
   budgetUsageOf,
   saveBudgetLimit,
   toStoredCost,
-} from "../limits/budget-accounts.ts";
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdminTeams,

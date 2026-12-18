@@ -70,6 +70,8 @@ import {
   type RuntimeKind,
   repositoryInstructionsOn,
   sanitizeToolDecision,
+  WORKSPACE_STOPPED_MESSAGE,
+  WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import {
@@ -105,8 +107,6 @@ import {
   type CheckpointRequestDecision,
   checkpointPendingReason,
   own,
-  type RestoreFallback,
-  type RestorePlan,
   type RestorePlanResult,
   sessionObjectPrefix,
 } from "../checkpoints/index.ts";
@@ -216,10 +216,7 @@ import {
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
 import { mcpServerRefusalRecorder } from "./mcp-egress/mcp-server-refusal.ts";
-import {
-  createWorkspaceMcpEgress,
-  type WorkspaceMcpCallCredential,
-} from "./mcp-egress/workspace-mcp-egress.ts";
+import { createWorkspaceMcpEgress } from "./mcp-egress/workspace-mcp-egress.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
@@ -261,8 +258,14 @@ import {
   restorableOnWire,
   restorablePlan,
 } from "./restorable-runtimes.ts";
+import { restorePlanOnWire } from "./restore-plan-wire.ts";
 import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
+import {
+  type EgressAccessWriter,
+  type EgressGrant,
+  egressAccessRecorder,
+} from "./worker-gateway-egress-record.ts";
 import {
   fenceOf,
   heartbeatCall,
@@ -419,23 +422,6 @@ function generateSessionToken(): string {
   return `wsc_${randomBytes(32).toString("base64url")}`;
 }
 
-/** What the egress proxy is told to do with one authorized request. */
-export type EgressGrant = {
-  session_id: string;
-  attempt_id: string;
-  upstream: EgressUpstream;
-  /**
-   * A public registry's grant: the proxy holds back releases younger than
-   * this many days. A proxy from before ignores it.
-   */
-  min_release_age_days?: number;
-  /**
-   * The one request the grant covers, which the proxy holds the body to: a
-   * title call's path, model and output cap. A proxy from before ignores it.
-   */
-  request_limits?: { path: string; model: string; max_tokens: number };
-};
-
 /**
  * The judgment route's grant: no session or attempt, so a proxy from before
  * judgment grants, which requires both, refuses it rather than charging a
@@ -523,102 +509,6 @@ function unreadable(what: string, cause: unknown): WorkerGatewayError {
 // Both the replay lookup and the commit answer in the same shape.
 const FIRST_TURN_ID = "1";
 
-function versionOnWire(object: { version?: string }): { version?: string } {
-  return object.version === undefined ? {} : { version: object.version };
-}
-
-/** The service's restore plan as the worker protocol answers it. */
-export function restorePlanOnWire(
-  result: RestorePlanResult,
-): RestorePlanResponse {
-  switch (result.status) {
-    case "none":
-      return { status: "none" };
-    case "unavailable":
-      return {
-        status: "unavailable",
-        code: result.code,
-        reason: result.reason,
-      };
-    case "incompatible":
-      return {
-        status: "incompatible",
-        code: result.code,
-        mismatches: result.mismatches.map((mismatch) => ({ ...mismatch })),
-        ...(result.fallback === undefined
-          ? {}
-          : {
-              fallback: {
-                ...fallbackOnWire(result.fallback),
-                revision: result.fallback.revision,
-              },
-            }),
-      };
-    default:
-      return planOnWire(result.plan);
-  }
-}
-
-function planOnWire(plan: RestorePlan): RestorePlanResponse {
-  return {
-    status: "ready",
-    plan: {
-      revision: plan.revision,
-      manifest_ref: plan.manifestRef,
-      manifest_sha256: plan.manifestSha256,
-      ...(plan.manifestVersion === undefined
-        ? {}
-        : { manifest_version: plan.manifestVersion }),
-      engine: plan.engine,
-      resume: plan.resume,
-      cwd: plan.cwd,
-      git_commit: plan.gitCommit,
-      artifacts: plan.artifacts.map((artifact) =>
-        artifact.kind === "workspace_untracked"
-          ? {
-              kind: artifact.kind,
-              label: artifact.label,
-              objects: artifact.objects.map((object) => ({
-                key: object.key,
-                bytes: object.bytes,
-                sha256: object.sha256,
-                ...versionOnWire(object),
-                path: object.path,
-                ...(object.offset === undefined
-                  ? {}
-                  : { offset: object.offset }),
-                ...(object.executable === true ? { executable: true } : {}),
-              })),
-            }
-          : {
-              kind: artifact.kind,
-              label: artifact.label,
-              objects: artifact.objects.map((object) => ({
-                key: object.key,
-                bytes: object.bytes,
-                sha256: object.sha256,
-                ...versionOnWire(object),
-              })),
-            },
-      ),
-      object_keys: [...plan.objectKeys],
-      ...(plan.fallback === undefined
-        ? {}
-        : { fallback: fallbackOnWire(plan.fallback) }),
-    },
-  };
-}
-
-function fallbackOnWire(fallback: RestoreFallback) {
-  return {
-    pointer_revision: fallback.pointerRevision,
-    skipped: fallback.skipped.map((skip) => ({
-      revision: skip.revision,
-      reason: skip.reason,
-    })),
-  };
-}
-
 export function createWorkerGateway(deps: {
   work: WorkerUnitOfWork;
   catalog: SessionCatalog;
@@ -660,10 +550,9 @@ export function createWorkerGateway(deps: {
   // server's and `github` stay as they are.
   workspaceMcp?: {
     store: WorkspaceMcpEgressStore;
-    credentialFor: (
-      workspaceId: string,
-      serverId: string,
-    ) => Promise<WorkspaceMcpCallCredential | null>;
+    credentialFor: Parameters<
+      typeof createWorkspaceMcpEgress
+    >[0]["credentialFor"];
     /** A server registered as public, judged again on every exchange. */
     publicUpstream?: PublicUpstreamGate;
     /** Asks Slack again about a session's channels told so long ago. */
@@ -724,6 +613,8 @@ export function createWorkerGateway(deps: {
   // every request so a switch turned off holds at the next one. Absent,
   // every session reaches them.
   packagesSwitch?: (sessionId: string) => Promise<PackagesSwitch>;
+  // Absent, no access log row is written.
+  recordEgressAccess?: EgressAccessWriter;
   // Absent, the GitHub Packages registries refuse every request and a
   // claim names no GitHub owners.
   githubPackages?: {
@@ -1479,6 +1370,8 @@ export function createWorkerGateway(deps: {
     );
   }
 
+  const accessed = egressAccessRecorder(deps.recordEgressAccess);
+
   // Another repository is reached only with the gate's own token: the gate
   // decides whether the session's release still lets it, so a
   // deployment without one has no route to it.
@@ -1719,10 +1612,16 @@ export function createWorkerGateway(deps: {
       );
     }
     if (result.outcome !== "ok") {
+      const stopped = result.outcome === "workspace_stopped";
       throw new WorkerGatewayError(
         403,
         "FORBIDDEN",
-        "The attempt this token belongs to no longer owns its session",
+        stopped
+          ? WORKSPACE_STOPPED_MESSAGE
+          : "The attempt this token belongs to no longer owns its session",
+        false,
+        undefined,
+        stopped ? WORKSPACE_STOPPED_REASON : undefined,
       );
     }
     return result;
@@ -2485,12 +2384,12 @@ export function createWorkerGateway(deps: {
         });
       }
       const days = (await deps.packagesMinReleaseAgeDays?.()) ?? 0;
-      return {
+      return accessed("packages", request.registry, "public", {
         session_id: result.sessionId,
         attempt_id: result.attemptId,
         upstream,
         ...(days > 0 ? { min_release_age_days: days } : {}),
-      };
+      });
     },
 
     async authorizeEgress(
@@ -2565,19 +2464,24 @@ export function createWorkerGateway(deps: {
       }
       // A git host is held to its network's rules by a proxy that keeps to
       // the marks on every route; an older one keeps to its own lists.
-      const repositoryGrant = async ({
-        upstream,
-        network,
-      }: NetworkedUpstream) => {
+      const repositoryGrant = async (
+        repositoryId: string,
+        { upstream, network }: NetworkedUpstream,
+      ) => {
         const proxy = proxyReads(request);
         const session = {
           sessionId: result.sessionId,
           attemptId: result.attemptId,
         };
-        return grant(
-          proxy.routes
-            ? await marked(upstream, network, proxy, session)
-            : upstream,
+        return accessed(
+          "repository",
+          repositoryId,
+          network === "private" ? "private" : "public",
+          grant(
+            proxy.routes
+              ? await marked(upstream, network, proxy, session)
+              : upstream,
+          ),
         );
       };
       const other = request.repository_id;
@@ -2588,12 +2492,14 @@ export function createWorkerGateway(deps: {
           moved("session's repository");
         }
         return repositoryGrant(
+          other,
           await additionalRepositoryUpstream(result.sessionId, other),
         );
       }
       const { id, url, branch } = result.repository;
       if (other !== undefined && other !== id) {
         return repositoryGrant(
+          other,
           await additionalRepositoryUpstream(result.sessionId, other),
         );
       }
@@ -2627,7 +2533,7 @@ export function createWorkerGateway(deps: {
       if (issued === null) {
         forgeUnavailable();
       }
-      return repositoryGrant({
+      return repositoryGrant(id, {
         upstream: repositoryUpstreamOf(listedRepository, issued.gitCredential),
         network: listedRepository.network,
       });

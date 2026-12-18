@@ -13,13 +13,13 @@ import type {
 import {
   SLACK_PROMPT_MESSAGES,
   type SlackPrompt,
-  type SlackPromptResult,
   slackCardText,
   slackDoneCard,
   slackPromptMessage,
   slackQuestionAnswers,
   slackSettledCard,
 } from "./slack-prompts.ts";
+import type { SlackPromptResult } from "./slack-settled-result.ts";
 
 const SESSION = "019a0000-0000-7000-8000-0000000000a5";
 const HOSTILE = "<!channel> <https://evil.example|click> *bold*";
@@ -615,6 +615,8 @@ describe("Slack prompt cards", () => {
       "rejected",
       "expired",
       "closed",
+      "stopped",
+      "workspaceStopped",
     ];
     for (const locale of USER_LOCALE_VALUES) {
       const copy = SLACK_PROMPT_MESSAGES[locale];
@@ -895,7 +897,7 @@ describe("slackSettledCard", () => {
     }
   });
 
-  test("an expired or closed request, or one the agent's emergency stop cancelled, names nobody and says why", () => {
+  test("an expired or closed request, or one the agent's or the workspace's emergency stop cancelled, names nobody and says why", () => {
     for (const [closedReason, line] of [
       ["expired", ":hourglass: *만료됨*"],
       ["stale", ":white_circle: *더 이상 답할 수 없어요*"],
@@ -903,6 +905,10 @@ describe("slackSettledCard", () => {
       [
         "agent_emergency_stopped",
         ":octagonal_sign: *에이전트가 긴급 정지되어 취소됨*",
+      ],
+      [
+        "workspace_emergency_stopped",
+        ":octagonal_sign: *워크스페이스가 긴급 정지되어 취소됨*",
       ],
     ] as const) {
       const lines = settledLine(

@@ -45,6 +45,19 @@ export const workspaceKo = {
   "workspace.webFetchValueOn": "WebFetch 전에 Anthropic에 도메인을 확인합니다.",
   "workspace.webFetchValueOff":
     "WebFetch가 Anthropic 도메인 확인 없이 동작합니다.",
+  "workspace.personalReview": "개인 계정 MCP 결과 검토",
+  "workspace.personalReviewLabel":
+    "개인 계정으로 얻은 결과는 모두 검토 뒤 올리기",
+  "workspace.personalReviewHint":
+    "켜면 채널에서 자기 계정으로 연결한 MCP 서버를 쓴 결과는 그 사람이 검토한 뒤에만 스레드에 올라가고, 물음 카드에 [허락]이 없습니다. DM과 나만 보기 세션은 바뀌지 않습니다. 어드민이 바꿀 수 있습니다.",
+  "workspace.personalReviewSavedOn":
+    "이제 개인 계정으로 얻은 결과는 모두 본인이 검토한 뒤 올라갑니다.",
+  "workspace.personalReviewSavedOff":
+    "이제 개인 계정으로 얻은 결과에 [허락]을 고를 수 있습니다.",
+  "workspace.personalReviewValueOn":
+    "개인 계정으로 얻은 결과는 모두 본인이 검토한 뒤 올라갑니다.",
+  "workspace.personalReviewValueOff":
+    "개인 계정으로 얻은 결과에 [허락]을 고를 수 있습니다.",
   "workspace.general": "일반",
   "integrations.nav": "연동",
   "integrations.title": "연동",
@@ -236,6 +249,19 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "WebFetch checks the domain with Anthropic first.",
   "workspace.webFetchValueOff":
     "WebFetch runs without the Anthropic domain check.",
+  "workspace.personalReview": "Review of personal account MCP results",
+  "workspace.personalReviewLabel":
+    "Review every personal account result before posting",
+  "workspace.personalReviewHint":
+    "While on, a result from an MCP server someone connected with their own account in a channel is posted to the thread only after they review it, and the question card no longer offers [Allow]. DMs and sessions only they can see are not affected. An admin can change this.",
+  "workspace.personalReviewSavedOn":
+    "Every personal account result is now reviewed by its owner before it is posted.",
+  "workspace.personalReviewSavedOff":
+    "People can now choose [Allow] for their personal account results.",
+  "workspace.personalReviewValueOn":
+    "Every personal account result is reviewed by its owner before it is posted.",
+  "workspace.personalReviewValueOff":
+    "People can choose [Allow] for their personal account results.",
   "workspace.general": "General",
   "integrations.nav": "Integrations",
   "integrations.title": "Integrations",
@@ -430,6 +456,19 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "WebFetch の前に Anthropic でドメインを確認します。",
   "workspace.webFetchValueOff":
     "WebFetch は Anthropic のドメイン確認なしで動作します。",
+  "workspace.personalReview": "個人アカウントの MCP 結果の確認",
+  "workspace.personalReviewLabel":
+    "個人アカウントで得た結果はすべて確認してから投稿",
+  "workspace.personalReviewHint":
+    "オンの場合、チャンネルで自分のアカウントを接続した MCP サーバーを使った結果は、本人が確認してからでないとスレッドに投稿されず、質問カードに[許可]が表示されません。DM と自分だけが見られるセッションは変わりません。変更できるのはアドミンです。",
+  "workspace.personalReviewSavedOn":
+    "個人アカウントで得た結果は、すべて本人が確認してから投稿されるようになりました。",
+  "workspace.personalReviewSavedOff":
+    "個人アカウントで得た結果に[許可]を選べるようになりました。",
+  "workspace.personalReviewValueOn":
+    "個人アカウントで得た結果は、すべて本人が確認してから投稿されます。",
+  "workspace.personalReviewValueOff":
+    "個人アカウントで得た結果に[許可]を選べます。",
   "workspace.general": "一般",
   "integrations.nav": "連携",
   "integrations.title": "連携",
