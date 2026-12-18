@@ -732,8 +732,10 @@ describe("every member reads the teams (item 2014)", () => {
     expect(read).toEqual(PUBLIC);
     expect(JSON.stringify(read)).not.toContain("@example.com");
     expect(JSON.stringify(read)).not.toContain(USERS.agent_admin);
-    // Probing for team.manage is no refusal to record.
-    expect(s.recorded).toEqual([]);
+    // Probing for team.manage is no refusal to record; the read itself is.
+    expect(s.recorded).toEqual([
+      { action: "workspace.read", outcome: "allow", reason: "ok" },
+    ]);
   });
 
   test("a personal key reads the public view, also one the team's member or an admin made", async () => {
