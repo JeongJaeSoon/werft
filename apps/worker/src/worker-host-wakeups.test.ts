@@ -780,6 +780,36 @@ describe("WakeupNotices", () => {
     },
   );
 
+  test.each<[string, { reason?: string; draining?: boolean }, string | null]>([
+    [
+      "the budget spent",
+      { reason: "BUDGET_EXCEEDED", draining: true },
+      "budget",
+    ],
+    ["a drain", { draining: true }, "drained"],
+    ["more input to come", { draining: false }, null],
+  ])(
+    "a poll out of input for %s stops idle and tells the wakeup dropped for it",
+    (_name, next, reason) => {
+      const { notices, published } = noticesAt(NOW);
+      const stop = notices.outOfInput(fakeRun([NOW + 60_000]), next as never);
+
+      expect(stop?.kind).toBe(reason === null ? undefined : "idle");
+      expect(published).toEqual(
+        reason === null
+          ? []
+          : [
+              {
+                type: "system",
+                subtype: "wakeup_dropped",
+                reason,
+                at: iso(NOW + 60_000),
+              },
+            ],
+      );
+    },
+  );
+
   test("a pause with nothing pending, or only a wakeup told already, tells nothing", async () => {
     const { notices, published } = noticesAt(NOW);
     const run = fakeRun([NOW + 60_000]);

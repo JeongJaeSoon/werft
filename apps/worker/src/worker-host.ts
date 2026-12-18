@@ -1088,32 +1088,18 @@ export class WorkerHost {
             : this.owedCapture.captureOwedAtOnce(run, "gateway"));
           if (this.stopping !== undefined) return;
         }
-        if (next.reason === "BUDGET_EXCEEDED") {
-          this.wakeups.drop(run, "budget");
-          this.stop({
-            kind: "idle",
-            reason:
-              "The session has spent its cost or token budget (BUDGET_EXCEEDED)",
-          });
+        const gone = this.wakeups.outOfInput(run, next);
+        if (gone !== undefined) {
+          this.stop(gone);
           return;
         }
-        if (next.draining === true) {
-          this.wakeups.drop(run, "drained");
-          this.stop({
-            kind: "idle",
-            reason: "The gateway hands this attempt no more input",
-          });
-          return;
-        }
+        const { timeouts } = this.options;
         const idleFor = performance.now() - lastInputAt;
         const handover = next.stop_background === true;
-        if (
-          handover ||
-          this.wakeups.idledOut(run, idleFor, this.options.timeouts)
-        ) {
+        if (handover || this.wakeups.idledOut(run, idleFor, timeouts)) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
-            handover ? null : idleFor - this.options.timeouts.idleTimeoutMs,
+            handover ? null : idleFor - timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
           if (ready === "uncovered") {

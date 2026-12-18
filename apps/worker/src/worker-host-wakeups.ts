@@ -1,4 +1,5 @@
 import {
+  type NextInputResponse,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   type WakeupDropReason,
@@ -122,6 +123,30 @@ export class WakeupNotices {
     return !pendingWakeupsOf(run).some(
       (at) => at + timeouts.nextInputWaitMs > now,
     );
+  }
+
+  /**
+   * The stop for a poll that hands this attempt no more input, with the
+   * wakeups still pending told dropped for it; none while input may come.
+   */
+  outOfInput(
+    run: AgentRun,
+    next: Pick<NextInputResponse, "reason" | "draining">,
+  ): Stop | undefined {
+    if (next.reason === "BUDGET_EXCEEDED") {
+      this.drop(run, "budget");
+      return {
+        kind: "idle",
+        reason:
+          "The session has spent its cost or token budget (BUDGET_EXCEEDED)",
+      };
+    }
+    if (next.draining !== true) return undefined;
+    this.drop(run, "drained");
+    return {
+      kind: "idle",
+      reason: "The gateway hands this attempt no more input",
+    };
   }
 
   /** Tells each wakeup still pending, once, that it will not fire. */
