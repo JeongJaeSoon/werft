@@ -7,9 +7,12 @@
   const r = (n) => Math.round(n * 2) / 2;
   const main = document.getElementById("main");
   const sidebar = document.querySelector("[data-slot=app-sidebar]");
-  const topbar = sidebar
-    ? sidebar.parentElement.querySelector(":scope > header")
-    : null;
+  // The menu line is <main>'s sibling in the shell; the sidebar stands in a
+  // box of its own.
+  const topbar =
+    sidebar && main
+      ? main.parentElement.querySelector(":scope > header")
+      : null;
   const pageBg = main
     ? getComputedStyle(main).backgroundColor
     : "rgb(255, 255, 255)";
@@ -162,17 +165,58 @@
     scrollWidth: document.documentElement.scrollWidth,
   };
 
-  // Shell: sidebar brand block and top bar, their lower edges.
-  if (sidebar && topbar) {
-    const head = sidebar.firstElementChild;
-    const ts = getComputedStyle(topbar);
+  // Shell: the sidebar's head, switch, rows and foot, and the menu line above
+  // the page, which only screens below md have.
+  if (sidebar) {
+    const head = sidebar.querySelector("[data-slot=app-nav-head]");
+    const bar = topbar && !hidden(topbar) ? topbar : null;
     const hs = head ? getComputedStyle(head) : null;
     const firstNav = sidebar.querySelector("nav a");
+    const collapsed = sidebar.getAttribute("data-collapsed") === "true";
+    const side = sidebar.querySelector("[data-slot=segmented-control]");
+    const foot = sidebar.querySelector("[data-slot=app-nav-foot]");
+    const middle = (el) => {
+      const b = el.getBoundingClientRect();
+      return b.left + b.width / 2;
+    };
+    // Folded, every icon, the workspace's tile and the person's avatar stand
+    // on the sidebar's centre line: how far each one's middle is from it, to
+    // a hundredth of a px.
+    const marks = collapsed
+      ? [
+          ...sidebar.querySelectorAll(
+            "svg, [data-slot=avatar], [data-slot=app-nav-head] [aria-hidden=true]",
+          ),
+        ].filter((el) => !hidden(el) && !el.closest("[data-slot=item-count]"))
+      : [];
     out.shell = {
       sidebar: rect(sidebar),
-      topbar: {
-        ...rect(topbar),
-        borderBottom: parseFloat(ts.borderBottomWidth),
+      collapsed,
+      switch: side && !hidden(side) ? rect(side) : null,
+      rows: [...sidebar.querySelectorAll("[data-slot=app-nav-item]")]
+        .filter((row) => !hidden(row))
+        .map((row) => ({
+          // The row's words, not its avatar's letter or its count. Folded,
+          // they are still there, only faded.
+          text: (
+            row.querySelector(":scope > span:not([data-slot])")?.innerText ||
+            row.getAttribute("title") ||
+            ""
+          )
+            .trim()
+            .slice(0, 28),
+          current: row.getAttribute("aria-current") === "page",
+          foot: Boolean(foot?.contains(row)),
+          ...rect(row),
+        })),
+      foot: foot && !hidden(foot) ? rect(foot) : null,
+      centre: marks.map((el) => ({
+        what: name(el.closest("[data-slot]") ?? el),
+        off: Math.round((middle(el) - middle(sidebar)) * 100) / 100,
+      })),
+      topbar: bar && {
+        ...rect(bar),
+        borderBottom: parseFloat(getComputedStyle(bar).borderBottomWidth),
       },
       brand:
         head && !hidden(head)
@@ -189,17 +233,9 @@
             }
           : null,
       firstNav: firstNav ? rect(firstNav) : null,
-      trail: topbar.querySelector("p")
-        ? {
-            ...rect(topbar.querySelector("p")),
-            ink: ink(topbar.querySelector("p")),
-          }
+      topbarButton: bar?.querySelector("button")
+        ? rect(bar.querySelector("button"))
         : null,
-      topbarButton:
-        topbar.querySelector("a,button:not(.md\\:hidden)") &&
-        !hidden(topbar.querySelector("a,button:not(.md\\:hidden)"))
-          ? rect(topbar.querySelector("a,button:not(.md\\:hidden)"))
-          : null,
     };
   }
 
@@ -238,11 +274,22 @@
     (main ? main.querySelector("header") : null);
   const h1 = root.querySelector("h1") ?? document.querySelector("h1");
   const desc = header?.querySelector("p") ?? null;
+  // The way up, above the title on a page that has one: inside a PageHeader,
+  // before a head the screen builds itself.
+  const isCrumb = (el) => el.matches("[data-slot=page-breadcrumb]");
+  const crumb =
+    [...root.querySelectorAll("[data-slot=page-breadcrumb]")].find(
+      (c) => !hidden(c),
+    ) ?? null;
+  // A crumb's link is the way up, not one of the page's actions.
   const action = header
-    ? [...header.querySelectorAll("a,button")].find((b) => !hidden(b))
+    ? [...header.querySelectorAll("a,button")].find(
+        (b) => !hidden(b) && !b.closest("[data-slot=page-breadcrumb]"),
+      )
     : null;
   out.head = {
     pageHeader: !!root.querySelector("[data-slot=page-header]"),
+    crumb: crumb ? rect(crumb) : null,
     header: header ? rect(header) : null,
     headerMarginBottom: header
       ? parseFloat(getComputedStyle(header).marginBottom)
@@ -267,7 +314,7 @@
   // Vertical rhythm: every stacked pair of in-flow siblings, by level.
   const sections = header
     ? header.nextElementSibling &&
-      flowChildren(header.parentElement).length === 2
+      flowChildren(header.parentElement).filter((c) => !isCrumb(c)).length === 2
       ? header.nextElementSibling
       : header.parentElement
     : root;

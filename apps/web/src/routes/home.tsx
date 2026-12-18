@@ -6,7 +6,6 @@ import type {
   AgentListItem,
   AgentSlackAction,
   ApiKeyView,
-  InstallationLimitsResponse,
   ListSessionsResponse,
   UsageSummaryResponse,
 } from "@werft-ai/contracts";
@@ -17,7 +16,6 @@ import {
   privateChannelsPending,
   queryKeysOf,
   refetchWhilePending,
-  scopedKey,
   waitingSessionsQuery,
 } from "@werft-ai/core";
 import { useSessions, useWerft } from "@werft-ai/react";
@@ -25,6 +23,7 @@ import { ApprovalInbox } from "@werft-ai/react/blocks";
 import {
   costWithUnknownPrice,
   OPERATIONS_MESSAGES,
+  SESSION_COUNT_MORE,
   SessionOverviewRow,
   SessionOverviewTable,
   shortSessionId,
@@ -96,6 +95,7 @@ import { PrivateChannelsPending } from "../components/private-channels-pending.t
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { expiryState } from "./api-keys.tsx";
+import { useInstallationLimits } from "./execution-now.tsx";
 import { HomeTimeline } from "./home-timeline.tsx";
 import {
   sessionLink,
@@ -210,13 +210,7 @@ export function HomeScreen() {
   const waiting = useQuery(waitingSessionsQuery(client));
   // The install's figures are the admins' alone; anyone else would get 403.
   const operator = useHasPermission("usage.installation_read");
-  const limits = useQuery({
-    queryKey: scopedKey(client, "limits"),
-    queryFn: () =>
-      unwrap(client.GET("/v1/limits")) as Promise<InstallationLimitsResponse>,
-    enabled: operator,
-    retry: false,
-  });
+  const limits = useInstallationLimits(operator);
   const since = last30Days(now);
   const myUsage = useQuery(usageSummaryQuery(client, "me", since));
   const installUsage = useQuery({
@@ -592,8 +586,14 @@ export function HomeScreen() {
   const [waitingNow, runningNow, idleNow] = [waiting, running, idle].map(
     (query) => (query.isError ? undefined : query.data),
   );
-  const openCount =
-    waitingNow && runningNow && idleNow
+  // Every owner's sessions for the installation's operator, as its usage
+  // overview counts them; anyone else, or an older server, the first pages.
+  const everyone = operator ? limits.data?.usage.sessions : undefined;
+  const openCount = everyone
+    ? everyone.idle === null
+      ? SESSION_COUNT_MORE
+      : figure(everyone.needs_input + everyone.running + everyone.idle)
+    : waitingNow && runningNow && idleNow
       ? count(
           waitingNow.items.length +
             runningNow.items.length +
@@ -616,20 +616,26 @@ export function HomeScreen() {
         {
           label: t("home.overview.waiting"),
           dot: "wait",
-          value: pageCount(waitingNow),
+          value: everyone
+            ? figure(everyone.needs_input)
+            : pageCount(waitingNow),
         },
         {
           label: t("home.glance.running"),
           dot: "run",
-          value: pageCount(runningNow),
+          value: everyone ? figure(everyone.running) : pageCount(runningNow),
         },
         {
           label: t("home.glance.idle"),
           dot: "idle",
-          value: pageCount(idleNow),
+          value: everyone ? figure(everyone.idle) : pageCount(idleNow),
         },
       ]}
-      footer={t("home.overview.sessionsNote")}
+      footer={t(
+        everyone
+          ? "home.overview.installationSessionsNote"
+          : "home.overview.sessionsNote",
+      )}
       link={<ArrowLink to="/sessions">{t("home.glance.toSessions")}</ArrowLink>}
     />
   );
@@ -702,7 +708,7 @@ export function HomeScreen() {
         tile={{ icon: Bot }}
         eyebrow={t("home.glance.agent")}
         title={agent.name}
-        badge={<AgentStateBadge agent={agent} />}
+        badge={<AgentStateBadge agent={agent} short />}
         value={unmeasured}
         note={t("home.glance.agentWaitingNote")}
         rows={[
@@ -964,6 +970,11 @@ function count(items: number, more: boolean) {
   return more ? `${items}+` : String(items);
 }
 
+/** An installation figure; null is more than its exact count goes. */
+function figure(n: number | null): string {
+  return n === null ? SESSION_COUNT_MORE : n.toLocaleString("en-US");
+}
+
 function ArrowLink({
   to,
   search,
@@ -1154,7 +1165,7 @@ function HomeSkeleton() {
 }
 
 /** The empty inbox: what will show up here, and when. */
-function NoRequests() {
+export function NoRequests() {
   const { t } = useI18n();
   return (
     <EmptyState

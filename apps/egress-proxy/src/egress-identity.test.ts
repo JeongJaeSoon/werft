@@ -63,6 +63,9 @@ const authority = {
   }),
   asked: [] as Asked[],
   answered: 0,
+  mark: (_body: Record<string, unknown>): unknown => ({ decision: "allow" }),
+  /** Each mark question, token or none. */
+  marked: [] as Array<Record<string, unknown>>,
 };
 
 const silent: ProxyLogger = { debug() {}, error() {}, info() {}, warn() {} };
@@ -95,9 +98,12 @@ beforeAll(async () => {
     port: 0,
     async fetch(request) {
       const body = (await request.json()) as Asked & { mark?: true };
-      // A listed destination's turn is marked before it opens; these tests
+      // A listed destination is asked about before it opens; these tests
       // are of the line written once it stands (listed-mark.test.ts).
-      if (body.mark === true) return Response.json({ decision: "allow" });
+      if (body.mark === true) {
+        authority.marked.push(body);
+        return Response.json(authority.mark(body));
+      }
       authority.asked.push(body);
       const served = body.who === true ? authority.who() : authority.forward();
       if (served.afterMs !== undefined) await Bun.sleep(served.afterMs);
@@ -175,6 +181,8 @@ beforeEach(() => {
   });
   authority.asked.length = 0;
   authority.answered = 0;
+  authority.mark = () => ({ decision: "allow" });
+  authority.marked.length = 0;
   lines.length = 0;
   // A fresh memory, so one test's answer is not another's.
   who = whoAt(`http://127.0.0.1:${authorizer.port}`);
@@ -451,10 +459,32 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
       ]);
     }, 20_000);
 
-    test("left to its default it sends no token until a 407 asks: no_token", async () => {
+    test("git left to its default sends no token until a 407 asks, and is seen as its address's attempt's", async () => {
+      authority.mark = (body) => ({
+        decision: "allow",
+        marked: body.token === undefined ? "address" : "token",
+      });
       await gitThrough(reportToken(), {});
-      expectUnnamed("no_token");
       expect(authority.asked).toEqual([]);
+      expect(allowedLines()).toHaveLength(1);
+      expect(allowedLines()[0]?.fields).toEqual({
+        address: "93.184.216.34",
+        host: "listed.example.com",
+        method: "connect",
+        port: 443,
+        scope: "public",
+        identity_missing: "no_token",
+        source: "worker",
+        mark: "address",
+      });
+      expect(authority.marked).toEqual([
+        {
+          host: "listed.example.com",
+          port: 443,
+          client: "127.0.0.1",
+          mark: true,
+        },
+      ]);
     }, 20_000);
   },
 );

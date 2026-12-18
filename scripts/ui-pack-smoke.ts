@@ -1,20 +1,22 @@
 /**
  * Installs the packed @werft-ai/ui into an empty Vite + React app with no
  * Tailwind, the way an outside consumer would, and fails unless it type-checks
- * with skipLibCheck off, builds, and renders a styled Button in Chrome.
+ * with skipLibCheck off, builds, and renders a styled Button in a browser.
  *
  *   bun run --cwd packages/ui build:package
  *   bun scripts/ui-pack-smoke.ts [--screenshot <file.png>] [--keep]
  *
  * Needs node and npm (the consumer's toolchain, from the npm registry) and
- * Chrome (CHROME_BIN, or the usual install path). The app lives under the
- * system temp directory and is removed afterwards unless --keep is given.
+ * a Chromium-family browser: CHROME_BIN, else ego lite when installed, else
+ * Playwright's chromium (scripts/verify/browser-path.mjs). The app lives under
+ * the system temp directory and is removed afterwards unless --keep is given.
  */
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { parseArgs } from "node:util";
+import { browserToSpawn } from "./verify/browser-path.mjs";
 
 const ROOT = join(import.meta.dir, "..");
 const PACKAGE_DIR = join(ROOT, "packages/ui/dist");
@@ -35,7 +37,7 @@ const CONSUMER_DEV_DEPENDENCIES = {
   "@types/react-dom": "19.3.0",
   "@vitejs/plugin-react": "5.2.0",
   typescript: "5.9.2",
-  vite: "7.3.7",
+  vite: "7.3.8",
 };
 
 const { values: args } = parseArgs({
@@ -64,20 +66,6 @@ async function run(cmd: string[], cwd: string): Promise<string> {
   ]);
   if (code !== 0) fail(`${cmd[0]} exited ${code}\n${stdout}${stderr}`);
   return stdout;
-}
-
-function chromeBinary(): string {
-  const candidates = [
-    process.env.CHROME_BIN,
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    Bun.which("google-chrome"),
-    Bun.which("google-chrome-stable"),
-    Bun.which("chromium"),
-  ];
-  for (const candidate of candidates) {
-    if (candidate && Bun.file(candidate).size > 0) return candidate;
-  }
-  fail("no Chrome found; set CHROME_BIN");
 }
 
 const CONSUMER_FILES: Record<string, string> = {
@@ -252,7 +240,7 @@ try {
   step("vite build");
   console.log(await run([join(app, "node_modules/.bin/vite"), "build"], app));
 
-  step("render in Chrome");
+  step("render in the browser");
   const dist = join(app, "dist");
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -268,7 +256,7 @@ try {
     },
   });
   try {
-    const chrome = chromeBinary();
+    const chrome = await browserToSpawn(process.env.CHROME_BIN);
     const flags = [
       "--headless=new",
       "--disable-gpu",

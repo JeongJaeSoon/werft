@@ -91,7 +91,8 @@ finish() {
     k logs "job/${fullname}-migrate" --tail=60 >&2 || true
   fi
   if [ -f "$KUBECONFIG" ]; then
-    k delete pod replicas-probe --ignore-not-found --wait=false >/dev/null 2>&1 || true
+    [ -z "${worker_namespace:-}" ] ||
+      kubectl -n "$worker_namespace" delete pod replicas-probe --ignore-not-found --wait=false >/dev/null 2>&1 || true
   fi
   if [ -n "$created" ] && [ "${KEEP_CLUSTER:-}" != 1 ]; then
     "$here/up.sh" down || true
@@ -347,8 +348,12 @@ pass
 step proxy
 installation="$(k get "deploy/${fullname}-scheduler" \
   -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="EXECUTION_INSTALLATION_ID")].value}')"
-k delete pod replicas-probe --ignore-not-found --wait >/dev/null
-k apply -f - >/dev/null <<EOF
+# Where the proxy admits workers from.
+worker_namespace="$(kind_worker_namespace)"
+[ -n "$worker_namespace" ] || fail "the scheduler names no worker namespace"
+kw() { kubectl -n "$worker_namespace" "$@"; }
+kw delete pod replicas-probe --ignore-not-found --wait >/dev/null
+kw apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
@@ -368,11 +373,11 @@ spec:
         readOnlyRootFilesystem: true
         capabilities: {drop: [ALL]}
 EOF
-k wait --for=condition=Ready pod/replicas-probe --timeout=120s >/dev/null
+kw wait --for=condition=Ready pod/replicas-probe --timeout=120s >/dev/null
 for pod in "${proxy_pods[@]}"; do
   ip="$(k get "pod/${pod}" -o jsonpath='{.status.podIP}')"
   # Any HTTP status proves this replica took the connection.
-  k exec replicas-probe -- sh -c "http_proxy=http://${ip}:3128 wget -S -T 5 -O /dev/null http://localstack:4566/ 2>&1 | grep -q 'HTTP/'" ||
+  kw exec replicas-probe -- sh -c "http_proxy=http://${ip}:3128 wget -S -T 5 -O /dev/null http://localstack:4566/ 2>&1 | grep -q 'HTTP/'" ||
     fail "a worker-labelled Pod got no HTTP answer from ${pod} (${ip}:3128)"
   routes="$(k logs "pod/${pod}" | grep -c '"Credential route"' || true)"
   echo "${pod} (${ip}): answered the probe; served ${routes} credential route request(s) since the install"

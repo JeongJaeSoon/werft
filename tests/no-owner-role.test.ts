@@ -18,6 +18,8 @@ const ALLOWED_SOURCES: Record<string, string> = {
   "scripts/verify/web-user.mjs":
     "the verify persona named owner, signed in as the first admin",
   "scripts/verify/lib.sh": "the cookie file of the verify persona named owner",
+  "scripts/verify/stop-resume.mjs":
+    "the verify persona named owner, signed in as the first admin",
 };
 
 /** Migrations that name the role: the ones before the merge, and the merge. */

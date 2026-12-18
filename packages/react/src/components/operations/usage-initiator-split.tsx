@@ -2,20 +2,13 @@ import type {
   UsageBreakdownResponse,
   UsagePeopleResponse,
 } from "@werft-ai/contracts";
-import {
-  Card,
-  cn,
-  GridTable,
-  GridTableCell,
-  GridTableRow,
-  Meter,
-  Section,
-  Text,
-} from "@werft-ai/ui";
+import { cn, GridTable, GridTableCell, GridTableRow, Text } from "@werft-ai/ui";
 import type { JSX, ReactElement, ReactNode } from "react";
 import { keepWithCount } from "./keep-with-count.tsx";
 import type { UsageInitiatorSplitMessages } from "./messages.ts";
-import { Box, Value } from "./placeholders.tsx";
+import { Value } from "./placeholders.tsx";
+import { UsageCard } from "./usage-card.tsx";
+import { UsageMeter } from "./usage-meter.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 export interface UsageInitiatorSplitProps {
@@ -74,17 +67,11 @@ export function UsageInitiatorSplit({
         {label}
       </GridTableCell>
       <GridTableCell hideNarrow>
-        {loading ? (
-          <Box height="0.25rem" />
-        ) : (
-          <Meter
-            size="inline"
-            value={Number(usd)}
-            max={total || 1}
-            label={messages.share(share)}
-            className="w-full"
-          />
-        )}
+        <UsageMeter
+          value={loading ? undefined : Number(usd)}
+          max={total || 1}
+          label={messages.share(share)}
+        />
       </GridTableCell>
       <GridTableCell lines className="items-end tabular-nums">
         <Value loading={loading}>
@@ -111,37 +98,39 @@ export function UsageInitiatorSplit({
     </GridTableRow>
   );
   return (
-    <Section title={messages.title} description={messages.description}>
-      <Card flush>
-        <GridTable
-          aria-label={messages.title}
-          columns="minmax(0,1fr) minmax(48px,120px) max-content max-content"
-          narrowAt={480}
-          narrowColumns="minmax(0,1fr) max-content max-content"
-          align={["start", "start", "end", "end"]}
-        >
-          {parts.flatMap(([key, label, usd]) => [
-            row(
-              key,
-              key === "session" && sessionsLink ? sessionsLink(label) : label,
-              label,
-              usd,
-            ),
-            ...(key === "person"
-              ? (people ?? []).map((person) => {
-                  const name = person.label ?? messages.noPerson;
-                  return row(
-                    `person:${person.user_id ?? ""}`,
-                    name,
-                    name,
-                    person.cost_usd,
-                    true,
-                  );
-                })
-              : []),
-          ])}
-        </GridTable>
-      </Card>
-    </Section>
+    <UsageCard
+      card="initiator"
+      title={messages.title}
+      description={messages.description}
+    >
+      <GridTable
+        aria-label={messages.title}
+        columns="minmax(0,1fr) minmax(48px,120px) max-content max-content"
+        narrowAt={480}
+        narrowColumns="minmax(0,1fr) max-content max-content"
+        align={["start", "start", "end", "end"]}
+      >
+        {parts.flatMap(([key, label, usd]) => [
+          row(
+            key,
+            key === "session" && sessionsLink ? sessionsLink(label) : label,
+            label,
+            usd,
+          ),
+          ...(key === "person"
+            ? (people ?? []).map((person) => {
+                const name = person.label ?? messages.noPerson;
+                return row(
+                  `person:${person.user_id ?? ""}`,
+                  name,
+                  name,
+                  person.cost_usd,
+                  true,
+                );
+              })
+            : []),
+        ])}
+      </GridTable>
+    </UsageCard>
   );
 }

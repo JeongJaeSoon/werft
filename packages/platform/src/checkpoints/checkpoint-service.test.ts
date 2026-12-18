@@ -2691,6 +2691,32 @@ describe("finalize", () => {
     expect(checkpoints.pointer()).toBeNull();
   });
 
+  test("never commits a version 3 checkpoint until its bundles can be verified without the remote", async () => {
+    const base = manifest();
+    const { checkpoint } = await upload({
+      ...base,
+      version: 3,
+      workspace: {
+        ...base.workspace,
+        remoteBase: {
+          commits: [base.workspace.gitCommit],
+          needs: [base.workspace.gitCommit],
+        },
+      },
+    });
+
+    expect(
+      await finalizeWith(service, {
+        checkpoint,
+        fence: fence(),
+        now: new Date(),
+        sessionId,
+        turnId: "1",
+      }),
+    ).toEqual({ outcome: "rejected", reason: "no verifier for version 3" });
+    expect(checkpoints.pointer()).toBeNull();
+  });
+
   test("keeps the last healthy pointer when the next commit is not restorable", async () => {
     // The failure this guards: revision 0 is good, revision 1 names a commit
     // nothing can produce, and promoting it would retire the one checkpoint

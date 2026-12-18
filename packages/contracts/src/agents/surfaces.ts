@@ -259,7 +259,10 @@ export const surfaceBindingSchema = z
     emergency_stop: z
       .object({
         stopped_at: timestampSchema,
-        /** Null once the person is no longer a user of the workspace. */
+        /**
+         * Null when no person is recorded. A person who leaves the workspace
+         * keeps their user row, so it still names them.
+         */
         stopped_by: z
           .object({ user_id: userIdSchema, name: z.string() })
           .strict()

@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { providerUpstreamOf } from "@werft-ai/platform";
+import { carriedPrivateHostsFromEnv } from "../../apps/control-host/src/api/routes/extensions/mcp/workspace-mcp.ts";
 import { egressProxyConfigFromEnv } from "../../apps/egress-proxy/src/config.ts";
 import {
   COMPOSE_RENDER_TIMEOUT_MS,
@@ -99,37 +100,33 @@ describe("local-model compose overlay", () => {
     }
   });
 
-  test("the proxy reaches every connection's endpoint on the credential route alone", async () => {
+  test("the API keeps every connection's endpoint as private, and the proxy forwards to none of them", async () => {
     const base = layeredServices<Service>(LOCAL_LAYERS);
+    const layered = await overlay();
+    const carried = carriedPrivateHostsFromEnv(defaults(base.api, layered.api));
     const proxy = egressProxyConfigFromEnv(
-      defaults(base["egress-proxy"], (await overlay())["egress-proxy"]),
+      defaults(base["egress-proxy"], layered["egress-proxy"]),
     );
-    const forward = [...proxy.allow, ...proxy.allowPrivate];
     for (const connection of Object.values((await catalog()).connections)) {
       const url = new URL(connection.provider.endpoint);
-      const destination = { host: url.hostname, port: Number(url.port) };
-      expect(proxy.credential?.allowPrivate).toContainEqual(destination);
-      expect(forward).not.toContainEqual(destination);
+      expect(carried).toContain(`${url.hostname}:${url.port}`);
+      expect(proxy.allowPrivate).not.toContainEqual({
+        host: url.hostname,
+        port: Number(url.port),
+      });
     }
-    // The repository and the object store stay; the fake Messages API,
-    // which this catalog never calls, does not.
-    for (const kept of [
-      { host: "fake-git", port: 3000 },
-      { host: "localstack", port: 4566 },
-    ]) {
-      expect(proxy.credential?.allowPrivate).toContainEqual(kept);
-    }
-    expect(proxy.credential?.allowPrivate).not.toContainEqual({
-      host: "fake-messages",
-      port: 4010,
-    });
+    // The repository stays; the fake Messages API, which this catalog never
+    // calls, does not.
+    expect(carried).toContain("fake-git:3000");
+    expect(carried).not.toContain("fake-messages:4010");
   });
 
   test(
     "a caller's private credential list does not change the overlay's",
     () => {
-      // The default stack's value, as .env.example exports it: without the
-      // two routes the stack comes up healthy and every model call gets 403.
+      // The default stack's value, as a caller's shell may hold it: were it
+      // to replace the overlay's, the two model connections would be judged
+      // public and every model call get 403.
       const variables = {
         EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:
           "fake-git:3000,fake-messages:4010,localstack:4566",
@@ -155,22 +152,18 @@ describe("local-model compose overlay", () => {
       );
       expect(result.stderr.toString()).toBe("");
       expect(result.exitCode).toBe(0);
-      const proxy = egressProxyConfigFromEnv(
-        JSON.parse(result.stdout.toString()).services["egress-proxy"]
-          .environment,
+      const carried = carriedPrivateHostsFromEnv(
+        JSON.parse(result.stdout.toString()).services.api.environment,
       );
       for (const kept of [
-        { host: "fake-git", port: 3000 },
-        { host: "localstack", port: 4566 },
-        { host: "ollama.internal", port: 11434 },
-        { host: "litellm", port: 4000 },
+        "fake-git:3000",
+        "localstack:4566",
+        "ollama.internal:11434",
+        "litellm:4000",
       ]) {
-        expect(proxy.credential?.allowPrivate).toContainEqual(kept);
+        expect(carried).toContain(kept);
       }
-      expect(proxy.credential?.allowPrivate).not.toContainEqual({
-        host: "fake-messages",
-        port: 4010,
-      });
+      expect(carried).not.toContain("fake-messages:4010");
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );

@@ -128,6 +128,29 @@ export const AGENT_IDENTITY_MESSAGES = {
 export type AgentIdentityProvider = z.infer<typeof agentIdentityProviderSchema>;
 export type AgentIdentityStatus = z.infer<typeof agentIdentityStatusSchema>;
 export type SlackEventDropReason = z.infer<typeof slackEventDropReasonSchema>;
+/**
+ * The agent a Slack event's app and team resolve to now. Only `resolved`
+ * moves an agent; a drop names why, so the channel can log it.
+ */
+export type SlackEventAgent =
+  | {
+      status: "resolved";
+      workspaceId: string;
+      agentId: string;
+      identity: { id: string; revision: number };
+      installationId: string;
+      botUserId: string;
+      credentialRef: string;
+      /** Other Slack bots whose direct mention the agent answers. */
+      allowedBotUserIds: readonly string[];
+      /**
+       * The bot users of every Slack app this Werft install has in the
+       * event's team, this one's among them. Agents do not talk over Slack.
+       */
+      werftBotUserIds: readonly string[];
+    }
+  | { status: "dropped"; reason: SlackEventDropReason };
+export type SlackEventKey = { appId: string; teamId: string };
 export type AgentIdentity = z.infer<typeof agentIdentitySchema>;
 export type LinkAgentIdentityRequest = z.infer<
   typeof linkAgentIdentityRequestSchema

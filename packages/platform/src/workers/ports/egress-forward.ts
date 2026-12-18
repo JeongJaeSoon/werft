@@ -24,7 +24,21 @@ export type EgressForwardFinding =
       outcome: "listed";
       workspaceId: string;
       network: EgressDestinationNetwork;
+      /**
+       * Every entry for the address, to a proxy that holds them, when one
+       * names methods or paths; absent when none does.
+       */
+      rules?: EgressEntryRule[];
     };
+
+/** An entry as the proxy judges a request by it. */
+export type EgressEntryRule = {
+  kind: "allow" | "block";
+  /** Null: every method. */
+  methods: string[] | null;
+  /** None: every path. */
+  pathPatterns: string[];
+};
 
 export type EgressForwardRead = {
   /** Reads only: nothing is locked, nothing written. */
@@ -46,6 +60,23 @@ export type EgressForwardRead = {
   identity(input: {
     tokenHash: Uint8Array;
   }): Promise<EgressTokenIdentity | null>;
+  /**
+   * The attempts whose live `egress_report` token is bound to `client`, for
+   * a request that carries no token: only as many as it takes to tell one
+   * from several, so at most two. An address handed on to a new worker
+   * before the old one's token is revoked has two; none is chosen. No order
+   * is promised. Reads only.
+   */
+  boundAt(input: {
+    client: EgressClientAddress;
+  }): Promise<EgressBoundAttempt[]>;
+};
+
+export type EgressBoundAttempt = {
+  sessionId: string;
+  attemptId: string;
+  /** The attempt still holds its session, as `find` judges it. */
+  holds: boolean;
 };
 
 export type EgressTokenIdentity = {
