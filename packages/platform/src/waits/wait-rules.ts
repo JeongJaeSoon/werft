@@ -1,0 +1,232 @@
+import { createHash } from "node:crypto";
+import type {
+  SessionId,
+  WaitEndReason,
+  WaitHeldReason,
+  WaitState,
+  WaitTargetKind,
+} from "@werft-ai/contracts";
+import { REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../repeat-run.ts";
+
+/**
+ * The moves a wait's state may make, and only these. `waking` goes back to
+ * `waiting` when the woken turn arms again, to `held` when that turn is cut
+ * off by the budget, and to `ended` when it arms nothing more. A held wait
+ * is never woken straight: it goes back to `waiting` and is judged again.
+ */
+export const WAIT_TRANSITIONS: Readonly<
+  Record<WaitState, readonly WaitState[]>
+> = {
+  waiting: ["waking", "held", "ended"],
+  waking: ["waiting", "held", "ended"],
+  held: ["waiting", "ended"],
+  ended: [],
+};
+
+export function waitMoveAllowed(from: WaitState, to: WaitState): boolean {
+  return WAIT_TRANSITIONS[from].includes(to);
+}
+
+/** How long a wait lasts when no one says: seven days from arming. */
+export const WAIT_DEFAULT_LIFE_MS = 7 * 86_400_000;
+
+/**
+ * A wait's end date as it is armed. A woken turn that arms again keeps the
+ * date it had, whatever it asks: otherwise the agent would push its own end
+ * out for good. A first arming, or one by a turn a person's message started,
+ * takes the date asked, or seven days.
+ */
+export function expiresAtOnArm(input: {
+  now: Date;
+  asked: Date | null;
+  current: Date | null;
+  byWokenTurn: boolean;
+}): Date {
+  if (input.current !== null && input.byWokenTurn) return input.current;
+  return input.asked ?? new Date(input.now.getTime() + WAIT_DEFAULT_LIFE_MS);
+}
+
+/** Whether a wait's end date has come. */
+export const waitExpired = (now: Date, expiresAt: Date) =>
+  now.getTime() >= expiresAt.getTime();
+
+/**
+ * Short waits keep their worker beside them for a while after the turn's
+ * end, as a failed check is usually fixed at once with what is installed;
+ * long ones let it go as any idle worker.
+ */
+export function waitLength(kind: WaitTargetKind): "short" | "long" {
+  return kind === "pr_checks" ? "short" : "long";
+}
+
+/** The recent failure shapes a wait keeps; a repeat takes at most five. */
+export const WAIT_FAILURE_SHAPES_KEPT = 5;
+
+/** Failures in this shape in a row stop a wait instead of waking it. */
+export const WAIT_SAME_FAILURE_TIMES = REPEAT_RUN_STOP_TIMES;
+
+const shapeHash = (parts: readonly string[]) =>
+  createHash("sha256").update(JSON.stringify(parts), "utf8").digest("hex");
+
+/**
+ * The shape of a failed check run: the names of the checks that failed, in
+ * order, without the commit, so the same failure on a new push is the same
+ * shape. A hash, never the text.
+ */
+export function ciFailureShape(failedChecks: readonly string[]): string {
+  return shapeHash(["checks", ...[...new Set(failedChecks)].sort()]);
+}
+
+/** The shape of a woken turn that itself ended in failure: its reason. */
+export function turnFailureShape(terminalReason: string): string {
+  return shapeHash(["turn", terminalReason]);
+}
+
+/** What came of what the wait waited for, as far as failures go. */
+export type WaitOutcomeSeen =
+  | { kind: "failed"; shape: string }
+  // The checks passed: the failures start over.
+  | { kind: "passed" }
+  // A person wrote in the session or thread: so do they.
+  | { kind: "person_wrote" }
+  // A review, a merge or a reply: no failure, and nothing starts over.
+  | { kind: "happened" };
+
+export function nextFailureShapes(
+  shapes: readonly string[],
+  seen: WaitOutcomeSeen,
+): string[] {
+  switch (seen.kind) {
+    case "failed":
+      return [...shapes, seen.shape].slice(-WAIT_FAILURE_SHAPES_KEPT);
+    case "passed":
+    case "person_wrote":
+      return [];
+    case "happened":
+      return [...shapes];
+  }
+}
+
+/**
+ * Whether the session a wait carries on in can take its turn now: `open`,
+ * `work_stopped` (it waits on a person, stopped, or has a turn cut off) or
+ * `gone` (closed, or the person who asked can no longer reach it).
+ */
+export type WaitPlace = "open" | "work_stopped" | "gone";
+
+export type WaitVerdict =
+  | { outcome: "wake" }
+  | { outcome: "hold"; reason: WaitHeldReason }
+  | { outcome: "end"; reason: WaitEndReason };
+
+/**
+ * What to do with a waiting wait whose thing happened, judged in this order:
+ * its end date, its place, the agent's budget for its own work, then the
+ * same failure three times (`failureShapes` already holds the one just
+ * seen). Only `wake` queues a turn.
+ */
+export function wakeVerdict(facts: {
+  now: Date;
+  expiresAt: Date;
+  place: WaitPlace;
+  budgetTakesAgentWork: boolean;
+  failureShapes: readonly string[];
+}): WaitVerdict {
+  if (waitExpired(facts.now, facts.expiresAt)) {
+    return { outcome: "end", reason: "expired" };
+  }
+  if (facts.place === "gone") return { outcome: "end", reason: "place_gone" };
+  if (facts.place === "work_stopped") {
+    return { outcome: "hold", reason: "work_stopped" };
+  }
+  if (!facts.budgetTakesAgentWork) return { outcome: "hold", reason: "budget" };
+  if (repeatRunTimes(facts.failureShapes) >= WAIT_SAME_FAILURE_TIMES) {
+    return { outcome: "hold", reason: "same_failure" };
+  }
+  return { outcome: "wake" };
+}
+
+/**
+ * When a wait held for the budget is looked at again: when the next budget
+ * month starts, or at its end date if that comes first. Nothing looks at it
+ * in between; an admin raising the limit brings it forward.
+ */
+export function budgetHeldNextCheckAt(input: {
+  nextBudgetMonthAt: Date;
+  expiresAt: Date;
+}): Date {
+  return input.nextBudgetMonthAt.getTime() <= input.expiresAt.getTime()
+    ? input.nextBudgetMonthAt
+    : input.expiresAt;
+}
+
+/**
+ * A wait held for the budget, looked at again: past its end date it ends
+ * however open the budget is, and queues no turn; with the budget still
+ * closed to the agent's own work it stays held and tells no one again;
+ * otherwise it goes back to waiting and is judged as any waiting wait.
+ */
+export function budgetHeldVerdict(facts: {
+  now: Date;
+  expiresAt: Date;
+  budgetTakesAgentWork: boolean;
+}):
+  | { outcome: "end"; reason: "expired" }
+  | { outcome: "stay_held" }
+  | { outcome: "resume" } {
+  if (waitExpired(facts.now, facts.expiresAt)) {
+    return { outcome: "end", reason: "expired" };
+  }
+  return facts.budgetTakesAgentWork
+    ? { outcome: "resume" }
+    : { outcome: "stay_held" };
+}
+
+/** What a wait tells the thread it was armed in. */
+export const WAIT_NOTICE_VALUES = [
+  "armed",
+  // A woken turn's answer partway through, such as each fix of a failed check.
+  "woke",
+  // Back to waiting after the budget opened again.
+  "resumed",
+  "held",
+  "ended",
+] as const;
+export type WaitNotice = (typeof WAIT_NOTICE_VALUES)[number];
+
+/**
+ * Whether a notice mentions the person who asked: only when the wait ends
+ * or stops. What happens on the way is in the thread, unmentioned.
+ */
+export function mentionsAskedBy(notice: WaitNotice): boolean {
+  return notice === "held" || notice === "ended";
+}
+
+export type CarryOnPlace =
+  | { kind: "thread_session"; sessionId: SessionId }
+  | { kind: "pr_session"; sessionId: SessionId }
+  | { kind: "new_session" };
+
+/**
+ * Where a wait armed in a conversation carries on, chosen by the server, not
+ * the model: the thread's open session; else the session of this agent that
+ * opened the pull request waited on, if the person who asked may give it
+ * work, as only that session can push to its branch; else a new session.
+ */
+export function carryOnPlace(input: {
+  threadSession: SessionId | null;
+  pullRequestSession: {
+    sessionId: SessionId;
+    sameAgent: boolean;
+    askerMayTask: boolean;
+  } | null;
+}): CarryOnPlace {
+  if (input.threadSession !== null) {
+    return { kind: "thread_session", sessionId: input.threadSession };
+  }
+  const opened = input.pullRequestSession;
+  if (opened?.sameAgent && opened.askerMayTask) {
+    return { kind: "pr_session", sessionId: opened.sessionId };
+  }
+  return { kind: "new_session" };
+}
