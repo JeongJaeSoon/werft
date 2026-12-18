@@ -46,6 +46,10 @@ function harness(
     channel?: Channel;
     inChannel?: boolean;
     guests?: ChannelGuests;
+    /** The error Slack answers a join with. */
+    joinError?: string;
+    /** Leave the wait of an agent that waited to the notice's own default. */
+    defaultWait?: boolean;
     /** The judgment itself, in place of a fixed answer. */
     guestsFn?: (question: SlackGuestQuestion) => Promise<ChannelGuests>;
     token?: string | null;
@@ -115,6 +119,13 @@ function harness(
       },
       async joinChannel(_token, channelId) {
         calls.push(`join ${channelId}`);
+        if (options.joinError !== undefined) {
+          throw new SlackApiError(
+            "conversations.join",
+            options.joinError,
+            true,
+          );
+        }
         state.inChannel = true;
       },
     },
@@ -133,7 +144,7 @@ function harness(
     },
     retryAt,
     now: () => state.now,
-    retryAfterMs: 60_000,
+    retryAfterMs: options.defaultWait ? undefined : 60_000,
   });
   return { state, calls, warns, holds, rows, dues, retryAt, notice };
 }
@@ -299,6 +310,28 @@ describe("the publish notice goes to the team's channel", () => {
     const noToken = harness({ token: null });
     expect(await sweep(noToken)).toMatchObject({ sent: 0, waiting: 1 });
     expect(noToken.calls).toEqual([]);
+  });
+
+  test("a join Slack refuses is logged, marks nothing and tells nothing", async () => {
+    const h = harness({ joinError: "not_in_channel" });
+    expect(await sweep(h)).toMatchObject({ sent: 0, waiting: 1 });
+    expect(h.warns).toEqual(["Publish notice channel not joined"]);
+    expect(h.holds).toEqual([]);
+    expect(h.rows).toEqual([]);
+  });
+
+  test("by default an agent that waited is asked again after a minute, not before", async () => {
+    const h = harness({
+      inChannel: true,
+      guests: "present",
+      defaultWait: true,
+    });
+    await sweep(h);
+    h.state.guests = "absent";
+    h.state.now += 59_000;
+    expect(await sweep(h)).toMatchObject({ sent: 0, waiting: 0 });
+    h.state.now += 2_000;
+    expect(await sweep(h)).toMatchObject({ sent: 1 });
   });
 
   test("an agent that fails does not hold back the next one", async () => {
