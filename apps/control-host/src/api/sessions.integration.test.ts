@@ -32,13 +32,14 @@ import {
   TEST_RUNTIME_VERSION,
 } from "@werft-ai/db/testing/spec-pins";
 import { createLogger } from "@werft-ai/observability";
+import { createOtelTracer } from "@werft-ai/observability/otel";
 import {
   type AuthorizationPolicy,
   createAuthorizationPolicy,
   createSessionService,
   type SessionCatalog,
 } from "@werft-ai/platform";
-import { asc, count, eq } from "drizzle-orm";
+import { asc, count, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { testCatalog } from "../testing/catalog.ts";
@@ -50,7 +51,7 @@ import {
   workspaceRelease,
 } from "../testing/releases.ts";
 import { createApiApp, isStorageUnavailable } from "./app.ts";
-import { createApiPool, createProbePool } from "./pool.ts";
+import { API_POOL_TIMEOUTS, createApiPool, createProbePool } from "./pool.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
@@ -508,6 +509,65 @@ integration("sessions API on PostgreSQL", () => {
       const next = await apiPool.connect();
       expect((await next.query("SELECT 1 AS ok")).rows).toEqual([{ ok: 1 }]);
       next.release();
+    } finally {
+      await apiPool.end();
+    }
+  }, 60_000);
+
+  test("a traced api pool draws one span per statement under the request, none for BEGIN or COMMIT, and never a parameter value", async () => {
+    const spans: Parameters<
+      NonNullable<Parameters<typeof createOtelTracer>[0]["exporter"]>["export"]
+    >[0][number][] = [];
+    const tracer = createOtelTracer({
+      serviceName: "werft-api-test",
+      sampler: { kind: "always_on", ratio: 1 },
+      headers: {},
+      tenantHeaders: () => ({}),
+      exporter: {
+        export(batch, done) {
+          spans.push(...batch);
+          done({ code: 0 });
+        },
+        shutdown: async () => {},
+      },
+    });
+    const apiPool = createApiPool(
+      databaseUrl ?? "",
+      createLogger(),
+      API_POOL_TIMEOUTS,
+      tracer,
+    );
+    const apiDb = drizzle(apiPool, { schema });
+    const secret = `sk-${Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("hex")}`;
+    try {
+      await apiPool.query("SELECT 1 AS outside");
+      await tracer.withSpan("request", { kind: "server" }, async () => {
+        await apiDb.transaction(async (tx) => {
+          await tx.execute(sql`SELECT ${secret}::text AS v`);
+        });
+        const { rows } = await apiPool.query("SELECT $1::text AS v", [secret]);
+        expect(rows).toEqual([{ v: secret }]);
+      });
+      await tracer.shutdown();
+      const request = spans.find((span) => span.name === "request");
+      const statements = spans.filter((span) => span !== request);
+      expect(
+        statements.map((span) => [
+          span.name,
+          span.parentSpanContext?.spanId === request?.spanContext().spanId,
+        ]),
+      ).toEqual([
+        ["SELECT", true],
+        ["SELECT", true],
+      ]);
+      expect(statements[1]?.attributes).toEqual({
+        "db.system.name": "postgresql",
+        "db.query.text": "SELECT $1::text AS v",
+        "db.operation.name": "SELECT",
+      });
+      expect(
+        JSON.stringify(spans.map((span) => span.attributes)),
+      ).not.toContain(secret);
     } finally {
       await apiPool.end();
     }

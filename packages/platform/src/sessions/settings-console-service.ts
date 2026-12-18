@@ -44,6 +44,7 @@ import { rsaPrivateKey } from "../github/index.ts";
 import {
   modelBillingOf,
   modelBillingRefusal,
+  snapshotPromptTiers,
   storedModelRates,
 } from "../limits/index.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
@@ -142,10 +143,14 @@ function modelBillingView(
   const inputs = billingInputsOf(provider, row);
   return (row.models ?? []).map((model) => {
     const set = row.billingOverrides?.[model];
+    const charge = modelBillingOf(model, inputs);
     return {
       model,
-      ...modelBillingOf(model, inputs),
+      ...charge,
       ...(set?.rates === undefined ? {} : { rates: set.rates }),
+      ...(charge.basis === "litellm" && snapshotPromptTiers(model)
+        ? { not_carried: "prompt_tiers" as const }
+        : {}),
       changed_by: set?.changed_by ?? null,
       changed_at: set?.changed_at ?? null,
     };
@@ -191,11 +196,6 @@ export function createSettingsConsoleService(deps: {
   /** This replica's `<kind>:<id>` rows whose credential did not resolve. */
   leftOut: () => ReadonlyArray<{ entry: string }>;
   secretStoreOn: boolean;
-  /**
-   * The credential allowlists as `host:port`, read as the egress proxy
-   * reads them; null when neither is given.
-   */
-  credentialHosts: readonly string[] | null;
   /** Reads the settings again after a write committed; never throws. */
   reread: () => Promise<void>;
   /**
@@ -521,8 +521,9 @@ export function createSettingsConsoleService(deps: {
       );
       return {
         items,
-        credential_hosts:
-          deps.credentialHosts === null ? null : [...deps.credentialHosts],
+        // No list of the operator's opens a connection any more; kept, null,
+        // for a console from before that still reads it.
+        credential_hosts: null,
         endpoint_defaults: { ...CONNECTION_ENDPOINT_DEFAULTS },
       };
     },

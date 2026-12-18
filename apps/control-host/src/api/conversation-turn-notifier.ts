@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { ConversationTurnId } from "@werft-ai/contracts";
-import { CONVERSATION_TURN_QUEUE_CHANNEL } from "@werft-ai/db";
+import {
+  CONVERSATION_TURN_QUEUE_CHANNEL,
+  tellConversationTurnQueue,
+} from "@werft-ai/db";
 import { lookupEveryTimeStream } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { ConversationTurnWakeup } from "@werft-ai/platform";
@@ -183,4 +186,19 @@ export class PostgresConversationTurnNotifier
       void this.start();
     }, this.#reconnectDelayMs);
   }
+}
+
+/** A notifier already listening on the queue's channel; it tells through `db`. */
+export function startConversationTurnNotifier(
+  databaseUrl: string,
+  db: Parameters<typeof tellConversationTurnQueue>[0],
+  logger: StructuredLogger,
+): PostgresConversationTurnNotifier {
+  const notifier = new PostgresConversationTurnNotifier(
+    databaseUrl,
+    (payload) => tellConversationTurnQueue(db, payload),
+    logger,
+  );
+  void notifier.start();
+  return notifier;
 }

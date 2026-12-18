@@ -287,6 +287,25 @@ describe("a web input's turn", () => {
     }
   });
 
+  test("an agent whose whole workspace is emergency-stopped gets no turn and no permit, and one again once the workspace is on", async () => {
+    const w = await world();
+    // The fixture names a workspace it may write no row for.
+    const stopped = (on: boolean) =>
+      client.query(
+        `INSERT INTO workspaces (id, slug, name, settings)
+         VALUES ($1, $2, 'web-stop', jsonb_build_object('kill_switch', $3::boolean))
+         ON CONFLICT (id) DO UPDATE SET settings = excluded.settings`,
+        [w.workspaceId, `web-stop-${w.workspaceId}`, on],
+      );
+    await stopped(true);
+    expect(await issue(w).issued).toEqual({ outcome: "agent_inactive" });
+    expect(await m2Turns(w.agentId)).toEqual([]);
+    expect(await permits(w.agentId)).toEqual([]);
+    await stopped(false);
+    expect(await issue(w).issued).toMatchObject({ outcome: "issued" });
+    expect(await m2Turns(w.agentId)).toHaveLength(1);
+  });
+
   test("one-to-one conversations turned off after the start judged them on: the issue reads them under the agent's lock and refuses dm_off, no turn and no permit; paused still answers first", async () => {
     const cells = [
       [{}, "dm_off"],

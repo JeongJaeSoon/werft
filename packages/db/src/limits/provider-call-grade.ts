@@ -38,6 +38,7 @@ export async function conversationCallLineFacts(
       model: c.model,
       callClass: c.callClass,
       callKey: c.callKey,
+      agentId: c.agentId,
     })
     .from(c)
     .where(

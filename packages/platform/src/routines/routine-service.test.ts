@@ -120,8 +120,19 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
   };
 }
 
-function world(allowed: readonly string[], routines: RoutineRecord[] = []) {
+/** Slack's answer by `<channel>/<ts>`; any other thread is not found. */
+type ThreadAnswers = Record<
+  string,
+  "found" | "unavailable" | { retryAfterSeconds: number }
+>;
+
+function world(
+  allowed: readonly string[],
+  routines: RoutineRecord[] = [],
+  threads: ThreadAnswers = {},
+) {
   const { authorization, asked } = policy(allowed);
+  const threadAsks: string[] = [];
   const created: RoutineRecord[] = [];
   const moves: string[] = [];
   const runs: RoutineRunRead[] = [];
@@ -140,6 +151,7 @@ function world(allowed: readonly string[], routines: RoutineRecord[] = []) {
     remove: unused,
     attachRunSession: unused,
     finishRun: unused,
+    runBudgetRefused: unused,
     skipRun: unused,
     runs: unused,
     find: async (workspaceId, id) =>
@@ -184,9 +196,15 @@ function world(allowed: readonly string[], routines: RoutineRecord[] = []) {
             b.installationId === installationId && b.channelId === channelId,
         ) ?? null,
     },
+    threads: {
+      find: async ({ workspaceId, agentId, channelId, threadTs }) => {
+        threadAsks.push(`${workspaceId} ${agentId} ${channelId}/${threadTs}`);
+        return threads[`${channelId}/${threadTs}`] ?? "not_found";
+      },
+    },
     now: () => NOW,
   });
-  return { service, asked, created, moves, runs };
+  return { service, asked, created, moves, runs, threadAsks };
 }
 
 const outcome = async (work: Promise<unknown>): Promise<string> => {
@@ -426,21 +444,187 @@ describe("making a routine", () => {
       "ok",
     ]);
   });
+
+  // Slack takes a reply to a thread it does not have with no refusal, so a
+  // run there would end quietly: the thread is asked of Slack when it is made.
+  test("in a thread: one Slack has in its channel is made, one it has not is refused, and one it could not be asked about is to be tried again", async () => {
+    const { service, created, threadAsks } = world(
+      [startIn(BINDING, MAKER)],
+      [],
+      {
+        "C1/1700000000.000100": "found",
+        "C1/1700000000.000300": "unavailable",
+      },
+    );
+    const made = (threadTs: string | null) =>
+      outcome(
+        service.create(person(MAKER), AGENT, {
+          idempotencyKey: crypto.randomUUID(),
+          body: createBody({ thread_ts: threadTs }),
+        }),
+      );
+    expect([
+      await made("1700000000.000100"),
+      await made("1700000000.000200"),
+      await made("1700000000.000300"),
+      await made(null),
+    ]).toEqual([
+      "ok",
+      "BAD_REQUEST thread_not_found",
+      "BACKEND_UNAVAILABLE",
+      "ok",
+    ]);
+    expect(threadAsks).toEqual([
+      `${WORKSPACE} ${AGENT} C1/1700000000.000100`,
+      `${WORKSPACE} ${AGENT} C1/1700000000.000200`,
+      `${WORKSPACE} ${AGENT} C1/1700000000.000300`,
+    ]);
+    expect(created.map((r) => r.threadTs)).toEqual(["1700000000.000100", null]);
+  });
+
+  test("in a thread, Slack is asked only after the caller's start is allowed", async () => {
+    const { service, created, threadAsks } = world(
+      [startIn(OTHER_BINDING, MAKER), startIn(DM_BINDING, MAKER)],
+      [],
+      { "C1/1700000000.000100": "found", "C2/1700000000.000100": "found" },
+    );
+    const made = (who: string, bindingId: string) =>
+      outcome(
+        service.create(person(who), AGENT, {
+          idempotencyKey: crypto.randomUUID(),
+          body: createBody({
+            binding_id: bindingId,
+            thread_ts: "1700000000.000100",
+          }),
+        }),
+      );
+    expect([
+      await made(READER, BINDING),
+      await made(MAKER, OTHER_BINDING),
+      await made(MAKER, DM_BINDING),
+    ]).toEqual([
+      "FORBIDDEN role",
+      "NOT_FOUND",
+      "BAD_REQUEST binding_not_channel",
+    ]);
+    expect(threadAsks).toEqual([]);
+    expect(created).toEqual([]);
+  });
+
+  test("in a thread, a wait Slack stated is the wait the caller is told; none stated, one second", async () => {
+    const { service } = world([startIn(BINDING, MAKER)], [], {
+      "C1/1700000000.000100": { retryAfterSeconds: 7 },
+      "C1/1700000000.000200": "unavailable",
+    });
+    const waited = async (threadTs: string) => {
+      try {
+        await service.create(person(MAKER), AGENT, {
+          idempotencyKey: crypto.randomUUID(),
+          body: createBody({ thread_ts: threadTs }),
+        });
+      } catch (error) {
+        return (error as { retry?: { afterSeconds: number } }).retry
+          ?.afterSeconds;
+      }
+      return undefined;
+    };
+    expect([
+      await waited("1700000000.000100"),
+      await waited("1700000000.000200"),
+    ]).toEqual([7, 1]);
+  });
 });
 
 describe("stopping, turning on again and deleting", () => {
-  test("a stop is for whoever may start work in its channel, or who manages it", async () => {
+  test("a stop is for whoever may start work in its channel, who manages it, or who made it", async () => {
     const made = routine();
     const { service, moves } = world(
-      [startIn(BINDING, READER), manageAgent(MANAGER), readAgent(MAKER)],
+      [startIn(BINDING, READER), manageAgent(MANAGER), readAgent(OUTSIDER)],
       [made],
     );
     expect([
       await outcome(service.pause(person(READER), made.id)),
       await outcome(service.pause(person(MANAGER), made.id)),
       await outcome(service.pause(person(MAKER), made.id)),
-    ]).toEqual(["ok", "ok", "FORBIDDEN role"]);
-    expect(moves).toEqual([`${made.id} paused`, `${made.id} paused`]);
+      await outcome(service.pause(person(OUTSIDER), made.id)),
+    ]).toEqual(["ok", "ok", "ok", "FORBIDDEN role"]);
+    expect(moves).toEqual([
+      `${made.id} paused`,
+      `${made.id} paused`,
+      `${made.id} paused`,
+    ]);
+  });
+
+  test("the maker stops their routine with neither routine.manage nor a start in its channel, and gets no instructions back without reading the agent", async () => {
+    const made = routine();
+    const { service, moves } = world([], [made]);
+    const stopped = await service.pause(person(MAKER), made.id);
+    expect(stopped.routine).toMatchObject({
+      state: "paused",
+      instructions: null,
+    });
+    expect(moves).toEqual([`${made.id} paused`]);
+  });
+
+  test("someone who did not make the routine and holds neither permission is refused, and nothing moves", async () => {
+    const made = routine();
+    const { service, moves } = world([readAgent(OUTSIDER)], [made]);
+    expect(await outcome(service.pause(person(OUTSIDER), made.id))).toBe(
+      "FORBIDDEN role",
+    );
+    expect(moves).toEqual([]);
+  });
+
+  test("a routine with no recorded maker is not made by a Slack installation or a key that names no person, so none of them stops, turns on or deletes it", async () => {
+    const orphan = routine({
+      createdByUserId: null,
+      state: "paused",
+      pausedReason: "person",
+    });
+    const scopes = ["sessions:read" as const, "sessions:write" as const];
+    const installation = callerFor(
+      {
+        kind: "installation",
+        id: crypto.randomUUID(),
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes,
+      },
+      { kind: "slack", agent_id: AGENT, channel_id: "C1" },
+      crypto.randomUUID(),
+    );
+    const key = (stored?: { creatorId: string | null; agentId?: string }) =>
+      callerFor(
+        {
+          kind: "api_key",
+          id: crypto.randomUUID(),
+          owner_id: WORKSPACE,
+          workspace_id: WORKSPACE,
+          scopes,
+        },
+        { kind: "api" },
+        crypto.randomUUID(),
+        stored,
+      );
+    const callers = [
+      installation,
+      key(),
+      key({ creatorId: null, agentId: AGENT }),
+      key({ creatorId: MAKER }),
+    ];
+    const { service, moves } = world(
+      callers.map((c) => readAgent(String(c.subject.principal?.id))),
+      [orphan],
+    );
+    const tries = callers.flatMap((caller) => [
+      service.pause(caller, orphan.id),
+      service.resume(caller, orphan.id),
+      service.remove(caller, orphan.id),
+    ]);
+    expect(await Promise.all(tries.map(outcome))).toEqual(
+      Array(tries.length).fill("FORBIDDEN role"),
+    );
+    expect(moves).toEqual([]);
   });
 
   test("turning on again and deleting are for its maker and its managers only", async () => {
@@ -500,6 +684,42 @@ describe("stopping, turning on again and deleting", () => {
     );
     expect([asked, moves]).toEqual([[], []]);
   });
+
+  test("a paused routine shows no next run time, though it keeps one; one that is on shows its own", async () => {
+    const next = NOW + 3_600_000;
+    const paused = routine({
+      state: "paused",
+      pausedReason: "misses",
+      nextRunAt: next,
+    });
+    const on = routine({ nextRunAt: next });
+    const { service } = world(
+      [readAgent(READER), startIn(BINDING, READER)],
+      [paused, on],
+    );
+    const shown = async (id: string) =>
+      (await service.get(person(READER), id, { limit: 50 })).routine
+        .next_run_at;
+    expect([await shown(paused.id), await shown(on.id)]).toEqual([
+      null,
+      new Date(next).toISOString(),
+    ]);
+    expect(
+      (await service.list(person(READER), AGENT)).items.map((r) => [
+        r.state,
+        r.next_run_at,
+      ]),
+    ).toEqual([
+      ["paused", null],
+      ["on", new Date(next).toISOString()],
+    ]);
+    // Stopping answers the routine as it now is.
+    expect((await service.pause(person(READER), on.id)).routine).toMatchObject({
+      state: "paused",
+      next_run_at: null,
+    });
+    expect(paused.nextRunAt).toBe(next);
+  });
 });
 
 describe("a routine's runs", () => {
@@ -519,6 +739,7 @@ describe("a routine's runs", () => {
       sessionTokensAtStart: null,
       sessionTokensAtEnd: null,
       sessionTokensNow: null,
+      pausedForTokens: false,
       endedAt: NOW,
       ...over,
     });
@@ -527,6 +748,7 @@ describe("a routine's runs", () => {
         state: "open",
         sessionTokensAtStart: 100,
         sessionTokensNow: 250,
+        pausedForTokens: true,
         endedAt: null,
       }),
       run({ sessionTokensAtStart: 100, sessionTokensAtEnd: 400 }),
@@ -539,11 +761,12 @@ describe("a routine's runs", () => {
         r.reason,
         r.missed_count,
         r.tokens_used,
+        r.paused_for_tokens,
       ]),
     ).toEqual([
-      ["open", null, 0, 150],
-      ["ended", null, 0, 300],
-      ["skipped", "server_down", 3, null],
+      ["open", null, 0, 150, true],
+      ["ended", null, 0, 300, false],
+      ["skipped", "server_down", 3, null, false],
     ]);
   });
 });

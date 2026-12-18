@@ -64,6 +64,47 @@ export async function answerableOf<Ref extends OpenRequestRef>(
   };
 }
 
+/**
+ * The open requests `fleet` reads that `actor` may answer: every one judged
+ * at once by the approver table where the policy can, so none is left out
+ * of a count; else the oldest alone, one by one, and `more` when there were
+ * more.
+ */
+async function answerableIn(
+  authorization: AuthorizationPolicy,
+  fleet: SessionFleetReader,
+  actor: Caller,
+  query: CountSessionsQuery,
+  viewer: SessionViewer,
+  agentIds?: readonly string[],
+): Promise<{ answerable: OpenRequestRef[]; more: boolean }> {
+  if (
+    authorization.answerableAmong !== undefined &&
+    actor.subject.surface.kind !== "slack"
+  ) {
+    const open = await fleet.openPlaces(actor.ownerId, query, viewer, agentIds);
+    const judged = await authorization.answerableAmong(
+      actor.subject,
+      actor.ownerId,
+      open.map((ref) => ref.place),
+    );
+    if (judged !== null) {
+      return {
+        answerable: open.filter((_, index) => judged[index] === true),
+        more: false,
+      };
+    }
+  }
+  const refs = await fleet.openRequests(
+    actor.ownerId,
+    query,
+    viewer,
+    ANSWERABLE_PENDING_REQUESTS_MAX + 1,
+    agentIds,
+  );
+  return answerableOf(authorization, actor, refs);
+}
+
 /** What GET /v1/sessions/counts adds for the fleet's header. */
 export async function fleetCounts(
   authorization: AuthorizationPolicy,
@@ -74,16 +115,10 @@ export async function fleetCounts(
 ): Promise<
   Pick<CountSessionsResponse, "cost_usd" | "awaiting_me" | "awaiting_me_more">
 > {
-  const [refs, cost] = await Promise.all([
-    fleet.openRequests(
-      actor.ownerId,
-      query,
-      viewer,
-      ANSWERABLE_PENDING_REQUESTS_MAX + 1,
-    ),
+  const [{ answerable, more }, cost] = await Promise.all([
+    answerableIn(authorization, fleet, actor, query, viewer),
     fleet.costOf(actor.ownerId, query, viewer),
   ]);
-  const { answerable, more } = await answerableOf(authorization, actor, refs);
   return {
     cost_usd: cost,
     awaiting_me: answerable.length,
@@ -105,19 +140,12 @@ export async function fleetSummaries(
   viewer: SessionViewer,
 ): Promise<Map<string, AgentFleetSummary>> {
   if (agentIds.length === 0) return new Map();
-  const [reads, refs] = await Promise.all([
-    fleet.agentFleet(actor.ownerId, agentIds, viewer),
-    fleet.openRequests(
-      actor.ownerId,
-      {},
-      viewer,
-      ANSWERABLE_PENDING_REQUESTS_MAX + 1,
-      agentIds,
-    ),
-  ]);
   // One read judges the page's agents together, so when it was cut short any
   // agent's count may be short, not only the one the cut fell in.
-  const { answerable, more } = await answerableOf(authorization, actor, refs);
+  const [reads, { answerable, more }] = await Promise.all([
+    fleet.agentFleet(actor.ownerId, agentIds, viewer),
+    answerableIn(authorization, fleet, actor, {}, viewer, agentIds),
+  ]);
   const awaiting = new Map<string, number>();
   for (const { agentId } of answerable) {
     if (agentId !== null)

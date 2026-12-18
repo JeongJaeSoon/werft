@@ -1,3 +1,4 @@
+import type { SessionStatus } from "@werft-ai/contracts";
 import { AWAITABLE_STATUSES, IN_FLIGHT_STATUSES } from "@werft-ai/platform";
 import {
   and,
@@ -123,6 +124,43 @@ export function sessionNeedsInput(db: Database) {
     inArray(sessions.status, AWAITABLE_STATUSES),
     exists(actionableOfSession(db)),
   );
+}
+
+/**
+ * Whether the outer query's `sessions` row shows `status`: what a list's
+ * `?status=` filters on and a count counts, not the stored column.
+ */
+export function publicStatusOfSessionIs(db: Database, status: SessionStatus) {
+  if (status === "needs_input") {
+    return and(
+      sessionNeedsInput(db),
+      // Implied by `sessionNeedsInput`, but uncorrelated: the plan can start
+      // from the few open requests instead of every session of the owner.
+      inArray(
+        sessions.id,
+        db
+          .select({ id: pendingRequests.sessionId })
+          .from(pendingRequests)
+          .where(
+            and(
+              isNull(pendingRequests.resolvedAt),
+              gt(pendingRequests.expiresAt, STATEMENT_NOW),
+            ),
+          ),
+      ),
+    );
+  }
+  const waiting = actionableOfSession(db);
+  if (status === "running") {
+    return and(
+      inArray(sessions.status, IN_FLIGHT_STATUSES),
+      notExists(waiting),
+    );
+  }
+  if (status === "idle") {
+    return and(eq(sessions.status, status), notExists(waiting));
+  }
+  return eq(sessions.status, status);
 }
 
 /**

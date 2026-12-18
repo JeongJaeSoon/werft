@@ -37,7 +37,7 @@ describe("설정 사이드바의 에이전트 연결 그룹", () => {
         .getAllByRole("group")
         .map((g) => g.getAttribute("aria-labelledby"))
         .map((id) => (id ? document.getElementById(id)?.textContent : null)),
-    ).toEqual(["워크스페이스", GROUP]);
+    ).toEqual(["워크스페이스", GROUP, "실행 환경"]);
   });
 
   test("워크스페이스 그룹에는 두 항목이 없고 옛 주소를 가리키는 링크도 없다", async () => {

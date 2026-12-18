@@ -1,3 +1,4 @@
+import type { EgressEntryMethod } from "@werft-ai/contracts";
 import type { Database } from "../queries.ts";
 import {
   insertEgressBundleEntries,
@@ -17,6 +18,8 @@ export async function fixtureEgressEntry(
     port?: number;
     network?: "public" | "private";
     kind?: "allow" | "block";
+    methods?: EgressEntryMethod[];
+    pathPatterns?: string[];
     createdByUserId?: string;
   },
 ): Promise<string> {

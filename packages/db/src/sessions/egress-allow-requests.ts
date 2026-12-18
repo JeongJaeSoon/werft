@@ -52,7 +52,12 @@ const iso = (value: Date | string) => new Date(value).toISOString();
 
 /** A refusal inside a transaction: whatever it wrote is rolled back. */
 class Refused extends Error {
-  constructor(readonly outcome: "actor_inactive" | "agent_not_found") {
+  constructor(
+    readonly outcome:
+      | "actor_inactive"
+      | "agent_not_found"
+      | "packages_redirect_host",
+  ) {
     super(outcome);
   }
 }
@@ -110,6 +115,7 @@ async function readRequests(
       firstDeniedAt: egressAllowRequestAgents.firstDeniedAt,
       lastDeniedAt: egressAllowRequestAgents.lastDeniedAt,
       recordedDeniedTurns: egressAllowRequestAgents.recordedDeniedTurns,
+      deniedMethods: egressAllowRequestAgents.deniedMethods,
       createdAt: egressAllowRequestAgents.createdAt,
     })
     .from(egressAllowRequestAgents)
@@ -149,6 +155,9 @@ async function readRequests(
           first_denied_at: ask.firstDeniedAt.toISOString(),
           last_denied_at: ask.lastDeniedAt.toISOString(),
           recorded_denied_turns: ask.recordedDeniedTurns,
+          ...(ask.deniedMethods === null
+            ? {}
+            : { denied_methods: ask.deniedMethods }),
           requested_at: ask.createdAt.toISOString(),
         })),
       created_at: iso(row.created_at),
@@ -220,6 +229,8 @@ async function writeDecision(
     | {
         decision: "allow";
         scope: EgressAllowRequestScope;
+        /** Null: every method. */
+        methods: string[] | null;
         destination_ids: string[];
       }
     | { decision: "return"; reason: string; all_open?: true }
@@ -327,6 +338,7 @@ export function createPostgresEgressAllowRequestStore(
             firstDeniedAt: new Date(line.first_denied_at),
             lastDeniedAt: new Date(line.last_denied_at),
             recordedDeniedTurns: line.denied_turns,
+            deniedMethods: line.methods?.length ? line.methods : null,
           })
           .onConflictDoNothing()
           .returning({ agentId: egressAllowRequestAgents.agentId });
@@ -432,6 +444,11 @@ export function createPostgresEgressAllowRequestStore(
       const ws = input.workspaceId.toLowerCase();
       try {
         return await db.transaction(async (tx) => {
+          // Taken before the request row, as a direct add takes it before
+          // anything: the add below takes it again.
+          await tx.execute(
+            sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
+          );
           if (!(await stillManager(tx, ws, input.actorUserId))) {
             return { outcome: "actor_inactive" as const };
           }
@@ -476,10 +493,12 @@ export function createPostgresEgressAllowRequestStore(
               host: request.host,
               port: request.port,
               network: input.network,
+              methods: input.methods,
             });
             if (
               added.outcome === "actor_inactive" ||
-              added.outcome === "agent_not_found"
+              added.outcome === "agent_not_found" ||
+              added.outcome === "packages_redirect_host"
             ) {
               throw new Refused(added.outcome);
             }
@@ -501,6 +520,7 @@ export function createPostgresEgressAllowRequestStore(
             agent_ids: askers,
             decision: "allow",
             scope: input.scope,
+            methods: input.methods,
             destination_ids: destinationIds,
           });
           return {

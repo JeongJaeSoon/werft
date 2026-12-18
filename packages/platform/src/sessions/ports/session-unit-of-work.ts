@@ -11,6 +11,7 @@ import type {
   InputOrigin,
   ListSessionsQuery,
   ListTurnsQuery,
+  NewSessionShareScope,
   PermissionWaitRequest,
   PostSessionMessageResponse,
   ReceiptRead,
@@ -137,6 +138,10 @@ export type AcceptSessionInput = {
   // A session started in a direct message is seen by its creator alone;
   // left out, by the whole workspace.
   shareScope?: "private" | "private_channel";
+  // What its creator, a person signed in to the console, chose: kept as
+  // their choice for the next session in this workspace, written with the
+  // session so a refused or replayed start leaves it as it was.
+  rememberShareScope?: NewSessionShareScope;
   // The conversation the session belongs to, kept with it; a task's open
   // tasks are counted per conversation. Left out, none (a standalone
   // session).
@@ -180,7 +185,8 @@ export type AcceptSessionResult =
   | { outcome: "preview_refused" }
   | {
       outcome: "not_runnable";
-      reason: "agent_inactive" | "release_unapproved";
+      /** `workspace_stopped`: the whole workspace is emergency-stopped. */
+      reason: "agent_inactive" | "release_unapproved" | "workspace_stopped";
     }
   | { outcome: "credential_unbound"; receiptId: string }
   /** A source the input came from was deleted; no session was created. */
@@ -188,6 +194,15 @@ export type AcceptSessionResult =
   /** An admin emergency-stopped the agent where the input came from. */
   | { outcome: "emergency_stopped" }
   | InputLimitRefusal;
+
+/**
+ * An emergency stop holds the session: one of its Slack channel or its
+ * agent, or, with `workspaceStopped`, one of its whole workspace, whose
+ * refusal left the failed receipt `receiptId`.
+ */
+export type EmergencyStoppedRefusal =
+  | { outcome: "emergency_stopped"; workspaceStopped?: undefined }
+  | { outcome: "emergency_stopped"; workspaceStopped: true; receiptId: string };
 
 export type AppendMessageInput = {
   principal: Principal;
@@ -249,8 +264,9 @@ export type AppendMessageResult =
   // `reason` is the stored text, which may be one a newer build recorded.
   | { outcome: "checkpoint_unavailable"; reason: string }
   | { outcome: "awaiting_takeover" }
-  // An admin emergency-stopped the agent where the session came from.
-  | { outcome: "emergency_stopped" }
+  // An admin emergency-stopped the agent where the session came from, or
+  // its whole workspace.
+  | EmergencyStoppedRefusal
   | { outcome: "actor_inactive" }
   | { outcome: "credential_unbound"; agentId: string; receiptId: string }
   // The input would revive a failed session that has no spec pin on its own
@@ -293,9 +309,13 @@ export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   // completed turn; null when none did. The service makes it `attention`
   // only below the session's own limit, which outranks it. `reserveCostUsd`:
   // only the call's reserve took the account over its line, at that cost.
+  // `timeZone`: the one its month lifts in; none for a refusal an older
+  // image kept, which lifts in UTC. `liftsOn`: the day there.
   budget_account_refused: {
     owner: BudgetOwnerKind;
     reserveCostUsd: number | null;
+    timeZone?: string | null;
+    liftsOn?: string | null;
   } | null;
   // Which of the session's own limits refused a call at its open since its
   // last completed turn; null when none did. Never exposed as is.
