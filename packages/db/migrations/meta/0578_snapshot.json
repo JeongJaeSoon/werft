@@ -1,6 +1,6 @@
 {
-  "id": "7bc2989a-4cf1-4672-823b-25cea558a471",
-  "prevId": "2afb6409-5e16-435d-9296-12e8da7e1a87",
+  "id": "54427ef1-2dbf-407b-b6e0-62c3204aa51e",
+  "prevId": "7bc2989a-4cf1-4672-823b-25cea558a471",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8141,7 +8141,7 @@
         },
         "conversation_turns_decision_check": {
           "name": "conversation_turns_decision_check",
-          "value": "\"conversation_turns\".\"decision\" IN ('reply','route_to_task','spawn_task','no_reply','propose_task')"
+          "value": "\"conversation_turns\".\"decision\" IN ('reply','route_to_task','spawn_task','no_reply','propose_task','introduce')"
         },
         "conversation_turns_limit_check": {
           "name": "conversation_turns_limit_check",
@@ -27942,11 +27942,11 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
-          "value": "(\"slack_outbox\".\"kind\" IN ('conversation_reply', 'task_proposal')) = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) AND (\"slack_outbox\".\"kind\" NOT IN ('conversation_reply', 'task_proposal') OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> ''))"
+          "value": "(\"slack_outbox\".\"kind\" IN ('conversation_reply', 'task_proposal', 'channel_introduction')) = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) AND (\"slack_outbox\".\"kind\" NOT IN ('conversation_reply', 'task_proposal') OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> '')) AND (\"slack_outbox\".\"kind\" <> 'channel_introduction' OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" = ''))"
         },
         "slack_outbox_progress_check": {
           "name": "slack_outbox_progress_check",
@@ -28978,6 +28978,49 @@
           "primaryKey": false,
           "notNull": true
         },
+        "queued_at": {
+          "name": "queued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "topic_id": {
+          "name": "topic_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "drafts": {
+          "name": "drafts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posted_ts": {
+          "name": "posted_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -28993,7 +29036,24 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "channel_introductions_turn_idx": {
+          "name": "channel_introductions_turn_idx",
+          "columns": [
+            {
+              "expression": "turn_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"channel_introductions\".\"turn_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "channel_introductions_agent_fk": {
           "name": "channel_introductions_agent_fk",
@@ -29025,11 +29085,15 @@
       "checkConstraints": {
         "channel_introductions_state_check": {
           "name": "channel_introductions_state_check",
-          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued')"
+          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued', 'turn_queued', 'recorded', 'posting', 'posted', 'silent', 'guests_present', 'withdrawn', 'expired')"
         },
         "channel_introductions_slack_check": {
           "name": "channel_introductions_slack_check",
           "value": "\"channel_introductions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"channel_introductions\".\"inviter_slack_user_id\" ~ '^[A-Za-z0-9]{1,64}$'"
+        },
+        "channel_introductions_turn_check": {
+          "name": "channel_introductions_turn_check",
+          "value": "(\"channel_introductions\".\"queued_at\" IS NULL) = (\"channel_introductions\".\"state\" = 'awaiting_approval') AND (\"channel_introductions\".\"turn_id\" IS NOT NULL OR \"channel_introductions\".\"state\" NOT IN ('turn_queued', 'recorded', 'posting', 'posted', 'silent')) AND \"channel_introductions\".\"attempt\" BETWEEN 0 AND 3 AND (\"channel_introductions\".\"posted_ts\" IS NULL OR \"channel_introductions\".\"posted_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
         }
       },
       "isRLSEnabled": false
