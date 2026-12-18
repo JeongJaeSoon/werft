@@ -13,6 +13,11 @@ import {
 import { z } from "zod";
 import { asFinishing } from "../line-ranks.ts";
 import { answerWithinDeadline } from "./answer.ts";
+import {
+  BILLING_REF,
+  GRANT_BILLING_REF,
+  withBillingRef,
+} from "./billing-ref.ts";
 import { serveBuiltinMcp } from "./builtin-mcp.ts";
 import type { EgressAuthorizerDeps } from "./deps.ts";
 import {
@@ -264,11 +269,20 @@ export function createEgressAuthorizer(
 ): (request: Request) => Promise<Response> {
   const expected = hashToken(`Bearer ${deps.token}`);
   const deadlineMs = deps.deadlineMs ?? AUTHORIZE_DEADLINE_MS;
+  const grantsRef = deps.grantBillingRef ?? GRANT_BILLING_REF;
   const lineFailed = lineFailedFor(deps.logger);
   const answerWithin = (
     work: () => Promise<unknown>,
     fields: Record<string, string | undefined>,
-  ) => answerWithinDeadline(deps, deadlineMs, work, fields);
+    // The answer as the asking proxy reads it.
+    read: (outcome: unknown) => unknown = (outcome) => outcome,
+  ) =>
+    answerWithinDeadline(
+      deps,
+      deadlineMs,
+      async () => read(await work()),
+      fields,
+    );
   const authorize = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     if (url.pathname === GITHUB_MCP_UPSTREAM_PATH) {
@@ -506,6 +520,9 @@ export function createEgressAuthorizer(
             }
           : {}),
       },
+      grantsRef && proxyKeepsTo(request, BILLING_REF)
+        ? withBillingRef
+        : undefined,
     );
   };
   return asFinishing(authorize);

@@ -32,13 +32,17 @@ export const teamsKo = {
     "이 팀이 담당하는 에이전트의 게시 안내가 올라갈 Slack 채널입니다. 팀 구성원이면 정할 수 있습니다.",
   "teams.channel.label": "Slack 채널",
   "teams.channel.hint":
-    "채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣으세요. Slack에서 채널 이름을 오른쪽 클릭해 [링크 복사]를 누르면 얻습니다.",
+    "채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣어도 정할 수 있고, 비공개 채널은 이렇게만 정할 수 있습니다. Slack에서 채널 이름을 오른쪽 클릭해 [링크 복사]를 누르면 얻습니다.",
+  "teams.channel.hintSearch": "공개 채널은 이름 일부를 입력해 찾아 고릅니다.",
   "teams.channel.state": "관리 채널 상태",
   "teams.channel.none": "아직 정하지 않았습니다",
   "teams.channel.current": "지정됨: {channel}",
-  "teams.channel.placeholder": "C0123ABCD",
+  "teams.channel.placeholder": "#general · C0123ABCD",
   "teams.channel.invalid":
-    "채널 ID나 채널 링크가 아닙니다. 채널 이름이 아니라 ID나 링크를 붙여 넣으세요.",
+    "찾은 공개 채널이 없고, 채널 ID나 채널 링크도 아닙니다. 비공개 채널은 이름으로 찾을 수 없으니 ID나 링크를 붙여 넣으세요.",
+  "teams.channel.results": "찾은 공개 채널",
+  "teams.channel.hintNoApp":
+    "이 워크스페이스에 설치된 Slack 앱이 없어 이름으로 찾을 수 없습니다. 채널 ID나 채널 링크를 붙여 넣으세요.",
   "teams.channel.pending": "저장하지 않은 변경이 있습니다.",
   "teams.channel.clean": "저장하지 않은 변경이 없습니다.",
   "teams.channel.saved": "관리 채널을 {channel}(으)로 정했습니다.",
@@ -134,13 +138,18 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
     "The Slack channel where the publication notices of the agents this team is responsible for go. Any member of the team can set it.",
   "teams.channel.label": "Slack channel",
   "teams.channel.hint":
-    "Paste a channel ID (it starts with C or G) or a channel link. In Slack, right-click the channel name and choose Copy link.",
+    "You can also paste a channel ID (it starts with C or G) or a channel link; a private channel can only be named this way. In Slack, right-click the channel name and choose Copy link.",
+  "teams.channel.hintSearch":
+    "Type part of a public channel's name to find and pick it.",
   "teams.channel.state": "Managing channel status",
   "teams.channel.none": "Not set yet",
   "teams.channel.current": "Set: {channel}",
-  "teams.channel.placeholder": "C0123ABCD",
+  "teams.channel.placeholder": "#general · C0123ABCD",
   "teams.channel.invalid":
-    "That is not a channel ID or a channel link. Paste the ID or the link, not the channel's name.",
+    "No public channel matches, and it is not a channel ID or a channel link. A private channel cannot be found by name, so paste its ID or link.",
+  "teams.channel.results": "Public channels found",
+  "teams.channel.hintNoApp":
+    "No Slack app is installed in this workspace, so channels cannot be searched by name. Paste a channel ID or a channel link.",
   "teams.channel.pending": "You have unsaved changes.",
   "teams.channel.clean": "No unsaved changes.",
   "teams.channel.saved": "The managing channel is now {channel}.",
@@ -235,13 +244,18 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
     "このチームが担当するエージェントの公開のお知らせを投稿する Slack チャンネルです。チームのメンバーなら設定できます。",
   "teams.channel.label": "Slack チャンネル",
   "teams.channel.hint":
-    "チャンネル ID（C または G で始まる）かチャンネルのリンクを貼り付けてください。Slack でチャンネル名を右クリックし、[リンクをコピー] を選ぶと取得できます。",
+    "チャンネル ID（C または G で始まる）かチャンネルのリンクを貼り付けても指定でき、非公開チャンネルはこの方法でのみ指定できます。Slack でチャンネル名を右クリックし、[リンクをコピー] を選ぶと取得できます。",
+  "teams.channel.hintSearch":
+    "公開チャンネルは名前の一部を入力して探し、選びます。",
   "teams.channel.state": "管理チャンネルの状態",
   "teams.channel.none": "まだ設定されていません",
   "teams.channel.current": "設定済み: {channel}",
-  "teams.channel.placeholder": "C0123ABCD",
+  "teams.channel.placeholder": "#general · C0123ABCD",
   "teams.channel.invalid":
-    "チャンネル ID でもチャンネルのリンクでもありません。チャンネル名ではなく、ID かリンクを貼り付けてください。",
+    "一致する公開チャンネルがなく、チャンネル ID でもチャンネルのリンクでもありません。非公開チャンネルは名前では探せないため、ID かリンクを貼り付けてください。",
+  "teams.channel.results": "見つかった公開チャンネル",
+  "teams.channel.hintNoApp":
+    "このワークスペースには Slack アプリがインストールされていないため、名前で探せません。チャンネル ID かチャンネルのリンクを貼り付けてください。",
   "teams.channel.pending": "保存していない変更があります。",
   "teams.channel.clean": "保存していない変更はありません。",
   "teams.channel.saved": "管理チャンネルを {channel} に設定しました。",

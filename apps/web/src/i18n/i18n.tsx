@@ -62,6 +62,19 @@ export function isMessageKey(key: string): key is MessageKey {
 }
 
 /**
+ * The line for a server-sent code under `prefix`. A code this console does not
+ * know (a newer server's) gets the `unknown` line instead of a missing key.
+ */
+export function knownCodeLabel(
+  t: (key: MessageKey) => string,
+  prefix: string,
+  code: string,
+): string {
+  const key = `${prefix}.${code}`;
+  return t(isMessageKey(key) ? key : (`${prefix}.unknown` as MessageKey));
+}
+
+/**
  * A GitHub refusal's label. A reason code this console does not know (a newer
  * server's) is shown as it is.
  */

@@ -303,10 +303,11 @@ describe("parseGrant", () => {
 
   test("accepts the authorizer's shape and lowercases header names", () => {
     expect(parseGrant(good)).toEqual({
-      sessionId: "s",
-      attemptId: "a",
-      judgmentId: null,
-      conversationCallId: null,
+      charged: { session_id: "s", attempt_id: "a" },
+      logFields: { session_id: "s", attempt_id: "a" },
+      ledger: true,
+      reservedCall: false,
+      purpose: null,
       upstream: new URL("https://api.test"),
       headers: [["x-api-key", "k"]],
       target: null,
@@ -359,10 +360,11 @@ describe("parseGrant", () => {
       request_limits: limits,
     };
     expect(parseGrant(called)).toMatchObject({
-      sessionId: null,
-      attemptId: null,
-      judgmentId: null,
-      conversationCallId: "c",
+      charged: { conversation_call_id: "c" },
+      logFields: { conversation_call_id: "c" },
+      ledger: false,
+      reservedCall: true,
+      purpose: "provider",
       requestLimits: {
         path: "/v1/messages",
         model: "m",
@@ -392,9 +394,11 @@ describe("parseGrant", () => {
   test("a judgment grant names its judgment and no session; one naming both is refused", () => {
     const judgment = { judgment_id: "j", upstream: good.upstream };
     expect(parseGrant(judgment)).toMatchObject({
-      sessionId: null,
-      attemptId: null,
-      judgmentId: "j",
+      charged: { judgment_id: "j" },
+      logFields: { judgment_id: "j" },
+      ledger: true,
+      reservedCall: false,
+      purpose: "judgment",
       headers: [["x-api-key", "k"]],
     });
     for (const bad of [
@@ -6726,8 +6730,8 @@ describe("startCredentialProxy", () => {
         expect(response.status).toBe(200);
         expect((await messages(server.port)).status).toBe(403);
         expect(features).toEqual([
-          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects",
-          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects",
+          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
+          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
         ]);
       });
     });
@@ -8830,8 +8834,8 @@ describe("startCredentialProxy", () => {
       });
       // A regrant says what the first ask said: the API may judge it alike.
       expect(auth.features.slice(0, 2)).toEqual([
-        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects",
-        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects",
+        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
+        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
       ]);
       await response.body?.cancel().catch(() => {});
     });

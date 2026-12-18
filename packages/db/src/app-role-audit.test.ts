@@ -239,6 +239,43 @@ describe("audit rows and the role the apps connect as", () => {
     },
   );
 
+  test("the count of a read is not its to delete or to truncate, though it adds one and counts it up", async () => {
+    const db = await prepared();
+    const add = (count: number) =>
+      `INSERT INTO authz_decision_repeats (decision_id, read_key, window_start, count) VALUES (gen_random_uuid(), sha256(gen_random_uuid()::text::bytea), date_trunc('hour', now()), ${count})`;
+    expect(await refusal(db, add(2))).toBeNull();
+    expect(
+      await refusal(db, "UPDATE authz_decision_repeats SET count = count + 1"),
+    ).toBeNull();
+    for (const statement of [
+      "DELETE FROM authz_decision_repeats",
+      "TRUNCATE authz_decision_repeats",
+    ]) {
+      expect(await refusal(db, statement), statement).toBe(
+        INSUFFICIENT_PRIVILEGE,
+      );
+    }
+    expect(
+      (await db.query("SELECT count::int AS count FROM authz_decision_repeats"))
+        .rows,
+    ).toEqual([{ count: 3 }]);
+  });
+
+  test("under the release before, whose migrations made no table of counts, the run prepares the role all the same", async () => {
+    const db = await database();
+    await db.query("DROP TABLE authz_decision_repeats");
+    await ensureAppRole(db, {
+      role: APP_ROLE,
+      password: randomBytes(18).toString("base64url"),
+    });
+    expect(await refusal(db, "DELETE FROM receipts")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+    expect(await refusal(db, "DELETE FROM authz_decisions")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+  });
+
   test("an egress access is not its to delete, though it reads, writes and adds counts there", async () => {
     const db = await prepared();
     expect(await refusal(db, "DELETE FROM egress_accesses")).toBe(
@@ -394,6 +431,35 @@ describe("the marks of audit rows not yet exported and the role the apps connect
     expect(others).toEqual([]);
     expect(settled?.id).toBe(written?.id ?? "");
     expect(BigInt(settled?.version ?? 0)).toBeGreaterThan(
+      BigInt(written?.version ?? 0),
+    );
+  });
+
+  test("a read's count it raises marks the read's decision row again, by the trigger's owner, though the mark is not its to change", async () => {
+    const db = await started();
+    const decisionId = crypto.randomUUID();
+    await asApps(db, async () => {
+      await db.query(
+        "INSERT INTO authz_decisions (id, at, owner_id, workspace_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id, ordinary_allow) VALUES ($1, now(), 'owner', gen_random_uuid(), '{\"kind\":\"api\"}', 'session.read', 'session', 'allow', 'ok', 'v1', 'req', true)",
+        [decisionId],
+      );
+      await db.query(
+        "INSERT INTO authz_decision_repeats (decision_id, read_key, window_start, count) VALUES ($1::text::uuid, sha256($1::text::bytea), date_trunc('hour', now()), 1)",
+        [decisionId],
+      );
+    });
+    const [written] = await marks(db);
+    expect(written?.id).toBe(decisionId);
+    expect(
+      await refusal(
+        db,
+        "UPDATE authz_decision_repeats SET count = count + 1, last_at = now()",
+      ),
+    ).toBeNull();
+    const [counted, ...others] = await marks(db);
+    expect(others).toEqual([]);
+    expect(counted?.id).toBe(decisionId);
+    expect(BigInt(counted?.version ?? 0)).toBeGreaterThan(
       BigInt(written?.version ?? 0),
     );
   });
