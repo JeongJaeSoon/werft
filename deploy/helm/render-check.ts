@@ -5106,6 +5106,16 @@ function checkWorkerRequestAndPriority(): string[] {
   ) {
     fail(`a request reaches ${JSON.stringify(carriers(parse(requested)))}`);
   }
+  for (const edge of ["1", "4608"]) {
+    const edged = envOf(
+      parse(text(["--set", `worker.memoryRequestMb=${edge}`])),
+    );
+    if (edged[NAMES[0] as string] !== edge) {
+      fail(
+        `the request ${edge} is the edge of its range and renders as ${JSON.stringify(edged)}`,
+      );
+    }
+  }
 
   const ranked = parse(text(["--set", "worker.priorityClasses.enabled=true"]));
   const env = envOf(ranked);
