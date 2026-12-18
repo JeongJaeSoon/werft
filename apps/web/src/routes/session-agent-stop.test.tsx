@@ -136,7 +136,7 @@ function routes(
 describe("세션 화면의 긴급 정지 띠", () => {
   test("에이전트가 멈춘 동안: 요청자에게 보이는 글, 누가·언제·왜, 그리고 [다시 시작]이 꺼진다", async () => {
     renderAt(
-      `/sessions/${SESSION_ID}`,
+      `/sessions/${SESSION_ID}?tab=info`,
       routes(agentServer({ emergencyStop: STOPPED }).routes),
     );
     await screen.findByText(
@@ -159,7 +159,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
 
   test("저장본이 없어 일시 정지되지 않은 세션: 다시 켜면 바로 새 글을 받는다고 한다", async () => {
     renderAt(
-      `/sessions/${SESSION_ID}`,
+      `/sessions/${SESSION_ID}?tab=info`,
       routes(
         agentServer({ emergencyStop: STOPPED }).routes,
         session({ admission_state: "active", pause_reason: null }),
@@ -185,7 +185,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
 
   test("저장본이 없어 열린 채 멈춘 세션: [일시 정지]·[새로 시작]이 꺼지고, 초점을 주면 까닭을 보인다. [세션 종료]는 켜져 있다", async () => {
     renderAt(
-      `/sessions/${SESSION_ID}`,
+      `/sessions/${SESSION_ID}?tab=info`,
       routes(
         agentServer({ emergencyStop: STOPPED }).routes,
         session({
@@ -220,7 +220,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     "정지된 에이전트의 %s 세션: [세션 종료]는 켜져 있고 [다시 시작]·[새로 시작]은 꺼진다",
     async (admission_state) => {
       renderAt(
-        `/sessions/${SESSION_ID}`,
+        `/sessions/${SESSION_ID}?tab=info`,
         routes(
           agentServer({ emergencyStop: STOPPED }).routes,
           session({ admission_state, emergency_stopped: true }),
@@ -251,7 +251,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
   );
 
   test("에이전트를 읽을 수 없어도(404) 세션의 emergency_stopped로 [일시 정지]·[새로 시작]을 끈다", async () => {
-    renderAt(`/sessions/${SESSION_ID}`, {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...routes(
         agentServer().routes,
         session({
@@ -274,7 +274,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
 
   test("멈추지 않은 세션(emergency_stopped false)의 [일시 정지]·[새로 시작]은 켜져 있다", async () => {
     renderAt(
-      `/sessions/${SESSION_ID}`,
+      `/sessions/${SESSION_ID}?tab=info`,
       routes(
         agentServer().routes,
         session({
@@ -294,7 +294,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
   });
 
   test("에이전트를 읽을 수 없으면(404) 띠가 없다", async () => {
-    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...routes(agentServer({ emergencyStop: STOPPED }).routes),
       [`GET /v1/agents/${AGENT_ID}`]: () =>
         apiError(404, "NOT_FOUND", "no agent"),

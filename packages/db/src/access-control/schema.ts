@@ -763,6 +763,13 @@ export const apiKeys = pgTable(
     agentId: uuid("agent_id"),
     // Unindexed so the throttled touch stays a HOT update (touchApiKey).
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    /**
+     * When an admin applied the kind's lifetime to this key, which had no
+     * expiry, and gave it one. Its owner is told from this.
+     */
+    lifetimeAppliedAt: timestamp("lifetime_applied_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     foreignKey({

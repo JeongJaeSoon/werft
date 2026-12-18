@@ -1,6 +1,6 @@
 {
-  "id": "728ffa94-71c4-4863-a086-ccf55d7116e5",
-  "prevId": "f7e021fb-90c0-49ad-96ae-49614444a7d1",
+  "id": "a9606370-41b1-44fd-a3fd-2570f0adf3ac",
+  "prevId": "9f7c59f2-dad6-4363-bc68-f10d1b9ca020",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -717,6 +717,12 @@
         },
         "last_used_at": {
           "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lifetime_applied_at": {
+          "name": "lifetime_applied_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -24110,6 +24116,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "failed": {
+          "name": "failed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "duration_seconds": {
           "name": "duration_seconds",
           "type": "double precision",
@@ -24581,53 +24594,6 @@
         "settings_generation_single_check": {
           "name": "settings_generation_single_check",
           "value": "\"settings_generation\".\"id\" = 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.turn_settled_totals": {
-      "name": "turn_settled_totals",
-      "schema": "",
-      "columns": {
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "upto": {
-          "name": "upto",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "turns": {
-          "name": "turns",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seconds": {
-          "name": "seconds",
-          "type": "numeric",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "turn_settled_totals_status_upto_pk": {
-          "name": "turn_settled_totals_status_upto_pk",
-          "columns": ["status", "upto"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "turn_settled_totals_upto_check": {
-          "name": "turn_settled_totals_upto_check",
-          "value": "\"turn_settled_totals\".\"upto\" BETWEEN -1 AND 3601"
         }
       },
       "isRLSEnabled": false

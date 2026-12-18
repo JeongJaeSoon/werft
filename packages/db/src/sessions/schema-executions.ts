@@ -619,6 +619,7 @@ export const schedulerPassTotals = pgTable(
     id: boolean().primaryKey().default(true),
     completed: bigint({ mode: "number" }).notNull(),
     more: bigint({ mode: "number" }).notNull(),
+    failed: bigint({ mode: "number" }).notNull().default(0),
     durationSeconds: doublePrecision("duration_seconds").notNull(),
     durationLe: bigint("duration_le", { mode: "number" }).array().notNull(),
     launches: bigint({ mode: "number" }).notNull(),
