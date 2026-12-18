@@ -315,8 +315,11 @@ describe("the typecheck pool", () => {
   }
 
   test("exits 0 when every target passes", async () => {
-    const { code, lines } = await runPool([sh("a", "true"), sh("b", "true")]);
+    const targets = [sh("a", "true"), sh("b", "true")];
+    const { code, lines } = await runPool(targets);
     expect(code).toBe(0);
+    // The list it was given is still whole afterwards.
+    expect(targets).toHaveLength(2);
     expect(lines.filter((line) => line.startsWith("ok "))).toHaveLength(2);
     expect(lines.at(-1)).toStartWith("all passed in ");
   });
