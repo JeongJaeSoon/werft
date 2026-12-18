@@ -238,6 +238,37 @@ Known limits:
 - **Network isolation**: gVisor adds a kernel boundary; it does not replace the egress rules. Worker isolation still depends on a CNI that enforces NetworkPolicy.
 - **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `runtimeClassName`. A worker turn running on a real `runsc` has not been measured yet, so follow the advice above to run one session after turning it on and check.
 
+### 7. User namespace (optional) [#7-user-namespace선택]
+
+By default, root (uid 0) inside a worker Pod has the same uid as root on the node. With a user namespace on, the uids in the Pod map to unprivileged uids on the node, so a process that escapes the container does not get root on the node. It can be turned on or off independently of gVisor, and it is off by default.
+
+1. Before turning it on, check that the cluster accepts it. If any of these does not hold, the worker Pod does not start.
+   - **Kubernetes version**: it must support `hostUsers: false` on a Pod (1.30 or newer), and the `UserNamespacesSupport` feature gate must be on in the version you run.
+   - **Container runtime**: containerd or CRI-O with user namespace support. The node kernel and the OCI runtime (runc, crun) must match.
+   - **Volume types**: the volume behind the workspace PVC the worker Pod uses (the StorageClass driver) and the in-memory volumes for `/tmp` and home must support idmapped mounts. A volume that does not has its mount refused.
+
+2. Put it in your values file and rerun the step 4 command with the same `VERSION`. Set it to `false` or remove it to go back.
+
+```yaml
+worker:
+  userNamespace: true
+```
+
+Only the scheduler takes this value. It sets `hostUsers: false` on the worker Pod it creates for each session, and the isolation check Job (`werft-isolation-check`) that runs after every install and upgrade starts its Pod with the same value. The chart's other Pods (api, egress proxy and the rest) and the pre-pull DaemonSet are unchanged. Running workers are recreated with the new setting when you turn it on or off. The chart does not check the conditions above, so after turning it on, run one session and check that the worker Pod starts and that `hostUsers` is `false`.
+
+```bash
+kubectl -n werft get pods -l app.kubernetes.io/component=worker \
+  -o custom-columns=NAME:.metadata.name,HOST_USERS:.spec.hostUsers
+```
+
+A Docker Compose install has no such value. Docker's user namespace (`userns-remap`) is a setting of the whole Docker daemon on that host, so it cannot be turned on for one container, and Werft neither turns it on nor off. If you need it, set it on the host by following Docker's documentation, knowing that it affects every container of the daemon and the ownership of existing volumes.
+
+Known limits:
+
+- **When workers do not start**: if any condition above does not hold, the worker Pod stays `Pending` or fails to be created and no session starts. Werft neither checks the conditions in advance nor warns in the console, so before turning it on, run a session against a real repository on a test cluster.
+- **Scope of isolation**: it only reduces privilege on the node and does not replace the egress rules. Worker isolation still depends on a CNI that enforces NetworkPolicy.
+- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `hostUsers: false`. A worker turn running on a real user namespace, and the case where it is on together with gVisor, have not been measured yet.
+
 ## Verify [#확인]
 
 1. Verify in-cluster api readiness (`/readyz` body with `200`, `/docs` `200`). If readiness fails after 30 attempts, the script stops its own port-forward PID and exits non-zero.

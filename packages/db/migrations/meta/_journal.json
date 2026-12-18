@@ -3244,9 +3244,23 @@
       "breakpoints": true
     },
     {
+      "idx": 582,
+      "version": "7",
+      "when": 1797579634699,
+      "tag": "0582_audit_rows_kept",
+      "breakpoints": true
+    },
+    {
+      "idx": 586,
+      "version": "7",
+      "when": 1797582446758,
+      "tag": "0586_mcp_connection_auth_kinds",
+      "breakpoints": true
+    },
+    {
       "idx": 591,
       "version": "7",
-      "when": 1797574683136,
+      "when": 1797582506758,
       "tag": "0591_worker_startup_totals",
       "breakpoints": true
     }
