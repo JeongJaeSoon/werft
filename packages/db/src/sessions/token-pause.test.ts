@@ -881,4 +881,46 @@ describe("a session holding a routine run, which counts its cost", () => {
       base: 0,
     });
   });
+
+  test("the session token limit comes first where the run passes its maximum: a limit of 5000, the turn ends at 5000: no pause, BUDGET_EXCEEDED", async () => {
+    const budget = { costUsd: 1_000, tokens: 5_000 };
+    const { gateway, worker, turnId } = await running({
+      metered: true,
+      budget,
+    });
+    await routineRunIn(worker.sessionId, 1_000, 0);
+    await send(worker.sessionId, "after the limit");
+    await endTurn(gateway, worker, turnId, 5_000, 0);
+
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "active",
+      pauseReason: null,
+      base: 0,
+    });
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    expect(next).toMatchObject({ input: null, reason: "BUDGET_EXCEEDED" });
+  });
+
+  test("a person's pause that is draining is not taken over at the next poll by a run past its maximum", async () => {
+    const { gateway, worker, turnId } = await running({ metered: true });
+    await routineRunIn(worker.sessionId, 1_000, 0);
+    await send(worker.sessionId, "queued");
+    await endTurn(gateway, worker, turnId, 999, 0);
+    await db
+      .update(sessions)
+      .set({
+        admissionState: "pausing",
+        pauseReason: null,
+        providerTokens: 1_000,
+      })
+      .where(eq(sessions.id, worker.sessionId));
+
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    expect(next.input).toBeNull();
+    expect(await row(worker.sessionId)).toEqual({
+      admission: "pausing",
+      pauseReason: null,
+      base: 0,
+    });
+  });
 });

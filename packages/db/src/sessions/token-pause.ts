@@ -101,7 +101,7 @@ export function tokenPauseHeld(
  * next turn's end, said in `logger`, which a poll leaves out so that an idle
  * worker's every poll does not say it again. True when it opened the pause.
  */
-async function pauseForTokensIfDue(
+export async function pauseForTokensIfDue(
   tx: Database,
   routines: RoutineRunTokensParticipation,
   { session }: { session: SessionRow },
@@ -170,17 +170,6 @@ async function pauseForTokensIfDue(
     now,
   });
   return true;
-}
-
-/** pauseForTokensIfDue with the routines' part bound, as a worker's side calls it. */
-export function pauseForTokensWith(routines: RoutineRunTokensParticipation) {
-  return (
-    tx: Database,
-    fenced: { session: SessionRow },
-    input: { budget: SessionBudget },
-    now: Date,
-    logger?: StructuredLogger,
-  ) => pauseForTokensIfDue(tx, routines, fenced, input, now, logger);
 }
 
 /**
