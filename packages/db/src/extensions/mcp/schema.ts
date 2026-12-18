@@ -1,4 +1,7 @@
-import { MCP_RESERVED_SERVER_NAMES } from "@werft-ai/contracts";
+import {
+  MCP_RESERVED_SERVER_NAMES,
+  type McpAskChoice,
+} from "@werft-ai/contracts";
 import type {
   WorkspaceMcpOAuthPin,
   WorkspaceMcpTool,
@@ -21,7 +24,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { agents, workspaces } from "../../schema.ts";
+import { agents, sessions, workspaces } from "../../schema.ts";
 import { bytea } from "../../schema-shared.ts";
 import { sqlLiterals } from "../../sql-literals.ts";
 
@@ -344,3 +347,62 @@ export const retiredCatalogMcp = pgTable("retired_catalog_mcp", {
     .notNull()
     .defaultNow(),
 });
+
+// A question to one turn's requester alone, in its Slack thread, about which
+// account to try a server with again. Its buttons carry only the id: who was
+// asked, where, what was offered and until when are read here on a press.
+// Open until chosen once, or until `expires_at`.
+export const mcpAccountAsks = pgTable(
+  "mcp_account_asks",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    serverId: uuid("server_id")
+      .notNull()
+      .references(() => workspaceMcpServers.id, { onDelete: "cascade" }),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    /** No foreign key: the store writes it only for a turn the session has. */
+    turnSequence: integer("turn_sequence").notNull(),
+    /** No foreign key: a person gone leaves a question no one can answer. */
+    requesterUserId: uuid("requester_user_id").notNull(),
+    requesterSlackUserId: text("requester_slack_user_id").notNull(),
+    slackTeamId: text("slack_team_id").notNull(),
+    slackChannelId: text("slack_channel_id").notNull(),
+    slackThreadTs: text("slack_thread_ts").notNull(),
+    offered: text().array().$type<McpAskChoice[]>().notNull(),
+    state: text().$type<"open" | "chosen">().notNull().default("open"),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    chosen: text().$type<McpAskChoice>(),
+    remember: boolean(),
+    chosenAt: timestamp("chosen_at", { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: "mcp_account_asks_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    index("mcp_account_asks_session_idx").on(table.sessionId),
+    index("mcp_account_asks_server_idx").on(table.serverId),
+    check(
+      "mcp_account_asks_offered_check",
+      sql`cardinality(${table.offered}) BETWEEN 1 AND 5 AND ${table.offered} <@ ARRAY['agent', 'personal', 'allow', 'review', 'decline']::text[]`,
+    ),
+    check(
+      "mcp_account_asks_state_check",
+      sql`${table.state} IN ('open', 'chosen') AND (${table.state} = 'chosen') = (${table.chosen} IS NOT NULL) AND (${table.chosen} IS NULL) = (${table.remember} IS NULL) AND (${table.chosen} IS NULL) = (${table.chosenAt} IS NULL) AND (${table.chosen} IS NULL OR ${table.chosen} = ANY(${table.offered}))`,
+    ),
+    check(
+      "mcp_account_asks_slack_check",
+      sql`${table.requesterSlackUserId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackTeamId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackThreadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+    ),
+    check(
+      "mcp_account_asks_expiry_check",
+      sql`${table.expiresAt} > ${table.openedAt}`,
+    ),
+  ],
+);
