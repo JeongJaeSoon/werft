@@ -15,7 +15,6 @@ import type {
   CheckpointObjectStore,
   CheckpointOutput,
   CheckpointPreparation,
-  CheckpointRemoteBase,
   CompatibilityMismatch,
   ObjectHead,
   ObjectRef,
@@ -233,7 +232,7 @@ export type SessionOutputBodyResult =
 
 export type PushBundlesResult =
   /** The bundle files, oldest first, each hashed to its manifest digest. */
-  | { files: string[]; remoteBase?: CheckpointRemoteBase; status: "ready" }
+  | { files: string[]; status: "ready" }
   | { reason: string; status: "unavailable" };
 
 export type CheckpointServiceDependencies = {
