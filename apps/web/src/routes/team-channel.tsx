@@ -1,19 +1,14 @@
 import type { TeamView } from "@werft-ai/contracts";
-import {
-  Button,
-  FieldError,
-  Input,
-  SettingsSection,
-  StatusText,
-  Text,
-} from "@werft-ai/ui";
-import { type FormEvent, useId, useState } from "react";
+import { Button, Field, SettingsSection, StatusText, Text } from "@werft-ai/ui";
+import { type FormEvent, useState } from "react";
 import { refusalText, useRole } from "../auth/guard.tsx";
 import { FormRow } from "../components/form-row.tsx";
 import {
-  parseSlackChannelId,
-  useSetTeamManagingChannel,
-} from "../components/team-channel.ts";
+  type ChannelPick,
+  pickOf,
+  SlackChannelPicker,
+} from "../components/slack-channel-picker.tsx";
+import { useSetTeamManagingChannel } from "../components/team-channel.ts";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 
@@ -32,18 +27,20 @@ export function TeamChannel({
   const { t } = useI18n();
   const notify = useNotify();
   const role = useRole();
-  const id = useId();
   const saved = team.managing_slack_channel_id ?? null;
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<ChannelPick | null>(null);
   const [invalid, setInvalid] = useState(false);
   const set = useSetTeamManagingChannel(team.id);
-  const typed = draft ?? saved ?? "";
-  const changed = typed.trim() !== (saved ?? "");
+  const pick = draft ?? pickOf(saved ?? "");
+  const typed = pick.text;
+  // Blank clears the channel; text naming none yet (an unpicked name) is a
+  // change a save refuses.
+  const next = typed.trim() === "" ? null : pick.channelId;
+  const changed = (next === null && typed.trim() !== "") || next !== saved;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (set.isPending || !changed) return;
-    const next = typed.trim() === "" ? null : parseSlackChannelId(typed);
     if (next === null && typed.trim() !== "") {
       setInvalid(true);
       return;
@@ -99,26 +96,19 @@ export function TeamChannel({
           </StatusText>
         </Text>
         {canSet ? (
-          <>
-            <Input
-              name="managing-slack-channel"
-              className="max-w-80"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={t("teams.channel.placeholder")}
-              value={typed}
-              aria-label={t("teams.channel.label")}
-              aria-invalid={invalid || undefined}
-              aria-describedby={invalid ? `${id}-error` : undefined}
-              onChange={(event) => {
+          // A Field ties the picker's error text to its input.
+          <Field>
+            <SlackChannelPicker
+              teamId={team.id}
+              pick={pick}
+              label={t("teams.channel.label")}
+              invalid={invalid}
+              onChange={(picked) => {
                 setInvalid(false);
-                setDraft(event.target.value);
+                setDraft(picked);
               }}
             />
-            <FieldError id={`${id}-error`}>
-              {invalid ? t("teams.channel.invalid") : undefined}
-            </FieldError>
-          </>
+          </Field>
         ) : null}
       </FormRow>
     </SettingsSection>
