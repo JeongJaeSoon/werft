@@ -316,6 +316,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // on, or with a skill attached: before and after.
   "set_workspace_mcp_default_install",
   "set_skill_default_install",
+  // The kinds of sign-in a workspace MCP server takes, before and after, and
+  // how many connections the change disconnected.
+  "set_workspace_mcp_accepted_auth_kinds",
   // An allowed address added to or removed from a workspace: the row's id,
   // host:port, scope (the workspace or one agent), its network and whether
   // the person acknowledged an internal-network address.
