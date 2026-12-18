@@ -76,6 +76,22 @@ const hostPortSchema = z
     return port >= 1 && port <= 65_535;
   }, "port must be 1 to 65535");
 
+let ianaZones: ReadonlySet<string> | undefined;
+
+/**
+ * An IANA zone name as the runtime lists it, exactly: no offset such as
+ * `+09:00`, no alias the list does not carry. The database is asked too
+ * when one is saved.
+ */
+export function isIanaTimeZone(name: string): boolean {
+  ianaZones ??= new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]);
+  return ianaZones.has(name);
+}
+
+export const budgetTimeZoneSchema = z
+  .string()
+  .refine(isIanaTimeZone, "must be an IANA time zone name, such as Asia/Seoul");
+
 /**
  * The settings of the whole installation an owner keeps in the console, by
  * key. `env` is the variable they were read from before: migrate carries it
@@ -485,6 +501,16 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(0).max(PACKAGES_MIN_RELEASE_AGE_DAYS_MAX),
     default: 7,
   },
+  /**
+   * The time zone budget accounts cut months in: team and person accounts
+   * alike, and the month an unknown price is held to. A change cuts from the
+   * 1st of the next month as the zone in force counts it; the month under
+   * way keeps the boundary it began with.
+   */
+  budget_time_zone: {
+    schema: budgetTimeZoneSchema,
+    default: "UTC",
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -608,12 +634,26 @@ export const installationConfigEntriesSchema = z
     packages_min_release_age_days: entrySchema(
       rule("packages_min_release_age_days"),
     ),
+    budget_time_zone: entrySchema(rule("budget_time_zone")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
+  .strict();
+
+/**
+ * A saved budget time zone that does not cut months yet: until `applies_from`
+ * the month under way keeps `previous`'s boundary.
+ */
+export const budgetTimeZoneChangeSchema = z
+  .object({ previous: z.string(), applies_from: timestampSchema })
   .strict();
 
 export const installationConfigSchema = installationConfigEntriesSchema
   .extend({
     session_archive: sessionArchiveStatusSchema,
+    /**
+     * Null when the saved budget time zone already cuts months. Absent from
+     * an API older than this field.
+     */
+    budget_time_zone_change: budgetTimeZoneChangeSchema.nullable().optional(),
     /**
      * How many turns the conversation runtime runs at once, worked out from
      * its memory, as it last said when asking for a turn. Null when no
@@ -711,6 +751,7 @@ export const updateInstallationConfigRequestSchema = z
     packages_min_release_age_days: rule(
       "packages_min_release_age_days",
     ).optional(),
+    budget_time_zone: rule("budget_time_zone").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -725,6 +766,7 @@ export type InstallationConfigEntries = z.infer<
   typeof installationConfigEntriesSchema
 >;
 export type SessionArchiveStatus = z.infer<typeof sessionArchiveStatusSchema>;
+export type BudgetTimeZoneChange = z.infer<typeof budgetTimeZoneChangeSchema>;
 export type InstallationConfig = z.infer<typeof installationConfigSchema>;
 export type UpdateInstallationConfigRequest = z.infer<
   typeof updateInstallationConfigRequestSchema

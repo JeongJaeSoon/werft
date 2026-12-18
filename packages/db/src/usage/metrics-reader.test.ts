@@ -9,7 +9,11 @@ import {
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import type { ConversationTurnPriorityClass } from "@werft-ai/contracts";
+import {
+  type ConversationTurnPriorityClass,
+  ENDED_ADMISSION_STATES,
+} from "@werft-ai/contracts";
+import { SEAT_RULES } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
@@ -268,6 +272,105 @@ describe("sessions", () => {
     await session({ status: "failed" });
     const rows = (await read()).sessions;
     expect(rows.reduce((sum, row) => sum + row.count, 0)).toBe(4);
+  });
+});
+
+describe("open sessions", () => {
+  async function release(slug: string): Promise<string> {
+    const agentId = crypto.randomUUID();
+    await client.query(
+      `INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status)
+       VALUES ($1, $2, $3, $4, $4, 'active')`,
+      [agentId, crypto.randomUUID(), crypto.randomUUID(), slug],
+    );
+    const id = `rel-${crypto.randomUUID()}`;
+    await client.query(
+      `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
+         repository_id, runtime_config_snapshot, effective_tools, policy_pins,
+         ${RELEASE_SPEC_SQL_COLUMNS})
+       VALUES ($1, $2, $3, $4, 'sample-app', '{}', '{}', '{}', ${releaseSpecSqlValues()})`,
+      [id, agentId, crypto.randomUUID(), randomBytes(32).toString("hex")],
+    );
+    return id;
+  }
+  async function open(
+    releaseId: string | null,
+    seed: { admission?: string; dormant?: boolean; launches?: boolean[] } = {},
+  ): Promise<string> {
+    const id = await session({ admission: seed.admission ?? "active" });
+    await client.query(
+      `UPDATE sessions SET agent_release_id = $2,
+         dormant_since = CASE WHEN $3::boolean THEN now() END WHERE id = $1`,
+      [id, releaseId, seed.dormant ?? false],
+    );
+    // true: a launch still holding its slot; false: one that gave it back.
+    for (const [generation, held] of (seed.launches ?? []).entries()) {
+      await client.query(
+        `INSERT INTO worker_launches (execution_id, generation, session_id, backend, slot_released_at)
+         VALUES ($1, $2, $3, 'local_docker', CASE WHEN $4::boolean THEN NULL ELSE now() END)`,
+        [`exec-${crypto.randomUUID()}`, generation, id, held],
+      );
+    }
+    return id;
+  }
+  const rows = async () =>
+    (await read()).openSessions.sort((a, b) => {
+      const [x, y] = [`${a.agent} ${a.holding}`, `${b.agent} ${b.holding}`];
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+
+  test("every open session counted once, by its agent and the first thing it holds; ended ones count nowhere", async () => {
+    await client.exec("SET session_replication_role = replica");
+    try {
+      const helper = await release("helper");
+      const triage = await release("triage");
+      // seat: a held slot wins over a pause, and two held launches are one session.
+      await open(helper, { launches: [true] });
+      await open(helper, { launches: [false, true, true] });
+      await open(helper, { admission: "pausing", launches: [true] });
+      // paused: a pause wins over being set aside.
+      await open(helper, { admission: "paused" });
+      await open(helper, { admission: "paused", dormant: true });
+      // checkpoint: set aside with no slot held.
+      await open(triage, { dormant: true });
+      await open(triage, { dormant: true, launches: [false] });
+      // volume: anything else open, a slot given back included.
+      await open(triage);
+      await open(triage, { launches: [false] });
+      await open(triage, { admission: "resuming" });
+      await open(triage, { admission: "recovery_required" });
+      await open(null);
+      await open(`rel-${crypto.randomUUID()}`);
+      for (const admission of ENDED_ADMISSION_STATES) {
+        await open(helper, { admission, launches: [true] });
+        await open(triage, { admission, dormant: true });
+      }
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+
+    expect(await rows()).toEqual([
+      { agent: "_none", holding: "volume", count: 1 },
+      { agent: "_unknown", holding: "volume", count: 1 },
+      { agent: "helper", holding: "paused", count: 2 },
+      { agent: "helper", holding: "seat", count: 3 },
+      { agent: "triage", holding: "checkpoint", count: 2 },
+      { agent: "triage", holding: "volume", count: 4 },
+    ]);
+    const [stored] = (
+      await client.query<{ open: number }>(
+        `SELECT count(*)::int AS open FROM sessions
+         WHERE admission_state NOT IN ('stopping', 'stopped', 'closing', 'closed')`,
+      )
+    ).rows;
+    const counted = (await rows()).reduce((sum, row) => sum + row.count, 0);
+    expect(counted).toBe(13);
+    expect(counted).toBe(stored?.open ?? -1);
+  });
+
+  test("no open session: no row", async () => {
+    await session({ status: "stopped", admission: "closed" });
+    expect(await rows()).toEqual([]);
   });
 });
 
@@ -1050,6 +1153,92 @@ describe("input storage", () => {
         "INSERT INTO storage_usage (scope, bytes) VALUES ('installation', 0)",
       );
     }
+  });
+});
+
+describe("seat handovers", () => {
+  /**
+   * A launch asked `asked` seconds ago (null: the ask was taken back), told
+   * `told` seconds ago (null: never), its slot back `released` seconds ago
+   * (null: still held).
+   */
+  async function launch(times: {
+    asked: number | null;
+    told: number | null;
+    released: number | null;
+  }) {
+    // One clock read for the row: its times lie exactly as far apart as given.
+    const now = Date.now();
+    const ago = (seconds: number | null) =>
+      seconds === null ? null : new Date(now - seconds * 1_000);
+    await client.query(
+      `INSERT INTO worker_launches (execution_id, generation, session_id, backend,
+         handover_requested_at, handover_told_at, slot_released_at)
+       VALUES ($1, 1, $2, 'local_docker', $3, $4, $5)`,
+      [
+        `exec-${crypto.randomUUID()}`,
+        await session(),
+        ago(times.asked),
+        ago(times.told),
+        ago(times.released),
+      ],
+    );
+  }
+
+  test("with no handover ever told, everything reads zero", async () => {
+    await launch({ asked: null, told: null, released: null });
+    await launch({ asked: 30, told: null, released: null });
+
+    expect((await read()).seatHandovers).toEqual({
+      told: 0,
+      handed: 0,
+      seconds: 0,
+      le: [0, 0, 0, 0, 0, 0],
+      late: 0,
+    });
+  });
+
+  test("a slot that came back later than the untold time after its worker was told counts as late; one back exactly then, still held, or of a worker that stayed does not", async () => {
+    const UNTOLD_S = SEAT_RULES.handoverUntoldMs / 1_000;
+    // Told 400 s ago: back exactly the untold time later, and a second past it.
+    await launch({ asked: 401, told: 400, released: 400 - UNTOLD_S });
+    await launch({ asked: 401, told: 400, released: 400 - UNTOLD_S - 1 });
+    // Asked long before it was told, and back soon after that.
+    await launch({ asked: 900, told: 400, released: 390 });
+    // Told as long ago and still at it, and one that stayed and went later.
+    await launch({ asked: 401, told: 400, released: null });
+    await launch({ asked: null, told: 400, released: 10 });
+
+    expect((await read()).seatHandovers).toMatchObject({
+      told: 5,
+      handed: 3,
+      late: 1,
+    });
+  });
+
+  test("a launch counts once it was told, and as handed over only if its slot came back while the ask stood, timed from the ask", async () => {
+    // Told, gone 20 s and 100 s after the ask.
+    await launch({ asked: 120, told: 118, released: 100 });
+    await launch({ asked: 200, told: 199, released: 100 });
+    // Told and still stopping.
+    await launch({ asked: 10, told: 9, released: null });
+    // Told and stayed: the ask was taken back, here or gone later.
+    await launch({ asked: null, told: 300, released: null });
+    await launch({ asked: null, told: 300, released: 60 });
+    // Stayed once, asked again and not told yet.
+    await launch({ asked: 5, told: 300, released: null });
+    // Asked, never told, and gone by another way.
+    await launch({ asked: 50, told: null, released: 20 });
+
+    const { seatHandovers } = await read();
+
+    expect(seatHandovers).toMatchObject({
+      told: 6,
+      handed: 2,
+      le: [0, 0, 1, 1, 2, 2],
+      late: 0,
+    });
+    expect(seatHandovers.seconds).toBeCloseTo(120, 0);
   });
 });
 

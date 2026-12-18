@@ -25,7 +25,7 @@ Until approved, the previous version remains current, and unapproved versions ca
 Anyone who manages an agent (workspace admins or the agent's admins) attaches or forbids skills for that agent.
 
 1. For a GitHub repository skill, an admin must first switch the skill on in the repository screen. Uploaded skills attached as required at the workspace level apply to every agent.
-2. On the agent's **Access** tab under **Skills**, click **Attach a skill**.
+2. On the agent's **Settings** tab under **Skills**, click **Attach a skill**.
 3. Pick the skill, version, and mode, then save. A pinned version stays on that version; choosing `follow: true` (in the web UI, "follows the current version") automatically tracks the latest approved version.
 
 | Mode | Behavior |
@@ -50,7 +50,7 @@ Default install is toggled via the API using a signed-in workspace admin's web s
 1. To change a skill's default install, send `{"default_install": true}` or `{"default_install": false}` to `PUT /v1/workspace/skills/{name}/default-install`. An unregistered name returns `404`. Read current values from `default_install` on each entry of `GET /v1/workspace/skills`.
 2. To change a workspace MCP server's default install, use `PUT /v1/workspace/mcp-servers/{id}/default-install` the same way. Servers start on by default; turning one off starts new agents with that server off. However, servers requiring OAuth or static token authentication start off for new agents unless the workspace connection is `active`, even if default install is on ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
 
-Defaults can be overridden per agent. On the agent's **Access** tab, click **Remove** under **Skills** or toggle `<server name>` (`Turn on <server name>`) under **Workspace MCP servers**. Later changes to default install do not alter choices on existing agents.
+Defaults can be overridden per agent. On the agent's **Settings** tab, click **Remove** under **Skills** or toggle `<server name>` (`Turn on <server name>`) under **Workspace MCP servers**. Later changes to default install do not alter choices on existing agents.
 
 ## Skills in a session [#skills-in-a-session]
 

@@ -30,6 +30,8 @@ const clean: SchedulerRunSummary = {
   slotsReturnedForRoom: [],
   idleWorkersStopped: [],
   parksHastened: [],
+  seatHandoversAsked: [],
+  seatHandoversWithdrawn: [],
   yieldsRequested: [],
   yieldsWithdrawn: [],
   waitingForRoom: [],

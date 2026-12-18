@@ -9,10 +9,6 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   approval_remember: true,
   platform_tool_trust: true,
   permission_rules: true,
-  // Announced only so an older server does not hold back a session that
-  // holds a copied value; runtimeStart drops any `runtime_config.env`
-  // (composition.ts). Stop announcing it in the next release.
-  user_env: true,
   // composition.ts hands `runtime_config.response_language` to the runtime,
   // and the Claude adapter appends its instruction.
   response_language: true,
@@ -65,4 +61,7 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // workspace alone, where the volume holds none, and starts a new engine
   // session either way.
   workspace_restore: true,
+  // egress-trust.ts writes the claim's `egress_trust` under home, and the
+  // Claude adapter points the engine's TLS variables at those files.
+  egress_trust: true,
 };

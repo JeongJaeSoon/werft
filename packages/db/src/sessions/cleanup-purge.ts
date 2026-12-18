@@ -74,7 +74,6 @@ export const PURGED_BY = {
   approval_checkpoint_voids: "session_id",
   approval_checkpoints: "session_id",
   control_intents: "session_id",
-  egress_denials: "session_id",
   queue_messages: "session_id",
   events: "here",
   session_event_archives: "session_id",
