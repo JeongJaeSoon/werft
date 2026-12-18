@@ -7633,6 +7633,41 @@ describe("runScheduler workspace GC", () => {
     expect(backend.workspaces.has("ap-ws-done")).toBe(true);
   });
 
+  test("a refused session query logs the driver's own words and the id count, not the statement or its values", async () => {
+    const { backend, records, run, store } = harness();
+    const sessionId = crypto.randomUUID();
+    backend.workspaces.set("ap-ws-done", sessionId);
+    const cause = Object.assign(
+      new Error("bind message has 4467 parameter formats but 0 parameters"),
+      { code: "08P01" },
+    );
+    store.filterRetainedSessions = async (ids) => {
+      throw new Error(
+        `Failed query: select "id" from "sessions" where "sessions"."id" in ($1)\nparams: ${ids.join(",")}`,
+        { cause },
+      );
+    };
+
+    const summary = await run();
+
+    expect(summary.workspaceScanFailed).toBe(true);
+    const failed = records.filter((r) =>
+      r.message.startsWith("Listing workspaces for reclaim failed"),
+    );
+    expect(failed).toEqual([
+      {
+        level: "error",
+        message: "Listing workspaces for reclaim failed; none reclaimed",
+        fields: {
+          error: "bind message has 4467 parameter formats but 0 parameters",
+          error_code: "08P01",
+          session_count: 1,
+        },
+      },
+    ]);
+    expect(JSON.stringify(failed)).not.toContain(sessionId);
+  });
+
   test("a backend that does not own its workspaces runs no GC", async () => {
     const { backend, run, store } = harness(10, { workspaceGc: false });
     expect(backend.listWorkspaces).toBeUndefined();

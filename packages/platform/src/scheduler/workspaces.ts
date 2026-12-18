@@ -127,35 +127,44 @@ export async function collectWorkspaces(
     return;
   }
   const ttls = await workspaceTtlsOf(options, summary);
+  // Workspaces first, then the rows. A session created between the two
+  // calls is in the retained set, so its brand-new workspace is kept;
+  // asking the database first would make that same workspace look
+  // unowned by the time it was listed. A workspace younger than the age
+  // gate may be a launch's whose worker is not made yet: not judged.
+  // Either call failing removes nothing, so nothing is inconsistent; the
+  // next pass reclaims whatever this one could not even look at. It is
+  // still a failure, and a pass that keeps failing here keeps leaking disk.
   let workspaces: ManagedWorkspace[];
-  let retained: Set<string>;
   try {
-    // Workspaces first, then the rows. A session created between the two
-    // calls is in the retained set, so its brand-new workspace is kept;
-    // asking the database first would make that same workspace look
-    // unowned by the time it was listed. A workspace younger than the age
-    // gate may be a launch's whose worker is not made yet: not judged.
     const oldest = Date.now() - minAgeMs;
     const listed = await listWorkspaces.call(backend);
     summary.workspacesScanned = listed.length;
     workspaces = listed.filter(
       (workspace) => workspace.createdAt.getTime() <= oldest,
     );
-    if (workspaces.length === 0) return;
-    const labelled = workspaces.flatMap(({ sessionId }) =>
-      sessionId === null ? [] : [sessionId],
-    );
+  } catch (error) {
+    summary.workspaceScanFailed = true;
+    logger.error("Listing workspaces for reclaim failed; none reclaimed", {
+      error: messageOf(error),
+    });
+    return;
+  }
+  if (workspaces.length === 0) return;
+  const labelled = workspaces.flatMap(({ sessionId }) =>
+    sessionId === null ? [] : [sessionId],
+  );
+  let retained: Set<string>;
+  try {
     retained =
       labelled.length === 0
         ? new Set<string>()
         : new Set(await store.filterRetainedSessions(labelled, ttls));
   } catch (error) {
-    // Nothing was removed, so nothing is inconsistent; the next pass
-    // reclaims whatever this one could not even look at. It is still a
-    // failure, and a pass that keeps failing here keeps leaking disk.
     summary.workspaceScanFailed = true;
     logger.error("Listing workspaces for reclaim failed; none reclaimed", {
-      error: messageOf(error),
+      ...storeFailureOf(error),
+      session_count: labelled.length,
     });
     return;
   }
@@ -202,6 +211,29 @@ export async function collectWorkspaces(
     }
     await removeUnclaimed(removal, sessionId, id);
   }
+}
+
+/**
+ * A store failure as a log can carry it. A query wrapper's own message is
+ * the statement with every value bound to it, here each listed session id;
+ * the driver error it wraps says what went wrong, and its code which kind.
+ */
+function storeFailureOf(error: unknown): {
+  error: string;
+  error_code?: string;
+} {
+  const cause =
+    error instanceof Error && error.cause instanceof Error
+      ? error.cause
+      : error;
+  const code =
+    cause instanceof Error && "code" in cause && typeof cause.code === "string"
+      ? cause.code
+      : undefined;
+  return {
+    error: messageOf(cause),
+    ...(code === undefined ? {} : { error_code: code }),
+  };
 }
 
 /** A removal nothing can race: the session is closed or has no row. */

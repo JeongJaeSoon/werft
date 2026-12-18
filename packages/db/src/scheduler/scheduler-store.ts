@@ -1106,7 +1106,10 @@ export function createPostgresSchedulerStore(
         .from(sessions)
         .where(
           and(
-            inArray(sessions.id, judgeable),
+            // One array value, not one value per id: the protocol counts a
+            // statement's values in 16 bits, and a daemon can list more
+            // volumes than that. Every id passed the UUID test above.
+            sql`${sessions.id} = ANY(${`{${judgeable.join(",")}}`}::uuid[])`,
             or(
               sql`${sessions.workspaceRetainedUntil} > ${DB_NOW}`,
               and(
