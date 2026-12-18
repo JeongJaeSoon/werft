@@ -3242,6 +3242,13 @@
       "when": 1797572264718,
       "tag": "0581_scheduler_pass_failed",
       "breakpoints": true
+    },
+    {
+      "idx": 582,
+      "version": "7",
+      "when": 1797579585282,
+      "tag": "0582_mcp_connection_auth_kinds",
+      "breakpoints": true
     }
   ]
 }
