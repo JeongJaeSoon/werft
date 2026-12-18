@@ -3291,6 +3291,13 @@
       "when": 1797590000000,
       "tag": "0602_audit_nothing_dropped",
       "breakpoints": true
+    },
+    {
+      "idx": 610,
+      "version": "7",
+      "when": 1797594102272,
+      "tag": "0610_api_connections",
+      "breakpoints": true
     }
   ]
 }
