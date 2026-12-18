@@ -3,6 +3,7 @@ import {
   TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
+  TURN_WORKER_DRAINED_REASON,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type {
@@ -105,7 +106,8 @@ const lastLaunch = alias(workerLaunches, "last_launch");
 /**
  * Whether the session waits to carry on a long turn that gave its slot up:
  * one of its queued turns was carried from a turn that was long work as it
- * stopped (it ran `turnSec`) and ended `slot_yielded`, or ended `ran_long`
+ * stopped (it ran `turnSec`) and ended `slot_yielded` or `worker_drained` (its
+ * worker left), or ended `ran_long`
  * on a launch the scheduler asked to drain for its replacement, whose worker
  * went at that boundary rather than carry the turn on. A `ran_long` turn
  * whose worker gave its slot back at the turn's end on its own wrote no
@@ -135,7 +137,8 @@ function carriesYieldedTurn(
       AND carried_turn.status = 'queued'
       AND yielded_turn.ended_at - yielded_turn.started_at
         >= ${times.turnSec}::double precision * interval '1 second'
-      AND (yielded_turn.terminal_reason = ${TURN_SLOT_YIELDED_REASON}
+      AND (yielded_turn.terminal_reason IN (
+          ${TURN_SLOT_YIELDED_REASON}, ${TURN_WORKER_DRAINED_REASON})
         OR (yielded_turn.terminal_reason = ${TURN_RAN_LONG_REASON}
           AND EXISTS (
             SELECT 1 FROM ${attempts} drained_attempt
