@@ -1285,6 +1285,11 @@ describe("a task's time rules", () => {
         limits: false,
       },
       "no limits, idle 14 days": { ended: 14 * DAY, limits: false },
+      "no limits, no turn, created 14 days ago": {
+        ended: null,
+        created: 14 * DAY,
+        limits: false,
+      },
       "past its limits, left to a recovery decision 10 days": {
         ended: 10 * DAY,
         count: 40,
@@ -1361,6 +1366,7 @@ describe("a task's time rules", () => {
       "idle 14 days",
       "no last turn stamp, its turns 14 days old",
       "no limits, idle 14 days",
+      "no limits, no turn, created 14 days ago",
       "no turn, created 14 days ago",
       "past its limits, quiet 7 days",
     ];
@@ -1405,7 +1411,7 @@ describe("a task's time rules", () => {
         }),
       );
       expect(await sweep.applyTimeRules(50)).toEqual({
-        dormant: 6,
+        dormant: 7,
         closed: 0,
         held: 0,
       });
@@ -1434,6 +1440,12 @@ describe("a task's time rules", () => {
       .update(sessions)
       .set({ admissionState: "recovery_required", status: "failed" })
       .where(eq(sessions.id, await quietTask("6", 10)));
+    // Made 20 days ago but worked 1 day ago: the work is what its age is read
+    // from, so its turns are not read.
+    await db
+      .update(sessions)
+      .set({ createdAt: new Date(Date.now() - 20 * DAY) })
+      .where(eq(sessions.id, await quietTask("7", 1)));
     let statement: Parameters<Database["execute"]>[0] | undefined;
     const sweep = createPostgresTaskCloses(
       afterCandidates(async (_, ran) => {
