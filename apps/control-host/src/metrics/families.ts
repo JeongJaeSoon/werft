@@ -313,7 +313,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     passes === null ? [] : [{ labels: {}, value: value(passes) }];
   const passDurations: Sample[] = [];
   if (passes !== null) {
-    const count = passes.completed + passes.more;
+    const count = passes.completed + passes.more + passes.failed;
     SCHEDULER_PASS_DURATION_BUCKETS.forEach((bound, i) => {
       passDurations.push({
         suffix: "_bucket",
