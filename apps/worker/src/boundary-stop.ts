@@ -3,6 +3,7 @@ import {
   type BoundaryStopReason,
   type ControlIntent,
   TURN_RAN_LONG_REASON,
+  TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import type { ParkReadiness } from "@werft-ai/runtime-core";
 
@@ -13,16 +14,30 @@ import type { ParkReadiness } from "@werft-ai/runtime-core";
  */
 export const LONG_RUN_STOP_REASON = "long_run";
 
+/**
+ * The worker's own reason to stop a turn before its next tool: the worker
+ * was told to stop (a termination signal), and a turn stopped there goes on
+ * in another worker from its checkpoint rather than being given up when the
+ * drain's time is spent. Like a long run, on no wire and in no column.
+ */
+export const DRAIN_STOP_REASON = "drain";
+
 /** Why a turn stops before its next tool: the platform's asks, or the worker's own. */
 export type TurnBoundaryStopReason =
   | BoundaryStopReason
-  | typeof LONG_RUN_STOP_REASON;
+  | typeof LONG_RUN_STOP_REASON
+  | typeof DRAIN_STOP_REASON;
+
+/** The worker's own asks, which no gateway handed out and none is told of. */
+export function isOwnStop(reason: TurnBoundaryStopReason): boolean {
+  return reason === LONG_RUN_STOP_REASON || reason === DRAIN_STOP_REASON;
+}
 
 /** The terminal reason a turn cut for `reason` ends with. */
 export function stoppedTurnReason(reason: TurnBoundaryStopReason): string {
-  return reason === LONG_RUN_STOP_REASON
-    ? TURN_RAN_LONG_REASON
-    : BOUNDARY_STOP_TURN_REASONS[reason];
+  if (reason === LONG_RUN_STOP_REASON) return TURN_RAN_LONG_REASON;
+  if (reason === DRAIN_STOP_REASON) return TURN_WORKER_DRAINED_REASON;
+  return BOUNDARY_STOP_TURN_REASONS[reason];
 }
 
 /**
@@ -45,15 +60,20 @@ export type BoundaryStopAsk = {
  * The ask that stands once one for `reason` comes to a turn whose ask is
  * `standing`. The platform's ask outranks the worker's own, since it frees a
  * slot as well: it takes the place of an own ask that has not cut the turn,
- * and an own ask takes the place only of one the worker declined. A turn
- * already cut keeps the ask it was cut for.
+ * and an own ask takes the place only of one the worker declined. A drain
+ * outranks every ask that has not cut the turn, declined ones included: the
+ * worker is leaving either way. A turn already cut keeps the ask it was cut
+ * for.
  */
 export function askOver(
   standing: BoundaryStopAsk | undefined,
   reason: TurnBoundaryStopReason,
 ): BoundaryStopAsk {
   if (standing === undefined) return { reason };
-  if (standing.cut === true) return standing;
+  if (standing.cut === true || standing.reason === DRAIN_STOP_REASON) {
+    return standing;
+  }
+  if (reason === DRAIN_STOP_REASON) return { reason };
   const own = reason === LONG_RUN_STOP_REASON;
   const gives = own
     ? standing.declined === true
@@ -76,7 +96,7 @@ export function askAfterPoll(
     ask === undefined ||
     ask.cut === true ||
     ask.declined === true ||
-    ask.reason === LONG_RUN_STOP_REASON
+    isOwnStop(ask.reason)
   ) {
     return ask;
   }
@@ -165,8 +185,8 @@ export function boundaryGateOf<T extends BoundaryTurn>(deps: {
   turn(): T | undefined;
   /** Holds the run's next tool for the gate; throws when it has no gate. */
   guard(): void;
-  /** The worker itself is on its way out. */
-  stopping(): boolean;
+  /** The worker itself is on its way out, other than by the stop asked for `reason`. */
+  stopping(reason: TurnBoundaryStopReason): boolean;
   waitingOnPerson(): number;
   readiness(): ParkReadiness;
   uncovered(resume: string, ask: BoundaryStopAsk): Promise<string | undefined>;
@@ -191,13 +211,15 @@ export function boundaryGateOf<T extends BoundaryTurn>(deps: {
     // The worker's own ask is judged again before every later tool: what
     // holds the stop back (a background task) may be gone by then, and no
     // gateway asked, so none is told.
-    if (now.ask.reason === LONG_RUN_STOP_REASON) {
+    if (isOwnStop(now.ask.reason)) {
       if (now.ask.waits === why) return;
       now.ask.waits = why;
-      deps.logger.info("worker.turn.long_run_waits", {
-        turn_id: now.turn.turnId,
-        reason: why,
-      });
+      deps.logger.info(
+        now.ask.reason === DRAIN_STOP_REASON
+          ? "worker.turn.drain_stop_waits"
+          : "worker.turn.long_run_waits",
+        { turn_id: now.turn.turnId, reason: why },
+      );
       return;
     }
     now.ask.declined = true;
@@ -227,16 +249,18 @@ export function boundaryGateOf<T extends BoundaryTurn>(deps: {
     },
     ask: () => asked()?.ask,
     verdict: () => {
-      const turn = asked()?.turn;
+      const now = asked();
+      const turn = now?.turn;
       return boundaryVerdict({
         ending:
+          now === undefined ||
           turn === undefined ||
           turn.closed ||
           turn.interrupting ||
           turn.timedOut ||
           turn.limit !== undefined ||
           turn.askingForStop === true ||
-          deps.stopping(),
+          deps.stopping(now.ask.reason),
         waitingOnPerson: deps.waitingOnPerson(),
         readiness: deps.readiness(),
       });

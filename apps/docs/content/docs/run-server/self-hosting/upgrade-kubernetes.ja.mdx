@@ -215,9 +215,9 @@ Helm migrate は rollout より先に実行され、worker イメージ変更で
 | その他の隔離 stamp（リージョン・容量・ServiceAccount 等） | stale 判定後、期限なしで現行 turn 終了まで drain | 最新 checkpoint から再開（隔離契約バージョン上昇時は `5` 分期限） |
 | turn 時間・provider 再試行（実行設定） | launch 固定値で現行 turn 完了後に終了 | 次回 launch から新しい実行設定値を適用 |
 | Cluster Autoscaler・Karpenter の縮小 | worker Pod があるノードは縮小対象から外れる（Pod の `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`・`karpenter.sh/do-not-disrupt: "true"`）。worker がなくなればそのノードを片付ける | 途切れない |
-| ノード交換・Kubernetes アップグレードのノード退避（`kubectl drain`）（既定） | Pod 消失（SIGTERM drain または lease 満了で回収）。worker Pod にはコントローラがないため、drain には `--force` が必要 | 最新 checkpoint から再開（実行中 turn は `worker_gone`、欠落時は `CONTEXT_GAP`） |
+| ノード交換・Kubernetes アップグレードのノード退避（`kubectl drain`）（既定） | Pod 消失（SIGTERM drain または lease 満了で回収）。worker Pod にはコントローラがないため、drain には `--force` が必要 | 実行中の turn は次のツールの手前で止まって保存し、新しい Pod で続ける（`interrupted`、`worker_drained`）。止まれず猶予内に終わらない turn は `worker_gone` となり最新 checkpoint から再開（欠落時は `CONTEXT_GAP`） |
 | 同じノード退避、`scheduler.workerDisruptionBudget.enabled=true` | 退避させない。`--force` を付けても退避数は 0 なので PDB が止め、そのノードの worker が自ら終了するまで待つ | 途切れない。手順は表の下の「ノードを空にするときに実行中の turn を守る」節 |
-| ノード障害・spot 回収・Pod 削除などの強制終了 | Pod 消失（SIGTERM drain または lease 満了で回収） | 最新 checkpoint から再開（実行中 turn は `worker_gone`、欠落時は `CONTEXT_GAP`） |
+| ノード障害・spot 回収・Pod 削除などの強制終了 | Pod 消失（SIGTERM drain または lease 満了で回収） | SIGTERM を受け取った worker は上の行と同じ。シグナルなしで消えた場合（ノード障害、予告をシグナルに変えるツールがない spot 回収）、実行中 turn は `worker_gone` となり最新 checkpoint から再開（欠落時は `CONTEXT_GAP`）。下の「spot ノードに worker を置く」節 |
 | checkpoint bucket（`config.checkpoints.bucket`） | stale として交換 | 自動継続不可（未回収 checkpoint がある間は bucket 変更禁止） |
 
 scheduler は、worker が終了して 24 時間を過ぎた開いているセッションの作業領域 PVC を pass ごとに 100 個まで消し、そのセッションの次の入力は checkpoint から新しい PVC へ復元します(`.gitignore` が外したファイルは入れ直します)。この動作のない版から上げると、それまでに溜まった PVC は複数の pass にわたって減ります([リリース別の作業](/run-server/self-hosting/upgrade-compose#작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스))。
@@ -243,6 +243,16 @@ worker Pod は Deployment のようなコントローラを持たない Pod で�
 4. `kubectl drain <node> --force --ignore-daemonsets` で残りを空にします。
 
 Cluster Autoscaler・Karpenter の縮小は、この値にかかわらず worker があるノードに手を付けません。ノード障害や spot 回収は退避ではないため、値が `true` でも worker は終了します。
+
+### spot ノードに worker を置く [#spot-노드에-worker-두기]
+
+worker は終了シグナル（SIGTERM）を受け取ると、実行中の turn を次のツールの手前で止め、checkpoint を保存してから終了します。その turn は `interrupted`（`worker_drained`）で終わり、同じ持ち主の新しい `queued` turn が別の Pod でその checkpoint から人を介さず続けます（[サーバーが停止するとき](/sessions/lifecycle)）。spot ノードでもこの経路をとるには、回収予告が SIGTERM として worker に届く必要があります。
+
+- **予告を終了シグナルに変えるクラスタツールが必要です。** 例: AWS Node Termination Handler、Karpenter の中断処理、GKE の graceful node shutdown。Werft はクラウドの回収予告を自分では聞きません。こうしたツールがなければノードはシグナルなしに消えたのと同じで、実行中の turn は `worker_gone` となり最新 checkpoint から再開します（外に届いた痕跡がなければ自らやり直します）。
+- **予告時間内に止まって保存する必要があります。** worker はシグナルを受け取るとすぐ停止を求めますが、ノードは worker の終了猶予（120 秒）にかかわらず予告時間が過ぎると消えます。予告時間はクラウドによって異なります（AWS は 2 分、Google Cloud は約 30 秒）。その間に次のツールが来ないか保存が終わらなければ、上のとおり途切れます。
+- **退避防止の値（`scheduler.workerDisruptionBudget.enabled`）は回収を防ぎません。** ツールが eviction でノードを空にするとき、値が `true` なら PDB が worker Pod の退避を止めるため、worker はノードが消えるまで SIGTERM を受け取れず途切れます。spot ノードに worker を置くときは、この値をオフ（既定）のままにします。Pod の縮小防止の印（`safe-to-evict: "false"`、`karpenter.sh/do-not-disrupt: "true"`）も縮小を止めるだけで、回収は止めません。
+- **止まらない turn があります。** ツールを呼ばない turn、background task がある turn、checkpoint を残せない turn は止まらず、猶予内に自ら終わらなければ `worker_gone` になります。
+- **止まった後の保存が失敗すると**、worker は終了前にもう一度保存を試みます。それも失敗すると、セッションは `recovery_required` となり `context_gap_detected` イベントが残ります。オペレーターが復旧を決めます。
 
 ## worker namespace の移動 [#worker-namespace-옮기기]
 

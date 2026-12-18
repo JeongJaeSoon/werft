@@ -401,6 +401,33 @@ describe("readSessionSteps", () => {
     expect(sessionsJa["session.steps.state.went_on"]).toBe("長時間のため継続");
   });
 
+  test("a turn stopped because its worker was told to stop reads as moved on, not as stopped or failed", () => {
+    const steps = read({
+      session: { current_turn_id: "2", status: "running" },
+      turns: [
+        turn("1", "interrupted", {
+          ended_at: AT,
+          terminal_reason: "worker_drained",
+        }),
+        turn("2", "running"),
+      ],
+    });
+    expect(steps.steps.map((step) => step.state)).toEqual([
+      "moved_on",
+      "running",
+    ]);
+    expect(steps.focus).toBe(1);
+    expect(sessionsKo["session.steps.state.moved_on"]).toBe(
+      "서버가 내려가 다른 서버에서 이어 감",
+    );
+    expect(sessionsEn["session.steps.state.moved_on"]).toBe(
+      "Carried on elsewhere as its server shut down",
+    );
+    expect(sessionsJa["session.steps.state.moved_on"]).toBe(
+      "サーバー停止のため別のサーバーで継続",
+    );
+  });
+
   test("a turn stopped to give its slot up, or by a person, still reads as stopped", () => {
     const steps = read({
       turns: [

@@ -215,9 +215,9 @@ Helm migrations run before rollouts, and changing the worker image does not imme
 | Other isolation stamp fields (region, workspace size, ServiceAccount) | Marked stale; drain until turn end without deadline | Resumes from latest checkpoint (isolation contract bump adds `5`m deadline) |
 | Turn time or provider retries (execution settings) | Finish current turn with launch-pinned values | Next launch receives updated values |
 | Cluster Autoscaler or Karpenter scale-down | A node with a worker Pod is left out of scale-down (the Pod's `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"` and `karpenter.sh/do-not-disrupt: "true"`). Once its workers are gone the node can be removed | Uninterrupted |
-| Node drain (`kubectl drain`) for node replacement or Kubernetes upgrade (default) | Pod disappears (SIGTERM drain or lease-expiry reclaim). Worker Pods have no controller, so the drain needs `--force` | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
+| Node drain (`kubectl drain`) for node replacement or Kubernetes upgrade (default) | Pod disappears (SIGTERM drain or lease-expiry reclaim). Worker Pods have no controller, so the drain needs `--force` | A running turn stops before its next tool, saves, and goes on in a new Pod (`interrupted`, `worker_drained`). A turn that cannot stop and does not end within the grace becomes `worker_gone` and resumes from the latest checkpoint (gap triggers `CONTEXT_GAP`) |
 | The same node drain with `scheduler.workerDisruptionBudget.enabled=true` | Not evicted. Even with `--force` the eviction count is 0, so the PDB blocks it and the drain waits until the node's workers stop on their own | Uninterrupted. For the manual sequence see the section "Keep running turns through a node drain" below the table |
-| Forced stop: node failure, spot reclaim, deleted Pod | Pod disappears (SIGTERM drain or lease-expiry reclaim) | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
+| Forced stop: node failure, spot reclaim, deleted Pod | Pod disappears (SIGTERM drain or lease-expiry reclaim) | A worker that gets SIGTERM behaves as in the row above. One that disappears without a signal (node failure, a spot reclaim with no tool that turns the notice into a signal) leaves its in-flight turn `worker_gone`, resumed from the latest checkpoint (gap triggers `CONTEXT_GAP`). See "Put workers on spot nodes" below |
 | Checkpoint bucket (`config.checkpoints.bucket`) | Replaced as stale | Not automatic (never change bucket while uncollected checkpoints exist) |
 
 The scheduler removes the workspace PVC of an open session whose worker ended more than 24 hours ago, up to 100 a pass, and the session's next input is restored from its checkpoint onto a new PVC (files `.gitignore` leaves out are installed again). Upgrading from a release without this, the PVCs kept until then go over several passes ([release-specific tasks](/run-server/self-hosting/upgrade-compose#작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스)).
@@ -243,6 +243,16 @@ Manual sequence before you empty a node:
 4. Empty the rest with `kubectl drain <node> --force --ignore-daemonsets`.
 
 Cluster Autoscaler and Karpenter scale-down leave a node with workers alone whatever this value is. A node failure or spot reclaim is not an eviction, so workers end even when the value is `true`.
+
+### Put workers on spot nodes [#spot-노드에-worker-두기]
+
+A worker that gets a termination signal (SIGTERM) stops its running turn before the next tool, saves a checkpoint and goes. The turn ends `interrupted` (`worker_drained`), and a new `queued` turn of the same owner carries it on from that checkpoint in another Pod, with no person ([When a server shuts down](/sessions/lifecycle)). For a spot node to take this path, the reclaim notice has to reach the worker as SIGTERM.
+
+- **You need a cluster tool that turns the notice into a termination signal.** For example, AWS Node Termination Handler, Karpenter's interruption handling, or GKE's graceful node shutdown. Werft does not listen to the cloud's reclaim notice itself. Without such a tool the node is gone with no signal, so the running turn becomes `worker_gone` and resumes from the latest checkpoint (it runs again by itself when it left no trace of reaching outside).
+- **The stop and the save have to fit in the notice.** The worker asks for the stop as soon as the signal comes, but the node is gone when the notice runs out, whatever the worker's termination grace (120 seconds). The notice differs by cloud (2 minutes on AWS, about 30 seconds on Google Cloud). If no next tool comes or the save does not finish within it, the turn is cut as above.
+- **The disruption guard (`scheduler.workerDisruptionBudget.enabled`) does not stop a reclaim.** When the tool empties the node through eviction and the value is `true`, the PDB blocks the worker Pod's eviction, so the worker gets no SIGTERM before the node disappears and is cut. Keep the value off (the default) when workers run on spot nodes. The Pod's scale-down guards (`safe-to-evict: "false"`, `karpenter.sh/do-not-disrupt: "true"`) only stop a scale-down, not a reclaim.
+- **Some turns do not stop.** A turn that calls no tool, one with background tasks, and one that cannot leave a checkpoint do not stop, and become `worker_gone` if they do not end by themselves within the grace.
+- **If the save after the stop fails**, the worker tries once more before it goes. If that fails too, the session goes to `recovery_required` with a `context_gap_detected` event, and an operator decides the recovery.
 
 ## Move the worker namespace [#worker-namespace-옮기기]
 

@@ -107,6 +107,9 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   // A turn stopped before a tool because it had run long; the turn it
   // names carries it on. Nothing failed.
   "turn_ran_long",
+  // A turn stopped before a tool because its worker was told to stop; the
+  // turn it names carries it on in another worker. Nothing failed.
+  "turn_worker_drained",
   // Written by a worker: a wakeup the engine set for itself, one that went
   // without firing, by WAKEUP_DROP_REASON_VALUES, and one that fired, right
   // before the answer it woke for. A control plane that lacks these stores

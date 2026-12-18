@@ -5,6 +5,7 @@ import {
   type SessionDetail,
   TURN_RAN_LONG_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_WORKER_DRAINED_REASON,
   TURN_WORKER_GONE_REASON,
   type TurnSummary,
 } from "@werft-ai/contracts";
@@ -36,6 +37,8 @@ export type SessionStepState =
   | "stopped"
   /** Stopped because it ran long; the next turn carries it on. Not a failure. */
   | "went_on"
+  /** Stopped because its worker was told to stop; another carries it on. Not a failure. */
+  | "moved_on"
   | "unknown";
 
 export interface SessionStep {
@@ -115,7 +118,9 @@ function stateOf(
     case "interrupted":
       return turn.terminal_reason === TURN_RAN_LONG_REASON
         ? "went_on"
-        : "stopped";
+        : turn.terminal_reason === TURN_WORKER_DRAINED_REASON
+          ? "moved_on"
+          : "stopped";
     case "cancelled":
       return "stopped";
     default:

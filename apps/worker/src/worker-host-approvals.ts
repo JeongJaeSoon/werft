@@ -15,6 +15,7 @@ import {
   atToolBoundary,
   type BoundaryGateHost,
   boundaryGateOf,
+  DRAIN_STOP_REASON,
 } from "./boundary-stop.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerLogger } from "./console-logger.ts";
@@ -513,7 +514,11 @@ export class TurnApprovals {
       logger: this.deps.logger,
       turn: () => this.deps.turn,
       guard: () => this.guardAdmissions(run),
-      stopping: () => this.deps.stopping !== undefined,
+      // The drain its ask came with is the one stop that still cuts at a
+      // boundary, so the turn goes on in another worker.
+      stopping: (reason) =>
+        this.deps.stopping !== undefined &&
+        !(reason === DRAIN_STOP_REASON && this.deps.stopping.kind === "drain"),
       waitingOnPerson: () => this.deps.pending?.outstanding ?? 0,
       readiness: () => parkReadinessOf(run, this.deps.mirrorError),
       uncovered: (resume, ask) =>

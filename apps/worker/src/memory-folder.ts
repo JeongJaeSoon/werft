@@ -36,6 +36,7 @@ import {
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
+  TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import type { WorkerGatewayClient } from "@werft-ai/runtime-core";
 
@@ -96,7 +97,8 @@ export function harvestsTurn(turn: {
     (turn.status === "interrupted" &&
       (turn.reason === TURN_INPUT_WAIT_PARKED_REASON ||
         turn.reason === TURN_SLOT_YIELDED_REASON ||
-        turn.reason === TURN_RAN_LONG_REASON))
+        turn.reason === TURN_RAN_LONG_REASON ||
+        turn.reason === TURN_WORKER_DRAINED_REASON))
   );
 }
 

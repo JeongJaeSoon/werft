@@ -4,6 +4,7 @@ import {
   carriedFromSchema,
   TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
+  TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import type { ExecutionRef, WorkerFence } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
@@ -31,6 +32,7 @@ import { recordEvent } from "./session-events.ts";
 export const TURN_YIELDED = "turn_yielded";
 export const TURN_YIELD_RESUMED = "turn_yield_resumed";
 export const TURN_RAN_LONG = "turn_ran_long";
+export const TURN_WORKER_DRAINED = "turn_worker_drained";
 const CARRIED_BY_BOUNDARY_STOP = "boundary_stop";
 
 const KEPT_AND_MAYBE_GONE =
@@ -57,6 +59,12 @@ export const BOUNDARY_STOP_CONTINUATION_MESSAGE = `This work was paused so that 
  * slot given back at the turn's end) lost what the checkpoint does not hold.
  */
 export const LONG_RUN_CONTINUATION_MESSAGE = `This work ran for a long time, so it was paused between two steps and now goes on. ${KEPT_AND_MAYBE_GONE}`;
+
+/**
+ * The same for a turn whose worker was told to stop. Another worker carries
+ * it on from the checkpoint, so what the checkpoint does not hold is gone.
+ */
+export const DRAIN_CONTINUATION_MESSAGE = `This work was paused between two steps because the machine it ran on was shutting down, and now goes on in another one. ${KEPT_AND_MAYBE_GONE}`;
 
 /**
  * `requested`: the ask is written. `moved_on`: the launch, its worker or the
@@ -257,11 +265,13 @@ export async function declineBoundaryStop(
 
 /**
  * Whether `reason` is the terminal reason of a turn a boundary stop ended:
- * one the platform asked for, or its worker's own for a turn that ran long.
+ * one the platform asked for, or its worker's own for a turn that ran long
+ * or for a worker told to stop.
  */
 export function endedAtBoundary(reason: string | null): boolean {
   return (
     reason === TURN_RAN_LONG_REASON ||
+    reason === TURN_WORKER_DRAINED_REASON ||
     (Object.values(BOUNDARY_STOP_TURN_REASONS) as (string | null)[]).includes(
       reason,
     )
@@ -276,8 +286,11 @@ export function endedAtBoundary(reason: string | null): boolean {
  * and the session waits its place again; without one the same worker takes
  * the turn that carries on, and the slot stays. A turn that ran long asked
  * for no slot: its worker stays either way, and the slot goes back only as
- * any turn's end gives one back. The launch row is another lock order's and
- * is not written. Under the session lock of the finalize that ended the turn.
+ * any turn's end gives one back. A turn whose worker was told to stop is
+ * carried on as a yielded one is, by another worker: the leaving one is
+ * handed no more input either way. The launch row is another lock order's
+ * and is not written. Under the session lock of the finalize that ended the
+ * turn.
  */
 export async function carryStoppedTurnOn(
   tx: Database,
@@ -308,9 +321,12 @@ export async function carryStoppedTurnOn(
     .where(eq(turns.id, input.turnRowId));
   if (!stopped) throw new Error("The stopped turn is gone");
   const ranLong = stopped.terminalReason === TURN_RAN_LONG_REASON;
+  const drained = stopped.terminalReason === TURN_WORKER_DRAINED_REASON;
   const message = ranLong
     ? LONG_RUN_CONTINUATION_MESSAGE
-    : BOUNDARY_STOP_CONTINUATION_MESSAGE;
+    : drained
+      ? DRAIN_CONTINUATION_MESSAGE
+      : BOUNDARY_STOP_CONTINUATION_MESSAGE;
   const [queuedAhead] = await tx
     .select({ id: turns.id })
     .from(turns)
@@ -361,13 +377,21 @@ export async function carryStoppedTurnOn(
       .set({ state: "draining" })
       .where(fencedAttempt(input.fence, input.at));
   }
-  if (ranLong || stopped.terminalReason === TURN_SLOT_YIELDED_REASON) {
+  if (
+    ranLong ||
+    drained ||
+    stopped.terminalReason === TURN_SLOT_YIELDED_REASON
+  ) {
     await recordEvent(tx, {
       sessionId: session.id,
       type: "system",
       payload: {
         type: "system",
-        subtype: ranLong ? TURN_RAN_LONG : TURN_YIELDED,
+        subtype: ranLong
+          ? TURN_RAN_LONG
+          : drained
+            ? TURN_WORKER_DRAINED
+            : TURN_YIELDED,
         continued_by: String(sequence),
       },
       turnRowId: input.turnRowId,

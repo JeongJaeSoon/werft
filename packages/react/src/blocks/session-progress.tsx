@@ -36,6 +36,7 @@ const STATE_LABEL: Record<SessionStepState, ModuleMessageKey> = {
   cut_off: "session.steps.state.cut_off",
   stopped: "session.steps.state.stopped",
   went_on: "session.steps.state.went_on",
+  moved_on: "session.steps.state.moved_on",
   unknown: "session.steps.state.unknown",
 };
 
@@ -50,6 +51,7 @@ const STATE_DOT: Record<SessionStepState, StatusDotStatus> = {
   cut_off: "failed",
   stopped: "idle",
   went_on: "idle",
+  moved_on: "idle",
   unknown: "idle",
 };
 

@@ -142,6 +142,18 @@ export const BOUNDARY_STOP_TURN_REASONS = {
 export const TURN_RAN_LONG_REASON = "ran_long";
 
 /**
+ * The terminal reason of a turn its own worker stopped between two model
+ * requests because the worker was told to stop (a termination signal: a node
+ * drained or reclaimed, a Pod deleted). The platform asked for none of it.
+ * Always an `interrupted` turn, and one that ran: a turn queued in the same
+ * transaction carries it on, in another worker, from the checkpoint this one
+ * committed. Without one the session goes to recovery once the worker has
+ * gone. Nothing failed. A control host from before it reads it as a plain
+ * interrupt: nothing carries the turn on.
+ */
+export const TURN_WORKER_DRAINED_REASON = "worker_drained";
+
+/**
  * `details.reason_code` of the egress authorizer's refusal of an attempt's
  * call once the turn it was handed last was stopped, or a stop of it was
  * accepted: nothing more goes out for that turn. A person's stop, not a

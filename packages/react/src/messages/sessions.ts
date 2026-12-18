@@ -98,6 +98,7 @@ export const sessionsKo = {
   "session.steps.state.cut_off": "중단됨",
   "session.steps.state.stopped": "멈춤",
   "session.steps.state.went_on": "시간이 길어 이어 감",
+  "session.steps.state.moved_on": "서버가 내려가 다른 서버에서 이어 감",
   "session.steps.state.unknown": "결과 모름",
   "session.steps.cutOff": "작업자가 세션을 놓쳐 이 단계가 중간에 끊겼습니다.",
   "session.steps.blocked": "다음 단계를 시작하지 못합니다.",
@@ -559,6 +560,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.steps.state.cut_off": "Cut off",
   "session.steps.state.stopped": "Stopped",
   "session.steps.state.went_on": "Carried on after a long run",
+  "session.steps.state.moved_on":
+    "Carried on elsewhere as its server shut down",
   "session.steps.state.unknown": "Outcome unknown",
   "session.steps.cutOff":
     "The worker lost the session, so this step was cut off partway.",
@@ -1029,6 +1032,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.steps.state.cut_off": "中断",
   "session.steps.state.stopped": "停止",
   "session.steps.state.went_on": "長時間のため継続",
+  "session.steps.state.moved_on": "サーバー停止のため別のサーバーで継続",
   "session.steps.state.unknown": "結果不明",
   "session.steps.cutOff":
     "ワーカーがセッションを失ったため、このステップは途中で中断されました。",
