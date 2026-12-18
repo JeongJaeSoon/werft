@@ -1,6 +1,6 @@
 {
-  "id": "7bc2989a-4cf1-4672-823b-25cea558a471",
-  "prevId": "2afb6409-5e16-435d-9296-12e8da7e1a87",
+  "id": "da4c9a36-dd3f-42ec-8c7d-2daf8df284e7",
+  "prevId": "7bc2989a-4cf1-4672-823b-25cea558a471",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -717,6 +717,12 @@
         },
         "last_used_at": {
           "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lifetime_applied_at": {
+          "name": "lifetime_applied_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
