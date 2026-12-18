@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { authzDecisionsAuditSource } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
@@ -42,6 +42,8 @@ type AuditSource = {
   readonly table: PgTable;
   /** The column that dates a row. */
   readonly at: string;
+  /** More keys of a line, before `row`, read off the row `t`. */
+  readonly beside?: SQL;
 };
 
 // Read when called: access-control's index may still be loading when this
@@ -144,7 +146,8 @@ export async function pickAuditExportBundle(
           m.workspace_id::text AS workspace_id, ${at} AS dated, t.id AS row_id,
           to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
           json_build_object('table', ${table}::text, 'id', m.row_id,
-            'version', m.version, 'row', to_jsonb(t))::text AS line
+            'version', m.version,${source.beside === undefined ? sql`` : sql` ${source.beside},`}
+            'row', to_jsonb(t))::text AS line
         FROM head
         JOIN ${auditExportMarks} m ON ${due}
           AND m.workspace_id IS NOT DISTINCT FROM head.workspace_id

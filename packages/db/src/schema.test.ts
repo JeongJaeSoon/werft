@@ -120,6 +120,7 @@ describe("database schema", () => {
       "audit_export_marks",
       "audit_export_start",
       "auth_attempt_windows",
+      "authz_decision_repeats",
       "authz_decisions",
       "bootstrap_token_uses",
       "budget_accounts",

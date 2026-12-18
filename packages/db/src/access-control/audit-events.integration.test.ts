@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { AuditEvent } from "@werft-ai/contracts";
 import { InvalidCursorError } from "@werft-ai/platform";
 import {
@@ -11,7 +11,12 @@ import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
-import { authzDecisions, receipts, workspaces } from "../schema.ts";
+import {
+  authzDecisionRepeats,
+  authzDecisions,
+  receipts,
+  workspaces,
+} from "../schema.ts";
 import { createPostgresAuditLogReader } from "./audit-events.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -243,6 +248,44 @@ integration("audit log reader on PostgreSQL", () => {
       [ordinary, null],
       [other, null],
     ]);
+  });
+
+  test("a read counted by the hour lists with the count and the last time kept beside its row, to the microsecond, and across pages; a row with no count carries neither", async () => {
+    const ownerId = await workspace();
+    const counted = await decision(ownerId, instant(1, "000002"), {
+      action: "session.read",
+      outcome: "allow",
+      reasonCode: "ok",
+      ordinaryAllow: true,
+    });
+    const lastAt = instant(1, "123457");
+    await db.insert(authzDecisionRepeats).values({
+      decisionId: counted,
+      readKey: randomBytes(32),
+      windowStart: sql`date_trunc('hour', ${instant(1, "000002")}::timestamptz, 'UTC')`,
+      count: 4,
+      lastAt: sql`${lastAt}::timestamptz`,
+    });
+    const alone = await decision(ownerId, instant(1, "000001"));
+
+    const both = { include_ordinary_allows: "true" } as const;
+    const first = await reader().page(ownerId, both, undefined, 1);
+    const second = await reader().page(
+      ownerId,
+      both,
+      first.next_cursor ?? "",
+      1,
+    );
+    expect([first.items, second.items].flat()).toMatchObject([
+      { id: counted, counted: { count: 4, last_at: lastAt } },
+      { id: alone },
+    ]);
+    expect("counted" in (second.items[0] ?? {})).toBe(false);
+    expect(
+      (await reader().page(ownerId, {}, undefined, 5)).items.map(
+        (row) => row.id,
+      ),
+    ).toEqual([alone]);
   });
 
   test("lists only the retention window, for both tables", async () => {

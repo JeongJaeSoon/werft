@@ -145,6 +145,8 @@ integration("the role the apps connect as, on a real server", () => {
     ["truncating a table", "TRUNCATE sessions CASCADE"],
     ["deleting a receipt", "DELETE FROM receipts"],
     ["deleting an authorization decision", "DELETE FROM authz_decisions"],
+    ["deleting the count of a read", "DELETE FROM authz_decision_repeats"],
+    ["truncating the counts of reads", "TRUNCATE authz_decision_repeats"],
     ["deleting a tool call audit", "DELETE FROM tool_call_audits"],
     ["deleting a refused egress destination", "DELETE FROM egress_denials"],
     ["deleting an egress access", "DELETE FROM egress_accesses"],

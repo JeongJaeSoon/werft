@@ -3286,10 +3286,10 @@
       "breakpoints": true
     },
     {
-      "idx": 609,
+      "idx": 602,
       "version": "7",
-      "when": 1797593062476,
-      "tag": "0609_turn_settled_totals",
+      "when": 1797590000000,
+      "tag": "0602_audit_nothing_dropped",
       "breakpoints": true
     }
   ]
