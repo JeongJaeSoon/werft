@@ -35,7 +35,7 @@ POST リクエストには `Idempotency-Key` ヘッダーも付けます。例�
 scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
-AGENT=$(scripts/local.sh demo-release release-notes)
+AGENT=$(scripts/local.sh demo-agent release-notes)
 # The receipt of a push request is read with a second key, not the key that opened the session.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
@@ -116,20 +116,20 @@ OpenAPI: [`listUsableAgents`](/reference/http-api/agents/listUsableAgents), [`cr
 まず、このキーで始められるエージェントとその id を見ます。
 
 ```bash
-curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, active_release_id}'
+curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, id}'
 ```
 
-受け取った id を入れてセッションを作ります。セッションは常にそのエージェントの今の設定で動きます。
+受け取った `id` を `agent_id` に入れてセッションを作ります。セッションは常にそのエージェントの今の設定、つまり最後に保存した設定で動きます。
 
 ```sh
 curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"agent_release_id":"<agent-release-id>","message":"Summarize the meeting notes in three lines."}'
+  -d '{"agent_id":"<agent-id>","message":"Summarize the meeting notes in three lines."}'
 ```
 
 {/*
 ```bash
 CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
-  '{agent_release_id:$agent, repository_id:"sample-app", message:$message}')
+  '{agent_id:$agent, repository_id:"sample-app", message:$message}')
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data "$CREATE_BODY")
 echo "$created" | jq -e '.status == "queued" and .turn_id == "1"'
@@ -141,6 +141,8 @@ SID=$(echo "$created" | jq -r .session_id)
 - `repository_id` を入れるとそのリポジトリで作業します。省くと、GitHub 設定のあるエージェントはリポジトリなしで始まります（[セッションの開始](/sessions/start)）。
 - `model` を入れると、エージェントのカードのモデルの代わりにそのモデルを使います。
 - 空いたワーカーがなければ、拒否せず `queued` で待ちます。
+- 別のワークスペースのエージェント、使えない非公開エージェント、まだ公開していないエージェントは、存在しないエージェントと同じく `404 NOT_FOUND` です。
+- 従来の `agent_release_id` も 1 リリースの間は受け付けます。このフィールドで作ったセッションの `201` 応答には `Deprecation: true` ヘッダーが付き、次のリリースで削除されるので `agent_id` に移してください。両方を同時に送る、または両方とも省くと `400 BAD_REQUEST` です。プレビュー（`preview: true`）だけは、試す release を `agent_release_id` で指定します。
 
 よくあるエラー:
 
@@ -378,7 +380,7 @@ curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)
 close_session=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-close","steps":[],"final":"work is done"}' \
-    '{agent_release_id:$agent, repository_id:"sample-app", message:$message}')")
+    '{agent_id:$agent, repository_id:"sample-app", message:$message}')")
 CSID=$(echo "$close_session" | jq -r .session_id)
 wait_for "/v1/sessions/$CSID/turns/1" .status completed
 CLOSE_KEY=$(uuidgen)

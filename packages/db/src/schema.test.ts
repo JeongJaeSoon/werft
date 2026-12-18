@@ -129,6 +129,7 @@ describe("database schema", () => {
       "catalog_repositories",
       "catalog_repository_github_apps",
       "channel_contexts",
+      "channel_introductions",
       "channel_summaries",
       "channel_summary_line_sources",
       "channel_summary_lines",

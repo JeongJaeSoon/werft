@@ -369,12 +369,19 @@ describe("a private channel waits for one of the agent's admins", () => {
 
   function approver(
     resolved: Awaited<ReturnType<SurfaceBindingStore["approve"]>>,
+    introductionFails = false,
   ) {
     const seen: unknown[] = [];
+    const introduced: [string, string][] = [];
     const joined: string[] = [];
     const welcomed: string[] = [];
     const actions: string[] = [];
+    const warned: { message: string; fields?: Record<string, unknown> }[] = [];
     const withJoin = createSurfaceBindingService({
+      logger: {
+        warn: (message, fields) =>
+          warned.push({ message, fields: { ...fields } }),
+      },
       authorization: {
         authorize: async (request) => {
           actions.push(request.action);
@@ -409,9 +416,88 @@ describe("a private channel waits for one of the agent's admins", () => {
           return { status: "enqueued", channelId: "G0PRIVATE" };
         },
       },
+      introductions: {
+        approved: async (installationId, channelId) => {
+          introduced.push([installationId, channelId]);
+          if (introductionFails) throw new Error("database gone");
+          return "queued";
+        },
+      },
     });
-    return { bindings: withJoin, seen, joined, welcomed, actions };
+    return {
+      bindings: withJoin,
+      seen,
+      joined,
+      welcomed,
+      actions,
+      introduced,
+      warned,
+    };
   }
+
+  test("an approval, or the same one replayed, releases the introduction a person's invite held", async () => {
+    for (const outcome of [
+      {
+        outcome: "resolved" as const,
+        receiptId: "receipt-2",
+        binding: recordOf({ revision: 2 }),
+      },
+      { outcome: "replayed" as const, binding: recordOf({ revision: 2 }) },
+    ]) {
+      const t = approver(outcome);
+      await t.bindings.approveSlackBinding(caller, AGENT, "binding-1", {
+        revision: 1,
+      });
+      expect(t.introduced).toEqual([["installation-1", "G0PRIVATE"]]);
+    }
+  });
+
+  test("an introduction that cannot be released leaves the approval as it landed", async () => {
+    const t = approver(
+      {
+        outcome: "resolved",
+        receiptId: "receipt-2",
+        binding: recordOf({ revision: 2 }),
+      },
+      true,
+    );
+    const done = await t.bindings.approveSlackBinding(
+      caller,
+      AGENT,
+      "binding-1",
+      { revision: 1 },
+    );
+    expect(t.introduced).toEqual([["installation-1", "G0PRIVATE"]]);
+    expect(done.receipt_id).toBe("receipt-2");
+    expect(t.warned).toEqual([
+      {
+        message: "A channel introduction was not released",
+        fields: {
+          installationId: "installation-1",
+          channelId: "G0PRIVATE",
+          error: "database gone",
+        },
+      },
+    ]);
+  });
+
+  test("a rejection, or an approval that did not land, releases no introduction", async () => {
+    const rejected = approver({
+      outcome: "resolved",
+      receiptId: "receipt-3",
+      binding: recordOf({ status: "revoked", revision: 2 }),
+    });
+    await rejected.bindings.rejectSlackBinding(caller, AGENT, "binding-1", {
+      revision: 1,
+    });
+    const moved = approver({ outcome: "conflict" });
+    await codeOf(
+      moved.bindings.approveSlackBinding(caller, AGENT, "binding-1", {
+        revision: 1,
+      }),
+    );
+    expect([...rejected.introduced, ...moved.introduced]).toEqual([]);
+  });
 
   test("approving asks binding.approve and joins the channel", async () => {
     const t = approver({
