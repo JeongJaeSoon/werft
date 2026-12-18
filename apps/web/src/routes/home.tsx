@@ -218,9 +218,14 @@ export function HomeScreen() {
     enabled: operator,
   });
   const keys = useQuery(apiKeysQuery(client));
-  const expiring = (keys.data?.items ?? []).filter(
-    (key) => key.revoked_at === null && expiryState(key.expires_at) === "soon",
-  );
+  // A key an admin gave an expiry shows from then, not only in its last week.
+  const expiring = (keys.data?.items ?? []).filter((key) => {
+    const state = expiryState(key.expires_at);
+    return (
+      key.revoked_at === null &&
+      (state === "soon" || (state === "later" && !!key.lifetime_applied_at))
+    );
+  });
   // The agents this page names, the cards' and the expiring keys', read
   // with their summaries in one request instead of the whole list.
   const named = [
@@ -527,12 +532,17 @@ export function HomeScreen() {
             />
           ),
           dot: "wait" as const,
-          value: t("home.glance.keyExpires", {
-            when: formatRelativeTime(key.expires_at ?? "", locale, now, {
-              future: true,
-              inSentence: true,
-            }),
-          }),
+          value: t(
+            key.lifetime_applied_at
+              ? "home.glance.keyLifetimeApplied"
+              : "home.glance.keyExpires",
+            {
+              when: formatRelativeTime(key.expires_at ?? "", locale, now, {
+                future: true,
+                inSentence: true,
+              }),
+            },
+          ),
         })),
         {
           label: t("home.overview.agents"),
@@ -1165,7 +1175,7 @@ function HomeSkeleton() {
 }
 
 /** The empty inbox: what will show up here, and when. */
-function NoRequests() {
+export function NoRequests() {
   const { t } = useI18n();
   return (
     <EmptyState
@@ -1307,7 +1317,8 @@ function GlanceCard({
               <dd
                 className={cn(
                   "m-0 inline-flex min-w-0 items-center justify-end gap-2 text-right tabular-nums",
-                  row.wraps && "shrink-0",
+                  // A long value wraps itself rather than crushing the name.
+                  row.wraps && "max-w-3/5 shrink-0",
                 )}
               >
                 {row.dot ? <StatusDot status={row.dot} /> : null}

@@ -17,9 +17,9 @@ import {
 
 const client = new Werft();
 const signal = AbortSignal.timeout(5 * 60_000);
-const agent_release_id = process.env.WERFT_AGENT_RELEASE_ID ?? "";
-if (!agent_release_id) {
-  throw new Error("set WERFT_AGENT_RELEASE_ID to the agent release to run");
+const agent_id = process.env.WERFT_AGENT_ID ?? "";
+if (!agent_id) {
+  throw new Error("set WERFT_AGENT_ID to the agent to run");
 }
 const QUESTION = "Ship the release notes now?";
 
@@ -63,7 +63,7 @@ async function until(
 async function run(): Promise<void> {
   // Turn 1 asks a question and waits on it; turn 2 queues behind it.
   const created = await client.sessions.create(
-    { agent_release_id, message: `GATE-SPEC ${JSON.stringify(ask)}` },
+    { agent_id, message: `GATE-SPEC ${JSON.stringify(ask)}` },
     { signal },
   );
   sessionId = created.session_id;

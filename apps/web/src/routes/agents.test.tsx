@@ -200,8 +200,11 @@ async function openCardEditor(user: User) {
 const RELEASE_TAB = `${DETAIL}?tab=release`;
 
 const CONNECTION = "anthropic-main";
-const showTab = async (user: User, name: string) =>
-  user.click(await screen.findByRole("tab", { name }));
+/** The change history, a section of the settings tab. */
+const findReleaseSection = async () => {
+  await screen.findByRole("tabpanel");
+  return document.getElementById("set-release") as HTMLElement;
+};
 const showList = async (user: User, name: string) =>
   user.click(await screen.findByRole("button", { name }));
 // The state (a dot and a word) of the row an agent's name links from.
@@ -2390,7 +2393,7 @@ describe("게시 전 에이전트", () => {
     await saveOnly(server, CARD);
     expect(server.detail().draft?.failure).toBeNull();
     renderAt(CARD_TAB, { ...meOk, ...server.routes });
-    const card = await screen.findByRole("tabpanel", { name: "상세 설정" });
+    const card = await screen.findByRole("tabpanel", { name: "설정" });
     const alert = (
       await within(card).findByText("아직 쓰지 않는 설정")
     ).closest('[data-slot="alert"]') as HTMLElement;
@@ -2404,7 +2407,7 @@ describe("게시 전 에이전트", () => {
     const server = agentServer();
     await saveOnly(server, CARD);
     renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
-    const tab = await screen.findByRole("tabpanel", { name: "변경 이력" });
+    const tab = await findReleaseSection();
     expect(
       await within(tab).findByText("아직 쓴 설정이 없습니다."),
     ).toBeDefined();
@@ -2424,7 +2427,7 @@ describe("게시 전 에이전트", () => {
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     await screen.findByText(/설정을 볼 수만 있습니다/);
-    const tab = await screen.findByRole("tabpanel", { name: "변경 이력" });
+    const tab = await findReleaseSection();
     expect(await within(tab).findAllByRole("row")).not.toHaveLength(0);
     expect(
       within(tab).queryByText("아직 쓰지 않는 변경이 있습니다"),
@@ -2446,9 +2449,11 @@ describe("게시 전 에이전트", () => {
     expect(server.detail().draft?.failure).toBe("release_refused");
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
-    const card = await screen.findByRole("tabpanel", { name: "상세 설정" });
+    const card = await screen.findByRole("tabpanel", { name: "설정" });
+    // The basics' retry; a section that failed to read has its own.
+    const basics = document.getElementById("set-basic") as HTMLElement;
     await user.click(
-      await within(card).findByRole("button", { name: "다시 시도" }),
+      await within(basics).findByRole("button", { name: "다시 시도" }),
     );
     const done = await within(card).findByText("이제 이 설정을 씁니다.");
     // The alert and its button are gone; the keyboard lands on the result.
@@ -2465,7 +2470,7 @@ describe("게시 전 에이전트", () => {
     // Nothing is left to try or turn on from here.
     expect(within(card).queryByRole("button", { name: "시험" })).toBeNull();
     expect(
-      within(card).queryByRole("button", { name: "변경 이력 탭으로" }),
+      within(card).queryByRole("button", { name: "변경 이력으로" }),
     ).toBeNull();
   });
 
@@ -2480,11 +2485,16 @@ describe("게시 전 에이전트", () => {
       renderAt(CARD_TAB, { ...meOk, ...server.routes }, locale);
       const user = await setupUser();
       const card = await screen.findByRole("tabpanel", {
-        name: word("agent.tabs.card"),
+        name: word("agent.tabs.settings"),
       });
       const alert = (
         await within(card).findByText(word("agent.draftPending.title"))
       ).closest("[data-status=saved]") as HTMLElement;
+      // Told once in the tab: the change history below does not repeat it.
+      await within(await findReleaseSection()).findAllByRole("row");
+      expect(
+        within(card).getAllByText(word("agent.draftPending.title")),
+      ).toHaveLength(1);
       expect(within(alert).getByText(word("agent.draft.saved"))).toBeDefined();
       expect(
         within(alert)
@@ -2517,7 +2527,7 @@ describe("게시 전 에이전트", () => {
     expect(kept?.activated_at).toBeNull();
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
-    const card = await screen.findByRole("tabpanel", { name: "상세 설정" });
+    const card = await screen.findByRole("tabpanel", { name: "설정" });
     expect(
       await within(card).findByText(
         "앞서 저장만 해 둔 설정이라 아직 쓰지 않습니다. 아래 상세 설정 편집에서 저장하면 지금 설정이 됩니다.",
@@ -2562,7 +2572,7 @@ describe("게시 전 에이전트", () => {
     edit.focus();
     expect(document.activeElement === edit).toBe(true);
     answer();
-    const card = screen.getByRole("tabpanel", { name: "상세 설정" });
+    const card = screen.getByRole("tabpanel", { name: "설정" });
     await within(card).findByText("이제 이 설정을 씁니다.");
     expect(document.activeElement === edit).toBe(true);
   });
@@ -2612,7 +2622,7 @@ describe("게시 전 에이전트", () => {
       [`PATCH /v1/agents/${AGENT_ID}`]: held.route,
     });
     const user = await setupUser();
-    const card = await screen.findByRole("tabpanel", { name: "상세 설정" });
+    const card = await screen.findByRole("tabpanel", { name: "설정" });
     const alert = (
       await within(card).findByText("아직 쓰지 않는 변경이 있습니다")
     ).closest("[data-status=saved]") as HTMLElement;
@@ -2835,7 +2845,8 @@ describe("게시 전 에이전트", () => {
     const user = await setupUser();
     await openCardEditor(user);
     await user.click(await screen.findByRole("button", { name: "저장" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    const basics = document.getElementById("set-basic") as HTMLElement;
+    expect((await within(basics).findByRole("alert")).textContent).toBe(
       "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
   });
@@ -2924,12 +2935,12 @@ describe("게시 전 에이전트", () => {
     expect(unused?.activated_at).toBeNull();
     renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
-    const tab = await screen.findByRole("tabpanel", { name: "변경 이력" });
+    const tab = await findReleaseSection();
+    await within(tab).findAllByRole("row");
+    // The pending save is told once, above in the basics, not again here.
     expect(
-      await within(tab).findByText(
-        "저장만 한 설정은 쓰기 시작할 때까지 여기에 보이지 않습니다. 상세 설정 탭에서 쓰거나 버릴 수 있습니다.",
-      ),
-    ).toBeDefined();
+      within(tab).queryByText("아직 쓰지 않는 변경이 있습니다"),
+    ).toBeNull();
     const rows = [...tab.querySelectorAll("[role=row][data-active]")];
     expect(rows.map((row) => row.getAttribute("data-active"))).toEqual([
       "false",
@@ -2997,9 +3008,7 @@ describe("게시 전 에이전트", () => {
     expect(server.detail().agent.active_release_id).not.toBe(on);
     expect(screen.queryByRole("dialog")).toBeNull();
     // The saved settings are in use; the history has nothing to do for it.
-    expect(
-      screen.queryByRole("button", { name: "변경 이력 탭으로" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "변경 이력으로" })).toBeNull();
   });
 
   test("게시 전 에이전트의 저장하고 시험하기는 켜지 않고 저장해 그 릴리스로 미리보기를 연다", async () => {
@@ -3540,8 +3549,7 @@ describe("에이전트 상세", () => {
     await screen.findByText(
       "저장했습니다. 새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정을 씁니다.",
     );
-    await showTab(user, "변경 이력");
-    const table = await screen.findByRole("table");
+    const table = await within(await findReleaseSection()).findByRole("table");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(server.releases).toHaveLength(2);
   });
@@ -3932,7 +3940,9 @@ describe("릴리스 되돌리기", () => {
         name: "이 설정으로 되돌리기",
       }),
     );
-    const refusal = await screen.findByRole("alert");
+    const refusal = await within(await findReleaseSection()).findByRole(
+      "alert",
+    );
     expect(refusal.textContent).toContain(
       "카드 모델 claude-sonnet-5을(를) 연결 anthropic-fast이(가) 제공하지 않아",
     );
@@ -3998,7 +4008,7 @@ describe("편집 중 다른 곳의 저장", () => {
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     await openCardEditor(user);
-    const card = screen.getByRole("tabpanel", { name: "상세 설정" });
+    const card = screen.getByRole("tabpanel", { name: "설정" });
     const cardConnection = (await within(card).findByLabelText(
       "모델 연결",
     )) as HTMLSelectElement;
@@ -4024,7 +4034,7 @@ describe("편집 중 다른 곳의 저장", () => {
       const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
       const user = await setupUser();
       await openCardEditor(user);
-      const card = screen.getByRole("tabpanel", { name: "상세 설정" });
+      const card = screen.getByRole("tabpanel", { name: "설정" });
       await user.selectOptions(
         await within(card).findByLabelText("모델 연결"),
         "anthropic-fast",

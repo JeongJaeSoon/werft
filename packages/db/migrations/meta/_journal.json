@@ -3200,6 +3200,69 @@
       "when": 1797538007202,
       "tag": "0563_slack_people_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 564,
+      "version": "7",
+      "when": 1797543624000,
+      "tag": "0564_mcp_connection_subjects",
+      "breakpoints": true
+    },
+    {
+      "idx": 572,
+      "version": "7",
+      "when": 1797545950000,
+      "tag": "0572_audit_export_marks",
+      "breakpoints": true
+    },
+    {
+      "idx": 573,
+      "version": "7",
+      "when": 1797556145955,
+      "tag": "0573_channel_introductions",
+      "breakpoints": true
+    },
+    {
+      "idx": 574,
+      "version": "7",
+      "when": 1797558185326,
+      "tag": "0574_audit_export_start_clock_margin",
+      "breakpoints": true
+    },
+    {
+      "idx": 575,
+      "version": "7",
+      "when": 1797564206624,
+      "tag": "0575_api_key_lifetime_applied",
+      "breakpoints": true
+    },
+    {
+      "idx": 581,
+      "version": "7",
+      "when": 1797572264718,
+      "tag": "0581_scheduler_pass_failed",
+      "breakpoints": true
+    },
+    {
+      "idx": 582,
+      "version": "7",
+      "when": 1797579634699,
+      "tag": "0582_audit_rows_kept",
+      "breakpoints": true
+    },
+    {
+      "idx": 586,
+      "version": "7",
+      "when": 1797582446758,
+      "tag": "0586_mcp_connection_auth_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 595,
+      "version": "7",
+      "when": 1797582446759,
+      "tag": "0595_events_wakeup_idx",
+      "breakpoints": true
     }
   ]
 }

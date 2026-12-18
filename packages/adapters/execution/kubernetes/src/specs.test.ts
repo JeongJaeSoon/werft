@@ -204,6 +204,31 @@ describe("worker Pod", () => {
     ).not.toBe(isolationStampFor(sandboxed, PROXY_ADDRESS));
   });
 
+  test("names hostUsers: false only when the user namespace is on, and then it is another isolation stamp", () => {
+    expect("hostUsers" in pod.spec).toBe(false);
+    const off = { ...config, userNamespace: false };
+    expect(
+      JSON.stringify(
+        podFor(off, intent, "secret-name", "fingerprint", PROXY_ADDRESS),
+      ),
+    ).toBe(JSON.stringify(pod));
+    expect(isolationStampFor(off, PROXY_ADDRESS)).toBe(
+      isolationStampFor(config, PROXY_ADDRESS),
+    );
+    const isolated = { ...config, userNamespace: true };
+    const placed = podFor(
+      isolated,
+      intent,
+      "secret-name",
+      "fingerprint",
+      PROXY_ADDRESS,
+    ) as PodShape & { spec: { hostUsers?: boolean } };
+    expect(placed.spec.hostUsers).toBe(false);
+    expect(isolationStampFor(isolated, PROXY_ADDRESS)).not.toBe(
+      isolationStampFor(config, PROXY_ADDRESS),
+    );
+  });
+
   test("a Pod that checked out at the mount's root reads as another stamp", () => {
     // This config's stamp before the checkout moved below the mount.
     expect(isolationStampFor(config, PROXY_ADDRESS)).not.toBe(

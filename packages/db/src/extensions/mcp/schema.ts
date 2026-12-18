@@ -25,7 +25,7 @@ import { agents, workspaces } from "../../schema.ts";
 import { bytea } from "../../schema-shared.ts";
 import { sqlLiterals } from "../../sql-literals.ts";
 
-// A remote MCP server a workspace registered. `url` and `auth_kind` never change: delete and register again. The
+// A remote MCP server a workspace registered. `url` never changes: delete and register again. The
 // credential is the connection's, below, and its values are secrets.
 export const workspaceMcpServers = pgTable(
   "workspace_mcp_servers",
@@ -36,7 +36,20 @@ export const workspaceMcpServers = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: text().notNull(),
     url: text().notNull(),
+    /**
+     * How the workspace's own connection signs in, which is all a release
+     * from before `accepted_auth_kinds` reads. It moves when the workspace
+     * connects with the other kind the server takes.
+     */
     authKind: text("auth_kind").$type<"oauth" | "bearer" | "none">().notNull(),
+    /**
+     * The kinds any subject's connection may sign in with, `auth_kind` among
+     * them. Null on a row from before the column, or that a release from
+     * before it wrote: `auth_kind` alone.
+     */
+    acceptedAuthKinds: text("accepted_auth_kinds")
+      .array()
+      .$type<("oauth" | "bearer")[]>(),
     /**
      * What the URL's name resolved to at registration: `public`, or
      * `private` once a manager acknowledged it, or carried over from the
@@ -118,7 +131,11 @@ export const workspaceMcpServers = pgTable(
     ),
     check(
       "workspace_mcp_servers_oauth_check",
-      sql`${table.deletedAt} IS NOT NULL OR (${table.authKind} = 'oauth') = (${table.oauth} IS NOT NULL)`,
+      sql`${table.deletedAt} IS NOT NULL OR ${table.oauth} IS NOT NULL OR (${table.authKind} <> 'oauth' AND (${table.acceptedAuthKinds} IS NULL OR NOT ('oauth' = ANY (${table.acceptedAuthKinds}))))`,
+    ),
+    check(
+      "workspace_mcp_servers_accepted_auth_kinds_check",
+      sql`${table.acceptedAuthKinds} IS NULL OR (cardinality(${table.acceptedAuthKinds}) >= 1 AND ${table.acceptedAuthKinds} <@ ARRAY['oauth', 'bearer'] AND ${table.authKind} = ANY (${table.acceptedAuthKinds}))`,
     ),
     check(
       "workspace_mcp_servers_tools_check",
@@ -241,10 +258,16 @@ export const agentWorkspaceMcpServerTools = pgTable(
   ],
 );
 
-// The credential a server's calls go with, one per subject: only the
-// workspace's own for now. A sign-in in progress is the pending_* columns; its
+// The credential a server's calls go with, one per subject: the workspace's,
+// `agent:<agent id>` or `user:<user id>` (lower-case ids, no foreign key: the
+// agent's delete and the person's lost access drop theirs in the same
+// transaction). A sign-in in progress is the pending_* columns; its
 // PKCE verifier and the tokens are secrets of owner
-// `workspace_mcp:<server id>:<subject>`.
+// `workspace_mcp:<server id>:<subject>`. An agent's or a person's row names
+// how it signs in (`auth_kind`); the workspace's never does, and signs in
+// with the server's `auth_kind`, so a release that reads only that column
+// reads the same credential. A person's row signs in with OAuth only: no
+// one pastes a key of their own.
 export const workspaceMcpConnections = pgTable(
   "workspace_mcp_connections",
   {
@@ -252,6 +275,7 @@ export const workspaceMcpConnections = pgTable(
       .notNull()
       .references(() => workspaceMcpServers.id, { onDelete: "cascade" }),
     subject: text().notNull(),
+    authKind: text("auth_kind").$type<"oauth" | "bearer">(),
     state: text()
       .$type<"none" | "active" | "needs_reauth">()
       .notNull()
@@ -281,7 +305,11 @@ export const workspaceMcpConnections = pgTable(
     ),
     check(
       "workspace_mcp_connections_subject_check",
-      sql`${table.subject} = 'workspace'`,
+      sql`${table.subject} = 'workspace' OR ${table.subject} ~ '^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`,
+    ),
+    check(
+      "workspace_mcp_connections_auth_kind_check",
+      sql`(${table.subject} = 'workspace') = (${table.authKind} IS NULL) AND (${table.authKind} IS NULL OR ${table.authKind} IN ('oauth', 'bearer')) AND (${table.subject} !~ '^user:' OR ${table.authKind} = 'oauth')`,
     ),
     check(
       "workspace_mcp_connections_state_check",

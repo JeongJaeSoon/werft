@@ -545,6 +545,14 @@ worker:
   # on worker Pods only; the chart does not create it. Empty: the node's
   # default runtime.
   runtimeClassName: ""
+  # true sets hostUsers: false on worker Pods only, so root inside the Pod
+  # maps to an unprivileged user on the node. Needs Kubernetes 1.30 or newer,
+  # a container runtime with user namespace support, and a workspace volume
+  # type that supports idmapped mounts; a worker that cannot get them does
+  # not start. The chart does not check any of it. Off: the Pod spec does not
+  # name hostUsers. Only true or false: any other value, "false" as text
+  # included, fails the render.
+  userNamespace: false
   cpus: 1
   # Requests equal limits on worker pods; sized so a resumed engine holding
   # a transcript at the 512 MiB checkpoint limit stays under half of it.

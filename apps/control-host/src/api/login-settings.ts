@@ -1,4 +1,6 @@
 import type {
+  ApplyCredentialLifetimesResponse,
+  CredentialLifetimeApplyPreview,
   CredentialLifetimesResponse,
   LoginSettingsResponse,
   LoginSettingsView,
@@ -50,7 +52,8 @@ const viewOf = (record: LoginSettingsRecord): LoginSettingsView => ({
 
 /**
  * The admins' password switch and emergency admin, and how long a sign-in
- * and each kind of API key may live. Every method re-checks the caller; the
+ * and each kind of API key may live, put on the keys that have no expiry
+ * when an admin applies it. Every method re-checks the caller; the
  * store refuses a change that would leave nobody, or the admin asking, a way
  * in.
  */
@@ -122,6 +125,20 @@ export function createLoginSettingsAdmin(deps: {
         lifetimes: await deps.store.setCredentialLifetimes({ change, audit }),
         receipt_id: audit.receiptId,
       };
+    },
+
+    async previewLifetimeApply(
+      caller: Caller,
+    ): Promise<CredentialLifetimeApplyPreview> {
+      const audit = await requireSignInAdmin(deps.authorization, caller);
+      return deps.store.previewCredentialLifetimeApply(audit.workspaceId);
+    },
+
+    async applyLifetimes(
+      caller: Caller,
+    ): Promise<ApplyCredentialLifetimesResponse> {
+      const audit = await requireSignInAdmin(deps.authorization, caller);
+      return deps.store.applyCredentialLifetimes(audit);
     },
   };
 }

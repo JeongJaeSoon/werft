@@ -95,9 +95,9 @@ stream.close();
 
 ## 4. 권한 승인, 후속 메시지, 세션 닫기
 
-작업 공간 규칙은 Write·Edit 도구로 `.claude/` 아래 파일을 쓸 때 권한 모드와 관계없이 사람에게 묻는다. 셸 명령으로 쓰는 것은 `auto`에서 분류기가 본다([권한](/agents/permissions#workspace-rule-groups)). 세션이 권한을 물으면 상태가 `needs_input`이 되며, 개인·에이전트 API key는 답할 수 없다(`403 FORBIDDEN`, `reason_code: role`). 스크립트가 turn을 기다리는 동안 웹 콘솔이나 Slack에서 로그인한 사람이 허용하면 turn이 끝난다(30분 동안 답이 없으면 거절로 종료).
+작업 공간 규칙은 Write·Edit 도구로 `.kube/` 같은 자격 증명 폴더 아래 파일을 쓸 때 권한 모드와 관계없이 사람에게 묻는다. `auto`에서도 분류기에 넘기지 않으므로 이 예시는 `.kube/hello.txt` 쓰기로 권한 요청을 보여 준다. `.claude/` 아래 쓰기는 `auto`에서 분류기가 본다([권한](/agents/permissions#workspace-rule-groups)). 세션이 권한을 물으면 상태가 `needs_input`이 되며, 개인·에이전트 API key는 답할 수 없다(`403 FORBIDDEN`, `reason_code: role`). 스크립트가 turn을 기다리는 동안 웹 콘솔이나 Slack에서 로그인한 사람이 허용하면 turn이 끝난다(30분 동안 답이 없으면 거절로 종료).
 
-1. `.claude/hello.txt` 쓰기 승인, 후속 메시지 실행, 세션 닫기까지 이어지는 `approve-and-close.ts`를 만든다.
+1. `.kube/hello.txt` 쓰기 승인, 후속 메시지 실행, 세션 닫기까지 이어지는 `approve-and-close.ts`를 만든다.
 
 ```ts title="approve-and-close.ts"
 import { closeResult, waitForReceipt, waitForTurn } from "@werft-ai/sdk";
@@ -110,8 +110,8 @@ const created = await werft.sessions.create({
   repository_id: "sample-app",
   message: `GATE-SPEC ${JSON.stringify({
     id: "first",
-    steps: [{ tool: "Write", input: { file_path: ".claude/hello.txt", content: "alpha\n" } }],
-    final: "wrote .claude/hello.txt",
+    steps: [{ tool: "Write", input: { file_path: ".kube/hello.txt", content: "alpha\n" } }],
+    final: "wrote .kube/hello.txt",
   })}`,
 });
 const sessionId = created.session_id;
@@ -131,7 +131,7 @@ console.log(`turn ${first.turn_id}: ${first.status}`);
 
 const sent = await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .claude/hello.txt","description":"read .claude/hello.txt"}}],"final":"read it"}',
+    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .kube/hello.txt","description":"read .kube/hello.txt"}}],"final":"read it"}',
 });
 const second = await waitForTurn(werft, sessionId, sent.turn_id, { signal });
 console.log(`turn ${second.turn_id}: ${second.status}`);

@@ -1,10 +1,9 @@
 export const agentOverviewKo = {
   "agent.tabs.label": "에이전트 상세",
   "agent.tabs.overview": "개요",
-  "agent.tabs.card": "상세 설정",
-  "agent.tabs.release": "변경 이력",
-  "agent.tabs.admins": "관리자",
-  "agent.tabs.toRelease": "변경 이력 탭으로",
+  "agent.tabs.settings": "설정",
+  "agent.tabs.permissions": "권한",
+  "agent.tabs.toRelease": "변경 이력으로",
   "agent.delete": "에이전트 삭제",
   "agent.deleteHint":
     "새 세션을 더 받지 않고, Slack 연결과 에이전트 API 키도 함께 끊깁니다. 지난 세션은 그대로 볼 수 있습니다.",
@@ -67,7 +66,7 @@ export const agentOverviewKo = {
   "agent.ready.release": "저장한 설정",
   "agent.ready.releaseDone": "저장한 설정이 {count}개 있습니다.",
   "agent.ready.releaseTodo":
-    "상세 설정 탭에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
+    "설정 탭에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "agent.ready.activate": "설정 쓰기",
   "agent.ready.notRunnable":
     "에이전트가 {status} 상태라 새 세션이 이 에이전트를 쓰지 않습니다.",
@@ -84,10 +83,9 @@ export const agentOverviewKo = {
 export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.label": "Agent details",
   "agent.tabs.overview": "Overview",
-  "agent.tabs.card": "Settings",
-  "agent.tabs.release": "Change history",
-  "agent.tabs.admins": "Admins",
-  "agent.tabs.toRelease": "Go to the Change history tab",
+  "agent.tabs.settings": "Settings",
+  "agent.tabs.permissions": "Access",
+  "agent.tabs.toRelease": "Go to Change history",
   "agent.delete": "Delete agent",
   "agent.deleteHint":
     "It takes no new sessions, and its Slack connection and agent API keys are cut too. Past sessions stay readable.",
@@ -167,10 +165,9 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
 export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.label": "エージェント詳細",
   "agent.tabs.overview": "概要",
-  "agent.tabs.card": "詳細設定",
-  "agent.tabs.release": "変更履歴",
-  "agent.tabs.admins": "管理者",
-  "agent.tabs.toRelease": "「変更履歴」タブへ移動",
+  "agent.tabs.settings": "設定",
+  "agent.tabs.permissions": "権限",
+  "agent.tabs.toRelease": "「変更履歴」へ移動",
   "agent.overview.notActive":
     "まだ公開していません。保存した設定をテストしてから公開すると、担当チームの新しいセッションでこのエージェントが使われます。",
   "agent.overview.upToDate": "現在の設定を使っています。",
@@ -226,7 +223,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.release": "保存した設定",
   "agent.ready.releaseDone": "保存した設定が{count}件あります。",
   "agent.ready.releaseTodo":
-    "「詳細設定」タブでモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
+    "「設定」タブでモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
   "agent.ready.activate": "設定を使う",
   "agent.ready.notRunnable":
     "エージェントが「{status}」のため、新しいセッションはこのエージェントを使いません。",

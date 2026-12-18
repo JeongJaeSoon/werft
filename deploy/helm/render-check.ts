@@ -4516,6 +4516,112 @@ function checkWorkerRuntimeClass(): string[] {
 errors.push(...checkWorkerRuntimeClass());
 
 /**
+ * worker.userNamespace reaches the scheduler, which sets hostUsers: false on
+ * the worker Pods it makes, and the isolation check's Pod, which stands in
+ * for one; no other Pod the chart renders names hostUsers. Off, the render
+ * is what it was before the value existed.
+ */
+function checkWorkerUserNamespace(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) =>
+    found.push(`worker user namespace: ${message}`);
+  const NAME = "EXECUTION_K8S_WORKER_USER_NAMESPACE";
+  const every = [
+    "-f",
+    ciDigests,
+    ...[
+      "worker.prePull.enabled=true",
+      "slack.enabled=true",
+      "metrics.enabled=true",
+      "conversationRuntime.enabled=true",
+      "checkpointGc.enabled=true",
+      "sessionArchive.enabled=true",
+    ].flatMap((value) => ["--set", value]),
+  ];
+  const text = (args: string[]) => {
+    const { ok, out } = helmTemplate(args);
+    if (!ok) throw new Error(`helm template ${args.join(" ")} failed:\n${out}`);
+    return out;
+  };
+  const off = text(every);
+  if (text([...every, "--set", "worker.userNamespace=false"]) !== off) {
+    fail("false renders other than leaving it unset");
+  }
+  if (off.includes("hostUsers") || off.includes(NAME)) {
+    fail("off, the render still names hostUsers");
+  }
+  // A template `if` reads the text "false" as on; only a boolean is taken.
+  // With the isolation check off, the scheduler's read is the only one left.
+  const asTexts: [string, string[]][] = [
+    ["false", []],
+    ["no", []],
+    ["true", []],
+    ["false", ["--set", "isolationCheck.enabled=false"]],
+  ];
+  for (const [asText, alone] of asTexts) {
+    const { ok, out } = helmTemplate([
+      ...every,
+      ...alone,
+      "--set-string",
+      `worker.userNamespace=${asText}`,
+    ]);
+    if (ok || !out.includes("worker.userNamespace must be true or false")) {
+      fail(
+        `the text ${asText}${alone.length > 0 ? " with the isolation check off" : ""} ${ok ? "renders" : "fails for another reason"}`,
+      );
+    }
+  }
+  const on = text([...every, "--set", "worker.userNamespace=true"]);
+  const manifests = (Bun.YAML.parse(on) as (Manifest | null)[]).filter(
+    (doc): doc is Manifest => doc !== null,
+  );
+  const carriers = manifests.flatMap((m) =>
+    [podSpecOf(m) ?? m.spec?.template?.spec]
+      .filter((spec) => spec !== undefined)
+      .flatMap((spec) => [
+        ...("hostUsers" in spec ? [`${m.kind}/${m.metadata.name}`] : []),
+        ...[...(spec.initContainers ?? []), ...(spec.containers ?? [])]
+          .filter((c: Container) => c.env?.some((e) => e.name === NAME))
+          .map(
+            (c: { name: string }) => `${m.kind}/${m.metadata.name}/${c.name}`,
+          ),
+      ]),
+  );
+  if (
+    JSON.stringify(carriers.sort()) !==
+    `["Deployment/ap-werft-scheduler/scheduler","Job/${ISOLATION_CHECK}"]`
+  ) {
+    fail(
+      `on, it reaches ${JSON.stringify(carriers)}, not the scheduler and the isolation check alone`,
+    );
+  }
+  const scheduler = manifests.find(
+    (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-scheduler",
+  );
+  const value = (
+    scheduler ? (podSpecOf(scheduler).containers[0].env as EnvVar[]) : []
+  ).find((e) => e.name === NAME)?.value;
+  if (value !== "true") fail(`the scheduler is told ${value}, not true`);
+  const isolation = manifests.find((m) => m.metadata.name === ISOLATION_CHECK);
+  if (isolation === undefined || podSpecOf(isolation).hostUsers !== false) {
+    fail("the isolation check's Pod does not set hostUsers: false");
+  }
+  const entry = `\n            - name: ${NAME}\n              value: "true"`;
+  const field = `\n      hostUsers: false`;
+  if (
+    !on.includes(entry) ||
+    !on.includes(field) ||
+    on.replace(entry, "").replace(field, "") !== off
+  ) {
+    fail(
+      "on, the render differs by more than the scheduler's one entry and the isolation check's one field",
+    );
+  }
+  return found;
+}
+errors.push(...checkWorkerUserNamespace());
+
+/**
  * The isolation check hook: a Pod the worker NetworkPolicy selects, after
  * cut-turn-retry-since, dialling the rendered Services by their kubelet
  * variables, only with the scheduler, and gone when turned off. Its script,
@@ -5422,5 +5528,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler and isolation check alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there by ClusterIP or unjudged, its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, unjudged there too and nowhere else) and six runs of its script`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler and isolation check alone), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there by ClusterIP or unjudged, its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, unjudged there too and nowhere else) and six runs of its script`,
 );
