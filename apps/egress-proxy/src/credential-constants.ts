@@ -16,6 +16,11 @@ export const UPSTREAM_UNREACHED_HEADER = "x-werft-upstream-unreached";
  */
 export const DEFAULT_AUTHORIZE_TIMEOUT_MS = 12_000;
 /**
+ * A Go list's read of its held-back highest version's go.mod, for the
+ * retractions in it: past this the list is answered without them.
+ */
+export const DEFAULT_GO_RETRACTIONS_TIMEOUT_MS = 5_000;
+/**
  * One request to the exchange ledger. A billed call waits this long for its
  * open; renewals and releases are waited on by nothing.
  */
