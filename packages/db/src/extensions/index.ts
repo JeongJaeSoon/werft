@@ -16,4 +16,7 @@ export {
   agentBlockedToolsOf,
   toolRulesOf,
 } from "./mcp/tool-rules.ts";
-export { disconnectWorkspaceMcpOf } from "./mcp/workspace-mcp.ts";
+export {
+  disconnectWorkspaceMcpOf,
+  dropWorkspaceMcpConnectionsOf,
+} from "./mcp/workspace-mcp.ts";

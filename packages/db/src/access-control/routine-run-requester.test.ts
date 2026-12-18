@@ -29,7 +29,11 @@ import {
 } from "../testing/slack-acceptance.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { createDatabaseIdentityReader } from "./identity-reader.ts";
-import { lockRequester } from "./requester-locks.ts";
+import {
+  lockRequester,
+  lockSessionReach,
+  type Requester,
+} from "./requester-locks.ts";
 
 // A routine's run asks with its routine's id and no person. The policy's
 // reader and the session write each read the routine again: only one that is
@@ -182,7 +186,19 @@ describe("the policy's reader, for a routine's run", () => {
       status: "ok",
       principal: subject.principal,
       keyAgentId: s.agentId,
+      routineChannelId: SLACK_CHANNEL,
     });
+  });
+
+  test("the channel read is the routine row's, whatever channel the run's subject names", async () => {
+    const s = await slackAcceptanceStage(db);
+    const routine = await store().create(
+      routineInput({ ...s, sessionId: randomUUID() }, { channelId: "C0B2" }),
+    );
+    const read = await reread(subjectOf(s, routine.id));
+    expect(read.status === "ok" ? read.routineChannelId : read.status).toBe(
+      "C0B2",
+    );
   });
 
   test("a routine stopped, deleted, another agent's, install's or workspace's, or unknown reads as no one", async () => {
@@ -422,5 +438,174 @@ describe("a turn a routine's run writes", () => {
       ).outcome,
     ).toBe("actor_inactive");
     expect((await asked(others.response.session_id)).length).toBe(1);
+  });
+
+  // A private channel's session is its members'. Under the session's lock
+  // Slack is not asked, and no key or bot passes; a routine's run passes the
+  // door of the channel its routine posts in, for the routine's agent.
+  describe("at a private channel's door", () => {
+    /** The stage's channel made private, with a session a member opened in it. */
+    const behindDoor = async (
+      s: SlackAcceptanceStage,
+      shareScope: "private_channel" | "private" = "private_channel",
+    ) => {
+      await db
+        .update(schema.surfaceBindings)
+        .set({ surfaceKind: "private_channel" })
+        .where(eq(schema.surfaceBindings.id, s.bindingId));
+      const made = await uow().acceptInputAtomic(slackStart(s, { shareScope }));
+      if (made.outcome !== "accepted") throw new Error(made.outcome);
+      return made.response.session_id;
+    };
+
+    /** Whether a requester reaches the session, as its write asks under the lock. */
+    const reach = (
+      s: SlackAcceptanceStage,
+      sessionId: string,
+      requester: Partial<Requester>,
+    ) =>
+      db.transaction((tx) =>
+        lockSessionReach(
+          tx as unknown as Database,
+          {
+            userId: null,
+            apiKeyId: null,
+            role: null,
+            keyAgentId: s.agentId,
+            slackBotUserId: null,
+            routineId: null,
+            ...requester,
+          },
+          {
+            id: sessionId,
+            workspaceId: s.workspaceId,
+            createdByUserId: s.userId,
+            createdByApiKeyId: null,
+            agentReleaseId: s.releaseId,
+          },
+        ),
+      );
+
+    const routineIn = (
+      s: Pick<
+        SlackAcceptanceStage,
+        "workspaceId" | "agentId" | "installationId"
+      >,
+      channelId: string,
+    ) =>
+      store().create(
+        routineInput({ ...s, sessionId: randomUUID() }, { channelId }),
+      );
+
+    test("the run of a routine of that channel, for that agent, adds its turn behind the door", async () => {
+      const s = await slackAcceptanceStage(db);
+      const sessionId = await behindDoor(s);
+      const routine = await routineOf(s);
+      expect(await reach(s, sessionId, { routineId: routine.id })).toBe("ok");
+      const added = await uow().appendInputAtomic(
+        runReply(s, sessionId, runCaller(s, routine.id)),
+      );
+      expect(added.outcome).toBe("accepted");
+      expect((await asked(sessionId))[1]).toEqual(
+        routinesTurn(s, routine) as never,
+      );
+    });
+
+    test("the run of another channel's routine adds no turn, though its subject names the door's channel: the session is not found for it", async () => {
+      const s = await slackAcceptanceStage(db);
+      const sessionId = await behindDoor(s);
+      const elsewhere = await routineIn(s, "C0B2");
+      const caller = runCaller(s, elsewhere.id);
+      expect(caller.subject.surface.channel_id).toBe(SLACK_CHANNEL);
+      expect(
+        (await uow().appendInputAtomic(runReply(s, sessionId, caller))).outcome,
+      ).toBe("not_found");
+      expect((await asked(sessionId)).length).toBe(1);
+    });
+
+    test("under the lock the door lets in its channel's routine and no one else who is no person: not another channel's routine, another agent's, one of an install in another Slack team, a routine there is none of, a bot, a key, an install that names no routine", async () => {
+      const s = await slackAcceptanceStage(db);
+      const sessionId = await behindDoor(s);
+      const own = await routineOf(s);
+      const elsewhere = await routineIn(s, "C0B2");
+      await makeFixtureRelease(db, { workspaceId: s.workspaceId });
+      const [other] = (
+        await db
+          .select({ id: schema.agents.id })
+          .from(schema.agents)
+          .where(eq(schema.agents.workspaceId, s.workspaceId))
+      ).filter((agent) => agent.id !== s.agentId);
+      if (other === undefined) throw new Error("no other agent");
+      const anotherAgents = await routineOf({ ...s, agentId: other.id });
+      const otherTeam = randomUUID();
+      await db.insert(schema.slackInstallations).values({
+        id: otherTeam,
+        workspaceId: s.workspaceId,
+        appId: `A${otherTeam.slice(0, 8)}`,
+        teamId: "T0B2",
+      });
+      const anotherTeams = await routineOf({
+        ...s,
+        installationId: otherTeam,
+      });
+
+      const asking: [string, Partial<Requester>][] = [
+        ["its channel's routine", { routineId: own.id }],
+        ["another channel's routine", { routineId: elsewhere.id }],
+        [
+          "another agent's routine of that channel",
+          { routineId: anotherAgents.id },
+        ],
+        [
+          "a routine of an install in another Slack team",
+          { routineId: anotherTeams.id },
+        ],
+        ["a routine there is none of", { routineId: randomUUID() }],
+        ["an allowed bot", { slackBotUserId: "U0BOT" }],
+        ["the agent's key", { apiKeyId: randomUUID() }],
+        ["an install that names no routine", {}],
+      ];
+      const reached: [string, string][] = [];
+      for (const [who, requester] of asking) {
+        reached.push([who, await reach(s, sessionId, requester)]);
+      }
+      expect(reached).toEqual([
+        ["its channel's routine", "ok"],
+        ["another channel's routine", "not_found"],
+        ["another agent's routine of that channel", "not_found"],
+        ["a routine of an install in another Slack team", "not_found"],
+        ["a routine there is none of", "not_found"],
+        ["an allowed bot", "not_found"],
+        ["the agent's key", "not_found"],
+        ["an install that names no routine", "not_found"],
+      ]);
+    });
+
+    test("a session narrowed to its maker alone is not the routine's to reach, outside a door or behind its own channel's", async () => {
+      const s = await slackAcceptanceStage(db);
+      const routine = await routineOf(s);
+      const outside = await uow().acceptInputAtomic(
+        slackStart(s, { shareScope: "private" }),
+      );
+      if (outside.outcome !== "accepted") throw new Error(outside.outcome);
+      const open = outside.response.session_id;
+      expect(await reach(s, open, { routineId: routine.id })).toBe("not_found");
+      expect(
+        (
+          await uow().appendInputAtomic(
+            runReply(s, open, runCaller(s, routine.id)),
+          )
+        ).outcome,
+      ).toBe("not_found");
+
+      // A stage of its own: a Slack post opens one session.
+      const doored = await slackAcceptanceStage(db);
+      const dooredRoutine = await routineOf(doored);
+      const inside = await behindDoor(doored, "private");
+      expect(await reach(doored, inside, { routineId: dooredRoutine.id })).toBe(
+        "not_found",
+      );
+      expect((await asked(inside)).length).toBe(1);
+    });
   });
 });

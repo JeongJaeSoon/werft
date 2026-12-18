@@ -55,6 +55,13 @@ export interface CheckpointCollectionStore
    */
   readPushPinnedRevisions(sessionId: string): Promise<number[]>;
   /**
+   * Revisions that were the session's pointer, or the fallback base it ran
+   * on, when its context was given up (start_fresh, a restart), and that no
+   * collection has ended: every one ever retired, not the last alone. No
+   * later checkpoint is built on them, so only this names them.
+   */
+  readRetiredRevisions(sessionId: string): Promise<number[]>;
+  /**
    * Records that every committed revision up to `throughRevision`, other
    * than `keep`, is no longer restorable, before its objects go: a backup
    * then skips those rows instead of refusing over their missing objects.

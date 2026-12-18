@@ -6,7 +6,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=access`;
+const ACCESS = `/agents/${AGENT_ID}?tab=permissions`;
 const ALLOWED = `/v1/agents/${AGENT_ID}/egress-destinations`;
 const REFUSED = `/v1/agents/${AGENT_ID}/egress-denials`;
 const AT = "2026-12-08T09:00:00.000Z";
@@ -103,13 +103,50 @@ describe("an agent's allowed and refused addresses", () => {
     expect(await screen.findByText("막힌 주소가 없습니다.")).toBeDefined();
   });
 
+  test("[보안] a narrowed row covered by an open row of the same address says its narrowing does not apply, and a lone narrowed row does not", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${ALLOWED}`]: () =>
+        json(200, {
+          items: [
+            {
+              ...destination("covered.example.com", null),
+              methods: ["GET"],
+            },
+            {
+              ...destination("covered.example.com", AGENT_ID),
+              methods: null,
+              path_patterns: [],
+            },
+            {
+              ...destination("alone.example.com", null),
+              methods: ["GET"],
+            },
+          ],
+        }),
+      [`GET ${REFUSED}`]: () => json(200, { items: [], next_cursor: null }),
+    });
+    const allowed = await section("허용 주소");
+    const rows = within(
+      await within(allowed).findByRole("list", { name: "허용 주소" }),
+    ).getAllByRole("listitem");
+    const UNNARROWED =
+      "같은 주소에 전체 메서드·전체 경로를 허용하는 줄이 있어 이 줄의 좁히기가 적용되지 않습니다. 요청은 한 줄이라도 허용하면 지나갑니다.";
+    expect(
+      rows.flatMap((row, n) =>
+        row.textContent?.includes(UNNARROWED) ? [n] : [],
+      ),
+    ).toEqual([0]);
+  });
+
   test("a member who does not manage the agent asks for none of them", async () => {
     const { api } = renderAt(ACCESS, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
-    await screen.findByRole("heading", { name: "워크스페이스 MCP 서버" });
+    await screen.findByRole("heading", { name: "자격 증명 연결" });
     expect(screen.queryByRole("heading", { name: "막힌 주소" })).toBeNull();
     expect(
       api.calls.filter(

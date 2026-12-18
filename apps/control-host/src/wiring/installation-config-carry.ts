@@ -21,7 +21,7 @@ import {
   parseEgressAllowlist,
 } from "../api/egress/egress-allowlist.ts";
 import { freshLookup } from "../api/installation/installation-hosts.ts";
-import { withJobDatabase } from "../job-database.ts";
+import { runReported, withJobDatabase } from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
 import { carryInstallationConfig } from "./installation-config.ts";
 
@@ -186,5 +186,5 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
   setLogIdentity({ service: LOG_SERVICES.cli });
-  await main();
+  await runReported(main);
 }

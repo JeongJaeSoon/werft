@@ -102,21 +102,21 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { builtinToolsDenyOf } from "../access-control/agent-caller-limits.ts";
 import {
+  builtinToolsDenyOf,
   enqueueCheckpointFallbackNotices,
-  enqueueCheckpointStorageLimitNotices,
+  enqueueCheckpointRefusalNotices,
   enqueueCheckpointUnrestoredNotices,
+  enqueueTranscriptNearFullNotices,
   writeModelCut,
-} from "../access-control/model-cut-notices.ts";
-import { queuePushFollowUps } from "../action/push-follow-ups.ts";
-import { settleTurnPushIntents } from "../action/push-intents.ts";
+} from "../access-control/index.ts";
+import { queuePushFollowUps, settleTurnPushIntents } from "../action/index.ts";
 import {
   type RuntimeFingerprint,
   runtimeColumns,
   runtimeOfColumns,
   sessionRuntimeOnce,
-} from "../checkpoints/checkpoint-runtime.ts";
+} from "../checkpoints/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import {
   INPUT_RECEIPT_OPERATIONS,
@@ -130,7 +130,7 @@ import {
   lockProviderExchange,
   reservedCallOf,
   settleProviderExchange,
-} from "../limits/provider-exchanges.ts";
+} from "../limits/index.ts";
 import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -138,7 +138,7 @@ import {
   countLaunchGiveUp,
   modelRemovedCause,
   quarantineLaunch,
-} from "../scheduler/launch-quarantine.ts";
+} from "../scheduler/index.ts";
 import {
   achievementJudgments,
   agentReleases,
@@ -166,6 +166,7 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
+import { claimedColumns } from "./attempt-claim-columns.ts";
 import {
   carryStoppedTurnOn,
   endedAtBoundary,
@@ -193,14 +194,10 @@ import {
   type InputSources,
   recordCutOff,
 } from "./cut-off-input.ts";
-import type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
+import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
+import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
 import { egressReportCredentials } from "./egress-forward.ts";
-import {
-  egressTurnStopped,
-  type LastHandedTurn,
-  lastHandedTurn,
-} from "./egress-turn.ts";
 import {
   carryParkedAnswers,
   closeGoneWorkerRequests,
@@ -274,8 +271,9 @@ import {
   streamClock,
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
+import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
-import { pauseForTokensIfDue } from "./token-pause.ts";
+import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import {
@@ -1105,7 +1103,7 @@ async function parkOnApprovalCheckpoint(
   return true;
 }
 
-async function warnNearTranscriptLimit(
+export async function warnNearTranscriptLimit(
   tx: Database,
   input: {
     fence: WorkerFence;
@@ -1150,6 +1148,7 @@ async function warnNearTranscriptLimit(
     attemptId: input.fence.attemptId,
     now: input.now,
   });
+  await enqueueTranscriptNearFullNotices(tx, input.fence.sessionId, bytes);
 }
 
 function storedPendingReason(
@@ -1218,15 +1217,6 @@ type RunnableFields = Pick<
   | "repoUrl"
   | "branch"
 >;
-
-/** The connection the session's spec names; null without a spec. */
-function specConnectionId(session: {
-  runtimeSpec: Record<string, unknown> | null;
-}): string | null {
-  const id = (session.runtimeSpec?.connection as { id?: unknown } | undefined)
-    ?.id;
-  return typeof id === "string" ? id : null;
-}
 
 function specRuntime(session: {
   runtimeSpec: Record<string, unknown> | null;
@@ -1553,23 +1543,6 @@ async function giveUpOnCatalogMismatch(
   });
   await quarantineLaunch(tx, ref, session.id, modelRemovedCause(detail));
   return "catalog_mismatch";
-}
-
-async function drainRequested(
-  tx: Database,
-  attempt: Pick<AttemptRow, "executionId" | "executionGeneration">,
-): Promise<boolean> {
-  const [launch] = await tx
-    .select({ drainRequestedAt: workerLaunches.drainRequestedAt })
-    .from(workerLaunches)
-    .where(
-      and(
-        eq(workerLaunches.executionId, attempt.executionId),
-        eq(workerLaunches.generation, attempt.executionGeneration),
-      ),
-    )
-    .limit(1);
-  return launch?.drainRequestedAt != null;
 }
 
 /**
@@ -2015,98 +1988,11 @@ async function issueCredentials(
   ]);
 }
 
-// The attempt's own numbers as the fence: what has to hold is that the
-// session still names this attempt and its lease has not run out, not merely
-// that the token is unexpired. A token outlives a lost lease until the
-// reconciler gets to it; the proxy must not.
-function attemptFence(attempt: AttemptRow): WorkerFence {
-  return {
-    sessionId: attempt.sessionId,
-    attemptId: attempt.id,
-    leaseEpoch: attempt.leaseEpoch,
-    executionGeneration: attempt.executionGeneration,
-    authRevision: attempt.authRevision,
-  };
-}
-
-function egressGrant(
-  binding: string,
-  session: SessionRow,
-  attempt: AttemptRow,
-): EgressAuthorization {
-  return {
-    outcome: "ok",
-    sessionId: session.id,
-    attemptId: attempt.id,
-    binding,
-    // The session's connection, and the model the attempt claimed: a move on
-    // the session since reaches the next attempt, not the turn this one is
-    // running.
-    connectionId: specConnectionId(session),
-    model: attempt.model ?? session.model,
-    repository: sessionRepositoryOf(session),
-    githubPolicySource: session.githubPolicySource,
-    costUsd: session.costUsd,
-    providerTokens: session.providerTokens,
-  };
-}
-
-// Fenced in, but the turn the attempt was handed last was stopped: the one
-// answer both egress checks give for it.
-function turnStoppedRefusal(
-  purpose: EgressPurpose,
-  turn: LastHandedTurn,
-  owner: { session: SessionRow; attempt: AttemptRow },
-): EgressAuthorization | null {
-  if (!egressTurnStopped(purpose, turn)) return null;
-  return {
-    outcome: "turn_stopped",
-    sessionId: owner.session.id,
-    attemptId: owner.attempt.id,
-  };
-}
-
-// The egress check under the session row lock, for the call that moves an
-// attempt out of `allocated`.
-function authorizeEgressLocked(
-  db: Database,
-  input: { tokenHash: Uint8Array; purpose: EgressPurpose },
-): Promise<EgressAuthorization> {
-  return db.transaction(async (tx) => {
-    const [token] = await tx
-      .select({ binding: workerCredentials.binding, attempt: attempts })
-      .from(workerCredentials)
-      .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
-      .where(
-        and(
-          eq(workerCredentials.tokenHash, input.tokenHash),
-          eq(workerCredentials.purpose, input.purpose),
-          isNull(workerCredentials.revokedAt),
-          gt(workerCredentials.expiresAt, DB_NOW),
-        ),
-      )
-      .limit(1);
-    if (!token || token.binding === null) return { outcome: "invalid_token" };
-    const fenced = await acquireFence(tx, attemptFence(token.attempt));
-    if (fenced.outcome !== "ok") return fenced;
-    const [handed] = await tx
-      .select({
-        lastTurn: lastHandedTurn(fenced.session.id, fenced.attempt.id),
-      })
-      .from(sessions)
-      .where(eq(sessions.id, fenced.session.id));
-    return (
-      turnStoppedRefusal(input.purpose, handed?.lastTurn ?? null, fenced) ??
-      egressGrant(token.binding, fenced.session, fenced.attempt)
-    );
-  });
-}
-
 /** The surface's and the routines' parts a worker's side of a session reads through. */
 export type WorkerSources = InputSources &
   ContinuationSources &
   Pick<SessionPlaceParticipation, "place"> &
-  CutTurnRequesterParticipation;
+  RoutinesParticipation;
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
@@ -2124,6 +2010,7 @@ export function createPostgresWorkerUnitOfWork(
   const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
+  const handoverAtPoll = seatHandoverPolls(options.logger);
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -2270,9 +2157,7 @@ export function createPostgresWorkerUnitOfWork(
             .set({
               authRevision: session.authRevision,
               leaseExpiresAt,
-              model: session.model,
-              agentReleaseId: session.agentReleaseId,
-              imagePackagesDigest: input.imagePackagesDigest ?? null,
+              ...claimedColumns(session, input),
             })
             .where(eq(attempts.id, bound.attempt.id))
             .returning();
@@ -2422,9 +2307,7 @@ export function createPostgresWorkerUnitOfWork(
             state: "allocated",
             leaseExpiresAt,
             startedAt: input.now,
-            model: session.model,
-            agentReleaseId: session.agentReleaseId,
-            imagePackagesDigest: input.imagePackagesDigest ?? null,
+            ...claimedColumns(session, input),
           })
           .returning();
         if (!attempt) throw new Error("Failed to insert attempt");
@@ -2514,53 +2397,7 @@ export function createPostgresWorkerUnitOfWork(
       tokenHash: Uint8Array;
       purpose: EgressPurpose;
     }): Promise<EgressAuthorization> {
-      // One statement, no lock: token, attempt, session and the database
-      // clock from one snapshot, judged as acquireFence judges them. Nothing
-      // is written, and the proxy acts on the answer after it is returned
-      // whichever way it is read, so waiting on the session row lock would
-      // only order this read after a writer that already holds it. A fence
-      // change committed before the statement starts is seen and refused.
-      const [row] = await db
-        .select({
-          binding: workerCredentials.binding,
-          session: sessions,
-          attempt: attempts,
-          leaseHeld: sql<boolean>`${attempts.leaseExpiresAt} > clock_timestamp()`,
-          lastTurn: lastHandedTurn(sessions.id, attempts.id),
-        })
-        .from(workerCredentials)
-        .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
-        .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
-        .where(
-          and(
-            eq(workerCredentials.tokenHash, input.tokenHash),
-            eq(workerCredentials.purpose, input.purpose),
-            isNull(workerCredentials.revokedAt),
-            gt(workerCredentials.expiresAt, DB_NOW),
-          ),
-        )
-        .limit(1);
-      if (!row || row.binding === null) return { outcome: "invalid_token" };
-      const { session, attempt } = row;
-      const rejected = fenceRejection(
-        { session, attempt },
-        attemptFence(attempt),
-        row.leaseHeld,
-      );
-      if (rejected?.outcome === "lease_expired") {
-        // A renewal may hold the row with its commit still to come; under
-        // the lock the clock is read after it lands, as it always was.
-        return authorizeEgressLocked(db, input);
-      }
-      if (rejected) return rejected;
-      // The first accepted call closes the claim replay, a write: that one
-      // takes the row lock and judges again under it, the turn too.
-      if (attempt.state === "allocated")
-        return authorizeEgressLocked(db, input);
-      return (
-        turnStoppedRefusal(input.purpose, row.lastTurn, row) ??
-        egressGrant(row.binding, session, attempt)
-      );
+      return authorizeEgress(db, input);
     },
 
     recordModelCutAtomic(input: {
@@ -2628,9 +2465,8 @@ export function createPostgresWorkerUnitOfWork(
         // session lock `requestDrain` and `requestIdleStop` take before they
         // judge it: told so on a poll that hands it nothing, an idle worker
         // stops the way an idle timeout stops it, its room free for another.
-        const draining =
-          fenced.attempt.state === "draining" ||
-          (await drainRequested(tx, fenced.attempt));
+        const asks = await launchAsks(tx, fenced.attempt);
+        const draining = fenced.attempt.state === "draining" || asks.drain;
         // The session's model left its connection's list after this attempt
         // claimed it: it finishes what it holds and goes, and the session's
         // next claim stops it with the reason, its queue kept.
@@ -2682,7 +2518,14 @@ export function createPostgresWorkerUnitOfWork(
         if (await engineUninstalled(tx, fenced, input.engines)) {
           return { ...none, draining: true as const };
         }
-        if (await pauseForTokensIfDue(tx, fenced, input, now)) return none;
+        if (await pauseForTokens(tx, sources, fenced, input, now)) return none;
+        // A seat handover asked of this launch: told on a poll that hands
+        // out nothing, taken back for a turn. A worker already going goes.
+        const handover =
+          asks.handover && !draining && !modelGone && !overBudget
+            ? await handoverAtPoll(tx, fenced.attempt)
+            : null;
+        if (handover !== null) return { ...none, ...handover };
         if (!head) return none;
         const { message, turn } = head;
 
@@ -2852,7 +2695,7 @@ export function createPostgresWorkerUnitOfWork(
             SELECT 1 FROM ${workerLaunches}
             WHERE ${workerLaunches.executionId} = ${attempts.executionId}
               AND ${workerLaunches.generation} = ${attempts.executionGeneration}
-              AND ${workerLaunches.drainRequestedAt} IS NOT NULL
+              AND ${launchAskUnread()}
           )`,
           // The head nextInputAtomic reads: still queued, or a turn this
           // attempt already holds.
@@ -3411,7 +3254,7 @@ export function createPostgresWorkerUnitOfWork(
             })
             .where(openDrainReceipt(fence.sessionId));
         }
-        await pauseForTokensIfDue(tx, fenced, input, now, options.logger);
+        await pauseForTokens(tx, sources, fenced, input, now, options.logger);
         // The attempt's first turn was told them in its input.
         await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
         return {
@@ -3543,15 +3386,10 @@ export function createPostgresWorkerUnitOfWork(
               now: input.now,
             });
           }
-          if (
-            pendingReason !== input.pendingReason &&
-            input.pendingReason === "workspace_too_large" &&
-            input.workspaceLimitBytes !== undefined
-          ) {
-            await enqueueCheckpointStorageLimitNotices(tx, {
+          if (pendingReason !== input.pendingReason) {
+            await enqueueCheckpointRefusalNotices(tx, input, {
               sessionId: fence.sessionId,
               pointerRevision: fenced.session.checkpointRevision ?? -1,
-              limitBytes: input.workspaceLimitBytes,
             });
           }
           expectFenced(

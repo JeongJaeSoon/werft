@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type BudgetAccountId,
-  type BudgetOwnerKind,
+  type BudgetAccountKind,
   type BudgetUnknownResolution,
   type ConversationCallId,
   conversationCallIdSchema,
@@ -54,7 +54,7 @@ export type UnknownBudgetLine = {
   callKind: UnknownBudgetCallKind;
   workspaceId: string;
   accountId: BudgetAccountId | null;
-  ownerKind: BudgetOwnerKind | null;
+  ownerKind: BudgetAccountKind | null;
   ownerId: string | null;
   periodStart: string | null;
   costUsd: number;
@@ -500,14 +500,14 @@ async function closeUnknownIn(
 // The account's owner, or the workspace for a call no account held.
 function targetOf(
   workspaceId: string,
-  account: { ownerKind: BudgetOwnerKind; ownerId: string } | undefined,
+  account: { ownerKind: BudgetAccountKind; ownerId: string } | undefined,
 ) {
   if (account?.ownerKind === "user") {
     return { user_id: account.ownerId, workspace_id: workspaceId };
   }
   return {
     resource: account
-      ? { kind: "team", id: account.ownerId }
+      ? { kind: account.ownerKind, id: account.ownerId }
       : { kind: "workspace", id: workspaceId },
     workspace_id: workspaceId,
   };

@@ -33,6 +33,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
+import { workspaceStoppedOf } from "../access-control/index.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -46,6 +47,7 @@ import {
   releaseBudgetIn,
   settleBudgetIn,
 } from "./budget-accounts.ts";
+import { budgetMonthStartInstant } from "./budget-month.ts";
 import {
   connectionNetworkColumns,
   connectionRatesColumn,
@@ -194,10 +196,9 @@ export const topicCallInProgress = (topicId: SQL) => sql`EXISTS (
     AND (topic_call.state = 'in_flight'
       OR topic_call.expires_at > clock_timestamp()))`;
 
-// The first instant of the month (UTC) `at` falls in, as budget accounts
-// cut months.
+// The first instant of the budget month `at` falls in, as accounts cut it.
 const monthStartOf = (at: Date) =>
-  sql`(date_trunc('month', ${at.toISOString()}::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`;
+  budgetMonthStartInstant(sql`${at.toISOString()}`);
 
 /**
  * Whether a call counts as one of unknown price: what settled it, once a
@@ -547,6 +548,8 @@ export function createPostgresCallLedger(
             eq(conversationCalls.tokenHash, input.tokenHash),
             inArray(conversationCalls.state, ["reserved", "in_flight"]),
             gt(conversationCalls.expiresAt, DB_NOW),
+            // No call goes out for an emergency-stopped workspace.
+            sql`NOT ${workspaceStoppedOf(sql`${conversationCalls.workspaceId}`)}`,
           ),
         )
         .limit(1);
