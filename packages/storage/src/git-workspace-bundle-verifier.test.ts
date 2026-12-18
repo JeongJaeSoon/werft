@@ -1334,6 +1334,23 @@ describe("git workspace bundle verifier, light chains", () => {
     });
   });
 
+  test("a light pack is checked object by object, as a fetch checks one", async () => {
+    // Every folder names the attributes file, and git's fsck reads it: left
+    // out, the walk still passes, since the remote has it, and fsck does not.
+    const bytes = await lightBundle(
+      carried.filter((oid) => !attributes.includes(oid)),
+      [base],
+      captured(head, worktree),
+    );
+
+    expect(
+      await judge([bytes], { commit: worktree, needs: [base] }),
+    ).toMatchObject({
+      status: "unusable",
+      reason: expect.stringContaining("fsck error"),
+    });
+  });
+
   test("a light pack built on objects it does not carry is unusable, one delta or many", async () => {
     const bytes = await lightBundle(carried, [base], captured(head, worktree));
     for (const stderr of [
