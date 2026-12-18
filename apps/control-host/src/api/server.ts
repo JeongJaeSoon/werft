@@ -356,6 +356,7 @@ import {
   noDiskQuotaFromEnv,
   noDiskQuotaWarning,
   objectStoreOnBeat,
+  privateConnectionAllowsUrl,
   privateConnectionOutbound,
   proxyAddressesDirect,
   proxyAddressesEndpoint,
@@ -1349,10 +1350,7 @@ const workspaceMcp = createWorkspaceMcpService({
   },
   privateRemote: {
     http: privateConnectionOutbound(installationHosts),
-    allowsUrl: (url) => {
-      const { protocol } = new URL(url);
-      return protocol === "https:" || protocol === "http:";
-    },
+    allowsUrl: privateConnectionAllowsUrl,
   },
   logger: { warn: (message, fields) => logger.warn(message, fields) },
   redirectUriFor: (serverId) =>

@@ -27,6 +27,7 @@ import {
   connectionNetworkCheck,
   judgedOnBeat,
   objectStoreOnBeat,
+  privateConnectionAllowsUrl,
   privateConnectionOutbound,
   UNJUDGED_BEAT_MS,
 } from "./connection-network.ts";
@@ -408,6 +409,29 @@ describe("privateConnectionOutbound", () => {
       outbound(get("http://llm.corp:4000/v1/models")),
     ).rejects.toBeInstanceOf(OutboundRefusedError);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("privateConnectionAllowsUrl", () => {
+  test("allows http and https, whatever the host", () => {
+    for (const url of [
+      "http://llm.corp:4000/v1/models",
+      "https://llm.corp/mcp",
+      "http://10.0.0.5:4000",
+    ]) {
+      expect([url, privateConnectionAllowsUrl(url)]).toEqual([url, true]);
+    }
+  });
+
+  test("refuses every other scheme", () => {
+    for (const url of [
+      "ftp://llm.corp/mcp",
+      "file:///srv/mcp",
+      "ws://llm.corp/mcp",
+      "javascript:void(0)",
+    ]) {
+      expect([url, privateConnectionAllowsUrl(url)]).toEqual([url, false]);
+    }
   });
 });
 
