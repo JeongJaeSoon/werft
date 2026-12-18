@@ -243,6 +243,40 @@ describe("an installation that has not turned the export on", () => {
     ).toEqual([before, after].sort());
   });
 
+  test("a row an app whose clock runs ahead wrote just before the start goes to the backlog, and a row written after keeps its trigger's mark", async () => {
+    const { margin } = await one<{ margin: string | null }>(
+      "SELECT substring(prosrc from 'app_clock_margin CONSTANT interval := interval ''([^'']+)''') AS margin FROM pg_proc WHERE proname = 'audit_export_start'",
+    );
+    expect(margin).not.toBeNull();
+    // Append-only: the app's clock, a minute ahead, dates the row as written.
+    const { id: ahead } = await one<{ id: string }>(
+      INSERT.tool_call_audits.replace(
+        "now() - make_interval(hours => $2::int)",
+        "now() + interval '1 minute'",
+      ),
+      [null],
+    );
+    await startAuditExport(db);
+    expect(
+      await one<{ covered: boolean }>(
+        "SELECT b.through_at >= s.started_at + $1::interval AS covered FROM audit_export_backfills b, audit_export_start s WHERE b.table_name = 'tool_call_audits'",
+        [margin],
+      ),
+    ).toEqual({ covered: true });
+    const after = await row("tool_call_audits", null);
+    const triggerMarked = await marksOf("tool_call_audits");
+    expect(triggerMarked.map(({ id }) => id)).toEqual([after]);
+    expect(
+      await markAuditExportBacklog(db, {
+        table: "tool_call_audits",
+        maxRows: 10,
+      }),
+    ).toEqual({ marked: 1, done: true });
+    const marks = await marksOf("tool_call_audits");
+    expect(marks.map(({ id }) => id).sort()).toEqual([ahead, after].sort());
+    expect(marks.find(({ id }) => id === after)).toEqual(triggerMarked[0]);
+  });
+
   test("starting again leaves the start and each table's backlog as they are", async () => {
     await row("receipts", null, 1);
     await row("receipts", null, 1);
