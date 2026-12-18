@@ -220,6 +220,18 @@ export function cpuQuantity(cpus: number): string {
 }
 
 /**
+ * The memory a worker Pod requests of `memoryBytes`, what a node counts
+ * toward the workers it holds: the configured request, never above the
+ * memory itself (a Pod requesting more than its limit is invalid).
+ */
+export function memoryRequestOf(
+  config: Pick<KubernetesBackendConfig, "memoryRequestBytes">,
+  memoryBytes: number,
+): number {
+  return Math.min(config.memoryRequestBytes ?? memoryBytes, memoryBytes);
+}
+
+/**
  * The worker Pod. The nonce is not in here: the env entry for it names the
  * Secret that holds it, created right after the Pod and owned by it.
  *
@@ -250,6 +262,13 @@ export function podFor(
     "ephemeral-storage": String(config.ephemeralStorageBytes),
     memory: String(memoryBytes),
   };
+  const requests =
+    config.memoryRequestBytes === undefined
+      ? resources
+      : {
+          ...resources,
+          memory: String(memoryRequestOf(config, memoryBytes)),
+        };
   const [uid, gid = uid] = config.user.split(":").map(Number);
   const tmpfs = { medium: "Memory", sizeLimit: String(config.tmpfsSizeBytes) };
   return {
@@ -310,8 +329,9 @@ export function podFor(
           imagePullPolicy: "IfNotPresent",
           name: CONTAINER_NAME,
           // Requests equal to limits: Guaranteed QoS, so a busy node evicts
-          // other Pods' burst before a worker's turn.
-          resources: { limits: resources, requests: resources },
+          // other Pods' burst before a worker's turn. A smaller memory
+          // request trades that for more workers on a node.
+          resources: { limits: resources, requests },
           securityContext: {
             allowPrivilegeEscalation: false,
             capabilities: { drop: ["ALL"] },
@@ -346,6 +366,14 @@ export function podFor(
       ...(Object.keys(config.nodeSelector).length === 0
         ? {}
         : { nodeSelector: config.nodeSelector }),
+      ...(config.priorityClasses === undefined
+        ? {}
+        : {
+            priorityClassName:
+              intent.forPerson === false
+                ? config.priorityClasses.background
+                : config.priorityClasses.person,
+          }),
       restartPolicy: "Never",
       ...(config.runtimeClassName === null
         ? {}

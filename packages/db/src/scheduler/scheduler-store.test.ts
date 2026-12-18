@@ -125,7 +125,11 @@ describe("PostgresSchedulerStore", () => {
       sessionId,
       slotLimit: 10,
     });
-    expect(first).toMatchObject({ generation: 1, sessionId });
+    expect(first).toMatchObject({
+      generation: 1,
+      queueOwner: SPEC.queue.owner,
+      sessionId,
+    });
     expect(first?.executionId).toMatch(/^exec-[0-9a-f-]{36}$/);
 
     const second = await store.reserveLaunch({
@@ -483,6 +487,8 @@ describe("PostgresSchedulerStore", () => {
         operationId: intent.operationId,
         pendingReplacement: null,
         providerRef: null,
+        // Whose share it was reserved for, as a relaunch ranks its worker.
+        queueOwner: SPEC.queue.owner,
         replacementCount: 0,
         resources: SPEC.resources,
         sessionId,
@@ -508,6 +514,7 @@ describe("PostgresSchedulerStore", () => {
         operationId: null,
         pendingReplacement: null,
         providerRef: null,
+        queueOwner: null,
         replacementCount: 0,
         resources: null,
         sessionId: legacySession,

@@ -314,6 +314,7 @@ export function createPostgresSchedulerStore(
             Math.max(latest?.generation ?? 0, session.executionGeneration) + 1,
           image: input.image,
           operationId: randomUUID(),
+          queueOwner: input.queue.owner,
           resources: parseExecutionResources(input.resources),
           sessionId: input.sessionId,
         };
@@ -1024,6 +1025,7 @@ export function createPostgresSchedulerStore(
           observedState: executions.observedState,
           operationId: executions.launchOperationId,
           providerRef: executions.providerRef,
+          queueOwner: workerLaunches.queueOwner,
           replacementCount: workerLaunches.replacementCount,
           replacementReason: workerLaunches.replacementReason,
           resources: workerLaunches.resources,
@@ -1065,6 +1067,7 @@ export function createPostgresSchedulerStore(
           row.replacementReason === null
             ? null
             : replaceReasonOf(row.replacementReason),
+        queueOwner: row.queueOwner,
         replacementCount: row.replacementCount,
         // The CHECK keeps the two null together; a shape the scheduler
         // could not launch fails here rather than at some later create.

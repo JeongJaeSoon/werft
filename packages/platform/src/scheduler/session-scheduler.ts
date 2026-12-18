@@ -4,6 +4,7 @@ import {
   type Setting,
 } from "../limits/index.ts";
 import { fillSlots } from "./launch.ts";
+import { launchForPerson } from "./launch-order.ts";
 import {
   DEFAULT_DRAIN_DEADLINE_MS,
   DEFAULT_LAUNCH_FAILURE_LIMIT,
@@ -312,6 +313,7 @@ async function pass(
     bootstrapCredentialState: () =>
       store.bootstrapCredentialState(refOf(stored)),
     executionId: stored.executionId,
+    forPerson: launchForPerson(stored.queueOwner),
     generation: stored.generation,
     // A launch reserved before the spec was stored runs on the host's
     // current settings, as every launch used to.
