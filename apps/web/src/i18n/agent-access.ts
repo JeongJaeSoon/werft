@@ -1,5 +1,4 @@
 export const agentAccessKo = {
-  "agent.tabs.access": "접근",
   "agentAccess.activity.mcp": "MCP 설정 저장",
   "agentAccess.activity.summary":
     "서버 {server} · 도구 {tools} · 자격 증명 {refs}",
@@ -45,7 +44,6 @@ export const agentAccessKo = {
 } as const;
 
 export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
-  "agent.tabs.access": "Access",
   "agentAccess.activity.mcp": "MCP settings saved",
   "agentAccess.activity.summary":
     "Server {server} · tools {tools} · credentials {refs}",
@@ -91,7 +89,6 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
 };
 
 export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
-  "agent.tabs.access": "アクセス",
   "agentAccess.activity.mcp": "MCP設定を保存",
   "agentAccess.activity.summary":
     "サーバー {server} · ツール {tools} · 認証情報 {refs}",

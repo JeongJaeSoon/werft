@@ -147,6 +147,11 @@ integration("the role the apps connect as, on a real server", () => {
     ["deleting an authorization decision", "DELETE FROM authz_decisions"],
     ["deleting a tool call audit", "DELETE FROM tool_call_audits"],
     ["deleting a refused egress destination", "DELETE FROM egress_denials"],
+    ["deleting an egress access", "DELETE FROM egress_accesses"],
+    [
+      "moving the audit export past rows from before it started",
+      "UPDATE audit_export_backfills SET done_at = now()",
+    ],
     ["rewriting what a receipt was for", "UPDATE receipts SET operation = 'x'"],
     ["rewriting who asked for a receipt", "UPDATE receipts SET actor = NULL"],
     ["redating a receipt", "UPDATE receipts SET created_at = now()"],

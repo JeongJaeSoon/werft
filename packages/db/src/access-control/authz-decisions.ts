@@ -175,3 +175,11 @@ export function createPostgresAuditRetention(
     },
   };
 }
+
+/**
+ * authz_decisions as the audit export reads it: the table and the column
+ * that dates a row.
+ */
+export function authzDecisionsAuditSource() {
+  return { table: authzDecisions, at: "at" } as const;
+}

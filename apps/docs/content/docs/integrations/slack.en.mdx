@@ -93,6 +93,7 @@ Once resolved (in Slack or on the web), buttons are replaced with the outcome (`
 
 - **Sender display name**: Messages in session threads use `chat:write.customize` to show `Agent name [Session title]` (up to 80 characters).
 - **Retries and queueing**: Conversation turns retry on external errors at 10s, 30s, 1m, 2m, and 5m (then every 5m up to 30m), or up to 3 times on model-side endings. Queued mentions post wait notices at 10s and 2m, and fail if no runtime appears for 30m.
+- **Slow-response notice on the web**: When sending a message or answering an approval takes more than 3 seconds on the web session screen, it shows "Working through earlier requests." The server has queued the request; it has not failed. This 3-second notice appears only on the web screen.
 
 ## Task reports
 
@@ -132,6 +133,26 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 ### Judgment records
 
 Agent admins and workspace admins can view the last 7 days of M1 judgment counts and the latest 50 records by reason and outcome under **Slack > Judgment records** (`GET /v1/agents/{id}/slack/judgments`, web session only). Message bodies are never stored; links open in Slack. Step-in judgments run within 3 minutes of posting; older backlogs fold into channel summaries (buffer cap `JUDGMENT_BUFFER_DISK_MB`, [Configuration reference](/run-server/self-hosting/reference/configuration)).
+
+When you decide whether to move the conversation switch from `shadow` to `on`, read the shadow line in the judgment records. It counts only judgments over a day old.
+
+- **would have spoken**: judgments that stayed silent because of `shadow`, but would have spoken under `on`.
+- **called in that thread later**: of those, how many times a person mentioned the agent in that post's thread within 24 hours. A high count means the agent picked good places to speak.
+- **called after staying quiet**: how many times a person mentioned the agent within 24 hours in the thread of a post it chose to stay quiet on. A high count means it missed places to speak.
+- A judgment on a reply inside someone else's thread cannot be tied to later mentions, so it is undercounted. That is what "reply threads are undercounted" at the end of the line means.
+
+### Task proposals [#task-proposals]
+
+An agent whose conversation switch is `on` reads channel posts on its own and proposes work it could take on. It does no work until a person starts it.
+
+- The proposal appears in the post's thread with a **Start** button. A proposal starts only once.
+- If the agent read something in the conversation or in [allowed repositories](/integrations/github#repositories-read-before-a-proposal), the proposal text carries its grounds and plan under it. If it read nothing, it posts only the proposal.
+- A proposal stays open for a day. After that it expires and the **Start** button goes away (installation setting `task_proposal_open_sec`).
+
+You can also start it from the console. Open a turn on the agent's **Conversations** tab to see **Task proposal** and **Proposal text**; an open proposal has **Start**.
+
+- Workspace admins and agent admins can see turn details.
+- A press on the web counts as a press in that thread by the presser's linked Slack account. So you need a [linked Slack account](#link-a-slack-account) and permission to ask for tasks in that channel.
 
 ### Mentions from other bots
 

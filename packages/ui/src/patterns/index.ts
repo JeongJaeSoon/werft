@@ -54,6 +54,11 @@ export {
   type ComboboxProps,
 } from "./combobox.tsx";
 export {
+  CommandSearch,
+  type CommandSearchItem,
+  type CommandSearchProps,
+} from "./command-search.tsx";
+export {
   CompactList,
   CompactRow,
   type CompactRowProps,

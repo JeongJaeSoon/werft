@@ -1,15 +1,26 @@
 import {
   Archive,
   ArrowUpRight,
+  Bot,
   Ellipsis,
+  Gauge,
+  Globe,
+  House,
+  MessagesSquare,
   PanelRight,
   Pencil,
+  Settings,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 import { type JSX, useState } from "react";
 
 import { Combobox, type ComboboxOption } from "../patterns/combobox.tsx";
+import {
+  CommandSearch,
+  type CommandSearchItem,
+} from "../patterns/command-search.tsx";
 import { ConfirmDialog } from "../patterns/confirm-dialog.tsx";
 import { DestructiveActionDialog } from "../patterns/destructive-action-dialog.tsx";
 import {
@@ -78,6 +89,37 @@ import { AppNavExamples } from "./app-nav-examples.tsx";
  */
 
 function noop(): void {}
+
+// The menu search's rows: the menus, then the settings with their group.
+const MENU_SEARCH_ITEMS: readonly CommandSearchItem[] = [
+  { id: "dm", label: "대화", icon: <MessagesSquare aria-hidden="true" /> },
+  { id: "home", label: "홈", icon: <House aria-hidden="true" /> },
+  { id: "agents", label: "에이전트", icon: <Bot aria-hidden="true" /> },
+  {
+    id: "operations",
+    label: "사용량·한도",
+    icon: <Gauge aria-hidden="true" />,
+  },
+  { id: "members", label: "구성원", icon: <Users aria-hidden="true" /> },
+  {
+    id: "general",
+    label: "일반",
+    sub: "워크스페이스",
+    icon: <Settings aria-hidden="true" />,
+  },
+  {
+    id: "mcp",
+    label: "MCP 서버",
+    sub: "에이전트 연결",
+    icon: <Settings aria-hidden="true" />,
+  },
+  {
+    id: "preferences",
+    label: "언어·테마",
+    sub: "개인 설정",
+    icon: <Globe aria-hidden="true" />,
+  },
+].map((item) => ({ ...item, group: "화면" }));
 
 const BUTTON_VARIANTS = [
   ["default", "기본"],
@@ -184,7 +226,7 @@ function PanelListDemo(): JSX.Element {
 
 export interface GalleryProps {
   /** Rendered open so the snapshot covers dialog layout at every width. */
-  readonly openDialog?: "confirm" | "destructive" | undefined;
+  readonly openDialog?: "confirm" | "destructive" | "command" | undefined;
 }
 
 export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
@@ -533,6 +575,17 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
         resourceName="결제 담당"
         confirmLabel="보관"
         onConfirm={noop}
+      />
+      <CommandSearch
+        open={openDialog === "command"}
+        onOpenChange={noop}
+        items={MENU_SEARCH_ITEMS}
+        onSelect={noop}
+        label="검색"
+        placeholder="화면 찾기"
+        emptyMessage="찾은 것이 없습니다"
+        hint="↑↓ 고르기 · Enter 열기 · Esc 닫기"
+        resultCountMessage={(count) => `${count}개 찾음`}
       />
 
       <h2>DetailPanel · Sheet</h2>

@@ -17,6 +17,8 @@
 #                                        an operator key, or that member's personal key in the workspace
 #   scripts/local.sh demo-key --scopes <scope>[,<scope>...]
 #                                        print a new personal API key of the demo owner in workspace `demo`
+#   scripts/local.sh demo-agent <agent slug>
+#                                        print the id of a demo agent (e.g. release-notes), the agent_id a session names
 #   scripts/local.sh demo-release <agent slug>
 #                                        print the active release id of a demo agent (e.g. release-notes)
 #   scripts/local.sh forget-lost-checkpoints
@@ -616,6 +618,17 @@ demo_key() {
   key --workspace "$workspace" --personal "$user" "$@"
 }
 
+demo_agent() {
+  [ "$#" -eq 1 ] || die "usage: scripts/local.sh demo-agent <agent slug>"
+  [[ "$1" =~ ^[a-z0-9-]+$ ]] || die "an agent slug is lowercase letters, digits and hyphens"
+  local agent
+  agent=$(demo_read "SELECT a.id FROM agents a
+    JOIN workspaces w ON w.id = a.workspace_id
+    WHERE w.slug = 'demo' AND a.slug = '$1' AND a.active_release_id IS NOT NULL")
+  [ -n "$agent" ] || die "demo agent $1 has no active release; start the stack with scripts/local.sh up --fake-model"
+  printf '%s\n' "$agent"
+}
+
 demo_release() {
   [ "$#" -eq 1 ] || die "usage: scripts/local.sh demo-release <agent slug>"
   [[ "$1" =~ ^[a-z0-9-]+$ ]] || die "an agent slug is lowercase letters, digits and hyphens"
@@ -657,6 +670,7 @@ case "${1:-}" in
   logs) shift; logs "$@" ;;
   key) shift; key "$@" ;;
   demo-key) shift; demo_key "$@" ;;
+  demo-agent) shift; demo_agent "$@" ;;
   demo-release) shift; demo_release "$@" ;;
   forget-lost-checkpoints) forget_lost_checkpoints ;;
   demo-accounts) demo_accounts ;;

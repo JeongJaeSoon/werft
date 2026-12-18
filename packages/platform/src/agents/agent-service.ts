@@ -255,6 +255,13 @@ export function agentReleaseReaders(
       const record = await store.get(workspaceId, named.agent_id);
       return record?.agent.active_release_id ?? null;
     },
+    async activeReleaseOfAgent(
+      workspaceId: string,
+      agentId: string,
+    ): Promise<string | null> {
+      const record = await store.get(workspaceId, agentId);
+      return record?.agent.active_release_id ?? null;
+    },
     notRunnableReason: (
       workspaceId: string,
       release: Pick<AgentRelease, "agent_id" | "approved_at">,

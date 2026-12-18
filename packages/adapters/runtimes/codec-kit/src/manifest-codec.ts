@@ -121,6 +121,12 @@ const subagentLabelSchema = z
         ),
     { message: "subagent label must be a relative subpath free of . and .." },
   );
+const commitListSchema = z
+  .array(z.string().regex(/^[0-9a-f]{40}$/))
+  .min(1)
+  .refine((commits) => new Set(commits).size === commits.length, {
+    message: "a commit is listed twice",
+  });
 const transcriptRevisionSchema = z
   .object({
     entryCount: z.number().int().nonnegative(),
@@ -182,7 +188,7 @@ function manifestSchemaOf(engine: string) {
           subagents: z.record(subagentLabelSchema, transcriptRevisionSchema),
         })
         .strict(),
-      version: z.literal(2),
+      version: z.union([z.literal(2), z.literal(3)]),
       workerState: z
         .object({
           pendingApprovals: z
@@ -207,6 +213,10 @@ function manifestSchemaOf(engine: string) {
           baseBundles: z.array(objectRefSchema).min(1).optional(),
           bundle: objectRefSchema,
           gitCommit: z.string().regex(/^[0-9a-f]{40}$/),
+          remoteBase: z
+            .object({ commits: commitListSchema, needs: commitListSchema })
+            .strict()
+            .optional(),
           sources: z
             .array(
               z
@@ -223,7 +233,16 @@ function manifestSchemaOf(engine: string) {
         })
         .strict(),
     })
-    .strict();
+    .strict()
+    .refine(
+      (manifest) =>
+        (manifest.version === 3) ===
+        (manifest.workspace.remoteBase !== undefined),
+      {
+        message: "version 3 names a remote base and version 2 none",
+        path: ["version"],
+      },
+    );
 }
 
 /**
