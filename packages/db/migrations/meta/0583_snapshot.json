@@ -1,6 +1,6 @@
 {
-  "id": "a9606370-41b1-44fd-a3fd-2570f0adf3ac",
-  "prevId": "9f7c59f2-dad6-4363-bc68-f10d1b9ca020",
+  "id": "faf29661-7837-4f50-a1ae-552c2be338c0",
+  "prevId": "a9606370-41b1-44fd-a3fd-2570f0adf3ac",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -24594,6 +24594,53 @@
         "settings_generation_single_check": {
           "name": "settings_generation_single_check",
           "value": "\"settings_generation\".\"id\" = 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.turn_settled_totals": {
+      "name": "turn_settled_totals",
+      "schema": "",
+      "columns": {
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "upto": {
+          "name": "upto",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turns": {
+          "name": "turns",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seconds": {
+          "name": "seconds",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "turn_settled_totals_status_upto_pk": {
+          "name": "turn_settled_totals_status_upto_pk",
+          "columns": ["status", "upto"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "turn_settled_totals_upto_check": {
+          "name": "turn_settled_totals_upto_check",
+          "value": "\"turn_settled_totals\".\"upto\" BETWEEN -1 AND 3601"
         }
       },
       "isRLSEnabled": false

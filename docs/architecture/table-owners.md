@@ -193,6 +193,7 @@
 | `tool_calls` | `sessions` | Kiel |
 | `tool_descriptions` | `sessions` | Kiel |
 | `turn_continuations` | `sessions` | Kiel |
+| `turn_settled_totals` | `sessions` | Kiel. 끝난 턴을 상태·길이 칸별로 더한 수. `turns`의 trigger가 그 턴을 쓰는 transaction에서 올리고, metrics 역할이 scrape 때 읽는다 |
 | `turns` | `sessions` | Kiel |
 | `unassigned_sessions` | `sessions` | Kiel |
 | `worker_credentials` | `sessions` | Kiel |
