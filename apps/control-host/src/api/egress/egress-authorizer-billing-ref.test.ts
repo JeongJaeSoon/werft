@@ -473,7 +473,9 @@ describe("a proxy that says billing-ref", () => {
     const { body } = await ask({ purpose: "provider" }, SAYS_REF);
     const exchangeId = crypto.randomUUID();
     const ref = body.billing_ref as string;
-    for (const report of [
+    const refOf = (ids: object) =>
+      Buffer.from(JSON.stringify(ids), "utf8").toString("base64url");
+    const reports: object[] = [
       { billing_ref: `${ref.slice(0, -4)}` },
       { billing_ref: "" },
       { billing_ref: 7 },
@@ -481,22 +483,110 @@ describe("a proxy that says billing-ref", () => {
       { billing_ref: "A".repeat(1025) },
       { billing_ref: ref, session_id: sessionId, attempt_id: "att-1" },
       { billing_ref: ref, judgment_id: judgmentId },
+    ];
+    const extras = [
+      { usage: { ...USAGE, input_tokens: 0 } },
+      { exchange_id: crypto.randomUUID() },
+      { reserve: USAGE },
+      { session_id: crypto.randomUUID() },
+      { judgment_id: crypto.randomUUID() },
+      { conversation_call_id: crypto.randomUUID() },
+    ];
+    for (const ids of [
+      { session_id: sessionId, attempt_id: "att-1" },
+      { judgment_id: judgmentId },
+      { conversation_call_id: callId },
     ]) {
-      const refused = await post(EGRESS_USAGE_PATH, {
-        exchange_id: exchangeId,
-        usage: USAGE,
-        ...report,
-      });
-      expect(refused.status).toBe(400);
-      const unopened = await post(EGRESS_EXCHANGES_PATH, {
-        op: "open",
-        exchange_id: exchangeId,
-        reserve: USAGE,
-        ...report,
-      });
-      expect(unopened.status).toBe(400);
+      // One id field it carries beside a ref that already says it.
+      for (const [key, value] of Object.entries(ids)) {
+        reports.push({ billing_ref: refOf(ids), [key]: value });
+      }
+      // A field inside the ref that its ids do not name: it would
+      // overwrite the body's own.
+      for (const extra of extras) {
+        if (Object.keys(extra).some((key) => key in ids)) continue;
+        reports.push({ billing_ref: refOf({ ...ids, ...extra }) });
+      }
+    }
+    for (const answer of [authorize, shipped]) {
+      for (const report of reports) {
+        const refused = await post(
+          EGRESS_USAGE_PATH,
+          { exchange_id: exchangeId, usage: USAGE, ...report },
+          {},
+          answer,
+        );
+        expect(refused.status).toBe(400);
+        const unopened = await post(
+          EGRESS_EXCHANGES_PATH,
+          { op: "open", exchange_id: exchangeId, reserve: USAGE, ...report },
+          {},
+          answer,
+        );
+        expect(unopened.status).toBe(400);
+      }
+      // A renewal names no one, so a ref, readable or not, has no place in it.
+      for (const billing_ref of [ref, "!"]) {
+        const renewed = await post(
+          EGRESS_EXCHANGES_PATH,
+          { op: "renew", exchange_id: exchangeId, billing_ref },
+          {},
+          answer,
+        );
+        expect(renewed.status).toBe(400);
+      }
     }
     expect(recorded).toEqual([]);
+  });
+
+  test("a ref is read as a string of at most 1024 characters, and as nothing else", async () => {
+    const ids = { session_id: sessionId, attempt_id: "att-1" };
+    const json = JSON.stringify(ids);
+    // 768 bytes read as 1024 characters; JSON ignores the trailing spaces.
+    const full = Buffer.from(json.padEnd(768), "utf8").toString("base64url");
+    const over = Buffer.from(json.padEnd(769), "utf8").toString("base64url");
+    const lone = `${full}A`;
+    expect(full).toHaveLength(1024);
+    expect(over).toHaveLength(1026);
+    expect(lone).toHaveLength(1025);
+    for (const ref of [full, over, lone]) {
+      expect(
+        JSON.parse(Buffer.from(ref, "base64url").toString("utf8")),
+      ).toEqual(ids);
+    }
+    const exchangeId = crypto.randomUUID();
+    const bytes = [...Buffer.from(json, "utf8")];
+    for (const answer of [authorize, shipped]) {
+      for (const billing_ref of [over, lone, bytes]) {
+        const refused = await post(
+          EGRESS_USAGE_PATH,
+          { exchange_id: exchangeId, billing_ref, usage: USAGE },
+          {},
+          answer,
+        );
+        expect(refused.status).toBe(400);
+        const unopened = await post(
+          EGRESS_EXCHANGES_PATH,
+          { op: "open", exchange_id: exchangeId, billing_ref, reserve: USAGE },
+          {},
+          answer,
+        );
+        expect(unopened.status).toBe(400);
+      }
+    }
+    expect(recorded).toEqual([]);
+    const heard = await post(EGRESS_USAGE_PATH, {
+      exchange_id: exchangeId,
+      billing_ref: full,
+      usage: USAGE,
+    });
+    expect(heard.status).toBe(200);
+    expect(recorded).toEqual([
+      [
+        "session usage",
+        expect.objectContaining({ exchangeId, sessionId, attemptId: "att-1" }),
+      ],
+    ]);
   });
 });
 
