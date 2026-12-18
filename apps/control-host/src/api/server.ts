@@ -90,6 +90,7 @@ import {
   createPostgresWebFetchPreflightSetting,
   createPostgresWerftStatusStore,
   createPostgresWorkerPendingStore,
+  createPostgresWorkerStartups,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
   createPostgresWorkspaceMcpEgressStore,
@@ -1957,6 +1958,7 @@ const workers = createWorkerGateway({
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
   imagePackages: { store: createPostgresImagePackages(db), logger },
+  startups: { store: createPostgresWorkerStartups(db), logger },
   memory: agentMemory,
   attribution: {
     store: sessionAttribution,

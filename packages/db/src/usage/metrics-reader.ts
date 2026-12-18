@@ -62,6 +62,10 @@ import {
   type SchedulerPassTotals,
   SETTLED_TURN_STATUSES,
 } from "../sessions/index.ts";
+import {
+  readWorkerStartupTotals,
+  type WorkerStartupTotals,
+} from "../sessions/worker-startup-totals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // A tally only grows, and its row stays while its agent's does.
@@ -309,6 +313,8 @@ export type PlatformMetricsSnapshot = {
   providerLineOuts: ProviderLineOutRow[];
   /** Null before any scheduler pass added itself, as under an older scheduler. */
   schedulerPasses: SchedulerPassTotals | null;
+  /** Only start kinds a worker reported; none under an older gateway. */
+  workerStartups: WorkerStartupTotals[];
 };
 
 /**
@@ -360,6 +366,7 @@ export async function readPlatformMetrics(
     providerLineWaits,
     providerLineOuts,
     schedulerPasses,
+    workerStartups,
     recentEgressDenials,
     recentToolDenials,
   ] = await Promise.all([
@@ -383,6 +390,7 @@ export async function readPlatformMetrics(
     readProviderLineWaits(db),
     readProviderLineOuts(db),
     readSchedulerPassTotals(db),
+    readWorkerStartupTotals(db),
     readRecentEgressDenials(db),
     readRecentToolDenials(db),
   ]);
@@ -412,6 +420,7 @@ export async function readPlatformMetrics(
     providerLineWaits,
     providerLineOuts,
     schedulerPasses,
+    workerStartups,
   };
 }
 

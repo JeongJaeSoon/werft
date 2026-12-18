@@ -70,6 +70,7 @@ import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
+import { startupReportRoute } from "./startup-report.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
   BOUNDARY_STOP_REASON_VALUES,
@@ -82,6 +83,7 @@ export * from "./capabilities.ts";
 export * from "./claim-git-identity.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
+export * from "./startup-report.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
@@ -1935,5 +1937,6 @@ export const WORKER_PROTOCOL_ROUTES = {
     response: releaseResponseSchema,
   },
   "/image-packages": imagePackagesRoute,
+  "/startup": startupReportRoute,
 } as const;
 export type WorkerProtocolRoute = keyof typeof WORKER_PROTOCOL_ROUTES;

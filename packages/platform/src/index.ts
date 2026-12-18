@@ -241,6 +241,7 @@ export * from "./workers/egress-forward-service.ts";
 export * from "./workers/ports/egress-forward.ts";
 export * from "./workers/image-packages-service.ts";
 export * from "./workers/ports/image-packages.ts";
+export * from "./workers/ports/worker-startups.ts";
 export * from "./workers/ports/worker-unit-of-work.ts";
 export * from "./workers/ports/workspace-mcp-egress.ts";
 export * from "./checkpoints/ports/workspace-bundle-verifier.ts";

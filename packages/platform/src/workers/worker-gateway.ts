@@ -50,6 +50,7 @@ import type {
   SessionAllowRequest,
   SessionAllowResponse,
   SessionId,
+  StartupReportRequest,
   TraceContentMode,
   WorkerEvent,
   WorkerReadyRequest,
@@ -285,6 +286,11 @@ export {
   WorkerGatewayError,
   type WorkerGatewayStatus,
 } from "./worker-gateway-heartbeat.ts";
+
+import {
+  recordWorkerStartup,
+  type WorkerStartupReportDeps,
+} from "./worker-startup-report.ts";
 
 /** The public registries switch of a session's agent, as it stands. */
 export type PackagesSwitch = {
@@ -596,6 +602,8 @@ export function createWorkerGateway(deps: {
   repositoryPins?: RepositoryPinStore;
   // Absent, no claim asks for its image's package list.
   imagePackages?: ImagePackagesDeps;
+  // Absent, `/startup` reports are answered and not recorded.
+  startups?: WorkerStartupReportDeps;
   // Absent, no claim names a memory folder and `/memory-files` hands none:
   // every engine's own memory stays off.
   memory?: Pick<
@@ -3440,6 +3448,13 @@ export function createWorkerGateway(deps: {
       principal: WorkerPrincipal,
       request: ImagePackagesRequest,
     ) => imagePackages.keep(requireScope(principal, request), request),
+
+    startup: (principal: WorkerPrincipal, request: StartupReportRequest) =>
+      recordWorkerStartup(
+        deps.startups,
+        requireScope(principal, request),
+        request,
+      ),
 
     // The committed checkpoint as a download list, or the reason there is
     // none the worker may resume from. Fenced like every post-claim call: a

@@ -568,6 +568,7 @@ export * from "./sessions/telemetry-ingest-store.ts";
 export { expireToolCallAudits } from "./sessions/tool-call-audit.ts";
 export * from "./sessions/tool-calls.ts";
 export { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
+export * from "./sessions/worker-startup-totals.ts";
 export {
   type SessionPlaceChannel,
   type SessionPlaceParticipation,
