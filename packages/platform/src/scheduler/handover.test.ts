@@ -365,6 +365,93 @@ describe("seatHandoversWanted", () => {
     expect(names(verdict.ask)).toEqual(["a"]);
   });
 
+  test("with as many warm seats as people waiting, no background worker is asked, and the people are the takers", () => {
+    const ann = person("ann", 1);
+    const ben = person("ben", 1);
+    const verdict = seatHandoversWanted(
+      facts({
+        warm: 2,
+        waiting: [ann, ben],
+        workers: [worker("a", 600), worker("b", 300)],
+      }),
+    );
+
+    // Neither waited past the ask time: a warm seat is given with no wait.
+    expect(verdict.ask).toEqual([]);
+    expect(verdict.spare).toEqual([]);
+    expect(verdict.takers).toEqual([ann.sessionId, ben.sessionId]);
+  });
+
+  test("with one warm seat and two people waiting, asks only the worker idle longest, for one of them", () => {
+    const verdict = seatHandoversWanted(
+      facts({
+        warm: 1,
+        waiting: [person("ann"), person("ben")],
+        workers: [worker("a", 600), worker("b", 300)],
+      }),
+    );
+
+    expect(names(verdict.ask)).toEqual(["a"]);
+    expect(names(verdict.spare)).toEqual(["b"]);
+    expect(verdict.takers).toHaveLength(2);
+  });
+
+  test("a warm seat is counted as a waiting person's, ahead of an agent's session in front of them in line", () => {
+    const ann = person("ann", 600);
+    // Short of `personSeatOpensAfterMs`, past which it would take a person's seat too.
+    const key = waits("agent:key", 120);
+    const owners: OwnerFacts[] = [
+      { owner: ann.owner, running: 3, releasedAt: null, lastSource: null },
+    ];
+    const workers = [worker("a", 600)];
+    // By the line alone the key's session takes the one seat.
+    expect(
+      planLaunches({ seats: 1, slotLimit: 10, owners, waiting: [ann, key] })
+        .launches[0]?.sessionId,
+    ).toBe(key.sessionId);
+
+    const verdict = seatHandoversWanted(
+      facts({ warm: 1, owners, waiting: [ann, key], workers }),
+    );
+
+    expect(verdict.ask).toEqual([]);
+    expect(verdict.takers).toEqual([ann.sessionId]);
+  });
+
+  test("a warm seat takes back the asks not told yet, and leaves the one already told", () => {
+    const fresh = asked("fresh", false);
+    const told = asked("told", true);
+    const workers = [worker("a", 600)];
+    const ann = person("ann");
+    const withdrawn = (warm: number, standing: AskedHandover[]) =>
+      names(
+        seatHandoversWanted(
+          facts({ warm, waiting: [ann], workers, asked: standing }),
+        ).withdraw,
+      );
+
+    // Without a warm seat the one ask not told yet is still the person's.
+    expect(withdrawn(0, [fresh])).toEqual([]);
+    expect(withdrawn(1, [fresh])).toEqual(["fresh"]);
+    // One told is its worker's to finish, warm seat or not.
+    expect(withdrawn(1, [told])).toEqual([]);
+    expect(withdrawn(1, [told, fresh])).toEqual(["fresh"]);
+  });
+
+  test("with no warm seat said, or none, the verdict is what it was", () => {
+    const f = facts({
+      returning: 1,
+      waiting: [person("ann"), person("ben"), person("cho")],
+      workers: [worker("a", 600), worker("b", 300)],
+    });
+
+    expect(seatHandoversWanted({ ...f, warm: 0 })).toEqual(
+      seatHandoversWanted(f),
+    );
+    // One seat on its way back, so two of the three people are left.
+    expect(names(seatHandoversWanted(f).ask)).toEqual(["a", "b"]);
+  });
+
   test("handoverCandidates orders the workers that may be asked by how long they were idle, then by execution", () => {
     expect(
       names(
@@ -570,6 +657,28 @@ describe("seatHandoversWanted, for any line", () => {
         ).toBeLessThanOrEqual(before);
       }),
       { runs: 500 },
+    );
+  });
+
+  test("P3b: one more warm seat never adds an ask", () => {
+    assertProperty(
+      fc.property(factsArb, fc.integer({ min: 0, max: 3 }), (f, warm) => {
+        expect(
+          seatHandoversWanted({ ...f, warm: warm + 1 }).ask.length,
+        ).toBeLessThanOrEqual(seatHandoversWanted({ ...f, warm }).ask.length);
+      }),
+      { runs: 500 },
+    );
+  });
+
+  test("P3c: with no warm seat the verdict is the one without the fact", () => {
+    assertProperty(
+      fc.property(factsArb, (f) => {
+        expect(seatHandoversWanted({ ...f, warm: 0 })).toEqual(
+          seatHandoversWanted(f),
+        );
+      }),
+      { runs: 300 },
     );
   });
 

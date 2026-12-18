@@ -18,8 +18,9 @@ type Asked = BackgroundWaits["asked"][number];
  * After idle workers were asked to go and parks brought forward, before any
  * running turn is asked to yield: idle workers whose session left background
  * work running are asked to stop it, capture, and give their slot to a
- * session a person waits on (`seatHandoversWanted`), and asks no longer
- * wanted are taken back. Nothing is stopped here: a worker reads the ask on
+ * session a person waits on (`seatHandoversWanted`) unless a warm seat the
+ * line read says could be given serves them, and asks no longer wanted are
+ * taken back. Nothing is stopped here: a worker reads the ask on
  * its poll. The stage reads the line itself, since a pass with no idle
  * worker and no turn to park counts no session that waits. With no worker
  * that could be asked and no ask standing, it reads nothing more, and with
@@ -56,6 +57,7 @@ export async function requestSeatHandovers(
   const returning = waits.stopping + line.parking;
   let waiting: WaitingSession[] = [];
   let owners: SchedulerDemand["owners"] = [];
+  let warm = 0;
   lock.throwIfAborted();
   // With no person in line no worker is asked, and the asks still standing
   // are taken back, as an empty line has it: the line is not read on.
@@ -64,7 +66,7 @@ export async function requestSeatHandovers(
     // As many as could be given a slot at all, and every session a person
     // waits on that a worker could be asked for, however far back it stands.
     const could = candidates.length + waits.asked.length;
-    ({ waiting, owners } = await store.inspectDemand({
+    ({ waiting, owners, warm = 0 } = await store.inspectDemand({
       limit: returning + could,
       longWork: { turnSec: line.long.longTurnSec },
       personFirst: could,
@@ -79,6 +81,7 @@ export async function requestSeatHandovers(
       ownerSharePercent: line.ownerSharePercent,
       free: line.free,
       returning,
+      warm,
       owners,
       waiting,
       idleMs: idleSec * 1_000,
