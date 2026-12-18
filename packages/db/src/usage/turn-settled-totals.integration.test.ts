@@ -26,10 +26,11 @@ async function waits(work: Promise<unknown>): Promise<"waited" | "done"> {
   ]);
 }
 
-// The totals table is kept by triggers that take one advisory lock, and the
-// storage charge on every turn insert takes the same lock first. PGlite has
-// one connection, so only real connections can show a settle waiting for
-// another, or two lock orders meeting.
+// The totals table is kept by triggers that lock the installation's
+// storage_usage row, the one the storage charge on every turn insert locks,
+// and then one advisory lock. PGlite has one connection, so only real
+// connections can show a settle waiting for another, or two lock orders
+// meeting.
 integration("settled turn totals under concurrent writers", () => {
   let database: TempDatabase;
   let pool: Pool;
@@ -129,6 +130,34 @@ integration("settled turn totals under concurrent writers", () => {
     }
   }
 
+  async function backendOf(connection: PoolClient): Promise<number> {
+    const result = await connection.query<{ pid: number }>(
+      "SELECT pg_backend_pid() AS pid",
+    );
+    return Number(result.rows[0]?.pid);
+  }
+
+  /** Whether the server holds backend `pid` back on a lock within a few seconds. */
+  async function heldBack(pid: number): Promise<boolean> {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      const result = await pool.query<{ held: boolean }>(
+        "SELECT cardinality(pg_blocking_pids($1)) > 0 AS held",
+        [pid],
+      );
+      if (result.rows[0]?.held) return true;
+      await Bun.sleep(25);
+    }
+    return false;
+  }
+
+  async function storedBytes(): Promise<{ bytes: number }[]> {
+    const result = await pool.query<{ bytes: number }>(
+      "SELECT bytes::int AS bytes FROM storage_usage WHERE scope = 'installation'",
+    );
+    return result.rows;
+  }
+
   test("a settle waits for the totals lock another transaction holds, and both settles are counted", async () => {
     const [first, second] = await runningTurns(await newSession(), 2);
     const ahead = await pool.connect();
@@ -146,9 +175,11 @@ integration("settled turn totals under concurrent writers", () => {
       expect(await waitingOnTotalsLock(1)).toBe(1);
       expect(await waits(committing)).toBe("waited");
 
-      await settle(ahead, Number(first), 5);
       await ahead.query("COMMIT");
       await committing;
+      // Only now: settled while holding the totals lock, the count would
+      // wait for the storage_usage row the behind commit holds.
+      await settle(ahead, Number(first), 5);
     } finally {
       ahead.release(true);
       behind.release(true);
@@ -207,4 +238,90 @@ integration("settled turn totals under concurrent writers", () => {
     expect(cell.rows).toEqual([{ turns: WORKERS * ROUNDS }]);
     await expectTotalsMatchTurns();
   });
+
+  test("a transaction that holds the storage_usage row, then inserts and settles turns, commits while another settles and inserts, and neither deadlocks", async () => {
+    const sessionId = await newSession();
+    const [first, second] = await runningTurns(sessionId, 2);
+    const holder = await pool.connect();
+    const other = await pool.connect();
+    let before = 0;
+    try {
+      await holder.query("BEGIN");
+      // As an API build from before the charge moved to the commit does.
+      const usage = await holder.query<{ bytes: string }>(
+        "SELECT bytes FROM storage_usage WHERE scope = 'installation' FOR UPDATE",
+      );
+      before = Number(usage.rows[0]?.bytes);
+      await insertQueued(holder, sessionId);
+      await settle(holder, Number(first), 4);
+
+      const otherPid = await backendOf(other);
+      await other.query("BEGIN");
+      await settle(other, Number(second), 4);
+      await insertQueued(other, sessionId);
+      const committing = other.query("COMMIT");
+      committing.catch(() => {});
+      expect(await heldBack(otherPid)).toBe(true);
+
+      await holder.query("COMMIT");
+      await committing;
+    } finally {
+      holder.release(true);
+      other.release(true);
+    }
+    expect(await storedBytes()).toEqual([{ bytes: before + 4 }]);
+    const cell = await pool.query<{ turns: number }>(
+      `SELECT turns::int AS turns FROM turn_settled_totals
+       WHERE status = 'completed' AND upto = 4`,
+    );
+    expect(cell.rows).toEqual([{ turns: 2 }]);
+    await expectTotalsMatchTurns();
+  }, 30_000);
+
+  test("with no storage_usage row yet, a settle that meets the first charge is neither held for good nor refused", async () => {
+    const sessionId = await newSession();
+    const [first, second] = await runningTurns(sessionId, 2);
+    await pool.query("DELETE FROM storage_usage");
+    const gate = await pool.connect();
+    const settlesFirst = await pool.connect();
+    const insertsFirst = await pool.connect();
+    try {
+      const settlingPid = await backendOf(settlesFirst);
+      const insertingPid = await backendOf(insertsFirst);
+      // Holding the totals lock lets both commits get under way before
+      // either goes on; the one that settles first is let through first.
+      await gate.query("BEGIN");
+      await gate.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('turn_settled_totals', 0))",
+      );
+      await settlesFirst.query("BEGIN");
+      await settle(settlesFirst, Number(second), 6);
+      await insertQueued(settlesFirst, sessionId);
+      const settling = settlesFirst.query("COMMIT");
+      settling.catch(() => {});
+      expect(await heldBack(settlingPid)).toBe(true);
+
+      await insertsFirst.query("BEGIN");
+      await insertQueued(insertsFirst, sessionId);
+      await settle(insertsFirst, Number(first), 6);
+      const inserting = insertsFirst.query("COMMIT");
+      inserting.catch(() => {});
+      expect(await heldBack(insertingPid)).toBe(true);
+
+      await gate.query("COMMIT");
+      await settling;
+      await inserting;
+    } finally {
+      gate.release(true);
+      settlesFirst.release(true);
+      insertsFirst.release(true);
+    }
+    expect(await storedBytes()).toEqual([{ bytes: 4 }]);
+    const cell = await pool.query<{ turns: number }>(
+      `SELECT turns::int AS turns FROM turn_settled_totals
+       WHERE status = 'completed' AND upto = 6`,
+    );
+    expect(cell.rows).toEqual([{ turns: 2 }]);
+    await expectTotalsMatchTurns();
+  }, 30_000);
 });

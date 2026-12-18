@@ -168,7 +168,7 @@ const MIGRATIONS_ONLY = [
   "function slack_thread_status_touch(session uuid) void language sql volatility=v parallel=u body md5 c4d8bde1fd53798d7cd4a18e5187512f",
   // 0107: retained input is charged to storage_usage; storage_charge_at_commit
   // moved the charge to the commit and holds it to the limit there.
-  "function storage_usage_charge_turn() trigger language plpgsql volatility=v parallel=u body md5 356e19de2b14b921a63d9b5f6aab9a37",
+  "function storage_usage_charge_turn() trigger language plpgsql volatility=v parallel=u body md5 6bd3ddd860cb51581176ce4a1d482abd",
   "function tool_call_audits_expire(integer) SETOF uuid language sql volatility=v parallel=u security definer strict set search_path=pg_catalog, pg_temp body md5 6c04e7ee59d15356e86f7a66ee35aa99",
   "function tool_call_audits_refuse_update() trigger language plpgsql volatility=v parallel=u body md5 7974f1b42d74d104e14687c272e81d7b",
   "function tool_call_outcomes_add() trigger language plpgsql volatility=v parallel=u body md5 658a9e9cf14c49d749ab3d2d896981e9",
@@ -182,7 +182,7 @@ const MIGRATIONS_ONLY = [
   "function tool_hist_sum(integer[]) integer[] language internal volatility=i parallel=u body md5 3eb6d2f5e7ee95ed566dd6cdda54dac3",
   "function tool_ms_bucket(ms bigint) integer language sql volatility=i parallel=s body md5 6a2f107430551d1a26c5afd7b02f7985",
   "function turn_settled_totals_clear() trigger language plpgsql volatility=v parallel=u body md5 c02f70b4ddd969cd8ae4840559febee1",
-  "function turn_settled_totals_count() trigger language plpgsql volatility=v parallel=u body md5 2df8217b5dde429d7e971a7a22bf76cc",
+  "function turn_settled_totals_count() trigger language plpgsql volatility=v parallel=u body md5 bd43ab12e43f58311a2b41a0e4602afd",
   "function turn_settled_upto(started_at timestamp with time zone, ended_at timestamp with time zone) integer language sql volatility=i parallel=s body md5 1f9608be8361fdd1c3852969a9b83a07",
   "function version_names_catalog_mcp(version_id uuid) boolean language sql volatility=s parallel=u body md5 dbdc479590ff6c2047bb6f3c08f5298b",
   "function worker_credentials_carried_binding() trigger language plpgsql volatility=v parallel=u body md5 c177fc2107e2ae0bb773a103bc2b5a5f",
