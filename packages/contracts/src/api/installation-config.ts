@@ -621,6 +621,12 @@ export const installationConfigSchema = installationConfigEntriesSchema
     conversation_turns_at_once: z.number().int().min(1).nullable().optional(),
     /** When the runtime last asked; null when none ever did. */
     conversation_turns_reported_at: timestampSchema.nullable().optional(),
+    /**
+     * The package download hosts, as saved, that some workspace also allows
+     * its agents to reach directly; saved before saving refused that.
+     * Absent from an API older than this field.
+     */
+    packages_redirect_overlaps: z.array(z.string()).optional(),
   })
   .strict();
 

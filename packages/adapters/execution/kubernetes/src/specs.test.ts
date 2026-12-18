@@ -185,6 +185,25 @@ describe("worker Pod", () => {
     expect(isolationStampFor(config, PROXY_ADDRESS)).toBe("2:f8db087b6e473ab1");
   });
 
+  test("names the RuntimeClass only when set, and a set one is another isolation stamp", () => {
+    expect("runtimeClassName" in pod.spec).toBe(false);
+    const sandboxed = { ...config, runtimeClassName: "gvisor" };
+    const placed = podFor(
+      sandboxed,
+      intent,
+      "secret-name",
+      "fingerprint",
+      PROXY_ADDRESS,
+    ) as PodShape & { spec: { runtimeClassName?: string } };
+    expect(placed.spec.runtimeClassName).toBe("gvisor");
+    expect(isolationStampFor(sandboxed, PROXY_ADDRESS)).not.toBe(
+      isolationStampFor(config, PROXY_ADDRESS),
+    );
+    expect(
+      isolationStampFor({ ...config, runtimeClassName: "kata" }, PROXY_ADDRESS),
+    ).not.toBe(isolationStampFor(sandboxed, PROXY_ADDRESS));
+  });
+
   test("a Pod that checked out at the mount's root reads as another stamp", () => {
     // This config's stamp before the checkout moved below the mount.
     expect(isolationStampFor(config, PROXY_ADDRESS)).not.toBe(

@@ -56,6 +56,7 @@ describe("settings areas", () => {
         ["MCP 서버", "/settings/workspace/mcp-servers"],
         ["허용 주소", "/settings/workspace/network-access"],
         ["스킬 라이브러리", "/settings/workspace/skills"],
+        ["패키지", "/settings/workspace/runtime/packages"],
       ],
     ],
     [

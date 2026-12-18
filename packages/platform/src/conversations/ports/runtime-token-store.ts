@@ -45,7 +45,9 @@ export type EnvRuntimeTokenAdoption = {
   readonly adopted: number;
   /** Env rows revoked as the environment no longer names them. */
   readonly revoked: number;
-  /** Bearers the environment names whose row was revoked before: refused still. */
+  /** Env rows made live again as the environment names them once more. */
+  readonly restored: number;
+  /** Bearers the environment names whose row was revoked for a reason: refused still. */
   readonly stillRevoked: number;
 };
 
@@ -110,7 +112,10 @@ export interface ConversationRuntimeTokenStore {
    * env tokens, and revokes every live env token it no longer names, so the
    * environment says which env bearers open the routes, as it always has.
    * Run once per start; of two APIs started on different values, the later
-   * one's stand. A revoked row is never made live again.
+   * one's stand. A row revoked only because the environment stopped naming
+   * it is live again once it names it again, as editing the environment and
+   * starting again always did; a row revoked for a reason (an operator,
+   * misuse, a new enrolment, a runtime that left) is never made live again.
    */
   adoptEnv(
     hashes: readonly Uint8Array[],

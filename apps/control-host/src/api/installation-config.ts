@@ -9,7 +9,9 @@ import {
   type AuthorizationPolicy,
   type Caller,
   type ConversationRuntimeReport,
+  redirectHostOverlaps,
   requireSignInAdmin,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import type { InstallationConfigSource } from "../wiring/installation-config.ts";
 import type { CheckpointStorageConfig } from "./checkpoints.ts";
@@ -30,7 +32,7 @@ export function sessionArchiveStatusOf(
 export function createInstallationConfigAdmin(deps: {
   authorization: AuthorizationPolicy;
   source: InstallationConfigSource;
-  store: Pick<InstallationConfigStore, "setValues">;
+  store: Pick<InstallationConfigStore, "setValues" | "allowedAddresses">;
   sessionArchive: SessionArchiveStatus;
   /** What the conversation runtime last said when asking for a turn. */
   runtimeReport: () => Promise<ConversationRuntimeReport | null>;
@@ -42,14 +44,22 @@ export function createInstallationConfigAdmin(deps: {
       conversation_turns_reported_at: report?.reportedAt.toISOString() ?? null,
     };
   };
+  const answer = async (): Promise<InstallationConfig> => {
+    const view = await deps.source.view();
+    return {
+      ...view,
+      session_archive: deps.sessionArchive,
+      ...(await turnsAtOnce()),
+      packages_redirect_overlaps: redirectHostOverlaps(
+        view.packages_redirect_hosts.value,
+        await deps.store.allowedAddresses(),
+      ),
+    };
+  };
   return {
     async read(caller: Caller): Promise<InstallationConfig> {
       await requireSignInAdmin(deps.authorization, caller);
-      return {
-        ...(await deps.source.view()),
-        session_archive: deps.sessionArchive,
-        ...(await turnsAtOnce()),
-      };
+      return answer();
     },
 
     async change(
@@ -60,11 +70,19 @@ export function createInstallationConfigAdmin(deps: {
       const values = Object.fromEntries(
         Object.entries(body).filter(([, value]) => value !== undefined),
       );
-      const { changed } = await deps.store.setValues({ values, audit });
+      const { changed, redirectOverlaps: hosts = [] } =
+        await deps.store.setValues({ values, audit });
+      // A worker would reach a host the packages route alone follows to.
+      if (hosts.length > 0) {
+        const message = `Package download hosts that a workspace also allows its agents to reach directly: ${hosts.join(", ")}. Remove them there, or leave them off this list`;
+        throw new SessionServiceError("BAD_REQUEST", message, undefined, {
+          reason_code: "allowed_address_overlap",
+          issues: [{ path: "packages_redirect_hosts", message }],
+          hosts,
+        });
+      }
       return {
-        ...(await deps.source.view()),
-        session_archive: deps.sessionArchive,
-        ...(await turnsAtOnce()),
+        ...(await answer()),
         ...(changed ? { receipt_id: audit.receiptId } : {}),
       };
     },

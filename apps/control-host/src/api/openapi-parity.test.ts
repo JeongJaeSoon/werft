@@ -38,6 +38,7 @@ import type {
   GitHubWebhookDeliveries,
   GitHubWorkService,
   IdentityStore,
+  ImagePackagesReadService,
   InstructionsHeadService,
   InterruptService,
   InviteService,
@@ -176,6 +177,7 @@ import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerEgressAllowRequestRoutes } from "./routes/workers/egress-allow-requests.ts";
 import { registerEgressCaRoutes } from "./routes/workers/egress-ca.ts";
 import { registerEgressDestinationRoutes } from "./routes/workers/egress-destinations.ts";
+import { registerImagePackageRoutes } from "./routes/workers/image-packages.ts";
 import type { SlackSettingsAdmin } from "./slack-settings.ts";
 
 // Routes the OpenAPI table declares but no Hono handler serves yet. Shrink
@@ -279,6 +281,7 @@ function apiApp() {
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
       registerEgressCaRoutes(router, {} as EgressCaService);
+      registerImagePackageRoutes(router, {} as ImagePackagesReadService);
       registerSkillRoutes(router, {} as SkillService);
       registerSkillRepositoryRoutes(router, {} as SkillRepositoryService);
       registerPauseRoutes(router, {} as SessionService);

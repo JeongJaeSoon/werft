@@ -1,8 +1,26 @@
 ---
-title: リファレンス
+title: "HTTP API 概要"
+description: /v1 HTTP API のベース URL、認証ヘッダー、共通エラー形式、冪等性・ページネーション、OpenAPI/Scalar リンクをまとめます。
 ---
 
-- [HTTP API](/reference/http-api/auth/getApiRoot): `docs/openapi.json` から生成した operation ごとのページ。左サイドバーの HTTP API の下にタグ別に並んでいる
-- <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>: 同じ仕様を 1 ページで見られる Scalar の画面
-- [API ユースケースガイド](/reference/api-guide): ユースケースごとに、どの API をどの順で呼ぶかをまとめた、そのまま実行できるドキュメント (韓国語)
-- [SDK サンプル](/reference/examples): SDK をユースケースごとに呼ぶ CLI サンプルと、どの API をどのサンプルが使うか (韓国語)
+このページでは、SDK・HTTP API 開発者向けに Werft `/v1` API のベース URL、認証ヘッダー、共通エラー形式・冪等性・ページネーション、OpenAPI/Scalar リファレンスへの導線をまとめます。
+
+## 共通ルール
+
+- **ベース URL**: すべてのエンドポイントは `/v1` 配下にあります（ローカル開発サーバー既定: `http://127.0.0.1:3000/v1`。配備サーバーの認証不要 `GET /docs` で Scalar ドキュメントを公開）。
+- **認証**:
+
+| 対象 | 必須ヘッダー |
+| --- | --- |
+| `/v1` セッション API | `Authorization: Bearer <key>` |
+| 管理 API・承認回答 | `Cookie: __Host-werft_session=…` + `X-Requested-With: werft-web`（GET 以外） |
+
+- **エラー形式**: すべてのエラーは `{ "error": { "code", "message", "retryable", "request_id", "details" } }` を返します。同じリクエストの再送は `retryable: true` または `429`・`503`（`Retry-After` 秒待機後）のみ行います。
+- **冪等性とページネーション**: セッションを変更するコマンド（セッション作成、メッセージ、回答、制御、復旧、push リクエストなど）の `POST` には 1〜255 文字の `Idempotency-Key` ヘッダー（意図ごとに UUID 1 つを推奨）が必須で、operation ごとに必要かはリファレンスのヘッダー欄で確認します（必須のリクエストで同一キーに異なる本文を送ると `409 IDEMPOTENCY_CONFLICT`）。一覧応答は `next_cursor` を次の `cursor` クエリに渡します。
+
+## リファレンス一覧
+
+- [HTTP API オペレーション別リファレンス](/reference/http-api/auth/getApiRoot): `docs/openapi.json` から生成したエンドポイント別スキーマ
+- <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>: 同じ OpenAPI 仕様を 1 ページで閲覧・試用
+- [HTTP API ガイド](/reference/api-guide): 認証からクローズ・push・出力取得まで実行可能な `curl` ガイド
+- [HTTP API・SDK サンプル集](/reference/examples): ユースケース別 `@werft-ai/sdk` CLI サンプルと API 対応表

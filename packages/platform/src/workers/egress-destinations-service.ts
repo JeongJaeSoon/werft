@@ -48,6 +48,12 @@ export type EgressDestinationServiceDeps = {
   ) => Promise<boolean>;
   /** The hosts a credential is carried to for the workspace, at `port`. */
   credentialHosts: (workspaceId: string, port: number) => Promise<string[]>;
+  /**
+   * The installation's package download hosts, `host:port` as saved: the
+   * packages route alone follows a redirect there, so a worker never
+   * reaches one straight.
+   */
+  redirectHosts: () => Promise<readonly string[]>;
   /** A name's addresses as it answers now. */
   resolve: (host: string) => Promise<string[]>;
   /**
@@ -63,6 +69,12 @@ const refused = (reasonCode: string, message: string) =>
   new SessionServiceError("BAD_REQUEST", message, undefined, {
     reason_code: reasonCode,
   });
+
+export const packagesRedirectHostRefused = () =>
+  refused(
+    "packages_redirect_host",
+    "This host:port is on the installation's package download hosts (Execution settings), which only the packages route follows a redirect to; it cannot also be an allowed address",
+  );
 
 /**
  * The host as it is kept and compared: a name in lower case ASCII (an
@@ -93,6 +105,49 @@ export function egressHostOf(text: string): string | null {
   const labels = host.split(".");
   const label = /^[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?$/;
   return labels.every((one) => label.test(one)) ? host : null;
+}
+
+/**
+ * The package download hosts, as saved, that are also an allowed address:
+ * the same host as `egressHostOf` keeps it, at the same port. Neither list
+ * takes a wildcard, so no entry stands for another name.
+ */
+export function redirectHostOverlaps(
+  redirectHosts: readonly string[],
+  allowed: readonly { host: string; port: number }[],
+): string[] {
+  const keys = new Set(
+    allowed.map(({ host, port }) => `${egressHostOf(host) ?? host}:${port}`),
+  );
+  return redirectHosts.filter((entry) => {
+    const key = redirectKeyOf(entry);
+    return key !== null && keys.has(key);
+  });
+}
+
+function redirectKeyOf(entry: string): string | null {
+  const colon = entry.lastIndexOf(":");
+  const host = egressHostOf(entry.slice(0, colon));
+  return host === null ? null : `${host}:${Number(entry.slice(colon + 1))}`;
+}
+
+/**
+ * The entries of a new package download list that overlap an allowed
+ * address the list it replaces did not already overlap. Removing an
+ * overlapping entry, or adding or removing one that overlaps nothing, adds
+ * none: a list held by an address in another workspace can still be edited.
+ */
+export function addedRedirectHostOverlaps(
+  before: readonly string[],
+  after: readonly string[],
+  allowed: readonly { host: string; port: number }[],
+): string[] {
+  const kept = new Set(
+    redirectHostOverlaps(before, allowed).map(redirectKeyOf),
+  );
+  return redirectHostOverlaps(after, allowed).filter(
+    (entry) => !kept.has(redirectKeyOf(entry)),
+  );
 }
 
 const viewOf = (record: EgressDestinationRecord): EgressDestination => ({
@@ -246,6 +301,12 @@ export function createEgressDestinationService(
         "A credential is carried to this address (a model endpoint, an MCP server, a package registry or a host on the operator's credential list), so agents reach it only through that route; it cannot be an allowed address",
       );
     }
+    if (
+      redirectHostOverlaps(await deps.redirectHosts(), [{ host, port }])
+        .length > 0
+    ) {
+      throw packagesRedirectHostRefused();
+    }
     return { host, network: await judged(host, port, acknowledgedPrivate) };
   }
 
@@ -301,6 +362,9 @@ export function createEgressDestinationService(
         network,
       });
       if (added.outcome === "actor_inactive") throw ACTOR_INACTIVE();
+      if (added.outcome === "packages_redirect_host") {
+        throw packagesRedirectHostRefused();
+      }
       if (added.outcome === "agent_not_found") {
         throw new SessionServiceError(
           "NOT_FOUND",

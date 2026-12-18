@@ -383,7 +383,7 @@ describe("routine store", () => {
     ).toEqual(before.rows);
   });
 
-  test("an open run ends, clearing the misses in a row, or fails, adding one", async () => {
+  test("an open run ends, clearing the misses in a row, or fails for its reason, adding one", async () => {
     const ending = await created();
     await client.query(
       "UPDATE routines SET consecutive_misses = 2 WHERE id = $1",
@@ -396,8 +396,16 @@ describe("routine store", () => {
       throw new Error("no runs");
     }
     const ended = await store.finishRun(endClaim.run.id, "ended");
-    const failed = await store.finishRun(failClaim.run.id, "failed");
+    const failed = await store.finishRun(
+      failClaim.run.id,
+      "failed",
+      "budget_refused",
+    );
     expect([ended.state, failed.state]).toEqual(["ended", "failed"]);
+    expect([ended.reason, failed.reason]).toEqual([null, "budget_refused"]);
+    expect((await store.runs(failing.id)).map((r) => r.reason)).toEqual([
+      "budget_refused",
+    ]);
     expect([typeof ended.endedAt, typeof failed.endedAt]).toEqual([
       "number",
       "number",
@@ -493,7 +501,7 @@ describe("routine store", () => {
     const ended = await runOf(startDue);
     await store.finishRun(ended, "ended");
     const failed = await runOf(startDue);
-    await store.finishRun(failed, "failed");
+    await store.finishRun(failed, "failed", "failed");
     const skipped = await runOf(skipDue("server_down", 2, false));
     const before = await client.query("SELECT * FROM routine_runs ORDER BY id");
     const misses = await client.query(
@@ -507,11 +515,11 @@ describe("routine store", () => {
     };
     expect([
       await outcome(store.finishRun(ended, "ended")),
-      await outcome(store.finishRun(ended, "failed")),
+      await outcome(store.finishRun(ended, "failed", "failed")),
       await outcome(store.finishRun(failed, "ended")),
-      await outcome(store.finishRun(failed, "failed")),
+      await outcome(store.finishRun(failed, "failed", "failed")),
       await outcome(store.finishRun(skipped, "ended")),
-      await outcome(store.finishRun(skipped, "failed")),
+      await outcome(store.finishRun(skipped, "failed", "failed")),
       await outcome(store.attachRunSession(ended, session)),
       await outcome(store.attachRunSession(skipped, session)),
       await outcome(store.skipRun(ended)),
@@ -556,7 +564,7 @@ describe("routine store", () => {
     const withSession = await openRun(1_000);
     const without = await openRun(null);
     const ended = await store.finishRun(withSession.id, "ended");
-    const failed = await store.finishRun(without.id, "failed");
+    const failed = await store.finishRun(without.id, "failed", "failed");
     await setTokens(9_000);
     expect([ended.sessionTokensAtEnd, failed.sessionTokensAtEnd]).toEqual([
       1_500,
@@ -883,6 +891,55 @@ describe("routine store", () => {
     expect(await read(1)).toEqual([[]]);
   });
 
+  test("a run reads whether a budget refused a model call of its routine's turns: an error event BUDGET_EXCEEDED, or a budget the turn ended on", async () => {
+    const routine = await created();
+    const other = await created({ nextRunAt: null });
+    const claim = await store.claim(startDue);
+    if (claim?.run == null) throw new Error("no run");
+    const unattached = claim.run;
+    expect(await store.runBudgetRefused(unattached)).toBe(false);
+    const run = await store.attachRunSession(unattached.id, {
+      sessionId: world.sessionId,
+      sessionTokensAtStart: 0,
+      turnSequence: 1,
+      noticeTs: null,
+    });
+    const asked = (id: string) =>
+      client.query(
+        "UPDATE turns SET requester_kind = 'routine', requester_id = $1 WHERE session_id = $2",
+        [id, world.sessionId],
+      );
+    const ended = (reason: string | null) =>
+      client.query(
+        "UPDATE turns SET status = 'failed', ended_at = now(), terminal_reason = $1 WHERE session_id = $2",
+        [reason, world.sessionId],
+      );
+    const errorEvent = (code: string) =>
+      client.query(
+        `INSERT INTO events (session_id, type, payload, turn_id)
+         SELECT session_id, 'error', jsonb_build_object('code', $1::text), id
+         FROM turns WHERE session_id = $2`,
+        [code, world.sessionId],
+      );
+    await asked(routine.id);
+    await ended("error");
+    expect(await store.runBudgetRefused(run)).toBe(false);
+    await errorEvent("INTERNAL_ERROR");
+    expect(await store.runBudgetRefused(run)).toBe(false);
+    await ended("budget_exceeded");
+    expect(await store.runBudgetRefused(run)).toBe(true);
+    await ended("error");
+    await errorEvent("BUDGET_EXCEEDED");
+    expect(await store.runBudgetRefused(run)).toBe(true);
+    // Another routine's turn, and a turn before the run's own, are not its.
+    await asked(other.id);
+    expect(await store.runBudgetRefused(run)).toBe(false);
+    await asked(routine.id);
+    expect(await store.runBudgetRefused({ ...run, turnSequence: 2 })).toBe(
+      false,
+    );
+  });
+
   test("skipsBefore counts what did not run since the routine's last run that opened, by reason, a down server by its times", async () => {
     const routine = await created();
     const at = dueOf(routine);
@@ -916,7 +973,7 @@ describe("routine store", () => {
     expect(await store.skipsBefore(first)).toEqual([
       { reason: "agent_stopped", count: 1 },
     ]);
-    await store.finishRun(first.id, "failed");
+    await store.finishRun(first.id, "failed", "failed");
 
     await claimNext(skipAt(2, "previous_run_open", 1));
     await claimNext(skipAt(3, "server_down", 4));

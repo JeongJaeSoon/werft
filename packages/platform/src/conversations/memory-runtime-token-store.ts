@@ -7,6 +7,7 @@ import {
 } from "./ports/runtime-token-store.ts";
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+// `revokeReason` is null for a row the environment stopped naming.
 type Row = Mutable<ConversationRuntimeTokenRecord>;
 
 /**
@@ -57,6 +58,7 @@ export function createMemoryConversationRuntimeTokenStore(
       const named = new Set(hashes.map(keyOf));
       let adopted = 0;
       let revoked = 0;
+      let restored = 0;
       let stillRevoked = 0;
       for (const key of named) {
         const row = rows.get(key);
@@ -70,6 +72,13 @@ export function createMemoryConversationRuntimeTokenStore(
             podUid: null,
           });
           adopted += 1;
+        } else if (
+          row.revokedAt !== null &&
+          row.origin === "env" &&
+          row.revokeReason === null
+        ) {
+          row.revokedAt = null;
+          restored += 1;
         } else if (row.revokedAt !== null) {
           stillRevoked += 1;
         }
@@ -80,7 +89,7 @@ export function createMemoryConversationRuntimeTokenStore(
           revoked += 1;
         }
       }
-      return { adopted, revoked, stillRevoked };
+      return { adopted, revoked, restored, stillRevoked };
     },
     async byHash(hash) {
       const row = rows.get(keyOf(hash));

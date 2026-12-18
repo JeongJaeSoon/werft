@@ -105,6 +105,21 @@ export function createPostgresConversationRuntimeTokenStore(
                 )
                 .onConflictDoNothing({ target: tokens.tokenHash })
                 .returning({ id: tokens.id });
+        const restored =
+          hashes.length === 0
+            ? []
+            : await tx
+                .update(tokens)
+                .set({ revokedAt: null })
+                .where(
+                  and(
+                    eq(tokens.origin, "env"),
+                    inArray(tokens.tokenHash, [...hashes]),
+                    isNotNull(tokens.revokedAt),
+                    isNull(tokens.revokeReason),
+                  ),
+                )
+                .returning({ id: tokens.id });
         const revoked = await tx
           .update(tokens)
           .set({ revokedAt: now })
@@ -133,6 +148,7 @@ export function createPostgresConversationRuntimeTokenStore(
         return {
           adopted: adopted.length,
           revoked: revoked.length,
+          restored: restored.length,
           stillRevoked: stillRevoked.length,
         };
       }),

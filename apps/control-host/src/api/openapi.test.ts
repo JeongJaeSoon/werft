@@ -667,6 +667,7 @@ describe("OpenAPI document", () => {
         "/v1/workspace/egress-destinations/{id}",
         "/v1/workspace/egress-ca",
         "/v1/workspace/egress-ca/rotate",
+        "/v1/workspace/image-packages",
         "/v1/agents/{id}/egress-destinations",
         "/v1/workspace/egress-denials",
         "/v1/agents/{id}/egress-denials",

@@ -1,7 +1,7 @@
 export const agentFollowUpsKo = {
   "agent.followUps.title": "지켜보는 일",
   "agent.followUps.hint":
-    "에이전트가 Slack 스레드에서 다시 보기로 한 일입니다. 다음 리마인드 때가 되면 에이전트가 그 스레드를 다시 봅니다. 볼 수 있는 대화의 일만 보이고, 끄기는 이 에이전트의 관리자와 청한 사람이 합니다.",
+    "에이전트가 Slack 스레드에서 다시 보기로 한 일입니다. 지금은 때가 되었는지 기록만 하고, 에이전트가 그 스레드를 다시 보게 깨우지는 않습니다. 볼 수 있는 대화의 일만 보이고, 끄기는 이 에이전트의 관리자와 청한 사람이 합니다.",
   "agent.followUps.show.label": "지켜보는 일 보기",
   "agent.followUps.show.open": "열린 것",
   "agent.followUps.show.ended": "끝난 것",
@@ -48,7 +48,7 @@ export const agentFollowUpsKo = {
 export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.title": "Watching",
   "agent.followUps.hint":
-    "What the agent said it would look at again in a Slack thread. At the next reminder the agent looks at that thread again. You see those in the conversations you can view; the agent's admins and the person who asked can turn one off.",
+    "What the agent said it would look at again in a Slack thread. For now Werft only records when a reminder is due; it does not wake the agent to look at that thread again. You see those in the conversations you can view; the agent's admins and the person who asked can turn one off.",
   "agent.followUps.show.label": "Show",
   "agent.followUps.show.open": "Open",
   "agent.followUps.show.ended": "Ended",
@@ -98,7 +98,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
 export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.title": "見守っていること",
   "agent.followUps.hint":
-    "エージェントが Slack スレッドでもう一度見ると決めたことです。次のリマインドの時刻になると、エージェントがそのスレッドをもう一度見ます。見られる会話のものだけが表示され、オフにできるのはこのエージェントの管理者と依頼した人です。",
+    "エージェントが Slack スレッドでもう一度見ると決めたことです。現時点では、リマインドの時刻になったかを記録するだけで、エージェントを起こしてそのスレッドをもう一度見させることはしません。見られる会話のものだけが表示され、オフにできるのはこのエージェントの管理者と依頼した人です。",
   "agent.followUps.show.label": "表示",
   "agent.followUps.show.open": "続いているもの",
   "agent.followUps.show.ended": "終わったもの",
