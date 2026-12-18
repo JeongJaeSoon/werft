@@ -15,7 +15,7 @@ Agent permissions work in three layers:
 
 A release pins every built-in tool of its connection's runtime (`effective_tools.tools` in the release response). There is no setting to turn off individual built-in tools. Whether a tool asks before running is decided by the permission mode below and the platform's workspace rules.
 
-Cards do not block MCP tools. Allow or block each MCP tool in **Tool access** on its [workspace MCP server](#workspace-mcp-servers); an agent administrator can block additional tools for that agent on its access tab. In a card's `tool_policy`, the default for MCP tools is `ask`.
+Cards do not block MCP tools. Allow or block each MCP tool in **Tool access** on its [workspace MCP server](#workspace-mcp-servers); an agent administrator can block additional tools for that agent on its **Settings** tab. In a card's `tool_policy`, the default for MCP tools is `ask`.
 
 ## Permission mode
 
@@ -237,7 +237,7 @@ Removing a binding (`DELETE /v1/agents/{id}/credential-bindings/{binding_id}`) d
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
-Remote MCP servers registered by a workspace admin under **Settings › Agent connections › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Access** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn.
+Remote MCP servers registered by a workspace admin under **Settings › Agent connections › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Settings** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn.
 
 ### Task sessions only
 
@@ -246,7 +246,7 @@ Workspace MCP servers, built-in `werft` and `github` servers, and skills load on
 ### Per-tool allow and block
 
 1. A workspace admin opens **Tool access** on the server row, sets the default for unset tools (new servers default to read allowed, write blocked; no block-all default) and each tool's override (follow default, allow, block), then clicks **Save tool access**. Members view read-only.
-2. An agent administrator can block additional workspace-allowed tools on the agent's **Access** tab (cannot allow tools blocked by the workspace).
+2. An agent administrator can block additional workspace-allowed tools on the agent's **Settings** tab (cannot allow tools blocked by the workspace).
 
 Blocked tools fail from the next call even in running sessions; allowed tools apply to sessions already started from their next turn. Read allowance trusts the server's reported `readOnlyHint`, so block tools individually or turn off untrusted servers. If any tool has a non-boolean `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint`, sessions cannot read that server's tool list and use none of its tools; **Tool access** (after **Read tools again** if needed) names the offending tool.
 
@@ -254,13 +254,13 @@ Blocked tools fail from the next call even in running sessions; allowed tools ap
 
 Servers and tools have no fixed count cap, but a session loads up to **2 MiB** total for enabled server names, URLs, and tool names (about 10,000 tools at 128 bytes each). When exceeded, whole servers are loaded in priority order and overflow servers are dropped whole (never partial tools), with names and reasons shown once before the first input:
 
-1. Servers with per-agent settings saved on the **Access** tab
+1. Servers with per-agent settings saved on the **Settings** tab
 2. Servers called by that agent in the last 30 days (most recent first)
 3. Earliest registered servers
 
 | `session_left_out` value | Cause | Action |
 | --- | --- | --- |
-| `session_full` | Excluded after hitting the 2 MiB limit | Turn off unused servers on the agent's Access tab |
+| `session_full` | Excluded after hitting the 2 MiB limit | Turn off unused servers on the agent's Settings tab |
 | `server_too_large` | Single server's tool list exceeds 2 MiB on its own | Reduce exposed tools on the server |
 | `tools_unfinished` | Paginated tool list read did not finish within 20 seconds | Check server response and click **Read tools again** |
 
@@ -276,6 +276,14 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 | Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
 
 When a server the workspace registered rejects the connected credential with a 401 (expired, revoked, and so on), the egress proxy does not pass the server's body or headers to the session and answers only `401 mcp_server_unauthorized`. As with the refusals above, the Claude engine reports that the server's tools cannot be found. A workspace admin reconnecting the server clears it. The built-in servers (`werft`, `github`) are not covered by this note.
+
+### Personal account MCP review switch
+
+The workspace setting **Personal account MCP review** (**Review every result from a personal account before posting**) is off by default. While it is on, a result that someone's own MCP connection produced in a channel is never posted to the thread before that person reviews it, and the question card no longer offers [Allow]. An [Allow] chosen before the switch was turned on is read as review. DMs and sessions only that person can see post nothing to a shared place, so they do not change. Only workspace admins can change it.
+
+This version **only stores** the value. Applying it to results comes in a later PR, and until that lands nothing about how results are posted changes.
+
+The API is `POST /v1/workspaces/{id}/personal-mcp-review` with the body `{ "personal_mcp_review_all": true }`. It needs a signed-in admin; API keys are refused. The response carries the saved value and a `receipt_id`, and every change leaves a `set_personal_mcp_review_all` receipt naming who made it. Read the current value from `workspace.settings.personal_mcp_review_all` in `GET /v1/auth/me`.
 
 ### Built-in `werft` MCP server
 

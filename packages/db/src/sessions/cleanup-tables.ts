@@ -34,7 +34,11 @@ export const SESSION_TABLES_ON_PURGE = {
   conversation_judgments: "keep",
   conversation_turn_sessions: "keep",
   conversation_turns: "keep",
-  egress_denials: "purge",
+  // An audit of what the session reached; audit retention takes it, not this.
+  egress_accesses: "keep",
+  // A refusal is a record of what the session tried: it goes with its
+  // workspace's audit retention, not with the session.
+  egress_denials: "keep",
   events: "purge",
   executions: "purge",
   github_workflow_dispatches: "keep",
@@ -85,6 +89,8 @@ export const SESSION_TABLES_ON_PURGE = {
   // A conversation record that goes with its conversation turn, not the session.
   task_proposals: "keep",
   task_thread_mirrors: "purge",
+  // The thread a personal session was attached to, no text, like its links.
+  thread_personal_sessions: "keep",
   tool_call_audits: "keep",
   // Its delete trigger counts the calls left: a delete would lower the count.
   tool_calls: "keep",

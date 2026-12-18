@@ -280,6 +280,13 @@ export function claudeStartConfig(
     ...(config.egressReportToken === undefined
       ? {}
       : { egressReportToken: config.egressReportToken }),
+    // Same reason: what a run trusts moves at every rotation.
+    ...(config.egressTrust === undefined
+      ? {}
+      : {
+          trustedCaBundle: config.egressTrust.authorities,
+          combinedCaBundle: config.egressTrust.bundle,
+        }),
     ...trustedToolsOf(
       start.bundle.mcpServers,
       start.bundle.localToolServers,

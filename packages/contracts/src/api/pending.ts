@@ -57,10 +57,13 @@ const pendingRequestBase = {
     description:
       "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
   }),
-  closed_reason: z.literal("agent_emergency_stopped").optional().meta({
-    description:
-      "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
-  }),
+  closed_reason: z
+    .enum(["agent_emergency_stopped", "workspace_emergency_stopped"])
+    .optional()
+    .meta({
+      description:
+        "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.",
+    }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;
 

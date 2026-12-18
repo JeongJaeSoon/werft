@@ -14,6 +14,7 @@ import {
   createPostgresBoundReplyStore,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
+  createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
   createPostgresConversationCalls,
   createPostgresConversationProposals,
@@ -30,6 +31,7 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
+  createPostgresRoutinePausedLines,
   createPostgresRoutineRunDownLines,
   createPostgresRoutineRunNotices,
   createPostgresRoutineRunTurns,
@@ -81,6 +83,7 @@ import {
   repositoryView,
   routeConversationTurn,
   routineRunPlaces,
+  routineRunThreads,
   runRoutinePass,
   type SecretKey,
   type SurfaceInboundEventStore,
@@ -130,6 +133,7 @@ import {
 import { releaseStartableIn } from "../wiring/release-startable.ts";
 import {
   wireSlackChannelMembers,
+  wireSlackRoutineThreadFinder,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
@@ -472,6 +476,7 @@ export function slackSessionHandler(deps: {
     welcomeAgents: agentStore,
     welcomeApps: createPostgresSlackAppStore(db, secretKey),
     welcomeOutbox: createPostgresSlackOutboxStore(db),
+    introductions: createPostgresChannelIntroductionStore(db),
     cards: createPostgresSlackOutboxStore(db).cards,
     logger,
   });
@@ -693,9 +698,22 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { sessions, channelMembers } = slackSessionServices(deps);
+  const { authorization, sessions, channelMembers } =
+    slackSessionServices(deps);
+  const store = createPostgresRoutineStore(db);
+  const threads = createThreadSessionRouter({
+    links: createPostgresSessionLinkStore(db),
+    sessions,
+    conversations: createPostgresConversationStore(db),
+  });
   const pass: Parameters<typeof runRoutinePass>[0] = {
-    store: createPostgresRoutineStore(db),
+    store,
+    threadFinder: wireSlackRoutineThreadFinder({
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+      ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      secrets: () => createPostgresSecretStore(db, deps.secretKey),
+    }),
     placeOf: routineRunPlaces({
       agents: createPostgresAgentStore(db),
       identities: createPostgresAgentIdentityStore(db),
@@ -703,16 +721,19 @@ export function slackRoutineRuns(deps: {
       places: createPostgresJudgmentBufferStore(db),
       apps: createPostgresSlackAppStore(db, deps.secretKey),
       members: channelMembers,
+      thread: routineRunThreads({
+        threads,
+        work: createPostgresBoundReplyStore(db),
+        sessions: store,
+        authorization,
+      }),
       budgets: createPostgresTeamStore(db),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
+    pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
-    threads: createThreadSessionRouter({
-      links: createPostgresSessionLinkStore(db),
-      sessions,
-      conversations: createPostgresConversationStore(db),
-    }),
+    threads,
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
     logger,
   };

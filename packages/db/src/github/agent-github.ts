@@ -17,7 +17,7 @@ import type {
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
-import { lockAgentToChange } from "../agents/agents.ts";
+import { lockAgentToChange } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
@@ -27,8 +27,7 @@ import {
   receipts,
   sessions,
 } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
-import { receiptFromRow } from "../sessions/postgres-unit-of-work.ts";
+import { insertPrincipalReceipt, receiptFromRow } from "../sessions/index.ts";
 import { TxSignal } from "../tx-abort.ts";
 import {
   createPostgresCatalogRepositoryStore,

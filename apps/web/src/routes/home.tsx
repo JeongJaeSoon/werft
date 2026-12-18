@@ -1175,7 +1175,7 @@ function HomeSkeleton() {
 }
 
 /** The empty inbox: what will show up here, and when. */
-function NoRequests() {
+export function NoRequests() {
   const { t } = useI18n();
   return (
     <EmptyState

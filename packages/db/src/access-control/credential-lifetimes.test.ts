@@ -9,6 +9,7 @@ import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { apiKeys, receipts, webSessions, workspaces } from "../schema.ts";
@@ -368,6 +369,35 @@ describe("an admin's apply gives the keys with no expiry one 30 days out", () =>
       receipt_id: null,
     });
     expect(await applyReceipts()).toHaveLength(1);
+  });
+
+  test("apply counts the thirty days and marks the keys on the database clock, not the API's", async () => {
+    const { id } = await key({ kind: "personal" });
+    // Only the API's `new Date()` runs ten days ahead: PGlite's
+    // clock_timestamp() reads Date.now() in this same process.
+    const RealDate = Date;
+    class AheadDate extends RealDate {
+      constructor(...args: unknown[]) {
+        super(
+          ...((args.length === 0 ? [RealDate.now() + 10 * DAY_MS] : args) as [
+            number,
+          ]),
+        );
+      }
+    }
+    globalThis.Date = AheadDate as DateConstructor;
+    let applied: Awaited<ReturnType<typeof apply>>;
+    try {
+      applied = await apply();
+    } finally {
+      globalThis.Date = RealDate;
+    }
+    const now = (await dbNow(db)).getTime();
+    expect(
+      Math.abs(new Date(applied.expires_at).getTime() - (now + 30 * DAY_MS)),
+    ).toBeLessThan(60_000);
+    const marked = (await stored(id))?.lifetimeAppliedAt?.getTime() ?? 0;
+    expect(Math.abs(marked - now)).toBeLessThan(60_000);
   });
 
   test("the preview counts what apply would move with the latest use among them, and the key CLI's keys apart", async () => {

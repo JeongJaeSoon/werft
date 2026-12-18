@@ -13,7 +13,6 @@ import {
   useConsoleStream,
   useWerft,
 } from "@werft-ai/react";
-import { shortSessionId } from "@werft-ai/react/components";
 import {
   Button,
   Field,
@@ -21,11 +20,10 @@ import {
   NativeSelect,
   NativeSelectOption,
   PageBreadcrumb,
-  PageBreadcrumbCurrent,
   PageBreadcrumbLink,
+  PageBreadcrumbProvider,
   PageFrame,
   SkipLink,
-  Text,
 } from "@werft-ai/ui";
 import {
   type ReactNode,
@@ -40,14 +38,11 @@ import { useCan, useMe } from "../auth/guard.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import {
   AppSidebar,
-  MANAGER_NAV_GROUP,
   type NavGroup,
   navItemFor,
-  PERSONAL_SETTINGS_GROUP,
   SETTINGS_AREA_LABEL,
   settingsAreaOf,
   useNavGroups,
-  useWorkspaceSettingsNavGroups,
 } from "../components/app-sidebar.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
@@ -148,8 +143,10 @@ function useFocusOnPageChange() {
       active !== document.body &&
       active !== main &&
       active.isConnected;
+    // The sidebar open as the menu below md counts too: its switch changes
+    // the page and leaves the menu open on the other side's rows.
     const open = active?.closest(
-      '[role="menu"], [role="dialog"], [role="alertdialog"]',
+      '[role="menu"], [role="dialog"], [role="alertdialog"], [data-slot="app-sidebar"][data-open="true"]',
     );
     if (taken || open || !main) return;
     const target = main.querySelector<HTMLElement>("h1") ?? main;
@@ -197,7 +194,6 @@ export function AuthedLayout() {
 
 function AuthedShell() {
   const { t } = useI18n();
-  const me = useMe();
   useSavedLocale();
   // One stream per tab: the waiting badge, the inbox and the session lists
   // take what others change from it before their own next read. Here and
@@ -220,25 +216,23 @@ function AuthedShell() {
   });
 
   return (
-    // Header, sidebar, main in reading order: below md the open menu unfolds
-    // under its button; from md on the grid puts the sidebar on the left.
-    <div className="flex flex-1 flex-col md:grid md:grid-cols-[var(--werft-layout-sidebar-width)_minmax(0,1fr)] md:grid-rows-[auto_1fr]">
-      <header className="flex min-h-[var(--werft-topbar-h)] items-center gap-3 border-b bg-surface px-4 md:col-start-2 md:row-start-1 md:px-6">
+    // Menu line, sidebar, main in reading order: below md the open menu
+    // unfolds under its button; from md on there is no line across the top,
+    // and the grid puts the sidebar beside the page. The first column is as
+    // wide as the sidebar draws itself, open or folded, so the page moves
+    // with it while it folds.
+    <div className="flex flex-1 flex-col md:grid md:grid-cols-[auto_minmax(0,1fr)]">
+      <header className="flex min-h-[var(--werft-topbar-h)] items-center border-b bg-surface px-4 md:hidden">
         <Button
           type="button"
           variant="outline"
           size="sm"
-          className="md:hidden"
           aria-expanded={menuOpen}
           aria-controls={sidebarId}
           onClick={() => setMenuOpen((open) => !open)}
         >
           {menuOpen ? t("shell.closeMenu") : t("shell.openMenu")}
         </Button>
-        <PageTrail
-          groups={groups}
-          fallback={me?.workspace?.name ?? t("common.appName")}
-        />
       </header>
       <AppSidebar
         id={sidebarId}
@@ -258,23 +252,29 @@ function AuthedShell() {
             {t("common.logoutFailed")} {t(errorKey(logout.error.code))}
           </FormError>
         ) : null}
-        <Outlet />
+        <PageBreadcrumbProvider breadcrumb={<PageTrail groups={groups} />}>
+          <Outlet />
+        </PageBreadcrumbProvider>
       </ShellMain>
     </div>
   );
 }
 
+// The screen on show: while the next one loads, the leaving page keeps its
+// own trail instead of losing it under its title.
 function usePathname() {
-  return useRouterState({ select: (state) => state.location.pathname });
+  return useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
 }
 
 /**
- * What a screen under a sidebar item is called after it, when it is not the
- * item's own list: a session by its title, an agent by its name. Read from the
- * cache the screen fills, so the bar asks for nothing.
+ * Whether the address is a screen under a sidebar item, not the item's own
+ * list, that has its title: a session or an agent the screen has read, or the
+ * new-agent form. Read from the cache the screen fills, so the trail asks for
+ * nothing.
  */
-function useLeafTitle(pathname: string): string | undefined {
-  const { t } = useI18n();
+function useLeafShown(pathname: string): boolean {
   const { client } = useWerft();
   const sessionId = SESSION_PATH.exec(pathname)?.[1];
   const agentId = AGENT_PATH.exec(pathname)?.[1];
@@ -286,82 +286,58 @@ function useLeafTitle(pathname: string): string | undefined {
     ...agentQuery(client, agentId === "new" ? "" : (agentId ?? "")),
     enabled: false,
   });
+  if (agentId === "new") return true;
   // A refetch that failed keeps the old data; the screen has dropped it (a
-  // share taken back, a deletion), so the bar drops it too.
-  const session = sessionRead.isError ? undefined : sessionRead.data;
-  const agent = agentRead.isError ? undefined : agentRead.data;
-  // Until the screen has it, or when it failed, the bar names only the item:
-  // no separator left hanging before an empty name.
-  if (session && sessionId !== undefined) {
-    // A server from before titles sends none, as the page head shows.
-    if (!session.title && session.title_deleted_at) {
-      return t("session.sourceDeleted");
-    }
-    return session.title || shortSessionId(sessionId);
-  }
-  if (agentId === "new") return t("agents.newTitle");
-  return agent?.agent.name;
+  // share taken back, a deletion) and shows its own way back, so the trail
+  // goes too.
+  const read = sessionId !== undefined ? sessionRead : agentRead;
+  return !read.isError && read.data !== undefined;
 }
 
-function PageTrail({
-  groups,
-  fallback,
-}: {
-  readonly groups: readonly NavGroup[];
-  readonly fallback: string;
-}) {
+/**
+ * The way up from the page, for the line above its title. A sidebar item's own
+ * page has none: its title already says where it is.
+ */
+function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
   const { t } = useI18n();
   const pathname = usePathname();
-  const workspaceSettings = useWorkspaceSettingsNavGroups();
-  const here = navItemFor([...groups, MANAGER_NAV_GROUP], pathname);
-  const leaf = useLeafTitle(pathname);
+  const here = navItemFor(groups, pathname);
+  const leaf = useLeafShown(pathname);
   const area = settingsAreaOf(pathname);
   if (area) {
-    // A settings page reads as its area, then its own name: which of the
-    // two settings a page belongs to shows on every one of them.
-    const areaGroups =
-      area === "workspace" ? workspaceSettings : [PERSONAL_SETTINGS_GROUP];
-    const page = navItemFor(areaGroups, pathname);
-    const first = areaGroups[0]?.items[0];
-    const areaName = t(SETTINGS_AREA_LABEL[area]);
+    // Which of the two settings a page belongs to shows on every one of
+    // them, also on one the viewer's settings list leaves out but lets them
+    // read by address. Words, not a link: the area is no page of its own.
     return (
-      <PageBreadcrumb label={t("shell.menuTrail")}>
-        {page && first ? (
-          <PageBreadcrumbLink asChild>
-            <Link to={first.to} activeOptions={{ exact: true }}>
-              {areaName}
-            </Link>
-          </PageBreadcrumbLink>
-        ) : null}
-        <PageBreadcrumbCurrent className="wrap-anywhere">
-          {page ? t(page.item.label) : areaName}
-        </PageBreadcrumbCurrent>
+      <PageBreadcrumb label={t("shell.breadcrumb")}>
+        {t(SETTINGS_AREA_LABEL[area])}
       </PageBreadcrumb>
     );
   }
-  if (!here) {
+  if (!leaf) return null;
+  // A session is opened from the work side; it leads back to the person's own.
+  if (SESSION_PATH.test(pathname)) {
     return (
-      <Text weight="medium" truncate>
-        {fallback}
-      </Text>
-    );
-  }
-  // The same words as the sidebar item and the page title; a screen under an
-  // item leads with the item, a link back to its list.
-  return (
-    // Named apart from a page's own breadcrumb under its title.
-    <PageBreadcrumb label={t("shell.menuTrail")}>
-      {leaf === undefined ? null : (
+      <PageBreadcrumb label={t("shell.breadcrumb")}>
         <PageBreadcrumbLink asChild>
-          {/* The list is above this page, not this page. */}
-          <Link to={here.item.to} activeOptions={{ exact: true }}>
-            {t(here.item.label)}
+          <Link to="/sessions" search={{ relation: "started" }}>
+            {t("shell.mySessions")}
           </Link>
         </PageBreadcrumbLink>
-      )}
-      <PageBreadcrumbCurrent className="wrap-anywhere">
-        {leaf ?? t(here.item.label)}
-      </PageBreadcrumbCurrent>
+      </PageBreadcrumb>
+    );
+  }
+  if (!here) return null;
+  // A screen under an item leads back to the item's list, in the sidebar
+  // item's own words.
+  return (
+    <PageBreadcrumb label={t("shell.breadcrumb")}>
+      <PageBreadcrumbLink asChild>
+        {/* The list is above this page, not this page. */}
+        <Link to={here.item.to} activeOptions={{ exact: true }}>
+          {t(here.item.label)}
+        </Link>
+      </PageBreadcrumbLink>
     </PageBreadcrumb>
   );
 }
@@ -377,7 +353,7 @@ function ShellMain({ children }: { readonly children: ReactNode }) {
   const flush = SESSION_PATH.test(pathname);
   const area = settingsAreaOf(pathname);
   return (
-    <Main className="web-shell__main flex w-full min-w-0 flex-col bg-surface md:col-start-2 md:row-start-2">
+    <Main className="web-shell__main flex w-full min-w-0 flex-col bg-surface md:col-start-2 md:row-start-1">
       <InstallationNotices />
       {flush ? (
         <div
