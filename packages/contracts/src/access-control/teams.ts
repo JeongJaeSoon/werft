@@ -35,6 +35,11 @@ export const teamMemberParamsSchema = z
   .object({ team_id: teamIdSchema, user_id: userIdSchema })
   .strict();
 
+/** A Slack channel's id (`C…`, `G…`); a direct message (`D…`) is no channel. */
+export const teamSlackChannelIdSchema = z
+  .string()
+  .regex(/^[CG][A-Z0-9]{1,63}$/);
+
 export const teamViewSchema = z
   .object({
     id: teamIdSchema,
@@ -44,6 +49,13 @@ export const teamViewSchema = z
     created_by: userIdSchema.nullable(),
     created_at: timestampSchema,
     revision: z.number().int().positive(),
+    managing_slack_channel_id: teamSlackChannelIdSchema
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field.",
+      }),
   })
   .strict();
 
@@ -91,6 +103,10 @@ export const createTeamRequestSchema = z
   .object({ name: teamNameSchema })
   .strict();
 export const updateTeamRequestSchema = createTeamRequestSchema;
+/** `null` takes the channel off. */
+export const setTeamManagingChannelRequestSchema = z
+  .object({ channel_id: teamSlackChannelIdSchema.nullable() })
+  .strict();
 export const addTeamMemberRequestSchema = z
   .object({ user_id: userIdSchema })
   .strict();
@@ -358,6 +374,9 @@ export type TeamPublicDetail = z.infer<typeof teamPublicDetailSchema>;
 export type GetTeamResponse = z.infer<typeof getTeamResponseSchema>;
 export type CreateTeamRequest = z.infer<typeof createTeamRequestSchema>;
 export type UpdateTeamRequest = z.infer<typeof updateTeamRequestSchema>;
+export type SetTeamManagingChannelRequest = z.infer<
+  typeof setTeamManagingChannelRequestSchema
+>;
 export type TeamChangeResponse = z.infer<typeof teamChangeResponseSchema>;
 export type DeleteTeamResponse = z.infer<typeof deleteTeamResponseSchema>;
 export type TeamBudgetLimit = z.infer<typeof teamBudgetLimitSchema>;

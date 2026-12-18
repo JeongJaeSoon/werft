@@ -41,6 +41,8 @@ export type ConversationToolTurn = {
   place: ConversationToolPlace;
   /** The topic's Slack thread; null for a web topic Slack has not placed. */
   thread: SourcePlace | null;
+  /** A channel introduction's turn: it may introduce or stay quiet, no more. */
+  introduction?: true;
 };
 
 export type ConversationToolAdmission =

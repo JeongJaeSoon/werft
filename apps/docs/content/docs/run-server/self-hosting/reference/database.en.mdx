@@ -21,7 +21,7 @@ The apps (api, scheduler, reconciler, slack, maintenance) need only to read and 
 
 | On | Rights |
 |---|---|
-| Tables in `public` | `SELECT`, `INSERT`, `UPDATE`, `DELETE`. The three audit tables (`receipts`, `authz_decisions`, `tool_call_audits`) get no `DELETE`, and `UPDATE` on `receipts` covers only the columns that record its outcome (`status`, `result`, `error`, `updated_at`) |
+| Tables in `public` | `SELECT`, `INSERT`, `UPDATE`, `DELETE`. The four audit tables (`receipts`, `authz_decisions`, `authz_decision_repeats`, `tool_call_audits`) get no `DELETE`, and `UPDATE` on `receipts` covers only the columns that record its outcome (`status`, `result`, `error`, `updated_at`) |
 | Sequences in `public` | `USAGE`, `SELECT`, `UPDATE` |
 | Functions in `public` | `EXECUTE` |
 | `drizzle.__drizzle_migrations` | `SELECT` |
@@ -29,9 +29,7 @@ The apps (api, scheduler, reconciler, slack, maintenance) need only to read and 
 
 Tables and sequences a later migration creates get the same rights. In a database where anyone could create objects in the `public` schema (one created before PostgreSQL 15), that right is revoked from `PUBLIC`. As this role, reading server files (`pg_read_file`, `COPY` to or from a file or program), creating a role, creating, altering or dropping a table, and `TRUNCATE` are refused.
 
-This role cannot delete an audit row. Nothing deletes a row of `receipts`. In `authz_decisions` and `tool_call_audits`, only rows past retention are deleted, by functions a migration creates (`authz_decisions_expire`, `tool_call_audits_expire`). The reconciler calls them. A function follows the workspace's audit retention (`audit_retention_days`, 90 days by default) but never deletes a row younger than 30 days, and that floor is inside the function, where an app cannot lower it. So SQL that reaches the database through an app cannot delete an audit row younger than 30 days. A row older than that can be deleted through the function by SQL that first lowers the workspace's retention. During an upgrade, while the control-host of the release before is still running, `DELETE` on the two tables stays, because that release deletes the rows itself. It is revoked once the new release's migrate has created the functions.
-
-The destinations the egress proxy refused (`egress_denials`) are not an audit table, and this role can delete them, but they are not deleted when an attempt ends: the reconciler deletes only rows past the same retention (`audit_retention_days`, with the 30-day floor).
+This role cannot delete an audit row, and nothing deletes one when the workspace's audit retention (`audit_retention_days`) passes; the retention is the period the audit log shows. This holds for `receipts`, `authz_decisions`, `tool_call_audits` and the destinations the egress proxy refused (`egress_denials`). Nothing deletes a row of `authz_decision_repeats` either, which holds how often an allowed read came again within its hour, and the only change to one is raising its count and moving its last time forward; the table's trigger refuses every other `UPDATE`. The functions `authz_decisions_expire` and `tool_call_audits_expire` of earlier releases remain by name only and delete no row. During an upgrade, while the control-host of the release before is still running, `DELETE` stays on the tables that release deletes from itself. It is revoked once the new release's migrate has made the rows stay.
 
 The password is `POSTGRES_APP_PASSWORD`. Migrate refuses a value equal to `POSTGRES_PASSWORD`: an app that knows that value can connect as the superuser. Each time it runs, migrate sets the role's password to this value, and the SQL carries a SCRAM-SHA-256 verifier, not the password. Each time, it also puts the settings stored for the role (`ALTER ROLE … SET`; a role may store its own) and its connection limit back to the defaults.
 

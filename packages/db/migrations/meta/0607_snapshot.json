@@ -1,6 +1,6 @@
 {
-  "id": "a9606370-41b1-44fd-a3fd-2570f0adf3ac",
-  "prevId": "9f7c59f2-dad6-4363-bc68-f10d1b9ca020",
+  "id": "bd01780d-876d-4182-98b2-3358a499f417",
+  "prevId": "2d8d06bb-c3f8-46c0-96dd-5aa13d798a43",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1113,6 +1113,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "ordinary_allow": {
+          "name": "ordinary_allow",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -1163,6 +1170,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "authz_decisions_listed_idx": {
+          "name": "authz_decisions_listed_idx",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "NOT \"authz_decisions\".\"ordinary_allow\"",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2881,6 +2910,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "managing_slack_channel_id": {
+          "name": "managing_slack_channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -2937,6 +2972,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "member_teams_managing_slack_channel_check": {
+          "name": "member_teams_managing_slack_channel_check",
+          "value": "\"member_teams\".\"managing_slack_channel_id\" IS NULL OR \"member_teams\".\"managing_slack_channel_id\" ~ '^[CG][A-Z0-9]{1,63}$'"
+        },
         "member_teams_name_check": {
           "name": "member_teams_name_check",
           "value": "length(\"member_teams\".\"name\") BETWEEN 1 AND 100"
@@ -8147,7 +8186,7 @@
         },
         "conversation_turns_decision_check": {
           "name": "conversation_turns_decision_check",
-          "value": "\"conversation_turns\".\"decision\" IN ('reply','route_to_task','spawn_task','no_reply','propose_task')"
+          "value": "\"conversation_turns\".\"decision\" IN ('reply','route_to_task','spawn_task','no_reply','propose_task','introduce')"
         },
         "conversation_turns_limit_check": {
           "name": "conversation_turns_limit_check",
@@ -10315,6 +10354,204 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.mcp_account_asks": {
+      "name": "mcp_account_asks",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "server_id": {
+          "name": "server_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn_sequence": {
+          "name": "turn_sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requester_user_id": {
+          "name": "requester_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requester_slack_user_id": {
+          "name": "requester_slack_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slack_team_id": {
+          "name": "slack_team_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slack_channel_id": {
+          "name": "slack_channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slack_thread_ts": {
+          "name": "slack_thread_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "offered": {
+          "name": "offered",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'open'"
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "chosen": {
+          "name": "chosen",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "remember": {
+          "name": "remember",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chosen_at": {
+          "name": "chosen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "mcp_account_asks_session_idx": {
+          "name": "mcp_account_asks_session_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "mcp_account_asks_server_idx": {
+          "name": "mcp_account_asks_server_idx",
+          "columns": [
+            {
+              "expression": "server_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "mcp_account_asks_server_id_workspace_mcp_servers_id_fk": {
+          "name": "mcp_account_asks_server_id_workspace_mcp_servers_id_fk",
+          "tableFrom": "mcp_account_asks",
+          "tableTo": "workspace_mcp_servers",
+          "columnsFrom": ["server_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mcp_account_asks_session_id_sessions_id_fk": {
+          "name": "mcp_account_asks_session_id_sessions_id_fk",
+          "tableFrom": "mcp_account_asks",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mcp_account_asks_agent_fk": {
+          "name": "mcp_account_asks_agent_fk",
+          "tableFrom": "mcp_account_asks",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "mcp_account_asks_offered_check": {
+          "name": "mcp_account_asks_offered_check",
+          "value": "cardinality(\"mcp_account_asks\".\"offered\") BETWEEN 1 AND 5 AND \"mcp_account_asks\".\"offered\" <@ ARRAY['agent', 'personal', 'allow', 'review', 'decline']::text[]"
+        },
+        "mcp_account_asks_state_check": {
+          "name": "mcp_account_asks_state_check",
+          "value": "\"mcp_account_asks\".\"state\" IN ('open', 'chosen') AND (\"mcp_account_asks\".\"state\" = 'chosen') = (\"mcp_account_asks\".\"chosen\" IS NOT NULL) AND (\"mcp_account_asks\".\"chosen\" IS NULL) = (\"mcp_account_asks\".\"remember\" IS NULL) AND (\"mcp_account_asks\".\"chosen\" IS NULL) = (\"mcp_account_asks\".\"chosen_at\" IS NULL) AND (\"mcp_account_asks\".\"chosen\" IS NULL OR \"mcp_account_asks\".\"chosen\" = ANY(\"mcp_account_asks\".\"offered\"))"
+        },
+        "mcp_account_asks_slack_check": {
+          "name": "mcp_account_asks_slack_check",
+          "value": "\"mcp_account_asks\".\"requester_slack_user_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"mcp_account_asks\".\"slack_team_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"mcp_account_asks\".\"slack_channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"mcp_account_asks\".\"slack_thread_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        },
+        "mcp_account_asks_expiry_check": {
+          "name": "mcp_account_asks_expiry_check",
+          "value": "\"mcp_account_asks\".\"expires_at\" > \"mcp_account_asks\".\"opened_at\""
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.retired_catalog_mcp": {
       "name": "retired_catalog_mcp",
       "schema": "",
@@ -10368,6 +10605,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "auth_kind": {
+          "name": "auth_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "state": {
           "name": "state",
@@ -10485,6 +10728,10 @@
           "name": "workspace_mcp_connections_subject_check",
           "value": "\"workspace_mcp_connections\".\"subject\" = 'workspace' OR \"workspace_mcp_connections\".\"subject\" ~ '^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
         },
+        "workspace_mcp_connections_auth_kind_check": {
+          "name": "workspace_mcp_connections_auth_kind_check",
+          "value": "(\"workspace_mcp_connections\".\"subject\" = 'workspace') = (\"workspace_mcp_connections\".\"auth_kind\" IS NULL) AND (\"workspace_mcp_connections\".\"auth_kind\" IS NULL OR \"workspace_mcp_connections\".\"auth_kind\" IN ('oauth', 'bearer')) AND (\"workspace_mcp_connections\".\"subject\" !~ '^user:' OR \"workspace_mcp_connections\".\"auth_kind\" = 'oauth')"
+        },
         "workspace_mcp_connections_state_check": {
           "name": "workspace_mcp_connections_state_check",
           "value": "\"workspace_mcp_connections\".\"state\" IN ('none', 'active', 'needs_reauth')"
@@ -10537,6 +10784,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "accepted_auth_kinds": {
+          "name": "accepted_auth_kinds",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "network": {
           "name": "network",
@@ -10705,7 +10958,11 @@
         },
         "workspace_mcp_servers_oauth_check": {
           "name": "workspace_mcp_servers_oauth_check",
-          "value": "\"workspace_mcp_servers\".\"deleted_at\" IS NOT NULL OR (\"workspace_mcp_servers\".\"auth_kind\" = 'oauth') = (\"workspace_mcp_servers\".\"oauth\" IS NOT NULL)"
+          "value": "\"workspace_mcp_servers\".\"deleted_at\" IS NOT NULL OR \"workspace_mcp_servers\".\"oauth\" IS NOT NULL OR (\"workspace_mcp_servers\".\"auth_kind\" <> 'oauth' AND (\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR NOT ('oauth' = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))))"
+        },
+        "workspace_mcp_servers_accepted_auth_kinds_check": {
+          "name": "workspace_mcp_servers_accepted_auth_kinds_check",
+          "value": "\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR (cardinality(\"workspace_mcp_servers\".\"accepted_auth_kinds\") >= 1 AND \"workspace_mcp_servers\".\"accepted_auth_kinds\" <@ ARRAY['oauth', 'bearer'] AND \"workspace_mcp_servers\".\"auth_kind\" = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))"
         },
         "workspace_mcp_servers_tools_check": {
           "name": "workspace_mcp_servers_tools_check",
@@ -16233,6 +16490,34 @@
           ],
           "isUnique": false,
           "where": "\"events\".\"type\" = 'result' AND (\"events\".\"neutral\" ->> 'after_turn') IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "events_wakeup_idx": {
+          "name": "events_wakeup_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attempt_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"events\".\"type\" = 'system' AND (\"events\".\"payload\" ->> 'subtype') IN ('wakeup_set', 'wakeup_dropped', 'wakeup_fired')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -23234,6 +23519,25 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "first_at": {
+          "name": "first_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -23305,10 +23609,17 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "egress_denials_turn_host_key": {
-          "name": "egress_denials_turn_host_key",
+        "egress_denials_repeat_key": {
+          "name": "egress_denials_repeat_key",
           "nullsNotDistinct": true,
-          "columns": ["attempt_id", "turn_id", "host", "port"]
+          "columns": [
+            "attempt_id",
+            "turn_id",
+            "host",
+            "port",
+            "method",
+            "reason"
+          ]
         }
       },
       "policies": {},
@@ -25172,6 +25483,78 @@
         "worker_launches_launch_attempts_check": {
           "name": "worker_launches_launch_attempts_check",
           "value": "\"worker_launches\".\"launch_attempts\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.worker_startup_totals": {
+      "name": "worker_startup_totals",
+      "schema": "",
+      "columns": {
+        "start_kind": {
+          "name": "start_kind",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "startups": {
+          "name": "startups",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "launch_count": {
+          "name": "launch_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "launch_seconds": {
+          "name": "launch_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "launch_le": {
+          "name": "launch_le",
+          "type": "bigint[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_seconds": {
+          "name": "workspace_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_le": {
+          "name": "workspace_le",
+          "type": "bigint[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "engine_seconds": {
+          "name": "engine_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "engine_le": {
+          "name": "engine_le",
+          "type": "bigint[]",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "worker_startup_totals_start_kind_check": {
+          "name": "worker_startup_totals_start_kind_check",
+          "value": "\"worker_startup_totals\".\"start_kind\" IN ('restore', 'clone', 'reuse', 'recreate', 'init', 'keep')"
         }
       },
       "isRLSEnabled": false
@@ -27955,11 +28338,11 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
-          "value": "(\"slack_outbox\".\"kind\" IN ('conversation_reply', 'task_proposal')) = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) AND (\"slack_outbox\".\"kind\" NOT IN ('conversation_reply', 'task_proposal') OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> ''))"
+          "value": "(\"slack_outbox\".\"kind\" IN ('conversation_reply', 'task_proposal', 'channel_introduction')) = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) AND (\"slack_outbox\".\"kind\" NOT IN ('conversation_reply', 'task_proposal') OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> '')) AND (\"slack_outbox\".\"kind\" <> 'channel_introduction' OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" = ''))"
         },
         "slack_outbox_progress_check": {
           "name": "slack_outbox_progress_check",
@@ -28991,6 +29374,49 @@
           "primaryKey": false,
           "notNull": true
         },
+        "queued_at": {
+          "name": "queued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "topic_id": {
+          "name": "topic_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "drafts": {
+          "name": "drafts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posted_ts": {
+          "name": "posted_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -29006,7 +29432,24 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "channel_introductions_turn_idx": {
+          "name": "channel_introductions_turn_idx",
+          "columns": [
+            {
+              "expression": "turn_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"channel_introductions\".\"turn_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "channel_introductions_agent_fk": {
           "name": "channel_introductions_agent_fk",
@@ -29038,11 +29481,15 @@
       "checkConstraints": {
         "channel_introductions_state_check": {
           "name": "channel_introductions_state_check",
-          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued')"
+          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued', 'turn_queued', 'recorded', 'posting', 'posted', 'silent', 'guests_present', 'withdrawn', 'expired')"
         },
         "channel_introductions_slack_check": {
           "name": "channel_introductions_slack_check",
           "value": "\"channel_introductions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"channel_introductions\".\"inviter_slack_user_id\" ~ '^[A-Za-z0-9]{1,64}$'"
+        },
+        "channel_introductions_turn_check": {
+          "name": "channel_introductions_turn_check",
+          "value": "(\"channel_introductions\".\"queued_at\" IS NULL) = (\"channel_introductions\".\"state\" = 'awaiting_approval') AND (\"channel_introductions\".\"turn_id\" IS NOT NULL OR \"channel_introductions\".\"state\" NOT IN ('turn_queued', 'recorded', 'posting', 'posted', 'silent')) AND \"channel_introductions\".\"attempt\" BETWEEN 0 AND 3 AND (\"channel_introductions\".\"posted_ts\" IS NULL OR \"channel_introductions\".\"posted_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
         }
       },
       "isRLSEnabled": false
@@ -29552,6 +29999,62 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.authz_decision_repeats": {
+      "name": "authz_decision_repeats",
+      "schema": "",
+      "columns": {
+        "decision_id": {
+          "name": "decision_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "read_key": {
+          "name": "read_key",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_start": {
+          "name": "window_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "authz_decision_repeats_window_key": {
+          "name": "authz_decision_repeats_window_key",
+          "nullsNotDistinct": false,
+          "columns": ["read_key", "window_start"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "authz_decision_repeats_count_check": {
+          "name": "authz_decision_repeats_count_check",
+          "value": "\"authz_decision_repeats\".\"count\" >= 1"
+        }
+      },
       "isRLSEnabled": false
     }
   },

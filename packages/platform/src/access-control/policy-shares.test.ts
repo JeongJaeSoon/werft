@@ -652,7 +652,8 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
         items: [],
         answerable,
       });
-      expect(rows).toEqual([]);
+      // The list's own read is kept; asking who may answer keeps none.
+      expect(rows).toEqual(["session.read"]);
     }
   });
 
@@ -813,21 +814,23 @@ describe("session.admin_list", () => {
 
 describe("what is kept", () => {
   function log() {
-    const rows: { action: string; justification?: string }[] = [];
+    const rows: { action: string; justification?: string; ordinary?: true }[] =
+      [];
     const decisions: DecisionLog = {
-      async record({ request }) {
+      async record({ request, ordinary }) {
         rows.push({
           action: request.action,
           ...(request.subject.justification === undefined
             ? {}
             : { justification: request.subject.justification }),
+          ...(ordinary ? { ordinary: true } : {}),
         });
       },
     };
     return { rows, decisions };
   }
 
-  test("every allowed audit read, share and reasoned action, with its reason", async () => {
+  test("every allowed audit read, share and reasoned action, with its reason, and a plain read as an ordinary allow", async () => {
     const { rows, decisions } = log();
     await decide("other_admin", "session.audit_read", on(PERSONS), {
       justification: "incident 42",
@@ -843,6 +846,7 @@ describe("what is kept", () => {
       { action: "session.audit_read", justification: "incident 42" },
       { action: "session.share" },
       { action: "session.control", justification: "stuck" },
+      { action: "session.read", ordinary: true },
     ]);
   });
 });

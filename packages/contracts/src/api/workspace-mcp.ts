@@ -93,6 +93,18 @@ export const workspaceMcpServerAuthKindSchema = z.union([
   workspaceMcpAuthKindSchema,
   z.string().min(1),
 ]);
+/** How one connection signs in: a static token or an OAuth sign-in. */
+export const workspaceMcpConnectionAuthKindSchema = z.enum(["oauth", "bearer"]);
+export type WorkspaceMcpConnectionAuthKind = z.infer<
+  typeof workspaceMcpConnectionAuthKindSchema
+>;
+/** The kinds a server takes connections with: one or both, each named once. */
+const acceptedAuthKindsSchema = z
+  .array(workspaceMcpConnectionAuthKindSchema)
+  .min(1)
+  .refine((kinds) => new Set(kinds).size === kinds.length, {
+    message: "must name each kind once",
+  });
 export const workspaceMcpConnectionStateSchema = z.enum([
   "none",
   "active",
@@ -195,8 +207,20 @@ export const workspaceMcpServerSchema = z
     id: workspaceMcpServerIdSchema,
     name: mcpServerIdSchema,
     url: z.string(),
+    /** How the workspace's own connection signs in. */
     auth_kind: workspaceMcpServerAuthKindSchema,
-    /** Where the authorization server sends the browser back; oauth only. */
+    /**
+     * The kinds a connection to it may sign in with, the workspace's
+     * `auth_kind` among them; empty for a server that takes no credential.
+     * The workspace's and an agent's connection pick one of them; a person's
+     * own connection signs in with `oauth` only. Absent from a release before
+     * it: then `auth_kind` alone.
+     */
+    accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema).optional(),
+    /**
+     * Where the authorization server sends the browser back; null unless the
+     * server takes OAuth.
+     */
     redirect_uri: z.string().nullable(),
     oauth: z
       .object({
@@ -314,6 +338,12 @@ export const createWorkspaceMcpServerRequestSchema = z.discriminatedUnion(
         name: mcpServerIdSchema,
         url: workspaceMcpUrlSchema,
         acknowledge_private: acknowledgePrivateSchema,
+        /**
+         * With `oauth` beside `bearer`, others may sign in with OAuth: the
+         * server's OAuth metadata is read and kept, at its default scope.
+         * Left out, the server takes a token only.
+         */
+        accepted_auth_kinds: acceptedAuthKindsSchema.optional(),
         auth_kind: z.literal("bearer"),
         token: workspaceMcpSecretSchema,
       })
@@ -326,6 +356,8 @@ export const createWorkspaceMcpServerRequestSchema = z.discriminatedUnion(
         auth_kind: z.literal("oauth"),
         /** Narrower than discovery offered, or left out for its default. */
         scope: scopeSchema.optional(),
+        /** With `bearer` beside `oauth`, others may put in a token of their own. */
+        accepted_auth_kinds: acceptedAuthKindsSchema.optional(),
       })
       .strict(),
     /** A public server: nothing is stored, its calls go without a credential. */
@@ -436,6 +468,35 @@ export const putWorkspaceMcpDefaultInstallResponseSchema = z
   .strict();
 export type PutWorkspaceMcpDefaultInstallResponse = z.infer<
   typeof putWorkspaceMcpDefaultInstallResponseSchema
+>;
+
+/**
+ * The kinds the server takes from now on. Taking one out disconnects every
+ * connection made with it, whoever's it is: such a request is refused
+ * (`connections_would_disconnect`, with their number) until it comes with
+ * `acknowledge_disconnects`.
+ */
+export const putWorkspaceMcpAcceptedAuthKindsRequestSchema = z
+  .object({
+    accepted_auth_kinds: acceptedAuthKindsSchema,
+    acknowledge_disconnects: z.boolean().optional(),
+  })
+  .strict();
+export type PutWorkspaceMcpAcceptedAuthKindsRequest = z.infer<
+  typeof putWorkspaceMcpAcceptedAuthKindsRequestSchema
+>;
+
+/** `receipt_id` is null when the server already took exactly these. */
+export const putWorkspaceMcpAcceptedAuthKindsResponseSchema = z
+  .object({
+    server: workspaceMcpServerSchema,
+    receipt_id: receiptIdSchema.nullable(),
+    /** The connections it disconnected. */
+    disconnected: z.number().int().nonnegative(),
+  })
+  .strict();
+export type PutWorkspaceMcpAcceptedAuthKindsResponse = z.infer<
+  typeof putWorkspaceMcpAcceptedAuthKindsResponseSchema
 >;
 
 export const deleteWorkspaceMcpServerResponseSchema = z

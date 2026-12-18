@@ -3189,6 +3189,11 @@
             "minLength": 1,
             "maxLength": 64
           },
+          "include_ordinary_allows": {
+            "description": "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
+            "type": "string",
+            "const": "true"
+          },
           "cursor": {
             "type": "string",
             "minLength": 1
@@ -3248,6 +3253,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "include_ordinary_allows": {
+            "description": "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
+            "type": "string",
+            "const": "true"
           }
         },
         "additionalProperties": false
@@ -4663,6 +4673,26 @@
         },
         "required": [
           "name"
+        ],
+        "additionalProperties": false
+      },
+      "SetTeamManagingChannelRequest": {
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[CG][A-Z0-9]{1,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "channel_id"
         ],
         "additionalProperties": false
       },
@@ -6089,6 +6119,36 @@
             "description": "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
             "type": "boolean"
           },
+          "wakeup": {
+            "description": "A wakeup the session's agent set for itself to check back later, read from its latest worker. `next`: one is still set and that worker is running; `at` is the earliest still set. `paused`: one went without running: that worker ended with it still set (`at` is the earliest such), or the worker said it dropped one (when the session goes idle, a person stopped its turn, its budget ran out, …) and no turn started since (`at` is the one dropped). Sending the session a message goes on from there; a wakeup is not carried to a new worker. Null when none is set or was dropped, for a closed session, and once those records were archived. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "next",
+                      "paused"
+                    ]
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "state",
+                  "at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "admin_termination": {
             "description": "When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field.",
             "anyOf": [
@@ -6753,6 +6813,36 @@
             "default": false,
             "description": "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
             "type": "boolean"
+          },
+          "wakeup": {
+            "description": "A wakeup the session's agent set for itself to check back later, read from its latest worker. `next`: one is still set and that worker is running; `at` is the earliest still set. `paused`: one went without running: that worker ended with it still set (`at` is the earliest such), or the worker said it dropped one (when the session goes idle, a person stopped its turn, its budget ran out, …) and no turn started since (`at` is the one dropped). Sending the session a message goes on from there; a wakeup is not carried to a new worker. Null when none is set or was dropped, for a closed session, and once those records were archived. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "next",
+                      "paused"
+                    ]
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "state",
+                  "at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "admin_termination": {
             "description": "When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field.",
@@ -17174,6 +17264,7 @@
               "revoke_api_key",
               "create_team",
               "rename_team",
+              "set_team_managing_channel",
               "delete_team",
               "add_team_member",
               "remove_team_member",
@@ -17311,6 +17402,7 @@
               "set_workspace_mcp_tools",
               "set_workspace_mcp_default_install",
               "set_skill_default_install",
+              "set_workspace_mcp_accepted_auth_kinds",
               "allow_egress_destination",
               "remove_egress_destination",
               "request_egress_destination",
@@ -20210,6 +20302,27 @@
                     }
                   ],
                   "description": "The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row."
+                },
+                "counted": {
+                  "description": "Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's.",
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "last_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "last_at"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -20492,6 +20605,27 @@
                   }
                 ],
                 "description": "The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row."
+              },
+              "counted": {
+                "description": "Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's.",
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "last_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "count",
+                  "last_at"
+                ],
+                "additionalProperties": false
               },
               "cursor": {
                 "type": "string",
@@ -32776,7 +32910,8 @@
                             "install",
                             "reinstall",
                             "home_unset",
-                            "channel_pending"
+                            "channel_pending",
+                            "managing_channel_unset"
                           ]
                         },
                         {
@@ -38762,6 +38897,18 @@
                   "type": "integer",
                   "exclusiveMinimum": 0,
                   "maximum": 9007199254740991
+                },
+                "managing_slack_channel_id": {
+                  "description": "The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[CG][A-Z0-9]{1,63}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -38838,6 +38985,18 @@
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
+          },
+          "managing_slack_channel_id": {
+            "description": "The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[CG][A-Z0-9]{1,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "members": {
             "type": "array",
@@ -38965,6 +39124,18 @@
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
           },
+          "managing_slack_channel_id": {
+            "description": "The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[CG][A-Z0-9]{1,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "members": {
             "type": "array",
             "items": {
@@ -39067,6 +39238,18 @@
                 "type": "integer",
                 "exclusiveMinimum": 0,
                 "maximum": 9007199254740991
+              },
+              "managing_slack_channel_id": {
+                "description": "The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[CG][A-Z0-9]{1,63}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -41153,6 +41336,25 @@
               }
             ]
           },
+          "accepted_auth_kinds": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "oauth",
+                    "bearer",
+                    "none"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "minLength": 1
+                }
+              ]
+            }
+          },
           "redirect_uri": {
             "type": [
               "string",
@@ -41604,6 +41806,17 @@
               "acknowledge_private": {
                 "type": "boolean"
               },
+              "accepted_auth_kinds": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "oauth",
+                    "bearer"
+                  ]
+                }
+              },
               "auth_kind": {
                 "type": "string",
                 "const": "bearer"
@@ -41646,6 +41859,17 @@
                 "type": "string",
                 "maxLength": 1024,
                 "pattern": "^[\\x21\\x23-\\x5b\\x5d-\\x7e]+( [\\x21\\x23-\\x5b\\x5d-\\x7e]+)*$"
+              },
+              "accepted_auth_kinds": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "oauth",
+                    "bearer"
+                  ]
+                }
               }
             },
             "required": [
@@ -52828,6 +53052,60 @@
         ],
         "additionalProperties": false
       },
+      "PutWorkspaceMcpAcceptedAuthKindsRequest": {
+        "type": "object",
+        "properties": {
+          "accepted_auth_kinds": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "oauth",
+                "bearer"
+              ]
+            }
+          },
+          "acknowledge_disconnects": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepted_auth_kinds"
+        ],
+        "additionalProperties": false
+      },
+      "PutWorkspaceMcpAcceptedAuthKindsResponse": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "$ref": "#/components/schemas/WorkspaceMcpServer"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disconnected": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "server",
+          "receipt_id",
+          "disconnected"
+        ],
+        "additionalProperties": false
+      },
       "LinkAgentIdentityResponse": {
         "type": "object",
         "properties": {
@@ -54135,7 +54413,8 @@
                         "route_to_task",
                         "spawn_task",
                         "no_reply",
-                        "propose_task"
+                        "propose_task",
+                        "introduce"
                       ]
                     },
                     {
@@ -54536,7 +54815,8 @@
                       "route_to_task",
                       "spawn_task",
                       "no_reply",
-                      "propose_task"
+                      "propose_task",
+                      "introduce"
                     ]
                   },
                   {
@@ -55529,7 +55809,8 @@
                                 "route_to_task",
                                 "spawn_task",
                                 "no_reply",
-                                "propose_task"
+                                "propose_task",
+                                "introduce"
                               ]
                             },
                             {
@@ -55912,7 +56193,8 @@
                               "route_to_task",
                               "spawn_task",
                               "no_reply",
-                              "propose_task"
+                              "propose_task",
+                              "introduce"
                             ]
                           },
                           {
@@ -62542,8 +62824,8 @@
         "tags": [
           "Workspace settings"
         ],
-        "summary": "Set how many days authorization decisions are kept (admin only)",
-        "description": "At least 30 days; the default is 90. Rows older than this are deleted by the reconciler. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "summary": "Set the audit log's retention window in days (admin only)",
+        "description": "At least 30 days; the default is 90. It sets the window the audit log lists; no audit row is deleted when it passes. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -62956,6 +63238,16 @@
             }
           },
           {
+            "name": "include_ordinary_allows",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
+              "type": "string",
+              "const": "true"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -63274,6 +63566,16 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 64
+            }
+          },
+          {
+            "name": "include_ordinary_allows",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
+              "type": "string",
+              "const": "true"
             }
           }
         ],
@@ -96352,7 +96654,7 @@
           "Sessions"
         ],
         "summary": "Read the destinations the egress proxy refused the session",
-        "description": "Each host and port the egress proxy refused the session's engine, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused, with the first refusal's `reason`: `not_listed` for an address no allowed address covers, else why a request to an allowed address was refused, with its `method` and, for a git clone or fetch, the `hint` `git_fetch`. `turn_id` is null for a refusal outside a turn. The host and port are kept, never a path. The items stay after the attempt ends and go with the workspace's audit retention (`audit_retention_days`). A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
+        "description": "Each host and port the egress proxy refused the session's engine, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused, with the first refusal's `reason`: `not_listed` for an address no allowed address covers, else why a request to an allowed address was refused, with its `method` and, for a git clone or fetch, the `hint` `git_fetch`. `turn_id` is null for a refusal outside a turn. The host and port are kept, never a path. The items stay after the attempt ends, and after the workspace's audit retention (`audit_retention_days`) passes. A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -110250,6 +110552,9 @@
                       "name": "tracker",
                       "url": "https://mcp.example.com/v1/mcp",
                       "auth_kind": "oauth",
+                      "accepted_auth_kinds": [
+                        "oauth"
+                      ],
                       "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
                       "oauth": {
                         "issuer": "https://auth.example.com",
@@ -110425,7 +110730,7 @@
           "Workspace settings"
         ],
         "summary": "Register a remote MCP server for the workspace",
-        "description": "Admins signed in to the console as a person; never an API key. `auth_kind: oauth` pins what discovery finds; connect it with the OAuth start and callback. `auth_kind: bearer` stores the token, connects it under the caller and reads the server's tools. `auth_kind: none` stores nothing, connects it under no one and reads the tools without a credential; its calls carry no credential, and a token, OAuth client, sign-in or disconnect asked of it answers 400 `no_credential`. The name is the tool prefix `mcp__<name>__`: one taken by the installation catalog or by another server of this workspace answers 409 ALREADY_EXISTS, and `github` and `browser` are reserved. Before anything is sent to it, whatever it signs in with, the URL's name is resolved and every address judged as a model connection's endpoint is: https with a named host, not an address (400 `url_insecure`, `url_invalid`); metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`. A server on the internal network (every address private) is registered as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; only it may be plain http. For a public server, metadata or an authorization server it names at another origin is reached only over https at public addresses. 503 `installation_hosts_unavailable` for a private server, and `installation_hosts_pending` for a public one, when the installation's own addresses cannot be told just then: a public address may be one of them. Writes a `create_workspace_mcp_server` receipt with the `network` (and `acknowledged_private` for a private one), never the token.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person; never an API key. `auth_kind: oauth` pins what discovery finds; connect it with the OAuth start and callback. `auth_kind: bearer` stores the token, connects it under the caller and reads the server's tools. `auth_kind: none` stores nothing, connects it under no one and reads the tools without a credential; its calls carry no credential, and a token, OAuth client, sign-in or disconnect asked of it answers 400 `no_credential`. `accepted_auth_kinds`, with `bearer` or `oauth`, names the kinds a connection to the server may sign in with: it must name `auth_kind` (400 `accepted_auth_kinds_invalid`), and with `oauth` beside a token the server's OAuth metadata is read and pinned at its default scope (400 `oauth_unavailable` when it publishes none). Left out, the server takes `auth_kind` alone. The name is the tool prefix `mcp__<name>__`: one taken by the installation catalog or by another server of this workspace answers 409 ALREADY_EXISTS, and `github` and `browser` are reserved. Before anything is sent to it, whatever it signs in with, the URL's name is resolved and every address judged as a model connection's endpoint is: https with a named host, not an address (400 `url_insecure`, `url_invalid`); metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`. A server on the internal network (every address private) is registered as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; only it may be plain http. For a public server, metadata or an authorization server it names at another origin is reached only over https at public addresses. 503 `installation_hosts_unavailable` for a private server, and `installation_hosts_pending` for a public one, when the installation's own addresses cannot be told just then: a public address may be one of them. Writes a `create_workspace_mcp_server` receipt with the `network` (and `acknowledged_private` for a private one), never the token.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -110475,6 +110780,9 @@
                   "name": "tracker",
                   "url": "https://mcp.example.com/v1/mcp",
                   "auth_kind": "oauth",
+                  "accepted_auth_kinds": [
+                    "oauth"
+                  ],
                   "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
                   "oauth": {
                     "issuer": "https://auth.example.com",
@@ -111997,7 +112305,7 @@
           "Workspace settings"
         ],
         "summary": "Network access: the destinations the egress proxy refused",
-        "description": "The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: `agent_id` (null for sessions without an agent), `first_denied_at`, `last_denied_at` and `denied_turns`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `denied_turns` and `last_denied_at` go by what was recorded). The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal. Owners and admins (`egress_denial.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
+        "description": "The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: `agent_id` (null for sessions without an agent), `first_denied_at`, `last_denied_at` and `denied_turns`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `denied_turns` and `last_denied_at` go by what was recorded). The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal. Owners and admins (`egress_denial.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -112221,7 +112529,7 @@
           "Agents"
         ],
         "summary": "Network access: the destinations the egress proxy refused the agent",
-        "description": "The host and port the egress proxy refused the agent's sessions because they are not allowed, one line per host and port, as GET /v1/workspace/egress-denials lists them for this agent. The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal. Owners, admins and the agent's admins (`egress_denial.read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
+        "description": "The host and port the egress proxy refused the agent's sessions because they are not allowed, one line per host and port, as GET /v1/workspace/egress-denials lists them for this agent. The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal. Owners, admins and the agent's admins (`egress_denial.read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -113380,7 +113688,7 @@
           "Agents"
         ],
         "summary": "Network access: ask to allow an address the agent was refused",
-        "description": "Asks the workspace's owners and admins to allow a host:port the egress proxy refused this agent's sessions. Only an address the agent has a recorded refusal of (as GET /v1/agents/{id}/egress-denials lists it) may be asked for; else 400 `not_denied`. An address an allowed address of the whole workspace or of this agent already covers is 409 `already_allowed`. One request is open per host:port in the workspace: an ask for an address another agent asked for joins it (200, `outcome` `joined`), and the agent asking again changes nothing (200, `already_requested`). `note` is one line for the admins. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, and an attempt records at most 50 refused destinations, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. Owners, admins and the agent's admins (`egress_request.create`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Writes a `request_egress_destination` receipt when it adds the agent's ask.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Asks the workspace's owners and admins to allow a host:port the egress proxy refused this agent's sessions. Only an address the agent has a recorded refusal of (as GET /v1/agents/{id}/egress-denials lists it) may be asked for; else 400 `not_denied`. An address an allowed address of the whole workspace or of this agent already covers is 409 `already_allowed`. One request is open per host:port in the workspace: an ask for an address another agent asked for joins it (200, `outcome` `joined`), and the agent asking again changes nothing (200, `already_requested`). `note` is one line for the admins. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. Owners, admins and the agent's admins (`egress_request.create`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Writes a `request_egress_destination` receipt when it adds the agent's ask.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -114049,7 +114357,7 @@
           "Workspace settings"
         ],
         "summary": "Network access: the requests to allow an address",
-        "description": "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. The workspace's open requests (`state` `open`, the default) or its allowed and returned ones (`closed`), with every agent's ask and `last_returned`, the latest earlier request for the same host:port that was returned. `open_count` is how many are open, whatever the page. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, and an attempt records at most 50 refused destinations, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. The latest asked first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
+        "description": "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. The workspace's open requests (`state` `open`, the default) or its allowed and returned ones (`closed`), with every agent's ask and `last_returned`, the latest earlier request for the same host:port that was returned. `open_count` is how many are open, whatever the page. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. The latest asked first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -114965,7 +115273,7 @@
           "Workspace settings"
         ],
         "summary": "Replace a workspace MCP server's static token",
-        "description": "Admins signed in to the console as a person; never an API key. A `bearer` server only. The connection moves to the caller: agents' calls now go out under the account the new token belongs to. Writes a `set_workspace_mcp_credential` receipt, never the token.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person; never an API key. A server that takes `bearer` (`accepted_auth_kinds`); another answers 400 `not_bearer`. The connection moves to the caller: agents' calls now go out under the account the new token belongs to. On a server the workspace signed in to with OAuth, that sign-in is deleted and revoked at the authorization server (best effort; the change stands when the revocation fails) and `auth_kind` becomes `bearer`. Writes a `set_workspace_mcp_credential` receipt, never the token.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -115024,6 +115332,9 @@
                   "name": "tracker",
                   "url": "https://mcp.example.com/v1/mcp",
                   "auth_kind": "bearer",
+                  "accepted_auth_kinds": [
+                    "bearer"
+                  ],
                   "redirect_uri": null,
                   "oauth": null,
                   "bearer": {
@@ -115334,7 +115645,7 @@
           "Workspace settings"
         ],
         "summary": "Set the OAuth client registered by hand for a server",
-        "description": "Admins signed in to the console as a person; never an API key. For an authorization server without dynamic client registration: register a client for the server's `redirect_uri` there, then put its id (and secret, if it has one) here. The tokens issued to the old client go and the server needs a new sign-in. Writes a `set_workspace_mcp_credential` receipt naming the client id, never the secret.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person; never an API key. For an authorization server without dynamic client registration: register a client for the server's `redirect_uri` there, then put its id (and secret, if it has one) here. The tokens issued to the old client go and the server needs a new sign-in; a workspace that signs in with a static token keeps its connection. Writes a `set_workspace_mcp_credential` receipt naming the client id, never the secret.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -115393,6 +115704,9 @@
                   "name": "tracker",
                   "url": "https://mcp.example.com/v1/mcp",
                   "auth_kind": "oauth",
+                  "accepted_auth_kinds": [
+                    "oauth"
+                  ],
                   "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
                   "oauth": {
                     "issuer": "https://auth.example.com",
@@ -115705,7 +116019,7 @@
           "Workspace settings"
         ],
         "summary": "Start connecting a server with OAuth",
-        "description": "Admins signed in to the console as a person; never an API key. Registers a client by DCR when the server has none, then answers the authorization URL (PKCE S256, RFC 8707 `resource`) for the browser. The sign-in is bound to the caller and expires in 10 minutes; the console's callback page finishes it. Needs `CONSOLE_ORIGIN`.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person; never an API key. Registers a client by DCR when the server has none, then answers the authorization URL (PKCE S256, RFC 8707 `resource`) for the browser. The sign-in is bound to the caller and expires in 10 minutes; the console's callback page finishes it. Needs `CONSOLE_ORIGIN`. A server that does not take `oauth` (`accepted_auth_kinds`) answers 400 `not_oauth`.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -115982,7 +116296,7 @@
           "Workspace settings"
         ],
         "summary": "Finish connecting a server with OAuth",
-        "description": "Admins signed in to the console as a person; never an API key. The console's callback page posts what the authorization server sent back. Only the person who started the sign-in may finish it, before it expires and while they still manage the workspace; `iss`, when sent, must be the pinned issuer. The tokens are stored, the server's tools read, and a `connect_workspace_mcp_server` receipt written.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person; never an API key. The console's callback page posts what the authorization server sent back. Only the person who started the sign-in may finish it, before it expires and while they still manage the workspace; `iss`, when sent, must be the pinned issuer. The tokens are stored, the server's tools read, and a `connect_workspace_mcp_server` receipt written. On a server the workspace had a static token for, the token is deleted and `auth_kind` becomes `oauth`.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -116042,6 +116356,9 @@
                   "name": "tracker",
                   "url": "https://mcp.example.com/v1/mcp",
                   "auth_kind": "oauth",
+                  "accepted_auth_kinds": [
+                    "oauth"
+                  ],
                   "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
                   "oauth": {
                     "issuer": "https://auth.example.com",
@@ -116404,6 +116721,9 @@
                     "name": "tracker",
                     "url": "https://mcp.example.com/v1/mcp",
                     "auth_kind": "oauth",
+                    "accepted_auth_kinds": [
+                      "oauth"
+                    ],
                     "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
                     "oauth": {
                       "issuer": "https://auth.example.com",
@@ -116729,6 +117049,9 @@
                   "name": "tracker",
                   "url": "https://mcp.example.com/v1/mcp",
                   "auth_kind": "oauth",
+                  "accepted_auth_kinds": [
+                    "oauth"
+                  ],
                   "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
                   "oauth": {
                     "issuer": "https://auth.example.com",
@@ -117072,6 +117395,9 @@
                     "name": "tracker",
                     "url": "https://mcp.example.com/v1/mcp",
                     "auth_kind": "oauth",
+                    "accepted_auth_kinds": [
+                      "oauth"
+                    ],
                     "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
                     "oauth": {
                       "issuer": "https://auth.example.com",
@@ -117449,6 +117775,9 @@
                     "name": "tracker",
                     "url": "https://mcp.example.com/v1/mcp",
                     "auth_kind": "oauth",
+                    "accepted_auth_kinds": [
+                      "oauth"
+                    ],
                     "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
                     "oauth": {
                       "issuer": "https://auth.example.com",
@@ -117501,6 +117830,391 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/PutWorkspaceMcpDefaultInstallResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/mcp-servers/{id}/accepted-auth-kinds": {
+      "put": {
+        "operationId": "putWorkspaceMcpAcceptedAuthKinds",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "Set the kinds of sign-in a workspace MCP server takes",
+        "description": "Admins signed in to the console as a person; never an API key. `accepted_auth_kinds` names `bearer` (a static token), `oauth` (a sign-in) or both, and replaces what the server took. Whose connection it is and how it signs in are apart: a connection signs in with one of these kinds, chosen when it is made, and one subject has one connection to a server. The server's `auth_kind` stays the kind of the workspace's own connection, and moves when the workspace puts in a token on a server it signed in to, or signs in to one it had a token for; the other credential is deleted then, and a replaced sign-in is revoked at the authorization server (best effort). Adding `oauth` to a server registered with a token reads its OAuth metadata as registration does and pins it; when that cannot be read the request is refused and the server takes what it took. Taking a kind out disconnects every connection made with it, the workspace's and any other: such a request answers 400 `connections_would_disconnect` with their number in `details.connections` and changes nothing until it is sent again with `acknowledge_disconnects: true`. Where the kind taken out was the workspace's, `auth_kind` moves to the kind that stays and the server waits for a connection. A server that takes no credential answers 400 `no_credential`, one of an `auth_kind` this release does not know 400 `auth_kind_unsupported`. Writes a `set_workspace_mcp_accepted_auth_kinds` receipt with the kinds before and after and the number disconnected; `receipt_id` is null when nothing changed.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The MCP server's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "accepted_auth_kinds": [
+                  "bearer",
+                  "oauth"
+                ]
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PutWorkspaceMcpAcceptedAuthKindsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the server as it is now.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "server": {
+                    "id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
+                    "name": "tracker",
+                    "url": "https://mcp.example.com/v1/mcp",
+                    "auth_kind": "oauth",
+                    "accepted_auth_kinds": [
+                      "bearer",
+                      "oauth"
+                    ],
+                    "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
+                    "oauth": {
+                      "issuer": "https://auth.example.com",
+                      "scope": "read:issues write:issues offline_access",
+                      "client_registration": "dcr",
+                      "client_id": "werft-example-client",
+                      "has_client_secret": false,
+                      "dcr_supported": true
+                    },
+                    "bearer": null,
+                    "connection": {
+                      "state": "active",
+                      "reauth_reason": null,
+                      "connected_by": {
+                        "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                        "display_name": "Ada"
+                      },
+                      "connected_at": "2026-11-15T01:00:00.000Z",
+                      "granted_scope": "read:issues write:issues offline_access",
+                      "access_expires_at": "2026-11-15T02:00:00.000Z"
+                    },
+                    "tool_default": "read_only",
+                    "tools": [
+                      {
+                        "name": "search_issues",
+                        "description": "Search issues by text.",
+                        "read_only": true,
+                        "choice": null,
+                        "allowed": true
+                      },
+                      {
+                        "name": "close_issue",
+                        "description": "Close an issue.",
+                        "read_only": false,
+                        "choice": null,
+                        "allowed": false
+                      }
+                    ],
+                    "tools_skipped": 0,
+                    "tools_read_at": "2026-11-15T01:00:01.000Z",
+                    "tools_unlistable": null,
+                    "default_install": true,
+                    "created_by": {
+                      "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                      "display_name": "Ada"
+                    },
+                    "created_at": "2026-11-15T00:59:00.000Z"
+                  },
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
+                  "disconnected": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PutWorkspaceMcpAcceptedAuthKindsResponse"
                 }
               }
             }
@@ -126800,7 +127514,7 @@
           "Agents"
         ],
         "summary": "The agent's conversation turns, newest first",
-        "description": "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), the `end_reason` of a `no_decision` turn (its runtime's report: `completed_no_decision`, `engine_failed`, `runtime_failed`, `interrupted` or the limit it cut at; the queue's own end: `not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered` or `dm_turned_off`; `not_queued` when it was never queued; `budget` or `concurrency` when its permit refused a call; `gave_up_after_retries` on the last try of a message whose tries were all used, in place of why that try ended) and its `end_detail`, the engine's own word for it (never a message body); both null for any other turn and for one that ended before they were kept, its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; `propose_task` for the agent's own turn that proposed a task in its thread, which starts nothing until a person starts it; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision, or when `withheld` is true: the turn's text is not the caller's to see (a DM is its person's alone; a private channel's turn, or one of a channel no binding calls public, is its members' now), and then nothing it said is returned. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it, as metadata; their text only as `withheld` says. Admins and the agent's admins; API keys are refused. It changes nothing.\n\n**Auth:** cookie session only; no scope.",
+        "description": "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), the `end_reason` of a `no_decision` turn (its runtime's report: `completed_no_decision`, `engine_failed`, `runtime_failed`, `interrupted` or the limit it cut at; the queue's own end: `not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered` or `dm_turned_off`; `not_queued` when it was never queued; `budget` or `concurrency` when its permit refused a call; `gave_up_after_retries` on the last try of a message whose tries were all used, in place of why that try ended) and its `end_detail`, the engine's own word for it (never a message body); both null for any other turn and for one that ended before they were kept, its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; `propose_task` for the agent's own turn that proposed a task in its thread, which starts nothing until a person starts it; `introduce` for the agent's own turn that introduced it in a channel a person invited it to, which starts nothing; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision, or when `withheld` is true: the turn's text is not the caller's to see (a DM is its person's alone; a private channel's turn, or one of a channel no binding calls public, is its members' now), and then nothing it said is returned. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it, as metadata; their text only as `withheld` says. Admins and the agent's admins; API keys are refused. It changes nothing.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -146251,7 +146965,8 @@
                     "member_count": 0,
                     "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-10-23T09:00:00Z",
-                    "revision": 1
+                    "revision": 1,
+                    "managing_slack_channel_id": null
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
@@ -146588,7 +147303,8 @@
                       "member_count": 2,
                       "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                       "created_at": "2026-10-23T09:00:00Z",
-                      "revision": 3
+                      "revision": 3,
+                      "managing_slack_channel_id": null
                     }
                   ],
                   "next_cursor": null
@@ -147012,6 +147728,7 @@
                   "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                   "created_at": "2026-10-23T09:00:00Z",
                   "revision": 3,
+                  "managing_slack_channel_id": null,
                   "members": [
                     {
                       "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -147255,7 +147972,8 @@
                     "member_count": 2,
                     "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-10-23T09:00:00Z",
-                    "revision": 4
+                    "revision": 4,
+                    "managing_slack_channel_id": null
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
@@ -147828,6 +148546,351 @@
         }
       }
     },
+    "/v1/teams/{team_id}/managing-slack-channel": {
+      "put": {
+        "operationId": "setTeamManagingChannel",
+        "tags": [
+          "Teams"
+        ],
+        "summary": "Name the Slack channel a team's agents announce themselves in",
+        "description": "The announcement of an agent the team manages goes to this channel when the agent is published (a Slack channel id, `C…` or `G…`, never a direct message); `channel_id` null takes it off. A workspace admin or a live member of the team may set it. Writes a `set_team_managing_channel` receipt unless the channel is unchanged (`receipt_id` null).\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** required.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "description": "The team's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "channel_id": "C0123ABCD"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/SetTeamManagingChannelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The team after the change.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "team": {
+                    "id": "019a0000-0000-7000-8000-00000000b0a1",
+                    "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
+                    "name": "research admins",
+                    "member_count": 2,
+                    "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                    "created_at": "2026-10-23T09:00:00Z",
+                    "revision": 4,
+                    "managing_slack_channel_id": "C0123ABCD"
+                  },
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/TeamChangeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/teams/{team_id}/members": {
       "post": {
         "operationId": "addTeamMember",
@@ -147897,7 +148960,8 @@
                     "member_count": 2,
                     "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-10-23T09:00:00Z",
-                    "revision": 3
+                    "revision": 3,
+                    "managing_slack_channel_id": null
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
@@ -148228,7 +149292,8 @@
                     "member_count": 1,
                     "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-10-23T09:00:00Z",
-                    "revision": 5
+                    "revision": 5,
+                    "managing_slack_channel_id": null
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
@@ -148536,7 +149601,8 @@
                     "member_count": 2,
                     "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-10-23T09:00:00Z",
-                    "revision": 3
+                    "revision": 3,
+                    "managing_slack_channel_id": null
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },

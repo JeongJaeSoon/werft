@@ -213,6 +213,8 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy ラベル兼用 |
 | `EXECUTION_WORKSPACE_QUOTA_MB`・`ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb`・`enforcedByStorage` | PVC 容量・強制宣言 |
 | `WORKER_CPUS`・`WORKER_MEMORY_MB` | `worker.cpus`・`worker.memoryMb` | worker CPU・メモリ |
+| `EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB` | `worker.memoryRequestMb` | 空なら設定しない（request = `worker.memoryMb`）。1 以上 `worker.memoryMb` 以下（[メモリ request の引き下げと優先度](/run-server/self-hosting/capacity#메모리-request-낮추기와-우선순위선택)） |
+| `EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON`・`EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND` | `worker.priorityClasses.enabled` | 既定 `false`。オンなら chart が作る PriorityClass 二つの名前。両方設定するか両方空にする |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 既定 `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 既定 `false`、Node 読取 ClusterRole 作成 |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv`（`slack.extraEnv` 優先） | api・slack 共通カタログ設定 |

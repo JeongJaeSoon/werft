@@ -90,10 +90,15 @@ const MIGRATIONS_ONLY = [
   "function audit_export_confirm(p_object_key text, p_version_id text, p_sha256 text, p_table_name text, p_workspace_id uuid, p_first_at timestamp with time zone, p_last_at timestamp with time zone, p_rows jsonb) integer language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 d96528bcf92a65e9f20d69b056f29cd7",
   "function audit_export_mark() trigger language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 5f40c8bad3425fdc7bc9a616e24dfb43",
   "function audit_export_start(p_table_name text) void language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp,lock_timeout=200ms body md5 33bd2a8b999dc78b87bbc32eedf1c403",
+  // 0602: a count that goes up marks its decision row for the audit export
+  // again, by the owner's right; PUBLIC may not run it.
+  "function authz_decision_repeats_audit_export_mark() trigger language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 2f7f538cfd43f576a1b28f2c59af0eba",
+  // 0602: the count of a read only goes up, and what it counts never changes.
+  "function authz_decision_repeats_count_up() trigger language plpgsql volatility=v parallel=u body md5 1a7b8f99d0069cb3aefa2d413d5aee3f",
   // The rows of an audit table past retention, deleted by the owner's right
   // for a caller that may not delete there; PUBLIC may not run it. Its twin
   // for tool_call_audits is below.
-  "function authz_decisions_expire(integer) SETOF uuid language sql volatility=v parallel=u security definer strict set search_path=pg_catalog, pg_temp body md5 fb6550d981ade72b76ca18f63d7c3f95",
+  "function authz_decisions_expire(integer) SETOF uuid language sql volatility=v parallel=u security definer strict set search_path=pg_catalog, pg_temp body md5 6c04e7ee59d15356e86f7a66ee35aa99",
   "function authz_decisions_refuse_update() trigger language plpgsql volatility=v parallel=u body md5 f3f5febb7e684f1ec6da6675a5dc196c",
   // 0225: every installation settings write raises the one generation.
   "function bump_settings_generation() trigger language plpgsql volatility=v parallel=u body md5 ac57fd6125a65fb817be211cdd37b454",
@@ -160,7 +165,7 @@ const MIGRATIONS_ONLY = [
   // 0107: retained input is charged to storage_usage; storage_charge_at_commit
   // moved the charge to the commit and holds it to the limit there.
   "function storage_usage_charge_turn() trigger language plpgsql volatility=v parallel=u body md5 6bd3ddd860cb51581176ce4a1d482abd",
-  "function tool_call_audits_expire(integer) SETOF uuid language sql volatility=v parallel=u security definer strict set search_path=pg_catalog, pg_temp body md5 3c28ce01c66ecd71456a89b9d6e085c3",
+  "function tool_call_audits_expire(integer) SETOF uuid language sql volatility=v parallel=u security definer strict set search_path=pg_catalog, pg_temp body md5 6c04e7ee59d15356e86f7a66ee35aa99",
   "function tool_call_audits_refuse_update() trigger language plpgsql volatility=v parallel=u body md5 7974f1b42d74d104e14687c272e81d7b",
   "function tool_call_outcomes_add() trigger language plpgsql volatility=v parallel=u body md5 658a9e9cf14c49d749ab3d2d896981e9",
   "function tool_call_outcomes_clear() trigger language plpgsql volatility=v parallel=u body md5 4a1a849f5fa78d7ae7af0811e384d367",
@@ -213,6 +218,8 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER agent_versions_catalog_mcp_retired BEFORE INSERT ON public.agent_versions FOR EACH ROW WHEN (card_names_catalog_mcp(new.card)) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
   "trigger CREATE TRIGGER agent_versions_insert_only BEFORE DELETE OR UPDATE ON public.agent_versions FOR EACH ROW EXECUTE FUNCTION agents_reject_mutation() enabled=O",
   "trigger CREATE TRIGGER agents_draft_catalog_mcp_retired BEFORE UPDATE OF draft_version_id ON public.agents FOR EACH ROW WHEN (((new.draft_version_id IS DISTINCT FROM old.draft_version_id) AND version_names_catalog_mcp(new.draft_version_id))) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
+  "trigger CREATE TRIGGER authz_decision_repeats_audit_export_mark AFTER UPDATE ON public.authz_decision_repeats FOR EACH ROW EXECUTE FUNCTION authz_decision_repeats_audit_export_mark() enabled=O",
+  "trigger CREATE TRIGGER authz_decision_repeats_count_up BEFORE UPDATE ON public.authz_decision_repeats FOR EACH ROW EXECUTE FUNCTION authz_decision_repeats_count_up() enabled=O",
   "trigger CREATE TRIGGER authz_decisions_append_only BEFORE UPDATE ON public.authz_decisions FOR EACH ROW EXECUTE FUNCTION authz_decisions_refuse_update() enabled=O",
   "trigger CREATE TRIGGER authz_decisions_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.authz_decisions FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER catalog_repositories_settings_generation AFTER INSERT OR DELETE OR UPDATE ON public.catalog_repositories FOR EACH ROW EXECUTE FUNCTION bump_settings_generation() enabled=O",

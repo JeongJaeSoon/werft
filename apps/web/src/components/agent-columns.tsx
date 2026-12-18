@@ -10,7 +10,7 @@ import {
   TooltipTrigger,
 } from "@werft-ai/ui";
 import { CircleAlert } from "lucide-react";
-import { useI18n } from "../i18n/i18n.tsx";
+import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
 import { GitHubMark, SlackMark } from "./brand-marks.tsx";
 
 /*
@@ -120,22 +120,37 @@ export function SlackActionMark({ agent }: { readonly agent: AgentListItem }) {
   const [action] = actions;
   if (!action) return null;
   const label = t("agents.slackAction", {
-    reason: actions.map((each) => t(`agents.slackAction.${each}`)).join(", "),
+    reason: actions
+      .map((each) => knownCodeLabel(t, "agents.slackAction", each))
+      .join(", "),
   });
   return (
     <Tooltip>
       <TooltipTrigger asChild={true}>
-        <RouterLink
-          to="/agents/$id"
-          params={{ id: agent.id }}
-          search={{ tab: "slack" }}
-          aria-label={t("agents.slackActionShort")}
-          data-slot="slack-action"
-          data-action={action}
-          className="relative z-1 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-(color:--werft-tone-caution-fg) hover:bg-hover"
-        >
-          <CircleAlert aria-hidden="true" className="size-4" />
-        </RouterLink>
+        {action === "managing_channel_unset" ? (
+          <RouterLink
+            to="/members/teams/$teamId"
+            params={{ teamId: agent.managing_team_id }}
+            aria-label={t("agents.slackActionShort")}
+            data-slot="slack-action"
+            data-action={action}
+            className="relative z-1 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-(color:--werft-tone-caution-fg) hover:bg-hover"
+          >
+            <CircleAlert aria-hidden="true" className="size-4" />
+          </RouterLink>
+        ) : (
+          <RouterLink
+            to="/agents/$id"
+            params={{ id: agent.id }}
+            search={{ tab: "slack" }}
+            aria-label={t("agents.slackActionShort")}
+            data-slot="slack-action"
+            data-action={action}
+            className="relative z-1 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-(color:--werft-tone-caution-fg) hover:bg-hover"
+          >
+            <CircleAlert aria-hidden="true" className="size-4" />
+          </RouterLink>
+        )}
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>

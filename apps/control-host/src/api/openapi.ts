@@ -344,6 +344,8 @@ import {
   putSlackSecretResponseSchema,
   putTeamBudgetLimitRequestSchema,
   putTeamBudgetLimitResponseSchema,
+  putWorkspaceMcpAcceptedAuthKindsRequestSchema,
+  putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
   putWorkspaceMcpDefaultInstallRequestSchema,
   putWorkspaceMcpDefaultInstallResponseSchema,
@@ -429,6 +431,7 @@ import {
   setSettingsCredentialRequestSchema,
   setSkillRepositoryAccessRequestSchema,
   setSkillRepositoryAccessResponseSchema,
+  setTeamManagingChannelRequestSchema,
   setTeamMemberRoleRequestSchema,
   settingsChangeResponseSchema,
   settingsConnectionImpactResponseSchema,
@@ -699,6 +702,7 @@ const requestComponents = {
   AdminSessionExecutionRequest: adminSessionExecutionRequestSchema,
   TakeOverSessionRequest: takeOverSessionRequestSchema,
   UpdateTeamRequest: updateTeamRequestSchema,
+  SetTeamManagingChannelRequest: setTeamManagingChannelRequestSchema,
   AddTeamMemberRequest: addTeamMemberRequestSchema,
   SetTeamMemberRoleRequest: setTeamMemberRoleRequestSchema,
   PutTeamBudgetLimitRequest: putTeamBudgetLimitRequestSchema,
@@ -1019,6 +1023,10 @@ const responseComponents = {
     putWorkspaceMcpDefaultInstallRequestSchema,
   PutWorkspaceMcpDefaultInstallResponse:
     putWorkspaceMcpDefaultInstallResponseSchema,
+  PutWorkspaceMcpAcceptedAuthKindsRequest:
+    putWorkspaceMcpAcceptedAuthKindsRequestSchema,
+  PutWorkspaceMcpAcceptedAuthKindsResponse:
+    putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   LinkAgentIdentityResponse: linkAgentIdentityResponseSchema,
   ListAgentIdentitiesResponse: listAgentIdentitiesResponseSchema,
   RevokeAgentIdentityResponse: revokeAgentIdentityResponseSchema,
@@ -1403,6 +1411,7 @@ const EXAMPLE_WORKSPACE_MCP_SERVER = {
   name: "tracker",
   url: "https://mcp.example.com/v1/mcp",
   auth_kind: "oauth",
+  accepted_auth_kinds: ["oauth"],
   redirect_uri: `https://console.example.ts.net/settings/workspace/mcp-servers/${EXAMPLE_WORKSPACE_MCP_SERVER_ID}/callback`,
   oauth: {
     issuer: "https://auth.example.com",
@@ -1473,7 +1482,7 @@ const WORKSPACE_MCP_MANAGERS =
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
-  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal.";
+  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal.";
 const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
   agent_id: EXAMPLE_AGENT_ID,
   host: "api.example.com",
@@ -1543,7 +1552,7 @@ const EXAMPLE_EGRESS_ALLOW_REQUEST = {
 const EGRESS_ALLOW_REQUEST_PAGE =
   "The latest asked first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400.";
 const EGRESS_RECORDED_DENIED_TURNS =
-  "Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, and an attempt records at most 50 refused destinations, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept.";
+  "Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept.";
 const EXAMPLE_SKILL_REPOSITORY_ID = "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79";
 const EXAMPLE_SKILL_REPOSITORY = {
   id: EXAMPLE_SKILL_REPOSITORY_ID,
@@ -1778,6 +1787,7 @@ const EXAMPLE_TEAM = {
   created_by: EXAMPLE_USER_ID,
   created_at: "2026-10-23T09:00:00Z",
   revision: 3,
+  managing_slack_channel_id: null,
 };
 const EXAMPLE_AGENT_ADMINS = {
   users: [
@@ -2483,9 +2493,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/audit-retention",
     operationId: "setAuditRetention",
     tag: "Workspace settings",
-    summary: "Set how many days authorization decisions are kept (admin only)",
+    summary: "Set the audit log's retention window in days (admin only)",
     description:
-      "At least 30 days; the default is 90. Rows older than this are deleted by the reconciler. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.",
+      "At least 30 days; the default is 90. It sets the window the audit log lists; no audit row is deleted when it passes. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.",
     auth: "session",
     body: "AuditRetentionRequest",
     success: { status: 200, schema: "AuditRetentionResponse" },
@@ -6037,7 +6047,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Read the destinations the egress proxy refused the session",
     description:
-      "Each host and port the egress proxy refused the session's engine, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused, with the first refusal's `reason`: `not_listed` for an address no allowed address covers, else why a request to an allowed address was refused, with its `method` and, for a git clone or fetch, the `hint` `git_fetch`. `turn_id` is null for a refusal outside a turn. The host and port are kept, never a path. The items stay after the attempt ends and go with the workspace's audit retention (`audit_retention_days`). A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.",
+      "Each host and port the egress proxy refused the session's engine, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused, with the first refusal's `reason`: `not_listed` for an address no allowed address covers, else why a request to an allowed address was refused, with its `method` and, for a git clone or fetch, the `hint` `git_fetch`. `turn_id` is null for a refusal outside a turn. The host and port are kept, never a path. The items stay after the attempt ends, and after the workspace's audit retention (`audit_retention_days`) passes. A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.",
     auth: "session",
     query: "ListSessionEgressDenialsQuery",
     success: {
@@ -7260,7 +7270,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "createWorkspaceMcpServer",
     tag: "Workspace settings",
     summary: "Register a remote MCP server for the workspace",
-    description: `${WORKSPACE_MCP_MANAGERS} \`auth_kind: oauth\` pins what discovery finds; connect it with the OAuth start and callback. \`auth_kind: bearer\` stores the token, connects it under the caller and reads the server's tools. \`auth_kind: none\` stores nothing, connects it under no one and reads the tools without a credential; its calls carry no credential, and a token, OAuth client, sign-in or disconnect asked of it answers 400 \`no_credential\`. The name is the tool prefix \`mcp__<name>__\`: one taken by the installation catalog or by another server of this workspace answers 409 ALREADY_EXISTS, and \`github\` and \`browser\` are reserved. Before anything is sent to it, whatever it signs in with, the URL's name is resolved and every address judged as a model connection's endpoint is: https with a named host, not an address (400 \`url_insecure\`, \`url_invalid\`); metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`. A server on the internal network (every address private) is registered as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`; only it may be plain http. For a public server, metadata or an authorization server it names at another origin is reached only over https at public addresses. 503 \`installation_hosts_unavailable\` for a private server, and \`installation_hosts_pending\` for a public one, when the installation's own addresses cannot be told just then: a public address may be one of them. Writes a \`create_workspace_mcp_server\` receipt with the \`network\` (and \`acknowledged_private\` for a private one), never the token.`,
+    description: `${WORKSPACE_MCP_MANAGERS} \`auth_kind: oauth\` pins what discovery finds; connect it with the OAuth start and callback. \`auth_kind: bearer\` stores the token, connects it under the caller and reads the server's tools. \`auth_kind: none\` stores nothing, connects it under no one and reads the tools without a credential; its calls carry no credential, and a token, OAuth client, sign-in or disconnect asked of it answers 400 \`no_credential\`. \`accepted_auth_kinds\`, with \`bearer\` or \`oauth\`, names the kinds a connection to the server may sign in with: it must name \`auth_kind\` (400 \`accepted_auth_kinds_invalid\`), and with \`oauth\` beside a token the server's OAuth metadata is read and pinned at its default scope (400 \`oauth_unavailable\` when it publishes none). Left out, the server takes \`auth_kind\` alone. The name is the tool prefix \`mcp__<name>__\`: one taken by the installation catalog or by another server of this workspace answers 409 ALREADY_EXISTS, and \`github\` and \`browser\` are reserved. Before anything is sent to it, whatever it signs in with, the URL's name is resolved and every address judged as a model connection's endpoint is: https with a named host, not an address (400 \`url_insecure\`, \`url_invalid\`); metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`. A server on the internal network (every address private) is registered as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`; only it may be plain http. For a public server, metadata or an authorization server it names at another origin is reached only over https at public addresses. 503 \`installation_hosts_unavailable\` for a private server, and \`installation_hosts_pending\` for a public one, when the installation's own addresses cannot be told just then: a public address may be one of them. Writes a \`create_workspace_mcp_server\` receipt with the \`network\` (and \`acknowledged_private\` for a private one), never the token.`,
     auth: "session",
     body: "CreateWorkspaceMcpServerRequest",
     requestExample: {
@@ -7601,7 +7611,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putWorkspaceMcpBearerToken",
     tag: "Workspace settings",
     summary: "Replace a workspace MCP server's static token",
-    description: `${WORKSPACE_MCP_MANAGERS} A \`bearer\` server only. The connection moves to the caller: agents' calls now go out under the account the new token belongs to. Writes a \`set_workspace_mcp_credential\` receipt, never the token.`,
+    description: `${WORKSPACE_MCP_MANAGERS} A server that takes \`bearer\` (\`accepted_auth_kinds\`); another answers 400 \`not_bearer\`. The connection moves to the caller: agents' calls now go out under the account the new token belongs to. On a server the workspace signed in to with OAuth, that sign-in is deleted and revoked at the authorization server (best effort; the change stands when the revocation fails) and \`auth_kind\` becomes \`bearer\`. Writes a \`set_workspace_mcp_credential\` receipt, never the token.`,
     auth: "session",
     body: "PutWorkspaceMcpBearerTokenRequest",
     requestExample: { token: "example-token-not-real" },
@@ -7613,6 +7623,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         ...EXAMPLE_WORKSPACE_MCP_SERVER,
         auth_kind: "bearer",
+        accepted_auth_kinds: ["bearer"],
         redirect_uri: null,
         oauth: null,
         bearer: { last4: "real" },
@@ -7632,7 +7643,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putWorkspaceMcpOAuthClient",
     tag: "Workspace settings",
     summary: "Set the OAuth client registered by hand for a server",
-    description: `${WORKSPACE_MCP_MANAGERS} For an authorization server without dynamic client registration: register a client for the server's \`redirect_uri\` there, then put its id (and secret, if it has one) here. The tokens issued to the old client go and the server needs a new sign-in. Writes a \`set_workspace_mcp_credential\` receipt naming the client id, never the secret.`,
+    description: `${WORKSPACE_MCP_MANAGERS} For an authorization server without dynamic client registration: register a client for the server's \`redirect_uri\` there, then put its id (and secret, if it has one) here. The tokens issued to the old client go and the server needs a new sign-in; a workspace that signs in with a static token keeps its connection. Writes a \`set_workspace_mcp_credential\` receipt naming the client id, never the secret.`,
     auth: "session",
     body: "PutWorkspaceMcpOAuthClientRequest",
     requestExample: { client_id: "werft-example-client" },
@@ -7665,7 +7676,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "startWorkspaceMcpOAuth",
     tag: "Workspace settings",
     summary: "Start connecting a server with OAuth",
-    description: `${WORKSPACE_MCP_MANAGERS} Registers a client by DCR when the server has none, then answers the authorization URL (PKCE S256, RFC 8707 \`resource\`) for the browser. The sign-in is bound to the caller and expires in 10 minutes; the console's callback page finishes it. Needs \`CONSOLE_ORIGIN\`.`,
+    description: `${WORKSPACE_MCP_MANAGERS} Registers a client by DCR when the server has none, then answers the authorization URL (PKCE S256, RFC 8707 \`resource\`) for the browser. The sign-in is bound to the caller and expires in 10 minutes; the console's callback page finishes it. Needs \`CONSOLE_ORIGIN\`. A server that does not take \`oauth\` (\`accepted_auth_kinds\`) answers 400 \`not_oauth\`.`,
     auth: "session",
     success: {
       status: 200,
@@ -7687,7 +7698,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "completeWorkspaceMcpOAuth",
     tag: "Workspace settings",
     summary: "Finish connecting a server with OAuth",
-    description: `${WORKSPACE_MCP_MANAGERS} The console's callback page posts what the authorization server sent back. Only the person who started the sign-in may finish it, before it expires and while they still manage the workspace; \`iss\`, when sent, must be the pinned issuer. The tokens are stored, the server's tools read, and a \`connect_workspace_mcp_server\` receipt written.`,
+    description: `${WORKSPACE_MCP_MANAGERS} The console's callback page posts what the authorization server sent back. Only the person who started the sign-in may finish it, before it expires and while they still manage the workspace; \`iss\`, when sent, must be the pinned issuer. The tokens are stored, the server's tools read, and a \`connect_workspace_mcp_server\` receipt written. On a server the workspace had a static token for, the token is deleted and \`auth_kind\` becomes \`oauth\`.`,
     auth: "session",
     body: "CompleteWorkspaceMcpOAuthRequest",
     requestExample: { code: "example-code", state: "example-state" },
@@ -7791,6 +7802,32 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         server: { ...EXAMPLE_WORKSPACE_MCP_SERVER, default_install: false },
         receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/workspace/mcp-servers/{id}/accepted-auth-kinds",
+    operationId: "putWorkspaceMcpAcceptedAuthKinds",
+    tag: "Workspace settings",
+    summary: "Set the kinds of sign-in a workspace MCP server takes",
+    description: `${WORKSPACE_MCP_MANAGERS} \`accepted_auth_kinds\` names \`bearer\` (a static token), \`oauth\` (a sign-in) or both, and replaces what the server took. Whose connection it is and how it signs in are apart: a connection signs in with one of these kinds, chosen when it is made, and one subject has one connection to a server. The server's \`auth_kind\` stays the kind of the workspace's own connection, and moves when the workspace puts in a token on a server it signed in to, or signs in to one it had a token for; the other credential is deleted then, and a replaced sign-in is revoked at the authorization server (best effort). Adding \`oauth\` to a server registered with a token reads its OAuth metadata as registration does and pins it; when that cannot be read the request is refused and the server takes what it took. Taking a kind out disconnects every connection made with it, the workspace's and any other: such a request answers 400 \`connections_would_disconnect\` with their number in \`details.connections\` and changes nothing until it is sent again with \`acknowledge_disconnects: true\`. Where the kind taken out was the workspace's, \`auth_kind\` moves to the kind that stays and the server waits for a connection. A server that takes no credential answers 400 \`no_credential\`, one of an \`auth_kind\` this release does not know 400 \`auth_kind_unsupported\`. Writes a \`set_workspace_mcp_accepted_auth_kinds\` receipt with the kinds before and after and the number disconnected; \`receipt_id\` is null when nothing changed.`,
+    auth: "session",
+    body: "PutWorkspaceMcpAcceptedAuthKindsRequest",
+    requestExample: { accepted_auth_kinds: ["bearer", "oauth"] },
+    success: {
+      status: 200,
+      schema: "PutWorkspaceMcpAcceptedAuthKindsResponse",
+      description: "Saved; the server as it is now.",
+      example: {
+        server: {
+          ...EXAMPLE_WORKSPACE_MCP_SERVER,
+          accepted_auth_kinds: ["bearer", "oauth"],
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+        disconnected: 0,
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
@@ -8555,7 +8592,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agent's conversation turns, newest first",
     description:
-      "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), the `end_reason` of a `no_decision` turn (its runtime's report: `completed_no_decision`, `engine_failed`, `runtime_failed`, `interrupted` or the limit it cut at; the queue's own end: `not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered` or `dm_turned_off`; `not_queued` when it was never queued; `budget` or `concurrency` when its permit refused a call; `gave_up_after_retries` on the last try of a message whose tries were all used, in place of why that try ended) and its `end_detail`, the engine's own word for it (never a message body); both null for any other turn and for one that ended before they were kept, its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; `propose_task` for the agent's own turn that proposed a task in its thread, which starts nothing until a person starts it; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision, or when `withheld` is true: the turn's text is not the caller's to see (a DM is its person's alone; a private channel's turn, or one of a channel no binding calls public, is its members' now), and then nothing it said is returned. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it, as metadata; their text only as `withheld` says. Admins and the agent's admins; API keys are refused. It changes nothing.",
+      "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), the `end_reason` of a `no_decision` turn (its runtime's report: `completed_no_decision`, `engine_failed`, `runtime_failed`, `interrupted` or the limit it cut at; the queue's own end: `not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered` or `dm_turned_off`; `not_queued` when it was never queued; `budget` or `concurrency` when its permit refused a call; `gave_up_after_retries` on the last try of a message whose tries were all used, in place of why that try ended) and its `end_detail`, the engine's own word for it (never a message body); both null for any other turn and for one that ended before they were kept, its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; `propose_task` for the agent's own turn that proposed a task in its thread, which starts nothing until a person starts it; `introduce` for the agent's own turn that introduced it in a channel a person invited it to, which starts nothing; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision, or when `withheld` is true: the turn's text is not the caller's to see (a DM is its person's alone; a private channel's turn, or one of a channel no binding calls public, is its members' now), and then nothing it said is returned. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it, as metadata; their text only as `withheld` says. Admins and the agent's admins; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListConversationTurnsQuery",
     success: {
@@ -10614,6 +10651,32 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["ALREADY_EXISTS"] },
     idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/teams/{team_id}/managing-slack-channel",
+    operationId: "setTeamManagingChannel",
+    tag: "Teams",
+    summary: "Name the Slack channel a team's agents announce themselves in",
+    description:
+      "The announcement of an agent the team manages goes to this channel when the agent is published (a Slack channel id, `C…` or `G…`, never a direct message); `channel_id` null takes it off. A workspace admin or a live member of the team may set it. Writes a `set_team_managing_channel` receipt unless the channel is unchanged (`receipt_id` null).",
+    auth: "session",
+    body: "SetTeamManagingChannelRequest",
+    requestExample: { channel_id: "C0123ABCD" },
+    success: {
+      status: 200,
+      schema: "TeamChangeResponse",
+      description: "The team after the change.",
+      example: {
+        team: {
+          ...EXAMPLE_TEAM,
+          managing_slack_channel_id: "C0123ABCD",
+          revision: 4,
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
   },
   {
     method: "delete",

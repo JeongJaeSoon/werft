@@ -9,6 +9,7 @@ import {
   CARD,
   CONNECTIONS,
   seedRelease as releaseFixture,
+  TEAM,
   TEAM_ID,
 } from "../test-support/fake-agents.ts";
 
@@ -22,6 +23,8 @@ import {
   keys,
   me,
   memberMe,
+  RECEIPT_ID,
+  USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -95,6 +98,14 @@ const atStep = (label: keyof typeof STEP_NO) =>
   waitFor(() => expect(currentStep()).toBe(`${STEP_NO[label]}${label}`));
 const posted = (api: Api, path: string) =>
   api.calls.find((c) => c.method === "POST" && c.path === path)?.body;
+const publishButton = (dialog: ReturnType<typeof within>) =>
+  dialog.getByRole("button", { name: "게시" }) as HTMLButtonElement;
+// The publish dialog's [게시] waits until the team's managing channel is read.
+async function publishIn(dialog: ReturnType<typeof within>) {
+  const button = publishButton(dialog);
+  await waitFor(() => expect(button.disabled).toBe(false));
+  return button;
+}
 
 async function toJobStep(user: User) {
   await user.type(await screen.findByLabelText("이름"), "결제 담당");
@@ -1252,6 +1263,7 @@ describe("Slack 조치 링크", () => {
     [null, 0, null],
     ["home_unset", 2, "홈 채널 지정 필요, 채널 승인 대기"],
     [null, 1, "채널 승인 대기"],
+    ["managing_channel_unset", 0, "관리 채널 지정 필요"],
   ] as const;
 
   function listed() {
@@ -1290,9 +1302,9 @@ describe("Slack 조치 링크", () => {
     screen
       .getByRole("link", { name })
       .closest("[role=row]")
-      ?.querySelector<HTMLAnchorElement>("a[href*='tab=slack']") ?? null;
+      ?.querySelector<HTMLAnchorElement>("a[data-slot='slack-action']") ?? null;
 
-  test("조치가 필요한 행에만 그 에이전트의 Slack 탭으로 가는 경고 표시를 이유와 함께 단다", async () => {
+  test("조치가 필요한 행에만 경고 표시를 이유와 함께 단다: 관리 채널은 담당 팀 화면으로, 나머지는 에이전트의 Slack 탭으로 간다", async () => {
     const agents = listed();
     renderAt("/agents", {
       ...meOk,
@@ -1300,7 +1312,7 @@ describe("Slack 조치 링크", () => {
     });
     await screen.findByRole("link", { name: "에이전트 0" });
     // The warning mark's note holds the reason in words.
-    ACTIONS.forEach(([, , reason], n) => {
+    ACTIONS.forEach(([action, , reason], n) => {
       const link = slackLinkOf(`에이전트 ${n}`);
       if (reason === null) {
         expect(link === null).toBe(true);
@@ -1313,9 +1325,37 @@ describe("Slack 조치 링크", () => {
           ?.textContent,
       ).toBe(`Slack 조치 필요: ${reason}`);
       expect(link?.getAttribute("href")).toBe(
-        `/agents/${agents[n]?.id}?tab=slack`,
+        action === "managing_channel_unset"
+          ? `/members/teams/${agents[n]?.managing_team_id}`
+          : `/agents/${agents[n]?.id}?tab=slack`,
       );
     });
+  });
+
+  test("옛 화면이 모르는 새 Slack 조치 값의 행도 깨지지 않고 일반 문구로 이유를 적는다", async () => {
+    const [known] = listed();
+    const agent = {
+      ...known,
+      summary: { ...known?.summary, slack_action: "some_future_action" },
+    };
+    // Production only warns on an answer outside the contract; strict mode
+    // would refuse the value before the page ever saw it.
+    renderAt(
+      "/agents",
+      {
+        ...meOk,
+        "GET /v1/agents": () =>
+          json(200, { items: [agent], next_cursor: null }),
+      },
+      "ko",
+      "warn",
+    );
+    await screen.findByRole("link", { name: "에이전트 0" });
+    const link = slackLinkOf("에이전트 0");
+    expect(
+      document.getElementById(link?.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("Slack 조치 필요: 설정 확인 필요");
   });
 
   test("행의 Slack 경고 표시는 Tab으로 닿으면 이유를 열고, 누르면 Slack 탭으로 간다", async () => {
@@ -1538,7 +1578,7 @@ describe("새 에이전트", () => {
         "게시하면 담당 팀 재무이(가) 이 에이전트를 쓸 수 있습니다.",
       ),
     ).toBeDefined();
-    await user.click(within(confirm).getByRole("button", { name: "게시" }));
+    await user.click(await publishIn(within(confirm)));
     await atStep("채널 연결");
     expect(posted(api, `/v1/agents/${AGENT_ID}/activate`)).toEqual({
       release_id: server.releases[0]?.id ?? "missing",
@@ -2154,7 +2194,7 @@ describe("게시 전 에이전트", () => {
     await tabTo(user, screen.getByRole("button", { name: "게시" }));
     await user.keyboard("{Enter}");
     const confirm = await screen.findByRole("dialog");
-    await tabTo(user, within(confirm).getByRole("button", { name: "게시" }));
+    await tabTo(user, await publishIn(within(confirm)));
     await user.keyboard("{Enter}");
     await atStep("채널 연결");
     expect(server.detail().agent.active_release_id).toBe(
@@ -2820,7 +2860,7 @@ describe("게시 전 에이전트", () => {
     try {
       await user.click(screen.getByRole("button", { name: "게시" }));
       const confirm = await screen.findByRole("dialog");
-      await user.click(within(confirm).getByRole("button", { name: "게시" }));
+      await user.click(await publishIn(within(confirm)));
       await atStep("채널 연결");
     } finally {
       sessionStorage.setItem = write;
@@ -2899,7 +2939,7 @@ describe("게시 전 에이전트", () => {
 
     await user.click(within(notice).getByRole("button", { name: "게시" }));
     const confirm = await screen.findByRole("dialog");
-    await user.click(within(confirm).getByRole("button", { name: "게시" }));
+    await user.click(await publishIn(within(confirm)));
     expect(
       await screen.findByText(
         "게시했습니다. 이제 담당 팀 재무이(가) 이 에이전트를 씁니다.",
@@ -3043,6 +3083,140 @@ describe("게시 전 에이전트", () => {
     await waitFor(() =>
       expect(document.activeElement?.textContent).toBe("상세 설정 편집"),
     );
+  });
+
+  describe("게시 확인창의 관리 채널", () => {
+    // The team as the server holds it: the channel it has now.
+    function withTeam(channel: string | null, put?: () => Response) {
+      const server = agentServer();
+      let held = channel;
+      const team = () => ({
+        ...TEAM,
+        managing_slack_channel_id: held,
+      });
+      const routes = {
+        ...server.routes,
+        ...slackRoutes,
+        [`GET /v1/teams/${TEAM_ID}`]: () =>
+          json(200, {
+            ...team(),
+            members: [
+              {
+                user_id: USER_ID,
+                email: "owner@example.com",
+                display_name: "Owner",
+                role: "lead",
+                added_by: USER_ID,
+                added_at: "2026-10-01T00:00:00.000Z",
+                disabled_at: null,
+              },
+            ],
+          }),
+        [`PUT /v1/teams/${TEAM_ID}/managing-slack-channel`]: async (
+          request: Request,
+        ) => {
+          if (put) return put();
+          held = ((await request.json()) as { channel_id: string }).channel_id;
+          return json(200, { team: team(), receipt_id: RECEIPT_ID });
+        },
+      };
+      return { server, routes };
+    }
+
+    async function openPublish(routes: ReturnType<typeof withTeam>["routes"]) {
+      const { api } = renderAt("/agents/new", { ...meOk, ...routes });
+      const user = await setupUser();
+      await toJobStep(user);
+      await fillJob(user);
+      await atStep("시험");
+      await user.click(screen.getByRole("button", { name: "게시" }));
+      return { api, user, confirm: within(await screen.findByRole("dialog")) };
+    }
+
+    const calls = (api: Api) => api.calls.map((c) => `${c.method} ${c.path}`);
+    const putOf = (api: Api) =>
+      api.calls.find(
+        (c) =>
+          c.method === "PUT" &&
+          c.path === `/v1/teams/${TEAM_ID}/managing-slack-channel`,
+      )?.body;
+
+    test("담당 팀에 관리 채널이 없으면 채널을 정할 때까지 게시할 수 없고, 정하면 팀에 저장한 뒤 게시한다", async () => {
+      const { server, routes } = withTeam(null);
+      const { api, user, confirm } = await openPublish(routes);
+      await confirm.findByLabelText("관리 Slack 채널");
+      const publish = publishButton(confirm);
+      expect(publish.disabled).toBe(true);
+      // A name, a direct message and a half id are no channel.
+      for (const wrong of ["general", "#general", "D0123ABCD", "C01"]) {
+        await user.clear(confirm.getByLabelText("관리 Slack 채널"));
+        await user.type(confirm.getByLabelText("관리 Slack 채널"), wrong);
+        expect(publish.disabled).toBe(true);
+        expect(
+          confirm.getByText(
+            "채널 ID나 채널 링크가 아닙니다. 채널 이름이 아니라 ID나 링크를 붙여 넣으세요.",
+          ),
+        ).toBeDefined();
+      }
+      // A link Slack's "Copy link" gives holds the id.
+      await user.clear(confirm.getByLabelText("관리 Slack 채널"));
+      await user.type(
+        confirm.getByLabelText("관리 Slack 채널"),
+        "https://acme.slack.com/archives/C0123ABCD",
+      );
+      await waitFor(() => expect(publish.disabled).toBe(false));
+      expect(calls(api)).not.toContain(
+        `PUT /v1/teams/${TEAM_ID}/managing-slack-channel`,
+      );
+      await user.click(publish);
+      await atStep("채널 연결");
+      expect(putOf(api)).toEqual({ channel_id: "C0123ABCD" });
+      const order = calls(api);
+      expect(
+        order.indexOf(`PUT /v1/teams/${TEAM_ID}/managing-slack-channel`),
+      ).toBeLessThan(order.indexOf(`POST /v1/agents/${AGENT_ID}/activate`));
+      expect(server.detail().agent.active_release_id).not.toBeNull();
+    });
+
+    test("관리 채널을 저장하지 못하면 게시하지 않고 까닭을 보인다", async () => {
+      const { server, routes } = withTeam(null, () =>
+        apiError(403, "FORBIDDEN", "no"),
+      );
+      const { api, user, confirm } = await openPublish(routes);
+      await user.type(
+        await confirm.findByLabelText("관리 Slack 채널"),
+        "C0123ABCD",
+      );
+      await user.click(publishButton(confirm));
+      await confirm.findByRole("alert");
+      expect(calls(api)).not.toContain(`POST /v1/agents/${AGENT_ID}/activate`);
+      expect(server.detail().agent.active_release_id).toBeNull();
+      expect(publishButton(confirm).disabled).toBe(false);
+    });
+
+    test("담당 팀에 관리 채널이 있으면 묻지 않고 바로 게시한다", async () => {
+      const { routes } = withTeam("C0TEAM000");
+      const { api, user, confirm } = await openPublish(routes);
+      await user.click(await publishIn(confirm));
+      await atStep("채널 연결");
+      expect(confirm.queryByLabelText("관리 Slack 채널")).toBeNull();
+      expect(putOf(api)).toBeUndefined();
+    });
+
+    test("채널을 읽지 못하면 게시 단추는 눌리지 않고 다시 읽을 수 있다", async () => {
+      const { routes } = withTeam(null);
+      let reads = 0;
+      const { confirm } = await openPublish({
+        ...routes,
+        [`GET /v1/teams/${TEAM_ID}`]: () => {
+          reads += 1;
+          return apiError(503, "BACKEND_UNAVAILABLE", "down");
+        },
+      });
+      await confirm.findByRole("button", { name: "다시 시도" });
+      expect(publishButton(confirm).disabled).toBe(true);
+      expect(reads).toBeGreaterThan(0);
+    });
   });
 });
 
