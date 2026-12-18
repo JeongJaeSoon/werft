@@ -2,8 +2,9 @@
 // agent no one live administers names a team with no members its admin
 // before it takes the agent's people off.
 import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { agentAdminTeams, memberTeams } from "../schema.ts";
+import { agentAdminTeams } from "../schema.ts";
 
 /** Names a new team with no members an admin of `agentId`; returns its id. */
 export async function emptyAdminTeam(
@@ -12,11 +13,12 @@ export async function emptyAdminTeam(
   agentId: string,
 ): Promise<string> {
   const teamId = randomUUID();
-  await db.insert(memberTeams).values({
-    id: teamId,
-    workspaceId,
-    name: `empty-${teamId.slice(0, 8)}`,
-  });
+  // Named columns: a test on a database migrated part way has not got the
+  // newest columns of member_teams, which a drizzle insert would name.
+  await db.execute(
+    sql`INSERT INTO member_teams (id, workspace_id, name)
+        VALUES (${teamId}, ${workspaceId}, ${`empty-${teamId.slice(0, 8)}`})`,
+  );
   await db.insert(agentAdminTeams).values({ workspaceId, agentId, teamId });
   return teamId;
 }

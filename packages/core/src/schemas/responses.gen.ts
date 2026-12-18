@@ -584,6 +584,7 @@ export const responseSchemas = {
   "GET /v1/teams/{team_id}": getTeamResponseSchema,
   "PATCH /v1/teams/{team_id}": teamChangeResponseSchema,
   "DELETE /v1/teams/{team_id}": deleteTeamResponseSchema,
+  "PUT /v1/teams/{team_id}/managing-slack-channel": teamChangeResponseSchema,
   "POST /v1/teams/{team_id}/members": teamChangeResponseSchema,
   "PATCH /v1/teams/{team_id}/members/{user_id}": teamChangeResponseSchema,
   "DELETE /v1/teams/{team_id}/members/{user_id}": teamChangeResponseSchema,

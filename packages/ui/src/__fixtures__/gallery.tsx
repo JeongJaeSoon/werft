@@ -80,6 +80,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "../primitives/tabs.tsx";
 import { Textarea } from "../primitives/textarea.tsx";
 import { AppNavExamples } from "./app-nav-examples.tsx";
+import { PhoneNavExamples } from "./phone-nav-examples.tsx";
 
 /*
  * One render that touches every token and every component state, so a
@@ -557,6 +558,9 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
 
       <h2>AppNav</h2>
       <AppNavExamples />
+
+      <h2>Phone nav</h2>
+      <PhoneNavExamples />
 
       <h2>Dialog</h2>
       <ConfirmDialog

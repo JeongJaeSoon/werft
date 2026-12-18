@@ -1,0 +1,295 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { setViewport } from "@werft-ai/ui/test-support/dom";
+import { json, me, memberMe } from "../test-support/fake-api.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+const { phoneTabOf } = await import("./layout.tsx");
+
+const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
+
+beforeEach(() => setViewport({ width: 390, height: 844 }));
+afterEach(() => {
+  setViewport({ width: 1440, height: 900 });
+  localStorage.clear();
+});
+
+const header = async () => {
+  await waitFor(() =>
+    expect(document.querySelector('[data-slot="phone-header"]')).not.toBeNull(),
+  );
+  return document.querySelector('[data-slot="phone-header"]') as HTMLElement;
+};
+const headerTitle = (line: HTMLElement) =>
+  line.querySelector('[data-slot="phone-header-title"]')?.textContent;
+const tabBar = () => screen.findByRole("navigation", { name: "탭 메뉴" });
+const tabs = (bar: HTMLElement) =>
+  within(bar)
+    .getAllByRole("link")
+    .map((link) => [
+      link.textContent,
+      link.getAttribute("href"),
+      link.getAttribute("aria-current"),
+    ]);
+const main = () => document.getElementById("main") as HTMLElement;
+const H1_HIDDEN = "max-md:[&_[data-slot=page-header]_h1]:sr-only";
+const TABS_ROOM =
+  "max-md:pb-[calc(var(--werft-layout-mobile-tabbar-height)+var(--werft-space-4))]";
+
+// Answerable requests as the inbox list gives them: on sessions not
+// necessarily shared with the reader.
+const answerable = (count: number, more = false) => ({
+  items: Array.from({ length: count }, (_, index) => ({
+    session_id: crypto.randomUUID(),
+    session_title: `세션 ${index + 1}`,
+    agent_name: null,
+    request: {
+      kind: "permission",
+      request_id: `req-${index}`,
+      turn_id: "turn-1",
+      attempt_id: "attempt-1",
+      created_at: "2026-10-23T09:00:00.000Z",
+      expires_at: "2026-10-23T09:30:00.000Z",
+      tool: "Bash",
+      input: { command: "ls" },
+      answerable: true,
+    },
+  })),
+  more,
+});
+
+describe("the phone's header line", () => {
+  test("an admin page: its title on the line, the way back to More, no new conversation, the h1 kept for screen readers", async () => {
+    renderAt("/agents", signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
+    const back = within(line).getByRole("link", { name: "뒤로" });
+    expect(back.getAttribute("href")).toBe("/more");
+    expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
+    // Still the page's h1, so a page change has somewhere to put focus.
+    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    expect(main().className).toContain(H1_HIDDEN);
+    expect(main().className).toContain(
+      "max-md:[&_[data-slot=page-breadcrumb]]:hidden",
+    );
+  });
+
+  test("the conversations: their title, no way back, and no [New conversation], which leads here", async () => {
+    renderAt("/dm", signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("대화"));
+    expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
+    expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
+    expect(main().className).toContain(H1_HIDDEN);
+  });
+
+  test("a session: [New conversation] leading to the conversations, back to the sessions, no tab line", async () => {
+    renderAt("/sessions/session-1", signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("세션"));
+    const start = within(line).getByRole("link", { name: "새 대화" });
+    expect(start.getAttribute("href")).toBe("/dm");
+    expect(start.getAttribute("title")).toBe("새 대화");
+    expect(start.getAttribute("aria-current")).toBeNull();
+    expect(
+      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+    ).toBe("/sessions");
+    expect(document.querySelector('[data-slot="phone-tab-bar"]')).toBeNull();
+  });
+
+  test("a page no item names for this person still leads back to More", async () => {
+    renderAt("/", { "GET /v1/auth/me": () => json(200, memberMe()) });
+    const line = await header();
+    await waitFor(() =>
+      expect(
+        within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+      ).toBe("/more"),
+    );
+    expect(headerTitle(line)).toBe("");
+    expect(main().className).not.toContain(H1_HIDDEN);
+  });
+
+  test("a settings page leads back to More too", async () => {
+    renderAt("/settings/preferences", signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("언어·테마"));
+    expect(
+      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+    ).toBe("/more");
+  });
+
+  test("a screen under an item names the item's list and leads back to it; its own h1 stays in view", async () => {
+    renderAt("/agents/new", signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
+    const back = within(line).getByRole("link", { name: "뒤로" });
+    expect(back.getAttribute("href")).toBe("/agents");
+    // The list above is not the page shown.
+    expect(back.getAttribute("aria-current")).toBeNull();
+    expect(main().className).not.toContain(H1_HIDDEN);
+  });
+
+  // The members page and the usage page keep their title over every tab.
+  for (const [path, title] of [
+    ["/members/teams", "구성원"],
+    ["/operations/usage", "사용량·한도"],
+  ] as const) {
+    test(`${path} is a tab of its item's page: the title on the line, back to More`, async () => {
+      renderAt(path, signedIn);
+      const line = await header();
+      await waitFor(() => expect(headerTitle(line)).toBe(title));
+      expect(
+        within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+      ).toBe("/more");
+      expect(main().className).toContain(H1_HIDDEN);
+    });
+  }
+
+  test("More itself: its title, no way back", async () => {
+    renderAt("/more", signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("더보기"));
+    expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
+  });
+
+  test("a form under a personal settings page leads back to that page", async () => {
+    renderAt("/settings/api-keys/new", signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("API 키"));
+    expect(
+      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+    ).toBe("/settings/api-keys");
+    expect(main().className).not.toContain(H1_HIDDEN);
+  });
+});
+
+describe("the phone's tab line", () => {
+  test("four tabs in the prototype's order; on an admin page More is the current one", async () => {
+    renderAt("/agents", signedIn);
+    const bar = await tabBar();
+    expect(tabs(bar)).toEqual([
+      ["수신함", "/inbox", null],
+      ["에이전트", "/dm", null],
+      ["세션", "/my-sessions", null],
+      ["더보기", "/more", "page"],
+    ]);
+    expect(main().className).toContain(TABS_ROOM);
+  });
+
+  test("on the conversations the agents tab is the current one", async () => {
+    renderAt("/dm", signedIn);
+    const bar = await tabBar();
+    await waitFor(() =>
+      expect(
+        tabs(bar)
+          .filter(([, , current]) => current === "page")
+          .map(([name]) => name),
+      ).toEqual(["에이전트"]),
+    );
+  });
+
+  for (const [path, tab] of [
+    ["/inbox", "inbox"],
+    ["/inbox/", "inbox"],
+    ["/dm", "agents"],
+    ["/dm/agent-1", "agents"],
+    ["/my-sessions", "sessions"],
+    ["/more", "more"],
+    ["/", "more"],
+    ["/sessions", "more"],
+    ["/settings/workspace", "more"],
+    ["/inboxes", "more"],
+  ] as const) {
+    test(`${path} belongs to the ${tab} tab`, () => {
+      expect(phoneTabOf(path)).toBe(tab);
+    });
+  }
+
+  test("the inbox tab counts the requests the reader may answer", async () => {
+    renderAt("/dm", {
+      ...signedIn,
+      "GET /v1/pending-requests": () => json(200, answerable(3)),
+    });
+    const bar = await tabBar();
+    const inbox = await within(bar).findByRole("link", {
+      name: "수신함 답할 요청 3개",
+    });
+    const pill = inbox.querySelector('[data-slot="item-count"]');
+    expect(pill?.textContent).toBe("3");
+    expect(pill?.getAttribute("data-tone")).toBe("attention");
+  });
+
+  test("a list cut short says there are more", async () => {
+    renderAt("/dm", {
+      ...signedIn,
+      "GET /v1/pending-requests": () => json(200, answerable(2, true)),
+    });
+    const bar = await tabBar();
+    const inbox = await within(bar).findByRole("link", {
+      name: "수신함 답할 요청 2개 이상",
+    });
+    expect(inbox.querySelector('[data-slot="item-count"]')?.textContent).toBe(
+      "2+",
+    );
+  });
+
+  for (const [what, reply] of [
+    ["nothing to answer", () => json(200, answerable(0))],
+    [
+      "a list that failed",
+      () => json(500, { error: { code: "INTERNAL", message: "down" } }),
+    ],
+  ] as const) {
+    test(`${what} draws no count`, async () => {
+      const { api } = renderAt("/dm", {
+        ...signedIn,
+        "GET /v1/pending-requests": reply,
+      });
+      const bar = await tabBar();
+      await waitFor(() =>
+        expect(
+          api.calls.some((call) => call.path === "/v1/pending-requests"),
+        ).toBe(true),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const inbox = within(bar).getByRole("link", { name: /^수신함/ });
+      expect(inbox.textContent).toBe("수신함");
+      expect(inbox.querySelector('[data-slot="item-count"]')).toBeNull();
+    });
+  }
+
+  test("a conversation fills the phone: no tab line, the header leads back to its list and says the title once", async () => {
+    renderAt("/dm/agent-1", signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("대화"));
+    const back = within(line).getByRole("link", { name: "뒤로" });
+    expect(back.getAttribute("href")).toBe("/dm");
+    expect(back.getAttribute("aria-current")).toBeNull();
+    const start = within(line).getByRole("link", { name: "새 대화" });
+    expect(start.getAttribute("aria-current")).toBeNull();
+    expect(document.querySelector('[data-slot="phone-tab-bar"]')).toBeNull();
+    expect(main().className).not.toContain(TABS_ROOM);
+    // The page's h1 is the same word: kept for screen readers only.
+    expect(main().className).toContain(H1_HIDDEN);
+  });
+
+  test("with the tab line, what sticks to the screen's foot stands on it", async () => {
+    renderAt("/agents", signedIn);
+    await tabBar();
+    expect(main().className).toContain(
+      "max-md:[--werft-shell-foot:var(--werft-layout-mobile-tabbar-height)]",
+    );
+  });
+
+  test("reading order: header, page, then the tab line", async () => {
+    renderAt("/agents", signedIn);
+    const bar = await tabBar();
+    const line = await header();
+    expect(
+      line.compareDocumentPosition(main()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      main().compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+});
