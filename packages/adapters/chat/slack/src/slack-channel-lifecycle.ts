@@ -1,12 +1,12 @@
 import { SLACK_CHANNEL_LIFECYCLE_EVENT_TYPES } from "@werft-ai/contracts";
-import {
-  type AgentIdentityStore,
-  agentForSlackEvent,
-  type ConversationStore,
-  type SurfaceChannelLifecycle,
+import type {
+  AgentIdentityStore,
+  ConversationStore,
+  SurfaceChannelLifecycle,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { lifecycleTime } from "./slack-channel-join.ts";
+import { agentForSlackEvent } from "./slack-decision.ts";
 import type { SlackInboundHandler } from "./slack-inbox.ts";
 
 const channelLifecycleSchema = z.union([

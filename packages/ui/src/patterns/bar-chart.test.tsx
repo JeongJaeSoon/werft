@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { setupDom, setupUser } from "../test-support/dom.ts";
 
 const { fireEvent, render } = await setupDom();
-const { BarChart, niceMax } = await import("./bar-chart.tsx");
+const { axisLabelIndexes, BarChart, fittedLabelIndexes, niceMax, xLabelBoxes } =
+  await import("./bar-chart.tsx");
 
 const DATA = Array.from({ length: 30 }, (_, i) => ({
   x: `2026-10-${String(i + 1).padStart(2, "0")}`,
@@ -192,6 +193,166 @@ describe("BarChart", () => {
       "10/1",
       "10/16",
       "10/30",
+    ]);
+  });
+
+  test("눈금은 저마다 제 격자선 위다: 처음은 맨 위, 끝은 바닥", () => {
+    const { container } = render(
+      <BarChart
+        small
+        data={DATA}
+        label="일자별 세션 수, 30일"
+        formatX={day}
+        yMax={45}
+        yIntervals={3}
+      />,
+    );
+    const ticks = [
+      ...container.querySelectorAll<HTMLElement>("[data-axis=y] > span"),
+    ];
+    expect(ticks.map((tick) => tick.textContent)).toEqual([
+      "45",
+      "30",
+      "15",
+      "0",
+    ]);
+    const tops = ticks.map((tick) => Number.parseFloat(tick.style.top));
+    expect(tops[0]).toBe(0);
+    expect(tops[1]).toBeCloseTo(33.333, 2);
+    expect(tops[2]).toBeCloseTo(66.667, 2);
+    expect(tops[3]).toBe(100);
+    // One grid line a step, the baseline being the plot's border.
+    expect(
+      container.querySelector<HTMLElement>("[data-slot=bar-chart-plot]")?.style
+        .backgroundSize,
+    ).toMatch(/^100% 33\.33/);
+  });
+
+  test("small은 x 라벨을 넷까지 고르게 벌리고, 시안처럼 저마다 제 막대 가운데에 둔다", () => {
+    const { container } = render(
+      <BarChart small data={DATA} label="일자별 세션 수, 30일" formatX={day} />,
+    );
+    const labels = [
+      ...container.querySelectorAll<HTMLElement>("[data-axis=x] > span"),
+    ];
+    expect(labels.map((label) => label.textContent)).toEqual([
+      "10/1",
+      "10/9",
+      "10/17",
+      "10/30",
+    ]);
+    expect(labels.map((label) => label.style.left)).toEqual([
+      `${(0.5 / 30) * 100}%`,
+      `${(8.5 / 30) * 100}%`,
+      `${(16.5 / 30) * 100}%`,
+      `${(29.5 / 30) * 100}%`,
+    ]);
+    expect(labels.every((label) => label.style.translate === "-50%")).toBe(
+      true,
+    );
+    // The mockup's bar: its band less 2px, at most 24px, centred.
+    const bar = container.querySelector("[data-slot=bar-chart-plot] button");
+    expect(bar?.className).toContain("px-px");
+    expect(bar?.firstElementChild?.className).toContain("max-w-6");
+    expect(bar?.firstElementChild?.className).toContain("mx-auto");
+    expect(axisLabelIndexes(30, 4)).toEqual([0, 8, 16, 29]);
+    expect(axisLabelIndexes(13, 4)).toEqual([0, 4, 8, 12]);
+    expect(axisLabelIndexes(2, 4)).toEqual([0, 1]);
+    expect(axisLabelIndexes(1, 4)).toEqual([0]);
+    expect(axisLabelIndexes(0, 4)).toEqual([]);
+  });
+
+  test("하루치 자료의 x 라벨은 한 번, 이틀치는 두 번이다", () => {
+    const labels = (count: number) => {
+      const { container, unmount } = render(
+        <BarChart
+          data={DATA.slice(0, count)}
+          label="일자별 비용"
+          formatX={day}
+        />,
+      );
+      const text = [...container.querySelectorAll("[data-axis=x] > span")].map(
+        (label) => label.textContent,
+      );
+      unmount();
+      return text;
+    };
+    expect(labels(1)).toEqual(["10/1"]);
+    expect(labels(2)).toEqual(["10/1", "10/2"]);
+    expect(labels(3)).toEqual(["10/1", "10/2", "10/3"]);
+  });
+
+  test("x 라벨 수는 시안처럼 차트 폭 420 아래는 넷, 그 위는 여덟까지다", () => {
+    const days = DATA.map((datum) => day(datum.x));
+    // A 1440 or 390 card's plot (274, 268) and a 2560 one's (466).
+    expect(fittedLabelIndexes(days, "band", 274)).toEqual([0, 8, 16, 29]);
+    expect(fittedLabelIndexes(days, "band", 268)).toEqual([0, 8, 16, 29]);
+    expect(fittedLabelIndexes(days, "band", 466)).toEqual([
+      0, 4, 8, 12, 16, 20, 24, 29,
+    ]);
+    expect(fittedLabelIndexes(days, "point", 466)).toEqual([
+      0, 4, 8, 12, 16, 20, 24, 29,
+    ]);
+    // Not laid out yet: the mockup's four.
+    expect(fittedLabelIndexes(days, "band", 0)).toEqual([0, 8, 16, 29]);
+    expect(fittedLabelIndexes(days.slice(0, 7), "band", 274)).toEqual([
+      0, 2, 4, 6,
+    ]);
+  });
+
+  test("90일 주 묶음 13개의 x 라벨 글자 상자는 어느 폭에서도 8px 넘게 떨어진다", () => {
+    // As the usage cards write the API's weeks back from 12/17.
+    const weeks = [
+      "9/19–9/24",
+      "9/25–10/1",
+      "10/2–10/8",
+      "10/9–10/15",
+      "10/16–10/22",
+      "10/23–10/29",
+      "10/30–11/5",
+      "11/6–11/12",
+      "11/13–11/19",
+      "11/20–11/26",
+      "11/27–12/3",
+      "12/4–12/10",
+      "12/11–12/17",
+    ];
+    // Plots at 1440, 1280 and 390 wide: the mockup's four would overlap.
+    expect(fittedLabelIndexes(weeks, "band", 274)).toEqual([0, 4, 8, 12]);
+    expect(fittedLabelIndexes(weeks, "band", 221)).toEqual([0, 5, 12]);
+    expect(fittedLabelIndexes(weeks, "point", 274)).toEqual([0, 5, 12]);
+    expect(fittedLabelIndexes(weeks, "point", 221)).toEqual([0, 6, 12]);
+    for (const place of ["band", "point"] as const)
+      for (let plot = 120; plot <= 1600; plot += 1) {
+        const boxes = xLabelBoxes(
+          weeks,
+          fittedLabelIndexes(weeks, place, plot),
+          place,
+          plot,
+        );
+        for (let index = 1; index < boxes.length; index += 1)
+          expect(
+            (boxes[index]?.[0] ?? 0) - (boxes[index - 1]?.[1] ?? 0),
+          ).toBeGreaterThanOrEqual(8);
+      }
+    // No box is estimated narrower than ego lite drew it in 11px Geist at
+    // 1440 (Range widths): 53.3, 63.5, 53.9 and 56.0px; "11/18" 23.5px.
+    const drawn: [string[], number[], number][] = [
+      [weeks, [0, 4, 8, 12], 53.3],
+      [weeks, [4], 63.5],
+      [weeks, [8], 53.9],
+      [weeks, [12], 56],
+      [["11/18"], [0], 23.5],
+    ];
+    for (const [labels, indexes, width] of drawn)
+      for (const [left, right] of xLabelBoxes(labels, indexes, "band", 274))
+        expect(right - left).toBeGreaterThanOrEqual(width);
+  });
+
+  test("2560 카드의 선 그래프(플롯 379)도 시안처럼 x 라벨 여덟이다", () => {
+    const days = DATA.map((datum) => day(datum.x));
+    expect(fittedLabelIndexes(days, "point", 379)).toEqual([
+      0, 4, 8, 12, 16, 20, 24, 29,
     ]);
   });
 

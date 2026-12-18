@@ -207,7 +207,7 @@ curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY"
 
 ## Sessions auto-paused for heavy token use
 
-Unmetered (no-billing) sessions automatically pause between turns every 10,000,000 additional model tokens (fixed value; the active turn finishes cleanly) with `pause_reason: heavy_token_use`. Web chat shows "Paused because this work has used a lot of tokens. Send a message to keep going.", and an unmentioned Slack thread reply posts one reminder per pause.
+Unmetered (no-billing) sessions automatically pause between turns every 10,000,000 additional model tokens (fixed value; the active turn finishes cleanly) with `pause_reason: heavy_token_use`. Web chat shows "Paused because this work has used a lot of tokens. Send a message to keep going.", and an unmentioned Slack thread reply posts one reminder per pause. Metered or not, a session holding an open routine run also takes the same pause (`heavy_token_use`) between turns once the run has used its routine's max tokens per run ([Scheduled runs](/integrations/slack-use#routine)).
 
 - **Waking the session**: A human message (web, Slack mention, or personal key) wakes it (`resumed: true`). Bot mentions, agent keys, and unmentioned Slack replies only queue input; API-only sessions resume via `resume`.
 - **When session budget is reached**: If the session cost or token budget was already hit, human messages queue with `held_by: "session_limit"` instead of `resumed: true`, and `resume` returns `403 BUDGET_EXCEEDED` until an admin raises the budget in [Usage and budgets](/usage-and-limits).

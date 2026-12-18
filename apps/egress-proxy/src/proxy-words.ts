@@ -7,6 +7,12 @@ const DNS_NAME =
 export const nameable = (host: string) =>
   isIP(host) !== 0 || DNS_NAME.test(host);
 
+/** A name's shape at any length: one too long for DNS is still reported. */
+const NAME_SHAPE =
+  /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/;
+export const reportable = (host: string) =>
+  isIP(host) !== 0 || NAME_SHAPE.test(host);
+
 /**
  * A host as a log line may carry it. A CONNECT authority split at its last
  * colon can hold a bare CR, LF or any other byte, so one that is no name

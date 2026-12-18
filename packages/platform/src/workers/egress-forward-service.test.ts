@@ -44,6 +44,7 @@ function service(
   const revokes: Array<{ first: string; entrance: EgressRevokeEntrance }> = [];
   const moves: EgressForwardMove[] = [];
   const marks: Array<{ sessionId: string; attemptId: string }> = [];
+  const accesses: unknown[] = [];
   const deps: EgressForwardServiceDeps = {
     read: {
       async find({ host, port }) {
@@ -70,6 +71,10 @@ function service(
         marks.push(turn);
         return "marked";
       },
+    },
+    async recordAccess(access) {
+      calls.push("recordAccess");
+      accesses.push(access);
     },
     binding: {
       async bind({ client }) {
@@ -140,6 +145,7 @@ function service(
     revokes,
     moves,
     marks,
+    accesses,
   };
 }
 
@@ -148,7 +154,9 @@ const STALE = {
   answer: { decision: "deny", reason: "stale" },
 } as const;
 
-const LISTED = (network: "public" | "private"): EgressForwardFinding => ({
+const LISTED = (
+  network: "public" | "private",
+): Extract<EgressForwardFinding, { outcome: "listed" }> => ({
   outcome: "listed",
   workspaceId: WORKSPACE,
   network,
@@ -164,6 +172,37 @@ describe("the proxy's question about a destination", () => {
         network: "public",
         deny: ["db.internal", "10.9.9.9"],
         credential_hosts: [],
+      },
+    });
+  });
+
+  test("an address's entry rules go out as the proxy reads them", async () => {
+    const { answer } = service({
+      ...LISTED("public"),
+      rules: [
+        {
+          kind: "allow",
+          methods: ["GET", "HEAD", "OPTIONS"],
+          pathPatterns: [],
+        },
+        { kind: "block", methods: null, pathPatterns: ["^/admin"] },
+      ],
+    });
+    expect(await answer()).toEqual({
+      kind: "answer",
+      answer: {
+        decision: "allow",
+        network: "public",
+        deny: ["db.internal", "10.9.9.9"],
+        credential_hosts: [],
+        rules: [
+          {
+            kind: "allow",
+            methods: ["GET", "HEAD", "OPTIONS"],
+            path_patterns: [],
+          },
+          { kind: "block", methods: null, path_patterns: ["^/admin"] },
+        ],
       },
     });
   });
@@ -293,6 +332,7 @@ describe("the open turn's mark that a call was let out", () => {
       "credentialHosts",
       "identity",
       "mark",
+      "recordAccess",
     ]);
     expect(marks).toEqual([{ sessionId: SESSION, attemptId: ATTEMPT }]);
   });
@@ -413,8 +453,79 @@ describe("the open turn's mark that a call was let out", () => {
     for (const [name, asked, host, expected] of cases) {
       expect([name, await asked.answer(host)]).toEqual([name, expected]);
       expect([name, asked.marks]).toEqual([name, []]);
+      expect([name, asked.accesses]).toEqual([name, []]);
       expect([name, asked.calls.includes("identity")]).toEqual([name, false]);
     }
+  });
+});
+
+describe("the access log's first row for an allowed address", () => {
+  test("an allow is answered only once its row is written, after the mark", async () => {
+    const { answer, calls } = service(LISTED("public"), {
+      async recordAccess() {
+        calls.push("recordAccess");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        calls.push("written");
+      },
+    });
+    const answered = await answer();
+    expect(answered.kind === "answer" && answered.answer.decision).toBe(
+      "allow",
+    );
+    expect(calls.slice(-3)).toEqual(["mark", "recordAccess", "written"]);
+  });
+
+  test("the row names the token's attempt and the address alone, in the table's one spelling and with the row's network", async () => {
+    const { answer, accesses } = service(LISTED("private"));
+    await answer("2001:db8::0:1", 8443);
+    expect(accesses).toEqual([
+      {
+        attemptId: ATTEMPT,
+        host: "2001:db8::1",
+        port: 8443,
+        network: "private",
+      },
+    ]);
+    // No path, query, header or body is handed on to be kept.
+    expect(Object.keys(accesses[0] as object).sort()).toEqual([
+      "attemptId",
+      "host",
+      "network",
+      "port",
+    ]);
+  });
+
+  test("a row that cannot be written throws, and no allow is answered", async () => {
+    const { answer } = service(LISTED("public"), {
+      async recordAccess() {
+        throw new Error("lock timeout");
+      },
+    });
+    await expect(answer()).rejects.toThrow("lock timeout");
+  });
+
+  test("every allow asks for the row again: whether one is there is the store's to say", async () => {
+    const { answer, accesses } = service(LISTED("public"));
+    await answer();
+    await answer();
+    expect(accesses).toHaveLength(2);
+  });
+
+  test("an attempt fenced out at the mark, or a token dead since its row was read, writes no row", async () => {
+    const fenced = service(LISTED("public"), {
+      mark: { mark: async () => "stale" },
+    });
+    expect(await fenced.answer()).toEqual(STALE);
+    expect(fenced.accesses).toEqual([]);
+    const dead = service(LISTED("public"), {
+      read: {
+        find: async () => LISTED("public"),
+        identity: async () => null,
+        boundAt: async () => [],
+      },
+    });
+    expect(await dead.answer()).toEqual(STALE);
+    expect(dead.accesses).toEqual([]);
   });
 });
 
@@ -530,6 +641,7 @@ function byAddress(found: EgressBoundAttempt[]) {
         return "marked";
       },
     },
+    recordAccess: unused,
     revoked: () => {},
     credentialRoute: unused,
     credentialHosts: unused,
@@ -754,6 +866,7 @@ function startBoundToken() {
       },
     },
     mark: { mark: async () => "marked" },
+    recordAccess: async () => {},
     revoked: (move) => moves.push(move),
     credentialRoute: async () => false,
     credentialHosts: async () => [],
@@ -834,6 +947,7 @@ describe("whose attempt a token the proxy let through is", () => {
       },
       binding: { bind: unused, start: unused, revoke: unused },
       mark: { mark: unused },
+      recordAccess: unused,
       revoked: () => {},
       credentialRoute: unused,
       credentialHosts: unused,

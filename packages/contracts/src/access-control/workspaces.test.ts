@@ -76,6 +76,7 @@ describe("workspace", () => {
       audit_retention_days: 90,
       slack_guest_enabled: false,
       web_fetch_preflight: true,
+      personal_mcp_review_all: false,
       achievement_judge: {
         connection_id: null,
         threshold: 0.9,
@@ -183,6 +184,21 @@ describe("workspace", () => {
     const old = older.parse({ kill_switch: true, web_fetch_preflight: false });
     expect(old.kill_switch).toBe(true);
     expect("web_fetch_preflight" in old).toBe(false);
+  });
+
+  test("personal_mcp_review_all is off unless a boolean true is stored", () => {
+    for (const schema of [
+      workspaceSettingsSchema,
+      storedWorkspaceSettingsSchema,
+    ]) {
+      expect(schema.parse({}).personal_mcp_review_all).toBe(false);
+      expect(
+        schema.parse({ personal_mcp_review_all: true }).personal_mcp_review_all,
+      ).toBe(true);
+      expect(
+        schema.safeParse({ personal_mcp_review_all: "true" }).success,
+      ).toBe(false);
+    }
   });
 
   test("separates a suspended account from a disabled membership", () => {

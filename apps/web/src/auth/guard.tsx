@@ -91,6 +91,7 @@ export type ManagedPermission = Extract<
   | "team.manage"
   | "agent.create"
   | "agent.manage"
+  | "agent.budget.manage"
   | "agent.admin.manage"
   | "agent.ownerless.manage"
   | "api_key.manage"
