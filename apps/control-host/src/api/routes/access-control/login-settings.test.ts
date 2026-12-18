@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   apiErrorResponseSchema,
+  applyCredentialLifetimesResponseSchema,
   CREDENTIAL_LIFETIME_DEFAULT_DAYS,
+  credentialLifetimeApplyPreviewSchema,
   credentialLifetimesResponseSchema,
   type LoginSettingsView,
   loginSettingsResponseSchema,
@@ -42,7 +44,7 @@ const READ = {
 
 function request(
   admin: Partial<LoginSettingsAdmin>,
-  method: "GET" | "PATCH",
+  method: "GET" | "PATCH" | "POST",
   body?: unknown,
   path = PATH,
 ) {
@@ -267,6 +269,88 @@ describe("credential lifetime routes", () => {
         method,
         method === "PATCH" ? { web_session_max_days: 30 } : undefined,
         LIFETIMES_PATH,
+      );
+      expect(response.status).toBe(403);
+      const { error } = apiErrorResponseSchema.parse(await response.json());
+      expect(error.code).toBe("FORBIDDEN");
+    });
+  }
+});
+
+describe("applying the lifetimes to keys with no expiry", () => {
+  const PREVIEW_PATH = "/v1/credential-lifetimes/existing-keys";
+  const APPLY_PATH = "/v1/credential-lifetimes/existing-keys/apply";
+
+  test("GET answers what the service counts for the caller", async () => {
+    const preview = {
+      personal: { count: 3, last_used_at: "2026-12-15T08:30:00.000Z" },
+      agent: null,
+      operator_without_expiry: 2,
+    };
+    const callers: unknown[] = [];
+    const response = await request(
+      {
+        previewLifetimeApply: async (caller) => {
+          callers.push(caller.ownerId);
+          return preview;
+        },
+      },
+      "GET",
+      undefined,
+      PREVIEW_PATH,
+    );
+    expect(response.status).toBe(200);
+    expect(
+      credentialLifetimeApplyPreviewSchema.parse(await response.json()),
+    ).toEqual(preview);
+    expect(callers).toEqual([WORKSPACE]);
+  });
+
+  test("POST takes no body and answers how many keys moved, their expiry and the receipt", async () => {
+    for (const answer of [
+      {
+        personal: 3,
+        agent: 1,
+        expires_at: "2027-01-16T03:00:00.000Z",
+        receipt_id: crypto.randomUUID(),
+      },
+      {
+        personal: 0,
+        agent: 0,
+        expires_at: "2027-01-16T03:00:00.000Z",
+        receipt_id: null,
+      },
+    ]) {
+      const callers: unknown[] = [];
+      const response = await request(
+        {
+          applyLifetimes: async (caller) => {
+            callers.push(caller.ownerId);
+            return answer;
+          },
+        },
+        "POST",
+        undefined,
+        APPLY_PATH,
+      );
+      expect(response.status).toBe(200);
+      expect(
+        applyCredentialLifetimesResponseSchema.parse(await response.json()),
+      ).toEqual(answer);
+      expect(callers).toEqual([WORKSPACE]);
+    }
+  });
+
+  for (const [method, path, service] of [
+    ["GET", PREVIEW_PATH, "previewLifetimeApply"],
+    ["POST", APPLY_PATH, "applyLifetimes"],
+  ] as const) {
+    test(`${method} ${path} answers 403 when the service refuses the caller`, async () => {
+      const response = await request(
+        { [service]: refusing("FORBIDDEN", { reason_code: "role" }) },
+        method,
+        undefined,
+        path,
       );
       expect(response.status).toBe(403);
       const { error } = apiErrorResponseSchema.parse(await response.json());

@@ -171,8 +171,18 @@ const hintOf = (dialog: HTMLElement) => {
 
 describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
   test("주인에게 바꾸기를 두고, 나만 보기를 고르면 다시 넓힐 수 없다고 말한 뒤 좁히고 이어가기로 바뀐다", async () => {
-    const { api } = renderAt(`/sessions/${SESSION_ID}`, await routes());
+    const { api } = renderAt(
+      `/sessions/${SESSION_ID}?tab=info`,
+      await routes(),
+    );
     await shareLine("팀이 보기(워크스페이스 모두)");
+    // The details row names it already, so its value does not say it again.
+    const row = screen.getByText("공유 범위", { selector: "dt" });
+    await waitFor(() =>
+      expect(row.nextElementSibling?.textContent).toBe(
+        "팀이 보기(워크스페이스 모두)바꾸기",
+      ),
+    );
     const { user, dialog } = await openChange();
     // No one was named, so there is no "as they are" people choice.
     expect(radios(dialog)).toEqual([
@@ -200,7 +210,10 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
   });
 
   test("고른 팀은 하나 이상 골라야 보내고, 고른 팀과 revision으로 보낸다", async () => {
-    const { api } = renderAt(`/sessions/${SESSION_ID}`, await routes());
+    const { api } = renderAt(
+      `/sessions/${SESSION_ID}?tab=info`,
+      await routes(),
+    );
     const { user, dialog } = await openChange();
     await user.click(radio(dialog, "고른 팀"));
     const team = await within(dialog).findByRole("checkbox", { name: "재무" });
@@ -223,7 +236,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
   test("내가 속하지 않은 팀은 그대로 두고 함께 보낸다", async () => {
     const elsewhere = crypto.randomUUID();
     const { api } = renderAt(
-      `/sessions/${SESSION_ID}`,
+      `/sessions/${SESSION_ID}?tab=info`,
       await routes({
         share: shareOf({ scope: "team", team_ids: [elsewhere, TEAM_ID] }),
       }),
@@ -248,7 +261,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
   test("지정한 사람에게 보이는 세션은 그 사람을 그대로 두는 칸을 고른 채 연다", async () => {
     const named = [crypto.randomUUID(), crypto.randomUUID()];
     const { api } = renderAt(
-      `/sessions/${SESSION_ID}`,
+      `/sessions/${SESSION_ID}?tab=info`,
       await routes({ share: shareOf({ scope: "people", user_ids: named }) }),
     );
     const { user, dialog } = await openChange();
@@ -277,7 +290,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     ],
   ] as const)("en은 하나일 때 단수형으로 읽는다(%s)", async (_, over, text) => {
     renderAt(
-      `/sessions/${SESSION_ID}`,
+      `/sessions/${SESSION_ID}?tab=info`,
       await routes({ share: shareOf(over) }),
       "en",
     );
@@ -299,7 +312,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
 
   test("그사이 나만 보기로 좁혀져 409 private_session이면 넓힐 수 없다고 말하고 공유를 다시 읽는다", async () => {
     const { api } = renderAt(
-      `/sessions/${SESSION_ID}`,
+      `/sessions/${SESSION_ID}?tab=info`,
       await routes({
         answer: () =>
           apiError(
@@ -334,7 +347,7 @@ describe("세션 공유 바꾸기: 나만 보는 세션", () => {
       session_defaults: { share_scope: "private" },
     } as AuthMeResponse;
     const { api } = renderAt(
-      `/sessions/${SESSION_ID}`,
+      `/sessions/${SESSION_ID}?tab=info`,
       await routes({
         share: shareOf({ scope: "private", revision: 1 }),
         who: remembersPrivate,
@@ -366,7 +379,7 @@ describe("세션 공유 바꾸기: 나만 보는 세션", () => {
 
   test("이어가기는 기억값을 바꾸지 않음: 다음에도 이렇게 시작한다는 안내 없이, 고른 값을 기억하지 말라고 보낸다", async () => {
     const newId = crypto.randomUUID();
-    const { api, history } = renderAt(`/sessions/${SESSION_ID}`, {
+    const { api, history } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...(await routes({ share: shareOf({ scope: "private", revision: 1 }) })),
       "POST /v1/sessions": () =>
         json(201, {
@@ -431,7 +444,7 @@ describe("세션 공유 바꾸기: 단추가 없는 세션", () => {
     "%s 세션(%o, %s)에는 바꾸기도 이어가기도 없다",
     async (_, over, scope) => {
       renderAt(
-        `/sessions/${SESSION_ID}`,
+        `/sessions/${SESSION_ID}?tab=info`,
         await routes({
           session: { ...detail, ...over } as SessionDetail,
           share: shareOf({ scope }),
@@ -451,7 +464,7 @@ describe("세션 공유 바꾸기: 단추가 없는 세션", () => {
     "%s 나만 보는 세션은 보는 사람(인수자, 키의 admin)에게 나만 보기가 아니라 만든 사람만 보기로 읽힌다",
     async (_, over) => {
       renderAt(
-        `/sessions/${SESSION_ID}`,
+        `/sessions/${SESSION_ID}?tab=info`,
         await routes({
           session: { ...detail, ...over } as SessionDetail,
           share: shareOf({ scope: "private" }),

@@ -145,6 +145,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_password_login: "비밀번호 로그인 설정",
   set_emergency_admin: "비상 관리자 지정",
   set_credential_lifetimes: "로그인·API 키 최대 수명 변경",
+  apply_credential_lifetimes: "만료 없는 API 키에 최대 수명 적용",
   update_slack_settings: "Slack 이벤트 주소 변경",
   update_github_webhook_settings: "GitHub webhook 주소 변경",
   update_installation_config: "실행 설정 변경",
