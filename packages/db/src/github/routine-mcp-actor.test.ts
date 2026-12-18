@@ -248,6 +248,23 @@ describe("the record a call leaves in a session a routine opened", () => {
     });
   });
 
+  test("a routine's turn of the same sequence on another session names no routine here", async () => {
+    const { routine } = await routineRun();
+    await startedBy(null);
+    const other = await newPartitionedSession(db, "other");
+    await db
+      .update(turns)
+      .set({ requesterKind: "routine", requesterId: routine.id })
+      .where(and(eq(turns.sessionId, other.sessionId), eq(turns.sequence, 1)));
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "agent", id: world.agentId });
+    expect((await callReceipt(attemptId)).result).toEqual({
+      attempt_id: attemptId,
+      server_id: "github",
+      tool: "dispatch_workflow",
+    });
+  });
+
   test("with several runs on the session, names the latest one at or before the running turn", async () => {
     const first = await routineRun(1);
     await secondTurn();
