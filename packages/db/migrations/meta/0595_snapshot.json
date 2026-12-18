@@ -1,6 +1,6 @@
 {
-  "id": "dc5fbb1f-9c24-4693-b001-43ff8390545f",
-  "prevId": "203f56b9-b1f3-439f-b24a-763c5b0d7296",
+  "id": "76a345b7-12c2-4d1a-941f-4839c23b91e4",
+  "prevId": "dc5fbb1f-9c24-4693-b001-43ff8390545f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16255,6 +16255,34 @@
           "with": {},
           "method": "btree",
           "where": "\"events\".\"type\" = 'result' AND (\"events\".\"neutral\" ->> 'after_turn') IS NOT NULL",
+          "concurrently": false
+        },
+        "events_wakeup_idx": {
+          "name": "events_wakeup_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attempt_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"events\".\"type\" = 'system' AND (\"events\".\"payload\" ->> 'subtype') IN ('wakeup_set', 'wakeup_dropped', 'wakeup_fired')",
           "concurrently": false
         }
       },
