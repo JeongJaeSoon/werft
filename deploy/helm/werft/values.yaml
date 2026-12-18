@@ -550,7 +550,8 @@ worker:
   # a container runtime with user namespace support, and a workspace volume
   # type that supports idmapped mounts; a worker that cannot get them does
   # not start. The chart does not check any of it. Off: the Pod spec does not
-  # name hostUsers.
+  # name hostUsers. Only true or false: any other value, "false" as text
+  # included, fails the render.
   userNamespace: false
   cpus: 1
   # Requests equal limits on worker pods; sized so a resumed engine holding

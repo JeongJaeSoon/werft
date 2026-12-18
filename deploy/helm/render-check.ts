@@ -4550,6 +4550,17 @@ function checkWorkerUserNamespace(): string[] {
   if (off.includes("hostUsers") || off.includes(NAME)) {
     fail("off, the render still names hostUsers");
   }
+  // A template `if` reads the text "false" as on; only a boolean is taken.
+  for (const asText of ["false", "no", "true"]) {
+    const { ok, out } = helmTemplate([
+      ...every,
+      "--set-string",
+      `worker.userNamespace=${asText}`,
+    ]);
+    if (ok || !out.includes("worker.userNamespace must be true or false")) {
+      fail(`the text ${asText} ${ok ? "renders" : "fails for another reason"}`);
+    }
+  }
   const on = text([...every, "--set", "worker.userNamespace=true"]);
   const manifests = (Bun.YAML.parse(on) as (Manifest | null)[]).filter(
     (doc): doc is Manifest => doc !== null,
