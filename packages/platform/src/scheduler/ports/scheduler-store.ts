@@ -78,6 +78,13 @@ export type SchedulerDemand = {
    */
   handedOver?: number;
   /**
+   * Warm seats this pass could give: workers started ahead of any session.
+   * `planLaunches`' `personFirst` seats too, beside a handover's, and none
+   * is kept empty: with nobody a person waits on they go by the line. Left
+   * out, none; nothing starts a worker ahead yet, so no store says any.
+   */
+  warm?: number;
+  /**
    * The sessions in line that gave their slot up by a yield within
    * `SEAT_RULES.yieldEntrustMs` on the storage clock, counted in the whole
    * line and not only in `waiting`: `planLaunches`' `entrusted` seats. Left
@@ -478,7 +485,7 @@ export interface SchedulerStore {
     /** Left out, `SEAT_RULES`'s. */
     longWork?: LongWorkTimes;
     /**
-     * With any, or with any `SchedulerDemand.handedOver`, the sessions
+     * With any, or with any `SchedulerDemand.handedOver` or `warm`, the sessions
      * `planLaunches` gives a person's seat are read past `limit` too: of
      * each owner's source as many as `limit`, never fewer than this, those
      * a person waits on counted apart from those only long in line.
