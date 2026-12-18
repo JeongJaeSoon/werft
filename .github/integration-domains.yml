@@ -12,17 +12,22 @@
 # port. Every file of the domain runs in exactly one shard.
 # `weights` (seconds per test file) deals a sharded domain's files by time
 # instead of by sorted position; name only the files that outweigh the rest.
-# `inputs` (path prefixes) and `shared` say which domains a pull request's
-# changed path runs (integration-jobs.ts select): a domain runs for its own
+# A pull request runs the domains that hold a test file its changed paths
+# reach (select-observe.ts select). `inputs` (path prefixes) and `shared`
+# choose instead for a path the tree no longer has, and for every path when
+# that selection fails (integration-jobs.ts select): a domain runs for its own
 # `paths` and its `inputs`, every domain for `shared`. They name what the
 # domain's test files reach, a whole workspace package at a time;
 # tests/ci-plan.test.ts follows those files and fails on a path they reach
 # that does not select the domain. A main push runs every domain.
 # `reads_tree` (prefixes; write whole paths, since `tests/images.` would take
 # its siblings too) names the domain's test files that list the tree (git
-# ls-files, a directory read) rather than import what they check, so
-# following imports from a changed path cannot find them: select-observe.ts
-# picks them for every change, as it does the policy files.
+# ls-files, a directory read), or read a path they build from their own place
+# out of pieces reach cannot follow (join(import.meta.dir, name)), rather than
+# import what they check, so following imports from a changed path cannot
+# find them: select-observe.ts picks them for every change, as it does the
+# policy files. tests/select-observe.test.ts fails on such a test file
+# without a place here or in policy.
 # What every domain's test files reach (testkit imports db, db imports
 # platform), and what bunfig.toml preloads into every test process.
 shared:
@@ -110,7 +115,12 @@ domains:
     reads_tree:
       - apps/control-host/src/api/conversation-runtime.test.ts
       - apps/control-host/src/api/master-key-loader.test.ts
+      - apps/control-host/src/api/openapi-parity.test.ts
       - apps/control-host/src/api/openapi-schema-binding.test.ts
+      - apps/control-host/src/api/redirect-hosts-wiring.test.ts
+      - apps/control-host/src/cli/database-command.test.ts
+      - apps/control-host/src/ingest/lanes.test.ts
+      - apps/control-host/src/wiring/authorization.test.ts
     paths:
       - apps/control-host/src/api/
       - apps/control-host/src/cli/
@@ -164,6 +174,7 @@ domains:
       apps/web/src/routes/teams.test.tsx: 22
       apps/web/src/routes/agent-detail/github.test.tsx: 21
     reads_tree:
+      - apps/web/src/routes/workspace-shell-split.test.tsx
       - packages/client/src/boundary.test.ts
       - packages/core/src/boundary.test.ts
       - packages/core/src/schemas/schemas.test.ts
@@ -326,14 +337,17 @@ domains:
       tests/dev/hot-restart.test.ts: 20
     reads_tree:
       - apps/worker/src/conversation/wording.test.ts
+      - apps/worker/src/main.test.ts
       - packages/platform/src/catalog/small-call.test.ts
       - packages/platform/src/checkpoints/hold-release-paths.test.ts
+      - packages/platform/src/extensions/builtin/parts/docs.test.ts
       - packages/ui/src/package.test.ts
       - tests/ci-images.test.ts
       - tests/e2e/real-model.test.ts
       - tests/e2e/shared-network.test.ts
       - tests/local-sh.test.ts
       - tests/seat-load.test.ts
+      - tests/select-observe.test.ts
       - tests/shell-early-close.test.ts
       - tests/stack-cleanup.test.ts
       - tests/supply-chain.test.ts
