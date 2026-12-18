@@ -46,7 +46,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { Action } from "../components/setting-action.tsx";
-import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
 const PERMISSION = "installation.settings.manage";
@@ -407,6 +407,14 @@ const LIFETIME_KINDS = [
 ] as const;
 type LifetimeKind = (typeof LIFETIME_KINDS)[number];
 
+const KIND_NAME = {
+  web_session_max_days: "credentialLifetimes.kind.web_session_max_days",
+  personal_key_max_days: "credentialLifetimes.kind.personal_key_max_days",
+  agent_key_max_days: "credentialLifetimes.kind.agent_key_max_days",
+  operator_key_max_days: "credentialLifetimes.kind.operator_key_max_days",
+  org_admin_key_max_days: "credentialLifetimes.kind.org_admin_key_max_days",
+} as const satisfies Record<LifetimeKind, MessageKey>;
+
 /** The key that calls the admin API on no person's behalf always ends. */
 const ALWAYS_ENDS: LifetimeKind = "org_admin_key_max_days";
 
@@ -452,8 +460,7 @@ export function CredentialLifetimeSettings() {
 
   const settled = () =>
     queryClient.invalidateQueries({ queryKey: credentialLifetimesKey(client) });
-  const kindName = (kind: LifetimeKind) =>
-    t(`credentialLifetimes.kind.${kind}`);
+  const kindName = (kind: LifetimeKind) => t(KIND_NAME[kind]);
 
   const change = useMutation<
     UpdateCredentialLifetimesResponse,

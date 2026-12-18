@@ -8,12 +8,14 @@ import {
   type LoginSettingsResponse,
   loginSettingsResponseSchema,
 } from "@werft-ai/contracts";
+import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
+const DAY = 24 * 60 * 60 * 1000;
 const LIST_PAGE = "/settings/workspace/login";
 const API = "/v1/login-settings";
 const ME = me().user?.id as string;
@@ -754,6 +756,24 @@ describe("로그인·API 키 최대 수명", () => {
     // The keyboard lands on the reason, not on the page.
     const reason = (await applyButton()).closest("[data-slot=disabled-reason]");
     await waitFor(() => expect(document.activeElement === reason).toBe(true));
+  });
+
+  test("확인 대화상자는 지금부터 30일 뒤의 시각을 만료 예정으로 보인다", async () => {
+    renderAt(LIST_PAGE, {
+      ...routes(read()),
+      "GET /v1/credential-lifetimes/existing-keys": () => json(200, waiting),
+    });
+    const user = await setupUser();
+    const graceEnd = () =>
+      formatTimestamp(new Date(Date.now() + 30 * DAY).toISOString(), "ko");
+    const before = graceEnd();
+    await user.click(await applyButton());
+    const dialog = await screen.findByRole("dialog");
+    const after = graceEnd();
+    // The minute may turn between the two reads; either one is the right one.
+    expect(
+      [before, after].some((at) => dialog.textContent?.includes(`${at}쯤`)),
+    ).toBe(true);
   });
 
   test("제한 없음인 종류는 적용하지 않는다고 말하고, 옮길 키가 없으면 적용을 막는다", async () => {

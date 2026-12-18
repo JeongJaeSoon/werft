@@ -1130,6 +1130,90 @@ describe("최대 수명과 key 목록", () => {
     expect(readsLifetimes(api.calls)).toBe(true);
   });
 
+  const beyondNames = () =>
+    [...document.querySelectorAll("[data-beyond-lifetime]")].map(
+      (pill) =>
+        pill.closest("li")?.querySelector("[data-unnamed]")?.textContent ?? "",
+    );
+
+  test("최대 수명 정확히는 안, 하루 더 먼 key만 최대 수명 밖이다", async () => {
+    renderAt(PERSONAL, {
+      ...ownerOk,
+      ...keysServer([
+        personal({
+          id: crypto.randomUUID(),
+          name: "day before",
+          expires_at: fromNow(364),
+        }),
+        personal({
+          id: crypto.randomUUID(),
+          name: "exactly",
+          expires_at: fromNow(365),
+        }),
+        personal({
+          id: crypto.randomUUID(),
+          name: "day after",
+          expires_at: fromNow(366),
+        }),
+      ]),
+      ...lifetimesServer,
+    });
+    await screen.findByText("exactly");
+    await waitFor(() => expect(pills()).toEqual(["day after"]));
+  });
+
+  test("personal key는 개인 키의 최대 수명으로 본다", async () => {
+    renderAt(PERSONAL, {
+      ...ownerOk,
+      ...keysServer([
+        personal({
+          id: crypto.randomUUID(),
+          name: "hundred days",
+          expires_at: fromNow(100),
+        }),
+      ]),
+      "GET /v1/credential-lifetimes": () =>
+        json(200, {
+          lifetimes: {
+            ...LIFETIMES.lifetimes,
+            personal_key_max_days: 30,
+            agent_key_max_days: 365,
+          },
+        }),
+    });
+    await screen.findByText("hundred days");
+    await waitFor(() => expect(pills()).toEqual(["hundred days"]));
+  });
+
+  test("agent key는 개인 키가 아니라 에이전트 키의 최대 수명으로 본다", async () => {
+    renderAt(AGENTS, {
+      ...ownerOk,
+      ...keysServer([
+        key({
+          id: crypto.randomUUID(),
+          name: "hundred days",
+          expires_at: fromNow(100),
+        }),
+        key({
+          id: crypto.randomUUID(),
+          name: "four hundred days",
+          expires_at: fromNow(400),
+        }),
+      ]),
+      "GET /v1/credential-lifetimes": () =>
+        json(200, {
+          lifetimes: {
+            ...LIFETIMES.lifetimes,
+            personal_key_max_days: 30,
+            agent_key_max_days: 365,
+          },
+        }),
+    });
+    await screen.findByText(/four hundred days/);
+    await waitFor(() => expect(beyondNames()).toHaveLength(1));
+    expect(beyondNames()[0]).toContain("four hundred days");
+  });
+
   test("멤버는 최대 수명 설정을 읽지 않고 알약도 보지 않는다", async () => {
     const { api } = renderAt(PERSONAL, {
       ...memberOk,
