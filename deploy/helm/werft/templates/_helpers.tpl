@@ -6,6 +6,15 @@
 {{- end -}}
 {{- end -}}
 
+{{/*
+A worker PriorityClass, `kind` person or background. Cluster-scoped: named
+for the namespace and fullname both, hashed apart as the node reader is.
+*/}}
+{{- define "ap.workerPriorityClass" -}}
+{{- $fullname := include "ap.fullname" .root -}}
+{{- printf "%s-worker-%s-%s" $fullname .kind (printf "%s/%s" .root.Release.Namespace $fullname | sha256sum | trunc 10) -}}
+{{- end -}}
+
 {{/* Labels every resource carries; `component` names the workload. */}}
 {{- define "ap.labels" -}}
 {{ include "ap.selectorLabels" . }}
