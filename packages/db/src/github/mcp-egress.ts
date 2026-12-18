@@ -123,6 +123,43 @@ function routineActorOf(
   };
 }
 
+/**
+ * The routine a session was opened by, for a call's receipt to name: the run
+ * the running turn follows, else (no run at that turn) only the routine of
+ * the agent's latest run on the session. Nothing when no routine of this
+ * agent ran there.
+ */
+async function routineOfCall(
+  db: Database,
+  input: { sessionId: string; agentId: string | null; turnId: string | null },
+): Promise<{ routine_id?: string; routine_run_id?: string }> {
+  if (input.agentId === null) return {};
+  const runs = await db
+    .select({
+      id: routineRuns.id,
+      routineId: routineRuns.routineId,
+      turnSequence: routineRuns.turnSequence,
+    })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(
+      and(
+        eq(routineRuns.sessionId, input.sessionId),
+        eq(routines.agentId, input.agentId),
+      ),
+    )
+    .orderBy(sql`${routineRuns.turnSequence} DESC NULLS LAST`);
+  const turn = input.turnId === null ? null : Number(input.turnId);
+  const run = runs.find(
+    (r) => turn !== null && r.turnSequence !== null && r.turnSequence <= turn,
+  );
+  const routineId = run?.routineId ?? runs[0]?.routineId;
+  return {
+    ...(routineId === undefined ? {} : { routine_id: routineId }),
+    ...(run === undefined ? {} : { routine_run_id: run.id }),
+  };
+}
+
 export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
   return {
     async sessionState(sessionId) {
@@ -279,13 +316,14 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
         const rejected = await holdAttemptFence(tx, input);
         if (rejected) return rejected;
         const receiptId = randomUUID();
+        const turnId = await runningTurnId(tx, input);
         await insertRequestReceipt(tx, {
           id: receiptId,
           ownerId: input.ownerId,
           operation: "call_mcp",
           targetRef: {
             session_id: input.sessionId,
-            turn_id: await runningTurnId(tx, input),
+            turn_id: turnId,
             request_id: input.requestId,
           },
           status: "accepted",
@@ -293,6 +331,13 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
             attempt_id: input.attemptId,
             server_id: GITHUB_MCP_SERVER,
             tool: input.tool,
+            // A session a routine opened: its receipt says so, as a person's
+            // own session says who started it.
+            ...(await routineOfCall(tx, {
+              sessionId: input.sessionId,
+              agentId: input.actor.agent_id,
+              turnId,
+            })),
           },
           actor: input.actor,
           // The service's receipts of the same call carry it too.
