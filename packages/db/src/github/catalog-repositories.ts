@@ -9,11 +9,11 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { holdsRight, lockedRole } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, catalogRepositories } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
 import {
+  insertPrincipalReceipt,
   lockSettingsGeneration,
   repositoryNetworkOf,
-} from "../sessions/installation-settings.ts";
+} from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 
 type Row = typeof catalogRepositories.$inferSelect;

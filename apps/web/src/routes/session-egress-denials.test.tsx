@@ -105,7 +105,8 @@ describe("세션 화면: 막은 주소", () => {
         ),
       ).toBe(true),
     );
-    await screen.findByText("결제 봇");
+    // The agent is named in the head line and in the details tab.
+    expect(await screen.findAllByText("결제 봇")).toHaveLength(2);
     expect(api.calls.filter((call) => call.path === DENIALS_PATH).length).toBe(
       0,
     );
