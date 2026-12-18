@@ -288,6 +288,76 @@ describe("sessionCleanupStep", () => {
     expect(messages).toContain("Task proposal expiry completed");
   });
 
+  test("a pass deletes no authorization decision, tool call audit or egress refusal, however far past the workspace's audit retention", async () => {
+    const workspaceId = crypto.randomUUID();
+    await client.query(
+      `INSERT INTO workspaces (id, slug, name, settings)
+       VALUES ($1::uuid, 'ws-' || $1::text, 'Acme', '{"audit_retention_days": 30}')`,
+      [workspaceId],
+    );
+    const ids: string[] = [];
+    for (const [table, insert] of [
+      [
+        "authz_decisions",
+        `INSERT INTO authz_decisions (id, at, owner_id, workspace_id, surface,
+           action, resource_kind, outcome, reason_code, policy_version,
+           request_id)
+         VALUES (gen_random_uuid(), now() - interval '400 days', 'owner', $1,
+           '{"kind":"api"}', 'session.read', 'session', 'deny', 'role', 'v1',
+           'req') RETURNING id`,
+      ],
+      [
+        "tool_call_audits",
+        `INSERT INTO tool_call_audits (at, workspace_id, owner_id, session_id,
+           turn_id, attempt_id, call_key, phase, tool_name, decision, basis,
+           source, record_version)
+         VALUES (now() - interval '400 days', $1, 'owner', gen_random_uuid(),
+           1, 'att_1', gen_random_uuid()::text, 'decided', 'Bash', 'allow',
+           'trusted_tool', 'worker_report', 1) RETURNING id`,
+      ],
+    ] as const) {
+      const made = await client.query<{ id: string }>(insert, [workspaceId]);
+      ids.push(`${table}:${made.rows[0]?.id}`);
+    }
+    const sessionId = await longUnused();
+    await client.query("UPDATE sessions SET workspace_id = $1 WHERE id = $2", [
+      workspaceId,
+      sessionId,
+    ]);
+    // The refusal's attempt is not under test.
+    await client.query("SET session_replication_role = replica");
+    const refusal = await client.query<{ id: string }>(
+      `INSERT INTO egress_denials (id, session_id, attempt_id, host, port,
+         created_at)
+       VALUES (gen_random_uuid(), $1, 'att_1', 'refused.invalid', 443,
+         now() - interval '400 days') RETURNING id`,
+      [sessionId],
+    );
+    await client.query("RESET session_replication_role");
+    ids.push(`egress_denials:${refusal.rows[0]?.id}`);
+
+    await reconcilerPass(
+      db() as unknown as NodePgDatabase<typeof schema>,
+      {},
+      logger(),
+      false,
+    );
+
+    const left = await client.query<{ id: string }>(
+      `SELECT * FROM (
+         SELECT 'authz_decisions:' || id AS id FROM authz_decisions
+         UNION ALL SELECT 'tool_call_audits:' || id FROM tool_call_audits
+         UNION ALL SELECT 'egress_denials:' || id FROM egress_denials
+       ) a WHERE id = ANY($1::text[])`,
+      [ids],
+    );
+    expect(left.rows.map(({ id }) => id).sort()).toEqual(ids.sort());
+    // So the next test's start may delete the session.
+    await client.query("DELETE FROM egress_denials WHERE session_id = $1", [
+      sessionId,
+    ]);
+  });
+
   test("a readable session_cleanup_after_days ends the pass without failing it", async () => {
     await saved(30);
     await expect(
