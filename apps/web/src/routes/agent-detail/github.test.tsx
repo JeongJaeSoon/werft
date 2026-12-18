@@ -859,7 +859,12 @@ describe("에이전트 GitHub 탭", () => {
     });
     const bar = region.parentElement as HTMLElement;
     expect(bar.className.split(" ")).toEqual(
-      expect.arrayContaining(["sticky", "bottom-0", "bg-background"]),
+      // On a phone it stands on the tab line, not under it.
+      expect.arrayContaining([
+        "sticky",
+        "bottom-(--werft-shell-foot)",
+        "bg-background",
+      ]),
     );
     // Below every section, the push section included, so it is in view there.
     expect(

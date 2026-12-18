@@ -8,6 +8,7 @@ import type {
   ListTeamsResponse,
   PutTeamBudgetLimitRequest,
   PutTeamBudgetLimitResponse,
+  SetTeamManagingChannelRequest,
   SetTeamMemberRoleRequest,
   TeamBudgetLimitResponse,
   TeamChangeResponse,
@@ -105,6 +106,7 @@ export function teamView(team: Team): TeamView {
     created_by: team.createdBy,
     created_at: team.createdAt.toISOString(),
     revision: team.revision,
+    managing_slack_channel_id: team.managingSlackChannelId,
   };
 }
 
@@ -303,6 +305,57 @@ export function createTeamService(deps: {
       const receiptId = newId();
       const result = accepted(
         await store.rename({ actor, receiptId, teamId, name: request.name }),
+      );
+      return {
+        team: teamView(result.team),
+        receipt_id: result.outcome === "unchanged" ? null : receiptId,
+      };
+    },
+
+    // The team's own members name it as well as the managers: they administer
+    // its agents, and the first one published asks for it.
+    async setManagingChannel(
+      caller: Caller,
+      teamId: string,
+      request: SetTeamManagingChannelRequest,
+    ): Promise<TeamChangeResponse> {
+      const userId = caller.actor?.userId;
+      const workspaceId = caller.actor?.workspaceId;
+      if (
+        caller.subject.principal?.kind !== "user" ||
+        !userId ||
+        !workspaceId
+      ) {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "Only a signed-in person names a team's channel",
+          undefined,
+          { reason_code: "role" },
+        );
+      }
+      if (!(await store.isMember(workspaceId, teamId, userId))) {
+        await requirePermitted(authorization, caller, "team.manage", {
+          kind: "workspace",
+          id: caller.ownerId,
+        });
+      }
+      const receiptId = newId();
+      const result = accepted(
+        await store.setManagingChannel({
+          actor: { principal: caller, workspaceId, userId },
+          receiptId,
+          teamId,
+          channelId: request.channel_id,
+        }),
+        {
+          actor_inactive: () =>
+            new SessionServiceError(
+              "FORBIDDEN",
+              "The caller is no longer a team member or an admin",
+              undefined,
+              { reason_code: "role" },
+            ),
+        },
       );
       return {
         team: teamView(result.team),

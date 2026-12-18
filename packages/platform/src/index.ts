@@ -11,6 +11,7 @@ export * from "./agents/agent-service.ts";
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/dm-settings.ts";
+export * from "./agents/environment-rule.ts";
 export * from "./agents/ports/agent-budget-store.ts";
 export * from "./agents/ports/agent-emergency-stop-store.ts";
 export * from "./agents/ports/dm-settings-store.ts";
@@ -243,6 +244,7 @@ export * from "./workers/egress-forward-service.ts";
 export * from "./workers/ports/egress-forward.ts";
 export * from "./workers/image-packages-service.ts";
 export * from "./workers/ports/image-packages.ts";
+export * from "./workers/ports/worker-startups.ts";
 export * from "./workers/ports/worker-unit-of-work.ts";
 export * from "./workers/ports/workspace-mcp-egress.ts";
 export * from "./checkpoints/ports/workspace-bundle-verifier.ts";
@@ -325,6 +327,7 @@ export * from "./usage/usage-service.ts";
 export * from "./workers/mcp-egress/github-mcp-egress.ts";
 export * from "./workers/mcp-egress/werft-mcp-egress.ts";
 export {
+  EXCHANGE_REFUSED_BY,
   exchangeBudgetRefusal,
   meteredCallRefusal,
 } from "./workers/egress-refusals.ts";

@@ -1105,12 +1105,12 @@ describe("routine store", () => {
         "UPDATE turns SET status = 'failed', ended_at = now(), terminal_reason = $1 WHERE session_id = $2",
         [reason, world.sessionId],
       );
-    const errorEvent = (code: string) =>
+    const errorEvent = (code: string, more: Record<string, string> = {}) =>
       client.query(
         `INSERT INTO events (session_id, type, payload, turn_id)
-         SELECT session_id, 'error', jsonb_build_object('code', $1::text), id
+         SELECT session_id, 'error', jsonb_build_object('code', $1::text) || $3::jsonb, id
          FROM turns WHERE session_id = $2`,
-        [code, world.sessionId],
+        [code, world.sessionId, JSON.stringify(more)],
       );
     await asked(routine.id);
     await ended("error");
@@ -1120,7 +1120,15 @@ describe("routine store", () => {
     await ended("budget_exceeded");
     expect(await store.runBudgetRefused(run)).toBe(true);
     await ended("error");
+    // A refusal names whose budget: an account's owner or the session's limit.
     await errorEvent("BUDGET_EXCEEDED");
+    expect(await store.runBudgetRefused(run)).toBe(false);
+    await errorEvent("BUDGET_EXCEEDED", { session_limit: "spend" });
+    expect(await store.runBudgetRefused(run)).toBe(true);
+    await client.query("DELETE FROM events WHERE session_id = $1", [
+      world.sessionId,
+    ]);
+    await errorEvent("BUDGET_EXCEEDED", { budget_owner: "team" });
     expect(await store.runBudgetRefused(run)).toBe(true);
     // Another routine's turn, and a turn before the run's own, are not its.
     await asked(other.id);

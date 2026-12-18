@@ -153,6 +153,7 @@ const TEAM_ROW: Team = {
   createdAt: new Date("2026-10-11T00:00:00Z"),
   revision: 1,
   memberCount: 1,
+  managingSlackChannelId: null,
 };
 
 // The team lead is active; the other's workspace membership is off.
@@ -187,6 +188,13 @@ function recordingStore() {
     async rename(input) {
       calls.push(`rename:${input.actor.userId}`);
       return { outcome: "renamed", team: { ...TEAM_ROW, name: input.name } };
+    },
+    async setManagingChannel(input) {
+      calls.push(`channel:${input.actor.userId}:${input.channelId}`);
+      return {
+        outcome: "set",
+        team: { ...TEAM_ROW, managingSlackChannelId: input.channelId },
+      };
     },
     async delete(input) {
       calls.push(`delete:${input.actor.userId}`);
@@ -673,6 +681,7 @@ describe("every member reads the teams (item 2014)", () => {
     created_by: USERS.owner,
     created_at: "2026-10-11T00:00:00.000Z",
     revision: 1,
+    managing_slack_channel_id: null,
   };
   // What main answered an admin and the team's own members, byte for byte.
   const WHOLE = {
@@ -976,6 +985,68 @@ describe("agent.ownerless.manage: the workspace's admins only", () => {
   });
 });
 
+describe("naming the channel a team's agents announce themselves in", () => {
+  const name = (s: ReturnType<typeof services>, c: Caller) =>
+    s.teams.setManagingChannel(c, TEAM, { channel_id: "C0123ABCD" });
+
+  test("an admin may, under team.manage", async () => {
+    const s = services();
+    expect(await refusal(name(s, caller("admin")))).toBe("allowed");
+    expect(s.calls).toEqual([`channel:${USERS.admin}:C0123ABCD`]);
+    expect(s.recorded).toEqual([
+      { action: "team.manage", outcome: "allow", reason: "ok" },
+    ]);
+  });
+
+  test("a member of the team may, with no manager's right asked", async () => {
+    const s = services();
+    expect(await refusal(name(s, caller("team_member")))).toBe("allowed");
+    expect(s.calls).toEqual([`channel:${USERS.team_member}:C0123ABCD`]);
+    expect(s.recorded).toEqual([]);
+  });
+
+  test("a member of another team, or of none, may not", async () => {
+    for (const who of ["member", "agent_admin"] as const) {
+      const s = services();
+      expect(await refusal(name(s, caller(who)))).toEqual({
+        code: "FORBIDDEN",
+        details: { reason_code: "role" },
+      });
+      expect(s.calls).toEqual([]);
+      expect(s.recorded).toEqual([
+        { action: "team.manage", outcome: "deny", reason: "role" },
+      ]);
+    }
+  });
+
+  test("no API key may, an admin's personal key included", async () => {
+    for (const key of [
+      keyCaller(),
+      storedKeyCaller(),
+      storedKeyCaller("team_member"),
+      storedKeyCaller("admin"),
+    ]) {
+      const s = services();
+      expect(await refusal(name(s, key))).toMatchObject({ code: "FORBIDDEN" });
+      expect(s.calls).toEqual([]);
+    }
+  });
+
+  test("null is passed on to take the channel off", async () => {
+    const s = services();
+    await s.teams.setManagingChannel(caller("admin"), TEAM, {
+      channel_id: null,
+    });
+    expect(s.calls).toEqual([`channel:${USERS.admin}:null`]);
+  });
+
+  test("the team it answers with carries the channel", async () => {
+    const s = services();
+    const answer = await name(s, caller("admin"));
+    expect(answer.team.managing_slack_channel_id).toBe("C0123ABCD");
+  });
+});
+
 describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
   const RECEIPT = crypto.randomUUID();
   const AGENT_IDS = [crypto.randomUUID(), crypto.randomUUID()];
@@ -987,6 +1058,11 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     rename: [
       "rename",
       (t: TeamService, c: Caller) => t.renameTeam(c, TEAM, { name: "x" }),
+    ],
+    channel: [
+      "setManagingChannel",
+      (t: TeamService, c: Caller) =>
+        t.setManagingChannel(c, TEAM, { channel_id: "C0123ABCD" }),
     ],
     delete: ["delete", (t: TeamService, c: Caller) => t.deleteTeam(c, TEAM)],
     add: [
@@ -1030,6 +1106,12 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
   const OUTRANKED = error(
     "FORBIDDEN",
     "The caller no longer holds team.manage",
+    403,
+    { reason_code: "role" },
+  );
+  const NOT_TEAM_MEMBER = error(
+    "FORBIDDEN",
+    "The caller is no longer a team member or an admin",
     403,
     { reason_code: "role" },
   );
@@ -1082,6 +1164,10 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     ["rename", { outcome: "not_found" }, NOT_FOUND],
     ["rename", { outcome: "name_taken" }, NAME_TAKEN],
     ["rename", { outcome: "actor_inactive" }, OUTRANKED],
+    ["channel", { outcome: "set", team: TEAM_ROW }, { receipt_id: RECEIPT }],
+    ["channel", { outcome: "unchanged", team: TEAM_ROW }, { receipt_id: null }],
+    ["channel", { outcome: "not_found" }, NOT_FOUND],
+    ["channel", { outcome: "actor_inactive" }, NOT_TEAM_MEMBER],
     ["delete", { outcome: "deleted" }, { receipt_id: RECEIPT }],
     ["delete", { outcome: "not_found" }, NOT_FOUND],
     ["delete", { outcome: "actor_inactive" }, OUTRANKED],

@@ -36,6 +36,8 @@ import type {
   RepositoryPinsResponse,
   RestorePlanRequest,
   RestorePlanResponse,
+  StartupReportRequest,
+  StartupReportResponse,
   WorkerReadyRequest,
   WorkerReadyResponse,
 } from "@werft-ai/contracts";
@@ -86,6 +88,12 @@ export interface WorkerGatewayClient {
    * again on this report.
    */
   ready(request: WorkerReadyRequest): Promise<WorkerReadyResponse>;
+  /**
+   * How the startup went, for the platform metrics, once the engine first
+   * answered. Optional, as `protectedCommits`: a worker without it reports
+   * nothing, and nothing waits on the answer.
+   */
+  startup?(request: StartupReportRequest): Promise<StartupReportResponse>;
   /**
    * Where the next checkpoint goes: the server's revision and manifest key
    * for this publish. Asked before every upload, never derived from the

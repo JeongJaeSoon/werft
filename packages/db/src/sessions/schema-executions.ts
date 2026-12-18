@@ -11,6 +11,8 @@ import {
   type ExecutionSeatsBasis,
   type ImagePackages,
   SESSION_SHARE_SCOPE_VALUES,
+  WORKER_START_KINDS,
+  type WorkerStartKind,
 } from "@werft-ai/contracts";
 import type {
   QueueOwnerKey,
@@ -638,6 +640,33 @@ export const schedulerPassTotals = pgTable(
   },
   (table) => [
     check("scheduler_pass_totals_single_row_check", sql`${table.id}`),
+  ],
+);
+
+// Worker startups summed since the first, one row per start kind seen: each
+// worker's startup report adds itself, and the metrics role reads the rows
+// at a scrape. `<phase>_le[i]` counts the startups within
+// WORKER_STARTUP_BUCKETS[i] seconds. `launch` (slot reserved to the claim,
+// both on the database clock) has its own count: a launch row that is gone
+// or a claim stamped before its slot adds no launch time.
+export const workerStartupTotals = pgTable(
+  "worker_startup_totals",
+  {
+    startKind: text("start_kind").$type<WorkerStartKind>().primaryKey(),
+    startups: bigint({ mode: "number" }).notNull(),
+    launchCount: bigint("launch_count", { mode: "number" }).notNull(),
+    launchSeconds: doublePrecision("launch_seconds").notNull(),
+    launchLe: bigint("launch_le", { mode: "number" }).array().notNull(),
+    workspaceSeconds: doublePrecision("workspace_seconds").notNull(),
+    workspaceLe: bigint("workspace_le", { mode: "number" }).array().notNull(),
+    engineSeconds: doublePrecision("engine_seconds").notNull(),
+    engineLe: bigint("engine_le", { mode: "number" }).array().notNull(),
+  },
+  (table) => [
+    check(
+      "worker_startup_totals_start_kind_check",
+      sql`${table.startKind} IN (${sqlLiterals(WORKER_START_KINDS)})`,
+    ),
   ],
 );
 

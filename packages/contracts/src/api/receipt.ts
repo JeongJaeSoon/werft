@@ -82,6 +82,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // receipt on that member, so it is also their notice of the change.
   "create_team",
   "rename_team",
+  "set_team_managing_channel",
   "delete_team",
   "add_team_member",
   "remove_team_member",

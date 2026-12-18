@@ -301,6 +301,7 @@ describe("database schema", () => {
       "worker_image_packages",
       "worker_image_refusals",
       "worker_launches",
+      "worker_startup_totals",
       "workers",
       "workspace_egress_destinations",
       "workspace_mcp_connections",
