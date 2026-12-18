@@ -425,6 +425,15 @@ describe("the card", () => {
     expect(ja).toContain("最初の1日は会話を聞くだけ");
   });
 
+  test("a name of the limit's length stays whole, and one past it is cut to end in an ellipsis", () => {
+    const whole = words(body({ agentName: "a".repeat(100) }));
+    expect(whole).toContain("a".repeat(100));
+    expect(whole).not.toContain("…");
+    const cut = words(body({ agentName: "a".repeat(101) }));
+    expect(cut).toContain(`${"a".repeat(99)}…`);
+    expect(cut).not.toContain("a".repeat(100));
+  });
+
   test("the introduction is in a code block, which Slack gives a copy button, and says the agent's one line", () => {
     const card = body({ agentSummary: "Triages issues" });
     const copy = (card.blocks as { text?: { text: string } }[]).find((block) =>
