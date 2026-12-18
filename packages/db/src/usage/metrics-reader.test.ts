@@ -89,7 +89,7 @@ async function attempt(sessionId: string, state = "running"): Promise<string> {
   const executionId = `exec-${crypto.randomUUID()}`;
   await client.query(
     `INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state)
-     VALUES ($1, $2, 'local_docker', 0, 'running', 'running')`,
+     VALUES ($1, $2, 'local_docker', 1, 'running', 'running')`,
     [executionId, sessionId],
   );
   const id = `att-${crypto.randomUUID()}`;
@@ -308,7 +308,7 @@ describe("open sessions", () => {
       await client.query(
         `INSERT INTO worker_launches (execution_id, generation, session_id, backend, slot_released_at)
          VALUES ($1, $2, $3, 'local_docker', CASE WHEN $4::boolean THEN NULL ELSE now() END)`,
-        [`exec-${crypto.randomUUID()}`, generation, id, held],
+        [`exec-${crypto.randomUUID()}`, generation + 1, id, held],
       );
     }
     return id;
@@ -1085,20 +1085,20 @@ describe("worker images", () => {
     await launch(tied, "worker@sha256:bb", { minute: 4, generation: 2 });
     // A newer reservation not yet given a spec leaves the image it ran on.
     const running = await session({ status: "running" });
-    await launch(running, "worker@sha256:aa", { minute: 2, generation: 0 });
-    await launch(running, null, { minute: 8, generation: 1 });
+    await launch(running, "worker@sha256:aa", { minute: 2, generation: 1 });
+    await launch(running, null, { minute: 8, generation: 2 });
     // Only a reservation, and a session never launched.
-    await launch(await session(), null, { minute: 5, generation: 0 });
+    await launch(await session(), null, { minute: 5, generation: 1 });
     await session({ status: "queued" });
     // Ended sessions hold no image.
     await launch(
       await session({ status: "stopped", admission: "closed" }),
       "worker@sha256:aa",
-      { minute: 3, generation: 0 },
+      { minute: 3, generation: 1 },
     );
     await launch(await session({ admission: "stopping" }), "worker@sha256:aa", {
       minute: 3,
-      generation: 0,
+      generation: 1,
     });
 
     const rows = (await read()).sessionWorkerImages;
