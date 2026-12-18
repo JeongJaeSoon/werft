@@ -4550,6 +4550,27 @@ function checkWorkerUserNamespace(): string[] {
   if (off.includes("hostUsers") || off.includes(NAME)) {
     fail("off, the render still names hostUsers");
   }
+  // A template `if` reads the text "false" as on; only a boolean is taken.
+  // With the isolation check off, the scheduler's read is the only one left.
+  const asTexts: [string, string[]][] = [
+    ["false", []],
+    ["no", []],
+    ["true", []],
+    ["false", ["--set", "isolationCheck.enabled=false"]],
+  ];
+  for (const [asText, alone] of asTexts) {
+    const { ok, out } = helmTemplate([
+      ...every,
+      ...alone,
+      "--set-string",
+      `worker.userNamespace=${asText}`,
+    ]);
+    if (ok || !out.includes("worker.userNamespace must be true or false")) {
+      fail(
+        `the text ${asText}${alone.length > 0 ? " with the isolation check off" : ""} ${ok ? "renders" : "fails for another reason"}`,
+      );
+    }
+  }
   const on = text([...every, "--set", "worker.userNamespace=true"]);
   const manifests = (Bun.YAML.parse(on) as (Manifest | null)[]).filter(
     (doc): doc is Manifest => doc !== null,

@@ -247,7 +247,7 @@ worker Pod 内の root（uid 0）は、既定ではノードの root と同じ u
    - **コンテナランタイム**: user namespace に対応した containerd または CRI-O です。ノードのカーネルと OCI ランタイム（runc・crun）もそれに合わせます。
    - **ボリュームの種類**: worker Pod が使う workspace PVC のボリューム（StorageClass のドライバー）と、`/tmp`・ホームのメモリボリュームが idmapped mount に対応している必要があります。対応していないボリュームはマウントが拒否されます。
 
-2. values ファイルに書き、同じ `VERSION` で手順 4 のコマンドを再実行します。`false` にするか削除すると元に戻ります。
+2. values ファイルに書き、同じ `VERSION` で手順 4 のコマンドを再実行します。`false` にするか削除すると元に戻ります。値は真偽値の `true`・`false` のみ受け付け、文字列（`"false"`、`"no"`、`--set-string` で渡した値を含む）はレンダリングが失敗します。
 
 ```yaml
 worker:
