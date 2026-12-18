@@ -788,6 +788,7 @@ describe("a routine's runs", () => {
       sessionTokensAtStart: null,
       sessionTokensAtEnd: null,
       sessionTokensNow: null,
+      pausedForTokens: false,
       endedAt: NOW + 2_000,
       githubWriteBlockedAt: blockedAt,
     });
