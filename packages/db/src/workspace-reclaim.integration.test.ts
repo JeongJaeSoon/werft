@@ -495,4 +495,81 @@ integration("stopped workspace reclaim against resume on PostgreSQL", () => {
     expect(row.workspaceReclaimedAt).not.toBeNull();
     expect(row.dormantSince).not.toBeNull();
   });
+
+  /**
+   * Active, no closing rules, its row last changed a day and a minute ago
+   * (its worker leaving), turn 1 run and checkpoint 1 taken at it.
+   */
+  async function detachedSession() {
+    const session = await expiredStoppedSession();
+    await db
+      .update(sessions)
+      .set({ admissionState: "active", status: "idle", checkpointRevision: 1 })
+      .where(eq(sessions.id, session.id));
+    const [turn] = await db
+      .insert(turns)
+      .values(ranTurn(session.id, 1, new Date(Date.now() - 2 * DAY_MS)))
+      .returning({ id: turns.id });
+    if (!turn) throw new Error("no turn");
+    await db.insert(checkpoints).values({
+      sessionId: session.id,
+      revision: 1,
+      manifestRef: `manifests/${session.id}/1`,
+      manifestSha256: createHash("sha256").update(session.id).digest("hex"),
+      turnId: turn.id,
+    });
+    return session;
+  }
+
+  test("(PostgreSQL) an active session no worker served for a day gives up its workspace; one whose checkpoint is short of its last turn keeps it", async () => {
+    const covered = await detachedSession();
+    const uncovered = await detachedSession();
+    await db
+      .insert(turns)
+      .values(ranTurn(uncovered.id, 2, new Date(Date.now() - 2 * DAY_MS)));
+    const volumes = new Map([
+      [covered.workspace, covered.id],
+      [uncovered.workspace, uncovered.id],
+    ]);
+    const removed: string[] = [];
+
+    // No detached TTL named: the pass's own day applies.
+    const summary = await reclaimWorkspaces({
+      backend: daemon(volumes, async (id) => {
+        removed.push(id);
+        return { outcome: "removed" };
+      }),
+      logger: quiet,
+      store: store(),
+      workspaceTtls: { stoppedTtlMs: DAY_MS, pausedTtlMs: DAY_MS },
+    });
+
+    expect(removed).toEqual([covered.workspace]);
+    expect(summary.workspacesReclaimed).toEqual([covered.workspace]);
+    expect(summary.workspacesFailed).toEqual([]);
+    const gone = await sessionRow(covered.id);
+    expect(gone.admissionState).toBe("active");
+    expect(gone.workspaceReclaimId).toBeNull();
+    expect(gone.workspaceReclaimedAt).not.toBeNull();
+    const kept = await sessionRow(uncovered.id);
+    expect(kept.workspaceReclaimId).toBeNull();
+    expect(kept.workspaceReclaimedAt).toBeNull();
+  });
+
+  test("(PostgreSQL) more workspaces than a statement takes parameters are judged in one query", async () => {
+    const session = await detachedSession();
+    const recent = await detachedSession();
+    await db
+      .update(sessions)
+      .set({ updatedAt: new Date() })
+      .where(eq(sessions.id, recent.id));
+    const unknown = Array.from({ length: 70_000 }, () => crypto.randomUUID());
+
+    expect(
+      await store().filterRetainedSessions(
+        [...unknown, session.id, recent.id],
+        { detachedTtlMs: DAY_MS },
+      ),
+    ).toEqual([recent.id]);
+  });
 });
