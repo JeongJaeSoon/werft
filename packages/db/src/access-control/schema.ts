@@ -907,9 +907,18 @@ export const memberTeams = pgTable(
      * not hide their workspace sessions, until an agent moves to a real team.
      */
     holdsUnassigned: boolean("holds_unassigned").notNull().default(false),
+    /**
+     * The Slack channel where the announcements of the agents this team
+     * manages go (a `C…` or `G…` id); null until a person names one.
+     */
+    managingSlackChannelId: text("managing_slack_channel_id"),
   },
   (table) => [
     unique("member_teams_workspace_id_key").on(table.workspaceId, table.id),
+    check(
+      "member_teams_managing_slack_channel_check",
+      sql`${table.managingSlackChannelId} IS NULL OR ${table.managingSlackChannelId} ~ '^[CG][A-Z0-9]{1,63}$'`,
+    ),
     uniqueIndex("member_teams_live_name_uniq")
       .on(table.workspaceId, table.name)
       .where(sql`${table.archivedAt} IS NULL`),

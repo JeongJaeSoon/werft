@@ -3272,9 +3272,16 @@
       "breakpoints": true
     },
     {
+      "idx": 597,
+      "version": "7",
+      "when": 1797588298185,
+      "tag": "0597_team_managing_slack_channel",
+      "breakpoints": true
+    },
+    {
       "idx": 598,
       "version": "7",
-      "when": 1797585885612,
+      "when": 1797588900000,
       "tag": "0598_audit_nothing_dropped",
       "breakpoints": true
     }
