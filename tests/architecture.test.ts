@@ -2744,7 +2744,7 @@ const wideSurfaceStoreHomes = new Set([
   "packages/platform/src/surface/ports/surface-binding-store.ts",
   "packages/db/src/surface/slack-outbox.ts",
   "packages/db/src/surface/slack-apps.ts",
-  "packages/db/src/access-control/surface-bindings.ts",
+  "packages/db/src/surface/surface-bindings.ts",
   // The slack-app CLI makes its stores and wires its services itself.
   "apps/control-host/src/cli/slack-app.ts",
 ]);

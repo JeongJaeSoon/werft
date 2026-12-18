@@ -1,6 +1,6 @@
 {
   "id": "21cb823d-29fc-4ced-9389-f509f09406e2",
-  "prevId": "39b7c43c-7d3c-4ff1-8637-8ad4da3a2868",
+  "prevId": "825fb677-e40b-418d-bb7e-998485a1ce22",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -25434,6 +25434,78 @@
         "worker_launches_launch_attempts_check": {
           "name": "worker_launches_launch_attempts_check",
           "value": "\"worker_launches\".\"launch_attempts\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.worker_startup_totals": {
+      "name": "worker_startup_totals",
+      "schema": "",
+      "columns": {
+        "start_kind": {
+          "name": "start_kind",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "startups": {
+          "name": "startups",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "launch_count": {
+          "name": "launch_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "launch_seconds": {
+          "name": "launch_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "launch_le": {
+          "name": "launch_le",
+          "type": "bigint[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_seconds": {
+          "name": "workspace_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_le": {
+          "name": "workspace_le",
+          "type": "bigint[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "engine_seconds": {
+          "name": "engine_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "engine_le": {
+          "name": "engine_le",
+          "type": "bigint[]",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "worker_startup_totals_start_kind_check": {
+          "name": "worker_startup_totals_start_kind_check",
+          "value": "\"worker_startup_totals\".\"start_kind\" IN ('restore', 'clone', 'reuse', 'recreate', 'init', 'keep')"
         }
       },
       "isRLSEnabled": false

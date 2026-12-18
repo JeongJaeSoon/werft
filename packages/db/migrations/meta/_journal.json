@@ -3279,6 +3279,13 @@
       "breakpoints": true
     },
     {
+      "idx": 599,
+      "version": "7",
+      "when": 1797589968937,
+      "tag": "0599_worker_startup_totals",
+      "breakpoints": true
+    },
+    {
       "idx": 601,
       "version": "7",
       "when": 1797590000000,

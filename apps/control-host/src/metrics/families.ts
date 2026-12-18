@@ -5,6 +5,8 @@ import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
 import {
   type PlatformMetricsSnapshot,
   SEAT_HANDOVER_BUCKETS,
+  WORKER_STARTUP_BUCKETS,
+  WORKER_STARTUP_PHASES,
 } from "@werft-ai/db";
 import {
   type ProviderCallGrade,
@@ -328,6 +330,31 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     );
   }
 
+  // A start kind no worker reported has no series, as under an older gateway.
+  const startupDurations: Sample[] = [];
+  for (const row of snapshot.workerStartups) {
+    for (const phase of WORKER_STARTUP_PHASES) {
+      const totals = row.phases[phase];
+      const labels = { phase, start_kind: row.startKind };
+      WORKER_STARTUP_BUCKETS.forEach((bound, i) => {
+        startupDurations.push({
+          suffix: "_bucket",
+          labels: { ...labels, le: String(bound) },
+          value: totals.le[i] ?? 0,
+        });
+      });
+      startupDurations.push(
+        {
+          suffix: "_bucket",
+          labels: { ...labels, le: "+Inf" },
+          value: totals.count,
+        },
+        { suffix: "_sum", labels, value: totals.seconds },
+        { suffix: "_count", labels, value: totals.count },
+      );
+    }
+  }
+
   return [
     {
       name: "sessions",
@@ -558,6 +585,21 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       type: "gauge",
       help: "When the last scheduler pass that ran under the pass lock ended, in Unix seconds on the database's clock.",
       samples: passTotal((totals) => totals.lastPassEndAt.getTime() / 1_000),
+    },
+    {
+      name: "worker_startups_total",
+      type: "counter",
+      help: "Worker startups that reached the engine's first answer, by how the worker found its workspace: restore (from a checkpoint), clone, reuse (the volume's own checkout), recreate (its own unsound checkout started over), init (an empty local git), keep (its own local git).",
+      samples: snapshot.workerStartups.map((row) => ({
+        labels: { start_kind: row.startKind },
+        value: row.startups,
+      })),
+    },
+    {
+      name: "worker_startup_duration_seconds",
+      type: "histogram",
+      help: "Time of each phase of the startups in worker_startups_total: launch (slot reserved to the worker's claim, on the database clock; left out when the launch row no longer says it), workspace (preparing the workspace to its restore and pinned repositories in place), engine (from there to the engine's first answer).",
+      samples: startupDurations,
     },
     {
       name: "conversation_turns_waiting",

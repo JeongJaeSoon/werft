@@ -19,7 +19,6 @@ import type {
   FinalizeRequest,
   FinalizeResponse,
   GitHubPackagesRegistry,
-  ImagePackagesRequest,
   InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
@@ -274,6 +273,8 @@ import {
   unanswerable,
   WorkerGatewayError,
 } from "./worker-gateway-heartbeat.ts";
+import { workerReportCalls } from "./worker-report-calls.ts";
+import type { WorkerStartupReportDeps } from "./worker-startup-report.ts";
 
 // The repository binding of a session without a repository of its own:
 // its repository route reaches only attached ones, each through the gate.
@@ -596,6 +597,8 @@ export function createWorkerGateway(deps: {
   repositoryPins?: RepositoryPinStore;
   // Absent, no claim asks for its image's package list.
   imagePackages?: ImagePackagesDeps;
+  // Absent, `/startup` reports are answered and not recorded.
+  startups?: WorkerStartupReportDeps;
   // Absent, no claim names a memory folder and `/memory-files` hands none:
   // every engine's own memory stays off.
   memory?: Pick<
@@ -3436,10 +3439,7 @@ export function createWorkerGateway(deps: {
       };
     },
 
-    imagePackages: (
-      principal: WorkerPrincipal,
-      request: ImagePackagesRequest,
-    ) => imagePackages.keep(requireScope(principal, request), request),
+    ...workerReportCalls(requireScope, imagePackages.keep, deps.startups),
 
     // The committed checkpoint as a download list, or the reason there is
     // none the worker may resume from. Fenced like every post-claim call: a
