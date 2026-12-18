@@ -631,7 +631,7 @@ describe("claimFingerprint", () => {
   });
 });
 
-describe("user variables from the claim", () => {
+describe("the claim's runtime config", () => {
   const runtimeConfig = runtimeConfigSchema.parse({
     model: "claude-sonnet-5",
     tools: ["Read"],
@@ -643,41 +643,18 @@ describe("user variables from the claim", () => {
     },
   });
   const principal = { owner_scope: "owner-a" };
-  const launch = (env?: Record<string, string>) => ({
+  const launch = () => ({
     mode: "new" as const,
     committedInstructions: () => null,
     correlationId: "corr-1",
     principal,
-    runtimeConfig:
-      env === undefined ? runtimeConfig : { ...runtimeConfig, env },
+    runtimeConfig,
   });
 
-  // An older server holds back a session with a copied value from a worker
-  // that does not announce it; the announcement goes in the next release.
-  test("the worker still announces user_env", () => {
-    expect(WORKER_CAPABILITIES.user_env).toBe(true);
-  });
-
-  test("runtimeStart drops the variables an older server's claim carries", () => {
-    const value = `FAKE-SECRET-${randomUUID()}`;
-    const withEnv = runtimeStart(config, claude, launch({ REGION: value }));
-    expect(JSON.stringify(withEnv)).not.toContain(value);
-    expect(withEnv).toEqual(runtimeStart(config, claude, launch()));
-  });
-
-  test("a variable's value never moves the fingerprint a checkpoint is stamped with", () => {
-    const fingerprint = claimFingerprint(config);
-    const plain = fingerprint({ principal, runtime_config: runtimeConfig });
-    const withEnv = fingerprint({
-      principal,
-      runtime_config: { ...runtimeConfig, env: { REGION: "eu" } },
-    });
-    const other = fingerprint({
-      principal,
-      runtime_config: { ...runtimeConfig, env: { REGION: "us", EXTRA: "1" } },
-    });
-    expect(withEnv).toEqual(plain);
-    expect(other).toEqual(plain);
+  // The contract's `user_env` key goes once no worker in the support window
+  // announces it.
+  test("the worker does not announce user_env", () => {
+    expect("user_env" in WORKER_CAPABILITIES).toBe(false);
   });
 
   test("runtimeStart names the memory folder the host laid out, and none when there is none", () => {
@@ -739,4 +716,53 @@ describe("user variables from the claim", () => {
       }),
     ).toEqual(fingerprint({ principal, runtime_config: runtimeConfig }));
   });
+});
+
+describe("a transcript batch the store lost, as the assembled worker tells its host", () => {
+  test.each([
+    ["answered 500", { $metadata: { httpStatusCode: 500 } }, false],
+    ["answered 503", { $metadata: { httpStatusCode: 503 } }, false],
+    [
+      "answered 502 itself",
+      { $metadata: { httpStatusCode: 502 }, $response: { headers: {} } },
+      false,
+    ],
+    [
+      "was never reached, as the route's marked 502 says,",
+      {
+        $metadata: { httpStatusCode: 502 },
+        $response: { headers: { "x-werft-upstream-unreached": "1" } },
+      },
+      true,
+    ],
+    ["gave no answer in time", { name: "TimeoutError", $metadata: {} }, true],
+  ] as const)(
+    "a store that %s is storage_unavailable only when it gave no answer; a failure it answered is a mirror error",
+    (_label, fields, unanswered) => {
+      const Checkpoints = sessionCheckpoints.SessionCheckpoints;
+      let options: ConstructorParameters<typeof Checkpoints>[0] | undefined;
+      const made = spyOn(sessionCheckpoints, "SessionCheckpoints");
+      made.mockImplementation(((
+        given: ConstructorParameters<typeof Checkpoints>[0],
+      ) => {
+        options = given;
+        return new Checkpoints(given);
+      }) as never);
+      const told = spyOn(
+        WorkerHost.prototype,
+        "transcriptLost",
+      ).mockImplementation(() => {});
+      try {
+        createWorkerHost(config);
+        const cause = Object.assign(new Error("the store's request"), fields);
+        options?.transcriptWrites?.lost?.(
+          new Error("Transcript write failed", { cause }),
+        );
+        expect(told.mock.calls.map(([, flag]) => flag)).toEqual([unanswered]);
+      } finally {
+        made.mockRestore();
+        told.mockRestore();
+      }
+    },
+  );
 });

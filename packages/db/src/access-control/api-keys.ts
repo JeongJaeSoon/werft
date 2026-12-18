@@ -1,4 +1,5 @@
 import {
+  apiKeyExpiry,
   type SessionScope,
   scopesForRole,
   type WorkspaceRole,
@@ -40,6 +41,7 @@ import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { administers } from "./administers.ts";
 import { lockedAdministers } from "./agent-admins.ts";
+import { apiKeyLifetime } from "./api-key-records.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { lockActorAccount } from "./people-locks.ts";
 
@@ -96,6 +98,7 @@ const keyColumns = {
   expiresAt: apiKeys.expiresAt,
   revokedAt: apiKeys.revokedAt,
   lastUsedAt: apiKeys.lastUsedAt,
+  lifetimeAppliedAt: apiKeys.lifetimeAppliedAt,
 };
 
 // Aliased: the list's visibility subqueries join users themselves. Users are
@@ -120,6 +123,7 @@ function keyOf(
     expiresAt: Date | null;
     revokedAt: Date | null;
     lastUsedAt: Date | null;
+    lifetimeAppliedAt: Date | null;
   },
   createdByDisplayName: string | null,
 ): WorkspaceKey {
@@ -260,6 +264,16 @@ export function createPostgresWorkspaceKeyStore(
         if (beyond.length > 0) {
           return { outcome: "scope_not_grantable", beyond };
         }
+        const expiry = apiKeyExpiry({
+          ...(await apiKeyLifetime(tx, input.kind)),
+          requested: input.expiresAt,
+        });
+        if ("beyondMaxDays" in expiry) {
+          return {
+            outcome: "expiry_beyond_lifetime",
+            maxDays: expiry.beyondMaxDays,
+          };
+        }
         const [row] = await tx
           .insert(apiKeys)
           .values({
@@ -272,7 +286,7 @@ export function createPostgresWorkspaceKeyStore(
             name: input.name,
             agentId: input.agentId,
             createdByUserId: input.createdByUserId,
-            expiresAt: input.expiresAt,
+            expiresAt: expiry.expiresAt,
           })
           .returning(keyColumns);
         if (!row) throw new Error("api key insert returned no row");

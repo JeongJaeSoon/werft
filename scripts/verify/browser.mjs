@@ -44,6 +44,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { browserToSpawn } from "./browser-path.mjs";
 import {
   createCollector,
   globToRegExp,
@@ -51,9 +52,6 @@ import {
 } from "./response-capture.mjs";
 import { parseRunState, refuseProtected } from "./run-state.mjs";
 
-const CHROME =
-  process.env.CHROME ??
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const [runArg, cmd, ...args] = process.argv.slice(2);
 if (!runArg || !cmd) {
   console.error(
@@ -107,8 +105,9 @@ if (cmd === "start") {
   mkdirSync(profile, { recursive: true, mode: 0o700 });
   rmSync(join(profile, "DevToolsActivePort"), { force: true });
   const log = openSync(join(dir, "chrome.log"), "a");
+  // $CHROME, else ego lite when installed, else Playwright's chromium.
   const child = spawn(
-    CHROME,
+    await browserToSpawn(process.env.CHROME),
     [
       "--headless=new",
       "--remote-debugging-port=0",

@@ -1348,7 +1348,7 @@ init_port() {
 
 init_config() {
   local example="${REPO_ROOT}/infra/test-ops.env.example" store="${TEST_OPS_OBJECT_STORE:-localstack}"
-  local dir s3_host="" key_id="" key="" name
+  local dir key_id="" key="" name
   local -a values=()
   [[ "$INIT_ORIGIN" =~ ^(https://([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:]+\])|http://(127\.0\.0\.1|localhost|\[::1\]))(:([0-9]+))?$ ]] \
     || die "init-config: --console-origin must be an https origin, https://<host>[:<port>] with no path or trailing /, or http on 127.0.0.1, localhost or [::1] for an SSH tunnel: '$INIT_ORIGIN'"
@@ -1375,11 +1375,6 @@ init_config() {
         || die "init-config: on s3 the API's key comes from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in this shell's environment, never the command line; export both first"
       [[ "$key_id" =~ ^[A-Za-z0-9]+$ ]] && [[ "$key" =~ ^[A-Za-z0-9/+=]+$ ]] \
         || die "init-config: AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY holds a character an AWS key does not (the value is not shown)"
-      # A dotted bucket name does not fit the virtual-hosted certificate.
-      case "$INIT_BUCKET" in
-        *.*) s3_host="s3.${INIT_REGION}.amazonaws.com:443" ;;
-        *) s3_host="${INIT_BUCKET}.s3.${INIT_REGION}.amazonaws.com:443" ;;
-      esac
       ;;
     *) die "TEST_OPS_OBJECT_STORE must be localstack or s3, not '$store'" ;;
   esac
@@ -1406,7 +1401,7 @@ init_config() {
   [ -z "$INIT_POSTGRES_PORT" ] || values+=("TEST_OPS_POSTGRES_PORT=${INIT_POSTGRES_PORT}")
   [ -z "$INIT_LOCALSTACK_PORT" ] || values+=("TEST_OPS_LOCALSTACK_PORT=${INIT_LOCALSTACK_PORT}")
   if [ "$store" = s3 ]; then
-    values+=("EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST=" "AWS_REGION=${INIT_REGION}" "S3_BUCKET=${INIT_BUCKET}"
+    values+=("AWS_REGION=${INIT_REGION}" "S3_BUCKET=${INIT_BUCKET}"
       "AWS_ACCESS_KEY_ID=${key_id}" "AWS_SECRET_ACCESS_KEY=${key}")
   fi
   # The EXIT trap runs on an interrupt too, so no copy of the secrets stays.
@@ -1417,7 +1412,7 @@ init_config() {
   CLEANUPS+=('rm -f "$INIT_TMP"')
   # Each value replaces the first line, set or commented out, of its name;
   # one the example lacks goes at the end.
-  INIT_VALUES="$(printf '%s\n' "${values[@]}")" INIT_ALLOW="$s3_host" awk '
+  INIT_VALUES="$(printf '%s\n' "${values[@]}")" awk '
     BEGIN {
       n = split(ENVIRON["INIT_VALUES"], lines, "\n")
       for (i = 1; i <= n; i++) {
@@ -1434,10 +1429,6 @@ init_config() {
       if (match(line, /^[A-Z][A-Z0-9_]*=/)) {
         name = substr(line, 1, RLENGTH - 1)
         if ((name in value) && !(name in done)) { print name "=" value[name]; done[name] = 1; next }
-        if (name == "EGRESS_CREDENTIAL_ALLOWLIST" && line == $0 && ENVIRON["INIT_ALLOW"] != "") {
-          print $0 "," ENVIRON["INIT_ALLOW"]
-          next
-        }
       }
       print
     }

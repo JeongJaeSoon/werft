@@ -1,7 +1,64 @@
+import type { AgentId, UserId } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { InstallationHostsCause } from "./installation-hosts.ts";
 
+/** Whose connection to a server: the workspace's, one agent's or one person's. */
+export type WorkspaceMcpSubject =
+  | { kind: "workspace" }
+  | { kind: "agent"; agentId: AgentId }
+  | { kind: "user"; userId: UserId };
+
+export const WORKSPACE_MCP_WORKSPACE: WorkspaceMcpSubject = {
+  kind: "workspace",
+};
+
+/** The workspace's own subject, as `workspaceMcpSubjectRef` writes it. */
+export const WORKSPACE_MCP_WORKSPACE_REF = "workspace";
+
+/**
+ * The subject as `workspace_mcp_connections.subject` and secret owners hold
+ * it. A kind this release does not know throws: it names no one's connection,
+ * least of all the workspace's.
+ */
+export function workspaceMcpSubjectRef(subject: WorkspaceMcpSubject): string {
+  switch (subject.kind) {
+    case "workspace":
+      return WORKSPACE_MCP_WORKSPACE_REF;
+    case "agent":
+      return `agent:${subject.agentId.toLowerCase()}`;
+    case "user":
+      return `user:${subject.userId.toLowerCase()}`;
+    default: {
+      const unknown: never = subject;
+      throw new Error(
+        `not a workspace MCP subject kind: ${String((unknown as { kind?: unknown }).kind)}`,
+      );
+    }
+  }
+}
+
 export type WorkspaceMcpAuthKind = "oauth" | "bearer" | "none";
+/** How one connection signs in; a server may take either or both. */
+export type WorkspaceMcpConnectionAuthKind = "oauth" | "bearer";
+
+const isConnectionAuthKind = (
+  kind: string,
+): kind is WorkspaceMcpConnectionAuthKind =>
+  kind === "oauth" || kind === "bearer";
+
+/**
+ * The kinds a server row takes connections with: as stored, else its own
+ * kind alone. A kind this release does not know is left out, and a server
+ * whose own kind is one takes none here: it is a later release's to change.
+ */
+export function workspaceMcpAcceptedAuthKinds(
+  authKind: string,
+  stored: readonly string[] | null,
+): WorkspaceMcpConnectionAuthKind[] {
+  if (!isConnectionAuthKind(authKind)) return [];
+  return (stored ?? [authKind]).filter(isConnectionAuthKind);
+}
+
 export type WorkspaceMcpNetwork = "public" | "private";
 /** What a server URL's name resolved to, judged as a model endpoint is. */
 export type WorkspaceMcpServerNetwork =
@@ -72,6 +129,12 @@ export type WorkspaceMcpPerson = { userId: string; displayName: string };
 
 export type WorkspaceMcpConnectionRecord = {
   state: WorkspaceMcpConnectionState;
+  /**
+   * How an agent's or a person's connection signs in. Null on the
+   * workspace's, which signs in with the server's `authKind`, and where
+   * there is no connection.
+   */
+  authKind: WorkspaceMcpConnectionAuthKind | null;
   reauthReason: WorkspaceMcpReauthReason | null;
   generation: number;
   connectedBy: WorkspaceMcpPerson | null;
@@ -86,12 +149,21 @@ export type WorkspaceMcpServerRecord = {
   workspaceId: string;
   name: string;
   url: string;
-  /** A kind a later release stored reads as itself; nothing here sends with it. */
+  /**
+   * The kinds a connection to it may sign in with, `authKind` among them;
+   * empty when it takes no credential or its kind is a later release's.
+   */
+  acceptedAuthKinds: WorkspaceMcpConnectionAuthKind[];
+  /**
+   * How the workspace's own connection signs in: it moves when that
+   * connection is made again with the other kind the server takes. A kind a
+   * later release stored reads as itself; nothing here sends with it.
+   */
   authKind: WorkspaceMcpAuthKind | (string & {});
   oauth: WorkspaceMcpOAuthPin | null;
   /**
    * What the URL resolved to at registration; null on a row from before,
-   * which the egress proxy's own lists go on deciding.
+   * which is judged as a public one.
    */
   network: WorkspaceMcpNetwork | null;
   tools: WorkspaceMcpTool[];
@@ -197,6 +269,8 @@ export interface WorkspaceMcpServerStore {
       name: string;
       url: string;
       authKind: WorkspaceMcpAuthKind;
+      /** Left out or null: `authKind` alone. Else it names `authKind` too. */
+      acceptedAuthKinds?: readonly WorkspaceMcpConnectionAuthKind[] | null;
       /** `private` only once the manager acknowledged it. */
       network: WorkspaceMcpNetwork;
       oauth: WorkspaceMcpOAuthPin | null;
@@ -217,7 +291,12 @@ export interface WorkspaceMcpServerStore {
       token: string;
     },
   ): Promise<
-    | { outcome: "saved"; record: WorkspaceMcpServerRecord }
+    | {
+        outcome: "saved";
+        record: WorkspaceMcpServerRecord;
+        /** What an OAuth sign-in it replaced held, to revoke after commit. */
+        revocation: WorkspaceMcpRevocation | null;
+      }
     | {
         outcome:
           | "not_found"
@@ -285,6 +364,41 @@ export interface WorkspaceMcpServerStore {
       }
     | { outcome: "not_found" | "actor_inactive" }
   >;
+  /**
+   * Sets the kinds the server takes connections with, with a receipt of
+   * before and after; `receiptId` is null when nothing changed. A kind taken
+   * out disconnects every subject's connection made with it, and only with
+   * `acknowledgeDisconnects`: without it nothing changes (`would_disconnect`).
+   * Where that was the workspace's own, the server's `authKind` moves to the
+   * kind that stays. `oauth` is the metadata to pin when the server starts
+   * to take OAuth and holds none (`oauth_unknown` without it).
+   */
+  setAcceptedAuthKinds(
+    input: ManagerCheck & {
+      workspaceId: string;
+      serverId: string;
+      accepted: readonly WorkspaceMcpConnectionAuthKind[];
+      oauth: WorkspaceMcpOAuthPin | null;
+      acknowledgeDisconnects: boolean;
+    },
+  ): Promise<
+    | {
+        outcome: "saved";
+        record: WorkspaceMcpServerRecord;
+        receiptId: string | null;
+        disconnected: number;
+        /** What the OAuth connections it disconnected held, to revoke after commit. */
+        revocations: WorkspaceMcpRevocation[];
+      }
+    | { outcome: "would_disconnect"; connections: number }
+    | {
+        outcome:
+          | "not_found"
+          | "actor_inactive"
+          | "unsupported_kind"
+          | "oauth_unknown";
+      }
+  >;
 }
 
 export interface WorkspaceMcpOAuthStore {
@@ -325,7 +439,13 @@ export interface WorkspaceMcpOAuthStore {
     },
   ): Promise<
     | { outcome: "started" }
-    | { outcome: "not_found" | "actor_inactive" | "client_changed" }
+    | {
+        outcome:
+          | "not_found"
+          | "actor_inactive"
+          | "client_changed"
+          | "not_oauth";
+      }
   >;
   readFlow(
     workspaceId: string,
@@ -367,9 +487,11 @@ export interface WorkspaceMcpOAuthStore {
 }
 
 export interface WorkspaceMcpCredentialStore {
+  /** Only `subject`'s connection: another subject's is never read for it. */
   credentialOf(
     workspaceId: string,
     serverId: string,
+    subject: WorkspaceMcpSubject,
   ): Promise<WorkspaceMcpCredential | null>;
   /**
    * Runs `decide` under the connection's row lock, with what is stored now,
@@ -379,6 +501,7 @@ export interface WorkspaceMcpCredentialStore {
   refresh(
     workspaceId: string,
     serverId: string,
+    subject: WorkspaceMcpSubject,
     decide: (
       input: WorkspaceMcpRefreshInput,
     ) => Promise<WorkspaceMcpRefreshDecision>,

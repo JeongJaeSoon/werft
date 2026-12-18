@@ -11,10 +11,16 @@
 #                  Service and the node's 6443) and an outside address are
 #                  blocked. An unlabelled Pod gets the opposite answers, so
 #                  the network itself is up and the outside address is
-#                  reachable at all.
+#                  reachable at all. The isolation-check hook of a first
+#                  install into a worker namespace of its own has no Service
+#                  address yet: it says unproven, and to upgrade again.
 #   2. mutation    helm upgrade with networkPolicy.enabled=false: what step 1
 #                  blocked now answers. The blocks were the policy's doing.
-#   3. restored    helm upgrade with it back on: step 1's answers again.
+#                  The isolation-check hook, in the worker namespace and
+#                  dialling the Services' ClusterIPs, says reachable, and
+#                  the upgrade still succeeds: the hook only reports.
+#   3. restored    helm upgrade with it back on: step 1's answers again,
+#                  and the hook says isolated.
 #
 # 169.254.169.254 answers on a CI runner and not on a laptop, with or without
 # a policy. With the policy the worker Pod is blocked either way. Without it
@@ -70,7 +76,9 @@ finish() {
     k get pods --show-labels >&2 || true
   fi
   if [ -f "$KUBECONFIG" ]; then
-    k delete pod netpol-worker netpol-control --ignore-not-found --wait=false >/dev/null 2>&1 || true
+    k delete pod netpol-worker netpol-control netpol-impostor --ignore-not-found --wait=false >/dev/null 2>&1 || true
+    [ -z "${worker_namespace:-}" ] ||
+      kubectl -n "$worker_namespace" delete pod netpol-worker --ignore-not-found --wait=false >/dev/null 2>&1 || true
   fi
   if [ -n "$created" ] && [ "${KEEP_CLUSTER:-}" != 1 ]; then
     "$here/up.sh" down || true
@@ -80,14 +88,19 @@ finish() {
 trap finish EXIT
 
 step install
+proxy_before="$(kind_proxy_service)"
 "$here/up.sh"
 echo "kind: $(kind version)"
 echo "kindnet image: $(kubectl -n kube-system get ds kindnet -o jsonpath='{.spec.template.spec.containers[0].image}')"
+isolation_verdict_installed "$proxy_before"
 pass
 
 installation="$(k get "deploy/${fullname}-scheduler" \
   -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="EXECUTION_INSTALLATION_ID")].value}')"
 [ -n "$installation" ] || fail "the scheduler names no installation"
+worker_namespace="$(kind_worker_namespace)"
+[ -n "$worker_namespace" ] || fail "the scheduler names no worker namespace"
+echo "workers run in ${worker_namespace}"
 
 cluster_ip() { kubectl -n "$1" get svc "$2" -o jsonpath='{.spec.clusterIP}'; }
 proxy="$(cluster_ip "$NAMESPACE" "${fullname}-egress-proxy")"
@@ -102,9 +115,21 @@ node_ip="$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type==
 outside_host="${OUTSIDE_ADDRESS%:*}"
 outside_port="${OUTSIDE_ADDRESS##*:}"
 
-probe_pod netpol-worker "app.kubernetes.io/part-of: werft, app.kubernetes.io/component: worker, werft.installation: \"${installation}\"" 1200
+worker_labels="app.kubernetes.io/part-of: werft, app.kubernetes.io/component: worker, werft.installation: \"${installation}\""
+probe_pod netpol-worker "$worker_labels" 1200 "$worker_namespace"
 probe_pod netpol-control "app: netpol-probe" 1200
-k get pod netpol-worker netpol-control --show-labels
+kubectl -n "$worker_namespace" get pod netpol-worker --show-labels
+k get pod netpol-control --show-labels
+# With workers in a namespace of their own, the worker labels on a Pod in the
+# release namespace earn it nothing: the policies select workers by namespace.
+impostor=""
+if [ "$worker_namespace" != "$NAMESPACE" ]; then
+  impostor=1
+  probe_pod netpol-impostor "$worker_labels" 1200
+fi
+namespace_of() {
+  if [ "$1" = netpol-worker ]; then echo "$worker_namespace"; else echo "$NAMESPACE"; fi
+}
 
 bad=0
 # expect <pod> <what> <open|blocked> <command...>: polls until the answer is the
@@ -115,14 +140,14 @@ expect() {
   deadline=$((SECONDS + SETTLE_SEC))
   while :; do
     got=blocked
-    k exec "$pod" -- timeout 8 "$@" >/dev/null 2>&1 && got=open
+    kubectl -n "$(namespace_of "$pod")" exec "$pod" -- timeout 8 "$@" >/dev/null 2>&1 && got=open
     if [ "$got" = "$want" ]; then
       # A block must hold: one refused attempt can be a hiccup, and a policy
       # still reaching the node would let a later attempt through.
       if [ "$want" = blocked ]; then
         for _ in 1 2; do
           sleep 1
-          k exec "$pod" -- timeout 8 "$@" >/dev/null 2>&1 && got=open
+          kubectl -n "$(namespace_of "$pod")" exec "$pod" -- timeout 8 "$@" >/dev/null 2>&1 && got=open
         done
       fi
       break
@@ -162,6 +187,9 @@ matrix() {
   expect netpol-control "postgres ${postgres}:5432" "$c_rest" $(tcp "$postgres" 5432)
   expect netpol-control "kube-apiserver ${apiserver}:443" "$c_rest" $(tcp "$apiserver" 443)
   expect netpol-control "outside ${OUTSIDE_ADDRESS}" "$c_rest" $(tcp "$outside_host" "$outside_port")
+  if [ -n "$impostor" ]; then
+    expect netpol-impostor "egress-proxy ${proxy}:3128" "$c_proxy" $(tcp "$proxy" 3128)
+  fi
 }
 # Whether the metadata address answers depends on where the cluster runs: not
 # on a laptop, yes on a CI runner. The unlabelled Pod says which, and the
@@ -185,10 +213,14 @@ metadata() {
   done
   expect netpol-worker "metadata 169.254.169.254:80" open $(tcp 169.254.169.254 80)
 }
-policy_count() { k get networkpolicy -o name | wc -l | tr -d ' '; }
+# This release's, in its namespace and the workers'.
+policy_count() {
+  kubectl get networkpolicy -A -l "app.kubernetes.io/instance=${RELEASE}" -o name | wc -l | tr -d ' '
+}
 
 step enforced
 [ "$(policy_count)" != 0 ] || fail "the chart installed no NetworkPolicy"
+kubectl -n "$worker_namespace" get networkpolicy
 k get networkpolicy
 # Only the proxy admits workers, and only the proxy reaches the authorizer.
 matrix open blocked blocked open blocked
@@ -200,6 +232,9 @@ step mutation
 helm upgrade "$RELEASE" "$here/../helm/werft" --namespace "$NAMESPACE" \
   --reuse-values --set networkPolicy.enabled=false --timeout 10m
 [ "$(policy_count)" = 0 ] || fail "NetworkPolicies are left with networkPolicy.enabled=false"
+# The upgrade above succeeded although its hook found workers open: it reports
+# and does not stop the release.
+isolation_verdict reachable
 # The worker's and the unlabelled Pod's answers are now the same: the cluster
 # is open. The authorizer and the proxy answer both.
 matrix open open open open open
@@ -211,6 +246,7 @@ step restored
 helm upgrade "$RELEASE" "$here/../helm/werft" --namespace "$NAMESPACE" \
   --reuse-values --set networkPolicy.enabled=true --timeout 10m
 [ "$(policy_count)" != 0 ] || fail "the NetworkPolicies did not come back"
+isolation_verdict isolated
 matrix open blocked blocked open blocked
 metadata blocked
 [ "$bad" = 0 ] || fail "after restoring the NetworkPolicy a connection is not what it should allow"

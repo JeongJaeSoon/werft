@@ -309,6 +309,24 @@ describe("structured logging", () => {
     ]);
   });
 
+  test("a runtime token's id from the context goes at the top, after the workspace", () => {
+    const { sink, logger } = logged();
+
+    logger.withContext({ runtime_token_id: "rt_1" }, () =>
+      logger.info("probe", { workspace_id: "ws_1" }),
+    );
+
+    const record = sink.records[0];
+    expect(record?.runtime_token_id).toBe("rt_1");
+    expect(Object.keys(record ?? {})).toEqual([
+      "timestamp",
+      "level",
+      "message",
+      "workspace_id",
+      "runtime_token_id",
+    ]);
+  });
+
   test("an identity key a call gives wins over the context's, and an empty one is left out", () => {
     const { sink, logger } = logged();
 

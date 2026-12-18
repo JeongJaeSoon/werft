@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import type { EgressDestinationNetwork } from "@werft-ai/contracts";
 import { egressHostOf } from "./egress-destinations-service.ts";
 import type {
   EgressClientAddress,
@@ -15,7 +16,8 @@ import type {
  * cheapest first: the token, the address it is bound to, the row, the
  * credential routes' hosts as text, then the installation's own hosts,
  * which the answer carries for the proxy to hold the addresses it dials off.
- * An allow is marked on the attempt's open turn before it is answered.
+ * An allow is marked on the attempt's open turn, and its address put on the
+ * access log, before it is answered.
  */
 
 export type EgressForwardAnswer =
@@ -28,6 +30,15 @@ export type EgressForwardAnswer =
       credential_hosts: string[];
       /** A private row is asked about again once its connection stands. */
       recheck?: true;
+      /**
+       * The address's entries, when one names methods or paths: only to a
+       * proxy that holds them, which judges each request by them.
+       */
+      rules?: Array<{
+        kind: "allow" | "block";
+        methods: string[] | null;
+        path_patterns: string[];
+      }>;
     }
   | { decision: "deny"; reason: "not_listed" | "credential_route" | "stale" };
 
@@ -41,6 +52,22 @@ export type EgressWhoAnswer = {
     agent_id?: string;
   } | null;
 };
+
+/**
+ * Whose request a listed destination's allow was seen as, for the audit
+ * line: the attempt its token named, the one attempt bound to the peer's
+ * address, or no one (it opens as the lists say). Nothing is marked on that
+ * attempt or its turn; only a call out to an address the workspace allows
+ * (`answer`) is.
+ */
+export type EgressMarkedBy = "token" | "address" | "none";
+
+/**
+ * Why a listed destination was refused: the attempt lost its session or its
+ * token is dead (`stale`), or more than one attempt is bound to the peer's
+ * address, so whose request it is cannot be told (`shared_address`).
+ */
+export type EgressMarkRefusal = "stale" | "shared_address";
 
 export type EgressForwardOutcome =
   | { kind: "answer"; answer: EgressForwardAnswer }
@@ -60,6 +87,18 @@ export type EgressForwardServiceDeps = {
   binding: EgressForwardBinding;
   /** The open turn's record that a call was let out; before every allow. */
   mark: EgressForwardMark;
+  /**
+   * The access log's first row for the attempt's open turn and this
+   * address, after the mark and before every allow; one there already is
+   * read, not written again. Only the address: no path, query, header or
+   * body reaches it.
+   */
+  recordAccess: (access: {
+    attemptId: string;
+    host: string;
+    port: number;
+    network: EgressDestinationNetwork;
+  }) => Promise<unknown>;
   /** The security audit's line for a revocation; once per token. */
   revoked: (move: EgressForwardMove) => void;
   /** Whether a credential is carried to host:port for the workspace. */
@@ -156,6 +195,24 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     }
   }
 
+  /**
+   * A request to a destination on the proxy's own lists that names no
+   * attempt by a token held to its address: it is seen as the request of the
+   * one attempt whose live token is bound to that address. When more than
+   * one is bound there it is refused as `shared_address`, since whose
+   * request it is cannot be told. Opened as the lists say when no attempt is
+   * bound there; `stale` when the one found lost its session.
+   */
+  async function markAt(
+    client: EgressClientAddress,
+  ): Promise<EgressMarkedBy | EgressMarkRefusal> {
+    const found = await deps.read.boundAt({ client });
+    const [only] = found;
+    if (only === undefined) return "none";
+    if (found.length > 1) return "shared_address";
+    return only.holds ? "address" : "stale";
+  }
+
   return {
     async answer(question: {
       tokenHash: Uint8Array;
@@ -217,8 +274,9 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         };
       }
       // Last, once nothing else refuses, and before the allow goes out: a
-      // mark that cannot be written throws, and no allow is answered. A
-      // token dead or an attempt fenced out since `find` opens nothing.
+      // mark or an access row that cannot be written throws, and no allow
+      // is answered. A token dead or an attempt fenced out since `find`
+      // opens nothing.
       const whose = await deps.read.identity({ tokenHash });
       if (
         whose === null ||
@@ -229,6 +287,12 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       ) {
         return stale;
       }
+      await deps.recordAccess({
+        attemptId: whose.attemptId,
+        host,
+        port,
+        network: found.network,
+      });
       return {
         kind: "answer",
         answer: {
@@ -237,25 +301,38 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           deny: [...deny],
           credential_hosts: credentialHosts,
           ...(found.network === "private" ? { recheck: true as const } : {}),
+          // `find` names rules only to a proxy that said it holds them.
+          ...(found.rules === undefined
+            ? {}
+            : {
+                rules: found.rules.map((rule) => ({
+                  kind: rule.kind,
+                  methods: rule.methods,
+                  path_patterns: rule.pathPatterns,
+                })),
+              }),
         },
       };
     },
 
     /**
      * A destination on the proxy's own lists, which it opens without asking
-     * `answer`: the attempt's open turn is marked before it is dialled. The
-     * lists' allow stands for a token held elsewhere, which marks no one's
-     * turn. A dead token (revoked or expired) and an attempt fenced out of
-     * its session are `stale`, as `answer` refuses them: a worker cut off from
-     * its session may run on past its turn's end, and a dead token is no
-     * attempt's. A mark that cannot be written throws.
+     * `answer`, asked about before it is dialled for whose request it is.
+     * These are the installation's own destinations, so nothing is marked:
+     * a call there reached nothing outside, and a turn cut off after one is
+     * still run again. A token held elsewhere, or not bound yet, names no
+     * attempt here: the request is seen as the attempt's bound to the asking
+     * address, as for a request without a token. A dead token (revoked or
+     * expired) and an attempt fenced out of its session are `stale`, as
+     * `answer` refuses them: a worker cut off from its session may run on
+     * past its turn's end, and a dead token is no attempt's.
      */
     async mark(question: {
       tokenHash: Uint8Array;
       host: string;
       port: number;
       client: EgressClientAddress;
-    }): Promise<"allow" | "stale"> {
+    }): Promise<EgressMarkedBy | EgressMarkRefusal> {
       const { tokenHash, port, client } = question;
       const found = await deps.read.find({
         tokenHash,
@@ -267,14 +344,14 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         return "stale";
       }
       const bound = await deps.binding.bind({ tokenHash, client });
-      if (bound.outcome !== "held") return "allow";
-      const whose = await deps.read.identity({ tokenHash });
-      if (whose === null) return "allow";
-      const marked = await deps.mark.mark({
-        sessionId: whose.sessionId,
-        attemptId: whose.attemptId,
-      });
-      return marked === "stale" ? "stale" : "allow";
+      return bound.outcome === "held" ? "token" : markAt(client);
+    },
+
+    /** A request to a destination on the proxy's own lists without a token. */
+    markAt(question: {
+      client: EgressClientAddress;
+    }): Promise<EgressMarkedBy | EgressMarkRefusal> {
+      return markAt(question.client);
     },
 
     /**

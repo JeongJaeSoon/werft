@@ -3,7 +3,9 @@ import type { EgressUpstream } from "../../catalog/index.ts";
 import {
   decideMcpCall,
   MCP_TOOL_METHODS,
+  WORKSPACE_MCP_WORKSPACE,
   WorkspaceMcpRemoteError,
+  type WorkspaceMcpSubject,
 } from "../../extensions/index.ts";
 import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
 import type {
@@ -67,16 +69,11 @@ export function createWorkspaceMcpEgress(deps: {
   credentialFor: (
     workspaceId: string,
     serverId: string,
+    subject: WorkspaceMcpSubject,
   ) => Promise<WorkspaceMcpCallCredential | null>;
   /**
-   * Where the operator's credential allowlists put a server URL's host:port:
-   * `private` only on the private one, `public` on the other, null on
-   * neither. A private one is left to the proxy's lists; absent, on neither.
-   */
-  operatorListed?: (url: string) => "public" | "private" | null;
-  /**
    * The installation's own hosts for a server registered as private. Absent,
-   * such a server is reached only where the operator's private list names it.
+   * such a server is refused.
    */
   privateUpstream?: PrivateUpstreamGate;
   /**
@@ -211,18 +208,14 @@ export function createWorkspaceMcpEgress(deps: {
       );
     }
     const at = new URL(state.url);
-    const listed = deps.operatorListed?.(state.url) ?? null;
     let mark: Pick<EgressUpstream, "allow" | "deny"> | null = null;
     if (state.network === "private") {
       // Marked, with the installation's own hosts to deny, for a proxy that
-      // keeps to it; else only where the operator's private list names the
-      // host, as before. Told before the credential is read or a call
-      // recorded.
+      // keeps to it; nothing else opens it. Told before the credential is
+      // read or a call recorded.
       const out =
         deps.privateUpstream === undefined
-          ? listed === "private"
-            ? null
-            : "egress_proxy_outdated"
+          ? "egress_proxy_outdated"
           : await registeredUpstream(
               { url: state.url, headers: [] },
               "private",
@@ -237,28 +230,21 @@ export function createWorkspaceMcpEgress(deps: {
           message: PRIVATE_UPSTREAM_REFUSALS[out],
         };
       }
-      if (out !== null && out.allow === "private") {
+      if (out.allow === "private") {
         mark = { allow: "private", deny: out.deny ?? [] };
       }
-    } else if (
-      request.registeredUpstream !== true &&
-      (state.network === "public" ? listed !== "public" : listed === null)
-    ) {
-      // A proxy from before the mark holds the upstream to its own lists,
-      // which do not name this host, or (for a server registered as public)
-      // may name it as private: refused here instead, with a reason the
+    } else if (request.registeredUpstream !== true) {
+      // A proxy from before the mark holds the upstream to lists of its
+      // own, which no setting fills: refused here instead, with a reason the
       // operator reads in the receipt.
       return refuse("egress_proxy_outdated");
     }
-    // A server keeps the mark of the network it was registered on; one
-    // from before the column on the operator's private list stays under
-    // the proxy's lists.
+    // A server keeps the mark of the network it was registered on; one from
+    // before the column is held to the public rules when it is https.
     const publicHttps =
       mark === null &&
       (state.network === "public" ||
-        (state.network === null &&
-          listed !== "private" &&
-          at.protocol === "https:"));
+        (state.network === null && at.protocol === "https:"));
     // Under the public rules the installation's own hosts go along, for a
     // proxy that reads them: its lookup of the name may answer otherwise
     // than the judgment's. Asked beside the judgment, told before the
@@ -298,7 +284,11 @@ export function createWorkspaceMcpEgress(deps: {
     }
     let credential: WorkspaceMcpCallCredential | null;
     try {
-      credential = await deps.credentialFor(state.workspaceId, state.serverId);
+      credential = await deps.credentialFor(
+        state.workspaceId,
+        state.serverId,
+        WORKSPACE_MCP_WORKSPACE,
+      );
     } catch (error) {
       // A refresh held for where its token endpoint would go: nothing was
       // sent, and the call is refused, or held, for the same reason.

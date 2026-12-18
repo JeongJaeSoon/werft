@@ -9,13 +9,19 @@ import {
   SLACK_QUESTION_VIEW_CALLBACK,
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
-  TURN_WORKER_GONE_REASON,
+  slackCutOffWords,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import { summarizeToolRequest } from "./slack-prompt-summary.ts";
+import {
+  isDecidedResult,
+  type SlackDecidedResult,
+  type SlackPromptResult,
+  slackSettledResult,
+} from "./slack-settled-result.ts";
 
 /** A request a session waits on that a person can settle in its thread. */
 export type SlackPrompt =
@@ -39,23 +45,6 @@ export type SlackPrompt =
       questions: PendingQuestion[];
       expiresAt: string;
     };
-
-/** How a request ended, as its card says once it is settled. */
-export type SlackPromptResult =
-  | "allowed"
-  | "allowedSession"
-  | "denied"
-  | "answered"
-  | "approved"
-  | "rejected"
-  | "expired"
-  | "closed";
-
-/** A result a person chose, as opposed to one the request ran out to. */
-export type SlackDecidedResult = Exclude<
-  SlackPromptResult,
-  "expired" | "closed"
->;
 
 /** Where a request was settled, when the caller knows. */
 export type SlackDecisionPath = "slack" | "web";
@@ -176,6 +165,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "push 거절됨",
       expired: "만료됨",
       closed: "더 이상 답할 수 없어요",
+      stopped: "에이전트가 긴급 정지되어 취소됨",
+      workspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
     },
     settledOnWeb: {
       allowed: "웹에서 허용됨",
@@ -201,6 +192,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "이미 거절된 push 요청이에요",
       expired: "만료된 요청이에요",
       closed: "만료됐거나 더 이상 답할 수 없는 요청이에요",
+      stopped: "에이전트가 긴급 정지되어 취소된 요청이에요",
+      workspaceStopped: "워크스페이스가 긴급 정지되어 취소된 요청이에요",
     },
   },
   ja: {
@@ -254,6 +247,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "push却下済み",
       expired: "期限切れ",
       closed: "もう回答できません",
+      stopped: "エージェントが緊急停止されたため取り消し",
+      workspaceStopped: "ワークスペースが緊急停止されたため取り消し",
     },
     settledOnWeb: {
       allowed: "Webで許可済み",
@@ -279,6 +274,9 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "すでに却下されたpushリクエストです",
       expired: "期限切れのリクエストです",
       closed: "期限切れか、もう回答できないリクエストです",
+      stopped: "エージェントが緊急停止されたため取り消されたリクエストです",
+      workspaceStopped:
+        "ワークスペースが緊急停止されたため取り消されたリクエストです",
     },
   },
   en: {
@@ -332,6 +330,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "Push rejected",
       expired: "Expired",
       closed: "Can no longer be answered",
+      stopped: "Cancelled: the agent was emergency-stopped",
+      workspaceStopped: "Cancelled: the workspace was emergency-stopped",
     },
     settledOnWeb: {
       allowed: "Allowed on the web",
@@ -357,6 +357,9 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "This push request was already rejected",
       expired: "This request has expired",
       closed: "This request expired or can no longer be answered",
+      stopped: "This request was cancelled by the agent's emergency stop",
+      workspaceStopped:
+        "This request was cancelled by the workspace's emergency stop",
     },
   },
 };
@@ -393,10 +396,25 @@ export const plain = (text: string, max = PLAIN_TEXT_MAX) => ({
 export const mention = (slackUserId: string) =>
   SLACK_ID.test(slackUserId) ? `<@${slackUserId}>` : "";
 
+/** A cut-off turn's notice's console link, when it is safe to show. */
+const consoleLink = (locale: UserLocale, linkUrl: string | undefined) =>
+  linkUrl !== undefined && isSafeLink(linkUrl)
+    ? [
+        {
+          type: "button",
+          action_id: SLACK_OPEN_WEB_ACTION,
+          text: plain(SLACK_PROMPT_MESSAGES[locale].link, BUTTON_TEXT_MAX),
+          url: linkUrl,
+        },
+      ]
+    : [];
+
 /**
- * The notice of a turn its worker's going away ended: what happened, the
- * button that goes on from it, and the console link. A `worker_gone` reason
- * gives no cause and adds what may remain; `continued`: pressed, no button.
+ * The notice of a cut-off turn a person goes on from: what happened, the
+ * button that goes on from it, and the console link. A reason with words of
+ * its own (`slackCutOffWords`) rides on the button; `continued`: no button.
+ * `gaveUp`: the turn was the platform's last run of the input again, which
+ * the first line says; what may remain is added whatever the reason.
  */
 export function slackOwnershipLostNotice(input: {
   locale: UserLocale;
@@ -405,13 +423,14 @@ export function slackOwnershipLostNotice(input: {
   reason?: string | null | undefined;
   linkUrl?: string;
   continued?: boolean;
+  gaveUp?: boolean;
 }): { text: string; blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
-  const gone = input.reason === TURN_WORKER_GONE_REASON;
+  const own = slackCutOffWords(input.locale, input.reason);
   const value: SlackInteractionValue = {
     s: input.sessionId,
     r: String(input.turnId),
-    ...(gone ? { o: TURN_WORKER_GONE_REASON } : {}),
+    ...(own && input.reason ? { o: input.reason } : {}),
   };
   const elements = [
     ...(input.continued
@@ -424,25 +443,15 @@ export function slackOwnershipLostNotice(input: {
             "primary",
           ),
         ]),
-    ...(input.linkUrl !== undefined && isSafeLink(input.linkUrl)
-      ? [
-          {
-            type: "button",
-            action_id: SLACK_OPEN_WEB_ACTION,
-            text: plain(
-              SLACK_PROMPT_MESSAGES[input.locale].link,
-              BUTTON_TEXT_MAX,
-            ),
-            url: input.linkUrl,
-          },
-        ]
-      : []),
+    ...consoleLink(input.locale, input.linkUrl),
   ];
-  const said = gone ? copy.workerGone : copy.ownershipLost;
-  const note = gone ? copy.workerGoneNote : "";
+  const said = input.gaveUp
+    ? copy.cutTurnGaveUp
+    : (own?.said ?? copy.ownershipLost);
+  const note = input.gaveUp ? copy.workerGoneNote : (own?.note ?? "");
   const aside = input.continued ? copy.ownershipLostContinued : note;
   return {
-    text: gone ? `${said} ${note}` : said,
+    text: note === "" ? said : `${said} ${note}`,
     blocks: [
       { type: "section", text: plain(said) },
       ...(aside === "" ? [] : [{ type: "context", elements: [plain(aside)] }]),
@@ -480,19 +489,7 @@ export function slackStartFreshNotice(input: {
             "primary",
           ),
         ]),
-    ...(input.linkUrl !== undefined && isSafeLink(input.linkUrl)
-      ? [
-          {
-            type: "button",
-            action_id: SLACK_OPEN_WEB_ACTION,
-            text: plain(
-              SLACK_PROMPT_MESSAGES[input.locale].link,
-              BUTTON_TEXT_MAX,
-            ),
-            url: input.linkUrl,
-          },
-        ]
-      : []),
+    ...consoleLink(input.locale, input.linkUrl),
   ];
   return {
     text: copy.startFresh,
@@ -1139,24 +1136,9 @@ const SETTLED_MARK: Record<SlackPromptResult, string> = {
   rejected: ":no_entry_sign:",
   expired: ":hourglass:",
   closed: ":white_circle:",
+  stopped: ":octagonal_sign:",
+  workspaceStopped: ":octagonal_sign:",
 };
-
-/** How a request ended, or null while a person can still settle it. */
-export function slackSettledResult(
-  display: SurfacePromptCard["display"],
-): SlackPromptResult | null {
-  if (display.kind === "push") {
-    if (display.state === "requested") return null;
-    return display.state === "rejected" ? "rejected" : "approved";
-  }
-  if (display.state === "open") return null;
-  if (display.state === "closed") {
-    return display.closedReason === "expired" ? "expired" : "closed";
-  }
-  if (display.kind === "question") return "answered";
-  if (display.decision !== "allow") return "denied";
-  return display.remember === "session" ? "allowedSession" : "allowed";
-}
 
 /** A permission or push in one line, as a settled card keeps it. */
 function settledSummary(
@@ -1237,7 +1219,7 @@ function settledCard(
   const result = slackSettledResult(card.display);
   if (result === null) return null;
   const copy = SLACK_PROMPT_MESSAGES[card.locale];
-  const decided = result !== "expired" && result !== "closed";
+  const decided = isDecidedResult(result);
   // A decision whose path was not recorded reads as Slack's, unnamed.
   const via: SlackDecisionPath = card.decidedVia ?? "slack";
   const decider =

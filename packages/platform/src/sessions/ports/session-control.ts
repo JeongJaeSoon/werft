@@ -6,7 +6,10 @@ import type {
   ResumeSessionResponse,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
-import type { InputLimits } from "./session-unit-of-work.ts";
+import type {
+  EmergencyStoppedRefusal,
+  InputLimits,
+} from "./session-unit-of-work.ts";
 
 export type TerminateSessionInput = {
   principal: Principal;
@@ -17,6 +20,9 @@ export type TerminateSessionInput = {
   // When given, a session in another admission is a revision conflict.
   expectedAdmissionState?: AdmissionState;
   reason: string | null;
+  // An admin's stop, with their reason: the session is not resumed or
+  // started fresh again.
+  adminReason?: string;
   now: Date;
 };
 
@@ -87,9 +93,11 @@ export type RecoveryDecisionResult =
   // start_fresh or retry_restore on a session stopped for a deleted source:
   // a close is the only decision left.
   | { outcome: "source_deleted" }
-  // start_fresh or retry_restore on a session whose Slack channel is
-  // emergency-stopped, as for resume.
-  | { outcome: "emergency_stopped" }
+  // start_fresh or retry_restore on a session whose Slack channel, agent or
+  // workspace is emergency-stopped, as for resume.
+  | EmergencyStoppedRefusal
+  // start_fresh on a session an admin stopped, as for resume.
+  | { outcome: "admin_terminated" }
   // retry_restore on a session its failed restores did not stop: restoring
   // the same checkpoint again answers nothing else.
   | { outcome: "not_restore_failed"; admissionState: AdmissionState };
@@ -174,8 +182,9 @@ export type ResumeSessionResult =
   // GC has claimed the stopped session's workspace and not yet settled the
   // removal; the same request succeeds once it has.
   | { outcome: "workspace_reclaiming" }
-  // Its Slack channel is emergency-stopped until it is turned on again.
-  | { outcome: "emergency_stopped" }
+  // Its Slack channel, agent or workspace is emergency-stopped until that is
+  // turned on again.
+  | EmergencyStoppedRefusal
   // Paused for heavy token use with its spend past the session's limits:
   // it stays paused until an admin raises them.
   | { outcome: "budget_exceeded" }
@@ -186,6 +195,8 @@ export type ResumeSessionResult =
   | { outcome: "execution_revoked" }
   // A source of one of the session's turns was deleted; only a close is left.
   | { outcome: "source_deleted" }
+  // An admin stopped the session; its requester goes on in a new one.
+  | { outcome: "admin_terminated" }
   // The parked turn still waits on requests nobody answered and that have
   // not expired.
   | { outcome: "pending_requests_open"; waitingFor: number }

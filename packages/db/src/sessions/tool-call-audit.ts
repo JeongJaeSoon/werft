@@ -8,7 +8,6 @@ import {
 } from "@werft-ai/contracts";
 import type { ToolAuditOutcome } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
-import { expireByAuditRetention } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -205,13 +204,6 @@ export async function insertAskedToolCallAudit(
 }
 
 export type SanitizedToolName = { name: string; mcpServer: string | null };
-
-export function expireToolCallAudits(
-  db: Database,
-  input: { limit: number; dryRun: boolean },
-): Promise<number> {
-  return expireByAuditRetention(db, toolCallAudits, input);
-}
 
 async function subjectOf(
   tx: Database,

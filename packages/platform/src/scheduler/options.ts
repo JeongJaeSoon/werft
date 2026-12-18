@@ -46,6 +46,20 @@ export const DEFAULT_STOPPED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
 export const DEFAULT_PAUSED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
 
 /**
+ * How long an active session keeps its workspace once no worker serves it.
+ * Past it, with a checkpoint that covers its last turn, the volume is only
+ * disk: its next input restores that checkpoint on a new one. Not a setting.
+ */
+export const DETACHED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
+
+/**
+ * Detached sessions one pass takes the workspace of. The first pass after an
+ * upgrade meets every volume kept until then, and each removal is a call to
+ * the provider inside the pass's time; the others go in later passes.
+ */
+export const DETACHED_RECLAIM_BATCH = 100;
+
+/**
  * How long a claimed resource on an older isolation contract is left to
  * finish its turn before it is replaced anyway. The control host
  * derives it from the installation's turn limit; this covers callers that
@@ -83,6 +97,60 @@ export const LAUNCH_STARTS_AT_ONCE = 4;
 
 /** Past its turn limit a draining worker still finalizes and checkpoints. */
 export const DRAIN_FINALIZE_GRACE_MS = 5 * 60_000;
+
+/**
+ * How long past its idle time a worker leaves the background work its
+ * session left running before it stops it: the worker's own
+ * `OUTSIDE_TURN_CHECKPOINT.idleBackgroundGraceMs`.
+ */
+export const IDLE_BACKGROUND_WAIT_MS = 30 * 60_000;
+
+/**
+ * How long from its session's last turn end a worker whose checkpoint does
+ * not cover every turn it ran is left to capture and go by itself, before a
+ * replacement no security reason asks for takes it down: its idle time, the
+ * time it leaves background work running, and what a drain gives to
+ * finalize. By then it would have stopped that work, captured and gone, so
+ * one still there keeps failing its capture. `workerIdleSec` is what this
+ * pass starts workers with, not what that worker was started with: a launch
+ * does not record it, so the time is off by as much as the setting moved
+ * since. Without it no worker is known to be past its time.
+ */
+export function uncoveredWaitMs(workerIdleSec: number | null): number {
+  return workerIdleSec === null
+    ? Number.POSITIVE_INFINITY
+    : workerIdleSec * 1_000 + IDLE_BACKGROUND_WAIT_MS + DRAIN_FINALIZE_GRACE_MS;
+}
+
+/** What a replacement drain reads of a claimed worker before it asks. */
+export type ReplacementDrainFacts = {
+  /** A drain was asked of it before. */
+  asked: boolean;
+  /** A turn is open on its session, or it is still starting up. */
+  busy: boolean;
+  /** Its checkpoint does not cover every turn it ran. */
+  uncovered: boolean;
+  /** How long since its session's last turn ended, on the storage clock. */
+  idleForMs: number;
+  /** See `uncoveredWaitMs`; null asks at once. */
+  waitMs: number | null;
+};
+
+/**
+ * Whether a replacement leaves the worker unasked this pass. A drain asked
+ * of an idle worker stops its background work at once and captures once, and
+ * a capture that fails leaves its session to an operator; unasked, it takes
+ * the turns its session gets and goes by itself once it has captured.
+ */
+export function replacementWaits(facts: ReplacementDrainFacts): boolean {
+  return (
+    facts.waitMs !== null &&
+    !facts.asked &&
+    !facts.busy &&
+    facts.uncovered &&
+    facts.idleForMs < facts.waitMs
+  );
+}
 
 /**
  * How long a kill may stay `stopping` after its first stop went out: the
@@ -136,7 +204,7 @@ export type ProxyRefusal =
 export function proxyRefusalText(refusal: ProxyRefusal): string {
   return refusal.kind === "unconfirmed"
     ? "the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason."
-    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL.`;
+    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its WORKER_GATEWAY_URL must name the same host and port as the scheduler's.`;
 }
 
 export type SchedulerOptions = {
@@ -278,6 +346,13 @@ export type SchedulerRunSummary = {
    */
   drainsOverdue: ExecutionRef[];
   /**
+   * Claimed resources left running this pass with no drain asked: no turn
+   * is open, their checkpoint does not cover every turn they ran, and no
+   * security reason replaces them. Each takes the turns its session gets and
+   * is replaced once it has captured or `uncoveredWaitMs` has passed.
+   */
+  replacementsWaiting: ExecutionRef[];
+  /**
    * true when the configured image could not be pinned, so no session was
    * admitted this pass. A fault: sessions wait on it until someone looks.
    */
@@ -336,6 +411,15 @@ export type SchedulerRunSummary = {
    * over due requests and goes on once it is answered.
    */
   parksHastened: ExecutionRef[];
+  /**
+   * Idle workers asked this pass to stop the background work their session
+   * left running, so a session a person waits on gets their slot. Each
+   * stops it at its next poll and goes once it has captured; one whose
+   * capture fails stays, and its session goes on there.
+   */
+  seatHandoversAsked: ExecutionRef[];
+  /** Workers asked on an earlier pass, not told yet, and let off on this one. */
+  seatHandoversWithdrawn: ExecutionRef[];
   /**
    * Running turns asked this pass to stop before their next tool, so a
    * session of another owner gets their slot. Each goes on by itself in a
@@ -434,6 +518,11 @@ export type SchedulerRunSummary = {
    * judgement, so the exit code carries it.
    */
   workspaceScanFailed: boolean;
+  /**
+   * Workspaces the backend listed, every one of them, young or not. The
+   * sessions of the old enough ones go to the store in one query.
+   */
+  workspacesScanned: number;
   /** Workspaces whose removal threw; neither reclaimed nor deliberately kept. */
   workspacesFailed: string[];
   /** Workspaces of finished sessions, reclaimed by this pass. */

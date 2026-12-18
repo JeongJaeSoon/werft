@@ -255,6 +255,13 @@ export function agentReleaseReaders(
       const record = await store.get(workspaceId, named.agent_id);
       return record?.agent.active_release_id ?? null;
     },
+    async activeReleaseOfAgent(
+      workspaceId: string,
+      agentId: string,
+    ): Promise<string | null> {
+      const record = await store.get(workspaceId, agentId);
+      return record?.agent.active_release_id ?? null;
+    },
     notRunnableReason: (
       workspaceId: string,
       release: Pick<AgentRelease, "agent_id" | "approved_at">,
@@ -572,7 +579,14 @@ export function createAgentService(deps: {
       (query.connection_id === undefined ||
         detail.active_release?.connection_id === query.connection_id) &&
       (query.ownerless === undefined || own.ownerless);
-    return { items: kept ? [listed(own)] : [], next_cursor: null };
+    if (!kept) return { items: [], next_cursor: null };
+    // A key is no person: it reads that its agent stopped, when and why,
+    // not who stopped it.
+    const stop = own.emergency_stop;
+    const shown = stop
+      ? { ...own, emergency_stop: { ...stop, stopped_by: null } }
+      : own;
+    return { items: [listed(shown)], next_cursor: null };
   }
 
   function listed(agent: Agent) {

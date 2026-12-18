@@ -110,6 +110,7 @@ is_helm_path() {
     deploy/helm/* | scripts/fetch-pinned.ts | .github/scripts/chart-* | \
       packages/runtime-core/src/image-runtime.ts | packages/runtime-core/src/checkpoint-manifest.ts | \
       packages/runtime-core/src/commit-attribution.ts | \
+      apps/control-host/src/api/shutdown.ts | apps/control-host/src/api/deadline.ts | \
       infra/localstack/init/* | deploy/kind/deps.yaml) return 0 ;;
     *) return 1 ;;
   esac
@@ -118,7 +119,7 @@ is_helm_path() {
 is_ui_pack_path() {
   is_ci_core_path "$1" && return 0
   case "$1" in
-    packages/ui/* | scripts/ui-pack-smoke.ts | LICENSE) return 0 ;;
+    packages/ui/* | scripts/ui-pack-smoke.ts | scripts/verify/browser-path.mjs | LICENSE) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -296,19 +297,25 @@ if [ -n "$base" ]; then
         helm=$helm_path
         ui_pack=$ui_pack_path
       fi
-      # A pull request runs the integration domains its changed paths reach,
-      # and e2e and the guides only where a path can change what they run;
-      # contracts, migrations, CI files, dependencies and anything unsorted run
-      # everything (integration-jobs.ts select). ci.yml alone sets PLAN_DOMAINS:
-      # images.yml plans without bun and reads neither.
+      # A pull request runs the integration domains that hold a test file its
+      # changed paths reach (select-observe.ts select), none when no domain
+      # does, and e2e and the guides only where a path can change what they
+      # run; CI files, dependencies and anything unsorted run everything.
+      # Should that selection fail, the declared rules choose instead, as they
+      # did before it (integration-jobs.ts select). ci.yml alone sets
+      # PLAN_DOMAINS: images.yml plans without bun and reads neither.
       # A main push keeps every domain, and only names the ones a pull request
       # with this diff would run (`selected`): ci-reuse.sh holds the PR run's
       # recorded domains to that.
       if [ "${PLAN_DOMAINS:-}" = true ]; then
-        # A push whose selection fails names none and keeps reuse as it was.
-        if ! selection=$(bun "$(dirname "${BASH_SOURCE[0]}")/integration-jobs.ts" select "$code_paths"); then
-          [ "$event" = push ] || exit 1
-          selection=
+        scripts=$(dirname "${BASH_SOURCE[0]}")
+        if ! selection=$(bun "$scripts/select-observe.ts" select "$code_paths"); then
+          echo "::warning::select-observe.ts select failed; the declared rules choose the integration domains (integration-jobs.ts select)"
+          # A push whose selection fails names none and keeps reuse as it was.
+          if ! selection=$(bun "$scripts/integration-jobs.ts" select "$code_paths"); then
+            [ "$event" = push ] || exit 1
+            selection=
+          fi
         fi
         if [ "$event" = pull_request ]; then
           domains=$(sed -n 's/^domains=//p' <<<"$selection")
@@ -316,10 +323,12 @@ if [ -n "$base" ]; then
           case "$product" in
             true) ;;
             false) quickstart=$guide ;;
-            *) echo "::error::integration-jobs.ts select gave no product value" >&2; exit 1 ;;
+            *) echo "::error::the domain selection gave no product value" >&2; exit 1 ;;
           esac
         else
           selected=$(sed -n 's/^domains=//p' <<<"$selection")
+          # No domain to narrow to: reuse judges every domain.
+          [ "$selected" != '[]' ] || selected=
         fi
       fi
     fi
@@ -337,7 +346,7 @@ fi
 # commit whose push run passed: a cancelled, failed or unfinished run, or none
 # (a commit another push carried), proves nothing. A dropped commit's own PR
 # run may have left out integration domains, e2e and the guides by its paths
-# (integration-jobs.ts select), so a dropped change outside the prose list
+# (select-observe.ts select), so a dropped change outside the prose list
 # plans every suite as well.
 # `dropped` names that commit, or is `unknown` when it cannot be read within
 # PLAN_DROPPED_SECONDS (the plan job has three minutes), and then every one of

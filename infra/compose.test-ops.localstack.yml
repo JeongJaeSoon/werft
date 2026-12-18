@@ -16,9 +16,6 @@ services:
     extends:
       file: compose.localstack.yml
       service: localstack
-  egress-proxy:
-    environment:
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: ${EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:?EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST must name localstack:4566}
   api:
     environment:
       # Fixed, not interpolated: the API accepts forget only on a trial

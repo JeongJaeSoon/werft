@@ -70,6 +70,29 @@ describe("unheardMentionNotice", () => {
     ).toBeUndefined();
     expect(unheardMentionNotice(false, "m2", open, ready)).toBeUndefined();
   });
+
+  test("a channel of an emergency-stopped workspace tells that stop, the agent active or not, and nothing over the channel's own stop", () => {
+    const stopped = { ...open, workspaceStopped: true };
+    expect(
+      unheardMentionNotice(false, "lifecycle_stopped", stopped, ready),
+    ).toBe("workspaceStopped");
+    expect(
+      unheardMentionNotice(
+        false,
+        "lifecycle_stopped",
+        { ...stopped, agentActive: false },
+        ready,
+      ),
+    ).toBe("workspaceStopped");
+    expect(
+      unheardMentionNotice(
+        false,
+        "lifecycle_stopped",
+        { ...stopped, channelState: "archived" },
+        ready,
+      ),
+    ).toBeUndefined();
+  });
 });
 
 describe("lineOnceADay", () => {
