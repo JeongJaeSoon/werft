@@ -708,7 +708,7 @@ export function HomeScreen() {
         tile={{ icon: Bot }}
         eyebrow={t("home.glance.agent")}
         title={agent.name}
-        badge={<AgentStateBadge agent={agent} />}
+        badge={<AgentStateBadge agent={agent} short />}
         value={unmeasured}
         note={t("home.glance.agentWaitingNote")}
         rows={[
@@ -1165,7 +1165,7 @@ function HomeSkeleton() {
 }
 
 /** The empty inbox: what will show up here, and when. */
-function NoRequests() {
+export function NoRequests() {
   const { t } = useI18n();
   return (
     <EmptyState

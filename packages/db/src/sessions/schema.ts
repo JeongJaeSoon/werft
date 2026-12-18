@@ -66,6 +66,7 @@ import {
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { attempts } from "./schema-executions.ts";
+import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
 
 /**
  * As much of a turn's stored source set as the session runtime knows: its
@@ -310,20 +311,7 @@ export const sessions = pgTable(
     // needs_input. A record of what was published, not a state
     // it flips only in the transaction that writes that status event.
     inputAnnounced: boolean("input_announced").notNull().default(false),
-    // An operator revoked this session's execution authority.
-    // Independent of admission_state on purpose: every lifecycle path that
-    // would dispatch again (resume, start_fresh, a claim) refuses while it
-    // is set, and only the operator's restore command clears it.
-    executionRevokedAt: timestamp("execution_revoked_at", {
-      withTimezone: true,
-    }),
-    executionRevokedReason: text("execution_revoked_reason"),
-    // A Slack message among the sources of one of the session's turns was
-    // deleted (stopOnDeletedSource). Like executionRevokedAt it is apart
-    // from admission_state: the session stops, and resume, start_fresh and
-    // every new message refuse while it is set. Nothing clears it; a close
-    // ends the session.
-    sourceDeletedAt: timestamp("source_deleted_at", { withTimezone: true }),
+    ...sessionStopMarkerColumns,
     // Startups that failed before their worker was ready for input: a restore
     // not reported ready, or any claim that never asked for input. The attempt
     // is the one claimed and not yet ready the count is consecutive, cleared by
@@ -454,7 +442,7 @@ export const sessions = pgTable(
     ),
     check(
       "sessions_execution_revoked_check",
-      sql`(${table.executionRevokedAt} IS NULL) = (${table.executionRevokedReason} IS NULL)`,
+      sql`(${table.executionRevokedAt} IS NULL) = (${table.executionRevokedReason} IS NULL) AND (${table.executionRevokedBy} IS NULL OR (${table.executionRevokedAt} IS NOT NULL AND ${table.executionRevokedBy} IN ('operator', 'admin')))`,
     ),
     check(
       "sessions_task_closed_reason_check",
@@ -497,6 +485,10 @@ export const sessions = pgTable(
       .where(
         sql`${table.admissionState} = 'paused' AND ${table.pauseReason} = 'awaiting_input'`,
       ),
+    // A session detail's forks; almost every session was forked from none.
+    index("sessions_forked_from_idx")
+      .on(table.forkedFromSessionId)
+      .where(sql`${table.forkedFromSessionId} IS NOT NULL`),
     // The reconciler's sweep for waits that ended with no write.
     index("sessions_input_announced_idx")
       .on(table.id)

@@ -18,7 +18,6 @@ import {
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../app.ts";
 import { freshLookup } from "../installation/installation-hosts.ts";
-import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
 import { registerEgressAllowRequestRoutes } from "../routes/workers/egress-allow-requests.ts";
 import { registerEgressCaRoutes } from "../routes/workers/egress-ca.ts";
 import { registerEgressDestinationRoutes } from "../routes/workers/egress-destinations.ts";
@@ -35,7 +34,8 @@ export function egressDestinationRoutes(deps: {
   db: Parameters<typeof createPostgresEgressDestinationStore>[0];
   authorization: AuthorizationPolicy;
   network: EgressDestinationNetworkCheck;
-  listed: WorkspaceMcpHosts | null;
+  /** Where the object store route sends; null with checkpoints off. */
+  objectStoreUrl: string | null;
   /**
    * The installation's package download hosts, never an allowed address.
    * Left out, the saved list, which the store reads again under its lock.
@@ -51,7 +51,7 @@ export function egressDestinationRoutes(deps: {
   secretKey?: SecretKey | undefined;
 }): (router: ApiRouter) => void {
   const tracing = deps.tracing ?? parseTracingSettings(process.env);
-  const credential = egressCredentialRoutesOf(deps.db, deps.listed);
+  const credential = egressCredentialRoutesOf(deps.db, deps.objectStoreUrl);
   const service = createEgressDestinationService({
     authorization: deps.authorization,
     store: createPostgresEgressDestinationStore(deps.db),

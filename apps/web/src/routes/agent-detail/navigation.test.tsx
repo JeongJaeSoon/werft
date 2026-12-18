@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { act, renderHook } = await appHarness();
-const { PLACE_TAB, agentSearch, useAgentTabs } = await import(
+const { PLACE_TAB, agentSearch, movedTab, useAgentTabs } = await import(
   "./navigation.ts"
 );
 type Tab = Parameters<ReturnType<typeof useAgentTabs>["open"]>[0];
@@ -18,8 +18,8 @@ function setup(initial: Tab = "overview") {
 
 describe("agentSearch", () => {
   test("keeps a known tab and the created notice, drops the overview and unknown values", () => {
-    expect(agentSearch({ tab: "release", notice: "created" })).toEqual({
-      tab: "release",
+    expect(agentSearch({ tab: "settings", notice: "created" })).toEqual({
+      tab: "settings",
       notice: "created",
     });
     expect(agentSearch({ tab: "overview" })).toEqual({});
@@ -44,25 +44,45 @@ describe("agentSearch", () => {
     expect(agentSearch({ judgment_reason: ["timed_out"] })).toEqual({});
   });
 
-  test("an old tab value is still a tab", () => {
+  test("each of the eight tabs but the overview is a tab value; the four old ones are not", () => {
     for (const tab of [
-      "card",
-      "release",
-      "admins",
+      "settings",
+      "permissions",
+      "memory",
+      "routines",
       "slack",
       "github",
+      "conversations",
     ] as const) {
       expect(agentSearch({ tab })).toEqual({ tab });
     }
+    for (const tab of ["card", "release", "access", "admins"]) {
+      expect(agentSearch({ tab })).toEqual({});
+    }
+  });
+});
+
+describe("movedTab", () => {
+  test("each old tab names the tab and section that took it in, and nothing else is moved", () => {
+    expect(
+      ["card", "release", "access", "admins"].map((tab) => movedTab(tab)),
+    ).toEqual([
+      { tab: "settings", section: "set-basic" },
+      { tab: "settings", section: "set-release" },
+      { tab: "settings", section: "set-mcp" },
+      { tab: "permissions", section: "acc-people" },
+    ]);
+    for (const tab of ["settings", "slack", "toString", undefined, ["card"]])
+      expect(movedTab(tab)).toBeUndefined();
   });
 });
 
 describe("useAgentTabs", () => {
   test("open shows the tab at once and writes the URL once", () => {
     const { result, urls } = setup();
-    act(() => result.current.open("access"));
-    expect(result.current.tab).toBe("access");
-    expect(urls).toEqual(["access"]);
+    act(() => result.current.open("permissions"));
+    expect(result.current.tab).toBe("permissions");
+    expect(urls).toEqual(["permissions"]);
   });
 
   test("a result placed in a section opens the tab that holds it, and a page-level one opens none", () => {
@@ -70,18 +90,25 @@ describe("useAgentTabs", () => {
     act(() => result.current.openPlace("page"));
     expect(result.current.tab).toBe("overview");
     expect(urls).toEqual([]);
-    for (const [at, tab] of Object.entries(PLACE_TAB)) {
-      if (!tab) continue;
+    const opened = Object.keys(PLACE_TAB).map((at) => {
       act(() => result.current.openPlace(at as keyof typeof PLACE_TAB));
-      expect(result.current.tab).toBe(tab);
-    }
+      return [at, result.current.tab];
+    });
+    expect(opened.slice(1)).toEqual([
+      ["card", "settings"],
+      ["workspaceMcp", "settings"],
+      ["skills", "settings"],
+      ["credentials", "permissions"],
+      ["releases", "settings"],
+      ["admins", "permissions"],
+    ]);
   });
 
   test("focus goes to the target only once its tab is showing", () => {
     const { result } = setup();
     const target = document.createElement("button");
     document.body.append(target);
-    act(() => result.current.open("access", { current: target }));
+    act(() => result.current.open("permissions", { current: target }));
     expect(document.activeElement).toBe(target);
     target.remove();
   });
@@ -90,10 +117,10 @@ describe("useAgentTabs", () => {
     const { result } = setup();
     const target = document.createElement("button");
     document.body.append(target);
-    act(() => result.current.open("release", { current: target }));
+    act(() => result.current.open("settings", { current: target }));
     target.blur();
     act(() => result.current.open("overview"));
-    act(() => result.current.open("release"));
+    act(() => result.current.open("settings"));
     expect(document.activeElement).not.toBe(target);
     target.remove();
   });
@@ -110,7 +137,7 @@ describe("useAgentTabs", () => {
   test("a tab in the first URL counts as shown, and a later URL change moves the tab", () => {
     const { result, rerender } = setup("github");
     expect(result.current.hasShown("github")).toBe(true);
-    rerender({ url: "admins" });
-    expect(result.current.tab).toBe("admins");
+    rerender({ url: "permissions" });
+    expect(result.current.tab).toBe("permissions");
   });
 });

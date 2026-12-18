@@ -14,7 +14,7 @@ SDK·HTTP API 개발자가 `@werft-ai/sdk`를 설치해 클라이언트를 만�
 | 런타임 | Node 20.3 이상 또는 Bun |
 | 에이전트 release ID | `WERFT_AGENT_RELEASE_ID` 환경 변수 |
 
-서버가 없으면 [로컬 개발 서버](/run-server/dev-server)를 `--fake-model`로 띄우고 [API key](/run-server/dev-server#api-key-받기)를 받는다. 운영 중인 서버는 웹 콘솔에서 key를 발급한다([API 키](/api-keys)). 아직 release가 없으면 [에이전트 만들기](/agents/create)대로 에이전트를 만들고 `fake-messages` 연결로 release를 생성한다.
+서버가 없으면 [로컬 개발 서버](/run-server/dev-server)를 `--fake-model`로 띄우고 [API key](/run-server/dev-server#api-key-받기)를 받는다. 운영 중인 서버는 웹 콘솔에서 key를 발급한다([API 키](/api-keys)). 아직 release가 없으면 [에이전트 만들기](/agents/create)대로 에이전트를 만들고 `fake-messages` 연결로 release를 만든 뒤 지금 설정으로 쓴다. 만들기만 하고 쓰지 않으면 세션 생성이 `AGENT_NOT_RUNNABLE`(`release_unapproved`)로 거절된다. 쓰는 호출은 `POST /v1/agents/{id}/activate`에 `{"release_id": "<release ID>", "expected_revision": -1}`을 보내는 것이다(`-1`은 첫 활성화 값이며, 콘솔 로그인 쿠키로만 부를 수 있고 API key로는 부를 수 없다. [지금 설정으로 쓰기](/agents/create#활성화) 참고).
 
 ## 1. 패키지 설치
 
@@ -59,7 +59,7 @@ WERFT_API_KEY=csp_… node check.ts
 
 ## 3. 세션 만들고 답 읽기
 
-세션은 언제나 에이전트 release로 돌며, release가 고정한 연결·모델·런타임·권한 모드를 따른다. 아래 예제는 개발용 서버의 `--fake-model`과 읽기 전용 `sample-app` 저장소를 기준으로 `GATE-SPEC {…}` 대본을 보낸다. 실제 Claude 모델이 연결된 서버에서는 평범한 문장을 보낸다.
+세션은 에이전트의 지금 설정(API 이름 agent release)으로 돌며, 그 설정이 고정한 연결·모델·런타임·권한 모드를 따른다. 지금 설정이 바뀌면 새 세션은 바로, 진행 중인 세션은 다음 턴부터 그 설정을 쓴다(미리보기 세션은 제외). 아래 예제는 개발용 서버의 `--fake-model`과 읽기 전용 `sample-app` 저장소를 기준으로 `GATE-SPEC {…}` 대본을 보낸다. 실제 Claude 모델이 연결된 서버에서는 평범한 문장을 보낸다.
 
 1. 세션을 생성하고 첫 turn이 끝날 때까지 기다린 뒤 이벤트 스트림에서 모델 응답을 읽는 `first-session.ts`를 만든다.
 
@@ -95,9 +95,9 @@ stream.close();
 
 ## 4. 권한 승인, 후속 메시지, 세션 닫기
 
-작업 공간 규칙은 Write·Edit 도구로 `.claude/` 아래 파일을 쓸 때 권한 모드와 관계없이 사람에게 묻는다. 셸 명령으로 쓰는 것은 `auto`에서 분류기가 본다([권한](/agents/permissions#workspace-rule-groups)). 세션이 권한을 물으면 상태가 `needs_input`이 되며, 개인·에이전트 API key는 답할 수 없다(`403 FORBIDDEN`, `reason_code: role`). 스크립트가 turn을 기다리는 동안 웹 콘솔이나 Slack에서 로그인한 사람이 허용하면 turn이 끝난다(30분 동안 답이 없으면 거절로 종료).
+작업 공간 규칙은 Write·Edit 도구로 `.kube/` 같은 자격 증명 폴더 아래 파일을 쓸 때 권한 모드와 관계없이 사람에게 묻는다. `auto`에서도 분류기에 넘기지 않으므로 이 예시는 `.kube/hello.txt` 쓰기로 권한 요청을 보여 준다. `.claude/` 아래 쓰기는 `auto`에서 분류기가 본다([권한](/agents/permissions#workspace-rule-groups)). 세션이 권한을 물으면 상태가 `needs_input`이 되며, 개인·에이전트 API key는 답할 수 없다(`403 FORBIDDEN`, `reason_code: role`). 스크립트가 turn을 기다리는 동안 웹 콘솔이나 Slack에서 로그인한 사람이 허용하면 turn이 끝난다(30분 동안 답이 없으면 거절로 종료).
 
-1. `.claude/hello.txt` 쓰기 승인, 후속 메시지 실행, 세션 닫기까지 이어지는 `approve-and-close.ts`를 만든다.
+1. `.kube/hello.txt` 쓰기 승인, 후속 메시지 실행, 세션 닫기까지 이어지는 `approve-and-close.ts`를 만든다.
 
 ```ts title="approve-and-close.ts"
 import { closeResult, waitForReceipt, waitForTurn } from "@werft-ai/sdk";
@@ -110,8 +110,8 @@ const created = await werft.sessions.create({
   repository_id: "sample-app",
   message: `GATE-SPEC ${JSON.stringify({
     id: "first",
-    steps: [{ tool: "Write", input: { file_path: ".claude/hello.txt", content: "alpha\n" } }],
-    final: "wrote .claude/hello.txt",
+    steps: [{ tool: "Write", input: { file_path: ".kube/hello.txt", content: "alpha\n" } }],
+    final: "wrote .kube/hello.txt",
   })}`,
 });
 const sessionId = created.session_id;
@@ -131,7 +131,7 @@ console.log(`turn ${first.turn_id}: ${first.status}`);
 
 const sent = await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .claude/hello.txt","description":"read .claude/hello.txt"}}],"final":"read it"}',
+    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .kube/hello.txt","description":"read .kube/hello.txt"}}],"final":"read it"}',
 });
 const second = await waitForTurn(werft, sessionId, sent.turn_id, { signal });
 console.log(`turn ${second.turn_id}: ${second.status}`);

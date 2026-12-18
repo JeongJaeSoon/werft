@@ -663,6 +663,64 @@ const usageLines = (box: HTMLElement, part: "cost_usd" | "tokens") =>
 const HUNDRED = { cost_usd: 100, tokens: null };
 
 describe("팀 월 예산 이번 달 쓴 양", () => {
+  test("예산의 달 시간대가 UTC가 아니면 설명과 쓴 양 기간이 세 언어로 그 시간대 이름을 말하고, UTC면 옛 글 그대로다", async () => {
+    for (const [locale, copy, description, period] of [
+      [
+        "ko",
+        teamBudgetKo,
+        "이 팀 에이전트가 스스로 하는 작업(사람이나 API 키가 시키지 않은 작업)에 쓰는 한 달 한도입니다. 달은 Asia/Seoul 기준으로 나눕니다.",
+        "쓴 양은 2026-12-01(Asia/Seoul)부터 이번 달에 쓴 것입니다.",
+      ],
+      [
+        "en",
+        teamBudgetEn,
+        "The monthly limit for the work this team's agents do on their own (work no person or API key asked for). Months are cut in Asia/Seoul.",
+        "Usage is this month's, from 2026-12-01 (Asia/Seoul).",
+      ],
+      [
+        "ja",
+        teamBudgetJa,
+        "このチームのエージェントが自ら行う作業(人や API キーが頼んでいない作業)に使う月間の上限です。月は Asia/Seoul で区切ります。",
+        "使用量は 2026-12-01(Asia/Seoul)からの今月分です。",
+      ],
+    ] as const) {
+      renderAt(
+        PAGE,
+        budgetServer({
+          limit: HUNDRED,
+          usage: usageOf(HUNDRED, { time_zone: "Asia/Seoul" }),
+        }).routes,
+        locale,
+      );
+      const cost = await screen.findByRole("textbox", {
+        name: copy["teamBudget.cost.label"],
+      });
+      const text = cost.closest("section")?.textContent ?? "";
+      expect(text, locale).toContain(description);
+      expect(text, locale).toContain(period);
+      expect(text, locale).not.toContain("UTC");
+      cleanup();
+    }
+    renderAt(
+      PAGE,
+      budgetServer({
+        limit: HUNDRED,
+        usage: usageOf(HUNDRED, { time_zone: "UTC" }),
+      }).routes,
+    );
+    const box = await loaded();
+    expect(
+      within(box).getByText(
+        "이 팀 에이전트가 스스로 하는 작업(사람이나 API 키가 시키지 않은 작업)에 쓰는 한 달 한도입니다. 달은 UTC 기준으로 나눕니다. 그런 작업은 한도의 80%에 이르면 멈춥니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      within(box).getByText(
+        "쓴 양은 2026-12-01(UTC)부터 이번 달에 쓴 것입니다.",
+      ),
+    ).toBeDefined();
+  });
+
   test("한도 $100에 $83.20을 쓰면 83%와 80%에서 멈췄다는 문구를 보인다", async () => {
     renderAt(
       PAGE,

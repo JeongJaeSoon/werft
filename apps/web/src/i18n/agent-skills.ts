@@ -31,11 +31,11 @@ export const agentSkillsKo = {
   "newSession.skillRequiredUnsupported":
     "이 에이전트의 엔진은 스킬을 받지 않는데 {name} 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 {name}을(를) 빼야 세션을 시작할 수 있습니다.",
   "newSession.skillRefused":
-    "{name} 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 접근 탭에서 지정을 확인하세요.",
+    "{name} 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 설정 탭에서 지정을 확인하세요.",
   "newSession.skillsUnsupported":
     "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 에이전트나 워크스페이스의 스킬 지정을 확인하세요.",
   "newSession.skillToolMissing":
-    "{name} 스킬을 쓰려면 릴리스의 도구에 Skill이 있어야 합니다. 에이전트 카드의 도구에 Skill을 더해 새 릴리스를 만들거나 에이전트의 스킬 지정에서 이 스킬을 빼세요.",
+    "{name} 스킬을 쓰려면 지금 설정의 도구에 Skill이 있어야 합니다. 에이전트 카드의 도구에 Skill을 더해 저장하거나 에이전트의 스킬 지정에서 이 스킬을 빼세요.",
 } as const;
 
 export const agentSkillsEn = {
@@ -71,11 +71,11 @@ export const agentSkillsEn = {
   "newSession.skillRequiredUnsupported":
     "This agent's engine takes no skills, but {name} is attached as required. Remove {name} from the agent's or the workspace's skill attachments to start a session.",
   "newSession.skillRefused":
-    "The session cannot start because the {name} skill cannot be given to it. Check its attachment on the agent's Access tab.",
+    "The session cannot start because the {name} skill cannot be given to it. Check its attachment on the agent's Settings tab.",
   "newSession.skillsUnsupported":
     "This agent's runtime does not support skills. Check the agent's and the workspace's skill attachments.",
   "newSession.skillToolMissing":
-    "The {name} skill needs the Skill tool in the release's tools. Add Skill to the agent card's tools and make a new release, or remove the skill from the agent's skill attachments.",
+    "The {name} skill needs the Skill tool in the current settings' tools. Add Skill to the agent card's tools and save, or remove the skill from the agent's skill attachments.",
 } as const satisfies Record<keyof typeof agentSkillsKo, string>;
 
 export const agentSkillsJa = {
@@ -111,9 +111,9 @@ export const agentSkillsJa = {
   "newSession.skillRequiredUnsupported":
     "このエージェントのエンジンはスキルを受け取りませんが、{name} が必須に指定されています。セッションを始めるには、エージェントかワークスペースのスキル指定から {name} を外してください。",
   "newSession.skillRefused":
-    "{name} スキルをこのセッションに渡せないため、開始できません。エージェントのアクセスタブで指定を確認してください。",
+    "{name} スキルをこのセッションに渡せないため、開始できません。エージェントの設定タブで指定を確認してください。",
   "newSession.skillsUnsupported":
     "このエージェントの実行環境はスキルに対応していません。エージェントとワークスペースのスキル指定を確認してください。",
   "newSession.skillToolMissing":
-    "{name} スキルを使うには、リリースのツールに Skill が必要です。エージェントカードのツールに Skill を加えて新しいリリースを作るか、エージェントのスキル指定からこのスキルを外してください。",
+    "{name} スキルを使うには、現在の設定のツールに Skill が必要です。エージェントカードのツールに Skill を加えて保存するか、エージェントのスキル指定からこのスキルを外してください。",
 } as const satisfies Record<keyof typeof agentSkillsKo, string>;

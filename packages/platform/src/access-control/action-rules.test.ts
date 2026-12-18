@@ -39,6 +39,7 @@ describe("the tables read off the action rules", () => {
   test("MANAGEMENT_ROLES keeps its roles and its order", () => {
     expect(Object.entries(MANAGEMENT_ROLES)).toEqual([
       ["workspace.manage", ["admin"]],
+      ["workspace.emergency_stop", ["admin"]],
       ["audit_retention.manage", ["admin"]],
       ["audit_log.read", ["admin"]],
       ["member.manage", ["admin"]],
@@ -53,6 +54,8 @@ describe("the tables read off the action rules", () => {
       ["agent.admin.manage", ["admin"]],
       ["agent.ownerless.manage", ["admin"]],
       ["agent.usage.manage", ["admin"]],
+      ["agent.budget_read", ["admin"]],
+      ["agent.budget.manage", ["admin"]],
       ["credential.bind", ["admin"]],
       ["variable.workspace.manage", ["admin"]],
       ["variable.agent.manage", ["admin"]],
@@ -62,6 +65,7 @@ describe("the tables read off the action rules", () => {
       ["session.audit_read", ["admin"]],
       ["session.admin_list", ["admin"]],
       ["session.cleanup_restore", ["admin"]],
+      ["session.execution_revoke", ["admin"]],
       ["usage.installation_read", ["admin"]],
       ["usage.agent_read", ["admin"]],
       ["usage.people_read", ["admin"]],
@@ -89,6 +93,7 @@ describe("the tables read off the action rules", () => {
     expect(sorted(AGENT_ADMIN_ACTIONS)).toEqual([
       "achievement.review",
       "agent.admin.manage",
+      "agent.budget_read",
       "agent.emergency_stop",
       "agent.manage",
       "agent.usage.manage",
@@ -129,6 +134,8 @@ describe("the tables read off the action rules", () => {
       "achievement.review",
       "achievement_rule.manage",
       "agent.admin.manage",
+      "agent.budget.manage",
+      "agent.budget_read",
       "agent.create",
       "agent.emergency_stop",
       "agent.manage",
@@ -157,6 +164,7 @@ describe("the tables read off the action rules", () => {
       "session.approve",
       "session.audit_read",
       "session.cleanup_restore",
+      "session.execution_revoke",
       "session.share",
       "task.spawn",
       "team.manage",
@@ -165,6 +173,7 @@ describe("the tables read off the action rules", () => {
       "usage.people_read",
       "variable.agent.manage",
       "variable.workspace.manage",
+      "workspace.emergency_stop",
       "workspace.manage",
     ]);
   });

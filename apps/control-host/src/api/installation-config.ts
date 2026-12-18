@@ -26,7 +26,6 @@ import {
   savedAddressRefusals,
 } from "./egress/egress-allowlist.ts";
 import { freshLookup } from "./installation/installation-hosts.ts";
-import { workspaceMcpHostsFromEnv } from "./routes/extensions/mcp/workspace-mcp.ts";
 
 /** Whether this API's object store could hold archived events. */
 export function sessionArchiveStatusOf(
@@ -42,14 +41,18 @@ export function sessionArchiveStatusOf(
 
 /**
  * The installation settings' store, with what the settings warn of beside
- * it: saved allowed addresses the console would refuse now. The credential
- * lists and the trace collector are read from this process's own settings,
- * which server startup has already parsed.
+ * it: saved allowed addresses the console would refuse now. `objectStoreUrl`
+ * is where the object store route sends, null with checkpoints off; the
+ * trace collector is read from this process's own settings, which server
+ * startup has already parsed.
  */
-export function installationConfigStoreOf(db: Database) {
+export function installationConfigStoreOf(
+  db: Database,
+  objectStoreUrl: string | null,
+) {
   const tracing = parseTracingSettings(process.env);
   const rules = {
-    listed: workspaceMcpHostsFromEnv(process.env),
+    objectStoreUrl,
     resolve: async (host: string) =>
       (await freshLookup(host)).map((answer) => answer.address),
     collectorHost:
@@ -67,7 +70,10 @@ export function installationConfigStoreOf(db: Database) {
 export function createInstallationConfigAdmin(deps: {
   authorization: AuthorizationPolicy;
   source: InstallationConfigSource;
-  store: Pick<InstallationConfigStore, "setValues" | "allowedAddresses"> & {
+  store: Pick<
+    InstallationConfigStore,
+    "setValues" | "allowedAddresses" | "budgetTimeZoneChange"
+  > & {
     savedAddressRefusals(): Promise<SavedAddressRefusal[]>;
   };
   sessionArchive: SessionArchiveStatus;
@@ -92,6 +98,7 @@ export function createInstallationConfigAdmin(deps: {
         await deps.store.allowedAddresses(),
       ),
       allowed_address_refusals: await deps.store.savedAddressRefusals(),
+      budget_time_zone_change: await deps.store.budgetTimeZoneChange(),
     };
   };
   return {
@@ -108,8 +115,18 @@ export function createInstallationConfigAdmin(deps: {
       const values = Object.fromEntries(
         Object.entries(body).filter(([, value]) => value !== undefined),
       );
-      const { changed, redirectOverlaps: hosts = [] } =
-        await deps.store.setValues({ values, audit });
+      const {
+        changed,
+        redirectOverlaps: hosts = [],
+        unknownTimeZone,
+      } = await deps.store.setValues({ values, audit });
+      if (unknownTimeZone !== undefined) {
+        const message = `The database does not know the time zone ${unknownTimeZone}; choose another IANA time zone name`;
+        throw new SessionServiceError("BAD_REQUEST", message, undefined, {
+          reason_code: "unknown_time_zone",
+          issues: [{ path: "budget_time_zone", message }],
+        });
+      }
       // A worker would reach a host the packages route alone follows to.
       if (hosts.length > 0) {
         const message = `Package download hosts that a workspace also allows its agents to reach directly: ${hosts.join(", ")}. Remove them there, or leave them off this list`;

@@ -24,7 +24,11 @@ import type {
   RequestPlace,
   SurfacePendingPrompt,
 } from "@werft-ai/platform";
-import { receiptActorOf } from "@werft-ai/platform";
+import {
+  isRequestStopReason,
+  REQUEST_STOP_REASONS,
+  receiptActorOf,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -47,7 +51,7 @@ import {
   requestPlace,
   turnPlacesWithoutChannels,
 } from "../access-control/index.ts";
-import { toolSummaryContext } from "../action/push-requests.ts";
+import { toolSummaryContext } from "../action/index.ts";
 import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
 import {
   findIdempotent,
@@ -904,6 +908,7 @@ export function createPostgresPendingRequests(
           createdAt: pendingRequests.createdAt,
           expiresAt: pendingRequests.expiresAt,
           expired: sql<boolean>`${pendingRequests.expiresAt} <= ${DB_NOW}`,
+          settledReason: pendingRequests.settledReason,
           admissionState: sessions.admissionState,
           open: openNow(db, sessionId, requestId),
         })
@@ -955,11 +960,13 @@ export function createPostgresPendingRequests(
         closedReason:
           state !== "closed"
             ? null
-            : row.expired
-              ? ("expired" as const)
-              : SESSION_ENDED_STATES.has(row.admissionState)
-                ? ("session_closed" as const)
-                : ("stale" as const),
+            : isRequestStopReason(row.settledReason)
+              ? row.settledReason
+              : row.expired
+                ? ("expired" as const)
+                : SESSION_ENDED_STATES.has(row.admissionState)
+                  ? ("session_closed" as const)
+                  : ("stale" as const),
         createdAt: row.createdAt.toISOString(),
         expiresAt: row.expiresAt.toISOString(),
       };
@@ -1020,6 +1027,29 @@ export function createPostgresPendingRequests(
         and(eq(pendingRequests.sessionId, sessionId), answerable(DB_NOW)),
       );
       return Promise.all(rows.map((row) => listedRequest(db, row)));
+    },
+
+    async listStopCancelled(ownerId, sessionId) {
+      // One read per reason, so each item says which stop cancelled it.
+      const listed = [];
+      for (const reason of REQUEST_STOP_REASONS) {
+        const rows = await openRows(
+          db,
+          sources,
+          and(
+            eq(pendingRequests.sessionId, sessionId),
+            eq(sessions.ownerId, ownerId),
+            eq(pendingRequests.settledReason, reason),
+          ),
+        );
+        for (const row of rows) {
+          listed.push({
+            ...(await listedRequest(db, row)),
+            closed_reason: reason,
+          });
+        }
+      }
+      return listed.sort((a, b) => a.created_at.localeCompare(b.created_at));
     },
 
     async listOpenAcross(ownerId, limit, requestIds) {
@@ -1147,6 +1177,12 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!pending) return { outcome: "not_found" };
+        if (isRequestStopReason(pending.settledReason)) {
+          return {
+            outcome: "emergency_stopped",
+            reason: pending.settledReason,
+          };
+        }
         if (pending.answeredAt !== null) return { outcome: "expired" };
         // Only the draining turn's own question is still answered: a park
         // left by an earlier turn would wait for a resume that never comes.

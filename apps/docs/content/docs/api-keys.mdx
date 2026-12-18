@@ -14,7 +14,7 @@ API 키는 `/v1` 세션 API를 부르는 Bearer 토큰(`Authorization: Bearer <k
 | 종류 | 발급 주체 | 접근 범위 |
 | --- | --- | --- |
 | 개인 키 (`personal`) | 모든 구성원(본인용) | 발급자의 현재 역할과 키 scope의 교집합 |
-| 에이전트 키 (`agent`) | 워크스페이스 admin, 해당 에이전트 관리자 | 지정한 에이전트의 릴리스·세션만 |
+| 에이전트 키 (`agent`) | 워크스페이스 admin, 해당 에이전트 관리자 | 지정한 에이전트의 설정·세션만 |
 
 개인 키는 발급한 사람으로 동작하며, 발급자가 비활성화되면 `401`로 중단된다. 에이전트 키는 키 자체로 동작해 발급자가 떠나도 계속 유효하다.
 
@@ -28,7 +28,7 @@ API 키는 `/v1` 세션 API를 부르는 Bearer 토큰(`Authorization: Bearer <k
 
 필요한 scope가 없으면 본문을 읽기 전에 `403 FORBIDDEN`이 돌아온다. 개인 키·에이전트 키 모두 `sessions:approve`를 넣어 발급할 수 있지만, 권한 요청과 질문에 답하면 `403 FORBIDDEN`(`reason_code: role`)으로 거절된다. 답변은 웹 콘솔·Slack에 로그인한 사람만 가능하며 개발용 서버의 운영자 키(`scripts/local.sh key`)만 예외다. PR은 `sessions:write`(세션 생성 키)나 별도의 `sessions:read`·`sessions:approve` 키(공유 범위 내)로 열 수 있다([권한](/agents/permissions), [승인용 key 따로 쓰기](/sdk#separate-approval-key)).
 
-선택 필드 `name`은 앞뒤 공백 제외 1~64자(미지정 시 `null`), key의 만료는 발급할 때 정해진다. `expires_at`을 비우면 지금부터 90일 뒤에 만료되고, 더 뒤의 날짜는 그 종류 key의 최대 수명(관리자가 바꾸지 않았으면 365일)까지 받는다. 최대 수명을 넘는 날짜는 `400 BAD_REQUEST`이고 `details.reason_code: expires_beyond_max`와 최대 날수(`details.max_days`)가 실린다. 웹 콘솔의 **새 에이전트 키** 화면은 만료일을 90일 뒤로 채워 두며, 비워도 같은 90일이다. 관리자가 그 종류를 제한 없음으로 둔 설치에서만 `expires_at` 없이 발급한 key가 폐기할 때까지 유효하다([로그인과 키의 최대 수명](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)). 최대 수명을 바꾸면 그 뒤에 발급하는 key부터 듣고, 이미 있는 key의 만료는 그대로다. **조직 관리 키**(Terraform·CI·SCIM용)는 아직 발급할 수 없어 admin 화면에 **준비 중입니다**로 표시되며, 제공 시 만료일이 필수다.
+선택 필드 `name`은 앞뒤 공백 제외 1~64자(미지정 시 `null`), key의 만료는 발급할 때 정해진다. `expires_at`을 비우면 지금부터 90일 뒤에 만료되고, 더 뒤의 날짜는 그 종류 key의 최대 수명(관리자가 바꾸지 않았으면 365일)까지 받는다. 최대 수명을 넘는 날짜는 `400 BAD_REQUEST`이고 `details.reason_code: expires_beyond_max`와 최대 날수(`details.max_days`)가 실린다. 웹 콘솔의 **새 에이전트 키** 화면은 만료일을 90일 뒤로 채워 두며, 비워도 같은 90일이다. 관리자가 그 종류를 제한 없음으로 둔 설치에서만 `expires_at` 없이 발급한 key가 폐기할 때까지 유효하다([로그인과 키의 최대 수명](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)). 최대 수명을 바꾸면 그 뒤에 발급하는 key부터 듣고, 이미 있는 key의 만료는 그대로다. 만료 없는 key는 관리자가 최대 수명을 적용한 때에만 그때부터 30일 뒤 만료를 받는다. **조직 관리 키**(Terraform·CI·SCIM용)는 아직 발급할 수 없어 admin 화면에 **준비 중입니다**로 표시되며, 제공 시 만료일이 필수다.
 
 ## 1. API 키 발급하기
 
@@ -45,7 +45,7 @@ curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 
 ## 2. 목록 확인과 폐기하기
 
-`GET /v1/api-keys`는 본인 개인 키와 자신이 관리하는 에이전트 키만 돌려주며 비밀값은 빠진다. `last_used_at`은 마지막 인증 시각으로 키마다 1분에 최대 한 번 기록되며(같은 키로 세션 쓰기 중이면 다음 사용에 기록, 기록 없으면 `null`), `created_by_user`는 발급자 ID와 현재 표시 이름(퇴사·비활성화 후에도 유지, 운영자 CLI 키는 `null`)이다.
+`GET /v1/api-keys`는 본인 개인 키와 자신이 관리하는 에이전트 키만 돌려주며 비밀값은 빠진다. `last_used_at`은 마지막 인증 시각으로 키마다 1분에 최대 한 번 기록되며(같은 키로 세션 쓰기 중이면 다음 사용에 기록, 기록 없으면 `null`), `created_by_user`는 발급자 ID와 현재 표시 이름(퇴사·비활성화 후에도 유지, 운영자 CLI 키는 `null`)이다. `lifetime_applied_at`은 관리자가 최대 수명을 적용해 만료 없던 그 key에 지금의 `expires_at`을 준 시각이고, 그 밖의 key는 `null`이다.
 
 ```bash
 curl -sS "$API/v1/api-keys" "${WEB[@]}" | jq -c --arg id "$KEY_ID" '.items[] | select(.id == $id) | {kind, name, scopes, revoked_at, used: (.last_used_at != null), issuer: .created_by_user.display_name}'

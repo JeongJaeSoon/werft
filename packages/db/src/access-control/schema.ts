@@ -14,6 +14,8 @@ import {
   LINKED_ACCOUNT_PROVIDER_VALUES,
   LINKED_ACCOUNT_REVOKED_REASON_VALUES,
   LINKED_ACCOUNT_STATUS_VALUES,
+  NEW_SESSION_SHARE_SCOPE_VALUES,
+  type NewSessionShareScope,
   TEAM_MEMBER_ROLE_VALUES,
   USER_LOCALE_VALUES,
   type UserLocale,
@@ -111,6 +113,12 @@ export const memberships = pgTable(
       .notNull()
       .defaultNow(),
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    // Who sees the next session the person opens in the console, as they
+    // last chose it there; null until they first choose, read as workspace.
+    // Kept through leaving and rejoining the workspace.
+    newSessionShareScope: text(
+      "new_session_share_scope",
+    ).$type<NewSessionShareScope>(),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.userId] }),
@@ -119,6 +127,10 @@ export const memberships = pgTable(
     check(
       "memberships_role_check",
       sql`${table.role} IN (${sqlLiterals(WORKSPACE_ROLE_VALUES)})`,
+    ),
+    check(
+      "memberships_new_session_share_scope_check",
+      sql`${table.newSessionShareScope} IN (${sqlLiterals(NEW_SESSION_SHARE_SCOPE_VALUES)})`,
     ),
   ],
 );
@@ -751,6 +763,13 @@ export const apiKeys = pgTable(
     agentId: uuid("agent_id"),
     // Unindexed so the throttled touch stays a HOT update (touchApiKey).
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    /**
+     * When an admin applied the kind's lifetime to this key, which had no
+     * expiry, and gave it one. Its owner is told from this.
+     */
+    lifetimeAppliedAt: timestamp("lifetime_applied_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     foreignKey({

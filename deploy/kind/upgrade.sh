@@ -108,15 +108,22 @@ finish() {
 }
 trap finish EXIT
 
-# up.sh with the fake model.
+# up.sh with the fake model, as an install from before worker.namespace: its
+# scheduler names no worker namespace and launches workers in the release
+# namespace. Every upgrade below leaves worker.namespace unset and must keep
+# them there.
 step install
 mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
 rm -rf "${work:?}"
 mkdir -p "$work"
-"$here/up.sh"
+printf 'worker:\n  namespace:\n    name: %s\n' "$NAMESPACE" >"$work/legacy-values.yaml"
+EXTRA_VALUES="$work/legacy-values.yaml" "$here/up.sh"
 echo "kind: $(kind version)"
-helm get values "$RELEASE" --namespace "$NAMESPACE" -o json >"$work/release-values.json"
+k set env "deploy/${fullname}-scheduler" EXECUTION_K8S_NAMESPACE-
+k rollout status "deploy/${fullname}-scheduler" --timeout=600s
+helm get values "$RELEASE" --namespace "$NAMESPACE" -o json |
+  jq 'del(.worker.namespace)' >"$work/release-values.json"
 # A reused cluster may not start at revision 1; the rollback target is this one.
 base="$(helm status "$RELEASE" --namespace "$NAMESPACE" -o json | jq .version)"
 pass
@@ -242,7 +249,7 @@ new_session() {
   post /v1/sessions "$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app", message: $m}')" |
     jq -r .session_id
 }
-s1="$(new_session '{"id":"upgrade-wait","final":"approved turn done","steps":[{"tool":"Write","input":{"file_path":".claude/up.txt","content":"upgrade\n"}}]}')"
+s1="$(new_session '{"id":"upgrade-wait","final":"approved turn done","steps":[{"tool":"Write","input":{"file_path":".kube/up.txt","content":"upgrade\n"}}]}')"
 s2="$(new_session '{"id":"upgrade-paused","steps":[],"final":"turn one done"}')"
 echo "S1 ${s1} waits for an approval; S2 ${s2} gets paused"
 wait_session "waiting for input" '.status == "needs_input"' "$s1"
@@ -350,6 +357,15 @@ for component in api scheduler reconciler; do
   echo "${component}: first new Pod created ${first_new}"
   [ "$migrate_done" -le "$first_new" ] || fail "a new ${component} Pod was created before migrate finished"
 done
+# An install from before worker.namespace stays where it was: the upgrade
+# gives the scheduler the release namespace, nothing to move out of, and no
+# namespace of the workers' own.
+[ "$(kind_worker_namespace)" = "$NAMESPACE" ] ||
+  fail "the upgrade moved the workers to '$(kind_worker_namespace)'"
+[ -z "$(k get "deploy/${fullname}-scheduler" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="EXECUTION_K8S_PREVIOUS_NAMESPACE")].value}')" ] ||
+  fail "the upgrade started a move out of the release namespace"
+[ -z "$(kubectl get namespace "${NAMESPACE}-workers" -o name --ignore-not-found)" ] ||
+  fail "the upgrade made a namespace ${NAMESPACE}-workers"
 open_api
 [ "$(get "/v1/sessions/${s1}" | jq -r .status)" = needs_input ] || fail "S1 no longer waits for input"
 request_now="$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')"
@@ -509,7 +525,7 @@ pause_session() {
 pause_session "$s1"
 pause_session "$s2"
 checkpoint_list="$(get "/v1/sessions/${s2}" | jq '.durability.checkpoint_revision')"
-s3="$(new_session '{"id":"list-wait","final":"list turn done","steps":[{"tool":"Write","input":{"file_path":".claude/list.txt","content":"list\n"}}]}')"
+s3="$(new_session '{"id":"list-wait","final":"list turn done","steps":[{"tool":"Write","input":{"file_path":".kube/list.txt","content":"list\n"}}]}')"
 wait_session "waiting for input" '.status == "needs_input"' "$s3"
 request_s3="$(get "/v1/sessions/${s3}/pending-requests" | jq -r '.items[0].request_id')"
 parks_late "$s3"

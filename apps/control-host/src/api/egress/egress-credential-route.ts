@@ -7,16 +7,17 @@ import {
   PUBLIC_PACKAGE_REGISTRIES,
 } from "@werft-ai/platform";
 import { hostPortOf } from "../oidc/provider-http.ts";
-import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
 
 const keyOf = (url: string): string | null => {
   const parsed = URL.parse(url);
   return parsed === null ? null : hostPortOf(parsed);
 };
 
-type CredentialSources = {
-  listed: WorkspaceMcpHosts | null;
+export type CredentialSources = {
+  /** Where the object store route sends; null with checkpoints off. */
+  objectStoreUrl: string | null;
   connectionEndpoints: () => Promise<string[]>;
+  repositoryUrls: () => Promise<string[]>;
   mcpServerUrls: (workspaceId: string) => Promise<string[]>;
 };
 
@@ -24,21 +25,23 @@ type CredentialSources = {
 function credentialKeys(
   deps: CredentialSources,
 ): (workspaceId: string) => Promise<Set<string>> {
-  const fixed = new Set<string>(deps.listed?.credential ?? []);
+  const fixed = new Set<string>();
   for (const url of [
     ...Object.values(PUBLIC_PACKAGE_REGISTRIES),
     ...Object.values(GITHUB_PACKAGES_UPSTREAMS),
+    ...(deps.objectStoreUrl === null ? [] : [deps.objectStoreUrl]),
   ]) {
     const key = keyOf(url);
     if (key !== null) fixed.add(key);
   }
   return async (workspaceId) => {
-    const [endpoints, servers] = await Promise.all([
+    const [endpoints, repositories, servers] = await Promise.all([
       deps.connectionEndpoints(),
+      deps.repositoryUrls(),
       deps.mcpServerUrls(workspaceId),
     ]);
     const keys = new Set(fixed);
-    for (const url of [...endpoints, ...servers]) {
+    for (const url of [...endpoints, ...repositories, ...servers]) {
       const key = keyOf(url);
       if (key !== null) keys.add(key);
     }
@@ -49,10 +52,10 @@ function credentialKeys(
 /**
  * Whether a host:port is one the credential route carries a credential to,
  * for that workspace: a model connection's endpoint (any workspace's: the
- * connections are the installation's), one of the workspace's MCP servers,
- * a package registry, or a host on the operator's credential allowlists
- * (git hosts and the object store among them). Asked when an allowed address
- * is added, so a direct path never skips that route's checks.
+ * connections are the installation's), a repository's git host, one of the
+ * workspace's MCP servers, a package registry, or the object store. Asked
+ * when an allowed address is added, so a direct path never skips that
+ * route's checks.
  */
 export function egressCredentialRoute(
   deps: CredentialSources,
@@ -79,17 +82,18 @@ export function egressCredentialHosts(
   };
 }
 
-/** Both questions, over the database's connections and MCP servers. */
+/** Both questions, over the database's connections, repositories and MCP servers. */
 export function egressCredentialRoutesOf(
   db: Parameters<typeof createPostgresEgressDestinationStore>[0],
-  listed: WorkspaceMcpHosts | null,
+  objectStoreUrl: string | null,
 ) {
   const store = createPostgresEgressDestinationStore(db);
   // Server URLs are read only, so the store needs no secret key.
   const mcpServers = createPostgresWorkspaceMcpStore(db, null);
   const sources: CredentialSources = {
-    listed,
+    objectStoreUrl,
     connectionEndpoints: () => store.connectionEndpoints(),
+    repositoryUrls: () => store.repositoryUrls(),
     mcpServerUrls: async (workspaceId) =>
       (await mcpServers.list(workspaceId)).map((server) => server.url),
   };

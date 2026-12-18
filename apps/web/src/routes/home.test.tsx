@@ -578,6 +578,7 @@ describe("홈 요약", () => {
     expires_at: inDays(3),
     revoked_at: null,
     last_used_at: null,
+    lifetime_applied_at: null,
   };
   /** Each card as title, headline and its label/value rows. */
   const cards = (overview: HTMLElement) =>
@@ -1215,7 +1216,7 @@ describe("홈 요약", () => {
               "결제 담당",
               expect.stringMatching(/^(\d{4}\/)?\d{1,2}\/\d{1,2} 만료$/),
             ],
-            ["에이전트", "릴리스 1 · 초안 1"],
+            ["에이전트", "활성 1 · 초안 1"],
           ],
         },
       ]),
@@ -1263,7 +1264,7 @@ describe("홈 요약", () => {
         "에이전트 없음",
         "—",
         expect.stringMatching(/^작업 상태: 답변 대기\d+(분|시간|일)$/),
-        expect.stringMatching(/^\d+월 \d+일 (오전|오후) \d{2}:\d{2}$/),
+        "10월 1일 09:00",
         "진행 중",
       ],
       [
@@ -1271,7 +1272,7 @@ describe("홈 요약", () => {
         "에이전트 없음",
         "—",
         "작업 상태: 쉬는 중",
-        expect.stringMatching(/^\d+월 \d+일 (오전|오후) \d{2}:\d{2}$/),
+        "10월 1일 09:00",
         // No finished turn has a run time to show.
         "—",
       ],

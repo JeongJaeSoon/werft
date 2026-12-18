@@ -30,6 +30,7 @@ import {
   type RecoveryDecisionResponse,
   type RestartSessionResponse,
   type ResumeSessionResponse,
+  type SessionDetail,
   type SessionEgressDenial,
   type SessionEventPayload,
   type TerminateSessionResponse,
@@ -594,6 +595,45 @@ export function useContinueTurn(id: string) {
   });
 }
 
+/**
+ * Renames the session. The detail shows the new title at once and goes back
+ * to the one it had when the server refuses.
+ */
+export function useRenameSession(id: string) {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const detail = { ...sessionQuery(client, id), exact: true };
+  return useMutation<
+    unknown,
+    ApiError,
+    Body["UpdateSessionRequest"],
+    { readonly before: SessionDetail["title"] | undefined }
+  >({
+    onMutate: async ({ title }) => {
+      await queryClient.cancelQueries(detail);
+      const before =
+        queryClient.getQueriesData<SessionDetail>(detail)[0]?.[1]?.title;
+      queryClient.setQueriesData<SessionDetail>(detail, (shown) =>
+        shown ? { ...shown, title } : shown,
+      );
+      return { before };
+    },
+    mutationFn: (body) =>
+      unwrap(
+        client.PATCH("/v1/sessions/{id}", { params: { path: { id } }, body }),
+      ),
+    // Only the title goes back: the stream may have moved the rest meanwhile.
+    onError: (_error, _body, context) =>
+      queryClient.setQueriesData<SessionDetail>(detail, (shown) =>
+        shown && context?.before !== undefined
+          ? { ...shown, title: context.before }
+          : shown,
+      ),
+    onSettled: () =>
+      refreshSession(queryClient, client, id, ["list", "detail"]),
+  });
+}
+
 export type SessionControl =
   | {
       readonly action: "interrupt";
@@ -663,6 +703,36 @@ export function useSessionControl(id: string) {
     },
     // A terminate closes the open requests too, and so does a restart; a
     // restart cancels the queued turns as well.
+    onSuccess: () =>
+      refreshSession(queryClient, client, id, [
+        "list",
+        "detail",
+        "pending",
+        "turns",
+      ]),
+  });
+}
+
+/**
+ * An admin's stop of any session in the workspace, with the reason they
+ * give: its requester can no longer resume it.
+ */
+export function useAdminTerminateSession(id: string) {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  return useMutation<
+    TerminateSessionResponse,
+    ApiError,
+    { readonly revision: number; readonly justification: string }
+  >({
+    onMutate: newCommand,
+    mutationFn: ({ revision, justification }, context) =>
+      unwrap(
+        client.POST("/v1/admin/sessions/{id}/terminate", {
+          params: commandParams(id, context),
+          body: { expected_revision: revision, justification },
+        }),
+      ) as Promise<TerminateSessionResponse>,
     onSuccess: () =>
       refreshSession(queryClient, client, id, [
         "list",

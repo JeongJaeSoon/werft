@@ -265,7 +265,7 @@ export const githubKo = {
     "사용자가 머지하라고 지시하면 에이전트가 자기 세션이 연 PR을 squash로 머지합니다. 필수 check와 리뷰는 GitHub가 판단하고 브랜치 보호는 우회하지 않습니다. 기본값은 꺼짐이고, 에이전트의 GitHub 탭에서도 켜야 머지합니다.",
   "github.ceiling.title": "에이전트가 쓸 수 있는 기능",
   "github.ceiling.hint":
-    "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 탭에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 릴리스로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
+    "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 탭에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 설정으로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
   "github.ceiling.always": "항상 켜짐",
   "github.ceiling.agentsUsing": "지금 설정에서 켠 에이전트 {count}개",
   "github.ceiling.viaApp": "{name}(으)로 · {using}",
@@ -278,9 +278,9 @@ export const githubKo = {
     "다른 곳에서 먼저 바꿨습니다. 스위치를 지금 저장된 값으로 되돌렸습니다.",
   "github.ceiling.lowerTitle": "기능을 끌까요?",
   "github.ceiling.lowerBody":
-    "{feature}을(를) 끕니다(지금 설정에서 켠 에이전트 {count}개). 앞 릴리스로 도는 세션도 다음 GitHub 요청부터 거절됩니다.",
+    "{feature}을(를) 끕니다(지금 설정에서 켠 에이전트 {count}개). 앞 설정으로 도는 세션도 다음 GitHub 요청부터 거절됩니다.",
   "github.ceiling.lowerBodyNoCount":
-    "{feature}을(를) 끕니다. 앞 릴리스로 도는 세션도 다음 GitHub 요청부터 머지가 거절됩니다.",
+    "{feature}을(를) 끕니다. 앞 설정으로 도는 세션도 다음 GitHub 요청부터 머지가 거절됩니다.",
   "github.ceiling.lowerConfirm": "끄기",
   "github.permissions.level.read": "읽기",
   "github.permissions.level.write": "쓰기",
@@ -605,7 +605,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "When a person tells it to, an agent squash-merges a pull request its own session opened. GitHub still decides on required checks and reviews, and branch protection is never bypassed. Off by default, and the agent's GitHub tab must have it on as well.",
   "github.ceiling.title": "Features agents may use",
   "github.ceiling.hint":
-    "The workspace's ceiling. Each agent turns features on in its own GitHub tab. A switch saves at once, and sessions still on an earlier release follow it from their next GitHub request.",
+    "The workspace's ceiling. Each agent turns features on in its own GitHub tab. A switch saves at once, and sessions still on earlier settings follow it from their next GitHub request.",
   "github.ceiling.always": "Always on",
   "github.ceiling.agentsUsing":
     "{count} agents turn it on in their current settings",
@@ -620,9 +620,9 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "Someone changed this first. The switches show what is saved now.",
   "github.ceiling.lowerTitle": "Turn this feature off?",
   "github.ceiling.lowerBody":
-    "Turns off {feature} ({count} agents turn it on in their current settings). Sessions still on an earlier release are refused from their next GitHub request too.",
+    "Turns off {feature} ({count} agents turn it on in their current settings). Sessions still on earlier settings are refused from their next GitHub request too.",
   "github.ceiling.lowerBodyNoCount":
-    "Turns off {feature}. Sessions still on an earlier release are refused a merge from their next GitHub request.",
+    "Turns off {feature}. Sessions still on earlier settings are refused a merge from their next GitHub request.",
   "github.ceiling.lowerConfirm": "Turn off",
   "github.permissions.level.read": "read",
   "github.permissions.level.write": "write",
@@ -947,7 +947,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "人が指示したとき、エージェントは自分のセッションが開いた PR を squash でマージします。必須チェックとレビューは GitHub が判断し、ブランチ保護は回避しません。既定はオフで、エージェントの GitHub タブでもオンにする必要があります。",
   "github.ceiling.title": "エージェントが使える機能",
   "github.ceiling.hint":
-    "ワークスペース全体の上限です。エージェントごとに有効にするのは、エージェントの GitHub タブで行います。スイッチを変えるとすぐに保存され、以前のリリースで動くセッションも次の GitHub リクエストから従います。",
+    "ワークスペース全体の上限です。エージェントごとに有効にするのは、エージェントの GitHub タブで行います。スイッチを変えるとすぐに保存され、以前の設定で動くセッションも次の GitHub リクエストから従います。",
   "github.ceiling.always": "常に有効",
   "github.ceiling.agentsUsing": "現在の設定で有効にしたエージェント {count} 件",
   "github.ceiling.viaApp": "{name} で · {using}",
@@ -961,9 +961,9 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "ほかの場所で先に変更されました。スイッチをいま保存されている値に戻しました。",
   "github.ceiling.lowerTitle": "機能を無効にしますか?",
   "github.ceiling.lowerBody":
-    "{feature} を無効にします (現在の設定で有効にしたエージェント {count} 件)。以前のリリースで動いているセッションも、次の GitHub リクエストから拒否されます。",
+    "{feature} を無効にします (現在の設定で有効にしたエージェント {count} 件)。以前の設定で動いているセッションも、次の GitHub リクエストから拒否されます。",
   "github.ceiling.lowerBodyNoCount":
-    "{feature} をオフにします。以前のリリースで動いているセッションも、次の GitHub リクエストからマージが拒否されます。",
+    "{feature} をオフにします。以前の設定で動いているセッションも、次の GitHub リクエストからマージが拒否されます。",
   "github.ceiling.lowerConfirm": "無効にする",
   "github.permissions.level.read": "読み取り",
   "github.permissions.level.write": "書き込み",

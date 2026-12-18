@@ -54,15 +54,24 @@ import {
   useSendMessage,
   useSessionControl,
 } from "../sessions.ts";
+import { useSlowPending } from "../slow-pending.ts";
 import { useBlockText } from "./text.ts";
 
-/** What a reader can do to a session from these blocks. */
-export type SessionAction = "answer" | "control" | "send";
+/**
+ * What a reader can do to a session from these blocks: `control` is every
+ * header command, a command's own name that command alone.
+ */
+export type SessionAction =
+  | "answer"
+  | "control"
+  | "send"
+  | SessionControl["action"];
 
 export interface SessionActionProps {
   /**
    * Why the reader may not take an action, by action. A named one is drawn
-   * disabled with that reason; the server refuses it either way.
+   * disabled with that reason. A host may withhold what the server still
+   * takes, such as pause during a stop it has no use in.
    */
   readonly unavailable?: Partial<Record<SessionAction, string>> | undefined;
   /** The host's words for a command the server refused. */
@@ -624,6 +633,7 @@ export function PendingAnswers({
   // A summary line always names its session, given a heading or not.
   const lineHeading = heading ?? subject ?? short;
   const answer = useAnswer(sessionId);
+  const waiting = useSlowPending(answer.isPending);
   const refused = useRefusal(refusal);
   const heldBack = useHeldBack();
   const [outcome, setOutcome] = useState<
@@ -891,7 +901,13 @@ export function PendingAnswers({
     >
       <OutcomeLine
         ref={noticeRef}
-        outcome={shownHere ? outcome : null}
+        outcome={
+          shownHere
+            ? outcome
+            : waiting
+              ? { kind: "notice", text: t("session.wait.queued") }
+              : null
+        }
         // In a list line an empty notice must not open a gap.
         className={
           summary
@@ -1074,6 +1090,8 @@ const MOVING: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
 export function actionsFor(
   session: SessionDetailData,
 ): readonly ControlAction[] {
+  // An admin's stop is not resumed or restarted: only a new session goes on.
+  if (session.admin_termination) return [];
   switch (session.admission_state) {
     case "active":
       return session.current_turn_id === null
@@ -1145,11 +1163,7 @@ export interface SessionControlsProps extends SessionActionProps {
   readonly session: SessionDetailData;
 }
 
-/**
- * The session's commands for its page header: each with its icon and label
- * from 1280px, and as a square icon below, where the body is too narrow to
- * keep the title beside labelled buttons.
- */
+/** The session's commands at its details tab's foot, each with its label. */
 export function SessionControls({
   session,
   unavailable,
@@ -1255,6 +1269,7 @@ export function SessionControls({
   };
 
   const buttons = actions.map((action) => {
+    const why = unavailable?.[action] ?? reason;
     const label = t(`session.control.${action}`);
     const Icon = CONTROL_ICON[action];
     const button = (
@@ -1265,18 +1280,14 @@ export function SessionControls({
         // Not `disabled`: Chrome takes focus off a disabled button, and the
         // keyboard would lose its place while a command runs; a withheld one
         // still takes hover and focus to say why.
-        aria-disabled={reason !== undefined || control.isPending || undefined}
+        aria-disabled={why !== undefined || control.isPending || undefined}
         size="sm"
         className={cn(
-          "aria-disabled:opacity-50 max-xl:w-[var(--werft-control-height-sm)] max-xl:px-0",
+          "aria-disabled:opacity-50",
           action === "terminate" && "text-destructive hover:text-destructive",
         )}
-        // The ui Tooltip opens on a press too, which a command cannot share;
-        // the native one names the icon where the label is hidden. A
-        // withheld command has nothing to press, so it shows the reason.
-        title={reason === undefined ? label : undefined}
         onClick={() => {
-          if (reason !== undefined || control.isPending) return;
+          if (why !== undefined || control.isPending) return;
           if (CONFIRMED.has(action)) {
             setConfirmingFor({
               id: session.id,
@@ -1287,14 +1298,14 @@ export function SessionControls({
         }}
       >
         <Icon strokeWidth={1.5} aria-hidden="true" />
-        <span className="max-xl:sr-only">{label}</span>
+        {label}
       </Button>
     );
     // One tree either way, so a reason that clears keeps the focus.
     return (
-      <Tooltip key={action} {...(reason === undefined && { open: false })}>
+      <Tooltip key={action} {...(why === undefined && { open: false })}>
         <TooltipTrigger asChild={true}>{button}</TooltipTrigger>
-        <TooltipContent side="top">{reason}</TooltipContent>
+        <TooltipContent side="top">{why}</TooltipContent>
       </Tooltip>
     );
   });
@@ -1313,19 +1324,16 @@ export function SessionControls({
 
   return (
     <>
-      {/* Under the title on a narrow page, the row starts at the left. Sized
-          by its buttons, so a title that leaves too little room puts the
-          whole row on a line of its own instead of folding the buttons. */}
-      <div className="flex min-w-0 flex-auto flex-col items-start gap-1 md:items-end">
-        <div className="flex flex-wrap items-center gap-2 self-stretch md:justify-end">
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <div className="flex flex-wrap items-center gap-2 self-stretch">
           {actions.length === 0 ? null : group}
         </div>
-        {/* No say in the width: a long outcome would push the buttons
-            under the title right after a press. */}
+        {/* No say in the width: a long outcome would widen the panel's
+            column right after a press. */}
         <OutcomeLine
           ref={outcomeRef}
           outcome={outcome}
-          className="w-0 min-w-full md:text-end"
+          className="w-0 min-w-full"
         />
       </div>
       <ConfirmDialog
@@ -1366,6 +1374,7 @@ export function SessionComposer({
 }) {
   const { t } = useBlockText();
   const send = useSendMessage(session.id);
+  const waiting = useSlowPending(send.isPending);
   const refused = useRefusal(refusal);
   const [notice, setNotice] = useState<Outcome | null>(null);
   // A session parked for a person's answer still takes messages: they run
@@ -1374,7 +1383,11 @@ export function SessionComposer({
   const inactive = session.admission_state !== "active" && !parked;
   const reason =
     unavailable?.send ??
-    (inactive ? t("session.composer.inactive") : undefined);
+    (session.admin_termination
+      ? t("session.composer.adminStopped")
+      : inactive
+        ? t("session.composer.inactive")
+        : undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const noticeRef = useRef<HTMLOutputElement>(null);
 
@@ -1450,7 +1463,10 @@ export function SessionComposer({
           page's last control. */}
       <OutcomeLine
         ref={noticeRef}
-        outcome={notice}
+        outcome={
+          notice ??
+          (waiting ? { kind: "notice", text: t("session.wait.queued") } : null)
+        }
         className="not-empty:mt-2"
       />
     </div>
