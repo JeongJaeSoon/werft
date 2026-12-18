@@ -172,19 +172,12 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
     );
   }
   expect(job?.permissions).toBeUndefined();
-  // The package, repository-script and test-import checks run side by side;
-  // `--parallel` fails when any of them does.
+  // One script runs the package, repository-script and test-import checks,
+  // as many at a time as there are CPUs, and fails when any of them does.
   const scripts = JSON.parse(
     readFileSync(join(import.meta.dir, "../package.json"), "utf8"),
   ).scripts;
-  expect(scripts.typecheck).toBe(
-    "bun run --parallel typecheck:packages typecheck:root typecheck:test-imports",
-  );
-  expect(scripts["typecheck:packages"]).toBe("bun run --filter '*' typecheck");
-  expect(scripts["typecheck:root"]).toBe("tsc -p .");
-  expect(scripts["typecheck:test-imports"]).toBe(
-    "bun scripts/typecheck-test-imports.ts",
-  );
+  expect(scripts.typecheck).toBe("bun scripts/typecheck.ts");
   // The baseline ratchet runs on pull requests against their base, and reads
   // their labels for the one way past it. Only its own job runs it, so a
   // re-run after the label repeats neither the typecheck nor the lint.
@@ -217,6 +210,37 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
     contents: "read",
     "pull-requests": "read",
   });
+});
+
+test("the typecheck runs every package that has a typecheck script, plus root and the test imports", async () => {
+  const { typecheckTargets, HEAVIEST_FIRST } = await import(
+    "../scripts/typecheck.ts"
+  );
+  const root = join(import.meta.dir, "..");
+  // The workspaces globs are what the script reads; this list comes from git,
+  // so a package that falls outside the globs shows up as a difference.
+  const tracked = Bun.spawnSync(["git", "ls-files", "*package.json"], {
+    cwd: root,
+  })
+    .stdout.toString()
+    .split("\n")
+    .filter(Boolean)
+    // The root has its own entries below; the SDK compatibility check has a job.
+    .filter(
+      (file) =>
+        file !== "package.json" &&
+        file !== "scripts/agent-sdk-compat/package.json",
+    );
+  const expected = tracked
+    .filter(
+      (file) =>
+        JSON.parse(readFileSync(join(root, file), "utf8")).scripts?.typecheck,
+    )
+    .map((file) => file.slice(0, -"/package.json".length));
+  expect(expected.length).toBeGreaterThan(0);
+  const names = typecheckTargets().map((target) => target.name);
+  expect([...names].sort()).toEqual([...expected, "root", "tests"].sort());
+  expect(names.slice(0, HEAVIEST_FIRST.length)).toEqual(HEAVIEST_FIRST);
 });
 
 test("required check only accepts verified product or documentation results", () => {

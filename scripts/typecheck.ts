@@ -1,0 +1,116 @@
+// Runs every typecheck of the repository, at most one per CPU at a time.
+// Twenty-nine tsc processes at once need more than a 16 GB runner has and the
+// kernel kills the largest one; a pool of availableParallelism() finishes
+// sooner and stays well under it.
+import { readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+
+export type Target = { name: string; cwd: string; command: string[] };
+
+// Largest single-process memory first, so the long ones never start last.
+export const HEAVIEST_FIRST = [
+  "tests",
+  "apps/control-host",
+  "root",
+  "packages/db",
+  "apps/web",
+];
+
+const repoRoot = join(import.meta.dir, "..");
+
+function readJson(path: string) {
+  return JSON.parse(readFileSync(path, "utf8")) as {
+    workspaces?: string[];
+    scripts?: Record<string, string>;
+  };
+}
+
+export function typecheckTargets(root = repoRoot): Target[] {
+  const patterns = readJson(join(root, "package.json")).workspaces ?? [];
+  const folders = new Set<string>();
+  for (const pattern of patterns)
+    for (const file of new Bun.Glob(`${pattern}/package.json`).scanSync(root))
+      folders.add(file.slice(0, -"/package.json".length));
+  const found: Target[] = [...folders]
+    .sort()
+    .filter(
+      (dir) => readJson(join(root, dir, "package.json")).scripts?.typecheck,
+    )
+    .map((dir) => ({
+      name: dir,
+      cwd: join(root, dir),
+      command: ["bun", "run", "typecheck"],
+    }));
+  found.push(
+    { name: "root", cwd: root, command: ["node_modules/.bin/tsc", "-p", "."] },
+    {
+      name: "tests",
+      cwd: root,
+      command: ["bun", "scripts/typecheck-test-imports.ts"],
+    },
+  );
+  const missing = HEAVIEST_FIRST.filter(
+    (name) => !found.some((target) => target.name === name),
+  );
+  if (missing.length > 0)
+    throw new Error(`HEAVIEST_FIRST names no target: ${missing.join(", ")}`);
+  const rank = (target: Target) => {
+    const at = HEAVIEST_FIRST.indexOf(target.name);
+    return at === -1 ? HEAVIEST_FIRST.length : at;
+  };
+  return found.sort((a, b) => rank(a) - rank(b));
+}
+
+async function run(target: Target) {
+  const started = performance.now();
+  const child = Bun.spawn(target.command, {
+    cwd: target.cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [out, err, exitCode] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  const seconds = (performance.now() - started) / 1000;
+  return { name: target.name, exitCode, seconds, output: out + err };
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({
+    options: { jobs: { type: "string" } },
+    strict: true,
+  });
+  const jobs =
+    values.jobs === undefined ? availableParallelism() : +values.jobs;
+  if (!Number.isInteger(jobs) || jobs < 1) {
+    console.error("--jobs needs a positive integer");
+    process.exit(2);
+  }
+  const queue = typecheckTargets();
+  console.log(`${queue.length} typecheck targets, ${jobs} at a time`);
+  const started = performance.now();
+  const failed: Awaited<ReturnType<typeof run>>[] = [];
+  const worker = async () => {
+    for (let target = queue.shift(); target; target = queue.shift()) {
+      const result = await run(target);
+      if (result.exitCode === 0)
+        console.log(`ok ${result.name} ${result.seconds.toFixed(1)}s`);
+      else failed.push(result);
+    }
+  };
+  await Promise.all(Array.from({ length: jobs }, worker));
+  for (const result of failed) {
+    console.error(
+      `\nFAILED ${result.name} (exit ${result.exitCode}, ${result.seconds.toFixed(1)}s)\n${result.output}`,
+    );
+  }
+  const total = ((performance.now() - started) / 1000).toFixed(1);
+  console.log(
+    `${failed.length === 0 ? "all passed" : `${failed.length} failed: ${failed.map((r) => r.name).join(", ")}`} in ${total}s`,
+  );
+  process.exit(failed.length === 0 ? 0 : 1);
+}
