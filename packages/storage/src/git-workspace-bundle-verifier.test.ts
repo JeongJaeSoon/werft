@@ -1181,6 +1181,9 @@ describe("git workspace bundle verifier, light chains", () => {
     await writeFile(join(repo, ".gitattributes"), "* text=auto\n");
     await writeFile(join(repo, "a.txt"), "one\n");
     await writeFile(join(repo, "dir", "b.txt"), "kept\n");
+    // Never touched by the session, so no bundle carries what they hold.
+    await writeFile(join(repo, "untouched.txt"), "only the remote has this\n");
+    await writeFile(join(repo, "dir", "untouched.txt"), "nor this\n");
     older = await commit("the remote's history");
     await writeFile(join(repo, "dir", "c.txt"), "three\n");
     base = await commit("where the session started");
@@ -1245,6 +1248,15 @@ describe("git workspace bundle verifier, light chains", () => {
 
   test("a light bundle is restorable without its remote", async () => {
     const bytes = await lightBundle(carried, [base], captured(head, worktree));
+    // What the bundle leaves to the remote: the history below the base, and
+    // the files of the base the session did not change.
+    for (const left of [
+      older,
+      await one("rev-parse", `${base}:untouched.txt`),
+      await one("rev-parse", `${base}:dir/untouched.txt`),
+    ]) {
+      expect(carried).not.toContain(left);
+    }
 
     expect(await judge([bytes], { commit: worktree, needs: [base] })).toEqual({
       status: "restorable",
