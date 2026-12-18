@@ -27,6 +27,8 @@ const AGENT_SESSIONS_SEARCH = `?agent_id=${AGENT_ID}&limit=5`;
 const selected = () =>
   screen.getByRole("tab", { selected: true }).textContent ?? "";
 const visiblePanel = () => screen.getByRole("tabpanel");
+const releaseSection = () =>
+  document.getElementById("set-release") as HTMLElement;
 
 function releaseCells(row: HTMLElement) {
   const [version, status, activated, by] = within(row).getAllByRole("cell");
@@ -101,7 +103,7 @@ const listed = (
 });
 
 describe("에이전트 상세 탭", () => {
-  test("개요·카드·배포·관리자 탭이 있고, 화살표로 옮기면 주소의 tab이 따라간다", async () => {
+  test("탭 여덟이 시안 순서(개요·설정·권한·기억·루틴·Slack·GitHub·대화)이고, 화살표로 옮기면 주소의 tab이 따라간다", async () => {
     const { history } = renderAt(DETAIL, {
       ...meOk,
       ...agentServer().routes,
@@ -114,15 +116,13 @@ describe("에이전트 상세 탭", () => {
         .map((tab) => tab.textContent),
     ).toEqual([
       "개요",
-      "대화",
-      "정해진 시간 실행",
-      "상세 설정",
-      "변경 이력",
-      "접근",
+      "설정",
+      "권한",
       "기억",
-      "관리자",
+      "정해진 시간 실행",
       "Slack",
       "GitHub",
+      "대화",
     ]);
     expect(selected()).toBe("개요");
     expect(tabIn(history)).toBeNull();
@@ -131,28 +131,22 @@ describe("에이전트 상세 탭", () => {
 
     await user.click(screen.getByRole("tab", { name: "개요" }));
     await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(selected()).toBe("설정"));
+    expect(document.activeElement?.textContent).toBe("설정");
+    expect(tabIn(history)).toBe("settings");
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(selected()).toBe("권한"));
+    expect(tabIn(history)).toBe("permissions");
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(selected()).toBe("기억"));
+    expect(tabIn(history)).toBe("memory");
+    await user.keyboard("{End}");
     await waitFor(() => expect(selected()).toBe("대화"));
     expect(tabIn(history)).toBe("conversations");
-    await user.keyboard("{ArrowRight}");
-    await waitFor(() => expect(selected()).toBe("정해진 시간 실행"));
-    expect(tabIn(history)).toBe("routines");
-    await user.keyboard("{ArrowRight}");
-    await waitFor(() => expect(selected()).toBe("상세 설정"));
-    expect(document.activeElement?.textContent).toBe("상세 설정");
-    expect(tabIn(history)).toBe("card");
-    await user.keyboard("{ArrowRight}");
-    await waitFor(() => expect(selected()).toBe("변경 이력"));
-    expect(tabIn(history)).toBe("release");
-    await user.keyboard("{ArrowRight}");
-    await waitFor(() => expect(selected()).toBe("접근"));
-    expect(tabIn(history)).toBe("access");
-    await user.keyboard("{End}");
-    await waitFor(() => expect(selected()).toBe("GitHub"));
-    expect(tabIn(history)).toBe("github");
     await user.keyboard("{ArrowLeft}");
     await user.keyboard("{ArrowLeft}");
-    await waitFor(() => expect(selected()).toBe("관리자"));
-    expect(tabIn(history)).toBe("admins");
+    await waitFor(() => expect(selected()).toBe("Slack"));
+    expect(tabIn(history)).toBe("slack");
     await user.click(screen.getByRole("tab", { name: "개요" }));
     await waitFor(() => expect(tabIn(history)).toBeNull());
     // Tab leaves the tab list for the panel instead of walking the tabs.
@@ -216,22 +210,22 @@ describe("에이전트 상세 탭", () => {
     const server = agentServer();
     const { history } = renderAt("/agents", { ...meOk, ...server.routes });
     const user = await setupUser();
-    history.push(`${DETAIL}?tab=release`);
-    await waitFor(() => expect(selected()).toBe("변경 이력"));
+    history.push(`${DETAIL}?tab=permissions`);
+    await waitFor(() => expect(selected()).toBe("권한"));
     expect(
       within(visiblePanel()).getByRole("heading", {
-        name: "변경 이력",
+        name: "담당 팀",
         level: 2,
       }),
     ).toBeDefined();
 
-    await user.click(screen.getByRole("tab", { name: "상세 설정" }));
-    await user.click(screen.getByRole("tab", { name: "관리자" }));
-    expect(tabIn(history)).toBe("admins");
+    await user.click(screen.getByRole("tab", { name: "설정" }));
+    await user.click(screen.getByRole("tab", { name: "기억" }));
+    expect(tabIn(history)).toBe("memory");
     history.push("/");
     await waitFor(() => expect(history.location.pathname).toBe("/"));
     history.back();
-    await waitFor(() => expect(selected()).toBe("관리자"));
+    await waitFor(() => expect(selected()).toBe("기억"));
     history.back();
     await waitFor(() => expect(history.location.pathname).toBe("/agents"));
   });
@@ -242,7 +236,171 @@ describe("에이전트 상세 탭", () => {
     expect(selected()).toBe("개요");
   });
 
-  test("카드 탭은 읽기 두 칸으로 시작하고, 카드 편집은 제자리에서 열고 취소하면 버튼으로 돌아간다", async () => {
+  test("설정 탭은 옛 상세 설정·접근(MCP·스킬·패키지)·변경 이력을, 권한 탭은 옛 관리자·접근(주소·자격 증명)을 시안 구역 순서로 그린다", async () => {
+    const server = agentServer();
+    await released(server);
+    renderAt(`${DETAIL}?tab=settings`, {
+      ...meOk,
+      ...server.routes,
+      // A failed read still draws the budget section's title.
+      [`GET /v1/agents/${AGENT_ID}/budget-limit`]: () =>
+        apiError(500, "INTERNAL_ERROR", "boom"),
+    });
+    const user = await setupUser();
+    const headings = async () => {
+      await within(visiblePanel()).findAllByRole("heading", { level: 2 });
+      return within(visiblePanel())
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent);
+    };
+    await screen.findByRole("tabpanel");
+    await within(visiblePanel()).findByRole("heading", { name: "월 예산" });
+    expect(await headings()).toEqual([
+      "지금 쓰는 값",
+      "에이전트 카드",
+      "카드 원문",
+      "워크스페이스 MCP 서버",
+      "스킬",
+      "패키지 레지스트리",
+      "변경 이력",
+      "월 예산",
+      "위험 구역",
+    ]);
+    await user.click(screen.getByRole("tab", { name: "권한" }));
+    await within(visiblePanel()).findByRole("heading", {
+      name: "자격 증명 연결",
+    });
+    expect(await headings()).toEqual([
+      "담당 팀",
+      "에이전트 관리자",
+      "허용 주소",
+      "막힌 주소",
+      "자격 증명 연결",
+    ]);
+  });
+
+  for (const [old, tab, label, section] of [
+    ["card", "settings", "설정", "set-basic"],
+    ["release", "settings", "설정", "set-release"],
+    ["access", "settings", "설정", "set-mcp"],
+    ["admins", "permissions", "권한", "acc-people"],
+  ] as const) {
+    test(`옛 주소 tab=${old}는 ${label} 탭의 ${section} 구역 주소로 바뀌어 열리고 그 구역으로 스크롤한다`, async () => {
+      const scrolled: string[] = [];
+      const scroll = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (this: HTMLElement) {
+        scrolled.push(this.id);
+      };
+      try {
+        const { history } = renderAt(
+          `${DETAIL}?tab=${old}&judgment_answer=replied`,
+          { ...meOk, ...agentServer().routes },
+        );
+        await screen.findByRole("tablist");
+        expect(selected()).toBe(label);
+        expect(history.location.search).toBe(
+          `?tab=${tab}&judgment_answer=replied`,
+        );
+        expect(history.location.hash).toBe(`#${section}`);
+        // Replaced, not pushed: Back leaves the page instead of redirecting again.
+        expect(history.length).toBe(1);
+        expect(visiblePanel().contains(document.getElementById(section))).toBe(
+          true,
+        );
+        // The tab row also scrolls its chosen tab into view.
+        await waitFor(() => expect(scrolled).toContain(section));
+      } finally {
+        Element.prototype.scrollIntoView = scroll;
+      }
+    });
+  }
+
+  /**
+   * Counts how often the old address's section is scrolled to. The panel's
+   * size changes, told by hand: the DOM here lays nothing out. Timers set for
+   * `LANDING_MS` are held, so a test decides when the landing time is over.
+   */
+  function watchLanding() {
+    const scrolled: string[] = [];
+    const panels: { grow: () => void; live: boolean }[] = [];
+    const timeUps: { delay: number; fire: () => void }[] = [];
+    const scroll = Element.prototype.scrollIntoView;
+    const Observer = globalThis.ResizeObserver;
+    const timeout = globalThis.setTimeout;
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.id);
+    };
+    globalThis.ResizeObserver = class {
+      readonly watch: { grow: () => void; live: boolean };
+      constructor(callback: ResizeObserverCallback) {
+        this.watch = {
+          grow: () => callback([], this as unknown as ResizeObserver),
+          live: true,
+        };
+      }
+      observe(target: Element) {
+        if (target.getAttribute("role") === "tabpanel") panels.push(this.watch);
+      }
+      unobserve() {}
+      disconnect() {
+        this.watch.live = false;
+      }
+    } as unknown as typeof ResizeObserver;
+    globalThis.setTimeout = ((
+      callback: () => void,
+      delay?: number,
+      ...rest: unknown[]
+    ) => {
+      if (delay !== 10_000) return timeout(callback, delay, ...rest);
+      timeUps.push({ delay, fire: callback });
+      return timeout(() => {}, 0);
+    }) as unknown as typeof setTimeout;
+    return {
+      landings: () => scrolled.filter((id) => id === "set-release").length,
+      grow: () => {
+        for (const panel of panels) if (panel.live) panel.grow();
+      },
+      timeUps,
+      restore: () => {
+        Element.prototype.scrollIntoView = scroll;
+        globalThis.ResizeObserver = Observer;
+        globalThis.setTimeout = timeout;
+      },
+    };
+  }
+
+  test("옛 주소의 구역은 위쪽이 늦게 채워져 패널이 자라면 다시 그 구역으로 가고, 읽는 사람이 움직이면 멈춘다", async () => {
+    const { landings, grow, restore } = watchLanding();
+    try {
+      renderAt(`${DETAIL}?tab=release`, { ...meOk, ...agentServer().routes });
+      await waitFor(() => expect(landings()).toBe(1));
+      grow();
+      expect(landings()).toBe(2);
+      window.dispatchEvent(new Event("wheel"));
+      grow();
+      expect(landings()).toBe(2);
+    } finally {
+      restore();
+    }
+  });
+
+  test("옛 주소의 구역은 10초가 지나면 패널이 더 자라도 다시 가지 않는다", async () => {
+    const { landings, grow, timeUps, restore } = watchLanding();
+    try {
+      renderAt(`${DETAIL}?tab=release`, { ...meOk, ...agentServer().routes });
+      await waitFor(() => expect(landings()).toBe(1));
+      grow();
+      expect(landings()).toBe(2);
+      expect(timeUps.map((timer) => timer.delay)).toEqual([10_000]);
+      timeUps[0]?.fire();
+      grow();
+      expect(landings()).toBe(2);
+    } finally {
+      restore();
+    }
+  });
+
+  test("설정 탭의 카드 구역은 읽기 두 칸으로 시작하고, 카드 편집은 제자리에서 열고 취소하면 버튼으로 돌아간다", async () => {
     renderAt(`${DETAIL}?tab=card`, { ...meOk, ...agentServer().routes });
     const user = await setupUser();
     const summary = await screen.findByRole("region", {
@@ -306,14 +464,14 @@ describe("에이전트 상세 탭", () => {
       await screen.findByRole("button", { name: "상세 설정 편집" }),
     );
     await user.selectOptions(await screen.findByLabelText("답변 언어"), "en");
-    await user.click(screen.getByRole("tab", { name: "변경 이력" }));
-    await user.click(screen.getByRole("tab", { name: "상세 설정" }));
+    await user.click(screen.getByRole("tab", { name: "권한" }));
+    await user.click(screen.getByRole("tab", { name: "설정" }));
     expect(
       (screen.getByLabelText("답변 언어") as HTMLSelectElement).value,
     ).toBe("en");
   });
 
-  test("다른 탭으로 옮긴 뒤 끝난 저장은 카드 탭을 다시 열고 결과로 포커스를 옮긴다", async () => {
+  test("다른 탭으로 옮긴 뒤 끝난 저장은 설정 탭을 다시 열고 결과로 포커스를 옮긴다", async () => {
     const server = agentServer();
     const patch = server.routes[`PATCH /v1/agents/${AGENT_ID}`];
     let respond: () => void = () => {};
@@ -337,9 +495,9 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() => expect(selected()).toBe("개요"));
     respond();
     const saved = await screen.findByText(/저장했습니다/);
-    await waitFor(() => expect(selected()).toBe("상세 설정"));
+    await waitFor(() => expect(selected()).toBe("설정"));
     expect(visiblePanel().contains(saved)).toBe(true);
-    await waitFor(() => expect(tabIn(history)).toBe("card"));
+    await waitFor(() => expect(tabIn(history)).toBe("settings"));
     expect(document.activeElement?.contains(saved)).toBe(true);
   });
 
@@ -353,8 +511,12 @@ describe("에이전트 상세 탭", () => {
       await screen.findByRole("button", { name: "상세 설정 편집" }),
     );
     await screen.findByLabelText("모델 연결");
-    expect(screen.queryByRole("switch")).toBeNull();
-    expect(screen.queryByRole("checkbox", { name: /^Read/ })).toBeNull();
+    // The MCP and skills switches further down the tab are not the card's.
+    const basics = document.getElementById("set-basic") as HTMLElement;
+    expect(within(basics).queryByRole("switch")).toBeNull();
+    expect(
+      within(basics).queryByRole("checkbox", { name: /^Read/ }),
+    ).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "저장" }));
     await screen.findByText(/저장했습니다/);
@@ -376,7 +538,7 @@ describe("에이전트 상세 탭", () => {
       await within(section).findByText(/아직 게시하지 않았습니다/),
     ).toBeDefined();
     expect(
-      within(section).queryByRole("button", { name: "변경 이력 탭으로" }),
+      within(section).queryByRole("button", { name: "변경 이력으로" }),
     ).toBeNull();
   });
 
@@ -862,11 +1024,11 @@ describe("에이전트 상세 탭", () => {
       ),
     ).toBeDefined();
     expect(
-      within(section).queryByRole("button", { name: "변경 이력 탭으로" }),
+      within(section).queryByRole("button", { name: "변경 이력으로" }),
     ).toBeNull();
     expect(section.textContent).not.toContain("지금 설정을 씁니다.");
     const user = await setupUser();
-    await user.click(screen.getByRole("tab", { name: "상세 설정" }));
+    await user.click(screen.getByRole("tab", { name: "설정" }));
     const summary = await screen.findByRole("region", {
       name: "에이전트 카드",
     });
@@ -970,7 +1132,7 @@ describe("에이전트 상세 탭", () => {
     expect(summary.textContent).not.toContain("변경 이력");
   });
 
-  test("version이 없는 에이전트도 카드 탭에 이름과 식별자를 보인다", async () => {
+  test("version이 없는 에이전트도 설정 탭에 이름과 식별자를 보인다", async () => {
     const server = agentServer();
     const path = `/v1/agents/${AGENT_ID}`;
     renderAt(`${DETAIL}?tab=card`, {
@@ -1010,7 +1172,7 @@ describe("에이전트 상세 탭", () => {
     expect(history.location.pathname).toBe(DETAIL);
   });
 
-  test("카드 탭은 카드를 읽기 전용으로 보이고 원문 JSON을 함께 둔다", async () => {
+  test("설정 탭은 카드를 읽기 전용으로 보이고 원문 JSON을 함께 둔다", async () => {
     renderAt(`${DETAIL}?tab=card`, {
       ...meOk,
       ...agentServer({ description: "결제 문의 담당" }).routes,
@@ -1074,7 +1236,7 @@ describe("에이전트 상세 탭", () => {
     }
   });
 
-  test("관리하지 않는 구성원에게 관리자 탭은 담당 팀과 관리자 목록만 보이고 편집 행동이 없다", async () => {
+  test("관리하지 않는 구성원에게 권한 탭은 담당 팀과 관리자 목록만 보이고 편집 행동이 없다", async () => {
     renderAt(`${DETAIL}?tab=admins`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -1096,15 +1258,13 @@ describe("에이전트 상세 탭", () => {
         .map((tab) => tab.textContent),
     ).toEqual([
       "Overview",
-      "Conversations",
-      "Scheduled runs",
       "Settings",
-      "Change history",
       "Access",
       "Memory",
-      "Admins",
+      "Scheduled runs",
       "Slack",
       "GitHub",
+      "Conversations",
     ]);
   });
 
@@ -1177,7 +1337,7 @@ describe("에이전트 상세 탭", () => {
     ).toEqual([["2026-10-11T01:00:00.000Z", "지금 설정", "—", "구성원"]]);
   });
 
-  test("배포 탭은 배포 기록 표만 두고 자격 연결은 접근 탭에 있으며, 만든 사람은 구성원 이름으로 쓴다", async () => {
+  test("변경 이력 구역은 기록 표만 두고 자격 연결은 권한 탭에 있으며, 만든 사람은 구성원 이름으로 쓴다", async () => {
     const server = agentServer();
     await released(server);
     renderAt(`${DETAIL}?tab=release`, {
@@ -1259,13 +1419,16 @@ describe("에이전트 상세 탭", () => {
       "2026-10-11T02:00:00.000Z",
     );
     expect(
-      within(visiblePanel())
+      within(releaseSection())
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
     ).toEqual(["변경 이력"]);
+    expect(
+      within(visiblePanel()).queryByRole("heading", { name: "자격 증명 연결" }),
+    ).toBeNull();
   });
 
-  test("구성원 목록은 배포 탭을 열 때 읽고, 다른 탭을 볼 때는 읽지 않는다", async () => {
+  test("구성원 목록은 설정 탭을 열 때 읽고, 다른 탭을 볼 때는 읽지 않는다", async () => {
     const server = agentServer();
     await released(server);
     const { api } = renderAt(DETAIL, {
@@ -1277,9 +1440,9 @@ describe("에이전트 상세 탭", () => {
     const user = await setupUser();
     const memberReads = () =>
       api.calls.filter((c) => c.path === "/v1/members").length;
-    await user.click(await screen.findByRole("tab", { name: "상세 설정" }));
+    await user.click(await screen.findByRole("tab", { name: "권한" }));
     expect(memberReads()).toBe(0);
-    await user.click(screen.getByRole("tab", { name: "변경 이력" }));
+    await user.click(screen.getByRole("tab", { name: "설정" }));
     await waitFor(() => expect(memberReads()).toBe(1));
   });
 

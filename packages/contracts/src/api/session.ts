@@ -782,7 +782,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   pause_reason: pauseReasonSchema.nullable().optional().meta({
     description:
-      "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
+      "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
   }),
   emergency_stop_binding_id: surfaceBindingIdSchema.nullable().optional().meta({
     description:
@@ -872,7 +872,7 @@ export const createSessionRequestSchema = z
     }),
     repository_id: z.string().min(1).optional().meta({
       description:
-        "The catalog repository the session works on, judged by the workspace ceiling and the agent's GitHub settings. Omitted, a session of an agent with GitHub settings starts without a repository and attaches what it needs, a session of an agent with none works on the release's `repository_id` when `agent_release_id` is sent, else starts in an empty workspace with no repository of its own, pushing only to those in `attached_repository_ids`.",
+        "The catalog repository the session works on, judged by the workspace ceiling and the agent's GitHub settings. Omitted, a session of an agent with GitHub settings starts without a repository and attaches what it needs, a session of an agent with none works on the `repository_id` of the agent's settings, else starts in an empty workspace with no repository of its own, pushing only to those in `attached_repository_ids`.",
     }),
     attached_repository_ids: z
       .array(
@@ -902,9 +902,14 @@ export const createSessionRequestSchema = z
           "Accepted and ignored: a skill is on or off for the agent, and every session of the agent, from the web, Slack or the API, gets the same skills. The session runs with the bundles its workspace and agent require, unless one is forbidden; a required one that cannot be given refuses the create with `UNSUPPORTED_CAPABILITY`, `details.reason_code` naming why (`required_removed`, `required_replaced`, `forbidden_revived`, `bundle_not_approved`, `no_current_version`, `skill_name_collision`, `feature_unsupported`) and `details.bundle` the bundle name. An attachment that follows a skill's current version uses the version current at create. The resolved list is fixed at create and returned as `extensions`.",
       }),
     message: messageInputSchema,
-    agent_release_id: agentReleaseIdSchema.meta({
+    agent_id: agentIdSchema.optional().meta({
       description:
-        "Names the agent, by any release of it, such as `active_release_id` from `GET /v1/agents`. A session always runs the agent's settings as they are now: its active release, whichever release is sent. The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. A preview is the exception: it runs the release named. An agent with no active release is judged on the release named.",
+        "The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Send this or `agent_release_id`, not both (400). An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as a release that is not there does.",
+    }),
+    agent_release_id: agentReleaseIdSchema.optional().meta({
+      deprecated: true,
+      description:
+        "Deprecated: send `agent_id`; this field is removed in the next release, and a session created with it answers with a `Deprecation` header. Names the agent by any release of it; the session runs the agent's settings as they are now, whichever release is sent. A preview is the exception: it needs this field and runs the release named. An agent with no settings in use is judged on the release named. Send this or `agent_id`, not both (400).",
     }),
     model: z.string().min(1).optional().meta({
       description:
@@ -912,7 +917,7 @@ export const createSessionRequestSchema = z
     }),
     preview: z.boolean().optional().meta({
       description:
-        "Starts a preview: the agent's admin tries `agent_release_id` before publishing it, including a release never activated. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the release's agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for a release that is not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
+        "Starts a preview: the agent's admin tries `agent_release_id` before publishing it, including a release never activated; sent with `agent_id` instead, 400. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the release's agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for a release that is not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
     }),
     share_scope: newSessionShareScopeSchema.optional().meta({
       description:
@@ -927,7 +932,19 @@ export const createSessionRequestSchema = z
         "How long the session's permission and question requests wait for an answer, in seconds: `park_after_seconds` before the platform parks the turn and frees its worker (0 parks at once), `expire_after_seconds` from the request until it stops taking answers and is denied. Each can only shorten the installation's value; a longer one is taken as the installation's. Omitted, the installation's values apply. A request takes the values in force when it is raised.",
     }),
   })
-  .strict();
+  .strict()
+  .refine(
+    (body) =>
+      (body.agent_id === undefined) !== (body.agent_release_id === undefined),
+    {
+      message: "Send exactly one of agent_id and agent_release_id",
+      path: ["agent_id"],
+    },
+  )
+  .refine((body) => body.preview !== true || body.agent_id === undefined, {
+    message: "A preview names the release it tries: send agent_release_id",
+    path: ["agent_id"],
+  });
 export const createSessionResponseSchema = z.object({
   session_id: sessionIdSchema,
   turn_id: turnIdSchema,

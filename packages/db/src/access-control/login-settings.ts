@@ -35,8 +35,8 @@ import {
 import {
   insertRequestReceipt,
   insertSystemReceipt,
+  secretOwnerWorkspace,
 } from "../sessions/index.ts";
-import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 

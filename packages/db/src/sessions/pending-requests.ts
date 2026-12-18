@@ -51,7 +51,7 @@ import {
   requestPlace,
   turnPlacesWithoutChannels,
 } from "../access-control/index.ts";
-import { toolSummaryContext } from "../action/push-requests.ts";
+import { toolSummaryContext } from "../action/index.ts";
 import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
 import {
   findIdempotent,
