@@ -274,7 +274,15 @@ describe("the tiered table as read from the pages on 2026-12-16", () => {
   test("has every row at the rates of the confirmed csv, none at the snapshot's", () => {
     const part = (rate: number | undefined) =>
       rate === undefined ? "" : String(rate);
-    const row = (name: string, from: number, rates: TieredRates) =>
+    // `bound`: whether a prompt of exactly `from_tokens` pays the tier's rate
+    // (ge) or the shorter one's (gt); `until`: the card's last promotional day.
+    const row = (
+      card: TieredCard,
+      name: string,
+      from: number,
+      rates: TieredRates,
+      bound: string,
+    ) =>
       [
         name,
         from,
@@ -283,12 +291,16 @@ describe("the tiered table as read from the pages on 2026-12-16", () => {
         rates.cacheRead,
         rates.cacheWrite,
         rates.cacheWriteLong,
+        bound,
+        card.until,
       ]
         .map((cell) => (typeof cell === "string" ? cell : part(cell)))
         .join(",");
     const actual = Object.entries(TIERED_CARDS).flatMap(([name, card]) => [
-      row(name, 0, card.base),
-      ...card.tiers.map((tier) => row(name, tier.boundary, tier)),
+      row(card, name, 0, card.base, ""),
+      ...card.tiers.map((tier) =>
+        row(card, name, tier.boundary, tier, tier.inclusive ? "ge" : "gt"),
+      ),
     ]);
     const expected = readFileSync(
       join(import.meta.dir, "model-prices-tiered.expected.csv"),
