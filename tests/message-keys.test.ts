@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { AGENT_SLACK_ACTION_VALUES } from "@werft-ai/contracts";
 import * as ts from "typescript";
+import { en } from "../apps/web/src/i18n/en.ts";
+import { ja } from "../apps/web/src/i18n/ja.ts";
 import { ko } from "../apps/web/src/i18n/ko.ts";
 import { typescriptFiles } from "./typescript-files.ts";
 
@@ -264,6 +267,25 @@ describe("message keys", () => {
       [...labelled].filter((prefix) => !keys.includes(`${prefix}.unknown`)),
     ).toEqual([]);
   }, 30_000);
+
+  // knownCodeLabel takes its prefix as a plain string, so the compiler no
+  // longer notices a missing per-action key; this does.
+  test("every Slack action value has its key under each action prefix in ko, en and ja", () => {
+    const prefixes = [
+      "agents.slackAction",
+      "home.todo.cta",
+      "home.todo.effect",
+    ];
+    const catalogs = { ko, en, ja } as Record<string, Record<string, string>>;
+    const missing = Object.entries(catalogs).flatMap(([locale, catalog]) =>
+      prefixes.flatMap((prefix) =>
+        AGENT_SLACK_ACTION_VALUES.map((action) => `${prefix}.${action}`)
+          .filter((key) => !(key in catalog))
+          .map((key) => `${locale}: ${key}`),
+      ),
+    );
+    expect(missing).toEqual([]);
+  });
 
   // Says what to do when a new built key fails the first test.
   test("a pattern the code builds otherwise unread keys on is allowed on purpose", async () => {
