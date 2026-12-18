@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  InboundState,
   SessionId,
   WaitEndReason,
   WaitHeldReason,
@@ -229,4 +230,58 @@ export function carryOnPlace(input: {
     return { kind: "pr_session", sessionId: opened.sessionId };
   }
   return { kind: "new_session" };
+}
+
+/**
+ * The moves an inbound event's state may make. Only `received` moves; an
+ * event that reached its end stays there, and nothing sends it again.
+ */
+export const INBOUND_TRANSITIONS: Readonly<
+  Record<InboundState, readonly InboundState[]>
+> = {
+  received: ["delivered", "dropped", "failed"],
+  delivered: [],
+  dropped: [],
+  failed: [],
+};
+
+export function inboundMoveAllowed(
+  from: InboundState,
+  to: InboundState,
+): boolean {
+  return INBOUND_TRANSITIONS[from].includes(to);
+}
+
+/** What was seen, with what tells one of its kind from another. */
+export type InboundSeen =
+  | {
+      source: "github_read";
+      /** The wait's arming it was seen for: one delivery each at most. */
+      armNumber: number;
+      seen:
+        | { kind: "pr_checks"; headSha: string }
+        | { kind: "pr_review"; reviewId: string }
+        | { kind: "pr_merged"; pullRequestNumber: number };
+    }
+  | { source: "slack"; appId: string; eventId: string };
+
+/**
+ * The key that tells an inbound event from the same one seen again, for its
+ * source. Read from GitHub, the arming goes into it beside what was seen:
+ * checks run again on the same commit after the wait was armed again are a
+ * new event, not the old one seen twice. Slack sends an event again with
+ * the same id.
+ */
+export function inboundDedupeKey(event: InboundSeen): string {
+  if (event.source === "slack") {
+    return JSON.stringify(["slack", event.appId, event.eventId]);
+  }
+  const { seen } = event;
+  const what =
+    seen.kind === "pr_checks"
+      ? seen.headSha
+      : seen.kind === "pr_review"
+        ? seen.reviewId
+        : String(seen.pullRequestNumber);
+  return JSON.stringify(["github_read", event.armNumber, seen.kind, what]);
 }

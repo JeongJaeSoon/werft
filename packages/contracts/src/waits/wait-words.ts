@@ -51,3 +51,50 @@ export const WAIT_END_REASON_VALUES = [
   "place_gone",
 ] as const;
 export type WaitEndReason = (typeof WAIT_END_REASON_VALUES)[number];
+
+// The inbound event box: one row for each thing from outside on its way to
+// becoming an agent's turn, kept as the record of what moved the agent.
+
+/** Where an inbound event came from: GitHub as the server read it, or Slack. */
+export const INBOUND_SOURCE_VALUES = ["github_read", "slack"] as const;
+export type InboundSource = (typeof INBOUND_SOURCE_VALUES)[number];
+
+/** What happened: the same words as what a wait waits for. */
+export const INBOUND_KIND_VALUES = WAIT_TARGET_KIND_VALUES;
+export type InboundKind = WaitTargetKind;
+
+/** What an inbound event was for: a wait, or nothing waiting on it. */
+export const INBOUND_TARGET_KIND_VALUES = ["wait", "none"] as const;
+export type InboundTargetKind = (typeof INBOUND_TARGET_KIND_VALUES)[number];
+
+/**
+ * Where an inbound event is. It stays `received` while what it is for is
+ * held; `delivered` (one turn stood up), `dropped` (a rule kept it from
+ * one) and `failed` (it broke on the way) are its end.
+ */
+export const INBOUND_STATE_VALUES = [
+  "received",
+  "delivered",
+  "dropped",
+  "failed",
+] as const;
+export type InboundState = (typeof INBOUND_STATE_VALUES)[number];
+
+/** Why an inbound event was dropped by rule, not by a fault. */
+export const INBOUND_DROP_REASON_VALUES = [
+  // A review by someone with no write access to the repository.
+  "not_repository_writer",
+  // A bot's, a guest's, or a reply from a channel shared with another org.
+  "not_a_person",
+  // The reply was a mention, so it already went its own way to a turn.
+  "already_a_turn",
+  // What it was for ended or was turned off meanwhile.
+  "target_ended",
+  // What it was for was held, and its end date passed.
+  "expired",
+  // A new commit came while it was held, so what was seen is stale.
+  "superseded",
+  // The person who asked can no longer use the agent or left the channel.
+  "asker_gone",
+] as const;
+export type InboundDropReason = (typeof INBOUND_DROP_REASON_VALUES)[number];

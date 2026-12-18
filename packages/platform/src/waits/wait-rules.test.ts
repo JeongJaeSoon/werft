@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  INBOUND_KIND_VALUES,
+  INBOUND_STATE_VALUES,
+  type InboundState,
   parseSessionId,
   WAIT_STATE_VALUES,
   WAIT_TARGET_KIND_VALUES,
@@ -16,6 +19,9 @@ import {
   carryOnPlace,
   ciFailureShape,
   expiresAtOnArm,
+  type InboundSeen,
+  inboundDedupeKey,
+  inboundMoveAllowed,
   mentionsAskedBy,
   nextFailureShapes,
   turnFailureShape,
@@ -436,5 +442,92 @@ describe("the moves a wait's state makes", () => {
     for (const to of WAIT_STATE_VALUES) {
       expect(waitMoveAllowed("ended", to)).toBe(false);
     }
+  });
+});
+
+describe("the moves an inbound event's state makes", () => {
+  const allowed: readonly (readonly [InboundState, InboundState])[] = [
+    ["received", "delivered"],
+    ["received", "dropped"],
+    ["received", "failed"],
+  ];
+  const pairs = INBOUND_STATE_VALUES.flatMap((from) =>
+    INBOUND_STATE_VALUES.map((to) => [from, to] as const),
+  );
+
+  for (const [from, to] of allowed) {
+    test(`${from} → ${to} is allowed`, () => {
+      expect(inboundMoveAllowed(from, to)).toBe(true);
+    });
+  }
+
+  for (const [from, to] of pairs.filter(
+    ([from, to]) => !allowed.some(([a, b]) => a === from && b === to),
+  )) {
+    test(`${from} → ${to} is refused`, () => {
+      expect(inboundMoveAllowed(from, to)).toBe(false);
+    });
+  }
+
+  test("an event that reached its end never moves again: a failed one is only shown", () => {
+    for (const end of ["delivered", "dropped", "failed"] as const) {
+      for (const to of INBOUND_STATE_VALUES) {
+        expect(inboundMoveAllowed(end, to)).toBe(false);
+      }
+    }
+  });
+});
+
+describe("the key that tells an inbound event from the same one seen again", () => {
+  const sha = randomUUID();
+  const checks = (armNumber: number): InboundSeen => ({
+    source: "github_read",
+    armNumber,
+    seen: { kind: "pr_checks", headSha: sha },
+  });
+
+  test("the same thing seen for the same arming is the same key", () => {
+    expect(inboundDedupeKey(checks(2))).toBe(inboundDedupeKey(checks(2)));
+    const slack = { source: "slack", appId: "A1", eventId: "Ev1" } as const;
+    expect(inboundDedupeKey(slack)).toBe(inboundDedupeKey({ ...slack }));
+  });
+
+  test("checks run again on the same commit after the wait was armed again are a new event", () => {
+    expect(inboundDedupeKey(checks(1))).not.toBe(inboundDedupeKey(checks(2)));
+  });
+
+  test("the same number from another source, or of another kind, is another key", () => {
+    expect(
+      inboundDedupeKey({
+        source: "github_read",
+        armNumber: 1,
+        seen: { kind: "pr_review", reviewId: "Ev1" },
+      }),
+    ).not.toBe(
+      inboundDedupeKey({ source: "slack", appId: "1", eventId: "Ev1" }),
+    );
+    const merged = inboundDedupeKey({
+      source: "github_read",
+      armNumber: 1,
+      seen: { kind: "pr_merged", pullRequestNumber: 412 },
+    });
+    const reviewed = inboundDedupeKey({
+      source: "github_read",
+      armNumber: 1,
+      seen: { kind: "pr_review", reviewId: "412" },
+    });
+    expect(merged).not.toBe(reviewed);
+  });
+
+  test("a Slack event is told by its app and its id", () => {
+    expect(
+      inboundDedupeKey({ source: "slack", appId: "A1", eventId: "Ev1" }),
+    ).not.toBe(
+      inboundDedupeKey({ source: "slack", appId: "A2", eventId: "Ev1" }),
+    );
+  });
+
+  test("an inbound event's kinds are the words a wait waits for", () => {
+    expect(INBOUND_KIND_VALUES).toEqual(WAIT_TARGET_KIND_VALUES);
   });
 });
