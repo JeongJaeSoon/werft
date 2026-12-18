@@ -583,14 +583,27 @@ export function modelBillingOf(
 /** The snapshot's lookup, the module's own unless a test hands its rows. */
 export type SnapshotLookup = typeof liteLlmRatesFor;
 
-/** Whether a table names `model`, or the name past its first `/`. */
-function namedByTables(model: string): boolean {
+const SNAPSHOT_WRITES = {
+  short: NON_CLAUDE_SHORT_WRITE,
+  long: NON_CLAUDE_LONG_WRITE,
+};
+
+/**
+ * Whether a table names `model`, or the name past its first `/`. The
+ * tiered table's names are route-specific, so a name the snapshot prices as
+ * it came is not looked up past its `/`, as a call is priced: a route no
+ * page confirmed does not borrow another route's card.
+ */
+function namedByTables(model: string, lookup: SnapshotLookup): boolean {
+  const cardNamed = (name: string) =>
+    Object.hasOwn(CLAUDE_CARDS, name) || openAiNames(name);
+  if (cardNamed(model) || tieredNames(model)) return true;
   const slash = model.indexOf("/");
-  return [model, ...(slash > 0 ? [model.slice(slash + 1)] : [])].some(
-    (name) =>
-      Object.hasOwn(CLAUDE_CARDS, name) ||
-      openAiNames(name) ||
-      tieredNames(name),
+  if (slash <= 0) return false;
+  const past = model.slice(slash + 1);
+  return (
+    cardNamed(past) ||
+    (tieredNames(past) && lookup(model, 0, SNAPSHOT_WRITES) === undefined)
   );
 }
 
@@ -613,13 +626,12 @@ function snapshotRatesOf(
   model: string,
   lookup: SnapshotLookup,
 ): LiteLlmRates | "prompt_tiers" | undefined {
-  if (namedByTables(model)) return undefined;
+  if (namedByTables(model, lookup)) return undefined;
   const slash = model.indexOf("/");
-  const writes = { short: NON_CLAUDE_SHORT_WRITE, long: NON_CLAUDE_LONG_WRITE };
   const at = (promptTokens: number) =>
-    lookup(model, promptTokens, writes) ??
+    lookup(model, promptTokens, SNAPSHOT_WRITES) ??
     (slash > 0
-      ? lookup(model.slice(slash + 1), promptTokens, writes)
+      ? lookup(model.slice(slash + 1), promptTokens, SNAPSHOT_WRITES)
       : undefined);
   const shortest = at(0);
   const longest = at(Number.MAX_SAFE_INTEGER);
@@ -679,7 +691,7 @@ export function snapshotCarryFor(
   const carry: SnapshotCarry = { rates: {}, notCarried: [] };
   if (connection.billing === "none") return carry;
   for (const model of new Set(connection.models)) {
-    if (connection.set.has(model) || namedByTables(model)) continue;
+    if (connection.set.has(model) || namedByTables(model, lookup)) continue;
     const own = snapshotRatesOf(model, lookup);
     const found =
       own === undefined

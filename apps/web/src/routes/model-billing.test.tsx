@@ -782,7 +782,7 @@ describe("운영자 단가", () => {
     );
   });
 
-  test("길이 구간 때문에 옮기지 않은 모델은 줄에 배지가, 단가 칸 설명 첫 줄에 넣으라는 안내가 보이고, 다른 LiteLLM 모델에는 둘 다 없다", async () => {
+  test("길이 구간 때문에 옮기지 않은 모델은 줄에 점과 글이, 단가 칸 설명 첫 줄에 넣으라는 안내가 보이고, 다른 LiteLLM 모델에는 둘 다 없다", async () => {
     const tiered: SettingsModelBilling = {
       ...charge("apac.anthropic.claude-haiku-5-5", "per_token", "litellm"),
       not_carried: "prompt_tiers",
@@ -809,6 +809,12 @@ describe("운영자 단가", () => {
     const rowOf = (model: string) =>
       select(dialog, model).closest('[data-slot="field"]')?.textContent ?? "";
     expect(rowOf(tiered.model)).toContain("옮기지 않음(길이 구간)");
+    // A status that goes when rates are set: a dot and its words, no pill.
+    const field = select(dialog, tiered.model).closest('[data-slot="field"]');
+    expect(field?.querySelector('[data-slot="status-text"]')?.textContent).toBe(
+      "옮기지 않음(길이 구간)",
+    );
+    expect(field?.querySelector('[data-slot="badge"]')).toBeNull();
     expect(hintLines(tiered.model)).toEqual([
       NOT_CARRIED,
       EXACT_NAME,

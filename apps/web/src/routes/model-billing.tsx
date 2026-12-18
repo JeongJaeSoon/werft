@@ -25,6 +25,7 @@ import {
   Input,
   NativeSelect,
   NativeSelectOption,
+  StatusText,
   Text,
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
@@ -379,7 +380,9 @@ function ModelBillingField({
             <Badge>{t("settings.billing.unlisted")}</Badge>
           ) : null}
           {entry.not_carried === "prompt_tiers" ? (
-            <Badge variant="amber">{t("settings.billing.notCarried")}</Badge>
+            <StatusText status="wait" className="whitespace-normal">
+              {t("settings.billing.notCarried")}
+            </StatusText>
           ) : null}
           <span>
             {/* Production only warns on a value the contract lacks, so a newer API's basis reaches here. */}

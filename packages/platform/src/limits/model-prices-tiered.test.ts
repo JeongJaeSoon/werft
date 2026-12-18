@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   modelBillingRefusal,
   type ProviderUsage,
   priceProviderUsage,
+  snapshotCarryFor,
   snapshotPromptTiers,
 } from "./model-prices.ts";
 import { CLAUDE_CARDS } from "./model-prices-claude.ts";
@@ -10,6 +13,7 @@ import { openAiRatesFor } from "./model-prices-openai.ts";
 import {
   TIERED_CARDS,
   type TieredCard,
+  type TieredRates,
   tieredPrices,
 } from "./model-prices-tiered.ts";
 
@@ -207,6 +211,47 @@ describe("a call on a route the tiered table names", () => {
     ).toEqual(priceProviderUsage({ ...call, model: "xai/grok-4.7" }));
   });
 
+  test("a table price beats operator rates already stored for the same name", () => {
+    const model = "us.anthropic.claude-haiku-5-5";
+    const call = {
+      ...nothing,
+      model,
+      inputTokens: 50_000,
+      outputTokens: 1_000_000,
+    };
+    const book = {
+      [model]: { input: 9, output: 9, setAt: "2026-12-01T00:00:00Z" },
+    };
+    const priced = priceProviderUsage(call, book);
+    expect(priced.pricedBy).toBe("table");
+    // $0.11 in, $0.55 out: the card's amount, not $9 each.
+    expect(priced.costUsd).toBeCloseTo(0.0055 + 0.55, 9);
+    expect(priced).toEqual(priceProviderUsage(call));
+  });
+
+  test("a route no page confirmed is left uncarried although the name past its first / is on a card", () => {
+    const unconfirmed = [
+      "perplexity/xai/grok-4.3",
+      "perplexity/xai/grok-4.20-reasoning",
+      "perplexity/xai/grok-4.20-non-reasoning",
+      "perplexity/xai/grok-4.20-multi-agent",
+      "vertex_ai/gemini-3.1-pro-preview-customtools",
+    ];
+    for (const model of unconfirmed) {
+      expect([model, snapshotPromptTiers(model)]).toEqual([model, true]);
+      // Priced as it came, by the snapshot, not by the other route's card.
+      expect([
+        model,
+        priceProviderUsage({ ...nothing, model, inputTokens: 1_000_000 })
+          .pricedBy,
+      ]).toEqual([model, "litellm"]);
+    }
+    expect(
+      snapshotCarryFor({ models: unconfirmed, set: new Set() }, new Map())
+        .notCarried,
+    ).toEqual(unconfirmed);
+  });
+
   test("is not left uncarried, and takes no operator rates; a route no page confirmed still is and does", () => {
     expect(snapshotPromptTiers("xai/grok-4.7")).toBe(false);
     expect(snapshotPromptTiers("litellm_proxy/xai/grok-4.7")).toBe(false);
@@ -226,6 +271,36 @@ describe("a call on a route the tiered table names", () => {
 });
 
 describe("the tiered table as read from the pages on 2026-12-16", () => {
+  test("has every row at the rates of the confirmed csv, none at the snapshot's", () => {
+    const part = (rate: number | undefined) =>
+      rate === undefined ? "" : String(rate);
+    const row = (name: string, from: number, rates: TieredRates) =>
+      [
+        name,
+        from,
+        rates.input,
+        rates.output,
+        rates.cacheRead,
+        rates.cacheWrite,
+        rates.cacheWriteLong,
+      ]
+        .map((cell) => (typeof cell === "string" ? cell : part(cell)))
+        .join(",");
+    const actual = Object.entries(TIERED_CARDS).flatMap(([name, card]) => [
+      row(name, 0, card.base),
+      ...card.tiers.map((tier) => row(name, tier.boundary, tier)),
+    ]);
+    const expected = readFileSync(
+      join(import.meta.dir, "model-prices-tiered.expected.csv"),
+      "utf8",
+    )
+      .trim()
+      .split("\n")
+      .slice(1);
+    expect(expected.length).toBe(452);
+    expect(actual.sort()).toEqual(expected.sort());
+  });
+
   test("names the confirmed routes, each with its page and day", () => {
     expect(Object.keys(TIERED_CARDS).length).toBe(224);
     expect(TIERED_CARDS["xai/grok-4.7"]).toEqual({
