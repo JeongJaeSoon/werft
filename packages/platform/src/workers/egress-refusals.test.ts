@@ -129,8 +129,10 @@ describe("exchangeBudgetRefusal", () => {
       message:
         "The session's spend with this call's reserve reaches its cost or token limit",
       retryable: false,
-      reasonCode: undefined,
+      // The proxy's log names the refuser by it.
+      reasonCode: "session_limit",
     });
+    expect(refusal.error.details).toBeUndefined();
   });
 
   test("a session's refusal for a model of unknown price keeps that limit and says so", () => {
@@ -150,7 +152,7 @@ describe("exchangeBudgetRefusal", () => {
       message:
         "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then",
       retryable: false,
-      reasonCode: undefined,
+      reasonCode: "session_limit",
     });
   });
 
@@ -169,8 +171,9 @@ describe("exchangeBudgetRefusal", () => {
       message:
         "The budget account this call is charged to cannot hold its reserve",
       retryable: false,
-      reasonCode: undefined,
+      reasonCode: "budget_account",
     });
+    expect(refusal.error.details).toEqual({ budget_owner: "team" });
   });
 
   test("an account's refusal carries the reserve cost that alone took it over its line", () => {

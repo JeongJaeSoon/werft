@@ -1,5 +1,4 @@
 import {
-  BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   type ReceiptOperation,
   type RoutineSchedule,
   type RoutineSkipReason,
@@ -37,6 +36,7 @@ import {
 import type { Database } from "../queries.ts";
 import { textArrayLiteral } from "../schema-shared.ts";
 import {
+  budgetRefusedOnTurn,
   HEAVY_TOKEN_USE,
   insertAcceptance,
   lastTurnStatus,
@@ -480,11 +480,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               AND t.requester_id = ${run.routineId}::text
               AND t.sequence >= ${run.turnSequence}
               AND (t.terminal_reason = ${TURN_BUDGET_EXCEEDED_REASON}
-                OR EXISTS (
-                  SELECT 1 FROM events e
-                  WHERE e.session_id = t.session_id AND e.turn_id = t.id
-                    AND e.type = 'error'
-                    AND e.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}))
+                OR ${budgetRefusedOnTurn(sql`t.session_id`, sql`t.id`)})
           ) AS refused`),
       );
       return row?.refused === true;

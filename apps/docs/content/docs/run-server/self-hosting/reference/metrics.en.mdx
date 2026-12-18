@@ -138,7 +138,7 @@ The first matching row determines `state`. Each session matches exactly one row,
 <a id="막힌-연결과-거절" />
 ### Blocked destinations and refusals
 
-- These metrics are gauges over the last 10 minutes, not counters. Blocked destinations (`egress_denials`) and tool-call audit records (`tool_call_audits`) are deleted once audit retention passes, so a counter of all of them would fall and a collector would read it as a reset. The window is fixed in code.
+- These metrics are gauges over the last 10 minutes, not counters. The window is fixed in code.
 - One blocked-destination row is not one connection. The same host and port refused again in the same turn is written once, and an attempt stops at 50 rows.
 - The session id is not a label. When an alert fires, find the session in the blocked-destination and audit records: a session's blocked destinations, the workspace and agent summaries (the APIs and console tabs in [Network access](/agents/network-access)), the `decision = 'deny'` rows of `tool_call_audits`, and the api log line `Egress denial reported` that records the proxy's report. Only a recorded report's line carries `session_id`.
 - Nothing is cut off or isolated automatically. A person decides whether to stop a session.

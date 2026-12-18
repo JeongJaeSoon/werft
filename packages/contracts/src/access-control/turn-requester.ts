@@ -7,6 +7,7 @@ import {
   turnIdSchema,
   userIdSchema,
 } from "../shared/ids.ts";
+import { waitIdSchema } from "../waits/wait-words.ts";
 import { slackUserKindSchema } from "./authorization.ts";
 
 /**
@@ -122,5 +123,24 @@ export const requesterAuthSchema = z.discriminatedUnion("method", [
     root: pushRootSchema.optional(),
     ...carried,
   }),
+  // Not a credential: the platform queued the turn when what a wait waited
+  // for happened. `root` is the requester of the turn that armed it, as for
+  // a push follow-up; the turn itself stays the agent's own work.
+  z.object({
+    method: z.literal("wait"),
+    wait_id: waitIdSchema,
+    root: pushRootSchema,
+    ...carried,
+  }),
 ]);
 export type RequesterAuth = z.infer<typeof requesterAuthSchema>;
+
+/**
+ * The credentials whose `root` names whose request the turn carries on:
+ * approvals, the Slack standing of the person and the place a request is
+ * asked in are read from it. Neither nests: a root is never one of these.
+ */
+export const ROOTED_REQUESTER_METHODS: ReadonlySet<unknown> = new Set([
+  "push_decision",
+  "wait",
+]);

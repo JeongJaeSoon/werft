@@ -3246,8 +3246,43 @@
     {
       "idx": 582,
       "version": "7",
-      "when": 1797574233033,
-      "tag": "0582_routine_run_github_write_blocked",
+      "when": 1797579634699,
+      "tag": "0582_audit_rows_kept",
+      "breakpoints": true
+    },
+    {
+      "idx": 586,
+      "version": "7",
+      "when": 1797582446758,
+      "tag": "0586_mcp_connection_auth_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 595,
+      "version": "7",
+      "when": 1797582446759,
+      "tag": "0595_events_wakeup_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 596,
+      "version": "7",
+      "when": 1797585062599,
+      "tag": "0596_mcp_account_asks",
+      "breakpoints": true
+    },
+    {
+      "idx": 597,
+      "version": "7",
+      "when": 1797588298185,
+      "tag": "0597_team_managing_slack_channel",
+      "breakpoints": true
+    },
+    {
+      "idx": 601,
+      "version": "7",
+      "when": 1797590000000,
+      "tag": "0601_routine_run_github_write_blocked",
       "breakpoints": true
     }
   ]
