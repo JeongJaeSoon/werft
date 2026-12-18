@@ -41,9 +41,12 @@ const RESTORE = {
 class StartupGateway extends FakeWorkerGateway {
   readonly startups: StartupReportRequest[] = [];
   startupFailure: Error | undefined;
+  /** While set, the report is sent but not answered. */
+  startupHeld: Promise<void> | undefined;
   async startup(request: StartupReportRequest): Promise<StartupReportResponse> {
     this.calls.push("startup");
     this.startups.push(request);
+    await this.startupHeld;
     if (this.startupFailure) throw this.startupFailure;
     return { recorded: true };
   }
@@ -154,6 +157,26 @@ describe("WorkerHost startup report", () => {
     expect(
       log.filter((line) => line.event === "worker.startup.not_reported"),
     ).toHaveLength(1);
+  });
+
+  test("a report the gateway has not answered yet does not hold the first turn", async () => {
+    const gateway = new StartupGateway();
+    let answer = () => {};
+    gateway.startupHeld = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const { host } = harness(gateway);
+    gateway.enqueue("hello");
+    const loop = host.runLoop();
+    try {
+      await waitFor(() => gateway.finalized.length === 1, "the first turn");
+      expect(gateway.startups).toHaveLength(1);
+    } finally {
+      answer();
+      host.drain("received SIGTERM");
+    }
+    const summary = await loop;
+    expect(summary.turns.map((turn) => turn.status)).toEqual(["completed"]);
   });
 
   test("a gateway with no such call (as an older worker's port) is sent nothing and the turn runs", async () => {

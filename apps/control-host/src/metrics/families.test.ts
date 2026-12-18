@@ -1036,9 +1036,13 @@ describe("worker startups", () => {
       'werft_worker_startup_duration_seconds_sum{phase="workspace",start_kind="restore"} 43',
       'werft_worker_startup_duration_seconds_count{phase="workspace",start_kind="restore"} 2',
     ]);
-    // The launch phase counts only the startups whose launch row said it.
+    // The launch phase counts only the startups whose launch row said it: its
+    // +Inf bucket is that count (1), not the startups (2).
     expect(phase("launch")).toContain(
       'werft_worker_startup_duration_seconds_count{phase="launch",start_kind="restore"} 1',
+    );
+    expect(phase("launch")).toContain(
+      'werft_worker_startup_duration_seconds_bucket{phase="launch",start_kind="restore",le="+Inf"} 1',
     );
     expect(phase("engine")).toContain(
       'werft_worker_startup_duration_seconds_sum{phase="engine",start_kind="restore"} 1.5',

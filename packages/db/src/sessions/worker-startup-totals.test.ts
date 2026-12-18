@@ -212,6 +212,30 @@ describe("worker startup totals", () => {
     expect(await readWorkerStartupTotals(db)).toEqual([]);
   });
 
+  test("a token that is not the attempt's own is refused and adds nothing", async () => {
+    const gateway = gatewayWith(createPostgresWorkerStartups(db));
+    const mine = await claimed(gateway);
+    const other = await claimed(gateway);
+    const body = {
+      ...mine.worker.scope,
+      start_kind: "clone" as const,
+      workspace_ms: 1,
+      engine_ms: 1,
+    };
+    // The scope check throws before the call returns a promise.
+    const refused = async (principal: TestWorker["principal"]) =>
+      gateway.startup(principal, body);
+    // Another session's token with this attempt's scope in the body.
+    await expect(refused(other.worker.principal)).rejects.toMatchObject({
+      status: 403,
+    });
+    // A bootstrap principal holds no attempt at all.
+    await expect(refused({ kind: "bootstrap" })).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(await readWorkerStartupTotals(db)).toEqual([]);
+  });
+
   test("a gateway that keeps no totals answers not recorded and writes nothing", async () => {
     const gateway = gatewayWith(null);
     const { worker } = await claimed(gateway);

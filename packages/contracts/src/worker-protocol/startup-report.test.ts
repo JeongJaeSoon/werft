@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { INT4_MAX } from "../shared/index.ts";
 import { WORKER_PROTOCOL_ROUTES } from "./index.ts";
 import {
   startupReportRequestSchema,
@@ -38,7 +39,21 @@ describe("startup report", () => {
     expect(report({ workspace_ms: 0, engine_ms: 0 }).success).toBe(true);
   });
 
+  test("takes phases up to the largest 32-bit integer", () => {
+    expect(
+      report({ workspace_ms: INT4_MAX, engine_ms: INT4_MAX }).success,
+    ).toBe(true);
+  });
+
   test.each([
+    [
+      "a workspace time past the largest 32-bit integer",
+      { workspace_ms: INT4_MAX + 1 },
+    ],
+    [
+      "an engine time past the largest 32-bit integer",
+      { engine_ms: INT4_MAX + 1 },
+    ],
     ["a negative workspace time", { workspace_ms: -1 }],
     ["a negative engine time", { engine_ms: -1 }],
     ["a missing workspace time", { workspace_ms: undefined }],
