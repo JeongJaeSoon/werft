@@ -214,6 +214,16 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Au
 
 Reference: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
 
+## The session screen in the web console [#console-screen]
+
+From the top, the web console's session screen has the way back to **My sessions**, the title with its status dot, and the progress line (steps, tool calls, time taken, total cost). The conversation and its input sit in the middle, and the session info panel beside them. The panel has three tabs.
+
+- **Outputs**: achievements, pull requests and reviews, `out/` files, and GitHub work. This tab opens first.
+- **Activity**: one row per turn (instruction, state, time taken). Under an ended turn's row, without unfolding anything, are its context tokens, whether it summarized the earlier part, and where its time went (queued, startup, model, tools, approval wait, finishing); why a turn was cut off or blocked also always shows there.
+- **Details**: the title with its rename, the session ID, the agent and its release, the requester, where it started, the first message, when it started, the share scope, the cost with its token count and how it was estimated, and the context used. The commands such as **Pause**, **Resume**, and **Terminate session** are at the bottom.
+
+On a wide screen the panel stays open beside the conversation; on a narrow one, open it with **Open side panel** in the header. Add `?tab=activity` or `?tab=info` to the address to open that tab.
+
 ## Home timeline
 
 On web console Home, **Since your last visit** (`GET /v1/timeline`, web login only, `403` for API keys) lists one line per agent for changes since your last visit: session starts, turn endings, approval requests/questions, and public channel replies. First visits show 7 days; loading the unfiltered first page advances the marker (items behind **Show more** are not replayed next visit, and message bodies are omitted).
