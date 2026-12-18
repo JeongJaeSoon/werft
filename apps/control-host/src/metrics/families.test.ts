@@ -268,7 +268,8 @@ describe("cardinality", () => {
     schedulerPasses: PASSES,
     openSessions: Array.from({ length: 80 }, (_, i) => ({
       agent: `agent-${i}`,
-      holding: OPEN_SESSION_HOLDINGS[i % OPEN_SESSION_HOLDINGS.length] ?? "seat",
+      holding:
+        OPEN_SESSION_HOLDINGS[i % OPEN_SESSION_HOLDINGS.length] ?? "seat",
       count: 1,
     })),
   });

@@ -289,12 +289,7 @@ describe("open sessions", () => {
          repository_id, runtime_config_snapshot, effective_tools, policy_pins,
          ${RELEASE_SPEC_SQL_COLUMNS})
        VALUES ($1, $2, $3, $4, 'sample-app', '{}', '{}', '{}', ${releaseSpecSqlValues()})`,
-      [
-        id,
-        agentId,
-        crypto.randomUUID(),
-        randomBytes(32).toString("hex"),
-      ],
+      [id, agentId, crypto.randomUUID(), randomBytes(32).toString("hex")],
     );
     return id;
   }
@@ -302,7 +297,7 @@ describe("open sessions", () => {
     releaseId: string | null,
     seed: { admission?: string; dormant?: boolean; launches?: boolean[] } = {},
   ): Promise<string> {
-    const id = await session({ admission: seed.admission });
+    const id = await session({ admission: seed.admission ?? "active" });
     await client.query(
       `UPDATE sessions SET agent_release_id = $2,
          dormant_since = CASE WHEN $3::boolean THEN now() END WHERE id = $1`,
