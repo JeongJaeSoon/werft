@@ -3,6 +3,7 @@ import {
   type CheckpointObjectStore,
   ignoredPathsKey,
   type ObjectRef,
+  type RuntimeFingerprint,
   storedOutputs,
 } from "@werft-ai/runtime-core";
 
@@ -87,6 +88,27 @@ export function own<T>(record: Readonly<Record<string, T>>, key: string) {
 }
 
 export { sha256Hex as sha256 } from "@werft-ai/runtime-core";
+
+/**
+ * The pointer row copies `runtime` so a launch can pick an image without the
+ * object store. A codec is the engine's own, so the platform does not trust
+ * it to have refused a fingerprint naming another engine or an empty field:
+ * the row would then send the session to an image for something else.
+ */
+export function runtimeProblem(
+  runtime: RuntimeFingerprint,
+  engine: string,
+): string | undefined {
+  if (runtime.engine !== engine) {
+    return `manifest runtime engine ${runtime.engine} is not ${engine}`;
+  }
+  for (const field of ["cliVersion", "profileSha256", "sdkVersion"] as const) {
+    if (typeof runtime[field] !== "string" || runtime[field] === "") {
+      return `manifest runtime ${field} is empty`;
+    }
+  }
+  return undefined;
+}
 
 /** Every bundle a workspace needs, in the order a restore fetches them. */
 export function chainOf(

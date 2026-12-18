@@ -357,6 +357,20 @@ describe("긴급 정지가 취소한 요청", () => {
     expect(screen.queryByRole("button", { name: "답 보내기" })).toBeNull();
   });
 
+  test("closed_reason이 workspace_emergency_stopped면 에이전트가 아니라 워크스페이스 정지를 까닭으로 보인다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withCancelled([
+        cancelledQuestion({ closed_reason: "workspace_emergency_stopped" }),
+      ]),
+    );
+    const line = await screen.findByText("워크스페이스가 긴급 정지되어 취소됨");
+    expect(line.closest("li")?.querySelector("button, input, textarea")).toBe(
+      null,
+    );
+    expect(screen.queryByText("에이전트가 긴급 정지되어 취소됨")).toBeNull();
+  });
+
   test("권한 요청도 같은 까닭으로 그리고, 승인 단추가 없다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
