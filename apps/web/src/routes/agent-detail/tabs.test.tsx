@@ -287,8 +287,8 @@ describe("에이전트 상세 탭", () => {
   ] as const) {
     test(`옛 주소 tab=${old}는 ${label} 탭의 ${section} 구역 주소로 바뀌어 열리고 그 구역으로 스크롤한다`, async () => {
       const scrolled: string[] = [];
-      const scroll = HTMLElement.prototype.scrollIntoView;
-      HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      const scroll = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (this: HTMLElement) {
         scrolled.push(this.id);
       };
       try {
@@ -310,7 +310,7 @@ describe("에이전트 상세 탭", () => {
         // The tab row also scrolls its chosen tab into view.
         await waitFor(() => expect(scrolled).toContain(section));
       } finally {
-        HTMLElement.prototype.scrollIntoView = scroll;
+        Element.prototype.scrollIntoView = scroll;
       }
     });
   }
@@ -324,10 +324,10 @@ describe("에이전트 상세 탭", () => {
     const scrolled: string[] = [];
     const panels: { grow: () => void; live: boolean }[] = [];
     const timeUps: { delay: number; fire: () => void }[] = [];
-    const scroll = HTMLElement.prototype.scrollIntoView;
+    const scroll = Element.prototype.scrollIntoView;
     const Observer = globalThis.ResizeObserver;
     const timeout = globalThis.setTimeout;
-    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
       scrolled.push(this.id);
     };
     globalThis.ResizeObserver = class {
@@ -362,7 +362,7 @@ describe("에이전트 상세 탭", () => {
       },
       timeUps,
       restore: () => {
-        HTMLElement.prototype.scrollIntoView = scroll;
+        Element.prototype.scrollIntoView = scroll;
         globalThis.ResizeObserver = Observer;
         globalThis.setTimeout = timeout;
       },
