@@ -485,6 +485,8 @@ const TOOL_TRUST =
 /** Each name added since, with why it cannot be a setting or a code constant. */
 const ADDED: Readonly<Record<string, string>> = {
   CURL_CA_BUNDLE: TOOL_TRUST,
+  EXECUTION_K8S_WORKER_USER_NAMESPACE:
+    "an installation setting, not a behavior switch: the chart's `worker.userNamespace` value reaches the scheduler Pod through it, by the path EXECUTION_K8S_WORKER_RUNTIME_CLASS takes, because how a worker Pod is shaped on the cluster is the cluster operator's install-time choice and is read before any setting is. Only the chart sets it",
   GIT_HTTP_PROXY_AUTHMETHOD:
     "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress report token to the proxy with its first request. Its value is a code constant, and no operator sets it",
   GIT_SSL_CAINFO: TOOL_TRUST,
