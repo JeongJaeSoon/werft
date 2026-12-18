@@ -103,18 +103,18 @@ function setupOf(agentId: string) {
       docs: docsOf("integrations/slack"),
     },
     mcp: {
-      menu: "Settings > Workspace > MCP servers, then Agents > this agent > Access",
-      path: agent("access"),
+      menu: "Settings > Workspace > MCP servers, then Agents > this agent > Settings",
+      path: agent("settings#set-mcp"),
       docs: docsOf("agents/permissions"),
     },
     skills: {
-      menu: "Settings > Workspace > Skills, then Agents > this agent > Access",
-      path: agent("access"),
+      menu: "Settings > Workspace > Skills, then Agents > this agent > Settings",
+      path: agent("settings#set-mcp"),
       docs: docsOf("agents/permissions"),
     },
     tools: {
-      menu: "Agents > this agent > Release",
-      path: agent("release"),
+      menu: "Agents > this agent > Settings > Change history",
+      path: agent("settings#set-release"),
       docs: docsOf("agents/permissions"),
     },
   };

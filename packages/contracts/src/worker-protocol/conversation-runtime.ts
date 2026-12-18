@@ -16,7 +16,17 @@ import {
   timestampSchema,
   workspaceIdSchema,
 } from "../shared/ids.ts";
+import {
+  CONVERSATION_TURN_TEXT_MAX,
+  conversationTurnIdSchema,
+} from "./conversation-turn.ts";
 import { runtimeProviderSchema } from "./index.ts";
+
+export {
+  CONVERSATION_TURN_TEXT_MAX,
+  type ConversationTurnId,
+  conversationTurnIdSchema,
+} from "./conversation-turn.ts";
 
 /**
  * The conversation runtime's protocol: one shared process that runs the
@@ -27,8 +37,6 @@ import { runtimeProviderSchema } from "./index.ts";
  * holds, up to 300 s after that turn ends.
  */
 
-export const conversationTurnIdSchema = z.uuid().brand<"ConversationTurnId">();
-export type ConversationTurnId = z.infer<typeof conversationTurnIdSchema>;
 export const conversationTurnLeaseIdSchema = z
   .uuid()
   .brand<"ConversationTurnLeaseId">();
@@ -61,7 +69,6 @@ export const CONVERSATION_TURN_BEAT_LEASE_MS = 30_000;
 const CONVERSATION_BEAT_LEASES_MAX = 256;
 /** The longest a poll for the next turn is held open. */
 export const CONVERSATION_NEXT_TURN_MAX_WAIT_MS = 20_000;
-export const CONVERSATION_TURN_TEXT_MAX = 16_000;
 /** How many provider calls one conversation turn may make. */
 export const CONVERSATION_TURN_MODEL_CALL_LIMIT = 8;
 /** How many tool calls one conversation turn may make, whatever their outcome. */

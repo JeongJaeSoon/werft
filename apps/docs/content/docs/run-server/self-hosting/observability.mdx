@@ -161,7 +161,7 @@ CREATE ROLE datadog LOGIN PASSWORD :'datadog_password';
 ALTER ROLE datadog SET default_transaction_read_only = on;
 GRANT CONNECT ON DATABASE sessions TO datadog;
 GRANT USAGE ON SCHEMA public TO datadog;
-GRANT SELECT ON TABLE queue_messages, sessions, turns, attempts, provider_usage TO datadog;
+GRANT SELECT ON TABLE queue_messages, sessions, turns, attempts, provider_usage, egress_denials, tool_call_audits TO datadog;
 ```
 
 3. 기존 배포 compose layer 끝에 `-f infra/compose.datadog.yml`과 `--env-file /etc/werft/datadog.env`를 더해 기동한다(아래는 `infra/compose.yml` 예시).
@@ -194,6 +194,7 @@ Agent는 Docker socket과 로그 디렉터리를 read-only로 마운트하고 `D
 | queue 대기 시간 | `werft.queue.oldest_age_seconds` | max `> 30`s(`5`m) | [실행 격리](/run-server/self-hosting/explanation/isolation#개요) |
 | readyz 가용률 | HTTP check `werft-readyz`(`http.can_connect`) | 최근 `3`회 실패 또는 `5`m no-data | [설정 레퍼런스](/run-server/self-hosting/reference/configuration#계약) |
 | provider 비용·단가 미상 | `werft.provider.cost_usd_1h`, `werft.provider.fallback_pricing_count_1h`, `werft.provider.unmetered_tokens_1h` | cost `> 20` USD/1h, unknown `> 0`/1h | [설치 상한](/run-server/self-hosting/reference/configuration#설치-상한) |
+| 보안 이상(막힌 주소, 판정기 거절, 도구 거절) | `werft.egress.denials_top_attempt_10m`, `event:egress.authorizer.refused` → `werft.egress.authorizer_refusals`(`status`), `werft.tool.denials_10m`(`basis`) | 실행 시도 하나 `> 20`(`10`m), 401·409 각각 `> 5`(`10`m), 도구 거절 합 `> 20`(`10`m). 자동 격리 없음 | [지표 계약](/run-server/self-hosting/reference/metrics) |
 | 호스트 disk·inode | `system.disk.in_use`, `system.fs.inodes.in_use`, 수동 `xfs_quota` | `> 0.8`(`10`m) | [저장소 레퍼런스](/run-server/self-hosting/reference/storage#계약) |
 
 S3 5xx·stall([체크포인트 버킷 준비](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429·5xx([실행 격리](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)), 저장소 장애 후 전체 수렴 시간, workspace별 XFS 사용량, legal hold·orphan([저장소 레퍼런스](/run-server/self-hosting/reference/storage#공통-object-store-보호)), backup 실패([백업과 복원](/run-server/self-hosting/backup-and-restore#1-백업))에는 별도 monitor 정의가 없으므로 배포 후 로그와 수동 점검으로 보완한다.
@@ -207,6 +208,8 @@ S3 5xx·stall([체크포인트 버킷 준비](/run-server/self-hosting/prepare-s
 - **`outcome_unknown`**: 최근 `5`분간 `turns.outcome_unknown = true` 행 수다.
 - **stale lease**: `exited`·`lost`가 아닌 attempt 중 `lease_expires_at < clock_timestamp()` 수다.
 - **provider 비용**: 최근 `1`시간 `cost_usd` 합계, `priced_by`가 `unknown`·`fallback`인 행 수, 그리고 `billing: none` 오기입 감지용 `werft.provider.unmetered_tokens_1h`(`priced_by = 'unmetered'` 토큰 합계)를 잰다.
+- **막힌 주소**: 최근 `10`분에 기록된 `egress_denials` 행 수와, 실행 시도 하나가 기록한 행 수의 최댓값이다. 질의에는 세션 id를 쓰지 않으므로 세션이 아니라 실행 시도로 묶는다. 경보가 뜨면 세션은 막힌 주소 기록에서 찾는다.
+- **도구 거절**: 최근 `10`분 `tool_call_audits`의 `decision = 'deny'` 행 수를 `basis` 태그별로 센다. 거절이 없는 `basis`는 series가 없다.
 
 어느 query도 `session_id`를 반환하지 않으며 `log-metrics.json` group-by도 `service`·`env` 등 저카디널리티 값만 쓴다. 정의는 [`log-facets.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-facets.json), `log-metrics.json`, [`dashboard.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/dashboard.json), `monitors.json`을 검토한 뒤 각 파일의 `endpoint`에 수동 적용한다. 기존 monitor·dashboard·log pipeline이 있으면 새로 create하지 말고 기존 정의를 수정한다.
 

@@ -798,7 +798,7 @@ describe("GitWorkspace without a repository", () => {
     );
     expect(git(["ls-tree", "-r", "HEAD"], root)).toBe("");
     expect(await Bun.file(join(root, ".git", "info", "exclude")).text()).toBe(
-      "node_modules/\n.venv/\n__pycache__/\n.cache/\n",
+      "node_modules/\n.venv/\n__pycache__/\n.cache/\n/dist/\n/build/\n/target/\n/.next/\n/.nuxt/\n/.svelte-kit/\n/.turbo/\n/.gradle/\n",
     );
     // No template: no sample hooks or description for the engine to find.
     expect((await readdir(join(root, ".git"))).sort()).not.toContain("hooks");

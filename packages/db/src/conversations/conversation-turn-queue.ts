@@ -116,9 +116,13 @@ const untakenAt = (w: SQL) => sql`CASE
     ) + ${w}.take_ms * interval '1 millisecond')
 END`;
 
+/** What the master key is derived under for a queued turn. */
+export const CONVERSATION_TURN_QUEUE_KEY_USE = "conversation-turn-queue";
+
 // The sealed turn opens under its own row alone.
-const aadOf = (turnId: string) =>
+export const conversationTurnQueueAad = (turnId: string) =>
   Buffer.from(`conversation_turn_queue|${turnId}`, "utf8");
+const aadOf = conversationTurnQueueAad;
 
 /**
  * Where the queue tells what changed, for a waiting poll to look at once:
@@ -308,7 +312,7 @@ export async function keptTurnRequest(
   try {
     const opened = JSON.parse(
       openWithKey(
-        derivedSecretKey(secretKey, "conversation-turn-queue"),
+        derivedSecretKey(secretKey, CONVERSATION_TURN_QUEUE_KEY_USE),
         aadOf(turnId),
         {
           nonce: Buffer.from(row.nonce),
@@ -526,7 +530,7 @@ export function createPostgresConversationTurnQueue(
   db: Database,
   secretKey: SecretKey,
 ): PostgresConversationTurnQueue {
-  const key = derivedSecretKey(secretKey, "conversation-turn-queue");
+  const key = derivedSecretKey(secretKey, CONVERSATION_TURN_QUEUE_KEY_USE);
 
   const inQueue = <T>(work: (tx: Database) => Promise<T>) =>
     db.transaction(async (tx) => {

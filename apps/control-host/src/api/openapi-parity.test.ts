@@ -10,7 +10,9 @@ import type {
 import type {
   AchievementRuleService,
   AgentAdminService,
+  AgentBudgetService,
   AgentCallerLimitsService,
+  AgentEmergencyStopService,
   AgentGitHubService,
   AgentIdentityService,
   AgentPullRequestService,
@@ -32,6 +34,7 @@ import type {
   EgressDenialReadService,
   EgressDestinationService,
   EnvVariableService,
+  ExecutionRevocationAdminService,
   GitHubAppService,
   GitHubRepositoryService,
   GitHubSettingsService,
@@ -68,6 +71,7 @@ import type {
   TeamService,
   TimelineService,
   UsageService,
+  WorkspaceEmergencyStopService,
   WorkspaceMcpService,
 } from "@werft-ai/platform";
 import type { AccountLinkCookies } from "./account-link-cookie.ts";
@@ -103,6 +107,7 @@ import { registerLoginSettingsRoutes } from "./routes/access-control/login-setti
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
+import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
 import {
   registerWorkspaceRoutes,
   type WorkspaceRouteDeps,
@@ -110,6 +115,8 @@ import {
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
+import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
+import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
@@ -140,8 +147,10 @@ import {
   registerSessionAchievementRoutes,
 } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
+import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
+import { registerExecutionRevocationRoutes } from "./routes/sessions/execution-revocations.ts";
 import {
   registerInstallationSettingsRoutes,
   registerSettingsConsoleRoutes,
@@ -225,6 +234,10 @@ function apiApp() {
         {} as SessionService,
       );
       registerSessionCleanupRoutes(router, {} as SessionCleanupAdminService);
+      registerExecutionRevocationRoutes(
+        router,
+        {} as ExecutionRevocationAdminService,
+      );
       registerReceiptRoutes(router, {} as SessionService);
       registerPendingRoutes(router, {} as PendingRequestService);
       registerPushRequestRoutes(router, {} as PushRequestService);
@@ -261,6 +274,13 @@ function apiApp() {
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
       registerRoutineRoutes(router, {} as RoutineService);
+      registerAgentEmergencyStopRoutes(router, {
+        service: {} as AgentEmergencyStopService,
+      });
+      registerWorkspaceEmergencyStopRoutes(router, {
+        service: {} as WorkspaceEmergencyStopService,
+      });
+      registerAgentBudgetRoutes(router, {} as AgentBudgetService);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,
@@ -336,6 +356,10 @@ function apiApp() {
         service: {} as SlackInstallService,
       });
       registerEventRoutes(router, {} as SessionService, {
+        wakeup: { wait: async () => {} },
+      });
+      registerConsoleRoutes(router, {
+        notifier: { subscribe: () => () => {} },
         wakeup: { wait: async () => {} },
       });
     },

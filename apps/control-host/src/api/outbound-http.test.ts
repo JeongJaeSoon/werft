@@ -6,10 +6,7 @@ import {
   type ResolvedAddress,
 } from "./oidc/provider-http.ts";
 import { oneHostOutbound } from "./outbound-http.ts";
-import {
-  workspaceMcpHostsFromEnv,
-  workspaceMcpOutbound,
-} from "./routes/extensions/mcp/workspace-mcp.ts";
+import { workspaceMcpOutbound } from "./routes/extensions/mcp/workspace-mcp.ts";
 
 const PROXY = "http://egress-proxy:3129";
 
@@ -245,18 +242,15 @@ describe("the egress proxy's outbound (titles and judgments)", () => {
     ]);
   });
 
-  test("the workspace-MCP outbound does not reach the proxy, its private list never naming it", async () => {
+  test("the workspace-MCP outbound does not reach the proxy", async () => {
     const net = network({ "egress-proxy": ["172.18.0.5"] });
-    const hosts = workspaceMcpHostsFromEnv({
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "mcp.lan:8080",
-    });
     expect(
       (
         await refusal(
-          workspaceMcpOutbound(
-            hosts,
-            net.request,
-          )({ url: `${PROXY}/provider/v1/messages`, method: "POST" }),
+          workspaceMcpOutbound(net.request)({
+            url: `${PROXY}/provider/v1/messages`,
+            method: "POST",
+          }),
         )
       ).reason,
     ).toBe("address_not_allowed");

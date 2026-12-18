@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { newSessionShareScopeSchema } from "../api/session.ts";
 import {
   receiptIdSchema,
   timestampSchema,
@@ -286,6 +287,15 @@ export const authMeResponseSchema = z
      * holds more on that agent than this says; an API key holds none.
      */
     permissions: z.array(authorizationActionSchema),
+    /**
+     * What a new session from the console starts with, as the person last
+     * chose it in this workspace. Present for a person signed in to the
+     * console; `workspace` until they first choose.
+     */
+    session_defaults: z
+      .object({ share_scope: newSessionShareScopeSchema })
+      .strict()
+      .exactOptional(),
   })
   .strict()
   .superRefine((response, ctx) => {

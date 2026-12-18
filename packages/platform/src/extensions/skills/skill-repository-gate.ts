@@ -12,10 +12,7 @@ import { storable } from "./skill-repository-listing.ts";
 export type RepositorySkillGate = {
   runner: SkillGateRunner;
   secrets: SecretScanner;
-  /**
-   * The hosts the skill's workspace lets its agents reach, with the
-   * installation's own floor, read for each run.
-   */
+  /** The hosts the skill's workspace lets its agents reach, read for each run. */
   allowedHosts: (workspaceId: string) => Promise<ReadonlySet<string>>;
 };
 

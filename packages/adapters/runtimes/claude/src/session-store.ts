@@ -81,6 +81,12 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
   readonly #inherit: Inheritance | undefined;
   readonly #limits: TranscriptLimits;
   readonly #resend: (write: () => Promise<void>) => Promise<void>;
+  readonly #answerWithinMs: number | undefined;
+  readonly #tellLost: ((error: unknown) => void) | undefined;
+  /** Writes the engine was answered for that have not landed yet. */
+  #held = 0;
+  /** One of those failed: the transcript has a hole the engine will not fill. */
+  #lost = false;
   /**
    * Per transcript (`""` for the root), what a capture pins ahead of this
    * generation's own parts once a merge replaced the adopted ones, and which
@@ -168,6 +174,8 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
     this.revisionScoped = this.#inherit !== undefined;
     this.#limits = options.transcriptLimits ?? TRANSCRIPT_LIMITS;
     this.#resend = options.resend ?? ((write) => write());
+    this.#answerWithinMs = options.answerWithinMs;
+    this.#tellLost = options.lost;
     // Started now rather than on first use, so two stores a host opens
     // together for one generation both find it empty. Every operation awaits
     // it; the catch only keeps a store nobody used from reporting an
@@ -216,14 +224,19 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
   async append(key: TranscriptKey, entries: TranscriptEntry[]): Promise<void> {
     if (entries.length === 0) return;
     const prefix = this.#keyPrefix(key);
+    let held = false;
     const write = async () => {
       await this.#opened;
+      // Behind a batch that was lost, this one would land past a hole.
+      if (this.#lost) return;
       try {
         // Unsettled only once the host stops sending it again: a capture
         // waits on a batch still being sent, and refuses one that was lost.
         await this.#resend(() => this.#write(prefix, entries));
       } catch (error) {
-        this.#unsettled.add(prefix);
+        // Unsettled is the engine's to settle, by sending the batch again or
+        // giving it up; a held one it was answered for is lost instead.
+        if (!held) this.#unsettled.add(prefix);
         throw error;
       }
       this.#unsettled.delete(prefix);
@@ -240,7 +253,33 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
         () => undefined,
       ),
     );
-    await queued;
+    const within = this.#answerWithinMs;
+    if (within === undefined) return queued;
+    // Behind a held write the wait would only start over.
+    if (this.#held === 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waited = new Promise<true>((resolve) => {
+        timer = setTimeout(resolve, within, true);
+      });
+      try {
+        if ((await Promise.race([queued, waited])) !== true) return;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    held = true;
+    this.#held += 1;
+    queued.then(
+      () => {
+        this.#held -= 1;
+      },
+      (error: unknown) => {
+        this.#held -= 1;
+        if (this.#lost) return;
+        this.#lost = true;
+        this.#tellLost?.(error);
+      },
+    );
   }
 
   /**
@@ -476,6 +515,7 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
   ): Promise<TranscriptRevision | null> {
     await this.#opened;
     await this.#writes.get(this.#keyPrefix(key));
+    this.#assertNothingLost();
     const { base, own } = this.#view(
       key.subpath ?? "",
       await this.#listParts(key),
@@ -567,6 +607,7 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
     await this.#opened;
     this.#bind(sessionId);
     await Promise.all(this.#writes.values());
+    this.#assertNothingLost();
     const own = new Map<string, string[]>();
     const projectKeys = new Set<string>();
     for (const objectKey of await this.#generationKeys()) {
@@ -592,6 +633,16 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
       ]),
     );
     return { lanes, projectKeys, views };
+  }
+
+  /**
+   * Nothing is pinned or sized once a held batch was lost: the parts that
+   * landed after it replay a conversation with a hole in it.
+   */
+  #assertNothingLost(): void {
+    if (this.#lost) {
+      throw new Error("The transcript mirror lost a batch it had answered for");
+    }
   }
 
   async #partSizes(

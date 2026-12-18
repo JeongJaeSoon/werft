@@ -7,7 +7,11 @@ import {
   X509Certificate,
 } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { ENDED_ATTEMPT_STATES, scopesForRole } from "@werft-ai/contracts";
+import {
+  ENDED_ATTEMPT_STATES,
+  scopesForRole,
+  type WorkerCapabilities,
+} from "@werft-ai/contracts";
 import {
   callerFor,
   derivedSecretKey,
@@ -25,7 +29,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { attempts, memberships, users, workspaces } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
-import { claimedSession } from "../testing/sessions.ts";
+import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { createPostgresEgressCaStore, EGRESS_CA_KEY_USE } from "./egress-ca.ts";
 
@@ -93,10 +97,21 @@ type Stored = {
   key_nonce: Uint8Array | null;
   key_ciphertext: Uint8Array | null;
   retired_at: Date | null;
+  created_at: Date;
 };
 const stored = async () =>
   (await pool.query<Stored>("SELECT * FROM egress_cas ORDER BY created_at, id"))
     .rows;
+/** A row as a trusted list holds it, read without settling anything. */
+const recordOfRow = (row: Stored): EgressCaRecord => ({
+  id: row.id,
+  state: row.state as EgressCaRecord["state"],
+  certificate: row.certificate,
+  fingerprint: row.fingerprint,
+  createdAt: row.created_at,
+  notAfter: row.created_at,
+  trustedUntil: null,
+});
 const receiptsOf = async () =>
   (
     await pool.query<{
@@ -129,19 +144,26 @@ async function signerOfNewLeaf(
   )?.fingerprint;
 }
 
-/** An open run that started a minute ago; `end` closes it. */
-async function olderRun() {
+/**
+ * An open run of a worker that announced `egress_trust`, its claim handed
+ * what `trusted` answers: by default what is trusted now. `end` closes it.
+ */
+async function olderRun(
+  trusted: () => Promise<readonly EgressCaRecord[]> = () =>
+    storeWith().trusted(),
+  capabilities: WorkerCapabilities = { egress_trust: true },
+) {
   const worker = await claimedSession(
     db,
-    testWorkerGateway(db, CATALOG),
+    testWorkerGateway(db, CATALOG, {
+      egressTrust: { trusted, onUnread: () => {} },
+    }),
     testCaller(crypto.randomUUID()),
+    { capabilities },
   );
   const id = worker.scope.attempt_id;
-  await db
-    .update(attempts)
-    .set({ startedAt: new Date(Date.now() - 60_000) })
-    .where(eq(attempts.id, id));
   return {
+    id,
     end: () =>
       db
         .update(attempts)
@@ -442,20 +464,61 @@ describe("a staged rotation", () => {
     ]);
   });
 
-  test("a run that started after next was made does not hold it", async () => {
+  test("a run whose claim handed next does not hold it", async () => {
     const store = storeWith();
     await store.trusted();
     await store.rotate(change("staged"));
-    await claimedSession(
-      db,
-      testWorkerGateway(db, CATALOG),
-      testCaller(crypto.randomUUID()),
-    );
+    await olderRun(async () => (await stored()).map(recordOfRow));
     expect((await store.read()).waiting).toBe(false);
     expect((await store.trusted()).map((record) => record.state)).toEqual([
       "current",
       "retired",
     ]);
+  });
+
+  test("[보안] a run claimed after next was made, from a trusted list read before it committed, holds next", async () => {
+    const store = storeWith();
+    const before = await store.trusted();
+    const [first] = before;
+    await store.rotate(change("staged"));
+    const [next] = (await stored()).filter((row) => row.state === "next");
+    const run = await olderRun(async () => before);
+    const [attempt] = await db
+      .select({
+        startedAt: attempts.startedAt,
+        fingerprints: attempts.egressCaFingerprints,
+      })
+      .from(attempts)
+      .where(eq(attempts.id, run.id));
+    // Started after next was made: only what it was handed tells.
+    expect(
+      (attempt?.startedAt.getTime() ?? 0) >
+        (next?.created_at.getTime() ?? Number.POSITIVE_INFINITY),
+    ).toBe(true);
+    expect(attempt?.fingerprints).toEqual([first?.fingerprint ?? ""]);
+    expect((await store.read()).waiting).toBe(true);
+    expect(await signerOfNewLeaf(store, await store.trusted())).toBe(
+      first?.fingerprint,
+    );
+    await run.end();
+    expect((await store.read()).waiting).toBe(false);
+  });
+
+  test("a run handed no authority, of a worker without egress_trust, does not hold next", async () => {
+    const store = storeWith();
+    await store.trusted();
+    const run = await olderRun(undefined, {});
+    await db
+      .update(attempts)
+      .set({ startedAt: new Date(Date.now() - 60_000) })
+      .where(eq(attempts.id, run.id));
+    const [attempt] = await db
+      .select({ fingerprints: attempts.egressCaFingerprints })
+      .from(attempts)
+      .where(eq(attempts.id, run.id));
+    expect(attempt?.fingerprints).toBeNull();
+    await store.rotate(change("staged"));
+    expect((await store.read()).waiting).toBe(false);
   });
 
   test("[보안] two leaves asked at once move it on once", async () => {
@@ -615,5 +678,93 @@ describe("rotating now", () => {
     }
     expect(await stored()).toEqual(before);
     expect((await receiptsOf()).length).toBe(1);
+  });
+});
+
+describe("a claim", () => {
+  const fingerprintsOf = async (attemptId: string) =>
+    (
+      await db
+        .select({ fingerprints: attempts.egressCaFingerprints })
+        .from(attempts)
+        .where(eq(attempts.id, attemptId))
+    )[0]?.fingerprints;
+
+  const claimWith = (
+    egressTrust: NonNullable<
+      Parameters<typeof testWorkerGateway>[2]
+    >["egressTrust"],
+    capabilities: WorkerCapabilities,
+  ) =>
+    sessionClaim(
+      db,
+      testWorkerGateway(db, CATALOG, egressTrust ? { egressTrust } : {}),
+      testCaller(crypto.randomUUID()),
+      { capabilities },
+    );
+
+  test("[보안] hands a worker that announced egress_trust each trusted authority as PEM, and keeps their fingerprints on the attempt", async () => {
+    const store = storeWith();
+    await store.trusted();
+    await olderRun();
+    await store.rotate(change("staged"));
+    const trusted = await store.trusted();
+    expect(trusted.length).toBe(2);
+
+    const { claimed } = await claimWith(
+      { trusted: () => store.trusted(), onUnread: () => {} },
+      { egress_trust: true },
+    );
+    const handed = claimed.egress_trust?.certificates ?? [];
+    expect(handed.map((certificate) => certificate.fingerprint)).toEqual(
+      trusted.map((record) => record.fingerprint),
+    );
+    for (const [index, certificate] of handed.entries()) {
+      expect(certificate.pem.startsWith("-----BEGIN CERTIFICATE-----")).toBe(
+        true,
+      );
+      expect(new X509Certificate(certificate.pem).fingerprint256).toBe(
+        new X509Certificate(trusted[index]?.certificate ?? new Uint8Array())
+          .fingerprint256,
+      );
+      expect(certificate.pem.includes("PRIVATE")).toBe(false);
+    }
+    expect(await fingerprintsOf(claimed.attempt_id)).toEqual(
+      trusted.map((record) => record.fingerprint),
+    );
+  });
+
+  test("hands a worker that did not announce it nothing, and keeps nothing", async () => {
+    const store = storeWith();
+    let asked = 0;
+    const { claimed } = await claimWith(
+      {
+        trusted: () => {
+          asked += 1;
+          return store.trusted();
+        },
+        onUnread: () => {},
+      },
+      {},
+    );
+    expect(claimed.egress_trust).toBeUndefined();
+    expect(await fingerprintsOf(claimed.attempt_id)).toBeNull();
+    expect(asked).toBe(0);
+  });
+
+  test("[보안] a trusted list that cannot be read hands nothing, keeps nothing, and is told by attempt and error name alone", async () => {
+    const unread: Array<{ attemptId: string; reason: string }> = [];
+    const { claimed } = await claimWith(
+      {
+        trusted: () => Promise.reject(new SecretDecryptError()),
+        onUnread: (failure) => unread.push(failure),
+      },
+      { egress_trust: true },
+    );
+    expect(claimed.egress_trust).toBeUndefined();
+    expect(await fingerprintsOf(claimed.attempt_id)).toBeNull();
+    expect(unread).toEqual([
+      { attemptId: claimed.attempt_id, reason: "SecretDecryptError" },
+    ]);
   });
 });

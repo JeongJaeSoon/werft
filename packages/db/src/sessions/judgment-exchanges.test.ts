@@ -346,6 +346,26 @@ describe("a judgment call's open row", () => {
     expect(await spent()).toBe(0.00006);
   });
 
+  test("a judgment's token is taken for none while its workspace is emergency-stopped, and again once it is on", async () => {
+    const { workspaceId, token } = await judging();
+    const egress = createPostgresJudgmentEgress(db);
+    const tokenHash = hashJudgmentToken(token);
+    const stopped = (on: boolean) =>
+      db
+        .update(workspaces)
+        .set({
+          settings: sql`jsonb_set(${workspaces.settings}, '{kill_switch}', to_jsonb(${on}::boolean))`,
+        })
+        .where(eq(workspaces.id, workspaceId));
+    expect((await egress.authorizeToken({ tokenHash })).outcome).toBe("ok");
+    await stopped(true);
+    expect(await egress.authorizeToken({ tokenHash })).toEqual({
+      outcome: "invalid_token",
+    });
+    await stopped(false);
+    expect((await egress.authorizeToken({ tokenHash })).outcome).toBe("ok");
+  });
+
   test("the pass deletes release marks older than a week and keeps younger ones", async () => {
     const { judgmentId } = await judging();
     const old = {

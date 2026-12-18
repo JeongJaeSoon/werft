@@ -23,6 +23,7 @@ describe("kubernetesConfigFromEnv", () => {
       namespace: "agents",
       nodeSelector: {},
       objectStore: { bucket: "sessions", region: "ap-northeast-1" },
+      previousNamespace: null,
       requestTimeoutMs: 30_000,
       runtimeClassName: null,
       stopTimeoutSeconds: 120,
@@ -30,6 +31,7 @@ describe("kubernetesConfigFromEnv", () => {
       tmpfsSizeBytes: 256 * 1024 * 1024,
       tolerations: [],
       user: "1000:1000",
+      userNamespace: false,
       volumeNamePrefix: "werft-ws-",
       workerServiceAccount: null,
       workspaceDir: "/workspace",
@@ -37,6 +39,32 @@ describe("kubernetesConfigFromEnv", () => {
       workspaceSizeBytes: 4096 * 1024 * 1024,
     });
   });
+
+  test.each([undefined, "false", "true"])(
+    "reads the user namespace setting %s",
+    (value) => {
+      expect(
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_USER_NAMESPACE: value },
+          () => "agents",
+        ).userNamespace,
+      ).toBe(value === "true");
+    },
+  );
+
+  test.each(["", "TRUE", "1", "yes"])(
+    "refuses user namespace setting %j",
+    (value) => {
+      expect(() =>
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_USER_NAMESPACE: value },
+          () => "agents",
+        ),
+      ).toThrow(
+        new Error("EXECUTION_K8S_WORKER_USER_NAMESPACE must be true or false"),
+      );
+    },
+  );
 
   test("an install whose claims were named under another prefix points the setting at it", () => {
     const config = kubernetesConfigFromEnv(
@@ -65,6 +93,7 @@ describe("kubernetesConfigFromEnv", () => {
         EXECUTION_INSTALLATION_ID: "prod-1",
         EXECUTION_K8S_IMAGE_PULL_SECRETS: "ecr, other ,",
         EXECUTION_K8S_NAMESPACE: "workers",
+        EXECUTION_K8S_PREVIOUS_NAMESPACE: "werft",
         EXECUTION_K8S_STORAGE_CLASS: "gp3",
         EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB: "512",
         EXECUTION_K8S_WORKER_NODE_SELECTOR: '{"pool":"workers"}',
@@ -81,6 +110,7 @@ describe("kubernetesConfigFromEnv", () => {
       imagePullSecrets: ["ecr", "other"],
       installationId: "prod-1",
       namespace: "workers",
+      previousNamespace: "werft",
       nodeSelector: { pool: "workers" },
       runtimeClassName: "gvisor",
       storageClass: "gp3",
@@ -95,6 +125,14 @@ describe("kubernetesConfigFromEnv", () => {
   test.each([
     [{}, "EXECUTION_K8S_NAMESPACE is required outside a cluster"],
     [{ EXECUTION_K8S_NAMESPACE: "Workers" }, "is not a namespace name"],
+    [
+      { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_K8S_PREVIOUS_NAMESPACE: "w" },
+      "EXECUTION_K8S_PREVIOUS_NAMESPACE w is not a namespace name other than",
+    ],
+    [
+      { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_K8S_PREVIOUS_NAMESPACE: "W" },
+      "EXECUTION_K8S_PREVIOUS_NAMESPACE W is not a namespace name other than",
+    ],
     [
       { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_INSTALLATION_ID: "Prod_1" },
       "must be a lowercase DNS label",

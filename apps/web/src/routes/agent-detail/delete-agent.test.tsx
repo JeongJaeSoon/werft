@@ -61,7 +61,11 @@ describe("에이전트 삭제", () => {
       expect(within(document.body).queryByRole("dialog") === null).toBe(true),
     );
     expect(history.location.pathname).toBe(`/agents/${AGENT_ID}`);
-    expect(page.getByRole("alert").textContent).not.toBe("");
+    expect(
+      page
+        .getAllByRole("alert")
+        .some((alert) => alert.textContent?.includes("에이전트 관리")),
+    ).toBe(true);
   });
 
   test("이 에이전트를 관리하지 않는 구성원에게는 보이지 않는다", async () => {

@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import type {
+  ExecutionRevocationAdminStore,
+  ExecutionRevocationInput,
+} from "@werft-ai/platform";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
@@ -21,10 +25,27 @@ import { recordEvent } from "./session-events.ts";
 export const EXECUTION_REVOKED = "execution_revoked";
 export const EXECUTION_RESTORED = "execution_restored";
 
+type RevocationInput = {
+  sessionId: string;
+  reason: string;
+  now: Date;
+  // The operator's command acts on any session; a workspace's admin only on
+  // the workspace's, and anything else is not found.
+  ownerId?: string;
+  // A session's events are read by whoever sees it, so an admin is named by
+  // kind only; who it was is on the authorization decision.
+  by?: "operator" | "admin";
+};
+
+const actorOf = (input: RevocationInput) => ({
+  kind: input.by ?? "operator",
+});
+
 export type RevokeExecutionResult =
   | {
       outcome: "revoked";
       ownerId: string;
+      revokedAt: Date;
       receiptId: string;
       receiptStatus: "accepted" | "succeeded";
       authRevision: number;
@@ -39,12 +60,13 @@ export type RevokeExecutionResult =
   | { outcome: "unsupported" };
 
 /**
- * The operator's execution Grant revocation for one session. In one transaction
+ * The operator's or an admin's execution Grant revocation for one session, who
+ * made it kept on the session for the restore. In one transaction
  * it moves the auth revision and the lease epoch on (every fenced write of the
  * current binding fails from here, whatever it authenticated with), revokes the
  * session's worker tokens (its next request is 401), records the bound
  * generation's kill intent with everything terminate writes, and blocks
- * dispatch until the operator restores it. It does not disable the owner or
+ * dispatch until it is restored. It does not disable the owner or
  * touch any other session, and it does not claim the worker stopped: the
  * receipt stays `accepted` until the execution is observed gone and goes
  * `unknown` past the terminate deadline, as a terminate's does.
@@ -56,14 +78,19 @@ export type RevokeExecutionResult =
  */
 export async function revokeExecutionAtomic(
   db: Database,
-  input: { sessionId: string; reason: string; now: Date },
+  input: RevocationInput,
 ): Promise<RevokeExecutionResult> {
   const sessionId = input.sessionId.toLowerCase();
   const reason = input.reason.trim();
   if (!reason) throw new Error("a revocation needs a reason");
+  const actor = actorOf(input);
   const startedAt = Date.now();
   return transactionWithBindingRetry(db, async (tx, attempt) => {
-    const session = await lockSessionForControl(tx, { sessionId, attempt });
+    const session = await lockSessionForControl(tx, {
+      sessionId,
+      ...(input.ownerId === undefined ? {} : { ownerId: input.ownerId }),
+      attempt,
+    });
     if (!session) return { outcome: "not_found" };
     if (session.executionRevokedAt !== null) {
       return {
@@ -110,6 +137,7 @@ export async function revokeExecutionAtomic(
         authRevision: sql`${sessions.authRevision} + 1`,
         executionRevokedAt: now,
         executionRevokedReason: reason,
+        executionRevokedBy: actor.kind,
         updatedAt: now,
         ...into,
       })
@@ -120,7 +148,7 @@ export async function revokeExecutionAtomic(
       session,
       into,
       inputWait,
-      extra: { actor: { kind: "operator" } },
+      extra: { actor },
       now,
     });
 
@@ -155,7 +183,7 @@ export async function revokeExecutionAtomic(
         type: "system",
         subtype: EXECUTION_REVOKED,
         reason,
-        actor: { kind: "operator" },
+        actor,
         auth_revision: after.authRevision,
         execution_id: session.executionId,
         receipt_id: receiptId,
@@ -166,6 +194,7 @@ export async function revokeExecutionAtomic(
     return {
       outcome: "revoked",
       ownerId: session.ownerId,
+      revokedAt: now,
       receiptId,
       receiptStatus,
       authRevision: after.authRevision,
@@ -179,6 +208,9 @@ export type RestoreExecutionResult =
   | { outcome: "restored"; ownerId: string }
   | { outcome: "not_revoked" }
   | { outcome: "not_found" }
+  // An admin asked to lift the operator's revocation, which only the
+  // operator lifts.
+  | { outcome: "operator_revoked" }
   // The revoked execution has not been observed gone yet.
   | { outcome: "execution_unconfirmed"; executionId: string };
 
@@ -192,16 +224,25 @@ export type RestoreExecutionResult =
  */
 export async function restoreExecutionAtomic(
   db: Database,
-  input: { sessionId: string; reason: string; now: Date },
+  input: RevocationInput,
 ): Promise<RestoreExecutionResult> {
   const sessionId = input.sessionId.toLowerCase();
   const reason = input.reason.trim();
   if (!reason) throw new Error("a restore needs a reason");
+  const actor = actorOf(input);
   const startedAt = Date.now();
   return transactionWithBindingRetry(db, async (tx, attempt) => {
-    const session = await lockSessionForControl(tx, { sessionId, attempt });
+    const session = await lockSessionForControl(tx, {
+      sessionId,
+      ...(input.ownerId === undefined ? {} : { ownerId: input.ownerId }),
+      attempt,
+    });
     if (!session) return { outcome: "not_found" };
     if (session.executionRevokedAt === null) return { outcome: "not_revoked" };
+    // A row revoked before the column was kept reads null: the operator's.
+    if (actor.kind === "admin" && session.executionRevokedBy !== "admin") {
+      return { outcome: "operator_revoked" };
+    }
     if (session.executionId !== null) {
       return {
         outcome: "execution_unconfirmed",
@@ -215,6 +256,7 @@ export async function restoreExecutionAtomic(
         revision: sql`${sessions.revision} + 1`,
         executionRevokedAt: null,
         executionRevokedReason: null,
+        executionRevokedBy: null,
         updatedAt: now,
       })
       .where(eq(sessions.id, sessionId));
@@ -225,11 +267,46 @@ export async function restoreExecutionAtomic(
         type: "system",
         subtype: EXECUTION_RESTORED,
         reason,
-        actor: { kind: "operator" },
+        actor,
       },
       turnRowId: null,
       now,
     });
     return { outcome: "restored", ownerId: session.ownerId };
   });
+}
+
+/** The revocation as a workspace's admin asks for it through the API. */
+export function createPostgresExecutionRevocationAdmin(
+  db: Database,
+): ExecutionRevocationAdminStore {
+  const scoped = (input: ExecutionRevocationInput) => ({
+    sessionId: input.sessionId,
+    reason: input.reason,
+    now: input.now,
+    ownerId: input.workspaceId,
+    by: "admin" as const,
+  });
+  return {
+    async revoke(input) {
+      const result = await revokeExecutionAtomic(db, scoped(input));
+      switch (result.outcome) {
+        case "revoked":
+          return {
+            outcome: "revoked",
+            revokedAt: result.revokedAt,
+            receiptId: result.receiptId,
+            receiptStatus: result.receiptStatus,
+          };
+        case "already_revoked":
+          return { outcome: "already_revoked", revokedAt: result.revokedAt };
+        default:
+          return result;
+      }
+    },
+    async restore(input) {
+      const result = await restoreExecutionAtomic(db, scoped(input));
+      return result.outcome === "restored" ? { outcome: "restored" } : result;
+    },
+  };
 }

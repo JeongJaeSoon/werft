@@ -1,12 +1,12 @@
 import { SLACK_CHANNEL_CONVERSION_SUBTYPES } from "@werft-ai/contracts";
-import {
-  type AgentIdentityStore,
-  agentForSlackEvent,
-  type ChannelKindNow,
-  type SurfaceChannelLifecycle,
+import type {
+  AgentIdentityStore,
+  ChannelKindNow,
+  SurfaceChannelLifecycle,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import type { SlackBotApi } from "./slack-config-api.ts";
+import { agentForSlackEvent } from "./slack-decision.ts";
 import type { SlackInboundHandler, SlackInboxLogger } from "./slack-inbox.ts";
 
 const conversionSchema = z.object({
