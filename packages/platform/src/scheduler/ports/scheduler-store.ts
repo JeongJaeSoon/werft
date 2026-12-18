@@ -50,8 +50,12 @@ export type SchedulerPassPhase = (typeof SCHEDULER_PASS_PHASES)[number];
 /** One pass that ran under the lock, as the metrics count it. */
 export type SchedulerPassRecord = {
   durationMs: number;
-  /** `more`: it stopped launching at its time with sessions still in line. */
-  outcome: "completed" | "more";
+  /**
+   * `more`: it stopped launching at its time with sessions still in line.
+   * `failed`: `passFailed`, whichever else it did; the pass loop counts the
+   * same passes as failures.
+   */
+  outcome: "completed" | "more" | "failed";
   launches: number;
   /** Executions step 1 went through. */
   reconciled: number;

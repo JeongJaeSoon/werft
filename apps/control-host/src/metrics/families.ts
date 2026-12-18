@@ -498,13 +498,14 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "scheduler_passes_total",
       type: "counter",
-      help: "Scheduler passes that ran under the pass lock: completed, or more (it stopped launching at its time with sessions still in line).",
+      help: "Scheduler passes that ran under the pass lock: completed, more (it stopped launching at its time with sessions still in line), or failed (a step failed, the pass exited non-zero; it outranks more).",
       samples:
         passes === null
           ? []
           : [
               { labels: { outcome: "completed" }, value: passes.completed },
               { labels: { outcome: "more" }, value: passes.more },
+              { labels: { outcome: "failed" }, value: passes.failed },
             ],
     },
     {

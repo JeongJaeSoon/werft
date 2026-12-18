@@ -49,7 +49,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_launch_queue_sessions` | gauge | なし | worker launch を待つセッション数 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | なし | launch キューで最も長く待つセッションの待ち時間。空なら 0 |
 | `werft_scheduler_pass_duration_seconds` | histogram | `le` | scheduler pass 一回の長さ。bucket は 0.1、0.25、0.5、1、2.5、5、10、20、30、60、180 秒 |
-| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass の数。`completed`、`more`（時間で起動を打ち切り、列を残した） |
+| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass の数。`completed`、`more`（時間で起動を打ち切り、列を残した）、`failed`（いずれかの段階が失敗し、pass が 0 以外のコードで終わった。`more` より優先） |
 | `werft_scheduler_pass_launches_total` | counter | なし | pass が起動した worker の数 |
 | `werft_scheduler_pass_reconciled_total` | counter | なし | pass が provider と突き合わせた実行の数の合計 |
 | `werft_scheduler_pass_idle_stops_total` | counter | なし | 待つセッションに場所を渡すため、pass が停止を求めた空き worker の数 |

@@ -6421,6 +6421,24 @@ describe("a pass that launches past its time", () => {
     return { ...h, clock, line, order };
   }
 
+  test("a pass whose workspace step failed is a failed pass, not more, though its other steps ran and left a line", async () => {
+    const { backend, records, run, store } = slowLine();
+    backend.workspaces.set("ap-ws-done", crypto.randomUUID());
+    store.failRetained = true;
+
+    const summary = await run();
+
+    expect(summary.launched).toHaveLength(4);
+    expect(summary.moreToLaunch).toBe(true);
+    expect(summary.workspaceScanFailed).toBe(true);
+    expect(store.passes).toMatchObject([{ outcome: "failed", launches: 4 }]);
+    expect(
+      records.filter((r) => r.message === "Scheduling pass completed"),
+    ).toMatchObject([
+      { level: "error", fields: { outcome: "failed", more_to_launch: true } },
+    ]);
+  });
+
   test("stops reserving two intervals after its first launch and says more; the passes after it take the rest of the line in order", async () => {
     const { line, order, records, run } = slowLine();
 
@@ -7064,7 +7082,7 @@ describe("queue samples", () => {
 
 describe("pass totals", () => {
   test("a pass adds what it launched, and the next the executions it went through", async () => {
-    const { run, store } = harness(3);
+    const { records, run, store } = harness(3);
     store.addUnassigned(2);
 
     await run();
@@ -7080,6 +7098,12 @@ describe("pass totals", () => {
     ).toEqual([
       { outcome: "completed", launches: 2, reconciled: 0, idleStops: 0 },
       { outcome: "completed", launches: 0, reconciled: 2, idleStops: 0 },
+    ]);
+    expect(
+      records.filter((r) => r.message === "Scheduling pass completed"),
+    ).toMatchObject([
+      { level: "info", fields: { outcome: "completed" } },
+      { level: "info", fields: { outcome: "completed" } },
     ]);
   });
 

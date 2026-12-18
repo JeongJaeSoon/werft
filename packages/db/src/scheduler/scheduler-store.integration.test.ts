@@ -539,6 +539,7 @@ integration("PostgresSchedulerStore under concurrent reservations", () => {
     test(`the workspace GC judges ${listed} listed sessions in one call`, async () => {
       const store = createPostgresSchedulerStore(db, {
         sessionBudget: { costUsd: 1_000, tokens: null },
+        connectForLock: () => pool.connect(),
       });
       const insert = async (admissionState: "stopped" | "closed") => {
         const id = crypto.randomUUID();
