@@ -812,6 +812,11 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                     {t(reason)}
                   </Text>
                 ) : null}
+                {run.paused_for_tokens === true ? (
+                  <Text variant="meta" className="whitespace-normal">
+                    {t("agent.routines.run.pausedForTokens")}
+                  </Text>
+                ) : null}
               </RowLines>
             </GridTableCell>
             <GridTableCell cardLabel={column.tokens}>

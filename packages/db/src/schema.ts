@@ -27,9 +27,11 @@ export {
 export * from "./secrets/schema.ts";
 export * from "./sessions/schema.ts";
 export * from "./sessions/schema-achievements.ts";
+export * from "./sessions/schema-audit-exports.ts";
 export * from "./sessions/schema-cleanups.ts";
 export * from "./sessions/schema-executions.ts";
 export * from "./sessions/schema-forks.ts";
 export * from "./surface/schema.ts";
+export * from "./surface/schema-introductions.ts";
 export * from "./surface/schema-slack-people.ts";
 export * from "./usage/schema.ts";

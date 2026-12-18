@@ -216,7 +216,11 @@ export {
   releaseAwaitingTakeover,
   takeOverSession,
 } from "./takeover-marks.ts";
-export { sessionProviderTokens } from "./token-pause.ts";
+export {
+  HEAVY_TOKEN_USE,
+  type RoutineRunTokensParticipation,
+  sessionProviderTokens,
+} from "./token-pause.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export {
   toolCallFindings,
