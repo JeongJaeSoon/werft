@@ -2082,13 +2082,17 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ["-f", ciDigests, "--set", "worker.memoryRequestMb=4609"],
     /worker\.memoryRequestMb must be a whole number from 1 to worker\.memoryMb \(4608\), not 4609/,
   ],
-  ...["-1", "0", "1.5"].map((value): [string, string[], RegExp] => [
-    `a worker memory request of ${value}`,
-    ["-f", ciDigests, "--set", `worker.memoryRequestMb=${value}`],
-    new RegExp(
-      `worker\\.memoryRequestMb must be a whole number from 1 to worker\\.memoryMb \\(4608\\), not ${value.replace(".", "\\.")}`,
-    ),
-  ]),
+  // --set reads 1.5 as a string and --set-json (like a values file) as a
+  // number; the chart refuses both.
+  ...["--set", "--set-json"].flatMap((flag) =>
+    ["-1", "0", "1.5"].map((value): [string, string[], RegExp] => [
+      `a worker memory request of ${value} by ${flag}`,
+      ["-f", ciDigests, flag, `worker.memoryRequestMb=${value}`],
+      new RegExp(
+        `worker\\.memoryRequestMb must be a whole number from 1 to worker\\.memoryMb \\(4608\\), not ${value.replace(".", "\\.")}`,
+      ),
+    ]),
+  ),
 ];
 
 const awsRender = (...args: string[]) =>
