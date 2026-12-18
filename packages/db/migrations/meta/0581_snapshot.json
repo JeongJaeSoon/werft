@@ -1,5 +1,5 @@
 {
-  "id": "a7c68913-62c4-4ebd-9028-469986650112",
+  "id": "a9606370-41b1-44fd-a3fd-2570f0adf3ac",
   "prevId": "9f7c59f2-dad6-4363-bc68-f10d1b9ca020",
   "version": "7",
   "dialect": "postgresql",
@@ -15492,12 +15492,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "github_write_blocked_at": {
-          "name": "github_write_blocked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -24121,6 +24115,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "failed": {
+          "name": "failed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "duration_seconds": {
           "name": "duration_seconds",

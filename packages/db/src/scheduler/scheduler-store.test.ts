@@ -2205,6 +2205,23 @@ describe("PostgresSchedulerStore", () => {
     ]);
     expect(await store.filterRetainedSessions([], DAY)).toEqual([]);
   });
+
+  test("seventy thousand listed sessions are judged in one call", async () => {
+    // A statement's values are counted in 16 bits (PGlite reads them as
+    // signed, so it already fails past 32,767); one value per id would make
+    // this call throw and the whole GC step reclaim nothing.
+    const kept = await insertUnassigned({ admissionState: "stopped" });
+    const closed = await insertUnassigned({ admissionState: "closed" });
+    const unlisted = Array.from({ length: 70_000 }, () => crypto.randomUUID());
+
+    expect(
+      await store.filterRetainedSessions(
+        [...unlisted, kept, closed, "not-a-uuid"],
+        DAY,
+      ),
+    ).toEqual(["not-a-uuid", kept]);
+  });
+
   test("a stopped session is kept for its TTL and is a candidate after it", async () => {
     const recent = await insertUnassigned({ admissionState: "stopped" });
     const old = await insertUnassigned({
@@ -2559,8 +2576,27 @@ describe("PostgresSchedulerStore", () => {
       .update(sessions)
       .set({ executionId: `exec-${bound}` })
       .where(eq(sessions.id, bound));
+    // Turn 2 still open when its worker left: checkpoint 1 is short of it.
+    const [running, needsInput] = [await detached(), await detached()];
+    for (const [sessionId, status] of [
+      [running, "running"],
+      [needsInput, "needs_input"],
+    ] as const) {
+      await db.insert(turns).values({
+        sessionId,
+        sequence: 2,
+        message: "turn 2",
+        status,
+        startedAt: new Date(),
+        deliveryStartedAt: new Date(),
+      });
+    }
     const kept = {
       recent: await detached({ updatedAt: new Date() }),
+      // The whole day counts, to the minute.
+      aMinuteShortOfADay: await detached({
+        updatedAt: new Date(Date.now() - DAY_MS + 60_000),
+      }),
       // No turn ran and nothing was captured: the volume is all there is.
       noRestorePoint: await insertUnassigned({
         updatedAt: new Date(Date.now() - DAY_MS - 60_000),
@@ -2571,6 +2607,8 @@ describe("PostgresSchedulerStore", () => {
       }),
       uncovered,
       queued,
+      running,
+      needsInput,
       // A restore stops before it clears the tree it replaces.
       restoreFailed: await detached({ restoreFailureCount: 1 }),
       legacyPod: await detached({ podId: "pod-1" }),
@@ -2599,6 +2637,7 @@ describe("PostgresSchedulerStore", () => {
     ).toEqual(
       new Set([
         kept.recent,
+        kept.aMinuteShortOfADay,
         kept.noRestorePoint,
         kept.restoreFailed,
         kept.legacyPod,

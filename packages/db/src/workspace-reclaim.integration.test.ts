@@ -15,7 +15,7 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
@@ -28,7 +28,9 @@ import {
   receipts,
   sessions,
   turns,
+  unassignedSessions,
 } from "./schema.ts";
+import { TEST_QUEUE } from "./testing/launches.ts";
 import { fixtureRelease, sessionPinColumns } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -554,6 +556,57 @@ integration("stopped workspace reclaim against resume on PostgreSQL", () => {
     const kept = await sessionRow(uncovered.id);
     expect(kept.workspaceReclaimId).toBeNull();
     expect(kept.workspaceReclaimedAt).toBeNull();
+  });
+
+  test("(PostgreSQL) a launch that takes a detached session's row first keeps its workspace: the claim waits for it and backs off", async () => {
+    const session = await detachedSession();
+    await db.insert(unassignedSessions).values({ sessionId: session.id });
+    // Both queue behind a held lock on the session row, the launch first, so
+    // the claim is judged on the launch it waited for, never on a row read
+    // before it.
+    const holder = new Client({ connectionString: database.url });
+    await holder.connect();
+    const waiting = async (count: number) => {
+      for (let i = 0; i < 200; i += 1) {
+        const { rows } = await pool.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        );
+        if ((rows[0]?.n ?? 0) >= count) return;
+        await Bun.sleep(25);
+      }
+      throw new Error(`fewer than ${count} waiting on the session row`);
+    };
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", [
+        session.id,
+      ]);
+      const launch = store().reserveLaunch({
+        backend: "local_docker",
+        image: "sha256:worker",
+        now: new Date(),
+        queue: TEST_QUEUE,
+        resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 },
+        sessionId: session.id,
+        slotLimit: 1_000,
+      });
+      await waiting(1);
+      const claim = store().claimWorkspaceReclaim({
+        detachedTtlMs: DAY_MS,
+        sessionId: session.id,
+        workspaceId: session.workspace,
+      });
+      await waiting(2);
+      await holder.query("COMMIT");
+
+      expect(await launch).not.toBeNull();
+      expect(await claim).toEqual({ kind: "retained" });
+    } finally {
+      await holder.end();
+    }
+    const row = await sessionRow(session.id);
+    expect(row.executionId).not.toBeNull();
+    expect(row.workspaceReclaimId).toBeNull();
   });
 
   test("(PostgreSQL) more workspaces than a statement takes parameters are judged in one query", async () => {
