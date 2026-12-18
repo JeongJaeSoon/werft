@@ -3291,6 +3291,13 @@
       "when": 1797590000000,
       "tag": "0602_audit_nothing_dropped",
       "breakpoints": true
+    },
+    {
+      "idx": 609,
+      "version": "7",
+      "when": 1797594136232,
+      "tag": "0609_turn_settled_totals",
+      "breakpoints": true
     }
   ]
 }
