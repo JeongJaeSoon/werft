@@ -3249,6 +3249,13 @@
       "when": 1797579634699,
       "tag": "0582_audit_rows_kept",
       "breakpoints": true
+    },
+    {
+      "idx": 598,
+      "version": "7",
+      "when": 1797581873451,
+      "tag": "0598_audit_nothing_dropped",
+      "breakpoints": true
     }
   ]
 }
