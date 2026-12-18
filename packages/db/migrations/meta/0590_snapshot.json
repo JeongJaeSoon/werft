@@ -1,6 +1,6 @@
 {
   "id": "f7fe7555-36f5-4090-9db4-3a26568b21c4",
-  "prevId": "9f7c59f2-dad6-4363-bc68-f10d1b9ca020",
+  "prevId": "a9606370-41b1-44fd-a3fd-2570f0adf3ac",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -24549,6 +24549,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "failed": {
+          "name": "failed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "duration_seconds": {
           "name": "duration_seconds",
