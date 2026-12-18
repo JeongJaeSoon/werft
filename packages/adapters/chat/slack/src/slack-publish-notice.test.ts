@@ -145,7 +145,7 @@ function harness(
     },
     retryAt,
     now: () => state.now,
-    retryAfterMs: options.defaultWait ? undefined : 60_000,
+    ...(options.defaultWait ? {} : { retryAfterMs: 60_000 }),
   });
   return { state, calls, warns, holds, rows, dues, retryAt, notice };
 }
@@ -235,6 +235,7 @@ describe("the publish notice goes to the team's channel", () => {
           async rememberRead() {
             return "kept";
           },
+          async applyChange() {},
         },
         slack: {} as never,
         async botToken() {
