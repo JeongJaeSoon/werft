@@ -214,6 +214,16 @@ describe("API connections as stored", () => {
     );
   });
 
+  test("다른 워크스페이스의 연결 id로 readApiConnectionKey를 부르면 null이다", async () => {
+    const owner = await world();
+    const outsider = await world();
+    const conn = await connection(owner.ws);
+    await put(owner.ws, conn, WORKSPACE);
+
+    expect(await valuesOf(owner.ws, conn, WORKSPACE)).not.toBeNull();
+    expect(await read(outsider.ws, conn, WORKSPACE)).toBeNull();
+  });
+
   test("a second put replaces the level's values under the next version", async () => {
     const { ws } = await world();
     const conn = await connection(ws);
