@@ -566,6 +566,7 @@ export * from "./sessions/task-fields.ts";
 export * from "./sessions/telemetry-ingest-store.ts";
 export * from "./sessions/tool-calls.ts";
 export { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
+export * from "./sessions/worker-startup-totals.ts";
 export {
   type SessionPlaceChannel,
   type SessionPlaceParticipation,
