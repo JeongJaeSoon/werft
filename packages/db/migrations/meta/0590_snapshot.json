@@ -1,5 +1,9 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0590_snapshot.json
   "id": "f538ddc7-7f10-4e3e-980f-aa2f40944018",
+========
+  "id": "a9606370-41b1-44fd-a3fd-2570f0adf3ac",
+>>>>>>>> origin/main:packages/db/migrations/meta/0581_snapshot.json
   "prevId": "9f7c59f2-dad6-4363-bc68-f10d1b9ca020",
   "version": "7",
   "dialect": "postgresql",
@@ -24121,6 +24125,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "failed": {
+          "name": "failed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "duration_seconds": {
           "name": "duration_seconds",

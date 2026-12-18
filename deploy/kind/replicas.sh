@@ -223,10 +223,10 @@ assert_once() {
 
 # Four turns' worth of permission questions: each Write step asks, the session
 # waits, and the answer goes to the other replica than the one reading.
-# A write under .claude/ goes to a person in every mode, auto included.
+# A write under .kube/ goes to a person in every mode, auto included.
 asks=4
 spec="$(jq -nc --argjson n "$asks" '{id: "replicas-flow", final: "replicas flow done",
-  steps: [range(0; $n) | {tool: "Write", input: {file_path: (".claude/hello" + tostring + ".txt"), content: "replicas\n"}}]}')"
+  steps: [range(0; $n) | {tool: "Write", input: {file_path: (".kube/hello" + tostring + ".txt"), content: "replicas\n"}}]}')"
 body="$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app", message: $m}')"
 created_session="$(post "$PORT_A" /v1/sessions "$body")"
 sid="$(echo "$created_session" | jq -r .session_id)"
