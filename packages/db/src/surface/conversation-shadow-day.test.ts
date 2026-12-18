@@ -329,7 +329,7 @@ describe("a new agent's shadow day", () => {
     expect(await w.receipts()).toEqual([]);
   });
 
-  test("off a person chose during the day stays off past it", async () => {
+  test("off a person chose during the day stays off past it, and shadow they choose after stays shadow", async () => {
     const w = await listening();
     await setConversationRollout(db, {
       ...w.place,
@@ -339,6 +339,17 @@ describe("a new agent's shadow day", () => {
     await endShadowDays(db, DAY_OVER, 1_000);
     expect(await w.agent()).toEqual({
       rollout: "off",
+      awaitsInvite: false,
+      since: null,
+    });
+    await setConversationRollout(db, {
+      ...w.place,
+      rollout: "shadow",
+      by: "operator_cli",
+    });
+    await endShadowDays(db, DAY_OVER, 1_000);
+    expect(await w.agent()).toEqual({
+      rollout: "shadow",
       awaitsInvite: false,
       since: null,
     });
