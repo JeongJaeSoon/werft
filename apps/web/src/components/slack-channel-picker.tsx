@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { isApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import { Button, FieldError, Input, Text } from "@werft-ai/ui";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { queryKeysOf } from "../api/queries.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { parseSlackChannelId } from "./team-channel.ts";
@@ -64,7 +64,10 @@ export function SlackChannelPicker({
     staleTime: 60_000,
     retry: false,
   });
-  const noApp = isApiError(found.error, "SLACK_NOT_INSTALLED");
+  // Kept once seen: the next keystroke asks again, and until the answer comes
+  // the search guidance would otherwise flash back.
+  const [noApp, setNoApp] = useState(false);
+  if (!noApp && isApiError(found.error, "SLACK_NOT_INSTALLED")) setNoApp(true);
   const items = found.data?.items ?? [];
   const settled = search !== null && !found.isFetching;
   const nothing = settled && !found.isError && items.length === 0;
@@ -80,9 +83,14 @@ export function SlackChannelPicker({
         readOnly={readOnly}
         aria-label={label}
         aria-invalid={invalid || nothing || undefined}
-        aria-describedby={noApp ? `${id}-hint` : undefined}
+        aria-describedby={`${id}-${noApp ? "hint" : "search"}`}
         onChange={(event) => onChange(pickOf(event.target.value))}
       />
+      {noApp ? null : (
+        <Text id={`${id}-search`} variant="meta">
+          {t("teams.channel.hintSearch")}
+        </Text>
+      )}
       {search !== null && items.length > 0 ? (
         <ul aria-label={t("teams.channel.results")} className="flex flex-col">
           {items.map((channel) => (
@@ -92,11 +100,13 @@ export function SlackChannelPicker({
                 variant="ghost"
                 size="sm"
                 className="w-full max-w-80 justify-start"
+                title={`#${channel.name}`}
                 onClick={() =>
                   onChange({ text: `#${channel.name}`, channelId: channel.id })
                 }
               >
-                {`#${channel.name}`}
+                {/* A channel name runs to 80 characters. */}
+                <span className="min-w-0 truncate">{`#${channel.name}`}</span>
               </Button>
             </li>
           ))}
