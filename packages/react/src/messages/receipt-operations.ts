@@ -182,6 +182,8 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   set_workspace_mcp_tools: "Change workspace MCP tool allow and block",
   set_workspace_mcp_default_install:
     "Change whether new agents start with a workspace MCP server",
+  set_workspace_mcp_accepted_auth_kinds:
+    "Change the sign-in methods a workspace MCP server takes",
   set_skill_default_install: "Change whether new agents start with a skill",
   allow_egress_destination: "Add an allowed address",
   remove_egress_destination: "Remove an allowed address",
@@ -395,6 +397,8 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   set_workspace_mcp_tools: "ワークスペース MCP ツールの許可・ブロックの変更",
   set_workspace_mcp_default_install:
     "新しいエージェントへのワークスペース MCP サーバーの標準インストールの変更",
+  set_workspace_mcp_accepted_auth_kinds:
+    "ワークスペース MCP サーバーが受け付ける認証方式の変更",
   set_skill_default_install:
     "新しいエージェントへのスキルの標準インストールの変更",
   allow_egress_destination: "許可したアドレスの追加",
