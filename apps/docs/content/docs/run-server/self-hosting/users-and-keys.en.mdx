@@ -237,7 +237,7 @@ A person sees and ends only their own sign-ins, from a sign-in session of their 
 <a id="로그인과-키의-최대-수명" />
 #### Maximum lifetime of sign-ins and API keys
 
-The installation has a maximum, in days, for a sign-in and for each kind of API key. An admin reads and changes them from a sign-in session with `GET` and `PATCH /v1/credential-lifetimes`; an API key cannot (`403`). No environment variable sets them.
+The installation has a maximum, in days, for a sign-in and for each kind of API key. An admin reads and changes them from a sign-in session with `GET` and `PATCH /v1/credential-lifetimes`; an API key cannot (`403`). No environment variable sets them. In the console, **Maximum lifetime of sign-ins and API keys** under **Settings > Workspace > Login** sets the days for each kind, and **Apply to existing keys** below it moves the keys with no expiry. In an admin's key list, a key with no expiry, or one that expires later than a key issued today could, carries **Beyond maximum lifetime**. A member does not see it.
 
 | Kind | Field | Default | Allowed |
 | --- | --- | --- | --- |

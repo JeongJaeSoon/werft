@@ -3251,9 +3251,16 @@
       "breakpoints": true
     },
     {
+      "idx": 586,
+      "version": "7",
+      "when": 1797582446758,
+      "tag": "0586_mcp_connection_auth_kinds",
+      "breakpoints": true
+    },
+    {
       "idx": 595,
       "version": "7",
-      "when": 1797579690637,
+      "when": 1797582446759,
       "tag": "0595_events_wakeup_idx",
       "breakpoints": true
     }

@@ -206,7 +206,7 @@ The current chart no longer imports legacy `catalog` ConfigMaps or runs migratio
 
 ## Upgrade compatibility [#업그레이드-호환성]
 
-Helm migrations run before rollouts, and changing the worker image does not immediately terminate running Pods. Behavior per change type:
+Helm migrations run before rollouts, and changing the worker image does not immediately terminate running Pods. After a version upgrade, a worker whose background build was running stays on the old image for up to about 32 minutes. Behavior per change type:
 
 | Change | Running worker Pods | Session continuity |
 | --- | --- | --- |
