@@ -1,6 +1,6 @@
 {
-  "id": "72a97d32-db5c-4e15-8371-4fb2bc53e793",
-  "prevId": "76a345b7-12c2-4d1a-941f-4839c23b91e4",
+  "id": "39b7c43c-7d3c-4ff1-8637-8ad4da3a2868",
+  "prevId": "72a97d32-db5c-4e15-8371-4fb2bc53e793",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2881,6 +2881,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "managing_slack_channel_id": {
+          "name": "managing_slack_channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -2937,6 +2943,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "member_teams_managing_slack_channel_check": {
+          "name": "member_teams_managing_slack_channel_check",
+          "value": "\"member_teams\".\"managing_slack_channel_id\" IS NULL OR \"member_teams\".\"managing_slack_channel_id\" ~ '^[CG][A-Z0-9]{1,63}$'"
+        },
         "member_teams_name_check": {
           "name": "member_teams_name_check",
           "value": "length(\"member_teams\".\"name\") BETWEEN 1 AND 100"
