@@ -24,6 +24,17 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const AGENT = "019a0000-0000-7000-8000-0000000000a1";
 const INSTALLATION = "019a0000-0000-7000-8000-0000000000c1";
 const BOT = "U0BOT";
+// What users.info says of each inviter the tests name.
+const PEOPLE: Record<string, { is_bot?: boolean; deleted?: boolean } | Error> =
+  {
+    U0PERSON: { is_bot: false },
+    U0QUIET: {},
+    U0APP: { is_bot: true },
+    U0GONE: { deleted: true },
+    U0HIDDEN: new SlackApiError("users.info", "user_not_found", true),
+    U0LIMITED: new SlackRateLimitedError("users.info", 30),
+    U0SILENT: new SlackApiError("users.info", "timeout", false),
+  };
 
 function slackWith(
   seen: Partial<SlackChannelMembership> | Error,
@@ -452,6 +463,8 @@ describe("the bot's invite", () => {
     const welcomed: string[] = [];
     const passed: string[] = [];
     const invited: [string, string][] = [];
+    const introduced: [string, string, string][] = [];
+    const described: string[] = [];
     const handle = createSlackMemberJoinedHandler({
       agents: {
         resolveSlackEvent: async () => ({
@@ -500,7 +513,24 @@ describe("the bot's invite", () => {
           return fresh;
         },
       },
+      introductions: {
+        claim: async (input) => {
+          introduced.push([
+            input.installationId,
+            input.channelId,
+            input.inviterSlackUserId,
+          ]);
+          return "queued";
+        },
+      },
       slack: {
+        userInfo: async (_token, userId) => {
+          described.push(userId);
+          const person = PEOPLE[userId];
+          if (person === undefined) throw new Error(`unknown ${userId}`);
+          if (person instanceof Error) throw person;
+          return { id: userId, team_id: "T1", ...person };
+        },
         channelKind: async (_token, channelId) => {
           asked.push(channelId);
           if (kinds[channelId] instanceof Error) throw kinds[channelId];
@@ -524,6 +554,8 @@ describe("the bot's invite", () => {
       welcomed,
       passed,
       invited,
+      introduced,
+      described,
       asked,
       demoted,
       lifecycle,
@@ -739,6 +771,112 @@ describe("the bot's invite", () => {
       eventTime: new Date(1_700_000_005_000),
     });
     expect(h.lifecycle[0]).toEqual(["G1", 1_700_000_005_000_000]);
+  });
+
+  test("a person's invite writes the channel's introduction with the inviter, after the join is recorded", async () => {
+    const h = handler({ home: false });
+    await h.handle(
+      claim({
+        type: "member_joined_channel",
+        user: BOT,
+        channel: "C3",
+        inviter: "U0PERSON",
+      }),
+    );
+    await h.handle(
+      claim({
+        type: "member_joined_channel",
+        user: BOT,
+        channel: "G1",
+        inviter: "U0QUIET",
+      }),
+    );
+    expect(h.recorded).toHaveLength(2);
+    expect(h.described).toEqual(["U0PERSON", "U0QUIET"]);
+    expect(h.introduced).toEqual([
+      [INSTALLATION, "C3", "U0PERSON"],
+      [INSTALLATION, "G1", "U0QUIET"],
+    ]);
+  });
+
+  test.each([
+    ["no inviter: the bot joined on its own", undefined, []],
+    ["an app's bot user", "U0APP", ["U0APP"]],
+    ["a deactivated account", "U0GONE", ["U0GONE"]],
+    ["one Slack refused to describe", "U0HIDDEN", ["U0HIDDEN"]],
+    ["Slackbot", "USLACKBOT", []],
+    ["the agent's own bot", BOT, []],
+  ])(
+    "an invite by %s writes no introduction",
+    async (_name, inviter, described) => {
+      const h = handler({ home: false });
+      await h.handle(
+        claim({
+          type: "member_joined_channel",
+          user: BOT,
+          channel: "C3",
+          ...(inviter === undefined ? {} : { inviter }),
+        }),
+      );
+      expect(h.recorded).toHaveLength(1);
+      expect(h.described).toEqual(described);
+      expect(h.introduced).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["rate limited", "U0LIMITED", "ratelimited"],
+    ["no answer", "U0SILENT", "timeout"],
+  ])(
+    "an inviter Slack did not describe (%s) fails the event, so it is tried again, with nothing written",
+    async (_name, inviter, message) => {
+      const h = handler({ home: false });
+      await expect(
+        h.handle(
+          claim({
+            type: "member_joined_channel",
+            user: BOT,
+            channel: "C3",
+            inviter,
+          }),
+        ),
+      ).rejects.toThrow(message);
+      expect(h.introduced).toEqual([]);
+    },
+  );
+
+  test("a join a leave overtook writes no introduction, even a person's", async () => {
+    const h = handler(
+      { home: false, status: "ready", channelKind: "private_channel" },
+      undefined,
+      undefined,
+      true,
+      true,
+    );
+    await h.handle(
+      claim({
+        type: "member_joined_channel",
+        user: BOT,
+        channel: "G1",
+        inviter: "U0PERSON",
+      }),
+    );
+    expect(h.described).toEqual([]);
+    expect(h.introduced).toEqual([]);
+  });
+
+  test("someone else joining at a person's invite writes no introduction", async () => {
+    const h = handler({ home: false });
+    await h.handle(
+      claim({
+        type: "member_joined_channel",
+        user: "U0OTHER",
+        channel: "C3",
+        inviter: "U0PERSON",
+      }),
+    );
+    expect(h.described).toEqual([]);
+    expect(h.introduced).toEqual([]);
   });
 });
 

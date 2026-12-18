@@ -78,43 +78,7 @@ export type Baseline = {
 };
 
 export const baseline: Baseline = {
-  crossDomainImports: [
-    // Files that sat directly under packages/db/src, which A2 does not read,
-    // until they moved into the domain that owns them, and the domain files
-    // that imported them there.
-    "packages/db/src/access-control/login-providers.ts -> sessions/installation-settings.ts",
-    "packages/db/src/access-control/login-settings.ts -> sessions/installation-settings.ts",
-    "packages/db/src/github/agent-github.ts -> sessions/postgres-unit-of-work.ts",
-    "packages/db/src/github/catalog-repositories.ts -> sessions/installation-settings.ts",
-    "packages/db/src/github/github-webhook-settings.ts -> sessions/installation-settings.ts",
-    "packages/db/src/sessions/control-unit-of-work.ts -> agents/rename-control.ts",
-    "packages/db/src/sessions/cut-off-input.ts -> action/push-follow-ups.ts",
-    "packages/db/src/sessions/emergency-stop.ts -> action/push-intents.ts",
-    "packages/db/src/sessions/installation-settings.ts -> secrets/secret-values.ts",
-    "packages/db/src/sessions/pending-requests.ts -> action/push-requests.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/administers.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/agent-caller-limits.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/credential-bindings.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> action/push-follow-ups.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> agents/release-labels.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> checkpoints/checkpoint-runtime.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> extensions/mcp/agent-workspace-mcp.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> github/github-settings.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> limits/exchange-budget.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> limits/workspace-limit.ts",
-    "packages/db/src/sessions/session-fleet.ts -> access-control/session-shares.ts",
-    "packages/db/src/sessions/settings-document.ts -> github/catalog-repositories.ts",
-    "packages/db/src/sessions/settings-document.ts -> secrets/secret-values.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> access-control/agent-caller-limits.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> access-control/model-cut-notices.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> action/push-follow-ups.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> action/push-intents.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> checkpoints/checkpoint-runtime.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> limits/provider-exchanges.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> scheduler/launch-quarantine.ts",
-    "packages/db/src/usage/metrics-reader.ts -> sessions/input-limits.ts",
-    "packages/db/src/usage/usage-reader.ts -> sessions/input-limits.ts",
-  ],
+  crossDomainImports: [],
   kielToWacheImports: [
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.

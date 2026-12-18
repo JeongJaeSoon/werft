@@ -219,7 +219,7 @@ admin でも、共有範囲外のセッションは一覧・詳細・turn に表
 
 - **管理一覧.** `GET /v1/admin/sessions` で、admin は範囲に関係なく workspace のセッションを新しい順に見ます。項目は作成者、agent release、状態、共有範囲などのメタデータだけで、メッセージ・タイトル・要約はありません。
 - **監査閲覧.** `POST /v1/sessions/{id}/audit-read`（`{"justification": "…"}`）はセッション詳細と turn の 1 ページ（`cursor`・`limit`）を返し、読むたびに監査記録が一つ残ります。読むだけなので、その後もメッセージ・回答・終了は `404` です。
-- **管理終了.** `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）で、admin は範囲に関係なくセッションを止めます。理由が停止理由になります。
+- **管理終了.** `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）で、admin は範囲に関係なくセッションを止めます。理由が停止理由になり、依頼者のセッション画面にも表示されます。こうして止めたセッションの再開と `start_fresh` は `403`（`reason_code: admin_terminated`）なので、依頼者は新しいセッションを開いて続けます。コンソールのセッション一覧に表示される開いたセッションは、行の末尾の **管理者による終了** で同じことができます。
 - **管理復旧.** `POST /v1/admin/sessions/{id}/recovery-decisions` で、admin だけが範囲に関係なく復旧の決定を出します。本文は[セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)の復旧決定と同じで、その `reason` が理由です。
 - **引き継ぎ.** 離れたメンバーのセッションが引き継ぐ人に見えない範囲なら、`POST /v1/sessions/{id}/takeover` に `{"justification": "…"}` を渡します。なければ `403`（`reason_code: justification_required`）です。
 - **プライベートチャンネルのセッションの引き継ぎ.** `private_channel` セッションは、そのチャンネルの現在のメンバーでセッションに書き込める人が同じ経路で引き継ぎ、理由は求めません。admin もチャンネルのメンバーでなければ `404` です。
@@ -251,6 +251,7 @@ admin でも、共有範囲外のセッションは一覧・詳細・turn に表
 - **key。** 最大有効期間は key の発行時に適用されます。期限なしで発行した key は 90 日、最大有効期間のほうが短ければその値になり、最大有効期間より先の期限は拒否されます（`400 BAD_REQUEST`、`details.reason_code: expires_beyond_max`）。すでにある key は、最大有効期間を変えても変わりません。期限があってもなくても同じです。
 - **上限なし。** `null` にすると、その種類には独自の終わりがありません。ログインは使っている間スライドし続け、期限なしで発行した key は取り消すまで有効です。
 - **receipt。** 変更のたびに、すべての種類の変更前と変更後の日数を持つ `set_credential_lifetimes` receipt が残ります。
+- **有効期限のない key への適用。** 有効期限のない key は、admin が適用したときにだけ期限を受け取ります。admin はまず `GET /v1/credential-lifetimes/existing-keys` で、移す key の種類ごとの数とそのうち最も最近使われた時刻、有効期限のない運用者 key の数を確認します。`POST /v1/credential-lifetimes/existing-keys/apply` を送ると、そのワークスペースで取り消されておらず期限のない個人 key とエージェント key が、その時点から 30 日後の期限を受け取るため、その日に切れる key はありません。すでにある key に適用すると、種類の最大有効期間にかかわらず 30 日の猶予を与えます。新しく発行する key は最大有効期間に従います。最大有効期間のない種類、すでに期限がある key（どれほど先の日付でも）、運用者 key はそのままです。移した key には `lifetime_applied_at` が残り、その key を見る人（個人 key は発行者、エージェント key はそのエージェントの管理者）の key 一覧（`GET /v1/api-keys`）に載ります。Slack やメールなどの通知は別に送りません。移した key があれば種類ごとの数とその期限を持つ `apply_credential_lifetimes` receipt が残り、なければ何も書きません。どちらの要求もログインした admin だけが行えます（API key は `403`）。
 - **ログインの最大有効期間が防ぐもの。** パスワードログインを閉じたインストール（`emergency_only`）では、再ログインの時が、社内 SSO にその人のアカウントがまだあるかを問い合わせる時です。パスワードが開いていると、SSO から外された人もパスワードで再び入れるため、メンバーを無効化します（[手順 5](#5-멤버-내보내기와-인수)）。
 
 <a id="9-slack-운영자-cli" />

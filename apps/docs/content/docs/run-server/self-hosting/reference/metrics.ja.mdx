@@ -31,6 +31,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | 名前 | 型 | label | 意味 |
 |---|---|---|---|
 | `werft_sessions` | gauge | `state`、`status`、`admission` | セッション数。`state` は下の状態表で決まります。`status` は API が示す状態（`needs_input` を含む）、`admission` は `sessions.admission_state` です |
+| `werft_sessions_open` | gauge | `agent`、`holding` | 閉じていないセッション（`admission` が `stopping`・`stopped`・`closing`・`closed` ではないもの）の数を、エージェントの slug と保持しているもの別に数えます。セッションは次の順で最初に当てはまる値ひとつにだけ入ります。`seat`（launch が worker の枠を保持）、`paused`（`admission` が `pausing`・`paused`）、`checkpoint`（タスクの時間ルールが休止させたもの。保存点が作業を覆えば volume を回収できます）、`volume`（それ以外: worker なしで作業領域の volume を保持）。四つの値の合計が開いているセッション数です。開いているセッションがあるエージェントだけが出ます。`agent="_none"` はエージェントのないセッション、`agent="_unknown"` はエージェントを読み戻せないセッションです。チームのラベルはありません。scrape のたびに開いているセッションをすべて一度読みます |
 | `werft_sessions_by_worker_image` | gauge | `image` | `ended` ではないセッション数を、最後の launch が選んだ worker イメージ別に数えます。launch したことのないセッションは数えません。series がないイメージは、そのイメージで最後に launch したセッションがもう残っていないことを示します |
 | `werft_turns_total` | counter | `status` | `completed`・`failed`・`interrupted`・`cancelled` で終了した turn 数 |
 | `werft_turn_duration_seconds` | histogram | `status`、`le` | 上記 turn のうち開始したものの開始から終了までの時間。bucket は 1、5、15、30、60、120、300、600、1800、3600 秒 |
@@ -49,7 +50,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_launch_queue_sessions` | gauge | なし | worker launch を待つセッション数 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | なし | launch キューで最も長く待つセッションの待ち時間。空なら 0 |
 | `werft_scheduler_pass_duration_seconds` | histogram | `le` | scheduler pass 一回の長さ。bucket は 0.1、0.25、0.5、1、2.5、5、10、20、30、60、180 秒 |
-| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass の数。`completed`、`more`（時間で起動を打ち切り、列を残した） |
+| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass の数。`completed`、`more`（時間で起動を打ち切り、列を残した）、`failed`（いずれかの段階が失敗し、pass が 0 以外のコードで終わった。`more` より優先） |
 | `werft_scheduler_pass_launches_total` | counter | なし | pass が起動した worker の数 |
 | `werft_scheduler_pass_reconciled_total` | counter | なし | pass が provider と突き合わせた実行の数の合計 |
 | `werft_scheduler_pass_idle_stops_total` | counter | なし | 待つセッションに場所を渡すため、pass が停止を求めた空き worker の数 |

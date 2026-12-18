@@ -9,6 +9,7 @@ import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { apiKeys, receipts, webSessions, workspaces } from "../schema.ts";
@@ -216,6 +217,217 @@ describe("keys that exist are not changed until an admin applies the lifetime to
 
     expect((await findApiKey(db, old.keyHash))?.id).toBe(old.id);
     expect((await findApiKey(db, far.keyHash))?.id).toBe(far.id);
+  });
+});
+
+describe("an admin's apply gives the keys with no expiry one 30 days out", () => {
+  let agentId: string;
+  let otherWorkspaceId: string;
+
+  beforeEach(async () => {
+    agentId = await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId,
+      managingTeamId: await fixtureTeam(db, workspaceId),
+      slug: "bot",
+      name: "bot",
+    });
+    otherWorkspaceId = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: otherWorkspaceId, slug: "other", name: "Other" });
+  });
+
+  async function key(input: {
+    kind: "personal" | "agent" | "operator";
+    expiresAt?: Date | null;
+    revokedAt?: Date;
+    lastUsedAt?: Date;
+    inWorkspace?: string;
+  }) {
+    const id = randomUUID();
+    const keyHash = new Uint8Array(randomBytes(32));
+    const keyWorkspace = input.inWorkspace ?? workspaceId;
+    await db.insert(apiKeys).values({
+      id,
+      keyHash,
+      scopes: ["sessions:read"],
+      kind: input.kind,
+      expiresAt: input.expiresAt ?? null,
+      revokedAt: input.revokedAt ?? null,
+      lastUsedAt: input.lastUsedAt ?? null,
+      ...(input.kind === "operator"
+        ? { ownerId: "owner-a" }
+        : {
+            ownerId: keyWorkspace,
+            workspaceId: keyWorkspace,
+            createdByUserId: idOf(admin),
+            ...(input.kind === "agent" ? { agentId } : {}),
+          }),
+    });
+    return { id, keyHash };
+  }
+
+  const apply = (receiptId = randomUUID()) =>
+    settings().applyCredentialLifetimes({
+      userId: idOf(admin),
+      workspaceId,
+      receiptId,
+      requestId: randomUUID(),
+    });
+
+  const stored = async (id: string) => {
+    const [row] = await db
+      .select({
+        expiresAt: apiKeys.expiresAt,
+        lifetimeAppliedAt: apiKeys.lifetimeAppliedAt,
+      })
+      .from(apiKeys)
+      .where(eq(apiKeys.id, id));
+    return row;
+  };
+
+  const applyReceipts = () =>
+    db
+      .select({ ownerId: receipts.ownerId, result: receipts.result })
+      .from(receipts)
+      .where(eq(receipts.operation, "apply_credential_lifetimes"));
+
+  test("apply moves the live personal and agent keys with no expiry, marks them, and leaves every other key as it was", async () => {
+    const far = daysFromNow(2000);
+    const moved = [
+      await key({ kind: "personal" }),
+      await key({ kind: "agent" }),
+    ];
+    const kept = [
+      await key({ kind: "personal", expiresAt: far }),
+      await key({ kind: "personal", revokedAt: daysFromNow(-1) }),
+      await key({ kind: "operator" }),
+      await key({ kind: "personal", inWorkspace: otherWorkspaceId }),
+    ];
+    const keptBefore = await Promise.all(kept.map(({ id }) => stored(id)));
+
+    const receiptId = randomUUID();
+    const applied = await apply(receiptId);
+
+    expect(applied).toEqual({
+      personal: 1,
+      agent: 1,
+      expires_at: expect.any(String),
+      receipt_id: receiptId,
+    });
+    expectDaysOut(new Date(applied.expires_at), 30);
+    for (const { id, keyHash } of moved) {
+      const row = await stored(id);
+      expect(row?.expiresAt?.toISOString()).toBe(applied.expires_at);
+      expect(row?.lifetimeAppliedAt).toBeInstanceOf(Date);
+      // Thirty days of grace: it still authenticates today.
+      expect((await findApiKey(db, keyHash))?.id).toBe(id);
+    }
+    expect(await Promise.all(kept.map(({ id }) => stored(id)))).toEqual(
+      keptBefore,
+    );
+    expect(keptBefore.map((row) => row?.lifetimeAppliedAt)).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect(await applyReceipts()).toEqual([
+      {
+        ownerId: workspaceId,
+        result: { personal: 1, agent: 1, expires_at: applied.expires_at },
+      },
+    ]);
+
+    // Its owner's key list carries the mark.
+    const listed = await createPostgresWorkspaceKeyStore(db).find(
+      workspaceId,
+      moved[0]?.id ?? "",
+    );
+    expect(listed?.lifetimeAppliedAt).toBeInstanceOf(Date);
+  });
+
+  test("apply leaves a kind with no maximum alone, and one with nothing left to move writes nothing", async () => {
+    const personal = await key({ kind: "personal" });
+    const agent = await key({ kind: "agent" });
+    await save({ personal_key_max_days: null });
+
+    const applied = await apply();
+    expect([applied.personal, applied.agent]).toEqual([0, 1]);
+    expect(await stored(personal.id)).toEqual({
+      expiresAt: null,
+      lifetimeAppliedAt: null,
+    });
+    expect((await stored(agent.id))?.expiresAt).toBeInstanceOf(Date);
+
+    const again = await apply();
+    expect(again).toEqual({
+      personal: 0,
+      agent: 0,
+      expires_at: expect.any(String),
+      receipt_id: null,
+    });
+    expect(await applyReceipts()).toHaveLength(1);
+  });
+
+  test("apply counts the thirty days and marks the keys on the database clock, not the API's", async () => {
+    const { id } = await key({ kind: "personal" });
+    // Only the API's `new Date()` runs ten days ahead: PGlite's
+    // clock_timestamp() reads Date.now() in this same process.
+    const RealDate = Date;
+    class AheadDate extends RealDate {
+      constructor(...args: unknown[]) {
+        super(
+          ...((args.length === 0 ? [RealDate.now() + 10 * DAY_MS] : args) as [
+            number,
+          ]),
+        );
+      }
+    }
+    globalThis.Date = AheadDate as DateConstructor;
+    let applied: Awaited<ReturnType<typeof apply>>;
+    try {
+      applied = await apply();
+    } finally {
+      globalThis.Date = RealDate;
+    }
+    const now = (await dbNow(db)).getTime();
+    expect(
+      Math.abs(new Date(applied.expires_at).getTime() - (now + 30 * DAY_MS)),
+    ).toBeLessThan(60_000);
+    const marked = (await stored(id))?.lifetimeAppliedAt?.getTime() ?? 0;
+    expect(Math.abs(marked - now)).toBeLessThan(60_000);
+  });
+
+  test("the preview counts what apply would move with the latest use among them, and the key CLI's keys apart", async () => {
+    const latest = daysFromNow(-1);
+    await key({ kind: "personal", lastUsedAt: daysFromNow(-5) });
+    await key({ kind: "personal", lastUsedAt: latest });
+    await key({ kind: "personal", expiresAt: daysFromNow(10) });
+    await key({ kind: "personal", revokedAt: daysFromNow(-1) });
+    await key({ kind: "personal", inWorkspace: otherWorkspaceId });
+    await key({ kind: "agent" });
+    await key({ kind: "operator" });
+    await key({ kind: "operator", expiresAt: daysFromNow(10) });
+
+    const preview = () =>
+      settings().previewCredentialLifetimeApply(workspaceId);
+    expect(await preview()).toEqual({
+      personal: { count: 2, last_used_at: latest.toISOString() },
+      agent: { count: 1, last_used_at: null },
+      operator_without_expiry: 1,
+    });
+
+    await save({ agent_key_max_days: null });
+    expect((await preview()).agent).toBeNull();
+
+    await apply();
+    expect(await preview()).toEqual({
+      personal: { count: 0, last_used_at: null },
+      agent: null,
+      operator_without_expiry: 1,
+    });
   });
 });
 

@@ -19,7 +19,6 @@ import type {
   CompatibilityMismatch,
   ObjectHead,
   ObjectRef,
-  RuntimeFingerprint,
   StoredOutput,
   TranscriptLimits,
   TranscriptSizeProblem,
@@ -58,6 +57,7 @@ import {
   parentOf,
   readBounded,
   readGate,
+  runtimeProblem,
   sha256,
   withoutVersions,
 } from "./checkpoint-support.ts";
@@ -2180,27 +2180,6 @@ function damaged(reason: string): Judgement {
 
 function rejected(reason: string): ManifestVerdict {
   return { reason, status: "rejected" };
-}
-
-/**
- * The pointer row copies `runtime` so a launch can pick an image without the
- * object store. A codec is the engine's own, so the platform does not trust
- * it to have refused a fingerprint naming another engine or an empty field:
- * the row would then send the session to an image for something else.
- */
-function runtimeProblem(
-  runtime: RuntimeFingerprint,
-  engine: string,
-): string | undefined {
-  if (runtime.engine !== engine) {
-    return `manifest runtime engine ${runtime.engine} is not ${engine}`;
-  }
-  for (const field of ["cliVersion", "profileSha256", "sdkVersion"] as const) {
-    if (typeof runtime[field] !== "string" || runtime[field] === "") {
-      return `manifest runtime ${field} is empty`;
-    }
-  }
-  return undefined;
 }
 
 function checkpointRefOf(checkpoint: CheckpointPointer): CheckpointRef {
