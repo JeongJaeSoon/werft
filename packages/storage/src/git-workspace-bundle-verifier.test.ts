@@ -11,6 +11,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CHECKPOINT_HEAD_REF,
+  CHECKPOINT_SOURCE_PREFIX,
+  CHECKPOINT_UPSTREAM_PREFIX,
+  CHECKPOINT_WORKTREE_REF,
+} from "@werft-ai/runtime-core";
+import {
   defaultGitRunner,
   GIT_TIMEOUT_EXIT_CODE,
   type GitCommandOptions,
@@ -1037,4 +1043,359 @@ describe("git workspace bundle verifier", () => {
     },
     60_000,
   );
+});
+
+describe("git workspace bundle verifier, light chains", () => {
+  const upstream = `${CHECKPOINT_UPSTREAM_PREFIX}heads/main`;
+  let root: string;
+  let repo: string;
+  /** The remote's commit the session started from, and the one before it. */
+  let base: string;
+  let older: string;
+  /** The first capture: HEAD after two local commits, and its snapshot. */
+  let head: string;
+  let worktree: string;
+  /** Every object the first capture has and `base` does not reach. */
+  let fresh: string[];
+  /** What the first bundle packs: `fresh` and what stands in for the remote. */
+  let carried: string[];
+  /** The base's `.gitattributes`, which git's fsck reads for every folder. */
+  let attributes: string[];
+  let changed: { additions: number; deletions: number; filesChanged: number };
+  /** The second capture, packing only what the first does not carry. */
+  let later: { head: string; packed: string[]; worktree: string };
+
+  async function git(args: string[], stdin?: string): Promise<Buffer> {
+    const handle = Bun.spawn(["git", ...args], {
+      cwd: repo,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_EMAIL: "test@example.invalid",
+        GIT_AUTHOR_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "test@example.invalid",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+      },
+      stderr: "pipe",
+      stdin: stdin === undefined ? "ignore" : new Blob([stdin]),
+      stdout: "pipe",
+    });
+    const [exitCode, stderr, stdout] = await Promise.all([
+      handle.exited,
+      new Response(handle.stderr).text(),
+      new Response(handle.stdout).arrayBuffer(),
+    ]);
+    if (exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${stderr}`);
+    return Buffer.from(stdout);
+  }
+  const lines = async (...args: string[]) =>
+    (await git(args)).toString().split("\n").filter(Boolean);
+  const one = async (...args: string[]) => (await lines(...args))[0] as string;
+  const reached = async (...revisions: string[]) =>
+    (await lines("rev-list", "--objects", ...revisions)).map((line) =>
+      line.slice(0, 40),
+    );
+  const commit = async (message: string) => {
+    await git(["add", "-A"]);
+    await git(["commit", "--quiet", "-m", message]);
+    return one("rev-parse", "HEAD");
+  };
+  /** The commit a capture makes of the workspace as it stands, on `on`. */
+  const snapshot = async (on: string) => {
+    await git(["add", "-A"]);
+    const tree = await one("write-tree");
+    return one("commit-tree", "-p", on, "-m", "snapshot", tree);
+  };
+  const captured = (
+    at: string,
+    snapshotted: string,
+  ): Array<[name: string, oid: string]> => [
+    [CHECKPOINT_HEAD_REF, at],
+    [CHECKPOINT_WORKTREE_REF, snapshotted],
+    ["refs/heads/main", at],
+    [upstream, base],
+  ];
+
+  /**
+   * A bundle as a light capture writes it: git's pack of exactly `objects`,
+   * whole and not thin, under a header written by hand.
+   */
+  async function lightBundle(
+    objects: readonly string[],
+    prerequisites: readonly string[],
+    refs: ReadonlyArray<readonly [name: string, oid: string]>,
+  ): Promise<Uint8Array> {
+    const pack = await git(
+      ["pack-objects", "--stdout", "--delta-base-offset"],
+      `${objects.join("\n")}\n`,
+    );
+    const header = [
+      "# v2 git bundle",
+      ...prerequisites.map((oid) => `-${oid}`),
+      ...refs.map(([name, oid]) => `${oid} ${name}`),
+      "",
+      "",
+    ].join("\n");
+    return new Uint8Array(Buffer.concat([Buffer.from(header), pack]));
+  }
+
+  /** Asks about `chain`, oldest first, each link in a file of its own. */
+  async function judge(
+    chain: readonly Uint8Array[],
+    asked: {
+      commit: string;
+      diffFrom?: { upstream: true };
+      needs?: readonly string[];
+    },
+    gitRunner?: GitCommandRunner,
+  ) {
+    const directory = await mkdtemp(join(root, "spool-"));
+    try {
+      const files = await Promise.all(
+        chain.map(async (bytes, at) => {
+          const path = join(directory, `${at}.bundle`);
+          await writeFile(path, bytes);
+          return { bytes: bytes.byteLength, key: `link-${at}`, path };
+        }),
+      );
+      const tip = files[files.length - 1] as (typeof files)[number];
+      return await createGitWorkspaceBundleVerifier({
+        tempRoot,
+        ...(gitRunner === undefined ? {} : { gitRunner }),
+      }).verify({
+        ...tip,
+        ...(files.length > 1 ? { bases: files.slice(0, -1) } : {}),
+        ...asked,
+      });
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
+  }
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), "verifier-light-test-"));
+    repo = join(root, "repo");
+    await mkdir(join(repo, "dir"), { recursive: true });
+    await git(["init", "--quiet", "--initial-branch=main", "."]);
+    await writeFile(join(repo, ".gitattributes"), "* text=auto\n");
+    await writeFile(join(repo, "a.txt"), "one\n");
+    await writeFile(join(repo, "dir", "b.txt"), "kept\n");
+    older = await commit("the remote's history");
+    await writeFile(join(repo, "dir", "c.txt"), "three\n");
+    base = await commit("where the session started");
+
+    await writeFile(join(repo, "a.txt"), "one\nlocal\n");
+    await writeFile(join(repo, "n.txt"), "new\n");
+    await commit("local");
+    await rm(join(repo, "dir", "c.txt"));
+    head = await commit("local again");
+    await writeFile(join(repo, "dir", "b.txt"), "kept\ndirty\n");
+    worktree = await snapshot(head);
+    fresh = await reached(head, worktree, "--not", base);
+    // In place of the remote: the base's commit and every folder of it, the
+    // attributes git's fsck reads, and the old side of each changed file.
+    const listed = (await lines("ls-tree", "-r", "-t", base)).map((line) => {
+      const [entry = "", path = ""] = line.split("\t");
+      const [, type = "", oid = ""] = entry.split(" ");
+      return { oid, path, type };
+    });
+    const oldSides = (
+      await lines("diff-tree", "-r", "--raw", "--no-abbrev", base, worktree)
+    ).map((line) => line.split(" ")[2] as string);
+    attributes = listed
+      .filter(({ path }) => /(^|\/)\.git(attributes|modules)$/.test(path))
+      .map(({ oid }) => oid);
+    carried = [
+      ...fresh,
+      base,
+      await one("rev-parse", `${base}^{tree}`),
+      ...listed.filter(({ type }) => type === "tree").map(({ oid }) => oid),
+      ...attributes,
+      ...oldSides.filter((oid) => !/^0+$/.test(oid)),
+    ];
+    const totals = await one("diff", "--shortstat", "-M", base, worktree);
+    const count = (word: RegExp) => Number(word.exec(totals)?.[1] ?? "0");
+    changed = {
+      additions: count(/(\d+) insertions?\(\+\)/),
+      deletions: count(/(\d+) deletions?\(-\)/),
+      filesChanged: count(/(\d+) files? changed/),
+    };
+
+    const laterHead = await commit("local, a third time");
+    await writeFile(join(repo, "n.txt"), "new\nmore\n");
+    const laterWorktree = await snapshot(laterHead);
+    later = {
+      head: laterHead,
+      packed: await reached(
+        laterHead,
+        laterWorktree,
+        "--not",
+        base,
+        head,
+        worktree,
+      ),
+      worktree: laterWorktree,
+    };
+  });
+
+  afterAll(async () => {
+    await rm(root, { force: true, recursive: true });
+  });
+
+  test("a light bundle is restorable without its remote", async () => {
+    const bytes = await lightBundle(carried, [base], captured(head, worktree));
+
+    expect(await judge([bytes], { commit: worktree, needs: [base] })).toEqual({
+      status: "restorable",
+    });
+    // Counted against the commit the branch tracks, which only the remote
+    // has the history of.
+    expect(changed).toEqual({ additions: 3, deletions: 1, filesChanged: 4 });
+    expect(
+      await judge([bytes], {
+        commit: worktree,
+        diffFrom: { upstream: true },
+        needs: [base],
+      }),
+    ).toMatchObject({ diff: changed, status: "restorable" });
+    // The history really is left out: to a workspace with no remote the same
+    // bytes are a bundle that cannot be fetched.
+    expect(await judge([bytes], { commit: worktree })).toEqual({
+      status: "unusable",
+      reason:
+        "git bundle needs 1 prerequisite commit(s) a fresh workspace does not have",
+    });
+    expect(await readdir(tempRoot)).toEqual([]);
+  });
+
+  test("a light bundle missing any one new object is unusable", async () => {
+    // Three commits, their folders and the files they wrote.
+    expect(fresh.length).toBeGreaterThanOrEqual(10);
+    for (const gone of fresh) {
+      const bytes = await lightBundle(
+        carried.filter((oid) => oid !== gone),
+        [base],
+        captured(head, worktree),
+      );
+      const verdict = await judge([bytes], { commit: worktree, needs: [base] });
+      // Whichever of git's wordings it is, it comes back as a verdict.
+      expect({ gone, ...verdict }).toMatchObject({ gone, status: "unusable" });
+    }
+    expect(await readdir(tempRoot)).toEqual([]);
+  }, 120_000);
+
+  test("a light bundle that needs a commit its manifest does not name is unusable", async () => {
+    const bytes = await lightBundle(carried, [base], captured(head, worktree));
+
+    expect(await judge([bytes], { commit: worktree, needs: [older] })).toEqual({
+      status: "unusable",
+      reason:
+        "git bundle needs 1 prerequisite commit(s) no earlier bundle offers as a ref tip",
+    });
+  });
+
+  test("a light chain is judged in order", async () => {
+    const first = await lightBundle(carried, [base], captured(head, worktree));
+    const tips = captured(later.head, later.worktree);
+    const second = await lightBundle(later.packed, [head], tips);
+
+    expect(
+      await judge([first, second], { commit: later.worktree, needs: [base] }),
+    ).toEqual({ status: "restorable" });
+    // Alone, it asks for a commit neither the remote nor a link before it has.
+    expect(
+      await judge([second], { commit: later.worktree, needs: [base] }),
+    ).toEqual({
+      status: "unusable",
+      reason:
+        "git bundle needs 1 prerequisite commit(s) no earlier bundle offers as a ref tip",
+    });
+    // The same commits under a header asking only for what the remote has,
+    // with the attributes fsck reads: fine in its place, and ahead of the
+    // link it stands on it is the walk that refuses, since the commits it
+    // builds on have not arrived.
+    const relabelled = await lightBundle(
+      [...later.packed, ...attributes],
+      [base],
+      tips,
+    );
+    expect(
+      await judge([first, relabelled], {
+        commit: later.worktree,
+        needs: [base],
+      }),
+    ).toEqual({ status: "restorable" });
+    expect(
+      await judge([relabelled, first], { commit: worktree, needs: [base] }),
+    ).toMatchObject({
+      status: "unusable",
+      reason: expect.stringContaining("git rev-list failed"),
+    });
+  });
+
+  test("a light pack built on objects it does not carry is unusable, one delta or many", async () => {
+    const bytes = await lightBundle(carried, [base], captured(head, worktree));
+    for (const stderr of [
+      "fatal: pack has 1 unresolved delta\n",
+      "fatal: pack has 2 unresolved deltas\n",
+    ]) {
+      const gitRunner: GitCommandRunner = async (args, options) =>
+        args.includes("index-pack")
+          ? { exitCode: 128, stderr, stdout: "" }
+          : defaultGitRunner(args, options);
+      expect(
+        await judge([bytes], { commit: worktree, needs: [base] }, gitRunner),
+      ).toEqual({
+        status: "unusable",
+        reason: `git index-pack failed with exit code 128: ${stderr.trim()}`,
+      });
+    }
+  });
+
+  test("a light bundle gives git nothing but object ids to read", async () => {
+    const calls: string[][] = [];
+    const gitRunner: GitCommandRunner = async (args) => {
+      calls.push([...args]);
+      return { exitCode: 0, stderr: "", stdout: "" };
+    };
+    const refs = captured(head, worktree);
+    const cases: Array<[Uint8Array, string[], string]> = [
+      [
+        await lightBundle(carried, [base], refs),
+        ["--all"],
+        "the manifest's remote base names what is not a commit id",
+      ],
+      [
+        await lightBundle(
+          carried,
+          [base],
+          [...refs, ["refs/checkpoint/instructions", "HEAD"]],
+        ),
+        [base],
+        "git bundle lists a ref at what is not an object id",
+      ],
+      [
+        await lightBundle(
+          carried,
+          [base],
+          [
+            ...refs,
+            ...Array.from({ length: 19 }, (_, at): [string, string] => [
+              `${CHECKPOINT_SOURCE_PREFIX}s${at}`,
+              head,
+            ]),
+          ],
+        ),
+        [base],
+        "Checkpoint bundle carries 23 refs, over the 22 a capture writes",
+      ],
+    ];
+    for (const [bytes, needs, reason] of cases) {
+      expect(
+        await judge([bytes], { commit: worktree, needs }, gitRunner),
+      ).toEqual({ status: "unusable", reason });
+    }
+    expect(calls).toEqual([]);
+  });
 });
