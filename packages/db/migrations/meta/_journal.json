@@ -3263,6 +3263,13 @@
       "when": 1797582446759,
       "tag": "0595_events_wakeup_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 605,
+      "version": "7",
+      "when": 1797585379560,
+      "tag": "0605_agent_waits",
+      "breakpoints": true
     }
   ]
 }
