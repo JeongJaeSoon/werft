@@ -3242,6 +3242,13 @@
       "when": 1797572264718,
       "tag": "0581_scheduler_pass_failed",
       "breakpoints": true
+    },
+    {
+      "idx": 600,
+      "version": "7",
+      "when": 1797579665938,
+      "tag": "0600_conversation_follow_ups_held",
+      "breakpoints": true
     }
   ]
 }
