@@ -139,3 +139,8 @@ export function recordOf(row: SurfaceBindingRow): SurfaceBindingRecord {
     },
   };
 }
+
+/** A record read under its row lock, with the event stamp its approval holds. */
+export type LockedBinding = SurfaceBindingRecord & {
+  approvedLifecycleUs: number | null;
+};

@@ -191,6 +191,7 @@ scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정된�
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | 없음 | JSON object 형식 nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | 없음 | JSON array 형식 tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 없음 | worker Pod `runtimeClassName`(values `worker.runtimeClassName`, [더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
+| `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`·`false`만 허용; `true`면 worker Pod에 `hostUsers: false`(values `worker.userNamespace`, [user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage requests·limits(MiB) |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`·`false`만 허용; 저장소 하드 강제 운영자 선언([저장소](/run-server/self-hosting/reference/storage)) |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `false` | `true`면 시작 시 worker `2`개 미만 노드 경고([용량 계획](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택)) |
@@ -212,6 +213,8 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy label 겸용 |
 | `EXECUTION_WORKSPACE_QUOTA_MB` · `ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb` · `enforcedByStorage` | PVC 크기·강제 선언 |
 | `WORKER_CPUS` · `WORKER_MEMORY_MB` | `worker.cpus` · `worker.memoryMb` | worker CPU·메모리 |
+| `EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB` | `worker.memoryRequestMb` | 비면 쓰지 않음(request = `worker.memoryMb`). 1 이상 `worker.memoryMb` 이하([메모리 request 낮추기와 우선순위](/run-server/self-hosting/capacity#메모리-request-낮추기와-우선순위선택)) |
+| `EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON` · `EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND` | `worker.priorityClasses.enabled` | 기본 `false`. 켜면 chart가 만든 PriorityClass 두 이름. 둘을 함께 두거나 둘 다 비운다 |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 기본 `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 기본 `false`, Node 읽기 ClusterRole 생성 |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv` (`slack.extraEnv` 우선) | api·slack 공통 카탈로그 설정 |

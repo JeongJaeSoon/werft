@@ -720,6 +720,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "lifetime_applied_at": {
+          "name": "lifetime_applied_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -2875,6 +2881,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "managing_slack_channel_id": {
+          "name": "managing_slack_channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -2931,6 +2943,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "member_teams_managing_slack_channel_check": {
+          "name": "member_teams_managing_slack_channel_check",
+          "value": "\"member_teams\".\"managing_slack_channel_id\" IS NULL OR \"member_teams\".\"managing_slack_channel_id\" ~ '^[CG][A-Z0-9]{1,63}$'"
+        },
         "member_teams_name_check": {
           "name": "member_teams_name_check",
           "value": "length(\"member_teams\".\"name\") BETWEEN 1 AND 100"
@@ -10322,6 +10338,204 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.mcp_account_asks": {
+      "name": "mcp_account_asks",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "server_id": {
+          "name": "server_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn_sequence": {
+          "name": "turn_sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requester_user_id": {
+          "name": "requester_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requester_slack_user_id": {
+          "name": "requester_slack_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slack_team_id": {
+          "name": "slack_team_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slack_channel_id": {
+          "name": "slack_channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slack_thread_ts": {
+          "name": "slack_thread_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "offered": {
+          "name": "offered",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'open'"
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "chosen": {
+          "name": "chosen",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "remember": {
+          "name": "remember",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chosen_at": {
+          "name": "chosen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "mcp_account_asks_session_idx": {
+          "name": "mcp_account_asks_session_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "mcp_account_asks_server_idx": {
+          "name": "mcp_account_asks_server_idx",
+          "columns": [
+            {
+              "expression": "server_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "mcp_account_asks_server_id_workspace_mcp_servers_id_fk": {
+          "name": "mcp_account_asks_server_id_workspace_mcp_servers_id_fk",
+          "tableFrom": "mcp_account_asks",
+          "tableTo": "workspace_mcp_servers",
+          "columnsFrom": ["server_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mcp_account_asks_session_id_sessions_id_fk": {
+          "name": "mcp_account_asks_session_id_sessions_id_fk",
+          "tableFrom": "mcp_account_asks",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mcp_account_asks_agent_fk": {
+          "name": "mcp_account_asks_agent_fk",
+          "tableFrom": "mcp_account_asks",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "mcp_account_asks_offered_check": {
+          "name": "mcp_account_asks_offered_check",
+          "value": "cardinality(\"mcp_account_asks\".\"offered\") BETWEEN 1 AND 5 AND \"mcp_account_asks\".\"offered\" <@ ARRAY['agent', 'personal', 'allow', 'review', 'decline']::text[]"
+        },
+        "mcp_account_asks_state_check": {
+          "name": "mcp_account_asks_state_check",
+          "value": "\"mcp_account_asks\".\"state\" IN ('open', 'chosen') AND (\"mcp_account_asks\".\"state\" = 'chosen') = (\"mcp_account_asks\".\"chosen\" IS NOT NULL) AND (\"mcp_account_asks\".\"chosen\" IS NULL) = (\"mcp_account_asks\".\"remember\" IS NULL) AND (\"mcp_account_asks\".\"chosen\" IS NULL) = (\"mcp_account_asks\".\"chosen_at\" IS NULL) AND (\"mcp_account_asks\".\"chosen\" IS NULL OR \"mcp_account_asks\".\"chosen\" = ANY(\"mcp_account_asks\".\"offered\"))"
+        },
+        "mcp_account_asks_slack_check": {
+          "name": "mcp_account_asks_slack_check",
+          "value": "\"mcp_account_asks\".\"requester_slack_user_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"mcp_account_asks\".\"slack_team_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"mcp_account_asks\".\"slack_channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"mcp_account_asks\".\"slack_thread_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        },
+        "mcp_account_asks_expiry_check": {
+          "name": "mcp_account_asks_expiry_check",
+          "value": "\"mcp_account_asks\".\"expires_at\" > \"mcp_account_asks\".\"opened_at\""
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.retired_catalog_mcp": {
       "name": "retired_catalog_mcp",
       "schema": "",
@@ -10375,6 +10589,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "auth_kind": {
+          "name": "auth_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "state": {
           "name": "state",
@@ -10492,6 +10712,10 @@
           "name": "workspace_mcp_connections_subject_check",
           "value": "\"workspace_mcp_connections\".\"subject\" = 'workspace' OR \"workspace_mcp_connections\".\"subject\" ~ '^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
         },
+        "workspace_mcp_connections_auth_kind_check": {
+          "name": "workspace_mcp_connections_auth_kind_check",
+          "value": "(\"workspace_mcp_connections\".\"subject\" = 'workspace') = (\"workspace_mcp_connections\".\"auth_kind\" IS NULL) AND (\"workspace_mcp_connections\".\"auth_kind\" IS NULL OR \"workspace_mcp_connections\".\"auth_kind\" IN ('oauth', 'bearer')) AND (\"workspace_mcp_connections\".\"subject\" !~ '^user:' OR \"workspace_mcp_connections\".\"auth_kind\" = 'oauth')"
+        },
         "workspace_mcp_connections_state_check": {
           "name": "workspace_mcp_connections_state_check",
           "value": "\"workspace_mcp_connections\".\"state\" IN ('none', 'active', 'needs_reauth')"
@@ -10544,6 +10768,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "accepted_auth_kinds": {
+          "name": "accepted_auth_kinds",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "network": {
           "name": "network",
@@ -10712,7 +10942,11 @@
         },
         "workspace_mcp_servers_oauth_check": {
           "name": "workspace_mcp_servers_oauth_check",
-          "value": "\"workspace_mcp_servers\".\"deleted_at\" IS NOT NULL OR (\"workspace_mcp_servers\".\"auth_kind\" = 'oauth') = (\"workspace_mcp_servers\".\"oauth\" IS NOT NULL)"
+          "value": "\"workspace_mcp_servers\".\"deleted_at\" IS NOT NULL OR \"workspace_mcp_servers\".\"oauth\" IS NOT NULL OR (\"workspace_mcp_servers\".\"auth_kind\" <> 'oauth' AND (\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR NOT ('oauth' = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))))"
+        },
+        "workspace_mcp_servers_accepted_auth_kinds_check": {
+          "name": "workspace_mcp_servers_accepted_auth_kinds_check",
+          "value": "\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR (cardinality(\"workspace_mcp_servers\".\"accepted_auth_kinds\") >= 1 AND \"workspace_mcp_servers\".\"accepted_auth_kinds\" <@ ARRAY['oauth', 'bearer'] AND \"workspace_mcp_servers\".\"auth_kind\" = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))"
         },
         "workspace_mcp_servers_tools_check": {
           "name": "workspace_mcp_servers_tools_check",
@@ -16240,6 +16474,34 @@
           ],
           "isUnique": false,
           "where": "\"events\".\"type\" = 'result' AND (\"events\".\"neutral\" ->> 'after_turn') IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "events_wakeup_idx": {
+          "name": "events_wakeup_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attempt_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"events\".\"type\" = 'system' AND (\"events\".\"payload\" ->> 'subtype') IN ('wakeup_set', 'wakeup_dropped', 'wakeup_fired')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -24123,6 +24385,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "failed": {
+          "name": "failed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "duration_seconds": {
           "name": "duration_seconds",
           "type": "double precision",
@@ -25172,6 +25441,78 @@
         "worker_launches_launch_attempts_check": {
           "name": "worker_launches_launch_attempts_check",
           "value": "\"worker_launches\".\"launch_attempts\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.worker_startup_totals": {
+      "name": "worker_startup_totals",
+      "schema": "",
+      "columns": {
+        "start_kind": {
+          "name": "start_kind",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "startups": {
+          "name": "startups",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "launch_count": {
+          "name": "launch_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "launch_seconds": {
+          "name": "launch_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "launch_le": {
+          "name": "launch_le",
+          "type": "bigint[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_seconds": {
+          "name": "workspace_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_le": {
+          "name": "workspace_le",
+          "type": "bigint[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "engine_seconds": {
+          "name": "engine_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "engine_le": {
+          "name": "engine_le",
+          "type": "bigint[]",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "worker_startup_totals_start_kind_check": {
+          "name": "worker_startup_totals_start_kind_check",
+          "value": "\"worker_startup_totals\".\"start_kind\" IN ('restore', 'clone', 'reuse', 'recreate', 'init', 'keep')"
         }
       },
       "isRLSEnabled": false

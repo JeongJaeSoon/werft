@@ -59,6 +59,9 @@ spec:
       {{- with .Values.worker.runtimeClassName }}
       runtimeClassName: {{ . | quote }}
       {{- end }}
+      {{- if include "ap.workerUserNamespace" . }}
+      hostUsers: false
+      {{- end }}
       containers:
         - name: isolation-check
           image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}

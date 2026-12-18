@@ -19,6 +19,7 @@ import {
   putTeamBudgetLimitResponseSchema,
   setAgentManagingTeamRequestSchema,
   setAgentManagingTeamResponseSchema,
+  setTeamManagingChannelRequestSchema,
   setTeamMemberRoleRequestSchema,
   teamBudgetLimitResponseSchema,
   teamChangeResponseSchema,
@@ -68,6 +69,20 @@ export function registerTeamRoutes(
     const params = requireParams(context, teamIdParamsSchema);
     const body = await parseJsonBody(context, updateTeamRequestSchema);
     const changed = await teams.renameTeam(
+      context.get("caller"),
+      params.team_id,
+      body,
+    );
+    return jsonWithSchema(context, teamChangeResponseSchema, changed);
+  });
+
+  apiRoute(router, "setTeamManagingChannel", async (context) => {
+    const params = requireParams(context, teamIdParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      setTeamManagingChannelRequestSchema,
+    );
+    const changed = await teams.setManagingChannel(
       context.get("caller"),
       params.team_id,
       body,

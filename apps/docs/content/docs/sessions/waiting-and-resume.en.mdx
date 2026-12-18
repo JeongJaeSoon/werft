@@ -15,7 +15,7 @@ Examples reuse the session (`sessionId` / `SID`) from [Start a session](/session
 ```ts
 await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
+    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
 });
 let pending = await werft.sessions.requests.list(sessionId);
 while (pending.length === 0) {
@@ -36,7 +36,7 @@ curl -sS "$API/v1/sessions/$SID/messages" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
   | jq -r .turn_id
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
   sleep 2

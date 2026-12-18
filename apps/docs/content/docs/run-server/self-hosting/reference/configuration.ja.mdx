@@ -191,6 +191,7 @@ scheduler・reconciler・slack ループの周期と期限はコード固定で�
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | なし | JSON object 形式の nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | なし | JSON array 形式の tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | なし | worker Pod の `runtimeClassName`（values `worker.runtimeClassName`、[より強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)） |
+| `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`・`false` のみ許可；`true` で worker Pod に `hostUsers: false`（values `worker.userNamespace`、[user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)） |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage の requests・limits（MiB） |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`・`false` のみ許可；ストレージ強制の運用者宣言（[ストレージ](/run-server/self-hosting/reference/storage)） |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `false` | `true` で起動時に worker `2` 基未満ノードを警告（[容量計画](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택)） |
@@ -212,6 +213,8 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy ラベル兼用 |
 | `EXECUTION_WORKSPACE_QUOTA_MB`・`ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb`・`enforcedByStorage` | PVC 容量・強制宣言 |
 | `WORKER_CPUS`・`WORKER_MEMORY_MB` | `worker.cpus`・`worker.memoryMb` | worker CPU・メモリ |
+| `EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB` | `worker.memoryRequestMb` | 空なら設定しない（request = `worker.memoryMb`）。1 以上 `worker.memoryMb` 以下（[メモリ request の引き下げと優先度](/run-server/self-hosting/capacity#메모리-request-낮추기와-우선순위선택)） |
+| `EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON`・`EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND` | `worker.priorityClasses.enabled` | 既定 `false`。オンなら chart が作る PriorityClass 二つの名前。両方設定するか両方空にする |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 既定 `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 既定 `false`、Node 読取 ClusterRole 作成 |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv`（`slack.extraEnv` 優先） | api・slack 共通カタログ設定 |

@@ -55,6 +55,7 @@ import {
 } from "../schema.ts";
 import {
   executionQueueFlow,
+  INSTALLATION_STORAGE_SCOPE,
   installationSessionCounts,
   lineCounts,
   sessionCleanedUp,
@@ -65,7 +66,6 @@ import {
   toolDescriptionsOf,
   withModelLine,
 } from "../sessions/index.ts";
-import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { mentionsWaitingLate } from "../surface/ports/mentions-waiting.ts";

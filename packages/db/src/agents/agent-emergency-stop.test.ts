@@ -25,7 +25,6 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentAdminStore } from "../access-control/agent-admins.ts";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
-import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import {
@@ -60,6 +59,7 @@ import {
   verifySlackInstallation,
 } from "../surface/slack-installations.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
+import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";

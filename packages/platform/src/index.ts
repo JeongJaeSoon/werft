@@ -104,6 +104,7 @@ export * from "./access-control/ports/agent-identity-store.ts";
 export * from "./agents/ports/agent-store.ts";
 export * from "./access-control/ports/api-key-store.ts";
 export * from "./extensions/ports/installation-hosts.ts";
+export * from "./extensions/ports/mcp-account-ask-store.ts";
 export * from "./catalog/ports/catalog-repository-store.ts";
 export * from "./conversations/ports/channel-summary-store.ts";
 export * from "./conversations/context-assembler.ts";
@@ -160,6 +161,7 @@ export * from "./routines/routine-run-queue.ts";
 export * from "./routines/routine-run-thread.ts";
 export * from "./routines/routine-service.ts";
 export * from "./routines/routine-stop.ts";
+export * from "./waits/wait-rules.ts";
 export * from "./conversations/ports/conversation-proposal-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
 export * from "./checkpoints/ports/checkpoint-store.ts";
@@ -243,6 +245,7 @@ export * from "./workers/egress-forward-service.ts";
 export * from "./workers/ports/egress-forward.ts";
 export * from "./workers/image-packages-service.ts";
 export * from "./workers/ports/image-packages.ts";
+export * from "./workers/ports/worker-startups.ts";
 export * from "./workers/ports/worker-unit-of-work.ts";
 export * from "./workers/ports/workspace-mcp-egress.ts";
 export * from "./checkpoints/ports/workspace-bundle-verifier.ts";
@@ -325,6 +328,7 @@ export * from "./usage/usage-service.ts";
 export * from "./workers/mcp-egress/github-mcp-egress.ts";
 export * from "./workers/mcp-egress/werft-mcp-egress.ts";
 export {
+  EXCHANGE_REFUSED_BY,
   exchangeBudgetRefusal,
   meteredCallRefusal,
 } from "./workers/egress-refusals.ts";

@@ -186,24 +186,6 @@ function focusForks(page: Document, framesLeft = 10) {
   });
 }
 
-/** What stands under the session's title: its fork line and its rename. */
-export function SessionUnderTitle({
-  session,
-  onShowForks,
-}: {
-  readonly session: ForkLinks &
-    Pick<SessionDetailData, "id" | "title" | "renamable">;
-  readonly onShowForks: () => void;
-}) {
-  if (!hasForkLinks(session) && session.renamable !== true) return null;
-  return (
-    <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-      <SessionForkLine session={session} onShowForks={onShowForks} />
-      <SessionRename session={session} />
-    </div>
-  );
-}
-
 const ROW =
   "flex min-h-[var(--werft-row-min-height)] min-w-0 items-center gap-3 border-b py-2.5 text-control text-foreground";
 
@@ -337,7 +319,7 @@ function titleProblem(draft: string): TitleProblem | null {
 }
 
 /**
- * The rename button under the title, for a viewer the server says may rename
+ * The rename button beside the details tab's title, for a viewer the server says may rename
  * the session. The title changes at once and goes back if the server
  * refuses.
  */

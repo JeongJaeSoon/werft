@@ -78,19 +78,7 @@ export type Baseline = {
 };
 
 export const baseline: Baseline = {
-  crossDomainImports: [
-    // Files that sat directly under packages/db/src, which A2 does not read,
-    // until they moved into the domain that owns them, and the domain files
-    // that imported them there.
-    "packages/db/src/access-control/login-providers.ts -> sessions/installation-settings.ts",
-    "packages/db/src/access-control/login-settings.ts -> sessions/installation-settings.ts",
-    "packages/db/src/github/agent-github.ts -> sessions/postgres-unit-of-work.ts",
-    "packages/db/src/github/catalog-repositories.ts -> sessions/installation-settings.ts",
-    "packages/db/src/github/github-webhook-settings.ts -> sessions/installation-settings.ts",
-    "packages/db/src/sessions/control-unit-of-work.ts -> agents/rename-control.ts",
-    "packages/db/src/usage/metrics-reader.ts -> sessions/input-limits.ts",
-    "packages/db/src/usage/usage-reader.ts -> sessions/input-limits.ts",
-  ],
+  crossDomainImports: [],
   kielToWacheImports: [
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
@@ -225,12 +213,12 @@ export const baseline: Baseline = {
     "packages/adapters/forge/github/src/forge-github.ts": 2040,
     "packages/contracts/src/worker-protocol/index.ts": 1963,
     "packages/db/src/access-control/identity.ts": 1640,
-    "packages/db/src/access-control/surface-bindings.ts": 1734,
     "packages/db/src/extensions/bundles/extension-bundles.ts": 1589,
     "packages/db/src/extensions/skills/skill-repositories.ts": 1839,
     "packages/db/src/sessions/postgres-unit-of-work.ts": 2578,
     "packages/db/src/sessions/worker-unit-of-work.ts": 4177,
     "packages/db/src/surface/slack-outbox.ts": 2847,
+    "packages/db/src/surface/surface-bindings.ts": 1734,
     "packages/platform/src/action/change-request/pull-request-service.ts": 1578,
     "packages/platform/src/checkpoints/checkpoint-service.ts": 2331,
     "packages/platform/src/sessions/session-service.ts": 1865,
