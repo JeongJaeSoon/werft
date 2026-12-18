@@ -219,6 +219,11 @@ export type ManagedExecution = ExecutionRef & {
 
 export type ExecutionBackendCapabilities = {
   suspend: boolean;
+  /**
+   * Can start a worker ahead of any session and give it one later. Absent
+   * counts as false; no backend does yet.
+   */
+  warm?: boolean;
 };
 
 /**

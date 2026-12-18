@@ -16,6 +16,7 @@ import type {
   SessionBudget,
   Setting,
   StoredLaunchIntent,
+  WarmLaunchStore,
   WorkerImageRefusal,
   WorkspaceTtls,
 } from "@werft-ai/platform";
@@ -68,10 +69,12 @@ import {
   expireOverdueTerminations,
   hasRestorePoint,
   holdIncompatibleBeforeLaunch,
+  holdsExecutionSlot,
   idleSince,
   idleWorkerCondition,
   keptWithoutClaim,
   launchRefusal,
+  lockLaunchReservations,
   readLineFacts,
   recordEvent,
   recordQueueSample,
@@ -87,6 +90,7 @@ import {
   turnYieldStore,
   type WorkerSources,
   waitedSinceCapacityWait,
+  warmLaunchStore,
 } from "../sessions/index.ts";
 import {
   backendKindOf,
@@ -143,7 +147,9 @@ export const OVERDUE_TERMINATION_SWEEP_LIMIT = 100;
 /**
  * The one ledger. A launch holds its slot — and its session — from the
  * moment it is reserved until `confirmExecutionGone` hands both back, so
- * nothing else gets to count capacity.
+ * nothing else gets to count capacity. What counts toward the installation's
+ * slot limit is `holdsExecutionSlot`: a warm launch no session was given
+ * holds its row, not a seat.
  */
 function holdsSlot() {
   return isNull(workerLaunches.slotReleasedAt);
@@ -190,7 +196,7 @@ export function createPostgresSchedulerStore(
   db: Database,
   sources: WorkerSources,
   options: PostgresSchedulerStoreOptions,
-): SchedulerStore {
+): SchedulerStore & WarmLaunchStore {
   const nonceTtlMs = options.nonceTtlMs ?? DEFAULT_NONCE_TTL_MS;
   const budgetNow = () => readSetting(options.sessionBudget);
   const confirmGone = confirmExecutionGone(db, sources, {
@@ -199,13 +205,14 @@ export function createPostgresSchedulerStore(
   return {
     ...turnYieldStore(db),
     ...seatHandoverStore(db),
+    ...warmLaunchStore(db, { budget: budgetNow }),
     acquirePassLock: () => acquireSchedulerPassLock(options.connectForLock),
 
     async inspectDemand({ limit, excluding = [], longWork, personFirst }) {
       const [active] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(workerLaunches)
-        .where(holdsSlot());
+        .where(holdsExecutionSlot());
       const activeExecutionCount = active?.count ?? 0;
       if (limit <= 0) {
         return {
@@ -243,13 +250,11 @@ export function createPostgresSchedulerStore(
         // One advisory lock serializes every reservation so the capacity
         // check below cannot be raced by another scheduler pass; the session
         // row lock then covers the per-session checks.
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtext('executions:reserve_launch'))`,
-        );
+        await lockLaunchReservations(tx);
         const [capacity] = await tx
           .select({ count: sql<number>`count(*)::int` })
           .from(workerLaunches)
-          .where(holdsSlot());
+          .where(holdsExecutionSlot());
         if ((capacity?.count ?? 0) >= input.slotLimit) return null;
         const [session] = await tx
           .select({
@@ -1038,9 +1043,14 @@ export function createPostgresSchedulerStore(
         .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
         .where(and(holdsSlot(), eq(workerLaunches.backend, backend)))
         .orderBy(asc(workerLaunches.slotReservedAt), asc(executions.id));
+      // A warm launch no session was given has no session to name, and is not
+      // a session's execution: it is read through `warmLaunches`.
+      const ofSessions = rows.flatMap((row) =>
+        row.sessionId === null ? [] : [{ ...row, sessionId: row.sessionId }],
+      );
       // Rows written before the intent columns existed come back with a null
       // operation id; the scheduler closes them out rather than relaunching.
-      return rows.map((row) => ({
+      return ofSessions.map((row) => ({
         afterRoomReturn: row.afterRoomReturn === true,
         backend: backendKindOf(row.backend),
         capacityWaitSince: row.capacityWaitSince,

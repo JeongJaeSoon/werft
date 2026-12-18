@@ -305,6 +305,11 @@ export {
   turnAwaitsInput,
 } from "./usage-record.ts";
 export {
+  holdsExecutionSlot,
+  lockLaunchReservations,
+  warmLaunchStore,
+} from "./warm-launches.ts";
+export {
   confirmExecutionGone,
   readCheckpointPointer,
   type WorkerSources,

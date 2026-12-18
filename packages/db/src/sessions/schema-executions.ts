@@ -273,9 +273,10 @@ export const executions = pgTable(
   "executions",
   {
     id: text().primaryKey(),
-    sessionId: uuid("session_id")
-      .notNull()
-      .references(() => sessions.id),
+    // Null only on a warm launch no session was given yet (see
+    // `worker_launches.warm`); the CHECK below ties it to generation 0, which
+    // no session's launch ever has.
+    sessionId: uuid("session_id").references(() => sessions.id),
     backend: text().notNull(),
     providerRef: text("provider_ref"),
     launchOperationId: text("launch_operation_id"),
@@ -295,6 +296,10 @@ export const executions = pgTable(
     index("executions_session_generation_idx").on(
       table.sessionId,
       table.generation,
+    ),
+    check(
+      "executions_session_generation_check",
+      sql`(${table.sessionId} IS NULL) = (${table.generation} = 0)`,
     ),
   ],
 );
@@ -534,6 +539,16 @@ export const workerLaunches = pgTable(
       withTimezone: true,
     }),
     handoverToldAt: timestamp("handover_told_at", { withTimezone: true }),
+    // A worker started ahead of any session. Until a session is given it has
+    // no session and generation 0 (the CHECK below), and it is not an
+    // execution slot's: it holds a launch row, not a seat. Giving it a session
+    // writes `warm_given_at`; its worker's first poll writes
+    // `warm_first_polled_at`.
+    warm: boolean().notNull().default(false),
+    warmGivenAt: timestamp("warm_given_at", { withTimezone: true }),
+    warmFirstPolledAt: timestamp("warm_first_polled_at", {
+      withTimezone: true,
+    }),
     slotReservedAt: timestamp("slot_reserved_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -589,6 +604,13 @@ export const workerLaunches = pgTable(
     check(
       "worker_launches_launch_attempts_check",
       sql`${table.launchAttempts} >= 0`,
+    ),
+    // A launch for a session has a generation past 0; one reserved for no
+    // session is a warm one at generation 0, or an ordinary one from before
+    // launches were pinned to a session, which keeps the generation it had.
+    check(
+      "worker_launches_warm_generation_check",
+      sql`${table.generation} >= 0 AND ((${table.sessionId} IS NOT NULL AND ${table.generation} > 0) OR (${table.sessionId} IS NULL AND ((${table.generation} = 0) = ${table.warm})))`,
     ),
   ],
 );

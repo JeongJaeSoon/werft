@@ -129,6 +129,62 @@ export type ReserveLaunchInput = {
 };
 
 /**
+ * A launch for a worker started ahead of any session. Until a session is
+ * given it has none: it is a launch row and a resource, not an execution
+ * slot.
+ */
+export type ReserveWarmInput = {
+  backend: ExecutionBackendKind;
+  /** Already pinned by `ExecutionBackend.resolveImage`. */
+  image: string;
+  imageRuntime?: ImageRuntime;
+  now: Date;
+  resources: ExecutionResources;
+  /** Warm launches that may stand without a session; one more is refused. */
+  warmSeats: number;
+  /** Execution slots; a warm launch is reserved only while one is free. */
+  slotLimit: number;
+};
+
+export type StoredWarmLaunch = {
+  executionId: string;
+  operationId: string;
+  image: string;
+  resources: ExecutionResources;
+};
+
+/**
+ * Warm launches with no session and a slot not given back, by where they
+ * stand: `reserved` has no credential yet, `starting` has one, `ready` has
+ * seen its worker's first poll; `retiring` was asked to go, whatever else it
+ * was. Each launch is in one.
+ */
+export type WarmLaunchCounts = {
+  reserved: number;
+  starting: number;
+  ready: number;
+  retiring: number;
+};
+
+/** The scheduler store's part that keeps warm launches; nothing calls it yet. */
+export interface WarmLaunchStore {
+  /**
+   * Commits a warm launch, or returns null when the seats are full, a session
+   * in line could launch instead (no seat is kept empty), or no execution
+   * slot is free. Takes no execution slot.
+   */
+  reserveWarm(input: ReserveWarmInput): Promise<StoredWarmLaunch | null>;
+  warmLaunches(backend: ExecutionBackendKind): Promise<WarmLaunchCounts>;
+  /**
+   * Asks a warm launch no session was given to go. False when it has a
+   * session, is not warm, has given its slot back, or was already asked.
+   * Its resource going away is then confirmed as any launch's is
+   * (`confirmExecutionGone`).
+   */
+  retireWarm(executionId: string): Promise<boolean>;
+}
+
+/**
  * A pinned image whose worker claimed under another combination than the
  * one its launches assumed: an install defect. The scheduler reserves no
  * launch on it under that assumption again.
