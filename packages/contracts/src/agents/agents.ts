@@ -15,8 +15,11 @@ import {
 } from "../github/github-settings.ts";
 import {
   AGENT_DESCRIPTION_MAX_LENGTH,
+  AGENT_SAVE_WARNING_VALUES,
   agentsMdSchema,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../shared/agent-card.ts";
 import {
   agentIdSchema,
@@ -44,7 +47,10 @@ import { releaseInstructionsSchema } from "./release-instructions.ts";
 
 export {
   AGENT_DESCRIPTION_MAX_LENGTH,
+  AGENT_SAVE_WARNING_VALUES,
+  type AgentSaveWarning,
   agentsMdSchema,
+  agentsMdWarnings,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
@@ -256,7 +262,9 @@ export const agentCardSchema = z
       .max(CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH)
       .optional(),
     /** No default, so a card written before it keeps its content hash. */
-    agents_md: agentsMdSchema.optional(),
+    agents_md: agentsMdSchema.optional().meta({
+      description: `The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past ${REPOSITORY_INSTRUCTIONS_MAX_BYTES} UTF-8 bytes; past ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters it is stored and the save answers \`warnings: ["agents_md_long"]\`. Changing it alone makes a new release. No session or judgment reads it yet.`,
+    }),
     language: z.enum(AGENT_CARD_LANGUAGE_VALUES).default("follow-user"),
     /** Must be one of the models the release's connection offers. */
     model: z.string().min(1).max(128),
@@ -1092,7 +1100,16 @@ export const saveReleaseSchema = z
   .strict();
 
 export const saveAgentResponseSchema = agentDetailSchema
-  .extend({ release: saveReleaseSchema })
+  .extend({
+    release: saveReleaseSchema,
+    warnings: z
+      .array(z.enum(AGENT_SAVE_WARNING_VALUES))
+      .min(1)
+      .optional()
+      .meta({
+        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. Absent from a server older than the field.`,
+      }),
+  })
   .strict();
 
 export const deleteAgentResponseSchema = z

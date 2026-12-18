@@ -42,10 +42,12 @@ description: 에이전트의 저장소 지시 파일(AGENTS.md·CLAUDE.md), 응�
 | `capabilities.credential_refs` | | 쓸 자격 증명 이름 목록 (값 아님, [권한](/agents/permissions)) |
 | `language` | | 답변 언어: `follow-user`(기본), `ko`, `en`, `ja` |
 | `rules` | | `{id, text, source}` 목록 (`source`: `user`·`correction`, 모델 미전달) |
+| `agents_md` | | 에이전트 자신의 지침(Markdown, 아직 모델 미전달) |
 
 - **이름·설명**: `name`(1~120자)·`description`(0~2,000자)은 카드가 아닌 에이전트 필드로 `POST /v1/agents`·`PATCH /v1/agents/{id}`에 보낸다.
 - **응답 언어**: 생략 시 `follow-user`(사용자 언어 따름). `ko`·`en`·`ja`는 Claude Agent SDK `settings.language`로 전달되어(시스템 프롬프트 미포함) 그 설정을 쓰면 새 세션은 바로, 진행 중인 세션은 다음 턴부터 해당 언어로 고정한다.
 - **도구·MCP**: release가 런타임 내장 도구 전부를 고정한다([권한](/agents/permissions)). MCP 서버와 도구 권한은 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)에서 관리하고 에이전트 **설정** 탭에서 끈다.
+- **에이전트 지침**: `agents_md`에는 `CLAUDE.md`와 같은 꼴로 에이전트가 누구인지, 역할과 말투, 맡는 일과 하지 말 일을 적는다. 빌드·시험·코딩 규칙은 저장소 `AGENTS.md`에 둔다. 크기 기준은 저장소 지침 파일과 같다. UTF-8 256 KiB를 넘으면 `400`으로 거절하고, 40,000자(JavaScript 문자열 길이)를 넘으면 저장하되 응답에 `warnings: ["agents_md_long"]`를 싣는다. 요청 본문은 워크스페이스 admin의 콘솔 세션이면 320 KiB까지, 그 밖(API 키, member)에는 64 KiB까지 받고 넘으면 `413`이다. 지침만 바꿔도 새 version·release가 된다. 아직 어떤 세션·대화 판단에도 전달되지 않는다.
 - **호환 키**: `role`, `instructions`, `agent_instructions`(미저장), `capabilities.tools`, `tool_policy.default`, `tool_policy.per_tool` 내장 도구, 비었거나 내장 도구만 든 `capabilities.forbidden`은 무시된다. `capabilities.forbidden`에 MCP 도구가 있으면 `400`이다.
 
 ## 모델이 읽는 시스템 프롬프트
@@ -56,7 +58,7 @@ description: 에이전트의 저장소 지시 파일(AGENTS.md·CLAUDE.md), 응�
 2. 저장소 루트의 커밋된 `AGENTS.md`(없으면 `CLAUDE.md`; 링크나 `@AGENTS.md` 한 줄이면 1회만 읽음).
 
 <Callout type="warn">
-카드의 `role`·`instructions`·`rules`와 `name`·`description`은 모델에 전달되지 않는다. 모델 지시는 `AGENTS.md`·`CLAUDE.md`에 적는다.
+카드의 `role`·`instructions`·`rules`·`agents_md`와 `name`·`description`은 모델에 전달되지 않는다. 모델 지시는 `AGENTS.md`·`CLAUDE.md`에 적는다.
 </Callout>
 
 ## 카드 수정과 버전 반영

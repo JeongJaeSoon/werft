@@ -9,6 +9,8 @@ import {
   agentDetailSchema,
   apiErrorResponseSchema,
   CARD_FORBIDDEN_REMOVED_MESSAGE,
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
   countAgentsResponseSchema,
   createAgentReleaseResponseSchema,
   deleteAgentResponseSchema,
@@ -16,9 +18,12 @@ import {
   listAgentsResponseSchema,
   listConnectionOptionsResponseSchema,
   listUsableAgentsResponseSchema,
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
   REQUEST_BODY_MAX_BYTES,
   requestBodyInvalidDetailsSchema,
   saveAgentResponseSchema,
+  WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import {
   type AgentRecord,
@@ -30,6 +35,7 @@ import {
   createAgentService,
   createAuthorizationPolicy,
   deriveReleaseId,
+  type IdentityStore,
   InvalidCursorError,
 } from "@werft-ai/platform";
 import {
@@ -223,6 +229,8 @@ function app(
     /** The release's connection is gone from the catalog. */
     blocked?: boolean;
     deleted?: (workspaceId: string, agentId: string) => Promise<boolean>;
+    /** Signed in to the console with this role, the cookie path's caller. */
+    console?: "admin" | "member";
   } = {},
 ) {
   const catalog = testCatalog({
@@ -274,13 +282,36 @@ function app(
           activateAgent: (caller, id, body) =>
             service.activateAgent(asPerson(caller), id, body),
         };
+  const role = options.console;
   return createApiApp({
+    ...(role === undefined
+      ? {}
+      : {
+          identity: {
+            resolveWebSession: async () => ({
+              sessionId: "s1",
+              userId: OWNER_USER,
+              email: "owner@example.com",
+              displayName: "Owner",
+              locale: null,
+              workspaceId: detail.agent.workspace_id,
+              role,
+              expiresAt: new Date(Date.now() + 3_600_000),
+            }),
+            renewWebSession: async () => null,
+          } as unknown as IdentityStore,
+        }),
     registerRoutes: (router) => {
       if (options.deleted) refuseDeletedAgents(router, options.deleted);
       registerAgentRoutes(router, routed);
     },
   });
 }
+
+const consoleHeaders = {
+  Cookie: `${WEB_SESSION_COOKIE_NAME}=token`,
+  [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+};
 
 const owner = { Authorization: bearerFor("owner-a") };
 
@@ -1610,5 +1641,106 @@ describe("POST /v1/agents/{id}/activate", () => {
     ).toBe(400);
     expect((await send(app(), "POST", path, oversized)).status).toBe(413);
     expect((await send(keyOnly(), "POST", path, body)).status).toBe(403);
+  });
+});
+
+describe("an agent save's body carries agents_md up to 256 KiB", () => {
+  const korean = "가".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH + 1);
+  const create = {
+    slug: "finance",
+    name: "재무 분석가",
+    managing_team_id: detail.agent.managing_team_id,
+    card: { ...card, agents_md: korean },
+  };
+  const path = `/v1/agents/${AGENT}`;
+
+  test("a console admin stores Korean instructions past 64 KiB and is warned", async () => {
+    expect(new TextEncoder().encode(korean).length).toBeGreaterThan(
+      REQUEST_BODY_MAX_BYTES,
+    );
+    let stored: string | undefined;
+    const api = app(
+      store({
+        create: async (input) => {
+          stored = input.card.agents_md;
+          return { outcome: "created", detail };
+        },
+      }),
+      { console: "admin" },
+    );
+    const response = await send(
+      api,
+      "POST",
+      "/v1/agents",
+      create,
+      consoleHeaders,
+    );
+    expect(response.status).toBe(201);
+    expect(
+      saveAgentResponseSchema.parse(await response.json()).warnings,
+    ).toEqual(["agents_md_long"]);
+    expect(stored).toBe(korean);
+  });
+
+  test("an edit takes 256 KiB and refuses one byte more", async () => {
+    let stored: string | undefined;
+    const api = app(
+      store({
+        update: async (input) => {
+          stored = input.card?.card.agents_md;
+          return { outcome: "updated", detail, saved: null };
+        },
+      }),
+      { console: "admin" },
+    );
+    const full = "a".repeat(REPOSITORY_INSTRUCTIONS_MAX_BYTES);
+    const saved = await send(
+      api,
+      "PATCH",
+      path,
+      { card: { ...card, agents_md: full } },
+      consoleHeaders,
+    );
+    expect(saved.status).toBe(200);
+    expect(stored).toBe(full);
+
+    stored = undefined;
+    const refused = await send(
+      api,
+      "PATCH",
+      path,
+      { card: { ...card, agents_md: `${full}a` } },
+      consoleHeaders,
+    );
+    expect(refused.status).toBe(400);
+    const { error } = apiErrorResponseSchema.parse(await refused.json());
+    expect(
+      requestBodyInvalidDetailsSchema
+        .parse(error.details)
+        .issues.map((issue) => issue.path),
+    ).toEqual(["card.agents_md"]);
+    expect(stored).toBeUndefined();
+  });
+
+  test("a key, a console member and every other route keep the 64 KiB body", async () => {
+    const big = { card: { ...card, agents_md: korean } };
+    expect((await send(app(), "PATCH", path, big)).status).toBe(413);
+    expect(
+      (
+        await send(
+          app(store(), { console: "member" }),
+          "PATCH",
+          path,
+          big,
+          consoleHeaders,
+        )
+      ).status,
+    ).toBe(413);
+    const admin = app(store(), { console: "admin" });
+    for (const other of [`${path}/releases`, `${path}/activate`]) {
+      expect(
+        (await send(admin, "POST", other, oversized, consoleHeaders)).status,
+      ).toBe(413);
+    }
   });
 });

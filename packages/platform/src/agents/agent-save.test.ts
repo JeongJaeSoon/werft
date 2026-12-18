@@ -4,6 +4,8 @@ import {
   type AgentRelease,
   type AgentVersion,
   agentCardSchema,
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "@werft-ai/contracts";
 import {
   callerFor,
@@ -137,6 +139,8 @@ type Script = {
   holds?: boolean[];
   record?: AgentRecord;
   instructions?: ReleaseInstructionsSource;
+  /** store.create makes the agent; otherwise the slug is taken. */
+  created?: boolean;
 };
 
 function scripted(script: Script) {
@@ -173,7 +177,10 @@ function scripted(script: Script) {
     findRelease: async () => null,
     agentStatus: async () => "active",
     releaseSuperseded: async () => false,
-    create: async () => ({ outcome: "slug_taken" }),
+    create: async () =>
+      script.created === true
+        ? { outcome: "created", detail: record() }
+        : { outcome: "slug_taken" },
     update: async (input) => {
       calls.update.push(input);
       return updates.shift() ?? pending;
@@ -572,45 +579,55 @@ describe("a card save asks releaseAgent for what the request changes", () => {
 describe("a card's agents_md", () => {
   const withAgentsMd = (agents_md: string) =>
     agentCardSchema.parse({ ...card, agents_md });
-  const secretShaped = `ghp_${"A".repeat(20)}`;
+  const written = (calls: { update: unknown[] }) =>
+    (calls.update as { card: { card: { agents_md?: string } } }[])[0]?.card.card
+      .agents_md;
 
-  test("a secret's shape in it refuses the save and stores nothing", async () => {
-    for (const text of [secretShaped, `토큰은 ${secretShaped} 이다.`]) {
-      const { calls, result } = save({}, { card: withAgentsMd(text) });
-      expect(await result.catch((caught: unknown) => caught)).toMatchObject({
-        code: "BAD_REQUEST",
-        details: { field: "card.agents_md", reason_code: "secret_shape" },
-      });
-      expect(calls.update).toEqual([]);
-      expect(calls.insert).toEqual([]);
-    }
+  test("up to 40,000 characters it is stored with no warning, one more stores it and warns", async () => {
+    const atLine = "가".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH);
+    const quiet = save({}, { card: withAgentsMd(atLine) });
+    expect((await quiet.result).warnings).toBeUndefined();
+    expect(written(quiet.calls)).toBe(atLine);
+
+    const past = `${atLine}가`;
+    const warned = save({}, { card: withAgentsMd(past) });
+    expect((await warned.result).warnings).toEqual(["agents_md_long"]);
+    expect(written(warned.calls)).toBe(past);
+    expect(warned.calls.insert).toHaveLength(1);
   });
 
-  test("creating an agent refuses it the same way", async () => {
-    const { service, calls } = scripted({});
-    const refused = await service
-      .createAgent(caller, {
+  test("256 KiB is stored as sent and released", async () => {
+    const full = "a".repeat(REPOSITORY_INSTRUCTIONS_MAX_BYTES);
+    const { calls, result } = save({}, { card: withAgentsMd(full) });
+    expect((await result).warnings).toEqual(["agents_md_long"]);
+    expect(written(calls)).toBe(full);
+    expect(calls.insert).toHaveLength(1);
+  });
+
+  test("a save without a card, or creating with a short one, carries no warning", async () => {
+    const { result } = save({}, { connection_id: TEST_CONNECTION_ID });
+    expect((await result).warnings).toBeUndefined();
+
+    const { service } = scripted({ created: true });
+    const create = (agents_md: string) =>
+      service.createAgent(caller, {
         slug: "finance",
         name: "재무",
         managing_team_id: crypto.randomUUID(),
-        card: withAgentsMd(secretShaped),
-      })
-      .catch((caught: unknown) => caught);
-    expect(refused).toMatchObject({
-      code: "BAD_REQUEST",
-      details: { reason_code: "secret_shape" },
-    });
-    expect(calls.update).toEqual([]);
+        card: withAgentsMd(agents_md),
+      });
+    expect((await create("표로 쓴다.")).warnings).toBeUndefined();
+    expect(
+      (await create("a".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH + 1)))
+        .warnings,
+    ).toEqual(["agents_md_long"]);
   });
 
   test("plain text is stored as sent and released", async () => {
     const text = "너는 재무 분석가다. 수치에는 출처를 단다.";
     const { calls, result } = save({}, { card: withAgentsMd(text) });
     await result;
-    const [written] = calls.update as {
-      card: { card: { agents_md?: string } };
-    }[];
-    expect(written?.card.card.agents_md).toBe(text);
+    expect(written(calls)).toBe(text);
     expect(calls.insert).toHaveLength(1);
   });
 });

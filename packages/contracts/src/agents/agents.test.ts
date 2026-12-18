@@ -15,6 +15,7 @@ import {
   agentListItemSchema,
   agentReleaseSchema,
   agentSchema,
+  agentsMdWarnings,
   agentVersionSchema,
   behaviorKey,
   CARD_FORBIDDEN_REMOVED_MESSAGE,
@@ -26,7 +27,10 @@ import {
   listAgentsQuerySchema,
   listAgentsResponseSchema,
   policyPinsSchema,
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
   releaseInstructionsSchema,
+  saveAgentResponseSchema,
   storedAgentCapabilitiesSchema,
   storedAgentCardSchema,
   updateAgentRequestSchema,
@@ -512,6 +516,36 @@ describe("agents_md", () => {
       expect(agentCardSchema.safeParse({ ...card, agents_md }).success).toBe(
         false,
       );
+    }
+  });
+
+  test("takes 256 KiB of UTF-8 and refuses one byte more", () => {
+    const accepts = (agents_md: string) =>
+      agentCardRequestSchema.safeParse({ ...card, agents_md }).success;
+    const full = "a".repeat(REPOSITORY_INSTRUCTIONS_MAX_BYTES);
+    expect(accepts(full)).toBe(true);
+    expect(accepts(`${full}a`)).toBe(false);
+    // Bytes, not characters: three-byte characters reach the line sooner.
+    const korean = "가".repeat(
+      Math.floor(REPOSITORY_INSTRUCTIONS_MAX_BYTES / 3),
+    );
+    expect(accepts(korean)).toBe(true);
+    expect(accepts(`${korean}가`)).toBe(false);
+  });
+
+  test("warns past 40,000 characters and never at or under it", () => {
+    const atLine = "가".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH);
+    expect(agentsMdWarnings(undefined)).toEqual([]);
+    expect(agentsMdWarnings(atLine)).toEqual([]);
+    expect(agentsMdWarnings(`${atLine}a`)).toEqual(["agents_md_long"]);
+  });
+
+  test("a save answer's warnings are absent or name at least one known warning", () => {
+    const warnings = saveAgentResponseSchema.shape.warnings;
+    expect(warnings.parse(undefined)).toBeUndefined();
+    expect(warnings.parse(["agents_md_long"])).toEqual(["agents_md_long"]);
+    for (const refused of [[], ["other"]]) {
+      expect(warnings.safeParse(refused).success).toBe(false);
     }
   });
 });

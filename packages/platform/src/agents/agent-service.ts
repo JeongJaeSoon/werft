@@ -21,6 +21,7 @@ import {
   type AgentRelease,
   type AgentVersion,
   agentActivationOf,
+  agentsMdWarnings,
   type BehaviorValues,
   GITHUB_CEILING_NONE,
   type GitHubRefusal,
@@ -203,6 +204,15 @@ export async function releaseNotRunnableReason(
     return "agent_inactive";
   }
   return release.approved_at === null ? "release_unapproved" : null;
+}
+
+/** A save's answer, with what the card it was sent warns about. */
+function warnedOf(
+  card: AgentCard | undefined,
+  saved: SaveAgentResponse,
+): SaveAgentResponse {
+  const warnings = agentsMdWarnings(card?.agents_md);
+  return warnings.length === 0 ? saved : { ...saved, warnings };
 }
 
 /**
@@ -1216,7 +1226,7 @@ export function createAgentService(deps: {
       }
       const { detail } = accepted(result);
       if (request.connection_id === undefined) {
-        return {
+        return warnedOf(card, {
           ...withBehavior(detail),
           release: {
             status: "unchanged",
@@ -1224,15 +1234,18 @@ export function createAgentService(deps: {
             release_id: null,
             version_id: detail.versions.at(-1)?.id ?? null,
           },
-        };
+        });
       }
-      return saveAgent(caller, userId, detail.agent.id, {
+      return warnedOf(
         card,
-        connection_id: request.connection_id,
-        ...(request.activate === undefined
-          ? {}
-          : { activate: request.activate }),
-      });
+        await saveAgent(caller, userId, detail.agent.id, {
+          card,
+          connection_id: request.connection_id,
+          ...(request.activate === undefined
+            ? {}
+            : { activate: request.activate }),
+        }),
+      );
     },
 
     async updateAgent(
@@ -1241,22 +1254,25 @@ export function createAgentService(deps: {
       request: UpdateAgentRequest,
     ): Promise<SaveAgentResponse> {
       const userId = await manageAgent(caller, agentId);
-      return saveAgent(caller, userId, agentId, {
-        ...(request.name === undefined ? {} : { name: request.name }),
-        ...(request.description === undefined
-          ? {}
-          : { description: request.description }),
-        ...(request.packages_enabled === undefined
-          ? {}
-          : { packages_enabled: request.packages_enabled }),
-        ...(request.card === undefined ? {} : { card: request.card }),
-        ...(request.connection_id === undefined
-          ? {}
-          : { connection_id: request.connection_id }),
-        ...(request.activate === undefined
-          ? {}
-          : { activate: request.activate }),
-      });
+      return warnedOf(
+        request.card,
+        await saveAgent(caller, userId, agentId, {
+          ...(request.name === undefined ? {} : { name: request.name }),
+          ...(request.description === undefined
+            ? {}
+            : { description: request.description }),
+          ...(request.packages_enabled === undefined
+            ? {}
+            : { packages_enabled: request.packages_enabled }),
+          ...(request.card === undefined ? {} : { card: request.card }),
+          ...(request.connection_id === undefined
+            ? {}
+            : { connection_id: request.connection_id }),
+          ...(request.activate === undefined
+            ? {}
+            : { activate: request.activate }),
+        }),
+      );
     },
 
     async deleteAgent(
