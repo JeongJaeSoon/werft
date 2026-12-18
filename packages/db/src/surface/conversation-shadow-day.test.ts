@@ -23,6 +23,7 @@ import * as schema from "../schema.ts";
 import {
   agentIdentities,
   agents,
+  conversationRuntimeReports,
   slackApps,
   slackInstallations,
   surfaceBindings,
@@ -75,8 +76,22 @@ describe("a new agent's shadow day", () => {
     };
   };
 
-  /** A new agent, as created now, with its app installed and no channel. */
+  /** The install's one report: a conversation runtime asked a turn, or none ever did. */
+  async function runtime(reported: boolean) {
+    await db.delete(conversationRuntimeReports);
+    if (reported) {
+      await db
+        .insert(conversationRuntimeReports)
+        .values({ turnsAtOnce: 1, reportedAt: INVITED_AT });
+    }
+  }
+
+  /**
+   * A new agent, as created now, with its app installed and no channel, on an
+   * install a conversation runtime has asked a turn on.
+   */
   async function world() {
+    await runtime(true);
     counter += 1;
     const workspaceId = randomUUID();
     await db
@@ -232,6 +247,38 @@ describe("a new agent's shadow day", () => {
     ]);
   });
 
+  test("no conversation runtime has ever asked a turn: a first invite past its guest check is introduced, and the agent stays at off, still waiting, with no receipt", async () => {
+    const w = await world();
+    await runtime(false);
+    expect(await w.invite("C0FIRST", INVITED_AT)).toBe("queued");
+    expect((await w.woken("C0FIRST")).outcome).toBe("issued");
+    expect(await w.agent()).toEqual({
+      rollout: "off",
+      awaitsInvite: true,
+      since: null,
+    });
+    expect(await w.receipts()).toEqual([]);
+  });
+
+  test("an invite after a conversation runtime has asked a turn begins the day from that invite, not from the one before", async () => {
+    const w = await world();
+    await runtime(false);
+    expect(await w.invite("C0FIRST", INVITED_AT)).toBe("queued");
+    expect((await w.woken("C0FIRST")).outcome).toBe("issued");
+    await runtime(true);
+    const later = new Date(INVITED_AT.getTime() + 3 * 60 * 60 * 1000);
+    expect(await w.invite("C0SECOND", later)).toBe("queued");
+    expect((await w.woken("C0SECOND")).outcome).toBe("issued");
+    expect(await w.agent()).toEqual({
+      rollout: "shadow",
+      awaitsInvite: false,
+      since: later,
+    });
+    expect(await w.receipts()).toEqual([
+      { by: "shadow_day", before: "off", after: "shadow", actor: null },
+    ]);
+  });
+
   test("a first invite to a channel with a guest or a person of another organization does not begin the day", async () => {
     const w = await world();
     expect(await w.invite("C0GUESTS", INVITED_AT)).toBe("queued");
@@ -288,6 +335,24 @@ describe("a new agent's shadow day", () => {
       { by: "shadow_day", before: "off", after: "shadow", actor: null },
       { by: "shadow_day", before: "shadow", after: "on", actor: null },
     ]);
+  });
+
+  test("no conversation runtime has ever asked a turn: a day past its end turns nothing on, and the agent is on once one has", async () => {
+    const w = await listening();
+    await runtime(false);
+    const long = new Date(DAY_OVER.getTime() + SHADOW_DAY_MS);
+    expect(await endShadowDays(db, long, 1_000)).toBe(0);
+    expect(await w.agent()).toEqual({
+      rollout: "shadow",
+      awaitsInvite: false,
+      since: INVITED_AT,
+    });
+    expect(await w.receipts()).toEqual([
+      { by: "shadow_day", before: "off", after: "shadow", actor: null },
+    ]);
+    await runtime(true);
+    expect(await endShadowDays(db, DAY_OVER, 1_000)).toBeGreaterThanOrEqual(1);
+    expect((await w.agent())?.rollout).toBe("on");
   });
 
   test("shadow a person chose during the day stays shadow past it, and a later invite is not introduced", async () => {

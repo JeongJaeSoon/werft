@@ -17,6 +17,7 @@ import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
 import {
+  conversationRuntimeReport,
   dropUnlistenedBuffer,
   endUnstartedAgentTurns,
   turnThreads,
@@ -186,7 +187,10 @@ export async function lockForShadowDay(
  * transaction that writes the introduction's turn, after `lockForShadowDay`:
  * an agent still waiting at `off` for it goes to `shadow`, its day counted
  * from `invitedAt`. Of two channels' passes one starts the day and the other
- * finds it started. True when this one started it.
+ * finds it started. True when this one started it. On an install no
+ * conversation runtime has ever asked a turn on, nothing changes and the
+ * agent keeps waiting, since `shadow` then leads to an `on` whose mentions
+ * nobody answers: its next invite, after a runtime reports, starts the day.
  */
 export async function beginShadowDay(
   tx: Database,
@@ -205,6 +209,7 @@ export async function beginShadowDay(
   if (agent === undefined || shadowDayOf(agent) !== "awaits_invite") {
     return false;
   }
+  if ((await conversationRuntimeReport(tx)) === null) return false;
   await changeRollout(
     tx,
     { ...place, rollout: "shadow", by: SHADOW_DAY },
@@ -221,13 +226,15 @@ export async function beginShadowDay(
  * Turns on each agent whose shadow day is over at `now`, one transaction
  * each, as a person raising it would: report modes kept, one receipt (`by`
  * `shadow_day`). Each is read again under its lock, so a person's choice
- * made meanwhile stands. How many were turned on.
+ * made meanwhile stands. None is turned on while no conversation runtime has
+ * ever asked a turn on this install. How many were turned on.
  */
 export async function endShadowDays(
   db: Database,
   now: Date,
   limit: number,
 ): Promise<number> {
+  if ((await conversationRuntimeReport(db)) === null) return 0;
   const listening = await db
     .select({
       workspaceId: agents.workspaceId,

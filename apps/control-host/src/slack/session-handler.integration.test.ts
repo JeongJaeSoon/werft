@@ -3549,8 +3549,15 @@ describe.each(ENGINES)(
       ]);
     });
 
-    /** An agent its shadow day turned on, as a new agent's day ends. */
+    /**
+     * An agent its shadow day turned on, as a new agent's day ends on an
+     * install a conversation runtime has asked a turn on.
+     */
     async function onByItsDay() {
+      await db.execute(sql`
+        INSERT INTO conversation_runtime_reports (id, turns_at_once, reported_at)
+        VALUES (true, 1, now())
+        ON CONFLICT (id) DO NOTHING`);
       const fixture = await agentInSlack("main", { rollout: "shadow" });
       await db
         .update(agents)
