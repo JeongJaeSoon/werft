@@ -6,7 +6,7 @@ import {
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import { and, asc, desc, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
-import { followUpFact } from "../action/push-follow-ups.ts";
+import { followUpFact } from "../action/index.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,

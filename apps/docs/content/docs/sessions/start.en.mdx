@@ -17,6 +17,8 @@ The `GATE-SPEC {…}` strings in the examples are scripts for the fake model on 
 2. Click **New session with this agent**, write the first message, choose **Only me** (the creator alone) or **Team** (`workspace`: the whole workspace, not the `team` scope in the table below) under **Who can see it**, and send. The choice is remembered per person and workspace as the next dialog's default; it starts as **Team**.
 3. Conditions known upfront (not yet published, so no settings in use; paused agent; missing permission) disable the button and display the reason; runtime refusals such as a missing credential binding appear in the dialog.
 
+You can also start without opening the agent's detail screen: click **New conversation** at the top of the sidebar, pick an agent (a box to find one by name appears past eight agents), write the **First message**, and press `Enter` to send (`Shift+Enter` breaks the line). When the session is created its screen opens, and the start of the first message becomes the session title. This dialog has no **Who can see it** choice: it uses the remembered choice (**Team** when none is remembered) and leaves the remembered choice as it was. An agent under an emergency stop, or one with no settings in use, cannot be picked, and **New conversation** is disabled without the `sessions:write` permission.
+
 ## Create via API or SDK
 
 `POST /v1/sessions` returns `201` once turn 1 is accepted (`status: "queued"`). Track turn progress and results in [Lifecycle](/sessions/lifecycle).
@@ -231,7 +233,9 @@ Reference: [`GET /v1/sessions`](/reference/http-api/sessions/listSessions), [`GE
 | `agent_id` | Filter to sessions of a specific agent |
 | `last_turn_cut_off` | With `status=idle`, split sessions cut off by lease loss (`true`) from normal idle (`false`) |
 
-`GET /v1/sessions/counts` (HTTP API only) returns per-status counts, `total`, and `cut_off` (idle sessions whose last turn lost its worker lease). Each session includes `agent` (agent and release info), `created_by` (unchanged after takeover), `channel` (`web`, `api`, `slack`), and `slack_permalink` for Slack-originated sessions. `repository` snapshots `id`, `full_name`, and the cloned `branch` at creation time and never exposes the repository URL.
+`GET /v1/sessions/counts` (HTTP API only) returns per-status counts, `total`, and `cut_off` (idle sessions whose last turn lost its worker lease). In the console session list, the **All**, **Idle**, **Cut off**, **Stopped**, and **Failed** tabs show `1,000+` once their count passes 1,000. Each session includes `agent` (agent and release info), `created_by` (unchanged after takeover), `channel` (`web`, `api`, `slack`), and `slack_permalink` for Slack-originated sessions. `repository` snapshots `id`, `full_name`, and the cloned `branch` at creation time and never exposes the repository URL.
+
+For a session forked from another session's checkpoint, the detail's `forked_from` holds the session it was forked from and that checkpoint's `revision`, and `forks` lists up to the 20 most recent sessions forked from this one (a session the caller cannot see has its name and link hidden, or is left out of the list). In the web console, the line under the title ("Forked from … · Checkpoint #n · n sessions forked from here") and the **Forked from** and **Forked from here** groups at the top of the **Details** tab link the sessions both ways.
 
 `wakeup`, in the list and the detail, shows a wakeup the agent set for itself to check back later, as the session's latest worker holds it. `{ "state": "next", "at": ... }` means that worker is running and the wakeup is still set; `at` is the earliest one. `{ "state": "paused", "at": ... }` means a wakeup did not run: the worker ended with it still set, or the worker dropped it (the session went idle, a person stopped its turn, …) and no turn has started since. A wakeup does not carry over to a new worker, so send the session a message to go on. The first input a new worker takes starts with a line naming the times that did not run, so the agent can set them again if it still needs them. It is `null` when none is set, for a closed session, and once those records were archived.
 
@@ -279,7 +283,7 @@ Send `share_scope` (`private` or `workspace`) when creating a session to open it
 
 A session that is `private` now cannot be widened. Any other scope fails with `409 REVISION_CONFLICT` (`reason_code: private_session`), whoever asks (the creator, a workspace admin, an agent admin): a session only its creator sees may hold what was read with the creator's own accounts. Narrowing a shared session to `private` is allowed, and it then stays there. A session an earlier release already widened keeps its scope and changes like any team session.
 
-In the web console, only the creator of a session a person started sees a button next to the share scope in the session header.
+In the web console, only the creator of a session a person started sees a button next to the share scope in the session screen's **Details** tab.
 
 - A session the team sees: **Change** offers **Team**, **Chosen teams** (picked from your own teams; teams you are not in are kept as they are), and **Only me**. A session shown to named people also has a choice that keeps those people as they are. Choosing **Only me** says it cannot be widened again.
 - A session only you see: **Continue in a team session** opens the new-session dialog for the same agent with **Team** chosen. The conversation so far does not carry over, so put what is needed in the first message. The original session stays only yours.
@@ -292,7 +296,7 @@ If the turn requester leaves a private channel, permission and question cards no
 
 When provided, `title` collapses consecutive whitespace and newlines into single spaces and trims both ends; an empty result or more than 80 characters (counting emoji and combining marks as 1) returns `400`. When omitted, the title is derived from the first `message` using the same rule (truncated to 79 characters plus `…`).
 
-Only the creator, agent admins, and workspace admins can rename a session via `PATCH /v1/sessions/{id}` (HTTP API only, no `Idempotency-Key` required). Renaming emits a `status` SSE event carrying the updated `title`.
+Only the creator, agent admins, and workspace admins can rename a session: in the web console with the **Rename** button under the session title, or via `PATCH /v1/sessions/{id}` (no `Idempotency-Key` required). The session detail's `renamable` says whether the caller can rename it now. Renaming emits a `status` SSE event carrying the updated `title`.
 
 ```bash
 curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \

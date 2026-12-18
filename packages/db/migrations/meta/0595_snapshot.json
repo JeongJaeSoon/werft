@@ -1,6 +1,6 @@
 {
-  "id": "527147b8-7f42-4d4f-8907-6890789e30fe",
-  "prevId": "e32b8329-073c-4d16-9d31-1518894ae2ca",
+  "id": "76a345b7-12c2-4d1a-941f-4839c23b91e4",
+  "prevId": "a9606370-41b1-44fd-a3fd-2570f0adf3ac",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -717,6 +717,12 @@
         },
         "last_used_at": {
           "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lifetime_applied_at": {
+          "name": "lifetime_applied_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -10477,7 +10483,7 @@
       "checkConstraints": {
         "workspace_mcp_connections_subject_check": {
           "name": "workspace_mcp_connections_subject_check",
-          "value": "\"workspace_mcp_connections\".\"subject\" = 'workspace'"
+          "value": "\"workspace_mcp_connections\".\"subject\" = 'workspace' OR \"workspace_mcp_connections\".\"subject\" ~ '^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
         },
         "workspace_mcp_connections_state_check": {
           "name": "workspace_mcp_connections_state_check",
@@ -21142,6 +21148,246 @@
       },
       "isRLSEnabled": false
     },
+    "public.audit_export_backfills": {
+      "name": "audit_export_backfills",
+      "schema": "",
+      "columns": {
+        "table_name": {
+          "name": "table_name",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "through_at": {
+          "name": "through_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "after_id": {
+          "name": "after_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "done_at": {
+          "name": "done_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.audit_export_bundles": {
+      "name": "audit_export_bundles",
+      "schema": "",
+      "columns": {
+        "object_key": {
+          "name": "object_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "version_id": {
+          "name": "version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sha256": {
+          "name": "sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "table_name": {
+          "name": "table_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "row_count": {
+          "name": "row_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_at": {
+          "name": "first_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "audit_export_bundles_table_idx": {
+          "name": "audit_export_bundles_table_idx",
+          "columns": [
+            {
+              "expression": "table_name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "first_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "audit_export_bundles_rows_check": {
+          "name": "audit_export_bundles_rows_check",
+          "value": "\"audit_export_bundles\".\"row_count\" > 0 AND \"audit_export_bundles\".\"first_at\" <= \"audit_export_bundles\".\"last_at\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.audit_export_marks": {
+      "name": "audit_export_marks",
+      "schema": "",
+      "columns": {
+        "table_name": {
+          "name": "table_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "marked_at": {
+          "name": "marked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "audit_export_marks_oldest_idx": {
+          "name": "audit_export_marks_oldest_idx",
+          "columns": [
+            {
+              "expression": "table_name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "marked_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "audit_export_marks_table_name_row_id_pk": {
+          "name": "audit_export_marks_table_name_row_id_pk",
+          "columns": ["table_name", "row_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.audit_export_start": {
+      "name": "audit_export_start",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "audit_export_start_single_row_check": {
+          "name": "audit_export_start_single_row_check",
+          "value": "\"audit_export_start\".\"id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.session_cleanup_sweep": {
       "name": "session_cleanup_sweep",
       "schema": "",
@@ -23897,6 +24143,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "failed": {
+          "name": "failed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "duration_seconds": {
           "name": "duration_seconds",
@@ -28726,6 +28979,102 @@
       },
       "isRLSEnabled": false
     },
+    "public.channel_introductions": {
+      "name": "channel_introductions",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "inviter_slack_user_id": {
+          "name": "inviter_slack_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "channel_introductions_agent_fk": {
+          "name": "channel_introductions_agent_fk",
+          "tableFrom": "channel_introductions",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "channel_introductions_installation_fk": {
+          "name": "channel_introductions_installation_fk",
+          "tableFrom": "channel_introductions",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["workspace_id", "installation_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "channel_introductions_pkey": {
+          "name": "channel_introductions_pkey",
+          "columns": ["installation_id", "channel_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "channel_introductions_state_check": {
+          "name": "channel_introductions_state_check",
+          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued')"
+        },
+        "channel_introductions_slack_check": {
+          "name": "channel_introductions_slack_check",
+          "value": "\"channel_introductions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"channel_introductions\".\"inviter_slack_user_id\" ~ '^[A-Za-z0-9]{1,64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.slack_people_kinds": {
       "name": "slack_people_kinds",
       "schema": "",
@@ -29282,6 +29631,16 @@
     },
     "public.setup_link_epoch": {
       "name": "setup_link_epoch",
+      "schema": "public",
+      "increment": "1",
+      "startWith": "1",
+      "minValue": "1",
+      "maxValue": "9223372036854775807",
+      "cache": "1",
+      "cycle": false
+    },
+    "public.audit_export_version_seq": {
+      "name": "audit_export_version_seq",
       "schema": "public",
       "increment": "1",
       "startWith": "1",
