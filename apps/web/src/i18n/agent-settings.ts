@@ -314,7 +314,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.connectionHint":
     "エージェントがモデルを呼ぶ接続です。保存するとこの接続に切り替わります。",
   "agentCard.connectionNone":
-    "有効なモデル接続がありません。アドミン が「設定 > エージェント接続 > モデル接続」で接続とモデルを追加する必要があります。",
+    "有効なモデル接続がありません。管理者が「設定 > エージェント接続 > モデル接続」で接続とモデルを追加する必要があります。",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch":
     "{connection}（このモデルを提供していません）",

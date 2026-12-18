@@ -104,7 +104,7 @@ export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.title": "エージェント",
   "agents.new": "新規エージェント",
   "agents.listWithheld":
-    "すべてのエージェントの一覧を見られるのはアドミンのみです。新しく作成したエージェントは、下の「管理しているエージェント」に表示されます。",
+    "すべてのエージェントの一覧を見られるのは管理者のみです。新しく作成したエージェントは、下の「管理しているエージェント」に表示されます。",
   "agent.notFound.title": "エージェントが見つかりません",
   "agent.notFound.body":
     "削除されたか、アドレスが間違っているか、閲覧できないエージェントです。",
