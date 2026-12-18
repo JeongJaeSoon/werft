@@ -1131,7 +1131,9 @@ function SlackTodoRow({
         <Text variant="meta" className="[overflow-wrap:anywhere]">
           {t("home.todo.note", {
             agent: agent.name,
-            effect: knownCodeLabel(t, "home.todo.effect", action),
+            effect: knownCodeLabel(t, "home.todo.effect", action, {
+              agent: agent.name,
+            }),
           })}
         </Text>
       </RowLines>

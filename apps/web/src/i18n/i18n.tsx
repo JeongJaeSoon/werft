@@ -66,12 +66,13 @@ export function isMessageKey(key: string): key is MessageKey {
  * know (a newer server's) gets the `unknown` line instead of a missing key.
  */
 export function knownCodeLabel(
-  t: (key: MessageKey) => string,
+  t: Translate,
   prefix: string,
   code: string,
+  vars?: Record<string, string | number>,
 ): string {
   const key = `${prefix}.${code}`;
-  return t(isMessageKey(key) ? key : (`${prefix}.unknown` as MessageKey));
+  return t(isMessageKey(key) ? key : (`${prefix}.unknown` as MessageKey), vars);
 }
 
 /**
