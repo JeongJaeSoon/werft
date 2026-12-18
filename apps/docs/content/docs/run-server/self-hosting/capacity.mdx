@@ -47,6 +47,8 @@ outcome: "복원 여유를 계산하고 지원되는 자원 크기를 바꾼다"
 sessions per node = floor((node allocatable memory - sum of other Pod requests on the node) / worker.memoryMb)
 ```
 
+`worker.memoryRequestMb`를 두었으면 `worker.memoryMb` 자리에 그 값을 넣는다([메모리 request 낮추기와 우선순위](#메모리-request-낮추기와-우선순위선택)).
+
 worker 전용 노드 그룹(`worker.nodeSelector`, `worker.tolerations`)을 쓰면 다른 Pod 몫은 DaemonSet 정도다. 30GiB allocatable 노드에서 DaemonSet 몫을 0으로 보면 다음과 같다.
 
 | `worker.memoryMb` | 노드당 세션 |
@@ -79,7 +81,7 @@ slot이 모두 찼을 때 다른 주인의 짧은 세션이 10초 넘게 기다�
 
 #### 작은 노드와 시험 설치
 
-worker Pod는 requests와 limits가 같아서 쉬는 동안에도 `worker.memoryMb` 전체를 예약한다. 그래서 대략 다음 수만큼만 동시에 뜬다.
+기본값에서는 worker Pod의 requests와 limits가 같아서 쉬는 동안에도 `worker.memoryMb` 전체를 예약한다. 그래서 대략 다음 수만큼만 동시에 뜬다.
 
 ```text
 concurrent working sessions ≈ node allocatable / worker.memoryMb
@@ -104,11 +106,52 @@ worker:
 
 2048MiB는 1절의 절반 기준을 작은 transcript에서만 지킨다. 64–150MiB transcript의 resume peak가 726–839MiB였으므로 절반(1024MiB) 안에 드는 것은 약 150MiB까지다. 그보다 큰 transcript를 compaction 없이 resume하면 한도에 닿을 수 있고, 그러면 worker가 재기동을 반복하다 세션이 `recovery_required`가 된다. 큰 transcript를 다루는 운영 설치에는 기본값을 쓴다.
 
-requests를 limits보다 작게 두는 방법은 지원하지 않는다(아래 ②). 바쁜 worker 여럿이 한꺼번에 OOM으로 죽을 수 있고, turn 중간에 죽는 것은 자리를 기다리는 것보다 나쁘다.
+limit은 그대로 두고 request만 낮추는 방법은 다음 절이다.
+
+#### 메모리 request 낮추기와 우선순위(선택)
+
+기본 설치에서 worker Pod의 메모리 request와 limit은 모두 `worker.memoryMb`다(Guaranteed QoS). `worker.memoryRequestMb`를 더 작게 두면 Pod가 Burstable이 된다. 노드는 request만큼만 자리로 세고, worker는 전처럼 `worker.memoryMb`까지 쓸 수 있다(컨테이너의 메모리 한도는 그대로다). 노드당 세션이 느는 대신, 노드 메모리가 모자라면 kubelet이 request보다 많이 쓰는 worker를 축출하고 그 turn은 끊긴다.
+
+```yaml
+worker:
+  memoryMb: 4608
+  memoryRequestMb: 1024
+  priorityClasses:
+    enabled: true
+config:
+  limits:
+    EXECUTION_SLOT_LIMIT: 20
+```
+
+- `worker.memoryRequestMb`는 1 이상 `worker.memoryMb` 이하다. 벗어나면 설치가 실패한다. 비우면 지금처럼 request와 limit이 같다. 다음 launch부터 적용되고 도는 worker는 바뀌지 않는다.
+- request는 resume peak보다 크게 둔다. 64–150MiB transcript의 peak는 726–839MiB라서 1024면 request로 꽉 찬 노드가 한꺼번에 resume해도 넘치지 않았다. 768(peak 아래)에서는 11개 중 3개가 축출됐다. 512MiB transcript(peak 약 1970MiB)까지 보려면 2048을 둔다.
+- CPU도 센다. CPU request는 `worker.cpus`(기본 1) 그대로라서, 노드의 vCPU가 (allocatable ÷ memory request)보다 적으면 CPU가 먼저 찬다. 16GiB·4vCPU 노드에서는 1024로 낮춰도 3개였다.
+- slot 수(`EXECUTION_SLOT_LIMIT`)는 메모리를 읽지 않는다. 늘어난 자리만큼 slot을 올린다. slot이 노드 자리보다 많으면 남는 세션은 [서버에 빈 곳을 기다리는 세션](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)처럼 기다린다.
+- `worker.priorityClasses.enabled: true`면 chart가 PriorityClass 둘을 만든다. 사람의 turn(웹 입력창, 사람 API key, Slack에서 사람이 보낸 글)으로 잡힌 launch의 worker는 `<release>-worker-person-…`(값 0)을, routine, Slack 봇, 서비스 key, 에이전트 자기 일로 잡힌 launch의 worker는 `<release>-worker-background-…`(값 -1000)를 받는다. 우선순위는 launch 때 정해진다. 배경 작업으로 뜬 worker에 사람이 말을 걸어도 그 worker가 내려갈 때까지는 배경으로 남는다.
+- 두 PriorityClass는 모두 `preemptionPolicy: Never`다. 도는 worker를 밀어내 자리를 만들지 않는다. turn을 중간에 끊는 것보다 기다리는 것이 낫기 때문이다. 대신 노드에 자리가 나면 기다리던 사람 worker가 배경 worker보다 먼저 들어가고, 메모리 압박 때 kubelet은 request보다 많이 쓰는 배경 worker를 먼저 축출한다. 사람 쪽 값이 0인 것은 worker가 chart의 다른 Pod(api, scheduler 등, 기본 0)보다 앞서지 않게 하기 위해서다.
+- PriorityClass는 클러스터 범위 자원이라 namespace 권한만 받은 설치자는 만들 수 없다. 그래서 기본은 끔이다.
+- 커널 OOM은 우선순위를 보지 않는다. kubelet이 축출하기 전에 노드 메모리가 한꺼번에 차면, 커널은 request가 작은 Burstable 컨테이너부터 죽인다(`oom_score_adj`가 Burstable 약 975, Guaranteed -997).
+
+측정(kind 노드 하나, Kubernetes 1.37, worker와 같은 limit의 시험 Pod):
+
+| `worker.memoryRequestMb` | 16GiB·vCPU 18 노드의 worker 수 | 16GiB·vCPU 4 노드 |
+|---|---|---|
+| 비움(4608) | 3 | 3 |
+| 2048 | 7 | – |
+| 1536 | 10 | – |
+| 1024 | 15 | 3 (CPU가 먼저 참) |
+| 768 | 17 (CPU가 먼저 참) | – |
+
+| 메모리 압박 장면(allocatable 8GiB) | 결과 |
+|---|---|
+| request 1024, 사람 worker 3·배경 worker 3이 1700MiB까지 씀 | kubelet이 배경 둘을 축출, 사람 셋은 남음 |
+| request로 꽉 찬 노드에 사람 worker가 옴 | 기다림(선점 없음). 배경 하나가 내려가자 기다리던 배경보다 먼저 들어감 |
+| request 1024 worker 7개가 한꺼번에 839MiB peak | 축출 없음 |
+| request 768 worker 11개가 한꺼번에 839MiB peak | 3개 축출 |
 
 #### 설치 때 노드 크기 경고(선택)
 
-values에 `scheduler.nodeCapacityCheck.enabled: true`를 두면 scheduler가 시작할 때 worker Pod가 뜰 노드(`worker.nodeSelector`·`worker.tolerations`가 고르는 노드, cordon되지 않은 노드)를 읽는다. allocatable이 worker 둘을 받지 못하는 노드마다 scheduler 로그에 경고 `Node holds fewer than 2 workers`를 남긴다. 필드 `node`, `allocatable_mib`, `worker_memory_mb`, `workers_fit`이 함께 나온다.
+values에 `scheduler.nodeCapacityCheck.enabled: true`를 두면 scheduler가 시작할 때 worker Pod가 뜰 노드(`worker.nodeSelector`·`worker.tolerations`가 고르는 노드, cordon되지 않은 노드)를 읽는다. allocatable이 worker 둘의 메모리 request(`worker.memoryRequestMb`, 비우면 `worker.memoryMb`)를 받지 못하는 노드마다 scheduler 로그에 경고 `Node holds fewer than 2 workers`를 남긴다. 필드 `node`, `allocatable_mib`, `worker_memory_mb`(그 request), `workers_fit`이 함께 나온다.
 
 ```bash
 kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node holds fewer'
@@ -136,7 +179,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 | 방법 | 하는 일 | 얻는 것 | 대가 |
 |---|---|---|---|
 | ① `worker.memoryMb` 낮추기 | values 값 하나만 바꾼다(`WORKER_MEMORY_MB`, 다음 launch부터 적용) | 노드당 세션이 는다. 예를 들어 3584MiB면 30GiB 노드에 8개다 | compaction 없는 큰 transcript를 resume할 여유가 같이 준다. 절반 기준을 지키려면 상한도 같이 내려야 한다(3584MiB면 상한 약 400MiB, 추정). 상한은 코드 상수라 빌드가 필요하다 |
-| ② (현재 미지원) `requests`를 `limits`보다 작게 하는 오버커밋 | chart의 worker Pod requests를 limits보다 작게 둔다 | 작은 세션이 많을 때 노드당 세션이 크게 는다. 실측에서 64–150MiB transcript의 resume peak는 726–839MiB였다 | 지금 chart와 scheduler는 requests = limits로만 Pod를 만든다. 바꾸려면 코드 변경이 필요하다. QoS가 Burstable로 내려가, 큰 세션 몇 개가 동시에 resume하면 노드 메모리 압박으로 OOM kill이나 eviction이 난다 |
+| ② `worker.memoryRequestMb`로 `requests`를 `limits`보다 작게 | values 값 하나로 worker Pod의 메모리 request만 낮춘다([메모리 request 낮추기와 우선순위](#메모리-request-낮추기와-우선순위선택)) | 노드당 세션이 크게 는다. 16GiB 노드에서 1024MiB면 3개가 15개다(vCPU가 넉넉할 때) | QoS가 Burstable로 내려가, 노드 메모리가 모자라면 request보다 많이 쓰는 worker가 축출되어 turn이 끊긴다. `worker.priorityClasses.enabled`로 배경 작업부터 축출되게 한다 |
 | ③ 노드 그룹 키우기 | worker 노드 수나 노드 크기를 늘린다 | 세션당 보장은 그대로 두고 총 세션 수를 늘린다 | 비용이 는다. 코드 변경은 없다 |
 | ④ (현재 미지원) 세션 크기별 Pod 크기 | 복원할 transcript 크기를 보고 scheduler가 Pod 메모리를 고른다 | 작은 세션은 작게, 큰 세션만 크게 띄운다 | 코드 변경이 필요하다. scheduler가 launch 전에 checkpoint 크기를 알아야 하고, 실행 중에 같은 Pod 안에서 transcript가 커지는 경우를 따로 다뤄야 한다 |
 
@@ -156,7 +199,7 @@ API만 더 작은 transcript 상한을 쓰면 worker에서 상한 안인 checkpo
 
 ## 자주 막히는 곳
 
-transcript 상한만 올리고 메모리를 유지하면 재기동 후 recovery_required가 될 수 있다. requests를 limits보다 작게 하는 오버커밋과 세션 크기별 Pod 크기는 현재 지원하지 않는다.
+transcript 상한만 올리고 메모리를 유지하면 재기동 후 recovery_required가 될 수 있다. `worker.memoryRequestMb`를 둔 뒤 worker Pod가 `Evicted`로 끝나면 request를 resume peak보다 크게 올리거나 노드를 늘린다. 세션 크기별 Pod 크기는 현재 지원하지 않는다.
 
 ## 되돌리기
 

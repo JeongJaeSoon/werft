@@ -54,6 +54,8 @@ outcome: "復元時の余裕を計算し、対応するリソースサイズを�
 sessions per node = floor((node allocatable memory - sum of other Pod requests on the node) / worker.memoryMb)
 ```
 
+`worker.memoryRequestMb` を設定した場合は、`worker.memoryMb` の代わりにその値を入れます（[メモリ request の引き下げと優先度](#메모리-request-낮추기와-우선순위선택)）。
+
 worker 専用ノードグループ（`worker.nodeSelector`、`worker.tolerations`）なら、他の Pod は DaemonSet 程度です。30GiB allocatable のノードで DaemonSet の使用分を 0 とすると次のとおりです。
 
 | `worker.memoryMb` | ノードごとのセッション |
@@ -87,7 +89,7 @@ slot がすべて埋まっていて、他の所有者の短いセッションが
 <a id="작은-노드와-시험-설치" />
 #### 小さいノードと試験設置
 
-worker Pod は requests と limits が同じなので、待機中も `worker.memoryMb` 全体を予約します。そのため、同時に起動できるのはおおよそ次の数です。
+既定では worker Pod の requests と limits が同じなので、待機中も `worker.memoryMb` 全体を予約します。そのため、同時に起動できるのはおおよそ次の数です。
 
 ```text
 concurrent working sessions ≈ node allocatable / worker.memoryMb
@@ -112,12 +114,54 @@ worker:
 
 2048MiB は 1 節の半分基準を小さい transcript でのみ満たします。64–150MiB の transcript の resume peak は 726–839MiB だったため、半分（1024MiB）に収まるのは約 150MiB までです。それより大きい transcript を compaction なしで resume すると上限に達することがあり、worker が再起動を繰り返してセッションが `recovery_required` になります。大きな transcript を扱う運用環境では既定値を使います。
 
-requests を limits より小さくする方法はサポートしていません（下の ②）。忙しい worker が複数同時に OOM で終了することがあり、turn の途中で終了するのは空きを待つより悪い結果です。
+limit はそのままで request だけを下げる方法は次の節です。
+
+<a id="메모리-request-낮추기와-우선순위선택" />
+#### メモリ request の引き下げと優先度（任意）
+
+既定のインストールでは、worker Pod のメモリ request と limit はどちらも `worker.memoryMb` です（Guaranteed QoS）。`worker.memoryRequestMb` をより小さくすると Pod は Burstable になります。ノードは request の分だけを空きとして数え、worker はこれまでどおり `worker.memoryMb` まで使えます（コンテナのメモリ上限は変わりません）。ノードあたりのセッションが増える代わりに、ノードのメモリが足りなくなると kubelet が request より多く使っている worker を退避（evict）し、その turn は途切れます。
+
+```yaml
+worker:
+  memoryMb: 4608
+  memoryRequestMb: 1024
+  priorityClasses:
+    enabled: true
+config:
+  limits:
+    EXECUTION_SLOT_LIMIT: 20
+```
+
+- `worker.memoryRequestMb` は 1 以上 `worker.memoryMb` 以下です。範囲外ならインストールが失敗します。空にするとこれまでどおり request と limit が同じです。次の launch から適用され、動いている worker は変わりません。
+- request は resume peak より大きくします。64–150MiB transcript の peak は 726–839MiB なので、1024 なら request で満杯のノードが一斉に resume してもあふれませんでした。768（peak より下）では 11 個のうち 3 個が退避されました。512MiB transcript（peak 約 1970MiB）まで見るなら 2048 にします。
+- CPU も数えます。CPU request は `worker.cpus`（既定 1）のままなので、ノードの vCPU が（allocatable ÷ memory request）より少ないと CPU が先に埋まります。16GiB・4vCPU のノードでは 1024 に下げても 3 個でした。
+- slot 数（`EXECUTION_SLOT_LIMIT`）はメモリを読みません。増えた空きの分だけ slot を上げます。slot がノードの空きより多いと、残りのセッションは[サーバーの空きを待つセッション](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)のように待ちます。
+- `worker.priorityClasses.enabled: true` なら chart が PriorityClass を二つ作ります。人の turn（Web 入力欄、個人 API key、Slack で人が送った投稿）で確保された launch の worker は `<release>-worker-person-…`（値 0）を、routine、Slack bot、サービス key、エージェント自身の作業で確保された launch の worker は `<release>-worker-background-…`（値 -1000）を受け取ります。優先度は launch 時に決まります。バックグラウンド作業で起動した worker に人が話しかけても、その worker が停止するまではバックグラウンドのままです。
+- 二つの PriorityClass はどちらも `preemptionPolicy: Never` です。動いている worker を押し出して空きを作ることはしません。turn を途中で切るより待つほうがよいからです。代わりに、ノードに空きができると待っていた人の worker がバックグラウンドの worker より先に入り、メモリ圧迫時には kubelet が request より多く使うバックグラウンドの worker を先に退避します。人の側の値が 0 なのは、worker が chart の他の Pod（api、scheduler など、既定 0）より上にならないようにするためです。
+- PriorityClass はクラスタ範囲のリソースなので、namespace 権限だけを持つインストール担当者は作れません。そのため既定はオフです。
+- カーネルの OOM は優先度を見ません。kubelet が退避する前にノードのメモリが一気に埋まると、カーネルは request の小さい Burstable コンテナから終了させます（`oom_score_adj` は Burstable で約 975、Guaranteed で -997）。
+
+測定（kind ノード 1 台、Kubernetes 1.37、worker と同じ limit の試験 Pod）:
+
+| `worker.memoryRequestMb` | 16GiB・vCPU 18 ノードの worker 数 | 16GiB・vCPU 4 ノード |
+|---|---|---|
+| 空（4608） | 3 | 3 |
+| 2048 | 7 | – |
+| 1536 | 10 | – |
+| 1024 | 15 | 3（CPU が先に埋まる） |
+| 768 | 17（CPU が先に埋まる） | – |
+
+| メモリ圧迫の場面（allocatable 8GiB） | 結果 |
+|---|---|
+| request 1024、人の worker 3・バックグラウンド worker 3 が 1700MiB まで使用 | kubelet がバックグラウンド二つを退避、人の三つは残った |
+| request で満杯のノードに人の worker が来る | 待つ（プリエンプションなし）。バックグラウンド一つが止まると、待っていたバックグラウンドより先に入った |
+| request 1024 の worker 7 個が一斉に 839MiB peak | 退避なし |
+| request 768 の worker 11 個が一斉に 839MiB peak | 3 個退避 |
 
 <a id="설치-때-노드-크기-경고선택" />
 #### 起動時のノードサイズ警告（任意）
 
-values に `scheduler.nodeCapacityCheck.enabled: true` を置くと、scheduler は起動時に worker Pod が載るノード（`worker.nodeSelector`・`worker.tolerations` が選び、cordon されていないノード）を読みます。allocatable が worker 二つを受け入れられないノードごとに、scheduler ログへ警告 `Node holds fewer than 2 workers` を記録します。フィールド `node`、`allocatable_mib`、`worker_memory_mb`、`workers_fit` も出力されます。
+values に `scheduler.nodeCapacityCheck.enabled: true` を置くと、scheduler は起動時に worker Pod が載るノード（`worker.nodeSelector`・`worker.tolerations` が選び、cordon されていないノード）を読みます。allocatable が worker 二つのメモリ request（`worker.memoryRequestMb`、空なら `worker.memoryMb`）を受け入れられないノードごとに、scheduler ログへ警告 `Node holds fewer than 2 workers` を記録します。フィールド `node`、`allocatable_mib`、`worker_memory_mb`（その request）、`workers_fit` も出力されます。
 
 ```bash
 kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node holds fewer'
@@ -145,7 +189,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 | 方法 | 操作 | 得られるもの | 代償 |
 |---|---|---|---|
 | ① `worker.memoryMb` を下げる | values の値を一つ変更します（`WORKER_MEMORY_MB`、次の launch から適用） | ノードごとのセッション数が増えます。例えば 3584MiB なら 30GiB ノードに 8 件です | compaction なしの大きな transcript を resume する余裕も減ります。半分基準を守るには上限も下げる必要があります（3584MiB なら上限約 400MiB、推定）。上限はコード定数なのでビルドが必要です |
-| ②（現在未対応）`requests` を `limits` より小さくするオーバーコミット | chart の worker Pod requests を limits より小さくします | 小さなセッションが多い場合、ノードごとのセッション数を大きく増やせます。実測では 64–150MiB transcript の resume peak は 726–839MiB でした | 現在の chart と scheduler は requests = limits でのみ Pod を作成します。変更にはコード修正が必要です。QoS が Burstable に下がり、大きなセッションが複数同時に resume するとノードのメモリ圧迫で OOM kill や eviction が起きます |
+| ② `worker.memoryRequestMb` で `requests` を `limits` より小さくする | values の値一つで worker Pod のメモリ request だけを下げます（[メモリ request の引き下げと優先度](#메모리-request-낮추기와-우선순위선택)） | ノードごとのセッション数を大きく増やせます。16GiB ノードで 1024MiB なら 3 個が 15 個になります（vCPU に余裕がある場合） | QoS が Burstable に下がり、ノードのメモリが足りなくなると request より多く使う worker が退避され turn が途切れます。`worker.priorityClasses.enabled` でバックグラウンド作業から退避されるようにします |
 | ③ ノードグループを拡大する | worker ノード数またはノードサイズを増やします | セッションごとの保証を維持して総セッション数を増やします | 費用が増えます。コード変更はありません |
 | ④（現在未対応）セッションサイズ別の Pod サイズ | 復元する transcript のサイズから scheduler が Pod メモリを選びます | 小さなセッションは小さく、大きなセッションだけ大きく起動します | コード修正が必要です。scheduler が launch 前に checkpoint サイズを把握する必要があり、実行中に同じ Pod 内で transcript が大きくなる場合も別途扱う必要があります |
 
@@ -168,7 +212,7 @@ API だけが小さい transcript 上限を使うと、worker では上限以内
 <a id="자주-막히는-곳" />
 ## よくある問題
 
-transcript 上限だけを上げてメモリを据え置くと、再起動後に recovery_required になる場合があります。requests を limits より小さくするオーバーコミットと、セッションサイズ別の Pod サイズには現在対応していません。
+transcript 上限だけを上げてメモリを据え置くと、再起動後に recovery_required になる場合があります。`worker.memoryRequestMb` を設定したあと worker Pod が `Evicted` で終わるなら、request を resume peak より大きくするかノードを増やします。セッションサイズ別の Pod サイズには現在対応していません。
 
 <a id="되돌리기" />
 ## 元に戻す
