@@ -2020,6 +2020,24 @@ describe("팀 화면", () => {
       expect(puts(api)).toHaveLength(1);
     });
 
+    test("설치된 Slack 앱이 있으면 입력 칸은 공개 채널 찾기 안내로 설명된다", async () => {
+      const server = teamServer({
+        publicChannels: { C0PAY0001: "payments" },
+      });
+      renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const user = await setupUser();
+      const input = await field();
+      const described = () =>
+        (input.getAttribute("aria-describedby") ?? "")
+          .split(" ")
+          .map((id) => document.getElementById(id)?.textContent);
+      expect(described()).toContain(SEARCH_HINT);
+      await user.type(input, "pay");
+      await screen.findByRole("list", { name: "찾은 공개 채널" });
+      expect(described()).toContain(SEARCH_HINT);
+      expect(described()).not.toContain(NO_APP);
+    });
+
     // The DOM test has no layout engine, so a 390px overflow cannot be
     // measured here. A channel name runs to 80 characters; what keeps one in
     // the button is the truncating span, and the title keeps the whole name.
