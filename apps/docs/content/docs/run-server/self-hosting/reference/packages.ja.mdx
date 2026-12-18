@@ -23,7 +23,7 @@ outcome: "イメージ、chart、manifest のフィールドの意味を確認�
 | イメージ | 内容 | 実行主体 |
 |---|---|---|
 | `werft-control-host` | `apps/control-host` の一つの実行物で api・scheduler・reconciler の全 role を実行します。`--filter` でそのアプリの closure だけをインストールし、Agent SDK・Claude Code executable は含みません（ビルドで `node_modules/@anthropic-ai` がないことを確認）。既定 uid は 1000 で、scheduler role だけ compose の `user: "0:0"` で root になり Docker socket を扱います | `bun run apps/control-host/src/main.ts <role>`（CMD の既定は `api`） |
-| `werft-worker` | `--filter ./apps/worker` で worker と依存 workspace の closure だけをインストールします（pg・drizzle・Web コンソールのパッケージは含みません）。Agent SDK と同梱 Claude Code（バージョンはリリース manifest の `workerRuntime` にある `sdkVersion` と `cliVersion`）、git、non-root（uid 1000）、所有者 1000 の `/workspace` を事前作成します（LocalDockerBackend の volume 契約）。ビルド時に `resolvePinnedClaudeExecutable()` で executable パスを確定して `/usr/local/bin/claude` にリンクし、`claude --version` を実行します | `bun run apps/worker/src/main.ts` — scheduler が env で渡した bootstrap identity で一つのセッションを claim し、WorkerHost ループを実行します |
+| `werft-worker` | `--filter ./apps/worker` で worker と依存 workspace の closure だけをインストールします（pg・drizzle・Webコンソールのパッケージは含みません）。Agent SDK と同梱 Claude Code（バージョンはリリース manifest の `workerRuntime` にある `sdkVersion` と `cliVersion`）、git、non-root（uid 1000）、所有者 1000 の `/workspace` を事前作成します（LocalDockerBackend の volume 契約）。ビルド時に `resolvePinnedClaudeExecutable()` で executable パスを確定して `/usr/local/bin/claude` にリンクし、`claude --version` を実行します | `bun run apps/worker/src/main.ts` — scheduler が env で渡した bootstrap identity で一つのセッションを claim し、WorkerHost ループを実行します |
 | （scheduler role） | Docker socket を mount する唯一のサービスで、root で実行します（socket 所有者は daemon ホストの root と同等であり、socket gid は daemon ごとに異なるため、固定 uid は移植性を下げるだけです） | compose では監督ループ（`main.ts scheduler`）が 5 秒ごとに子プロセス（`--serve`）へ一つの pass を要求します。失敗または kill された pass は子とともに終了し、次の pass は新しい子で実行します（[実行](/run-server/self-hosting/explanation/isolation)）。pass の失敗が 3 回続くと（degraded exit 76 は除外）、ループが exit 1 で終了し、`restart: unless-stopped` により再起動します（`compose ps` に現れます）。200 秒間、完了した pass（成功または degraded）がなければ healthcheck（`main.ts scheduler --health`）は unhealthy になります。DB が停止すると pass 自身が exit 1 で終了します。scheduler・reconciler pool は API と同じ timeout（connect 5 秒・statement 10 秒・read 20 秒）を使い、一度接続を失った後の store 呼び出しは待たず即座に失敗するため、DB 待ちの上限は失敗した statement（5+20 秒）と pass lock 解放（20 秒）を合わせた約 45 秒です。pass 制限時間 180 秒は、この 45 秒と worker 停止一回（stop timeout 120 秒 + request timeout 30 秒）より大きく設定する外側の watchdog です。他の hang を kill して失敗に数えます（unhealthy だけでは Docker は再起動しません）。これらの値はコードに固定されています |
 | `werft-egress-proxy` | `apps/egress-proxy` のソースだけです（依存関係なし、単一 stage）。コードは root 所有、実行は uid 1000 とし、proxy が次回起動用のコードを書き換えられないようにします | `bun run src/main.ts` — compose の `egress-proxy`、すべての worker ネットワークに接続する唯一の外部経路です |
 
@@ -57,6 +57,27 @@ helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(
 値は `promote` が registry から再取得して確認した digest と、`chart-publish` がログインなしで取得・確認した chart に由来します。manifest 作成時には chart パッケージの `Chart.yaml`・`values.yaml` にも同じ digest とバージョンが含まれることを照合します。一度添付した manifest は変更しません。同じタグを再実行して異なる内容になれば job が失敗します。
 
 設置する運用者は、この manifest から[単一サーバー設置](/run-server/self-hosting/single-server)に指定するイメージ行を取得します。
+
+<a id="이미지-출처-확인" />
+## イメージの出所を確認する
+
+公開イメージには、そのイメージをビルドした Images workflow の run が署名した出所証明（SLSA build provenance）が付きます。index digest と各アーキテクチャの manifest digest がすべて対象です。アーキテクチャ別の manifest digest には、そのイメージのパッケージ一覧（SPDX SBOM）も付きます。署名には run の GitHub OIDC トークンで取得した Sigstore の短期証明書を使うため、別途配布する公開鍵はありません。証明は GitHub attestations にだけ保存し、registry には置かないため、イメージの digest とタグは変わりません。リリース検出（release-detect）が見つけたリリースは `main` がビルドした digest にタグを付けるだけなので、そのリリース digest の証明はその `main` run のものです。`v*` タグを直接 push したリリースはイメージを再ビルドし、その run の publish job がそのビルドを証明します。この機能より前に公開したリリースと digest には証明がありません。
+
+確認は任意で、設置手順では求めません。`gh` が必要です。下の digest には `release-manifest.json` の値を入れます。`SIGNER` は署名証明書の身元を、このリポジトリの Images workflow が `main` または `v*` タグで動いた run に固定します。同じリポジトリの PR ブランチなど他の ref で作った署名は通りません。この正規表現は `--signer-workflow` と同時に使えないため、workflow のパスも `SIGNER` に含めています。
+
+```bash
+SIGNER='^https://github\.com/JeongJaeSoon/werft/\.github/workflows/images\.yml@refs/(heads/main|tags/v.+)$'
+IMAGE=ghcr.io/jeongjaesoon/werft-worker@sha256:<images.worker.digest>
+gh attestation verify "oci://$IMAGE" -R JeongJaeSoon/werft \
+  --cert-identity-regex "$SIGNER"   # provenance: built by this repository's Images workflow on main or a v* tag
+PLATFORM=ghcr.io/jeongjaesoon/werft-worker@sha256:<images.worker.platforms.amd64>
+gh attestation verify "oci://$PLATFORM" -R JeongJaeSoon/werft \
+  --cert-identity-regex "$SIGNER" \
+  --predicate-type https://spdx.dev/Document/v2.3 \
+  --format json --jq '.[0].verificationResult.statement.predicate.packages | length'   # SBOM package count
+```
+
+証明は digest で探すため、自分の registry にコピーしたイメージも、その住所を `oci://` の後に入れて同じコマンドで確認できます。証明のない digest ではこのコマンドが失敗します。そうした digest は、このリポジトリの workflow がビルドした証拠がないものとして扱います。
 
 <a id="main-패키지와-릴리스" />
 ## main パッケージとリリース

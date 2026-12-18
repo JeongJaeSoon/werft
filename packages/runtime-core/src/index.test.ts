@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentRun, AgentRuntime, RuntimeStartConfig } from "./index.ts";
+import {
+  type AgentRun,
+  type AgentRuntime,
+  pendingWakeupsOf,
+  type RuntimeStartConfig,
+} from "./index.ts";
 
 describe("runtime-core contracts", () => {
   test("RuntimeStartConfig carries the mode instead of separate entry points", () => {
@@ -44,11 +49,21 @@ describe("runtime-core contracts", () => {
       interrupt: true,
       leaseCheckpoint: true,
       parkable: true,
+      pendingWakeups: true,
       prepareCheckpoint: true,
       ready: true,
       send: true,
     } satisfies Record<keyof AgentRun, true>;
     expect(Object.keys(runtimeMembers)).toHaveLength(2);
-    expect(Object.keys(runMethods)).toHaveLength(13);
+    expect(Object.keys(runMethods)).toHaveLength(14);
+  });
+
+  test("a run without pendingWakeups reads as having none; one with it as it says", () => {
+    const without = {} as AgentRun;
+    const withOne = {
+      pendingWakeups: () => [1_800_000_000_000],
+    } as unknown as AgentRun;
+    expect(pendingWakeupsOf(without)).toEqual([]);
+    expect(pendingWakeupsOf(withOne)).toEqual([1_800_000_000_000]);
   });
 });

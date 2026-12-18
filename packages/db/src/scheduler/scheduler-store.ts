@@ -80,7 +80,10 @@ import {
   recordEvent,
   recordQueueSample,
   recordRoomWait,
+  recordSchedulerPass,
   returnSlotAfterRoomWait,
+  seatHandoverStore,
+  seatsHandedOver,
   setAsideReclaimable,
   slotOnItsWayBack,
   turnYieldStore,
@@ -182,9 +185,10 @@ export function createPostgresSchedulerStore(
   });
   return {
     ...turnYieldStore(db),
+    ...seatHandoverStore(db),
     acquirePassLock: () => acquireSchedulerPassLock(options.connectForLock),
 
-    async inspectDemand({ limit, excluding = [], longWork }) {
+    async inspectDemand({ limit, excluding = [], longWork, personFirst }) {
       const [active] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(workerLaunches)
@@ -199,12 +203,24 @@ export function createPostgresSchedulerStore(
         };
       }
       const eligible = awaitingLaunch(db, await budgetNow());
-      const line = { limit, excluding, eligible, longWork };
-      return { activeExecutionCount, ...(await readLineFacts(db, line)) };
+      const handedOver = await seatsHandedOver(db);
+      const line = {
+        limit,
+        excluding,
+        eligible,
+        longWork,
+        personFirst: Math.max(personFirst ?? 0, handedOver),
+      };
+      return {
+        activeExecutionCount,
+        ...(await readLineFacts(db, line)),
+        handedOver,
+      };
     },
 
     recordQueueSample: async (slotLimit) =>
       recordQueueSample(db, await budgetNow(), slotLimit),
+    recordPass: (pass) => recordSchedulerPass(db, pass),
 
     async reserveLaunch(
       input: ReserveLaunchInput,

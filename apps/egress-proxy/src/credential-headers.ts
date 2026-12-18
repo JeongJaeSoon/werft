@@ -1,3 +1,4 @@
+import { UPSTREAM_UNREACHED_HEADER } from "./credential-constants.ts";
 import type { EgressGrant } from "./credential-grant.ts";
 
 /**
@@ -101,6 +102,7 @@ const DROPPED_RESPONSE_HEADERS = new Set([
   "trailer",
   "transfer-encoding",
   "upgrade",
+  UPSTREAM_UNREACHED_HEADER,
 ]);
 
 function nominated(headers: Headers): Set<string> {

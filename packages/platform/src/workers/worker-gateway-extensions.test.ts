@@ -129,7 +129,7 @@ describe("the claim carries the bundles the session row pinned", () => {
     );
   });
 
-  test("the configs earlier checkpoints are accepted under carry the same bundles", async () => {
+  test("the configs earlier checkpoints are accepted under carry the same bundles; one the row kept with no list is offered with none as well", async () => {
     const current = await claim(bindingWith());
     const withHistory = {
       ...bindingWith([
@@ -141,8 +141,43 @@ describe("the claim carries the bundles the session row pinned", () => {
     };
     const response = await claim(withHistory);
     const alternates = response.restore_runtime_configs ?? [];
-    expect(alternates.length).toBeGreaterThan(0);
-    for (const config of alternates) expect(config.extensions).toEqual([LINT]);
+    const kept = alternates.filter(
+      (config) => config.model === "claude-sonnet-4",
+    );
+    expect(kept.map((config) => config.extensions)).toEqual([
+      [LINT],
+      undefined,
+    ]);
+    const others = alternates.filter(
+      (config) => config.model !== "claude-sonnet-4",
+    );
+    for (const config of others) expect(config.extensions).toEqual([LINT]);
+  });
+
+  test("a config the row kept with its own bundles is offered with those only", async () => {
+    const current = await claim(bindingWith());
+    const earlier = {
+      name: "review",
+      digest: "cd".repeat(32),
+      scope: "agent",
+    } as const;
+    const response = await claim({
+      ...bindingWith([
+        { bundle_id: "019a0000-0000-7000-8000-0000000e0001", ...LINT },
+      ]),
+      legacyRuntimeConfigs: [
+        {
+          ...current.runtime_config,
+          model: "claude-sonnet-4",
+          extensions: [earlier],
+        },
+      ],
+    });
+    expect(
+      (response.restore_runtime_configs ?? [])
+        .filter((config) => config.model === "claude-sonnet-4")
+        .map((config) => config.extensions),
+    ).toEqual([[earlier]]);
   });
 
   test("a second claim of the same row names the same list, whatever the workspace holds now", async () => {

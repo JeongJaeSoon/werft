@@ -370,6 +370,8 @@ const NOT_SETTINGS: Record<string, string> = {
     "reports the local backend's validated quota mode",
   WORKER_WORKSPACE_ENFORCED_BY_STORAGE:
     "derived from the Kubernetes backend's operator declaration",
+  EXECUTION_K8S_PREVIOUS_NAMESPACE:
+    "set by the Helm chart from the deployed scheduler while workers move out of a namespace, not an operator setting",
   WERFT_VERSION:
     "baked into each image by its Dockerfile from the release build, not set by an operator",
   K8S_BACKEND_TEST: "tests only",
@@ -382,6 +384,10 @@ const NOT_SETTINGS: Record<string, string> = {
   GIT_HTTP_PROXY_AUTHMETHOD:
     "written into the engine's and the worker's git environment, not read",
   NODE_EXTRA_CA_CERTS: "written into the engine's environment, not read",
+  CURL_CA_BUNDLE: "written into the engine's environment, not read",
+  GIT_SSL_CAINFO: "written into the engine's environment, not read",
+  REQUESTS_CA_BUNDLE: "written into the engine's environment, not read",
+  SSL_CERT_FILE: "written into the engine's environment, not read",
   CLAUDE_CODE_MAX_OUTPUT_TOKENS:
     "written into the engine's environment, not read",
   DISABLE_COMPACT: "written into the engine's environment, not read",
@@ -465,7 +471,7 @@ describe("Operator settings", () => {
     const names = codeSettings();
     // The scan still sees each of its three forms, and every exception.
     for (const name of [
-      "HEARTBEAT_TTL_SEC",
+      "CLIENT_IP_HEADER",
       "WORKER_PIDS_LIMIT",
       "SCHEDULER_STATUS_FILE",
       ...Object.keys(NOT_SETTINGS),
@@ -515,4 +521,19 @@ describe("Operator settings", () => {
       .sort();
     expect(missing).toEqual([]);
   });
+});
+
+// A renamed heading keeps the id its old title gave it, so links readers and
+// other pages already hold still land on it.
+test.each([
+  ["agents/create.mdx", "게시하기-전에-미리-써-보기"],
+  ["agents/create.en.mdx", "try-it-before-you-publish"],
+  ["agents/create.ja.mdx", "公開する前に試す"],
+])("%s keeps the heading anchor #%s", (page, anchor) => {
+  const text = readFileSync(join(root, "apps/docs/content/docs", page), "utf8");
+  expect(
+    text
+      .split("\n")
+      .some((line) => /^#{2,6} /.test(line) && line.endsWith(` [#${anchor}]`)),
+  ).toBe(true);
 });

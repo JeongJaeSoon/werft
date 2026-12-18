@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { SessionBudget } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -13,6 +14,11 @@ import { newPartitionedSession } from "../testing/sessions.ts";
 import { executionQueueFlow } from "./execution-queue.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
+
+const ANY_SPEND: SessionBudget = {
+  costUsd: Number.POSITIVE_INFINITY,
+  tokens: null,
+};
 
 integration("the execution queue on PostgreSQL", () => {
   let database: TempDatabase;
@@ -54,7 +60,7 @@ integration("the execution queue on PostgreSQL", () => {
         startedAt: ago(30),
       },
     ]);
-    const flow = await executionQueueFlow(db, 3600);
+    const flow = await executionQueueFlow(db, 3600, ANY_SPEND);
     expect(flow.endedTurns).toBe(1);
     // Waits of 5 s and 10 s: 5000 + 0.95 * 5000.
     expect(flow.claimWaitP95Ms).toBe(9750);
@@ -64,7 +70,7 @@ integration("the execution queue on PostgreSQL", () => {
       schema,
       logger: { logQuery: (query, params) => captured.push({ query, params }) },
     });
-    await executionQueueFlow(traced, 3600);
+    await executionQueueFlow(traced, 3600, ANY_SPEND);
     const [statement] = captured;
     if (statement === undefined) throw new Error("no statement was sent");
     const client = await pool.connect();

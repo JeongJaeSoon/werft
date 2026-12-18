@@ -7,6 +7,12 @@
  *   bun run scripts/seat-load/main.ts --scenario scripts/seat-load/scenarios/d-s4.json \
  *     --out /path/result.json [--duration-sec 1200] [--max-load5 N]
  *
+ * or against a kind stack deploy/kind/up.sh installed, with E2E_OWNER_SECRET
+ * taken from its werft Secret as up.sh's kind_owner_cookie does (stack.ts):
+ *
+ *   ... --stack kind --namespace werft --api-url http://127.0.0.1:13000 \
+ *     --kubeconfig ~/.cache/werft/kind/werft-dev/kubeconfig
+ *
  * Every owner is a real principal, so a later policy that tells owners
  * apart sees them apart: an agent owner is an agent with its own agent key,
  * a person owner a member with a personal key. Sessions go through the
@@ -53,6 +59,7 @@ import {
   turnSeconds,
   workSeconds,
 } from "./scenario.ts";
+import { execArgv, psqlArgv, stackName, stackOf } from "./stack.ts";
 
 const args = new Map<string, string>();
 for (let i = 2; i < Bun.argv.length; i += 2)
@@ -61,16 +68,11 @@ const scenarioPath = args.get("--scenario");
 const outPath = args.get("--out");
 if (!scenarioPath || !outPath) {
   throw new Error(
-    "usage: main.ts --scenario <file> --out <file> [--duration-sec N] [--max-load5 N]",
+    "usage: main.ts --scenario <file> --out <file> [--duration-sec N] [--max-load5 N] [--stack kind --namespace <ns> --api-url <url> --kubeconfig <file>]",
   );
 }
-const apiUrl = process.env.E2E_API_URL ?? "";
-const project = process.env.E2E_COMPOSE_PROJECT ?? "";
-if (!apiUrl || !/^e2e-[0-9a-zA-Z-]+$/.test(project)) {
-  throw new Error(
-    "source the vars.sh of tests/e2e/run.sh (E2E_UP_ONLY=1) first",
-  );
-}
+const stack = stackOf(args, process.env);
+const { apiUrl } = stack;
 const scenario = parseScenario(
   JSON.parse(await readFile(scenarioPath, "utf8")),
 );
@@ -139,20 +141,7 @@ async function sh(command: string[]): Promise<string> {
   return out.trim();
 }
 
-const psql = (sql: string) =>
-  sh([
-    "docker",
-    "exec",
-    `${project}-postgres-1`,
-    "psql",
-    "-U",
-    "postgres",
-    "-d",
-    "sessions",
-    "-At",
-    "-c",
-    sql,
-  ]);
+const psql = (sql: string) => sh(psqlArgv(stack, sql));
 const host = async () => ({
   load5: Number(
     (await sh(["sysctl", "-n", "vm.loadavg"]))
@@ -179,13 +168,9 @@ if (loadNow >= maxLoad5) {
 // buckets, so the stack must run with them; its chat needs the mock Slack.
 const messagesUrl = process.env.E2E_MESSAGES_URL ?? "";
 const slackUrl = process.env.E2E_SLACK_URL ?? "";
-const bucketNow = await sh([
-  "docker",
-  "exec",
-  `${project}-fake-messages-1`,
-  "printenv",
-  "FAKE_MESSAGES_BUCKET",
-]).catch(() => "");
+const bucketNow = await sh(
+  execArgv(stack, "fake-messages", ["printenv", "FAKE_MESSAGES_BUCKET"]),
+).catch(() => "");
 if (scenario.provider && bucketNow !== bucketSpecOf(scenario.provider)) {
   throw new Error(
     `the stack's FAKE_MESSAGES_BUCKET is "${bucketNow}", the scene's provider ${bucketSpecOf(scenario.provider)}: start the stack with that value`,
@@ -863,7 +848,8 @@ const result = {
       containers_end: hostEnd.containers,
     },
     stack: {
-      project,
+      kind: stack.kind,
+      project: stackName(stack),
       slots: scenario.slots,
       worker_idle_timeout_sec: idleTimeout,
       fake_messages_latency: process.env.FAKE_MESSAGES_LATENCY ?? "",

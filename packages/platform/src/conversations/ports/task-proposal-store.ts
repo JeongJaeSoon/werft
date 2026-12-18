@@ -8,6 +8,7 @@ import type {
   TaskProposalState,
   UserId,
 } from "@werft-ai/contracts";
+import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import type { ConversationTaskDraft } from "../conversation-tasks.ts";
 import type { StoredSourceSet } from "../source-sets.ts";
 import type {
@@ -106,6 +107,8 @@ export type StartableTaskProposal = StartedTaskProposal & {
   /** Its turn's sources, which its task's first turn carries on. */
   sources: StoredSourceSet | null;
   sourcesOverflow: boolean;
+  /** The repository places its turn read, the first read first; never text. */
+  repositoryReads: RepositoryReadLocation[];
   /** Its turn's release, or the agent's active one; null for neither. */
   releaseId: string | null;
   thread: {

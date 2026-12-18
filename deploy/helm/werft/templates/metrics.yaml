@@ -39,7 +39,7 @@ spec:
             - name: metrics
               containerPort: {{ .Values.metrics.port }}
           env:
-            {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+            {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             - name: METRICS_PORT
               value: {{ .Values.metrics.port | quote }}
             - name: LOG_LEVEL

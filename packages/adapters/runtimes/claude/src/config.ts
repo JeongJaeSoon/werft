@@ -195,4 +195,11 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * credential-bearing API traffic.
    */
   trustedCaBundle?: string;
+  /**
+   * PEM bundle of the system roots and the platform's authorities, for the
+   * TLS variables that replace a tool's roots rather than add to them
+   * (`SSL_CERT_FILE`, `GIT_SSL_CAINFO`, `CURL_CA_BUNDLE`,
+   * `REQUESTS_CA_BUNDLE`). Named by the composer, as `trustedCaBundle` is.
+   */
+  combinedCaBundle?: string;
 };
