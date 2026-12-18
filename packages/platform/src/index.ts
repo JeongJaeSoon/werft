@@ -11,6 +11,7 @@ export * from "./agents/agent-service.ts";
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/dm-settings.ts";
+export * from "./agents/environment-rule.ts";
 export * from "./agents/ports/agent-budget-store.ts";
 export * from "./agents/ports/agent-emergency-stop-store.ts";
 export * from "./agents/ports/dm-settings-store.ts";
