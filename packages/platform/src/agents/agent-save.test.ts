@@ -623,6 +623,19 @@ describe("a card's agents_md", () => {
     ).toEqual(["agents_md_long"]);
   });
 
+  test("creating with a connection releases it and warns the same way", async () => {
+    const { service, calls } = scripted({ created: true });
+    const created = await service.createAgent(caller, {
+      slug: "finance",
+      name: "재무",
+      managing_team_id: crypto.randomUUID(),
+      card: withAgentsMd("a".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH + 1)),
+      connection_id: TEST_CONNECTION_ID,
+    });
+    expect(calls.insert).toHaveLength(1);
+    expect(created.warnings).toEqual(["agents_md_long"]);
+  });
+
   test("plain text is stored as sent and released", async () => {
     const text = "너는 재무 분석가다. 수치에는 출처를 단다.";
     const { calls, result } = save({}, { card: withAgentsMd(text) });
