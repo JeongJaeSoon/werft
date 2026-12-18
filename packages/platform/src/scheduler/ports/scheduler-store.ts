@@ -82,6 +82,13 @@ export type SchedulerDemand = {
    */
   handedOver?: number;
   /**
+   * Warm seats this pass could give: workers started ahead of any session.
+   * `planLaunches`' `personFirst` seats too, beside a handover's, and none
+   * is kept empty: with nobody a person waits on they go by the line. Left
+   * out, none; nothing starts a worker ahead yet, so no store says any.
+   */
+  warm?: number;
+  /**
    * The sessions in line that gave their slot up by a yield within
    * `SEAT_RULES.yieldEntrustMs` on the storage clock, counted in the whole
    * line and not only in `waiting`: `planLaunches`' `entrusted` seats. Left
@@ -421,6 +428,17 @@ export type WorkspaceTtls = {
   stoppedTtlMs?: number;
   /** Absent: a paused session's workspace is never reclaimed. */
   pausedTtlMs?: number;
+  /**
+   * For an active session no worker serves, from when its row last changed:
+   * its worker leaving stamps it, so never earlier than that. Absent: its
+   * workspace is never reclaimed.
+   */
+  detachedTtlMs?: number;
+  /**
+   * How many such sessions one `filterRetainedSessions` lets through, picked
+   * at random; the others are retained until a later call. Absent: all.
+   */
+  detachedBatch?: number;
 };
 
 export type WorkspaceReclaimClaim =
@@ -471,7 +489,7 @@ export interface SchedulerStore {
     /** Left out, `SEAT_RULES`'s. */
     longWork?: LongWorkTimes;
     /**
-     * With any, or with any `SchedulerDemand.handedOver`, the sessions
+     * With any, or with any `SchedulerDemand.handedOver` or `warm`, the sessions
      * `planLaunches` gives a person's seat are read past `limit` too: of
      * each owner's source as many as `limit`, never fewer than this, those
      * a person waits on counted apart from those only long in line.
@@ -835,7 +853,10 @@ export interface SchedulerStore {
    * `claimWorkspaceReclaim` decides whether its workspace goes. A `paused`
    * session with a checkpoint is the same past `pausedTtlMs` from its
    * `paused_at`. Without `stoppedTtlMs` every stopped session is retained,
-   * and without `pausedTtlMs` every paused one.
+   * and without `pausedTtlMs` every paused one. An active session with a
+   * checkpoint and no worker is the same past `detachedTtlMs`, at most
+   * `detachedBatch` of them a call. However many ids: they travel as one
+   * parameter.
    */
   filterRetainedSessions(
     sessionIds: string[],
@@ -846,7 +867,9 @@ export interface SchedulerStore {
    * Decides, under the session's lock, whether this workspace may be removed.
    * `unclaimed`: nothing can come back to the session (closed, or no row), so
    * the removal needs no claim. `claimed`: a stopped session past its TTL, or
-   * a paused one past its TTL with a checkpoint its resume would restore;
+   * a paused one past its TTL with a checkpoint its resume would restore, or
+   * an active one no worker served for `detachedTtlMs` whose checkpoint
+   * covers its last turn and never failed a restore;
    * resume, an answer that would resume it and a parked turn's interrupt
    * refuse until `finishWorkspaceReclaim` settles the claim. Anything else —
    * resumed since, stopped or paused too recently, no restorable checkpoint,

@@ -15,7 +15,12 @@ import {
   hashWorkerToken,
   launchNonceFingerprint,
 } from "../workers/worker-gateway.ts";
-import { type OwnerFacts, ownerThreshold, SEAT_RULES } from "./launch-order.ts";
+import {
+  type OwnerFacts,
+  ownerThreshold,
+  planLaunches,
+  SEAT_RULES,
+} from "./launch-order.ts";
 import type { ProxyRefusal, TurnYieldSettings } from "./options.ts";
 import type {
   EnsureExecutionResult,
@@ -67,6 +72,8 @@ import {
   DEFAULT_LAUNCH_FAILURE_LIMIT,
   DEFAULT_PAUSED_WORKSPACE_TTL_MS,
   DEFAULT_STOPPED_WORKSPACE_TTL_MS,
+  DETACHED_RECLAIM_BATCH,
+  DETACHED_WORKSPACE_TTL_MS,
   DRAIN_FINALIZE_GRACE_MS,
   LAUNCH_STARTS_AT_ONCE,
   launchRetryDelayMs,
@@ -278,9 +285,13 @@ class MemoryStore implements SchedulerStore {
       owners: [],
       truncated: false,
       handedOver: this.handedOver,
+      ...(this.warm === undefined ? {} : { warm: this.warm }),
       ...(this.entrusted === undefined ? {} : { entrusted: this.entrusted }),
     };
   }
+
+  /** Warm seats the store could give; left out as a store that counts none. */
+  warm: number | undefined;
 
   /** Sessions that just yielded, as the store counts them in the whole line. */
   entrusted: number | undefined;
@@ -7702,6 +7713,12 @@ describe("runScheduler workspace GC", () => {
     expect(store.retainedQueries).toEqual([]);
   });
 
+  /** No setting: a day, and a hundred a pass. */
+  const DETACHED = {
+    detachedTtlMs: DETACHED_WORKSPACE_TTL_MS,
+    detachedBatch: DETACHED_RECLAIM_BATCH,
+  };
+
   test("a stopped session past its TTL loses its workspace through a claim", async () => {
     const { backend, run, store } = harness();
     backend.workspaces.set("ap-ws-stopped", "session-stopped");
@@ -7718,12 +7735,17 @@ describe("runScheduler workspace GC", () => {
     const defaults = {
       stoppedTtlMs: DEFAULT_STOPPED_WORKSPACE_TTL_MS,
       pausedTtlMs: DEFAULT_PAUSED_WORKSPACE_TTL_MS,
+      ...DETACHED,
     };
     expect(store.retainedTtls).toEqual([defaults]);
     expect(store.claimTtls).toEqual([defaults]);
   });
 
-  test("the configured TTLs are the ones the store judges by", async () => {
+  test("the configured TTLs are the ones the store judges by, a detached session's a day and a hundred a pass whatever they are", async () => {
+    expect(DETACHED).toEqual({
+      detachedTtlMs: 24 * 60 * 60 * 1_000,
+      detachedBatch: 100,
+    });
     const { backend, run, store } = harness(10, {
       workspaceTtls: async () => ({ stoppedTtlMs: 0, pausedTtlMs: 3_600_000 }),
     });
@@ -7731,7 +7753,20 @@ describe("runScheduler workspace GC", () => {
 
     await run();
 
-    const ttls = { stoppedTtlMs: 0, pausedTtlMs: 3_600_000 };
+    const ttls = { stoppedTtlMs: 0, pausedTtlMs: 3_600_000, ...DETACHED };
+    expect(store.retainedTtls).toEqual([ttls]);
+    expect(store.claimTtls).toEqual([ttls]);
+  });
+
+  test("a caller that names a detached session's TTL and batch is judged by its own", async () => {
+    const ttls = { stoppedTtlMs: 0, detachedTtlMs: 1_000, detachedBatch: 2 };
+    const { backend, run, store } = harness(10, {
+      workspaceTtls: async () => ttls,
+    });
+    backend.workspaces.set("ap-ws-stopped", "session-stopped");
+
+    await run();
+
     expect(store.retainedTtls).toEqual([ttls]);
     expect(store.claimTtls).toEqual([ttls]);
   });
@@ -10067,6 +10102,166 @@ describe("idle workers whose session left background work running", () => {
       none.first,
       none.key,
     ]);
+  });
+
+  describe("warm seats", () => {
+    /** The first session in line held a slot before and goes on with its work. */
+    function goesOn(h: ReturnType<typeof harness>, sessionId: string) {
+      const inspect = h.store.inspectDemand.bind(h.store);
+      h.store.inspectDemand = async (input) => {
+        const demand = await inspect(input);
+        return {
+          ...demand,
+          waiting: demand.waiting.map((w) =>
+            w.sessionId === sessionId ? { ...w, releasedAt: w.since } : w,
+          ),
+        };
+      };
+    }
+
+    test("a warm seat goes to a session a person waits on, ahead of one going on with its work before them in line; with no person waiting it goes by the line", async () => {
+      const setUp = (warm: number | undefined) => {
+        const h = harness(1, IDLE);
+        const [ahead] = h.store.addUnassigned(1) as [string];
+        goesOn(h, ahead);
+        const person = personWaiting(h);
+        h.store.warm = warm;
+        // Less than `personSeatOpensAfterMs`: the session going on takes no
+        // person's seat yet.
+        for (const id of [ahead, person]) h.store.waitedFor.set(id, MINUTE);
+        return { h, ahead, person };
+      };
+
+      const warm = setUp(1);
+      expect(launchedSessions(warm.h, (await warm.h.run()).launched)).toEqual([
+        warm.person,
+      ]);
+
+      // The same line with no warm seat, said or not: the one in line first.
+      for (const none of [setUp(0), setUp(undefined)]) {
+        expect(launchedSessions(none.h, (await none.h.run()).launched)).toEqual(
+          [none.ahead],
+        );
+      }
+
+      // Nobody a person waits on: the warm seat is not kept empty.
+      const nobody = harness(1, IDLE);
+      const [only] = nobody.store.addUnassigned(1);
+      nobody.store.warm = 1;
+      expect(launchedSessions(nobody, (await nobody.run()).launched)).toEqual([
+        only,
+      ]);
+    });
+
+    test("warm seats are a person's beside a handover's slot, after the seats the line's yields keep", async () => {
+      const setUp = (warm: number) => {
+        const h = harness(3, IDLE);
+        const first = personWaiting(h);
+        const [key] = h.store.addUnassigned(1) as [string];
+        const second = personWaiting(h);
+        const third = personWaiting(h);
+        h.store.entrusted = 1;
+        h.store.handedOver = 1;
+        h.store.warm = warm;
+        for (const id of [first, key, second, third]) {
+          h.store.waitedFor.set(id, MINUTE);
+        }
+        return { h, first, key, second, third };
+      };
+
+      // The yield's seat goes by the line, the handover's to the next
+      // person, and the warm one to the person after them.
+      const one = setUp(1);
+      expect(launchedSessions(one.h, (await one.h.run()).launched)).toEqual([
+        one.first,
+        one.second,
+        one.third,
+      ]);
+
+      // No warm seat: the third seat goes by the line, to the key's session
+      // and not the third person's.
+      const none = setUp(0);
+      expect(launchedSessions(none.h, (await none.h.run()).launched)).toEqual([
+        none.first,
+        none.second,
+        none.key,
+      ]);
+    });
+
+    test("with no warm seat a pass launches what planLaunches gives without one, and reads the line as it does today", async () => {
+      await assertProperty(
+        fc.asyncProperty(
+          fc.integer({ min: 1, max: 5 }),
+          fc.array(fc.boolean(), { minLength: 0, maxLength: 8 }),
+          fc.integer({ min: 0, max: 2 }),
+          async (slots, people, handedOver) => {
+            const run = async (warm: number | undefined) => {
+              const h = harness(slots, IDLE);
+              const ids = people.map((person) => {
+                if (person) return personWaiting(h);
+                const [id] = h.store.addUnassigned(1) as [string];
+                return id;
+              });
+              for (const id of ids) h.store.waitedFor.set(id, MINUTE);
+              h.store.handedOver = handedOver;
+              h.store.warm = warm;
+              const { waiting, owners } = await h.store.inspectDemand({
+                limit: slots,
+              });
+              h.store.personFirstReads.length = 0;
+              const launched = launchedSessions(h, (await h.run()).launched);
+              // Session ids are each harness's own: compared by place in line.
+              const place = (id: string | undefined) => ids.indexOf(id ?? "");
+              return {
+                launched: launched.map(place),
+                planned: planLaunches({
+                  seats: slots,
+                  slotLimit: slots,
+                  owners,
+                  waiting,
+                  personFirst: handedOver,
+                }).launches.map((launch) => place(launch.sessionId)),
+                reads: [...h.store.personFirstReads],
+              };
+            };
+
+            const unsaid = await run(undefined);
+            expect(unsaid.launched).toEqual(unsaid.planned);
+            expect(await run(0)).toEqual(unsaid);
+          },
+        ),
+      );
+    });
+
+    test("with no warm seat the line is read on past a session passed over as it is today, asking for no person first", async () => {
+      for (const warm of [undefined, 0]) {
+        const h = harness(2, IDLE);
+        const [first] = h.store.addUnassigned(3) as [string, string, string];
+        h.store.warm = warm;
+        // The first in line is raced for: its slot goes on to the next, so
+        // the line is read again for the one seat left.
+        const reserve = h.store.reserveLaunch.bind(h.store);
+        h.store.reserveLaunch = async (input) =>
+          input.sessionId === first ? null : reserve(input);
+        const reads: Array<{ limit: number; personFirst: number }> = [];
+        const inspect = h.store.inspectDemand.bind(h.store);
+        h.store.inspectDemand = async (input) => {
+          // A read of no line (`limit` 0) only counts what is waiting.
+          if (input.limit > 0) {
+            reads.push({
+              limit: input.limit,
+              personFirst: input.personFirst ?? 0,
+            });
+          }
+          return inspect(input);
+        };
+        await h.run();
+        expect(reads).toEqual([
+          { limit: 2, personFirst: 0 },
+          { limit: 1, personFirst: 0 },
+        ]);
+      }
+    });
   });
 
   test("a handover under way counts as a slot coming back: no turn is asked to yield for the same session, and no idle worker to go", async () => {

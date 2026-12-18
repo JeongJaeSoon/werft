@@ -30,7 +30,7 @@ import {
   readSecretInTx,
   writeSecretInTx,
 } from "../secrets/index.ts";
-import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
+import { secretOwnerWorkspace } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { findLiveMembership, verifiedEmailJoinOf } from "./identity.ts";
 import {
