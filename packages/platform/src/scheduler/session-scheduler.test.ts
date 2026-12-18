@@ -10147,6 +10147,36 @@ describe("idle workers whose session left background work running", () => {
         ),
       );
     });
+
+    test("with no warm seat the line is read on past a session passed over as it is today, asking for no person first", async () => {
+      for (const warm of [undefined, 0]) {
+        const h = harness(2, IDLE);
+        const [first] = h.store.addUnassigned(3) as [string, string, string];
+        h.store.warm = warm;
+        // The first in line is raced for: its slot goes on to the next, so
+        // the line is read again for the one seat left.
+        const reserve = h.store.reserveLaunch.bind(h.store);
+        h.store.reserveLaunch = async (input) =>
+          input.sessionId === first ? null : reserve(input);
+        const reads: Array<{ limit: number; personFirst: number }> = [];
+        const inspect = h.store.inspectDemand.bind(h.store);
+        h.store.inspectDemand = async (input) => {
+          // A read of no line (`limit` 0) only counts what is waiting.
+          if (input.limit > 0) {
+            reads.push({
+              limit: input.limit,
+              personFirst: input.personFirst ?? 0,
+            });
+          }
+          return inspect(input);
+        };
+        await h.run();
+        expect(reads).toEqual([
+          { limit: 2, personFirst: 0 },
+          { limit: 1, personFirst: 0 },
+        ]);
+      }
+    });
   });
 
   test("a handover under way counts as a slot coming back: no turn is asked to yield for the same session, and no idle worker to go", async () => {
