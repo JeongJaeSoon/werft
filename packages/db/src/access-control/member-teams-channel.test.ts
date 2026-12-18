@@ -6,8 +6,14 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { memberTeams, receipts, workspaces } from "../schema.ts";
-import { acting, joinTeam, newTeam, person } from "../testing/people.ts";
+import {
+  memberships,
+  memberTeams,
+  receipts,
+  users,
+  workspaces,
+} from "../schema.ts";
+import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
 
 describe("a team's Slack channel for its agents' announcements", () => {
@@ -151,6 +157,51 @@ describe("a team's Slack channel for its agents' announcements", () => {
       outcome: "actor_inactive",
     });
     expect(await channelOf(w.team)).toBeNull();
+  });
+
+  test("a manager or a member whose membership or account is switched off may not name it", async () => {
+    const w = await world();
+    const off = await person(db, w.ws, "admin");
+    const offAccount = await person(db, w.ws, "admin");
+    await db
+      .update(memberships)
+      .set({ disabledAt: new Date() })
+      .where(eq(memberships.userId, idOf(off)));
+    await db
+      .update(users)
+      .set({ disabledAt: new Date() })
+      .where(eq(users.id, idOf(offAccount)));
+    expect(await name(w, off, "C0AAAAAAA")).toEqual({
+      outcome: "actor_inactive",
+    });
+    expect(await name(w, offAccount, "C0AAAAAAA")).toEqual({
+      outcome: "actor_inactive",
+    });
+    expect(await channelOf(w.team)).toBeNull();
+  });
+
+  test("a manager of another workspace finds no such team, and writes nothing", async () => {
+    const w = await world();
+    const elsewhere = randomUUID();
+    await db.insert(workspaces).values({
+      id: elsewhere,
+      slug: `ws-${elsewhere.slice(0, 8)}`,
+      name: "elsewhere",
+    });
+    const stranger = await person(db, elsewhere, "admin");
+    const receiptId = randomUUID();
+    expect(
+      await teams().setManagingChannel({
+        actor: acting(stranger),
+        receiptId,
+        teamId: w.team,
+        channelId: "C0AAAAAAA",
+      }),
+    ).toEqual({ outcome: "not_found" });
+    expect(await channelOf(w.team)).toBeNull();
+    expect(
+      await db.select().from(receipts).where(eq(receipts.id, receiptId)),
+    ).toEqual([]);
   });
 
   test("an unknown or archived team is not found", async () => {

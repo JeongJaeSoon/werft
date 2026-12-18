@@ -41,20 +41,29 @@ type Options = {
   published?: boolean;
   home?: boolean;
   eventsState?: "verified" | "failed";
+  /** Another agent of a workspace already made, with a team of its own. */
+  workspaceId?: string;
+  /** The channel its team has been given. */
+  channel?: string | null;
 };
 
 // One agent of a team with no announcement channel, its Slack app installed.
 async function world(options: Options = {}) {
   const { published = true, home = true, eventsState = "verified" } = options;
-  const workspaceId = randomUUID();
-  await db
-    .insert(workspaces)
-    .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+  const workspaceId = options.workspaceId ?? randomUUID();
+  if (options.workspaceId === undefined) {
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+  }
   const viewer = await person(db, workspaceId, "admin");
   const teamId = randomUUID();
-  await db
-    .insert(memberTeams)
-    .values({ id: teamId, workspaceId, name: "managers" });
+  await db.insert(memberTeams).values({
+    id: teamId,
+    workspaceId,
+    name: `managers-${teamId}`,
+    managingSlackChannelId: options.channel ?? null,
+  });
   const agentId = randomUUID();
   await fixtureAgent(
     db,
@@ -142,7 +151,7 @@ async function world(options: Options = {}) {
     });
     return summaries.get(agentId)?.slack_action;
   };
-  return { teamId, actionOf };
+  return { workspaceId, teamId, agentId, actionOf };
 }
 
 test("a live agent with Slack installed asks for its team's channel, and stops asking once the team has one", async () => {
@@ -158,6 +167,16 @@ test("a live agent with Slack installed asks for its team's channel, and stops a
     .set({ managingSlackChannelId: null })
     .where(eq(memberTeams.id, w.teamId));
   expect(await w.actionOf()).toBe("managing_channel_unset");
+});
+
+test("each agent asks by its own team: a team with a channel does not ask because another team in the workspace has none", async () => {
+  const unset = await world();
+  const set = await world({
+    workspaceId: unset.workspaceId,
+    channel: "C0TEAM000",
+  });
+  expect(await unset.actionOf()).toBe("managing_channel_unset");
+  expect(await set.actionOf()).toBeNull();
 });
 
 test("an agent that was never published does not ask: its channel is asked for at publishing", async () => {
