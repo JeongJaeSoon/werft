@@ -59,8 +59,10 @@ import {
   actionableOfSession,
   INSTALLATION_STORAGE_SCOPE,
   readSchedulerPassTotals,
+  readWorkerStartupTotals,
   type SchedulerPassTotals,
   SETTLED_TURN_STATUSES,
+  type WorkerStartupTotals,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -309,6 +311,8 @@ export type PlatformMetricsSnapshot = {
   providerLineOuts: ProviderLineOutRow[];
   /** Null before any scheduler pass added itself, as under an older scheduler. */
   schedulerPasses: SchedulerPassTotals | null;
+  /** Only start kinds a worker reported; none under an older gateway. */
+  workerStartups: WorkerStartupTotals[];
 };
 
 /**
@@ -360,6 +364,7 @@ export async function readPlatformMetrics(
     providerLineWaits,
     providerLineOuts,
     schedulerPasses,
+    workerStartups,
     recentEgressDenials,
     recentToolDenials,
   ] = await Promise.all([
@@ -383,6 +388,7 @@ export async function readPlatformMetrics(
     readProviderLineWaits(db),
     readProviderLineOuts(db),
     readSchedulerPassTotals(db),
+    readWorkerStartupTotals(db),
     readRecentEgressDenials(db),
     readRecentToolDenials(db),
   ]);
@@ -412,6 +418,7 @@ export async function readPlatformMetrics(
     providerLineWaits,
     providerLineOuts,
     schedulerPasses,
+    workerStartups,
   };
 }
 
