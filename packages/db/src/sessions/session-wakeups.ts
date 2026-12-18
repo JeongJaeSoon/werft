@@ -58,9 +58,9 @@ export async function sessionWakeups(
       sessionId: attempts.sessionId,
       attemptId: attempts.id,
       state: attempts.state,
-      lastTurnStartedAt:
-        sql<Date | null>`(SELECT max(${turns.startedAt}) FROM ${turns} WHERE ${turns.sessionId} = ${attempts.sessionId})`.mapWith(
-          turns.startedAt,
+      lastDeliveredAt:
+        sql<Date | null>`(SELECT max(${turns.deliveryStartedAt}) FROM ${turns} WHERE ${turns.sessionId} = ${attempts.sessionId})`.mapWith(
+          turns.deliveryStartedAt,
         ),
     })
     .from(attempts)
@@ -110,16 +110,17 @@ export async function sessionWakeups(
       });
       continue;
     }
-    // A drop stays told until a turn starts after it: that turn's input
-    // went on from it.
+    // A drop stays told until a turn is handed over after it: that turn's
+    // input went on from it. Both times are the database's clock; a turn
+    // never handed over has no delivery time and does not count.
     const last = own.at(-1);
     const dropped = last === undefined ? null : noticeOf(last.payload);
     if (
       last !== undefined &&
       dropped?.subtype === "wakeup_dropped" &&
       !(
-        attempt.lastTurnStartedAt !== null &&
-        attempt.lastTurnStartedAt > last.createdAt
+        attempt.lastDeliveredAt !== null &&
+        attempt.lastDeliveredAt > last.createdAt
       )
     ) {
       found.set(attempt.sessionId, { state: "paused", at: dropped.at });

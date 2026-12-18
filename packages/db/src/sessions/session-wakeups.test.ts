@@ -8,7 +8,8 @@ import { createPostgresSessionReader } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { attempts, events, sessions, turns } from "../schema.ts";
-import { newPartitionedSession } from "../testing/sessions.ts";
+import { newPartitionedSession, queuedSession } from "../testing/sessions.ts";
+import { fixtureRelease } from "../testing/spec-pins.ts";
 import { deliveredTurnInput } from "./cut-off-input.ts";
 
 /*
@@ -140,11 +141,54 @@ describe("a session list row's wakeup", () => {
 
     await db
       .update(turns)
-      .set({ startedAt: sql`now() + interval '1 minute'` })
+      .set({ deliveryStartedAt: sql`now() + interval '1 minute'` })
       .where(and(eq(turns.sessionId, s.sessionId), eq(turns.sequence, 1)));
     expect(await listed(s.ownerId)).toEqual([
       { id: s.sessionId, wakeup: null },
     ]);
+  });
+
+  test("stays paused while the only turn after the drop was never handed over, whatever its started_at", async () => {
+    const s = await newPartitionedSession(db, "wakeup");
+    const a = await attempt(s.sessionId, "running", "2027-01-15T07:00:00.000Z");
+    await notice(s.sessionId, a, "wakeup_set", EIGHT);
+    await notice(s.sessionId, a, "wakeup_dropped", EIGHT);
+    await db
+      .update(turns)
+      .set({ startedAt: sql`now() + interval '1 minute'` })
+      .where(and(eq(turns.sessionId, s.sessionId), eq(turns.sequence, 1)));
+
+    expect(await listed(s.ownerId)).toEqual([
+      { id: s.sessionId, wakeup: { state: "paused", at: EIGHT } },
+    ]);
+  });
+
+  test("two sessions of one owner in one list keep their own wakeup", async () => {
+    const owner = crypto.randomUUID();
+    const release = await fixtureRelease(db);
+    const first = await queuedSession(db, {
+      principal: { ownerId: owner },
+      agentReleaseId: release,
+    });
+    const second = await queuedSession(db, {
+      principal: { ownerId: owner },
+      agentReleaseId: release,
+    });
+    const a = await attempt(first, "running", "2027-01-15T07:00:00.000Z");
+    const b = await attempt(second, "running", "2027-01-15T07:00:00.000Z");
+    await notice(first, a, "wakeup_set", NINE);
+    await notice(second, b, "wakeup_set", EIGHT);
+
+    const rows = await listed(owner);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.id === first)?.wakeup).toEqual({
+      state: "next",
+      at: NINE,
+    });
+    expect(rows.find((row) => row.id === second)?.wakeup).toEqual({
+      state: "next",
+      at: EIGHT,
+    });
   });
 
   test("reads the latest worker alone: one an earlier worker set is not shown", async () => {
@@ -305,6 +349,30 @@ describe("the first turn a new worker takes after the engine set wakeups", () =>
       .where(eq(turns.id, two.id));
     expect(await delivered(two, true)).toBe(`${ONE}\n\nturn 2`);
     expect(await delivered(await queued(sessionId, 3))).toBe("turn 3");
+  });
+
+  test("a third worker does not repeat what the second already told", async () => {
+    const { sessionId, first, second } = await restored();
+    await notice(sessionId, first, "wakeup_set", EIGHT);
+    await notice(sessionId, second, "wakeup_set", NINE);
+    const two = await queued(sessionId, 2);
+    await db
+      .update(turns)
+      .set({
+        status: "completed",
+        attemptId: second,
+        deliveryStartedAt: new Date("2027-01-15T07:00:00.000Z"),
+      })
+      .where(eq(turns.id, two.id));
+    await db
+      .update(attempts)
+      .set({ state: "exited", endedAt: new Date("2027-01-15T07:30:00.000Z") })
+      .where(eq(attempts.id, second));
+    await attempt(sessionId, "running", "2027-01-15T08:00:00.000Z");
+
+    expect(await delivered(await queued(sessionId, 3))).toBe(
+      "The wakeup you set for 2027-01-15T09:00:00.000Z did not run: this session was restored on a new worker, and wakeups do not carry over. Set it again if you still need it.\n\nturn 3",
+    );
   });
 
   test("is not said while the same worker goes on, nor when the engine before set none", async () => {
