@@ -2680,6 +2680,37 @@ describe("worker image per session", () => {
 });
 
 describe("runScheduler", () => {
+  test("a launch is a person's work by the owner it was reserved for, and one of unknown owner is a person's too", async () => {
+    const { backend, run, store } = harness(10);
+    const owners = [
+      queueOwnerKeySchema.parse(`user:${crypto.randomUUID()}`),
+      queueOwnerKeySchema.parse(`agent:${crypto.randomUUID()}`),
+      null,
+    ];
+    const ownerOf = new Map<string, (typeof owners)[number]>();
+    const reserve = store.reserveLaunch.bind(store);
+    store.reserveLaunch = async (input) => {
+      const stored = await reserve(input);
+      if (stored === null) return null;
+      const queueOwner = owners[ownerOf.size] ?? null;
+      ownerOf.set(stored.sessionId, queueOwner);
+      return { ...stored, queueOwner };
+    };
+    store.addUnassigned(3);
+    await run();
+    expect(
+      backend.ensureCalls
+        .map((intent) => [ownerOf.get(intent.sessionId), intent.forPerson])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    ).toEqual(
+      [
+        [owners[0], true],
+        [owners[1], false],
+        [null, true],
+      ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    );
+  });
+
   test("never launches past the slot limit and fills freed slots later", async () => {
     const { backend, run, store } = harness(10);
     store.addUnassigned(15);

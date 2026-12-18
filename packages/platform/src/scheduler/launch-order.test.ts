@@ -5,13 +5,16 @@ import {
 } from "@werft-ai/contracts";
 import {
   type QueueSourceKey,
+  queueKeysOf,
   queueOwnerKeySchema,
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   entrustedSeats,
+  isPerson,
   type LaunchPlan,
+  launchForPerson,
   lineOrderOf,
   type OwnerFacts,
   ownerThreshold,
@@ -1175,5 +1178,48 @@ describe("the first seats go to sessions a person waits on", () => {
     // The values must reach seats a person's session takes, not only
     // empty lines.
     expect(personSeats).toBeGreaterThan(100);
+  });
+});
+
+describe("a launch for a person's work", () => {
+  test("is the line's own isPerson for any owner, and a person's when no owner was kept", () => {
+    assertProperty(
+      fc.property(
+        fc.constantFrom("user", "agent", "key", "session"),
+        fc.uuid(),
+        (kind, id) => {
+          const key = owner(`${kind}:${id}`);
+          expect(launchForPerson(key)).toBe(isPerson(key));
+        },
+      ),
+    );
+    expect(launchForPerson(null)).toBe(true);
+    expect(launchForPerson(undefined)).toBe(true);
+  });
+
+  test("a person's turn is; a routine's, a bot's, the agent's own, a key's and a session's own are background work", () => {
+    const sessionId = crypto.randomUUID();
+    const agentId = crypto.randomUUID();
+    const keysOf = (requesterKind: string | null, requesterId: string | null) =>
+      queueKeysOf({
+        requesterAuth: null,
+        requesterId,
+        requesterKind,
+        sessionAgentId: agentId,
+        sessionId,
+      }).owner;
+    expect(launchForPerson(keysOf("user", crypto.randomUUID()))).toBe(true);
+    for (const background of [
+      keysOf("routine", crypto.randomUUID()),
+      keysOf("slack_bot", crypto.randomUUID()),
+      keysOf("agent", agentId),
+      owner(`key:${crypto.randomUUID()}`),
+      owner(`session:${sessionId}`),
+    ]) {
+      expect([background, launchForPerson(background)]).toEqual([
+        background,
+        false,
+      ]);
+    }
   });
 });

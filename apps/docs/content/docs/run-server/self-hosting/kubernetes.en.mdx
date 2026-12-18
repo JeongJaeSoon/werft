@@ -247,7 +247,7 @@ By default, root (uid 0) inside a worker Pod has the same uid as root on the nod
    - **Container runtime**: containerd or CRI-O with user namespace support. The node kernel and the OCI runtime (runc, crun) must match.
    - **Volume types**: the volume behind the workspace PVC the worker Pod uses (the StorageClass driver) and the in-memory volumes for `/tmp` and home must support idmapped mounts. A volume that does not has its mount refused.
 
-2. Put it in your values file and rerun the step 4 command with the same `VERSION`. Set it to `false` or remove it to go back.
+2. Put it in your values file and rerun the step 4 command with the same `VERSION`. Set it to `false` or remove it to go back. Only the booleans `true` and `false` are accepted; text (`"false"`, `"no"`, or a value given with `--set-string`) fails the render.
 
 ```yaml
 worker:
