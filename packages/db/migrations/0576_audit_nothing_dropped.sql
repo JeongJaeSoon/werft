@@ -63,4 +63,35 @@ $$;--> statement-breakpoint
 DROP TRIGGER IF EXISTS "authz_decision_repeats_count_up" ON "authz_decision_repeats";--> statement-breakpoint
 CREATE TRIGGER "authz_decision_repeats_count_up" BEFORE UPDATE ON "authz_decision_repeats"
   FOR EACH ROW EXECUTE FUNCTION "authz_decision_repeats_count_up"();--> statement-breakpoint
+-- The audit export sends a read's count with its decision row, so a count
+-- that goes up marks that row again, at a larger version, as a change of the
+-- row itself would (audit_export_mark, 0572): a row exported before goes out
+-- again with the count as it is now. Before the export starts, nothing. A
+-- count is only written by a statement that inserts into authz_decisions, so
+-- the start's SHARE lock on that table waits for it as for any other write
+-- there. A count whose row is gone marks nothing, as such a mark would wait
+-- for good. SECURITY DEFINER, as the role the apps connect as may not write
+-- a mark.
+CREATE OR REPLACE FUNCTION "authz_decision_repeats_audit_export_mark"() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  workspace uuid;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM "public"."audit_export_start") THEN
+    RETURN NULL;
+  END IF;
+  SELECT d."workspace_id" INTO workspace
+    FROM "public"."authz_decisions" d WHERE d."id" = NEW."decision_id";
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  INSERT INTO "public"."audit_export_marks" ("table_name", "row_id", "workspace_id", "version")
+    VALUES ('authz_decisions', NEW."decision_id", workspace, nextval('public.audit_export_version_seq'))
+    ON CONFLICT ("table_name", "row_id") DO UPDATE
+      SET "version" = EXCLUDED."version", "workspace_id" = EXCLUDED."workspace_id";
+  RETURN NULL;
+END
+$$;--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION "authz_decision_repeats_audit_export_mark"() FROM PUBLIC;--> statement-breakpoint
+CREATE OR REPLACE TRIGGER "authz_decision_repeats_audit_export_mark" AFTER UPDATE ON "authz_decision_repeats"
+  FOR EACH ROW EXECUTE FUNCTION "authz_decision_repeats_audit_export_mark"();--> statement-breakpoint
 RESET lock_timeout;

@@ -396,11 +396,17 @@ export function expireAuthzDecisions(
 }
 
 /**
- * authz_decisions as the audit export reads it: the table and the column
- * that dates a row.
+ * authz_decisions as the audit export reads it: the table, the column that
+ * dates a row, and a counted read's count and last time, which go out as
+ * `counted` beside the row (null for a row that counts nothing). A count
+ * that goes up marks its row again (authz_decision_repeats' trigger).
  */
 export function authzDecisionsAuditSource() {
-  return { table: authzDecisions, at: "at" } as const;
+  return {
+    table: authzDecisions,
+    at: "at",
+    beside: sql`'counted', (SELECT json_build_object('count', r."count", 'last_at', r."last_at") FROM ${authzDecisionRepeats} r WHERE r."decision_id" = t."id")`,
+  } as const;
 }
 
 /**
