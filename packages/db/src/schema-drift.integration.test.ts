@@ -163,7 +163,7 @@ const MIGRATIONS_ONLY = [
   "function slack_thread_status_touch(session uuid) void language sql volatility=v parallel=u body md5 c4d8bde1fd53798d7cd4a18e5187512f",
   // 0107: retained input is charged to storage_usage; storage_charge_at_commit
   // moved the charge to the commit and holds it to the limit there.
-  "function storage_usage_charge_turn() trigger language plpgsql volatility=v parallel=u body md5 6bd3ddd860cb51581176ce4a1d482abd",
+  "function storage_usage_charge_turn() trigger language plpgsql volatility=v parallel=u body md5 356e19de2b14b921a63d9b5f6aab9a37",
   "function tool_call_audits_expire(integer) SETOF uuid language sql volatility=v parallel=u security definer strict set search_path=pg_catalog, pg_temp body md5 6c04e7ee59d15356e86f7a66ee35aa99",
   "function tool_call_audits_refuse_update() trigger language plpgsql volatility=v parallel=u body md5 7974f1b42d74d104e14687c272e81d7b",
   "function tool_call_outcomes_add() trigger language plpgsql volatility=v parallel=u body md5 658a9e9cf14c49d749ab3d2d896981e9",

@@ -16,7 +16,9 @@
 -- lock it cannot take within the timeout fails the migration, which then
 -- runs again. The previous release writes turns as it did and the triggers
 -- count them. To go back for good: drop the four triggers, the three
--- functions and the table.
+-- functions and the table, put storage_usage_charge_turn back as 0379 defines
+-- it, and delete this migration's row from __drizzle_migrations so it can run
+-- again.
 SET lock_timeout = '30s';--> statement-breakpoint
 CREATE TABLE "turn_settled_totals" (
 	"status" text NOT NULL,
@@ -51,6 +53,38 @@ BEGIN
   ORDER BY 1, 2
   ON CONFLICT ("status", "upto") DO UPDATE
     SET "turns" = "t"."turns" + EXCLUDED."turns", "seconds" = "t"."seconds" + EXCLUDED."seconds";
+  RETURN NULL;
+END
+$$;
+--> statement-breakpoint
+-- The storage charge (0379) locks the installation's storage_usage row at
+-- commit; the settle count above holds the advisory lock there too. A
+-- transaction that takes them in the other order from another would wait for
+-- each other forever, so the charge takes the same advisory lock first and
+-- both orders lock in one order. The body is 0379's, apart from that lock.
+CREATE OR REPLACE FUNCTION "storage_usage_charge_turn"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  kept bigint;
+  -- Empty, not null, on a connection whose earlier transaction set it.
+  cap text := current_setting('werft.storage_limit_bytes', true);
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('turn_settled_totals', 0));
+  UPDATE "storage_usage"
+    SET "bytes" = "bytes" + octet_length(NEW."message"), "updated_at" = now()
+    WHERE "scope" = 'installation'
+    RETURNING "bytes" INTO kept;
+  IF NOT FOUND THEN
+    -- No row yet, on a database the 0107 backfill did not seed.
+    INSERT INTO "storage_usage" ("scope", "bytes")
+    VALUES ('installation', octet_length(NEW."message"))
+    ON CONFLICT ("scope") DO UPDATE
+      SET "bytes" = "storage_usage"."bytes" + EXCLUDED."bytes", "updated_at" = now()
+    RETURNING "bytes" INTO kept;
+  END IF;
+  IF cap <> '' AND kept > cap::bigint THEN
+    RAISE EXCEPTION 'storage limit exceeded: % bytes kept, limit %', kept, cap
+      USING ERRCODE = 'WF001';
+  END IF;
   RETURN NULL;
 END
 $$;

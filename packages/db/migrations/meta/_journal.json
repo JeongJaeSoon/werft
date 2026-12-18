@@ -3284,6 +3284,13 @@
       "when": 1797589968937,
       "tag": "0599_worker_startup_totals",
       "breakpoints": true
+    },
+    {
+      "idx": 609,
+      "version": "7",
+      "when": 1797593062476,
+      "tag": "0609_turn_settled_totals",
+      "breakpoints": true
     }
   ]
 }

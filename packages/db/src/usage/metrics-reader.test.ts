@@ -630,6 +630,9 @@ describe("settled turns read from their totals, as a count over every turn", () 
          VALUES ('${id}', ${++sequence}, 'hi', 'completed', now() - interval '3 seconds', now());
        DELETE FROM turns WHERE id = ${ids[70]};
        COMMIT;`,
+      // A settled status left with no turn at all: the count over turns has
+      // no row for it, so the totals' zero rows must not give one either.
+      `UPDATE turns SET status = 'failed' WHERE status = 'cancelled'`,
       // A purge takes every turn of a session at once.
       `DELETE FROM turns WHERE session_id = '${other}'`,
     ];

@@ -670,11 +670,8 @@ export const workerStartupTotals = pgTable(
   ],
 );
 
-// Settled turns summed by status and by their duration rounded up to whole
-// seconds (`upto`; -1 for one without both timestamps, 3601 for one past an
-// hour), so a scrape reads at most a few thousand rows. Triggers on `turns`
-// keep it in the transaction that writes the turn. `turns` may go negative
-// in a row whose turns moved away; a reader sums the rows.
+// Settled turns by status and duration rounded up to whole seconds (`upto`:
+// -1 untimed, 3601 past an hour), kept by triggers on `turns` as they change.
 export const turnSettledTotals = pgTable(
   "turn_settled_totals",
   {
