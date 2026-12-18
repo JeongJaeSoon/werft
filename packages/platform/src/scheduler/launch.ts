@@ -960,9 +960,10 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
     // The seats yields keep for short sessions are the first page's, as many
     // as the store counted in the whole line: a session that just yielded
     // may stand past what was read, and a person's seats come after them.
-    // So are the ones a handover gave back for a waiting person.
+    // So are the ones a handover gave back for a waiting person, and the
+    // warm seats the store says it could give.
     let entrusted = demand.entrusted;
-    let personFirst = demand.handedOver ?? 0;
+    let personFirst = (demand.handedOver ?? 0) + (demand.warm ?? 0);
     for (;;) {
       for (const waiting of page.waiting) {
         if (waiting.returnedForRoom) returnedForRoom.add(waiting.sessionId);
