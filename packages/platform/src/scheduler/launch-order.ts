@@ -51,9 +51,25 @@ export const SEAT_RULES = {
   yieldedRecentlyMs: 30 * 60_000,
   /**
    * How long a slot a turn yielded is kept for the short session it was
-   * asked for: about one scheduler pass.
+   * asked for, and one a seat handover gave back for a waiting person:
+   * about one scheduler pass.
    */
   yieldEntrustMs: 30_000,
+  /**
+   * How long a seat handover counts as a slot on its way back with nothing
+   * more heard of it: from the ask until a poll tells its worker, and from
+   * then until the slot is back. A worker that does not poll, an older
+   * gateway that knows no handover, or a capture that takes longer holds no
+   * waiting person up past it: the next worker is asked.
+   */
+  handoverUntoldMs: 120_000,
+  /**
+   * How long a session nobody is marked as waiting on stands in line before
+   * a seat kept for a person is its too: well past one handover's capture,
+   * so a person still comes first while it runs, and work no person waits on
+   * is not passed over for good while marked sessions keep coming.
+   */
+  personSeatOpensAfterMs: 5 * 60_000,
 } as const;
 
 /**
@@ -111,6 +127,12 @@ export type WaitingSession = {
    * failed and backed off).
    */
   gaveSlotByYield?: boolean;
+  /**
+   * A person waits on one of its queued turns: one they sent this session,
+   * or one their own message handed on to it (`personWaitsOnTurn`). No key,
+   * bot, routine or the agent's own work, and no turn carried on.
+   */
+  awaitedByPerson?: boolean;
 };
 
 /**
@@ -118,13 +140,18 @@ export type WaitingSession = {
  * first: short work, then a session back to carry on a turn that gave its
  * slot up, then other long work. A session that carries one on is that
  * whatever else it has queued, a person's turn ahead of the carried one
- * included. `planLaunches` picks by it and the line is read by it
- * (`readLineFacts`), so both go by this one answer.
+ * included. A session whose last launch gave its slot back for room stands
+ * behind all of them while `returnedForRoom`: its Pod just found no node,
+ * and it must not take back the slot it gave up for the line. `planLaunches`
+ * picks by it and the line is read by it (`readLineFacts`), so both go by
+ * this one answer.
  */
 export function lineOrderOf(session: {
   long: boolean;
   carriesYield?: boolean;
+  returnedForRoom?: boolean;
 }): number {
+  if (session.returnedForRoom === true) return 3;
   if (session.carriesYield === true) return 1;
   return session.long ? 2 : 0;
 }
@@ -202,9 +229,14 @@ const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
  * session in line longest. Every pick counts as one more run by its owner.
  * Each pick is among the sessions `lineOrderOf` puts first of those left:
  * short work while any waits, then the sessions back to carry a yielded
- * turn on, and other long work takes the seats they leave. The first
- * `entrusted` seats are picked among the short sessions that could have
- * asked for a yield while any waits.
+ * turn on, and other long work takes the seats they leave; a session that
+ * just gave its slot back for room takes only the seats all of them leave.
+ * The first `entrusted` seats are picked among the short sessions that
+ * could have asked for a yield while any waits, and the `personFirst` seats
+ * after them among the sessions a person waits on, or that waited
+ * `SEAT_RULES.personSeatOpensAfterMs`, while any waits, by the same order.
+ * Neither keeps a seat empty: with none of those waiting, it goes by the
+ * line.
  */
 export function planLaunches(input: {
   seats: number;
@@ -224,6 +256,11 @@ export function planLaunches(input: {
    * `entrustedSeats` of `waiting`.
    */
   entrusted?: number;
+  /**
+   * The seats after the entrusted ones, which go to sessions a person waits
+   * on while any waits; left out, none.
+   */
+  personFirst?: number;
 }): LaunchPlan {
   const threshold = ownerThreshold(input.slotLimit, input.ownerSharePercent);
   const inLine = (
@@ -302,29 +339,43 @@ export function planLaunches(input: {
 
   const planned: PlannedLaunch[] = [];
   const SHORT = lineOrderOf({ long: false });
-  // A slot a turn yielded is the short session's it was asked for, and a
-  // session that gave its slot back for room just now asked no turn to
-  // yield: `asked` leaves it out.
-  const lineOf = (order: number, asked = false) => {
+  const personFirst = input.personFirst ?? 0;
+  type Waiting = (typeof waiting)[number];
+  // Of the sessions `keep` takes, those `lineOrderOf` puts first.
+  const lineOf = (keep: (session: Waiting) => boolean) => {
+    let first = Number.POSITIVE_INFINITY;
+    for (const sessions of byOwner.values()) {
+      for (const session of sessions) {
+        if (keep(session)) first = Math.min(first, session.order);
+      }
+    }
     const found = new Map<QueueOwnerKey, typeof waiting>();
     for (const [owner, sessions] of byOwner) {
-      const mine = sessions.filter(
-        (session) =>
-          session.order === order &&
-          !(asked && session.returnedForRoom === true),
-      );
+      const mine = sessions.filter((s) => s.order === first && keep(s));
       if (mine.length > 0) found.set(owner, mine);
     }
     return found;
   };
+  // A slot a turn yielded is the short session's it was asked for, and one
+  // handed over is a waiting person's. A session that gave its slot back for
+  // room just now asked for neither, and would wait for room again.
+  const aheadFor = (seat: number): ((session: Waiting) => boolean) | null => {
+    if (seat < entrusted) {
+      return (s) => s.order === SHORT && s.returnedForRoom !== true;
+    }
+    if (seat < entrusted + personFirst) {
+      return (s) =>
+        (s.awaitedByPerson === true ||
+          s.waitedMs >= SEAT_RULES.personSeatOpensAfterMs) &&
+        s.returnedForRoom !== true;
+    }
+    return null;
+  };
   while (planned.length < input.seats) {
     if (byOwner.size === 0) break;
-    const asked = planned.length < entrusted ? lineOf(SHORT, true) : null;
-    let first = Number.POSITIVE_INFINITY;
-    for (const sessions of byOwner.values()) {
-      for (const session of sessions) first = Math.min(first, session.order);
-    }
-    const line = asked !== null && asked.size > 0 ? asked : lineOf(first);
+    const ahead = aheadFor(planned.length);
+    const asked = ahead === null ? null : lineOf(ahead);
+    const line = asked !== null && asked.size > 0 ? asked : lineOf(() => true);
     let best: { owner: QueueOwnerKey; running: number; line: number } | null =
       null;
     for (const [owner, sessions] of line) {

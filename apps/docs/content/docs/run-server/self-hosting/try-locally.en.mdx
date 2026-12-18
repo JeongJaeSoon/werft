@@ -75,10 +75,11 @@ kubectl -n werft rollout status deploy/postgres --timeout=300s
 kubectl -n werft rollout status deploy/localstack --timeout=300s
 ```
 
-3. After both Deployments are ready, create the Werft Secret and delete the temporary directory ([Kubernetes installation](/run-server/self-hosting/kubernetes#2-namespace와-secret)). LocalStack ignores credentials, so use `test`.
+3. After both Deployments are ready, create the Werft Secret and delete the temporary directory ([Kubernetes installation](/run-server/self-hosting/kubernetes#2-namespace와-secret)). LocalStack ignores credentials, so use `test`. The apps connect as `werft_app`, the role in `APP_DATABASE_URL`; on this test database migrate connects as the superuser and creates that role.
 
 ```bash
 { printf 'postgresql://postgres:'; cat "$SECRETS/POSTGRES_PASSWORD"; printf '@postgres:5432/sessions'; } > "$SECRETS/DATABASE_URL"
+{ printf 'postgresql://werft_app:'; openssl rand -hex 16 | tr -d '\n'; printf '@postgres:5432/sessions'; } > "$SECRETS/APP_DATABASE_URL"
 rm "$SECRETS/POSTGRES_PASSWORD"
 openssl rand -hex 32 | tr -d '\n' > "$SECRETS/EGRESS_AUTHORIZER_TOKEN"
 openssl rand -hex 32 | tr -d '\n' > "$SECRETS/PLATFORM_SECRET_KEY"
@@ -88,7 +89,7 @@ kubectl -n werft create secret generic werft --from-file="$SECRETS"
 rm -r "${SECRETS:?}"
 ```
 
-4. Install the published chart with `values-test.yaml`. It points `endpointUrl` at `http://localstack:4566`, allows `localstack:4566` in `credentialPrivateAllowlist`, and enables `installation.profile: test` with `checkpoints.objectsLost: forget` so the api drops lost checkpoints on restart instead of refusing to boot. Add any other Git host to `credentialAllowlist`.
+4. Install the published chart with `values-test.yaml`. It points `endpointUrl` at `http://localstack:4566` and enables `installation.profile: test` with `checkpoints.objectsLost: forget` so the api drops lost checkpoints on restart instead of refusing to boot. The API opens LocalStack and the Git hosts by the object store and repository settings, so there is no list to hand the proxy.
 
 ```bash
 helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
@@ -424,10 +425,4 @@ config:
   checkpoints:
     bucket: claude-sessions
     objectsLost: forget
-  egress:
-    # Replaces the chart's default list as a whole: the default list, then
-    # github.com:443. Add any other Git host the sessions use.
-    credentialAllowlist: "api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443"
-    # LocalStack is a private address inside the cluster.
-    credentialPrivateAllowlist: "localstack:4566"
 ```

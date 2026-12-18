@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
   type AuthorizationReason,
   authorizationDecisionSchema,
+  type SlackEventAgent,
   type SlackNoticeMessage,
   type SlackSurfaceAction,
   type SlackUser,
@@ -18,6 +19,7 @@ import {
   turnMemoryAccess,
 } from "@werft-ai/platform";
 import {
+  agentForSlackEvent,
   authorizeSlackInput,
   type SlackInput,
   slackBatchCallerOf,
@@ -1085,5 +1087,59 @@ describe("what an installation can never do", () => {
         actorUserId: null,
       });
     }
+  });
+});
+
+describe("the agent a Slack event moves", () => {
+  const resolved: SlackEventAgent = {
+    status: "resolved",
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    identity: { id: crypto.randomUUID(), revision: 1 },
+    installationId: INSTALLATION,
+    botUserId: "B0BOT",
+    credentialRef: "slack-bot-token",
+    allowedBotUserIds: [],
+    werftBotUserIds: [],
+  };
+  const store = {
+    resolveSlackEvent: async () => resolved,
+  };
+
+  test("is the app's agent, whether or not the event names one", async () => {
+    expect(
+      await agentForSlackEvent(store, { appId: "A0APP", teamId: "T0TEAM" }),
+    ).toEqual(resolved);
+    expect(
+      await agentForSlackEvent(store, {
+        appId: "A0APP",
+        teamId: "T0TEAM",
+        agentId: AGENT.toUpperCase(),
+      }),
+    ).toEqual(resolved);
+  });
+
+  test("an event for another agent than the app's is dropped", async () => {
+    expect(
+      await agentForSlackEvent(store, {
+        appId: "A0APP",
+        teamId: "T0TEAM",
+        agentId: OTHER_AGENT,
+      }),
+    ).toEqual({ status: "dropped", reason: "agent_mismatch" });
+  });
+
+  test("a drop from the store passes through", async () => {
+    expect(
+      await agentForSlackEvent(
+        {
+          resolveSlackEvent: async () => ({
+            status: "dropped",
+            reason: "identity_revoked",
+          }),
+        },
+        { appId: "A0APP", teamId: "T0TEAM", agentId: AGENT },
+      ),
+    ).toEqual({ status: "dropped", reason: "identity_revoked" });
   });
 });

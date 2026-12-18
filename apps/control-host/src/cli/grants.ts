@@ -78,6 +78,10 @@ export function describeGrantsResult(
         ok: false,
         line: `session ${sessionId} runs on a legacy pod binding with no kill path`,
       };
+    // Only an admin's restore is refused this way; the command acts as the
+    // operator.
+    case "operator_revoked":
+      return { ok: false, line: `session ${sessionId}: operator_revoked` };
     case "execution_unconfirmed":
       return {
         ok: false,

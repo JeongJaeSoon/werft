@@ -313,6 +313,10 @@ describe("POST /v1/sessions/{id}/takeover", () => {
       400,
     );
     expect((await send("{")).status).toBe(400);
+    // Postgres would not keep either as sent.
+    for (const justification of ["a\u0000b", "a\ud800b"]) {
+      expect((await send(JSON.stringify({ justification }))).status).toBe(400);
+    }
     expect(
       (
         await send(

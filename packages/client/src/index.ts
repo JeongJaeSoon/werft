@@ -5,6 +5,10 @@ export {
   CSRF_HEADER_VALUE,
   createApiClient,
 } from "./client.ts";
+export {
+  type ConsoleSubscribeOptions,
+  subscribeConsoleEvents,
+} from "./console-events.ts";
 export type {
   ClientValidators,
   ContractIssue,

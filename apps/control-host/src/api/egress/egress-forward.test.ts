@@ -48,7 +48,8 @@ function setup(
       asked.push(question);
       return answer();
     },
-    mark: async () => "allow",
+    mark: async () => "token",
+    markAt: async () => "address",
     start: async (question) => {
       started.push(question);
       return start(question);
@@ -157,7 +158,8 @@ describe("refusals", () => {
               credential_hosts: [],
             },
           }),
-          mark: async () => "allow",
+          mark: async () => "token",
+          markAt: async () => "address",
           start: async () => ({ bound: true }),
           who: async () => ({ identity: null }),
           ...service,
@@ -197,6 +199,7 @@ describe("the proxy's question whose attempt a token is", () => {
       service: {
         answer: never,
         mark: never,
+        markAt: never,
         start: never,
         who: async (question) => {
           asked.push(question);
@@ -328,6 +331,21 @@ describe("the proxy's question about a destination off its lists", () => {
     expect(asked).toEqual([]);
   });
 
+  test("a name longer than DNS allows is no 400: it reaches the service whole, which keeps its refusal cut", async () => {
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    expect(long.length).toBeGreaterThan(253);
+    const { asked, handler } = setup(async () => ({
+      kind: "answer",
+      answer: { decision: "deny", reason: "not_listed" },
+    }));
+    const response = await handler(post({ ...question, host: long }));
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { decision: "deny", reason: "not_listed" },
+    ]);
+    expect(asked.map((one) => one.host)).toEqual([long]);
+  });
+
   test("a body over 4 KiB is refused unread", async () => {
     const { asked, handler } = setup();
     const response = await handler(
@@ -444,7 +462,7 @@ describe("a worker's bind of its token, sent on by the proxy", () => {
   });
 });
 
-describe("the proxy's mark of a destination on its own lists", () => {
+describe("the proxy's question about a destination on its own lists", () => {
   const bearer = randomBytes(24).toString("base64url");
   const reportToken = randomBytes(24).toString("base64url");
   const marked = {
@@ -470,6 +488,7 @@ describe("the proxy's mark of a destination on its own lists", () => {
           asked.push(question);
           return mark(question);
         },
+        markAt: never,
         start: never,
         who: never,
       },
@@ -482,12 +501,12 @@ describe("the proxy's mark of a destination on its own lists", () => {
     return { ask, asked, records };
   }
 
-  test("is marked by the token's hash at the peer in one spelling, and answered allow", async () => {
-    const { ask, asked, records } = markHandler(async () => "allow");
+  test("is asked by the token's hash at the peer in one spelling, and answered allow with whose it was seen as", async () => {
+    const { ask, asked, records } = markHandler(async () => "token");
     const response = await ask();
     expect([response.status, await response.json()]).toEqual([
       200,
-      { decision: "allow" },
+      { decision: "allow", marked: "token" },
     ]);
     expect(asked).toEqual([
       {
@@ -531,13 +550,126 @@ describe("the proxy's mark of a destination on its own lists", () => {
   });
 
   test("a mark of any other shape is refused, and none is marked", async () => {
-    const { ask, asked } = markHandler(async () => "allow");
+    const { ask, asked } = markHandler(async () => "token");
     for (const body of [
       { ...marked, mark: false },
       { ...marked, features: ["entry-rules"] },
       { ...marked, extra: true },
       { ...marked, client: "worker" },
       { token: reportToken, client: marked.client, mark: true },
+    ]) {
+      expect((await ask(body)).status).toBe(400);
+    }
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("the proxy's mark of a listed destination for a request without a token", () => {
+  const bearer = randomBytes(24).toString("base64url");
+  const unnamed = {
+    host: "registry.example.com",
+    port: 443,
+    client: "172.18.0.5",
+    mark: true,
+  };
+  function markAtHandler(markAt: EgressForwardService["markAt"]) {
+    const asked: Array<Parameters<EgressForwardService["markAt"]>[0]> = [];
+    const { logger, records } = recordingLogger();
+    const never = async (): Promise<never> => {
+      throw new Error("not asked");
+    };
+    const handler = createEgressForwardHandler({
+      service: {
+        answer: never,
+        mark: never,
+        markAt: async (question) => {
+          asked.push(question);
+          return markAt(question);
+        },
+        start: never,
+        who: never,
+      },
+      logger,
+      token: bearer,
+    });
+    const ask = (body: unknown = unnamed) =>
+      handler(post(body, `Bearer ${bearer}`));
+    return { ask, asked, records };
+  }
+
+  test("a mark question without a token is answered by its address", async () => {
+    for (const marked of ["address", "none"] as const) {
+      const allowed = markAtHandler(async () => marked);
+      const response = await allowed.ask();
+      expect([response.status, await response.json()]).toEqual([
+        200,
+        { decision: "allow", marked },
+      ]);
+      expect(allowed.asked).toEqual([{ client: address("172.18.0.5") }]);
+      expect(allowed.records).toEqual([]);
+    }
+    const stale = await markAtHandler(async () => "stale").ask();
+    expect([stale.status, await stale.json()]).toEqual([
+      200,
+      { decision: "deny", reason: "stale" },
+    ]);
+    const failed = markAtHandler(async () => {
+      throw new Error("connection refused");
+    });
+    const unwritten = await failed.ask();
+    expect([unwritten.status, unwritten.headers.get("retry-after")]).toEqual([
+      503,
+      "1",
+    ]);
+    await unwritten.body?.cancel();
+    expect(failed.records.map((record) => record.message)).toContain(
+      "Forward mark not written",
+    );
+  });
+
+  test("a refused question is answered with one line saying why, naming no peer, attempt or token", async () => {
+    for (const reason of ["shared_address", "stale"] as const) {
+      const refused = markAtHandler(async () => reason);
+      const response = await refused.ask();
+      expect([response.status, await response.json()]).toEqual([
+        200,
+        { decision: "deny", reason },
+      ]);
+      expect(
+        refused.records.map(({ level, message, fields }) => ({
+          level,
+          message,
+          fields,
+        })),
+      ).toEqual([
+        {
+          level: "info",
+          message: "Forward mark refused",
+          fields: { host: "registry.example.com", port: 443, reason },
+        },
+      ]);
+    }
+  });
+
+  test("an IPv4-mapped peer finds the token bound as IPv4", async () => {
+    const { ask, asked } = markAtHandler(async () => "address");
+    expect(
+      (await ask({ ...unnamed, client: "::ffff:172.18.0.5" })).status,
+    ).toBe(200);
+    expect(asked.map((question) => String(question.client))).toEqual([
+      "172.18.0.5",
+    ]);
+  });
+
+  test("a mark question without a token and without a client is not a forward question", async () => {
+    const { ask, asked } = markAtHandler(async () => "address");
+    const { client: _client, ...clientless } = unnamed;
+    for (const body of [
+      clientless,
+      { ...unnamed, client: "worker" },
+      { ...unnamed, mark: false },
+      { ...unnamed, features: ["entry-rules"] },
+      { ...unnamed, extra: true },
     ]) {
       expect((await ask(body)).status).toBe(400);
     }

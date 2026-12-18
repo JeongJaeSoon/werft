@@ -23,6 +23,7 @@ describe("kubernetesConfigFromEnv", () => {
       namespace: "agents",
       nodeSelector: {},
       objectStore: { bucket: "sessions", region: "ap-northeast-1" },
+      previousNamespace: null,
       requestTimeoutMs: 30_000,
       runtimeClassName: null,
       stopTimeoutSeconds: 120,
@@ -65,6 +66,7 @@ describe("kubernetesConfigFromEnv", () => {
         EXECUTION_INSTALLATION_ID: "prod-1",
         EXECUTION_K8S_IMAGE_PULL_SECRETS: "ecr, other ,",
         EXECUTION_K8S_NAMESPACE: "workers",
+        EXECUTION_K8S_PREVIOUS_NAMESPACE: "werft",
         EXECUTION_K8S_STORAGE_CLASS: "gp3",
         EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB: "512",
         EXECUTION_K8S_WORKER_NODE_SELECTOR: '{"pool":"workers"}',
@@ -81,6 +83,7 @@ describe("kubernetesConfigFromEnv", () => {
       imagePullSecrets: ["ecr", "other"],
       installationId: "prod-1",
       namespace: "workers",
+      previousNamespace: "werft",
       nodeSelector: { pool: "workers" },
       runtimeClassName: "gvisor",
       storageClass: "gp3",
@@ -95,6 +98,14 @@ describe("kubernetesConfigFromEnv", () => {
   test.each([
     [{}, "EXECUTION_K8S_NAMESPACE is required outside a cluster"],
     [{ EXECUTION_K8S_NAMESPACE: "Workers" }, "is not a namespace name"],
+    [
+      { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_K8S_PREVIOUS_NAMESPACE: "w" },
+      "EXECUTION_K8S_PREVIOUS_NAMESPACE w is not a namespace name other than",
+    ],
+    [
+      { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_K8S_PREVIOUS_NAMESPACE: "W" },
+      "EXECUTION_K8S_PREVIOUS_NAMESPACE W is not a namespace name other than",
+    ],
     [
       { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_INSTALLATION_ID: "Prod_1" },
       "must be a lowercase DNS label",

@@ -60,7 +60,7 @@ import {
   pushRequesterOf,
   pushRequestWaiting,
 } from "../action/index.ts";
-import { releaseSuperseded } from "../agents/agents.ts";
+import { releaseSuperseded } from "../agents/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   dropInputMirror,

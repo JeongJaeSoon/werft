@@ -18,6 +18,10 @@ import { join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
+import {
+  checkWorkerNamespace,
+  ISOLATION_UNJUDGED,
+} from "./render-check-worker-namespace.ts";
 
 // What the api template and values.yaml say, held here so a change to either
 // shows as a failed check.
@@ -76,7 +80,7 @@ type EnvVar = {
   name: string;
   value?: string;
   valueFrom?: {
-    secretKeyRef?: { key: string };
+    secretKeyRef?: { key: string; optional?: boolean };
     fieldRef?: { fieldPath?: string };
   };
 };
@@ -281,7 +285,9 @@ function check(
       !selector["werft.installation"] ||
       JSON.stringify(Object.entries(selector).sort()) !==
         JSON.stringify(Object.entries(want).sort()) ||
-      budget.spec.selector.matchExpressions !== undefined
+      // Launches only: the isolation check's Pod has the labels above.
+      JSON.stringify(budget.spec.selector.matchExpressions) !==
+        '[{"key":"werft.session-execution-id","operator":"Exists"}]'
     ) {
       fail(budget, `selector ${JSON.stringify(budget.spec.selector)}`);
     }
@@ -582,8 +588,93 @@ function checkSecretKey(
   return errors;
 }
 
+/** The two that connect as the tables' owner; every other workload is werft_app. */
+const OWNER_DATABASE_COMPONENTS = ["migrate", "upgrade-check"];
+/** The default render's werft_app workloads, in render order (metrics off). */
+const APP_DATABASE_APPS = [
+  "api",
+  "reconciler",
+  "scheduler",
+  "slack",
+  "checkpoint-gc",
+  "session-archive",
+  "session-purge",
+  "cut-turn-retry-since",
+];
+
+/**
+ * Who connects to the database as whom: `apps` are the components, in render
+ * order, whose DATABASE_URL is the Secret's APP_DATABASE_URL (role werft_app).
+ * The owner's key reaches migrate and the upgrade check alone, and migrate
+ * checks the apps' key first, then prepares the role between the migration
+ * and the carry.
+ */
+function checkAppDatabase(
+  label: string,
+  manifests: Manifest[],
+  apps: string[],
+): string[] {
+  const errors: string[] = [];
+  const onApp: string[] = [];
+  for (const m of manifests) {
+    const pod = podSpecOf(m);
+    if (pod === undefined) continue;
+    const component = componentOf(m);
+    const owner = OWNER_DATABASE_COMPONENTS.includes(component);
+    for (const c of [...(pod.initContainers ?? []), ...pod.containers]) {
+      const where = `${label}: ${m.kind}/${m.metadata.name}: container ${c.name}`;
+      const env: EnvVar[] = c.env ?? [];
+      const keyOf = (name: string) =>
+        env.find((v) => v.name === name)?.valueFrom?.secretKeyRef;
+      const url = keyOf("DATABASE_URL");
+      if (url === undefined) continue;
+      const want = owner ? "DATABASE_URL" : "APP_DATABASE_URL";
+      if (url.key !== want || url.optional === true) {
+        errors.push(
+          `${where}: DATABASE_URL is ${url.optional ? "optional " : ""}key ${url.key}, not ${want}`,
+        );
+      }
+      if (!owner) onApp.push(component);
+      const reads = env.flatMap((v) => v.valueFrom?.secretKeyRef?.key ?? []);
+      if (!owner && reads.includes("DATABASE_URL")) {
+        errors.push(`${where}: reads the owner's DATABASE_URL`);
+      }
+      if (component !== "migrate") continue;
+      const app = keyOf("APP_DATABASE_URL");
+      if (app?.key !== "APP_DATABASE_URL" || app.optional !== true) {
+        errors.push(
+          `${where}: APP_DATABASE_URL is not the optional key APP_DATABASE_URL`,
+        );
+      }
+      const script: string = (c.args ?? []).join(" ");
+      let from = 0;
+      const inOrder = [
+        "packages/db/src/app-role.ts --check &&",
+        "db:migrate",
+        "packages/db/src/app-role.ts",
+        "installation-config-carry.ts",
+      ].every((step) => {
+        const at = script.indexOf(step, from);
+        from = at + step.length;
+        return at >= 0;
+      });
+      if (!inOrder) {
+        errors.push(
+          `${where}: does not check the apps' key before the migration and run the role step between the migration and the carry`,
+        );
+      }
+    }
+  }
+  if (JSON.stringify(onApp) !== JSON.stringify(apps)) {
+    errors.push(
+      `${label}: werft_app connects ${JSON.stringify(onApp)}, not ${JSON.stringify(apps)}`,
+    );
+  }
+  return errors;
+}
+
 const SLACK_EGRESS = ["UDP/53", "TCP/53", "TCP/443", "TCP/5432"];
-const SLACK_SECRETS = ["DATABASE_URL", SECRET_KEY];
+const SLACK_SECRETS = ["APP_DATABASE_URL", SECRET_KEY];
 
 function checkSlack(
   label: string,
@@ -1034,7 +1125,7 @@ function checkMetrics(
       const secrets = (c.env ?? [])
         .filter((v: EnvVar) => v.valueFrom?.secretKeyRef !== undefined)
         .map((v: SecretEnvVar) => v.valueFrom.secretKeyRef.key as string);
-      if (JSON.stringify(secrets) !== '["DATABASE_URL"]') {
+      if (JSON.stringify(secrets) !== '["APP_DATABASE_URL"]') {
         errors.push(
           `${where}: container ${c.name} holds Secret keys ${JSON.stringify(secrets)}`,
         );
@@ -2508,8 +2599,9 @@ for (const declaration of [undefined, false, true]) {
     );
   }
 }
-// Settings left in values go to the migrate Job alone, the source the api's
-// env let win first: a 0 in api.extraEnv is a value, not unset.
+// Settings left in values go to the migrate Job alone, to be named as
+// ignored, the source the api's env let win first: a 0 in api.extraEnv is a
+// value, not unset.
 {
   const manifests = render([
     "-f",
@@ -2603,6 +2695,40 @@ for (const declaration of [undefined, false, true]) {
     errors.push("trace collector: migrate gets TRACE_INGEST_URL");
   }
 }
+// Workers send spans to the api's trace ingest through the forward proxy,
+// which opens it without asking: the proxy gets the api's TRACE_INGEST_URL,
+// and nothing when the api has none, nor any other trace setting.
+for (const ingest of ["http://api:4319", undefined]) {
+  const manifests = render([
+    "-f",
+    ciDigests,
+    "--set-json",
+    `api.extraEnv=${JSON.stringify({
+      OTEL_TRACES_EXPORTER: "otlp",
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.example.com:4318",
+      ...(ingest === undefined ? {} : { TRACE_INGEST_URL: ingest }),
+    })}`,
+  ]);
+  const proxy = manifests.find(
+    (x) => componentOf(x) === "egress-proxy" && podSpecOf(x) !== undefined,
+  );
+  if (proxy === undefined) {
+    errors.push("trace ingest: no egress proxy rendered");
+    continue;
+  }
+  const env: { name: string; value?: string }[] =
+    podSpecOf(proxy).containers[0].env;
+  const named = env.filter(
+    (e) => e.name === "TRACE_INGEST_URL" || e.name.startsWith("OTEL_"),
+  );
+  const expected =
+    ingest === undefined ? [] : [{ name: "TRACE_INGEST_URL", value: ingest }];
+  if (JSON.stringify(named) !== JSON.stringify(expected)) {
+    errors.push(
+      `trace ingest: the egress proxy gets ${JSON.stringify(named)}, not ${JSON.stringify(expected)}`,
+    );
+  }
+}
 // The slack role exports to the api's collector under the api's tenant rule:
 // it gets those keys from the api's extraEnv, and none the api keeps to
 // itself (its listener, its content ceiling, its service name).
@@ -2657,9 +2783,9 @@ for (const declaration of [undefined, false, true]) {
     errors.push("slack traces: slack gets an OTEL_ key the api was not given");
   }
 }
-// The worker limits are carried as the scheduler read them, which started
-// the workers: its extraEnv over config.limits; the api's extraEnv never
-// reached a worker.
+// The worker limits reach migrate, to be named as ignored, as the scheduler
+// read them, which started the workers: its extraEnv over config.limits; the
+// api's extraEnv never reached a worker.
 {
   const manifests = render([
     "-f",
@@ -2688,10 +2814,10 @@ for (const declaration of [undefined, false, true]) {
     }
   }
 }
-// The archive settings are carried from sessionArchive alone, which was all
-// its CronJob read: an explicit 0 and false are values, the api's extraEnv
-// never reached it, and an unset key carries nothing. The CronJob reads them
-// from the console, so it gets neither.
+// The archive settings reach migrate, to be named as ignored, from
+// sessionArchive alone, which was all its CronJob read: an explicit 0 and
+// false are values, the api's extraEnv never reached it, and an unset key
+// sends nothing. The CronJob reads them from the console, so it gets neither.
 for (const [label, args, want] of [
   ["unset", [], {}],
   [
@@ -2743,11 +2869,11 @@ for (const [label, args, want] of [
     errors.push(`carried archive settings (${label}): no CronJob rendered`);
   }
 }
-// The workspace TTLs are carried as the scheduler read them: its extraEnv
-// over config.limits, never the api's. An explicit "" was a value the
-// scheduler refused, so migrate gets one it refuses too, not an unset one.
-// scheduler.extraEnv still reaches the scheduler verbatim, where nothing
-// reads it; config.limits no longer does.
+// The workspace TTLs reach migrate, to be named as ignored, as the scheduler
+// read them: its extraEnv over config.limits, never the api's. An explicit ""
+// goes as a blank migrate names nothing for. scheduler.extraEnv still reaches
+// the scheduler verbatim, where nothing reads it; config.limits no longer
+// does.
 for (const [label, args, want, passedThrough] of [
   ["unset", [], {}, []],
   [
@@ -3152,6 +3278,17 @@ errors.push(
     true,
   ),
   ...checkSecretKey("slack off", slackOff, false),
+  ...checkAppDatabase("default", render(["-f", ciDigests]), APP_DATABASE_APPS),
+  ...checkAppDatabase(
+    "aws example",
+    render(["-f", ciDigests, "-f", awsExample]),
+    APP_DATABASE_APPS,
+  ),
+  ...checkAppDatabase(
+    "slack off",
+    slackOff,
+    APP_DATABASE_APPS.filter((app) => app !== "slack"),
+  ),
   ...checkSlack("default", render(["-f", ciDigests]), true),
   ...checkSlack(
     "aws example",
@@ -3316,6 +3453,11 @@ errors.push(
   ...check("aws example, metrics on", metricsOnAws, true),
   ...checkObjectStoreKeys("metrics on", metricsOn, true),
   ...checkSecretKey("metrics on", metricsOn, true),
+  ...checkAppDatabase("metrics on", metricsOn, [
+    "api",
+    "metrics",
+    ...APP_DATABASE_APPS.slice(1),
+  ]),
   ...checkMetrics("default", render(["-f", ciDigests]), false, true),
   ...checkMetrics("metrics on", metricsOn, true, true),
   ...checkMetrics(
@@ -4287,10 +4429,13 @@ function checkWorkerPrePull(): string[] {
 }
 errors.push(...checkWorkerPrePull());
 
+const ISOLATION_CHECK = "ap-werft-isolation-check";
+
 /**
  * worker.runtimeClassName reaches the scheduler, which names it on the
- * worker Pods it makes, and nothing else: no Pod the chart renders runs
- * under it. Unset, the render is what it was before the value existed.
+ * worker Pods it makes, and the isolation check's Pod, which stands in for
+ * one; no other Pod the chart renders runs under it. Unset, the render is
+ * what it was before the value existed.
  */
 function checkWorkerRuntimeClass(): string[] {
   const found: string[] = [];
@@ -4339,10 +4484,11 @@ function checkWorkerRuntimeClass(): string[] {
       ]),
   );
   if (
-    JSON.stringify(carriers) !== '["Deployment/ap-werft-scheduler/scheduler"]'
+    JSON.stringify(carriers.sort()) !==
+    `["Deployment/ap-werft-scheduler/scheduler","Job/${ISOLATION_CHECK}"]`
   ) {
     fail(
-      `set, it reaches ${JSON.stringify(carriers)}, not the scheduler alone`,
+      `set, it reaches ${JSON.stringify(carriers)}, not the scheduler and the isolation check alone`,
     );
   }
   const scheduler = manifests.find(
@@ -4352,14 +4498,299 @@ function checkWorkerRuntimeClass(): string[] {
     scheduler ? (podSpecOf(scheduler).containers[0].env as EnvVar[]) : []
   ).find((e) => e.name === NAME)?.value;
   if (value !== "gvisor") fail(`the scheduler is told ${value}, not gvisor`);
-  // The one env entry is the whole difference.
+  // The one env entry and the isolation check's one field are the whole
+  // difference.
   const entry = `\n            - name: ${NAME}\n              value: "gvisor"`;
-  if (!on.includes(entry) || on.replace(entry, "") !== off) {
-    fail("set, the render differs by more than the scheduler's one entry");
+  const field = `\n      runtimeClassName: "gvisor"`;
+  if (
+    !on.includes(entry) ||
+    !on.includes(field) ||
+    on.replace(entry, "").replace(field, "") !== off
+  ) {
+    fail(
+      "set, the render differs by more than the scheduler's one entry and the isolation check's one field",
+    );
   }
   return found;
 }
 errors.push(...checkWorkerRuntimeClass());
+
+/**
+ * The isolation check hook: a Pod the worker NetworkPolicy selects, after
+ * cut-turn-retry-since, dialling the rendered Services by their kubelet
+ * variables, only with the scheduler, and gone when turned off. Its script,
+ * run here against local listeners, says reachable when a closed address
+ * answers, unproven when the egress proxy does not or an address is
+ * missing, and always exits 0.
+ */
+async function checkIsolationCheck(): Promise<string[]> {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`isolation check: ${message}`);
+  const manifests = render(["-f", ciDigests]);
+  const job = manifests.find(
+    (m) => m.kind === "Job" && m.metadata.name === ISOLATION_CHECK,
+  );
+  if (job === undefined) return [`isolation check: no ${ISOLATION_CHECK}`];
+  const hook = job.metadata.annotations ?? {};
+  if (hook["helm.sh/hook"] !== "post-install,post-upgrade") {
+    fail(`hook is ${hook["helm.sh/hook"]}, not post-install,post-upgrade`);
+  }
+  // Deleted only when the next one is made: the verdict stays readable.
+  if (hook["helm.sh/hook-delete-policy"] !== "before-hook-creation") {
+    fail(
+      `hook-delete-policy is ${hook["helm.sh/hook-delete-policy"]}, not before-hook-creation alone`,
+    );
+  }
+  const cutTurn = manifests.find(
+    (m) => m.kind === "Job" && m.metadata.name.endsWith(CUT_TURN_RETRY_SINCE),
+  );
+  if (
+    !(
+      Number(hook["helm.sh/hook-weight"]) >
+      Number(cutTurn?.metadata.annotations?.["helm.sh/hook-weight"])
+    )
+  ) {
+    fail("it does not run after cut-turn-retry-since's rollout wait");
+  }
+  if (job.spec.backoffLimit !== 0 || !(job.spec.activeDeadlineSeconds < 300)) {
+    fail("not one try ending inside helm's default 5m hook wait");
+  }
+  const workerPolicy = manifests.find(
+    (m) => m.kind === "NetworkPolicy" && m.metadata.name === "ap-werft-worker",
+  );
+  const labels: Record<string, string> =
+    job.spec.template.metadata.labels ?? {};
+  for (const [key, value] of Object.entries(
+    workerPolicy?.spec.podSelector.matchLabels ?? { policy: "missing" },
+  )) {
+    if (labels[key] !== value) {
+      fail(`its Pod's ${key} is ${labels[key]}, the worker policy's ${value}`);
+    }
+  }
+  const container = podSpecOf(job).containers[0];
+  const env = new Map<string, string>(
+    (container.env as EnvVar[]).map((v) => [v.name, v.value ?? ""]),
+  );
+  // The rendered Service of that name carrying that port, as the kubelet
+  // names its variable.
+  const variableOf = (name: string, port: number) => {
+    const service = manifests.find(
+      (m) =>
+        m.kind === "Service" &&
+        m.metadata.name === name &&
+        (m.spec.ports ?? []).some((p: Port) => p.port === port),
+    );
+    if (service === undefined) return `no Service ${name} on ${port}`;
+    return `$(${name.toUpperCase().replaceAll("-", "_")}_SERVICE_HOST):${port}`;
+  };
+  const proxyVariable = variableOf("ap-werft-egress-proxy", 3128);
+  if (env.get("PROXY") !== proxyVariable) {
+    fail(`PROXY is ${env.get("PROXY")}, not ${proxyVariable}`);
+  }
+  const closed = [
+    `api=${variableOf("ap-werft-api", 3000)}`,
+    `authorizer=${variableOf("ap-werft-api-authorizer", 3100)}`,
+    `internal=${variableOf("ap-werft-api-internal", 3200)}`,
+  ].join(" ");
+  if (env.get("CLOSED") !== closed) {
+    fail(`CLOSED is ${env.get("CLOSED")}, not ${closed}`);
+  }
+  const direct = render([
+    "-f",
+    ciDigests,
+    "--set",
+    "networkPolicy.worker.allowDirectGateway=true",
+  ]).find((m) => m.metadata.name === ISOLATION_CHECK);
+  const directClosed = direct
+    ? (podSpecOf(direct).containers[0].env as EnvVar[]).find(
+        (v) => v.name === "CLOSED",
+      )?.value
+    : undefined;
+  if (directClosed !== closed.replace(/ internal=\S+$/, "")) {
+    fail(`with allowDirectGateway CLOSED is ${directClosed}: 3200 is open`);
+  }
+  for (const off of [
+    "scheduler.enabled=false",
+    "isolationCheck.enabled=false",
+  ]) {
+    if (
+      render(["-f", ciDigests, "--set", off]).some(
+        (m) => m.metadata.name === ISOLATION_CHECK,
+      )
+    ) {
+      fail(`it renders with ${off}`);
+    }
+  }
+  const notes = notesOf([]);
+  if (!notes.includes(`logs job/${ISOLATION_CHECK}`)) {
+    fail("NOTES do not say where its verdict is");
+  }
+  // A worker namespace of its own, rendered where lookup reads no Service:
+  // the NOTES say the verdict waits for the next upgrade, and where it is.
+  const separateNotes = notesOf([
+    "--set",
+    "worker.namespace.name=werft-workers",
+  ]);
+  if (
+    notes.includes(ISOLATION_UNJUDGED) ||
+    !separateNotes.includes(ISOLATION_UNJUDGED) ||
+    !separateNotes.includes(
+      `kubectl -n werft-workers logs job/${ISOLATION_CHECK}`,
+    )
+  ) {
+    fail(
+      "NOTES of a worker namespace with no Service address do not say the check waits for the next upgrade, in that namespace",
+    );
+  }
+  // On the worker's nodes and runtime, and outside the worker's
+  // disruption budget, which only waits on launches.
+  const placed = render([
+    "-f",
+    ciDigests,
+    "--set",
+    "worker.nodeSelector.pool=workers",
+    "--set",
+    "worker.tolerations[0].key=workers",
+    "--set",
+    "worker.tolerations[0].operator=Exists",
+    "--set",
+    "worker.runtimeClassName=gvisor",
+    "--set",
+    "scheduler.workerDisruptionBudget.enabled=true",
+  ]);
+  const placedSpec = podSpecOf(
+    placed.find((m) => m.metadata.name === ISOLATION_CHECK) ?? job,
+  );
+  if (
+    JSON.stringify([
+      placedSpec.nodeSelector,
+      placedSpec.tolerations,
+      placedSpec.runtimeClassName,
+    ]) !==
+    '[{"pool":"workers"},[{"key":"workers","operator":"Exists"}],"gvisor"]'
+  ) {
+    fail(
+      `its Pod is not placed as a worker: ${JSON.stringify([placedSpec.nodeSelector, placedSpec.tolerations, placedSpec.runtimeClassName])}`,
+    );
+  }
+  const budget = placed.find(
+    (m) =>
+      m.kind === "PodDisruptionBudget" &&
+      m.spec.selector?.matchLabels?.["app.kubernetes.io/component"] ===
+        "worker",
+  );
+  const selects = (selector: {
+    matchLabels?: Record<string, string>;
+    matchExpressions?: { key: string; operator: string }[];
+  }) =>
+    Object.entries(selector.matchLabels ?? {}).every(
+      ([key, value]) => labels[key] === value,
+    ) &&
+    // An operator this does not read counts as selecting it.
+    (selector.matchExpressions ?? []).every(({ key, operator }) =>
+      operator === "Exists" ? key in labels : true,
+    );
+  if (budget === undefined || selects(budget.spec.selector)) {
+    fail("the worker disruption budget selects its Pod");
+  }
+
+  const [, , script] = container.args as string[];
+  // With its workers in the release namespace it is never unjudged, and its
+  // script is the one from before worker namespaces.
+  if (script?.includes("UNJUDGED")) {
+    fail("its script in the release namespace reads UNJUDGED");
+  }
+  const separateJob = render([
+    "-f",
+    ciDigests,
+    "--set",
+    "worker.namespace.name=werft-workers",
+  ]).find((m) => m.metadata.name === ISOLATION_CHECK);
+  const separateScript: string | undefined = separateJob
+    ? podSpecOf(separateJob).containers[0].args[2]
+    : undefined;
+  const listen = () =>
+    Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+  const open = [listen(), listen()];
+  const shut = listen();
+  const closedPort = shut.port;
+  shut.stop(true);
+  const scratch = mkdtempSync(join(tmpdir(), "isolation-check-"));
+  const resolv = join(scratch, "resolv.conf");
+  writeFileSync(resolv, "nameserver 127.0.0.1\n");
+  const proxy = `127.0.0.1:${open[0]?.port}`;
+  const answering = `127.0.0.1:${open[1]?.port}`;
+  const silent = `127.0.0.1:${closedPort}`;
+  const cases: [string, Record<string, string>, string, string?][] = [
+    [
+      "every closed address blocked",
+      { PROXY: proxy, CLOSED: `api=${silent}` },
+      '{"verdict":"isolated","reached":[]}',
+    ],
+    [
+      "a closed address answers",
+      { PROXY: proxy, CLOSED: `api=${silent} authorizer=${answering}` },
+      `{"verdict":"reachable","reached":["authorizer ${answering}"]}`,
+    ],
+    [
+      "the proxy never answers",
+      { PROXY: silent, CLOSED: `api=${silent}` },
+      '{"verdict":"unproven","reached":[]}',
+    ],
+    [
+      "no proxy Service variable",
+      { PROXY: "$(GONE_SERVICE_HOST):3128", CLOSED: `api=${silent}` },
+      '{"verdict":"unproven","reached":[]}',
+    ],
+    [
+      "no api Service variable",
+      { PROXY: proxy, CLOSED: "api=$(GONE_SERVICE_HOST):3000" },
+      '{"verdict":"unproven","reached":[]}',
+    ],
+    // Rendered unjudged in a worker namespace, it dials nothing, though the
+    // api here answers.
+    [
+      "unjudged",
+      {
+        UNJUDGED: ISOLATION_UNJUDGED,
+        PROXY: proxy,
+        CLOSED: `api=${answering}`,
+      },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+    ],
+  ];
+  const runs = await Promise.all(
+    cases.map(async ([, given, , own]) => {
+      const run = Bun.spawn(["bash", "-c", own ?? script ?? ""], {
+        env: {
+          PATH: process.env.PATH ?? "/usr/bin:/bin",
+          PROXY_WAIT_SECONDS: "3",
+          RESOLV_CONF: resolv,
+          ...given,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const out = await new Response(run.stdout).text();
+      return { out, status: await run.exited };
+    }),
+  );
+  for (const socket of open) socket.stop(true);
+  cases.forEach(([label, , want], i) => {
+    const run = runs[i];
+    const last = run?.out.trim().split("\n").at(-1);
+    if (run?.status !== 0 || last !== want) {
+      fail(`${label}: exit ${run?.status}, last line ${last}, not ${want}`);
+    }
+  });
+  const unjudged = runs[cases.length - 1]?.out ?? "";
+  if (!unjudged.includes(`UNPROVEN ${ISOLATION_UNJUDGED}\n`)) {
+    fail(`unjudged: its log does not say why: ${unjudged}`);
+  }
+  return found;
+}
+errors.push(...(await checkIsolationCheck()));
 
 const smallNodeExample = join(chart, "values-small-node.example.yaml");
 
@@ -4940,7 +5371,6 @@ function checkTestExamples(): string[] {
     config: {
       aws: { region: string };
       checkpoints: { bucket: string };
-      egress: { credentialAllowlist: string };
     };
   };
   const example = Bun.YAML.parse(
@@ -4971,14 +5401,6 @@ function checkTestExamples(): string[] {
       `values-test.yaml names ${bucket}, LocalStack names ${[...new Set(named)]}`,
     );
   }
-  if (
-    example.config.egress.credentialAllowlist !==
-    `${defaults.config.egress.credentialAllowlist},github.com:443`
-  ) {
-    fail(
-      "values-test.yaml's credentialAllowlist is not the chart default plus github.com:443",
-    );
-  }
   try {
     found.push(
       ...check(
@@ -4993,11 +5415,12 @@ function checkTestExamples(): string[] {
   return found;
 }
 errors.push(...checkTestExamples());
+errors.push(...(await checkWorkerNamespace(chart, ciDigests)));
 
 if (errors.length > 0) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler and isolation check alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there by ClusterIP or unjudged, its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, unjudged there too and nowhere else) and six runs of its script`,
 );

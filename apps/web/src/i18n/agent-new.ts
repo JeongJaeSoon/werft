@@ -19,11 +19,11 @@ export const agentNewKo = {
   "agents.flow.job": "하는 일",
   "agents.flow.next": "다음",
   "agents.flow.jobIntro":
-    "에이전트가 쓸 모델 연결과 모델을 정합니다. 저장하면 이 연결로 첫 릴리스가 만들어지고, 게시하기 전에 시험할 수 있습니다. 동작 지시는 저장소의 CLAUDE.md나 AGENTS.md에 적습니다.",
+    "에이전트가 쓸 모델 연결과 모델을 정합니다. 저장하면 이 연결로 첫 설정이 만들어지고, 게시하기 전에 시험할 수 있습니다. 동작 지시는 저장소의 CLAUDE.md나 AGENTS.md에 적습니다.",
   "agents.flow.saveNext": "저장하고 시험하기",
   "agents.flow.saving": "저장하는 중…",
   "agents.flow.releaseFailed":
-    "에이전트는 저장했지만 첫 릴리스를 만들지 못했습니다: {reason}. 저장을 다시 누르면 같은 에이전트를 고쳐 다시 시도합니다.",
+    "에이전트는 저장했지만 첫 설정을 만들지 못했습니다: {reason}. 저장을 다시 누르면 같은 에이전트를 고쳐 다시 시도합니다.",
   "agents.flow.later": "나중에 하기",
   "agents.flow.done":
     "{name}을(를) 게시했습니다. 이제 담당 팀 {team}이(가) 이 에이전트를 씁니다.",
@@ -66,12 +66,12 @@ export const agentNewKo = {
   "agents.summary.next.channels":
     "Slack을 연결하면 채널에서 이 에이전트를 부릅니다. 나중에 에이전트 화면에서 해도 됩니다.",
   "agent.created":
-    "에이전트를 만들었습니다(버전 1). 세션에서 쓰려면 상세 설정에서 모델 연결과 모델을 골라 저장하세요. 저장하면 첫 릴리스가 만들어집니다.",
+    "에이전트를 만들었습니다. 세션에서 쓰려면 상세 설정에서 모델 연결과 모델을 골라 저장하세요. 저장하면 첫 설정이 만들어집니다.",
   "agents.flow.team": "담당 팀",
   "agents.flow.teamHint":
     "이 팀의 구성원 모두가 에이전트를 관리합니다. 활성 구성원이 없는 팀은 고를 수 없습니다.",
   "agents.flow.teamRequired": "담당 팀을 고르세요.",
-  "agents.flow.teamLocked": "만든 뒤에는 관리자 탭에서 바꿉니다.",
+  "agents.flow.teamLocked": "만든 뒤에는 권한 탭에서 바꿉니다.",
   "agents.flow.noTeam":
     "속한 팀이 없어 에이전트를 만들 수 없습니다. 워크스페이스 어드민에게 팀에 넣어 달라고 요청하세요.",
   "agents.flow.noTeamAdmin":
@@ -103,11 +103,11 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.flow.job": "What it does",
   "agents.flow.next": "Next",
   "agents.flow.jobIntro":
-    "Choose the model connection and model the agent uses. Saving makes the first release on that connection, which you can test before you publish it. Instructions for how it works go in the repository's CLAUDE.md or AGENTS.md.",
+    "Choose the model connection and model the agent uses. Saving makes the first settings on that connection, which you can test before you publish them. Instructions for how it works go in the repository's CLAUDE.md or AGENTS.md.",
   "agents.flow.saveNext": "Save and test",
   "agents.flow.saving": "Saving…",
   "agents.flow.releaseFailed":
-    "The agent was saved, but its first release could not be made: {reason}. Saving again edits the same agent and tries again.",
+    "The agent was saved, but its first settings could not be made: {reason}. Saving again edits the same agent and tries again.",
   "agents.flow.later": "Do this later",
   "agents.flow.done":
     "{name} is published. The responsible team {team} now uses this agent.",
@@ -150,12 +150,12 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.summary.next.channels":
     "Connect Slack to call this agent from a channel. You can also do it later on the agent's page.",
   "agent.created":
-    "Agent created as version 1. To use it in sessions, choose a model connection and model in Settings and save. Saving makes the first release.",
+    "Agent created. To use it in sessions, choose a model connection and model in Settings and save. Saving makes the first settings.",
   "agents.flow.team": "Responsible team",
   "agents.flow.teamHint":
     "Every member of this team manages the agent. A team with no active member can't be picked.",
   "agents.flow.teamRequired": "Pick a responsible team.",
-  "agents.flow.teamLocked": "Once made, change it on the Admins tab.",
+  "agents.flow.teamLocked": "Once made, change it on the Access tab.",
   "agents.flow.noTeam":
     "You are in no team, so you cannot make an agent. Ask a workspace admin to add you to a team.",
   "agents.flow.noTeamAdmin":
@@ -186,11 +186,11 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.flow.job": "役割",
   "agents.flow.next": "次へ",
   "agents.flow.jobIntro":
-    "エージェントが使うモデル接続とモデルを選びます。保存するとその接続で最初のリリースが作成され、公開する前にテストできます。動作の指示は、リポジトリの CLAUDE.md や AGENTS.md に書きます。",
+    "エージェントが使うモデル接続とモデルを選びます。保存するとその接続で最初の設定が作成され、公開する前にテストできます。動作の指示は、リポジトリの CLAUDE.md や AGENTS.md に書きます。",
   "agents.flow.saveNext": "保存してテスト",
   "agents.flow.saving": "保存中…",
   "agents.flow.releaseFailed":
-    "エージェントは保存しましたが、最初のリリースを作成できませんでした: {reason}。もう一度保存すると、同じエージェントを更新して再試行します。",
+    "エージェントは保存しましたが、最初の設定を作成できませんでした: {reason}。もう一度保存すると、同じエージェントを更新して再試行します。",
   "agents.flow.later": "あとで設定",
   "agents.flow.done":
     "{name}を公開しました。担当チーム {team} がこのエージェントを使えます。",
@@ -233,12 +233,12 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.summary.next.channels":
     "Slack を接続するとチャンネルからこのエージェントを呼べます。あとでエージェント画面から接続してもかまいません。",
   "agent.created":
-    "エージェントを作成しました（バージョン 1）。セッションで使うには、「詳細設定」でモデル接続とモデルを選んで保存してください。保存すると最初のリリースが作成されます。",
+    "エージェントを作成しました。セッションで使うには、「詳細設定」でモデル接続とモデルを選んで保存してください。保存すると最初の設定が作成されます。",
   "agents.flow.team": "担当チーム",
   "agents.flow.teamHint":
     "このチームのメンバー全員がエージェントを管理します。有効なメンバーがいないチームは選べません。",
   "agents.flow.teamRequired": "担当チームを選んでください。",
-  "agents.flow.teamLocked": "作成後は管理者タブで変更します。",
+  "agents.flow.teamLocked": "作成後は権限タブで変更します。",
   "agents.flow.noTeam":
     "所属するチームがないため、エージェントを作成できません。ワークスペースのアドミンにチームへの追加を依頼してください。",
   "agents.flow.noTeamAdmin":
