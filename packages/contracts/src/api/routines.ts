@@ -132,9 +132,10 @@ export const routineSchema = z
     channel_id: z.string(),
     thread_ts: z.string().nullable(),
     run_token_max: z.int().nullable(),
-    kind: z.enum(ROUTINE_KIND_VALUES),
+    /** Absent from a server that predates look-around routines: read as `task`. */
+    kind: z.enum(ROUTINE_KIND_VALUES).default("task"),
     /** Null for a `task` routine, and for a caller `instructions` is null for. */
-    sources: z.array(lookAroundSourceSchema).nullable(),
+    sources: z.array(lookAroundSourceSchema).nullable().default(null),
     state: z.enum(["on", "paused"]),
     paused_reason: z.enum(["person", "misses"]).nullable(),
     next_run_at: timestampSchema.nullable(),

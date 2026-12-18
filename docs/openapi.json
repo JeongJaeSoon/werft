@@ -56897,6 +56897,7 @@
                   ]
                 },
                 "kind": {
+                  "default": "task",
                   "type": "string",
                   "enum": [
                     "task",
@@ -56904,6 +56905,7 @@
                   ]
                 },
                 "sources": {
+                  "default": null,
                   "anyOf": [
                     {
                       "type": "array",
@@ -57818,6 +57820,7 @@
                 ]
               },
               "kind": {
+                "default": "task",
                 "type": "string",
                 "enum": [
                   "task",
@@ -57825,6 +57828,7 @@
                 ]
               },
               "sources": {
+                "default": null,
                 "anyOf": [
                   {
                     "type": "array",
@@ -58266,6 +58270,7 @@
                 ]
               },
               "kind": {
+                "default": "task",
                 "type": "string",
                 "enum": [
                   "task",
@@ -58273,6 +58278,7 @@
                 ]
               },
               "sources": {
+                "default": null,
                 "anyOf": [
                   {
                     "type": "array",

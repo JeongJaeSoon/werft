@@ -18688,8 +18688,12 @@ export interface components {
                 channel_id: string;
                 thread_ts: string | null;
                 run_token_max: number | null;
-                /** @enum {string} */
+                /**
+                 * @default task
+                 * @enum {string}
+                 */
                 kind: "task" | "look_around";
+                /** @default null */
                 sources: ({
                     /** @constant */
                     kind: "code";
@@ -18882,8 +18886,12 @@ export interface components {
                 channel_id: string;
                 thread_ts: string | null;
                 run_token_max: number | null;
-                /** @enum {string} */
+                /**
+                 * @default task
+                 * @enum {string}
+                 */
                 kind: "task" | "look_around";
+                /** @default null */
                 sources: ({
                     /** @constant */
                     kind: "code";
@@ -18973,8 +18981,12 @@ export interface components {
                 channel_id: string;
                 thread_ts: string | null;
                 run_token_max: number | null;
-                /** @enum {string} */
+                /**
+                 * @default task
+                 * @enum {string}
+                 */
                 kind: "task" | "look_around";
+                /** @default null */
                 sources: ({
                     /** @constant */
                     kind: "code";
