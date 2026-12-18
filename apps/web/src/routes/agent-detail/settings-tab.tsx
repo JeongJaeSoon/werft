@@ -13,18 +13,32 @@ import {
   AlertTitle,
   Button,
 } from "@werft-ai/ui";
-import { useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { agentQuery, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
-import { useManagesAgent } from "../../components/agent-access.tsx";
+import { PreviewDialog } from "../../components/agent-preview.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import type { Outcome } from "../../components/outcome.tsx";
 import { RevisionDiff } from "../../components/revision-diff.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
+import { AgentBudget } from "./budget.tsx";
+import { CardEditor } from "./card-editor.tsx";
 import { CredentialUnbound, unboundRefs } from "./credentials.tsx";
-import { type Placed, PlacedOutcome, TakesFocus } from "./placement.tsx";
+import { AgentDangerZone } from "./delete-agent.tsx";
+import { EffectiveBehavior } from "./effective-behavior.tsx";
+import { CardSummary } from "./overview.tsx";
+import { AgentPackages } from "./packages.tsx";
+import {
+  type Place,
+  type Placed,
+  PlacedOutcome,
+  TabSection,
+  TakesFocus,
+} from "./placement.tsx";
 import { Releases } from "./releases.tsx";
 import { rolledBackText } from "./rollback-preview.ts";
+import { AgentSkills } from "./skills.tsx";
+import { AgentWorkspaceMcp } from "./workspace-mcp.tsx";
 
 /** What the screen showed when its activation lost the race. */
 interface Conflict {
@@ -33,8 +47,8 @@ interface Conflict {
 }
 
 /**
- * Activating a release. Its state outlives the release tab: the access tab
- * reads the credential names a refused activation found unbound.
+ * Activating a release. Its state outlives the settings tab: the permissions
+ * tab reads the credential names a refused activation found unbound.
  */
 export function useReleaseActivation({
   detail,
@@ -195,7 +209,147 @@ export function useReleaseActivation({
   };
 }
 
-export function ReleaseTab({
+export function SettingsTab({
+  detail,
+  manages,
+  shown,
+  placed,
+  outcomeAt,
+  activation,
+  onReload,
+  onGoCredentials,
+  releaseSection,
+}: {
+  readonly detail: AgentDetail;
+  readonly manages: boolean;
+  readonly shown: boolean;
+  readonly placed: Placed | null;
+  readonly outcomeAt: (at: Place) => (outcome: Outcome | null) => void;
+  readonly activation: ReturnType<typeof useReleaseActivation>;
+  readonly onReload: () => void;
+  readonly onGoCredentials: () => void;
+  readonly releaseSection: RefObject<HTMLDivElement | null>;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <TabSection anchor="set-basic">
+        <CardSection
+          detail={detail}
+          manages={manages}
+          placed={placed}
+          onOutcome={outcomeAt("card")}
+        />
+      </TabSection>
+      <TabSection anchor="set-mcp">
+        <AgentWorkspaceMcp
+          agentId={detail.agent.id}
+          result={<PlacedOutcome placed={placed} at="workspaceMcp" />}
+          onOutcome={outcomeAt("workspaceMcp")}
+        />
+      </TabSection>
+      <AgentSkills
+        detail={detail}
+        result={<PlacedOutcome placed={placed} at="skills" />}
+        onOutcome={outcomeAt("skills")}
+      />
+      <AgentPackages detail={detail} />
+      <TabSection
+        anchor="set-release"
+        ref={releaseSection}
+        label={t("agent.releases.title")}
+      >
+        <ReleaseSection
+          detail={detail}
+          shown={shown}
+          placed={placed}
+          activation={activation}
+          onReload={onReload}
+          onGoCredentials={onGoCredentials}
+        />
+      </TabSection>
+      <AgentBudget agentId={detail.agent.id} />
+      {manages ? <AgentDangerZone agent={detail.agent} /> : null}
+    </>
+  );
+}
+
+function CardSection({
+  detail,
+  manages,
+  placed,
+  onOutcome,
+}: {
+  readonly detail: AgentDetail;
+  readonly manages: boolean;
+  readonly placed: Placed | null;
+  readonly onOutcome: (outcome: Outcome | null) => void;
+}) {
+  const { t } = useI18n();
+  const [connectionId, setConnectionId] = useState<string>();
+  const [editing, setEditing] = useState(false);
+  const [previewing, setPreviewing] = useState<AgentRelease | null>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  // Closing the editor hands the keyboard back to the button that opened it.
+  const editReturns = useRef(false);
+  useEffect(() => {
+    if (!editing && editReturns.current) {
+      editReturns.current = false;
+      editButton.current?.focus();
+    }
+  }, [editing]);
+  return (
+    <>
+      <EffectiveBehavior detail={detail} manages={manages} />
+      {/* The panel stays mounted, so an open editor keeps its input across tabs. */}
+      {editing && manages ? (
+        <CardEditor
+          detail={detail}
+          connectionId={connectionId}
+          onConnectionChange={setConnectionId}
+          result={<PlacedOutcome placed={placed} at="card" />}
+          onOutcome={onOutcome}
+          onPreview={setPreviewing}
+          onClose={(cancelled) => {
+            setEditing(false);
+            editReturns.current = cancelled;
+          }}
+        />
+      ) : (
+        <>
+          <CardSummary
+            detail={detail}
+            edit={
+              manages ? (
+                <Button
+                  ref={editButton}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setEditing(true)}
+                >
+                  {t("agent.card.edit")}
+                </Button>
+              ) : null
+            }
+          />
+          {placed?.at === "card" ? (
+            <PlacedOutcome placed={placed} at="card" />
+          ) : null}
+        </>
+      )}
+      <PreviewDialog
+        release={previewing}
+        agentName={detail.agent.name}
+        onClose={() => setPreviewing(null)}
+        // The save that opened it closed the form and its button.
+        returnTo={editButton}
+      />
+    </>
+  );
+}
+
+function ReleaseSection({
   detail,
   shown,
   placed,
@@ -211,7 +365,6 @@ export function ReleaseTab({
   readonly onGoCredentials: () => void;
 }) {
   const { t } = useI18n();
-  const manages = useManagesAgent();
   const { agent } = detail;
   const { conflict, unbound, releaseLabel } = activation;
   const seenRelease = detail.releases.find(
@@ -225,20 +378,6 @@ export function ReleaseTab({
       shown={shown}
       result={
         <>
-          {/* A refused save says so where it was made; this is one waiting.
-              Before publishing the header says what the save waits for; the
-              settings tab it points to acts only for a manager. */}
-          {manages &&
-          detail.active_release !== null &&
-          detail.draft &&
-          detail.draft.failure === null ? (
-            <Alert variant="amber" data-status="draft">
-              <AlertTitle>{t("agent.draftPending.title")}</AlertTitle>
-              <AlertDescription>
-                {t("agent.draftPending.body")}
-              </AlertDescription>
-            </Alert>
-          ) : null}
           <PlacedOutcome placed={placed} at="releases" />
           <TakesFocus on={unbound}>
             {unbound ? (

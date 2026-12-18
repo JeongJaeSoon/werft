@@ -34,8 +34,13 @@ export {
   hiddenSession,
   sessionHidden,
 } from "./hidden-session.ts";
+export { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
-export { secretOwnerWorkspace } from "./installation-settings.ts";
+export {
+  lockSettingsGeneration,
+  repositoryNetworkOf,
+  secretOwnerWorkspace,
+} from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
@@ -67,7 +72,10 @@ export {
   sessionNeedsInput,
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
-export { lockConversationTurnInput } from "./postgres-unit-of-work.ts";
+export {
+  lockConversationTurnInput,
+  receiptFromRow,
+} from "./postgres-unit-of-work.ts";
 export {
   lockSessionsOf,
   moveSessionShare,
@@ -95,6 +103,7 @@ export {
   insertUnlinkedReceipt,
   principalReceipt,
   requestIdOf,
+  systemReceipt,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
@@ -208,7 +217,11 @@ export {
   takeOverSession,
 } from "./takeover-marks.ts";
 export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";
-export { sessionProviderTokens } from "./token-pause.ts";
+export {
+  HEAVY_TOKEN_USE,
+  type RoutineRunTokensParticipation,
+  sessionProviderTokens,
+} from "./token-pause.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export {
   toolCallFindings,

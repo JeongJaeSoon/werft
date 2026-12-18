@@ -46,10 +46,7 @@ import {
   lockIdempotencyScope,
   UUID,
 } from "../control-shared.ts";
-import {
-  githubPolicyColumns,
-  githubPolicyOfRow,
-} from "../github/github-settings.ts";
+import { githubPolicyColumns, githubPolicyOfRow } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,

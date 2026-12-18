@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   effectiveGitHubPolicy,
@@ -9,7 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import type { Caller, WorkerGateway } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentGitHubSettingsOf } from "../github/index.ts";
 import {
@@ -18,14 +18,21 @@ import {
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
+  finishTurn,
   type TestWorker,
   testWorkerGateway,
-  workerOf,
 } from "../testing/gateway.ts";
-import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
+import { confirmExecutionGone } from "../testing/launches.ts";
 import { person } from "../testing/people.ts";
 import {
+  claimLaunch,
+  queuedSession,
+  releaseMoves,
+  sendInput,
+} from "../testing/sessions.ts";
+import {
   makeFixtureRelease,
+  releaseAgent,
   TEST_MODEL,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
@@ -38,7 +45,6 @@ import {
  * before, and leaves the lists at the next turn.
  */
 
-const LIMITS = { storageLimitBytes: 1e15 };
 const DRAINING = { input: null, draining: true };
 const CARRIES: WorkerCapabilities = { workspace_mcp: true };
 const CHANNEL = "C0LIMITED";
@@ -65,9 +71,6 @@ afterEach(async () => {
   await client.close();
 });
 
-const sha256 = (text: string) =>
-  createHash("sha256").update(text).digest("hex");
-
 /**
  * A workspace admin's session of an agent of the workspace, with no
  * repository: caller limits and workspace servers are a workspace's.
@@ -83,11 +86,7 @@ async function sessionOfWorkspace(
 ) {
   const workspaceId = randomUUID();
   const releaseId = await makeFixtureRelease(db, { workspaceId });
-  const [release] = await db
-    .select({ agentId: schema.agentReleases.agentId })
-    .from(schema.agentReleases)
-    .where(eq(schema.agentReleases.id, releaseId));
-  const agentId = release?.agentId ?? "";
+  const { agentId } = await releaseAgent(db, releaseId);
   // Without its usage row an agent reads as having no caller limits.
   await db
     .insert(schema.agentUsage)
@@ -95,14 +94,9 @@ async function sessionOfWorkspace(
     .onConflictDoNothing();
   await options.before?.({ workspaceId, agentId });
   const by = await person(db, workspaceId, "admin");
-  const uow = createPostgresSessionUnitOfWork(db);
-  const accepted = await uow.acceptInputAtomic({
-    limits: LIMITS,
+  const sessionId = await queuedSession(db, {
     principal: by,
-    idempotencyKey: randomUUID(),
-    payloadHash: randomUUID(),
     agentReleaseId: releaseId,
-    model: TEST_MODEL,
     repository: "none",
     ...(options.github
       ? {
@@ -110,21 +104,9 @@ async function sessionOfWorkspace(
           captureGitHubPolicyStart: true as const,
         }
       : {}),
-    message: "first input",
   });
-  if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-  const sessionId = accepted.response.session_id;
-  const send = async (message: string, as: Caller = by) => {
-    const appended = await uow.appendInputAtomic({
-      principal: as,
-      sessionId,
-      idempotencyKey: randomUUID(),
-      payloadHash: randomUUID(),
-      message,
-      limits: LIMITS,
-    });
-    if (appended.outcome !== "accepted") throw new Error(appended.outcome);
-  };
+  const send = (message: string, as: Caller = by) =>
+    sendInput(db, as, sessionId, message);
   return { workspaceId, agentId, releaseId, sessionId, send };
 }
 
@@ -180,39 +162,12 @@ async function fromChannel(sessionId: string, sequence: number) {
     );
 }
 
-async function claim(sessionId: string) {
-  const launch = await launchSession(db, { sessionId });
-  const claimed = await gateway.bootstrapClaim(
-    { kind: "bootstrap" },
-    {
-      execution_id: launch.executionId,
-      execution_generation: launch.generation,
-      credential: { kind: "launch_nonce", nonce: launch.nonce },
-      capabilities: CARRIES,
-    },
-  );
-  return { claimed, worker: workerOf(claimed, launch.executionId) };
-}
-
+const claim = (sessionId: string) =>
+  claimLaunch(db, gateway, sessionId, CARRIES);
 const poll = (worker: TestWorker) =>
   gateway.nextInput(worker.principal, worker.scope);
-
-/** The worker ends the turn it holds, with a checkpoint. */
-async function finish(worker: TestWorker, turnId: string) {
-  const revision = Number(turnId) - 1;
-  await gateway.finalize(worker.principal, {
-    ...worker.scope,
-    turn_id: turnId,
-    finalize_key: `${worker.scope.attempt_id}:${turnId}`,
-    final_source_sequence: 0,
-    terminal: { status: "completed", reason: null, result: null, usage: null },
-    checkpoint: {
-      revision,
-      manifest_ref: `manifests/${worker.scope.session_id}/${revision}`,
-      manifest_sha256: sha256(`${worker.scope.session_id}:${revision}`),
-    },
-  });
-}
+const finish = (worker: TestWorker, turnId: string) =>
+  finishTurn(gateway, worker, turnId);
 
 /** What the session holds of its start, and what it could not take. */
 async function held(sessionId: string) {
@@ -240,27 +195,10 @@ const serversHeld = async (sessionId: string) =>
   ).servers.map(({ name }) => name);
 
 /** The stream's record of each move, with the attempt it sent away. */
-async function moves(sessionId: string) {
-  return (
-    await db
-      .select({
-        payload: schema.events.payload,
-        attemptId: schema.events.attemptId,
-      })
-      .from(schema.events)
-      .where(eq(schema.events.sessionId, sessionId))
-      .orderBy(asc(schema.events.id))
-  )
-    .filter(
-      ({ payload }) =>
-        (payload as Record<string, unknown>).subtype ===
-        "agent_release_changed",
-    )
-    .map(({ payload, attemptId }) => {
-      const { from, to } = payload as Record<string, unknown>;
-      return { from, to, attemptId };
-    });
-}
+const moves = async (sessionId: string) =>
+  (await releaseMoves(db, sessionId)).map(
+    ({ payload: { from, to }, attemptId }) => ({ from, to, attemptId }),
+  );
 
 /** What the egress answers the attempt for a call to the server, as it stands. */
 const egressOf = (scene: Scene, attemptId: string, server = "wiki") =>

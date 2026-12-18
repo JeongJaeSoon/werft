@@ -59,6 +59,7 @@ describe("a session factory without the surface's part in sources", () => {
       ...conversationSessionSourceParticipation,
       place: async () => null,
       routineOn: async () => true,
+      routineRunTokensDue: async () => () => false,
     };
     const part = withoutRoutines as unknown as WorkerSources;
     const ROUTINES = "the session runtime needs the routines' part in sources";
@@ -79,6 +80,34 @@ describe("a session factory without the surface's part in sources", () => {
           throw new Error("no lock");
         },
       } as unknown as Parameters<typeof bound.createPostgresSchedulerStore>[1]),
+    ).not.toThrow();
+  });
+
+  test("the worker's side and the scheduler refuse sources without the routines' part that pauses a run past its routine's tokens", () => {
+    const { routineRunTokensDue: _t, ...withoutRunTokens } = {
+      ...conversationSessionSourceParticipation,
+      place: async () => null,
+      routineOn: async () => true,
+      routineRunTokensDue: async () => () => false,
+    };
+    const part = withoutRunTokens as unknown as WorkerSources;
+    const ROUTINES = "the session runtime needs the routines' part in sources";
+    expect(() => createPostgresWorkerUnitOfWork(untouched, part)).toThrow(
+      ROUTINES,
+    );
+    expect(() =>
+      createPostgresSchedulerStore(untouched, part, {
+        connectForLock: () => {
+          throw new Error("no lock");
+        },
+      } as unknown as Parameters<typeof createPostgresSchedulerStore>[2]),
+    ).toThrow(ROUTINES);
+    // With it, the same part goes in.
+    expect(() =>
+      createPostgresWorkerUnitOfWork(untouched, {
+        ...part,
+        routineRunTokensDue: async () => () => false,
+      }),
     ).not.toThrow();
   });
 

@@ -1,21 +1,27 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize } from "node:path";
+import ts from "typescript";
 import {
   assign,
   readJobs,
   treeReaders,
 } from "../.github/scripts/integration-jobs.ts";
+import { ownPaths, reach } from "../.github/scripts/reach.ts";
 import {
   changedList,
   countFailures,
+  domainsOf,
   failedFiles,
   jobRuns,
   newList,
+  notRunWarnings,
   type Observation,
   plannedJobs,
   reportedFiles,
+  selectByReach,
   summarize,
   summaryLine,
 } from "../.github/scripts/select-observe.ts";
@@ -121,13 +127,21 @@ describe("newList", () => {
     expect(picked).toEqual([
       "apps/control-host/src/api/conversation-runtime.test.ts",
       "apps/control-host/src/api/master-key-loader.test.ts",
+      "apps/control-host/src/api/openapi-parity.test.ts",
       "apps/control-host/src/api/openapi-schema-binding.test.ts",
+      "apps/control-host/src/api/redirect-hosts-wiring.test.ts",
+      "apps/control-host/src/cli/database-command.test.ts",
+      "apps/control-host/src/ingest/lanes.test.ts",
+      "apps/control-host/src/wiring/authorization.test.ts",
+      "apps/web/src/routes/workspace-shell-split.test.tsx",
       "apps/worker/src/conversation/wording.test.ts",
+      "apps/worker/src/main.test.ts",
       "packages/client/src/boundary.test.ts",
       "packages/core/src/boundary.test.ts",
       "packages/core/src/schemas/schemas.test.ts",
       "packages/platform/src/catalog/small-call.test.ts",
       "packages/platform/src/checkpoints/hold-release-paths.test.ts",
+      "packages/platform/src/extensions/builtin/parts/docs.test.ts",
       "packages/react/src/boundary.test.ts",
       "packages/ui/src/package.test.ts",
       "tests/ci-images.test.ts",
@@ -136,6 +150,7 @@ describe("newList", () => {
       "tests/images.test.ts",
       "tests/local-sh.test.ts",
       "tests/seat-load.test.ts",
+      "tests/select-observe.test.ts",
       "tests/shell-early-close.test.ts",
       "tests/stack-cleanup.test.ts",
       "tests/supply-chain.test.ts",
@@ -304,7 +319,7 @@ describe("unreported files", () => {
     expect(failedFiles(LOAD_FAILURES_LEFT_OUT)).toEqual(["a.test.ts"]);
   });
 
-  test("a planned file that failed to load counts as failed, and outside when the list lacks it", () => {
+  test("a planned file its job's report leaves out failed to load: failed, and outside when the list lacks it", () => {
     const result = countFailures(
       new Set(["a.test.ts", "d.test.ts"]),
       jobRuns(
@@ -312,14 +327,16 @@ describe("unreported files", () => {
         [{ job: "db-1", attempt: 1, xml: LOAD_FAILURES_LEFT_OUT }],
       ),
     );
-    expect(result.failed).toEqual(["a.test.ts"]);
-    expect(result.unreported).toEqual(["b.test.ts", "c.test.ts"]);
+    expect(result.failed).toEqual(["a.test.ts", "b.test.ts", "c.test.ts"]);
+    expect(result.unreported).toEqual([]);
     expect(result.outside).toEqual(["b.test.ts", "c.test.ts"]);
+    expect(result.notRun).toEqual([]);
   });
 
-  test("a planned job with no report counts every file it runs", () => {
+  test("a planned job with no report did not run: its files count apart from the failures and from outside, and it runs again whatever the list holds", () => {
     const result = countFailures(
-      new Set(),
+      // The list holds none of api-1's files: it would not have been chosen.
+      new Set(["a.test.ts", "d.test.ts"]),
       jobRuns(
         [
           { job: "db-1", files: shard },
@@ -328,19 +345,32 @@ describe("unreported files", () => {
         [{ job: "db-1", attempt: 1, xml: LOAD_FAILURES_LEFT_OUT }],
       ),
     );
-    expect(result.unreported).toEqual([
-      "b.test.ts",
-      "c.test.ts",
-      "x.test.ts",
-      "y.test.ts",
+    expect(result.unreported).toEqual(["x.test.ts", "y.test.ts"]);
+    expect(result.unreportedOutside).toEqual(["x.test.ts", "y.test.ts"]);
+    expect(result.failed).toEqual(["a.test.ts", "b.test.ts", "c.test.ts"]);
+    expect(result.outside).toEqual(["b.test.ts", "c.test.ts"]);
+    expect(result.notRun).toEqual(["api-1"]);
+  });
+
+  test("a job whose report came in a later attempt ran; one that lost it in the last did not", () => {
+    const passed = `<testsuite name="x.test.ts" file="x.test.ts"><testcase name="x" file="x.test.ts" /></testsuite>`;
+    const plan = [{ job: "api-1", files: ["x.test.ts"] }];
+    const later = countFailures(
+      new Set(),
+      jobRuns(plan, [{ job: "api-1", attempt: 2, xml: passed }]),
+    );
+    expect(later).toMatchObject({ unreported: [], notRun: [], outside: [] });
+    // The first attempt's report and no second: the last attempt decides.
+    const lost = countFailures(new Set(), [
+      ...jobRuns(plan, [{ job: "api-1", attempt: 1, xml: passed }]),
+      { job: "api-1", attempt: 2, failed: [], unreported: ["x.test.ts"] },
     ]);
-    expect(result.outside).toEqual([
-      "a.test.ts",
-      "b.test.ts",
-      "c.test.ts",
-      "x.test.ts",
-      "y.test.ts",
-    ]);
+    expect(lost).toMatchObject({
+      unreported: ["x.test.ts"],
+      notRun: ["api-1"],
+      outside: [],
+      flakyOutside: [],
+    });
   });
 
   test("a file left out of an earlier attempt and named in the last is a flake", () => {
@@ -399,16 +429,73 @@ describe("unreported files", () => {
   });
 });
 
+describe("notRunWarnings", () => {
+  const plan = [
+    { job: "db-1", files: ["a.test.ts"] },
+    { job: "api-1", files: ["x.test.ts"] },
+  ];
+
+  test("no warning when every planned job sent its report", () => {
+    expect(
+      notRunWarnings({
+        plan,
+        reports: [{ job: "db-1" }, { job: "api-1" }],
+        notRun: [],
+        integration: "success",
+      }),
+    ).toEqual([]);
+  });
+
+  test("a missing report is a warning; after failed integration jobs, the jobs that did not run are to run again", () => {
+    expect(
+      notRunWarnings({
+        plan,
+        reports: [{ job: "db-1" }],
+        notRun: ["api-1"],
+        integration: "failure",
+      }),
+    ).toEqual([
+      "no junit report was read for api-1: a lost upload or download, or a job that never ran",
+      "the tests of api-1 did not run, which is not a pass: run those jobs again, whatever the new rule selects",
+    ]);
+  });
+
+  test("after passed integration jobs, a missing report was lost on the way, not a test that did not run", () => {
+    const warnings = notRunWarnings({
+      plan,
+      reports: [{ job: "db-1" }],
+      notRun: ["api-1"],
+      integration: "success",
+    });
+    expect(warnings).toHaveLength(2);
+    expect(warnings[1]).toBe(
+      "every integration job passed, so api-1 ran all their files; the record lost their reports, and their files count as unreported",
+    );
+    for (const integration of ["", "failure", "cancelled", "skipped"]) {
+      expect(
+        notRunWarnings({
+          plan,
+          reports: [{ job: "db-1" }],
+          notRun: ["api-1"],
+          integration,
+        })[1],
+      ).toContain("run those jobs again");
+    }
+  });
+});
+
 describe("observe", () => {
   const write = async (root: string, path: string, text: string) => {
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), text);
   };
 
-  test("reads the reports of a run and writes the record and the summary line", async () => {
-    const dbFiles =
-      assign(suiteFiles(repo), readJobs(declaration)).get("db")?.length ?? 0;
-    expect(dbFiles).toBeGreaterThan(3);
+  test("reads the reports of a run and writes the record, the summary line and the warnings", async () => {
+    const jobs = readJobs(declaration);
+    const plan = plannedJobs(assign(suiteFiles(repo), jobs), jobs, ["db"]);
+    expect(plan.map(({ job }) => job)).toEqual(["db-1", "db-2", "db-3"]);
+    const [db1, db2, db3] = plan.map(({ files }) => files);
+    expect(db1?.length).toBeGreaterThan(1);
     const root = await mkdtemp(join(tmpdir(), "select-observe-"));
     try {
       // A `.github` path runs every domain, so no reach is computed; the
@@ -427,7 +514,15 @@ describe("observe", () => {
         "junit/junit-db-1-1/junit.xml",
         failing("tests/not-a-suite.test.ts"),
       );
-      await write(root, "junit/junit-db-1-2/junit.xml", junit(""));
+      await write(
+        root,
+        "junit/junit-db-1-2/junit.xml",
+        junit(
+          (db1 ?? [])
+            .map((file) => `<testcase name="t" file="${file}" />`)
+            .join(""),
+        ),
+      );
       await write(
         root,
         "junit/junit-sessions-2-1/junit.xml",
@@ -458,6 +553,8 @@ describe("observe", () => {
           join(root, "e2e"),
           "--out",
           join(root, "out.json"),
+          "--integration",
+          "failure",
         ],
         {
           env: {
@@ -472,8 +569,15 @@ describe("observe", () => {
           stdout: "pipe",
         },
       );
-      const line = (await new Response(child.stdout).text()).trim();
+      const lines = (await new Response(child.stdout).text())
+        .trim()
+        .split("\n");
       expect(await child.exited).toBe(0);
+      expect(lines.slice(0, -1)).toEqual([
+        "::warning::select-observe: no junit report was read for db-2, db-3: a lost upload or download, or a job that never ran",
+        "::warning::select-observe: the tests of db-2, db-3 did not run, which is not a pass: run those jobs again, whatever the new rule selects",
+      ]);
+      const line = lines.at(-1) ?? "";
 
       const record = JSON.parse(
         await readFile(join(root, "out.json"), "utf8"),
@@ -485,10 +589,11 @@ describe("observe", () => {
         sha: "abc",
         old_domains: ["db"],
         failed: 2,
-        // The last db-1 report names none of its files and db-2, db-3 sent
-        // none: every db file. The `.github` path runs them all, so none
-        // of them is outside.
-        unreported: dbFiles,
+        // db-2 and db-3 sent no report. The `.github` path runs every file,
+        // so none of theirs is outside the list.
+        unreported: (db2?.length ?? 0) + (db3?.length ?? 0),
+        unreported_outside: 0,
+        not_run: ["db-2", "db-3"],
         outside: 1,
         flaky_outside: 1,
         e2e_failed: 1,
@@ -560,27 +665,550 @@ describe("summarize", () => {
         run({ run_id: 3, pr: 2, flaky_outside: 4, e2e_failed: 1 }),
         run({ run_id: 4, pr: 3, unreported: 7 }),
         run({ run_id: 5, pr: 3, unreported: 0 }),
+        // Unreported files the list lacks are not among the outside ones.
+        run({ run_id: 6, pr: 4, unreported: 5, unreported_outside: 4 }),
       ],
       6,
       "2026-12-12",
     );
     expect(text).toContain("since 2026-12-12");
     expect(text).toContain(
-      "runs with a record: 5 (3 pull requests), without: 6",
+      "runs with a record: 6 (4 pull requests), without: 6",
     );
     expect(text).toContain(
       "failed and not in the new rule (flakes left out): 3 in 2 runs",
     );
     expect(text).toContain(
-      "of which in runs with deleted paths: 2 (1 runs); in the others: 1 (4 runs)",
+      "of which in runs with deleted paths: 2 (1 runs); in the others: 1 (5 runs)",
     );
-    // Runs 1 to 3 are records from before the count, without the field.
+    // Runs 1 to 3 are records from before the count, without the field, and
+    // run 4 from before the unreported files the list lacks were counted.
     expect(text).toContain(
-      "runs with planned files no report named (counted as failed): 1 runs, 7 files",
+      "runs with planned files no report named (not counted above): 2 runs, 12 files, of which not in the new rule: 4",
     );
     expect(text).toContain("flaked and not in the new rule: 4");
     expect(text).toContain("failed in e2e: 1");
     expect(text).toContain("run 2 pr 2 01234567: b.test.ts c.test.ts");
     expect(text).not.toContain("old.ts");
   });
+});
+
+describe("select", () => {
+  const domains = new Map([
+    ["db", ["packages/db/a.test.ts"]],
+    ["surface", ["apps/web/c.test.ts"]],
+    ["policy", ["tests/policy.test.ts"]],
+  ]);
+  const list = (files: string[]) => ({ files, reason: "", deleted: [] });
+
+  test("the domains that hold a file of the list, in declaration order", () => {
+    expect(
+      domainsOf(
+        domains,
+        list(["tests/policy.test.ts", "packages/db/a.test.ts"]),
+      ),
+    ).toEqual(["db", "policy"]);
+    expect(domainsOf(domains, list(["tests/not-owned.test.ts"]))).toEqual([]);
+    expect(domainsOf(domains, list([]))).toEqual([]);
+  });
+
+  test("e2e and the guides follow the declared rules, which refuse an empty change", () => {
+    const owned = new Map([["policy", ["tests/policy.test.ts"]]]);
+    const select = (changed: string[]) =>
+      selectByReach({ cwd: repo, declaration, domains: owned, changed });
+    // Another suite's test file reaches neither the images nor the guides.
+    expect(select(["tests/architecture.test.ts"])).toMatchObject({
+      domains: ["policy"],
+      product: false,
+    });
+    expect(select([".github/workflows/ci.yml"])).toEqual({
+      domains: ["policy"],
+      product: true,
+      reason:
+        ".github/workflows/ci.yml: CI workflows, scripts and actions (1 of 1 files)",
+    });
+    expect(() => select([])).toThrow("no changed paths to select by");
+  });
+
+  test("prints the plan lines ci-plan.sh reads, and fails on a list it cannot read", async () => {
+    const root = await mkdtemp(join(tmpdir(), "select-observe-select-"));
+    try {
+      await writeFile(join(root, "paths"), ".github/workflows/ci.yml\0");
+      const run = (...args: string[]) =>
+        Bun.spawnSync(["bun", script, "select", ...args], {
+          stderr: "pipe",
+          stdout: "pipe",
+        });
+      const ok = run(join(root, "paths"));
+      expect(ok.exitCode).toBe(0);
+      const owned = assign(suiteFiles(repo), readJobs(declaration));
+      expect(ok.stdout.toString()).toBe(
+        `domains=${JSON.stringify([...owned.keys()])}\nproduct=true\n`,
+      );
+      expect(ok.stderr.toString()).toContain(
+        "domains: .github/workflows/ci.yml: CI workflows, scripts and actions",
+      );
+      for (const bad of [[join(root, "missing")], [], ["a", "b"]]) {
+        const failed = run(...bad);
+        expect(failed.exitCode).not.toBe(0);
+        expect(failed.stdout.toString()).toBe("");
+      }
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  }, 30_000);
+});
+
+/**
+ * The calls by which a test file lists a directory tree rather than import
+ * what it reads: git ls-files, readdir with `recursive` or a walk of its own
+ * (a readdir and an isDirectory test), and a glob scan.
+ */
+function listsTree(text: string): string[] {
+  const code = text.replace(/^\s*\/\/.*$/gm, "");
+  const recursive = /\breaddir(?:Sync)?\([^)]*\brecursive\s*:\s*true/;
+  return [
+    /["'`]ls-files["'`]|\bgit\s+ls-files\b/.test(code) && "git ls-files",
+    recursive.test(code) && "readdir recursive",
+    !recursive.test(code) &&
+      /\breaddir(?:Sync)?\(/.test(code) &&
+      /\.isDirectory\(\)/.test(code) &&
+      "readdir walk",
+    /\bnew\s+(?:Bun\.)?Glob\(/.test(code) &&
+      /\.scan(?:Sync)?\(/.test(code) &&
+      "glob scan",
+    /(?<![\w"'`])globSync\(|\bfs\.glob\(/.test(code) && "globSync",
+  ].filter((kind): kind is string => typeof kind === "string");
+}
+
+/**
+ * The files that list the tree and that neither `reads_tree` names nor the
+ * policy domain owns, nor `notTheCheckout` exempts.
+ */
+function unlistedTreeReaders(input: {
+  domains: Map<string, string[]>;
+  text: (file: string) => string;
+  readers: string[];
+  notTheCheckout: Record<string, string>;
+}): string[] {
+  const { domains, text, readers, notTheCheckout } = input;
+  return [...domains]
+    .filter(([domain]) => domain !== "policy")
+    .flatMap(([, files]) => files)
+    .filter((file) => listsTree(text(file)).length > 0)
+    .filter((file) => !readers.some((prefix) => file.startsWith(prefix)))
+    .filter((file) => !(file in notTheCheckout))
+    .sort();
+}
+
+// Test files whose tree listing reads only a directory they make themselves
+// (a temporary repository, workspace or home), never the checkout: a changed
+// path cannot reach what they list, so `reads_tree` does not name them.
+const NOT_THE_CHECKOUT: Record<string, string> = {
+  "apps/control-host/src/api/push-executor.test.ts":
+    "reads the credential files a push left under its own temporary root",
+  "apps/worker/src/checkpoint-restore.test.ts":
+    "git ls-files in the repositories it restores into",
+  "apps/worker/src/conversation/topic-sessions.test.ts":
+    "readdir of its own topic root; isDirectory is about what the code made",
+  "apps/worker/src/extension-bundles.test.ts":
+    "lists the temporary workspace and home it installs bundles into",
+  "apps/worker/src/instruction-files.test.ts":
+    "git ls-files in the temporary repository it builds",
+  "apps/worker/src/session-checkpoints.test.ts":
+    "readdir of its own temporary workspace",
+  "apps/worker/src/workspace-capture.test.ts":
+    "git ls-files in the temporary repository it captures",
+  "packages/adapters/runtimes/claude/src/engine-memory.integration.test.ts":
+    "lists the transcript directory of its own temporary engine home",
+  "tests/checkpoint-pins.test.ts":
+    "lists the objects it wrote to its own temporary directory",
+  "tests/conversation-runtime-flow.test.ts":
+    "walks the temporary root its runtime writes under",
+  "tests/prepare-xfs.test.ts": "walks the temporary root it prepares",
+  "tests/regen-only-check.test.ts":
+    "git ls-files in the temporary repositories it commits to",
+};
+
+/**
+ * What keeps NOT_THE_CHECKOUT from growing where a reviewer does not see it:
+ * one object literal whose entries are each a file and a reason, read only by
+ * Object.keys and by the one guard call that passes it as it is. The other
+ * call, `offenders`, passes on what its tests give it for domains of their
+ * own, which hold no suite file.
+ */
+function exemptionFaults(text: string): string[] {
+  const source = ts.createSourceFile(
+    "select-observe.test.ts",
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const at = (node: ts.Node) =>
+    `line ${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+  const name = "NOT_THE_CHECKOUT";
+  const declarations: ts.VariableDeclaration[] = [];
+  const uses: ts.Identifier[] = [];
+  const calls: ts.CallExpression[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && node.name.getText() === name)
+      declarations.push(node);
+    else if (
+      ts.isIdentifier(node) &&
+      node.text === name &&
+      !ts.isVariableDeclaration(node.parent)
+    )
+      uses.push(node);
+    else if (
+      ts.isCallExpression(node) &&
+      node.expression.getText() === "unlistedTreeReaders"
+    )
+      calls.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  const faults: string[] = [];
+  const [declaration] = declarations;
+  if (declarations.length !== 1 || !declaration)
+    return [`${declarations.length} declarations of ${name}`];
+  const list = declaration.initializer;
+  if (!list || !ts.isObjectLiteralExpression(list)) {
+    faults.push(`${at(declaration)}: ${name} is not an object literal`);
+  } else {
+    for (const entry of list.properties) {
+      if (
+        !ts.isPropertyAssignment(entry) ||
+        !ts.isStringLiteral(entry.name) ||
+        !ts.isStringLiteralLike(entry.initializer) ||
+        entry.initializer.text.trim() === ""
+      )
+        faults.push(`${at(entry)}: an entry is not a file with its reason`);
+    }
+  }
+  const passed = new Set<ts.Node>();
+  let guards = 0;
+  let passedOn = 0;
+  for (const call of calls) {
+    const [input] = call.arguments;
+    const given =
+      input && ts.isObjectLiteralExpression(input)
+        ? input.properties.find((p) => p.name?.getText() === "notTheCheckout")
+        : undefined;
+    if (
+      !input ||
+      !ts.isObjectLiteralExpression(input) ||
+      input.properties.some(ts.isSpreadAssignment)
+    ) {
+      faults.push(`${at(call)}: its input is not an object literal of its own`);
+    } else if (
+      given &&
+      ts.isPropertyAssignment(given) &&
+      ts.isIdentifier(given.initializer) &&
+      given.initializer.text === name
+    ) {
+      guards++;
+      passed.add(given.initializer);
+    } else if (given && ts.isShorthandPropertyAssignment(given)) {
+      passedOn++;
+    } else {
+      faults.push(`${at(call)}: it is not given ${name} as it is`);
+    }
+  }
+  if (guards !== 1 || passedOn !== 1)
+    faults.push(
+      `${guards} guard calls and ${passedOn} calls that pass a list on`,
+    );
+  for (const use of uses) {
+    const keys =
+      ts.isCallExpression(use.parent) &&
+      use.parent.expression.getText() === "Object.keys";
+    if (!keys && !passed.has(use))
+      faults.push(`${at(use)}: ${name} is read other than as the guard's list`);
+  }
+  return faults;
+}
+
+describe("reads_tree", () => {
+  const domains = new Map([
+    ["worker", ["tests/lists.test.ts", "tests/imports.test.ts"]],
+    ["policy", ["tests/policy.test.ts"]],
+  ]);
+  const listing = [
+    'Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });',
+    "await readdir(root, { recursive: true });",
+    "for (const e of readdirSync(dir)) if (e.isDirectory()) walk(e);",
+    'for (const f of new Bun.Glob("**/*.ts").scanSync(root)) read(f);',
+    'globSync("**/*.ts", { cwd: root });',
+  ];
+  const offenders = (
+    body: string,
+    readers: string[] = [],
+    notTheCheckout: Record<string, string> = {},
+  ) =>
+    unlistedTreeReaders({
+      domains,
+      text: (file) =>
+        file === "tests/imports.test.ts" ? 'import { x } from "./x";' : body,
+      readers,
+      notTheCheckout,
+    });
+
+  test("a test file that lists the tree, with no place in reads_tree, is named", () => {
+    for (const body of listing) {
+      expect(listsTree(body)).toHaveLength(1);
+      expect(offenders(body)).toEqual(["tests/lists.test.ts"]);
+    }
+  });
+
+  test("reads_tree, the policy domain or a listed own directory takes it; a glob match, a tool named Glob or a comment lists nothing", () => {
+    for (const body of listing) {
+      expect(offenders(body, ["tests/lists."])).toEqual([]);
+      expect(
+        offenders(body, [], { "tests/lists.test.ts": "its own directory" }),
+      ).toEqual([]);
+    }
+    for (const body of [
+      'expect(new Bun.Glob("v*").match("ui-v0.1.0")).toBe(false);',
+      'tools: ["Read", "Glob", "Grep"],',
+      "// lists every *.sh with git ls-files",
+      "readdirSync(dir).length;",
+    ]) {
+      expect(listsTree(body)).toEqual([]);
+    }
+  });
+
+  test("every suite file that lists the tree is in reads_tree or the policy domain, or lists only its own directory", () => {
+    const owned = assign(suiteFiles(repo), readJobs(declaration));
+    const text = (file: string) => readFileSync(join(repo, file), "utf8");
+    expect(
+      unlistedTreeReaders({
+        domains: owned,
+        text,
+        readers: treeReaders(declaration),
+        notTheCheckout: NOT_THE_CHECKOUT,
+      }),
+    ).toEqual([]);
+    // An entry that no longer lists anything, or moved into reads_tree or
+    // policy, goes: the list holds only what the rule would name.
+    const policy = owned.get("policy") ?? [];
+    const readers = treeReaders(declaration);
+    for (const file of Object.keys(NOT_THE_CHECKOUT)) {
+      expect([...owned.values()].flat()).toContain(file);
+      expect(listsTree(text(file)).length).toBeGreaterThan(0);
+      expect(policy).not.toContain(file);
+      expect(readers.some((prefix) => file.startsWith(prefix))).toBe(false);
+    }
+  });
+
+  test("an exemption is a file and its reason in the one literal list, which the guard takes as it is", () => {
+    const guarded = [
+      "const NOT_THE_CHECKOUT: Record<string, string> = {",
+      '  "tests/a.test.ts":',
+      '    "lists its own temporary directory",',
+      "};",
+      "const offenders = (notTheCheckout: Record<string, string>) =>",
+      "  unlistedTreeReaders({ domains, text, readers: [], notTheCheckout });",
+      "unlistedTreeReaders({",
+      "  domains: owned,",
+      "  text,",
+      "  readers: treeReaders(declaration),",
+      "  notTheCheckout: NOT_THE_CHECKOUT,",
+      "});",
+      "for (const file of Object.keys(NOT_THE_CHECKOUT)) file;",
+    ].join("\n");
+    expect(exemptionFaults(guarded)).toEqual([]);
+    const call = "notTheCheckout: NOT_THE_CHECKOUT,";
+    for (const [how, changed] of [
+      // An entry with no reason, or a blank one.
+      ["no reason", guarded.replace("lists its own temporary directory", "")],
+      [
+        "blank reason",
+        guarded.replace("lists its own temporary directory", " "),
+      ],
+      [
+        "an entry by a name it computes",
+        guarded.replace('"tests/a.test.ts":', "[file]:"),
+      ],
+      [
+        "entries spread in",
+        guarded.replace(
+          '  "tests/a.test.ts":',
+          '  ...more,\n  "tests/a.test.ts":',
+        ),
+      ],
+      [
+        "a list read from a file",
+        guarded.replace(
+          /= \{[\s\S]*?\};/,
+          '= JSON.parse(readFileSync("exempt.json", "utf8"));',
+        ),
+      ],
+      // The guard handed more than the list.
+      [
+        "a spread at the call",
+        guarded.replace(
+          call,
+          'notTheCheckout: { ...NOT_THE_CHECKOUT, "tests/b.test.ts": "" },',
+        ),
+      ],
+      [
+        "a computed list at the call",
+        guarded.replace(
+          call,
+          'notTheCheckout: Object.fromEntries(files.map((f) => [f, "x"])),',
+        ),
+      ],
+      [
+        "a list read from a file at the call",
+        guarded.replace(
+          call,
+          'notTheCheckout: JSON.parse(readFileSync("exempt.json", "utf8")),',
+        ),
+      ],
+      ["the input spread over", guarded.replace(call, `${call}\n  ...extra,`)],
+      [
+        "the list grown after it is made",
+        `${guarded}\nNOT_THE_CHECKOUT["tests/b.test.ts"] = "x";`,
+      ],
+      [
+        "the list grown by Object.assign",
+        `${guarded}\nObject.assign(NOT_THE_CHECKOUT, more);`,
+      ],
+      [
+        "a second guard call",
+        `${guarded}\nunlistedTreeReaders({ domains: owned, notTheCheckout: NOT_THE_CHECKOUT });`,
+      ],
+    ] as const) {
+      expect([how, exemptionFaults(changed).length > 0]).toEqual([how, true]);
+    }
+    expect(exemptionFaults(readFileSync(import.meta.path, "utf8"))).toEqual([]);
+  });
+});
+
+describe("paths a test file names from its own place", () => {
+  const options = { rootStrings: true, precision: "file" } as const;
+  const owned = assign(suiteFiles(repo), readJobs(declaration));
+  /** The files changedList picks among `files` for one changed path. */
+  const picks = (files: string[], path: string) => {
+    expect(existsSync(join(repo, path))).toBe(true);
+    return changedList({
+      cwd: repo,
+      declaration,
+      domains: new Map([["any", files]]),
+      changed: [path],
+    }).files;
+  };
+
+  // #3642 B1: the test failed on this fixture with sessions not selected.
+  test("a change to a fixture a test joins onto import.meta.dir selects that test's domain", () => {
+    const fixture =
+      "packages/db/src/sessions/__fixtures__/proc-net/fib_trie.one-network.txt";
+    const reader = "packages/db/src/sessions/database-server-addresses.test.ts";
+    expect(owned.get("sessions")).toContain(reader);
+    expect(picks([reader], fixture)).toEqual([reader]);
+    expect(
+      selectByReach({
+        cwd: repo,
+        declaration,
+        domains: owned,
+        changed: [fixture],
+      }).domains,
+    ).toContain("sessions");
+  }, 120_000);
+
+  test("a change to a module a test names by new URL(…, import.meta.url) selects that test", () => {
+    const reader = "apps/egress-proxy/src/proxy-queue.test.ts";
+    expect(readFileSync(join(repo, reader), "utf8")).toContain(
+      'new URL("./testing/flood-peers.ts", import.meta.url)',
+    );
+    expect(
+      picks([reader], "apps/egress-proxy/src/testing/flood-peers.ts"),
+    ).toEqual([reader]);
+  });
+
+  // The paths both name through import.meta.dir, one by one.
+  test.each([
+    ["tests/checkpoint-pins.test.ts", "scripts/lib/checkpoint-pins-cli.ts"],
+    ["tests/checkpoint-pins.test.ts", "scripts/verify-restore.sh"],
+    [
+      "tests/checkpoint-pins.test.ts",
+      "apps/control-host/src/api/catalog-config.ts",
+    ],
+    ["tests/prepare-xfs.test.ts", "scripts/prepare-xfs.sh"],
+    ["tests/prepare-xfs.test.ts", "tests/fixtures/prepare-xfs-bin/mount"],
+  ])("%s runs for a change to %s", (reader, path) => {
+    expect(picks([reader], path)).toEqual([reader]);
+  });
+
+  /**
+   * The repository paths a test's text names by a literal joined onto its
+   * own place, read without ownPaths: join or resolve onto import.meta.dir,
+   * `${import.meta.dir}/…`, import.meta.dir + "…" and new URL("./…",
+   * import.meta.url). A path that names no file reads the directory above.
+   */
+  function literalOwnPaths(file: string, text: string): string[] {
+    const here = dirname(file);
+    const pieces = [
+      ...Array.from(
+        text.matchAll(
+          /\b(?:join|resolve)\(\s*import\.meta\.dir(?:name)?\s*,\s*((?:(["'`])[^"'`$]*\2\s*,\s*)*(["'`])[^"'`$]*\3)/g,
+        ),
+        ([, args = ""]) =>
+          Array.from(args.matchAll(/["'`]([^"'`]*)["'`]/g), ([, p = ""]) => p),
+      ),
+      ...Array.from(
+        text.matchAll(/`\$\{import\.meta\.dir(?:name)?\}([^`$?#]*)/g),
+        ([, p = ""]) => [p],
+      ),
+      ...Array.from(
+        text.matchAll(/import\.meta\.dir(?:name)?\s*\+\s*["']([^"'?#]*)/g),
+        ([, p = ""]) => [p],
+      ),
+      ...Array.from(
+        text.matchAll(
+          /new URL\(\s*["'`](\.{1,2}\/[^"'`$?#]*)[^"'`]*["'`]\s*,\s*import\.meta\.url\s*\)/g,
+        ),
+        ([, p = ""]) => [p],
+      ),
+    ];
+    return pieces.flatMap((parts) => {
+      let path = normalize(join(here, ...parts)).replace(/\/$/, "");
+      while (path !== "." && !existsSync(join(repo, path)))
+        path = dirname(path);
+      const own = path === here || here.startsWith(`${path}/`);
+      return path === "." || path.startsWith("..") || own ? [] : [path];
+    });
+  }
+
+  test("every path a suite test file names from its own place reaches the test, or the test runs for every change", () => {
+    const always = new Set([
+      ...(owned.get("policy") ?? []),
+      ...[...owned.values()]
+        .flat()
+        .filter((file) =>
+          treeReaders(declaration).some((prefix) => file.startsWith(prefix)),
+        ),
+    ]);
+    const missed: string[] = [];
+    let named = 0;
+    for (const file of [...owned.values()].flat()) {
+      const text = readFileSync(join(repo, file), "utf8");
+      if (!text.includes("import.meta") || always.has(file)) continue;
+      // A piece no literal gives: reach cannot follow it.
+      for (const use of ownPaths(file, text).computed)
+        missed.push(`${file}:${use}: built from pieces; put it in reads_tree`);
+      const reached = reach([file], options);
+      for (const path of literalOwnPaths(file, text)) {
+        named++;
+        const covered = reached.some(
+          (entry) =>
+            entry === path ||
+            (entry.endsWith("/") && `${path}/`.startsWith(entry)),
+        );
+        if (!covered) missed.push(`${file}: ${path} selects no domain`);
+      }
+    }
+    expect(named).toBeGreaterThan(100);
+    expect(missed).toEqual([]);
+  }, 60_000);
 });

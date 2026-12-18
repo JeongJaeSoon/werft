@@ -10,6 +10,7 @@ import {
 
 const SAMPLE = `${import.meta.dir}/events.ts`;
 const SESSION = "fake-session";
+const AGENT_ID = crypto.randomUUID();
 
 const FIRST = [
   frame("e1", "status", "1", { status: "running" }),
@@ -26,9 +27,7 @@ function fakeEvents(options: { honourCursor: boolean }) {
   return (request: Seen) => {
     const { method, path } = request;
     if (method === "POST" && path === "/v1/sessions") {
-      expect(request.body).toMatchObject({
-        agent_release_id: "sha256:fake-release",
-      });
+      expect(request.body).toMatchObject({ agent_id: AGENT_ID });
       return json({ session_id: SESSION, turn_id: "1", status: "queued" }, 201);
     }
     if (path === `/v1/sessions/${SESSION}/events`) {
@@ -84,7 +83,7 @@ function fakeEvents(options: { honourCursor: boolean }) {
   };
 }
 
-const env = { WERFT_AGENT_RELEASE_ID: "sha256:fake-release" };
+const env = { WERFT_AGENT_ID: AGENT_ID };
 
 test("resumes from the saved cursor and reads turns page by page", async () => {
   const { exit, stdout, stderr, seen } = await runSample(

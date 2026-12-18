@@ -21,7 +21,8 @@
 //   integration-jobs.ts select <paths>                   for a pull request's changed paths (a
 //                                                        NUL-separated file, prose left out):
 //                                                        `domains=<JSON array>` and
-//                                                        `product=true|false` (selectDomains)
+//                                                        `product=true|false` (selectDomains);
+//                                                        ci-plan.sh's fallback
 //   integration-jobs.ts check [--root <dir>]             fails unless every test file of the suite
 //                                                        belongs to exactly one job (what `files`
 //                                                        and `verify` check, run once in the plan);
@@ -280,7 +281,9 @@ export type Selection = {
 };
 
 /**
- * What a pull request's changed paths (prose left out) run. A domain runs for
+ * What the declared rules give a pull request's changed paths (prose left
+ * out): e2e and the guides always, and the domains for a path the tree no
+ * longer has or when select-observe.ts select fails. A domain runs for
  * a path under its own `paths` or its `inputs`, and every domain for a path
  * under `shared`; tests/ci-plan.test.ts follows each domain's test files and
  * fails on a path they reach that does not select it. A path runAllReason

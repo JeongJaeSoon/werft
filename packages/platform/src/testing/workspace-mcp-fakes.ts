@@ -467,7 +467,10 @@ export function memoryWorkspaceMcpStore(
     async credentialOf(
       workspaceId,
       serverId,
+      subject,
     ): Promise<WorkspaceMcpCredential | null> {
+      // Only the workspace's connection is kept here.
+      if (subject.kind !== "workspace") return null;
       const stored = held(workspaceId, serverId);
       if (!stored || stored.record.connection.state !== "active") return null;
       if (stored.record.authKind === "none") return { kind: "none" };
@@ -490,7 +493,8 @@ export function memoryWorkspaceMcpStore(
         hasRefreshToken: stored.refresh !== null,
       };
     },
-    async refresh(workspaceId, serverId, decide) {
+    async refresh(workspaceId, serverId, subject, decide) {
+      if (subject.kind !== "workspace") return null;
       const stored = held(workspaceId, serverId);
       const oauth = stored?.record.oauth;
       if (!stored || !oauth || stored.record.connection.state !== "active")

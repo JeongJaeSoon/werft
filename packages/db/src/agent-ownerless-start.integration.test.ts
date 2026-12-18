@@ -30,7 +30,7 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
-import { lockedNotRunnable } from "./sessions/postgres-unit-of-work.ts";
+import { lockedNotRunnable } from "./sessions/runnable-gates.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { allowFor } from "./testing/member-manage-allow.ts";

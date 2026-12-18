@@ -2,34 +2,52 @@ export {
   adminByManagingRole,
   administers,
   administersAsLiveMember,
+  agentNamedInSession,
+  agentReachable,
+  agentsAdministeredBy,
+  agentUsable,
+  credentialsAllowed,
+  insideAgent,
+  liveMember,
+  ownerlessNow,
   reachesBeforePublishNow,
 } from "./administers.ts";
-export { lockedAdministers } from "./agent-admins.ts";
+export { lockedAdministers, managingTeamAllowed } from "./agent-admins.ts";
 export {
   builtinToolsDenyOf,
   callerRefusalNow,
+  inputRefusal,
+  lockCallerLimit,
+  pinnedLimitOf,
   recordCallerLimited,
   type SessionStarts,
+  sessionReach,
   sessionStartsNow,
+  startReach,
 } from "./agent-caller-limits.ts";
 export {
   agentIdentityOfInstall,
   callerHoldsRight,
   installStillLive,
   liveIdentityOfInstall,
+  revokeAgentIdentities,
   revokeInstallationIdentities,
   werftBotUserIds,
 } from "./agent-identities.ts";
-export { holdsRight, lockedRole } from "./api-keys.ts";
+export { holdsRight, lockAgentKeyIssue, lockedRole } from "./api-keys.ts";
 export {
   approvalWaitRecipientHolds,
   userLocale,
 } from "./approval-wait-recipients.ts";
 export {
+  authzDecisionsAuditSource,
   expireByAuditRetention,
   pastAuditRetention,
 } from "./authz-decisions.ts";
-export { lockUnboundRefs } from "./credential-bindings.ts";
+export {
+  lockUnboundRefs,
+  recordUnboundRefusal,
+} from "./credential-bindings.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { ENV_START_RETENTION_MS, plainEnvOf } from "./env-variables.ts";
 export {
@@ -60,6 +78,7 @@ export {
   createPostgresSessionShareStore,
   ownerPrivateChannels,
   requestPlace,
+  sessionRelationIs,
   sessionVisibilityBranches,
   sessionVisibleTo,
   turnPlace,
@@ -68,3 +87,11 @@ export {
   writeStartShare,
 } from "./session-shares.ts";
 export { userDisplayName } from "./user-names.ts";
+export { lockManager } from "./workspace-settings.ts";
+export {
+  recordEgressStopRefusal,
+  recordWorkspaceStopRefusal,
+  workspaceStopHolds,
+  workspaceStopped,
+  workspaceStoppedOf,
+} from "./workspace-stop.ts";

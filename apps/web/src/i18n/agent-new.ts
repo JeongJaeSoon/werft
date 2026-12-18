@@ -71,7 +71,7 @@ export const agentNewKo = {
   "agents.flow.teamHint":
     "이 팀의 구성원 모두가 에이전트를 관리합니다. 활성 구성원이 없는 팀은 고를 수 없습니다.",
   "agents.flow.teamRequired": "담당 팀을 고르세요.",
-  "agents.flow.teamLocked": "만든 뒤에는 관리자 탭에서 바꿉니다.",
+  "agents.flow.teamLocked": "만든 뒤에는 권한 탭에서 바꿉니다.",
   "agents.flow.noTeam":
     "속한 팀이 없어 에이전트를 만들 수 없습니다. 워크스페이스 어드민에게 팀에 넣어 달라고 요청하세요.",
   "agents.flow.noTeamAdmin":
@@ -155,7 +155,7 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.flow.teamHint":
     "Every member of this team manages the agent. A team with no active member can't be picked.",
   "agents.flow.teamRequired": "Pick a responsible team.",
-  "agents.flow.teamLocked": "Once made, change it on the Admins tab.",
+  "agents.flow.teamLocked": "Once made, change it on the Access tab.",
   "agents.flow.noTeam":
     "You are in no team, so you cannot make an agent. Ask a workspace admin to add you to a team.",
   "agents.flow.noTeamAdmin":
@@ -238,7 +238,7 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.flow.teamHint":
     "このチームのメンバー全員がエージェントを管理します。有効なメンバーがいないチームは選べません。",
   "agents.flow.teamRequired": "担当チームを選んでください。",
-  "agents.flow.teamLocked": "作成後は管理者タブで変更します。",
+  "agents.flow.teamLocked": "作成後は権限タブで変更します。",
   "agents.flow.noTeam":
     "所属するチームがないため、エージェントを作成できません。ワークスペースのアドミンにチームへの追加を依頼してください。",
   "agents.flow.noTeamAdmin":
