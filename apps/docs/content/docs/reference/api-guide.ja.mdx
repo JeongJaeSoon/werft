@@ -128,7 +128,7 @@ curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
 
 {/*
 ```bash
-CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
+CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".kube/api-guide.txt","content":"guide\n"}}],"final":"wrote .kube/api-guide.txt"}' \
   '{agent_id:$agent, repository_id:"sample-app", message:$message}')
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data "$CREATE_BODY")
@@ -454,6 +454,8 @@ receipt の `result.resumable` が `true` なら、`resume` でセッション�
 OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary)
 
 セッション一つ、または期間全体でいくらかかったかを見ます。
+
+費用の推移 `GET /v1/usage/series` の `bucket` は `hour`・`day`・`week`・`auto` で、省略すると `day` です。`auto` は期間が 1 日以下なら `hour`、31 日以下なら `day`、それより長ければ `week` でまとめ、`hour` は 31 日以下の期間にだけ使えます（それより長いと `400 BAD_REQUEST`）。
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"

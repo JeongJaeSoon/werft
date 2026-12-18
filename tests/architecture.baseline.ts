@@ -78,19 +78,7 @@ export type Baseline = {
 };
 
 export const baseline: Baseline = {
-  crossDomainImports: [
-    // Files that sat directly under packages/db/src, which A2 does not read,
-    // until they moved into the domain that owns them, and the domain files
-    // that imported them there.
-    "packages/db/src/access-control/login-providers.ts -> sessions/installation-settings.ts",
-    "packages/db/src/access-control/login-settings.ts -> sessions/installation-settings.ts",
-    "packages/db/src/github/agent-github.ts -> sessions/postgres-unit-of-work.ts",
-    "packages/db/src/github/catalog-repositories.ts -> sessions/installation-settings.ts",
-    "packages/db/src/github/github-webhook-settings.ts -> sessions/installation-settings.ts",
-    "packages/db/src/sessions/control-unit-of-work.ts -> agents/rename-control.ts",
-    "packages/db/src/usage/metrics-reader.ts -> sessions/input-limits.ts",
-    "packages/db/src/usage/usage-reader.ts -> sessions/input-limits.ts",
-  ],
+  crossDomainImports: [],
   kielToWacheImports: [
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
