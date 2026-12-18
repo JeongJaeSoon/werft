@@ -1,5 +1,9 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0600_snapshot.json
   "id": "c0866f13-fd53-43e2-9bd3-24c8921d606a",
+========
+  "id": "2d8d06bb-c3f8-46c0-96dd-5aa13d798a43",
+>>>>>>>> origin/main:packages/db/migrations/meta/0602_snapshot.json
   "prevId": "825fb677-e40b-418d-bb7e-998485a1ce22",
   "version": "7",
   "dialect": "postgresql",
@@ -1113,6 +1117,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "ordinary_allow": {
+          "name": "ordinary_allow",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -1163,6 +1174,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "authz_decisions_listed_idx": {
+          "name": "authz_decisions_listed_idx",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "NOT \"authz_decisions\".\"ordinary_allow\"",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -23924,6 +23957,25 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "first_at": {
+          "name": "first_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -23995,10 +24047,17 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "egress_denials_turn_host_key": {
-          "name": "egress_denials_turn_host_key",
+        "egress_denials_repeat_key": {
+          "name": "egress_denials_repeat_key",
           "nullsNotDistinct": true,
-          "columns": ["attempt_id", "turn_id", "host", "port"]
+          "columns": [
+            "attempt_id",
+            "turn_id",
+            "host",
+            "port",
+            "method",
+            "reason"
+          ]
         }
       },
       "policies": {},
@@ -30314,6 +30373,62 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.authz_decision_repeats": {
+      "name": "authz_decision_repeats",
+      "schema": "",
+      "columns": {
+        "decision_id": {
+          "name": "decision_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "read_key": {
+          "name": "read_key",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_start": {
+          "name": "window_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "authz_decision_repeats_window_key": {
+          "name": "authz_decision_repeats_window_key",
+          "nullsNotDistinct": false,
+          "columns": ["read_key", "window_start"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "authz_decision_repeats_count_check": {
+          "name": "authz_decision_repeats_count_check",
+          "value": "\"authz_decision_repeats\".\"count\" >= 1"
+        }
+      },
       "isRLSEnabled": false
     }
   },

@@ -20,6 +20,7 @@
 | `agent_usage` | `access-control` | Musterrolle |
 | `api_keys` | `access-control` | Musterrolle |
 | `auth_attempt_windows` | `access-control` | Musterrolle |
+| `authz_decision_repeats` | `access-control` | Musterrolle. 한 시간 창에 되풀이된 읽기 허용의 횟수와 마지막 시각. 판정 줄(`authz_decisions`)은 고칠 수 없어 그 옆에 둔다 |
 | `authz_decisions` | `access-control` | Musterrolle |
 | `bootstrap_token_uses` | `access-control` | Musterrolle. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `credential_bindings` | `access-control` | Musterrolle |

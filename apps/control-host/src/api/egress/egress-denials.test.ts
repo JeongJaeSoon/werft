@@ -223,11 +223,12 @@ describe("egress denial reports", () => {
     expect(response.status).toBe(503);
   });
 
-  test("a recorded refusal's line names its session, for the operator a refusal alert sends looking; one not recorded names none", async () => {
+  test("a kept refusal's line names its session, for the operator a refusal alert sends looking, on its own row or counted on one; one not kept names none", async () => {
     const sessionId = crypto.randomUUID();
     const answers = [
       { outcome: "recorded", sessionId },
-      { outcome: "over_limit" },
+      { outcome: "counted", sessionId },
+      { outcome: "stale" },
     ];
     const reported = [];
     for (const answer of answers) {
@@ -246,11 +247,13 @@ describe("egress denial reports", () => {
     }
     expect(reported.map((line) => line?.session_id)).toEqual([
       sessionId,
+      sessionId,
       undefined,
     ]);
     expect(reported.map((line) => line?.fields.outcome)).toEqual([
       "recorded",
-      "over_limit",
+      "counted",
+      "stale",
     ]);
   });
 

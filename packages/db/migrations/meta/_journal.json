@@ -3286,10 +3286,10 @@
       "breakpoints": true
     },
     {
-      "idx": 600,
+      "idx": 602,
       "version": "7",
-      "when": 1797592398331,
-      "tag": "0600_api_connections",
+      "when": 1797590000000,
+      "tag": "0602_audit_nothing_dropped",
       "breakpoints": true
     }
   ]
