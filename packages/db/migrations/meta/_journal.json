@@ -3298,6 +3298,13 @@
       "when": 1797590448937,
       "tag": "0607_channel_introduction_turns",
       "breakpoints": true
+    },
+    {
+      "idx": 612,
+      "version": "7",
+      "when": 1797596069289,
+      "tag": "0612_routine_look_around",
+      "breakpoints": true
     }
   ]
 }

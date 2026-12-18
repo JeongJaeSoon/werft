@@ -68,6 +68,7 @@ import {
 } from "./channel-stop.ts";
 import { bindingModeRead, insertDmBindingRow } from "./dm-rows.ts";
 import {
+  ACTIVE_OR_LEFT,
   channelOf,
   isLiveConflict,
   type LockedBinding,
@@ -98,6 +99,7 @@ const columns = {
   membershipState: surfaceBindings.membership,
   membershipError: surfaceBindings.membershipError,
   muted: surfaceBindings.muted,
+  externalShared: surfaceBindings.externalShared,
   sharingObservedAt: surfaceBindings.externalSharedAt,
   emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
   emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
@@ -1403,10 +1405,6 @@ async function reopenGone(tx: Database, current: LockedBinding): Promise<void> {
     previous_status: current.status,
   });
 }
-
-// The statuses a deletion or a lost channel changes: a binding in use, one
-// waiting, one the bot left. A revoked, gone or legacy row stays.
-const ACTIVE_OR_LEFT = new Set(["ready", "pending_approval", "left"]);
 
 // A channel's binding and its sessions follow what Slack says the channel is
 // now, in one transaction.

@@ -105,6 +105,67 @@ describe("routine store", () => {
     expect(await store.find(world.workspaceId, routine.id)).toEqual(routine);
   });
 
+  test("a look-around routine keeps its places as they went in; a task routine has none", async () => {
+    const sources = [
+      { id: crypto.randomUUID(), kind: "code", repositoryId: "repo-a" },
+      { id: crypto.randomUUID(), kind: "connector", serverId: "s-1" },
+      { id: crypto.randomUUID(), kind: "past_tasks" },
+    ] as const;
+    const watching = await created({
+      kind: "look_around",
+      sources: [...sources],
+    });
+    const task = await created();
+    expect([watching.kind, watching.sources]).toEqual([
+      "look_around",
+      [...sources],
+    ]);
+    expect(await store.find(world.workspaceId, watching.id)).toEqual(watching);
+    expect([task.kind, task.sources]).toEqual(["task", null]);
+  });
+
+  test("the kind check: a look-around routine has one place or more and no thread; a task routine has no places", async () => {
+    const place = [{ id: crypto.randomUUID(), kind: "past_tasks" as const }];
+    expect([
+      await outcome(created({ kind: "look_around", sources: place })),
+      await outcome(created({ kind: "look_around", sources: null })),
+      await outcome(created({ kind: "look_around", sources: [] })),
+      await outcome(
+        created({ kind: "look_around", sources: {} as typeof place }),
+      ),
+      await outcome(
+        created({
+          kind: "look_around",
+          sources: place,
+          threadTs: "1700000000.000100",
+        }),
+      ),
+      await outcome(created({ kind: "task", sources: place })),
+      await outcome(created({ kind: "other" as "task" })),
+    ]).toEqual([
+      "accepted",
+      "routines_kind_check",
+      "routines_kind_check",
+      "routines_kind_check",
+      "routines_kind_check",
+      "routines_kind_check",
+      "routines_kind_check",
+    ]);
+  });
+
+  test("a row written without a kind, as the release before it writes one, is a task routine", async () => {
+    const before = routineInput(world);
+    await client.query(
+      `INSERT INTO routines (id, workspace_id, agent_id, name, instructions,
+        schedule, time_zone, installation_id, channel_id, state)
+      VALUES ($1, $2, $3, 'r', 'i', '{"kind":"daily","time":"09:00"}',
+        'UTC', $4, 'C1', 'on')`,
+      [before.id, world.workspaceId, world.agentId, world.installationId],
+    );
+    const read = await store.find(world.workspaceId, before.id);
+    expect([read?.kind, read?.sources]).toEqual(["task", null]);
+  });
+
   test("a run token maximum of 0 or below is refused; 1 goes in", async () => {
     expect(
       await Promise.all(
@@ -916,7 +977,7 @@ describe("routine store", () => {
     expect(await receiptsOf(routine.id)).toEqual([]);
   });
 
-  test("due lists the routines that are on and whose time has come, made in a channel or in a thread, earliest first, as many as asked", async () => {
+  test("due lists the task routines that are on and whose time has come, made in a channel or in a thread, earliest first, as many as asked", async () => {
     const now = Date.now();
     const later = await created({ nextRunAt: now - 60_000 });
     const earlier = await created({ nextRunAt: now - 120_000 });
@@ -925,6 +986,11 @@ describe("routine store", () => {
     const inThread = await created({
       threadTs: "1700000000.000100",
       nextRunAt: now - 30_000,
+    });
+    await created({
+      nextRunAt: now - 180_000,
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
     });
     const stopped = await created();
     await store.pause(stopped.id, "person");
