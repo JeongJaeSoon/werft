@@ -128,7 +128,7 @@ curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
 
 {/*
 ```bash
-CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
+CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".kube/api-guide.txt","content":"guide\n"}}],"final":"wrote .kube/api-guide.txt"}' \
   '{agent_id:$agent, repository_id:"sample-app", message:$message}')
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data "$CREATE_BODY")
@@ -454,6 +454,8 @@ receipt의 `result.resumable`이 `true`면 `resume`으로 세션을 다시 돌�
 OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary)
 
 세션 하나나 기간 전체에 비용이 얼마나 들었는지 본다.
+
+비용 추이 `GET /v1/usage/series`의 `bucket`은 `hour`·`day`·`week`·`auto`이고 생략하면 `day`다. `auto`는 기간이 하루 이하면 `hour`, 31일 이하면 `day`, 그보다 길면 `week`로 묶으며, `hour`는 31일 이하 기간에만 쓸 수 있다(더 길면 `400 BAD_REQUEST`).
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
