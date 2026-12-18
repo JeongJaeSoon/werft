@@ -28,7 +28,6 @@ import {
   Field,
   FieldError,
   FieldLabel,
-  Input,
   Text,
   Textarea,
 } from "@werft-ai/ui";
@@ -48,9 +47,11 @@ import { agentRefusal } from "./agent-refusal.ts";
 import { FormError } from "./auth-page.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 import {
-  parseSlackChannelId,
-  useSetTeamManagingChannel,
-} from "./team-channel.ts";
+  type ChannelPick,
+  pickOf,
+  SlackChannelPicker,
+} from "./slack-channel-picker.tsx";
+import { useSetTeamManagingChannel } from "./team-channel.ts";
 
 const utf8 = new TextEncoder();
 
@@ -437,14 +438,13 @@ export function PublishDialog({
   const id = useId();
   const read = useQuery({ ...teamQuery(client, teamId), enabled: open });
   const set = useSetTeamManagingChannel(teamId);
-  const [typed, setTyped] = useState("");
+  const [pick, setPick] = useState<ChannelPick>(pickOf(""));
   const [failure, setFailure] = useState<string | null>(null);
   // Only a null asks: a server older than the field sends none, and could
   // not take the channel either.
   const asks = read.data?.managing_slack_channel_id === null;
   const reading = read.isPending || read.isError;
-  const channel = parseSlackChannelId(typed);
-  const named = typed.trim() !== "";
+  const channel = pick.channelId;
   const confirm = () => {
     if (!asks) {
       onConfirm();
@@ -483,21 +483,15 @@ export function PublishDialog({
           <Text id={`${id}-hint`} variant="meta">
             {t("agents.publish.channelHint", { team })}
           </Text>
-          <Input
-            name="managing-slack-channel"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={t("teams.channel.placeholder")}
-            value={typed}
-            aria-invalid={(named && channel === null) || undefined}
-            onChange={(event) => {
+          <SlackChannelPicker
+            teamId={teamId}
+            pick={pick}
+            label={t("agents.publish.channelLabel")}
+            onChange={(next) => {
               setFailure(null);
-              setTyped(event.target.value);
+              setPick(next);
             }}
           />
-          <FieldError>
-            {named && channel === null ? t("teams.channel.invalid") : undefined}
-          </FieldError>
         </Field>
       ) : null}
       {failure === null ? null : <FormError>{failure}</FormError>}

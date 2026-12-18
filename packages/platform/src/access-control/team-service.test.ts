@@ -1049,6 +1049,77 @@ describe("naming the channel a team's agents announce themselves in", () => {
   });
 });
 
+describe("who may search the channels to pick a team's managing channel from", () => {
+  // The team is WORKSPACE's own, as the store answers: no one else's.
+  function guard(teamIsThere = true) {
+    const { store, calls } = recordingStore();
+    const teams = createTeamService({
+      authorization: createAuthorizationPolicy({ agents }),
+      store: {
+        ...store,
+        get: async (workspaceId, teamId) =>
+          teamIsThere && workspaceId === WORKSPACE
+            ? store.get(workspaceId, teamId)
+            : null,
+      },
+    });
+    return { teams, calls };
+  }
+  function adminOf(workspaceId: string): Caller {
+    return callerFor(
+      {
+        kind: "user",
+        id: USERS.admin,
+        workspace_id: workspaceId,
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
+      },
+      { kind: "web" },
+      crypto.randomUUID(),
+    );
+  }
+
+  test("an admin and a member of the team may", async () => {
+    for (const who of ["admin", "team_member"] as const) {
+      const { teams, calls } = guard();
+      expect(await refusal(teams.requireChannelSearch(caller(who), TEAM))).toBe(
+        "allowed",
+      );
+      expect(calls).toEqual([`get:${TEAM}`]);
+    }
+  });
+
+  test("anyone who may not name the team's channel may not search for it, and the team is not even looked up", async () => {
+    for (const who of ["member", "agent_admin"] as const) {
+      const { teams, calls } = guard();
+      expect(
+        await refusal(teams.requireChannelSearch(caller(who), TEAM)),
+      ).toEqual({ code: "FORBIDDEN", details: { reason_code: "role" } });
+      expect(calls).toEqual([]);
+    }
+    for (const key of [keyCaller(), storedKeyCaller("admin")]) {
+      const { teams, calls } = guard();
+      expect(
+        await refusal(teams.requireChannelSearch(key, TEAM)),
+      ).toMatchObject({ code: "FORBIDDEN" });
+      expect(calls).toEqual([]);
+    }
+  });
+
+  test("a team that is not there, or is another workspace's, is not found even for an admin", async () => {
+    expect(
+      await refusal(
+        guard(false).teams.requireChannelSearch(caller("admin"), TEAM),
+      ),
+    ).toEqual({ code: "NOT_FOUND", details: null });
+    expect(
+      await refusal(
+        guard().teams.requireChannelSearch(adminOf(crypto.randomUUID()), TEAM),
+      ),
+    ).toEqual({ code: "NOT_FOUND", details: null });
+  });
+});
+
 describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
   const RECEIPT = crypto.randomUUID();
   const AGENT_IDS = [crypto.randomUUID(), crypto.randomUUID()];

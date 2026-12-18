@@ -150,6 +150,10 @@ import {
   wireSlackInbound,
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
+import {
+  slackChannelIntroductionStep,
+  slackChannelIntroductions,
+} from "./channel-introductions.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -1019,6 +1023,20 @@ export async function main(
           secretKey,
           catalog,
           door: members,
+          logger,
+          claimMs: 2 * settings.passBudgetMs,
+        })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
+    await slackChannelIntroductionStep(
+      () =>
+        slackChannelIntroductions({
+          db,
+          secretKey,
+          catalog,
+          members,
+          apiUrl: slackApiUrlFrom(environment),
+          ...send,
           logger,
           claimMs: 2 * settings.passBudgetMs,
         })({ limit: settings.batchSize, deadline }),

@@ -304,6 +304,12 @@ export interface SurfaceAppStore {
     workspaceId: string,
     agentId: string,
   ): Promise<SurfaceAppAgent | null>;
+  /**
+   * One `created` agent app of the workspace whose bot is installed (has a
+   * bot token and an active identity), for what no agent owns: the oldest;
+   * null when no agent's app is installed.
+   */
+  findInstalledAgentApp(workspaceId: string): Promise<SurfaceAppRecord | null>;
   /** The agent's live app (creating, created or deleting), if any. */
   findForAgent(
     workspaceId: string,
@@ -357,6 +363,7 @@ export type SurfaceAppLookup = Pick<
   | "find"
   | "findAgentApp"
   | "findForAgent"
+  | "findInstalledAgentApp"
   | "manifestAgent"
   | "getSettings"
   | "lastTokenUser"

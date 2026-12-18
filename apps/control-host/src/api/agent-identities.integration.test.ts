@@ -110,7 +110,10 @@ integration("agent identities over HTTP on PostgreSQL", () => {
           service: createSlackChannelSearchService({
             authorization,
             agents: createDatabaseAgentAuthority(db),
-            apps: { findForAgent: async () => null },
+            apps: {
+              findForAgent: async () => null,
+              findInstalledAgentApp: async () => null,
+            },
             secrets: { get: async () => null },
             api: createSlackBotApi({ apiUrl: "http://127.0.0.1:9/api" }),
           }),

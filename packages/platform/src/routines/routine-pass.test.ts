@@ -66,6 +66,8 @@ function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     channelId: "C0OPS",
     threadTs: null,
     runTokenMax: null,
+    kind: "task",
+    sources: null,
     state: "on",
     pausedReason: null,
     nextRunAt: DUE,
