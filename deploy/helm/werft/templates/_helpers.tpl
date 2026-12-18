@@ -273,6 +273,20 @@ imagePullSecrets:
 {{- end }}
 {{- end -}}
 
+{{/*
+"true" when worker.userNamespace is on, nothing when off, a failed render for
+anything but a boolean: a template `if` reads the text "false" or "no" as on,
+the opposite of what its writer meant. The scheduler and the isolation check
+both ask here, so they cannot disagree.
+*/}}
+{{- define "ap.workerUserNamespace" -}}
+{{- $value := .Values.worker.userNamespace -}}
+{{- if not (kindIs "bool" $value) -}}
+{{- fail (printf "worker.userNamespace must be true or false (got %q)" (toString $value)) -}}
+{{- end -}}
+{{- if $value -}}true{{- end -}}
+{{- end -}}
+
 {{- define "ap.secretEnv" -}}
 - name: {{ .key | quote }}
   valueFrom:

@@ -3258,9 +3258,16 @@
       "breakpoints": true
     },
     {
+      "idx": 595,
+      "version": "7",
+      "when": 1797582446759,
+      "tag": "0595_events_wakeup_idx",
+      "breakpoints": true
+    },
+    {
       "idx": 597,
       "version": "7",
-      "when": 1797584732097,
+      "when": 1797586492166,
       "tag": "0597_team_managing_slack_channel",
       "breakpoints": true
     }
