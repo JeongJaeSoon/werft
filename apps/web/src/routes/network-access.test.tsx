@@ -62,8 +62,7 @@ const posts = <C extends Call>(calls: readonly C[]) =>
 const listReads = (calls: readonly Call[]) =>
   calls.filter((call) => call.method === "GET" && call.path === LIST).length;
 
-const list = async () =>
-  screen.findByRole("list", { name: "외부 접속 주소" });
+const list = async () => screen.findByRole("list", { name: "외부 접속 주소" });
 
 async function openForm() {
   const user = await setupUser();

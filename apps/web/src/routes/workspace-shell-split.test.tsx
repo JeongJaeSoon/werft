@@ -66,7 +66,8 @@ describe("연동 화면 본문은 페이지 껍데기를 내보내지 않는다"
     });
     expect(heading.tagName === "H2").toBe(true);
     expect(
-      screen.getByRole("heading", { level: 1, name: "앱 연동" }).tagName === "H1",
+      screen.getByRole("heading", { level: 1, name: "앱 연동" }).tagName ===
+        "H1",
     ).toBe(true);
     expect(document.querySelectorAll('[data-slot="page"]').length === 1).toBe(
       true,

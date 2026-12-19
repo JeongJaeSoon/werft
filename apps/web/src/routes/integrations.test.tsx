@@ -41,7 +41,8 @@ describe("연동 페이지의 탭", () => {
       GITHUB,
     );
     expect(
-      screen.getByRole("heading", { level: 1, name: "앱 연동" }).tagName === "H1",
+      screen.getByRole("heading", { level: 1, name: "앱 연동" }).tagName ===
+        "H1",
     ).toBe(true);
   });
 });

@@ -557,7 +557,9 @@ describe("모델 연결", () => {
       within(dialog).getByRole("checkbox", { name: new RegExp(id) });
     const openModels = async (id = "console-key") => {
       const user = await setupUser();
-      const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+      const table = await screen.findByRole("table", {
+        name: "모델 프로바이더",
+      });
       await choose(user, table, id, `${id}의 모델 목록`);
       return { user, dialog: await screen.findByRole("dialog") };
     };
@@ -860,7 +862,9 @@ describe("모델 연결", () => {
         validate,
       );
       const user = await setupUser();
-      const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+      const table = await screen.findByRole("table", {
+        name: "모델 프로바이더",
+      });
       // Nothing is read for a table nobody is disabling from.
       expect(impactCalls(rendered.api.calls)).toEqual([]);
       await choose(user, table, "console-key", "console-key 사용 중지");
@@ -1042,7 +1046,9 @@ describe("모델 연결", () => {
     test("only the disabled row's menu offers it, and it offers nothing else", async () => {
       renderAt(CONNECTIONS_PAGE, withDisabled());
       const user = await setupUser();
-      const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+      const table = await screen.findByRole("table", {
+        name: "모델 프로바이더",
+      });
       const off = within(rowOf(table, "off-key"));
       // As in the members table: no row button beside the ⋯ menu.
       expect(
@@ -1085,7 +1091,9 @@ describe("모델 연결", () => {
           }),
       });
       const user = await setupUser();
-      const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+      const table = await screen.findByRole("table", {
+        name: "모델 프로바이더",
+      });
       const menu = await openMenu(user, table, "off-empty");
       expect(menuLabels(menu)).toEqual([
         "off-empty의 API 키 설정",
@@ -1095,7 +1103,9 @@ describe("모델 연결", () => {
 
     test("every cell holds one line, as the members table's do, and the credential kind sits in its column", async () => {
       renderAt(CONNECTIONS_PAGE, withDisabled());
-      const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+      const table = await screen.findByRole("table", {
+        name: "모델 프로바이더",
+      });
       expect(
         within(table)
           .getAllByRole("columnheader")
@@ -1122,7 +1132,9 @@ describe("모델 연결", () => {
 
     test("only the disabled row takes the muted fill", async () => {
       renderAt(CONNECTIONS_PAGE, withDisabled());
-      const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+      const table = await screen.findByRole("table", {
+        name: "모델 프로바이더",
+      });
       const classes = (id: string) => rowOf(table, id).className.split(" ");
       expect(classes("off-key").includes("bg-hover")).toBe(true);
       expect(classes("on-key").includes("bg-hover")).toBe(false);
@@ -1136,7 +1148,9 @@ describe("모델 연결", () => {
         }),
       );
       const user = await setupUser();
-      const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+      const table = await screen.findByRole("table", {
+        name: "모델 프로바이더",
+      });
       await choose(user, table, "off-key", "off-key 다시 켜기");
       const confirm = await screen.findByRole("dialog");
       expect(confirm.textContent).toContain("off-key를 다시 켤까요?");
@@ -1181,7 +1195,9 @@ describe("모델 연결", () => {
         },
       });
       const user = await setupUser();
-      const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+      const table = await screen.findByRole("table", {
+        name: "모델 프로바이더",
+      });
       await choose(user, table, "off-key", "off-key 다시 켜기");
       await user.click(
         within(await screen.findByRole("dialog")).getByRole("button", {
@@ -1226,7 +1242,9 @@ describe("모델 연결", () => {
           }),
         );
         const user = await setupUser();
-        const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+        const table = await screen.findByRole("table", {
+          name: "모델 프로바이더",
+        });
         await choose(user, table, "off-key", "off-key 다시 켜기");
         await user.click(
           within(await screen.findByRole("dialog")).getByRole("button", {
@@ -1253,7 +1271,9 @@ describe("모델 연결", () => {
         }),
       );
       const user = await setupUser();
-      const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+      const table = await screen.findByRole("table", {
+        name: "모델 프로바이더",
+      });
       await choose(user, table, "off-key", "off-key 다시 켜기");
       await user.click(
         within(await screen.findByRole("dialog")).getByRole("button", {
