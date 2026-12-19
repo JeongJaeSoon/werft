@@ -866,6 +866,7 @@ describe("a session's achievements", () => {
   };
   const asked: Array<[string, string]> = [];
   const api = createApiApp({
+    identity,
     keyStore: {
       async find(hash) {
         const found = ["ach_reader", "ach_none"].find((candidate) =>
@@ -888,7 +889,16 @@ describe("a session's achievements", () => {
       registerSessionAchievementRoutes(
         router,
         createSessionAchievementService({
-          authorization: createAuthorizationPolicy(),
+          authorization: createAuthorizationPolicy({
+            sessions: {
+              visibleTo: async () => true,
+              originOf: async () => ({
+                creatorUserId: OTHER_USER,
+                creatorApiKeyId: null,
+              }),
+              cleanedUp: async () => null,
+            },
+          }),
           store: {
             list: async (owner, session) => {
               asked.push([owner, session]);
@@ -897,7 +907,7 @@ describe("a session's achievements", () => {
                   code: "ECONNREFUSED",
                 });
               }
-              return owner === "owner-a" && session === SESSION ? listed : null;
+              return owner === WORKSPACE && session === SESSION ? listed : null;
             },
             rejudge: async () => ({ outcome: "not_found" }),
             ...NO_REVIEWS,
@@ -906,34 +916,43 @@ describe("a session's achievements", () => {
         }),
       ),
   });
-  const read = async (session: string, auth?: string) => {
+  const person = () => ({ Cookie: cookieFor("admin") });
+  const read = async (session: string, headers?: Record<string, string>) => {
     const response = await api.request(
       `/v1/sessions/${session}/achievements`,
-      auth === undefined
-        ? {}
-        : { headers: { Authorization: `Bearer ${auth}` } },
+      headers === undefined ? {} : { headers },
     );
     const text = await response.text();
     return { status: response.status, json: text ? JSON.parse(text) : null };
   };
 
   test("gives the achievements and the latest judgment of a readable session", async () => {
-    const answered = await read(SESSION.toUpperCase(), "ach_reader");
+    const answered = await read(SESSION.toUpperCase(), person());
     expect(answered.status).toBe(200);
     expect(listSessionAchievementsResponseSchema.parse(answered.json)).toEqual(
       listed,
     );
-    expect(asked.at(-1)).toEqual(["owner-a", SESSION]);
+    expect(asked.at(-1)).toEqual([WORKSPACE, SESSION]);
   });
 
-  test("an unseen session is 404; no scope 403; no key 401; a store outage 503", async () => {
+  test("an unseen session is 404; an API key 403 web_session_required; no credential 401; a store outage 503", async () => {
     expect(
-      (await read("44444444-4444-4444-8444-444444444444", "ach_reader")).status,
+      (await read("44444444-4444-4444-8444-444444444444", person())).status,
     ).toBe(404);
-    expect((await read("not-a-uuid", "ach_reader")).status).toBe(404);
-    expect((await read(SESSION, "ach_none")).status).toBe(403);
+    expect((await read("not-a-uuid", person())).status).toBe(404);
+    const readBefore = asked.length;
+    for (const token of ["ach_reader", "ach_none"]) {
+      const refused = await read(SESSION, {
+        Authorization: `Bearer ${token}`,
+      });
+      expect(refused.status).toBe(403);
+      expect(refused.json.error.details.reason_code).toBe(
+        "web_session_required",
+      );
+    }
+    expect(asked.length).toBe(readBefore);
     expect((await read(SESSION)).status).toBe(401);
-    expect((await read(DOWN, "ach_reader")).status).toBe(503);
+    expect((await read(DOWN, person())).status).toBe(503);
   });
 
   test("a member is not shown a session not shared with them, and the store is not read", async () => {

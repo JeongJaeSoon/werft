@@ -72,7 +72,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 | 기록 | 어디서 | 남는 것 |
 | --- | --- | --- |
 | 막힌 연결 | `GET /v1/sessions/{id}/egress-denials`, 허용 주소 › **막힌 주소** 탭 | proxy가 거절한 host와 port, 턴. 경로는 남지 않는다. admin이나 그 에이전트의 관리자가 로그인 세션으로 읽고 API key는 거절된다 |
-| 도구 호출 | `GET /v1/sessions/{id}/turns`, `GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | 턴마다 도구 이름, 종류, 대상, 오류 여부. `run`의 대상은 명령 이름뿐이다 |
+| 도구 호출 | `GET /v1/sessions/{id}/turns`, `GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | 턴마다 도구 이름, 종류, 대상, 오류 여부. `run`의 대상은 명령 이름뿐이다. `tool-calls`는 로그인 세션으로 읽고 API key는 거절된다 |
 | 허용된 연결 | egress proxy 로그의 `Egress allowed` 줄 | 연결이 열린 뒤 한 줄. host, port, 연결한 주소와 `session_id`·`attempt_id`. 주인을 알아내지 못하면 `session_id` 없이 `identity_missing`만 남는다 |
 | 워크스페이스 허용으로 열린 연결 | `Egress allowed by the workspace` 줄 | 허용 주소로 열린 연결에만 더해지는 줄. host, port, 연결한 주소, scope. `session_id`는 없으므로 같은 연결의 `Egress allowed` 줄과 시각, host로 맞춘다 |
 | 거절된 연결 | `Egress denied` 줄 | host, port, 거절 이유. `session_id`는 없으므로 시각과 host로 맞춘다 |
@@ -81,9 +81,9 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 | 권한 판정 | **감사 기록** 화면, `GET /v1/audit/events` | 거절된 판정과, 허용된 관리 동작·승인. NDJSON으로 내보낸다 |
 
 ```sh
-# KEY: an API key with the sessions:read scope
+# KEY: an API key with the sessions:read scope; WERFT_COOKIE: the cookie of a signed-in person
 curl -sS "$API/v1/sessions/$SESSION/turns" -H "Authorization: Bearer $KEY" > turns.json
-curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Authorization: Bearer $KEY" > tool-calls-<turn_id>.json
+curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Cookie: $WERFT_COOKIE" > tool-calls-<turn_id>.json
 ```
 
 egress proxy 로그는 프로세스 stdout에만 있다. 로그가 넘어가기 전에 파일로 받는다. 세션 id를 가진 줄은 `Egress allowed`뿐이므로 세션 id로 거른 파일과, 세션 id가 없는 줄을 따로 모은 파일 둘을 만든다.

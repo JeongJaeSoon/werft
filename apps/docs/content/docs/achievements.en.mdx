@@ -101,10 +101,10 @@ Editing rules or judging settings, confirming or rejecting achievements, and re-
 
 ## Read achievements with the API
 
-Read a single session's achievements using an API key with `sessions:read`.
+Read a single session's achievements with the login cookie (`$WERFT_COOKIE`). An API key cannot call this route and is refused with `403` `web_session_required`.
 
 ```bash
-curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Cookie: $WERFT_COOKIE" \
   | jq -c '.items[] | {title, judge, review_state}'
 ```
 

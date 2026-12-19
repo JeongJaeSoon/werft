@@ -521,6 +521,45 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     }
   });
 
+  test("no key renames a session, even the one its person made; the person's cookie does", async () => {
+    const made = await createSession(asCookie(cookies.member), releases.mine);
+    expect(made.status).toBe(201);
+    const { session_id } = createSessionResponseSchema.parse(await made.json());
+    const titleOf = async () => {
+      const read = await send(
+        "GET",
+        `/v1/sessions/${session_id}`,
+        asCookie(cookies.member),
+      );
+      expect(read.status).toBe(200);
+      return ((await read.json()) as { title: string | null }).title;
+    };
+    const before = await titleOf();
+    for (const key of [personalKey, agentKey]) {
+      const refused = await send(
+        "PATCH",
+        `/v1/sessions/${session_id}`,
+        bearer(key),
+        { title: "renamed by a key" },
+      );
+      expect(refused.status).toBe(403);
+      expect(await errorOf(refused)).toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "web_session_required" },
+      });
+    }
+    expect(await titleOf()).toBe(before);
+
+    const renamed = await send(
+      "PATCH",
+      `/v1/sessions/${session_id}`,
+      asCookie(cookies.member),
+      { title: "renamed by its person" },
+    );
+    expect(renamed.status).toBe(200);
+    expect(await titleOf()).toBe("renamed by its person");
+  });
+
   test("an agent key that creates sessions finds its own agent's active release, and only that", async () => {
     const activated = await send(
       "POST",

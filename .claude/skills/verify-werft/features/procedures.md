@@ -331,7 +331,7 @@ ap_post /v1/sessions "$(jq -nc --arg r "$REL" '{agent_release_id:$r,repository_i
 # Actor: owner.
 ap_as owner
 ap_get '/v1/sessions?relation=started&q=Verify%20list%20target&status=idle'
-ap_get '/v1/sessions/counts?relation=started&q=Verify%20list%20target'
+ap_web GET '/v1/sessions/counts?relation=started&q=Verify%20list%20target'
 ap_get '/v1/sessions?relation=shared&q=Verify%20list%20target'
 ap_get '/v1/sessions?relation=administered&q=Verify%20list%20target'
 ap_get '/v1/sessions?relation=all&q=Verify%20list%20target'

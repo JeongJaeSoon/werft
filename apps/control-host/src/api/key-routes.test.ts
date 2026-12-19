@@ -424,6 +424,32 @@ describe("the key table is read before the scope check", () => {
   });
 });
 
+// The approval-card judgment that tells a key the session's own key from any
+// other (`self_approval`) is behind this refusal: an HTTP answer from a
+// personal or agent key ends at the middleware, and the policy hears only of
+// the role action, never of approving.
+describe("a key's answer never reaches the self-approval judgment", () => {
+  for (const kind of ["personal", "agent"] as const) {
+    test(`a ${kind} key's answer is refused for the route and the policy is asked nothing about approving`, async () => {
+      const declaration = GUARDED.find(
+        (candidate) => candidate.operationId === "answerPendingRequest",
+      ) as Declaration;
+      const before = world.authorized.length;
+      const token = world.tokens.get(kind) as string;
+      const { response, bodyRead } = await world.call({ token }, declaration);
+      expect(response.status).toBe(403);
+      const error = (await response.json()) as {
+        error: { details?: { reason_code?: string } };
+      };
+      expect(error.error.details?.reason_code).toBe("web_session_required");
+      expect(bodyRead()).toBe(false);
+      expect(
+        world.authorized.slice(before).map((asked) => asked.action),
+      ).toEqual(["workspace.manage"]);
+    });
+  }
+});
+
 describe("the key table and the declarations", () => {
   const byId = new Map(
     DECLARATIONS.map((declaration) => [declaration.operationId, declaration]),

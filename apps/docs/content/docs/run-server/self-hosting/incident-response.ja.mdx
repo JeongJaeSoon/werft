@@ -72,7 +72,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 | 記録 | どこで | 残るもの |
 | --- | --- | --- |
 | 拒否された接続 | `GET /v1/sessions/{id}/egress-denials`、許可するアドレスの **拒否されたアドレス** タブ | proxy が拒否した host と port、turn。パスは残らない。ワークスペースの管理者かそのエージェントの管理者がログインセッションで読み、API key は拒否される |
-| ツール呼び出し | `GET /v1/sessions/{id}/turns`、`GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | turn ごとのツール名、種類、対象、失敗かどうか。`run` の対象はコマンド名だけ |
+| ツール呼び出し | `GET /v1/sessions/{id}/turns`、`GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | turn ごとのツール名、種類、対象、失敗かどうか。`run` の対象はコマンド名だけ。`tool-calls` はログインセッションで読み、API キーは拒否される |
 | 許可された接続 | egress proxy ログの `Egress allowed` 行 | 接続が開いたあとの 1 行。host、port、接続したアドレスと `session_id`・`attempt_id`。持ち主を突き止められないと `session_id` はなく `identity_missing` だけが残る |
 | ワークスペースの許可で開いた接続 | `Egress allowed by the workspace` 行 | 許可アドレスで開いた接続にだけ加わる行。host、port、接続したアドレス、scope。`session_id` はないので、同じ接続の `Egress allowed` 行と時刻・host で合わせる |
 | ログ上の拒否された接続 | `Egress denied` 行 | host、port、拒否の理由。`session_id` はないので時刻と host で合わせる |
@@ -81,9 +81,9 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 | 権限の判定 | **監査ログ** 画面、`GET /v1/audit/events` | 拒否された判定と、許可された管理操作・承認。NDJSON で書き出す |
 
 ```sh
-# KEY: an API key with the sessions:read scope
+# KEY: an API key with the sessions:read scope; WERFT_COOKIE: the cookie of a signed-in person
 curl -sS "$API/v1/sessions/$SESSION/turns" -H "Authorization: Bearer $KEY" > turns.json
-curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Authorization: Bearer $KEY" > tool-calls-<turn_id>.json
+curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Cookie: $WERFT_COOKIE" > tool-calls-<turn_id>.json
 ```
 
 egress proxy のログはプロセスの stdout にしかありません。ログが流れてしまう前にファイルに取ります。セッション id を持つのは `Egress allowed` 行だけなので、セッション id で絞ったファイルと、セッション id のない行を集めたファイルの 2 つを作ります。
