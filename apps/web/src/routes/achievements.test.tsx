@@ -836,6 +836,28 @@ describe("성과", () => {
     );
   });
 
+  test.each([
+    ["en", "Automatic", "Needs review"],
+    ["ja", "自動認定", "要確認"],
+  ] as const)(
+    "%s: 최근 성과의 판정 태그와 상태 글이 시안 글이다",
+    async (locale, always, needsReview) => {
+      await renderRecent(FIGURES.recent, {}, locale);
+      const recent = screen
+        .getAllByRole("region")
+        .find((region) => region.querySelector("tbody time")) as HTMLElement;
+      const tags = [...recent.querySelectorAll("tbody [data-slot=badge]")].map(
+        (tag) => tag.textContent,
+      );
+      expect(tags).toContain(always);
+      expect(tags).toContain("Luna");
+      const states = [
+        ...recent.querySelectorAll("tbody [data-slot=status-text]"),
+      ].map((status) => status.textContent);
+      expect(states).toContain(needsReview);
+    },
+  );
+
   test("세션이 1개 있으면 성과당 비용은 금액이다", async () => {
     setSystemTime(NOW);
     renderAt("/achievements", {
