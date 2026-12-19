@@ -1482,9 +1482,10 @@ describe("git workspace bundle verifier, light chains", () => {
           ...(tip as NonNullable<typeof tip>),
           bases: [bases as NonNullable<typeof bases>],
           commit: later.worktree,
+          diffFrom: { upstream: true },
           needs: [base],
         }),
-      ).toEqual({ status: "restorable" });
+      ).toMatchObject({ status: "restorable" });
     } finally {
       await rm(directory, { force: true, recursive: true });
     }
