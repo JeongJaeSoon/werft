@@ -524,6 +524,37 @@ export async function checkWorkerNamespace(
     ["--set", "worker.namespace.create=false"],
     { current: SEPARATE, namespaces: [], roles: [SEPARATE] },
   );
+  // The way to keep a new install in one namespace: name the release's own.
+  await scene(
+    "a new install with worker.namespace.name set to the release namespace",
+    [defaultAccount],
+    ["--set", `worker.namespace.name=${RELEASE}`],
+    {
+      current: RELEASE,
+      namespaces: [],
+      policies: [RELEASE],
+      previous: undefined,
+      roles: [RELEASE],
+      serviceAccounts: [RELEASE],
+    },
+    (manifests) => {
+      const peers = workerPeersOf(manifests, "ap-werft-egress-proxy");
+      if (JSON.stringify(peers) !== JSON.stringify(["same"])) {
+        return `the egress proxy admits workers from ${peers}`;
+      }
+      const job = manifests.find(
+        (m) => m.kind === "Job" && m.metadata.name === ISOLATION_CHECK,
+      );
+      const names = (job?.spec.template.spec.containers[0].env ?? []).map(
+        (e: { name: string }) => e.name,
+      );
+      return job?.metadata.namespace === undefined &&
+        names.includes("PROXY") &&
+        !names.includes("UNJUDGED")
+        ? null
+        : `the isolation check is not judged in the release namespace: ${job?.metadata.namespace}, ${names}`;
+    },
+  );
   await scene(
     "an install from before the setting, upgraded",
     [defaultAccount, deployedScheduler({})],

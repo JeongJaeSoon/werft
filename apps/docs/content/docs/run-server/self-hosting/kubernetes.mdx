@@ -136,6 +136,8 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 
 migrate Job이 먼저 schema를 적용한 뒤 api·egress-proxy·reconciler·scheduler·slack이 함께 배포된다.
 
+새 설치는 worker를 `<release namespace>-workers`에 따로 둔다. 예전처럼 release namespace 하나에 두려면 values 파일에 `worker.namespace.name: werft`(release namespace 이름)를 넣는다. 그러면 namespace를 만들지 않고 worker 자원이 release namespace에 생기지만, scheduler Role이 release namespace의 Secret(master key 포함)을 다시 읽고 지울 수 있게 된다. 자세한 것은 [worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)를 본다.
+
 2. migrate Job과 각 Deployment의 rollout 완료를 확인한다(`slack.enabled: false`면 반복문에서 `slack`을 빼고, release 이름에 `werft`가 없으면 `<release>-werft-…`로 바꾼다).
 
 ```bash
