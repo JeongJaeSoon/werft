@@ -532,11 +532,13 @@ describe("menu search: a server that answers as the real one", () => {
   });
 
   test("while the dialog is closed the agents and sessions are not read; opened, they are", async () => {
-    const { routes, asked } = liveRoutes();
-    renderAt("/", routes);
+    const { routes, asked, read } = liveRoutes();
+    // Not the home page, which reads the administered agents itself.
+    renderAt("/inbox", routes);
     await ready();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(asked).toEqual([]);
+    expect(read.administered).toBe(0);
     await openByRow();
     await waitFor(() =>
       expect([...asked].sort()).toEqual([
@@ -544,6 +546,7 @@ describe("menu search: a server that answers as the real one", () => {
         "/v1/sessions?limit=4",
       ]),
     );
+    await waitFor(() => expect(read.administered).toBe(1));
   });
 });
 
