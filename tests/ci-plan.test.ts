@@ -763,18 +763,20 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     const f = fixture(["README.md"], ["docs/a.md"]);
     const calls = join(f.temporary, "gh-calls");
     // A lookup that ignores TERM and answers late; a parent lookup would get
-    // a commit to walk on to.
+    // a commit to walk on to. The script counts whole seconds, so a budget of
+    // one could already be spent before the first call on a slow runner; three
+    // leaves that call two seconds however slow the start is.
     const script = [
       `echo "$*" >>${calls}`,
       'case "$*" in',
-      "  *ci.yml/runs*) trap '' TERM; sleep 6; echo 'completed cancelled' ;;",
+      "  *ci.yml/runs*) trap '' TERM; sleep 12; echo 'completed cancelled' ;;",
       `  *commits/*) echo ${f.base} ;;`,
       "esac",
     ].join("\n");
     const started = Date.now();
     const result = plan(f, "push", f.base, "main", { script }, "", {
       ...dropping,
-      PLAN_DROPPED_SECONDS: "1",
+      PLAN_DROPPED_SECONDS: "3",
     });
     expect(result.exitCode).toBe(0);
     expect(result.dropped).toBe("unknown");
@@ -790,7 +792,24 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     expect(made.filter((call) => call.includes("ci.yml/runs"))).toHaveLength(1);
     expect(made.some((call) => call.includes("/commits/"))).toBe(false);
     // Where GNU timeout cuts the call itself (the runners): TERM, then KILL.
-    if (Bun.which("timeout")) expect(Date.now() - started).toBeLessThan(5000);
+    // (3 s + 2 s here, well under the 12 s the stub sleeps.)
+    if (Bun.which("timeout")) expect(Date.now() - started).toBeLessThan(10000);
+  });
+
+  test("a lookup that answers within the budget keeps its own plan", () => {
+    const f = fixture(["README.md"], ["docs/a.md"]);
+    const script = [
+      'case "$*" in',
+      "  *ci.yml/runs*) sleep 1; echo 'completed success' ;;",
+      "esac",
+    ].join("\n");
+    const result = plan(f, "push", f.base, "main", { script }, "", {
+      ...dropping,
+      PLAN_DROPPED_SECONDS: "3",
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.dropped).toBe("");
+    expect(result.output).toEqual(docsPush);
   });
 
   test("Images' plan (no PLAN_DROPPED) stays on the push's own range", () => {
