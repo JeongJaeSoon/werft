@@ -263,12 +263,18 @@ function Row({
     waiting && since ? formatElapsed(since, locale, now) : null,
     session.admin_termination ? t("sessionList.adminStop") : null,
   ].filter((part) => part !== null);
+  const detailNodes = detail.map((part) => (
+    <span key={part} className="ml-1.5 text-caption text-muted-foreground">
+      {part}
+    </span>
+  ));
   return (
     <TableRow data-slot="session-admin-row" data-status={session.status}>
       <TableCell
         summary={
           <>
             <StatusText status={dot}>{status}</StatusText>
+            {detailNodes}
             {` · ${agentName}`}
             {session.created_by ? ` · ${requester}` : null}
           </>
@@ -325,14 +331,7 @@ function Row({
       <TableCell variant="nowrap">
         <span className="sr-only">{messages.statusAxis}: </span>
         <StatusText status={dot}>{status}</StatusText>
-        {detail.map((part) => (
-          <span
-            key={part}
-            className="ml-1.5 text-caption text-muted-foreground"
-          >
-            {part}
-          </span>
-        ))}
+        {detailNodes}
       </TableCell>
       <TableCell>{requester}</TableCell>
       <TableCell className="text-subtle-foreground">

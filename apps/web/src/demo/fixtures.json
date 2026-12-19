@@ -46,7 +46,8 @@
           "audit_retention.manage",
           "audit_log.read",
           "agent.restore",
-          "installation.settings.manage"
+          "installation.settings.manage",
+          "session.admin_list"
         ]
       }
     },

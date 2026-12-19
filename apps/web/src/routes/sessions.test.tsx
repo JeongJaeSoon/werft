@@ -1306,7 +1306,7 @@ describe("sessions list", () => {
     ).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]?.textContent).toBe(
-      "미리 본 세션미리보기쉬는 중 · Release helper",
+      "미리 본 세션미리보기쉬는 중복구 필요 · Release helper",
     );
     expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
     expect(cells[2]?.textContent).toBe("작업 상태: 쉬는 중복구 필요");
@@ -1787,6 +1787,9 @@ describe("sessions list", () => {
     await waitFor(() =>
       expect(table.textContent).toContain("작업 상태: 답변 대기12분"),
     );
+    // The phone's line under the title carries the wait too.
+    const title = within(table).getAllByRole("cell")[0] as HTMLElement;
+    expect(title.textContent).toBe("0f8b6a52답변 대기12분 · 에이전트 없음");
   });
 
   test("a wait of an hour or more reads in hours, as on home", async () => {
