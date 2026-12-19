@@ -21,7 +21,7 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/components/settings-nav.tsx": { "raw-length": 1 },
   "apps/web/src/components/toast.tsx": { "raw-length": 1 },
   "apps/web/src/routes/achievement-rules.tsx": { "raw-length": 2 },
-  "apps/web/src/routes/achievements.tsx": { "raw-length": 2 },
+  "apps/web/src/routes/achievements.tsx": { "raw-length": 1 },
   "apps/web/src/routes/agent-detail/conversation-turn-detail.tsx": {
     "raw-length": 2,
   },

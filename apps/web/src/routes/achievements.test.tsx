@@ -261,7 +261,7 @@ describe("성과", () => {
     const text = document.body.textContent ?? "";
     for (const value of [
       "집계된 성과73",
-      "세션 비용$412.30세션 214개 · 성과 있는 세션 58",
+      "세션 비용$412.30세션 214 · 성과 있는 세션 58",
       "판정 비용$0.16판정 611성과당 비용",
       "성과당 비용$5.65판정 비용 포함 $5.65",
     ]) {
@@ -278,7 +278,7 @@ describe("성과", () => {
     ]);
     expect(rowsOf("최근 성과")).toEqual([
       [
-        "5분 전확인 필요 · 결제 실패 시 주문이 두 번 생긴다",
+        "오늘 11:055분 전확인 필요 · 결제 실패 시 주문이 두 번 생긴다",
         "backend-fixer",
         "결제 실패 시 주문이 두 번 생긴다",
         "설계 문서 작성",
@@ -287,7 +287,7 @@ describe("성과", () => {
         "out/payment-retry.md",
       ],
       [
-        "7분 전집계됨 · 결제 실패 시 주문이 두 번 생긴다",
+        "오늘 11:037분 전집계됨 · 결제 실패 시 주문이 두 번 생긴다",
         "backend-fixer",
         "결제 실패 시 주문이 두 번 생긴다",
         "머지된 PR",
@@ -296,7 +296,7 @@ describe("성과", () => {
         "acme/shop#412",
       ],
       [
-        "어제 14:00거절됨 · 볼 수 없는 세션",
+        "어제 14:00어제 14:00거절됨 · 볼 수 없는 세션",
         "backend-fixer",
         "볼 수 없는 세션",
         "설계 문서 작성",
@@ -305,7 +305,7 @@ describe("성과", () => {
         "볼 수 없는 세션",
       ],
       [
-        "어제 13:00집계됨 · 볼 수 없는 세션",
+        "어제 13:00어제 13:00집계됨 · 볼 수 없는 세션",
         "backend-fixer",
         "볼 수 없는 세션",
         "머지된 PR",
@@ -513,7 +513,7 @@ describe("성과", () => {
       "진행 중이거나 비용을 보고하지 않은 턴이 있어 실제보다 적을 수 있음",
     );
     expect(notes).toHaveLength(2);
-    expect(notes[0]?.parentElement?.textContent).toStartWith("세션 214개");
+    expect(notes[0]?.parentElement?.textContent).toStartWith("세션 214");
     expect(notes[1]?.parentElement?.textContent).toStartWith("판정 비용 포함");
   });
 
@@ -632,6 +632,202 @@ describe("성과", () => {
     expect((await evidenceCells("ja", "最近の成果"))[1]).toBe(
       "acme/shop#412 · ファイル 追加 12・変更 1,030・削除 4",
     );
+  });
+
+  async function renderRecent(
+    recent: unknown,
+    figures: Record<string, unknown> = {},
+    locale: "ko" | "en" | "ja" = "ko",
+  ) {
+    setSystemTime(NOW);
+    renderAt(
+      "/achievements",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...routes,
+        "GET /v1/usage/achievements": () =>
+          json(200, { ...FIGURES, ...figures, recent }),
+      },
+      locale,
+    );
+    await waitFor(() =>
+      expect(screen.getAllByRole("region").length).toBeGreaterThan(3),
+    );
+  }
+
+  test("최근 성과의 시각은 오늘·어제 HH:MM, 그 앞은 M월 D일 HH:MM이고 <time>에 ISO가 있다", async () => {
+    const [first] = FIGURES.recent;
+    await renderRecent([
+      first,
+      {
+        ...first,
+        id: "4f5a6b7c-8d9e-4f0a-9b1c-2d3e4f5a6b7c",
+        created_at: "2026-11-01T14:59:00.000Z",
+      },
+      {
+        ...first,
+        id: "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d",
+        created_at: "2026-10-20T03:00:00.000Z",
+      },
+    ]);
+    const region = screen
+      .getAllByRole("region", { name: "최근 성과" })
+      .at(-1) as HTMLElement;
+    expect(
+      [...region.querySelectorAll("tbody time")].map(
+        (time) => time.textContent,
+      ),
+    ).toEqual(["오늘 11:05", "어제 23:59", "10월 20일 12:00"]);
+    // What a hover or focus says: how long ago, for a time of this week.
+    expect(
+      [...region.querySelectorAll("tbody time")].map(
+        (time) =>
+          time.parentElement?.querySelector("span[hidden]")?.textContent,
+      ),
+    ).toEqual(["5분 전", "어제 23:59", "10월 20일"]);
+    expect(
+      [...region.querySelectorAll("tbody time")].map((time) =>
+        time.getAttribute("datetime"),
+      ),
+    ).toEqual([
+      "2026-11-02T02:05:00.000Z",
+      "2026-11-01T14:59:00.000Z",
+      "2026-10-20T03:00:00.000Z",
+    ]);
+  });
+
+  test("확인 필요가 1건이면 제목 옆에 1과 '확인 필요 1건'이 있다", async () => {
+    await renderRecent(FIGURES.recent, { needs_review_count: 1 });
+    const count = screen
+      .getAllByRole("region", { name: "최근 성과" })[0]
+      ?.querySelector("[data-slot=item-count]");
+    expect(count?.textContent).toBe("1");
+    expect(screen.getByText("확인 필요 1건").className).toContain("sr-only");
+  });
+
+  test("에이전트가 null인 최근 성과 줄의 에이전트 칸은 '에이전트 없음'이다", async () => {
+    const [first] = FIGURES.recent;
+    await renderRecent([{ ...first, agent_id: null, agent_name: null }]);
+    expect(rowsOf("최근 성과")[0]?.[1]).toBe("에이전트 없음");
+  });
+
+  test("근거 칸 글은 회색이고 파일 변경 수는 근거와 같은 줄의 인라인 글이다", async () => {
+    const withChanges = withFileChanges.recent;
+    await renderRecent(withChanges);
+    const region = screen
+      .getAllByRole("region", { name: "최근 성과" })
+      .at(-1) as HTMLElement;
+    const cells = [...region.querySelectorAll("tbody tr")].map(
+      (row) => row.querySelectorAll("td")[6] as HTMLElement,
+    );
+    for (const cell of cells)
+      expect(cell.className.split(/\s+/)).toContain("text-subtle-foreground");
+    const changes = cells[1]?.querySelector("[data-slot=text]");
+    expect(changes?.textContent).toBe(" · 파일 추가 12 · 수정 1,030 · 삭제 4");
+    expect(changes?.parentElement).toBe(cells[1] ?? null);
+    expect(changes?.previousElementSibling?.tagName).toBe("A");
+    expect(changes?.className.split(/\s+/)).not.toContain("block");
+    expect(changes?.className.split(/\s+/)).toContain("text-subtle-foreground");
+  });
+
+  test("규칙별·에이전트별 표는 시안처럼 머리와 칸 끝에 빈 열이 하나 더 있고 최근 성과는 없다", async () => {
+    await renderRecent(FIGURES.recent);
+    for (const [name, columns] of [
+      ["규칙별", 5],
+      ["에이전트별", 6],
+      ["최근 성과", 7],
+    ] as const) {
+      const region = screen
+        .getAllByRole("region", { name })
+        .at(-1) as HTMLElement;
+      const heads = [...region.querySelectorAll("thead th")];
+      expect(heads).toHaveLength(columns);
+      const last = heads.at(-1) as HTMLElement;
+      const spacer = name !== "최근 성과";
+      expect(last.textContent === "").toBe(spacer);
+      expect(last.getAttribute("aria-hidden") === "true").toBe(spacer);
+      for (const row of region.querySelectorAll("tbody tr")) {
+        const cells = [...row.querySelectorAll("td")];
+        expect(cells).toHaveLength(columns);
+        expect((cells.at(-1) as HTMLElement).textContent === "").toBe(spacer);
+        expect(
+          (cells.at(-1) as HTMLElement).getAttribute("aria-hidden") === "true",
+        ).toBe(spacer);
+      }
+    }
+  });
+
+  test("en: 숫자 칸 설명과 표 머리가 시안 글이다", async () => {
+    await renderRecent(FIGURES.recent, {}, "en");
+    const text = document.body.textContent ?? "";
+    for (const value of [
+      "Counted achievements73To review 3 · Rejected 2",
+      "Session cost$412.30Session 214 · with results 58",
+      "Judging cost$0.16Judgments 611Cost per achievement",
+      "Cost per achievement$5.65With judging cost $5.65",
+    ])
+      expect(text).toContain(value);
+    expect(
+      screen.getByText(
+        "Admins and the agent's admins review what needs review.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "What sessions achieved under the achievement rules, and what it cost. The period cuts by when a session started.",
+      ),
+    ).toBeTruthy();
+    const heads = (name: string) =>
+      [
+        ...(
+          screen.getAllByRole("region", { name }).at(-1) as HTMLElement
+        ).querySelectorAll("thead th"),
+      ].map((th) => th.textContent);
+    expect(heads("By rule")).toEqual([
+      "Rule",
+      "Category",
+      "Achievements",
+      "To review",
+      "",
+    ]);
+    expect(heads("Recent achievements")).toEqual([
+      "Time",
+      "Agent",
+      "Session",
+      "Rule",
+      "Judged by",
+      "Status",
+      "Evidence",
+    ]);
+  });
+
+  test("ja: 숫자 칸 설명, 기간 글, 표 머리가 시안 글이다", async () => {
+    await renderRecent(FIGURES.recent, {}, "ja");
+    const text = document.body.textContent ?? "";
+    for (const value of [
+      "集計された成果73確認待ち 3 · 却下 2",
+      "セッション費用$412.30セッション 214 · 成果あり 58",
+      "判定費用$0.16判定 611成果あたりの費用",
+      "成果あたりの費用$5.65判定費用込み $5.65",
+    ])
+      expect(text).toContain(value);
+    expect(
+      screen.getByText(
+        "成果ルールで集計したセッションの成果と費用です。期間はセッションの開始日時で区切ります。",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "要確認の成果は、管理者とそのエージェントの管理者が確認します。",
+      ),
+    ).toBeTruthy();
+    expect(
+      [
+        ...screen
+          .getByRole("combobox", { name: "期間" })
+          .querySelectorAll("option"),
+      ].map((option) => option.textContent),
+    ).toEqual(["過去30日", "過去7日", "今月"]);
   });
 
   test("세션이 1개 있으면 성과당 비용은 금액이다", async () => {

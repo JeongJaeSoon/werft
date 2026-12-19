@@ -16,7 +16,6 @@ import {
   Button,
   Card,
   EmptyState,
-  formatRelativeTime,
   ItemCount,
   Link,
   Page,
@@ -31,6 +30,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableTime,
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
@@ -288,6 +288,7 @@ export function AchievementsScreen() {
                             <TableHead scope="col" variant="numeric">
                               {t("achievements.column.waiting")}
                             </TableHead>
+                            <TableHead scope="col" aria-hidden="true" />
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -319,6 +320,7 @@ export function AchievementsScreen() {
                               <TableCell variant="numeric">
                                 {format.count(rule.needs_review_count)}
                               </TableCell>
+                              <TableCell aria-hidden="true" />
                             </TableRow>
                           ))}
                         </TableBody>
@@ -349,6 +351,7 @@ export function AchievementsScreen() {
                             <TableHead scope="col" variant="numeric">
                               {t("achievements.column.perAchievement")}
                             </TableHead>
+                            <TableHead scope="col" aria-hidden="true" />
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -388,6 +391,7 @@ export function AchievementsScreen() {
                                   agent.cost_per_achievement_usd,
                                 )}
                               </TableCell>
+                              <TableCell aria-hidden="true" />
                             </TableRow>
                           ))}
                         </TableBody>
@@ -478,9 +482,7 @@ function RecentRow({ row }: { readonly row: Recent }) {
           </>
         }
       >
-        <time dateTime={row.created_at}>
-          {formatRelativeTime(row.created_at, locale)}
-        </time>
+        <TableTime value={row.created_at} locale={locale} />
       </TableCell>
       <TableCell>
         {row.agent_name ?? OPERATIONS_MESSAGES[locale].usageCostTable.noAgent}
