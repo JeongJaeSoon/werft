@@ -156,7 +156,7 @@ describe("비밀번호 로그인 설정", () => {
     const zone = await dangerZone();
     const area = await section();
     const close = await closeButton();
-    expect(close.className.split(" ")).toContain("bg-destructive-solid");
+    expect(close.className.split(" ")).toContain("text-destructive");
     expect(zone.textContent).toContain(
       "비상 관리자 말고는 비밀번호로 로그인할 수 없게 되고, 그 밖의 비밀번호 세션이 모두 끊깁니다.",
     );
