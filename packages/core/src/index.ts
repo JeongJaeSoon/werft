@@ -44,6 +44,7 @@ export {
   SIDEBAR_SESSION_ROWS,
   type StartedSessionStatus,
   scopedKey,
+  sessionCheckpointsQuery,
   sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
   sessionListStatusOf,

@@ -50,6 +50,7 @@ test("query keys", () => {
     sessionShare: keys.sessionShare("id-1"),
     pendingRequests: keys.pendingRequests("id-1"),
     sessionTurns: keys.sessionTurns("id-1"),
+    sessionCheckpoints: keys.sessionCheckpoints("id-1"),
     sessionEgressDenials: keys.sessionEgressDenials("id-1"),
     sessionGithubWork: keys.sessionGithubWork("id-1"),
     usageSeries: keys.usageSeries("installation", "2026-07-26", "2026-10-24"),
@@ -105,7 +106,7 @@ test("query options and the request each query makes", async () => {
     (entry): entry is [string, (client: ApiClient, id: string) => object] =>
       typeof entry[1] === "function" && entry[0].endsWith("Query"),
   );
-  expect(factories.length).toBe(42);
+  expect(factories.length).toBe(43);
   const out: Record<string, unknown> = {};
   for (const [name, factory] of factories.sort(([a], [b]) =>
     a.localeCompare(b),
