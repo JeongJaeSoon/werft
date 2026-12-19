@@ -31,7 +31,7 @@ import {
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
@@ -234,6 +234,10 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
         .select()
         .from(schema.agentAdminTeams)
         .orderBy(schema.agentAdminTeams.teamId),
+      budgets: await db
+        .select()
+        .from(schema.budgetLimits)
+        .orderBy(schema.budgetLimits.subject, schema.budgetLimits.subjectId),
       usage: await db.select().from(schema.agentUsage),
       usageTargets: await db
         .select()
@@ -273,6 +277,10 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
     const teamVictim = await addUser("team-victim@example.com");
     const spare = await addUser("spare@example.com");
     const adminVictim = await addUser("admin-victim@example.com");
+    const heir = await addUser("heir@example.com");
+    const soloUser = await addUser("solo@example.com");
+    const lenderA = await addUser("lender-a@example.com");
+    const lenderB = await addUser("lender-b@example.com");
 
     const managingId = await makeTeam(owner, "managing");
     await addToTeam(owner, managingId, keeper);
@@ -280,6 +288,17 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
     await addToTeam(owner, teamId, teamVictim);
     const otherManagingId = await makeTeam(owner, "other managing");
     await addToTeam(owner, otherManagingId, keeperB);
+    // Deleted last by the admin; it manages no agent and lends no authority.
+    const doomedId = await makeTeam(owner, "doomed");
+    // Lent to the agent as an admin team: a request takes it back.
+    const lentId = await makeTeam(owner, "lent");
+    await addToTeam(owner, lentId, lenderA);
+    // Not yet lent: a request lends it.
+    const loanId = await makeTeam(owner, "loan");
+    await addToTeam(owner, loanId, lenderB);
+    const soloTeamId = await makeTeam(owner, "solo");
+    await addToTeam(owner, soloTeamId, soloUser);
+    const channelId = `C${crypto.randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase()}`;
 
     const created = await send("POST", "/v1/agents", asCookie(owner), {
       slug: "research",
@@ -297,6 +316,37 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
         })
       ).status,
     ).toBe(200);
+    expect(
+      (
+        await send("POST", `/v1/agents/${agentId}/admins`, asCookie(owner), {
+          team_id: lentId,
+        })
+      ).status,
+    ).toBe(200);
+
+    // An agent no one live administers: its creator is taken off its admins,
+    // and its managing team's one member is switched off.
+    const orphan = await send("POST", "/v1/agents", asCookie(owner), {
+      slug: "orphan",
+      name: "orphan",
+      managing_team_id: soloTeamId,
+      card,
+    });
+    expect(orphan.status).toBe(201);
+    const orphanId = ((await orphan.json()) as { agent: { id: string } }).agent
+      .id;
+    await db
+      .delete(schema.agentAdmins)
+      .where(eq(schema.agentAdmins.agentId, orphanId));
+    await db
+      .update(memberships)
+      .set({ disabledAt: sql`clock_timestamp()` })
+      .where(
+        and(
+          eq(memberships.workspaceId, workspaceId),
+          eq(memberships.userId, soloUser),
+        ),
+      );
 
     const personal = await issueApiKey(new DatabaseApiKeyStore(db), {
       workspaceId,
@@ -383,6 +433,48 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
         body: { scope: "private", teams: [{ id: teamId }] },
         headers: { "If-Match": String(revision) },
       },
+      {
+        name: "rename team",
+        method: "PATCH",
+        path: `/v1/teams/${teamId}`,
+        body: { name: "renamed" },
+      },
+      {
+        name: "delete team",
+        method: "DELETE",
+        path: `/v1/teams/${doomedId}`,
+        body: undefined,
+      },
+      {
+        name: "team managing channel",
+        method: "PUT",
+        path: `/v1/teams/${teamId}/managing-slack-channel`,
+        body: { channel_id: channelId },
+      },
+      {
+        name: "team budget limit",
+        method: "PUT",
+        path: `/v1/teams/${teamId}/budget-limit`,
+        body: { cost_usd: 5, tokens: null },
+      },
+      {
+        name: "assign ownerless agent admin",
+        method: "POST",
+        path: `/v1/ownerless-agents/${orphanId}/admins`,
+        body: { user_id: heir },
+      },
+      {
+        name: "lend a team as agent admin",
+        method: "POST",
+        path: `/v1/agents/${agentId}/admins`,
+        body: { team_id: loanId },
+      },
+      {
+        name: "take back an admin team",
+        method: "DELETE",
+        path: `/v1/agents/${agentId}/admins/teams/${lentId}`,
+        body: undefined,
+      },
     ];
 
     const before = await rows();
@@ -404,7 +496,7 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
     expect(await rows()).toEqual(before);
 
     // The same requests by an admin's cookie.
-    const byAdmin = [200, 200, 200, 200, 200, 200, 200, 200];
+    const byAdmin = refusedRequests.map(() => 200);
     const adminSuccess = async (index: number) => {
       const request = refusedRequests[index];
       if (!request) throw new Error("no request");
@@ -420,8 +512,11 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
       });
     };
     // The team requests, then the agent's: removing the agent's admin last,
-    // so the agent still has the admin the later requests need.
-    for (const index of [1, 2, 3, 4, 5, 6, 7]) await adminSuccess(index);
+    // so the agent still has the admin the later requests need. Deleting a
+    // team is the very last.
+    for (const index of [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 9]) {
+      await adminSuccess(index);
+    }
     const created2 = await send("POST", "/v1/teams", asCookie(owner), {
       name: "refused",
     });
@@ -457,6 +552,41 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
     expect(adminRows.map((row) => row.userId)).toContain(adminVictim);
     expect(adminRows.map((row) => row.userId)).not.toContain(agentAdmin);
 
+    const [teamRow] = await db
+      .select({
+        name: schema.memberTeams.name,
+        channel: schema.memberTeams.managingSlackChannelId,
+      })
+      .from(schema.memberTeams)
+      .where(eq(schema.memberTeams.id, teamId));
+    expect(teamRow).toEqual({ name: "renamed", channel: channelId });
+    const [budgetRow] = await db
+      .select({
+        costUsd: schema.budgetLimits.costUsd,
+        tokens: schema.budgetLimits.tokens,
+      })
+      .from(schema.budgetLimits)
+      .where(eq(schema.budgetLimits.subjectId, teamId));
+    expect(budgetRow).toEqual({ costUsd: 5, tokens: null });
+    const [doomedRow] = await db
+      .select({ archivedAt: schema.memberTeams.archivedAt })
+      .from(schema.memberTeams)
+      .where(eq(schema.memberTeams.id, doomedId));
+    expect(doomedRow?.archivedAt).not.toBeNull();
+    const orphanAdmins = await db
+      .select({ userId: schema.agentAdmins.userId })
+      .from(schema.agentAdmins)
+      .where(eq(schema.agentAdmins.agentId, orphanId));
+    expect(orphanAdmins.map((row) => row.userId)).toEqual([heir]);
+    const adminTeamsOf = async () =>
+      (
+        await db
+          .select({ teamId: schema.agentAdminTeams.teamId })
+          .from(schema.agentAdminTeams)
+          .where(eq(schema.agentAdminTeams.agentId, agentId))
+      ).map((row) => row.teamId);
+    expect(await adminTeamsOf()).toEqual([loanId]);
+
     // The agent's own admin, a plain member, by their cookie: the agent's
     // routes only. The admin the owner removed above is put back first.
     expect(
@@ -487,6 +617,7 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
         { scope: "workspace", teams: [] },
         { "If-Match": String(memberRevision) },
       ],
+      ["DELETE", `/v1/agents/${agentId}/admins/teams/${loanId}`, undefined],
     ];
     for (const [method, path, body, extra] of asAgentAdmin) {
       const done = await send(
@@ -501,6 +632,17 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
         status: 200,
       });
     }
+    expect(await adminTeamsOf()).toEqual([]);
+    // Lending a team makes all its people admins, so it asks for managing
+    // teams as well: administering the agent is not enough.
+    const lendRefused = await send(
+      "POST",
+      `/v1/agents/${agentId}/admins`,
+      asCookie(agentAdminCookie),
+      { team_id: lentId },
+    );
+    expect(lendRefused.status).toBe(403);
+    expect(await adminTeamsOf()).toEqual([]);
     // Administering the agent is not managing teams.
     const teamRefused = await send(
       "POST",

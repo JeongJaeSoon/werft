@@ -412,6 +412,17 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const memberVictim = await addMember("member-victim@example.com");
     const userVictim = await addMember("user-victim@example.com");
     const resetVictim = await addMember("reset-victim@example.com");
+    // Switched off by the admin first: the requests below turn them back on.
+    const enableMemberVictim = await addMember("enable-member@example.com");
+    const enableUserVictim = await addMember("enable-user@example.com");
+    for (const path of [
+      `/v1/members/${enableMemberVictim}/disable`,
+      `/v1/users/${enableUserVictim}/disable`,
+    ]) {
+      expect((await send("POST", path, asCookie(adminCookie), {})).status).toBe(
+        200,
+      );
+    }
 
     const personal = await issueApiKey(keys, {
       workspaceId,
@@ -490,6 +501,18 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         body: {},
       },
       {
+        name: "enable member",
+        method: "POST",
+        path: `/v1/members/${enableMemberVictim}/enable`,
+        body: {},
+      },
+      {
+        name: "enable user",
+        method: "POST",
+        path: `/v1/users/${enableUserVictim}/enable`,
+        body: {},
+      },
+      {
         name: "password reset",
         method: "POST",
         path: `/v1/workspaces/${workspaceId}/members/${resetVictim}/password-reset`,
@@ -516,7 +539,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     expect(await managementRows()).toEqual(before);
 
     // The same requests by the admin's cookie.
-    const expected = [201, 204, 200, 200, 200, 201];
+    const expected = [201, 204, 200, 200, 200, 200, 200, 201];
     for (const [index, request] of requests.entries()) {
       const done = await send(
         request.method,
@@ -555,6 +578,12 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       .from(memberships)
       .where(eq(memberships.userId, memberVictim));
     expect(membership?.at).not.toBeNull();
+    expect(await disabledOf(enableUserVictim)).toBeNull();
+    const [turnedOn] = await db
+      .select({ at: memberships.disabledAt })
+      .from(memberships)
+      .where(eq(memberships.userId, enableMemberVictim));
+    expect(turnedOn?.at).toBeNull();
     const resets = await db
       .select({ id: schema.passwordResets.id })
       .from(schema.passwordResets)
