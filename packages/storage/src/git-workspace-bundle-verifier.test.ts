@@ -1454,6 +1454,52 @@ describe("git workspace bundle verifier, light chains", () => {
     });
   });
 
+  test("a manifest's remote base is read as lowercase ids, each one of them", async () => {
+    const bytes = await lightBundle(carried, [base], captured(head, worktree));
+
+    expect(
+      await judge([bytes], { commit: worktree, needs: [base.toUpperCase()] }),
+    ).toEqual({ status: "restorable" });
+    // One bad id among good ones is enough.
+    expect(
+      await judge([bytes], { commit: worktree, needs: [base, "--all"] }),
+    ).toEqual({
+      status: "unusable",
+      reason: "the manifest's remote base names what is not a commit id",
+    });
+  });
+
+  test("a bundle with no remote base is not held to what a light bundle is", async () => {
+    const whole = await reached(head, worktree);
+    const crowded = await lightBundle(
+      whole,
+      [],
+      [
+        ...captured(head, worktree),
+        ...Array.from({ length: 19 }, (_, at): [string, string] => [
+          `${CHECKPOINT_SOURCE_PREFIX}s${at}`,
+          head,
+        ]),
+      ],
+    );
+    const odd = await lightBundle(
+      whole,
+      [],
+      [...captured(head, worktree), ["refs/checkpoint/instructions", "HEAD"]],
+    );
+
+    expect(await judge([crowded], { commit: worktree })).toEqual({
+      status: "unusable",
+      reason:
+        "Checkpoint bundle carries 19 source branches, over the 16 a capture writes",
+    });
+    // A fetch reads this header, as it always did: git's own failure, which
+    // is no verdict on the bundle.
+    await expect(judge([odd], { commit: worktree })).rejects.toThrow(
+      "git fetch failed with exit code 128",
+    );
+  });
+
   test("a light chain's git calls get no room for a thin pack's bases", async () => {
     const first = await lightBundle(carried, [base], captured(head, worktree));
     const second = await lightBundle(
