@@ -95,6 +95,8 @@ export type RoutineRunRecord = {
    */
   sessionTokensAtEnd: number | null;
   endedAt: number | null;
+  /** When the run's agent first tried a GitHub write a routine cannot make. */
+  githubWriteBlockedAt: number | null;
 };
 
 /** A run as the console reads it. */
