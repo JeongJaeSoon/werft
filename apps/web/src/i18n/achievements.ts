@@ -127,7 +127,7 @@ export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
   "achievements.byAgent": "エージェント別",
   "achievements.recent": "最近の成果",
   "achievements.recentNote":
-    "確認が必要な成果はアドミンとそのエージェントの管理者が確認します。",
+    "確認が必要な成果はワークスペースの管理者とそのエージェントの管理者が確認します。",
   "achievements.column.category": "区分",
   "achievements.column.rule": "ルール",
   "achievements.column.type": "type",

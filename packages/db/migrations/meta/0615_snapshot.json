@@ -1,5 +1,5 @@
 {
-  "id": "c917fe24-b247-4a0b-9104-5dc2d0d99d75",
+  "id": "9c34657f-1d9b-48fc-8cc5-3b8189f423f5",
   "prevId": "ca30b45d-60e2-42b9-a5ff-e6d77470253f",
   "version": "7",
   "dialect": "postgresql",
@@ -5296,19 +5296,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'off'"
-        },
-        "conversation_shadow_awaits_invite": {
-          "name": "conversation_shadow_awaits_invite",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "conversation_shadow_since": {
-          "name": "conversation_shadow_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "slack_allowed_bot_user_ids": {
           "name": "slack_allowed_bot_user_ids",
@@ -25960,6 +25947,53 @@
         "session_forks_status_check": {
           "name": "session_forks_status_check",
           "value": "\"session_forks\".\"status\" IN ('requested', 'copying', 'copied', 'opened', 'failed') AND (\"session_forks\".\"status\" = 'failed') = (\"session_forks\".\"failure_reason\" IS NOT NULL) AND (\"session_forks\".\"status\" IN ('copied', 'opened')) = (\"session_forks\".\"copied\" IS NOT NULL) AND (\"session_forks\".\"status\" IN ('opened', 'failed')) = (\"session_forks\".\"settled_at\" IS NOT NULL) AND (\"session_forks\".\"cleaned_at\" IS NULL OR \"session_forks\".\"status\" = 'failed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.turn_settled_totals": {
+      "name": "turn_settled_totals",
+      "schema": "",
+      "columns": {
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "upto": {
+          "name": "upto",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turns": {
+          "name": "turns",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seconds": {
+          "name": "seconds",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "turn_settled_totals_status_upto_pk": {
+          "name": "turn_settled_totals_status_upto_pk",
+          "columns": ["status", "upto"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "turn_settled_totals_upto_check": {
+          "name": "turn_settled_totals_upto_check",
+          "value": "\"turn_settled_totals\".\"upto\" BETWEEN -1 AND 3601"
         }
       },
       "isRLSEnabled": false
