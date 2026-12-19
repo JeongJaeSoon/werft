@@ -169,7 +169,9 @@ function PermissionBody({
     <>
       {summary === undefined ? (
         <p className="m-0">
-          <code className="code">{request.tool}</code>
+          <code className="rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption">
+            {request.tool}
+          </code>
         </p>
       ) : (
         <div data-slot="tool-summary" className="flex min-w-0 flex-col gap-2">
@@ -180,7 +182,9 @@ function PermissionBody({
             {summary.target === null ? null : (
               <>
                 {" "}
-                <code className="code">{summary.target}</code>
+                <code className="rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption">
+                  {summary.target}
+                </code>
               </>
             )}
           </p>

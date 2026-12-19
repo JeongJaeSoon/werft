@@ -37,6 +37,13 @@ import {
   TabsList,
   TabsTrigger,
 } from "@werft-ai/ui";
+import {
+  ArrowRight,
+  CircleHelp,
+  type LucideIcon,
+  ShieldCheck,
+  Wrench,
+} from "lucide-react";
 import { type JSX, type MouseEvent, useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { errorKey, knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
@@ -67,11 +74,30 @@ interface Row {
   };
 }
 
-const KIND_TAG = {
-  approval: "blue",
-  question: "teal",
-  setup: "gray",
-} as const satisfies Record<Kind, string>;
+const KIND_ICON = {
+  approval: ShieldCheck,
+  question: CircleHelp,
+  setup: Wrench,
+} as const satisfies Record<Kind, LucideIcon>;
+
+/** The kind as a neutral tag with its icon, as the design draws it. */
+function KindTag({
+  kind,
+  children,
+  className,
+}: {
+  readonly kind: Kind;
+  readonly children: string;
+  readonly className?: string;
+}) {
+  const Icon = KIND_ICON[kind];
+  return (
+    <Badge variant="gray" className={className}>
+      <Icon aria-hidden="true" className="size-3" strokeWidth={1.5} />
+      {children}
+    </Badge>
+  );
+}
 
 /** Reads `?tab=`; a name that is not a kind, or has none waiting, is "all". */
 function tabOf(search: unknown, present: ReadonlySet<InboxTab>): InboxTab {
@@ -270,7 +296,7 @@ export function InboxScreen() {
             {t("inbox.nothing")}
           </p>
         ) : (
-          <TableContainer label={t("inbox.list")}>
+          <TableContainer label={t("inbox.list")} className="mt-2">
             <Table stackOnPhone>
               <TableHeader>
                 <TableRow>
@@ -304,21 +330,20 @@ export function InboxScreen() {
                     <TableRow
                       key={id}
                       data-selected={id === effectiveId || undefined}
-                      className="cursor-pointer data-[selected]:[&>td]:bg-muted"
+                      className="cursor-pointer @min-[70rem]:data-[selected]:[&>td]:bg-muted"
                       onClick={() => pick(id)}
                     >
                       <TableCell
                         summary={
                           <>
-                            {item.agent} ·{" "}
-                            {item.since === null ? "—" : waitText(item.since)}
+                            {item.agent} · {waited(item)}
                           </>
                         }
                       >
                         <span className="inline-flex max-w-full items-center gap-2 align-middle">
-                          <Badge variant={KIND_TAG[item.kind]}>
+                          <KindTag kind={item.kind}>
                             {kindWord(item.kind)}
-                          </Badge>
+                          </KindTag>
                           {item.request ? (
                             <Link
                               to="/sessions/$id"
@@ -384,46 +409,48 @@ export function InboxScreen() {
           >
             {picked === undefined ? null : (
               <div className="flex min-w-0 flex-col gap-3">
-                <div className="flex min-w-0 items-start gap-2">
-                  <Badge variant={KIND_TAG[picked.kind]} className="mt-0.5">
-                    {kindWord(picked.kind)}
-                  </Badge>
-                  <h2 className="m-0 min-w-0 font-semibold text-body [overflow-wrap:anywhere]">
-                    {picked.title}
-                  </h2>
-                </div>
-                <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Avatar
-                      initials={avatarInitials(picked.agent)}
-                      tone={avatarTone(picked.agent)}
-                    />
-                    {picked.agent}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  {picked.since === null ? (
-                    <span>{t("inbox.setup.role")}</span>
-                  ) : (
-                    <span className={cn(isLate(picked.since) && LATE)}>
-                      {t("inbox.waitedSuffix", {
-                        wait: waitText(picked.since),
-                      })}
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <div className="flex min-w-0 items-start gap-2">
+                    <KindTag kind={picked.kind} className="mt-0.5">
+                      {kindWord(picked.kind)}
+                    </KindTag>
+                    <h2 className="m-0 min-w-0 font-semibold text-body [overflow-wrap:anywhere]">
+                      {picked.title}
+                    </h2>
+                  </div>
+                  <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Avatar
+                        initials={avatarInitials(picked.agent)}
+                        tone={avatarTone(picked.agent)}
+                      />
+                      {picked.agent}
                     </span>
-                  )}
-                  {picked.request?.request.kind === "permission" ? (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {t("inbox.answerUntil", {
-                          time: clock(
-                            picked.request.request.expires_at,
-                            locale,
-                          ),
+                    <span aria-hidden="true">·</span>
+                    {picked.since === null ? (
+                      <span>{t("inbox.setup.role")}</span>
+                    ) : (
+                      <span className={cn(isLate(picked.since) && LATE)}>
+                        {t("inbox.waitedSuffix", {
+                          wait: waitText(picked.since),
                         })}
                       </span>
-                    </>
-                  ) : null}
-                </p>
+                    )}
+                    {picked.request?.request.kind === "permission" ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {t("inbox.answerUntil", {
+                            time: clock(
+                              picked.request.request.expires_at,
+                              locale,
+                            ),
+                          })}
+                        </span>
+                      </>
+                    ) : null}
+                  </p>
+                </div>
                 {picked.request ? (
                   <>
                     <InboxRequest
@@ -535,18 +562,35 @@ function SetupDetail({
       </p>
       <div>
         <Button asChild size="sm">
-          <Link {...setupTarget(setup)}>{t("inbox.setup.open")}</Link>
+          <Link {...setupTarget(setup)}>
+            {t("inbox.setup.open")}
+            <ArrowRight aria-hidden="true" />
+          </Link>
         </Button>
       </div>
-      <KeyValueList
-        items={[
-          { label: t("inbox.setup.team"), value: agent.managing_team_name },
-          {
-            label: t("inbox.setup.state"),
-            value: knownCodeLabel(t, "agents.slackAction", action),
-          },
-        ]}
-      />
+      <section
+        aria-label={t("inbox.setup.about")}
+        className="mt-1 flex min-w-0 flex-col gap-2 border-t pt-4"
+      >
+        <h3 className="m-0 font-medium text-caption text-subtle-foreground">
+          {t("inbox.setup.about")}
+        </h3>
+        <KeyValueList
+          variant="grid"
+          items={[
+            { label: t("inbox.setup.agent"), value: agent.name },
+            {
+              label: t("inbox.setup.role.label"),
+              value: t("inbox.setup.role.value"),
+            },
+            { label: t("inbox.setup.team"), value: agent.managing_team_name },
+            {
+              label: t("inbox.setup.state"),
+              value: knownCodeLabel(t, "agents.slackAction", action),
+            },
+          ]}
+        />
+      </section>
     </>
   );
 }

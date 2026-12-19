@@ -161,8 +161,15 @@ describe("inbox screen", () => {
   test("a wait over an hour is in the attention colour and a shorter one is not", async () => {
     renderAt("/inbox", routes());
     await screen.findByRole("table");
+    // The wait column's own cell; the first cell repeats it for a phone's stacked row.
     const cell = (text: string) =>
-      screen.getByText(text, { selector: "td span" });
+      within(
+        within(screen.getByRole("table"))
+          .getAllByRole("row")
+          .find(
+            (row) => within(row).queryAllByText(text).length > 0,
+          ) as HTMLElement,
+      ).getAllByRole("cell")[2]?.firstElementChild as HTMLElement;
     expect(cell("1시간 5분").className).toContain("attention");
     expect(cell("12분").className).not.toContain("attention");
   });
