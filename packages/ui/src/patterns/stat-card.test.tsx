@@ -51,4 +51,35 @@ describe("StatCard 높이", () => {
     }
     expect(2 * 12 + 16 + 28 + 16 + 2 * 4).toBe(92);
   });
+
+  test("차트 줄도 폰에서 안쪽 12다", () => {
+    const { container } = render(
+      <StatCard
+        label="연결된 저장소"
+        value="7"
+        chart={<svg aria-hidden="true" />}
+        description="지난 7일"
+      />,
+    );
+    const chart = container.querySelector<HTMLElement>(
+      '[data-slot="stat-card-chart"]',
+    );
+    expect(chart?.classList.contains("px-4")).toBe(true);
+    expect(chart?.classList.contains("max-md:px-3")).toBe(true);
+    expect(chart?.nextElementSibling?.textContent).toBe("지난 7일");
+  });
+});
+
+/*
+ * The prototype's three lines never wrap: the label and the figure stay on
+ * one line, and a description too long for the card is cut with an ellipsis
+ * instead of growing the card (a 104px card turned 120px in Japanese).
+ */
+describe("StatCard 한 줄", () => {
+  test("라벨과 숫자는 줄을 바꾸지 않고 설명은 한 줄에서 말줄임이 된다", () => {
+    const { parts: rows } = parts();
+    expect(rows[0]?.classList.contains("whitespace-nowrap")).toBe(true);
+    expect(rows[1]?.classList.contains("whitespace-nowrap")).toBe(true);
+    expect(rows[2]?.classList.contains("truncate")).toBe(true);
+  });
 });

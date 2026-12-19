@@ -41,11 +41,11 @@ export function StatCard({
       )}
       {...props}
     >
-      <div className="flex items-center gap-2 px-4 text-caption leading-4 text-muted-foreground max-md:px-3">
+      <div className="flex items-center gap-2 whitespace-nowrap px-4 text-caption leading-4 text-muted-foreground max-md:px-3">
         {label}
         {badge}
       </div>
-      <div className="px-4 max-md:px-3">
+      <div className="whitespace-nowrap px-4 max-md:px-3">
         <StatValue
           className={cn("max-md:text-title", muted && "text-subtle-foreground")}
         >
@@ -66,7 +66,7 @@ export function StatCard({
         </div>
       ) : null}
       {description ? (
-        <div className="px-4 text-caption text-subtle-foreground leading-4 max-md:px-3">
+        <div className="truncate px-4 text-caption text-subtle-foreground leading-4 max-md:px-3">
           {description}
         </div>
       ) : null}

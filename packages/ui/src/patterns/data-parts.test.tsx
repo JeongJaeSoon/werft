@@ -48,6 +48,20 @@ describe("KeyValueList", () => {
     expect(classes).toContain("gap-x-4");
     expect(classes).toContain("gap-y-2");
   });
+
+  test("키(dt)는 두 꼴 모두 시안 .kv dt의 subtle-foreground 색이고 muted가 아니다", () => {
+    for (const variant of ["list", "grid"] as const) {
+      const { container } = render(
+        <KeyValueList variant={variant} items={ITEMS} />,
+      );
+      const terms = [...container.querySelectorAll("dt")];
+      expect(terms).toHaveLength(2);
+      for (const term of terms) {
+        expect(term.className.split(" ")).toContain("text-subtle-foreground");
+        expect(term.className.split(" ")).not.toContain("text-muted-foreground");
+      }
+    }
+  });
 });
 
 describe("StatCard", () => {

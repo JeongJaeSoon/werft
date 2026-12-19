@@ -75,6 +75,13 @@ describe("PageHeader", () => {
     );
   });
 
+  test("제목은 글자 간격을 줄이지 않는다(시안 .page-head h1은 normal)", () => {
+    const { getByRole } = render(<PageHeader title="홈" description="요약" />);
+    const title = getByRole("heading", { level: 1 }).className.split(" ");
+    expect(title).toContain("text-title");
+    expect(title).toContain("tracking-normal");
+  });
+
   test("좁은 폭에서는 동작이 제목·설명 아래로 가고, 넓으면 오른쪽에 선다", () => {
     const head = (stackBelow?: "md" | "lg") => {
       const { container } = render(

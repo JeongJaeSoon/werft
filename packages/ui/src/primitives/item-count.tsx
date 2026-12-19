@@ -32,9 +32,10 @@ export interface ItemCountProps {
    * icon's corner (the folded sidebar). A count with no tone is a grey pill
    * there: bare figures would read as part of the icon, and 0 draws no pill
    * at all. The tones differ by colour only at this size, so say the tone in
-   * `countLabel`.
+   * `countLabel`. `"tab"` is the same pill at 16px with 4px sides, for the
+   * phone tab bar's icons; the folded sidebar's `true` stays 14px.
    */
-  readonly compact?: boolean | undefined;
+  readonly compact?: boolean | "tab" | undefined;
 }
 
 /**
@@ -69,7 +70,9 @@ export function ItemCount({
             data-tone={badge ? tone : undefined}
             aria-hidden={hasLabel ? "true" : undefined}
             className={cn(
-              "inline-grid h-3.5 min-w-3.5 place-items-center rounded-full border px-0.75 font-medium text-[length:var(--werft-text-3xs)] tabular-nums leading-none",
+              compact === "tab"
+                ? "inline-grid h-4 min-w-4 place-items-center rounded-full border px-1 font-medium text-[length:var(--werft-text-3xs)] tabular-nums leading-none"
+                : "inline-grid h-3.5 min-w-3.5 place-items-center rounded-full border px-0.75 font-medium text-[length:var(--werft-text-3xs)] tabular-nums leading-none",
               badge ? BADGE[tone] : NEUTRAL,
             )}
           >

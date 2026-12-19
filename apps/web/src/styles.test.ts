@@ -28,6 +28,10 @@ describe("styles.css", () => {
     );
   });
 
+  test("the page's text is drawn antialiased, as in the prototype's body", () => {
+    expect(css).toMatch(/body \{[^}]*-webkit-font-smoothing: antialiased;/);
+  });
+
   test("Japanese wraps between characters, not only at spaces", () => {
     expect(css).toMatch(/:lang\(ja\) body \{\s*word-break: normal;/);
   });

@@ -39,6 +39,7 @@ body {
   font-family: var(--werft-font-sans);
   font-size: var(--werft-text-label);
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
   /* Korean breaks between words, not syllables; a word too long still wraps. */
   word-break: keep-all;
   overflow-wrap: break-word;
