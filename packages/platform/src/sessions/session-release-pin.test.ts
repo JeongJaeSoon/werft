@@ -507,25 +507,32 @@ describe("a session pinned to an agent release", () => {
     expect(await renamable({ origin: MEMBER })).toBe(true);
   });
 
-  test("a detail read with an API key says the session is not renamable, whichever key it is", async () => {
-    const renamable = async (
-      options: Parameters<typeof setup>[0],
-    ): Promise<boolean | undefined> => {
-      const s = setup({ session: sessionOn(), ...options });
-      return (await s.service.getSession(s.caller, SESSION)).renamable;
-    };
+  // The rename route takes a cookie session only, so no key may rename.
+  const renamableBy = async (
+    options: Parameters<typeof setup>[0],
+  ): Promise<boolean | undefined> => {
+    const s = setup({ session: sessionOn(), ...options });
+    return (await s.service.getSession(s.caller, SESSION)).renamable;
+  };
 
-    // The cookie of the person who started it may rename, as before.
-    expect(await renamable({ origin: MEMBER })).toBe(true);
-    // The key that started it, and its person's personal key, may not: the
-    // rename route takes a cookie session only.
+  test("a detail read with the key that started the session says it is not renamable", async () => {
     expect(
-      await renamable({ origin: MEMBER, originKey: true, callerKey: true }),
+      await renamableBy({ origin: MEMBER, originKey: true, callerKey: true }),
     ).toBe(false);
-    expect(await renamable({ origin: MEMBER, callerKey: true })).toBe(false);
+    // Nor does that change for a key whose person administers the agent.
     expect(
-      await renamable({ origin: MEMBER, callerKey: true, agentAdmin: true }),
+      await renamableBy({
+        origin: MEMBER,
+        originKey: true,
+        callerKey: true,
+        agentAdmin: true,
+      }),
     ).toBe(false);
+  });
+
+  test("a detail read with the personal key of the person who started the session says it is not renamable, while their cookie says it is", async () => {
+    expect(await renamableBy({ origin: MEMBER, callerKey: true })).toBe(false);
+    expect(await renamableBy({ origin: MEMBER })).toBe(true);
   });
 
   test("limits that cannot be read still answer a replay of an input already taken", async () => {
