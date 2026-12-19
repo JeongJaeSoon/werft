@@ -21,7 +21,7 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 
 | 対象 | 権限 |
 |---|---|
-| `public` の表 | `SELECT`, `INSERT`, `UPDATE`, `DELETE`。監査の表三つ（`receipts`、`authz_decisions`、`tool_call_audits`）には `DELETE` がなく、`receipts` の `UPDATE` は結果を記録する列（`status`、`result`、`error`、`updated_at`）だけです |
+| `public` の表 | `SELECT`, `INSERT`, `UPDATE`, `DELETE`。監査の表四つ（`receipts`、`authz_decisions`、`authz_decision_repeats`、`tool_call_audits`）には `DELETE` がなく、`receipts` の `UPDATE` は結果を記録する列（`status`、`result`、`error`、`updated_at`）だけです |
 | `public` のsequence | `USAGE`, `SELECT`, `UPDATE` |
 | `public` の関数 | `EXECUTE` |
 | `drizzle.__drizzle_migrations` | `SELECT` |
@@ -29,9 +29,7 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 
 あとのmigrationが作る表とsequenceにも同じ権限が付きます。`public` schemaに誰でもオブジェクトを作れたDB（PostgreSQL 15より前に作ったDB）では、その権限を `PUBLIC` から取り消します。このroleでは、サーバーのファイルの読み取り（`pg_read_file`、`COPY` のファイル・プログラム）、roleの作成、表の作成・変更・削除、`TRUNCATE` が拒否されます。
 
-監査の行はこのroleでは削除できません。`receipts` の行を削除する経路はありません。`authz_decisions` と `tool_call_audits` は、保存期間を過ぎた行だけを、migrationが作る関数（`authz_decisions_expire`、`tool_call_audits_expire`）が削除します。reconcilerがその関数を呼びます。関数はワークスペースの監査記録の保存期間（`audit_retention_days`、既定は90日）に従いますが、30日以内の行は削除しません。この30日は関数の中にあり、アプリは下げられません。そのため、アプリを通ってDBに届いたSQLも30日以内の監査の行は削除できません。30日より古い行は、ワークスペースの保存期間を下げたSQLがその関数で削除できます。アップグレードの途中、前のreleaseのcontrol-hostが動いている間は、二つの表の `DELETE` が残ります。そのreleaseは行を直接削除するからです。新しいreleaseのmigrateが関数を作ったあとから取り消します。
-
-egress proxyがブロックした宛先（`egress_denials`）は監査の表ではなく、このroleで削除できますが、実行の試行が終わっても削除せず、同じ保存期間（`audit_retention_days`、30日の下限を含む）を過ぎた行だけをreconcilerが削除します。
+監査の行はこのroleでは削除できず、ワークスペースの監査記録の保存期間（`audit_retention_days`）を過ぎても削除する経路はありません。保存期間は監査ログの画面に表示する期間です。`receipts`、`authz_decisions`、`tool_call_audits`、egress proxyがブロックした宛先（`egress_denials`）が対象です。1 時間の枠に繰り返された読み取りの許可の回数を持つ `authz_decision_repeats` の行も削除する経路がなく、変更できるのは回数を増やし、最後の時刻を後ろへ動かすことだけです。それ以外の `UPDATE` は表のtriggerが拒否します。前のreleaseの関数 `authz_decisions_expire`、`tool_call_audits_expire` は名前だけ残り、行を削除しません。アップグレードの途中、前のreleaseのcontrol-hostが動いている間は、そのreleaseが直接削除していた表の `DELETE` が残ります。新しいreleaseのmigrateが行を残すように変えたあとから取り消します。
 
 パスワードは `POSTGRES_APP_PASSWORD` です。`POSTGRES_PASSWORD` と同じ値はmigrateが拒否します。アプリがその値を知っていればsuperuserで接続できるからです。migrateは動くたびにroleのパスワードをこの値に合わせ、SQLにはパスワードではなくSCRAM-SHA-256のverifierだけを載せます。roleに保存された設定（`ALTER ROLE … SET`。roleは自分の設定を自分で保存できます）と接続数の上限も、そのたびに既定値に戻します。
 

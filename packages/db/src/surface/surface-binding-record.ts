@@ -11,6 +11,10 @@ import type { Database } from "../queries.ts";
 import { surfaceBindings } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 
+// The statuses a deletion or a lost channel changes: a binding in use, one
+// waiting, one the bot left. A revoked, gone or legacy row stays.
+export const ACTIVE_OR_LEFT = new Set(["ready", "pending_approval", "left"]);
+
 /** The live binding of an install's channel, or its DM row (`null`). */
 export function channelOf(installationId: string, channelId: string | null) {
   return and(
@@ -139,3 +143,8 @@ export function recordOf(row: SurfaceBindingRow): SurfaceBindingRecord {
     },
   };
 }
+
+/** A record read under its row lock, with the event stamp its approval holds. */
+export type LockedBinding = SurfaceBindingRecord & {
+  approvedLifecycleUs: number | null;
+};

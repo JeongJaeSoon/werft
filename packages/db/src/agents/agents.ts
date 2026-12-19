@@ -9,6 +9,8 @@ import {
   agentReleaseIdSchema,
   agentReleaseSchema,
   behaviorKey,
+  parseAgentId,
+  parseWorkspaceId,
   type ReceiptOperation,
   storedAgentCardSchema,
   type UnreadableRelease,
@@ -62,6 +64,7 @@ import {
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
 import {
+  dropAgentApiConnections,
   dropWorkspaceMcpConnectionsOf,
   installDefaultsForNewAgent,
 } from "../extensions/index.ts";
@@ -433,7 +436,11 @@ async function githubChange(
   return { github: row?.github ?? null, github_changed: row?.changed ?? false };
 }
 
-async function lockAgent(tx: Database, workspaceId: string, agentId: string) {
+export async function lockAgent(
+  tx: Database,
+  workspaceId: string,
+  agentId: string,
+) {
   const [agent] = await tx
     .select({
       id: agents.id,
@@ -1045,6 +1052,11 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           kind: "agent",
           agentId: agent.id as AgentId,
         });
+        await dropAgentApiConnections(
+          tx,
+          parseWorkspaceId(input.workspaceId),
+          parseAgentId(agent.id),
+        );
         await dropUnlistenedBuffer(tx, { agentId: agent.id });
         const keys = await tx
           .update(apiKeys)

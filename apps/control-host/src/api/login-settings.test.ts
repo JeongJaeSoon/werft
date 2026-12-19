@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type ApplyCredentialLifetimesResponse,
   CREDENTIAL_LIFETIME_DEFAULT_DAYS,
+  type CredentialLifetimeApplyPreview,
   type CredentialLifetimes,
   type LoginSettingsView,
   type Principal,
@@ -71,6 +73,19 @@ const LIFETIMES: CredentialLifetimes = {
   agent_key_max_days: null,
 };
 
+const PREVIEW: CredentialLifetimeApplyPreview = {
+  personal: { count: 2, last_used_at: "2026-12-15T08:30:00.000Z" },
+  agent: null,
+  operator_without_expiry: 1,
+};
+
+const APPLIED: ApplyCredentialLifetimesResponse = {
+  personal: 2,
+  agent: 0,
+  expires_at: "2027-01-16T03:00:00.000Z",
+  receipt_id: crypto.randomUUID(),
+};
+
 type StoreMethod = keyof LoginSettingsStore;
 
 /** The service over a store that answers what a test tells it to. */
@@ -95,6 +110,11 @@ function service(answers: Partial<Record<StoreMethod, unknown>> = {}) {
     }),
     readCredentialLifetimes: answering("readCredentialLifetimes", LIFETIMES),
     setCredentialLifetimes: answering("setCredentialLifetimes", LIFETIMES),
+    previewCredentialLifetimeApply: answering(
+      "previewCredentialLifetimeApply",
+      PREVIEW,
+    ),
+    applyCredentialLifetimes: answering("applyCredentialLifetimes", APPLIED),
   } as unknown as LoginSettingsStore;
   const admin = createLoginSettingsAdmin({
     authorization: createAuthorizationPolicy({
@@ -116,11 +136,33 @@ describe("sign-in settings service", () => {
         admin.change(who, { emergency_admin_user_id: USERS.admin }),
         admin.readLifetimes(who),
         admin.changeLifetimes(who, { web_session_max_days: 30 }),
+        admin.previewLifetimeApply(who),
+        admin.applyLifetimes(who),
       ]) {
         expect((await refusal(attempt)).code).toBe("FORBIDDEN");
       }
     }
     expect(asked).toEqual([]);
+  });
+
+  test("an admin's preview reads their workspace, and their apply goes to the store as theirs", async () => {
+    const { admin, asked } = service();
+    expect(await admin.previewLifetimeApply(caller("admin"))).toEqual(PREVIEW);
+
+    const by = caller("admin");
+    expect(await admin.applyLifetimes(by)).toEqual(APPLIED);
+    expect(asked).toEqual([
+      { method: "previewCredentialLifetimeApply", input: WORKSPACE },
+      {
+        method: "applyCredentialLifetimes",
+        input: {
+          userId: USERS.admin,
+          workspaceId: WORKSPACE,
+          receiptId: expect.stringMatching(UUID),
+          requestId: by.requestId,
+        },
+      },
+    ]);
   });
 
   test("an admin reads the credential lifetimes, and a change goes to the store as the admin's and answers its receipt", async () => {

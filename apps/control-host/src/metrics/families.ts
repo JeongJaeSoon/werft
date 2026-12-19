@@ -5,6 +5,8 @@ import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
 import {
   type PlatformMetricsSnapshot,
   SEAT_HANDOVER_BUCKETS,
+  WORKER_STARTUP_BUCKETS,
+  WORKER_STARTUP_PHASES,
 } from "@werft-ai/db";
 import {
   type ProviderCallGrade,
@@ -313,7 +315,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     passes === null ? [] : [{ labels: {}, value: value(passes) }];
   const passDurations: Sample[] = [];
   if (passes !== null) {
-    const count = passes.completed + passes.more;
+    const count = passes.completed + passes.more + passes.failed;
     SCHEDULER_PASS_DURATION_BUCKETS.forEach((bound, i) => {
       passDurations.push({
         suffix: "_bucket",
@@ -328,12 +330,46 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     );
   }
 
+  // A start kind no worker reported has no series, as under an older gateway.
+  const startupDurations: Sample[] = [];
+  for (const row of snapshot.workerStartups) {
+    for (const phase of WORKER_STARTUP_PHASES) {
+      const totals = row.phases[phase];
+      const labels = { phase, start_kind: row.startKind };
+      WORKER_STARTUP_BUCKETS.forEach((bound, i) => {
+        startupDurations.push({
+          suffix: "_bucket",
+          labels: { ...labels, le: String(bound) },
+          value: totals.le[i] ?? 0,
+        });
+      });
+      startupDurations.push(
+        {
+          suffix: "_bucket",
+          labels: { ...labels, le: "+Inf" },
+          value: totals.count,
+        },
+        { suffix: "_sum", labels, value: totals.seconds },
+        { suffix: "_count", labels, value: totals.count },
+      );
+    }
+  }
+
   return [
     {
       name: "sessions",
       type: "gauge",
       help: "Sessions by state, with the public status and the admission state it is read from.",
       samples: sessions.samples(),
+    },
+    {
+      name: "sessions_open",
+      type: "gauge",
+      help: "Sessions not stopping, stopped, closing or closed, by the agent's slug and what each holds, under the first that fits: seat (a launch holds a worker slot), paused (pausing or paused), checkpoint (set aside by a task's time rules, its volume reclaimable once a restore point covers it), volume (its workspace volume and no worker). Only agents with an open session. agent _none is a session no agent runs, _unknown one whose agent is not read back.",
+      samples: snapshot.openSessions.map((row) => ({
+        labels: { agent: row.agent, holding: row.holding },
+        value: row.count,
+      })),
     },
     {
       name: "sessions_by_worker_image",
@@ -498,13 +534,14 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "scheduler_passes_total",
       type: "counter",
-      help: "Scheduler passes that ran under the pass lock: completed, or more (it stopped launching at its time with sessions still in line).",
+      help: "Scheduler passes that ran under the pass lock: completed, more (it stopped launching at its time with sessions still in line), or failed (a step failed, the pass exited non-zero; it outranks more).",
       samples:
         passes === null
           ? []
           : [
               { labels: { outcome: "completed" }, value: passes.completed },
               { labels: { outcome: "more" }, value: passes.more },
+              { labels: { outcome: "failed" }, value: passes.failed },
             ],
     },
     {
@@ -548,6 +585,21 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       type: "gauge",
       help: "When the last scheduler pass that ran under the pass lock ended, in Unix seconds on the database's clock.",
       samples: passTotal((totals) => totals.lastPassEndAt.getTime() / 1_000),
+    },
+    {
+      name: "worker_startups_total",
+      type: "counter",
+      help: "Worker startups that reached the engine's first answer, by how the worker found its workspace: restore (from a checkpoint), clone, reuse (the volume's own checkout), recreate (its own unsound checkout started over), init (an empty local git), keep (its own local git).",
+      samples: snapshot.workerStartups.map((row) => ({
+        labels: { start_kind: row.startKind },
+        value: row.startups,
+      })),
+    },
+    {
+      name: "worker_startup_duration_seconds",
+      type: "histogram",
+      help: "Time of each phase of the startups in worker_startups_total: launch (slot reserved to the worker's claim, on the database clock; left out when the launch row no longer says it), workspace (preparing the workspace to its restore and pinned repositories in place), engine (from there to the engine's first answer).",
+      samples: startupDurations,
     },
     {
       name: "conversation_turns_waiting",
@@ -594,7 +646,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "egress_denials_last_10m",
       type: "gauge",
-      help: "Destinations the egress proxy refused a session's engine that were recorded in the last ten minutes, all sessions together: one per turn, host and port, at most 50 per attempt.",
+      help: "Destinations the egress proxy refused a session's engine that were first recorded in the last ten minutes, all sessions together: one per turn, host, port, method and reason, however often it was refused again.",
       samples: [{ labels: {}, value: snapshot.recentEgressDenials.total }],
     },
     {

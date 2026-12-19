@@ -128,13 +128,14 @@ describe("세션 상세: 관리자가 0원으로 바꾼 모델의 호출", () =>
       `/sessions/${SESSION_ID}`,
       routes(me(), usage({ call_count: 0, token_count: 0, models: [] })),
     );
-    await screen.findByText("$3.00");
+    // The progress line and the details tab both show the cost.
+    expect(await screen.findAllByText("$3.00")).toHaveLength(2);
     expect(screen.queryByText(/관리자가 0원으로 바꿈/)).toBeNull();
   });
 
   test("칸이 없는 옛 API의 답에도 적지 않는다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, routes(me(), usage(undefined)));
-    await screen.findByText("$3.00");
+    expect(await screen.findAllByText("$3.00")).toHaveLength(2);
     expect(screen.queryByText(/관리자가 0원으로 바꿈/)).toBeNull();
   });
 });

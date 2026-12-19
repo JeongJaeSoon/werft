@@ -29,6 +29,11 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import {
+  callerHoldsRight,
+  lockedAdministers,
+  lockedRole,
+} from "../access-control/index.ts";
 import { writeDmEnabled } from "../agents/index.ts";
 import { transactionWithBindingRetry, UUID } from "../control-shared.ts";
 import {
@@ -49,24 +54,24 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
-  bindingModeRead,
-  cancelChannelPosts,
   channelBindingKind,
-  endChannelStop,
-  enqueueEmergencyStopNotice,
-  insertDmBindingRow,
   lockChannelKind,
   lockChannelSessions,
-  lockStopScope,
   moveChannelSessionScope,
-  stopChannelWork,
-} from "../surface/index.ts";
-import { lockedAdministers } from "./agent-admins.ts";
-import { callerHoldsRight } from "./agent-identities.ts";
-import { lockedRole } from "./api-keys.ts";
+} from "./channel-scope.ts";
 import {
+  cancelChannelPosts,
+  endChannelStop,
+  enqueueEmergencyStopNotice,
+  lockStopScope,
+  stopChannelWork,
+} from "./channel-stop.ts";
+import { bindingModeRead, insertDmBindingRow } from "./dm-rows.ts";
+import {
+  ACTIVE_OR_LEFT,
   channelOf,
   isLiveConflict,
+  type LockedBinding,
   recordOf,
   writeReceipt,
 } from "./surface-binding-record.ts";
@@ -94,6 +99,7 @@ const columns = {
   membershipState: surfaceBindings.membership,
   membershipError: surfaceBindings.membershipError,
   muted: surfaceBindings.muted,
+  externalShared: surfaceBindings.externalShared,
   sharingObservedAt: surfaceBindings.externalSharedAt,
   emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
   emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
@@ -967,10 +973,6 @@ async function advanceLifecycle(
   return rows.length > 0;
 }
 
-type LockedBinding = SurfaceBindingRecord & {
-  approvedLifecycleUs: number | null;
-};
-
 async function lockBinding(
   tx: Database,
   where: ReturnType<typeof and>,
@@ -1403,10 +1405,6 @@ async function reopenGone(tx: Database, current: LockedBinding): Promise<void> {
     previous_status: current.status,
   });
 }
-
-// The statuses a deletion or a lost channel changes: a binding in use, one
-// waiting, one the bot left. A revoked, gone or legacy row stays.
-const ACTIVE_OR_LEFT = new Set(["ready", "pending_approval", "left"]);
 
 // A channel's binding and its sessions follow what Slack says the channel is
 // now, in one transaction.

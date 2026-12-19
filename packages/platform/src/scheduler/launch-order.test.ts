@@ -5,21 +5,41 @@ import {
 } from "@werft-ai/contracts";
 import {
   type QueueSourceKey,
+  queueKeysOf,
   queueOwnerKeySchema,
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   entrustedSeats,
+  isPerson,
   type LaunchPlan,
+  launchForPerson,
   lineOrderOf,
   type OwnerFacts,
   ownerThreshold,
   planLaunches,
   SEAT_RULES,
+  startedWithNoOneWaiting,
   type Vacate,
   type WaitingSession,
 } from "./launch-order.ts";
+
+describe("startedWithNoOneWaiting", () => {
+  test("a bot's turn and a turn a wait woke stand as long work; a person's, a key's and the agent's other turns do not", () => {
+    const wait = { method: "wait", wait_id: crypto.randomUUID(), root: {} };
+    expect(
+      [
+        { requesterKind: "slack_bot", requesterAuth: null },
+        { requesterKind: "agent", requesterAuth: wait },
+        { requesterKind: "user", requesterAuth: null },
+        { requesterKind: "api_key", requesterAuth: { method: "service_key" } },
+        { requesterKind: "agent", requesterAuth: { method: "push_decision" } },
+        { requesterKind: null, requesterAuth: "wait" },
+      ].map(startedWithNoOneWaiting),
+    ).toEqual([true, true, false, false, false, false]);
+  });
+});
 
 const T0 = Date.parse("2026-12-06T00:00:00Z");
 const at = (seconds: number) => new Date(T0 + seconds * 1_000);
@@ -1158,5 +1178,48 @@ describe("the first seats go to sessions a person waits on", () => {
     // The values must reach seats a person's session takes, not only
     // empty lines.
     expect(personSeats).toBeGreaterThan(100);
+  });
+});
+
+describe("a launch for a person's work", () => {
+  test("is the line's own isPerson for any owner, and a person's when no owner was kept", () => {
+    assertProperty(
+      fc.property(
+        fc.constantFrom("user", "agent", "key", "session"),
+        fc.uuid(),
+        (kind, id) => {
+          const key = owner(`${kind}:${id}`);
+          expect(launchForPerson(key)).toBe(isPerson(key));
+        },
+      ),
+    );
+    expect(launchForPerson(null)).toBe(true);
+    expect(launchForPerson(undefined)).toBe(true);
+  });
+
+  test("a person's turn is; a routine's, a bot's, the agent's own, a key's and a session's own are background work", () => {
+    const sessionId = crypto.randomUUID();
+    const agentId = crypto.randomUUID();
+    const keysOf = (requesterKind: string | null, requesterId: string | null) =>
+      queueKeysOf({
+        requesterAuth: null,
+        requesterId,
+        requesterKind,
+        sessionAgentId: agentId,
+        sessionId,
+      }).owner;
+    expect(launchForPerson(keysOf("user", crypto.randomUUID()))).toBe(true);
+    for (const background of [
+      keysOf("routine", crypto.randomUUID()),
+      keysOf("slack_bot", crypto.randomUUID()),
+      keysOf("agent", agentId),
+      owner(`key:${crypto.randomUUID()}`),
+      owner(`session:${sessionId}`),
+    ]) {
+      expect([background, launchForPerson(background)]).toEqual([
+        background,
+        false,
+      ]);
+    }
   });
 });

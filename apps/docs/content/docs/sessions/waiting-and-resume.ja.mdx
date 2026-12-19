@@ -5,7 +5,7 @@ description: 権限リクエストと質問に回答し、セッションを pau
 
 このページでは、SDK・HTTP API 開発者とチームメンバーが `needs_input` 状態の権限リクエスト・質問へ回答し、セッションを一時停止（`pause`）・再開（`resume`）・新しく始める（`restart`）手順を説明します。
 
-例は[セッション開始](/sessions/start)で作ったセッション（`sessionId`・`SID`）を引き継ぎます。`pause`・`resume`・`restart` には `sessions:control` スコープが必要です。権限リクエストと質問に回答できるのはターン依頼者・エージェント管理者・workspace admin のうちログイン済みの人のみで（[権限](/agents/permissions)）、ワークスペース API キー（個人・エージェント）は `403 FORBIDDEN`（`reason_code: role`）になります。下の HTTP 例は `POST /v1/auth/login` で取得した `Cookie` と `X-Requested-With: werft-web` ヘッダーを使います。
+例は[セッション開始](/sessions/start)で作ったセッション（`sessionId`・`SID`）を引き継ぎます。`pause`・`resume`・`restart` には `sessions:control` スコープが必要です。権限リクエストと質問に回答できるのはターン依頼者・エージェント管理者・ワークスペースの管理者のうちログイン済みの人のみで（[権限](/agents/permissions)）、ワークスペース API キー（個人・エージェント）は `403 FORBIDDEN`（`reason_code: role`）になります。下の HTTP 例は `POST /v1/auth/login` で取得した `Cookie` と `X-Requested-With: werft-web` ヘッダーを使います。
 
 ## 1. 待機中リクエストを確認する
 
@@ -15,7 +15,7 @@ description: 権限リクエストと質問に回答し、セッションを pau
 ```ts
 await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
+    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
 });
 let pending = await werft.sessions.requests.list(sessionId);
 while (pending.length === 0) {
@@ -36,7 +36,7 @@ curl -sS "$API/v1/sessions/$SID/messages" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
   | jq -r .turn_id
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
   sleep 2
@@ -210,7 +210,7 @@ curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY"
 課金しない接続のセッションは、前回の一時停止からモデルトークンを 10,000,000（固定値）消費するたびにターン間で自動一時停止します（`pause_reason: heavy_token_use`、実行中ターンは正常終了）。Web 会話に「トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。」が残り、Slack スレッドでメンションせず返信すると一時停止ごとに一度通知されます。課金の有無にかかわらず、routine に 1回あたりの最大トークンを設定した場合も、開いている回がその数を使うとターン間で同じ一時停止（`heavy_token_use`）になります（[定期実行](/integrations/slack-use#routine)）。
 
 - **再開方法**: 人のメッセージ（Web、Slack メンション、個人キー）で再開し応答に `resumed: true` が付きます。ボットメンション・エージェントキー・メンションなしの Slack 返信は待機入力として積まれるだけで、API 専用セッションは `resume` で再開します。
-- **セッション予算に達している場合**: 費用またはトークン予算に達していると人のメッセージも待機扱いになり `held_by: "session_limit"` が返ります。`resume` も `403 BUDGET_EXCEEDED` で拒否されるため、admin が[使用量と予算](/usage-and-limits)で予算を引き上げてから再開します。
+- **セッション予算に達している場合**: 費用またはトークン予算に達していると人のメッセージも待機扱いになり `held_by: "session_limit"` が返ります。`resume` も `403 BUDGET_EXCEEDED` で拒否されるため、管理者が[使用量と予算](/usage-and-limits)で予算を引き上げてから再開します。
 
 ## 次のステップ
 

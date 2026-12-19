@@ -120,6 +120,9 @@ describe("ConversationTools", () => {
       goal: "write the report",
       done_when: "the report is in the thread",
       reason: "asked",
+      proposals: [
+        { title: "Write it", goal: "write the report", done_when: "it is out" },
+      ],
     };
     // Fields a decision may leave out, each tool's own, and those the runtime
     // folds into a proposal's body before the contract reads it.

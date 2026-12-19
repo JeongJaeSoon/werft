@@ -50,8 +50,12 @@ export type SchedulerPassPhase = (typeof SCHEDULER_PASS_PHASES)[number];
 /** One pass that ran under the lock, as the metrics count it. */
 export type SchedulerPassRecord = {
   durationMs: number;
-  /** `more`: it stopped launching at its time with sessions still in line. */
-  outcome: "completed" | "more";
+  /**
+   * `more`: it stopped launching at its time with sessions still in line.
+   * `failed`: `passFailed`, whichever else it did; the pass loop counts the
+   * same passes as failures.
+   */
+  outcome: "completed" | "more" | "failed";
   launches: number;
   /** Executions step 1 went through. */
   reconciled: number;
@@ -77,6 +81,13 @@ export type SchedulerDemand = {
    * `planLaunches`' `personFirst` seats. Left out, none.
    */
   handedOver?: number;
+  /**
+   * Warm seats this pass could give: workers started ahead of any session.
+   * `planLaunches`' `personFirst` seats too, beside a handover's, and none
+   * is kept empty: with nobody a person waits on they go by the line. Left
+   * out, none; nothing starts a worker ahead yet, so no store says any.
+   */
+  warm?: number;
   /**
    * The sessions in line that gave their slot up by a yield within
    * `SEAT_RULES.yieldEntrustMs` on the storage clock, counted in the whole
@@ -151,9 +162,15 @@ export type StoredLaunchIntent = Omit<
   | "launchSpec"
   | "issueBootstrapNonce"
   | "bootstrapCredentialState"
+  | "forPerson"
 > & {
   image: string | null;
   resources: ExecutionResources | null;
+  /**
+   * Whose share the launch was reserved for; null on a launch reserved
+   * before it was kept. Absent where a store does not read it.
+   */
+  queueOwner?: QueueOwnerKey | null;
 };
 
 /**
@@ -417,6 +434,17 @@ export type WorkspaceTtls = {
   stoppedTtlMs?: number;
   /** Absent: a paused session's workspace is never reclaimed. */
   pausedTtlMs?: number;
+  /**
+   * For an active session no worker serves, from when its row last changed:
+   * its worker leaving stamps it, so never earlier than that. Absent: its
+   * workspace is never reclaimed.
+   */
+  detachedTtlMs?: number;
+  /**
+   * How many such sessions one `filterRetainedSessions` lets through, picked
+   * at random; the others are retained until a later call. Absent: all.
+   */
+  detachedBatch?: number;
 };
 
 export type WorkspaceReclaimClaim =
@@ -432,6 +460,11 @@ export type PendingWorkspaceReclaim = {
 
 /** Where the drain of a claimed launch stands (`requestDrain`). */
 export type DrainState = {
+  /**
+   * Nothing was asked and nothing written (`replacementWaits`): the worker
+   * is left to capture and go by itself, and is handed turns as before.
+   */
+  awaitsCheckpoint: boolean;
   /**
    * The worker is not at a boundary yet: a turn on the session it serves is
    * still open, or it has not asked for its first input (still starting up).
@@ -467,7 +500,7 @@ export interface SchedulerStore {
     /** Left out, `SEAT_RULES`'s. */
     longWork?: LongWorkTimes;
     /**
-     * With any, or with any `SchedulerDemand.handedOver`, the sessions
+     * With any, or with any `SchedulerDemand.handedOver` or `warm`, the sessions
      * `planLaunches` gives a person's seat are read past `limit` too: of
      * each owner's source as many as `limit`, never fewer than this, those
      * a person waits on counted apart from those only long in line.
@@ -568,11 +601,14 @@ export interface SchedulerStore {
    * the turn however long it runs. Answered under the lock a worker's
    * next-input takes, so `busy: false` means no turn can start on it any
    * more. Null when the launch holds no binding, has given its slot back,
-   * or was asked to go.
+   * or was asked to go. With `uncoveredWaitMs`, a worker `replacementWaits`
+   * leaves alone is not asked (`awaitsCheckpoint`), judged under the same
+   * lock; left out or null, every worker is asked.
    */
   requestDrain(
     ref: ExecutionRef,
     deadlineMs: number | null,
+    uncoveredWaitMs?: number | null,
   ): Promise<DrainState | null>;
   /**
    * The replacement landed: the resource built from the intent is up. Clears
@@ -831,7 +867,10 @@ export interface SchedulerStore {
    * `claimWorkspaceReclaim` decides whether its workspace goes. A `paused`
    * session with a checkpoint is the same past `pausedTtlMs` from its
    * `paused_at`. Without `stoppedTtlMs` every stopped session is retained,
-   * and without `pausedTtlMs` every paused one.
+   * and without `pausedTtlMs` every paused one. An active session with a
+   * checkpoint and no worker is the same past `detachedTtlMs`, at most
+   * `detachedBatch` of them a call. However many ids: they travel as one
+   * parameter.
    */
   filterRetainedSessions(
     sessionIds: string[],
@@ -842,7 +881,9 @@ export interface SchedulerStore {
    * Decides, under the session's lock, whether this workspace may be removed.
    * `unclaimed`: nothing can come back to the session (closed, or no row), so
    * the removal needs no claim. `claimed`: a stopped session past its TTL, or
-   * a paused one past its TTL with a checkpoint its resume would restore;
+   * a paused one past its TTL with a checkpoint its resume would restore, or
+   * an active one no worker served for `detachedTtlMs` whose checkpoint
+   * covers its last turn and never failed a restore;
    * resume, an answer that would resume it and a parked turn's interrupt
    * refuse until `finishWorkspaceReclaim` settles the claim. Anything else —
    * resumed since, stopped or paused too recently, no restorable checkpoint,

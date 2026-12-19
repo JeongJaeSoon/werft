@@ -246,7 +246,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "operations.byAgent": "エージェント別",
   "operations.usageEmpty": "この期間に開始したセッションはありません。",
 
-  "role.admin": "アドミン",
+  "role.admin": "管理者",
   "role.member": "メンバー",
 
   "status.loading.title": "読み込み中です",
@@ -261,11 +261,11 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "status.loginRequired.action": "ログイン画面へ",
   "status.forbidden.title": "このページを表示する権限がありません",
   "status.forbidden.body":
-    "必要な場合は、ワークスペースのアドミンに権限を依頼してください。",
-  "status.bootstrapRequired.title": "アドミンがまだいません",
+    "必要な場合は、ワークスペースの管理者に権限を依頼してください。",
+  "status.bootstrapRequired.title": "管理者がまだいません",
   "status.bootstrapRequired.body":
-    "運用者が setup-link コマンドで作る一回限りの設定リンクから、最初のアドミンを作成してください。",
-  "status.bootstrapRequired.action": "最初のアドミンを作成",
+    "運用者が setup-link コマンドで作る一回限りの設定リンクから、最初の管理者を作成してください。",
+  "status.bootstrapRequired.action": "最初の管理者を作成",
   "status.error.title": "問題が発生しました",
 
   "field.slugFormat":

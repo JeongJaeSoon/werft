@@ -113,6 +113,8 @@ export function queueKeysOf(input: {
           sessionAgentId: input.sessionAgentId,
         });
       }
+      // A turn a wait woke is the agent's own, not its root's: it stands in
+      // the agent's line, after the work a person waits on.
       const owner = id === null ? null : ownerKey(`agent:${id}`);
       return owner === null ? own : { owner, source: CHAT };
     }

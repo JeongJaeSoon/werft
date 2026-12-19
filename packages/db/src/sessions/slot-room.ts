@@ -12,9 +12,12 @@ import type {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type BackgroundWaits,
+  type DrainState,
   type ExecutionRef,
   type PersonWait,
   type PersonWaits,
+  type ReplacementDrainFacts,
+  replacementWaits,
   type SchedulerStore,
   SEAT_RULES,
   type SeatHandoverOutcome,
@@ -43,6 +46,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
+import { contextCoverage, contextGap } from "./context-gap.ts";
 import type { AttemptRow } from "./fence.ts";
 import { personWaitsOnTurn, turnQueueRead } from "./queue-keys.ts";
 import { NOT_NOW_RETRY_MS } from "./timed-park.ts";
@@ -110,6 +114,61 @@ function stayedSinceLastTurn(): SQL {
 
 const idleForSec = () =>
   sql<number>`extract(epoch FROM ${DB_NOW} - ${idleSince()})`;
+
+/**
+ * Whether the trusted checkpoint of a session leaves a turn it ran
+ * uncovered: its worker gone now would leave the session to an operator,
+ * not to its next input. Read under the session lock the caller holds.
+ */
+export async function sessionUncovered(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  return !row || contextGap(row, await contextCoverage(tx, row));
+}
+
+/**
+ * What a replacement drain answers when it leaves the worker of a launch
+ * unasked (`replacementWaits`), under the launch and session locks that
+ * drain holds; null when it is to ask. Unasked, nothing is written: the
+ * request alone makes an idle worker stop its background work and capture
+ * once. How long it has been idle is on the database's clock, from
+ * `idleSince`.
+ */
+export async function replacementLeavesUnasked(
+  tx: Database,
+  launch: { executionId: string },
+  session: { id: string } | undefined,
+  facts: Pick<ReplacementDrainFacts, "asked" | "busy" | "waitMs">,
+): Promise<DrainState | null> {
+  // Nothing is read of a worker no answer would leave alone.
+  if (
+    session === undefined ||
+    !replacementWaits({ ...facts, uncovered: true, idleForMs: 0 })
+  ) {
+    return null;
+  }
+  const uncovered = await sessionUncovered(tx, session.id);
+  const [row] = await tx
+    .select({ idleForSec: idleForSec() })
+    .from(workerLaunches)
+    .innerJoin(sessions, eq(sessions.executionId, workerLaunches.executionId))
+    .where(eq(workerLaunches.executionId, launch.executionId))
+    .limit(1);
+  const waits = replacementWaits({
+    ...facts,
+    uncovered,
+    idleForMs: Math.round(Number(row?.idleForSec ?? 0) * 1_000),
+  });
+  return waits
+    ? { awaitsCheckpoint: true, busy: false, overdue: false, requestedForMs: 0 }
+    : null;
+}
 
 /**
  * The scheduler store's part that hands an idle worker's seat to a waiting
