@@ -1,0 +1,117 @@
+import { useQuery } from "@tanstack/react-query";
+import { unwrap } from "@werft-ai/client";
+import type {
+  ListAgentsResponse,
+  ListSessionsResponse,
+} from "@werft-ai/contracts";
+import { administeredAgentsQuery, queryKeysOf } from "@werft-ai/core";
+import { useWerft } from "@werft-ai/react";
+import { shortSessionId, statusDot } from "@werft-ai/react/components";
+import type { CommandSearchItem } from "@werft-ai/ui";
+import { useRole } from "../auth/guard.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
+import { dmOn } from "../routes/dm-state.ts";
+import { AgentTile } from "./agent-avatar.tsx";
+import { useSearchTerm } from "./search-term.ts";
+import { Dot, sessionStatusLabel } from "./work-nav.tsx";
+
+/** Rows of each group the server answers. */
+const GROUP_ROWS = 4;
+
+export type FoundTarget =
+  | { readonly to: "/dm/$agentId"; readonly params: { agentId: string } }
+  | { readonly to: "/agents/$id"; readonly params: { id: string } }
+  | { readonly to: "/sessions/$id"; readonly params: { id: string } };
+
+/**
+ * The agents and sessions the dialog lists: the first few at rest, those the
+ * server finds for the words typed after. A group whose read failed is left
+ * out, and the rest is listed as it is.
+ */
+export function useFoundRows(
+  open: boolean,
+  typed: string,
+): {
+  readonly items: CommandSearchItem[];
+  readonly targets: ReadonlyMap<string, FoundTarget>;
+} {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const q = useSearchTerm(typed);
+  // Words typed but not yet settled on: the rows at rest are not theirs.
+  const waiting = typed.trim() !== "" && q === undefined;
+  const workspaceAdmin = useRole() === "admin";
+  const agents = useQuery({
+    queryKey: [...queryKeysOf(client).agents, "search", q ?? null],
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/agents", {
+          params: { query: q ? { q } : { limit: GROUP_ROWS } },
+        }),
+      ) as Promise<ListAgentsResponse>,
+    enabled: open && !waiting,
+    retry: false,
+  });
+  const sessions = useQuery({
+    queryKey: [...queryKeysOf(client).sessions, "search", q ?? null],
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions", {
+          params: { query: q ? { q } : { limit: GROUP_ROWS } },
+        }),
+      ) as Promise<ListSessionsResponse>,
+    enabled: open && !waiting,
+    retry: false,
+  });
+  // Until it is read nobody manages: the conversation opens for everyone.
+  const administered = useQuery({
+    ...administeredAgentsQuery(client),
+    enabled: open,
+  });
+  const administers = new Set(administered.data?.items.map((a) => a.id));
+
+  const items: CommandSearchItem[] = [];
+  const targets = new Map<string, FoundTarget>();
+  for (const agent of (agents.data?.items ?? []).slice(0, GROUP_ROWS)) {
+    // The agent's page is for those who manage it; anyone else is taken to
+    // the conversation, which says why when conversations are off.
+    const manages = workspaceAdmin || administers.has(agent.id);
+    const id = `agent:${agent.id}`;
+    targets.set(
+      id,
+      dmOn(agent) || !manages
+        ? { to: "/dm/$agentId", params: { agentId: agent.id } }
+        : { to: "/agents/$id", params: { id: agent.id } },
+    );
+    items.push({
+      id,
+      group: t("shell.group.agents"),
+      label: agent.name,
+      sub: agent.description ?? undefined,
+      icon: <AgentTile name={agent.name} />,
+      matched: true,
+    });
+  }
+  for (const session of (sessions.data?.items ?? []).slice(0, GROUP_ROWS)) {
+    const short = shortSessionId(session.id);
+    const id = `session:${session.id}`;
+    targets.set(id, { to: "/sessions/$id", params: { id: session.id } });
+    const agent = session.agent?.name;
+    items.push({
+      id,
+      group: t("shell.group.sessions"),
+      label:
+        session.title ??
+        (session.title_deleted_at ? t("session.sourceDeleted") : short),
+      sub: agent ? `${agent} · ${short}` : short,
+      icon: <AgentTile name={agent ?? ""} />,
+      end: (
+        <Dot status={statusDot("session", session.status)}>
+          {t(sessionStatusLabel(session.status))}
+        </Dot>
+      ),
+      matched: true,
+    });
+  }
+  return { items, targets };
+}

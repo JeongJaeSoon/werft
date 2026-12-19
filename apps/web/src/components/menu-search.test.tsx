@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { AgentListItem } from "@werft-ai/contracts";
 import {
+  ConfirmDialog,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -7,6 +9,11 @@ import {
 } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { json, me, memberMe } from "../test-support/fake-api.ts";
+import {
+  workAgent,
+  workSession,
+  workSessionDetail,
+} from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, render, screen, waitFor, within, fireEvent } =
@@ -22,7 +29,7 @@ const input = () =>
 // Each row's label and the quiet words after it, if any.
 const found = () =>
   Array.from(
-    document.querySelectorAll('[data-slot="command-search-item"] > span'),
+    document.querySelectorAll('[data-slot="command-search-label"]'),
   ).map((span) => [
     span.firstChild?.textContent,
     span.querySelector("span")?.textContent ?? null,
@@ -80,6 +87,229 @@ const platform = (name: string) =>
     configurable: true,
   });
 
+const BAEPO = "%EB%B0%B0%ED%8F%AC"; // 배포, as the address carries it
+const keeper = {
+  ...workAgent("배포 지기"),
+  description: "릴리스와 배포를 돕습니다",
+};
+const quiet = { ...workAgent("배포 알림"), dm_enabled: false };
+const rest = ["리뷰 도우미", "문서 지기", "문의 분류"].map((n) => workAgent(n));
+const fix = workSession("결제 웹훅 재시도 고치기", "needs_input", "배포 지기");
+const olds = [1, 2, 3, 4, 5].map((n) => workSession(`끝남 ${n}`, "idle"));
+
+// What the server answers: the first rows at rest, its own rows for a word.
+function searchRoutes({
+  account = me(),
+  administered = [],
+  sessionsAnswer,
+}: {
+  account?: ReturnType<typeof me>;
+  administered?: readonly AgentListItem[];
+  sessionsAnswer?: () => Response;
+} = {}) {
+  const asked: string[] = [];
+  const read = { administered: false };
+  const answer = (rows: readonly unknown[], request: Request) => {
+    const url = new URL(request.url);
+    if (url.searchParams.has("q")) asked.push(`${url.pathname}${url.search}`);
+    return url.searchParams.has("q")
+      ? rows.slice(0, 2)
+      : rows.slice(0, Number(url.searchParams.get("limit") ?? 50));
+  };
+  return {
+    asked,
+    read,
+    routes: {
+      "GET /v1/auth/me": () => json(200, account),
+      "GET /v1/administered-agents": () => {
+        read.administered = true;
+        // The administered list is plain agents: no list-only `activation` or `summary`.
+        const items = administered.map(
+          ({ activation: _, summary: __, ...agent }) => agent,
+        );
+        return json(200, { items });
+      },
+      [`GET /v1/sessions/${fix.id}`]: () => json(200, workSessionDetail(fix)),
+      "GET /v1/agents": (request: Request) =>
+        json(200, {
+          items: answer([keeper, quiet, ...rest], request),
+          next_cursor: null,
+        }),
+      "GET /v1/sessions": (request: Request) => {
+        if (sessionsAnswer) return sessionsAnswer();
+        const url = new URL(request.url);
+        const rows = url.searchParams.has("q") ? [fix] : olds;
+        return json(200, {
+          items: answer(rows, request),
+          next_cursor: null,
+        });
+      },
+    },
+  };
+}
+
+// Each group's heading with the labels listed under it.
+const grouped = () =>
+  Array.from(
+    document.querySelectorAll('[data-slot="command-search"] [role="group"]'),
+  ).map((group) => [
+    group.querySelector('[data-slot="command-search-group"]')?.textContent,
+    Array.from(
+      group.querySelectorAll('[data-slot="command-search-label"]'),
+    ).map((label) => label.firstChild?.textContent),
+  ]);
+
+describe("menu search: agents and sessions", () => {
+  beforeEach(() => platform("MacIntel"));
+  afterEach(() => Reflect.deleteProperty(navigator, "platform"));
+
+  test("opened empty, it lists agents, sessions, then every screen, four of each of the first two", async () => {
+    renderAt("/", searchRoutes().routes);
+    await ready();
+    await openByRow();
+    await waitFor(() =>
+      expect(grouped().map(([head]) => head)).toEqual([
+        "에이전트",
+        "세션",
+        "화면",
+      ]),
+    );
+    const [agents, sessions] = grouped();
+    expect(agents?.[1]).toEqual([
+      "배포 지기",
+      "배포 알림",
+      "리뷰 도우미",
+      "문서 지기",
+    ]);
+    expect(sessions?.[1]).toEqual(["끝남 1", "끝남 2", "끝남 3", "끝남 4"]);
+    expect(found()).toHaveLength(4 + 4 + OWNER_FOUND.length);
+  });
+
+  test('"배포" asks both lists by that word and lists the server\'s rows, a session whose title lacks it too', async () => {
+    const { routes, asked } = searchRoutes();
+    renderAt("/", routes);
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, "배포");
+    await waitFor(() =>
+      expect(found().map(([label]) => label)).toEqual([
+        "배포 지기",
+        "배포 알림",
+        "결제 웹훅 재시도 고치기",
+      ]),
+    );
+    expect([...asked].sort()).toEqual([
+      `/v1/agents?q=${BAEPO}`,
+      `/v1/sessions?q=${BAEPO}`,
+    ]);
+  });
+
+  test("a session row names its agent and short id, ends in one status dot, and opens the session", async () => {
+    const { history } = renderAt("/", searchRoutes().routes);
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, "배포");
+    const row = await screen.findByRole("option", {
+      name: /결제 웹훅 재시도 고치기/,
+    });
+    expect(row.querySelectorAll('[data-slot="status-dot"]')).toHaveLength(1);
+    expect(
+      row.querySelector('[data-slot="command-search-label"] span')?.textContent,
+    ).toBe(`배포 지기 · ${fix.id.slice(0, 8)}`);
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/sessions/${fix.id}`),
+    );
+  });
+
+  test("an agent with conversations on opens its conversation", async () => {
+    const { history } = renderAt("/", searchRoutes().routes);
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, "배포");
+    await screen.findByRole("option", { name: /배포 지기/ });
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/dm/${keeper.id}`),
+    );
+  });
+
+  test("an agent with conversations off opens its page for a workspace admin", async () => {
+    const { history } = renderAt("/", searchRoutes().routes);
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, "배포");
+    await screen.findByRole("option", { name: /배포 알림/ });
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/agents/${quiet.id}`),
+    );
+  });
+
+  test("an agent with conversations off opens its page for a member who administers it", async () => {
+    const served = searchRoutes({ account: memberMe(), administered: [quiet] });
+    const { history } = renderAt("/", served.routes);
+    await ready();
+    const user = await openByRow();
+    await waitFor(() => expect(served.read.administered).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await user.type(input() as HTMLInputElement, "배포");
+    await screen.findByRole("option", { name: /배포 알림/ });
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/agents/${quiet.id}`),
+    );
+  });
+
+  test("an agent with conversations off still lists for a member who does not administer it, and opens its conversation", async () => {
+    const { history } = renderAt(
+      "/",
+      searchRoutes({ account: memberMe() }).routes,
+    );
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, "배포");
+    await screen.findByRole("option", { name: /배포 알림/ });
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/dm/${quiet.id}`),
+    );
+  });
+
+  test("when the sessions cannot be read, the group is gone and the screens are still found", async () => {
+    renderAt(
+      "/",
+      searchRoutes({
+        sessionsAnswer: () =>
+          json(500, { error: { code: "INTERNAL", message: "x" } }),
+      }).routes,
+    );
+    await ready();
+    const user = await openByRow();
+    await waitFor(() =>
+      expect(grouped().map(([head]) => head)).toEqual(["에이전트", "화면"]),
+    );
+    await user.type(input() as HTMLInputElement, "성과");
+    await waitFor(() =>
+      expect(found().map(([label]) => label)).toEqual(["성과", "성과 규칙"]),
+    );
+  });
+
+  test("the count read out adds the three groups", async () => {
+    renderAt("/", searchRoutes().routes);
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, "배포");
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("dialog", { name: "검색" })
+          .querySelector('[role="status"]')?.textContent,
+      ).toBe("3개 찾음"),
+    );
+  });
+});
+
 describe("menu search", () => {
   beforeEach(() => platform("MacIntel"));
   afterEach(() => Reflect.deleteProperty(navigator, "platform"));
@@ -103,7 +333,9 @@ describe("menu search", () => {
     renderAt("/", signedIn);
     await ready();
     await openByRow();
-    expect(input()?.getAttribute("placeholder")).toBe("화면 찾기");
+    expect(input()?.getAttribute("placeholder")).toBe(
+      "에이전트, 세션, 화면 찾기",
+    );
     expect(
       screen.getByRole("dialog", { name: "검색" }).getAttribute("data-slot"),
     ).toBe("command-search");
@@ -297,6 +529,47 @@ describe("menu search", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.keyDown(document.body, { key: "k", metaKey: true });
     await waitFor(() => expect(document.activeElement).toBe(input()));
+  });
+
+  test("⌘K does nothing while a confirm dialog (alertdialog) is open", async () => {
+    renderAt("/", signedIn);
+    await ready();
+    const other = render(
+      <ConfirmDialog
+        open
+        onOpenChange={() => {}}
+        role="alertdialog"
+        title="에이전트를 보관할까요?"
+        consequence="진행 중인 세션은 종료됩니다."
+        onConfirm={() => {}}
+      />,
+    );
+    await screen.findByRole("alertdialog", { name: "에이전트를 보관할까요?" });
+    const stroke = new KeyboardEvent("keydown", {
+      key: "k",
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(stroke);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(input()).toBeNull();
+    expect(stroke.defaultPrevented).toBe(false);
+    other.unmount();
+  });
+
+  test("a dialog element left in the page closed does not stop ⌘K", async () => {
+    renderAt("/", signedIn);
+    await ready();
+    const closed = render(
+      <>
+        <div role="dialog" data-state="closed" />
+        <div role="alertdialog" data-state="closed" />
+      </>,
+    );
+    fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+    await waitFor(() => expect(document.activeElement).toBe(input()));
+    closed.unmount();
   });
 
   test("⌘K pressed again while the search is open keeps it open and stays the app's", async () => {

@@ -28,8 +28,15 @@ export interface CommandSearchItem {
   readonly label: string;
   /** Quiet words after the label, e.g. the settings group a page is in. Searched. */
   readonly sub?: string | undefined;
-  /** A 16px icon (an `<svg>` itself) before the label. */
+  /** A 16px icon (an `<svg>` itself) or an avatar before the label. */
   readonly icon?: ReactNode;
+  /** After the label, e.g. a status dot with its name for screen readers. */
+  readonly end?: ReactNode;
+  /**
+   * The caller already matched it to the words typed, e.g. the server did by
+   * an id: it stays listed whatever its label says.
+   */
+  readonly matched?: boolean | undefined;
 }
 
 export interface CommandSearchProps {
@@ -42,6 +49,11 @@ export interface CommandSearchProps {
    * any other way, focus goes back to where it was before the dialog opened.
    */
   readonly onSelect: (item: CommandSearchItem) => void;
+  /**
+   * The words typed, as typed, at each change, for a caller that finds rows
+   * of its own for them. The dialog opens with none.
+   */
+  readonly onQueryChange?: ((query: string) => void) | undefined;
   /** The dialog's name, e.g. "검색". */
   readonly label: string;
   /** The input's placeholder and name. */
@@ -64,8 +76,10 @@ function filterCommandItems(
   const locale = document.documentElement.lang || undefined;
   const needle = normalize(query.trim(), locale);
   if (!needle) return items;
-  return items.filter((item) =>
-    normalize(`${item.label} ${item.sub ?? ""}`, locale).includes(needle),
+  return items.filter(
+    (item) =>
+      item.matched ||
+      normalize(`${item.label} ${item.sub ?? ""}`, locale).includes(needle),
   );
 }
 
@@ -74,6 +88,7 @@ export function CommandSearch({
   onOpenChange,
   items,
   onSelect,
+  onQueryChange,
   label,
   placeholder,
   emptyMessage,
@@ -116,6 +131,7 @@ export function CommandSearch({
           emptyMessage={emptyMessage}
           hint={hint}
           resultCountMessage={resultCountMessage}
+          onQueryChange={onQueryChange}
           onSelect={(item) => {
             chosen.current = item;
             onOpenChange(false);
@@ -133,6 +149,7 @@ function CommandSearchBody({
   emptyMessage,
   hint,
   resultCountMessage,
+  onQueryChange,
   onSelect,
 }: Pick<
   CommandSearchProps,
@@ -141,6 +158,7 @@ function CommandSearchBody({
   | "emptyMessage"
   | "hint"
   | "resultCountMessage"
+  | "onQueryChange"
   | "onSelect"
 >): JSX.Element {
   const [query, setQuery] = useState("");
@@ -223,6 +241,7 @@ function CommandSearchBody({
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
+            onQueryChange?.(event.target.value);
             setActive(0);
           }}
           onKeyDown={onKeyDown}
@@ -268,7 +287,7 @@ function CommandSearchBody({
                 className={cn(
                   "flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground",
                   "data-[active]:bg-hover",
-                  "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:stroke-[1.5] [&>svg]:text-muted-foreground",
+                  "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:stroke-[1.5] [&>svg]:text-muted-foreground [&>[data-slot=avatar]]:shrink-0",
                 )}
                 onPointerMove={() => {
                   if (index !== at) setActive(index);
@@ -278,7 +297,10 @@ function CommandSearchBody({
                 onClick={() => onSelect(item)}
               >
                 {item.icon}
-                <span className="min-w-0 flex-1 truncate">
+                <span
+                  data-slot="command-search-label"
+                  className="min-w-0 flex-1 truncate"
+                >
                   {item.label}
                   {/* A real space, so the option's name reads as two words. */}
                   {item.sub === undefined ? null : (
@@ -290,6 +312,9 @@ function CommandSearchBody({
                     </>
                   )}
                 </span>
+                {item.end === undefined ? null : (
+                  <span className="flex shrink-0 items-center">{item.end}</span>
+                )}
               </div>
             ))}
           </div>

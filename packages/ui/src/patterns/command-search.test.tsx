@@ -8,6 +8,8 @@ const { render, waitFor, fireEvent } = await setupDom();
 // portals silently never mount. See the note in test-support/dom.ts.
 const { CommandSearch } = await import("./command-search.tsx");
 
+import type { CommandSearchItem } from "./command-search.tsx";
+
 const ITEMS = [
   { id: "agents", group: "화면", label: "에이전트" },
   { id: "sessions", group: "화면", label: "세션" },
@@ -18,10 +20,12 @@ const ITEMS = [
 
 function Harness({
   onSelect = () => {},
+  onQueryChange,
   items = ITEMS,
 }: {
   onSelect?: (id: string) => void;
-  items?: typeof ITEMS;
+  onQueryChange?: (query: string) => void;
+  items?: readonly CommandSearchItem[];
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -35,6 +39,7 @@ function Harness({
         onOpenChange={setOpen}
         items={items}
         onSelect={(item) => onSelect(item.id)}
+        onQueryChange={onQueryChange}
         label="검색"
         placeholder="화면 찾기"
         emptyMessage="찾은 것이 없습니다"
@@ -248,5 +253,48 @@ describe("CommandSearch", () => {
     await openFrom(getByText);
     expect(input()?.value).toBe("");
     expect(activeLabel()).toBe("에이전트");
+  });
+
+  test("onQueryChange는 친 글을 그대로 넘기고, 열 때는 부르지 않는다", async () => {
+    const seen: string[] = [];
+    const { getByText } = render(
+      <Harness onQueryChange={(q) => seen.push(q)} />,
+    );
+    const user = await openFrom(getByText);
+    expect(seen).toEqual([]);
+    await user.type(input() as HTMLInputElement, "세 ");
+    expect(seen).toEqual(["세", "세 "]);
+  });
+
+  test("matched인 줄은 제목에 글이 없어도 남고, 아닌 줄은 걸러진다", async () => {
+    const { getByText } = render(
+      <Harness
+        items={[
+          { id: "a", group: "세션", label: "결제 웹훅", matched: true },
+          { id: "b", group: "세션", label: "다른 줄" },
+        ]}
+      />,
+    );
+    const user = await openFrom(getByText);
+    await user.type(input() as HTMLInputElement, "배포");
+    expect(labels()).toEqual(["결제 웹훅"]);
+  });
+
+  test("end는 줄 끝에 놓인다", async () => {
+    const { getByText } = render(
+      <Harness
+        items={[
+          {
+            id: "a",
+            group: "세션",
+            label: "결제 웹훅",
+            end: <i data-testid="tail">끝</i>,
+          },
+        ]}
+      />,
+    );
+    await openFrom(getByText);
+    const row = document.querySelector('[role="option"]');
+    expect(row?.lastElementChild?.querySelector("i")?.textContent).toBe("끝");
   });
 });
