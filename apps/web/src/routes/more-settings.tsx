@@ -1,4 +1,4 @@
-import { PageHeader, PhoneMenu, Section } from "@werft-ai/ui";
+import { PageHeader, PhoneMenu } from "@werft-ai/ui";
 import { useWorkspaceSettingsNavGroups } from "../components/app-sidebar.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { MenuLink } from "./more.tsx";
@@ -18,9 +18,11 @@ export function MoreSettingsScreen() {
         className="max-md:sr-only"
         title={t("nav.workspaceSettings")}
       />
-      <div className="flex flex-col gap-[var(--werft-space-section)]">
+      {/* The groups are told apart by the space between them, as in the
+          prototype; each is a region named for screen readers. */}
+      <div className="flex flex-col gap-9 pt-9">
         {groups.map((group) => (
-          <Section key={group.label} title={t(group.label)}>
+          <section key={group.label} aria-label={t(group.label)}>
             <PhoneMenu>
               {group.items.map((item) => (
                 <li key={item.to}>
@@ -28,7 +30,7 @@ export function MoreSettingsScreen() {
                 </li>
               ))}
             </PhoneMenu>
-          </Section>
+          </section>
         ))}
       </div>
     </>
