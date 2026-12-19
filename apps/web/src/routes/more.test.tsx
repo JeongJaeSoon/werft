@@ -46,7 +46,7 @@ describe("More", () => {
 
   // The same rows as the sidebar gives them: the overview is the admins',
   // members and settings the managers'.
-  test("a member sees no admin-only row", async () => {
+  test("a member sees no admin-only row, but the settings row: they read the achievement rules", async () => {
     renderAt("/more", { "GET /v1/auth/me": () => json(200, memberMe()) });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() =>
@@ -55,8 +55,14 @@ describe("More", () => {
         "/sessions",
         "/operations",
         "/achievements",
+        "/more/settings",
       ]),
     );
+    // The managers' note names pages a member does not read.
+    expect(rows(section("관리")).at(-1)).toEqual([
+      "워크스페이스 설정",
+      "/more/settings",
+    ]);
     expect(
       within(section("내 계정")).getByText("멤버").closest("[data-slot]"),
     ).not.toBeNull();
@@ -142,9 +148,31 @@ describe("the phone's list of the settings pages", () => {
       ["스킬 라이브러리", "/settings/workspace/skills"],
       ["패키지", "/settings/workspace/runtime/packages"],
     ]);
+    // The person's own settings follow, as in the sidebar.
+    expect(rows(section("개인 설정"))).toEqual([
+      ["언어·테마", "/settings/preferences"],
+      ["연동 계정", "/settings/linked-accounts"],
+      ["로그인 세션", "/settings/login-sessions"],
+      ["API 키", "/settings/api-keys"],
+    ]);
   });
 
-  test("a member's list holds only the pages a member reads", async () => {
+  test("the way back to More ends the list, after the person's own settings", async () => {
+    setViewport({ width: 390, height: 844 });
+    const { history } = renderAt("/more/settings", {
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const back = await screen.findByRole("link", { name: "관리로 돌아가기" });
+    expect(back.getAttribute("href")).toBe("/more");
+    expect(back.compareDocumentPosition(section("개인 설정"))).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    );
+    const user = await setupUser();
+    await user.click(back);
+    await waitFor(() => expect(history.location.pathname).toBe("/more"));
+  });
+
+  test("a member's list holds the pages a member reads, then their own settings", async () => {
     setViewport({ width: 390, height: 844 });
     renderAt("/more/settings", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -156,6 +184,24 @@ describe("the phone's list of the settings pages", () => {
       ]),
     );
     expect(screen.queryByRole("region", { name: "연결·도구" })).toBeNull();
+    expect(rows(section("개인 설정")).map(([, href]) => href)).toEqual([
+      "/settings/preferences",
+      "/settings/linked-accounts",
+      "/settings/login-sessions",
+      "/settings/api-keys",
+    ]);
+  });
+
+  test("from md the address goes on to the first settings page, replacing itself", async () => {
+    const { history } = renderAt("/more/settings", {
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    await waitFor(() =>
+      expect(history.location.pathname).toBe("/settings/workspace"),
+    );
+    // Replaced, not pushed: back leaves the settings, not this address.
+    await screen.findByRole("heading", { level: 1, name: "일반" });
+    expect(history.length).toBe(1);
   });
 
   test("a row opens its page, whose way back is this list", async () => {

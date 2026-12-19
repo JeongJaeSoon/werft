@@ -21,6 +21,7 @@ import {
 } from "@werft-ai/ui";
 import {
   ArrowLeft,
+  Book,
   BookOpen,
   Bot,
   Briefcase,
@@ -44,7 +45,6 @@ import {
   Server,
   SlidersHorizontal,
   Sun,
-  Trash2,
   Trophy,
   User,
   Users,
@@ -123,8 +123,8 @@ export interface NavItem {
   readonly exact?: boolean;
 }
 
-// These two keep their Lucide 0.468 paths, which Lucide has since redrawn. The
-// others still match the package.
+// These four keep their Lucide 0.468 paths, which Lucide has since redrawn and
+// the design still draws. The others still match the package.
 const RAIL_SVG = {
   xmlns: "http://www.w3.org/2000/svg",
   width: 24,
@@ -145,6 +145,26 @@ function ListIcon(props: SVGProps<SVGSVGElement>) {
       <path d="M8 12h13" />
       <path d="M8 18h13" />
       <path d="M8 6h13" />
+    </svg>
+  );
+}
+
+function KeyIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden="true" {...RAIL_SVG} {...props}>
+      <path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4" />
+      <path d="m21 2-9.6 9.6" />
+      <circle cx="7.5" cy="15.5" r="5.5" />
+    </svg>
+  );
+}
+
+function TrashIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden="true" {...RAIL_SVG} {...props}>
+      <path d="M3 6h18" />
+      <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+      <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
     </svg>
   );
 }
@@ -170,7 +190,7 @@ const MEMBERS_ITEM: NavItem = {
 };
 // Every settings page sits behind one item; on a settings page the sidebar
 // lists them in its place.
-const WORKSPACE_SETTINGS_ITEM: NavItem = {
+export const WORKSPACE_SETTINGS_ITEM: NavItem = {
   to: "/settings/workspace",
   match: "/settings/workspace",
   label: "nav.workspaceSettings",
@@ -226,7 +246,7 @@ export const PERSONAL_SETTINGS_GROUP: NavGroup = {
       label: "nav.loginSessions",
       icon: Monitor,
     },
-    { to: "/settings/api-keys", label: "nav.apiKeys", icon: KeyRound },
+    { to: "/settings/api-keys", label: "nav.apiKeys", icon: KeyIcon },
   ],
 };
 
@@ -321,7 +341,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     agentConnections.push({
       to: "/settings/workspace/skills",
       label: "skills.nav",
-      icon: BookOpen,
+      icon: Book,
     });
     // What the worker images can run: every member reads it at its address.
     agentConnections.push({
@@ -335,7 +355,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     workspace.push({
       to: "/settings/workspace/api-keys",
       label: "apiKeys.orgTitle",
-      icon: KeyRound,
+      icon: KeyIcon,
     });
   }
   // Naming an admin of an agent no one administers is the workspace managers'.
@@ -351,7 +371,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     workspace.push({
       to: "/settings/workspace/session-cleanups",
       label: "sessionCleanups.nav",
-      icon: Trash2,
+      icon: TrashIcon,
     });
   }
   if (useHasPermission("audit_log.read")) {

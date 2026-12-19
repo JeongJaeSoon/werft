@@ -109,6 +109,19 @@ describe("the phone's header line", () => {
     expect(main().className).not.toContain(H1_HIDDEN);
   });
 
+  test("a workspace settings page no item names for a member leads back to the list of the settings pages", async () => {
+    renderAt("/settings/workspace/runtime/packages", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    const line = await header();
+    await waitFor(() =>
+      expect(
+        within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+      ).toBe("/more/settings"),
+    );
+    expect(headerTitle(line)).toBe("");
+  });
+
   test("a settings page leads back to More too", async () => {
     renderAt("/settings/preferences", signedIn);
     const line = await header();

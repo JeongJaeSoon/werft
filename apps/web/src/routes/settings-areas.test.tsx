@@ -56,6 +56,8 @@ const ADMIN_GROUPS = [
   ["개인 설정", PERSONAL],
 ];
 
+// Every member reads the achievement rules (`workspace.read`, GET
+// /v1/achievement-rules), so the list holds them for a member too.
 const MEMBER_GROUPS = [
   ["워크스페이스", [["성과 규칙", "/settings/workspace/achievement-rules"]]],
   ["개인 설정", PERSONAL],
