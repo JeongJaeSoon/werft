@@ -142,6 +142,36 @@ describe("세션 상세 탭의 관리 화면 링크", () => {
     expect(screen.queryByRole("link", { name: LINK })).toBeNull();
   });
 
+  test("링크를 누르면 문서를 다시 읽지 않고 라우터가 같은 탭에서 옮긴다", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, routes(asAdmin));
+    const link = await screen.findByRole("link", { name: LINK });
+    const click = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    });
+    link.dispatchEvent(click);
+    // A plain anchor leaves the click to the browser, which reloads the page.
+    expect(click.defaultPrevented).toBe(true);
+    expect(link.getAttribute("target")).toBeNull();
+  });
+
+  test("링크는 13px 본문 글에 굵기 400, 쉴 때 밑줄 없이 값 목록에 12px만 띄워 붙는다", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, routes(asAdmin));
+    const link = await screen.findByRole("link", { name: LINK });
+    const line = link.closest('[data-slot="session-admin-view"]');
+    expect(line?.getAttribute("data-variant")).toBe("body");
+    expect(line?.classList.contains("-mt-3")).toBe(true);
+    expect(link.classList.contains("font-normal")).toBe(true);
+    expect(link.classList.contains("underline")).toBe(false);
+  });
+
+  test("en 로캘에서 글이 Open in Admin", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, routes(asAdmin), "en");
+    const link = await screen.findByRole("link", { name: "Open in Admin" });
+    expect(link.getAttribute("href")).toBe("/sessions");
+  });
+
   test("ja 로캘에서 글이 管理画面で開く", async () => {
     renderAt(`/sessions/${SESSION_ID}?tab=info`, routes(asAdmin), "ja");
     const link = await screen.findByRole("link", { name: "管理画面で開く" });
