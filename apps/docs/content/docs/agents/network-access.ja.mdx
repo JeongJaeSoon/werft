@@ -114,7 +114,7 @@ push は `GET …/info/refs?service=git-receive-pack` までは通りますが�
 
 | 対象 | コンソール画面 | API |
 | --- | --- | --- |
-| ワークスペース全体（管理者専用） | 許可するアドレス › **拒否されたアドレス** タブ | `GET /v1/workspace/egress-denials`（エージェントなしセッションは `agent_id: null`） |
+| ワークスペース全体（管理者専用） | 外部接続先 › **拒否されたアドレス** タブ | `GET /v1/workspace/egress-denials`（エージェントなしセッションは `agent_id: null`） |
 | エージェント単体（ワークスペースの管理者・エージェント管理者） | エージェント詳細 › **権限** タブ | `GET /v1/agents/{id}/egress-denials`（未存在・削除済みは `404`） |
 
 ## 許可の申請と承認・差し戻し
@@ -132,7 +132,7 @@ push は `GET …/info/refs?service=git-receive-pack` までは通りますが�
 
 ### ワークスペースの管理者：申請を確認して決定する
 
-1. 許可するアドレス画面の**申請**タブまたは `GET /v1/workspace/egress-allow-requests` で未処理（`state=open`、既定）および処理済み（`state=closed`）の申請を確認します。`open_count` はサイドバーの設定・外部接続先メニューの横にも表示されます。
+1. 外部接続先画面の**申請**タブまたは `GET /v1/workspace/egress-allow-requests` で未処理（`state=open`、既定）および処理済み（`state=closed`）の申請を確認します。`open_count` はサイドバーの設定・外部接続先メニューの横にも表示されます。
 2. 許可する場合は `POST /v1/workspace/egress-allow-requests/{id}/decision` に `{"decision": "allow", "scope": "workspace"}` または `"scope": "agent"` を送ります。`scope` が `agent` のときは申請した有効エージェントごとに 1 行ずつ追加します（アーカイブ済みエージェントはスキップ）。`methods` を添えるとそのメソッドだけを許可する行になり、省略するとすべてのメソッドです。パスパターンは受け付けません。コンソールの許可ダイアログは**詳細**でメソッドを選び、申請したエージェントの拒否されたメソッド（`agents[].denied_methods`）があればそのメソッドを選んだ状態で、なければ読み取り専用で開きます。選んだメソッドは保存前に**詳細**の行に表示され、変更できます。proxy はメソッドを書かれたとおりの形と大文字の形の両方で判定するため、`get` のように小文字でブロックされたリクエストは、許可ダイアログで GET を選んでもブロックされ、すべてのメソッドを開いた行だけが通します。
 3. 許可時には[アドレス追加](#許可するアドレスを追加削除する)と同一の検証を再実行します。プライベートアドレスには `"acknowledge_private": true` が必要で、検証失敗時は申請が未処理のまま残ります。成功するとアドレス追加・申請クローズ・receipt（`decide_egress_request` と各行の `allow_egress_destination`）が 1 トランザクションで確定します。
 4. 差し戻す場合は `{"decision": "return", "reason": "…"}` を送ります。理由は申請したエージェント管理者に表示され、再度拒否された場合は新しい申請を送り直せます。ワークスペースの未処理申請を同じ理由で一括差し戻すには `POST /v1/workspace/egress-allow-requests/return-open`（`{"reason": "…"}`）を使います。

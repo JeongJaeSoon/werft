@@ -71,7 +71,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 
 | 기록 | 어디서 | 남는 것 |
 | --- | --- | --- |
-| 막힌 연결 | `GET /v1/sessions/{id}/egress-denials`, 허용 주소 › **막힌 주소** 탭 | proxy가 거절한 host와 port, 턴. 경로는 남지 않는다. admin이나 그 에이전트의 관리자가 로그인 세션으로 읽고 API key는 거절된다 |
+| 막힌 연결 | `GET /v1/sessions/{id}/egress-denials`, 외부 접속 주소 › **막힌 주소** 탭 | proxy가 거절한 host와 port, 턴. 경로는 남지 않는다. admin이나 그 에이전트의 관리자가 로그인 세션으로 읽고 API key는 거절된다 |
 | 도구 호출 | `GET /v1/sessions/{id}/turns`, `GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | 턴마다 도구 이름, 종류, 대상, 오류 여부. `run`의 대상은 명령 이름뿐이다 |
 | 허용된 연결 | egress proxy 로그의 `Egress allowed` 줄 | 연결이 열린 뒤 한 줄. host, port, 연결한 주소와 `session_id`·`attempt_id`. 주인을 알아내지 못하면 `session_id` 없이 `identity_missing`만 남는다 |
 | 워크스페이스 허용으로 열린 연결 | `Egress allowed by the workspace` 줄 | 허용 주소로 열린 연결에만 더해지는 줄. host, port, 연결한 주소, scope. `session_id`는 없으므로 같은 연결의 `Egress allowed` 줄과 시각, host로 맞춘다 |

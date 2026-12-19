@@ -114,7 +114,7 @@ Rows are ordered newest-refused first, 50 per page (up to 100 via `limit`, pagin
 
 | Scope | Console screen | API |
 | --- | --- | --- |
-| Whole workspace (admins only) | Allowed addresses › **Refused addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
+| Whole workspace (admins only) | External addresses › **Refused addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
 | One agent (admins · agent admins) | Agent detail › **Access** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
 
 ## Submit and handle allow requests
@@ -132,7 +132,7 @@ A workspace keeps at most one open request per `host:port`. If another agent alr
 
 ### Workspace admins: review and decide requests
 
-1. Open the **Requests** tab on **Allowed addresses** or call `GET /v1/workspace/egress-allow-requests` (`state=open` by default, or `closed`). `open_count` also appears beside the Settings and External addresses menu items.
+1. Open the **Requests** tab on **External addresses** or call `GET /v1/workspace/egress-allow-requests` (`state=open` by default, or `closed`). `open_count` also appears beside the Settings and External addresses menu items.
 2. To allow, send `{"decision": "allow", "scope": "workspace"}` or `"scope": "agent"` to `POST /v1/workspace/egress-allow-requests/{id}/decision`. With `scope: "agent"`, one entry is added per active requesting agent (archived agents are skipped). Sending `methods` makes entries that open only those methods; leaving it out means all methods. Path patterns are not accepted here. The console's allow dialog picks methods under **Advanced**: if the requesting agents have refused methods (`agents[].denied_methods`), it starts with those methods picked, and otherwise opens as read-only. The picked methods show on the **Advanced** line before saving and can be changed. The proxy judges a method both as written and in upper case, so a request refused with a lower-case method such as `get` is still refused when GET is picked in the allow dialog; only an entry open to all methods lets it through.
 3. Allowing re-runs the same checks as [adding an address](#add-and-remove-allowed-addresses). Private addresses still require `"acknowledge_private": true`, and any validation failure leaves the request open. On success, adding entries, closing the request, and writing receipts (`decide_egress_request` plus `allow_egress_destination` per row) commit in a single transaction.
 4. To return a request, send `{"decision": "return", "reason": "…"}`. The reason is shown to the requesting agent admins, who can open a new request if the agent is refused again. To return all open workspace requests with one reason, call `POST /v1/workspace/egress-allow-requests/return-open` (`{"reason": "…"}`).

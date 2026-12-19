@@ -71,7 +71,7 @@ Before closing the session, collect where it tried to go and what it called. Clo
 
 | Record | Where | What is kept |
 | --- | --- | --- |
-| Refused connections | `GET /v1/sessions/{id}/egress-denials`, the **Refused addresses** tab of Allowed addresses | The host and port the proxy refused, and the turn. No path is kept. An admin or an admin of that agent reads them with a sign-in session; API keys are refused |
+| Refused connections | `GET /v1/sessions/{id}/egress-denials`, the **Refused addresses** tab of External addresses | The host and port the proxy refused, and the turn. No path is kept. An admin or an admin of that agent reads them with a sign-in session; API keys are refused |
 | Tool calls | `GET /v1/sessions/{id}/turns`, `GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | Per turn, the tool name, kind, target and whether it failed. For `run`, the target is the command's name only |
 | Allowed connections | `Egress allowed` lines of the egress proxy log | One line once the connection is open. Host, port, the address connected to, and `session_id` and `attempt_id`. When the proxy cannot tell whose connection it is, there is no `session_id`, only `identity_missing` |
 | Connections opened by a workspace allowance | `Egress allowed by the workspace` lines | An extra line only for connections opened through an allowed address. Host, port, the address connected to, and the scope. There is no `session_id`; match it by time and host with the `Egress allowed` line of the same connection |
