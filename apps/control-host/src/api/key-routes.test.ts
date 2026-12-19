@@ -501,7 +501,7 @@ describe("a key's answer never reaches the self-approval judgment", () => {
       const policy = createAuthorizationPolicy({
         identity: identityOf(kind, record),
         agents: {
-          agentOf: async () => record.agentId,
+          agentOf: async () => record.agentId ?? null,
           isAdmin: async () => false,
           usageOf: async () => ({
             allowed: true,
