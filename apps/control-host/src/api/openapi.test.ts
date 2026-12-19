@@ -940,7 +940,16 @@ describe("OpenAPI document", () => {
         route.path,
       );
       const scope = rest["x-scope"];
-      if (scope) {
+      if (scope && route.auth === "session") {
+        // A scope beside `auth: "session"` is the signed-in role's check.
+        expect(description, route.operationId).toContain(
+          `**Auth:** cookie session only; scope \`${scope}\`.`,
+        );
+        expect(description, route.operationId).not.toContain(
+          "(API key or cookie session)",
+        );
+        expect(security).toEqual([{ cookieSession: [] }]);
+      } else if (scope) {
         expect(description, route.operationId).toContain(
           `**Scope:** \`${scope}\``,
         );

@@ -331,11 +331,14 @@ export function accessNote(
   context: ErrorContext,
   method: "get" | "post" | "put" | "patch" | "delete",
 ): string {
-  const who = context.scope
-    ? `**Scope:** \`${context.scope}\` (API key or cookie session).`
-    : context.auth === "session"
-      ? "**Auth:** cookie session only; no scope."
-      : "**Auth:** public; no credential.";
+  const who =
+    context.auth === "session"
+      ? context.scope
+        ? `**Auth:** cookie session only; scope \`${context.scope}\`.`
+        : "**Auth:** cookie session only; no scope."
+      : context.scope
+        ? `**Scope:** \`${context.scope}\` (API key or cookie session).`
+        : "**Auth:** public; no credential.";
   if (method === "get") return who;
   return `${who} **Idempotency-Key:** ${context.idempotencyKey ? "required" : "ignored"}.`;
 }
