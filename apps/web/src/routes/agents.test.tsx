@@ -3284,7 +3284,7 @@ describe("게시 전 에이전트", () => {
         const { confirm } = await openPublish(routes);
         expect(
           await confirm.findByText(
-            /비공개 채널이면 앱이 만들어진 뒤 그 채널에서 \/invite @결제 담당를 해야 올라가고, 그때까지 안내는 보류됩니다/,
+            /비공개 채널이거나 사람이 앱을 내보낸 공개 채널이면 앱이 만들어진 뒤 그 채널에서 \/invite @결제 담당을 해야 올라가고, 그때까지 안내는 보류됩니다/,
           ),
         ).toBeDefined();
       },
@@ -3301,7 +3301,7 @@ describe("게시 전 에이전트", () => {
       await user.click(within(notice).getByRole("button", { name: "게시" }));
       const confirm = within(await screen.findByRole("dialog"));
       expect(
-        await confirm.findByText(/그 채널에서 \/invite @결제 담당를 해야/),
+        await confirm.findByText(/그 채널에서 \/invite @결제 담당을 해야/),
       ).toBeDefined();
     });
 
@@ -3318,6 +3318,7 @@ describe("게시 전 에이전트", () => {
       await confirm.findByRole("button", { name: "다시 시도" });
       expect(publishButton(confirm).disabled).toBe(true);
       expect(reads).toBeGreaterThan(0);
+      expect(confirm.queryByText(/\/invite/)).toBeNull();
     });
   });
 });

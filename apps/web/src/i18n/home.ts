@@ -107,7 +107,7 @@ export const homeKo = {
   "home.todo.effect.managing_channel_unset":
     "담당 팀의 관리 채널을 정하면 게시 안내를 올릴 수 있습니다",
   "home.todo.effect.managing_channel_invite_needed":
-    "관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @{agent}를 하면 게시 안내가 올라갑니다",
+    "관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @{agent} 하면 게시 안내가 올라갑니다",
   "home.todo.effect.unknown": "에이전트의 Slack 탭에서 상태를 확인하세요",
   "home.requests.title": "답이 필요한 요청",
   "home.requests.all": "전체 보기",

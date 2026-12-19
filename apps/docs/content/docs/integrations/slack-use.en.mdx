@@ -114,8 +114,8 @@ When an agent is published, one notice card goes to its responsible team's **man
 
 - **What the card says**: who published it, the responsible team, how to call it (a mention in a channel, and a DM), that the Home tab shows an introduction the first time the app is opened, and an introduction to paste into an announcement. The introduction is a code block, so use the copy button at its top right. The words are in the response language fixed on the agent card, or, if none is fixed, in the publisher's Werft language.
 - **No channel yet**: an agent that is already published keeps running. Only the notice waits, and the agent list and Home's to-do list show **Managing channel needed**. When the team names a channel, the waiting notice goes out once. Naming the same channel again does not send it twice.
-- **Public channel**: the app joins the channel by itself before it posts the notice.
-- **Private channel**: when the app is not in it, the notice waits, and the list and to-do list show **Invite the app to the managing channel**. Run `/invite @agent-name` in that channel and the waiting notice goes out once.
+- **Public channel**: the app joins the channel by itself before it posts the notice. A public channel a person removed the app from is not joined again; it waits for an invite, like a private channel.
+- **Private channel, or a public channel a person removed the app from**: when the app is not in it, the notice waits, and the list and to-do list show **Invite the app to the managing channel**. Run `/invite @agent-name` in that channel and the waiting notice goes out once.
 - **Guests and Slack Connect**: when the channel has a guest or someone from another organization, no notice is posted. While the channel's members are not yet known, it waits until they are.
 - The notice goes out once per agent. Changing the team's channel later does not send it again.
 

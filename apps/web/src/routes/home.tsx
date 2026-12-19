@@ -99,6 +99,7 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { objectParticle } from "./achievement-rules.tsx";
 import { expiryState } from "./api-keys.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
 import { HomeTimeline } from "./home-timeline.tsx";
@@ -1118,7 +1119,7 @@ function SlackTodoRow({
   readonly agent: AgentListItem;
   readonly action: AgentSlackAction;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const cta = knownCodeLabel(t, "home.todo.cta", action);
   return (
     <RowListItem>
@@ -1132,7 +1133,11 @@ function SlackTodoRow({
           {t("home.todo.note", {
             agent: agent.name,
             effect: knownCodeLabel(t, "home.todo.effect", action, {
-              agent: agent.name,
+              // Korean marks the name as the object with a particle it decides.
+              agent:
+                locale === "ko"
+                  ? `${agent.name}${objectParticle(agent.name)}`
+                  : agent.name,
             }),
           })}
         </Text>

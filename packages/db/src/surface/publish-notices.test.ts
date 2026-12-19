@@ -336,6 +336,21 @@ test("a team with no channel asks for one before an invite, and an unpublished a
   expect(await unpublished.actionOf()).toBeNull();
 });
 
+test("a refused events URL asks first, then the invite once the events work again", async () => {
+  const w = await world();
+  await store().hold(w.appRowId, "C0TEAM000", "invite_needed");
+  await db
+    .update(slackApps)
+    .set({ eventsState: "failed" })
+    .where(eq(slackApps.id, w.appRowId));
+  expect(await w.actionOf()).toBe("events_failed");
+  await db
+    .update(slackApps)
+    .set({ eventsState: "verified" })
+    .where(eq(slackApps.id, w.appRowId));
+  expect(await w.actionOf()).toBe("managing_channel_invite_needed");
+});
+
 test("one agent's mark does not show on another agent of the same workspace", async () => {
   const held = await world();
   const other = await world({ workspaceId: held.workspaceId });

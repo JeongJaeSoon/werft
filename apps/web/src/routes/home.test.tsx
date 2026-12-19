@@ -864,7 +864,7 @@ describe("홈 요약", () => {
       expect(todoRows(todo)).toEqual([
         {
           title: "Slack 관리 채널에 앱 초대 필요",
-          note: "에이전트 0 · 관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @에이전트 0를 하면 게시 안내가 올라갑니다",
+          note: "에이전트 0 · 관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @에이전트 0을(를) 하면 게시 안내가 올라갑니다",
           fix: "/agents/5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c80?tab=slack",
         },
       ]);
