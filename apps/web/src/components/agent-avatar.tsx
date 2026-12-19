@@ -16,16 +16,13 @@ export function AgentTile({ name }: { readonly name: string }) {
 export function AgentAvatar({
   name,
   size = "lg",
-  className,
 }: {
   readonly name: string;
   readonly size?: "default" | "lg" | "two-line";
-  readonly className?: string;
 }) {
   return (
     <Avatar
       size={size}
-      className={className}
       shape="square"
       tone={avatarTone(name)}
       initials={avatarInitials(name)}

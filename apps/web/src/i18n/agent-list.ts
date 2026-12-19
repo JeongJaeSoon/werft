@@ -4,7 +4,7 @@ export const agentListKo = {
   "agents.intro":
     "에이전트는 맡긴 세션을 하는 일꾼입니다. 관리자는 그 에이전트의 세션에서 온 요청에 답합니다.",
   "agents.column.name": "에이전트",
-  "agents.column.description": "설명",
+  "agents.column.description": "소개",
   "agents.column.now": "지금",
   "agents.column.team": "담당 팀",
   "agents.column.model": "모델",
@@ -71,7 +71,7 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.intro":
     "An agent runs the sessions people start with it. Its admins answer what its sessions ask.",
   "agents.column.name": "Agent",
-  "agents.column.description": "Description",
+  "agents.column.description": "About",
   "agents.column.now": "Now",
   "agents.column.team": "Managing team",
   "agents.column.model": "Model",
@@ -174,7 +174,7 @@ export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.intro":
     "エージェントは依頼されたセッションを行います。管理者はそのセッションからの依頼に回答します。",
   "agents.column.name": "エージェント",
-  "agents.column.description": "説明",
+  "agents.column.description": "紹介",
   "agents.column.now": "現在",
   "agents.column.team": "担当チーム",
   "agents.column.model": "モデル",

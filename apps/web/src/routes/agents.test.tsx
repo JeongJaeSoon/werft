@@ -466,7 +466,7 @@ describe("에이전트 목록", () => {
     ).toEqual([
       ["에이전트", "default", "2"],
       // Not the kit's "text" column: its w-full outweighs the fitted widths.
-      ["설명", "default", "3"],
+      ["소개", "default", "3"],
       ["상태", "nowrap", "0.6"],
       ["지금", "nowrap", undefined],
       ["담당 팀", "default", "0.8"],
@@ -503,9 +503,6 @@ describe("에이전트 목록", () => {
     expect(screen.getByRole("searchbox").getAttribute("placeholder")).toBe(
       "이름으로 찾기",
     );
-    expect(
-      document.querySelector("[data-slot=list-toolbar-end]")?.className,
-    ).toContain("max-sm:flex-col-reverse");
     expect(table.querySelector("tfoot")?.className).toContain(
       "max-md:group-data-[stack]/table:[&>tr>td]:min-h-(--werft-row-head-min-height)",
     );
@@ -557,6 +554,85 @@ describe("에이전트 목록", () => {
     );
     expect(cells[7]?.dataset.variant).toBe("numeric");
     expect(cells[7]?.dataset.keep).toBe("true");
+  });
+
+  test("도구 줄은 검색 다음에 팀 고르기가 오고, 보이는 순서와 Tab 순서가 같다", async () => {
+    const { agents, costs } = costedAgents();
+    const user = await setupUser();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/teams": () => json(200, { items: [TEAM], next_cursor: null }),
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
+    });
+    const search = await screen.findByRole("searchbox");
+    const team = await screen.findByRole("combobox", { name: "팀" });
+    expect(
+      search.compareDocumentPosition(team) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    search.focus();
+    await user.tab();
+    expect(document.activeElement === team).toBe(true);
+    // Phone: the group stacks top to bottom in that same order, the search
+    // across the width and the picker at the left; from `sm` the search is 240.
+    const classes = (node: Element | null | undefined) =>
+      node?.className.split(" ") ?? [];
+    const end = document.querySelector("[data-slot=list-toolbar-end]");
+    expect(classes(end)).toEqual(
+      expect.arrayContaining(["max-sm:flex-col", "max-sm:items-start"]),
+    );
+    expect(classes(end)).not.toContain("max-sm:flex-col-reverse");
+    const wrapper = search.parentElement;
+    expect(classes(wrapper)).toEqual(
+      expect.arrayContaining(["max-sm:w-full", "sm:w-[240px]"]),
+    );
+    expect(classes(wrapper)).not.toContain("sm:w-[260px]");
+    // The picker keeps the design's 10px start and 28px end padding.
+    expect(classes(team)).toEqual(expect.arrayContaining(["px-2.5", "pr-7"]));
+  });
+
+  test("아바타는 24px이고 모든 에이전트가 같은 색이다", async () => {
+    const { agents, costs } = costedAgents();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
+    });
+    await screen.findByRole("table");
+    const avatars = ["배포 지기", "정산 도우미", "리뷰 도우미"].map(
+      (name) => rowOf(name).querySelector("[data-slot=avatar]") as HTMLElement,
+    );
+    for (const avatar of avatars) {
+      expect(avatar.className.split(" ")).toContain("size-6");
+      expect(avatar.className.split(" ")).not.toContain("size-8");
+    }
+    expect(new Set(avatars.map((avatar) => avatar.className)).size).toBe(1);
+  });
+
+  test("비용 대시는 정확히 0일 때만이고, 1달러보다 적은 비용은 금액으로 보인다", async () => {
+    const { agents } = costedAgents();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": (request: Request) =>
+        json(200, {
+          since: "2026-11-18T00:00:00.000Z",
+          items: (
+            new URL(request.url).searchParams.get("ids")?.split(",") ?? []
+          ).map((id) => ({
+            agent_id: id,
+            cost_micros: id === agents[1]?.id ? 0 : 500_000,
+          })),
+        }),
+    });
+    const table = await screen.findByRole("table");
+    await waitFor(() =>
+      expect(
+        [...table.querySelectorAll("tbody tr")].map(
+          (row) => row.querySelector("td:last-child")?.textContent,
+        ),
+      ).toEqual(["$0.50", "—$0.00", "$0.50", "$0.50"]),
+    );
   });
 
   test("비용을 하나도 볼 수 없으면 칸과 합계가 모두 '볼 수 없음' 대시다", async () => {
@@ -618,13 +694,13 @@ describe("에이전트 목록", () => {
   test.each([
     [
       "en",
-      ["Agent", "Description", "Status", "Now", "Managing team"],
+      ["Agent", "About", "Status", "Now", "Managing team"],
       ["On", "In progress 2 · Waiting for an answer 1", "v9 · Dec 2"],
       ["4 items", "Total cost"],
     ],
     [
       "ja",
-      ["エージェント", "説明", "状態", "現在", "担当チーム"],
+      ["エージェント", "紹介", "状態", "現在", "担当チーム"],
       ["オン", "進行中 2 · 回答待ち 1", "v9 · 12月2日"],
       ["4件", "費用合計"],
     ],

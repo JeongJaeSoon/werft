@@ -49,7 +49,7 @@ import {
   ADMINISTERED_LIST_LIMIT,
   AdministeredAgents,
 } from "../components/agent-admins.tsx";
-import { AgentAvatar } from "../components/agent-avatar.tsx";
+import { AgentTile } from "../components/agent-avatar.tsx";
 import {
   AgentModel,
   AgentNow,
@@ -126,7 +126,7 @@ export function AgentsScreen() {
       actions={
         failed ? undefined : (
           <ReasonButton
-            className={buttonVariants()}
+            className={cn(buttonVariants(), "gap-1.5")}
             reason={reason}
             onClick={() => void navigate({ to: "/agents/new" })}
           >
@@ -313,6 +313,7 @@ function AgentList({
           teams.data && teams.data.items.length > 0 ? (
             <NativeSelect
               aria-label={t("agents.team.label")}
+              className="px-2.5 pr-7"
               value={teamId}
               onChange={(event) => {
                 setTeamId(event.target.value);
@@ -330,9 +331,10 @@ function AgentList({
             </NativeSelect>
           ) : undefined
         }
-        endClassName="max-sm:flex-col-reverse max-sm:items-start"
+        searchFirst={true}
+        endClassName="max-sm:flex-col max-sm:items-start"
         search={{
-          wrapperClassName: "max-sm:w-full",
+          wrapperClassName: "max-sm:w-full sm:w-[240px]",
           ref: search,
           type: "search",
           "aria-label": t("agents.search"),
@@ -585,11 +587,7 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
                   }
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <AgentAvatar
-                      name={agent.name}
-                      size="default"
-                      className="rounded-[var(--werft-radius-sm)]"
-                    />
+                    <AgentTile name={agent.name} />
                     <Link
                       to="/agents/$id"
                       params={{ id: agent.id }}

@@ -73,6 +73,48 @@ describe("ListToolbar", () => {
     );
   });
 
+  test("endClassName을 안 주면 오른쪽 묶음은 폰에서도 한 줄이고, 주면 그 글만 더해진다", () => {
+    const search = { "aria-label": "찾기", type: "search" } as const;
+    const plain = render(
+      <ListToolbar filter={<Filter />} filters={<span>칩</span>} search={search} />,
+    );
+    expect(
+      plain.container.querySelector('[data-slot="list-toolbar-end"]')
+        ?.className,
+    ).toBe("ml-auto flex w-full items-center gap-2 sm:w-auto lg:shrink-0");
+    const stacked = render(
+      <ListToolbar
+        filter={<Filter />}
+        filters={<span>칩</span>}
+        search={search}
+        endClassName="max-sm:flex-col"
+      />,
+    );
+    expect(
+      stacked.container.querySelector('[data-slot="list-toolbar-end"]')
+        ?.className,
+    ).toBe(
+      "ml-auto flex w-full items-center gap-2 sm:w-auto lg:shrink-0 max-sm:flex-col",
+    );
+  });
+
+  test("searchFirst면 검색을 칩 앞에 두고, 아니면 칩 뒤에 둔다", () => {
+    const search = { "aria-label": "찾기", type: "search" } as const;
+    const names = (searchFirst: boolean) =>
+      [
+        ...render(
+          <ListToolbar
+            filter={<Filter />}
+            filters={<button type="button">칩</button>}
+            search={search}
+            searchFirst={searchFirst}
+          />,
+        ).container.querySelectorAll('[data-slot="list-toolbar-end"] > *'),
+      ].map((node) => node.getAttribute("data-slot") ?? node.textContent);
+    expect(names(true)).toEqual(["search-input", "칩"]);
+    expect(names(false)).toEqual(["칩", "search-input"]);
+  });
+
   test("칩만 있어도 오른쪽 묶음을 그린다", () => {
     const { container } = render(
       <ListToolbar filter={<Filter />} filters={<span>칩</span>} />,
