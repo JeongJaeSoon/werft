@@ -1,6 +1,7 @@
 -- A new agent's shadow day: it waits at off for the first channel a person
--- invites it to, listens in shadow for a day from that invite, then the
--- Slack pass turns it on. The agents already here are written false and keep
+-- invites it to, listens in shadow for a day from when that channel can be
+-- heard (a private channel's approval, not its invite), then the Slack pass
+-- turns it on. The agents already here are written false and keep
 -- the switch their people set; only an agent created after this waits. Both
 -- defaults are constants, so the columns touch only the catalog and no row
 -- is rewritten.

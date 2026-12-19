@@ -637,7 +637,11 @@ describe("a new agent's shadow day", () => {
 
   test("a day judged again once its agent is locked: a switch moved off meanwhile (a person's choice, or an older version's that leaves its day behind) stays, and a day begun again meanwhile is not over", async () => {
     type Listening = Awaited<ReturnType<typeof listening>>;
-    for (const change of [
+    const changes: {
+      why: string;
+      meanwhile: (w: Listening) => Promise<unknown>;
+      rollout: "off" | "shadow";
+    }[] = [
       {
         why: "a person's choice",
         meanwhile: (w: Listening) =>
@@ -658,7 +662,8 @@ describe("a new agent's shadow day", () => {
         meanwhile: (w: Listening) => w.setSince(DAY_OVER),
         rollout: "shadow",
       },
-    ]) {
+    ];
+    for (const change of changes) {
       await drain();
       const w = await listening();
       await w.setSince(LONG_AGO);
