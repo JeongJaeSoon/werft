@@ -203,10 +203,30 @@ describe("a team's leads in the list", () => {
       .set({ addedAt: new Date(Date.UTC(2026, 10, 1)) })
       .where(eq(memberTeamMembers.teamId, team));
 
-    const leads = (await leadsByTeam(workspaceId)).get(team);
-    expect(leads?.map((lead) => lead.userId)).toEqual(
-      [...byIdDescending].reverse().map(idOf),
+    // An index scan or a merge join would hand the rows back in user id order
+    // by itself; a heap scan into nested loops hands them back in insert
+    // order, so only the sort decides.
+    const planners = [
+      "enable_indexscan",
+      "enable_bitmapscan",
+      "enable_mergejoin",
+      "enable_hashjoin",
+    ];
+    await client.exec(
+      `${planners.map((name) => `SET ${name} = off`).join(";")}; SET enable_seqscan = on`,
     );
+    try {
+      const leads = (await leadsByTeam(workspaceId)).get(team);
+      expect(leads?.map((lead) => lead.userId)).toEqual(
+        [...byIdDescending].reverse().map(idOf),
+      );
+    } finally {
+      await client.exec(
+        [...planners, "enable_seqscan"]
+          .map((name) => `RESET ${name}`)
+          .join(";"),
+      );
+    }
   });
 
   test("reads a lead's standing in the listed workspace only, and lists no other workspace's team", async () => {
