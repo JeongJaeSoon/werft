@@ -598,9 +598,11 @@ function holding(
   return { routes: handlers, gone };
 }
 
-/** Who holds the keyboard, as words: an element dumped on a failure fills the log. */
+/** Who holds the keyboard, as words: an element dumped on a failure fills the log, and the page's own text is as long. */
 const focused = () =>
-  document.activeElement?.textContent || document.activeElement?.tagName;
+  document.activeElement === document.body
+    ? "body"
+    : document.activeElement?.textContent || document.activeElement?.tagName;
 
 /** The detail panel, once the list it follows has been drawn. */
 async function detail(): Promise<HTMLElement> {
