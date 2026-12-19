@@ -22,6 +22,7 @@ import {
   devModsDenyRules,
   resolvePinnedClaudeExecutable,
   settingsFileDenyRules,
+  writeEngineSettings,
 } from "./runtime.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 
