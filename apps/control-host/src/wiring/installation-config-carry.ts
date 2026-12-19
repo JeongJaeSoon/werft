@@ -1,14 +1,16 @@
 // Migrate runs this after the schema migration and before any role starts,
 // so every role reads the same installation settings: none of them reads the
-// old env variables.
+// old env variables. With --before-migrate, first of all, it only checks the
+// installation may take this release's schema.
 //
-//   bun run apps/control-host/src/wiring/installation-config-carry.ts
+//   bun run apps/control-host/src/wiring/installation-config-carry.ts [--before-migrate]
 import {
-  carrySnapshotModelRates,
   createPostgresEgressDestinationStore,
   createPostgresInstallationConfigStore,
   type Database,
-  type ModelRatesCarry,
+  markSnapshotCarry,
+  type SnapshotCarryState,
+  snapshotCarryBeforeMigrate,
 } from "@werft-ai/db";
 import {
   createLogger,
@@ -136,30 +138,20 @@ export function carryEgressAllowlistOnMigrate(
 }
 
 /**
- * The LiteLLM snapshot's rates into the operator's own, once, before the
- * release that drops the snapshot. An older role still prices a carried
- * model from the snapshot, at the same rates, so this runs before every
- * role is upgraded. The note names counts only.
+ * Stops migrate on an installation that skipped v0.6.15, whose migrate
+ * carried the LiteLLM snapshot's rates into the operator's own: this
+ * release has no snapshot, so those models would cost nothing inside the
+ * operator's network. Run before the schema migration too, so v0.6.15 can
+ * still be applied over the schema it knows.
  */
-export async function carrySnapshotRates(
-  carry: () => Promise<ModelRatesCarry>,
-): Promise<string[]> {
-  const result = await carry();
-  if (result.outcome === "already_carried") return [];
-  const notes = [
-    `The LiteLLM snapshot's rates were carried into the operator's rates of ${result.models} models on ${result.connections} connections; the next release no longer has the snapshot`,
-  ];
-  if (result.notCarried > 0) {
-    notes.push(
-      `${result.notCarried} models the LiteLLM snapshot prices by prompt length were not carried; set their rates in the console before the next release, or their calls are refused on a public endpoint and cost nothing inside the operator's network`,
+export async function requireSnapshotCarry(
+  state: () => Promise<SnapshotCarryState>,
+): Promise<void> {
+  if ((await state()) === "skipped") {
+    throw new Error(
+      "Upgrade to v0.6.15 first: its migrate carries the LiteLLM snapshot's rates into the operator's rates, and this release has no snapshot, so the models it priced would cost nothing inside the operator's network. Apply v0.6.15, then this release",
     );
   }
-  if (result.unlinked > 0) {
-    notes.push(
-      `${result.unlinked} calls the LiteLLM snapshot priced name no connection or no model asked for, and were not read for names to carry`,
-    );
-  }
-  return notes;
 }
 
 async function main(): Promise<void> {
@@ -170,14 +162,16 @@ async function main(): Promise<void> {
     databaseUrl,
     createLogger(),
     async ({ db }) => {
+      if (process.argv.includes("--before-migrate")) {
+        await requireSnapshotCarry(() => snapshotCarryBeforeMigrate(db));
+        return;
+      }
       const { warnings } = await carryInstallationConfig(
         process.env,
         createPostgresInstallationConfigStore(db),
       );
       warnings.push(...(await carryEgressAllowlistOnMigrate(db, process.env)));
-      warnings.push(
-        ...(await carrySnapshotRates(() => carrySnapshotModelRates(db))),
-      );
+      await requireSnapshotCarry(() => markSnapshotCarry(db));
       for (const warning of warnings)
         process.stderr.write(`note: ${warning}\n`);
     },

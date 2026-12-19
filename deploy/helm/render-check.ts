@@ -650,6 +650,7 @@ function checkAppDatabase(
       let from = 0;
       const inOrder = [
         "packages/db/src/app-role.ts --check &&",
+        "installation-config-carry.ts --before-migrate &&",
         "db:migrate",
         "packages/db/src/app-role.ts",
         "installation-config-carry.ts",
@@ -660,7 +661,7 @@ function checkAppDatabase(
       });
       if (!inOrder) {
         errors.push(
-          `${where}: does not check the apps' key before the migration and run the role step between the migration and the carry`,
+          `${where}: does not check the snapshot carry and the apps' key before the migration and run the role step between the migration and the carry`,
         );
       }
     }

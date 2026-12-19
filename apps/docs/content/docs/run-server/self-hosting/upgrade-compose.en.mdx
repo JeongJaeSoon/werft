@@ -77,7 +77,7 @@ API `/readyz` alone does not guarantee a safe upgrade. Database schema, worker p
 
 ## Pre-upgrade gates [#실행-전-게이트]
 
-- **Rollback and upgrade floors**: the current rollback floor is `v0.2.0` (or any later release marked irreversible in the changelog). Direct upgrades from `v0.3.0` or earlier are unsupported. Crossing below a floor requires restoring the pre-upgrade database backup.
+- **Rollback and upgrade floors**: the current rollback floor is `v0.2.0` (or any later release marked irreversible in the changelog). Direct upgrades from `v0.3.0` or earlier are unsupported. The upgrade floor for `v0.6.16` and later is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). Crossing below a floor requires restoring the pre-upgrade database backup.
 - **Staging verification**: on a test installation with new control-host + previous worker, confirm turn `1` completes → remove worker → turn `2` completes from checkpoint with no `400 BAD_REQUEST` on worker API requests.
 - **Unknown settings and release rows**: current builds ignore unknown workspace setting keys and GitHub permission switches while isolating unreadable `agent_releases` rows into `unreadable_releases`. After storing new keys or switches, do not roll back to releases that reject them.
 
@@ -128,6 +128,20 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="mock-slack-env-이름" />
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
+
+<a id="v0616으로-올릴-때" />
+### Upgrading to `v0.6.16`
+
+<a id="litellm-단가-스냅샷을-지우는-릴리스" />
+#### The release that removes the LiteLLM price snapshot
+
+This release removes the LiteLLM price snapshot that releases carried. A model absent from the price tables (the Claude and OpenAI price tables and the length-tier price table) and without operator rates is refused before the call on a public endpoint, and costs nothing (`priced_by=unmetered`) on a private network. There is no migration.
+
+- **Upgrade through `v0.6.15`.** Its migrate carries the snapshot's rates into operator rates. Upgrading without it makes this release's migrate stop with `Upgrade to v0.6.15 first: …` before it touches the schema. An install whose only model connection is the achievement judge connection, or that has no model connection, does not stop. If it stops, apply `v0.6.15`, then this release.
+- **Route names are looked up as they come.** Earlier releases retried a routed name such as `azure/gpt-5.5` without what is before the first `/` when the price tables did not know it. From this release only `anthropic/` and `openai/` are taken off; any other route has a price only when the length-tier price table has a row for that route name. The judge model is looked up by its exact name too.
+- **Models to enter rates for before upgrading.** The route names whose rates could not be confirmed on an official price page are in the table in [Model connections](/run-server/self-hosting/model-connections#모델별-과금-설정하기). For those models, and for any model that showed "Not carried (length tiers)" in the `v0.6.15` console and is not in this release's price tables, enter rates in the console's **Cost per model**. Otherwise calls on a public endpoint are refused, and calls on a private network cost nothing with no warning.
+- `model_billing[]` in the API no longer sends `not_carried`, and `basis` no longer returns `litellm`. Ledger and metric rows already recorded with `priced_by=litellm` stay as they are.
+- Rolling back needs no cleanup. `v0.6.15` charges from the snapshot again.
 
 <a id="v0615로-올릴-때" />
 ### Upgrading to `v0.6.15`

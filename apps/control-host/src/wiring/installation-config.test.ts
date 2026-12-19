@@ -12,7 +12,7 @@ import {
 } from "./installation-config.ts";
 import {
   carryEgressAllowlist as carryJudged,
-  carrySnapshotRates,
+  requireSnapshotCarry,
 } from "./installation-config-carry.ts";
 
 // The store here is a fake that ignores the judge; the judge's verdicts are
@@ -1140,37 +1140,16 @@ describe("createInstallationConfigSource", () => {
   });
 });
 
-describe("carrySnapshotRates", () => {
-  test("a carry says what it carried and, by count alone, what it left out", async () => {
-    expect(
-      await carrySnapshotRates(async () => ({
-        outcome: "carried",
-        connections: 2,
-        models: 5,
-        notCarried: 3,
-        unlinked: 7,
-      })),
-    ).toEqual([
-      "The LiteLLM snapshot's rates were carried into the operator's rates of 5 models on 2 connections; the next release no longer has the snapshot",
-      "3 models the LiteLLM snapshot prices by prompt length were not carried; set their rates in the console before the next release, or their calls are refused on a public endpoint and cost nothing inside the operator's network",
-      "7 calls the LiteLLM snapshot priced name no connection or no model asked for, and were not read for names to carry",
-    ]);
+describe("requireSnapshotCarry", () => {
+  test("an installation that skipped v0.6.15 stops migrate, naming v0.6.15", async () => {
+    await expect(requireSnapshotCarry(async () => "skipped")).rejects.toThrow(
+      /^Upgrade to v0\.6\.15 first: .*Apply v0\.6\.15, then this release$/,
+    );
   });
 
-  test("nothing left out says nothing of it, and a carry done before says nothing at all", async () => {
-    expect(
-      await carrySnapshotRates(async () => ({
-        outcome: "carried",
-        connections: 0,
-        models: 0,
-        notCarried: 0,
-        unlinked: 0,
-      })),
-    ).toEqual([
-      "The LiteLLM snapshot's rates were carried into the operator's rates of 0 models on 0 connections; the next release no longer has the snapshot",
-    ]);
-    expect(
-      await carrySnapshotRates(async () => ({ outcome: "already_carried" })),
-    ).toEqual([]);
+  test("a carried one or one with nothing to carry goes on", async () => {
+    for (const state of ["carried", "nothing_to_carry"] as const) {
+      expect(await requireSnapshotCarry(async () => state)).toBeUndefined();
+    }
   });
 });

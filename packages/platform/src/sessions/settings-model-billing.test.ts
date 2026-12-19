@@ -305,7 +305,7 @@ describe("an operator gives a model no price table names its own rates", () => {
     models: [UNLISTED, "deepseek-chat", "anthropic/claude-sonnet-5"],
   });
 
-  test("a model nothing prices, and one only the LiteLLM snapshot prices, take rates with per_token on any network", async () => {
+  test("a model nothing prices, as one the LiteLLM snapshot priced now is, takes rates with per_token on any network", async () => {
     const { settings, writes, rereads } = service([RELAY, ROUTED]);
     for (const [id, model] of [
       ["relay", UNLISTED],
@@ -450,11 +450,10 @@ describe("an operator gives a model no price table names its own rates", () => {
   });
 });
 
-describe("a model migrate left out of the operator's rates for its prompt-length tiers", () => {
-  // In the snapshot: apac.anthropic.claude-haiku-5-5 costs 5x past 100K
-  // prompt tokens, the Sonnet 4 one 2x past 200K; deepseek-chat costs the
-  // same whatever the length. No page confirmed the APAC route, so the
-  // tiered table does not name it; it names the US one.
+describe("a model the LiteLLM snapshot priced, now that it is gone", () => {
+  // The snapshot priced apac.anthropic.claude-haiku-5-5 by prompt length and
+  // deepseek-chat flat. No page confirmed the APAC route, so the tiered
+  // table does not name it; it names the US one.
   const TIERED = "apac.anthropic.claude-haiku-5-5";
   const TIERED_SET = "anthropic.claude-sonnet-4-20250514-v1:0";
   const TIERED_CHECKED = "us.anthropic.claude-haiku-5-5";
@@ -486,7 +485,7 @@ describe("a model migrate left out of the operator's rates for its prompt-length
     },
   });
 
-  test("is listed as not carried; a snapshot model without tiers, one with tiers an admin gave rates, a carried one and one the tiered table prices say nothing of it", async () => {
+  test("is priced by nothing, free inside the operator's network, and no entry is marked not carried; rates an admin gave or migrate carried, and the tiered table, still price theirs", async () => {
     const { settings } = service([relay]);
     const listed = await settings.listConnections(admin);
     expect(listSettingsConnectionsResponseSchema.parse(listed)).toEqual(listed);
@@ -494,15 +493,14 @@ describe("a model migrate left out of the operator's rates for its prompt-length
     expect(listed.items[0]?.model_billing as unknown).toEqual([
       {
         model: TIERED,
-        billing: "per_token",
-        basis: "litellm",
-        not_carried: "prompt_tiers",
+        billing: "none",
+        basis: "private_unlisted",
         ...unset,
       },
       {
         model: "deepseek-chat",
-        billing: "per_token",
-        basis: "litellm",
+        billing: "none",
+        basis: "private_unlisted",
         ...unset,
       },
       {
@@ -530,24 +528,17 @@ describe("a model migrate left out of the operator's rates for its prompt-length
     ]);
   });
 
-  test("a client of the release before reads the rest of the entry, the field its only complaint", async () => {
+  test("a client of a release before the field reads every entry whole", async () => {
     const { settings } = service([relay]);
-    const [entry] =
+    const entries =
       (await settings.listConnections(admin)).items[0]?.model_billing ?? [];
     const before = settingsModelBillingSchema.omit({ not_carried: true });
-    expect(
-      before.safeParse(entry).error?.issues.map(({ code, path }) => ({
-        code,
-        path,
-      })),
-    ).toEqual([{ code: "unrecognized_keys", path: [] }]);
-    expect(before.strip().parse(entry)).toEqual({
-      model: TIERED,
-      billing: "per_token",
-      basis: "litellm",
-      changed_by: null,
-      changed_at: null,
-    });
+    for (const entry of entries) {
+      expect([entry.model, before.safeParse(entry).success]).toEqual([
+        entry.model,
+        true,
+      ]);
+    }
   });
 });
 
@@ -601,8 +592,8 @@ test("each listed model is listed with its charge, why, and who set it when", as
       },
       {
         model: "deepseek-chat",
-        billing: "per_token",
-        basis: "litellm",
+        billing: "none",
+        basis: "private_unlisted",
         ...unset,
       },
       { model: UNLISTED, billing: "none", basis: "private_unlisted", ...unset },
