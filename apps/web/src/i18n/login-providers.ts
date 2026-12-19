@@ -853,7 +853,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.reason.noAdmin":
     "緊急管理者がいません。先に指定してください。",
   "loginProviders.access.reason.lapsed":
-    "緊急管理者はパスワードでログインできなくなっています。別のアドミンを指定してください。",
+    "緊急管理者はパスワードでログインできなくなっています。別の管理者を指定してください。",
   "loginProviders.access.reason.locksOut":
     "まだ閉じられません。オンのプロバイダーが自分のアカウントに連携されていないため、閉じると自分が入れなくなります。オンのプロバイダーで一度ログインして、自分のアカウントに連携してください。プロバイダーが確認したメールアドレスが自分のアカウントのものと同じなら自動で連携されます。",
   "loginProviders.access.error.locksOut":
@@ -867,14 +867,14 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.emergency.change": "変更",
   "loginProviders.emergency.change.name": "緊急管理者を変更",
   "loginProviders.emergency.changeDescription":
-    "パスワードログインを閉じていてもパスワードでログインできるアドミン 1 人です。オンになっていてパスワードを持つアドミンだけを指定できます。",
+    "パスワードログインを閉じていてもパスワードでログインできる管理者 1 人です。オンになっていてパスワードを持つ管理者だけを指定できます。",
   "loginProviders.emergency.changeClosed":
     "パスワードログインを閉じているため、現在の緊急管理者のパスワードセッションは終了します。",
-  "loginProviders.emergency.field": "アドミン",
+  "loginProviders.emergency.field": "管理者",
   "loginProviders.emergency.reason.noCandidate":
-    "指定できる別のアドミンがいません。オンになっていてパスワードを持つアドミンだけを指定できます。",
+    "指定できる別の管理者がいません。オンになっていてパスワードを持つ管理者だけを指定できます。",
   "loginProviders.emergency.error.notEligible":
-    "このアドミンは指定できません。オンになっていて、パスワードを持っている必要があります。",
+    "この管理者は指定できません。オンになっていて、パスワードを持っている必要があります。",
   "loginProviders.emergency.done": "緊急管理者を {name} に変更しました。",
   "credentialLifetimes.title": "ログインと API キーの最大有効期間",
   "credentialLifetimes.description":

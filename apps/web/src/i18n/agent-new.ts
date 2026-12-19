@@ -249,7 +249,7 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.flow.teamRequired": "担当チームを選んでください。",
   "agents.flow.teamLocked": "作成後は権限タブで変更します。",
   "agents.flow.noTeam":
-    "所属するチームがないため、エージェントを作成できません。ワークスペースのアドミンにチームへの追加を依頼してください。",
+    "所属するチームがないため、エージェントを作成できません。ワークスペースの管理者にチームへの追加を依頼してください。",
   "agents.flow.noTeamAdmin":
     "チームがないため、エージェントを作成できません。先にチーム画面でチームを作成してください。",
   "agents.flow.toTeams": "チームへ",
