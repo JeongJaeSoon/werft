@@ -129,7 +129,6 @@ spec:
               # dialled as a name and read as blocked.
               shaped() {
                 local host="${1%:*}" port="${1##*:}"
-                case "$1" in *:*) ;; *) return 1 ;; esac
                 case "$port" in "" | *[!0-9]*) return 1 ;; esac
                 [ "${#port}" -le 5 ] && [ "$((10#$port))" -ge 1 ] && [ "$((10#$port))" -le 65535 ] || return 1
                 HOST="$host" bun -e 'const h = process.env.HOST ?? ""; process.exit(require("node:net").isIP(h) || /^\$\([A-Z0-9_]+\)$/.test(h) ? 0 : 1)'
