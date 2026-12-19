@@ -1074,6 +1074,21 @@ describe("sessions list", () => {
     );
   });
 
+  test("in ja the sidebar row and the page title both say セッション管理", async () => {
+    renderAt(
+      "/sessions",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
+      },
+      "ja",
+    );
+    await screen.findByRole("heading", { level: 1, name: "セッション管理" });
+    expect(
+      screen.getAllByRole("link", { name: /^セッション管理/ }).length,
+    ).toBeGreaterThan(0);
+  });
+
   test("in en the list speaks English", async () => {
     renderAt(
       "/sessions",
