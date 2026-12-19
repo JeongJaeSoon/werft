@@ -247,9 +247,9 @@ test("agent costs are read with the console login only, never with a key", async
     headers: { Authorization: keyBearerFor("owner-a") },
   });
   expect(refused.status).toBe(403);
-  expect(apiErrorResponseSchema.parse(await refused.json()).error.details).toEqual(
-    { reason_code: "web_session_required" },
-  );
+  expect(
+    apiErrorResponseSchema.parse(await refused.json()).error.details,
+  ).toEqual({ reason_code: "web_session_required" });
   expect((await app.request(path, { headers })).status).toBe(200);
 });
 
