@@ -76,9 +76,9 @@ import {
 } from "./agent-detail/settings-tab.tsx";
 import { shownVersion } from "./agent-detail/versions.tsx";
 
-// 24px under the tabs, sections 32px apart.
+// 24px under the tabs, sections 32px apart (40px from 768px up).
 const PANEL =
-  "@container flex flex-col gap-8 pt-2 [--werft-stack-gap:var(--werft-space-8)]";
+  "@container flex flex-col gap-8 pt-2 [--werft-stack-gap:var(--werft-space-8)] md:gap-[var(--werft-space-settings-section)] md:[--werft-stack-gap:var(--werft-space-settings-section)]";
 
 export function AgentDetailScreen() {
   const { id } = useParams({ from: "/authed/agents/$id" });

@@ -112,7 +112,7 @@ describe("DangerZone", () => {
     for (const name of [
       "flex",
       "flex-col",
-      "gap-3",
+      "gap-4",
       "[--werft-row-padding-x:var(--werft-space-4)]",
     ]) {
       expect(inner.className.split(" ")).toContain(name);
@@ -186,9 +186,7 @@ describe("DangerZone", () => {
     expect(title.className.split(" ")).not.toContain("text-destructive");
     const description = getByText("되돌릴 수 없습니다.");
     expect(description.className).not.toContain("text-destructive");
-    expect(description.className.split(" ")).toContain(
-      "text-subtle-foreground",
-    );
+    expect(description.className.split(" ")).toContain("text-muted-foreground");
   });
 
   test("행의 버튼은 빨간 글과 옅은 빨강 테두리이고 누르면 행이 아니라 호출한 쪽이 확인을 연다", async () => {

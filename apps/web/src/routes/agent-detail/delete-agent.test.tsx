@@ -9,7 +9,7 @@ import {
   RECEIPT_ID,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
-import { expectStackGap } from "../../test-support/stack-gap.ts";
+import { expectPaneGap, expectStackGap } from "../../test-support/stack-gap.ts";
 
 const { renderAt, waitFor, within } = await appHarness();
 
@@ -27,6 +27,7 @@ describe("에이전트 삭제", () => {
     const user = await setupUser();
     const zone = await page.findByRole("region", { name: "위험 구역" });
     expectStackGap(zone, "var(--werft-space-8)");
+    expectPaneGap(zone);
     const row = within(zone).getByRole("button", { name: "에이전트 삭제" });
     await user.click(row);
     const deleted = () => api.calls.filter((call) => call.method === "DELETE");

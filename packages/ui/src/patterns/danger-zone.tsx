@@ -53,7 +53,7 @@ export function DangerZone({
     >
       {/* A page may zero the row padding so unframed rows sit on its edge;
           rows inside the red box need it back, as in SettingsSection. */}
-      <div className="flex flex-col gap-3 [--werft-row-padding-x:var(--werft-space-4)]">
+      <div className="flex flex-col gap-4 [--werft-row-padding-x:var(--werft-space-4)]">
         <Heading
           id={headingId}
           className="m-0 font-medium text-body text-destructive leading-5"

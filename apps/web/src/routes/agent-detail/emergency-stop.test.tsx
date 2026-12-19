@@ -140,6 +140,19 @@ describe("긴급 정지 대화상자", () => {
     ]);
   });
 
+  test("위험 구역 안 [다시 켜기]는 시안의 되돌리는 단추처럼 센 테두리다", async () => {
+    const { container } = renderAt(SETTINGS, {
+      ...agentServer({ emergencyStop: STOPPED }).routes,
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const zone = await within(container).findByRole("region", {
+      name: "위험 구역",
+    });
+    const resume = within(zone).getByRole("button", { name: "다시 켜기" });
+    expect(resume.className.split(" ")).toContain("border-border-strong");
+    expect(resume.className.split(" ")).not.toContain("border-border");
+  });
+
   test("멈춘 에이전트는 머리 아래 띠에서 이유를 적고 다시 켜며, 켜면 띠가 사라진다", async () => {
     const { container, api } = renderAt(`/agents/${AGENT_ID}`, {
       ...agentServer({ emergencyStop: STOPPED }).routes,

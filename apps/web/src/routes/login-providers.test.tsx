@@ -3,6 +3,7 @@ import type { LoginProviderView } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness, comeBack } from "../test-support/render-app.tsx";
+import { expectStackGap } from "../test-support/stack-gap.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -278,6 +279,15 @@ describe("로그인 공급자 상세", () => {
     );
     expect(withheld(screen.getByRole("button", { name: "켜기" }))).toBe(
       "지금 설정으로 테스트 로그인이 통과해야 켤 수 있습니다.",
+    );
+  });
+
+  test("위험 구역은 위 64를 스스로 갖고 부모는 자기 gap 16을 적는다", async () => {
+    renderAt(PAGE, routes([provider()]));
+    await screen.findByRole("heading", { level: 1, name: "Acme SSO" });
+    expectStackGap(
+      document.querySelector("[data-slot=danger-zone]"),
+      "var(--werft-space-block)",
     );
   });
 

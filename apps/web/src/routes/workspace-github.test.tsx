@@ -14,7 +14,7 @@ import {
   WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
-import { expectStackGap } from "../test-support/stack-gap.ts";
+import { expectPaneGap, expectStackGap } from "../test-support/stack-gap.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -714,6 +714,7 @@ describe("GitHub 연결 › 위험 구역", () => {
     renderAt(PATH, routes(settingsWith([githubConnection(), reviewer])));
     const zone = await screen.findByRole("region", { name: "위험 구역" });
     expectStackGap(zone, "var(--werft-space-section)");
+    expectPaneGap(zone);
     expect(
       within(zone)
         .getAllByRole("button")
