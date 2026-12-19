@@ -527,7 +527,7 @@ const CELL_VARIANT = {
 export type TableCellVariant = keyof typeof CELL_VARIANT;
 
 const CELL =
-  "overflow-hidden leading-5 text-ellipsis whitespace-nowrap border-b px-[var(--werft-table-cell-padding-x)] py-0 align-middle first:pl-[var(--werft-table-padding-x)] last:pr-[var(--werft-table-padding-x)] group-data-[framed]/frame:first:pl-[var(--werft-space-4)] group-data-[framed]/frame:last:pr-[var(--werft-space-4)] data-[cut-stop]:focus-visible:outline-2 data-[cut-stop]:focus-visible:outline-focus-ring data-[cut-stop]:focus-visible:-outline-offset-2";
+  "overflow-hidden text-ellipsis whitespace-nowrap border-b px-[var(--werft-table-cell-padding-x)] py-0 align-middle first:pl-[var(--werft-table-padding-x)] last:pr-[var(--werft-table-padding-x)] group-data-[framed]/frame:first:pl-[var(--werft-space-4)] group-data-[framed]/frame:last:pr-[var(--werft-space-4)] data-[cut-stop]:focus-visible:outline-2 data-[cut-stop]:focus-visible:outline-focus-ring data-[cut-stop]:focus-visible:-outline-offset-2";
 
 export type TableHeadProps = ComponentProps<"th"> & {
   readonly variant?: TableCellVariant;
@@ -552,7 +552,7 @@ export function TableHead({
       data-ratio={ratio}
       className={cn(
         CELL,
-        "h-[var(--werft-row-head-min-height)] text-left font-normal text-caption text-subtle-foreground",
+        "h-[var(--werft-row-head-min-height)] text-left font-normal text-caption text-subtle-foreground leading-5",
         CELL_VARIANT[variant],
         className,
       )}
@@ -588,7 +588,7 @@ export function TableCell({
       data-keep={keepOnPhone || undefined}
       className={cn(
         CELL,
-        "h-[var(--werft-row-min-height)] text-left group-data-[framed]/frame:[tr:last-child>&]:border-b-0",
+        "h-[var(--werft-row-min-height)] text-left leading-5 group-data-[framed]/frame:[tr:last-child>&]:border-b-0",
         CELL_VARIANT[variant],
         "max-md:group-data-[stack]/table:hidden max-md:group-data-[stack]/table:h-auto max-md:group-data-[stack]/table:border-0 max-md:group-data-[stack]/table:p-0",
         "max-md:group-data-[stack]/table:first:block max-md:group-data-[stack]/table:first:min-w-0 max-md:group-data-[stack]/table:first:max-w-none max-md:group-data-[stack]/table:first:flex-1",
