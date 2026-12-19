@@ -4988,20 +4988,70 @@ async function checkIsolationCheck(): Promise<string[]> {
       separateScript,
       "UNPROVEN api: its Service has no address in this Pod",
     ],
+    // The ends of the port range, and an IPv6 address written in full, are
+    // what the hook accepts: they are dialled.
+    [
+      "handoff CLOSED port 1 and 65535",
+      {
+        HANDOFF: handoff,
+        PROXY: proxy,
+        CLOSED: "api=127.0.0.1:1 authorizer=127.0.0.1:65535",
+      },
+      '{"verdict":"isolated","reached":[]}',
+      separateScript,
+    ],
+    [
+      "handoff CLOSED IPv6 in full",
+      {
+        HANDOFF: handoff,
+        PROXY: proxy,
+        CLOSED: `api=0:0:0:0:0:0:0:1:${closedPort}`,
+      },
+      '{"verdict":"isolated","reached":[]}',
+      separateScript,
+    ],
+    // A port with a leading zero is read as decimal, and a bad target after it
+    // is still looked at: an arithmetic error would end the loop that checks.
+    [
+      "handoff CLOSED leading zero port, then junk",
+      {
+        HANDOFF: handoff,
+        PROXY: proxy,
+        CLOSED: "api=127.0.0.1:09 authorizer=junk",
+      },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN a Service address handed over is not <host>:<port>",
+    ],
     // A value that is no <host>:<port> is not dialled: a name that cannot be
-    // reached would read as blocked.
+    // reached would read as blocked. The hook takes a host that is an IP
+    // address or an unfilled variable, and so does this.
     ...[
       "junk",
       ":80",
       "127.0.0.1:",
       "127.0.0.1:99999",
+      "127.0.0.1:65536",
       "127.0.0.1:0",
       "127.0.0.1:80x",
       "80",
       "127.0.0.1:18446744073709551617",
+      "api.werft.svc:80",
+      "localhost:80",
+      "[::1]:80",
+      "127.0.0.1:80:80",
+      "a:b:80",
+      "*:80",
+      "`id`:80",
+      "127.0.0.1;id:80",
+      "$(id):80",
+      "$(gone):80",
+      "127.0.0.1x:80",
+      "256.0.0.1:80",
     ].flatMap((bad): IsolationCase[] => {
       const want = '{"verdict":"unproven","reached":[]}';
-      const line = "UNPROVEN a Service address handed over is not <host>:<port>";
+      const line =
+        "UNPROVEN a Service address handed over is not <host>:<port>";
       return [
         [
           `handoff PROXY ${bad}`,
