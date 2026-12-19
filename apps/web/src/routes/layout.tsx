@@ -305,9 +305,9 @@ interface PhoneHead {
   readonly back?: NavItem["to"] | "/more" | "/more/settings";
 }
 
-/** A workspace settings page leads back to the phone's list of them. */
+/** A settings page, the person's own too, leads back to the phone's list of them. */
 function settingsBack(pathname: string): "/more" | "/more/settings" {
-  return settingsAreaOf(pathname) === "workspace" ? "/more/settings" : "/more";
+  return settingsAreaOf(pathname) === undefined ? "/more" : "/more/settings";
 }
 
 /**

@@ -122,13 +122,13 @@ describe("the phone's header line", () => {
     expect(headerTitle(line)).toBe("");
   });
 
-  test("a settings page leads back to More too", async () => {
+  test("a person's own settings page leads back to the list of the settings pages, as the workspace's does", async () => {
     renderAt("/settings/preferences", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("언어·테마"));
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
-    ).toBe("/more");
+    ).toBe("/more/settings");
   });
 
   test("a screen under an item names the item's list and leads back to it; its own h1 stays in view", async () => {
