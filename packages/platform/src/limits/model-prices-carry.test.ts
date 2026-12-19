@@ -196,6 +196,8 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
       ["anthropic/claude-sonnet-5", ["deepseek-chat", "azure/claude-sonnet-5"]],
       ["openai/gpt-5.5", ["azure/claude-sonnet-5"]],
       ["litellm_proxy/xai/grok-4.7", ["deepseek-chat"]],
+      // Nothing before the slash: no prefix to strip, the answer carries.
+      ["/gpt-5.5", ["deepseek-chat"]],
     ]);
     expect(
       plan(
@@ -209,6 +211,7 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
           "anthropic/claude-sonnet-5",
           "openai/gpt-5.5",
           "litellm_proxy/xai/grok-4.7",
+          "/gpt-5.5",
         ]),
         answered,
         lookup,
@@ -218,6 +221,7 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
       rates: {
         "relay-alias": { input: "3", output: "8", cache_read: "0.3" },
         "prefixed-answered": { input: "9", output: "9", cache_read: "0.9" },
+        "/gpt-5.5": { input: "0.28", output: "0.42", cache_read: "0.028" },
       },
       notCarried: ["tiered-alias"],
     });
