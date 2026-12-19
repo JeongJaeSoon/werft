@@ -224,7 +224,7 @@ function InputToggle({
     >
       <ChevronRight
         className={cn(
-          "size-4 transition-transform motion-reduce:transition-none",
+          "size-3 transition-transform motion-reduce:transition-none",
           open && "rotate-90",
         )}
         strokeWidth={1.5}
