@@ -1,0 +1,388 @@
+import { describe, expect, test } from "bun:test";
+import {
+  type AuthorizationRequest,
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
+  SESSION_SCOPE_VALUES,
+} from "@werft-ai/contracts";
+import type { ApiKeyRecord } from "@werft-ai/db";
+import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
+import {
+  type AuthorizationPolicy,
+  authenticatedIdentity,
+  createAuthorizationPolicy,
+  type IdentityReader,
+} from "@werft-ai/platform";
+import { fakeWebSessions } from "../testing/web-session.ts";
+import { createApiApp } from "./app.ts";
+import {
+  type ApiKeyKind,
+  KEY_ROUTES,
+  keyMayCall,
+  keyRouteOf,
+} from "./key-routes.ts";
+import { hashApiKey } from "./keys.ts";
+import { API_ROUTE_DECLARATIONS, type ApiOperationId } from "./openapi.ts";
+
+type Declaration = {
+  method: string;
+  path: string;
+  operationId: ApiOperationId;
+  auth?: string;
+  scope?: string;
+};
+
+const DECLARATIONS: readonly Declaration[] = API_ROUTE_DECLARATIONS;
+const KINDS: readonly ApiKeyKind[] = ["personal", "agent", "operator"];
+
+// Declared routes the /v1 middleware sees: probes outside /v1 and the public
+// routes never reach it.
+const GUARDED = DECLARATIONS.filter(
+  (declaration) =>
+    declaration.path.startsWith("/v1") && declaration.auth !== "public",
+);
+
+// Declared to take a key, but the service refuses every key. Each is closed
+// to keys in the declaration by a later change, and then leaves this list.
+const KEYLESS_SCOPED: ApiOperationId[] = [
+  "listAuditEvents",
+  "countAuditEvents",
+  "getInstallationLimits",
+  "getUsagePeople",
+];
+
+const WORKSPACE = crypto.randomUUID();
+const OWNER_OF_OPERATOR_KEY = crypto.randomUUID();
+
+function filled(path: string): string {
+  return path.replace(/\{\w+\}/g, "x");
+}
+
+function keyRecord(kind: ApiKeyKind): ApiKeyRecord {
+  return {
+    id: crypto.randomUUID(),
+    ownerId: kind === "operator" ? OWNER_OF_OPERATOR_KEY : WORKSPACE,
+    workspaceId: kind === "operator" ? null : WORKSPACE,
+    scopes: [...SESSION_SCOPE_VALUES],
+    kind,
+    createdByUserId: kind === "personal" ? crypto.randomUUID() : null,
+    creatorRole: kind === "personal" ? "admin" : null,
+    agentId: kind === "agent" ? crypto.randomUUID() : null,
+  };
+}
+
+// Every request that gets past the /v1 middleware is recorded; a refused one
+// never reaches it. The body stream records that someone pulled from it.
+function setup() {
+  const web = fakeWebSessions(WORKSPACE);
+  const tokens = new Map<ApiKeyKind, string>();
+  const records = new Map<string, ApiKeyRecord>();
+  for (const kind of KINDS) {
+    const token = `csp_${crypto.randomUUID()}`;
+    tokens.set(kind, token);
+    records.set(
+      Buffer.from(hashApiKey(token)).toString("hex"),
+      keyRecord(kind),
+    );
+  }
+  const reached: string[] = [];
+  const authorized: AuthorizationRequest[] = [];
+  const authorization = {
+    async authorize(request: AuthorizationRequest) {
+      authorized.push(request);
+      return {
+        outcome: "deny",
+        reason_code: "role",
+      };
+    },
+  } as unknown as AuthorizationPolicy;
+  const app = createApiApp({
+    identity: web.identity,
+    logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
+    authorization,
+    keyStore: {
+      async find(hash) {
+        return records.get(Buffer.from(hash).toString("hex")) ?? null;
+      },
+    },
+    registerRoutes: (router) => {
+      router.use("*", async (context, next) => {
+        reached.push(`${context.req.method} ${context.req.path}`);
+        await next();
+      });
+    },
+  });
+
+  async function call(
+    credential: { token: string } | { cookie: string },
+    declaration: Declaration,
+  ) {
+    const method = declaration.method.toUpperCase();
+    let bodyRead = false;
+    const hasBody = method !== "GET" && method !== "DELETE";
+    const body = hasBody
+      ? new ReadableStream(
+          {
+            pull(controller) {
+              bodyRead = true;
+              controller.enqueue(new TextEncoder().encode("{}"));
+              controller.close();
+            },
+          },
+          // No pull until someone reads.
+          { highWaterMark: 0 },
+        )
+      : null;
+    const headers: Record<string, string> =
+      "token" in credential
+        ? { Authorization: `Bearer ${credential.token}` }
+        : {
+            Cookie: credential.cookie,
+            [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          };
+    const response = await app.request(filled(declaration.path), {
+      method,
+      headers: {
+        ...headers,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "k-1",
+      },
+      ...(body ? { body, duplex: "half" } : {}),
+    } as RequestInit);
+    return { response, bodyRead: () => bodyRead };
+  }
+
+  // The recorder is registered after the root route, so GET /v1 answers
+  // without it: its 200 is the proof there.
+  async function passes(
+    credential: { token: string } | { cookie: string },
+    declaration: Declaration,
+  ): Promise<boolean> {
+    const before = reached.length;
+    const { response } = await call(credential, declaration);
+    if (response.status === 401) return false;
+    return declaration.operationId === "getApiRoot"
+      ? response.status === 200
+      : reached.length - before === 1;
+  }
+
+  return { web, tokens, reached, authorized, call, passes };
+}
+
+const world = setup();
+
+describe("a key against every declared route", () => {
+  for (const kind of KINDS) {
+    describe(`${kind} key`, () => {
+      for (const declaration of GUARDED) {
+        const label = `${declaration.method.toUpperCase()} ${declaration.path}`;
+        const open = (
+          KEY_ROUTES as Partial<Record<ApiOperationId, readonly ApiKeyKind[]>>
+        )[declaration.operationId]?.includes(kind);
+
+        if (open) {
+          test(`${label} gets past the middleware`, async () => {
+            const token = world.tokens.get(kind) as string;
+            expect(await world.passes({ token }, declaration)).toBe(true);
+          });
+        } else {
+          test(`${label} is refused before the body or any service`, async () => {
+            const before = world.reached.length;
+            const authorizedBefore = world.authorized.length;
+            const token = world.tokens.get(kind) as string;
+            const { response, bodyRead } = await world.call(
+              { token },
+              declaration,
+            );
+            expect(response.status).toBe(403);
+            const error = (await response.json()) as {
+              error: { code: string; details: { reason_code: string } };
+            };
+            expect(error.error.code).toBe("FORBIDDEN");
+            expect(error.error.details.reason_code).toBe(
+              "web_session_required",
+            );
+            expect(world.reached.length).toBe(before);
+            expect(bodyRead()).toBe(false);
+            // The refusal is kept as a role action no key can hold.
+            expect(world.authorized.length - authorizedBefore).toBe(1);
+            const request = world.authorized.at(-1);
+            expect(request?.action).toBe("workspace.manage");
+            expect(request?.resource.kind).toBe("workspace");
+          });
+        }
+      }
+    });
+  }
+});
+
+describe("a signed-in person on the routes keys no longer reach", () => {
+  const PERSON_ONLY = [
+    "GET /v1/agents/counts",
+    "GET /v1/agents/{id}",
+    "GET /v1/agents/{id}/admins",
+    "GET /v1/agents/{id}/routines",
+    "GET /v1/routines/{id}",
+    "GET /v1/workspace/mcp-servers",
+    "GET /v1/workspace/skills",
+    "GET /v1/workspace/image-packages",
+    "POST /v1/agents/{id}/routines",
+    "POST /v1/agents/{id}/routines/preview",
+    "POST /v1/routines/{id}/pause",
+    "POST /v1/routines/{id}/resume",
+    "POST /v1/admin/sessions/{id}/recovery-decisions",
+  ];
+  for (const label of PERSON_ONLY) {
+    test(`${label} passes the middleware with an admin's cookie`, async () => {
+      const declaration = GUARDED.find(
+        (candidate) =>
+          `${candidate.method.toUpperCase()} ${candidate.path}` === label,
+      );
+      expect(declaration).toBeDefined();
+      expect(
+        await world.passes(
+          { cookie: world.web.cookieFor("admin") },
+          declaration as Declaration,
+        ),
+      ).toBe(true);
+      expect(
+        keyMayCall(
+          "personal",
+          declaration?.method ?? "",
+          declaration?.path ?? "",
+        ),
+      ).toBe(false);
+    });
+  }
+
+  test("no declared route is refused to a cookie by the key table", async () => {
+    for (const declaration of GUARDED) {
+      const label = `${declaration.method} ${declaration.path}`;
+      expect(
+        await world.passes(
+          { cookie: world.web.cookieFor("admin") },
+          declaration,
+        ),
+        label,
+      ).toBe(true);
+    }
+  });
+});
+
+describe("keyRouteOf", () => {
+  test("every guarded declaration is found again by its own path", () => {
+    for (const declaration of GUARDED) {
+      expect(
+        keyRouteOf(declaration.method, filled(declaration.path)),
+        `${declaration.method} ${declaration.path}`,
+      ).toBe(declaration.operationId);
+    }
+  });
+
+  test("a literal segment beats a parameter", () => {
+    expect(keyRouteOf("GET", "/v1/sessions/counts")).toBe("countSessions");
+    expect(keyRouteOf("GET", "/v1/sessions/abc")).toBe("getSession");
+    expect(keyRouteOf("GET", "/v1/sessions/counts/")).toBe("countSessions");
+  });
+
+  test("HEAD is a GET, an undeclared path is nobody's", () => {
+    expect(keyRouteOf("HEAD", "/v1/sessions")).toBe("listSessions");
+    expect(keyRouteOf("GET", "/v1/caller-probe")).toBeNull();
+    expect(keyRouteOf("DELETE", "/v1/sessions")).toBeNull();
+    expect(keyMayCall("operator", "GET", "/v1/caller-probe")).toBe(true);
+  });
+
+  test("the public routes are not in the table", () => {
+    expect(keyRouteOf("POST", "/v1/auth/login")).toBeNull();
+    expect(keyMayCall("personal", "POST", "/v1/auth/login")).toBe(true);
+  });
+});
+
+describe("the key table and the declarations", () => {
+  const byId = new Map(
+    DECLARATIONS.map((declaration) => [declaration.operationId, declaration]),
+  );
+
+  test("G1: every row names a declared route that takes a key", () => {
+    for (const operationId of Object.keys(KEY_ROUTES)) {
+      const declaration = byId.get(operationId as ApiOperationId);
+      expect(declaration, operationId).toBeDefined();
+      expect(declaration?.auth, operationId).toBeUndefined();
+      expect(declaration?.scope, operationId).toBeDefined();
+    }
+  });
+
+  test("G2: every route the documents say takes a key is in the table", () => {
+    const missing = DECLARATIONS.filter(
+      (declaration) =>
+        declaration.auth === undefined &&
+        declaration.scope !== undefined &&
+        !(declaration.operationId in KEY_ROUTES),
+    ).map((declaration) => declaration.operationId);
+    expect(missing.sort()).toEqual([...KEYLESS_SCOPED].sort());
+  });
+
+  test("every row names at least one key kind", () => {
+    for (const [operationId, kinds] of Object.entries(KEY_ROUTES)) {
+      expect(kinds.length, operationId).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("the refusal on record, over the real policy", () => {
+  for (const kind of KINDS) {
+    test(`a ${kind} key's refusal is kept as a role deny of workspace.manage`, async () => {
+      const record = keyRecord(kind);
+      const rows: { action: string; outcome: string; reason: string }[] = [];
+      const identity: IdentityReader = {
+        async reread(subject) {
+          const { principal } = subject;
+          if (principal.kind !== "api_key") {
+            return authenticatedIdentity.reread(subject);
+          }
+          if (kind === "personal") {
+            return {
+              status: "ok",
+              principal,
+              keyCreator: {
+                userId: record.createdByUserId ?? "",
+                role: "admin",
+              },
+            };
+          }
+          if (kind === "agent") {
+            return {
+              status: "ok",
+              principal,
+              keyAgentId: record.agentId ?? "",
+            };
+          }
+          return { status: "ok", principal };
+        },
+      };
+      const app = createApiApp({
+        logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
+        keyStore: { find: async () => record },
+        authorization: createAuthorizationPolicy({
+          identity,
+          decisions: {
+            async record({ request, decision }) {
+              rows.push({
+                action: request.action,
+                outcome: decision.outcome,
+                reason: decision.reason_code,
+              });
+            },
+          },
+        }),
+      });
+      const response = await app.request("/v1/agents/x", {
+        headers: { Authorization: `Bearer csp_${crypto.randomUUID()}` },
+      });
+      expect(response.status).toBe(403);
+      expect(rows).toEqual([
+        { action: "workspace.manage", outcome: "deny", reason: "role" },
+      ]);
+    });
+  }
+});

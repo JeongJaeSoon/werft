@@ -573,7 +573,8 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       [bearer(readOnly), "/v1/agents", undefined],
       [bearer(personalKey), "/v1/agents", undefined],
       [bearer(agentKey), "/v1/agents/counts", undefined],
-      [bearer(agentKey), `/v1/agents/${agentIds.mine}`, "role"],
+      // A person's route: the /v1 middleware refuses a key before the service.
+      [bearer(agentKey), `/v1/agents/${agentIds.mine}`, "web_session_required"],
     ] as const) {
       const refused = await send("GET", path, headers);
       expect(refused.status, path).toBe(403);
