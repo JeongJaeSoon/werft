@@ -3,7 +3,7 @@
 - **Kubernetes 새 설치는 worker를 release namespace가 아닌 `<release namespace>-workers` namespace에서 돌린다.** scheduler가 Secret을 만들고 읽고 지우는 Role이 그 namespace에만 생겨, scheduler 권한으로 release namespace의 DB·OIDC·credential Secret에 닿지 않는다. worker NetworkPolicy가 허용하는 길(`egress-proxy`·`api`)은 worker namespace의 Pod에만 열린다.
   - 이 설정 전에 설치한 release는 업그레이드해도 worker를 release namespace에 둔다. 동작은 바뀌지 않는다. 다만 이 업그레이드에서 scheduler Deployment에 `EXECUTION_K8S_NAMESPACE`가 더해져 scheduler Pod가 한 번 다시 뜬다.
   - chart가 만드는 worker namespace에는 release namespace의 Pod Security Admission 라벨(`pod-security.kubernetes.io/*`)을 설치·업그레이드 때 읽어 옮겨 단다. worker는 release namespace에서 받던 수준을 그대로 받는다. `worker.namespace.podSecurity`로 정한 값은 옮긴 같은 이름의 값보다 먼저다.
-  - worker namespace를 따로 둔 설치도 첫 설치부터 격리 점검(`<fullname>-isolation-check`)이 판정한다. release namespace의 hook Job `<fullname>-isolation-check-targets`가 실행 때 Service 주소를 받아 worker namespace의 ConfigMap 하나로 넘기고, 점검은 그 주소로 시험한다. 그래서 worker namespace에 Role 하나(그 ConfigMap 하나의 get·patch만, Secret·Pod에는 닿지 않음)와 release namespace에 token을 mount하는 hook ServiceAccount 하나가 더해진다. worker Pod에는 token이 없고, 그 ConfigMap을 건드릴 길도 없다. 주소를 넘기지 못하면 `unproven`이고 로그가 넘김 Job을 가리킨다. render가 클러스터를 읽지 못하는 설치(`helm template`, GitOps)도 같은 길로 판정한다.
+  - worker namespace를 따로 둔 설치도 첫 설치부터 격리 점검(`<fullname>-isolation-check`)이 판정한다. release namespace의 hook Job `<fullname>-isolation-handoff`가 실행 때 Service 주소를 받아 worker namespace의 ConfigMap 하나로 넘기고, 점검은 그 주소로 시험한다. 그래서 worker namespace에 Role 하나(그 ConfigMap 하나의 get·patch만, Secret·Pod에는 닿지 않음)와 release namespace에 token을 mount하는 hook ServiceAccount 하나가 더해진다. worker Pod에는 token이 없고, 그 ConfigMap을 건드릴 길도 없다. 주소를 넘기지 못하면 `unproven`이고 로그가 넘김 Job을 가리킨다. render가 클러스터를 읽지 못하는 설치(`helm template`, GitOps)도 같은 길로 판정한다.
 
 ### 운영자가 할 일
 

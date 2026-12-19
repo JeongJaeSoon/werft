@@ -157,6 +157,7 @@ function check(
   manifests: Manifest[],
   scheduler: boolean,
   workerBudget = false,
+  separateWorkers = false,
 ): string[] {
   const errors: string[] = [];
   const fail = (m: Manifest, message: string) =>
@@ -344,7 +345,9 @@ function check(
     const expected = [
       {
         component: "egress-proxy",
-        hasNamespace: false,
+        // The proxy is in the release namespace, so workers of a namespace of
+        // their own name it.
+        hasNamespace: separateWorkers,
         ports: ["TCP/3128", "TCP/3129"],
         peers: 1,
       },
@@ -4853,7 +4856,7 @@ async function checkIsolationCheck(): Promise<string[]> {
   const proxy = `127.0.0.1:${open[0]?.port}`;
   const answering = `127.0.0.1:${open[1]?.port}`;
   const silent = `127.0.0.1:${closedPort}`;
-  const handoff = "werft/job/ap-werft-isolation-check-targets";
+  const handoff = "werft/job/ap-werft-isolation-handoff";
   // [label, env, last line, script of its own, a line the log holds]
   const cases: [string, Record<string, string>, string, string?, string?][] = [
     [
@@ -4888,7 +4891,22 @@ async function checkIsolationCheck(): Promise<string[]> {
       { HANDOFF: handoff },
       '{"verdict":"unproven","reached":[]}',
       separateScript,
-      "UNPROVEN no Service address was handed over: kubectl -n werft logs job/ap-werft-isolation-check-targets\n",
+      "UNPROVEN no Service address was handed over: kubectl -n werft logs job/ap-werft-isolation-handoff\n",
+    ],
+    // A ConfigMap that holds one key only is no more a judgment than none.
+    [
+      "handoff proxy only",
+      { HANDOFF: handoff, PROXY: proxy },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN no Service address was handed over",
+    ],
+    [
+      "handoff CLOSED empty",
+      { HANDOFF: handoff, PROXY: proxy, CLOSED: "" },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN no Service address was handed over",
     ],
     [
       "handoff reachable",
@@ -5706,6 +5724,17 @@ function checkTestExamples(): string[] {
 }
 errors.push(...checkTestExamples());
 errors.push(...(await checkWorkerNamespace(chart, ciDigests)));
+// The isolation check's hook, in a worker namespace of its own, mounts a token
+// and so is held to the same Pod rules as the other workloads.
+errors.push(
+  ...check(
+    "worker namespace of its own",
+    render(["-f", ciDigests, "--set", "worker.namespace.name=werft-workers"]),
+    true,
+    false,
+    true,
+  ),
+);
 
 if (errors.length > 0) {
   console.error(errors.join("\n"));

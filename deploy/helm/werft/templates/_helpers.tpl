@@ -246,9 +246,15 @@ render all take one way.
 {{- dict "namespace" $namespace "proxy" $proxy "closed" $closed "handoff" (ne $namespace $release) | toJson }}
 {{- end -}}
 
-{{/* The ConfigMap the isolation-check-targets hook fills, and the hook's own resources, all by this name. */}}
+{{/*
+The ConfigMap the isolation-check-targets hook fills, and the hook's own
+resources, all by this name. The suffix is 18 characters, under the 21 of
+cut-turn-retry-since, the longest hook name, so no fullname that installs today
+stops installing: a Job's name, with the label the Job controller puts on its
+Pods, must not pass 63 bytes.
+*/}}
 {{- define "ap.isolationCheckTargetsName" -}}
-{{- printf "%s-isolation-check-targets" (include "ap.fullname" .) -}}
+{{- printf "%s-isolation-handoff" (include "ap.fullname" .) -}}
 {{- end -}}
 
 {{- define "ap.podSecurityContext" -}}

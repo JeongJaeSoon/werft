@@ -9,11 +9,17 @@ const ARGS = [
   "--namespace",
   "werft-workers",
   "--config-map",
-  "ap-werft-isolation-check-targets",
+  "ap-werft-isolation-handoff",
 ];
 const PROXY = "10.96.0.28:3128";
 const CLOSED =
   "api=10.96.0.30:3000 authorizer=10.96.0.31:3100 internal=10.96.0.32:3200";
+
+/** The variables the hook's Pod is given for the two values. */
+const given = (proxy?: string, closed?: string) => ({
+  WERFT_HANDOFF_PROXY: proxy,
+  WERFT_HANDOFF_CLOSED: closed,
+});
 
 type Sent = Parameters<KubeRequest>[0];
 
@@ -44,12 +50,12 @@ async function run(
 
 describe("the isolation-check-targets command", () => {
   test("C1: patches the two values into the named ConfigMap and prints them", async () => {
-    const ran = await run({ PROXY, CLOSED });
+    const ran = await run(given(PROXY, CLOSED));
     expect(ran.exit).toBe(0);
     expect(ran.sent).toEqual([
       {
         method: "PATCH",
-        path: "/api/v1/namespaces/werft-workers/configmaps/ap-werft-isolation-check-targets",
+        path: "/api/v1/namespaces/werft-workers/configmaps/ap-werft-isolation-handoff",
         contentType: "application/merge-patch+json",
         body: `{"data":{"PROXY":"10.96.0.28:3128","CLOSED":"api=10.96.0.30:3000 authorizer=10.96.0.31:3100 internal=10.96.0.32:3200"}}`,
       },
@@ -61,10 +67,9 @@ describe("the isolation-check-targets command", () => {
   });
 
   test("C2: an IPv6 address is handed over as it is", async () => {
-    const ran = await run({
-      PROXY: "fd00:10:96::28:3128",
-      CLOSED: "api=fd00:10:96::30:3000",
-    });
+    const ran = await run(
+      given("fd00:10:96::28:3128", "api=fd00:10:96::30:3000"),
+    );
     expect(ran.exit).toBe(0);
     expect(JSON.parse(ran.sent[0]?.body ?? "{}")).toEqual({
       data: { PROXY: "fd00:10:96::28:3128", CLOSED: "api=fd00:10:96::30:3000" },
@@ -72,32 +77,37 @@ describe("the isolation-check-targets command", () => {
   });
 
   test("C3: a variable the kubelet left unfilled is handed over as written", async () => {
-    const ran = await run({
-      PROXY,
-      CLOSED: "api=$(AP_WERFT_API_SERVICE_HOST):3000",
-    });
+    const ran = await run(
+      given(PROXY, "api=$(AP_WERFT_API_SERVICE_HOST):3000"),
+    );
     expect(ran.exit).toBe(0);
     expect(JSON.parse(ran.sent[0]?.body ?? "{}").data.CLOSED).toBe(
       "api=$(AP_WERFT_API_SERVICE_HOST):3000",
     );
   });
 
+  test("C3b: the names the check reads (PROXY, CLOSED) are not the ones the hook is given", async () => {
+    const ran = await run({ PROXY, CLOSED });
+    expect(ran.exit).toBe(0);
+    expect(ran.sent).toEqual([]);
+    expect(ran.err).toEqual([
+      "isolation-check-targets: refused PROXY: it is not set",
+    ]);
+  });
+
   test.each([
     [
       "a shell metacharacter in the proxy host",
-      { PROXY: "10.96.0.28;id:3128", CLOSED },
+      given("10.96.0.28;id:3128", CLOSED),
     ],
-    ["a name in place of an address", { PROXY: "evil.example:3128", CLOSED }],
-    ["a port above 65535", { PROXY, CLOSED: "api=10.96.0.30:70000" }],
-    ["a port of 0", { PROXY, CLOSED: "api=10.96.0.30:0" }],
-    ["an upper-case target name", { PROXY, CLOSED: "API=10.96.0.30:3000" }],
-    ["a target without a name", { PROXY, CLOSED: "10.96.0.30:3000" }],
-    ["a glob in a target", { PROXY, CLOSED: "api=*:3000" }],
-    ["an empty CLOSED", { PROXY, CLOSED: "  " }],
-    [
-      "a variable with a lower-case name",
-      { PROXY: "$(ap_werft):3128", CLOSED },
-    ],
+    ["a name in place of an address", given("evil.example:3128", CLOSED)],
+    ["a port above 65535", given(PROXY, "api=10.96.0.30:70000")],
+    ["a port of 0", given(PROXY, "api=10.96.0.30:0")],
+    ["an upper-case target name", given(PROXY, "API=10.96.0.30:3000")],
+    ["a target without a name", given(PROXY, "10.96.0.30:3000")],
+    ["a glob in a target", given(PROXY, "api=*:3000")],
+    ["an empty CLOSED", given(PROXY, "  ")],
+    ["a variable with a lower-case name", given("$(ap_werft):3128", CLOSED)],
   ])("C4: %s is refused, nothing is sent, exit 0", async (_name, env) => {
     const ran = await run(env);
     expect(ran.exit).toBe(0);
@@ -108,7 +118,7 @@ describe("the isolation-check-targets command", () => {
   });
 
   test("C5: an API server that answers 403 is a line with the code, no body, no credential, exit 0", async () => {
-    const ran = await run({ PROXY, CLOSED }, 403);
+    const ran = await run(given(PROXY, CLOSED), 403);
     expect(ran.exit).toBe(0);
     expect(ran.out).toEqual([]);
     expect(ran.err).toEqual([
@@ -120,7 +130,7 @@ describe("the isolation-check-targets command", () => {
 
   test("C5: a request that fails is named by its class alone, exit 0", async () => {
     const ran = await run(
-      { PROXY, CLOSED },
+      given(PROXY, CLOSED),
       new Error("connect 10.96.0.1:443 with Bearer abc"),
     );
     expect(ran.exit).toBe(0);
@@ -129,8 +139,8 @@ describe("the isolation-check-targets command", () => {
     ]);
   });
 
-  test("C6: no PROXY sends nothing and exits 0", async () => {
-    const ran = await run({ CLOSED });
+  test("C6: no proxy address sends nothing and exits 0", async () => {
+    const ran = await run(given(undefined, CLOSED));
     expect(ran.exit).toBe(0);
     expect(ran.sent).toEqual([]);
     expect(ran.err).toEqual([
@@ -150,7 +160,7 @@ describe("the isolation-check-targets command", () => {
     ["an unknown option", [...ARGS, "--force"]],
     ["no option", []],
   ])("%s is a line on stderr, nothing sent, exit 0", async (_name, argv) => {
-    const ran = await run({ PROXY, CLOSED }, 200, argv);
+    const ran = await run(given(PROXY, CLOSED), 200, argv);
     expect(ran.exit).toBe(0);
     expect(ran.sent).toEqual([]);
     expect(ran.err).toHaveLength(1);
@@ -161,10 +171,9 @@ describe("the isolation-check-targets command", () => {
 describe("what is handed over", () => {
   test("only the two keys, with the targets joined by single spaces", () => {
     expect(
-      handoffData({
-        PROXY,
-        CLOSED: "api=10.96.0.30:3000   authorizer=10.96.0.31:3100\n",
-      }),
+      handoffData(
+        given(PROXY, "api=10.96.0.30:3000   authorizer=10.96.0.31:3100\n"),
+      ),
     ).toEqual({
       data: {
         PROXY,

@@ -302,7 +302,7 @@ function isolationCheckInRelease(fullname = "ap-werft") {
  * and no address the render read is anywhere in them.
  */
 function isolationCheckHandedOver(namespace: string, fullname = "ap-werft") {
-  const targets = `${fullname}-isolation-check-targets`;
+  const targets = `${fullname}-isolation-handoff`;
   const find = (kind: string, name: string) => (manifests: Rendered[]) =>
     manifests.filter((m) => m.kind === kind && m.metadata.name === name);
   return (manifests: Rendered[], out: string): string | null => {
@@ -337,8 +337,14 @@ function isolationCheckHandedOver(namespace: string, fullname = "ap-werft") {
       );
     }
     const wantWriter = [
-      { name: "PROXY", value: variableAddresses(fullname).PROXY },
-      { name: "CLOSED", value: variableAddresses(fullname).CLOSED },
+      {
+        name: "WERFT_HANDOFF_PROXY",
+        value: variableAddresses(fullname).PROXY,
+      },
+      {
+        name: "WERFT_HANDOFF_CLOSED",
+        value: variableAddresses(fullname).CLOSED,
+      },
     ];
     if (!writer || writer.metadata.namespace !== undefined) {
       problems.push("the hook Job is not in the release namespace");
@@ -440,6 +446,28 @@ function isolationCheckHandedOver(namespace: string, fullname = "ap-werft") {
     };
     if (JSON.stringify(weights) !== JSON.stringify(wantWeights)) {
       problems.push(`hook weights are ${JSON.stringify(weights)}`);
+    }
+    // Every resource is made after an install and again after an upgrade: the
+    // ConfigMap starts empty each time, so no address of an earlier one stays.
+    const hooked = Object.fromEntries(
+      Object.entries({ configMap, account, role, binding, writer }).map(
+        ([key, m]) => [key, m?.metadata.annotations?.["helm.sh/hook"]],
+      ),
+    );
+    const wantHooks = Object.fromEntries(
+      Object.keys(hooked).map((key) => [key, "post-install,post-upgrade"]),
+    );
+    if (JSON.stringify(hooked) !== JSON.stringify(wantHooks)) {
+      problems.push(`hook annotations are ${JSON.stringify(hooked)}`);
+    }
+    // A Pod that cannot start must not hold the release past a minute.
+    if (
+      writer?.spec.activeDeadlineSeconds !== 60 ||
+      writer?.spec.backoffLimit !== 0
+    ) {
+      problems.push(
+        `the hook Job has activeDeadlineSeconds ${writer?.spec.activeDeadlineSeconds} and backoffLimit ${writer?.spec.backoffLimit}, not 60 and 0`,
+      );
     }
     // R2: no address read at render is carried into the Jobs.
     for (const ip of Object.values(SERVICES)) {
@@ -595,6 +623,87 @@ export async function checkWorkerNamespace(
       : long.stderr;
   if (longProblem) {
     errors.push(`worker namespace, a 50-character fullname: ${longProblem}`);
+  }
+  // Kubernetes refuses a Job whose name, which the Job controller puts on its
+  // Pods as a label, passes 63 bytes. At the longest fullnames that install
+  // today (40 to 42, the worker namespace named apart) every Job of the chart,
+  // the new hook's included, stays within it: cut-turn-retry-since is the
+  // longest of the others, at 63 for a 42-character fullname.
+  for (const length of [40, 41, 42]) {
+    const release = "r".repeat(length - "-werft".length);
+    const named = spawnSync(
+      "helm",
+      [
+        "template",
+        release,
+        chart,
+        "--namespace",
+        RELEASE,
+        ...base,
+        "--set",
+        `worker.namespace.name=${SEPARATE}`,
+      ],
+      { encoding: "utf8" },
+    );
+    if (named.status !== 0) {
+      errors.push(
+        `worker namespace, a ${length}-character fullname: ${named.stderr}`,
+      );
+      continue;
+    }
+    const manifests = parse(named.stdout);
+    const handoff = manifests.find(
+      (m) => m.kind === "Job" && m.metadata.name.endsWith("-isolation-handoff"),
+    );
+    const tooLong = manifests
+      .filter((m) => m.kind === "Job")
+      .filter((m) => Buffer.byteLength(m.metadata.name) > 63)
+      .map((m) => `${m.metadata.name} (${Buffer.byteLength(m.metadata.name)})`);
+    if (!handoff || tooLong.length > 0) {
+      errors.push(
+        `worker namespace, a ${length}-character fullname: ${handoff ? "" : "no hook Job; "}Jobs over 63 bytes: ${tooLong}`,
+      );
+    }
+  }
+  // The hook is made only where the isolation check is and has somewhere
+  // else to take its addresses from: not with the scheduler off, not with the
+  // check off.
+  for (const [label, set] of [
+    ["the scheduler off", "scheduler.enabled=false"],
+    ["the isolation check off", "isolationCheck.enabled=false"],
+  ] as const) {
+    const off = spawnSync(
+      "helm",
+      [
+        "template",
+        "ap",
+        chart,
+        "--namespace",
+        RELEASE,
+        ...base,
+        "--set",
+        `worker.namespace.name=${SEPARATE}`,
+        "--set",
+        set,
+      ],
+      { encoding: "utf8" },
+    );
+    if (off.status !== 0) {
+      errors.push(`worker namespace, ${label}: ${off.stderr}`);
+      continue;
+    }
+    const made = parse(off.stdout).filter(
+      (m) =>
+        m.metadata.labels?.["app.kubernetes.io/component"] ===
+          TARGETS_COMPONENT ||
+        m.metadata.name === "ap-werft-isolation-handoff" ||
+        m.metadata.name === ISOLATION_CHECK,
+    );
+    if (made.length > 0) {
+      errors.push(
+        `worker namespace, ${label}: ${made.length} resources of the hook or the check are rendered, ${made.map((m) => `${m.kind}/${m.metadata.name}`)}`,
+      );
+    }
   }
 
   await scene(

@@ -115,9 +115,9 @@ spec:
             - {{ $name }}
           # The Services' variables, as the kubelet fills them in when this Pod starts.
           env:
-            - name: PROXY
+            - name: WERFT_HANDOFF_PROXY
               value: {{ $check.proxy | quote }}
-            - name: CLOSED
+            - name: WERFT_HANDOFF_CLOSED
               value: {{ join " " $check.closed | quote }}
           resources:
             {{- toYaml .Values.upgrade.resources | nindent 12 }}

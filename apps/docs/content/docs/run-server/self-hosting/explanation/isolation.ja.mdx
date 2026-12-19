@@ -262,7 +262,7 @@ worker Pod（`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=wo
 - chart が作る worker namespace には、release namespace の Pod Security Admission ラベル（`pod-security.kubernetes.io/*`）を設置・アップグレード時に読んで移します。worker は release namespace で受けていた水準をそのまま受け、worker Pod がその水準を満たさなければ worker は起動しません。`worker.namespace.podSecurity`（例: `{enforce: restricted}`）で決めた値は、移した同じ名前の値より優先します。render がクラスタを読めない設置（`helm template`、GitOps）と `worker.namespace.create=false` で事前に作った namespace には移せないため、NOTES の案内どおり worker namespace に PSA ラベルを直接付けます。
 - この設定より前に設置した release は、アップグレードしても worker を release namespace に置きます。移す方法は [Kubernetes アップグレードの worker namespace の移動](/run-server/self-hosting/upgrade-kubernetes#worker-namespace-옮기기)を参照してください。
 - 新規設置かどうかはクラスタを読んで決めます。`helm template` で描く GitOps 設置はクラスタを読めないため、`worker.namespace.name` を決めなければ release namespace を使い、pull Secret の確認も行いません。
-- worker namespace にある chart の Role は 2 つだけです。scheduler の Role と、隔離点検のアドレスを渡す hook の Role です。その hook の Role は ConfigMap 1 つ（`<fullname>-isolation-check-targets`）の get と patch だけを許し、Secret や Pod には届きません。その token を mount するのは release namespace の hook Pod だけで、worker Pod は token を持ちません。
+- worker namespace にある chart の Role は 2 つだけです。scheduler の Role と、隔離点検のアドレスを渡す hook の Role です。その hook の Role は ConfigMap 1 つ（`<fullname>-isolation-handoff`）の get と patch だけを許し、Secret や Pod には届きません。その token を mount するのは release namespace の hook Pod だけで、worker Pod は token を持ちません。
 
 <a id="api-server-인증" />
 ### API server 認証

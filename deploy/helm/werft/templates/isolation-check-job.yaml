@@ -114,7 +114,7 @@ spec:
               # An unset Service variable is left as written.
               unresolved() { case "$1" in "" | *'$('*) return 0 ;; esac; return 1; }
               {{- if $check.handoff }}
-              if [ -z "${PROXY:-}" ]; then
+              if [ -z "${PROXY:-}" ] || [ -z "${CLOSED:-}" ]; then
                 echo "UNPROVEN no Service address was handed over: kubectl -n ${HANDOFF%%/*} logs ${HANDOFF#*/}"
                 verdict unproven ""
               fi

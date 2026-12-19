@@ -16,8 +16,8 @@ const NAME = "isolation-check-targets";
 export const USAGE = `Usage: bun run apps/control-host/src/cli/isolation-check-targets.ts --namespace <namespace> --config-map <name>
   Writes the Service addresses the isolation check dials into data.PROXY and data.CLOSED of an
   existing ConfigMap of <namespace>.
-Environment: PROXY (<host>:<port>), CLOSED (<what>=<host>:<port>, separated by spaces); the Pod's
-ServiceAccount
+Environment: WERFT_HANDOFF_PROXY (<host>:<port>), WERFT_HANDOFF_CLOSED (<what>=<host>:<port>,
+separated by spaces); the Pod's ServiceAccount
 Output: one line of JSON on stdout
 Exit codes: 0 always, a refusal or a failed write is a line on stderr`;
 
@@ -48,11 +48,11 @@ export type Handoff = { PROXY: string; CLOSED: string };
 export function handoffData(
   env: Record<string, string | undefined>,
 ): { data: Handoff } | { refused: string } {
-  const proxy = env.PROXY?.trim() ?? "";
+  const proxy = env.WERFT_HANDOFF_PROXY?.trim() ?? "";
   if (proxy === "") return { refused: "PROXY: it is not set" };
   const proxyProblem = addressProblem(proxy);
   if (proxyProblem) return { refused: `PROXY: ${proxyProblem}` };
-  const closed = env.CLOSED?.trim() ?? "";
+  const closed = env.WERFT_HANDOFF_CLOSED?.trim() ?? "";
   if (closed === "") return { refused: "CLOSED: it is not set" };
   for (const target of closed.split(/\s+/)) {
     const equals = target.indexOf("=");

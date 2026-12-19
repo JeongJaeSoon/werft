@@ -42,10 +42,10 @@ handoff_matches() {
   [ "$namespace" != "$NAMESPACE" ] || return 0
   proxy="$(k get svc "$(kind_fullname)-egress-proxy" -o jsonpath='{.spec.clusterIP}'):3128"
   api="api=$(k get svc "$(kind_fullname)-api" -o jsonpath='{.spec.clusterIP}'):3000"
-  handed="$(kubectl -n "$namespace" get configmap "$(kind_fullname)-isolation-check-targets" -o jsonpath='{.data.PROXY}')"
+  handed="$(kubectl -n "$namespace" get configmap "$(kind_fullname)-isolation-handoff" -o jsonpath='{.data.PROXY}')"
   [ "$handed" = "$proxy" ] ||
     fail "the isolation check was handed ${handed}, the egress proxy is at ${proxy}"
-  handed="$(kubectl -n "$namespace" get configmap "$(kind_fullname)-isolation-check-targets" -o jsonpath='{.data.CLOSED}')"
+  handed="$(kubectl -n "$namespace" get configmap "$(kind_fullname)-isolation-handoff" -o jsonpath='{.data.CLOSED}')"
   case "$handed" in
     "$api "*) ;;
     *) fail "the isolation check was handed ${handed}, the api is at ${api}" ;;
