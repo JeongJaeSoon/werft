@@ -34,13 +34,16 @@ export function useFoundRows(
 ): {
   readonly items: CommandSearchItem[];
   readonly targets: ReadonlyMap<string, FoundTarget>;
+  /** The server has not yet answered for the words typed: none found is not yet said. */
+  readonly pending: boolean;
 } {
   const { t } = useI18n();
   const { client } = useWerft();
   const q = useSearchTerm(typed);
-  // Words typed but not yet settled on: the rows at rest are not theirs, and
-  // are not listed, or Enter would open one of them.
-  const waiting = typed.trim() !== "" && q === undefined;
+  // Words typed but not yet the ones sent: the rows listed, at rest or of
+  // words typed before, are not theirs, and are not listed, or Enter would
+  // open one of them.
+  const waiting = typed.trim() !== "" && q !== typed.trim();
   const workspaceAdmin = useRole() === "admin";
   const agents = useQuery({
     queryKey: [...queryKeysOf(client).agents, "search", q ?? null],
@@ -116,5 +119,9 @@ export function useFoundRows(
       matched: true,
     });
   }
-  return { items, targets };
+  return {
+    items,
+    targets,
+    pending: waiting || agents.isLoading || sessions.isLoading,
+  };
 }

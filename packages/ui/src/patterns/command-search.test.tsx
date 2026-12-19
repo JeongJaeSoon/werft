@@ -155,10 +155,44 @@ describe("CommandSearch", () => {
   test("글을 바꾸면 첫 줄로 돌아간다", async () => {
     const { getByText } = render(<Harness />);
     const user = await openFrom(getByText);
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+    expect(activeLabel()).toBe("MCP 서버");
+    await user.type(input() as HTMLInputElement, "에");
+    // The row pointed at is still listed, and is not the one pointed at now.
+    expect(labels()).toEqual(["에이전트", "MCP 서버"]);
+    expect(activeLabel()).toBe("에이전트");
+  });
+
+  test("포인터가 지나간 줄을 가리키고, Enter는 그 줄을 고른다", async () => {
+    const onSelect = mock((_: string) => {});
+    const { getByText } = render(<Harness onSelect={onSelect} />);
+    const user = await openFrom(getByText);
+    fireEvent.pointerMove(getByText("MCP 서버"));
+    expect(activeLabel()).toBe("MCP 서버");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(onSelect.mock.calls).toEqual([["mcp"]]));
+  });
+
+  test("고른 줄은 그 앞에 줄이 더해져도 그 줄이고, 그 줄이 사라지면 첫 줄이다", async () => {
+    const onSelect = mock((_: string) => {});
+    const { getByText, rerender } = render(<Harness onSelect={onSelect} />);
+    const user = await openFrom(getByText);
     await user.keyboard("{ArrowDown}{ArrowDown}");
     expect(activeLabel()).toBe("일반");
-    await user.type(input() as HTMLInputElement, "에");
-    expect(labels()).toEqual(["에이전트", "MCP 서버"]);
+    const extra = { id: "bot", group: "에이전트", label: "새 봇" };
+    rerender(<Harness onSelect={onSelect} items={[extra, ...ITEMS]} />);
+    expect(labels()[0]).toBe("새 봇");
+    expect(activeLabel()).toBe("일반");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(onSelect.mock.calls).toEqual([["general"]]));
+  });
+
+  test("고른 줄이 목록에서 사라지면 첫 줄을 가리킨다", async () => {
+    const { getByText, rerender } = render(<Harness />);
+    const user = await openFrom(getByText);
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(activeLabel()).toBe("일반");
+    rerender(<Harness items={ITEMS.filter((item) => item.id !== "general")} />);
     expect(activeLabel()).toBe("에이전트");
   });
 

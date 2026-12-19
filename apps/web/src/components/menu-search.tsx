@@ -133,7 +133,7 @@ export function MenuSearch({
         }}
         label={t("shell.search")}
         placeholder={t("shell.search.placeholder")}
-        emptyMessage={t("shell.search.none")}
+        emptyMessage={found.pending ? null : t("shell.search.none")}
         hint={t("shell.search.hint")}
         resultCountMessage={(count) => t("shell.search.count", { count })}
       />

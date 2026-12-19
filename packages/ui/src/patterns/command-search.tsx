@@ -162,13 +162,23 @@ function CommandSearchBody({
   | "onSelect"
 >): JSX.Element {
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  // The row pointed at is kept by its id, not its place: rows the caller adds
+  // above it do not move the pointer to another row. Gone, or none yet, the
+  // first row is the one.
+  const [activeItem, setActiveItem] = useState<string | null>(null);
   const id = useId();
   const listId = `${id}-list`;
   const hintId = `${id}-hint`;
   const optionId = (index: number) => `${id}-option-${index}`;
   const visible = filterCommandItems(items, query);
-  const at = Math.min(active, visible.length - 1);
+  const at =
+    visible.length === 0
+      ? -1
+      : Math.max(
+          0,
+          visible.findIndex((item) => item.id === activeItem),
+        );
+  const point = (index: number) => setActiveItem(visible[index]?.id ?? null);
 
   // The row pointed at stays in view, also when typing moves it back to the
   // top of a list scrolled down.
@@ -187,16 +197,16 @@ function CommandSearchBody({
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
-        setActive(at >= last ? 0 : at + 1);
+        point(at >= last ? 0 : at + 1);
         return;
       case "ArrowUp":
         event.preventDefault();
-        setActive(at <= 0 ? last : at - 1);
+        point(at <= 0 ? last : at - 1);
         return;
       case "Home":
       case "End":
         event.preventDefault();
-        setActive(event.key === "Home" ? 0 : last);
+        point(event.key === "Home" ? 0 : last);
         return;
       case "Enter": {
         event.preventDefault();
@@ -242,7 +252,7 @@ function CommandSearchBody({
           onChange={(event) => {
             setQuery(event.target.value);
             onQueryChange?.(event.target.value);
-            setActive(0);
+            setActiveItem(null);
           }}
           onKeyDown={onKeyDown}
           // No ring: it is the dialog's one place for focus, which opens in
@@ -290,7 +300,7 @@ function CommandSearchBody({
                   "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:stroke-[1.5] [&>svg]:text-muted-foreground [&>[data-slot=avatar]]:shrink-0",
                 )}
                 onPointerMove={() => {
-                  if (index !== at) setActive(index);
+                  if (index !== at) point(index);
                 }}
                 // Keep focus, and with it typing, in the input on a press.
                 onMouseDown={(event) => event.preventDefault()}

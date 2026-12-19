@@ -15,6 +15,7 @@ import {
   workSessionDetail,
 } from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { SEARCH_SETTLE_MS } from "./search-term.ts";
 
 const { renderAt, render, screen, waitFor, within, fireEvent } =
   await appHarness();
@@ -221,6 +222,27 @@ function liveRoutes({
 }
 
 const labelsNow = () => found().map(([label]) => label);
+const activeLabel = () =>
+  document.querySelector(
+    '[data-slot="command-search"] [data-active] [data-slot="command-search-label"]',
+  )?.firstChild?.textContent;
+const NONE = "찾은 것이 없습니다";
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A route that answers only once released.
+function hold(route: (request: Request) => Response) {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {
+    release: () => release(),
+    route: async (request: Request) => {
+      await gate;
+      return route(request);
+    },
+  };
+}
 
 describe("menu search: agents and sessions", () => {
   beforeEach(() => platform("MacIntel"));
@@ -548,6 +570,111 @@ describe("menu search: a server that answers as the real one", () => {
     );
     await waitFor(() => expect(read.administered).toBe(1));
   });
+
+  test("words typed after others were answered list no agent of the older words: a screen's name and Enter open the screen", async () => {
+    const sincere = workAgent("성실 도우미");
+    const { history } = renderAt(
+      "/inbox",
+      liveRoutes({ agents: [keeper, sincere] }).routes,
+    );
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, "성");
+    await waitFor(() => expect(labelsNow()).toContain("성실 도우미"));
+    await user.type(input() as HTMLInputElement, "과{Enter}");
+    await waitFor(() =>
+      expect(history.location.pathname).toBe("/achievements"),
+    );
+  });
+
+  test("the page already shown, typed after other words were answered, stays the page, not an agent of the older words", async () => {
+    const ace = workAgent("에이스 도우미");
+    const { history } = renderAt(
+      "/inbox",
+      liveRoutes({ agents: [keeper, ace] }).routes,
+    );
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, "에이");
+    await waitFor(() => expect(labelsNow()).toContain("에이스 도우미"));
+    await user.type(input() as HTMLInputElement, "전트{Enter}");
+    await waitFor(() => expect(history.location.pathname).toBe("/agents"));
+  });
+
+  test("only blanks typed list the rows at rest, as an empty box does", async () => {
+    renderAt("/inbox", liveRoutes().routes);
+    await ready();
+    const user = await openByRow();
+    await waitFor(() => expect(labelsNow()).toContain("배포 지기"));
+    await user.type(input() as HTMLInputElement, "  ");
+    await sleep(SEARCH_SETTLE_MS + 100);
+    expect(labelsNow()).toContain("배포 지기");
+    expect(labelsNow()).toContain("끝남 1");
+  });
+
+  for (const first of ["agents", "sessions"] as const) {
+    test(`while the server is waited for or has answered one list (${first}), nothing found is neither shown nor read out; once both answered it is`, async () => {
+      const { routes } = liveRoutes();
+      const gates = {
+        agents: hold(routes["GET /v1/agents"]),
+        sessions: hold(routes["GET /v1/sessions"]),
+      };
+      renderAt("/inbox", {
+        ...routes,
+        "GET /v1/agents": gates.agents.route,
+        "GET /v1/sessions": gates.sessions.route,
+      });
+      await ready();
+      const user = await openByRow();
+      const said = () => [
+        screen.queryByText(NONE, { selector: "p" }) !== null,
+        document.querySelector('[data-slot="command-search"] [role="status"]')
+          ?.textContent,
+      ];
+      await user.type(input() as HTMLInputElement, "없는말");
+      // The words are not sent yet.
+      expect(said()).toEqual([false, ""]);
+      // Sent, and not answered.
+      await sleep(SEARCH_SETTLE_MS + 100);
+      expect(said()).toEqual([false, ""]);
+      const second = first === "agents" ? "sessions" : "agents";
+      gates[first].release();
+      await sleep(100);
+      expect(said()).toEqual([false, ""]);
+      gates[second].release();
+      await waitFor(() => expect(said()).toEqual([true, NONE]));
+    });
+  }
+
+  test("the row pointed at with the arrows stays the one when the server's rows are listed above it", async () => {
+    const award = workAgent("성과 봇");
+    const { routes } = liveRoutes({ agents: [keeper, award] });
+    const answer = hold(routes["GET /v1/agents"]);
+    const { history } = renderAt("/inbox", {
+      ...routes,
+      "GET /v1/agents": (request: Request) =>
+        new URL(request.url).searchParams.has("q")
+          ? answer.route(request)
+          : routes["GET /v1/agents"](request),
+    });
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, "성과{ArrowDown}");
+    expect(labelsNow()).toEqual(["성과", "성과 규칙"]);
+    expect(activeLabel()).toBe("성과 규칙");
+    await sleep(SEARCH_SETTLE_MS + 100);
+    answer.release();
+    await waitFor(() =>
+      expect(labelsNow()).toEqual(["성과 봇", "성과", "성과 규칙"]),
+    );
+    expect(activeLabel()).toBe("성과 규칙");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(
+        "/settings/workspace/achievement-rules",
+      ),
+    );
+  });
 });
 
 describe("menu search", () => {
@@ -620,9 +747,10 @@ describe("menu search", () => {
     await user.clear(input() as HTMLInputElement);
     await user.type(input() as HTMLInputElement, "없는 화면");
     expect(found()).toEqual([]);
+    // Said once the server has had its turn, not while it is waited for.
     expect(
-      within(screen.getByRole("dialog", { name: "검색" })).getByText(
-        "찾은 것이 없습니다",
+      await within(screen.getByRole("dialog", { name: "검색" })).findByText(
+        NONE,
         { selector: "p" },
       ),
     ).toBeTruthy();
