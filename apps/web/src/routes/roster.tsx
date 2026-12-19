@@ -122,6 +122,21 @@ function State({ state }: { readonly state: RosterState }) {
   );
 }
 
+/*
+ * The design's tab row: tabs 38px tall with 2px beside the label and 20px
+ * between them, the line over the list's own border. LinkTab brings 36px, 8px
+ * and 4px; these classes name the same variants LinkTab's own classes use, so
+ * they replace them.
+ */
+const TABS_CLASS = "[&_ul]:gap-5";
+const TAB_CLASS = [
+  "-mb-px gap-1.5",
+  "group-data-[variant=line]/tabs-list:h-9.5",
+  "group-data-[variant=line]/tabs-list:px-0.5",
+  "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
+  "group-data-[orientation=horizontal]/tabs:after:bottom-0",
+].join(" ");
+
 /** The intro the console already shows: the card's role, else the description. */
 const aboutOf = (agent: AgentListItem) =>
   agent.summary?.version.role ?? agent.description ?? null;
@@ -169,8 +184,10 @@ export function RosterScreen() {
       ) : (
         <DetailPanelRoot open={open} onOpenChange={setOpen}>
           <DetailLayout>
-            <div className="flex min-w-0 flex-col gap-4 md:gap-6">
-              <LinkTabs aria-label={t("roster.tabs")}>
+            {/* Under 768px the design's tab row sits 16px under the page's
+                description, where the page frame leaves 24px. */}
+            <div className="flex min-w-0 flex-col gap-4 max-md:-mt-2 md:gap-6">
+              <LinkTabs aria-label={t("roster.tabs")} className={TABS_CLASS}>
                 <RosterTabLink
                   tab="all"
                   current={tab === "all"}
@@ -247,7 +264,7 @@ function RosterTabLink({
         ? t("roster.tab.managed")
         : t(STATE_TEXT[tab]);
   return (
-    <LinkTab asChild current={current} count={count}>
+    <LinkTab asChild current={current} count={count} className={TAB_CLASS}>
       {/* The address keeps the tab, so a reload or a shared link shows it. */}
       <RouterLink
         to="/dm"
@@ -367,7 +384,14 @@ function RosterRow({
         summary={
           <>
             <State state={state} />
-            {about ? ` · ${about}` : null}
+            {about ? (
+              <>
+                <span aria-hidden="true" className="mx-1.5">
+                  ·
+                </span>
+                {about}
+              </>
+            ) : null}
           </>
         }
       >
@@ -380,9 +404,11 @@ function RosterRow({
             params={{ agentId: agent.id }}
             title={agent.name}
             className={
+              // The padding the margin takes back makes the link a 24px target
+              // without making the row taller.
               off
-                ? "min-w-0 truncate font-medium text-muted-foreground no-underline"
-                : "min-w-0 truncate font-medium text-foreground no-underline"
+                ? "-my-1 min-w-0 truncate py-1 font-medium text-muted-foreground no-underline"
+                : "-my-1 min-w-0 truncate py-1 font-medium text-foreground no-underline"
             }
             onClick={(event) => {
               if (!isPlainClick(event)) return;
@@ -432,8 +458,15 @@ function AgentPanel({
   const format = OPERATIONS_MESSAGES[locale].format;
   const dash = "—";
   const counts = summary?.connection_counts;
+  // The design's buttons: 10px inside, and the primary one has the outline's
+  // 1px edge too, so both are 70px wide.
   const chat = (
-    <Button asChild={true} size="sm" disabled={!dmOn(agent)}>
+    <Button
+      asChild={true}
+      size="sm"
+      disabled={!dmOn(agent)}
+      className="border border-transparent px-2.5"
+    >
       <RouterLink to="/dm/$agentId" params={{ agentId: agent.id }}>
         {t("roster.openChat")}
       </RouterLink>
@@ -453,7 +486,11 @@ function AgentPanel({
             </Badge>
           ) : null}
         </div>
-        <Text as="div" variant="meta" className="flex items-center gap-1.5">
+        <Text
+          as="div"
+          variant="meta"
+          className="flex items-center gap-1.5 leading-4"
+        >
           <State state={state} />
           <span aria-hidden="true">·</span>
           <span>{t("roster.active", { count: activeSessions(agent) })}</span>
@@ -464,7 +501,7 @@ function AgentPanel({
           {emergencyStopLine(t, locale, stop)}
         </Text>
       ) : null}
-      {about ? <p className="m-0 text-control">{about}</p> : null}
+      {about ? <Text>{about}</Text> : null}
       <div className="flex flex-wrap items-center gap-2">
         {dmOn(agent) ? (
           chat
@@ -477,7 +514,7 @@ function AgentPanel({
           </DisabledReason>
         )}
         {summary ? (
-          <Button asChild={true} size="sm" variant="outline">
+          <Button asChild={true} size="sm" variant="outline" className="px-2.5">
             <RouterLink to="/agents/$id" params={{ id: agent.id }}>
               {t("roster.openDetail")}
             </RouterLink>
@@ -486,7 +523,7 @@ function AgentPanel({
       </div>
       <KeyValueList
         variant="grid"
-        className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6 border-t pt-4"
+        className="mt-1 grid-cols-[max-content_minmax(0,1fr)] gap-x-6 border-t pt-3 leading-5"
         items={[
           {
             label: t("roster.model"),
@@ -572,15 +609,20 @@ function PickedAgentSessions({ agent }: { readonly agent: AgentListItem }) {
                 to="/sessions/$id"
                 params={{ id: session.id }}
                 aria-label={t("roster.openSession", { title })}
-                className="flex min-w-0 items-start justify-between gap-3 py-2 text-foreground no-underline hover:bg-hover"
+                className="flex min-w-0 items-center justify-between gap-3 py-2.5 text-foreground no-underline hover:bg-hover"
               >
                 <span className="flex min-w-0 flex-col">
-                  <span className="truncate text-control">{title}</span>
-                  <Text as="span" variant="meta">
+                  <span className="truncate text-control leading-5">
+                    {title}
+                  </span>
+                  <Text as="span" variant="meta" className="leading-5">
                     <TableTime value={session.created_at} locale={locale} />
                   </Text>
                 </span>
-                <StatusText status={statusDot("session", session.status)}>
+                <StatusText
+                  status={statusDot("session", session.status)}
+                  className="text-control leading-5"
+                >
                   {t(sessionStatusLabel(session.status))}
                 </StatusText>
               </RouterLink>
@@ -592,13 +634,17 @@ function PickedAgentSessions({ agent }: { readonly agent: AgentListItem }) {
   }
   return (
     <section
-      className="flex flex-col gap-1"
+      className="mt-1 flex flex-col gap-1"
       aria-labelledby={`recent-${agent.id}`}
     >
-      <Heading level={3} id={`recent-${agent.id}`}>
+      <Heading
+        level={3}
+        id={`recent-${agent.id}`}
+        className="flex items-baseline gap-1.5 text-control leading-5"
+      >
         {t("roster.recent")}
         {total === undefined ? null : (
-          <span className="ml-2 font-normal text-subtle-foreground tabular-nums">
+          <span className="font-normal text-caption text-subtle-foreground tabular-nums">
             {total}
           </span>
         )}

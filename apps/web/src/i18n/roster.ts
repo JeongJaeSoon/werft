@@ -1,7 +1,7 @@
-/** The agent roster at /dm: the agents a person can use, a table and the picked one's details. */
+/** The agent roster at /dm: the agents a person manages or their team is in charge of, a table and the picked one's details. */
 export const rosterKo = {
   "roster.description":
-    "내가 쓸 수 있는 에이전트입니다. 줄을 고르면 상세가 보입니다.",
+    "내가 관리하거나 내 팀이 담당하는 에이전트입니다. 줄을 고르면 상세가 보입니다.",
   "roster.tabs": "에이전트 상태",
   "roster.tab.all": "전체",
   "roster.tab.managed": "내가 관리",
@@ -36,7 +36,8 @@ export const rosterKo = {
 } as const;
 
 export const rosterEn: Record<keyof typeof rosterKo, string> = {
-  "roster.description": "Agents you can use. Pick a row to see its details.",
+  "roster.description":
+    "Agents you manage or your team is in charge of. Pick a row to see its details.",
   "roster.tabs": "Agent status",
   "roster.tab.all": "All",
   "roster.tab.managed": "Managed by me",
@@ -73,7 +74,7 @@ export const rosterEn: Record<keyof typeof rosterKo, string> = {
 
 export const rosterJa: Record<keyof typeof rosterKo, string> = {
   "roster.description":
-    "あなたが使えるエージェントです。行を選ぶと詳細が表示されます。",
+    "あなたが管理しているか、あなたのチームが担当しているエージェントです。行を選ぶと詳細が表示されます。",
   "roster.tabs": "エージェントの状態",
   "roster.tab.all": "すべて",
   "roster.tab.managed": "自分が管理",

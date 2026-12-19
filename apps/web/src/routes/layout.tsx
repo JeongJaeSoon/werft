@@ -250,9 +250,10 @@ function AuthedShell() {
           <ShellPhoneHeader
             head={head}
             // A phone's header starts a new conversation on the work side's
-            // screens: it has no sidebar to hold the button. The
-            // conversations list is where the button leads.
-            work={isWorkPath(pathname) && !DM_LIST_PATH.test(pathname)}
+            // screens, the agent roster too, as the design draws it: it has
+            // no sidebar to hold the button. The roster is where the button
+            // leads, and a person who cannot write sessions gets none.
+            work={isWorkPath(pathname)}
           />
         ) : null}
         <AppSidebar
@@ -359,6 +360,7 @@ function ShellPhoneHeader({
   readonly work: boolean;
 }) {
   const { t } = useI18n();
+  const canWrite = useCan("sessions:write");
   return (
     <PhoneHeader
       back={
@@ -377,7 +379,7 @@ function ShellPhoneHeader({
       }
       title={head.title}
       actions={
-        work ? (
+        work && canWrite ? (
           // The start dialog is the work side's to add; until then the
           // conversations are where a new one starts.
           <PhoneHeaderButton

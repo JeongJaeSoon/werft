@@ -1,10 +1,35 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentListItem } from "@werft-ai/contracts";
+import { setViewport } from "@werft-ai/ui/test-support/dom";
 import { json, me, memberMe } from "../test-support/fake-api.ts";
 import { workAgent, workSession } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
+
+const realResizeObserver = globalThis.ResizeObserver;
+afterEach(() => {
+  setViewport({ width: 1440, height: 900 });
+  globalThis.ResizeObserver = realResizeObserver;
+});
+
+/**
+ * happy-dom lays nothing out, so the list's frame never has a width and no
+ * sheet is asked for. This one tells the layout it is 300px wide, which is
+ * too narrow for the column beside the table.
+ */
+class NarrowFrame {
+  constructor(private readonly heard: ResizeObserverCallback) {}
+  observe(target: Element) {
+    if (target.getAttribute("data-slot") !== "detail-layout") return;
+    this.heard(
+      [{ contentRect: { width: 300 } } as ResizeObserverEntry],
+      this as unknown as ResizeObserver,
+    );
+  }
+  unobserve() {}
+  disconnect() {}
+}
 
 // Not toBeNull: bun can die printing a React element in a failure message.
 const absent = (found: Element | null | undefined) =>
@@ -291,7 +316,186 @@ describe("에이전트 명단 (/dm)", () => {
     expect(await rowNames()).toEqual(["리뷰 도우미"]);
   });
 
+  test("상태 점은 상태마다 정해진 이름을 쓰고, 긴급 정지는 실패의 점이다", async () => {
+    const { idle, stopped, waiting, running } = four();
+    renderAt("/dm", server({ agents: [idle, stopped, waiting, running] }));
+    await rowNames();
+    const dotOf = (name: string) =>
+      rowLink(name)
+        .closest("tr")
+        ?.querySelector("td [data-slot=status-text]")
+        ?.getAttribute("data-status");
+    expect(dotOf("배포 지기")).toBe("wait");
+    expect(dotOf("문의 분류")).toBe("run");
+    expect(dotOf("리뷰 도우미")).toBe("idle");
+    expect(dotOf("정산 도우미")).toBe("failed");
+  });
+
+  test("진행 중인 세션 수는 답변을 기다리는 세션과 일하는 세션을 합한 수이고, 표와 상세가 같다", async () => {
+    const busy = workAgent("배포 지기", { waiting: 2, running: 1 });
+    renderAt("/dm", server({ agents: [busy] }));
+    await rowNames();
+    const cells = rowLink("배포 지기").closest("tr")?.querySelectorAll("td");
+    // 에이전트, 소개, 상태, 진행 중인 세션, 담당 팀
+    expect(cells?.[3]?.textContent).toBe("3");
+    expect(panelOf().getByText("진행 중인 세션 3")).toBeDefined();
+  });
+
+  test("모르는 ?tab 값은 전체 탭으로 읽는다", async () => {
+    const { idle, waiting } = four();
+    renderAt("/dm?tab=nonsense", server({ agents: [idle, waiting] }));
+    expect(await rowNames()).toEqual(["배포 지기", "리뷰 도우미"]);
+    const tabs = await tabLinks();
+    expect(
+      tabs.getByRole("link", { name: /전체/ }).getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
+  test("대화를 받지 않는 에이전트를 고르면 대화 열기는 이유와 함께 막히고 주소를 갖지 않는다", async () => {
+    const off = { ...workAgent("결제 에이전트"), dm_enabled: false };
+    const on = workAgent("리뷰 도우미", { waiting: 1 });
+    renderAt("/dm", server({ agents: [on, off] }));
+    await rowNames();
+    expect(
+      panelOf().getByRole("link", { name: "대화 열기" }).getAttribute("href"),
+    ).toBe(`/dm/${on.id}`);
+    (rowLink("결제 에이전트").closest("tr") as HTMLElement).click();
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
+        "결제 에이전트",
+      ),
+    );
+    const blocked = panelOf().getByRole("group", { name: "대화 열기" });
+    expect(blocked.getAttribute("aria-disabled")).toBe("true");
+    const link = blocked.querySelector("a");
+    expect(link?.getAttribute("aria-disabled")).toBe("true");
+    expect(link?.hasAttribute("href")).toBe(false);
+    const why = document.getElementById(
+      link?.getAttribute("aria-describedby") ?? "",
+    );
+    expect(why?.textContent).toBe("이 에이전트는 개인 대화를 받지 않습니다.");
+  });
+
+  test("고른 줄은 aria-selected이고, 다른 줄을 고르면 표시가 옮겨 간다", async () => {
+    const { idle, waiting } = four();
+    renderAt("/dm", server({ agents: [waiting, idle] }));
+    await rowNames();
+    const selected = () =>
+      screen
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.getAttribute("aria-selected"));
+    expect(selected()).toEqual(["true", "false"]);
+    (rowLink("리뷰 도우미").closest("tr") as HTMLElement).click();
+    await waitFor(() => expect(selected()).toEqual(["false", "true"]));
+  });
+
+  test("폰에서 줄을 고르면 상세가 시트로 열린다", async () => {
+    setViewport({ width: 390, height: 844 });
+    globalThis.ResizeObserver = NarrowFrame as unknown as typeof ResizeObserver;
+    const { idle, waiting } = four();
+    renderAt("/dm", server({ agents: [waiting, idle] }));
+    await rowNames();
+    absent(screen.queryByRole("dialog"));
+    (rowLink("리뷰 도우미").closest("tr") as HTMLElement).click();
+    const sheet = await screen.findByRole("dialog");
+    expect(
+      within(sheet).getByRole("heading", { name: "리뷰 도우미" }),
+    ).toBeDefined();
+  });
+
   describe("내가 관리 탭", () => {
+    const administeredReads = (calls: readonly { readonly path: string }[]) =>
+      calls.filter((call) => call.path === "/v1/administered-agents");
+
+    test("어드민은 관리하는 에이전트 목록을 읽지 않는다", async () => {
+      const { idle } = four();
+      const { api } = renderAt("/dm", server({ agents: [idle] }));
+      await rowNames();
+      expect(administeredReads(api.calls)).toHaveLength(0);
+    });
+
+    test("구성원은 관리하는 에이전트 목록을 한 번 읽는다", async () => {
+      const { idle } = four();
+      const { api } = renderAt(
+        "/dm",
+        server({ agents: [idle], administered: [idle], member: true }),
+      );
+      await waitFor(() => expect(administeredReads(api.calls)).toHaveLength(1));
+    });
+
+    test("어드민이 다른 화면에서 읽어 둔 관리 목록으로 탭도 표시도 줄도 만들지 않는다", async () => {
+      const { idle, running } = four();
+      const { history, api } = renderAt(
+        "/agents",
+        server({ agents: [idle, running], administered: [running] }),
+      );
+      // The agents screen reads the administered list for every role.
+      await waitFor(() =>
+        expect(
+          api.calls.some((call) => call.path === "/v1/administered-agents"),
+        ).toBe(true),
+      );
+      history.push("/dm?tab=managed");
+      expect(
+        await screen.findByText("이 상태의 에이전트가 없습니다."),
+      ).toBeDefined();
+      absent(screen.queryByRole("table"));
+      history.push("/dm");
+      expect(await rowNames()).toEqual(["문의 분류", "리뷰 도우미"]);
+      absent(document.querySelector("[data-slot=manager-tag]"));
+      absent((await tabLinks()).queryByRole("link", { name: /내가 관리/ }));
+    });
+
+    test("관리 목록을 기다리는 동안 ?tab=managed는 빈 안내가 아니라 불러오는 중이다", async () => {
+      const { idle, running } = four();
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const routes = server({
+        agents: [idle, running],
+        administered: [running],
+        member: true,
+      });
+      renderAt("/dm?tab=managed", {
+        ...routes,
+        "GET /v1/administered-agents": async (request) => {
+          await gate;
+          return (
+            routes["GET /v1/administered-agents"] as NonNullable<Routes[string]>
+          )(request);
+        },
+      });
+      // The sidebar's count comes from the same agent list the table waits on.
+      await screen.findByRole("link", { name: "전체 2, 에이전트 모두 보기" });
+      absent(screen.queryByText("이 상태의 에이전트가 없습니다."));
+      absent(screen.queryByRole("table"));
+      release();
+      expect(await rowNames()).toEqual(["문의 분류"]);
+    });
+
+    test("관리자가 아닌 구성원에게도 API가 설정 읽기 summary를 준 에이전트에는 상세 보기를 둔다", async () => {
+      const team = workAgent("배포 지기", { waiting: 1 });
+      const hidden = withoutSummary(workAgent("리뷰 도우미"));
+      renderAt(
+        "/dm",
+        server({ agents: [team, hidden], administered: [], member: true }),
+      );
+      await rowNames();
+      expect(
+        screen.getByRole("link", { name: "상세 보기" }).getAttribute("href"),
+      ).toBe(`/agents/${team.id}`);
+      absent(document.querySelector("[data-slot=manager-tag]"));
+      (rowLink("리뷰 도우미").closest("tr") as HTMLElement).click();
+      await waitFor(() =>
+        expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
+          "리뷰 도우미",
+        ),
+      );
+      absent(screen.queryByRole("link", { name: "상세 보기" }));
+    });
+
     test("구성원에게는 기본 목록 옆에 내가 관리 탭이 있고, 관리하는 에이전트만 추린다", async () => {
       const { idle, waiting, running } = four();
       renderAt(

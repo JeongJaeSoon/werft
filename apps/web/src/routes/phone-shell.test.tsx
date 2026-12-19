@@ -74,13 +74,25 @@ describe("the phone's header line", () => {
     );
   });
 
-  test("the agent roster: the agents' title, no way back, and no [New conversation], which leads here", async () => {
+  test("the agent roster: the agents' title, no way back, and the design's [New conversation] pen for a person who can write sessions", async () => {
     renderAt("/dm", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
-    expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
+    expect(
+      within(line).getByRole("link", { name: "새 대화" }).getAttribute("href"),
+    ).toBe("/dm");
     expect(main().className).toContain(H1_HIDDEN);
+  });
+
+  test("a person who cannot write sessions gets no [New conversation] pen on the roster", async () => {
+    const readOnly = {
+      "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")),
+    };
+    renderAt("/dm", readOnly);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
+    expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
   });
 
   test("a session: [New conversation] leading to the conversations, back to the sessions, no tab line", async () => {
