@@ -346,7 +346,8 @@ describe("the publish notice goes to the team's channel", () => {
     h.state.now += 59_000;
     await sweep(h);
     expect(h.calls).toHaveLength(asked);
-    h.state.now += 2_000;
+    // Exactly the wait: the agent is asked again at that moment.
+    h.state.now += 1_000;
     await sweep(h);
     expect(h.calls.length).toBeGreaterThan(asked);
   });
