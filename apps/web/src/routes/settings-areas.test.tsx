@@ -135,19 +135,37 @@ describe("settings in the app sidebar", () => {
         }),
     });
     const nav = await mainNav();
-    const KEY =
-      "m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4";
+    // Each part of the drawing: a path's shape, or the element's name.
+    const parts = (link: HTMLElement) =>
+      [...(link.querySelector("svg")?.children ?? [])].map(
+        (part) => part.getAttribute("d") ?? part.tagName.toLowerCase(),
+      );
+    const KEY = [
+      "m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4",
+      "m21 2-9.6 9.6",
+      "circle",
+    ];
+    const TRASH = [
+      "M3 6h18",
+      "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6",
+      "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2",
+    ];
     const BOOK =
       "M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20";
-    for (const [name, firstPath] of [
+    for (const [name, drawn] of [
       ["조직 관리 키", KEY],
-      ["오래된 세션 정리", "M3 6h18"],
-      ["스킬 라이브러리", BOOK],
+      ["오래된 세션 정리", TRASH],
       ["API 키", KEY],
     ] as const) {
-      const link = await within(nav).findByRole("link", { name });
-      expect(link.querySelector("svg path")?.getAttribute("d")).toBe(firstPath);
+      expect(parts(await within(nav).findByRole("link", { name }))).toEqual(
+        drawn,
+      );
     }
+    expect(
+      parts(
+        await within(nav).findByRole("link", { name: "스킬 라이브러리" }),
+      )[0],
+    ).toBe(BOOK);
   });
 
   test("off the settings the admin side shows its rows and no way back", async () => {

@@ -14,7 +14,6 @@ import {
   type NavItem,
   PERSONAL_SETTINGS_GROUP,
   useNavGroups,
-  useWorkspaceSettingsNavGroups,
   WORKSPACE_SETTINGS_ITEM,
 } from "../components/app-sidebar.tsx";
 import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -43,10 +42,10 @@ export function MoreScreen() {
   // workspace's settings is theirs too, though the sidebar's row is the
   // managers' alone. Its note names the managers' pages, so a member's row
   // has none.
-  const reads = useWorkspaceSettingsNavGroups().length > 0;
   const manages = admin.items.includes(WORKSPACE_SETTINGS_ITEM);
-  const items =
-    reads && !manages ? [...admin.items, WORKSPACE_SETTINGS_ITEM] : admin.items;
+  const items = manages
+    ? admin.items
+    : [...admin.items, WORKSPACE_SETTINGS_ITEM];
   return (
     <>
       {/* The phone's header line says the title; the head stays for screen
