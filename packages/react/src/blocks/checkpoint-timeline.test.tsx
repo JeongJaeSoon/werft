@@ -394,8 +394,9 @@ const wait = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** Waits inside act, so a timer's state update is not reported as stray. */
 const sleep = (ms: number) => act(() => wait(ms));
-const openCards = () =>
-  [...document.querySelectorAll("[data-slot=checkpoint-card]")];
+const openCards = () => [
+  ...document.querySelectorAll("[data-slot=checkpoint-card]"),
+];
 const mouse = { pointerType: "mouse" };
 const words = (element: Element | null | undefined) =>
   (element?.getAttribute("class") ?? "").split(/\s+/);
@@ -446,25 +447,28 @@ describe("카드는 한 번에 한 장", () => {
 describe("카드가 열리고 닫히는 때", () => {
   const withFiles = checkpoint(1, { changes: changes([file("a.ts")]) });
 
-  test("키보드 초점이 act 밖에서 들어와도 카드는 붙자마자 지워지지 않고 남는다", async () => {
-    const { rows } = renderTimeline({ "": page([withFiles]) });
-    await waitFor(() => expect(rows().length).toBe(1));
-    const [button] = rowButtons(rows);
-    if (!button) throw new Error("no row button");
-    // A real focus event reaches the page's listeners while React commits it;
-    // inside act the commit waits until the event has passed.
-    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
-    const before = env.IS_REACT_ACT_ENVIRONMENT;
-    env.IS_REACT_ACT_ENVIRONMENT = false;
-    try {
-      button.focus();
-      await waitFor(() => expect(openCards().length).toBe(1));
-      await wait(60);
-      expect(openCards().length).toBe(1);
-      expect(button.getAttribute("aria-expanded")).toBe("true");
-    } finally {
-      env.IS_REACT_ACT_ENVIRONMENT = before;
-    }
+  test("Tab으로 다음 줄에 가면 앞 줄의 카드가 닫히고 다음 줄의 카드가 열려 남는다", async () => {
+    // In a browser the focus that opens a card also reaches the card's own
+    // outside-focus listener the moment it mounts; here the second row's
+    // focus reaches the first row's card, which is open, the same way.
+    const { rows } = renderTimeline({
+      "": page([
+        checkpoint(2, { changes: changes([file("b.ts")]) }),
+        checkpoint(1, { changes: changes([file("a.ts")]) }),
+      ]),
+    });
+    await waitFor(() => expect(rows().length).toBe(2));
+    const [first, second] = rowButtons(rows);
+    if (!first || !second) throw new Error("two rows");
+    act(() => first.focus());
+    await waitFor(() => expect(openCards().length).toBe(1));
+    expect(openCards()[0]?.textContent).toContain("b.ts");
+    act(() => second.focus());
+    await waitFor(() => expect(openCards()[0]?.textContent).toContain("a.ts"));
+    await wait(60);
+    expect(openCards().length).toBe(1);
+    expect(first.getAttribute("aria-expanded")).toBe("false");
+    expect(second.getAttribute("aria-expanded")).toBe("true");
   });
 
   test("포인터가 줄에서 카드로 건너가는 동안은 닫히지 않고, 카드를 떠나면 닫힌다", async () => {
@@ -522,17 +526,17 @@ describe("카드가 열리고 닫히는 때", () => {
     if (!button) throw new Error("no row button");
     fireEvent.click(button);
     await waitFor(() => expect(openCards().length).toBe(1));
-    const original = window.getSelection;
-    window.getSelection = (() => ({
+    const original = document.getSelection;
+    document.getSelection = (() => ({
       toString: () => "a.ts",
-    })) as unknown as typeof window.getSelection;
+    })) as unknown as typeof document.getSelection;
     try {
       const inside = openCards()[0];
       if (inside) fireEvent.click(inside);
       await sleep(60);
       expect(openCards().length).toBe(1);
     } finally {
-      window.getSelection = original;
+      document.getSelection = original;
     }
     const inside = openCards()[0];
     if (inside) fireEvent.click(inside);
@@ -565,7 +569,7 @@ describe("카드와 단추의 이음", () => {
     await waitFor(() => expect(openCards().length).toBe(1));
     const dialog = document.querySelector("[role=dialog]");
     expect(dialog?.id).toBeTruthy();
-    expect(button.getAttribute("aria-controls")).toBe(dialog?.id);
+    expect(button.getAttribute("aria-controls")).toBe(dialog?.id ?? null);
     const labelId = dialog?.getAttribute("aria-labelledby");
     expect(labelId).toBeTruthy();
     expect(document.getElementById(labelId ?? "")?.textContent).toBe("#7");
@@ -674,9 +678,9 @@ describe("점과 상태", () => {
       expect(words(span)).not.toContain("font-medium");
       expect(words(span).some((word) => word.startsWith("text-["))).toBe(false);
     }
-    expect(plainSides.map((span) => words(span).includes("font-medium"))).toEqual(
-      [true, true],
-    );
+    expect(
+      plainSides.map((span) => words(span).includes("font-medium")),
+    ).toEqual([true, true]);
   });
 });
 

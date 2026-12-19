@@ -140,13 +140,13 @@ export function CheckpointTimeline({
       className="flex min-w-0 flex-col"
     >
       {held}
-      <h2 id={titleId} className="m-0 mt-4 mb-2 font-medium text-control">
+      <h2
+        id={titleId}
+        className="m-0 mt-4 mb-2 font-medium text-control leading-5"
+      >
         {t("session.checkpoints.title")}
       </h2>
-      <Text
-        variant="meta"
-        className="m-0 mb-2 text-muted-foreground leading-4"
-      >
+      <Text variant="meta" className="m-0 mb-2 text-muted-foreground leading-4">
         {t("session.checkpoints.hint")}
       </Text>
       {noRepository ? (
@@ -343,7 +343,7 @@ function CheckpointRow({
   const pinned = open && cards.card?.pinned === true;
   const keyboardHere = () =>
     button.current !== null &&
-    document.activeElement === button.current &&
+    button.current.ownerDocument.activeElement === button.current &&
     focusVisible(button.current);
   const status = item.current
     ? t("session.checkpoints.current")
@@ -383,7 +383,7 @@ function CheckpointRow({
           }`}
         >
           <Dot current={item.current} retired={item.retired} />
-          <span className="flex h-5 min-w-0 items-center gap-2">
+          <span className="flex h-5 min-w-0 items-center gap-2 leading-5">
             <span
               className={`font-mono text-control tabular-nums ${
                 item.current
@@ -440,10 +440,14 @@ function CheckpointRow({
         }}
         // A pinned card covers the rows under it on a phone, so a tap on it
         // closes it too, unless text in it is being selected.
-        onClick={() => {
-          if (pinned && !window.getSelection()?.toString()) cards.hide();
+        onClick={(event) => {
+          if (
+            pinned &&
+            !event.currentTarget.ownerDocument.getSelection()?.toString()
+          )
+            cards.hide();
         }}
-        className="w-85 max-w-[calc(100vw-var(--werft-space-4))] border-0 px-3 py-2.5 text-control"
+        className="w-85 max-w-[calc(100vw-var(--werft-space-4))] border-0 px-3 py-2.5 text-control leading-5"
       >
         <CheckpointCard
           item={item}
