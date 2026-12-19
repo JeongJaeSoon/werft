@@ -689,6 +689,16 @@ export function snapshotCarryFor(
   if (connection.billing === "none") return carry;
   for (const model of new Set(connection.models)) {
     if (connection.set.has(model) || namedByTables(model)) continue;
+    const slash = model.indexOf("/");
+    // No row, and a table names the rest: a call is priced by that table, so
+    // not even an answer's snapshot rates are carried over it.
+    if (
+      slash > 0 &&
+      namedByTables(model.slice(slash + 1)) &&
+      lookup(model, 0, SNAPSHOT_WRITES) === undefined
+    ) {
+      continue;
+    }
     const own = snapshotRatesOf(model, lookup);
     const found =
       own === undefined

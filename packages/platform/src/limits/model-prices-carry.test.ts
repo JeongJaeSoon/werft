@@ -191,6 +191,11 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
       ["claude-sonnet-5", ["acme/flat-1"]],
       // A prefixed answer is no table's name: the snapshot prices it.
       ["prefixed-answered", ["azure/claude-sonnet-5"]],
+      // No row, and a table names the rest: the table prices a call, whatever
+      // the answers' names cost in the snapshot.
+      ["anthropic/claude-sonnet-5", ["deepseek-chat", "azure/claude-sonnet-5"]],
+      ["openai/gpt-5.5", ["azure/claude-sonnet-5"]],
+      ["litellm_proxy/xai/grok-4.7", ["deepseek-chat"]],
     ]);
     expect(
       plan(
@@ -201,6 +206,9 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
           "table-answered",
           "claude-sonnet-5",
           "prefixed-answered",
+          "anthropic/claude-sonnet-5",
+          "openai/gpt-5.5",
+          "litellm_proxy/xai/grok-4.7",
         ]),
         answered,
         lookup,
