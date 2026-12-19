@@ -480,12 +480,11 @@ export function InboxContext({
         {lines.map((line) => (
           <li
             key={line.id}
-            className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 py-1.5"
+            className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 py-1.5"
           >
-            <MessageSquare
-              aria-hidden="true"
-              className="mt-0.75 size-3.5 text-muted-foreground"
-            />
+            <span aria-hidden="true" className="flex w-4">
+              <MessageSquare className="mt-0.75 size-3.5 text-muted-foreground" />
+            </span>
             <span className="line-clamp-2 min-w-0 text-control leading-5 [overflow-wrap:anywhere]">
               {line.text}
             </span>
