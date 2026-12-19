@@ -129,3 +129,20 @@ describe("관리자가 0원으로 바꾼 호출의 표시", () => {
     });
   }
 });
+
+describe("권한 요청 카드의 단추 글", () => {
+  test("허용·거절을 세 언어가 시안의 낱말로 쓴다", () => {
+    expect([
+      sessionsKo["session.answer.allow"],
+      sessionsKo["session.answer.deny"],
+    ]).toEqual(["허용", "거절"]);
+    expect([
+      sessionsEn["session.answer.allow"],
+      sessionsEn["session.answer.deny"],
+    ]).toEqual(["Allow", "Deny"]);
+    expect([
+      sessionsJa["session.answer.allow"],
+      sessionsJa["session.answer.deny"],
+    ]).toEqual(["許可", "拒否"]);
+  });
+});
