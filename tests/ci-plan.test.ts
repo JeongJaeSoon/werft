@@ -794,7 +794,7 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     // Where GNU timeout cuts the call itself (the runners): TERM, then KILL.
     // (3 s + 2 s here, well under the 12 s the stub sleeps.)
     if (Bun.which("timeout")) expect(Date.now() - started).toBeLessThan(10000);
-  });
+  }, 30000);
 
   test("a lookup that answers within the budget keeps its own plan", () => {
     const f = fixture(["README.md"], ["docs/a.md"]);
