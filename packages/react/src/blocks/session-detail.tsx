@@ -136,6 +136,12 @@ export interface SessionDetailProps extends SessionActionProps {
     share: SessionShareView,
   ) => ReactNode;
   /**
+   * The details tab's way to the admin side: given the link's words, returns
+   * the host's link around them. Unset for a viewer who has no such way, and
+   * no link is drawn.
+   */
+  readonly adminView?: ((label: ReactNode) => ReactNode) | undefined;
+  /**
    * The person viewing, by user id. A private session reads as theirs alone
    * only for the person who started it; anyone else who may see it (a key's
    * admin, one who took it over), or a host that does not say, reads it as
@@ -196,6 +202,7 @@ export function SessionDetail({
   notice,
   noApproverAction,
   shareAction,
+  adminView,
   viewerUserId,
   unavailable,
   refusal,
@@ -584,6 +591,7 @@ export function SessionDetail({
           shareFailure={shareFailure}
           retryShare={() => void share.refetch({ cancelRefetch: false })}
           shareAction={shareAction}
+          adminView={adminView}
           viewerUserId={viewerUserId}
           cost={
             usage.data ? (
