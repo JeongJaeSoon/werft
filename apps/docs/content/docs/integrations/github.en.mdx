@@ -210,7 +210,7 @@ Each GitHub account links to one member only. Every commit also includes an `Age
 
 Workspace admins can import skills from `github.com` repositories, approve versions, and assign them to agents. Public repositories require at least one active authoring App installation on any account or org; private repositories require the authoring App installed on that repository. Skill repository APIs require a web sign-in session (`403` `web_session_required` for API keys).
 
-1. **Add repository**: Open **Settings > Agent connections > Skill library > Repositories**, click **Add repository**, and enter `owner/name` or URL plus an optional ref (defaults to the current default branch). Werft reads `.claude-plugin/marketplace.json` if present, or discovers directories containing `SKILL.md`. Skills are named `<source-name>:<SKILL.md name>`.
+1. **Add repository**: Open **Settings > Connections & tools > Skill library > Repositories**, click **Add repository**, and enter `owner/name` or URL plus an optional ref (defaults to the current default branch). Werft reads `.claude-plugin/marketplace.json` if present, or discovers directories containing `SKILL.md`. Skills are named `<source-name>:<SKILL.md name>`.
 2. **Enable and approve**: Toggling a skill on runs automated checks (file types, hidden Unicode, secrets, external hosts, licenses) and queues the version under **Pending approval**. An admin reviews diffs and warnings and approves it to become the current version.
 3. **Assign to agents**: Under an agent's **Access > Skills**, assign skills as **Required** or **Blocked**. Pass `follow: true` via API to track the current approved version. Sessions already started take a changed version from their next turn ([Skills in a session](/agents/skills#skills-in-a-session)).
 4. **Updates**: Repositories following a branch or tag check roughly once a day, or immediately via **Check now**. Rate-limited syncs wait as `github_waiting` and retry after reset.
@@ -236,7 +236,7 @@ Reference: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspa
 
 Configure a push webhook to detect updates in App-installed skill repositories within seconds.
 
-1. Save the public `https` API origin under **Settings > Integrations > GitHub → Webhook entrance URL** (`PUT /v1/github-webhook-settings`). The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
+1. Save the public `https` API origin under **Settings > Connections & tools > App integrations > GitHub → Webhook entrance URL** (`PUT /v1/github-webhook-settings`). The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
 2. Saving updates the GitHub webhook URL on every authoring App that has a stored webhook secret. Retry any failed App with **Retry** (`POST /v1/github-webhook-settings/retry`).
 3. For key-imported Apps, enable Active, Webhook URL, Secret, and Push events on GitHub (General → Webhook), then save the same secret with `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret`.
 

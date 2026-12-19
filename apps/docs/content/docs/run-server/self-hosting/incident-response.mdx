@@ -57,8 +57,8 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 
 | 끊을 것 | 콘솔 | API | 효과 |
 | --- | --- | --- | --- |
-| 허용 주소 | 에이전트 연결 › **허용 주소** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 다음 새 연결부터(길어야 5초 뒤) 거절. 이미 열린 연결은 30초마다 다시 물어 끊긴다 |
-| 워크스페이스 MCP 서버의 자격 | 에이전트 연결 › **MCP 서버** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 저장한 토큰을 지우고 인증 서버에 회수를 요청. 에이전트의 다음 호출부터 거절 |
+| 허용 주소 | 연결·도구 › **외부 접속 주소** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 다음 새 연결부터(길어야 5초 뒤) 거절. 이미 열린 연결은 30초마다 다시 물어 끊긴다 |
+| 워크스페이스 MCP 서버의 자격 | 연결·도구 › **MCP 서버** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 저장한 토큰을 지우고 인증 서버에 회수를 요청. 에이전트의 다음 호출부터 거절 |
 | MCP 도구 하나 | 같은 화면 | `PUT /v1/workspace/mcp-servers/{id}/tools` | 막은 도구는 도는 세션에서도 다음 `tools/call`부터 거절(`tool_not_allowed`) |
 | API key | **API 키** 또는 **조직 관리 키** 화면의 **폐기** | `DELETE /v1/api-keys/{id}` | 그 key의 다음 요청부터 거절. 돌던 세션은 멈추지 않으므로 1·2단계가 먼저다 |
 | 사람 | **구성원** 화면 | `POST /v1/members/{user_id}/disable` | 그 사람의 로그인, 개인 key, Slack 연결을 한 번에 회수 |

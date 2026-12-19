@@ -53,7 +53,7 @@ Create the Secret from a `0700` directory with one file per key (named after the
 | `PLATFORM_SECRET_KEY` | 64-char hex from `openssl rand -hex 32` |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Object store access keys (omit when using IRSA) |
 
-`PLATFORM_SECRET_KEY` seals stored credentials and Pods will not start without it. To sign S3 requests with IRSA instead, omit both AWS keys and set `secrets.objectStoreKeys: false` with `serviceAccounts.api.annotations` in values. Do not put model keys in the Secret—enter them after install in **Settings > Agent connections > Model connections > Add connection**.
+`PLATFORM_SECRET_KEY` seals stored credentials and Pods will not start without it. To sign S3 requests with IRSA instead, omit both AWS keys and set `secrets.objectStoreKeys: false` with `serviceAccounts.api.annotations` in values. Do not put model keys in the Secret—enter them after install in **Settings > Connections & tools > Model providers > Add connection**.
 
 ```bash
 kubectl create namespace werft
