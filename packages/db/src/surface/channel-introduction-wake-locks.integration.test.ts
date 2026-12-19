@@ -30,6 +30,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { backendPid } from "../testing/lock-wait.ts";
 import { createPostgresChannelIntroductionTurns } from "./channel-introduction-turns.ts";
 import { createPostgresChannelIntroductionStore } from "./channel-introductions.ts";
 
@@ -155,6 +156,21 @@ integration("two wakes of one introduction on PostgreSQL", () => {
     return { agentId, installationId, wake: { ...intro, ...placed } };
   }
 
+  /** Both wakes are blocked on the gate's row, not merely started. */
+  async function bothWaitOn(gatePid: number) {
+    const until = Date.now() + 10_000;
+    while (Date.now() < until) {
+      const waiting = rowsOf<{ n: number }>(
+        await db.execute(sql`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE ${gatePid}::int = ANY(pg_blocking_pids(pid))`),
+      )[0]?.n;
+      if (waiting === 2) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error("the two wakes never both waited on the introduction");
+  }
+
   /**
    * Both wakes of the introduction started while another connection holds its
    * row, so each has taken what it takes of the agent before either can go on.
@@ -163,6 +179,9 @@ integration("two wakes of one introduction on PostgreSQL", () => {
     const gate = await pool.connect();
     try {
       await gate.query("BEGIN");
+      const gatePid = await backendPid(
+        drizzle(gate, { schema }) as unknown as Database,
+      );
       await gate.query(
         "SELECT 1 FROM channel_introductions WHERE installation_id = $1 AND channel_id = $2 FOR UPDATE",
         [w.installationId, CHANNEL],
@@ -175,7 +194,7 @@ integration("two wakes of one introduction on PostgreSQL", () => {
         }),
       );
       const settled = Promise.allSettled(wakes);
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await bothWaitOn(gatePid);
       await gate.query("COMMIT");
       return await settled;
     } finally {
