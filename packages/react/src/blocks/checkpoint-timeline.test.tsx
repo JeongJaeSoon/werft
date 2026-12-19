@@ -659,6 +659,32 @@ describe("카드를 붙들고 놓는 규칙", () => {
     await waitFor(() => expect(openCards().length).toBe(1));
   });
 
+  test("마우스로 누른 줄처럼 초점은 있으나 보이는 초점이 아니면, 올렸다 떠난 카드는 150ms 뒤에 닫힌다", async () => {
+    const { button } = await openOne();
+    const matches = button.matches.bind(button);
+    button.matches = ((selector: string) =>
+      selector === ":focus-visible"
+        ? false
+        : matches(selector)) as typeof button.matches;
+    try {
+      act(() => button.focus());
+      fireEvent.pointerEnter(button, mouse);
+      await waitFor(() => expect(openCards().length).toBe(1));
+      jest.useFakeTimers();
+      try {
+        fireEvent.pointerLeave(button, mouse);
+        act(() => {
+          jest.advanceTimersByTime(151);
+        });
+        expect(openCards().length).toBe(0);
+      } finally {
+        jest.useRealTimers();
+      }
+    } finally {
+      button.matches = matches;
+    }
+  });
+
   test("Tab으로 연 카드는 마우스가 줄을 지나가 떠나도 남는다", async () => {
     const { button } = await openOne();
     act(() => button.focus());
