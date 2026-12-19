@@ -207,4 +207,28 @@ describe("SettingRow", () => {
     expect(classes(lines)).not.toContain("col-span-2");
     expect(classes(lines)).toContain("wrap-anywhere");
   });
+
+  test("설명 글은 13px에 줄 높이 20px이다(컨트롤이 있어도 없어도)", () => {
+    const { getByText } = render(
+      <RowList variant="joined">
+        <SettingRow
+          title="DM 받기"
+          description="컨트롤 있는 설명"
+          control={<Switch />}
+        />
+        <SettingRow title="Slack 연결" description="컨트롤 없는 설명" />
+      </RowList>,
+    );
+    for (const text of ["컨트롤 있는 설명", "컨트롤 없는 설명"]) {
+      const classes = getByText(text).className.split(" ");
+      expect(classes).toContain("text-control");
+      expect(classes).toContain("leading-5");
+      expect(classes).not.toContain("text-caption");
+      expect(classes).not.toContain("leading-4");
+      // The line-height class comes after the size class, or tailwind-merge drops it.
+      expect(classes.indexOf("leading-5")).toBeGreaterThan(
+        classes.indexOf("text-control"),
+      );
+    }
+  });
 });

@@ -30,7 +30,7 @@ export type SettingRowProps = Omit<ComponentProps<"li">, "title"> & {
 };
 
 const TITLE = "m-0 font-medium text-control leading-5";
-const DESCRIPTION = "m-0 text-caption text-subtle-foreground leading-4";
+const DESCRIPTION = "m-0 text-control text-subtle-foreground leading-5";
 
 // A control keeps an id its caller gave it, so the title must point there
 // instead of at the Field's generated one.
