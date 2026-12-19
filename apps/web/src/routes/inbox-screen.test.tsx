@@ -857,6 +857,62 @@ describe("answering", () => {
     });
   });
 
+  // A refresh can take the request out of the reader's hands while a form is
+  // open; its send button turns disabled, a script can still submit it.
+  describe("a form left open when the request stops being the reader's sends nothing", () => {
+    async function sendsNothing(
+      item: AnswerablePendingRequest,
+      open: (
+        panel: HTMLElement,
+        user: Awaited<ReturnType<typeof setupUser>>,
+      ) => Promise<void>,
+    ) {
+      const user = await setupUser();
+      let yours = true;
+      const { api, services } = renderAt("/inbox", {
+        ...holding([item]).routes,
+        "GET /v1/pending-requests": () =>
+          json(200, {
+            items: [
+              yours
+                ? item
+                : { ...item, request: { ...item.request, answerable: false } },
+            ],
+            more: false,
+          }),
+      });
+      const panel = await detail();
+      await open(panel, user);
+      yours = false;
+      void services.queryClient.invalidateQueries();
+      await within(panel).findByText(/만 답할 수 있습니다/);
+      (panel.querySelector("form") as HTMLFormElement).requestSubmit();
+      await Bun.sleep(50);
+      expect(api.calls.filter((call) => call.method === "POST")).toEqual([]);
+    }
+
+    test("a typed answer", async () => {
+      await sendsNothing(
+        question(randomUUID(), "말투", 5),
+        async (panel, user) => {
+          await user.click(
+            within(panel).getByRole("button", { name: "직접 답하기" }),
+          );
+          await user.type(within(panel).getByRole("textbox"), "짧게");
+        },
+      );
+    });
+
+    test("a denial", async () => {
+      await sendsNothing(
+        lineup(1)[0] as AnswerablePendingRequest,
+        async (panel, user) => {
+          await user.click(within(panel).getByRole("button", { name: "거절" }));
+        },
+      );
+    });
+  });
+
   test("a choice on a question goes with the option picked", async () => {
     const user = await setupUser();
     const asked = question(randomUUID(), "말투 정하기", 5);
