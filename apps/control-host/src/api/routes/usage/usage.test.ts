@@ -129,7 +129,9 @@ test("refuses the installation's limits, queue and people to any key, before the
     expect(response.status, path).toBe(403);
     const error = apiErrorResponseSchema.parse(await response.json()).error;
     expect(error.code, path).toBe("FORBIDDEN");
-    expect(error.details?.reason_code, path).toBe("web_session_required");
+    expect(error.details, path).toEqual({
+      reason_code: "web_session_required",
+    });
   }
 });
 
