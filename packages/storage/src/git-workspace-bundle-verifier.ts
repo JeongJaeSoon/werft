@@ -1,7 +1,8 @@
-import { createReadStream } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pipeline } from "node:stream/promises";
 import type {
   WorkspaceBundleVerifier,
   WorkspaceDiff,
@@ -12,10 +13,12 @@ import {
   CHECKPOINT_INDEX_REF,
   checkpointBundleRefs,
   gitBundleOffersFrom,
+  MAX_CHECKPOINT_SOURCES,
   manifestSourcesOf,
   OutsideError,
   PEELED_REF_FORMAT,
   peeledCommits,
+  readGitBundleHeader,
 } from "@werft-ai/runtime-core";
 
 import {
@@ -76,7 +79,14 @@ export const DEFAULT_GIT_DIFF_TIMEOUT_MS = 20_000;
  * git commands and their configuration. Limits and git's own version are in
  * the version already.
  */
-export const GIT_BUNDLE_VERIFIER_RULES = 2;
+export const GIT_BUNDLE_VERIFIER_RULES = 3;
+/**
+ * The refs one capture writes at most: HEAD's commit, the worktree, the
+ * index, the instructions, a branch, its upstream and the source branches.
+ */
+const CAPTURE_REFS = MAX_CHECKPOINT_SOURCES + 6;
+/** A bundle's header is at most a mebibyte; the pack's magic follows it. */
+const BUNDLE_HEADER_ROOM_BYTES = 1024 * 1024 + 16;
 /**
  * The bundle size the fixed timeout covers; larger bundles receive time in
  * direct proportion through `gitVerifyTimeoutMs`.
@@ -147,7 +157,9 @@ export function gitRefNameAcceptable(ref: string): boolean {
  * indexes every object, fsck-checks it, and then walks from the ref tip to
  * make sure every reachable object arrived. `rev-list --objects` afterwards
  * repeats that walk for the commit the manifest pinned, so the verdict covers
- * the pinned commit rather than whichever ref the bundle happened to name.
+ * the pinned commit rather than whichever ref the bundle happened to name. A
+ * chain that leaves out the history its remote has (`needs`) cannot be
+ * fetched; `openLightChain` settles the same without the remote.
  *
  * Two kinds of failure, kept apart because the service turns a verdict into
  * a permanent rejection and a throw into a retryable outage. Git refusing the
@@ -217,14 +229,24 @@ export function createGitWorkspaceBundleVerifier(
       commit,
       diffFrom,
       key,
+      needs,
       path,
       sources = [],
     }) {
+      // They become git arguments and lines of a file git reads.
+      const based = needs?.map((oid) => oid.toLowerCase());
+      if (based?.some((oid) => !OBJECT_ID.test(oid)) === true) {
+        return {
+          status: "unusable",
+          reason: "the manifest's remote base names what is not a commit id",
+        };
+      }
       // The structural read is the cheap gate: no git process for bytes that
       // are not a whole chain of bundles offering the commit, and it hands
-      // back the refs to fetch and the object count each pack declares.
-      const earlier = new Set<string>();
-      const links: Array<{ bytes: number; path: string; refs: string[] }> = [];
+      // back the refs to fetch and the object count each pack declares. What
+      // the remote has counts as had, like an earlier link's tips.
+      const earlier = new Set<string>(based);
+      const links: LinkFile[] = [];
       let objects = 0;
       for (const [index, link] of [...bases, { bytes, key, path }].entries()) {
         const tip = index === bases.length;
@@ -248,9 +270,27 @@ export function createGitWorkspaceBundleVerifier(
             `git bundle ref name is not one git would accept: ${JSON.stringify(odd)}`,
           );
         }
+        // Without a fetch to read the header, git is told each ref's object
+        // by argument: only what a capture writes, and only an object id.
+        if (based !== undefined && refs.length > CAPTURE_REFS) {
+          return unusable(
+            `Checkpoint bundle carries ${refs.length} refs, over the ${CAPTURE_REFS} a capture writes`,
+          );
+        }
+        if (
+          based !== undefined &&
+          offer.tips.some((oid) => !OBJECT_ID.test(oid))
+        ) {
+          return unusable("git bundle lists a ref at what is not an object id");
+        }
         for (const oid of offer.tips) earlier.add(oid);
         objects += offer.objects;
-        links.push({ bytes: link.bytes, path: link.path, refs });
+        links.push({
+          bytes: link.bytes,
+          path: link.path,
+          refs,
+          tips: [...offer.tips],
+        });
       }
       if (objects > maxPackObjects) {
         return {
@@ -272,6 +312,8 @@ export function createGitWorkspaceBundleVerifier(
         // Whatever git puts aside goes where the finally below removes it.
         TMPDIR: directory,
       };
+      // Only a fetch completes a thin pack; a light link is indexed as it is.
+      const thin = bases.length > 0 && based === undefined;
       // Each fetch gets the time its own bundle earns, and the walk over the
       // whole history the time all of them do.
       const git = (args: readonly string[], cwd: string, budgetBytes = total) =>
@@ -283,7 +325,7 @@ export function createGitWorkspaceBundleVerifier(
             total,
             objects,
             gitVerifyTimeoutMs(budgetBytes, timeoutMs),
-            bases.length > 0,
+            thin,
           ),
           timeoutMs: gitVerifyTimeoutMs(budgetBytes, timeoutMs),
         });
@@ -309,31 +351,36 @@ export function createGitWorkspaceBundleVerifier(
         // In chain order, every ref of each, as a restore fetches them: a
         // link's tips are where the next one's prerequisites are looked for,
         // and any ref of the last may be all that lands the commit.
-        for (const [index, link] of links.entries()) {
-          const fetch = await git(
-            [
-              ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
-              "-c",
-              "maintenance.auto=false",
-              "-c",
-              "gc.auto=0",
-              "-c",
-              "pack.threads=1",
-              "fetch",
-              "--quiet",
-              "--no-tags",
-              "--no-write-fetch-head",
-              // Absolute: fetch runs inside the repository, not where the
-              // service put the file.
-              resolve(link.path),
-              ...link.refs.map(
-                (ref, at) => `${ref}:refs/verify/chain/${index}/${at}`,
-              ),
-            ],
-            repository,
-            link.bytes,
-          );
-          if (fetch.exitCode !== 0) return refused("git fetch", fetch);
+        if (based !== undefined) {
+          const unopened = await openLightChain(git, repository, links, based);
+          if (unopened !== undefined) return unopened;
+        } else {
+          for (const [index, link] of links.entries()) {
+            const fetch = await git(
+              [
+                ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
+                "-c",
+                "maintenance.auto=false",
+                "-c",
+                "gc.auto=0",
+                "-c",
+                "pack.threads=1",
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "--no-write-fetch-head",
+                // Absolute: fetch runs inside the repository, not where the
+                // service put the file.
+                resolve(link.path),
+                ...link.refs.map(
+                  (ref, at) => `${ref}:refs/verify/chain/${index}/${at}`,
+                ),
+              ],
+              repository,
+              link.bytes,
+            );
+            if (fetch.exitCode !== 0) return refused("git fetch", fetch);
+          }
         }
         // The header lets the commit be an earlier link's tip, because a tag
         // over it is just another ref there. The last link's refs are what a
@@ -400,6 +447,7 @@ export function createGitWorkspaceBundleVerifier(
             "--quiet",
             `${commit}^{commit}`,
             ...sources.map((source) => `${source.commit}^{commit}`),
+            ...(based === undefined ? [] : ["--not", ...based]),
             "--",
           ],
           repository,
@@ -418,7 +466,7 @@ export function createGitWorkspaceBundleVerifier(
             clearGitEnvironment: true,
             cwd: repository,
             env,
-            limits: gitLimits(total, objects, left, bases.length > 0),
+            limits: gitLimits(total, objects, left, thin),
             timeoutMs: left,
           });
         };
@@ -466,6 +514,96 @@ export function createGitWorkspaceBundleVerifier(
   }
 }
 
+const OBJECT_ID = /^[0-9a-f]{40}$/;
+
+type LinkFile = {
+  readonly bytes: number;
+  readonly path: string;
+  readonly refs: readonly string[];
+  /** Each ref's object id, in the order of `refs`. */
+  readonly tips: readonly string[];
+};
+
+/**
+ * Opens a chain whose bundles leave out the history `needs` have at the
+ * remote, which a fetch refuses for the prerequisites it cannot find. What
+ * the fetch would have settled is settled by hand, link by link in chain
+ * order as a restore opens them: the pack is indexed with every object
+ * checked, then everything the link's refs reach is walked, down to `needs`
+ * and the links before it, where anything missing stops git. The repository
+ * is shallow at `needs`, so history ends there for the walk and for the
+ * count of changes after it. Not `--strict`: it also looks for the objects
+ * left out on purpose.
+ *
+ * Leaves the last link's refs under `refs/verify/chain/<last>/`, as the
+ * fetch does.
+ */
+async function openLightChain(
+  git: (
+    args: readonly string[],
+    cwd: string,
+    budgetBytes?: number,
+  ) => Promise<GitCommandResult>,
+  repository: string,
+  links: readonly LinkFile[],
+  needs: readonly string[],
+): Promise<{ status: "unusable"; reason: string } | undefined> {
+  await writeFile(
+    join(repository, "shallow"),
+    needs.map((oid) => `${oid}\n`).join(""),
+  );
+  const had = [...needs];
+  for (const [index, link] of links.entries()) {
+    const pack = join(repository, "objects", "pack", `pack-link-${index}.pack`);
+    await copyPack(link.path, pack);
+    const indexed = await git(
+      ["-c", "pack.threads=1", "index-pack", "--fsck-objects", pack],
+      repository,
+      link.bytes,
+    );
+    if (indexed.exitCode !== 0) return refused("git index-pack", indexed);
+    const reached = await git(
+      ["rev-list", "--objects", "--quiet", ...link.tips, "--not", ...had, "--"],
+      repository,
+      link.bytes,
+    );
+    if (reached.exitCode !== 0) return refused("git rev-list", reached);
+    had.push(...link.tips);
+  }
+  const last = links.length - 1;
+  for (const [at, oid] of (links[last]?.tips ?? []).entries()) {
+    const named = await git(
+      ["update-ref", `refs/verify/chain/${last}/${at}`, oid],
+      repository,
+    );
+    if (named.exitCode !== 0) return refused("git update-ref", named);
+  }
+  return undefined;
+}
+
+/**
+ * Writes the pack of the bundle at `bundle` to `pack`. The runner gives git
+ * no input to read it from, and git indexes a pack only from its start.
+ */
+async function copyPack(bundle: string, pack: string): Promise<void> {
+  const file = await open(bundle, "r");
+  let start: number | undefined;
+  try {
+    const head = Buffer.allocUnsafe(BUNDLE_HEADER_ROOM_BYTES);
+    const { bytesRead } = await file.read(head, 0, head.byteLength, 0);
+    start = readGitBundleHeader(head.subarray(0, bytesRead))?.packOffset;
+  } finally {
+    await file.close();
+  }
+  if (start === undefined) {
+    throw new Error("a bundle that passed the structural read has no header");
+  }
+  await pipeline(
+    createReadStream(bundle, { start }),
+    createWriteStream(pack, { flags: "wx", mode: 0o600 }),
+  );
+}
+
 /**
  * How git words a refusal of the pack or of the commit, under `LC_ALL=C`.
  * Specific diagnostics only: `fetch` names a corrupt or truncated pack, a
@@ -499,7 +637,8 @@ const GIT_REFUSALS = [
   "is corrupt",
   "inflate returned",
   "serious inflate inconsistency",
-  "unresolved deltas",
+  // One or many: a pack indexed from a file is never completed.
+  "unresolved delta",
   "delta base offset",
   "bad object header",
   "bad object type",
@@ -513,6 +652,10 @@ const GIT_REFUSALS = [
   // rev-list: the pinned commit never arrived.
   "bad revision",
   "does not appear to be a git repository",
+  // rev-list over a light chain, which no fetch checked first: a folder or
+  // a commit below the tips is missing.
+  "bad tree object",
+  "revision walk setup failed",
   // Belt and braces behind gitRefNameAcceptable: a ref the gate passed and git
   // still will not fetch is the bundle's doing, not the host's.
   "invalid refspec",
