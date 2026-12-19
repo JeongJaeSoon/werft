@@ -100,6 +100,12 @@ document.documentElement.dataset.theme = "dark";
 - `ConfirmDialog`、`DestructiveActionDialog`、`EmptyState`、`ErrorState`、`Skeleton` のように `werft-*` クラスで描画するコンポーネントでは、`className` に渡した Tailwind ユーティリティが同一プロパティを上書きできない。
 - どの cascade layer にも属さないアプリの CSS は `@layer werft` に常に勝つ。キットの見た目を変更する場合はレイヤー外のアプリ CSS で上書きする。
 
+## 表の時刻
+
+`TableTime` は表のセルの時刻を Asia/Seoul の日付で分ける。今日なら `今日 13:52`、昨日なら `昨日 17:31`、それより前なら `12月9日 9:02` と書く。韓国語は `오늘 13:52`、`어제 17:31`、`12월 9일 09:02`、英語は `Today 1:52 PM`、`Yesterday 5:31 PM`、`Dec 9, 9:02 AM` になる。韓国語と日本語は 24 時間制、英語は 12 時間制である。マウスを重ねるかキーボードで移動すると、`5 時間前` のような相対時刻が表示される。昨日やそれより前の時刻では、この説明もセルと同じ言い回しと時間制で書く(英語は `Yesterday 5:31 PM`)。画面を開いたまま午前 0 時を過ぎると、ページに一つだけのタイマーがセルを描き直し、`今日` が `昨日` に変わる。
+
+同じ形式の文字列が必要な場合は `formatTableDateTime(iso, locale, { now, timeZone })` を使う。`now` を渡したときだけ今日と昨日を言葉で書き、省略すると常に日付を書く。`timeZone` を省略すると Asia/Seoul になる。
+
 ## import できるパス
 
 | パス | 内容 |

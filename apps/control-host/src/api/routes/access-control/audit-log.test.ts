@@ -117,6 +117,7 @@ function row(index: number): AuditEvent {
     outcome: "deny",
     reason_code: "role",
     surface: "web",
+    mcp: null,
   };
 }
 
@@ -126,17 +127,33 @@ type Hooks = {
   fail?: unknown;
   /** What count() finds in each table before the cap it is given. */
   rowsPerKind?: { decision: number; receipt: number };
+  /** Given to every row. */
+  mcp?: AuditEvent["mcp"];
+  /** Every row's actor agent. */
+  agentId?: string;
+  /** Given to every row: the reads it stands for. */
+  counted?: AuditEvent["counted"];
 };
 
 // Pages over `rows` rows; the cursor is the next row's index.
 function readerWith(hooks: Hooks): AuditLogReader & {
   calls: number;
   counted: { filter: unknown; stopAt: number }[];
+  paged: unknown[];
 } {
-  const all = Array.from({ length: hooks.rows ?? 3 }, (_, i) => row(i));
+  const all = Array.from({ length: hooks.rows ?? 3 }, (_, i) => {
+    const one = row(i);
+    return {
+      ...one,
+      actor: { ...one.actor, agent_id: hooks.agentId ?? null },
+      mcp: hooks.mcp ?? null,
+      ...(hooks.counted && { counted: hooks.counted }),
+    };
+  });
   const reader = {
     calls: 0,
     counted: [] as { filter: unknown; stopAt: number }[],
+    paged: [] as unknown[],
     async count(_ownerId: string, filter: unknown, stopAt: number) {
       reader.calls += 1;
       if (hooks.fail) throw hooks.fail;
@@ -149,11 +166,12 @@ function readerWith(hooks: Hooks): AuditLogReader & {
     },
     async page(
       _ownerId: string,
-      _filter: unknown,
+      filter: unknown,
       cursor: string | undefined,
       limit: number,
     ) {
       reader.calls += 1;
+      reader.paged.push(filter);
       await hooks.onPage?.(reader.calls, cursor);
       if (hooks.fail) throw hooks.fail;
       if (cursor !== undefined && !/^\d+$/.test(cursor)) {
@@ -718,4 +736,75 @@ test("an API key is refused a count, and a bad query is 400", async () => {
   for (const query of ["?kind=other", "?limit=5", "?cursor=x"]) {
     expect((await counts(app, owner, query)).status, query).toBe(400);
   }
+});
+
+test("agent_id reaches the reader for a page, an export and a count; one that is no id is 400", async () => {
+  const agentId = crypto.randomUUID();
+  const { app, reader } = appWith({ rows: 1 });
+  const owner = signIn("admin");
+  const query = `?agent_id=${agentId}`;
+  expect((await get(app, owner, query)).status).toBe(200);
+  const exported = await get(app, owner, query, AUDIT_EXPORT_MEDIA_TYPE);
+  expect((await lines(exported)).at(-1)).toEqual({ kind: "end", rows: 1 });
+  expect((await counts(app, owner, query)).status).toBe(200);
+  expect(reader.paged).toEqual([{ agent_id: agentId }, { agent_id: agentId }]);
+  expect(reader.counted).toEqual([
+    { filter: { agent_id: agentId }, stopAt: 1001 },
+  ]);
+  for (const bad of ["?agent_id=agent-1", "?agent_id="]) {
+    expect((await get(app, owner, bad)).status, bad).toBe(400);
+    expect((await counts(app, owner, bad)).status, bad).toBe(400);
+  }
+});
+
+test("how many reads a row stands for, and when the last was, reach an admin in the list and in the export; a row that counts none carries no such field", async () => {
+  const counted = { count: 7, last_at: "2026-11-20T00:59:59.123456Z" };
+  const { app } = appWith({ rows: 1, counted });
+  const page = listAuditEventsResponseSchema.parse(
+    await (await get(app, signIn("admin"))).json(),
+  );
+  expect(page.items.map((item) => item.counted)).toEqual([counted]);
+  const exported = await lines(
+    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
+  );
+  expect(auditExportRowSchema.parse(exported[0]).counted).toEqual(counted);
+
+  const plain = (await (
+    await get(appWith({ rows: 1 }).app, signIn("admin"))
+  ).json()) as { items: object[] };
+  expect(plain.items.map((item) => "counted" in item)).toEqual([false]);
+});
+
+test("an MCP call's server, tool and agent reach an admin, and nobody else: a member or an API key is refused before any row is read", async () => {
+  const server = `server-${crypto.randomUUID()}`;
+  const tool = `tool-${crypto.randomUUID()}`;
+  const agentId = crypto.randomUUID();
+  const { app, reader } = appWith({
+    rows: 1,
+    mcp: { server, tool },
+    agentId,
+  });
+
+  const page = listAuditEventsResponseSchema.parse(
+    await (await get(app, signIn("admin"))).json(),
+  );
+  expect(page.items.map((item) => item.mcp)).toEqual([{ server, tool }]);
+  expect(page.items.map((item) => item.actor.agent_id)).toEqual([agentId]);
+  const exported = await lines(
+    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
+  );
+  expect(auditExportRowSchema.parse(exported[0]).mcp).toEqual({ server, tool });
+
+  const calls = reader.calls;
+  for (const auth of [signIn("member"), { key: KEY }]) {
+    for (const accept of [undefined, AUDIT_EXPORT_MEDIA_TYPE]) {
+      const response = await get(app, auth, "", accept);
+      expect(response.status).toBe(403);
+      const body = await response.text();
+      expect(body).not.toContain(server);
+      expect(body).not.toContain(tool);
+      expect(body).not.toContain(agentId);
+    }
+  }
+  expect(reader.calls).toBe(calls);
 });

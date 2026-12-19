@@ -384,6 +384,10 @@ const NOT_SETTINGS: Record<string, string> = {
   GIT_HTTP_PROXY_AUTHMETHOD:
     "written into the engine's and the worker's git environment, not read",
   NODE_EXTRA_CA_CERTS: "written into the engine's environment, not read",
+  CURL_CA_BUNDLE: "written into the engine's environment, not read",
+  GIT_SSL_CAINFO: "written into the engine's environment, not read",
+  REQUESTS_CA_BUNDLE: "written into the engine's environment, not read",
+  SSL_CERT_FILE: "written into the engine's environment, not read",
   CLAUDE_CODE_MAX_OUTPUT_TOKENS:
     "written into the engine's environment, not read",
   DISABLE_COMPACT: "written into the engine's environment, not read",

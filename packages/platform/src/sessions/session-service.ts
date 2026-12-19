@@ -53,6 +53,7 @@ import {
   NOT_FOUND,
   refusedUnlessUndecided,
   requirePermitted,
+  requireSessionRead,
   SessionServiceError,
   WORKSPACE_RECLAIMING,
   wouldAllow,
@@ -93,6 +94,8 @@ import { budgetAccountAttention } from "./budget-account-attention.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
 import { readInputLimits } from "./input-limits.ts";
+import { type AgentReleaseLookup, namedRelease } from "./named-release.ts";
+import { notRunnable, workspaceStoppedError } from "./not-runnable.ts";
 import { PLAIN_ORIGIN_WORDS } from "./plain-origin-words.ts";
 import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
 import type {
@@ -122,6 +125,7 @@ import {
   targetsHidden,
 } from "./receipt-agent-refs.ts";
 import { forkExtensionsChanged, forkNotCopied } from "./session-forks.ts";
+import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import { startShareOf } from "./session-share-service.ts";
 import { deriveSessionTitle } from "./session-title.ts";
@@ -227,12 +231,6 @@ const CLOSE_REJECTIONS: Record<
   closed: ["SESSION_CLOSED", "Session is closed"],
 };
 
-const NOT_RUNNABLE_MESSAGES = {
-  agent_inactive: "This agent is paused or archived and starts no new session",
-  release_unapproved:
-    "This release was never approved; activate it before starting a session on it",
-} as const;
-
 const storageExhausted = (): SessionServiceError =>
   new SessionServiceError(
     "STORAGE_LIMIT_EXCEEDED",
@@ -259,7 +257,7 @@ export function createSessionService(deps: {
   reader: SessionReader;
   catalog: SessionCatalogView;
   // Resolves a release a session pins; absent, no session may name one.
-  releases?: {
+  releases?: AgentReleaseLookup & {
     resolveRelease(
       workspaceId: string,
       releaseId: string,
@@ -413,8 +411,12 @@ export function createSessionService(deps: {
     );
   }
 
-  // 403 as for a revocation: only turning the channel on again changes it.
-  function sessionEmergencyStopped(): never {
+  // 403 as for a revocation: only turning the channel on again changes it,
+  // or, for a stop of the whole workspace, turning the workspace on.
+  function sessionEmergencyStopped(
+    result: { workspaceStopped?: true; receiptId?: string } = {},
+  ): never {
+    if (result.workspaceStopped) throw workspaceStoppedError(result.receiptId);
     throw new SessionServiceError(
       "FORBIDDEN",
       originWords("emergency_stopped"),
@@ -476,26 +478,22 @@ export function createSessionService(deps: {
     if ((actor.subject.principal?.workspace_id ?? null) === null) {
       throw NOT_FOUND();
     }
+    const named = await namedRelease(deps.releases, actor.ownerId, body);
+    if (named == null) throw NOT_FOUND();
     const seen = await authorization.usageOfRelease?.(
       actor.subject,
       actor.ownerId,
-      body.agent_release_id,
+      named,
     );
     if (seen && (!seen.usage.allowed || !seen.inside)) {
-      return {
-        hidden: true,
-        agentId: seen.agentId,
-        releaseId: body.agent_release_id,
-      };
+      return { hidden: true, agentId: seen.agentId, releaseId: named };
     }
     // The release sent names the agent; only a preview runs it as named.
     const id =
-      body.preview === true
-        ? body.agent_release_id
-        : ((await deps.releases.activeReleaseOf(
-            actor.ownerId,
-            body.agent_release_id,
-          )) ?? body.agent_release_id);
+      body.preview === true || body.agent_id !== undefined
+        ? named
+        : ((await deps.releases.activeReleaseOf(actor.ownerId, named)) ??
+          named);
     const release = await deps.releases.resolveRelease(actor.ownerId, id);
     return { hidden: false, release };
   }
@@ -520,22 +518,6 @@ export function createSessionService(deps: {
       "Only a person who manages this agent, signed in to the console, feeds its preview session",
       undefined,
       { reason_code: "role" },
-    );
-  }
-
-  function notRunnable(
-    reason: "agent_inactive" | "release_unapproved",
-    release: { id: string; agent_id: string },
-  ) {
-    return new SessionServiceError(
-      "AGENT_NOT_RUNNABLE",
-      NOT_RUNNABLE_MESSAGES[reason],
-      undefined,
-      {
-        reason_code: reason,
-        agent_id: release.agent_id,
-        release_id: release.id,
-      },
     );
   }
 
@@ -674,11 +656,8 @@ export function createSessionService(deps: {
     actor: Caller,
     sessionId: string,
   ): Promise<SessionDetail> {
-    const record = await reader.getSession(
-      actor.ownerId,
-      sessionId,
-      viewerOf(actor),
-    );
+    const { viewer, pending } = await viewerFor(authorization, actor);
+    const record = await reader.getSession(actor.ownerId, sessionId, viewer);
     if (!record) {
       throw NOT_FOUND();
     }
@@ -712,7 +691,9 @@ export function createSessionService(deps: {
     const mismatch = detail.attention == null ? catalogMismatch(record) : null;
     return {
       ...detail,
+      ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
+      ...(await renameAccess(authorization, actor, sessionId)),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:
         detail.attention ??
@@ -1640,11 +1621,9 @@ export function createSessionService(deps: {
       actor: Caller,
       sessionId: string,
       query: ReadEventsQuery,
+      again = false,
     ): Promise<EventPage> {
-      await requirePermitted(authorization, actor, "session.read", {
-        kind: "session",
-        id: sessionId,
-      });
+      await requireSessionRead(authorization, actor, sessionId, again);
       const page = await reader.readEvents(actor.ownerId, sessionId, query);
       if (!page) {
         throw NOT_FOUND();

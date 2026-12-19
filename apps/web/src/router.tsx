@@ -15,6 +15,7 @@ import { AchievementsScreen } from "./routes/achievements.tsx";
 import {
   type AgentSearch,
   agentSearch,
+  movedTab,
 } from "./routes/agent-detail/navigation.ts";
 import { slackInstallSearch } from "./routes/agent-detail/slack-install-search.ts";
 import { AgentDetailScreen } from "./routes/agent-detail.tsx";
@@ -31,7 +32,11 @@ import {
   NewApiKeyScreen,
   OrgKeysScreen,
 } from "./routes/api-keys.tsx";
-import { AuditLogScreen } from "./routes/audit-log.tsx";
+import {
+  AuditLogScreen,
+  type AuditLogSearch,
+  auditLogSearch,
+} from "./routes/audit-log.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
 import {
   DmAgentScreen,
@@ -41,6 +46,7 @@ import {
 } from "./routes/dm.tsx";
 import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
 import { HomeScreen } from "./routes/home.tsx";
+import { InboxScreen } from "./routes/inbox.tsx";
 import { InviteScreen } from "./routes/invite.tsx";
 import { AuthedError, AuthedLayout, RootLayout } from "./routes/layout.tsx";
 import {
@@ -62,6 +68,7 @@ import {
 } from "./routes/login-providers.tsx";
 import { LoginSessionsScreen } from "./routes/login-sessions.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
+import { MoreScreen } from "./routes/more.tsx";
 import { NetworkAccessScreen } from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
@@ -195,6 +202,12 @@ const home = createRoute({
   component: HomeScreen,
 });
 
+const inbox = createRoute({
+  getParentRoute: () => authed,
+  path: "/inbox",
+  component: InboxScreen,
+});
+
 // 구성원 and 팀 are tabs of one page; a team opens inside the 팀 tab.
 const members = createRoute({
   getParentRoute: () => authed,
@@ -245,6 +258,20 @@ const session = createRoute({
   component: SessionDetailScreen,
 });
 
+// The work side's own list of the sessions the person started has no screen
+// yet; until it has, its address shows that list here.
+const mySessions = createRoute({
+  getParentRoute: () => authed,
+  path: "/my-sessions",
+  beforeLoad: () => {
+    throw redirect({
+      to: "/sessions",
+      search: { relation: "started" },
+      replace: true,
+    });
+  },
+});
+
 const dm = createRoute({
   getParentRoute: () => authed,
   path: "/dm",
@@ -257,6 +284,13 @@ const dmAgent = createRoute({
   validateSearch: (search: Record<string, unknown>): DmSearch =>
     dmSearch(search),
   component: DmAgentScreen,
+});
+
+// The phone's fourth tab: the admin rows and the account.
+const more = createRoute({
+  getParentRoute: () => authed,
+  path: "/more",
+  component: MoreScreen,
 });
 
 const linkedAccounts = createRoute({
@@ -476,6 +510,8 @@ const loginProvider = createRoute({
 const auditLog = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/audit-log",
+  validateSearch: (search: Record<string, unknown>): AuditLogSearch =>
+    auditLogSearch(search),
   component: AuditLogScreen,
 });
 
@@ -554,6 +590,17 @@ const agent = createRoute({
   path: "/agents/$id",
   validateSearch: (search: Record<string, unknown>): AgentSearch =>
     agentSearch(search),
+  // `location.search` is the address as written; validation drops old tabs.
+  beforeLoad: ({ location, params, search }) => {
+    const moved = movedTab((location.search as { tab?: unknown }).tab);
+    if (moved)
+      throw redirect({
+        to: "/agents/$id",
+        params,
+        search: { ...search, tab: moved.tab },
+        hash: moved.section,
+      });
+  },
   component: AgentDetailScreen,
 });
 
@@ -565,14 +612,17 @@ const routeTree = root.addChildren([
   invite,
   authed.addChildren([
     home,
+    inbox,
     members.addChildren([memberList, teams, team, invites]),
     agents,
     newAgent,
     agent,
     sessions,
     session,
+    mySessions,
     dm,
     dmAgent,
+    more,
     linkedAccounts,
     slackLink,
     githubLink,

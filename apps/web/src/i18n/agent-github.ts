@@ -31,7 +31,7 @@ export const agentGitHubKo = {
   "agentGitHub.badge.default": "기본",
   "agentGitHub.badge.unsaved": "저장 전",
   "agentGitHub.enabledHint":
-    "끄면 이 에이전트에 새 GitHub 토큰을 내주지 않습니다. 진행 중인 세션도 다음 GitHub 요청부터 거절됩니다. 새 버전 없이 바로 반영됩니다.",
+    "끄면 이 에이전트에 새 GitHub 토큰을 내주지 않습니다. 진행 중인 세션도 다음 GitHub 요청부터 거절됩니다. 바로 반영됩니다.",
   "agentGitHub.disableTitle": "GitHub 사용을 끌까요?",
   "agentGitHub.disableBody":
     "진행 중인 세션도 다음 GitHub 요청부터 거절됩니다. clone, push, PR, 워크플로 실행이 모두 멈춥니다.",
@@ -43,13 +43,12 @@ export const agentGitHubKo = {
   "agentGitHub.pending.title": "저장하지 않은 변경 {count}건",
   "agentGitHub.pending.firstTitle": "GitHub 설정을 아직 저장하지 않았습니다",
   "agentGitHub.pending.body":
-    "저장하면 새 세션은 바로, 에이전트 설정으로 도는 진행 중인 세션은 다음 턴부터 적용됩니다. 권한을 줄이는 변경은 진행 중인 턴에도 바로 적용됩니다. 새 버전은 만들지 않습니다.",
+    "저장하면 새 세션은 바로, 에이전트 설정으로 도는 진행 중인 세션은 다음 턴부터 적용됩니다. 권한을 줄이는 변경은 진행 중인 턴에도 바로 적용됩니다.",
   "agentGitHub.pending.save": "저장",
   "agentGitHub.pending.saving": "저장하는 중…",
   "agentGitHub.pending.revert": "되돌리기",
   "agentGitHub.pending.reload": "버리고 새로 읽기",
-  "agentGitHub.saved":
-    "GitHub 설정을 저장했습니다. 새 버전은 만들지 않았습니다.",
+  "agentGitHub.saved": "GitHub 설정을 저장했습니다.",
   "agentGitHub.conflict":
     "다른 곳에서 GitHub 설정이 먼저 바뀌어 저장하지 않았습니다. 변경을 버리고 새로 읽은 뒤 다시 바꾸세요.",
   "agentGitHub.stale":
@@ -234,7 +233,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.badge.default": "Default",
   "agentGitHub.badge.unsaved": "Unsaved",
   "agentGitHub.enabledHint":
-    "When off, this agent gets no new GitHub token. Running sessions are refused from their next GitHub request. Takes effect at once, without a new version.",
+    "When off, this agent gets no new GitHub token. Running sessions are refused from their next GitHub request. Takes effect at once.",
   "agentGitHub.disableTitle": "Turn GitHub off?",
   "agentGitHub.disableBody":
     "Running sessions are refused from their next GitHub request. Clone, push, pull requests and workflow runs all stop.",
@@ -245,12 +244,12 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.pending.title": "{count} unsaved changes",
   "agentGitHub.pending.firstTitle": "GitHub settings are not saved yet",
   "agentGitHub.pending.body":
-    "Saving applies to new sessions at once, and to running sessions on the agent settings from their next turn. A change that narrows a permission also applies to a running turn at once. No new version is made.",
+    "Saving applies to new sessions at once, and to running sessions on the agent settings from their next turn. A change that narrows a permission also applies to a running turn at once.",
   "agentGitHub.pending.save": "Save",
   "agentGitHub.pending.saving": "Saving…",
   "agentGitHub.pending.revert": "Revert",
   "agentGitHub.pending.reload": "Discard and reload",
-  "agentGitHub.saved": "GitHub settings saved. No new version was made.",
+  "agentGitHub.saved": "GitHub settings saved.",
   "agentGitHub.conflict":
     "The GitHub settings changed elsewhere first, so nothing was saved. Discard your changes, reload, and make them again.",
   "agentGitHub.stale":
@@ -439,7 +438,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.badge.default": "既定",
   "agentGitHub.badge.unsaved": "未保存",
   "agentGitHub.enabledHint":
-    "オフにすると、このエージェントに新しい GitHub トークンを出しません。実行中のセッションも次の GitHub リクエストから拒否されます。新しいバージョンなしですぐ反映されます。",
+    "オフにすると、このエージェントに新しい GitHub トークンを出しません。実行中のセッションも次の GitHub リクエストから拒否されます。すぐ反映されます。",
   "agentGitHub.disableTitle": "GitHub をオフにしますか?",
   "agentGitHub.disableBody":
     "実行中のセッションも次の GitHub リクエストから拒否されます。clone、push、PR、ワークフロー実行がすべて止まります。",
@@ -450,13 +449,12 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.pending.title": "未保存の変更 {count} 件",
   "agentGitHub.pending.firstTitle": "GitHub 設定はまだ保存されていません",
   "agentGitHub.pending.body":
-    "保存すると、新しいセッションにはすぐ、エージェントの設定で動く実行中のセッションには次のターンから適用されます。権限を絞る変更は、実行中のターンにもすぐ適用されます。新しいバージョンは作りません。",
+    "保存すると、新しいセッションにはすぐ、エージェントの設定で動く実行中のセッションには次のターンから適用されます。権限を絞る変更は、実行中のターンにもすぐ適用されます。",
   "agentGitHub.pending.save": "保存",
   "agentGitHub.pending.saving": "保存中…",
   "agentGitHub.pending.revert": "元に戻す",
   "agentGitHub.pending.reload": "破棄して読み込み直す",
-  "agentGitHub.saved":
-    "GitHub の設定を保存しました。新しいバージョンは作っていません。",
+  "agentGitHub.saved": "GitHub の設定を保存しました。",
   "agentGitHub.conflict":
     "その間に別の場所で GitHub の設定が変わったため、保存していません。変更を破棄して読み込み直し、もう一度変更してください。",
   "agentGitHub.stale":
@@ -509,7 +507,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.featureReason.app_permission_missing":
     "App にこの権限がありません。GitHub App の設定で加えてから、インストールを承認し直してください。",
   "agentGitHub.featureReason.over_workspace_ceiling":
-    "ワークスペースの上限の外です。アドミンが 連携 > GitHub でオンにします。",
+    "ワークスペースの上限の外です。管理者が 連携 > GitHub でオンにします。",
   "agentGitHub.featureReason.no_reviewer_app":
     "ワークスペースにレビュー用 App がありません。PR を作る App は自分の PR を承認できません。",
   "agentGitHub.featureReason.github_host_unsupported":
@@ -521,7 +519,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.workflowsActions":
     "ワークフローファイルの変更と直接実行を両方オンにすると、エージェントが許可リストのワークフローファイルを自分のブランチで変えられます。人がそのブランチをマージすると、変えたファイルが実行対象になります。",
   "agentGitHub.ceilingNote":
-    "ワークスペースの上限はアドミンが 連携 > GitHub で決めます。",
+    "ワークスペースの上限は管理者が 連携 > GitHub で決めます。",
   "agentGitHub.allowlistHint":
     "Actions の実行がオンのとき、このリストのワークフローだけを実行・再実行します。リスト外の workflow_dispatch と再実行は拒否します。",
   "agentGitHub.allowlistEmpty": "リストにないワークフローは実行しません。",

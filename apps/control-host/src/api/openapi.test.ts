@@ -488,6 +488,8 @@ describe("OpenAPI document", () => {
         "/v1/login-providers/{id}/test/start",
         "/v1/login-settings",
         "/v1/credential-lifetimes",
+        "/v1/credential-lifetimes/existing-keys",
+        "/v1/credential-lifetimes/existing-keys/apply",
         "/v1/connections",
         "/v1/execution-queue",
         "/v1/github/webhook",
@@ -554,6 +556,7 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/slack-guest",
         "/v1/workspaces/{id}/memory-ceiling",
         "/v1/workspaces/{id}/web-fetch-preflight",
+        "/v1/workspaces/{id}/personal-mcp-review",
         "/v1/workspaces/{id}/slack/apps",
         "/v1/workspaces/{id}/github-app",
         "/v1/workspaces/{id}/github-apps",
@@ -645,14 +648,19 @@ describe("OpenAPI document", () => {
         "/v1/my-teams",
         "/v1/teams/{team_id}",
         "/v1/teams/{team_id}/budget-limit",
+        "/v1/teams/{team_id}/managing-slack-channel",
         "/v1/teams/{team_id}/members",
         "/v1/teams/{team_id}/members/{user_id}",
+        "/v1/teams/{team_id}/slack-channels",
         "/v1/agents/{id}/activate",
         "/v1/agents/{id}/credential-bindings",
         "/v1/agents/{id}/credential-bindings/{binding_id}",
         "/v1/agents/{id}/dm/settings",
         "/v1/agents/{id}/emergency-stop",
         "/v1/agents/{id}/reenable",
+        "/v1/workspaces/{id}/emergency-stop",
+        "/v1/workspaces/{id}/reenable",
+        "/v1/agents/{id}/budget-limit",
         "/v1/agents/{id}/routines",
         "/v1/agents/{id}/routines/preview",
         "/v1/routines/{id}",
@@ -691,6 +699,7 @@ describe("OpenAPI document", () => {
         "/v1/workspace/mcp-servers/{id}/tools",
         "/v1/workspace/mcp-servers/{id}/tools/refresh",
         "/v1/workspace/mcp-servers/{id}/default-install",
+        "/v1/workspace/mcp-servers/{id}/accepted-auth-kinds",
         "/v1/workspace/skill-repositories",
         "/v1/workspace/skill-repositories/{id}",
         "/v1/workspace/skill-repositories/{id}/access",
@@ -1101,13 +1110,16 @@ describe("OpenAPI document", () => {
     expect(receipt.required).not.toContain("actor");
   });
 
-  test("a session names its release; its repository_id is optional and judged by the ceiling", () => {
+  test("a session names its agent, the release field deprecated; its repository_id is optional and judged by the ceiling", () => {
     const request = buildOpenApiDocument().components.schemas
       .CreateSessionRequest as {
       required: string[];
-      properties: Record<string, { description?: string }>;
+      properties: Record<string, { description?: string; deprecated?: true }>;
     };
-    expect(request.required).toContain("agent_release_id");
+    expect(request.required).not.toContain("agent_id");
+    expect(request.required).not.toContain("agent_release_id");
+    expect(request.properties.agent_id?.deprecated).toBeUndefined();
+    expect(request.properties.agent_release_id?.deprecated).toBe(true);
     expect(request.required).not.toContain("repository_id");
     expect(request.properties.repository_id?.description).toContain(
       "workspace ceiling",

@@ -10,6 +10,7 @@ import {
   listTeamsResponseSchema,
   teamChangeResponseSchema,
   teamDetailSchema,
+  teamPublicDetailSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -40,6 +41,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
+import type { SlackChannelSearchService } from "../wiring/chat-slack.ts";
 import { createApiApp } from "./app.ts";
 import { DatabaseApiKeyStore } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
@@ -118,6 +120,8 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
             authorization,
             store: createPostgresAgentAdminStore(db),
           }),
+          // Nothing here searches Slack.
+          {} as SlackChannelSearchService,
         );
       },
     });
@@ -259,7 +263,8 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     expect(await errorOf(create)).toMatchObject({
       details: { reason_code: "role" },
     });
-    expect((await send("GET", "/v1/teams", member)).status).toBe(403);
+    // Reading which teams there are is every member's.
+    expect((await send("GET", "/v1/teams", member)).status).toBe(200);
     expect(await myTeams(member)).toEqual([]);
   });
 
@@ -300,7 +305,8 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       { id: teamId, name: "research admins", role: "member" },
     ]);
     expect(await myTeams(admin)).toEqual([]);
-    // The member reads their own team, read only, and no other.
+    // The member reads their own team whole, read only; any other team by
+    // its public view.
     const own = await send("GET", `/v1/teams/${teamId}`, member);
     expect(own.status).toBe(200);
     expect(teamDetailSchema.parse(await own.json())).toEqual(detail);
@@ -309,13 +315,29 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     });
     const otherTeam = teamChangeResponseSchema.parse(await elsewhere.json())
       .team.id;
-    for (const path of [`/v1/teams/${otherTeam}`, "/v1/teams"]) {
-      const refused = await send("GET", path, member);
-      expect(refused.status, path).toBe(403);
-      expect(await errorOf(refused), path).toMatchObject({
-        details: { reason_code: "role" },
-      });
-    }
+    expect(
+      (
+        await send("POST", `/v1/teams/${otherTeam}/members`, owner, {
+          user_id: ownerId,
+        })
+      ).status,
+    ).toBe(200);
+    const other = await send("GET", `/v1/teams/${otherTeam}`, member);
+    expect(other.status).toBe(200);
+    expect(teamPublicDetailSchema.parse(await other.json()).members).toEqual([
+      { user_id: ownerId, display_name: "Owner", role: "member" },
+    ]);
+    const listed = await send("GET", "/v1/teams", member);
+    expect(
+      listTeamsResponseSchema
+        .parse(await listed.json())
+        .items.map((team) => [team.id, team.member_count]),
+    ).toEqual(
+      expect.arrayContaining([
+        [teamId, 1],
+        [otherTeam, 1],
+      ]),
+    );
     expect((await send("DELETE", `/v1/teams/${otherTeam}`, owner)).status).toBe(
       200,
     );
@@ -384,11 +406,10 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       ).items,
     ).toEqual([]);
     expect(await myTeams(member)).toEqual([]);
+    // Out of it, the team reads as any other team does.
     const gone = await send("GET", `/v1/teams/${teamId}`, member);
-    expect(gone.status).toBe(403);
-    expect(await errorOf(gone)).toMatchObject({
-      details: { reason_code: "role" },
-    });
+    expect(gone.status).toBe(200);
+    expect(teamPublicDetailSchema.parse(await gone.json()).members).toEqual([]);
   });
 
   test("back in, then the team deleted: refused again", async () => {
@@ -407,7 +428,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       details: { reason_code: "role" },
     });
     expect((await send("GET", `/v1/teams/${teamId}`, owner)).status).toBe(404);
-    expect((await send("GET", `/v1/teams/${teamId}`, member)).status).toBe(403);
+    expect((await send("GET", `/v1/teams/${teamId}`, member)).status).toBe(404);
   });
 
   test("every team change and refusal went through the decision log", async () => {

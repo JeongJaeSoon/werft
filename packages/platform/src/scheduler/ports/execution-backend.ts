@@ -46,6 +46,12 @@ export type LaunchIntent = {
   image: string;
   resources: ExecutionResources;
   /**
+   * The launch was reserved for a person's work (`launchForPerson`), not
+   * for background work. A backend that ranks its resources puts a person's
+   * ahead; absent counts as a person's.
+   */
+  forPerson?: boolean;
+  /**
    * How long the worker waits for input before it ends, as the pass that
    * builds it read it. Not stored with the launch, so a changed value never
    * makes a running worker one to replace. Absent, the worker keeps its own

@@ -7,7 +7,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import { asWerftNotice, type EmergencyStopCounts } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { agentIdentityOfInstall } from "../access-control/index.ts";
 import {
   channelConversationIds,
@@ -211,14 +211,40 @@ export async function stopAgentSessions(
   place: { workspaceId: string; agentId: string },
   input: { now: Date; attempt: number; skip: readonly string[] },
 ): Promise<{ ids: string[]; sessions: number; turns: number }> {
-  const open = stoppableSessions(place.workspaceId);
+  return stopOpenSessions(
+    tx,
+    place.workspaceId,
+    sql`AND s.agent_release_id IN (
+          SELECT r.id FROM agent_releases r
+          WHERE r.agent_id = ${place.agentId}::uuid)`,
+    input,
+  );
+}
+
+/**
+ * The same for every open task session of the workspace, whatever its agent
+ * and one of no agent too: an emergency stop of the whole workspace.
+ */
+export async function stopWorkspaceSessions(
+  tx: Database,
+  workspaceId: string,
+  input: { now: Date; attempt: number; skip: readonly string[] },
+): Promise<{ ids: string[]; sessions: number; turns: number }> {
+  return stopOpenSessions(tx, workspaceId, sql``, input);
+}
+
+async function stopOpenSessions(
+  tx: Database,
+  workspaceId: string,
+  among: SQL,
+  input: { now: Date; attempt: number; skip: readonly string[] },
+): Promise<{ ids: string[]; sessions: number; turns: number }> {
+  const open = stoppableSessions(workspaceId);
   const skip = new Set(input.skip);
   const ids = rowsOf<{ id: string }>(
     await tx.execute(sql`
       ${open.select}
-        AND s.agent_release_id IN (
-          SELECT r.id FROM agent_releases r
-          WHERE r.agent_id = ${place.agentId}::uuid)
+        ${among}
       ${open.order}`),
   )
     .map((row) => row.id)
@@ -241,18 +267,30 @@ export async function cancelAgentPosts(
   tx: Database,
   agentId: string,
 ): Promise<number> {
+  return cancelPostsOf(tx, sql`agent_id = ${agentId}::uuid`);
+}
+
+/** The same for every post of the workspace, whatever its agent. */
+export async function cancelWorkspacePosts(
+  tx: Database,
+  workspaceId: string,
+): Promise<number> {
+  return cancelPostsOf(tx, sql`workspace_id = ${workspaceId}::uuid`);
+}
+
+async function cancelPostsOf(tx: Database, covered: SQL): Promise<number> {
   const cancelled = rowsOf<{ input_id: string | null }>(
     await tx.execute(sql`
       UPDATE slack_outbox
       SET status = 'failed', error_code = ${EMERGENCY_STOPPED},
         claim_token = NULL, lease_expires_at = NULL
-      WHERE agent_id = ${agentId}::uuid
+      WHERE ${covered}
         AND status = 'pending'
       RETURNING input_id::text AS input_id`),
   );
   await tx.execute(sql`
     UPDATE slack_outbox SET error_code = ${EMERGENCY_STOPPED}
-    WHERE agent_id = ${agentId}::uuid AND status = 'sending'`);
+    WHERE ${covered} AND status = 'sending'`);
   for (const inputId of [
     ...new Set(
       cancelled.flatMap((row) => (row.input_id === null ? [] : [row.input_id])),

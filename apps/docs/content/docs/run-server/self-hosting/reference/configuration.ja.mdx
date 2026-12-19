@@ -51,12 +51,12 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
   run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
 ```
 
-- **Web に移した GitHub webhook の入口アドレス**: API は `GITHUB_WEBHOOK_BASE_URL` を読みません。GitHub がインターネットから届くこの API の https アドレスは、admin が **設定 > 連携 > GitHub** に保存します(`PUT /v1/github-webhook-settings`)。新しい API が初めて起動したときに `github_webhook_settings` テーブルが空で、API コンテナーにこの env が入っていれば、その値を一度だけ移し、値を含まない警告を出します。移したあと env の行を削除します。残っていると、起動のたびに `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` の警告が出ます。https でない値や query のある値は移さず、その旨を警告します。起動は止まりません。
+- **Web に移した GitHub webhook の入口アドレス**: API は `GITHUB_WEBHOOK_BASE_URL` を読みません。GitHub がインターネットから届くこの API の https アドレスは、管理者が **設定 > 連携 > GitHub** に保存します(`PUT /v1/github-webhook-settings`)。新しい API が初めて起動したときに `github_webhook_settings` テーブルが空で、API コンテナーにこの env が入っていれば、その値を一度だけ移し、値を含まない警告を出します。移したあと env の行を削除します。残っていると、起動のたびに `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` の警告が出ます。https でない値や query のある値は移さず、その旨を警告します。起動は止まりません。
 - **GitHub Packages アドレス**: 既定の `GITHUB_PACKAGES_API_URL` はパブリック IP のみ許可し、独自指定 URL はプライベート・`http` を許可しつつメタデータ・link-local とリダイレクトを拒否します。レジストリの host は API が packages route の grant で開くため、proxy に渡すリストはありません。
 
 ## Web で決める実行設定 [#웹에서-정하는-실행-한도]
 
-下の値は env ではなく admin が **設定 > ワークスペース > 実行設定**（`PATCH /v1/installation-config`）で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env はどの役割も読みません。アップグレード時に migrate が一度だけ移行するのは、イベント再送のまとまり・トレース五つ・Web 入力の Slack 投稿待ち・作業中の返信の判断待ち・新しいパッケージ版の保留の旧 env だけです。それ以外の旧 env は migrate も読まず、値が残っていれば無視したという警告だけを出します。
+下の値は env ではなく管理者が **設定 > ワークスペース > 実行設定**（`PATCH /v1/installation-config`）で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env はどの役割も読みません。アップグレード時に migrate が一度だけ移行するのは、イベント再送のまとまり・トレース五つ・Web 入力の Slack 投稿待ち・作業中の返信の判断待ち・新しいパッケージ版の保留の旧 env だけです。それ以外の旧 env は migrate も読まず、値が残っていれば無視したという警告だけを出します。
 
 | 設定（キー / 旧 env） | 既定値 | 範囲・単位 | 超過・ブロック時の動作 |
 | --- | --- | --- | --- |
@@ -191,6 +191,7 @@ scheduler・reconciler・slack ループの周期と期限はコード固定で�
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | なし | JSON object 形式の nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | なし | JSON array 形式の tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | なし | worker Pod の `runtimeClassName`（values `worker.runtimeClassName`、[より強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)） |
+| `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`・`false` のみ許可；`true` で worker Pod に `hostUsers: false`（values `worker.userNamespace`、[user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)） |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage の requests・limits（MiB） |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`・`false` のみ許可；ストレージ強制の運用者宣言（[ストレージ](/run-server/self-hosting/reference/storage)） |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `false` | `true` で起動時に worker `2` 基未満ノードを警告（[容量計画](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택)） |
@@ -212,6 +213,8 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy ラベル兼用 |
 | `EXECUTION_WORKSPACE_QUOTA_MB`・`ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb`・`enforcedByStorage` | PVC 容量・強制宣言 |
 | `WORKER_CPUS`・`WORKER_MEMORY_MB` | `worker.cpus`・`worker.memoryMb` | worker CPU・メモリ |
+| `EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB` | `worker.memoryRequestMb` | 空なら設定しない（request = `worker.memoryMb`）。1 以上 `worker.memoryMb` 以下（[メモリ request の引き下げと優先度](/run-server/self-hosting/capacity#메모리-request-낮추기와-우선순위선택)） |
+| `EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON`・`EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND` | `worker.priorityClasses.enabled` | 既定 `false`。オンなら chart が作る PriorityClass 二つの名前。両方設定するか両方空にする |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 既定 `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 既定 `false`、Node 読取 ClusterRole 作成 |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv`（`slack.extraEnv` 優先） | api・slack 共通カタログ設定 |
@@ -265,7 +268,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `worker.storageClass`, `worker.nodeSelector`, `worker.tolerations` | worker ノードグループと PVC StorageClass（`gp3`） |
 | `networkPolicy.enabled` | VPC CNI network policy agent が必要 |
 
-モデル接続・MCP サーバー・GitHub App キーはコンソールで入力し `PLATFORM_SECRET_KEY` で暗号化して DB に保存します。初回 admin は `bun run apps/control-host/src/main.ts admin bootstrap-owner --email <admin-email> --out <file>` のワンタイムリンクで作成します。
+モデル接続・MCP サーバー・GitHub App キーはコンソールで入力し `PLATFORM_SECRET_KEY` で暗号化して DB に保存します。初回の管理者は `bun run apps/control-host/src/main.ts admin bootstrap-owner --email <admin-email> --out <file>` のワンタイムリンクで作成します。
 
 ## 使用量とコスト計測 [#사용량과-비용-계측]
 
@@ -347,5 +350,5 @@ TRACE_INGEST_URL=http://api:4319
 モデル接続とリポジトリは DB 行で管理し、コンソールまたは設定ドキュメント（`{"version": 1, "connections": {…}, "repositories": {…}}`）で一括操作できます。インポートは追加専用（`add`・`unchanged`・`inactive`・`needs_value`）で、衝突時は `409 REVISION_CONFLICT`（形式誤りは `400 BAD_REQUEST`）となり何も書き込みません。
 
 - **Compose / Kubernetes CLI**: `bun run settings export > settings.json`、`bun run settings import --document - --dry-run < settings.json`（Kubernetes は `bun run settings:k8s …`）。
-- **API**: `GET /v1/installation/settings/export`、`POST /v1/installation/settings/import?dry_run=true`（admin Web セッション専用、API key は `403`）。取り込みで加わるリポジトリは、git host が今解決されるアドレスで network（プライベート・公開）が決まります。loopback やインストール自身のアドレスなら `400 address_not_allowed`、名前が解決されなければ `503` で、何も書き込みません。
+- **API**: `GET /v1/installation/settings/export`、`POST /v1/installation/settings/import?dry_run=true`（管理者 Web セッション専用、API key は `403`）。取り込みで加わるリポジトリは、git host が今解決されるアドレスで network（プライベート・公開）が決まります。loopback やインストール自身のアドレスなら `400 address_not_allowed`、名前が解決されなければ `503` で、何も書き込みません。
 - **廃止された旧設定**: `PLATFORM_CONFIG_DIR`・`PLATFORM_LEGACY_CONFIG_DIR`・`SESSION_CATALOG_JSON`・`SLACK_API_URL`・`SLACK_EVENTS_PUBLIC_URL` およびドキュメントの `mcp_servers`・`profiles` は使用しません（Slack イベント入口 URL とワークスペース MCP サーバーはコンソールから登録）。`auth_kind: "github_app_explicit"` 行を含む DB は非対応の旧イメージへ戻さないでください。

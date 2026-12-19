@@ -169,7 +169,8 @@ Exit codes: 0 the API answered 2xx; 1 unexpected error; 2 usage;
   set-rollout  the agent's conversation switch, as an admin sets it in the console: on
         only from shadow; off removes what the agent holds for judgment; leaving on cancels the
         agent's Slack turns not started yet. A change writes a set_conversation_rollout receipt
-        with by operator_cli; setting the value it holds changes and records nothing.
+        with by operator_cli; setting the value it holds changes and records nothing. Either
+        way the value is the operator's: a new agent's shadow day no longer moves it.
 Environment: DATABASE_URL (required)
 Output: one line of JSON on stdout, ids and values only.
 Exit codes: 0 done (set-rollout also when unchanged); 1 unexpected error; 2 usage; 3 no such agent;

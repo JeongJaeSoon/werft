@@ -16,6 +16,7 @@ import {
   type TeamService,
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
+import type { SlackChannelSearchService } from "../../../wiring/chat-slack.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
 import { registerTeamRoutes } from "./teams.ts";
@@ -86,6 +87,7 @@ const taken = async () => {
 function app(
   teams: Partial<TeamService>,
   agentAdmins: Partial<AgentAdminService> = {},
+  slackChannels: Partial<SlackChannelSearchService> = {},
 ) {
   return createApiApp({
     registerRoutes: (router) =>
@@ -93,6 +95,7 @@ function app(
         router,
         teams as TeamService,
         agentAdmins as AgentAdminService,
+        slackChannels as SlackChannelSearchService,
       ),
   });
 }
@@ -252,6 +255,40 @@ describe("GET /v1/teams/{team_id}", () => {
       (await call(app({ getTeam: outage }), "GET", `/v1/teams/${TEAM}`)).status,
     ).toBe(503);
   });
+
+  test("answers the whole team and the public one each as the service gave it", async () => {
+    const person = crypto.randomUUID();
+    for (const team of [
+      {
+        ...TEAM_VIEW,
+        members: [
+          {
+            user_id: person,
+            email: "lead@example.com",
+            display_name: "Lead",
+            role: "lead" as const,
+            added_by: null,
+            added_at: "2026-10-12T00:00:00.000Z",
+            disabled_at: null,
+          },
+        ],
+      },
+      {
+        ...TEAM_VIEW,
+        members: [
+          { user_id: person, display_name: "Lead", role: "lead" as const },
+        ],
+      },
+    ]) {
+      const read = await call(
+        app({ getTeam: async () => team }),
+        "GET",
+        `/v1/teams/${TEAM}`,
+      );
+      expect(read.status).toBe(200);
+      expect(await read.json()).toEqual(team);
+    }
+  });
 });
 
 describe("PATCH /v1/teams/{team_id}", () => {
@@ -284,6 +321,172 @@ describe("PATCH /v1/teams/{team_id}", () => {
       expect(
         (await call(app({ renameTeam: fail }), "PATCH", path, { name: "x" }))
           .status,
+      ).toBe(status);
+    }
+  });
+});
+
+describe("PUT /v1/teams/{team_id}/managing-slack-channel", () => {
+  const path = `/v1/teams/${TEAM}/managing-slack-channel`;
+
+  test("names the channel or takes it off, and an unchanged one writes nothing", async () => {
+    const asked: unknown[] = [];
+    const api = app({
+      setManagingChannel: async (_caller, teamId, request) => {
+        asked.push([teamId, request]);
+        return {
+          team: {
+            ...TEAM_VIEW,
+            managing_slack_channel_id: request.channel_id,
+          },
+          receipt_id: request.channel_id === "C0SAME000" ? null : RECEIPT,
+        };
+      },
+    });
+    const named = await call(api, "PUT", path, { channel_id: "G0123ABCD" });
+    expect(named.status).toBe(200);
+    expect(teamChangeResponseSchema.parse(await named.json())).toEqual({
+      team: { ...TEAM_VIEW, managing_slack_channel_id: "G0123ABCD" },
+      receipt_id: RECEIPT,
+    });
+    const off = await call(api, "PUT", path, { channel_id: null });
+    expect(
+      teamChangeResponseSchema.parse(await off.json()).team
+        .managing_slack_channel_id,
+    ).toBeNull();
+    const same = await call(api, "PUT", path, { channel_id: "C0SAME000" });
+    expect(teamChangeResponseSchema.parse(await same.json()).receipt_id).toBe(
+      null,
+    );
+    expect(asked).toEqual([
+      [TEAM, { channel_id: "G0123ABCD" }],
+      [TEAM, { channel_id: null }],
+      [TEAM, { channel_id: "C0SAME000" }],
+    ]);
+  });
+
+  test("a direct message, a name, a lower case id, a missing id or another key is refused before the service", async () => {
+    for (const body of [
+      { channel_id: "D0123ABCD" },
+      { channel_id: "general" },
+      { channel_id: "c0123abcd" },
+      {},
+      { channel_id: "C0123ABCD", pad: 1 },
+    ]) {
+      expect((await call(app({}), "PUT", path, body)).status).toBe(400);
+    }
+    expect(
+      (await call(app({}), "PUT", path, { channel_id: "C0123ABCD", pad: PAD }))
+        .status,
+    ).toBe(413);
+  });
+
+  test("every refusal of the service maps to its status", async () => {
+    for (const [fail, status] of [
+      [forbidden, 403],
+      [notFound, 404],
+      [outage, 503],
+    ] as const) {
+      expect(
+        (
+          await call(app({ setManagingChannel: fail }), "PUT", path, {
+            channel_id: "C0123ABCD",
+          })
+        ).status,
+      ).toBe(status);
+    }
+  });
+});
+
+describe("GET /v1/teams/{team_id}/slack-channels", () => {
+  const path = `/v1/teams/${TEAM}/slack-channels`;
+  const PAGE_OF_CHANNELS = {
+    items: [
+      { id: "C0DEPLOY1", name: "deploy", is_private: false, is_member: true },
+    ],
+    next_cursor: null,
+    truncated: false,
+    stale: false,
+  };
+  const conflict = async () => {
+    throw new SessionServiceError("SLACK_NOT_INSTALLED", "no app");
+  };
+  const allowed = async () => {};
+  function slack(asked: unknown[]) {
+    return {
+      searchWorkspacePublicChannels: async (
+        workspaceId: string,
+        query: unknown,
+      ) => {
+        asked.push([workspaceId, query]);
+        return { page: PAGE_OF_CHANNELS, slackAppId: "app", cache: "hit" };
+      },
+    } as unknown as Partial<SlackChannelSearchService>;
+  }
+
+  test("asks the team's guard first, then answers one page of the caller's workspace and passes the query on", async () => {
+    const asked: unknown[] = [];
+    const guarded: unknown[] = [];
+    const found = await call(
+      app(
+        {
+          requireChannelSearch: async (_caller, teamId) => {
+            guarded.push(teamId);
+          },
+        },
+        {},
+        slack(asked),
+      ),
+      "GET",
+      `${path}?q=%23dep&limit=5`,
+    );
+    expect(found.status).toBe(200);
+    expect(await found.json()).toEqual(PAGE_OF_CHANNELS);
+    expect(guarded).toEqual([TEAM]);
+    expect(asked).toEqual([[WORKSPACE, { q: "#dep", limit: 5 }]]);
+  });
+
+  test("a refusal of the guard maps to its status and Slack is not asked", async () => {
+    for (const [fail, status] of [
+      [forbidden, 403],
+      [notFound, 404],
+      [outage, 503],
+    ] as const) {
+      const asked: unknown[] = [];
+      expect(
+        (
+          await call(
+            app({ requireChannelSearch: fail }, {}, slack(asked)),
+            "GET",
+            path,
+          )
+        ).status,
+      ).toBe(status);
+      expect(asked).toEqual([]);
+    }
+  });
+
+  test("a bad query is refused before the guard, and every refusal of the Slack side maps to its status", async () => {
+    expect((await call(app({}), "GET", `${path}?limit=0`)).status).toBe(400);
+    expect((await call(app({}), "GET", `${path}?other=1`)).status).toBe(400);
+    for (const [fail, status] of [
+      [conflict, 409],
+      [outage, 503],
+    ] as const) {
+      expect(
+        (
+          await call(
+            app(
+              { requireChannelSearch: allowed },
+              {},
+              {
+                searchWorkspacePublicChannels: fail,
+              },
+            ),
+            "GET",
+            path,
+          )
+        ).status,
       ).toBe(status);
     }
   });

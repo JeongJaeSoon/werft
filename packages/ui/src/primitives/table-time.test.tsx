@@ -1,36 +1,56 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 
 import { setupDom, setupUser } from "../test-support/dom.ts";
 
-const { render, waitFor } = await setupDom();
+const { act, render, waitFor } = await setupDom();
 // Radix decides at import time whether a DOM exists; see test-support/dom.ts.
 const { TableTime } = await import("./table-time.tsx");
 
 const NOW = Date.parse("2026-11-11T14:42:00+09:00");
 const AT = "2026-11-11T09:42:00+09:00";
+const OLDER = "2026-11-09T09:42:00+09:00";
 
 describe("TableTime", () => {
-  test("표 칸에는 절대 시각을, 설명에는 상대 시각을 둔다", () => {
+  test("표 칸에는 오늘 시각을, 설명에는 상대 시각을 둔다", () => {
     const { container } = render(<TableTime value={AT} now={NOW} />);
     const time = container.querySelector("time");
     expect(time?.getAttribute("datetime")).toBe(AT);
     expect(time?.getAttribute("data-slot")).toBe("table-time");
     expect(time?.tabIndex).toBe(0);
-    expect(time?.textContent).toBe("11월 11일 오전 09:42");
+    expect(time?.textContent).toBe("오늘 09:42");
     expect(
       document.getElementById(time?.getAttribute("aria-describedby") ?? "")
         ?.textContent,
     ).toBe("5시간 전");
   });
 
+  test("어제와 그보다 앞은 서울 날짜로 가른다", () => {
+    const yesterday = render(
+      <TableTime value="2026-11-10T14:59:00.000Z" now={NOW} />,
+    );
+    expect(yesterday.container.querySelector("time")?.textContent).toBe(
+      "어제 23:59",
+    );
+    const older = render(<TableTime value={OLDER} now={NOW} />);
+    expect(older.container.querySelector("time")?.textContent).toBe(
+      "11월 9일 09:42",
+    );
+  });
+
   test("영어와 일본어도 같은 형식 규칙을 따른다", () => {
     const en = render(<TableTime value={AT} locale="en" now={NOW} />);
     expect(en.container.querySelector("time")?.textContent).toBe(
-      "Nov 11, 9:42 AM",
+      "Today 9:42 AM",
+    );
+    const enOlder = render(<TableTime value={OLDER} locale="en" now={NOW} />);
+    expect(enOlder.container.querySelector("time")?.textContent).toBe(
+      "Nov 9, 9:42 AM",
     );
     const ja = render(<TableTime value={AT} locale="ja" now={NOW} />);
-    expect(ja.container.querySelector("time")?.textContent).toBe(
-      "11月11日 9:42",
+    expect(ja.container.querySelector("time")?.textContent).toBe("今日 9:42");
+    const jaOlder = render(<TableTime value={OLDER} locale="ja" now={NOW} />);
+    expect(jaOlder.container.querySelector("time")?.textContent).toBe(
+      "11月9日 9:42",
     );
   });
 
@@ -46,5 +66,86 @@ describe("TableTime", () => {
         document.querySelector('[data-slot="popover-content"]')?.textContent,
       ).toBe("5시간 전"),
     );
+  });
+
+  test("어제 행의 설명도 칸과 같은 12시간제다(en)", () => {
+    const yesterday = "2026-11-10T17:31:00+09:00";
+    const en = render(<TableTime value={yesterday} locale="en" now={NOW} />);
+    const time = en.container.querySelector("time");
+    expect(time?.textContent).toBe("Yesterday 5:31 PM");
+    expect(
+      document.getElementById(time?.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("Yesterday 5:31 PM");
+  });
+
+  test("열어 둔 화면은 서울 자정에 오늘을 어제로 바꾸고, 칸이 여럿이어도 timer는 하나다", async () => {
+    // 2026-12-17 23:59:00 in Seoul.
+    setSystemTime(new Date("2026-12-17T14:59:00.000Z"));
+    const timers: { readonly wake: () => void; readonly ms: number }[] = [];
+    const schedule = spyOn(globalThis, "setTimeout").mockImplementation(((
+      wake: () => void,
+      ms: number,
+    ) => {
+      timers.push({ wake, ms });
+      return 0;
+    }) as unknown as typeof setTimeout);
+    try {
+      const view = render(
+        <>
+          <TableTime value="2026-12-17T14:00:00.000Z" />
+          <TableTime value="2026-12-16T14:00:00.000Z" locale="en" />
+        </>,
+      );
+      const [first, second] = view.container.querySelectorAll("time");
+      expect(first?.textContent).toBe("오늘 23:00");
+      expect(second?.textContent).toBe("Yesterday 11:00 PM");
+      const midnight = timers.filter((timer) => timer.ms === 60_000);
+      expect(midnight.length).toBe(1);
+
+      setSystemTime(new Date("2026-12-17T15:00:00.000Z"));
+      await act(async () => {
+        midnight[0]?.wake();
+      });
+      expect(first?.textContent).toBe("어제 23:00");
+      expect(second?.textContent).toBe("Dec 16, 11:00 PM");
+      expect(timers.at(-1)?.ms).toBe(3_600_000);
+    } finally {
+      schedule.mockRestore();
+      setSystemTime();
+    }
+  });
+
+  test("칸이 남아 있으면 자정 timer를 두고, 마지막 칸이 사라지면 거둔다", () => {
+    // 2026-12-17 23:00 in Seoul: the timer is the one set an hour out.
+    setSystemTime(new Date("2026-12-17T14:00:00.000Z"));
+    const ids: number[] = [];
+    const cleared: unknown[] = [];
+    const schedule = spyOn(globalThis, "setTimeout").mockImplementation(((
+      _wake: () => void,
+      ms: number,
+    ) => {
+      if (ms !== 3_600_000) return -1;
+      ids.push(ids.length + 1000);
+      return ids.at(-1);
+    }) as unknown as typeof setTimeout);
+    const clear = spyOn(globalThis, "clearTimeout").mockImplementation(((
+      id: unknown,
+    ) => {
+      cleared.push(id);
+    }) as unknown as typeof clearTimeout);
+    try {
+      const first = render(<TableTime value={AT} now={NOW} />);
+      const second = render(<TableTime value={OLDER} now={NOW} />);
+      expect(ids.length).toBe(1);
+      first.unmount();
+      expect(cleared).not.toContain(ids[0]);
+      second.unmount();
+      expect(cleared).toContain(ids[0]);
+    } finally {
+      schedule.mockRestore();
+      clear.mockRestore();
+      setSystemTime();
+    }
   });
 });
