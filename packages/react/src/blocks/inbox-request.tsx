@@ -10,6 +10,7 @@ import {
   Input,
   Text,
 } from "@werft-ai/ui";
+import { ChevronRight, MessageSquare } from "lucide-react";
 import { type FormEvent, type JSX, useRef, useState } from "react";
 import {
   DenialForm,
@@ -412,7 +413,10 @@ export interface InboxContextProps {
   readonly before: string;
   readonly heading: string;
   readonly viewLabel: string;
+  /** Who said a line when the turn names no person: the agent's own name, and "you". */
   readonly speakers: { readonly agent: string; readonly you: string };
+  /** The time a line was said, in the host's zone. */
+  readonly clock: (at: string) => string;
 }
 
 /**
@@ -426,6 +430,7 @@ export function InboxContext({
   heading,
   viewLabel,
   speakers,
+  clock,
 }: InboxContextProps): JSX.Element | null {
   const { formatMessage } = useBlockText();
   const { renderLink } = useWerft();
@@ -437,12 +442,20 @@ export function InboxContext({
       if (item.kind === "user") {
         return item.turn.message.trim() === ""
           ? []
-          : [{ id: item.id, who: speakers.you, text: item.turn.message }];
+          : [
+              {
+                id: item.id,
+                at: item.at,
+                who: item.turn.created_by?.display_name || speakers.you,
+                text: item.turn.message,
+              },
+            ];
       }
       return item.kind === "reply" && !item.error
         ? [
             {
               id: item.id,
+              at: item.at,
               who: speakers.agent,
               text: markdownPlainText(item.text),
             },
@@ -453,32 +466,51 @@ export function InboxContext({
     .slice(-2);
   if (lines.length === 0) return null;
   return (
+    // The panel's rows sit 12px apart and the design leaves 16 before this rule.
     <section
       data-slot="inbox-context"
       aria-label={heading}
-      className="mt-4 flex min-w-0 flex-col gap-2 border-t pt-4"
+      className="mt-1 min-w-0 border-t pt-3"
     >
-      <h3 className="m-0 font-medium text-caption text-subtle-foreground">
+      {/* In the phone's sheet the design sets the heading 12px lower. */}
+      <h3 className="my-1 font-medium text-control leading-5 in-data-[slot=sheet]:mt-4">
         {heading}
       </h3>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      <ul className="m-0 list-none p-0">
         {lines.map((line) => (
-          <li key={line.id} className="flex min-w-0 flex-col">
-            <span className="text-caption text-subtle-foreground">
-              {line.who}
-            </span>
-            <span className="line-clamp-2 [overflow-wrap:anywhere]">
+          <li
+            key={line.id}
+            className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 py-1.5"
+          >
+            <MessageSquare
+              aria-hidden="true"
+              className="mt-0.75 size-3.5 text-muted-foreground"
+            />
+            <span className="line-clamp-2 min-w-0 text-control leading-5 [overflow-wrap:anywhere]">
               {line.text}
+            </span>
+            <span className="col-start-2 text-caption text-subtle-foreground leading-4">
+              {line.who}
+              <span aria-hidden="true"> · </span>
+              {clock(line.at)}
             </span>
           </li>
         ))}
       </ul>
-      {renderLink({
-        to: "session",
-        id: sessionId,
-        className: "w-fit text-control underline underline-offset-2",
-        children: viewLabel,
-      })}
+      <div className="mt-2 flex">
+        {renderLink({
+          to: "session",
+          id: sessionId,
+          className:
+            "inline-flex items-center gap-0.5 text-control text-link leading-5 hover:underline",
+          children: (
+            <>
+              {viewLabel}
+              <ChevronRight aria-hidden="true" className="size-3.5" />
+            </>
+          ),
+        })}
+      </div>
     </section>
   );
 }

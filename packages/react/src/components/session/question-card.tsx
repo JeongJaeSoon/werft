@@ -121,6 +121,8 @@ export function QuestionCard({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    // The button is disabled while sending, but Enter in a field or a script submits the form too.
+    if (pending) return;
     const answers = request.questions.map((question) =>
       answerOf(question, draftOf(question)),
     );

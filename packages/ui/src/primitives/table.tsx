@@ -483,7 +483,9 @@ export type TableRowProps = ComponentProps<"tr"> & {
   readonly inactive?: boolean | undefined;
   /**
    * The row whose detail is open beside the table: the pointer's ground and
-   * rounded ends, kept. A stacked phone row has no ground to draw it on.
+   * rounded ends, kept. Drawn only where DetailLayout shows its panel as a
+   * column (its container is 70rem wide): below that the detail is a sheet that
+   * hides what it was opened from, so no row is marked.
    */
   readonly selected?: boolean | undefined;
 };
@@ -502,7 +504,7 @@ export function TableRow({
       className={cn(
         "max-md:group-data-[stack]/table:flex max-md:group-data-[stack]/table:items-center max-md:group-data-[stack]/table:gap-3 max-md:group-data-[stack]/table:border-b max-md:group-data-[stack]/table:py-3",
         selected &&
-          "md:[&>td]:bg-hover md:[&>td:first-child]:rounded-l-control md:[&>td:last-child]:rounded-r-control",
+          "@min-[70rem]:[&>td]:bg-hover @min-[70rem]:[&>td:first-child]:rounded-l-control @min-[70rem]:[&>td:last-child]:rounded-r-control",
         className,
       )}
       {...props}

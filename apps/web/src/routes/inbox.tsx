@@ -344,7 +344,7 @@ export function InboxScreen() {
                 key={name}
                 value={name}
                 count={counts[name]}
-                className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:px-0.5 group-data-[variant=line]/tabs-list:pb-px group-data-[variant=line]/tabs-list:leading-5 group-data-[orientation=horizontal]/tabs:after:inset-x-0.5"
+                className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:px-0.5 group-data-[variant=line]/tabs-list:pb-px group-data-[variant=line]/tabs-list:leading-5 group-data-[orientation=horizontal]/tabs:after:inset-x-0"
               >
                 {t(TAB_LABEL[name])}
               </TabsTrigger>
@@ -482,7 +482,7 @@ export function InboxScreen() {
                       {picked.title}
                     </h2>
                   </div>
-                  <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-subtle-foreground">
+                  <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-caption text-subtle-foreground">
                     <span className="inline-flex items-center gap-1.5">
                       <AgentTile name={picked.agent} />
                       {picked.agent}
@@ -555,9 +555,11 @@ export function InboxScreen() {
                       heading={t("inbox.context")}
                       viewLabel={t("inbox.viewInSession")}
                       speakers={{
-                        agent: t("inbox.speakerAgent"),
+                        agent:
+                          picked.request.agent_name ?? t("inbox.speakerAgent"),
                         you: t("inbox.speakerYou"),
                       }}
+                      clock={(at) => clock(at, locale)}
                     />
                   </>
                 ) : picked.setup ? (

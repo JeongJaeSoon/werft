@@ -310,7 +310,7 @@ describe("inbox screen", () => {
       status: "completed",
       message: "웹훅 재시도를 고쳐 줘",
       channel: null,
-      created_by: null,
+      created_by: { user_id: randomUUID(), display_name: "정서윤" },
       slack_permalink: null,
       terminal_reason: null,
       checkpoint_revision: null,
@@ -338,10 +338,18 @@ describe("inbox screen", () => {
       }),
     );
     const context = await screen.findByRole("region", { name: "대화 맥락" });
-    expect(within(context).getByText("웹훅 재시도를 고쳐 줘")).toBeTruthy();
+    await waitFor(() =>
+      expect(within(context).getAllByRole("listitem")).toHaveLength(2),
+    );
+    // Each line says what, then who said it and when (the console's zone).
     expect(
-      within(context).getByText("재시도 횟수를 먼저 확인하겠습니다."),
-    ).toBeTruthy();
+      within(context)
+        .getAllByRole("listitem")
+        .map((line) => line.textContent),
+    ).toEqual([
+      "웹훅 재시도를 고쳐 줘정서윤 · 16:49",
+      "재시도 횟수를 먼저 확인하겠습니다.배포 지기 · 16:53",
+    ]);
     expect(
       within(context)
         .getByRole("link", { name: "세션에서 보기" })
@@ -657,6 +665,30 @@ describe("the wait", () => {
   });
 });
 
+/** A question that keeps its form: two options, any number of them picked. */
+function multiChoice(): AnswerablePendingRequest {
+  const only = question(randomUUID(), "고를 것 정하기", 5);
+  const first = only.request.kind === "question" ? only.request : null;
+  return {
+    ...only,
+    request: {
+      ...(first as NonNullable<typeof first>),
+      questions: [
+        {
+          question_id: "q1",
+          prompt: "무엇을 넣을까요?",
+          options: [
+            { option_id: "a", label: "표" },
+            { option_id: "b", label: "그림" },
+          ],
+          multi_select: true,
+          allow_free_text: false,
+        },
+      ],
+    },
+  };
+}
+
 describe("answering", () => {
   test("a denial goes as a denial with the reason typed", async () => {
     const user = await setupUser();
@@ -702,29 +734,7 @@ describe("answering", () => {
 
   test("a multiple choice waits for its send and goes with every option picked", async () => {
     const user = await setupUser();
-    const [only] = [question(randomUUID(), "고를 것 정하기", 5)] as [
-      AnswerablePendingRequest,
-    ];
-    const first = only.request.kind === "question" ? only.request : null;
-    const multi: AnswerablePendingRequest = {
-      ...only,
-      request: {
-        ...(first as NonNullable<typeof first>),
-        questions: [
-          {
-            question_id: "q1",
-            prompt: "무엇을 넣을까요?",
-            options: [
-              { option_id: "a", label: "표" },
-              { option_id: "b", label: "그림" },
-            ],
-            multi_select: true,
-            allow_free_text: false,
-          },
-        ],
-      },
-    };
-    const { api } = renderAt("/inbox", holding([multi]).routes);
+    const { api } = renderAt("/inbox", holding([multiChoice()]).routes);
     const panel = await detail();
     await user.click(within(panel).getByRole("checkbox", { name: "표" }));
     await user.click(within(panel).getByRole("checkbox", { name: "그림" }));
@@ -756,6 +766,30 @@ describe("answering", () => {
     await waitFor(() =>
       expect(screen.queryAllByRole("link", { name: "요청 1" }).length).toBe(0),
     );
+    expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+
+  test("a question form submitted again while the answer is on its way sends nothing more", async () => {
+    const user = await setupUser();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { api } = renderAt("/inbox", holding([multiChoice()], gate).routes);
+    const panel = await detail();
+    await user.click(within(panel).getByRole("checkbox", { name: "표" }));
+    await user.click(within(panel).getByRole("button", { name: "답 보내기" }));
+    await waitFor(() =>
+      expect(
+        panel.querySelector("[data-slot=inbox-request][aria-busy=true]"),
+      ).toBeTruthy(),
+    );
+    // Not through the button: a script, or Enter in a field, submits the form too.
+    const form = panel.querySelector("form") as HTMLFormElement;
+    form.requestSubmit();
+    form.requestSubmit();
+    release();
+    await waitFor(() => expect(focused()).toBe("받은 것이 없습니다."));
     expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
 
@@ -868,6 +902,113 @@ describe("where the keyboard goes after an answer", () => {
     void services.queryClient.invalidateQueries();
     await waitFor(() => expect(focused()).toBe("요청 3"));
   });
+
+  test("in a kind's tab the keyboard goes to the next row of that tab, not of all", async () => {
+    const user = await setupUser();
+    const q1 = question(randomUUID(), "첫째 질문", 40);
+    const between = permission(randomUUID(), "사이 승인", 35, "req_x");
+    const q2 = question(randomUUID(), "둘째 질문", 30);
+    const { history } = renderAt(
+      "/inbox?tab=question",
+      holding([q1, between, q2]).routes,
+    );
+    const panel = await detail();
+    expect(
+      within(panel).getByRole("heading", { name: "첫째 질문" }),
+    ).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "담백하게" }));
+    await waitFor(() => expect(focused()).toBe("둘째 질문"));
+    expect(history.location.search).toBe("?tab=question");
+  });
+
+  describe("when someone else answered the row it stood on", () => {
+    const stoodOn = async (
+      items: readonly AnswerablePendingRequest[],
+      name: string,
+      path = "/inbox",
+    ) => {
+      const { routes: api, gone } = holding(items);
+      const view = renderAt(path, api);
+      await screen.findByRole("table");
+      rowLink(name).focus();
+      const leave = (item: AnswerablePendingRequest) => {
+        gone.add(item.session_id);
+        void view.services.queryClient.invalidateQueries();
+      };
+      return { ...view, leave };
+    };
+
+    test("the last row: the keyboard goes to the one before", async () => {
+      const items = lineup(3);
+      const { leave } = await stoodOn(items, "요청 3");
+      leave(items[2] as AnswerablePendingRequest);
+      await waitFor(() => expect(focused()).toBe("요청 2"));
+    });
+
+    test("the last question of a tab: to the first row of the all tab that takes its place, and the address lets go", async () => {
+      const first = question(randomUUID(), "첫째 질문", 30);
+      const approval = permission(randomUUID(), "승인할 일", 50, "req_a");
+      const { leave, history } = await stoodOn(
+        [approval, first],
+        "첫째 질문",
+        "/inbox?tab=question",
+      );
+      leave(first);
+      await waitFor(() => expect(focused()).toBe("승인할 일"));
+      await waitFor(() => expect(history.location.search).toBe(""));
+    });
+
+    test("the only row: to the empty list's words", async () => {
+      const items = lineup(1);
+      const { leave } = await stoodOn(items, "요청 1");
+      leave(items[0] as AnswerablePendingRequest);
+      await waitFor(() => expect(focused()).toBe("받은 것이 없습니다."));
+    });
+  });
+});
+
+describe("the address of a tab", () => {
+  test("one naming another kind nobody waits on is left as it is", async () => {
+    const q1 = question(randomUUID(), "첫째 질문", 40);
+    const a1 = permission(randomUUID(), "승인할 일", 35, "req_x");
+    const { history } = renderAt(
+      "/inbox?tab=question",
+      holding([q1, a1]).routes,
+    );
+    await detail();
+    history.push("/inbox?tab=setup");
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { selected: true }).textContent).toBe(
+        "전체 2",
+      ),
+    );
+    // Nothing to wait for: the address is left alone, so give a wrong rewrite time to land.
+    await Bun.sleep(100);
+    expect(history.location.search).toBe("?tab=setup");
+  });
+
+  test("a typed ?tab=all is left as it is", async () => {
+    const { history } = renderAt("/inbox?tab=all", holding(lineup(2)).routes);
+    await detail();
+    await Bun.sleep(100);
+    expect(history.location.search).toBe("?tab=all");
+  });
+});
+
+describe("the picked row", () => {
+  test("only the picked row is marked, and the mark follows a pick", async () => {
+    const user = await setupUser();
+    renderAt("/inbox", holding(lineup(3)).routes);
+    await detail();
+    const marked = () =>
+      within(screen.getByRole("table"))
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.hasAttribute("data-selected"));
+    expect(marked()).toEqual([true, false, false]);
+    await user.click(screen.getByRole("link", { name: "요청 2" }));
+    expect(marked()).toEqual([false, true, false]);
+  });
 });
 
 describe("the lines said before a request", () => {
@@ -927,7 +1068,7 @@ describe("the lines said before a request", () => {
       within(context)
         .getAllByRole("listitem")
         .map((line) => line.textContent),
-    ).toEqual(["나둘째 지시", "에이전트둘째 답"]);
+    ).toEqual(["둘째 지시나 · 16:41", "둘째 답배포 지기 · 16:42"]);
   });
 });
 
