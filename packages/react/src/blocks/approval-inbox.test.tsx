@@ -677,7 +677,9 @@ describe("ApprovalInbox", () => {
     await waitFor(() => expect(view.posted).toHaveLength(1));
     // The button is off while the answer is on its way, but a form can still
     // be submitted by other means.
-    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(true));
+    await waitFor(() =>
+      expect((send as HTMLButtonElement).disabled).toBe(true),
+    );
     await act(async () => {
       send.closest("form")?.requestSubmit();
     });
