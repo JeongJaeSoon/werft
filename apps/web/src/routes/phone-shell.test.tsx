@@ -67,7 +67,7 @@ describe("the phone's header line", () => {
     expect(back.getAttribute("href")).toBe("/more");
     expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
     // Still the page's h1, so a page change has somewhere to put focus.
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     expect(main().className).toContain(H1_HIDDEN);
     expect(main().className).toContain(
       "max-md:[&_[data-slot=page-breadcrumb]]:hidden",
