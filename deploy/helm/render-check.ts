@@ -352,7 +352,9 @@ function check(
         // their own name that one namespace: `{}` would be every namespace,
         // and another name a namespace the proxy is not in.
         namespaceSelector: separateWorkers
-          ? { matchLabels: { "kubernetes.io/metadata.name": RELEASE_NAMESPACE } }
+          ? {
+              matchLabels: { "kubernetes.io/metadata.name": RELEASE_NAMESPACE },
+            }
           : undefined,
         ports: ["TCP/3128", "TCP/3129"],
         peers: 1,
@@ -4917,14 +4919,14 @@ async function checkIsolationCheck(): Promise<string[]> {
     // Blanks alone are no address: a CLOSED of them loops over nothing.
     [
       "handoff CLOSED blanks",
-      { HANDOFF: handoff, PROXY: proxy, CLOSED: " \t " },
+      { HANDOFF: handoff, PROXY: proxy, CLOSED: " \t\n " },
       '{"verdict":"unproven","reached":[]}',
       separateScript,
       "UNPROVEN no Service address was handed over",
     ],
     [
       "handoff PROXY blanks",
-      { HANDOFF: handoff, PROXY: " \t ", CLOSED: `api=${silent}` },
+      { HANDOFF: handoff, PROXY: " \t\n ", CLOSED: `api=${silent}` },
       '{"verdict":"unproven","reached":[]}',
       separateScript,
       "UNPROVEN no Service address was handed over",
