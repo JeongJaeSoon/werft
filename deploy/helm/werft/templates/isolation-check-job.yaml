@@ -8,11 +8,24 @@ without a word. The verdict is the last line of its log. Its script always
 exits 0, whatever the verdict, since a failed hook fails the release; a Pod
 that does not finish inside activeDeadlineSeconds (a slow pull, Pending, a
 quota) still fails it.
+
+The check runs once under the standard level's runtime, and once more, as a
+Job of its own, under worker.vm.runtimeClassName when that is set: a worker
+at the highest level has the same policy applied from another runtime.
 */}}
+{{- $variants := list (dict "suffix" "" "runtime" .Values.worker.runtimeClassName) }}
+{{- with .Values.worker.vm.runtimeClassName }}
+{{- $variants = append $variants (dict "suffix" "-vm" "runtime" .) }}
+{{- end }}
+{{- range $at, $variant := $variants }}
+{{- with $ }}
 {{- $installation := include "ap.installationId" . -}}
 {{- /* In the workers' namespace, under their policy; by address, since with the policy held the Pod cannot look a name up. */ -}}
 {{- $check := include "ap.isolationCheckTargets" . | fromJson -}}
-{{- $name := printf "%s-isolation-check" (include "ap.fullname" .) }}
+{{- $name := printf "%s-isolation-check%s" (include "ap.fullname" .) $variant.suffix }}
+{{- if $at }}
+---
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -56,7 +69,7 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.worker.runtimeClassName }}
+      {{- with $variant.runtime }}
       runtimeClassName: {{ . | quote }}
       {{- end }}
       {{- if include "ap.workerUserNamespace" . }}
@@ -153,4 +166,6 @@ spec:
             {{- toYaml .Values.upgrade.resources | nindent 12 }}
           securityContext:
             {{- include "ap.containerSecurityContext" . | nindent 12 }}
+{{- end }}
+{{- end }}
 {{- end }}

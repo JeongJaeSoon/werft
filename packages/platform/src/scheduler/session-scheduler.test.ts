@@ -332,6 +332,7 @@ class MemoryStore implements SchedulerStore {
       generation,
       image: input.image,
       resources: input.resources,
+      ...(input.runtime === undefined ? {} : { runtime: input.runtime }),
       sessionId: input.sessionId,
     });
     if (seeded.operationId === null) {
@@ -8344,13 +8345,51 @@ describe("launch spec", () => {
       expect(intent.image).toBe("sha256:first");
       expect(intent.resources).toEqual(RESOURCES);
       expect(intent.launchSpec).toBe(
-        launchSpecFingerprint("sha256:first", RESOURCES),
+        launchSpecFingerprint("sha256:first", RESOURCES, "standard"),
       );
     }
     for (const row of store.executions.values()) {
       expect(row.image).toBe("sha256:first");
       expect(row.resources).toEqual(RESOURCES);
     }
+  });
+
+  test("every launch is reserved to run standard, which its build carries and its spec names", async () => {
+    const { backend, run, store } = harness();
+    backend.imageIds.set("worker:test", "sha256:first");
+    store.addUnassigned(2);
+
+    await run();
+
+    expect(backend.ensureCalls).toHaveLength(2);
+    for (const intent of backend.ensureCalls) {
+      expect(intent.runtime).toBe("standard");
+    }
+    for (const row of store.executions.values()) {
+      expect(row.runtime).toBe("standard");
+    }
+  });
+
+  test("a launch reserved before the runtime was kept runs standard and keeps the spec its resource is labelled with", async () => {
+    const { backend, run, store } = harness();
+    store.addUnassigned(1);
+    await run();
+    const [row] = [...store.executions.values()];
+    if (!row?.image || !row.resources) throw new Error("no stored spec");
+    // The same launch as a row from before the column existed.
+    delete row.runtime;
+    backend.ensureCalls.length = 0;
+    const [name] = [...backend.containers.keys()];
+    if (name === undefined) throw new Error("no container");
+    backend.containers.delete(name);
+
+    await run();
+
+    const [intent] = backend.ensureCalls;
+    expect(intent?.runtime).toBe("standard");
+    expect(intent?.launchSpec).toBe(
+      launchSpecFingerprint(row.image, row.resources),
+    );
   });
 
   test("a pass with nobody to admit does not ask for the image", async () => {
@@ -8442,7 +8481,7 @@ describe("launch spec", () => {
     expect(store.confirmedGone).toEqual([]);
     const replacement = [...backend.containers.values()][0];
     expect(replacement?.launchSpec).toBe(
-      launchSpecFingerprint(row.image, row.resources),
+      launchSpecFingerprint(row.image, row.resources, "standard"),
     );
     expect(
       records.some(

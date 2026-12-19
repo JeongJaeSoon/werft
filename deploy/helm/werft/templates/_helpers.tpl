@@ -296,6 +296,22 @@ both ask here, so they cannot disagree.
 {{- if $value -}}true{{- end -}}
 {{- end -}}
 
+{{/*
+The RuntimeClass names of the standard and the highest worker level, as env
+entries: the scheduler names them on the worker Pods it makes, and the api
+reads which of the two the installation has. An empty value adds no entry.
+*/}}
+{{- define "ap.workerRuntimeClassEnv" -}}
+{{- with .Values.worker.runtimeClassName }}
+- name: EXECUTION_K8S_WORKER_RUNTIME_CLASS
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.worker.vm.runtimeClassName }}
+- name: EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS
+  value: {{ . | quote }}
+{{- end }}
+{{- end -}}
+
 {{- define "ap.secretEnv" -}}
 - name: {{ .key | quote }}
   valueFrom:

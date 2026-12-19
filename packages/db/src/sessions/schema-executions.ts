@@ -503,6 +503,8 @@ export const workerLaunches = pgTable(
     runtimeSdkVersion: text("runtime_sdk_version"),
     runtimeCliVersion: text("runtime_cli_version"),
     runtimeProfileScheme: integer("runtime_profile_scheme"),
+    // Null on a launch reserved before it was kept; it runs standard.
+    runtime: text(),
     // Launch attempts that failed before any worker bound: a create or start
     // the provider refused, or a resource that exited unclaimed. Never reset,
     // so a launch that keeps failing reaches the scheduler's limit and gives
@@ -591,6 +593,10 @@ export const workerLaunches = pgTable(
     check(
       "worker_launches_launch_attempts_check",
       sql`${table.launchAttempts} >= 0`,
+    ),
+    check(
+      "worker_launches_runtime_check",
+      sql`${table.runtime} IS NULL OR ${table.runtime} IN ('default', 'standard', 'highest')`,
     ),
   ],
 );

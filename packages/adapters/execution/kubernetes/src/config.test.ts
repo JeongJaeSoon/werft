@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { kubernetesConfigFromEnv, validateKubernetesConfig } from "./config.ts";
+import {
+  installedIsolation,
+  kubernetesConfigFromEnv,
+  validateKubernetesConfig,
+} from "./config.ts";
 
 const BASE = {
   AWS_REGION: "ap-northeast-1",
@@ -32,6 +36,7 @@ describe("kubernetesConfigFromEnv", () => {
       tolerations: [],
       user: "1000:1000",
       userNamespace: false,
+      vmRuntimeClassName: null,
       volumeNamePrefix: "werft-ws-",
       workerServiceAccount: null,
       workspaceDir: "/workspace",
@@ -150,6 +155,7 @@ describe("kubernetesConfigFromEnv", () => {
         EXECUTION_K8S_WORKER_SERVICE_ACCOUNT: "ap-worker",
         EXECUTION_K8S_WORKER_TOLERATIONS:
           '[{"key":"workers","operator":"Exists","effect":"NoSchedule"}]',
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata-qemu",
         EXECUTION_WORKSPACE_QUOTA_MB: "2048",
       },
       () => "ignored",
@@ -166,6 +172,7 @@ describe("kubernetesConfigFromEnv", () => {
       tolerations: [
         { effect: "NoSchedule", key: "workers", operator: "Exists" },
       ],
+      vmRuntimeClassName: "kata-qemu",
       workerServiceAccount: "ap-worker",
       workspaceSizeBytes: 2048 * 1024 * 1024,
     });
@@ -219,6 +226,13 @@ describe("kubernetesConfigFromEnv", () => {
       "EXECUTION_K8S_WORKER_RUNTIME_CLASS gVisor is not a Kubernetes object name",
     ],
     [
+      {
+        EXECUTION_K8S_NAMESPACE: "w",
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "Kata_QEMU",
+      },
+      "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS Kata_QEMU is not a Kubernetes object name",
+    ],
+    [
       { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_WORKSPACE_QUOTA_MB: "512" },
       "under the 1024",
     ],
@@ -240,6 +254,37 @@ describe("kubernetesConfigFromEnv", () => {
     expect(() =>
       kubernetesConfigFromEnv({ ...BASE, ...extra }, noFile),
     ).toThrow(message);
+  });
+
+  test.each([undefined, "", "  "])(
+    "reads the highest-level RuntimeClass %j as none",
+    (value) => {
+      expect(
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: value },
+          () => "agents",
+        ).vmRuntimeClassName,
+      ).toBeNull();
+    },
+  );
+
+  test("the installation's levels are the two RuntimeClass names that are set", () => {
+    const read = (standard?: string, vm?: string) =>
+      installedIsolation({
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: standard,
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: vm,
+      });
+    expect(read()).toEqual({ highest: false, standard: false });
+    expect(read("", " ")).toEqual({ highest: false, standard: false });
+    expect(read("gvisor")).toEqual({ highest: false, standard: true });
+    expect(read(undefined, "kata-qemu")).toEqual({
+      highest: true,
+      standard: false,
+    });
+    expect(read("gvisor", "kata-qemu")).toEqual({
+      highest: true,
+      standard: true,
+    });
   });
 
   test.each(["5", "0"])(
