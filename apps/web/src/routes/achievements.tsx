@@ -242,7 +242,6 @@ export function AchievementsScreen() {
                 data &&
                 t("achievements.judgeCostNote", {
                   judgments: format.count(data.judgment_count),
-                  calls: format.count(data.judge_calls),
                 })
               }
             />

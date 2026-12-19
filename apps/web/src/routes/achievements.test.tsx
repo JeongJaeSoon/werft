@@ -262,8 +262,8 @@ describe("성과", () => {
     for (const value of [
       "집계된 성과73",
       "세션 비용$412.30세션 214개 · 성과 있는 세션 58",
-      "판정 비용$0.16판정 611회 · Luna 호출 1,240회",
-      "성과당 비용$5.65판정 비용 포함해도 $5.65",
+      "판정 비용$0.16판정 611",
+      "성과당 비용$5.65판정 비용 포함 $5.65",
     ]) {
       expect(text).toContain(value);
     }
@@ -514,9 +514,7 @@ describe("성과", () => {
     );
     expect(notes).toHaveLength(2);
     expect(notes[0]?.parentElement?.textContent).toStartWith("세션 214개");
-    expect(notes[1]?.parentElement?.textContent).toStartWith(
-      "판정 비용 포함해도",
-    );
+    expect(notes[1]?.parentElement?.textContent).toStartWith("판정 비용 포함");
   });
 
   // A preview session counts toward spend and achievements but not toward the
@@ -566,13 +564,13 @@ describe("성과", () => {
   }
 
   test("ko: 세션이 0개이고 미리보기 지출뿐이면 성과당 비용은 '—'이다", () =>
-    expectDash("ko", "성과당 비용", "판정 비용 포함해도", "에이전트별"));
+    expectDash("ko", "성과당 비용", "판정 비용 포함", "에이전트별"));
 
   test("en: 세션이 0개이고 미리보기 지출뿐이면 성과당 비용은 '—'이다", () =>
     expectDash(
       "en",
       "Cost per achievement",
-      "with judging cost included",
+      "With judging cost",
       "By agent",
     ));
 
@@ -580,7 +578,7 @@ describe("성과", () => {
     expectDash(
       "ja",
       "成果あたりの費用",
-      "判定費用を含めても",
+      "判定費用込み",
       "エージェント別",
     ));
 
@@ -655,7 +653,7 @@ describe("성과", () => {
     });
     await waitFor(() =>
       expect(document.body.textContent).toContain(
-        "성과당 비용$12.00판정 비용 포함해도 $12.00",
+        "성과당 비용$12.00판정 비용 포함 $12.00",
       ),
     );
     expect(rowsOf("에이전트별").map((row) => row.at(-1))).toEqual(["$12.00"]);
