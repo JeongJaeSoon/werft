@@ -431,7 +431,7 @@ function RosterRow({
         </span>
       </TableCell>
       {member ? null : (
-        <TableCell className="text-muted-foreground">{about}</TableCell>
+        <TableCell className="text-subtle-foreground">{about}</TableCell>
       )}
       <TableCell variant="nowrap">
         <State state={state} />
@@ -612,7 +612,7 @@ function PickedAgentSessions({ agent }: { readonly agent: AgentListItem }) {
                 className="flex min-w-0 items-center justify-between gap-3 py-2.5 text-foreground no-underline hover:bg-hover"
               >
                 <span className="flex min-w-0 flex-col">
-                  <span className="truncate text-control leading-5">
+                  <span className="truncate font-medium text-control leading-5">
                     {title}
                   </span>
                   <Text as="span" variant="meta" className="leading-5">

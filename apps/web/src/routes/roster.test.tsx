@@ -444,6 +444,64 @@ describe("에이전트 명단 (/dm)", () => {
     expect(list).toContain("max-md:gap-y-1.5");
   });
 
+  // The design's measured values for the tab row, the table, the panel and
+  // the recent sessions, held by the classes that make them.
+  test("시안 값을 만드는 class가 탭 줄·표·패널·최근 세션에 붙어 있다", async () => {
+    const { idle } = four();
+    const about = "PR을 읽고 리뷰 의견을 답니다";
+    const reviewer = { ...idle, description: about };
+    const session = workSession("배포 점검", "running", "리뷰 도우미");
+    renderAt(
+      "/dm",
+      server({ agents: [reviewer], sessions: { [reviewer.id]: [session] } }),
+    );
+    await rowNames();
+    const tokens = (element: Element | null | undefined) =>
+      (element?.className ?? "").split(/\s+/);
+
+    // 탭 줄: 폰에서 설명 아래 16, 탭 밑줄은 글자 폭.
+    const nav = await screen.findByRole("navigation", {
+      name: "에이전트 상태",
+    });
+    const tab = within(nav).getByRole("link", { name: /전체/ });
+    expect(tokens(tab)).toContain(
+      "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
+    );
+    expect(tokens(document.querySelector('[class~="max-md:-mt-2"]'))).toContain(
+      "max-md:-mt-2",
+    );
+
+    // 표: 390 "상태 · 소개"의 · 좌우 6px, 소개 칸은 옅은 글자색.
+    const dot = [...document.querySelectorAll('span[aria-hidden="true"]')].find(
+      (span) => span.textContent === "·" && tokens(span).includes("mx-1.5"),
+    );
+    expect(dot).toBeDefined();
+    const intro = [...screen.getByRole("table").querySelectorAll("td")].find(
+      (cell) => cell.textContent === about,
+    );
+    expect(tokens(intro)).toContain("text-subtle-foreground");
+    expect(tokens(intro)).not.toContain("text-muted-foreground");
+
+    // 패널: 단추 안쪽 여백 10에 파란 단추의 1px 테두리, 상태 줄 높이 16.
+    const panel = panelOf();
+    const chat = panel.getByRole("link", { name: "대화 열기" });
+    expect(tokens(chat)).toContain("border");
+    expect(tokens(chat)).toContain("border-transparent");
+    expect(tokens(chat)).toContain("px-2.5");
+    expect(tokens(panel.getByRole("link", { name: "상세 보기" }))).toContain(
+      "px-2.5",
+    );
+    const state = [
+      ...document.querySelectorAll("[data-slot=roster-panel] span"),
+    ].find((span) => span.textContent === "·");
+    expect(tokens(state?.parentElement)).toContain("leading-4");
+
+    // 최근 세션: 줄 높이 61을 만드는 위아래 10, 제목은 굵기 500.
+    const recent = await screen.findByRole("link", { name: /배포 점검/ });
+    expect(tokens(recent)).toContain("py-2.5");
+    expect(tokens(recent.querySelector("span span"))).toContain("font-medium");
+  });
+
   // At 390px the page frame leaves 358px for the line, so the sentence has
   // to be short in every language, not only the one that was measured.
   for (const [locale, text] of [

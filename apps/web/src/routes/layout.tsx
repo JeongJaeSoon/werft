@@ -47,6 +47,7 @@ import {
 } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { useCan, useMe } from "../auth/guard.tsx";
+import { ReasonButton } from "../auth/reason-button.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import {
   AppSidebar,
@@ -393,14 +394,18 @@ function ShellPhoneHeader({
           </PhoneHeaderButton>
         ) : (
           // Without the permission the pen stays and is off, saying why in
-          // the words the sidebar's [New conversation] uses.
+          // the words the sidebar's [New conversation] uses; a phone has no
+          // hover, so the reason opens on a tap.
           <PhoneHeaderButton
-            disabled={true}
-            className="disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+            asChild={true}
+            className="aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
             aria-label={t("shell.newChat")}
-            title={t("guard.missingScope", { scope: "sessions:write" })}
           >
-            <SquarePen aria-hidden="true" />
+            <ReasonButton
+              reason={t("guard.missingScope", { scope: "sessions:write" })}
+            >
+              <SquarePen aria-hidden="true" />
+            </ReasonButton>
           </PhoneHeaderButton>
         )
       }

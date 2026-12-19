@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { setViewport } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -93,17 +93,34 @@ describe("the phone's header line", () => {
   const MISSING_SCOPE = "sessions:write 권한이 있어야 할 수 있습니다.";
   for (const [path, title] of [
     ["/dm", "에이전트"],
+    ["/dm/agent-1", "대화"],
     ["/sessions/session-1", "세션"],
     ["/inbox", "수신함"],
   ] as const) {
-    test(`${path}: a person who cannot write sessions sees the pen off, with the reason, not gone`, async () => {
+    test(`${path}: a person who cannot write sessions sees the pen off, and a tap says why, not gone`, async () => {
       renderAt(path, readOnly);
       const line = await header();
       await waitFor(() => expect(headerTitle(line)).toBe(title));
       expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
       const pen = within(line).getByRole("button", { name: "새 대화" });
-      expect((pen as HTMLButtonElement).disabled).toBe(true);
-      expect(pen.getAttribute("title")).toBe(MISSING_SCOPE);
+      // Kept on the focus and the tap, which a disabled button is not.
+      expect(pen.getAttribute("aria-disabled")).toBe("true");
+      expect((pen as HTMLButtonElement).disabled).toBe(false);
+      // Off to the eye, as the withheld buttons around it.
+      for (const token of [
+        "aria-disabled:opacity-50",
+        "aria-disabled:hover:bg-transparent",
+        "aria-disabled:hover:text-muted-foreground",
+      ]) {
+        expect(pen.className.split(/\s+/)).toContain(token);
+      }
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      await (await setupUser()).click(pen);
+      await waitFor(() =>
+        expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+          MISSING_SCOPE,
+        ),
+      );
     });
 
     test(`${path}: a person who can write sessions gets the pen as a link`, async () => {
