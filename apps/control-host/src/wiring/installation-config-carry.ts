@@ -1,7 +1,7 @@
 // Migrate runs this after the schema migration and before any role starts,
 // so every role reads the same installation settings: none of them reads the
-// old env variables. With --before-migrate, first of all, it only checks the
-// installation may take this release's schema.
+// old env variables. With --before-migrate, run before the schema migration,
+// it only checks the installation may take this release's schema.
 //
 //   bun run apps/control-host/src/wiring/installation-config-carry.ts [--before-migrate]
 import {
