@@ -85,7 +85,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-Install and sign-in work without it, but Slack app creation, Slack/GitHub account linking, console GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, and MCP OAuth connect/re-auth cannot start. Because Slack event URLs are derived from this value, use an https origin if Slack events arrive at the console address, or have an admin save a separate public entrance's https address under **Settings > Integrations > Slack** ("Events entrance URL"). To add or change it later, rerun step 4 with the same `VERSION`.
+Install and sign-in work without it, but Slack app creation, Slack/GitHub account linking, console GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, and MCP OAuth connect/re-auth cannot start. Because Slack event URLs are derived from this value, use an https origin if Slack events arrive at the console address, or have an admin save a separate public entrance's https address under **Settings > Connections & tools > App integrations > Slack** ("Events entrance URL"). To add or change it later, rerun step 4 with the same `VERSION`.
 
 #### Availability settings (optional) [#가용성-설정선택]
 

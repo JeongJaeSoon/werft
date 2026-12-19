@@ -204,7 +204,7 @@ curl -sS "$API/v1/agents/$AID/admins" "${WEB[@]}" | jq '{users: [.users[].email]
 
 멈추지 않은 에이전트는 관리자가 없어도 웹·API·Slack·에이전트 키로 새 세션과 기존 세션을 계속 실행한다. 필요하면 멈추거나 키를 회수하고, 아래 순서로 관리자를 복구한다.
 
-1. 콘솔 **설정 › 워크스페이스 › 관리자 없는 에이전트**를 연다(API: `GET /v1/ownerless-agents`, `ownerless_since` 빠른 순·최대 100건·전체 `count`, 웹 admin 전용).
+1. 콘솔 **설정 › 워크스페이스 › 관리자 지정 필요**를 연다(API: `GET /v1/ownerless-agents`, `ownerless_since` 빠른 순·최대 100건·전체 `count`, 웹 admin 전용).
 2. 대상 행의 **관리자 지정**에서 활성 구성원 1명이나 활성 구성원이 있는 팀을 고른다(API: `POST /v1/ownerless-agents/{id}/admins`, `assign_ownerless_agent_admin` 기록). 일반 관리자 추가·담당 팀 변경·담당 팀 활성 구성원 추가(보관 팀은 `lead` 승격)로도 복구된다.
 3. 요청자가 비활성화되어 인계 대기 중인 세션은 관리자 지정과 독립이므로, 상세 경고나 `GET /v1/takeovers?agent_id={id}`에서 확인해 **세션 인계하기**(`POST /v1/sessions/{id}/takeover`, 미공유 세션은 사유 필수)를 따로 진행한다.
 

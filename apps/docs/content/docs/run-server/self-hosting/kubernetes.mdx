@@ -85,7 +85,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 admin이 **설정 > 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
+이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 admin이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
 
 #### 가용성 설정(선택)
 

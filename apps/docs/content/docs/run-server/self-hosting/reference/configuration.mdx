@@ -51,7 +51,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
   run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
 ```
 
-- **웹으로 옮긴 GitHub webhook 입구 주소**: API는 `GITHUB_WEBHOOK_BASE_URL`을 읽지 않는다. GitHub가 인터넷에서 닿는 이 API의 https 주소는 admin이 **설정 > 연동 > GitHub**의 "웹훅 입구 주소"에 저장한다(`PUT /v1/github-webhook-settings`). 새 API가 처음 뜰 때 `github_webhook_settings` 표가 비어 있고 API 컨테이너에 이 env가 들어와 있으면 그 값을 한 번 옮겨 담고 값 없이 경고를 남긴다. 옮긴 뒤 env의 줄을 지운다. 남아 있으면 시작할 때마다 `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` 경고가 남는다. 값이 https가 아니거나 query가 있으면 옮기지 않고 경고하며, 시작은 멈추지 않는다.
+- **웹으로 옮긴 GitHub webhook 입구 주소**: API는 `GITHUB_WEBHOOK_BASE_URL`을 읽지 않는다. GitHub가 인터넷에서 닿는 이 API의 https 주소는 admin이 **설정 > 연결·도구 > 앱 연동 > GitHub**의 "웹훅 입구 주소"에 저장한다(`PUT /v1/github-webhook-settings`). 새 API가 처음 뜰 때 `github_webhook_settings` 표가 비어 있고 API 컨테이너에 이 env가 들어와 있으면 그 값을 한 번 옮겨 담고 값 없이 경고를 남긴다. 옮긴 뒤 env의 줄을 지운다. 남아 있으면 시작할 때마다 `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` 경고가 남는다. 값이 https가 아니거나 query가 있으면 옮기지 않고 경고하며, 시작은 멈추지 않는다.
 - **GitHub Packages 주소**: 기본 `GITHUB_PACKAGES_API_URL`은 공인 주소만 허용하고, 직접 지정한 URL은 사설·`http`를 허용하되 메타데이터·link-local 주소와 redirect는 거절한다. 레지스트리 host는 API가 packages route grant로 열므로 proxy에 넘길 목록은 없다.
 
 ## 웹에서 정하는 실행 설정 [#웹에서-정하는-실행-한도]

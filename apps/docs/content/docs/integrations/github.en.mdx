@@ -9,7 +9,7 @@ Werft never gives repository credentials to workers. Workers clone through the A
 
 ## Connect a GitHub App and workspace settings
 
-Workspace admins manage Apps, installations, and capability ceilings under **Settings > Workspace > Integrations > GitHub**.
+Workspace admins manage Apps, installations, and capability ceilings under **Settings > Connections & tools > App integrations > GitHub**.
 
 1. **Add an App**: Click **Create GitHub App** to create a new App, or connect an existing App with its App ID and private key (PEM). You can register multiple authoring Apps and review-approval Apps; rotate keys from the row's ⋯ menu (**Register new key**).
 2. **Install on an organization or account**: Click **Add organization** to install the App. For an existing App, set its **Setup URL** in GitHub App settings to `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`.
@@ -199,7 +199,7 @@ Before an agent proposes work from channel posts it noticed itself, it reads the
 
 Commits are always authored by the GitHub App bot (`<App slug>[bot]`). Linking your GitHub account adds a `Co-authored-by:` trailer to commits from turns you request.
 
-1. A workspace admin selects the authoring App under **Settings > Workspace > Integrations > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
+1. A workspace admin selects the authoring App under **Settings > Connections & tools > App integrations > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
 2. Open **Personal settings > Linked accounts**, click **Connect** on the GitHub row, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
 3. Once linked, the row shows the trailer (`Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`).
 

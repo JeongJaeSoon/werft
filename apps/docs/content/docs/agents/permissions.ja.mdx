@@ -204,7 +204,7 @@ curl -sS "$API/v1/agents/$AID/admins" "${WEB[@]}" | jq '{users: [.users[].email]
 
 停止していないエージェントは管理者がいなくても Web・API・Slack・エージェントキーで新規・既存セッションを動かし続ける。必要なら停止やキー失効を行い、次の手順で管理者を復旧する。
 
-1. コンソール **設定 › ワークスペース › 管理者のいないエージェント** を開く (API: `GET /v1/ownerless-agents`、`ownerless_since` の早い順・最大 100 件・総数 `count`、Web セッションのワークスペースの管理者専用)。
+1. コンソール **設定 › ワークスペース › 管理者未設定** を開く (API: `GET /v1/ownerless-agents`、`ownerless_since` の早い順・最大 100 件・総数 `count`、Web セッションのワークスペースの管理者専用)。
 2. 対象行の **管理者を指定** で有効メンバー 1 人または有効メンバーのいるチームを選ぶ (API: `POST /v1/ownerless-agents/{id}/admins`、`assign_ownerless_agent_admin` 記録)。通常の管理者追加・担当チーム変更・有効メンバー追加 (保管チームは `lead` 昇格) でも復旧する。
 3. 依頼者が無効化された引き継ぎ待ちセッションは管理者指定と独立なため、詳細警告や `GET /v1/takeovers?agent_id={id}` を確認して **セッションを引き継ぐ** (`POST /v1/sessions/{id}/takeover`、未共有セッションは理由必須) を別途行う。
 

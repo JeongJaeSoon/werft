@@ -9,7 +9,7 @@ Werft はリポジトリの資格情報を worker に渡さない。clone は wo
 
 ## GitHub App の接続とワークスペース設定
 
-ワークスペースの管理者は **設定 > ワークスペース > 連携 > GitHub** で App・組織インストール・機能上限を管理する。
+ワークスペースの管理者は **設定 > 接続・ツール > アプリ連携 > GitHub** で App・組織インストール・機能上限を管理する。
 
 1. **App を追加**: **GitHub App を作成** で新しい App を作るか、既存の App を App ID と秘密鍵（PEM）で接続する。作成用 App とレビュー承認用 App は複数登録でき、鍵の入れ替えは行の ⋯ メニューから **新しい鍵を登録** を使う。
 2. **組織・アカウントへインストール**: **組織を追加** から対象の組織または個人アカウントにインストールする。既存 App を接続した場合は、GitHub の App 設定で **Setup URL** を `<CONSOLE_ORIGIN>/settings/workspace/integrations/github` に合わせる。
@@ -199,7 +199,7 @@ GitHub 設定があるエージェントのセッションは既定でリポジ�
 
 commit 作成者は常に GitHub App bot（`<App slug>[bot]`）になる。自分の GitHub アカウントを連携しておくと、自分が依頼したターンの commit に `Co-authored-by:` トレーラーが付く。
 
-1. ワークスペースの管理者が **設定 > ワークスペース > 連携 > GitHub** の **メンバーの GitHub アカウント連携** で作成用 App を選び、⋯ メニューの Callback URL を App に設定して client secret を保存する。
+1. ワークスペースの管理者が **設定 > 接続・ツール > アプリ連携 > GitHub** の **メンバーの GitHub アカウント連携** で作成用 App を選び、⋯ メニューの Callback URL を App に設定して client secret を保存する。
 2. メンバーが **個人設定 > 連携アカウント** の GitHub 行で **連携** を押し、GitHub の同意を完了する。プラットフォームは id と login だけを保存し、トークンは保管しない。
 3. 連携後は行に `Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>` が表示される。
 

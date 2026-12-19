@@ -13,7 +13,7 @@ For day-to-day team usage (mentions, DMs, stopping work, and approval cards), se
 
 Use the agent's **Slack** tab (or the **Connect channel** step when creating an agent) to install the app and connect channels.
 
-1. **Save the App Configuration Token**: A workspace admin saves a Slack App Configuration Token under **Settings > Workspace > Integrations > Slack**. If events arrive at a different host than the console, also save the **Events entrance URL** (`PUT /v1/slack-settings`).
+1. **Save the App Configuration Token**: A workspace admin saves a Slack App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. If events arrive at a different host than the console, also save the **Events entrance URL** (`PUT /v1/slack-settings`).
 2. **Create and install the app**: Enable the agent, click **Create and install Slack app** in the **Slack** tab, and finish consent in Slack. When scopes or events change, click **Reinstall** or **Reauthorize** on the app row under **Slack apps created automatically**.
 3. **Pick a home channel**: Choose a home channel in **Pick home channel** right after installation. When the agent is first published, the first greeting is posted there once.
 4. **Add channels and defaults**: In **Connected channels**, click **Add channel**, search by prefix, and connect. Configure **Use in this channel** (`mode`), **Respond only when mentioned** (`mention_only`), **Listening** (`listen`: `free`, `mention`, `off`), and **Report mode** (`report_mode`) per channel. Set **Default response for new channels** under **Defaults**. Toggle Slack DMs from **One-to-one conversations** at the top of the agent's **Conversations** tab.
@@ -31,7 +31,7 @@ When the bot cannot join a channel, the row shows a tag and retry guidance based
 ### Events URL checks, action notices, and removal
 
 - **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** (`POST /v1/agents/{id}/slack/app/events/recheck`) or click Verify in Slack's Event Subscriptions screen.
-- **Created apps and action notices**: Workspace admins view the link app and agent apps under **Settings > Workspace > Integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All** and up to 3 items in admin **Home > Now to do**.
+- **Created apps and action notices**: Workspace admins view the link app and agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All** and up to 3 items in admin **Home > Now to do**.
 - **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** (`DELETE /v1/workspaces/{id}/slack/apps/{app_id}`) closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack (if Slack cleanup fails, remove the app manually at `api.slack.com/apps`).
 
 ## Link a Slack account
