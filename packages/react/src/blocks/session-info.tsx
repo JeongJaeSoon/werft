@@ -309,11 +309,7 @@ export function SessionInfo({
   return (
     <>
       {list}
-      <Text
-        as="p"
-        className="-mt-3"
-        data-slot="session-admin-view"
-      >
+      <Text as="p" className="-mt-3" data-slot="session-admin-view">
         {adminView(
           <>
             {t("session.info.adminView")}
