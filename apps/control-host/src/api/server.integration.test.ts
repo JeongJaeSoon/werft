@@ -193,10 +193,11 @@ const REPOSITORIES = `repositories:
 const keyUserId = crypto.randomUUID();
 
 async function issueKey(
+  database: NodePgDatabase<typeof schema>,
   ownerId: string,
   scopes: string,
 ): Promise<{ plaintext: string; keyId: string }> {
-  const issued = await issueApiKey(new DatabaseApiKeyStore(db), {
+  const issued = await issueApiKey(new DatabaseApiKeyStore(database), {
     workspaceId: ownerId,
     personalFor: keyUserId,
     scopes: scopes.split(",") as SessionScope[],
@@ -424,14 +425,17 @@ integration("API server on PostgreSQL", () => {
     "issues scoped keys that store a digest, and serves the catalog and scopes over HTTP",
     async () => {
       const { plaintext } = await issueKey(
+        db,
         ownerId,
         "sessions:read,sessions:write",
       );
       const { plaintext: readOnly, keyId: readOnlyId } = await issueKey(
+        db,
         ownerId,
         "sessions:read",
       );
       const { plaintext: owner } = await issueKey(
+        db,
         ownerId,
         "sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover",
       );
@@ -679,7 +683,7 @@ integration("API server on PostgreSQL", () => {
   test(
     "SIGTERM withdraws readiness at once, answers the request in flight, refuses new connections and exits 0",
     async () => {
-      const { plaintext } = await issueKey(ownerId, "sessions:read");
+      const { plaintext } = await issueKey(db, ownerId, "sessions:read");
       const server = Bun.spawn(["bun", "run", "src/main.ts", "api"], {
         cwd: `${import.meta.dir}/../..`,
         env: {

@@ -326,7 +326,9 @@ echo '{"status":"ready"}'
     const result = await run(["key"]);
     expect(result.exitCode).not.toBe(0);
     expect(result.stderr).toContain("key <owner> --scopes");
-    expect(result.stderr).toContain("a personal key is made by its owner on the web console");
+    expect(result.stderr).toContain(
+      "a personal key is made by its owner on the web console",
+    );
     expect(result.stderr).not.toContain("--personal");
     expect(await calls("docker-calls")).toEqual([]);
   });
