@@ -156,7 +156,7 @@ export function ApprovalCard({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="bg-card px-2.5"
+                className="border-border-strong bg-card px-2.5"
                 disabled={blocked && !pending}
                 aria-disabled={pending || undefined}
                 onClick={() => {

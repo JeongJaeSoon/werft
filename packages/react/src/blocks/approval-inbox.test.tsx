@@ -668,6 +668,22 @@ describe("ApprovalInbox", () => {
     expect(view.posted).toHaveLength(1);
   });
 
+  test("답이 가는 동안 같은 카드의 허용을 다시 눌러도 한 번만 보낸다", async () => {
+    const view = renderInbox({
+      open: [permission("req_1", "Bash")],
+      hold: true,
+    });
+    const allow = await view.findByRole("button", { name: "Allow" });
+    await act(async () => {
+      allow.click();
+    });
+    await waitFor(() => expect(allow.getAttribute("aria-disabled")).toBe("true"));
+    await act(async () => {
+      allow.click();
+    });
+    expect(view.posted).toHaveLength(1);
+  });
+
   test("요약 배치에서 제목이 없는 세션은 짧은 ID로 부른다", async () => {
     const view = renderInbox({
       open: [permission("req_1", "Bash")],

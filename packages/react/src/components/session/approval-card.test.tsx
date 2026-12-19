@@ -232,10 +232,31 @@ describe("ApprovalCard", () => {
     expect(allow.parentElement?.classList.contains("mt-1")).toBe(true);
     expect(allow.classList.contains("px-2.5")).toBe(true);
     expect(deny.classList.contains("px-2.5")).toBe(true);
+    // The allow button keeps a transparent 1px border so both buttons are as
+    // wide as the deny one; deny draws the stronger border color.
+    expect(allow.classList.contains("border")).toBe(true);
+    expect(allow.classList.contains("border-transparent")).toBe(true);
+    expect(deny.classList.contains("border-border-strong")).toBe(true);
 
     await user.click(deny);
     const send = view.getByRole("button", { name: "Send denial" });
     expect(send.parentElement?.classList.contains("mt-1")).toBe(true);
+  });
+
+  test("입력 보기 토글은 세로 안쪽 1과 화살표 12를 쓴다", () => {
+    const view = render(
+      <ApprovalCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    const toggle = view.getByRole("button", { name: "input" });
+    expect(toggle.classList.contains("py-px")).toBe(true);
+    const arrow = toggle.querySelector("svg") as SVGElement;
+    expect(arrow.classList.contains("size-3")).toBe(true);
   });
 
   test("요청의 요약은 verb를 문구로 바꿔 대상·발췌와 함께 보여 준다", () => {
