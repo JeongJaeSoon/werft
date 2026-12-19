@@ -2,6 +2,7 @@ import type { PendingRequest } from "@werft-ai/contracts";
 import {
   Button,
   CodeBlock,
+  cn,
   Field,
   FieldError,
   FieldLabel,
@@ -22,13 +23,13 @@ import { markdownPlainText } from "../components/session/markdown-text.ts";
 import { QuestionCard } from "../components/session/question-card.tsx";
 import { useWerft } from "../provider.tsx";
 import { useAnswer, useSessionEvents, useSessionTurns } from "../sessions.ts";
-import {
-  type SessionActionProps,
-  useHeldBack,
-  useRefusal,
-} from "./session-actions.tsx";
+import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
 import { chatItems } from "./session-chat.tsx";
 import { useBlockText } from "./text.ts";
+
+/** The design's small buttons: 10px sides and a 1px edge, the filled one's in its own colour. */
+const MAIN_ACTION = "border border-primary px-2.5";
+const PLAIN_ACTION = "border-border-strong px-2.5";
 
 /** The words the host gives the answer controls; the rest come from the block's own catalog. */
 export interface InboxRequestLabels {
@@ -65,7 +66,6 @@ export function InboxRequest({
   const { t, locale } = useBlockText();
   const answer = useAnswer(sessionId);
   const refused = useRefusal(refusal);
-  const heldBack = useHeldBack();
   const [error, setError] = useState<string | undefined>();
   const expired = useExpired(request, Date.now());
   const reason =
@@ -80,12 +80,7 @@ export function InboxRequest({
     setError(undefined);
     onSend?.();
     answer.mutate(body, {
-      onSuccess: (response) => {
-        if (response.refused !== undefined) {
-          setError(heldBack("session.answer.sentRefused", response.refused));
-        }
-        onSettled?.(true);
-      },
+      onSuccess: () => onSettled?.(true),
       onError: (failure) => {
         setError(refused(failure));
         onSettled?.(false);
@@ -168,14 +163,14 @@ function PermissionBody({
   return (
     <>
       {summary === undefined ? (
-        <p className="m-0">
+        <p className="m-0 leading-5">
           <code className="rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption">
             {request.tool}
           </code>
         </p>
       ) : (
         <div data-slot="tool-summary" className="flex min-w-0 flex-col gap-2">
-          <p className="m-0 [overflow-wrap:anywhere]">
+          <p className="m-0 leading-5 [overflow-wrap:anywhere]">
             <span className="text-muted-foreground">
               {t(summary.verb.key, summary.verb.params)}
             </span>
@@ -230,6 +225,7 @@ function PermissionBody({
           <Button
             type="button"
             size="sm"
+            className={MAIN_ACTION}
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
             onClick={() => {
@@ -249,6 +245,7 @@ function PermissionBody({
             type="button"
             variant="outline"
             size="sm"
+            className={PLAIN_ACTION}
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
             onClick={() => {
@@ -342,7 +339,7 @@ function QuestionBody({
   };
   return (
     <>
-      <p className="m-0 [overflow-wrap:anywhere]">{only.prompt}</p>
+      <p className="m-0 leading-5 [overflow-wrap:anywhere]">{only.prompt}</p>
       {expired ? null : (
         <div className="flex flex-wrap gap-2">
           {only.options.map((option, index) => (
@@ -351,6 +348,7 @@ function QuestionBody({
               type="button"
               size="sm"
               variant={index === 0 ? "default" : "outline"}
+              className={index === 0 ? MAIN_ACTION : PLAIN_ACTION}
               disabled={blocked && !pending}
               aria-disabled={pending || undefined}
               onClick={() => {
@@ -367,6 +365,7 @@ function QuestionBody({
               type="button"
               size="sm"
               variant="outline"
+              className={PLAIN_ACTION}
               aria-expanded={typing}
               disabled={blocked && !pending}
               onClick={() => setTyping((open) => !open)}
@@ -394,7 +393,7 @@ function QuestionBody({
           <Button
             type="submit"
             size="sm"
-            className="self-start"
+            className={cn(MAIN_ACTION, "self-start")}
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
           >
@@ -440,7 +439,7 @@ export function InboxContext({
           ? []
           : [{ id: item.id, who: speakers.you, text: item.turn.message }];
       }
-      return item.kind === "reply" && !item.error && item.withheld !== true
+      return item.kind === "reply" && !item.error
         ? [
             {
               id: item.id,

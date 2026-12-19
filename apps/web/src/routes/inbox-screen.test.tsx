@@ -114,6 +114,42 @@ function routes(
   };
 }
 
+const base = agentServer().detail().agent;
+
+/** An agent as the list reads it, its Slack tab asking for `action`. */
+function agentItem(action: string | null, own: Partial<typeof base> = {}) {
+  return {
+    ...base,
+    ...own,
+    summary: {
+      version: {
+        version_no: 1,
+        role: "reviewer",
+        instructions: "Review.",
+        mcp_servers: [],
+        credential_refs: [],
+      },
+      connection_id: null,
+      release_label: null,
+      release_model: null,
+      bound_credential_refs: [],
+      admins: ["Owner"],
+      needs_input_count: 0,
+      running_count: 0,
+      slack_action: action,
+      pending_channel_count: 0,
+      parked_wait_count: 0,
+      engine: null,
+      channels: [],
+    },
+  };
+}
+
+const agentList =
+  (...items: readonly ReturnType<typeof agentItem>[]) =>
+  () =>
+    json(200, { items, next_cursor: null });
+
 const rowLinks = () =>
   within(screen.getByRole("table"))
     .getAllByRole("link")
@@ -317,37 +353,7 @@ describe("inbox screen", () => {
   });
 
   describe("setup an agent waits on", () => {
-    const base = agentServer().detail().agent;
-    const agents = (action: string | null) => () =>
-      json(200, {
-        items: [
-          {
-            ...base,
-            summary: {
-              version: {
-                version_no: 1,
-                role: "reviewer",
-                instructions: "Review.",
-                mcp_servers: [],
-                credential_refs: [],
-              },
-              connection_id: null,
-              release_label: null,
-              release_model: null,
-              bound_credential_refs: [],
-              admins: ["Owner"],
-              needs_input_count: 0,
-              running_count: 0,
-              slack_action: action,
-              pending_channel_count: 0,
-              parked_wait_count: 0,
-              engine: null,
-              channels: [],
-            },
-          },
-        ],
-        next_cursor: null,
-      });
+    const agents = (action: string | null) => agentList(agentItem(action));
 
     test("an agent manager sees it as its own tab, after what waits on an answer", async () => {
       renderAt(
@@ -398,5 +404,566 @@ describe("inbox screen", () => {
       await screen.findByRole("table");
       expect(screen.queryByRole("tab", { name: /설정 할 일/ })).toBeNull();
     });
+
+    const asMember = (...managed: readonly ReturnType<typeof agentItem>[]) => ({
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/administered-agents": () =>
+        json(200, {
+          items: managed.map((agent) => ({
+            ...base,
+            id: agent.id,
+            name: agent.name,
+          })),
+        }),
+    });
+
+    test("an agent's admin sees the setup of the agents they manage and no one else's", async () => {
+      const mine = agentItem("managing_channel_invite_needed", {
+        id: randomUUID(),
+        name: "내 에이전트",
+      });
+      const theirs = agentItem("install", {
+        id: randomUUID(),
+        name: "남의 에이전트",
+      });
+      renderAt(
+        "/inbox",
+        routes(REQUESTS, {
+          "GET /v1/agents": agentList(mine, theirs),
+          ...asMember(mine),
+        }),
+      );
+      await screen.findByRole("table");
+      await waitFor(() =>
+        expect(
+          screen.getAllByRole("tab").map((tab) => tab.textContent),
+        ).toEqual(["전체 4", "승인 2", "질문 1", "설정 할 일 1"]),
+      );
+      expect(rowLinks().at(-1)).toBe(
+        "에이전트 ‘내 에이전트’의 Slack 앱을 채널에 초대해 주세요",
+      );
+      expect(rowLinks().join("|")).not.toContain("남의 에이전트");
+    });
+
+    test("someone who manages no agent does not read the setup list", async () => {
+      const { api } = renderAt(
+        "/inbox",
+        routes(REQUESTS, {
+          "GET /v1/agents": agents("install"),
+          ...asMember(),
+        }),
+      );
+      await screen.findByRole("table");
+      await waitFor(() =>
+        expect(
+          api.calls.some((call) => call.path === "/v1/administered-agents"),
+        ).toBe(true),
+      );
+      // The sidebar reads the same list for everyone; a second read would be the setup's own.
+      expect(
+        api.calls.filter(
+          (call) =>
+            call.path === "/v1/agents" && call.search.includes("limit=100"),
+        ),
+      ).toHaveLength(1);
+    });
+
+    test("an address naming a kind nobody waits on opens the all tab", async () => {
+      renderAt(
+        "/inbox?tab=setup",
+        routes(REQUESTS, {
+          "GET /v1/agents": agents("install"),
+          ...asMember(),
+        }),
+      );
+      await screen.findByRole("table");
+      expect(screen.getByRole("tab", { selected: true }).textContent).toBe(
+        "전체 3",
+      );
+      expect(rowLinks()).toHaveLength(3);
+    });
+
+    test("a setup read that fails on the next reading takes its rows down", async () => {
+      let failing = false;
+      let failed = 0;
+      const { services } = renderAt(
+        "/inbox",
+        routes(REQUESTS, {
+          "GET /v1/agents": () => {
+            if (!failing) return agents("managing_channel_invite_needed")();
+            failed += 1;
+            return apiError(503, "BACKEND_UNAVAILABLE", "down");
+          },
+          "GET /v1/administered-agents": () => json(200, { items: [] }),
+        }),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole("tab", { name: /설정 할 일/ })).toBeTruthy(),
+      );
+      failing = true;
+      void services.queryClient.invalidateQueries();
+      await waitFor(() => expect(failed).toBeGreaterThan(0));
+      await waitFor(() =>
+        expect(screen.queryByRole("tab", { name: /설정 할 일/ })).toBeNull(),
+      );
+    });
+
+    test("an agent with no managing channel leads to its team, not its Slack tab", async () => {
+      const team = randomUUID();
+      renderAt(
+        "/inbox?tab=setup",
+        routes(REQUESTS, {
+          "GET /v1/agents": agentList(
+            agentItem("managing_channel_unset", { managing_team_id: team }),
+          ),
+          "GET /v1/administered-agents": () => json(200, { items: [] }),
+        }),
+      );
+      const panel = await screen.findByRole("complementary", {
+        name: "요청 상세",
+      });
+      const open = await within(panel).findByRole("link", {
+        name: "Slack 탭에서 설정하기",
+      });
+      expect(open.getAttribute("href")).toBe(`/members/teams/${team}`);
+      expect(
+        within(screen.getByRole("table"))
+          .getByRole("link")
+          .getAttribute("href"),
+      ).toBe(`/members/teams/${team}`);
+    });
+  });
+});
+
+/** `count` permissions, each its own session, the first the longest waiting. */
+function lineup(count: number): AnswerablePendingRequest[] {
+  return Array.from({ length: count }, (_, index) =>
+    permission(
+      randomUUID(),
+      `요청 ${index + 1}`,
+      50 - index * 10,
+      `req_${index + 1}`,
+    ),
+  );
+}
+
+/**
+ * A fake API that holds `items`: an answer (after `gate`, if given) takes its
+ * request off the list the next read gives.
+ */
+function holding(
+  items: readonly AnswerablePendingRequest[],
+  gate: Promise<unknown> = Promise.resolve(),
+) {
+  const gone = new Set<string>();
+  const handlers: Record<
+    string,
+    (request: Request) => Response | Promise<Response>
+  > = {
+    "GET /v1/auth/me": () => json(200, me()),
+    "GET /v1/pending-requests": () =>
+      json(200, {
+        items: items.filter((item) => !gone.has(item.session_id)),
+        more: false,
+      }),
+  };
+  for (const item of items) {
+    Object.assign(handlers, noContext(item.session_id));
+    handlers[`POST /v1/sessions/${item.session_id}/answers`] = async () => {
+      await gate;
+      gone.add(item.session_id);
+      return json(202, {
+        receipt_id: RECEIPT_ID,
+        receipt_status: "accepted",
+      });
+    };
+  }
+  return { routes: handlers, gone };
+}
+
+/** Who holds the keyboard, as words: an element dumped on a failure fills the log. */
+const focused = () =>
+  document.activeElement?.textContent || document.activeElement?.tagName;
+
+/** The detail panel, once the list it follows has been drawn. */
+async function detail(): Promise<HTMLElement> {
+  await screen.findByRole("table");
+  return await screen.findByRole("complementary", { name: "요청 상세" });
+}
+
+const allow = (panel: HTMLElement) =>
+  within(panel).getByRole("button", { name: "허용" });
+
+describe("the wait", () => {
+  test("an hour on the dot is not late and a time still ahead reads as under a minute", async () => {
+    const [onTheHour, ahead] = lineup(2) as [
+      AnswerablePendingRequest,
+      AnswerablePendingRequest,
+    ];
+    renderAt(
+      "/inbox",
+      routes(
+        [
+          {
+            ...onTheHour,
+            request: { ...onTheHour.request, created_at: ago(60, 0) },
+          },
+          { ...ahead, request: { ...ahead.request, created_at: ago(-5, 0) } },
+        ],
+        {
+          ...noContext(onTheHour.session_id),
+          ...noContext(ahead.session_id),
+        },
+      ),
+    );
+    await screen.findByRole("table");
+    const waits = within(screen.getByRole("table"))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[2]?.firstElementChild);
+    expect(waits.map((wait) => wait?.textContent)).toEqual([
+      "1시간",
+      "1분 미만",
+    ]);
+    expect(waits[0]?.className).not.toContain("attention");
+  });
+
+  test("the deadline reads in the console's zone", async () => {
+    renderAt("/inbox", routes());
+    const panel = await detail();
+    expect(within(panel).getByText("20:30까지 답")).toBeTruthy();
+  });
+
+  test("a list cut at the server's page says so", async () => {
+    renderAt("/inbox", {
+      ...routes(),
+      "GET /v1/pending-requests": () =>
+        json(200, { items: REQUESTS, more: true }),
+    });
+    expect(
+      await screen.findByText(
+        "오래 기다린 3건만 보입니다. 답하면 나머지가 나옵니다.",
+      ),
+    ).toBeTruthy();
+  });
+});
+
+describe("answering", () => {
+  test("a denial goes as a denial with the reason typed", async () => {
+    const user = await setupUser();
+    const [only] = lineup(1) as [AnswerablePendingRequest];
+    const { api } = renderAt("/inbox", holding([only]).routes);
+    const panel = await detail();
+    await user.click(within(panel).getByRole("button", { name: "거절" }));
+    await user.type(
+      within(panel).getByRole("textbox", { name: "거부하는 이유 (선택)" }),
+      "범위 밖입니다",
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "거부 보내기" }),
+    );
+    await waitFor(() =>
+      expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
+        1,
+      ),
+    );
+    expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
+      request_id: "req_1",
+      kind: "permission",
+      action: "deny",
+      reason: "범위 밖입니다",
+    });
+  });
+
+  test("a choice on a question goes with the option picked", async () => {
+    const user = await setupUser();
+    const asked = question(randomUUID(), "말투 정하기", 5);
+    const { api } = renderAt("/inbox", holding([asked]).routes);
+    const panel = await detail();
+    await user.click(within(panel).getByRole("button", { name: "따뜻하게" }));
+    await waitFor(() =>
+      expect(api.calls.find((call) => call.method === "POST")).toBeTruthy(),
+    );
+    expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
+      request_id: "req_q",
+      kind: "question",
+      answers: [{ question_id: "q1", selected_option_ids: ["warm"] }],
+    });
+  });
+
+  test("a multiple choice waits for its send and goes with every option picked", async () => {
+    const user = await setupUser();
+    const [only] = [question(randomUUID(), "고를 것 정하기", 5)] as [
+      AnswerablePendingRequest,
+    ];
+    const first = only.request.kind === "question" ? only.request : null;
+    const multi: AnswerablePendingRequest = {
+      ...only,
+      request: {
+        ...(first as NonNullable<typeof first>),
+        questions: [
+          {
+            question_id: "q1",
+            prompt: "무엇을 넣을까요?",
+            options: [
+              { option_id: "a", label: "표" },
+              { option_id: "b", label: "그림" },
+            ],
+            multi_select: true,
+            allow_free_text: false,
+          },
+        ],
+      },
+    };
+    const { api } = renderAt("/inbox", holding([multi]).routes);
+    const panel = await detail();
+    await user.click(within(panel).getByRole("checkbox", { name: "표" }));
+    await user.click(within(panel).getByRole("checkbox", { name: "그림" }));
+    expect(api.calls.filter((call) => call.method === "POST")).toEqual([]);
+    await user.click(within(panel).getByRole("button", { name: "답 보내기" }));
+    await waitFor(() =>
+      expect(api.calls.find((call) => call.method === "POST")).toBeTruthy(),
+    );
+    expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
+      request_id: "req_q",
+      kind: "question",
+      answers: [{ question_id: "q1", selected_option_ids: ["a", "b"] }],
+    });
+  });
+
+  test("pressing allow again while the answer is on its way sends nothing more", async () => {
+    const user = await setupUser();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { api } = renderAt("/inbox", holding(lineup(2), gate).routes);
+    const panel = await detail();
+    const press = allow(panel);
+    await user.click(press);
+    await user.click(press);
+    await user.click(press);
+    release();
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: "요청 1" })).toBeNull(),
+    );
+    expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+
+  test("the detail stays on the request being answered until the answer lands", async () => {
+    const user = await setupUser();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderAt("/inbox", holding(lineup(2), gate).routes);
+    const panel = await detail();
+    await user.click(allow(panel));
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: "요청 1" })).toBeNull(),
+    );
+    expect(within(panel).getByRole("heading", { name: "요청 1" })).toBeTruthy();
+    release();
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole("heading", { name: "요청 2" }),
+      ).toBeTruthy(),
+    );
+  });
+});
+
+describe("where the keyboard goes after an answer", () => {
+  const rowLink = (name: string) => screen.getByRole("link", { name });
+
+  test("to the row after, and from the last row to the one before", async () => {
+    const user = await setupUser();
+    renderAt("/inbox", holding(lineup(3)).routes);
+    await screen.findByRole("table");
+    await user.click(rowLink("요청 2"));
+    const panel = await detail();
+    expect(within(panel).getByRole("heading", { name: "요청 2" })).toBeTruthy();
+    await user.click(allow(panel));
+    await waitFor(() => expect(focused()).toBe("요청 3"));
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole("heading", { name: "요청 3" }),
+      ).toBeTruthy(),
+    );
+    await user.click(allow(panel));
+    await waitFor(() => expect(focused()).toBe("요청 1"));
+  });
+
+  test("to the empty list's words when the last request is answered", async () => {
+    const user = await setupUser();
+    renderAt("/inbox", holding(lineup(1)).routes);
+    const panel = await detail();
+    await user.click(allow(panel));
+    await waitFor(() => expect(focused()).toBe("받은 것이 없습니다."));
+  });
+
+  describe("when the last request of a tab is answered", () => {
+    const waiting = () => {
+      const [first, second] = [
+        question(randomUUID(), "첫째 질문", 30),
+        question(randomUUID(), "둘째 질문", 20),
+      ] as [AnswerablePendingRequest, AnswerablePendingRequest];
+      const approval = permission(randomUUID(), "승인할 일", 50, "req_a");
+      return holding([approval, first, second]);
+    };
+
+    async function answerBoth(user: Awaited<ReturnType<typeof setupUser>>) {
+      const panel = await detail();
+      await user.click(within(panel).getByRole("button", { name: "담백하게" }));
+      await waitFor(() =>
+        expect(
+          within(panel).getByRole("heading", { name: "둘째 질문" }),
+        ).toBeTruthy(),
+      );
+      await waitFor(() =>
+        expect(screen.queryByRole("link", { name: "첫째 질문" })).toBeNull(),
+      );
+      return panel;
+    }
+
+    test("the keyboard goes on to a row of the all tab, which takes the tab's place", async () => {
+      const user = await setupUser();
+      renderAt("/inbox?tab=question", waiting().routes);
+      const panel = await answerBoth(user);
+      await user.click(within(panel).getByRole("button", { name: "담백하게" }));
+      await waitFor(() => expect(focused()).toBe("승인할 일"));
+      expect(screen.getByRole("tab", { selected: true }).textContent).toBe(
+        "전체 1",
+      );
+    });
+
+    test("the address stops naming the tab", async () => {
+      const user = await setupUser();
+      const { history } = renderAt("/inbox?tab=question", waiting().routes);
+      const panel = await answerBoth(user);
+      expect(history.location.search).toBe("?tab=question");
+      await user.click(within(panel).getByRole("button", { name: "담백하게" }));
+      await waitFor(() => expect(history.location.search).toBe(""));
+    });
+  });
+
+  test("to the row that took its place when someone else answered the one it stood on", async () => {
+    const items = lineup(3);
+    const { routes: api, gone } = holding(items);
+    const { services } = renderAt("/inbox", api);
+    await screen.findByRole("table");
+    rowLink("요청 2").focus();
+    expect(focused()).toBe("요청 2");
+    gone.add((items[1] as AnswerablePendingRequest).session_id);
+    void services.queryClient.invalidateQueries();
+    await waitFor(() => expect(focused()).toBe("요청 3"));
+  });
+});
+
+describe("the lines said before a request", () => {
+  test("only the two before it, left out what it followed with, and no error line", async () => {
+    const asked = permission(randomUUID(), "맥락 확인", 60, "req_c");
+    const id = asked.session_id;
+    const turn = (n: number, minutes: number, message: string) => ({
+      turn_id: String(n),
+      session_id: id,
+      status: "completed",
+      message,
+      channel: null,
+      created_by: null,
+      slack_permalink: null,
+      terminal_reason: null,
+      checkpoint_revision: null,
+      created_at: ago(minutes),
+      started_at: ago(minutes),
+      ended_at: ago(minutes - 1),
+    });
+    const frame = (n: number, minutes: number, event: string, data: unknown) =>
+      `id: ev_${n}\nevent: ${event}\ndata: ${JSON.stringify({
+        schema_version: 1,
+        session_id: id,
+        turn_id: "1",
+        attempt_id: null,
+        occurred_at: ago(minutes),
+        data,
+      })}\n\n`;
+    const said = (n: number, minutes: number, text: string) =>
+      frame(n, minutes, "assistant", { type: "assistant", text });
+    const body = [
+      said(1, 79, "첫째 답"),
+      said(2, 77, "둘째 답"),
+      frame(3, 76, "error", { message: "엔진이 멈췄습니다", code: "X" }),
+      said(4, 50, "요청 뒤의 말"),
+    ].join("");
+    renderAt(
+      "/inbox",
+      routes([asked], {
+        [`GET /v1/sessions/${id}/events`]: () =>
+          new Response(body, {
+            headers: { "content-type": "text/event-stream" },
+          }),
+        [`GET /v1/sessions/${id}/turns`]: () =>
+          json(200, {
+            items: [turn(1, 80, "첫째 지시"), turn(2, 78, "둘째 지시")],
+            next_cursor: null,
+          }),
+      }),
+    );
+    const context = await screen.findByRole("region", { name: "대화 맥락" });
+    await waitFor(() =>
+      expect(within(context).getByText("둘째 답")).toBeTruthy(),
+    );
+    expect(
+      within(context)
+        .getAllByRole("listitem")
+        .map((line) => line.textContent),
+    ).toEqual(["나둘째 지시", "에이전트둘째 답"]);
+  });
+});
+
+describe("on a screen too narrow for the panel", () => {
+  // happy-dom lays nothing out: every frame is told it is 400px wide.
+  class NarrowFrame {
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe() {
+      this.callback(
+        [{ contentRect: { width: 400 } } as ResizeObserverEntry],
+        this as unknown as ResizeObserver,
+      );
+    }
+    unobserve() {}
+    disconnect() {}
+  }
+  const real = globalThis.ResizeObserver;
+  beforeEach(() => {
+    globalThis.ResizeObserver = NarrowFrame as unknown as typeof ResizeObserver;
+  });
+  afterEach(() => {
+    globalThis.ResizeObserver = real;
+  });
+
+  const openRow = async (user: Awaited<ReturnType<typeof setupUser>>) => {
+    await screen.findByRole("table");
+    // The row's own cell, so the pointer leaves the keyboard where it was.
+    const cell = within(screen.getByRole("table")).getAllByRole("cell")[2];
+    await user.click(cell as HTMLElement);
+    return await screen.findByRole("dialog", { name: "요청 상세" });
+  };
+
+  test("closing the sheet puts the keyboard back on the row", async () => {
+    const user = await setupUser();
+    renderAt("/inbox", holding(lineup(2)).routes);
+    await openRow(user);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(focused()).toBe("요청 1"));
+  });
+
+  test("an answer closes the sheet and the keyboard goes to the next row", async () => {
+    const user = await setupUser();
+    renderAt("/inbox", holding(lineup(2)).routes);
+    const sheet = await openRow(user);
+    await user.click(allow(sheet));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(focused()).toBe("요청 2"));
   });
 });

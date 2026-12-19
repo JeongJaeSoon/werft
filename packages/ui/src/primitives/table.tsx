@@ -481,10 +481,16 @@ export type TableRowProps = ComponentProps<"tr"> & {
    * without hue, buttons untouched. Say "inactive" in the row's text too.
    */
   readonly inactive?: boolean | undefined;
+  /**
+   * The row whose detail is open beside the table: the pointer's ground and
+   * rounded ends, kept. A stacked phone row has no ground to draw it on.
+   */
+  readonly selected?: boolean | undefined;
 };
 
 export function TableRow({
   inactive = false,
+  selected = false,
   className,
   ...props
 }: TableRowProps): JSX.Element {
@@ -492,8 +498,10 @@ export function TableRow({
     <tr
       data-slot="table-row"
       data-inactive={inactive || undefined}
+      data-selected={selected || undefined}
       className={cn(
         "max-md:group-data-[stack]/table:flex max-md:group-data-[stack]/table:items-center max-md:group-data-[stack]/table:gap-3 max-md:group-data-[stack]/table:border-b max-md:group-data-[stack]/table:py-3",
+        "md:data-[selected]:[&>td]:bg-hover md:data-[selected]:[&>td:first-child]:rounded-l-control md:data-[selected]:[&>td:last-child]:rounded-r-control",
         className,
       )}
       {...props}

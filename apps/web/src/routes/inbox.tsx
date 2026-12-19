@@ -14,9 +14,6 @@ import { useWerft } from "@werft-ai/react";
 import { InboxContext, InboxRequest } from "@werft-ai/react/blocks";
 import { shortSessionId, useMinute } from "@werft-ai/react/components";
 import {
-  Avatar,
-  avatarInitials,
-  avatarTone,
   Badge,
   Button,
   cn,
@@ -44,14 +41,34 @@ import {
   ShieldCheck,
   Wrench,
 } from "lucide-react";
-import { type JSX, type MouseEvent, useEffect, useRef, useState } from "react";
+import {
+  type JSX,
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useHasPermission } from "../auth/guard.tsx";
-import { errorKey, knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
+import { AgentTile } from "../components/agent-avatar.tsx";
+import {
+  errorKey,
+  knownCodeLabel,
+  type MessageKey,
+  useI18n,
+} from "../i18n/i18n.tsx";
 import { objectParticle } from "../i18n/korean-particle.ts";
 import { loadError, useUnavailable } from "./sessions.tsx";
 
 const TABS = ["all", "approval", "question", "setup"] as const;
 type InboxTab = (typeof TABS)[number];
+
+const TAB_LABEL = {
+  all: "inbox.tab.all",
+  approval: "inbox.tab.approval",
+  question: "inbox.tab.question",
+  setup: "inbox.tab.setup",
+} as const satisfies Record<InboxTab, MessageKey>;
 
 const MINUTE = 60_000;
 /** Past this wait a request is drawn in the attention colour. */
@@ -99,13 +116,13 @@ function KindTag({
   );
 }
 
-/** Reads `?tab=`; a name that is not a kind, or has none waiting, is "all". */
-function tabOf(search: unknown, present: ReadonlySet<InboxTab>): InboxTab {
+/** The kind `?tab=` names, if it names one. */
+function askedTab(search: unknown): InboxTab | undefined {
   const raw =
     typeof search === "object" && search !== null && "tab" in search
       ? search.tab
       : undefined;
-  return TABS.find((tab) => tab === raw && present.has(tab)) ?? "all";
+  return TABS.find((tab) => tab === raw);
 }
 
 /**
@@ -185,7 +202,9 @@ export function InboxScreen() {
   const present = new Set<InboxTab>(
     TABS.filter((tab) => tab === "all" || counts[tab] > 0),
   );
-  const tab = tabOf(search, present);
+  // A name that is no kind, or has none waiting, shows "all".
+  const asked = askedTab(search);
+  const tab = asked !== undefined && present.has(asked) ? asked : "all";
   const listed = items.filter((item) => tab === "all" || item.kind === tab);
 
   const [pickedId, setPickedId] = useState<string | undefined>();
@@ -224,15 +243,45 @@ export function InboxScreen() {
     setFocusId(undefined);
   }, [focusId]);
 
-  const goToTab = (next: InboxTab) =>
-    void navigate({
-      to: ".",
-      search: ((previous: Record<string, unknown>) => ({
-        ...previous,
-        tab: next === "all" ? undefined : next,
-      })) as never,
-      replace: true,
-    });
+  const goToTab = useCallback(
+    (next: InboxTab) =>
+      void navigate({
+        to: ".",
+        search: ((previous: Record<string, unknown>) => ({
+          ...previous,
+          tab: next === "all" ? undefined : next,
+        })) as never,
+        replace: true,
+      }),
+    [navigate],
+  );
+
+  // A tab that emptied is gone and "all" shows: the address stops naming it.
+  const shownTab = useRef(tab);
+  useEffect(() => {
+    const was = shownTab.current;
+    shownTab.current = tab;
+    if (was !== "all" && tab === "all" && asked === was) goToTab("all");
+  }, [tab, asked, goToTab]);
+
+  // Someone else answered the row the keyboard stood on: the page would take
+  // the focus, so it goes to the row that took its place.
+  const stoodOn = document.activeElement?.getAttribute("data-inbox-link");
+  const listedBefore = useRef<readonly string[]>([]);
+  useEffect(() => {
+    const before = listedBefore.current;
+    const ids = listed.map((item) => item.id);
+    listedBefore.current = ids;
+    if (stoodOn == null || ids.includes(stoodOn)) return;
+    if (document.activeElement !== document.body) return;
+    const at = before.indexOf(stoodOn);
+    const after = before.slice(at + 1).find((id) => ids.includes(id));
+    const prior = before
+      .slice(0, Math.max(at, 0))
+      .reverse()
+      .find((id) => ids.includes(id));
+    setFocusId(after ?? prior ?? ids[0] ?? null);
+  });
 
   const waitText = (since: string) => {
     const minutes = Math.max(0, Math.floor((now - Date.parse(since)) / MINUTE));
@@ -247,7 +296,7 @@ export function InboxScreen() {
   };
   const isLate = (since: string | null) =>
     since !== null && now - Date.parse(since) > LATE_AFTER;
-  const kindWord = (kind: Kind) => t(`inbox.tab.${kind}`);
+  const kindWord = (kind: Kind) => t(TAB_LABEL[kind]);
   const waited = (item: Row) =>
     item.since === null ? (
       <>
@@ -278,11 +327,26 @@ export function InboxScreen() {
   } else {
     body = (
       <>
-        <Tabs value={tab} onValueChange={(value) => goToTab(value as InboxTab)}>
-          <TabsList variant="line" aria-label={t("inbox.tabs")}>
+        {/* On a phone the design sits 8px closer to the header and lets the rule run edge to edge. */}
+        <Tabs
+          value={tab}
+          onValueChange={(value) => goToTab(value as InboxTab)}
+          className="max-md:-mt-2"
+        >
+          {/* The rule runs the table's width; the kit's bar, 1px past each tab, sits on it. */}
+          <TabsList
+            variant="line"
+            aria-label={t("inbox.tabs")}
+            className="w-auto justify-start border-b max-md:-mx-4 max-md:px-4 md:w-full"
+          >
             {TABS.filter((name) => present.has(name)).map((name) => (
-              <TabsTrigger key={name} value={name} count={counts[name]}>
-                {t(`inbox.tab.${name}`)}
+              <TabsTrigger
+                key={name}
+                value={name}
+                count={counts[name]}
+                className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:pb-px group-data-[variant=line]/tabs-list:leading-5"
+              >
+                {t(TAB_LABEL[name])}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -296,7 +360,7 @@ export function InboxScreen() {
             {t("inbox.nothing")}
           </p>
         ) : (
-          <TableContainer label={t("inbox.list")} className="mt-2">
+          <TableContainer label={t("inbox.list")} className="md:mt-2">
             <Table stackOnPhone>
               <TableHeader>
                 <TableRow>
@@ -318,7 +382,7 @@ export function InboxScreen() {
                     "data-inbox-link": id,
                     "aria-current": id === effectiveId || undefined,
                     className:
-                      "min-w-0 truncate text-foreground hover:underline focus-visible:underline",
+                      "min-w-0 truncate font-medium text-foreground hover:underline focus-visible:underline",
                     // The title picks the row; where it leads is the detail's link.
                     onClick: (event: MouseEvent) => {
                       event.preventDefault();
@@ -329,14 +393,24 @@ export function InboxScreen() {
                   return (
                     <TableRow
                       key={id}
-                      data-selected={id === effectiveId || undefined}
-                      className="cursor-pointer @min-[70rem]:data-[selected]:[&>td]:bg-muted"
-                      onClick={() => pick(id)}
+                      selected={id === effectiveId}
+                      className="cursor-pointer"
+                      onClick={(event) => {
+                        pick(id);
+                        // The sheet hands the keyboard back to what held it: the row's title.
+                        event.currentTarget
+                          .querySelector<HTMLElement>("[data-inbox-link]")
+                          ?.focus();
+                      }}
                     >
                       <TableCell
                         summary={
                           <>
-                            {item.agent} · {waited(item)}
+                            {item.agent}
+                            <span aria-hidden="true" className="mx-1.5">
+                              ·
+                            </span>
+                            {waited(item)}
                           </>
                         }
                       >
@@ -361,10 +435,7 @@ export function InboxScreen() {
                       </TableCell>
                       <TableCell>
                         <span className="inline-flex items-center gap-2 align-middle">
-                          <Avatar
-                            initials={avatarInitials(item.agent)}
-                            tone={avatarTone(item.agent)}
-                          />
+                          <AgentTile name={item.agent} />
                           {item.agent}
                         </span>
                       </TableCell>
@@ -387,14 +458,7 @@ export function InboxScreen() {
 
   return (
     <Page title={t("nav.inbox")} description={t("inbox.desc")}>
-      <DetailPanelRoot
-        open={sheet}
-        onOpenChange={(open) => {
-          setSheet(open);
-          // The sheet gave the keyboard nothing to return to: the picked row.
-          if (!open && effectiveId !== undefined) setFocusId(effectiveId);
-        }}
-      >
+      <DetailPanelRoot open={sheet} onOpenChange={setSheet}>
         <DetailLayout>
           <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)]">
             <output className="sr-only">
@@ -409,21 +473,18 @@ export function InboxScreen() {
           >
             {picked === undefined ? null : (
               <div className="flex min-w-0 flex-col gap-3">
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <div className="flex min-w-0 items-start gap-2">
-                    <KindTag kind={picked.kind} className="mt-0.5">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <KindTag kind={picked.kind}>
                       {kindWord(picked.kind)}
                     </KindTag>
-                    <h2 className="m-0 min-w-0 font-semibold text-body [overflow-wrap:anywhere]">
+                    <h2 className="m-0 min-w-0 font-medium text-body leading-5 [overflow-wrap:anywhere]">
                       {picked.title}
                     </h2>
                   </div>
-                  <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
+                  <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-subtle-foreground">
                     <span className="inline-flex items-center gap-1.5">
-                      <Avatar
-                        initials={avatarInitials(picked.agent)}
-                        tone={avatarTone(picked.agent)}
-                      />
+                      <AgentTile name={picked.agent} />
                       {picked.agent}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -466,10 +527,13 @@ export function InboxScreen() {
                         answerDirect: t("inbox.answerDirect"),
                       }}
                       onSend={() => {
-                        const at = listed.findIndex(
+                        // The last row of a tab takes the tab with it: "all" shows,
+                        // and the next row is one of its rows.
+                        const among = listed.length > 1 ? listed : items;
+                        const at = among.findIndex(
                           (item) => item.id === picked.id,
                         );
-                        const next = listed[at + 1] ?? listed[at - 1];
+                        const next = among[at + 1] ?? among[at - 1];
                         nextRef.current = next?.id;
                         setPickedId(picked.id);
                         setGoing({ id: picked.id, item: picked });

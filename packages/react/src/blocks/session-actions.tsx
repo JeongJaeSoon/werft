@@ -304,7 +304,7 @@ const CALLER_LIMITED = {
   tool: "session.callerLimited.tool",
 } as const satisfies Record<CarriedTurnRefusal["dimension"], string>;
 
-export function useHeldBack() {
+function useHeldBack() {
   const { t } = useBlockText();
   return (
     key: "session.answer.sentRefused" | "session.control.sentRefused",
