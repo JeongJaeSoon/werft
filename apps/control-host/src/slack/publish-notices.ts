@@ -4,6 +4,7 @@ import {
   createPostgresSecretStore,
   createPostgresSlackAppStore,
   createPostgresSlackPeopleKindStore,
+  createPostgresSurfaceBindingStore,
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -17,12 +18,18 @@ import {
 } from "../wiring/chat-slack.ts";
 import { slackApiOptions } from "../wiring/slack-api.ts";
 
-// What the sweep keeps from one pass to the next: when each agent whose
-// notice waited may be asked again, and where the next page starts. The
-// passes of a process share them, so an agent waiting on an invite costs one
-// question to Slack per minute, not one per pass.
-const retryAt = new Map<string, number>();
-let after: string | null = null;
+/**
+ * What the sweep keeps from one pass to the next: when each agent whose
+ * notice waited may be asked again, and where the next page starts. The
+ * passes of a process share one, so an agent waiting on an invite costs one
+ * question to Slack per minute, not one per pass.
+ */
+export type PublishNoticeTurn = {
+  retryAt: Map<string, number>;
+  after: string | null;
+};
+
+const shared: PublishNoticeTurn = { retryAt: new Map(), after: null };
 
 /**
  * The pass's step that tells each published agent's team channel about it:
@@ -39,8 +46,10 @@ export function slackPublishNotices(deps: {
   apiUrl: string;
   fetch?: typeof fetch;
   logger: Pick<StructuredLogger, "info" | "warn">;
+  turn?: PublishNoticeTurn;
 }) {
   const { db } = deps;
+  const turn = deps.turn ?? shared;
   const slack = createSlackBotApi(slackApiOptions(deps));
   const botToken = (workspaceId: string, agentId: string) =>
     agentSlackBotToken(
@@ -63,15 +72,19 @@ export function slackPublishNotices(deps: {
     store: createPostgresPublishNoticeStore(db),
     outbox: deps.outbox,
     slack,
+    bindings: createPostgresSurfaceBindingStore(db),
     botToken,
     guests: (question) => guests.guests(question),
     logger: deps.logger,
-    retryAt,
+    retryAt: turn.retryAt,
   });
   return async (options: { limit: number }) => {
     try {
-      const swept = await notice.sweep({ limit: options.limit, after });
-      after = swept.next;
+      const swept = await notice.sweep({
+        limit: options.limit,
+        after: turn.after,
+      });
+      turn.after = swept.next;
       return swept;
     } finally {
       // The people kinds it began reading land before the pass's pool ends.

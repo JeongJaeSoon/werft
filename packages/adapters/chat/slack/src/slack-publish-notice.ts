@@ -3,6 +3,7 @@ import {
   type PublishNoticeStore,
   type PublishNoticeTarget,
   publishNoticeKey,
+  type SurfaceChannelLifecycle,
   type SurfaceOutboxEntry,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
@@ -157,18 +158,20 @@ export type PublishNoticeSweep = {
 /**
  * The publish notice: an agent that is published, whose team named a Slack
  * channel for it and whose own app is installed, tells that channel once. The
- * app joins a public channel first; a private one it is not in waits for an
- * invite, and the agent list says so. A channel with a guest or someone from
- * another organization in it, or one that cannot be told yet, hears nothing
- * and is asked again later. What is owed is read from the database, so a
- * channel named late, an agent published late, an app installed late and an
- * invite all end the same way: the next sweep sends it, and the key lets one
- * go out per agent.
+ * app joins a public channel first, unless a person removed it from there; a
+ * private one it is not in, or a public one it was removed from, waits for an
+ * invite, and the agent list says so until the app is in. A channel with a
+ * guest or someone from another organization in it, or one that cannot be
+ * told yet, hears nothing and is asked again later. What is owed is read from
+ * the database, so a channel named late, an agent published late, an app
+ * installed late and an invite all end the same way: the next sweep sends it,
+ * and the key lets one go out per agent.
  */
 export function createSlackPublishNotice(deps: {
   store: PublishNoticeStore;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   slack: Pick<SlackBotApi, "channelMembership" | "joinChannel">;
+  bindings: Pick<SurfaceChannelLifecycle, "botRemovedFrom">;
   botToken(workspaceId: string, agentId: string): Promise<string | null>;
   guests(question: SlackGuestQuestion): Promise<ChannelGuests>;
   logger: Pick<SlackInboxLogger, "info" | "warn">;
@@ -191,10 +194,17 @@ export function createSlackPublishNotice(deps: {
   ): Promise<"sent" | "waiting"> {
     const token = await deps.botToken(target.workspaceId, target.agentId);
     if (token === null) return "waiting";
+    // As with the agent's own channels, only an invite brings the app back
+    // to a public channel a person removed it from.
     const membership = await joinSlackChannel(
       deps.slack,
       token,
       target.channelId,
+      async () =>
+        !(await deps.bindings.botRemovedFrom(
+          target.installationId,
+          target.channelId,
+        )),
     );
     // Slack did not answer: nothing is known, so nothing is recorded.
     if (membership === null) return "waiting";
@@ -211,6 +221,8 @@ export function createSlackPublishNotice(deps: {
       }
       return "waiting";
     }
+    // The app is in: no invite is needed, whatever the guests hold back.
+    await deps.store.hold(target.appId, target.channelId, null);
     const guests = await deps.guests({
       workspaceId: target.workspaceId,
       agentId: target.agentId,
@@ -220,7 +232,6 @@ export function createSlackPublishNotice(deps: {
     });
     if (guests !== "absent") return "waiting";
     await deps.outbox.enqueue(publishNoticeEntry(target));
-    await deps.store.hold(target.appId, target.channelId, null);
     deps.logger.info("Publish notice enqueued", {
       agent_id: target.agentId,
       channel_id: target.channelId,

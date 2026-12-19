@@ -3284,11 +3284,26 @@ describe("게시 전 에이전트", () => {
         const { confirm } = await openPublish(routes);
         expect(
           await confirm.findByText(
-            /비공개 채널이면 앱이 만들어진 뒤 그 채널에서 \/invite @.+를 해야 올라가고, 그때까지 안내는 보류됩니다/,
+            /비공개 채널이면 앱이 만들어진 뒤 그 채널에서 \/invite @결제 담당를 해야 올라가고, 그때까지 안내는 보류됩니다/,
           ),
         ).toBeDefined();
       },
     );
+
+    test("상세에서 여는 게시 확인창도 /invite에 이 에이전트의 이름을 붙인다", async () => {
+      const { server, routes } = withTeam("C0TEAM000");
+      await saveOnly(server, CARD);
+      renderAt(DETAIL, { ...meOk, ...routes });
+      const user = await setupUser();
+      const notice = (
+        await screen.findByText("아직 게시하지 않았습니다")
+      ).closest("[data-status=unpublished]") as HTMLElement;
+      await user.click(within(notice).getByRole("button", { name: "게시" }));
+      const confirm = within(await screen.findByRole("dialog"));
+      expect(
+        await confirm.findByText(/그 채널에서 \/invite @결제 담당를 해야/),
+      ).toBeDefined();
+    });
 
     test("채널을 읽지 못하면 게시 단추는 눌리지 않고 다시 읽을 수 있다", async () => {
       const { routes } = withTeam(null);

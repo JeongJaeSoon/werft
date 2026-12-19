@@ -61,6 +61,8 @@ function harness(
   const state = {
     channel: options.channel ?? "public",
     inChannel: options.inChannel ?? false,
+    /** A person removed the app from the channel, and no invite came since. */
+    removed: false,
     guests: options.guests ?? "absent",
     token: options.token === undefined ? "xoxb-test" : options.token,
     slackDown: options.slackDown ?? false,
@@ -128,6 +130,15 @@ function harness(
           );
         }
         state.inChannel = true;
+      },
+    },
+    bindings: {
+      async botRemovedFrom(installationId, channelId) {
+        return (
+          state.removed &&
+          installationId === owed[0]?.installationId &&
+          channelId === owed[0]?.channelId
+        );
       },
     },
     async botToken() {
@@ -289,6 +300,45 @@ describe("the publish notice goes to the team's channel", () => {
     expect(h.rows).toHaveLength(1);
   });
 
+  test("a private channel with a guest: once the app is invited the mark goes, though the notice still waits for the guest", async () => {
+    const h = harness({ channel: "private", guests: "present" });
+    await sweep(h);
+    expect(h.holds).toEqual([["app-agent-1", "C0TEAM000", "invite_needed"]]);
+    h.state.inChannel = true;
+    h.state.now += 61_000;
+    expect(await sweep(h)).toMatchObject({ sent: 0, waiting: 1 });
+    expect(h.holds.at(-1)).toEqual(["app-agent-1", "C0TEAM000", null]);
+    expect(h.rows).toEqual([]);
+  });
+
+  test("a public channel a person removed the app from is not joined again: it waits for an invite, marked, and an invite brings it back", async () => {
+    const h = harness({ guests: "present" });
+    await sweep(h);
+    expect(h.calls.filter((call) => call.startsWith("join"))).toHaveLength(1);
+    // Someone removes the app; the guest keeps the notice waiting.
+    h.state.inChannel = false;
+    h.state.removed = true;
+    for (let pass = 0; pass < 3; pass += 1) {
+      h.state.now += 61_000;
+      expect(await sweep(h)).toMatchObject({ sent: 0, waiting: 1 });
+    }
+    expect(h.calls.filter((call) => call.startsWith("join"))).toHaveLength(1);
+    expect(h.state.inChannel).toBe(false);
+    expect(h.holds.at(-1)).toEqual([
+      "app-agent-1",
+      "C0TEAM000",
+      "invite_needed",
+    ]);
+    // A person invites it back and the guest leaves: it is told.
+    h.state.inChannel = true;
+    h.state.removed = false;
+    h.state.guests = "absent";
+    h.state.now += 61_000;
+    expect(await sweep(h)).toMatchObject({ sent: 1 });
+    expect(h.calls.filter((call) => call.startsWith("join"))).toHaveLength(1);
+    expect(h.holds.at(-1)).toEqual(["app-agent-1", "C0TEAM000", null]);
+  });
+
   test("an agent that waited is not asked of Slack again until the wait is over", async () => {
     const h = harness({ channel: "private" });
     await sweep(h);
@@ -362,6 +412,11 @@ describe("the publish notice goes to the team's channel", () => {
         },
         async joinChannel() {},
       },
+      bindings: {
+        async botRemovedFrom() {
+          return false;
+        },
+      },
       async botToken(_workspaceId, agentId) {
         if (first && agentId === "agent-1") {
           first = false;
@@ -434,6 +489,15 @@ describe("the card", () => {
     const cut = words(body({ agentName: "a".repeat(101) }));
     expect(cut).toContain(`${"a".repeat(99)}…`);
     expect(cut).not.toContain("a".repeat(100));
+  });
+
+  test("a description of the limit's length stays whole, and one past it is cut to end in an ellipsis", () => {
+    const whole = words(body({ agentSummary: "d".repeat(200) }));
+    expect(whole).toContain("d".repeat(200));
+    expect(whole).not.toContain("…");
+    const cut = words(body({ agentSummary: "d".repeat(201) }));
+    expect(cut).toContain(`${"d".repeat(199)}…`);
+    expect(cut).not.toContain("d".repeat(200));
   });
 
   test("the row names the agent in lower case, as its key does", () => {

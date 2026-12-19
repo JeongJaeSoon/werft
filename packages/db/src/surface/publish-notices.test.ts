@@ -344,6 +344,34 @@ test("one agent's mark does not show on another agent of the same workspace", as
   expect(await other.actionOf()).toBeNull();
 });
 
+test("a mark for a channel the agent's team left does not hold because another agent's team names that channel", async () => {
+  const held = await world();
+  await world({ workspaceId: held.workspaceId });
+  await store().hold(held.appRowId, "C0TEAM000", "invite_needed");
+  await db
+    .update(memberTeams)
+    .set({ managingSlackChannelId: "C0OTHER00" })
+    .where(eq(memberTeams.id, held.teamId));
+  expect(await held.actionOf()).toBeNull();
+});
+
+test("an agent whose identity names an install of another Slack app is owed nothing", async () => {
+  const w = await world();
+  const elsewhere = randomUUID();
+  await db.insert(slackInstallations).values({
+    id: elsewhere,
+    workspaceId: w.workspaceId,
+    appId: "AOTHERAPP",
+    teamId: "T1",
+    status: "pending",
+  });
+  await db
+    .update(agentIdentities)
+    .set({ installationId: elsewhere })
+    .where(eq(agentIdentities.agentId, w.agentId));
+  expect(await dueIds()).toEqual([]);
+});
+
 test("the table refuses a mark with no channel, a channel with no mark and a mark it does not know", async () => {
   const w = await world();
   const write = (set: Record<string, string | null>) => async () => {
