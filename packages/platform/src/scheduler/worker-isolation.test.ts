@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { SECURITY_LEVEL_VALUES, type WorkerRuntime } from "@werft-ai/contracts";
+import {
+  SECURITY_LEVEL_VALUES,
+  type SecurityLevel,
+  type WorkerRuntime,
+} from "@werft-ai/contracts";
 import { chooseWorkerIsolation } from "./worker-isolation.ts";
 
 const BOOLS = [true, false] as const;
@@ -88,6 +92,15 @@ describe("chooseWorkerIsolation", () => {
         reason: "highest_unavailable",
       });
     }
+  });
+
+  test("a level outside the type throws instead of launching", () => {
+    expect(() =>
+      chooseWorkerIsolation({
+        installed: { standard: true, highest: true },
+        agentLevel: "HIGHEST" as unknown as SecurityLevel,
+      }),
+    ).toThrow("unknown security level");
   });
 
   test("no input launches a runtime weaker than the level without a deviation", () => {

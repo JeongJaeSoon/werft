@@ -1,6 +1,10 @@
-import type { SecurityLevel, WorkerRuntime } from "@werft-ai/contracts";
+import type {
+  IsolationDeviation,
+  SecurityLevel,
+  WorkerRuntime,
+} from "@werft-ai/contracts";
 
-export interface InstalledRuntimes {
+export interface InstalledWorkerRuntimes {
   readonly standard: boolean;
   readonly highest: boolean;
 }
@@ -10,14 +14,17 @@ export type WorkerIsolationChoice =
       readonly kind: "launch";
       readonly level: SecurityLevel;
       readonly runtime: WorkerRuntime;
-      readonly deviation: null | "standard_unavailable";
+      readonly deviation: null | Extract<
+        IsolationDeviation,
+        "standard_unavailable"
+      >;
       /** `installation` when the installation, not the agent's setting, decided. */
       readonly decidedBy: "agent_setting" | "installation";
     }
   | {
       readonly kind: "hold";
       readonly level: "highest";
-      readonly reason: "highest_unavailable";
+      readonly reason: Extract<IsolationDeviation, "highest_unavailable">;
     };
 
 /**
@@ -31,7 +38,7 @@ export type WorkerIsolationChoice =
  * not quietly launch in a weaker fence.
  */
 export function chooseWorkerIsolation(input: {
-  readonly installed: InstalledRuntimes;
+  readonly installed: InstalledWorkerRuntimes;
   readonly agentLevel: SecurityLevel;
 }): WorkerIsolationChoice {
   const { installed, agentLevel } = input;
@@ -50,6 +57,10 @@ export function chooseWorkerIsolation(input: {
       return installed.highest
         ? launch("highest", "highest")
         : { kind: "hold", level: "highest", reason: "highest_unavailable" };
+    default: {
+      const unknownLevel: never = agentLevel;
+      throw new Error(`unknown security level: ${String(unknownLevel)}`);
+    }
   }
 }
 
