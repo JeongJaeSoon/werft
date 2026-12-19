@@ -190,10 +190,10 @@ export const sessionsKo = {
   "session.pending.continueThread": "같은 스레드에서 이어 말하면 이어 갑니다.",
   "session.pending.continueSession": "세션에서 이어 말하면 이어 갑니다.",
   "session.answer.input": "요청 내용 보기",
-  "session.answer.allow": "승인",
-  "session.answer.deny": "거부",
-  "session.answer.allowFor": "승인: {tool} · {session}",
-  "session.answer.denyFor": "거부: {tool} · {session}",
+  "session.answer.allow": "허용",
+  "session.answer.deny": "거절",
+  "session.answer.allowFor": "허용: {tool} · {session}",
+  "session.answer.denyFor": "거절: {tool} · {session}",
   "session.pending.approval": "승인 대기",
   "session.pending.classifierBlocked": "자동 모드가 막은 도구 사용입니다",
   "session.pending.classifierUnavailable":
@@ -202,7 +202,7 @@ export const sessionsKo = {
   "session.pending.classifierUnavailableReason":
     "자동 모드의 분류기를 쓸 수 없어 판정하지 못했습니다.",
   "session.pending.classifierOnce":
-    "승인하면 에이전트가 이번 턴에 같은 호출을 한 번 다시 실행할 수 있습니다.",
+    "허용하면 에이전트가 이번 턴에 같은 호출을 한 번 다시 실행할 수 있습니다.",
   "session.chat.tools": "도구 호출 {count}개",
   "session.chat.tools.one": "도구 호출 1개",
   "session.chat.agent": "에이전트",
@@ -249,8 +249,8 @@ export const sessionsKo = {
   "session.composer.placeholder": "메시지를 입력하세요",
   "session.answer.notAnswerer":
     "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
-  "session.answer.denyReason": "거부하는 이유 (선택)",
-  "session.answer.denySubmit": "거부 보내기",
+  "session.answer.denyReason": "거절하는 이유 (선택)",
+  "session.answer.denySubmit": "거절 보내기",
   "session.answer.cancel": "취소",
   "session.answer.freeText": "직접 적기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",

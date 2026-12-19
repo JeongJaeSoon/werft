@@ -2,14 +2,15 @@ import type { PendingRequest, ToolVerbMessage } from "@werft-ai/contracts";
 import {
   Button,
   CodeBlock,
+  cn,
   FieldError,
   formatTimestamp,
   RequestCard,
   Text,
   type TimestampLocale,
 } from "@werft-ai/ui";
-import { ShieldCheck } from "lucide-react";
-import { type JSX, type ReactNode, useId } from "react";
+import { ChevronRight, ShieldCheck } from "lucide-react";
+import { type JSX, type ReactNode, useId, useState } from "react";
 
 import { AnswerForms, useAnswerForm } from "./answer-form.tsx";
 import { Busy } from "./busy.tsx";
@@ -79,6 +80,8 @@ export function ApprovalCard({
 }: ApprovalCardProps): JSX.Element {
   const titleId = useId();
   const denial = useAnswerForm();
+  const [inputOpen, setInputOpen] = useState(false);
+  const inputId = `${titleId}-input`;
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
   const blocked = pending || disabled;
@@ -128,21 +131,65 @@ export function ApprovalCard({
         classifier={request.classifier}
         messages={messages.classifier}
       />
-      <details className="group/input min-w-0">
-        <summary className="w-fit cursor-pointer rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground">
-          {messages.input}
-        </summary>
-        <div className="mt-2 flex min-w-0 flex-col gap-2">
-          <code className="w-fit max-w-full rounded-control bg-muted px-2 py-0.5 font-mono text-caption [overflow-wrap:anywhere]">
-            {request.tool}
-          </code>
-          <CodeBlock className="max-h-60 overflow-y-auto">
-            {inputText(request.input)}
-          </CodeBlock>
-        </div>
-      </details>
       <FieldError>{error}</FieldError>
-      {expired ? null : denial.shown ? (
+      {expired ? null : (
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          {denial.shown ? null : (
+            <>
+              {/* While sending, not `disabled`: Chrome takes focus off a disabled
+                  button, and the keyboard would lose its place. */}
+              <Button
+                type="button"
+                size="sm"
+                disabled={blocked && !pending}
+                aria-disabled={pending || undefined}
+                onClick={() => {
+                  if (!blocked) onAllow();
+                }}
+              >
+                <Busy shown={pending} />
+                {messages.allow}
+              </Button>
+              <Button
+                ref={denial.openerRef}
+                type="button"
+                variant="outline"
+                size="sm"
+                className="bg-card"
+                disabled={blocked && !pending}
+                aria-disabled={pending || undefined}
+                onClick={() => {
+                  if (!blocked) denial.open();
+                }}
+              >
+                {messages.deny}
+              </Button>
+            </>
+          )}
+          <InputToggle
+            open={inputOpen}
+            controls={inputId}
+            onToggle={() => setInputOpen((open) => !open)}
+          >
+            {messages.input}
+          </InputToggle>
+        </div>
+      )}
+      <div
+        id={inputId}
+        className={cn(
+          "mt-1 min-w-0 flex-col gap-2",
+          inputOpen || expired ? "flex" : "hidden",
+        )}
+      >
+        <code className="w-fit max-w-full rounded-control bg-muted px-2 py-0.5 font-mono text-caption [overflow-wrap:anywhere]">
+          {request.tool}
+        </code>
+        <CodeBlock className="max-h-60 overflow-y-auto">
+          {inputText(request.input)}
+        </CodeBlock>
+      </div>
+      {expired || !denial.shown ? null : (
         <AnswerForms
           denial={denial}
           messages={messages}
@@ -150,38 +197,39 @@ export function ApprovalCard({
           pending={pending}
           blocked={blocked}
         />
-      ) : (
-        <div className="mt-1 flex flex-wrap justify-end gap-2">
-          {/* While sending, not `disabled`: Chrome takes focus off a disabled
-              button, and the keyboard would lose its place. */}
-          <Button
-            type="button"
-            size="sm"
-            disabled={blocked && !pending}
-            aria-disabled={pending || undefined}
-            onClick={() => {
-              if (!blocked) onAllow();
-            }}
-          >
-            <Busy shown={pending} />
-            {messages.allow}
-          </Button>
-          <Button
-            ref={denial.openerRef}
-            type="button"
-            variant="outline"
-            size="sm"
-            className="bg-card"
-            disabled={blocked && !pending}
-            aria-disabled={pending || undefined}
-            onClick={() => {
-              if (!blocked) denial.open();
-            }}
-          >
-            {messages.deny}
-          </Button>
-        </div>
       )}
     </RequestCard>
+  );
+}
+
+function InputToggle({
+  open,
+  controls,
+  onToggle,
+  children,
+}: {
+  readonly open: boolean;
+  readonly controls: string;
+  readonly onToggle: () => void;
+  readonly children: ReactNode;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onToggle}
+      className="inline-flex items-center gap-1 rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground"
+    >
+      <ChevronRight
+        className={cn(
+          "size-4 transition-transform motion-reduce:transition-none",
+          open && "rotate-90",
+        )}
+        strokeWidth={1.5}
+        aria-hidden="true"
+      />
+      {children}
+    </button>
   );
 }

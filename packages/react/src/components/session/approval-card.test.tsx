@@ -99,7 +99,7 @@ describe("ApprovalCard", () => {
     }
   });
 
-  test("입력 보기는 자기 줄에서 카드 전체 폭을 쓰고, 답 버튼은 그 아래 마지막 줄에 있다", async () => {
+  test("허용·거절·입력 보기는 머리 아래 한 줄에 서고, 입력 원문은 그 줄 아래에 펼쳐진다", async () => {
     const user = await setupUser();
     const view = render(
       <ApprovalCard
@@ -110,23 +110,25 @@ describe("ApprovalCard", () => {
         now={NOW}
       />,
     );
-    const article = view.getByRole("article", { name: "Bash asks" });
-    const summary = view.getByText("input");
-    const details = summary.closest("details") as HTMLElement;
-    const buttons = view.getByRole("button", { name: "Allow" })
+    const toggle = view.getByRole("button", { name: "input" });
+    const row = view.getByRole("button", { name: "Allow" })
       .parentElement as HTMLElement;
 
-    await user.click(summary);
-    const pre = (await view.findByText(/echo alpha/)).closest("pre");
-
-    // The input view and the answer buttons never share a row.
-    expect(article.contains(details)).toBe(true);
-    expect(details.contains(buttons)).toBe(false);
-    expect(details.contains(pre)).toBe(true);
-    expect(buttons === article.lastElementChild).toBe(true);
+    expect(toggle.parentElement === row).toBe(true);
     expect(
-      details.compareDocumentPosition(buttons) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      view.getByRole("button", { name: "Deny" }).parentElement === row,
+    ).toBe(true);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    await user.click(toggle);
+    const pre = (await view.findByText(/echo alpha/)).closest("pre");
+    const panel = pre?.parentElement as HTMLElement;
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.getAttribute("aria-controls")).toBe(panel.id);
+    expect(row.contains(panel)).toBe(false);
+    expect(
+      row.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
