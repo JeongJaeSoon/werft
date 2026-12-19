@@ -86,6 +86,13 @@ export interface WorkspaceBundleVerifier {
     /** Finalize only: count what `commit` changed against this base. */
     readonly diffFrom?: WorkspaceDiffBase;
     readonly key: string;
+    /**
+     * A version 3 manifest's `remoteBase.needs`: the bundles leave out the
+     * history these commits have at the remote, so a prerequisite may be one
+     * of them, and `commit` must be restorable from the bundles and whatever
+     * these commits reach, without asking the remote.
+     */
+    readonly needs?: readonly string[];
     readonly path: string;
     /**
      * The local branches the manifest names as push sources. A verifier that
