@@ -337,14 +337,14 @@ export function InboxScreen() {
           <TabsList
             variant="line"
             aria-label={t("inbox.tabs")}
-            className="w-auto justify-start border-b max-md:-mx-4 max-md:px-4 md:w-full"
+            className="w-auto justify-start gap-4.5 border-b max-md:-mx-4 max-md:px-4 md:w-full"
           >
             {TABS.filter((name) => present.has(name)).map((name) => (
               <TabsTrigger
                 key={name}
                 value={name}
                 count={counts[name]}
-                className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:pb-px group-data-[variant=line]/tabs-list:leading-5"
+                className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:px-0.5 group-data-[variant=line]/tabs-list:pb-px group-data-[variant=line]/tabs-list:leading-5 group-data-[orientation=horizontal]/tabs:after:inset-x-0.5"
               >
                 {t(TAB_LABEL[name])}
               </TabsTrigger>
