@@ -299,6 +299,14 @@ export const slackApps = pgTable(
     signingSecretRef: text("signing_secret_ref"),
     clientSecretRef: text("client_secret_ref"),
     botTokenRef: text("bot_token_ref"),
+    /**
+     * Why the agent's publish notice waits on its team's channel: `invite_needed`,
+     * the app cannot join it and a person must invite it. Written with the
+     * channel it was found for, and null with it; the agent list counts it
+     * only while the team's channel is still that one.
+     */
+    noticeHold: text("notice_hold").$type<"invite_needed">(),
+    noticeHoldChannelId: text("notice_hold_channel_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -308,6 +316,10 @@ export const slackApps = pgTable(
   },
   (table) => [
     unique("slack_apps_app_id_key").on(table.appId),
+    check(
+      "slack_apps_notice_hold_check",
+      sql`(${table.noticeHold} IS NULL) = (${table.noticeHoldChannelId} IS NULL) AND (${table.noticeHold} IS NULL OR ${table.noticeHold} = 'invite_needed')`,
+    ),
     check(
       "slack_apps_events_state_check",
       sql`${table.eventsState} IN ('pending', 'verified', 'failed')`,

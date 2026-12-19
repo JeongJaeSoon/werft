@@ -959,6 +959,7 @@ function PreviewStep({
         onOpenChange={(open) => {
           if (!publish.isPending) setConfirming(open);
         }}
+        agent={name}
         team={team}
         teamId={teamId}
         busy={publish.isPending}

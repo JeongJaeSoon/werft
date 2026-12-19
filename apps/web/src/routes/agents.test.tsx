@@ -1264,6 +1264,7 @@ describe("Slack 조치 링크", () => {
     ["home_unset", 2, "홈 채널 지정 필요, 채널 승인 대기"],
     [null, 1, "채널 승인 대기"],
     ["managing_channel_unset", 0, "관리 채널 지정 필요"],
+    ["managing_channel_invite_needed", 0, "관리 채널에 앱 초대 필요"],
   ] as const;
 
   function listed() {
@@ -3273,6 +3274,67 @@ describe("게시 전 에이전트", () => {
       expect(putOf(api)).toBeUndefined();
     });
 
+    test.each([
+      ["채널을 고르는 중이든", null],
+      ["이미 채널이 있든", "C0TEAM000"],
+    ])(
+      "게시 확인창은 %s 비공개 채널이면 앱이 만들어진 뒤 /invite가 필요하고 그때까지 안내가 보류된다고 알린다",
+      async (_label, channel) => {
+        const { routes } = withTeam(channel);
+        const { confirm } = await openPublish(routes);
+        expect(
+          await confirm.findByText(
+            /비공개 채널이거나 사람이 앱을 내보낸 공개 채널이면 앱이 만들어진 뒤 그 채널에서 \/invite @결제 담당을 해야 올라가고, 그때까지 안내는 보류됩니다/,
+          ),
+        ).toBeDefined();
+      },
+    );
+
+    test("상세에서 여는 게시 확인창도 /invite에 이 에이전트의 이름을 붙인다", async () => {
+      const { server, routes } = withTeam("C0TEAM000");
+      await saveOnly(server, CARD);
+      renderAt(DETAIL, { ...meOk, ...routes });
+      const user = await setupUser();
+      const notice = (
+        await screen.findByText("아직 게시하지 않았습니다")
+      ).closest("[data-status=unpublished]") as HTMLElement;
+      await user.click(within(notice).getByRole("button", { name: "게시" }));
+      const confirm = within(await screen.findByRole("dialog"));
+      expect(
+        await confirm.findByText(/그 채널에서 \/invite @결제 담당을 해야/),
+      ).toBeDefined();
+    });
+
+    test("영어 화면의 /invite에는 이름에 조사를 붙이지 않는다", async () => {
+      const { server, routes } = withTeam("C0TEAM000");
+      await saveOnly(server, CARD);
+      renderAt(DETAIL, { ...meOk, ...routes }, "en");
+      const user = await setupUser();
+      const notice = (await screen.findByText("Not published yet")).closest(
+        "[data-status=unpublished]",
+      ) as HTMLElement;
+      await user.click(within(notice).getByRole("button", { name: "Publish" }));
+      const confirm = within(await screen.findByRole("dialog"));
+      expect(
+        await confirm.findByText(/run \/invite @결제 담당 there after the app/),
+      ).toBeDefined();
+    });
+
+    test("일본어 화면의 /invite에는 이름에 조사를 붙이지 않는다", async () => {
+      const { server, routes } = withTeam("C0TEAM000");
+      await saveOnly(server, CARD);
+      renderAt(DETAIL, { ...meOk, ...routes }, "ja");
+      const user = await setupUser();
+      const notice = (await screen.findByText("まだ公開していません")).closest(
+        "[data-status=unpublished]",
+      ) as HTMLElement;
+      await user.click(within(notice).getByRole("button", { name: "公開" }));
+      const confirm = within(await screen.findByRole("dialog"));
+      expect(
+        await confirm.findByText(/\/invite @결제 담당 を実行してください/),
+      ).toBeDefined();
+    });
+
     test("채널을 읽지 못하면 게시 단추는 눌리지 않고 다시 읽을 수 있다", async () => {
       const { routes } = withTeam(null);
       let reads = 0;
@@ -3286,6 +3348,7 @@ describe("게시 전 에이전트", () => {
       await confirm.findByRole("button", { name: "다시 시도" });
       expect(publishButton(confirm).disabled).toBe(true);
       expect(reads).toBeGreaterThan(0);
+      expect(confirm.queryByText(/\/invite/)).toBeNull();
     });
   });
 });

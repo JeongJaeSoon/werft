@@ -37,6 +37,7 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   conversation_reply: true,
   task_proposal: true,
   channel_introduction: true,
+  publish_notice: true,
   // Werft's own lines, shown grey with no AI line.
   notice: false,
   failure_notice: false,

@@ -436,6 +436,7 @@ function UnpublishedAlert({
         onOpenChange={(open) => {
           if (!busy) setConfirming(open);
         }}
+        agent={detail.agent.name}
         team={detail.agent.managing_team_name}
         teamId={detail.agent.managing_team_id}
         busy={busy}

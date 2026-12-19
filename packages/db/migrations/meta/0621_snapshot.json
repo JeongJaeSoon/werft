@@ -1,6 +1,6 @@
 {
-  "id": "2281ddaa-256e-4311-b92f-24ba78221396",
-  "prevId": "acdee31c-ee99-4cbb-9485-398502ecfb7d",
+  "id": "a8b3370c-e6fb-471c-9325-ebf320580ac9",
+  "prevId": "2281ddaa-256e-4311-b92f-24ba78221396",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -27520,6 +27520,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "notice_hold": {
+          "name": "notice_hold",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notice_hold_channel_id": {
+          "name": "notice_hold_channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -27605,6 +27617,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "slack_apps_notice_hold_check": {
+          "name": "slack_apps_notice_hold_check",
+          "value": "(\"slack_apps\".\"notice_hold\" IS NULL) = (\"slack_apps\".\"notice_hold_channel_id\" IS NULL) AND (\"slack_apps\".\"notice_hold\" IS NULL OR \"slack_apps\".\"notice_hold\" = 'invite_needed')"
+        },
         "slack_apps_events_state_check": {
           "name": "slack_apps_events_state_check",
           "value": "\"slack_apps\".\"events_state\" IN ('pending', 'verified', 'failed')"
@@ -28911,7 +28927,7 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction', 'publish_notice')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",

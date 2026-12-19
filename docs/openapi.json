@@ -32911,7 +32911,8 @@
                             "reinstall",
                             "home_unset",
                             "channel_pending",
-                            "managing_channel_unset"
+                            "managing_channel_unset",
+                            "managing_channel_invite_needed"
                           ]
                         },
                         {

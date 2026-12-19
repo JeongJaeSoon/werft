@@ -268,6 +268,23 @@ export async function agentSummaries(
             isNull(memberTeams.managingSlackChannelId),
           ),
         )})`,
+      // A live agent whose app was found unable to join the channel its team
+      // names now: the mark holds only for the channel it was found for.
+      teamChannelInviteNeeded: sql<boolean>`${slackApps.noticeHold} = 'invite_needed' AND exists (${db
+        .select({ one: sql`1` })
+        .from(agents)
+        .innerJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
+        .where(
+          and(
+            eq(agents.workspaceId, slackApps.workspaceId),
+            eq(agents.id, slackApps.agentId),
+            isNotNull(agents.activeReleaseId),
+            eq(
+              memberTeams.managingSlackChannelId,
+              slackApps.noticeHoldChannelId,
+            ),
+          ),
+        )})`,
       pendingChannels: sql<number>`(${db
         .select({ count: sql`count(*)::int` })
         .from(surfaceBindings)
@@ -328,7 +345,8 @@ export async function agentSummaries(
       // An uninstalled app keeps its events columns, which the tab no
       // longer shows; installed, the tab leads with an unverified URL's
       // notice, then the home step, then Advanced's failed events row, then
-      // the managing team's missing announcement channel.
+      // the managing team's missing announcement channel, then an app that
+      // cannot join the one it has.
       !row.installed
         ? row.botToken
           ? "reinstall"
@@ -341,7 +359,9 @@ export async function agentSummaries(
               ? "events_failed"
               : row.teamChannelUnset
                 ? "managing_channel_unset"
-                : null,
+                : row.teamChannelInviteNeeded
+                  ? "managing_channel_invite_needed"
+                  : null,
     ]),
   );
   // Apart from the steps above, which would hide it, and only for those who
