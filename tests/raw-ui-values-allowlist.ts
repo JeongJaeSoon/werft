@@ -54,7 +54,7 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/routes/workspace-github.tsx": { "raw-length": 1 },
   "apps/web/src/routes/workspace-mcp-servers.tsx": { "raw-length": 1 },
   "apps/web/src/routes/workspace-slack-apps.tsx": { "raw-length": 3 },
-  "apps/web/src/styles.css": { "raw-length": 11 },
+  "apps/web/src/styles.css": { "raw-length": 4 },
   "packages/react/src/blocks/session-detail.tsx": { "raw-length": 1 },
   "packages/react/src/blocks/slack-mark.tsx": { "raw-color": 4 },
   "packages/react/src/components/list/list-toolbar.tsx": { "raw-length": 1 },
