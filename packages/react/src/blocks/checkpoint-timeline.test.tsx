@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ApiClientOptions, createApiClient } from "@werft-ai/client";
@@ -557,6 +557,157 @@ describe("카드가 열리고 닫히는 때", () => {
   });
 });
 
+describe("카드를 붙들고 놓는 규칙", () => {
+  const withFiles = checkpoint(1, { changes: changes([file("a.ts")]) });
+  const two = [
+    checkpoint(2, { changes: changes([file("b.ts")]) }),
+    checkpoint(1, { changes: changes([file("a.ts")]) }),
+  ];
+
+  async function openOne(item = withFiles) {
+    const timeline = renderTimeline({ "": page([item]) });
+    await waitFor(() => expect(timeline.rows().length).toBe(1));
+    const [button] = rowButtons(timeline.rows);
+    if (!button) throw new Error("no row button");
+    return { ...timeline, button };
+  }
+
+  test("포인터가 줄을 떠나면 150ms 뒤에 닫힌다: 149ms에는 열려 있고 151ms에는 닫혀 있다", async () => {
+    const { button } = await openOne();
+    fireEvent.pointerEnter(button, mouse);
+    await waitFor(() => expect(openCards().length).toBe(1));
+    jest.useFakeTimers();
+    try {
+      fireEvent.pointerLeave(button, mouse);
+      act(() => {
+        jest.advanceTimersByTime(149);
+      });
+      expect(openCards().length).toBe(1);
+      act(() => {
+        jest.advanceTimersByTime(2);
+      });
+      expect(openCards().length).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("고정한 카드는 포인터가 줄을 떠나도 닫히지 않는다", async () => {
+    const { button } = await openOne();
+    fireEvent.click(button);
+    await waitFor(() => expect(openCards().length).toBe(1));
+    fireEvent.pointerLeave(button, mouse);
+    await sleep(250);
+    expect(openCards().length).toBe(1);
+  });
+
+  test("고정한 줄에 마우스를 다시 올렸다 떠나도 고정은 풀리지 않는다", async () => {
+    const { button } = await openOne();
+    fireEvent.click(button);
+    await waitFor(() => expect(openCards().length).toBe(1));
+    fireEvent.pointerEnter(button, mouse);
+    fireEvent.pointerLeave(button, mouse);
+    await sleep(250);
+    expect(openCards().length).toBe(1);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("줄 1을 떠나 150ms 안에 줄 2에 올리면 줄 1의 닫기 타이머가 줄 2의 카드를 닫지 않는다", async () => {
+    const { rows } = renderTimeline({ "": page(two) });
+    await waitFor(() => expect(rows().length).toBe(2));
+    const [first, second] = rowButtons(rows);
+    if (!first || !second) throw new Error("two rows");
+    fireEvent.pointerEnter(first, mouse);
+    await waitFor(() => expect(openCards().length).toBe(1));
+    fireEvent.pointerLeave(first, mouse);
+    await sleep(40);
+    fireEvent.pointerEnter(second, mouse);
+    await waitFor(() => expect(openCards()[0]?.textContent).toContain("a.ts"));
+    await sleep(250);
+    expect(openCards().length).toBe(1);
+    expect(openCards()[0]?.textContent).toContain("a.ts");
+  });
+
+  test("초점이 앞 줄을 떠나도 다른 줄의 카드는 닫히지 않는다", async () => {
+    const { rows } = renderTimeline({ "": page(two) });
+    await waitFor(() => expect(rows().length).toBe(2));
+    const [first, second] = rowButtons(rows);
+    if (!first || !second) throw new Error("two rows");
+    act(() => first.focus());
+    await waitFor(() => expect(openCards().length).toBe(1));
+    fireEvent.pointerEnter(second, mouse);
+    await waitFor(() => expect(openCards()[0]?.textContent).toContain("a.ts"));
+    act(() => first.blur());
+    await sleep(60);
+    expect(openCards().length).toBe(1);
+    expect(openCards()[0]?.textContent).toContain("a.ts");
+  });
+
+  test("초점이 보이는 꼴이 아니면 초점만으로는 카드가 열리지 않는다", async () => {
+    const { button } = await openOne();
+    const matches = button.matches.bind(button);
+    button.matches = ((selector: string) =>
+      selector === ":focus-visible"
+        ? false
+        : matches(selector)) as typeof button.matches;
+    act(() => button.focus());
+    await sleep(60);
+    expect(openCards().length).toBe(0);
+    act(() => button.blur());
+    button.matches = matches;
+    act(() => button.focus());
+    await waitFor(() => expect(openCards().length).toBe(1));
+  });
+
+  test("Tab으로 연 카드는 마우스가 줄을 지나가 떠나도 남는다", async () => {
+    const { button } = await openOne();
+    act(() => button.focus());
+    await waitFor(() => expect(openCards().length).toBe(1));
+    fireEvent.pointerEnter(button, mouse);
+    fireEvent.pointerLeave(button, mouse);
+    await sleep(250);
+    expect(openCards().length).toBe(1);
+  });
+
+  test("Tab으로 연 카드는 마우스가 카드를 지나가 떠나도 남는다", async () => {
+    const { button } = await openOne();
+    act(() => button.focus());
+    await waitFor(() => expect(openCards().length).toBe(1));
+    const card = openCards()[0]?.parentElement;
+    if (!card) throw new Error("no card");
+    fireEvent.pointerEnter(card, mouse);
+    fireEvent.pointerLeave(card, mouse);
+    await sleep(250);
+    expect(openCards().length).toBe(1);
+  });
+
+  // Radix settles a press outside the card on the click that follows it, so
+  // a press is a pointerdown and a click together.
+  test("마우스로 올려 연 카드의 줄을 누르면 바깥 누름으로 닫히지 않고 고정된다", async () => {
+    const { button } = await openOne();
+    fireEvent.pointerEnter(button, mouse);
+    await waitFor(() => expect(openCards().length).toBe(1));
+    await sleep(20);
+    fireEvent.pointerDown(button, mouse);
+    fireEvent.click(button);
+    await sleep(60);
+    expect(openCards().length).toBe(1);
+    fireEvent.pointerLeave(button, mouse);
+    await sleep(250);
+    expect(openCards().length).toBe(1);
+  });
+
+  test("고정한 카드는 바깥을 누르면 닫힌다", async () => {
+    const { button } = await openOne();
+    fireEvent.click(button);
+    await waitFor(() => expect(openCards().length).toBe(1));
+    await sleep(20);
+    fireEvent.pointerDown(document.body, mouse);
+    fireEvent.click(document.body);
+    await waitFor(() => expect(openCards().length).toBe(0));
+  });
+});
+
 describe("카드와 단추의 이음", () => {
   test("단추의 aria-controls가 카드의 id이고, 카드는 '#7'이라는 이름을 가진 dialog다", async () => {
     const { rows } = renderTimeline({
@@ -720,6 +871,24 @@ describe("줄 수와 공백", () => {
     expect(openCards()[0]?.textContent).toContain("파일 3개 +9 −1");
   });
 
+  test("줄이기만 한 체크포인트는 줄 둘째 줄과 카드 meta에 '파일 2개 −4'를 적고 '+0'은 적지 않는다", async () => {
+    const { rows } = renderTimeline({
+      "": page([
+        checkpoint(1, {
+          changes: changes([file("a"), file("b")], { deletions: 4 }),
+        }),
+      ]),
+    });
+    await waitFor(() => expect(rows().length).toBe(1));
+    expect(rows()[0]?.textContent).toContain("파일 2개 −4");
+    expect(rows()[0]?.textContent).not.toContain("+0");
+    const [button] = rowButtons(rows);
+    if (!button) throw new Error("no row button");
+    act(() => button.focus());
+    await waitFor(() => expect(openCards().length).toBe(1));
+    expect(openCards()[0]?.textContent).toContain("파일 2개 −4");
+  });
+
   test("카드의 파일 줄은 0과 0이어도 '+0'을 적고, 줄이기만 한 파일은 '−4'만 적는다", async () => {
     const { rows } = renderTimeline({
       "": page([
@@ -831,6 +1000,58 @@ describe("카드가 놓이는 자리", () => {
         ).toBe(true),
       );
     } finally {
+      setViewport({ width: 1440, height: 900 });
+    }
+  });
+
+  test("좁은 화면에서 카드는 화면 가장자리에서 8 안쪽까지만 밀린다(collisionPadding 8)", async () => {
+    // happy-dom lays nothing out, so the row sits 2 from the left edge by
+    // decree; the card is pushed in to the padding and no further.
+    setViewport({ width: 390, height: 844 });
+    const root = document.documentElement;
+    const edge = { clientWidth: 390, clientHeight: 844 };
+    const original = {
+      clientWidth: Object.getOwnPropertyDescriptor(root, "clientWidth"),
+      clientHeight: Object.getOwnPropertyDescriptor(root, "clientHeight"),
+    };
+    Object.defineProperties(root, {
+      clientWidth: { configurable: true, value: edge.clientWidth },
+      clientHeight: { configurable: true, value: edge.clientHeight },
+    });
+    try {
+      const { rows } = renderTimeline({
+        "": page([checkpoint(1, { changes: changes([file("a.ts")]) })]),
+      });
+      await waitFor(() => expect(rows().length).toBe(1));
+      const [button] = rowButtons(rows);
+      if (!button) throw new Error("no row button");
+      button.getBoundingClientRect = () =>
+        ({
+          x: 2,
+          y: 100,
+          left: 2,
+          top: 100,
+          width: 380,
+          height: 54,
+          right: 382,
+          bottom: 154,
+          toJSON: () => ({}),
+        }) as DOMRect;
+      act(() => button.focus());
+      await waitFor(() => expect(openCards().length).toBe(1));
+      await waitFor(() =>
+        expect(
+          document.querySelector<HTMLElement>(
+            "[data-radix-popper-content-wrapper]",
+          )?.style.transform,
+        ).toBe("translate(8px, 158px)"),
+      );
+    } finally {
+      for (const key of ["clientWidth", "clientHeight"] as const) {
+        const descriptor = original[key];
+        if (descriptor) Object.defineProperty(root, key, descriptor);
+        else delete (root as unknown as Record<string, unknown>)[key];
+      }
       setViewport({ width: 1440, height: 900 });
     }
   });
