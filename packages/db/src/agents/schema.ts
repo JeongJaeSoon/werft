@@ -64,8 +64,9 @@ export const agents = pgTable(
       .default("off"),
     /**
      * A new agent's switch, until a person chooses it: `off` waiting for the
-     * first channel a person invites it to, then `shadow` for a day from that
-     * invite (`conversationShadowSince`), then `on`. Agents from before the
+     * first channel a person invites it to, then `shadow` for a day from when
+     * that channel could be heard (`conversationShadowSince`: the invite, or
+     * a private channel's approval), then `on`. Agents from before the
      * day were written false. A person's choice clears both.
      */
     conversationShadowAwaitsInvite: boolean("conversation_shadow_awaits_invite")

@@ -243,9 +243,11 @@ export function createPostgresChannelIntroductionTurns(
         }
         if (deleted !== null) return { outcome: "source_deleted" as const };
         // The guest check passed for this channel: a new agent's day of
-        // listening starts at its invite, once, before its turn is written.
+        // listening starts once, before its turn is written, from when the
+        // channel could be heard: the invite of a public channel, the approval
+        // of a private one.
         if (startsShadowDay) {
-          await beginShadowDay(tx, intro, new Date(intro.invitedAt));
+          await beginShadowDay(tx, intro, new Date(intro.queuedAt));
         }
         const scope = {
           workspaceId: intro.workspaceId,

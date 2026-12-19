@@ -186,8 +186,9 @@ export async function lockForShadowDay(
  * A new agent's first invite that passed its guest check, in the
  * transaction that writes the introduction's turn, after `lockForShadowDay`:
  * an agent still waiting at `off` for it goes to `shadow`, its day counted
- * from `invitedAt`. Of two channels' passes one starts the day and the other
- * finds it started. True when this one started it. On an install no
+ * from `listenFrom`, when the channel could be heard (a private channel's
+ * approval, not its invite). Of two channels' passes one starts the day and
+ * the other finds it started. True when this one started it. On an install no
  * conversation runtime has ever asked a turn on, nothing changes and the
  * agent keeps waiting, since `shadow` then leads to an `on` whose mentions
  * nobody answers: its next invite, after a runtime reports, starts the day.
@@ -195,7 +196,7 @@ export async function lockForShadowDay(
 export async function beginShadowDay(
   tx: Database,
   place: Place,
-  invitedAt: Date,
+  listenFrom: Date,
 ): Promise<boolean> {
   const [agent] = await tx
     .select({
@@ -216,7 +217,7 @@ export async function beginShadowDay(
     "off",
     {
       conversationShadowAwaitsInvite: false,
-      conversationShadowSince: invitedAt,
+      conversationShadowSince: listenFrom,
     },
   );
   return true;

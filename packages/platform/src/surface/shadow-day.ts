@@ -2,8 +2,8 @@ import type { ConversationRollout } from "@werft-ai/contracts";
 
 /**
  * How long a new agent's conversation layer only listens (`shadow`) before
- * it takes part (`on`), counted from the first channel a person invited it to
- * that it may hear.
+ * it takes part (`on`), counted from when the first channel a person invited
+ * it to could be heard: the invite, or a private channel's approval.
  */
 export const SHADOW_DAY_MS = 24 * 60 * 60 * 1000;
 
