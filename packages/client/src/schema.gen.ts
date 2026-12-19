@@ -7055,6 +7055,8 @@ export interface paths {
          *
          *     Who reads which agent is as for `GET /v1/usage/summary` with `scope=agent`: the workspace's admins every agent, an agent's admins that agent. An agent the caller may not read, an agent of another workspace and an id of no agent are left out of `items` alike, with no error, so a list can ask for its whole page. `items` follow the order of `ids`, each agent once. More than 100 ids, or an id that is not a UUID, is 400.
          *
+         *     An API key cannot call it: every key gets 403 (`web_session_required`), and it is called only with the console login (the cookie session), whatever the scope line below says.
+         *
          *     It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).

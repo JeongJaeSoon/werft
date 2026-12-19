@@ -231,15 +231,26 @@ test("answers 400 for agent costs asked of more than 100 agents, none, or not ag
   }
 });
 
-// A key no person holds administers no agent and is no workspace manager:
-// it is answered, with nothing in it, so a page never learns which ids
-// name an agent it may not read.
+// A person who administers none of the agents is answered, with nothing in
+// it, so a page never learns which ids name an agent it may not read.
 test("answers agent costs a caller may not read with no item, not an error", async () => {
   const response = await app.request(`/v1/usage/agent-costs?ids=${ids100}`, {
     headers,
   });
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ items: [] });
+});
+
+test("agent costs are read with the console login only, never with a key", async () => {
+  const path = `/v1/usage/agent-costs?ids=${crypto.randomUUID()}`;
+  const refused = await app.request(path, {
+    headers: { Authorization: keyBearerFor("owner-a") },
+  });
+  expect(refused.status).toBe(403);
+  expect(apiErrorResponseSchema.parse(await refused.json()).error.details).toEqual(
+    { reason_code: "web_session_required" },
+  );
+  expect((await app.request(path, { headers })).status).toBe(200);
 });
 
 test("answers 400 for a limits scope it does not know", async () => {
