@@ -209,7 +209,7 @@ export function LoginProvidersScreen() {
         ) : undefined
       }
     >
-      <div className="flex flex-col gap-[var(--werft-space-block)]">
+      <div className={SECTIONS}>
         {list.data?.console_origin_configured === false ? (
           <Alert variant="amber" role="status">
             <AlertDescription>{t("loginProviders.noOrigin")}</AlertDescription>

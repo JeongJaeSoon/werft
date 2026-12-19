@@ -12,7 +12,10 @@ import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
-import { expectPaneGap, expectStackGap } from "../test-support/stack-gap.ts";
+import {
+  expectSectionsGap,
+  expectStackGap,
+} from "../test-support/stack-gap.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -123,6 +126,19 @@ describe("비밀번호 로그인 설정", () => {
     ).toBe(null);
   });
 
+  test("로그인 설정 쪽 구역들은 목록 부모, 수명 묶음, 비밀번호 묶음 모두 사이 32(768 이상 40)를 적는다", async () => {
+    renderAt(LIST_PAGE, routes(read({ password_login: "emergency_only" })));
+    const zone = await dangerZone();
+    const password = zone.parentElement;
+    const lifetime = (
+      await screen.findByRole("heading", { name: "로그인·API 키 최대 수명" })
+    ).closest("section")?.parentElement;
+    const list = password?.parentElement;
+    expect(lifetime?.parentElement).toBe(list);
+    for (const parent of [password, lifetime, list])
+      expectSectionsGap(parent);
+  });
+
   test("두 행의 버튼은 서로의 글자를 안 보이게 품어 같은 폭이고, 위험 구역의 닫기는 제 글자 폭이다", async () => {
     renderAt(LIST_PAGE, routes(read({ password_login: "emergency_only" })));
     const area = await section();
@@ -156,7 +172,7 @@ describe("비밀번호 로그인 설정", () => {
     renderAt(LIST_PAGE, routes(read({ password_login: "emergency_only" })));
     const zone = await dangerZone();
     expectStackGap(zone, "var(--werft-space-section)");
-    expectPaneGap(zone);
+    expectSectionsGap(zone.parentElement);
     const area = await section();
     const close = await closeButton();
     expect(close.className.split(" ")).toContain("text-destructive");

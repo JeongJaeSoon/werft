@@ -153,6 +153,9 @@ describe("긴급 정지 대화상자", () => {
     expect(resume.className.split(" ")).toContain("bg-card");
     expect(resume.className.split(" ")).toContain("border-border-strong");
     expect(resume.className.split(" ")).not.toContain("border-border");
+    // Outline keeps the page's text colour; the danger variant would turn it red.
+    expect(resume.className.split(" ")).not.toContain("text-destructive");
+    expect(resume.className.split(" ")).toContain("hover:bg-hover");
   });
 
   test("멈춘 에이전트는 머리 아래 띠에서 이유를 적고 다시 켜며, 켜면 띠가 사라진다", async () => {

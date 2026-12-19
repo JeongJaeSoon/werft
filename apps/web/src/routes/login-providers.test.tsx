@@ -3,7 +3,10 @@ import type { LoginProviderView } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness, comeBack } from "../test-support/render-app.tsx";
-import { expectPaneGap, expectStackGap } from "../test-support/stack-gap.ts";
+import {
+  expectSectionsGap,
+  expectStackGap,
+} from "../test-support/stack-gap.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -287,7 +290,7 @@ describe("로그인 공급자 상세", () => {
     await screen.findByRole("heading", { level: 1, name: "Acme SSO" });
     const zone = document.querySelector("[data-slot=danger-zone]");
     expectStackGap(zone, "var(--werft-space-section)");
-    expectPaneGap(zone);
+    expectSectionsGap(zone?.parentElement);
   });
 
   test("the issuer, redirect URI and client ID are set to one line, whole in their title, the URLs beside copy buttons described as theirs", async () => {

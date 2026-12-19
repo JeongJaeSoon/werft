@@ -24,3 +24,18 @@ export function expectPaneGap(zone: Element | null): void {
     "md:[--werft-stack-gap:var(--werft-space-settings-section)]",
   );
 }
+
+/**
+ * The whole `SECTIONS` rule on a parent: 32px apart below 768px (what the
+ * 390px screen shows) and 40px from there up, gap and stack gap alike.
+ */
+export function expectSectionsGap(parent: Element | null | undefined): void {
+  const classes = parent?.className.split(" ");
+  expect(classes).toContain("flex-col");
+  expect(classes).toContain("gap-[var(--werft-space-section)]");
+  expect(classes).toContain("[--werft-stack-gap:var(--werft-space-section)]");
+  expect(classes).toContain("md:gap-[var(--werft-space-settings-section)]");
+  expect(classes).toContain(
+    "md:[--werft-stack-gap:var(--werft-space-settings-section)]",
+  );
+}

@@ -546,7 +546,7 @@ export function CredentialLifetimeSettings() {
             });
 
   return (
-    <div className="flex flex-col gap-[var(--werft-space-block)]">
+    <div className={SECTIONS}>
       <OutcomeLine outcome={outcome} live />
       <SettingsSection
         title={t("credentialLifetimes.title")}
