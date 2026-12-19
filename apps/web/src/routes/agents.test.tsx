@@ -3320,6 +3320,21 @@ describe("게시 전 에이전트", () => {
       ).toBeDefined();
     });
 
+    test("일본어 화면의 /invite에는 이름에 조사를 붙이지 않는다", async () => {
+      const { server, routes } = withTeam("C0TEAM000");
+      await saveOnly(server, CARD);
+      renderAt(DETAIL, { ...meOk, ...routes }, "ja");
+      const user = await setupUser();
+      const notice = (await screen.findByText("まだ公開していません")).closest(
+        "[data-status=unpublished]",
+      ) as HTMLElement;
+      await user.click(within(notice).getByRole("button", { name: "公開" }));
+      const confirm = within(await screen.findByRole("dialog"));
+      expect(
+        await confirm.findByText(/\/invite @결제 담당 を実行してください/),
+      ).toBeDefined();
+    });
+
     test("채널을 읽지 못하면 게시 단추는 눌리지 않고 다시 읽을 수 있다", async () => {
       const { routes } = withTeam(null);
       let reads = 0;
