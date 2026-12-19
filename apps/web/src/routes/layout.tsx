@@ -329,8 +329,11 @@ function usePhoneHead(
     return { title: t("nav.workspaceSettings"), own: true, back: "/more" };
   }
   const work = groups[0];
+  // The settings come first: the admin side's "Workspace settings" row and the
+  // settings' "General" share an address, and the line says the page's own
+  // word, as its h1 does.
   const here = navItemFor(
-    [...groups, ...settings, PERSONAL_SETTINGS_GROUP],
+    [...settings, PERSONAL_SETTINGS_GROUP, ...groups],
     pathname,
   );
   // The conversations are no row of the nav (the work side draws them), so

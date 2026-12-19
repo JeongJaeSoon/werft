@@ -49,20 +49,14 @@ describe("More", () => {
   test("a member sees no admin-only row, but the settings row: they read the achievement rules", async () => {
     renderAt("/more", { "GET /v1/auth/me": () => json(200, memberMe()) });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
+    // The rows keep what they hold under their names; only the settings row's
+    // note names the managers' pages, so a member's has none.
     await waitFor(() =>
-      expect(rows(section("관리")).map(([, href]) => href)).toEqual([
-        "/agents",
-        "/sessions",
-        "/operations",
-        "/achievements",
-        "/more/settings",
+      expect(rows(section("관리"))).toEqual([
+        ...ADMIN_ROWS.slice(1, 5),
+        ["워크스페이스 설정", "/more/settings"],
       ]),
     );
-    // The managers' note names pages a member does not read.
-    expect(rows(section("관리")).at(-1)).toEqual([
-      "워크스페이스 설정",
-      "/more/settings",
-    ]);
     expect(
       within(section("내 계정")).getByText("멤버").closest("[data-slot]"),
     ).not.toBeNull();
@@ -201,6 +195,18 @@ describe("the phone's list of the settings pages", () => {
     );
     // Replaced, not pushed: back leaves the settings, not this address.
     await screen.findByRole("heading", { level: 1, name: "일반" });
+    expect(history.length).toBe(1);
+  });
+
+  test("from md a member's address goes on to the first page they read, the achievement rules, replacing itself", async () => {
+    const { history } = renderAt("/more/settings", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(
+        "/settings/workspace/achievement-rules",
+      ),
+    );
     expect(history.length).toBe(1);
   });
 

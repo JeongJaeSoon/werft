@@ -165,6 +165,25 @@ describe("the phone's header line", () => {
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
   });
 
+  // The admin side's "Workspace settings" row and the settings' "General" share
+  // this address; the line says the page's own word, as its h1 does.
+  for (const [locale, title] of [
+    ["ko", "일반"],
+    ["en", "General"],
+    ["ja", "一般"],
+  ] as const) {
+    test(`the general settings page says "${title}" on the line, in ${locale}`, async () => {
+      renderAt("/settings/workspace", signedIn, locale);
+      const line = await header();
+      await waitFor(() => expect(headerTitle(line)).toBe(title));
+      expect(
+        within(line)
+          .getAllByRole("link")
+          .find((link) => link.getAttribute("href") === "/more/settings"),
+      ).toBeDefined();
+    });
+  }
+
   test("a form under a personal settings page leads back to that page", async () => {
     renderAt("/settings/api-keys/new", signedIn);
     const line = await header();
