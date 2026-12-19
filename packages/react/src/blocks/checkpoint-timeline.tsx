@@ -5,6 +5,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   Button,
+  DETAIL_PANEL_BESIDE,
   Popover,
   PopoverAnchor,
   PopoverContent,
@@ -13,21 +14,31 @@ import {
   Text,
   useMediaQuery,
 } from "@werft-ai/ui";
-import { Fragment, type ReactNode, useId, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useSessionCheckpoints } from "../sessions.ts";
 import { type BlockText, useBlockText } from "./text.ts";
 
 /** Changed files a detail card names; the rest are counted. */
 const CARD_FILES = 5;
 
+/** How long the pointer may be between a row and its card before the card closes. */
+const CROSSING_MS = 150;
+
 // The 1px line sits 4px in, through the 9px dot's centre; it leaves a gap
 // around each dot so a hollow one stays hollow.
 const LINE =
-  "before:absolute after:absolute before:left-[4px] after:left-[4px] before:w-px after:w-px before:bg-border after:bg-border before:content-[''] after:content-['']";
-const NODE_ABOVE = `${LINE} before:top-0 before:h-[11px]`;
-const NODE_BELOW = `${LINE} after:top-[26px] after:bottom-0`;
+  "before:absolute after:absolute before:left-1 after:left-1 before:w-px after:w-px before:bg-border after:bg-border before:content-[''] after:content-['']";
+const NODE_ABOVE = `${LINE} before:top-0 before:h-2.75`;
+const NODE_BELOW = `${LINE} after:top-6.5 after:bottom-0`;
 const JOIN_LINE =
-  "before:absolute before:top-0 before:bottom-0 before:left-[4px] before:border-l before:border-dashed before:border-border-strong before:content-['']";
+  "before:absolute before:top-0 before:bottom-0 before:left-1 before:border-l before:border-dashed before:border-border-strong before:content-['']";
 
 interface TimelineProps {
   readonly session: SessionDetailData;
@@ -35,6 +46,66 @@ interface TimelineProps {
   readonly renderError: (error: unknown, retry: () => void) => ReactNode;
   readonly now: number;
 }
+
+interface OpenCard {
+  readonly revision: number;
+  /** Kept open by a click or a tap, not only by the pointer or focus being there. */
+  readonly pinned: boolean;
+}
+
+/** `:focus-visible` is what tells a keyboard's focus from a click's; a DOM without it counts as keyboard. */
+function focusVisible(element: Element): boolean {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Which row's card is open: one at a time, the last one asked for. A card
+ * the pointer shows closes when it leaves; one a click pinned stays until
+ * another click, a click outside, or Esc.
+ */
+function useCheckpointCards() {
+  const [card, setCard] = useState<OpenCard | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return {
+    card,
+    show(revision: number, pin: boolean) {
+      clearTimeout(timer.current);
+      setCard((current) =>
+        current?.revision === revision
+          ? { revision, pinned: current.pinned || pin }
+          : { revision, pinned: pin },
+      );
+    },
+    hide() {
+      clearTimeout(timer.current);
+      setCard(null);
+    },
+    /** Focus left the row: its card goes unless it was pinned. */
+    blur(revision: number) {
+      setCard((current) =>
+        current?.revision === revision && !current.pinned ? null : current,
+      );
+    },
+    /** The pointer left a row or its card: a short wait lets it cross to the other. */
+    leave(keep: () => boolean) {
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        if (keep()) return;
+        setCard((current) => (current?.pinned ? current : null));
+      }, CROSSING_MS);
+    },
+    stay() {
+      clearTimeout(timer.current);
+    },
+  };
+}
+
+type Cards = ReturnType<typeof useCheckpointCards>;
 
 /**
  * The session's checkpoints, newest first, ten at a time. Where a line's
@@ -50,6 +121,7 @@ export function CheckpointTimeline({
 }: TimelineProps & { readonly held: ReactNode }) {
   const { t } = useBlockText();
   const titleId = useId();
+  const cards = useCheckpointCards();
   const query = useSessionCheckpoints(session.id, true);
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
   // The turn list counts from 1, as the steps do.
@@ -71,13 +143,16 @@ export function CheckpointTimeline({
       <h2 id={titleId} className="m-0 mt-4 mb-2 font-medium text-control">
         {t("session.checkpoints.title")}
       </h2>
-      <Text variant="meta" className="m-0 mb-2 leading-4">
+      <Text
+        variant="meta"
+        className="m-0 mb-2 text-muted-foreground leading-4"
+      >
         {t("session.checkpoints.hint")}
       </Text>
       {noRepository ? (
         <Text
-          variant="meta"
-          className="m-0 mb-1 rounded-control bg-surface-sunken px-3 py-2 text-control"
+          variant="body"
+          className="m-0 mb-1 rounded-control bg-secondary px-3 py-2"
         >
           {t("session.checkpoints.noRepo")}
         </Text>
@@ -122,12 +197,13 @@ export function CheckpointTimeline({
                     }
                     repository={session.repository !== null}
                     now={now}
+                    cards={cards}
                   />
                 </li>
                 {seamBelow ? (
                   <li
                     data-slot="checkpoint-join"
-                    className={`relative m-0 list-none py-[5px] pr-0 pb-[3px] pl-[21px] text-caption leading-4 text-subtle-foreground ${
+                    className={`relative m-0 list-none pt-1.25 pr-0 pb-0.75 pl-5.25 text-caption leading-4 text-subtle-foreground ${
                       item.parent_revision === null ? "" : JOIN_LINE
                     }`}
                   >
@@ -166,7 +242,7 @@ export function CheckpointTimeline({
   );
 }
 
-/** "턴 2 · 파일 3개 +9 −1": counts that are zero are left out. */
+/** "+9 −1", "+9" or "−1"; a side that is zero is left out unless both are. */
 function Counts({
   additions,
   deletions,
@@ -176,21 +252,28 @@ function Counts({
   readonly deletions: number;
   readonly retired: boolean;
 }) {
-  const tone = (value: string) =>
-    retired ? "" : `font-medium text-[var(--werft-tone-${value}-fg)]`;
   return (
     <>
       {additions > 0 || deletions === 0 ? (
-        <span className={`tabular-nums ${tone("success")}`}>+{additions}</span>
+        <span
+          className={`tabular-nums ${retired ? "" : "font-medium text-[var(--werft-tone-success-fg)]"}`}
+        >
+          +{additions}
+        </span>
       ) : null}
       {additions > 0 && deletions > 0 ? " " : null}
       {deletions > 0 ? (
-        <span className={`tabular-nums ${tone("danger")}`}>−{deletions}</span>
+        <span
+          className={`tabular-nums ${retired ? "" : "font-medium text-[var(--werft-tone-danger-fg)]"}`}
+        >
+          −{deletions}
+        </span>
       ) : null}
     </>
   );
 }
 
+/** "턴 2", "파일 3개 +9 −1": what a line and its card say, leaving out a count that is zero. */
 function figures(
   t: BlockText,
   item: SessionCheckpoint,
@@ -208,15 +291,20 @@ function figures(
     parts.push(
       <>
         {t("session.checkpoints.files", { count: changes.files_changed })}
-        {changes.additions > 0 || changes.deletions > 0 ? " " : null}
-        <Counts
-          additions={changes.additions}
-          deletions={changes.deletions}
-          retired={item.retired}
-        />
+        {changes.additions > 0 || changes.deletions > 0 ? (
+          <>
+            {" "}
+            <Counts
+              additions={changes.additions}
+              deletions={changes.deletions}
+              retired={item.retired}
+            />
+          </>
+        ) : null}
       </>,
     );
   }
+  if (item.collected) parts.push(t("session.checkpoints.collected"));
   return parts;
 }
 
@@ -237,53 +325,60 @@ function CheckpointRow({
   turn,
   repository,
   now,
+  cards,
 }: {
   readonly item: SessionCheckpoint;
   readonly turn: number | undefined;
   readonly repository: boolean;
   readonly now: number;
+  readonly cards: Cards;
 }) {
   const { t, locale } = useBlockText();
+  const cardId = useId();
+  const button = useRef<HTMLButtonElement>(null);
   // Beside the row where the side panel is a column; under it on a sheet.
-  const beside = useMediaQuery("(min-width: 64rem)", true);
-  const [hover, setHover] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const open = hover || pinned;
-  const close = () => {
-    setHover(false);
-    setPinned(false);
-  };
+  const beside = useMediaQuery(DETAIL_PANEL_BESIDE, true);
+  const { revision } = item;
+  const open = cards.card?.revision === revision;
+  const pinned = open && cards.card?.pinned === true;
+  const keyboardHere = () =>
+    button.current !== null &&
+    document.activeElement === button.current &&
+    focusVisible(button.current);
   const status = item.current
     ? t("session.checkpoints.current")
     : item.retired
       ? t("session.checkpoints.retired")
       : null;
-  const second = joined([
-    ...figures(t, item, turn, repository),
-    ...(item.collected ? [t("session.checkpoints.collected")] : []),
-  ]);
+  const second = joined(figures(t, item, turn, repository));
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
-        if (!next) close();
+        if (!next) cards.hide();
       }}
     >
       <PopoverAnchor asChild={true}>
         <button
+          ref={button}
           type="button"
           aria-expanded={open}
+          aria-controls={cardId}
           onPointerEnter={(event) => {
-            if (event.pointerType === "mouse") setHover(true);
+            if (event.pointerType === "mouse") cards.show(revision, false);
           }}
-          onPointerLeave={() => setHover(false)}
-          onFocus={() => setHover(true)}
-          onBlur={() => setHover(false)}
+          onPointerLeave={(event) => {
+            if (event.pointerType === "mouse") cards.leave(keyboardHere);
+          }}
+          onFocus={(event) => {
+            if (focusVisible(event.currentTarget)) cards.show(revision, false);
+          }}
+          onBlur={() => cards.blur(revision)}
           onClick={() => {
-            if (pinned) close();
-            else setPinned(true);
+            if (pinned) cards.hide();
+            else cards.show(revision, true);
           }}
-          className={`-ml-[6px] grid w-[calc(100%+6px)] min-w-0 cursor-pointer grid-cols-[9px_minmax(0,1fr)] gap-x-3 rounded-control border-0 bg-transparent py-2 pr-2 pl-[6px] text-left font-[inherit] text-control hover:bg-hover aria-expanded:bg-hover ${
+          className={`-ml-1.5 grid w-[calc(100%+var(--werft-space-1-5))] min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-3 rounded-control border-0 bg-transparent py-2 pr-2 pl-1.5 text-left font-[inherit] text-control hover:bg-hover aria-expanded:bg-hover ${
             item.retired ? "text-subtle-foreground" : ""
           }`}
         >
@@ -296,7 +391,7 @@ function CheckpointRow({
                   : "text-muted-foreground"
               }`}
             >
-              #{item.revision}
+              #{revision}
             </span>
             <TableTime
               value={item.committed_at}
@@ -322,14 +417,41 @@ function CheckpointRow({
         </button>
       </PopoverAnchor>
       <PopoverContent
+        id={cardId}
+        aria-labelledby={`${cardId}-title`}
         side={beside ? "left" : "bottom"}
         align="start"
-        sideOffset={12}
+        sideOffset={beside ? 12 : 4}
+        collisionPadding={8}
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
-        className="w-85 max-w-[calc(100vw-var(--werft-space-4))] py-[10px]"
+        // Focus and the row's own press are the row's to handle; Radix would
+        // read the row, which is outside the card, as a reason to close it.
+        onFocusOutside={(event) => event.preventDefault()}
+        onPointerDownOutside={(event) => {
+          if (button.current?.contains(event.target as Node))
+            event.preventDefault();
+        }}
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse") cards.stay();
+        }}
+        onPointerLeave={(event) => {
+          if (event.pointerType === "mouse") cards.leave(keyboardHere);
+        }}
+        // A pinned card covers the rows under it on a phone, so a tap on it
+        // closes it too, unless text in it is being selected.
+        onClick={() => {
+          if (pinned && !window.getSelection()?.toString()) cards.hide();
+        }}
+        className="w-85 max-w-[calc(100vw-var(--werft-space-4))] border-0 px-3 py-2.5 text-control"
       >
-        <CheckpointCard item={item} turn={turn} />
+        <CheckpointCard
+          item={item}
+          turn={turn}
+          repository={repository}
+          now={now}
+          titleId={`${cardId}-title`}
+        />
       </PopoverContent>
     </Popover>
   );
@@ -345,13 +467,13 @@ function Dot({
   const shape = current
     ? "bg-foreground"
     : retired
-      ? "border-[1.5px] border-subtle-foreground"
+      ? "border-[length:calc(var(--werft-space-1-5)/4)] border-subtle-foreground"
       : "bg-muted-foreground";
   return (
     <span
       data-slot="checkpoint-dot"
       aria-hidden="true"
-      className={`row-span-2 mt-[6px] box-border size-[9px] rounded-full ${shape}`}
+      className={`row-span-2 mt-1.5 box-border size-2.25 rounded-full ${shape}`}
     />
   );
 }
@@ -359,15 +481,26 @@ function Dot({
 function CheckpointCard({
   item,
   turn,
+  repository,
+  now,
+  titleId,
 }: {
   readonly item: SessionCheckpoint;
   readonly turn: number | undefined;
+  readonly repository: boolean;
+  readonly now: number;
+  readonly titleId: string;
 }) {
   const { t, locale } = useBlockText();
   const { changes } = item;
   const files = changes?.files ?? [];
   const shown = files.slice(0, CARD_FILES);
   const others = (changes?.files_changed ?? 0) - shown.length;
+  const status = item.current
+    ? t("session.checkpoints.current")
+    : item.retired
+      ? t("session.checkpoints.retired")
+      : null;
   return (
     <div
       data-slot="checkpoint-card"
@@ -375,40 +508,34 @@ function CheckpointCard({
     >
       <div className="flex min-w-0 items-center gap-2">
         <span
+          id={titleId}
           className={`font-mono ${
             item.retired ? "" : "font-semibold text-foreground"
           }`}
         >
           #{item.revision}
         </span>
-        {item.current ? (
-          <StatusText status="done">
-            {t("session.checkpoints.current")}
-          </StatusText>
-        ) : item.retired ? (
-          <StatusText status="idle">
-            {t("session.checkpoints.retired")}
-          </StatusText>
-        ) : null}
+        {status === null ? null : (
+          <span className="ml-auto">
+            {item.current ? (
+              <StatusText status="done">{status}</StatusText>
+            ) : (
+              <StatusText status="idle">{status}</StatusText>
+            )}
+          </span>
+        )}
       </div>
       <div className="mt-0.5 text-caption leading-4 text-subtle-foreground">
-        <TableTime value={item.committed_at} locale={locale} tabIndex={-1} />
-        {turn === undefined
-          ? ""
-          : ` · ${t("session.checkpoints.turn", { turn })}`}
-        {changes === null ? (
-          ""
-        ) : (
-          <>
-            {` · ${t("session.checkpoints.files", { count: changes.files_changed })}`}
-            {changes.additions > 0 || changes.deletions > 0 ? " " : null}
-            <Counts
-              additions={changes.additions}
-              deletions={changes.deletions}
-              retired={item.retired}
-            />
-          </>
-        )}
+        {joined([
+          <TableTime
+            key="time"
+            value={item.committed_at}
+            locale={locale}
+            now={now}
+            tabIndex={-1}
+          />,
+          ...figures(t, item, turn, repository),
+        ])}
       </div>
       {shown.length === 0 ? null : (
         <ul className="m-0 mt-2 grid list-none gap-1 border-t p-0 pt-2 text-caption leading-4">
