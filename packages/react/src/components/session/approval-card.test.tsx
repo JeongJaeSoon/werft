@@ -132,6 +132,112 @@ describe("ApprovalCard", () => {
     ).toBeTruthy();
   });
 
+  test("입력 원문 영역은 접히면 hidden, 펼치면 flex이고 화살표는 펼쳤을 때만 rotate-90이다", async () => {
+    const user = await setupUser();
+    const view = render(
+      <ApprovalCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    const toggle = view.getByRole("button", { name: "input" });
+    const panel = document.getElementById(
+      toggle.getAttribute("aria-controls") as string,
+    ) as HTMLElement;
+    const arrow = toggle.querySelector("svg") as SVGElement;
+
+    expect(panel.classList.contains("hidden")).toBe(true);
+    expect(panel.classList.contains("flex")).toBe(false);
+    expect(arrow.classList.contains("rotate-90")).toBe(false);
+
+    await user.click(toggle);
+    expect(panel.classList.contains("flex")).toBe(true);
+    expect(panel.classList.contains("hidden")).toBe(false);
+    expect(arrow.classList.contains("rotate-90")).toBe(true);
+
+    await user.click(toggle);
+    expect(panel.classList.contains("hidden")).toBe(true);
+    expect(arrow.classList.contains("rotate-90")).toBe(false);
+  });
+
+  test("만료된 카드는 단추와 토글 없이 입력 원문을 바로 보인다", () => {
+    const view = render(
+      <ApprovalCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={Date.parse(REQUEST.expires_at)}
+      />,
+    );
+    const pre = view.getByText(/echo alpha/).closest("pre");
+    const panel = pre?.parentElement as HTMLElement;
+
+    expect(view.queryAllByRole("button")).toHaveLength(0);
+    expect(panel.classList.contains("flex")).toBe(true);
+    expect(panel.classList.contains("hidden")).toBe(false);
+  });
+
+  test("카드가 여럿이면 토글은 각자 자기 카드 안의 서로 다른 영역을 가리킨다", () => {
+    const view = render(
+      <>
+        <ApprovalCard
+          request={REQUEST}
+          messages={MESSAGES}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />
+        <ApprovalCard
+          request={{ ...REQUEST, request_id: "req_2" }}
+          messages={MESSAGES}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />
+      </>,
+    );
+    const cards = Array.from(
+      view.container.querySelectorAll('[data-slot="approval-card"]'),
+    );
+    const controls = cards.map((card) => {
+      const id = card
+        .querySelector("button[aria-controls]")
+        ?.getAttribute("aria-controls") as string;
+      expect(card.querySelectorAll(`[id="${id}"]`)).toHaveLength(1);
+      return id;
+    });
+
+    expect(cards).toHaveLength(2);
+    expect(controls[0]).not.toBe(controls[1]);
+  });
+
+  test("단추 줄과 거절 폼의 단추 줄은 위에 mt-1을 더하고, 허용·거절 단추 안쪽은 좌우 10이다", async () => {
+    const user = await setupUser();
+    const view = render(
+      <ApprovalCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    const allow = view.getByRole("button", { name: "Allow" });
+    const deny = view.getByRole("button", { name: "Deny" });
+
+    expect(allow.parentElement?.classList.contains("mt-1")).toBe(true);
+    expect(allow.classList.contains("px-2.5")).toBe(true);
+    expect(deny.classList.contains("px-2.5")).toBe(true);
+
+    await user.click(deny);
+    const send = view.getByRole("button", { name: "Send denial" });
+    expect(send.parentElement?.classList.contains("mt-1")).toBe(true);
+  });
+
   test("요청의 요약은 verb를 문구로 바꿔 대상·발췌와 함께 보여 준다", () => {
     const view = render(
       <ApprovalCard

@@ -141,6 +141,7 @@ export function ApprovalCard({
               <Button
                 type="button"
                 size="sm"
+                className="border border-transparent px-2.5"
                 disabled={blocked && !pending}
                 aria-disabled={pending || undefined}
                 onClick={() => {
@@ -155,7 +156,7 @@ export function ApprovalCard({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="bg-card"
+                className="bg-card px-2.5"
                 disabled={blocked && !pending}
                 aria-disabled={pending || undefined}
                 onClick={() => {
@@ -219,7 +220,7 @@ function InputToggle({
       aria-expanded={open}
       aria-controls={controls}
       onClick={onToggle}
-      className="inline-flex items-center gap-1 rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground"
+      className="inline-flex items-center gap-1 rounded-control py-px text-caption text-muted-foreground hover:text-foreground"
     >
       <ChevronRight
         className={cn(

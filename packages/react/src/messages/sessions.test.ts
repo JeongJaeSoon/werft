@@ -145,4 +145,12 @@ describe("권한 요청 카드의 단추 글", () => {
       sessionsJa["session.answer.deny"],
     ]).toEqual(["許可", "拒否"]);
   });
+
+  test("입력 보기 토글 글은 시안의 낱말을 세 언어로 쓴다", () => {
+    expect([
+      sessionsKo["session.answer.input"],
+      sessionsEn["session.answer.input"],
+      sessionsJa["session.answer.input"],
+    ]).toEqual(["입력 보기", "Show input", "入力を表示"]);
+  });
 });
