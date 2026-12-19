@@ -15,7 +15,9 @@ describe("StatCard 높이", () => {
     const { container } = render(
       <StatCard label="연결된 저장소" value="7" description="지난 7일" />,
     );
-    const card = container.querySelector<HTMLElement>('[data-slot="stat-card"]');
+    const card = container.querySelector<HTMLElement>(
+      '[data-slot="stat-card"]',
+    );
     const parts = Array.from(card?.children ?? []) as HTMLElement[];
     expect(parts).toHaveLength(3);
     expect(parts[0]?.classList.contains("leading-5")).toBe(true);
