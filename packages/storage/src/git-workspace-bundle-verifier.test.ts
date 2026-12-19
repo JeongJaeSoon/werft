@@ -1065,9 +1065,13 @@ describe("git workspace bundle verifier, light chains", () => {
   /** The second capture, packing only what the first does not carry. */
   let later: { head: string; packed: string[]; worktree: string };
 
-  async function git(args: string[], stdin?: string): Promise<Buffer> {
+  async function git(
+    args: string[],
+    stdin?: string,
+    inside = repo,
+  ): Promise<Buffer> {
     const handle = Bun.spawn(["git", ...args], {
-      cwd: repo,
+      cwd: inside,
       env: {
         ...process.env,
         GIT_AUTHOR_EMAIL: "test@example.invalid",
@@ -1125,10 +1129,12 @@ describe("git workspace bundle verifier, light chains", () => {
     objects: readonly string[],
     prerequisites: readonly string[],
     refs: ReadonlyArray<readonly [name: string, oid: string]>,
+    inside = repo,
   ): Promise<Uint8Array> {
     const pack = await git(
       ["pack-objects", "--stdout", "--delta-base-offset"],
       `${objects.join("\n")}\n`,
+      inside,
     );
     const header = [
       "# v2 git bundle",
@@ -1404,6 +1410,21 @@ describe("git workspace bundle verifier, light chains", () => {
         [base],
         "git bundle lists a ref at what is not an object id",
       ],
+      // A value git would resolve as a revision, and one only partly an id:
+      // git itself reads neither as a header line.
+      ...(await Promise.all(
+        [`${head}^{commit}`, `^${head}`].map(
+          async (odd): Promise<[Uint8Array, string[], string]> => [
+            await lightBundle(
+              carried,
+              [base],
+              [...refs, ["refs/checkpoint/instructions", odd]],
+            ),
+            [base],
+            "git bundle lists a ref at what is not an object id",
+          ],
+        ),
+      )),
       [
         await lightBundle(
           carried,
@@ -1543,6 +1564,137 @@ describe("git workspace bundle verifier, light chains", () => {
       expect(limits?.fileSizeBytes).toBe(1_050_600);
     }
   });
+
+  test("each link of a light chain is indexed on one thread and timed by its own size", async () => {
+    const first = await lightBundle(carried, [base], captured(head, worktree));
+    const second = await lightBundle(
+      later.packed,
+      [head],
+      captured(later.head, later.worktree),
+    );
+    const directory = await mkdtemp(join(root, "spool-"));
+    const seen: Array<{
+      args: readonly string[];
+      timeoutMs: number | undefined;
+    }> = [];
+    try {
+      const [bases, tip] = await Promise.all(
+        [first, second].map(async (bytes, at) => {
+          const path = join(directory, `${at}.bundle`);
+          await writeFile(path, bytes);
+          // The first link is declared at 512 MiB, the second at its size.
+          return {
+            bytes: at === 0 ? 512 * 1024 * 1024 : bytes.byteLength,
+            key: `link-${at}`,
+            path,
+          };
+        }),
+      );
+      expect(
+        await createGitWorkspaceBundleVerifier({
+          gitRunner: async (args, options) => {
+            seen.push({ args, timeoutMs: options.timeoutMs });
+            return defaultGitRunner(args, options);
+          },
+          tempRoot,
+        }).verify({
+          ...(tip as NonNullable<typeof tip>),
+          bases: [bases as NonNullable<typeof bases>],
+          commit: later.worktree,
+          needs: [base],
+        }),
+      ).toEqual({ status: "restorable" });
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
+    const indexed = seen.filter(({ args }) => args.includes("index-pack"));
+    // Each link's own walk; the walk of the whole chain names commits by
+    // revision, and gets the time of the whole.
+    const walked = seen.filter(
+      ({ args }) =>
+        args.includes("--objects") &&
+        !args.some((arg) => arg.endsWith("^{commit}")),
+    );
+    for (const { args } of indexed) {
+      expect(args.join(" ")).toContain("-c pack.threads=1");
+    }
+    expect(indexed.map(({ timeoutMs }) => timeoutMs)).toEqual([
+      120_000, 60_000,
+    ]);
+    expect(walked.map(({ timeoutMs }) => timeoutMs)).toEqual([120_000, 60_000]);
+  });
+
+  test("a big light bundle missing a blob is unusable, however much git lists first", async () => {
+    // Enough new objects that git's list of them, were it printed, overruns
+    // what the runner keeps of an output and the refusal could not be read.
+    const big = join(root, "big");
+    await mkdir(join(big, "many"), { recursive: true });
+    const inBig = (args: string[], stdin?: string) => git(args, stdin, big);
+    const oneInBig = async (...args: string[]) =>
+      (await inBig(args)).toString().split("\n").filter(Boolean)[0] as string;
+    await inBig(["init", "--quiet", "--initial-branch=main", "."]);
+    await writeFile(join(big, "seed.txt"), "seed\n");
+    await inBig(["add", "-A"]);
+    await inBig(["commit", "--quiet", "-m", "base"]);
+    const bigBase = await oneInBig("rev-parse", "HEAD");
+    await Promise.all(
+      Array.from({ length: 3000 }, (_, at) =>
+        writeFile(join(big, "many", `f${at}.txt`), `content ${at}\n`),
+      ),
+    );
+    await inBig(["add", "-A"]);
+    await inBig(["commit", "--quiet", "-m", "many"]);
+    const bigHead = await oneInBig("rev-parse", "HEAD");
+    const bigWorktree = await oneInBig(
+      "commit-tree",
+      "-p",
+      bigHead,
+      "-m",
+      "snapshot",
+      await oneInBig("rev-parse", `${bigHead}^{tree}`),
+    );
+    const everything = (
+      await inBig([
+        "rev-list",
+        "--objects",
+        bigHead,
+        bigWorktree,
+        "--not",
+        bigBase,
+      ])
+    )
+      .toString()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.slice(0, 40));
+    const carriedBig = [
+      ...everything,
+      bigBase,
+      await oneInBig("rev-parse", `${bigBase}^{tree}`),
+    ];
+    const lastBlob = await oneInBig("rev-parse", `${bigHead}:many/f2999.txt`);
+    const refs: Array<[string, string]> = [
+      [CHECKPOINT_HEAD_REF, bigHead],
+      [CHECKPOINT_WORKTREE_REF, bigWorktree],
+      ["refs/heads/main", bigHead],
+      [upstream, bigBase],
+    ];
+    const whole = await lightBundle(carriedBig, [bigBase], refs, big);
+    const short = await lightBundle(
+      carriedBig.filter((oid) => oid !== lastBlob),
+      [bigBase],
+      refs,
+      big,
+    );
+
+    expect(
+      await judge([whole], { commit: bigWorktree, needs: [bigBase] }),
+    ).toEqual({ status: "restorable" });
+    expect(
+      await judge([short], { commit: bigWorktree, needs: [bigBase] }),
+    ).toMatchObject({ status: "unusable" });
+    expect(await readdir(tempRoot)).toEqual([]);
+  }, 120_000);
 
   test("a light bundle whose ref cannot be named is a fault, not a verdict", async () => {
     const bytes = await lightBundle(carried, [base], captured(head, worktree));
