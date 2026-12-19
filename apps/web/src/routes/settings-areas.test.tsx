@@ -135,15 +135,21 @@ describe("settings in the app sidebar", () => {
         }),
     });
     const nav = await mainNav();
-    // Each part of the drawing: a path's shape, or the element's name.
+    // Each part of the drawing: a path's shape, or the element's name with
+    // every attribute it carries (a circle's cx, cy and r).
     const parts = (link: HTMLElement) =>
       [...(link.querySelector("svg")?.children ?? [])].map(
-        (part) => part.getAttribute("d") ?? part.tagName.toLowerCase(),
+        (part) =>
+          part.getAttribute("d") ??
+          `${part.tagName.toLowerCase()} ${[...part.attributes]
+            .map((attr) => `${attr.name}=${attr.value}`)
+            .sort()
+            .join(" ")}`,
       );
     const KEY = [
       "m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4",
       "m21 2-9.6 9.6",
-      "circle",
+      "circle cx=7.5 cy=15.5 r=5.5",
     ];
     const TRASH = [
       "M3 6h18",
