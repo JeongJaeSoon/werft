@@ -334,7 +334,7 @@ export function accessNote(
   const who = context.scope
     ? `**Scope:** \`${context.scope}\` (API key or cookie session).`
     : context.auth === "session"
-      ? "**Auth:** cookie session only; no scope."
+      ? "**Auth:** console only (cookie session); not for external callers; no scope."
       : "**Auth:** public; no credential.";
   if (method === "get") return who;
   return `${who} **Idempotency-Key:** ${context.idempotencyKey ? "required" : "ignored"}.`;

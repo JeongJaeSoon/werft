@@ -13,7 +13,7 @@ description: /v1 HTTP API のベース URL、認証ヘッダー、共通エラ�
 | 対象 | 必須ヘッダー |
 | --- | --- |
 | `/v1` セッション API | `Authorization: Bearer <key>` |
-| 管理 API・承認回答 | `Cookie: __Host-werft_session=…` + `X-Requested-With: werft-web`（GET 以外） |
+| 画面専用のパス（コンソールが呼ぶもので外部呼び出し用ではない）・承認回答 | `Cookie: __Host-werft_session=…` + `X-Requested-With: werft-web`（GET 以外） |
 
 - **エラー形式**: すべてのエラーは `{ "error": { "code", "message", "retryable", "request_id", "details" } }` を返します。同じリクエストの再送は `retryable: true` または `429`・`503`（`Retry-After` 秒待機後）のみ行います。
 - **冪等性とページネーション**: セッションを変更するコマンド（セッション作成、メッセージ、回答、制御、復旧、push リクエストなど）の `POST` には 1〜255 文字の `Idempotency-Key` ヘッダー（意図ごとに UUID 1 つを推奨）が必須で、operation ごとに必要かはリファレンスのヘッダー欄で確認します（必須のリクエストで同一キーに異なる本文を送ると `409 IDEMPOTENCY_CONFLICT`）。一覧応答は `next_cursor` を次の `cursor` クエリに渡します。
