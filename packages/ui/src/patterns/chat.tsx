@@ -55,7 +55,7 @@ export function ChatMessage({
       <div
         className={cn(
           "flex min-w-0 flex-col gap-0.5",
-          "max-w-[70%]",
+          "max-w-[min(680px,88%)]",
           self ? "items-end" : "items-start",
         )}
       >
@@ -69,10 +69,10 @@ export function ChatMessage({
         <div
           data-slot="chat-bubble"
           className={cn(
-            "w-fit min-w-0 max-w-full rounded-2xl px-3.5 py-2 text-control leading-[1.6] [overflow-wrap:anywhere]",
+            "w-fit min-w-0 max-w-full rounded-card px-3 py-2 text-control leading-[1.35rem] [overflow-wrap:anywhere]",
             self
               ? "whitespace-pre-wrap bg-primary text-primary-foreground"
-              : "bg-secondary text-foreground",
+              : "bg-muted text-foreground",
             tone === "error" &&
               "bg-[var(--werft-tone-danger-bg)] text-destructive",
           )}

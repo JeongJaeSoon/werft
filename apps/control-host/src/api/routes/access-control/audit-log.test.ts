@@ -21,6 +21,7 @@ import {
   type MembershipRole,
   type ResolvedWebSession,
 } from "@werft-ai/platform";
+import { errorOf } from "../../../testing/api-error.ts";
 import { generateWebSessionToken, hashWebSessionToken } from "../../auth.ts";
 import { hashApiKey } from "../../keys.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
@@ -200,6 +201,7 @@ function appWith(
   const app = createApiApp({
     identity,
     keyStore,
+    authorization,
     registerRoutes: (router) =>
       registerAuditLogRoutes(
         router,
@@ -299,8 +301,15 @@ test("an API key is refused whatever its scopes, and the refusal is on record", 
     recorded.length = 0;
     const response = await get(app, { key: KEY }, "", accept);
     expect(response.status).toBe(403);
-    expect(auditReads()).toEqual([
+    expect(await errorOf(response)).toMatchObject({
+      details: { reason_code: "web_session_required" },
+    });
+    // The /v1 middleware refuses it as a role action no key holds, before
+    // the audit service is asked.
+    expect(auditReads()).toEqual([]);
+    expect(recorded).toEqual([
       expect.objectContaining({
+        request: expect.objectContaining({ action: "workspace.manage" }),
         decision: expect.objectContaining({ outcome: "deny" }),
       }),
     ]);

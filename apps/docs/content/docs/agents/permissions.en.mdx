@@ -126,7 +126,7 @@ The shapes are copied from the policy file as they are. `*` matches any characte
 
 ## Approval: only a person answers
 
-Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: self_approval` for the key that started the session, otherwise `role`); only the development server's operator key (`scripts/local.sh key`) is exempt.
+Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: web_session_required`); only the development server's operator key (`scripts/local.sh key`) is exempt.
 
 | Session type | Who can answer permission requests/questions and approve PRs |
 | --- | --- |

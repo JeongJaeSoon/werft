@@ -5,7 +5,7 @@ description: 権限リクエストと質問に回答し、セッションを pau
 
 このページでは、SDK・HTTP API 開発者とチームメンバーが `needs_input` 状態の権限リクエスト・質問へ回答し、セッションを一時停止（`pause`）・再開（`resume`）・新しく始める（`restart`）手順を説明します。
 
-例は[セッション開始](/sessions/start)で作ったセッション（`sessionId`・`SID`）を引き継ぎます。`pause`・`resume`・`restart` には `sessions:control` スコープが必要です。権限リクエストと質問に回答できるのはターン依頼者・エージェント管理者・ワークスペースの管理者のうちログイン済みの人のみで（[権限](/agents/permissions)）、ワークスペース API キー（個人・エージェント）は `403 FORBIDDEN`（`reason_code: role`）になります。下の HTTP 例は `POST /v1/auth/login` で取得した `Cookie` と `X-Requested-With: werft-web` ヘッダーを使います。
+例は[セッション開始](/sessions/start)で作ったセッション（`sessionId`・`SID`）を引き継ぎます。`pause`・`resume`・`restart` には `sessions:control` スコープが必要です。権限リクエストと質問に回答できるのはターン依頼者・エージェント管理者・ワークスペースの管理者のうちログイン済みの人のみで（[権限](/agents/permissions)）、ワークスペース API キー（個人・エージェント）は `403 FORBIDDEN`（`reason_code: web_session_required`）になります。下の HTTP 例は `POST /v1/auth/login` で取得した `Cookie` と `X-Requested-With: werft-web` ヘッダーを使います。
 
 ## 1. 待機中リクエストを確認する
 
