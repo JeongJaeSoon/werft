@@ -223,6 +223,8 @@ describe("a person's reason survives the tool answer", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        routineTurn: async () => null,
+        recordRoutineWriteRefusal: async () => {},
       },
       services,
     });

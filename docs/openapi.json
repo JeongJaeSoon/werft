@@ -59025,6 +59025,20 @@
                       "type": "null"
                     }
                   ]
+                },
+                "github_write_blocked_at": {
+                  "default": null,
+                  "description": "When the run's agent first tried a GitHub write (a push, a pull request change, a workflow run, a review) and was refused: a routine reads GitHub as its agent but does not write to it yet. Null when no write was tried; absent from a server older than the field.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -59035,7 +59049,8 @@
                 "missed_count",
                 "session_id",
                 "tokens_used",
-                "ended_at"
+                "ended_at",
+                "github_write_blocked_at"
               ],
               "additionalProperties": false
             }
@@ -135061,7 +135076,8 @@
                       "missed_count": 0,
                       "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                       "tokens_used": 48210,
-                      "ended_at": "2026-12-14T00:03:12.000Z"
+                      "ended_at": "2026-12-14T00:03:12.000Z",
+                      "github_write_blocked_at": null
                     }
                   ],
                   "next_cursor": null
