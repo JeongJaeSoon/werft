@@ -10555,14 +10555,22 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listTeams",
     tag: "Teams",
     summary: "The workspace's teams, by name",
-    description: `Every member reads it, and so does a member's personal key (\`workspace.read\`); an agent's key is 403. \`member_count\` counts the active people only. Archived teams are left out. \`q\` keeps the teams whose name contains it, ignoring case. ${TEAM_PAGES}`,
+    description: `Every member reads it, and so does a member's personal key (\`workspace.read\`); an agent's key is 403. \`member_count\` counts the active people only. \`leads\` names the team's active leads, earliest added first, each by \`user_id\` and \`display_name\` alone. Archived teams are left out. \`q\` keeps the teams whose name contains it, ignoring case. ${TEAM_PAGES}`,
     scope: "read",
     query: "ListTeamsQuery",
     success: {
       status: 200,
       schema: "ListTeamsResponse",
       description: "A page of the workspace's live teams.",
-      example: { items: [EXAMPLE_TEAM], next_cursor: null },
+      example: {
+        items: [
+          {
+            ...EXAMPLE_TEAM,
+            leads: [{ user_id: EXAMPLE_USER_ID, display_name: "Ada" }],
+          },
+        ],
+        next_cursor: null,
+      },
     },
     errors: [400, 401, 403, 503],
   },

@@ -34,6 +34,7 @@ import { ErrorState } from "../patterns/error-state.tsx";
 import { KeyValueList } from "../patterns/key-value-list.tsx";
 import { Pagination } from "../patterns/pagination.tsx";
 import { StatCard } from "../patterns/stat-card.tsx";
+import { Avatar, avatarInitials } from "../primitives/avatar.tsx";
 import { Badge } from "../primitives/badge.tsx";
 import { Button } from "../primitives/button.tsx";
 import {
@@ -65,6 +66,7 @@ import {
   SegmentedControlItem,
 } from "../primitives/segmented-control.tsx";
 import { Skeleton } from "../primitives/skeleton.tsx";
+import { StatusDot } from "../primitives/status-dot.tsx";
 import { Switch } from "../primitives/switch.tsx";
 import {
   Table,
@@ -91,8 +93,38 @@ import { PhoneNavExamples } from "./phone-nav-examples.tsx";
 
 function noop(): void {}
 
-// The menu search's rows: the menus, then the settings with their group.
+const searchAvatar = (name: string) => (
+  <Avatar
+    shape="square"
+    tone={1}
+    initials={avatarInitials(name)}
+    className="rounded-[var(--werft-radius-sm)]"
+  />
+);
+
+// The menu search's rows: agents and sessions, then the menus, then the
+// settings with their group.
 const MENU_SEARCH_ITEMS: readonly CommandSearchItem[] = [
+  {
+    id: "agent",
+    group: "에이전트",
+    label: "배포 지기",
+    sub: "릴리스와 배포를 돕습니다",
+    icon: searchAvatar("배포 지기"),
+  },
+  {
+    id: "session",
+    group: "세션",
+    label: "결제 웹훅 재시도 고치기",
+    sub: "배포 지기 · 3bb67940",
+    icon: searchAvatar("배포 지기"),
+    end: (
+      <>
+        <StatusDot status="wait" />
+        <span className="sr-only">, 답을 기다림</span>
+      </>
+    ),
+  },
   { id: "dm", label: "대화", icon: <MessagesSquare aria-hidden="true" /> },
   { id: "home", label: "홈", icon: <House aria-hidden="true" /> },
   { id: "agents", label: "에이전트", icon: <Bot aria-hidden="true" /> },
@@ -120,7 +152,7 @@ const MENU_SEARCH_ITEMS: readonly CommandSearchItem[] = [
     sub: "개인 설정",
     icon: <Globe aria-hidden="true" />,
   },
-].map((item) => ({ ...item, group: "화면" }));
+].map((item) => ({ group: "화면", ...item }));
 
 const BUTTON_VARIANTS = [
   ["default", "기본"],
@@ -586,7 +618,7 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
         items={MENU_SEARCH_ITEMS}
         onSelect={noop}
         label="검색"
-        placeholder="화면 찾기"
+        placeholder="에이전트, 세션, 화면 찾기"
         emptyMessage="찾은 것이 없습니다"
         hint="↑↓ 고르기 · Enter 열기 · Esc 닫기"
         resultCountMessage={(count) => `${count}개 찾음`}
