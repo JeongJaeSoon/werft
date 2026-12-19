@@ -116,6 +116,7 @@ function gatewayAt(
             ...conversationSessionSourceParticipation,
             place: async () => place,
             routineOn: async () => false,
+            routineRunTokensDue: async () => () => false,
           }),
         }),
   });

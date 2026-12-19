@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type Agent,
+  type AgentId,
   type AgentRelease,
   type AgentStatus,
   type AgentVersion,
@@ -8,6 +9,8 @@ import {
   agentReleaseIdSchema,
   agentReleaseSchema,
   behaviorKey,
+  parseAgentId,
+  parseWorkspaceId,
   type ReceiptOperation,
   storedAgentCardSchema,
   type UnreadableRelease,
@@ -37,23 +40,19 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
+  actorStillMember,
   administers,
   agentUsable,
   credentialsAllowed,
+  holdsRight,
   insideAgent,
   liveMember,
-  ownerlessNow,
-} from "../access-control/administers.ts";
-import { managingTeamAllowed } from "../access-control/agent-admins.ts";
-import { revokeAgentIdentities } from "../access-control/agent-identities.ts";
-import {
-  holdsRight,
   lockAgentKeyIssue,
   lockedRole,
-} from "../access-control/api-keys.ts";
-import {
-  actorStillMember,
   lockTeamsForRule,
+  managingTeamAllowed,
+  ownerlessNow,
+  revokeAgentIdentities,
   teamKeepsAdmin,
 } from "../access-control/index.ts";
 import { containsPattern, UUID } from "../control-shared.ts";
@@ -64,7 +63,11 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
-import { installDefaultsForNewAgent } from "../extensions/index.ts";
+import {
+  dropAgentApiConnections,
+  dropWorkspaceMcpConnectionsOf,
+  installDefaultsForNewAgent,
+} from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentActivationEvents,
@@ -81,7 +84,7 @@ import {
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { destroyAgentSlackAppSecrets } from "../surface/slack-apps.ts";
+import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
 import { agentSummaries } from "./agent-summaries.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 
@@ -127,8 +130,6 @@ export async function releaseSuperseded(
     .limit(1);
   return row !== undefined;
 }
-
-export { ownerlessNow };
 
 /** The name of who emergency-stopped the agent, beside an agents row. */
 export const emergencyStopperName = sql<string | null>`(
@@ -435,7 +436,11 @@ async function githubChange(
   return { github: row?.github ?? null, github_changed: row?.changed ?? false };
 }
 
-async function lockAgent(tx: Database, workspaceId: string, agentId: string) {
+export async function lockAgent(
+  tx: Database,
+  workspaceId: string,
+  agentId: string,
+) {
   const [agent] = await tx
     .select({
       id: agents.id,
@@ -1046,6 +1051,15 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           input.deletedBy,
         );
         await destroyAgentSlackAppSecrets(tx, input.workspaceId, agent.id);
+        await dropWorkspaceMcpConnectionsOf(tx, input.workspaceId, {
+          kind: "agent",
+          agentId: agent.id as AgentId,
+        });
+        await dropAgentApiConnections(
+          tx,
+          parseWorkspaceId(input.workspaceId),
+          parseAgentId(agent.id),
+        );
         await dropUnlistenedBuffer(tx, { agentId: agent.id });
         const keys = await tx
           .update(apiKeys)

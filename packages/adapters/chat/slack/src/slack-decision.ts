@@ -3,7 +3,9 @@ import {
   type AuthorizationRequest,
   type AuthorizationSubject,
   INSTALLATION_SESSION_SCOPE_VALUES,
+  type SlackEventAgent,
   type SlackEventDropReason,
+  type SlackEventKey,
   type SlackNotice,
   type SlackSurfaceAction,
   type SlackUser,
@@ -12,15 +14,37 @@ import {
   slackNoticeFor,
   slackUserKindOf,
 } from "@werft-ai/contracts";
-import {
-  type AgentIdentityStore,
-  type AuthorizationPolicy,
-  agentForSlackEvent,
-  type Caller,
-  type LinkedAccountStore,
-  type SlackEventKey,
-  type SurfaceBindingLookup,
+import type {
+  AgentIdentityStore,
+  AuthorizationPolicy,
+  Caller,
+  LinkedAccountStore,
+  SurfaceBindingLookup,
 } from "@werft-ai/platform";
+
+/**
+ * The agent a Slack event moves, for the Slack channel to call on every event
+ * it processes: read now, never cached. `agentId` is the agent the event's
+ * request URL names, when it names one; an event for another agent than the
+ * app's is dropped.
+ */
+export async function agentForSlackEvent(
+  store: Pick<AgentIdentityStore, "resolveSlackEvent">,
+  event: SlackEventKey & { agentId?: string },
+): Promise<SlackEventAgent> {
+  const resolved = await store.resolveSlackEvent({
+    appId: event.appId,
+    teamId: event.teamId,
+  });
+  if (
+    resolved.status === "resolved" &&
+    event.agentId !== undefined &&
+    event.agentId.toLowerCase() !== resolved.agentId
+  ) {
+    return { status: "dropped", reason: "agent_mismatch" };
+  }
+  return resolved;
+}
 
 export type SlackInput = {
   /** The event's app and team, and the agent its request URL names. */

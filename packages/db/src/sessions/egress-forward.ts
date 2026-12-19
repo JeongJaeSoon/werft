@@ -9,7 +9,6 @@ import type {
 import { egressClientAddressOf } from "@werft-ai/platform";
 import {
   and,
-  count,
   desc,
   eq,
   gt,
@@ -21,6 +20,10 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import {
+  recordEgressStopRefusal,
+  workspaceStoppedOf,
+} from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW, type fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -28,16 +31,12 @@ import {
   attempts,
   egressBundleEntries,
   egressBundlePlaces,
-  egressDenials,
   sessions,
   turns,
   workerCredentials,
 } from "../schema.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
-import {
-  EGRESS_DENIALS_PER_ATTEMPT,
-  storedEgressHost,
-} from "./egress-denials.ts";
+import { keepEgressDenial } from "./egress-denials.ts";
 import { attemptHoldsConditions } from "./fence.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 
@@ -166,6 +165,10 @@ export function createPostgresEgressForwardRead(
           owns: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))}`,
           workspaceId: sessions.workspaceId,
           agentId: agentIdOfRelease(sessions.agentReleaseId),
+          stopped: workspaceStoppedOf(sql`${sessions.workspaceId}`),
+          ownerId: sessions.ownerId,
+          sessionId: sessions.id,
+          attemptId: attempts.id,
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -179,6 +182,18 @@ export function createPostgresEgressForwardRead(
         .limit(1);
       if (!token?.live) return { outcome: "invalid_token" };
       if (!token.owns) return { outcome: "stale" };
+      // Its workspace is emergency-stopped: nothing opens, a destination on
+      // the proxy's own lists included, as for an attempt fenced out; on
+      // record once per attempt.
+      if (token.stopped) {
+        await recordEgressStopRefusal(db, {
+          ownerId: token.ownerId,
+          sessionId: token.sessionId,
+          attemptId: token.attemptId,
+          purpose: "forward",
+        });
+        return { outcome: "stale" };
+      }
       // A session of no workspace has no allowed addresses.
       if (token.workspaceId === null) return { outcome: "unlisted" };
       const agentId = token.agentId;
@@ -297,7 +312,8 @@ export function createPostgresEgressForwardRead(
         .select({
           sessionId: attempts.sessionId,
           attemptId: attempts.id,
-          holds: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))}`,
+          // Not while its workspace is emergency-stopped.
+          holds: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))} AND NOT ${workspaceStoppedOf(sql`${sessions.workspaceId}`)}`,
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -472,25 +488,13 @@ export function createPostgresEgressForwardBinding(
         // after this, as no dead token does. A bind asked about no
         // destination, so it puts none there.
         if (entrance.via === "forward") {
-          const [held] = await tx
-            .select({ n: count() })
-            .from(egressDenials)
-            .where(eq(egressDenials.attemptId, revoked.attemptId));
-          if ((held?.n ?? 0) < EGRESS_DENIALS_PER_ATTEMPT) {
-            const stored = storedEgressHost(entrance.host);
-            await tx
-              .insert(egressDenials)
-              .values({
-                id: randomUUID(),
-                sessionId: attempt.sessionId,
-                attemptId: revoked.attemptId,
-                turnId: turn?.id ?? null,
-                host: stored.host,
-                hostTruncated: stored.truncated,
-                port: entrance.port,
-              })
-              .onConflictDoNothing();
-          }
+          await keepEgressDenial(tx, {
+            sessionId: attempt.sessionId,
+            attemptId: revoked.attemptId,
+            turnId: turn?.id ?? null,
+            host: entrance.host,
+            port: entrance.port,
+          });
         }
         // The session owner's list, where revoke_execution's goes too; the
         // addresses stay in the operator's audit line.

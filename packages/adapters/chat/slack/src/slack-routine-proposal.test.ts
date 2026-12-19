@@ -1,0 +1,307 @@
+import { describe, expect, test } from "bun:test";
+import {
+  type RoutineLocalDate,
+  type RoutineLocalTime,
+  type RoutineSchedule,
+  SLACK_INTERACTION_ACTIONS,
+  SLACK_NOTICE_MESSAGES,
+  slackProposalValueSchema,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import {
+  routineLocalTime,
+  routineScheduleWords,
+  type SlackRoutineDraft,
+  slackExpiredRoutineProposalMessage,
+  slackRoutineProposalMessage,
+  slackStartedRoutineProposalMessage,
+} from "./slack-routine-proposal.ts";
+
+const time = (value: string) => value as RoutineLocalTime;
+const date = (value: string) => value as RoutineLocalDate;
+
+const draft = (over: Partial<SlackRoutineDraft> = {}): SlackRoutineDraft => ({
+  name: "Weekly CI report",
+  instructions: "Sum up last week's failed CI runs and who fixed them.",
+  schedule: { kind: "weekly", days: [1], time: time("09:00") },
+  timeZone: "Asia/Seoul",
+  nextRunAt: Date.UTC(2026, 11, 21, 0, 0),
+  threadTs: null,
+  counts: { on: 2, runsWithinDay: 5 },
+  runTokenMax: null,
+  ...over,
+});
+
+type Block = {
+  type: string;
+  text?: { type: string; text: string };
+  fields?: { type: string; text: string }[];
+  elements?: {
+    type: string;
+    text?: string | { type: string; text: string; emoji?: boolean };
+    emoji?: boolean;
+    action_id?: string;
+    value?: string;
+    style?: string;
+  }[];
+};
+
+const card = (
+  over: Partial<SlackRoutineDraft> = {},
+  locale: UserLocale = "ko",
+) =>
+  slackRoutineProposalMessage({
+    locale,
+    proposalId: crypto.randomUUID(),
+    text: "I can post this every Monday.",
+    draft: draft(over),
+  });
+
+const blocksOf = (message: { blocks: unknown[] }) => message.blocks as Block[];
+const fieldsOf = (message: { blocks: unknown[] }) =>
+  (blocksOf(message)[1]?.fields ?? []).map((field) => field.text);
+const contextOf = (message: { blocks: unknown[] }) =>
+  (
+    blocksOf(message).find((block) => block.type === "context")?.elements ?? []
+  ).map((element) => element.text);
+
+describe("a routine's schedule in a person's words", () => {
+  const cases: [RoutineSchedule, Record<UserLocale, string>][] = [
+    [
+      { kind: "once", date: date("2026-12-24"), time: time("18:30") },
+      {
+        ko: "2026-12-24 18:30 한 번",
+        ja: "2026-12-24 18:30 に1回",
+        en: "Once on 2026-12-24 at 18:30",
+      },
+    ],
+    [
+      { kind: "daily", time: time("09:00") },
+      { ko: "매일 09:00", ja: "毎日 09:00", en: "Every day at 09:00" },
+    ],
+    [
+      { kind: "weekdays", time: time("09:00") },
+      { ko: "평일 09:00", ja: "平日 09:00", en: "Weekdays at 09:00" },
+    ],
+    [
+      { kind: "weekly", days: [5, 1, 1], time: time("10:15") },
+      {
+        ko: "매주 월, 금 10:15",
+        ja: "毎週 月・金 10:15",
+        en: "Every Mon, Fri at 10:15",
+      },
+    ],
+    [
+      { kind: "monthly", day: 31, time: time("08:00") },
+      {
+        ko: "매월 31일 08:00",
+        ja: "毎月 31日 08:00",
+        en: "Day 31 of each month at 08:00",
+      },
+    ],
+    [
+      {
+        kind: "every_hours",
+        hours: 6,
+        date: date("2026-12-18"),
+        time: time("00:00"),
+      },
+      {
+        ko: "2026-12-18 00:00부터 6시간마다",
+        ja: "2026-12-18 00:00 から 6時間ごと",
+        en: "Every 6 hours from 2026-12-18 00:00",
+      },
+    ],
+  ];
+
+  test.each(cases)(
+    "%o reads as written in every language",
+    (schedule, words) => {
+      for (const locale of ["ko", "ja", "en"] as const) {
+        expect(routineScheduleWords(schedule, locale)).toBe(words[locale]);
+      }
+    },
+  );
+});
+
+describe("a routine's next run on its own clocks", () => {
+  test("is read in the routine's zone, not the server's", () => {
+    const at = Date.UTC(2026, 11, 21, 0, 0);
+    expect(routineLocalTime(at, "Asia/Seoul")).toBe("2026-12-21 09:00");
+    expect(routineLocalTime(at, "UTC")).toBe("2026-12-21 00:00");
+  });
+
+  test("keeps its wall-clock time across a daylight saving change", () => {
+    // 09:00 in New York the day before and the day after clocks went forward.
+    expect(routineLocalTime(Date.UTC(2026, 2, 7, 14), "America/New_York")).toBe(
+      "2026-03-07 09:00",
+    );
+    expect(routineLocalTime(Date.UTC(2026, 2, 9, 13), "America/New_York")).toBe(
+      "2026-03-09 09:00",
+    );
+  });
+});
+
+describe("a routine's draft card", () => {
+  test("ends on one [Start] whose press names the draft", () => {
+    const proposalId = crypto.randomUUID();
+    const message = slackRoutineProposalMessage({
+      locale: "en",
+      proposalId,
+      text: "I can post this every Monday.",
+      draft: draft(),
+    });
+    const last = blocksOf(message).at(-1);
+    expect(last?.type).toBe("actions");
+    expect(last?.elements).toHaveLength(1);
+    const start = last?.elements?.[0];
+    expect(start?.action_id).toBe(
+      SLACK_INTERACTION_ACTIONS.routineProposalStart,
+    );
+    expect(start?.action_id).not.toBe(SLACK_INTERACTION_ACTIONS.proposalStart);
+    expect(start?.style).toBe("primary");
+    expect(start?.text).toEqual({
+      type: "plain_text",
+      text: SLACK_NOTICE_MESSAGES.en.proposalStart,
+      emoji: false,
+    });
+    expect(
+      slackProposalValueSchema.parse(JSON.parse(start?.value ?? "")),
+    ).toEqual({
+      p: proposalId,
+    });
+  });
+
+  test("names the draft, its schedule with its zone, its next run and where results go", () => {
+    expect(fieldsOf(card())).toEqual([
+      "이름\nWeekly CI report",
+      "일정\n매주 월 09:00 (Asia/Seoul)",
+      "다음 실행\n2026-12-21 09:00",
+      "결과 자리\n이 채널에 회차마다 새 스레드",
+    ]);
+    expect(blocksOf(card())[2]?.text?.text).toBe(
+      "할 일\nSum up last week's failed CI runs and who fixed them.",
+    );
+  });
+
+  test("asked in a thread, it says its runs go on in that thread", () => {
+    expect(fieldsOf(card({ threadTs: "1765000000.000100" }))[3]).toBe(
+      "결과 자리\n이 스레드에 이어 씀",
+    );
+    expect(fieldsOf(card({ threadTs: "1765000000.000100" }, "en"))[3]).toBe(
+      "Results go to\nThis thread, each run",
+    );
+  });
+
+  test("says it asks no more once on, and the agent's count with it, however many", () => {
+    expect(
+      contextOf(card({ counts: { on: 1200, runsWithinDay: 30000 } })),
+    ).toEqual([
+      "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+      "이 에이전트에 켜진 정해진 시간 실행 1,200개, 하루 예상 30,000번 (이것을 켜면)",
+    ]);
+    expect(
+      blocksOf(card({ counts: { on: 1200, runsWithinDay: 30000 } })).at(-1)
+        ?.type,
+    ).toBe("actions");
+  });
+
+  test("a per-run token maximum gets its line only when the person gave one", () => {
+    expect(contextOf(card())).toHaveLength(2);
+    expect(contextOf(card({ runTokenMax: 2_000_000 }))[2]).toBe(
+      "한 회차 최대 토큰 2,000,000. 넘기면 하던 턴을 마치고 멈춰요",
+    );
+    expect(contextOf(card({ runTokenMax: 2_000_000 }, "ja"))[2]).toBe(
+      "1回あたりの最大トークン 2,000,000。超えると実行中のターンを終えて停止します",
+    );
+  });
+
+  test("everything the model wrote goes as plain text, and the notification text is escaped", () => {
+    const loud = "<!channel> ping <@U0ALL>";
+    const message = slackRoutineProposalMessage({
+      locale: "en",
+      proposalId: crypto.randomUUID(),
+      text: loud,
+      draft: draft({ name: loud, instructions: loud }),
+    });
+    const texts: { type: string; text: string }[] = [];
+    for (const block of blocksOf(message)) {
+      if (block.text !== undefined) texts.push(block.text);
+      texts.push(...(block.fields ?? []));
+      for (const element of block.elements ?? []) {
+        if (typeof element.text === "object") texts.push(element.text);
+        else if (element.text !== undefined) texts.push(element as never);
+      }
+    }
+    expect(texts.length).toBeGreaterThan(0);
+    for (const text of texts) expect(text.type).toBe("plain_text");
+    expect(message.text).toBe(
+      "Scheduled run draft: &lt;!channel&gt; ping &lt;@U0ALL&gt;",
+    );
+  });
+
+  test("a long task is cut to what one section holds", () => {
+    const long = card({ instructions: "x".repeat(5000) });
+    expect([...(blocksOf(long)[2]?.text?.text ?? "")].length).toBe(3000);
+  });
+});
+
+describe("the card once its time to start passed", () => {
+  test("keeps the draft, says it closed, and leaves no [Start]", () => {
+    const expired = slackExpiredRoutineProposalMessage({
+      locale: "ja",
+      text: "I can post this every Monday.",
+      draft: draft(),
+    });
+    const blocks = blocksOf(expired);
+    expect(blocks.some((block) => block.type === "actions")).toBe(false);
+    expect(blocks.at(-1)).toEqual({
+      type: "context",
+      elements: [
+        {
+          type: "plain_text",
+          text: SLACK_NOTICE_MESSAGES.ja.proposalExpired,
+          emoji: false,
+        },
+      ],
+    });
+    expect(blocks.slice(0, -1)).toEqual(
+      blocksOf(
+        slackRoutineProposalMessage({
+          locale: "ja",
+          proposalId: crypto.randomUUID(),
+          text: "I can post this every Monday.",
+          draft: draft(),
+        }),
+      ).slice(0, -1),
+    );
+  });
+});
+
+describe("the card once someone turned it on", () => {
+  const started = (starterSlackUserId: string | null) =>
+    slackStartedRoutineProposalMessage({
+      locale: "ko",
+      text: "I can post this every Monday.",
+      draft: draft(),
+      starterSlackUserId,
+    });
+
+  test("names who started it by a checked mention, with no [Start] left", () => {
+    const blocks = blocksOf(started("U0STARTER"));
+    expect(blocks.some((block) => block.type === "actions")).toBe(false);
+    expect(blocks.at(-1)?.elements).toEqual([
+      { type: "mrkdwn", text: ":white_check_mark: *켜짐* · <@U0STARTER>" },
+    ]);
+  });
+
+  test.each([
+    ["no linked account", null],
+    ["a channel-wide control", "<!channel>"],
+    ["a closed mention and another control", "U0X> <!here"],
+  ])("%s goes unnamed", (_, id) => {
+    expect(blocksOf(started(id)).at(-1)?.elements).toEqual([
+      { type: "mrkdwn", text: ":white_check_mark: *켜짐*" },
+    ]);
+  });
+});

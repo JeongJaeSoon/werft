@@ -22,6 +22,16 @@ html {
   scrollbar-gutter: stable;
 }
 
+/* Below md the phone's header line and tab line lie over the page; what takes
+   the focus scrolls clear of both. */
+html {
+  /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+  @variant max-md {
+    scroll-padding-top: var(--werft-layout-mobile-header-height);
+    scroll-padding-bottom: var(--werft-layout-mobile-tabbar-height);
+  }
+}
+
 body {
   margin: 0;
   background: var(--werft-color-surface);

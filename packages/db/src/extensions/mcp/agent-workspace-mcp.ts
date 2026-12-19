@@ -4,10 +4,11 @@ import {
   type AgentWorkspaceMcpStore,
   blockedWorkspaceMcpTools,
   orderSessionExtensions,
+  WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   workspaceMcpToolBlocker,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
-import { lockAgentToChange } from "../../agents/agents.ts";
+import { lockAgentToChange } from "../../agents/index.ts";
 import type { Database } from "../../queries.ts";
 import {
   agentReleases,
@@ -23,8 +24,6 @@ import { lastWorkspaceMcpCalls } from "../../sessions/index.ts";
 import { notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import { agentBlockedToolsOf, toolRulesOf } from "./tool-rules.ts";
-
-const SUBJECT = "workspace";
 
 /** Whether an agent admin turned the workspace server off for the agent. */
 export async function workspaceMcpTurnedOff(

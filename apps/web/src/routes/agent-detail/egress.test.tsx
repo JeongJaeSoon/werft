@@ -6,7 +6,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=access`;
+const ACCESS = `/agents/${AGENT_ID}?tab=permissions`;
 const ALLOWED = `/v1/agents/${AGENT_ID}/egress-destinations`;
 const REFUSED = `/v1/agents/${AGENT_ID}/egress-denials`;
 const AT = "2026-12-08T09:00:00.000Z";
@@ -146,7 +146,7 @@ describe("an agent's allowed and refused addresses", () => {
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
-    await screen.findByRole("heading", { name: "워크스페이스 MCP 서버" });
+    await screen.findByRole("heading", { name: "자격 증명 연결" });
     expect(screen.queryByRole("heading", { name: "막힌 주소" })).toBeNull();
     expect(
       api.calls.filter(

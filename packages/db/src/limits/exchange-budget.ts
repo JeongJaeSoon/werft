@@ -42,7 +42,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { recordEvent } from "../sessions/session-events.ts";
+import { recordEvent } from "../sessions/index.ts";
 import { budgetTimeZoneNow } from "./budget-month.ts";
 
 /**

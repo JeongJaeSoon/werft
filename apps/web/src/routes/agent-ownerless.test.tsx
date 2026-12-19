@@ -101,12 +101,10 @@ describe("관리자 없는 에이전트: 상세", () => {
     await user.click(screen.getByRole("button", { name: "관리자 지정하기" }));
     await waitFor(() =>
       expect(
-        screen
-          .getByRole("tab", { name: "관리자" })
-          .getAttribute("aria-selected"),
+        screen.getByRole("tab", { name: "권한" }).getAttribute("aria-selected"),
       ).toBe("true"),
     );
-    expect(history.location.search).toContain("tab=admins");
+    expect(history.location.search).toContain("tab=permissions");
   });
 
   test("아직 표시되지 않았어도 같은 안내를 보이고 날짜는 말하지 않는다", async () => {
@@ -245,7 +243,7 @@ describe("관리자 없는 에이전트: 상세", () => {
       ...server.routes,
       "GET /v1/takeovers": () => json(200, { items: [], total: 0 }),
     });
-    await screen.findByRole("tab", { name: "관리자" });
+    await screen.findByRole("tab", { name: "권한" });
     await waitFor(() =>
       expect(api.calls.some((c) => c.path === "/v1/takeovers")).toBe(true),
     );

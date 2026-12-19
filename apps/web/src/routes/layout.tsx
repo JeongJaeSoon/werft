@@ -7,14 +7,19 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { ApiError, isApiError, unwrap } from "@werft-ai/client";
-import { queryScopeOf, sessionQuery } from "@werft-ai/core";
+import {
+  answerablePendingRequestsQuery,
+  queryScopeOf,
+  sessionQuery,
+} from "@werft-ai/core";
 import {
   QueryScopeProvider,
   useConsoleStream,
   useWerft,
 } from "@werft-ai/react";
 import {
-  Button,
+  APP_NAV_BESIDE,
+  cn,
   Field,
   FieldLabel,
   NativeSelect,
@@ -23,15 +28,22 @@ import {
   PageBreadcrumbLink,
   PageBreadcrumbProvider,
   PageFrame,
+  PhoneHeader,
+  PhoneHeaderButton,
+  PhoneTab,
+  PhoneTabBar,
   SkipLink,
+  useMediaQuery,
 } from "@werft-ai/ui";
+import { Bot, ChevronLeft, Inbox, List, Menu, SquarePen } from "lucide-react";
 import {
+  createContext,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
   useRef,
-  useState,
 } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { useCan, useMe } from "../auth/guard.tsx";
@@ -39,10 +51,13 @@ import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import {
   AppSidebar,
   type NavGroup,
+  type NavItem,
   navItemFor,
+  PERSONAL_SETTINGS_GROUP,
   SETTINGS_AREA_LABEL,
   settingsAreaOf,
   useNavGroups,
+  useWorkspaceSettingsNavGroups,
 } from "../components/app-sidebar.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
@@ -50,11 +65,13 @@ import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
 import { SettingsLayout } from "../components/settings-nav.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { applyTheme, storedTheme } from "../components/theme.ts";
+import { isWorkPath } from "../components/work-nav.tsx";
 import {
   errorKey,
   LOCALE_NAMES,
   LOCALES,
   type Locale,
+  type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
 import { useSavedLocale } from "../i18n/saved-locale.ts";
@@ -143,10 +160,8 @@ function useFocusOnPageChange() {
       active !== document.body &&
       active !== main &&
       active.isConnected;
-    // The sidebar open as the menu below md counts too: its switch changes
-    // the page and leaves the menu open on the other side's rows.
     const open = active?.closest(
-      '[role="menu"], [role="dialog"], [role="alertdialog"], [data-slot="app-sidebar"][data-open="true"]',
+      '[role="menu"], [role="dialog"], [role="alertdialog"]',
     );
     if (taken || open || !main) return;
     const target = main.querySelector<HTMLElement>("h1") ?? main;
@@ -204,7 +219,6 @@ function AuthedShell() {
   const { client } = useWerft();
   const leaveSignedOut = useLeaveSignedOut();
   const sidebarId = useId();
-  const [menuOpen, setMenuOpen] = useState(false);
   const logout = useMutation<unknown, ApiError>({
     // A 401 means the session is already gone, which is what was asked.
     meta: { public: true },
@@ -214,49 +228,244 @@ function AuthedShell() {
       }),
     onSuccess: leaveSignedOut,
   });
+  const run = { pending: logout.isPending, run: () => logout.mutate() };
+  const pathname = usePathname();
+  const head = usePhoneHead(groups, pathname);
+  // Drawn on a phone only, not merely hidden from md: the tabs would repeat
+  // the sidebar's rows by name in the document.
+  const phone = !useMediaQuery(APP_NAV_BESIDE, true);
+  const tabs =
+    phone && !SESSION_PATH.test(pathname) && !DM_AGENT_PATH.test(pathname);
 
   return (
-    // Menu line, sidebar, main in reading order: below md the open menu
-    // unfolds under its button; from md on there is no line across the top,
-    // and the grid puts the sidebar beside the page. The first column is as
-    // wide as the sidebar draws itself, open or folded, so the page moves
-    // with it while it folds.
-    <div className="flex flex-1 flex-col md:grid md:grid-cols-[auto_minmax(0,1fr)]">
-      <header className="flex min-h-[var(--werft-topbar-h)] items-center border-b bg-surface px-4 md:hidden">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-expanded={menuOpen}
-          aria-controls={sidebarId}
-          onClick={() => setMenuOpen((open) => !open)}
-        >
-          {menuOpen ? t("shell.closeMenu") : t("shell.openMenu")}
-        </Button>
-      </header>
-      <AppSidebar
-        id={sidebarId}
-        openBelowMd={menuOpen}
-        groups={groups}
-        onNavigate={() => {
-          if (!menuOpen) return;
-          setMenuOpen(false);
-          // The followed link hides with the menu; focus lands on the page.
-          document.getElementById(MAIN_CONTENT_ID)?.focus();
-        }}
-        logout={{ pending: logout.isPending, run: () => logout.mutate() }}
-      />
-      <ShellMain>
-        {logout.error ? (
-          <FormError>
-            {t("common.logoutFailed")} {t(errorKey(logout.error.code))}
-          </FormError>
+    // Phone header, sidebar, main, phone tabs in reading order. Below md
+    // there is no sidebar: the header line is on top and the tab line at the
+    // foot, its "More" holding what the sidebar would. From md both lines
+    // are gone and the grid puts the sidebar beside the page. The first
+    // column is as wide as the sidebar draws itself, open or folded, so the
+    // page moves with it while it folds.
+    <LogoutContext.Provider value={run}>
+      <div className="flex flex-1 flex-col md:grid md:grid-cols-[auto_minmax(0,1fr)]">
+        {phone ? (
+          <ShellPhoneHeader
+            head={head}
+            // A phone's header starts a new conversation on the work side's
+            // screens: it has no sidebar to hold the button. The
+            // conversations list is where the button leads.
+            work={isWorkPath(pathname) && !DM_LIST_PATH.test(pathname)}
+          />
         ) : null}
-        <PageBreadcrumbProvider breadcrumb={<PageTrail groups={groups} />}>
-          <Outlet />
-        </PageBreadcrumbProvider>
-      </ShellMain>
-    </div>
+        <AppSidebar
+          id={sidebarId}
+          openBelowMd={false}
+          groups={groups}
+          onNavigate={() => {}}
+          logout={run}
+        />
+        <ShellMain pathname={pathname} titled={phone && head.own} tabs={tabs}>
+          {logout.error ? (
+            <FormError>
+              {t("common.logoutFailed")} {t(errorKey(logout.error.code))}
+            </FormError>
+          ) : null}
+          <PageBreadcrumbProvider breadcrumb={<PageTrail groups={groups} />}>
+            <Outlet />
+          </PageBreadcrumbProvider>
+        </ShellMain>
+        {tabs ? <ShellPhoneTabs pathname={pathname} /> : null}
+      </div>
+    </LogoutContext.Provider>
+  );
+}
+
+const LogoutContext = createContext<{
+  readonly pending: boolean;
+  readonly run: () => void;
+}>({ pending: false, run: () => {} });
+
+/** The shell's one logout, for a page that offers it too (the phone's "More"). */
+export function useShellLogout() {
+  return useContext(LogoutContext);
+}
+
+// The conversation screens fill the phone; they have their own way back and
+// no tab line under the message box.
+const DM_AGENT_PATH = /^\/dm\/[^/]+\/?$/;
+const DM_LIST_PATH = /^\/dm\/?$/;
+
+// Under these items every address is a tab of one page, under the item's
+// title, not a screen of its own.
+const ONE_PAGE_ITEMS =
+  /^\/(?:members|operations|settings\/workspace\/integrations)(?:\/|$)/;
+
+interface PhoneHead {
+  /** The words on the line: the page's title, or the list a screen is under. */
+  readonly title?: string;
+  /** The page is an item's own, so its h1 says what the line says. */
+  readonly own: boolean;
+  readonly back?: NavItem["to"] | "/more";
+}
+
+/**
+ * What a phone's header line says. An item's own page has its title there,
+ * the h1's words; the admin side's and the settings' lead back to "More",
+ * where the phone reaches them. A screen under an item names that item's
+ * list and leads back to it, its own title staying in the page.
+ */
+function usePhoneHead(
+  groups: readonly NavGroup[],
+  pathname: string,
+): PhoneHead {
+  const { t } = useI18n();
+  const settings = useWorkspaceSettingsNavGroups();
+  if (/^\/more\/?$/.test(pathname)) {
+    return { title: t("shell.tab.more"), own: true };
+  }
+  const work = groups[0];
+  const here = navItemFor(
+    [...groups, ...settings, PERSONAL_SETTINGS_GROUP],
+    pathname,
+  );
+  // The conversations are no row of the nav (the work side draws them), so
+  // the h1's own word stands for them: a list, and a conversation that leads
+  // back to it.
+  if (DM_LIST_PATH.test(pathname)) return { title: t("dm.title"), own: true };
+  if (DM_AGENT_PATH.test(pathname)) {
+    return { title: t("dm.title"), own: true, back: "/dm" };
+  }
+  // A page no item names for this person still leads back to where the
+  // phone reaches the admin side, unless it is the work side's.
+  if (!here) {
+    return isWorkPath(pathname)
+      ? { own: false }
+      : { own: false, back: "/more" };
+  }
+  const title = t(here.item.label);
+  const own =
+    pathname === here.item.to ||
+    pathname === `${here.item.to}/` ||
+    ONE_PAGE_ITEMS.test(pathname);
+  if (!own) return { title, own, back: here.item.to };
+  return here.group === work ? { title, own } : { title, own, back: "/more" };
+}
+
+function ShellPhoneHeader({
+  head,
+  work,
+}: {
+  readonly head: PhoneHead;
+  readonly work: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <PhoneHeader
+      back={
+        head.back ? (
+          <PhoneHeaderButton
+            asChild={true}
+            aria-label={t("shell.back")}
+            title={t("shell.back")}
+          >
+            {/* The list above is not the page shown. */}
+            <Link to={head.back} activeOptions={{ exact: true }}>
+              <ChevronLeft aria-hidden="true" />
+            </Link>
+          </PhoneHeaderButton>
+        ) : undefined
+      }
+      title={head.title}
+      actions={
+        work ? (
+          // The start dialog is the work side's to add; until then the
+          // conversations are where a new one starts.
+          <PhoneHeaderButton
+            asChild={true}
+            aria-label={t("shell.newChat")}
+            title={t("shell.newChat")}
+          >
+            <Link to="/dm" activeOptions={{ exact: true }}>
+              <SquarePen aria-hidden="true" />
+            </Link>
+          </PhoneHeaderButton>
+        ) : undefined
+      }
+    />
+  );
+}
+
+type PhoneTabId = "inbox" | "agents" | "sessions" | "more";
+
+const PHONE_TABS: readonly {
+  readonly id: PhoneTabId;
+  readonly to: "/inbox" | "/dm" | "/my-sessions" | "/more";
+  readonly label: MessageKey;
+  readonly icon: typeof Inbox;
+}[] = [
+  { id: "inbox", to: "/inbox", label: "shell.tab.inbox", icon: Inbox },
+  { id: "agents", to: "/dm", label: "shell.tab.agents", icon: Bot },
+  {
+    id: "sessions",
+    to: "/my-sessions",
+    label: "shell.tab.sessions",
+    icon: List,
+  },
+  { id: "more", to: "/more", label: "shell.tab.more", icon: Menu },
+];
+
+/** The tab a path belongs to: the work side's three, and "More" for the rest. */
+export function phoneTabOf(pathname: string): PhoneTabId {
+  if (/^\/inbox(?:\/|$)/.test(pathname)) return "inbox";
+  if (/^\/dm(?:\/|$)/.test(pathname)) return "agents";
+  if (/^\/my-sessions(?:\/|$)/.test(pathname)) return "sessions";
+  return "more";
+}
+
+function ShellPhoneTabs({ pathname }: { readonly pathname: string }) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const inbox = useQuery({
+    ...answerablePendingRequestsQuery(client),
+    select: (page) => ({ count: page.items.length, more: page.more }),
+  }).data;
+  const current = phoneTabOf(pathname);
+  return (
+    <PhoneTabBar aria-label={t("shell.tabs")}>
+      {PHONE_TABS.map((tab) => {
+        const count =
+          tab.id === "inbox" && inbox && inbox.count > 0 ? inbox : undefined;
+        return (
+          <PhoneTab
+            key={tab.id}
+            asChild={true}
+            icon={<tab.icon aria-hidden="true" />}
+            current={tab.id === current}
+            count={count ? `${count.count}${count.more ? "+" : ""}` : undefined}
+            countLabel={
+              count
+                ? t(
+                    count.more
+                      ? "shell.inboxWaitingMore"
+                      : "shell.inboxWaiting",
+                    {
+                      count: count.count,
+                    },
+                  )
+                : undefined
+            }
+            countTone="attention"
+          >
+            <Link
+              to={tab.to}
+              // The current tab is this shell's to say: "More" stands for
+              // every admin page, and a link marks only its own address.
+              aria-current={tab.id === current ? "page" : undefined}
+            >
+              {t(tab.label)}
+            </Link>
+          </PhoneTab>
+        );
+      })}
+    </PhoneTabBar>
   );
 }
 
@@ -314,7 +523,20 @@ function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
       </PageBreadcrumb>
     );
   }
-  if (!here || !leaf) return null;
+  if (!leaf) return null;
+  // A session is opened from the work side; it leads back to the person's own.
+  if (SESSION_PATH.test(pathname)) {
+    return (
+      <PageBreadcrumb label={t("shell.breadcrumb")}>
+        <PageBreadcrumbLink asChild>
+          <Link to="/sessions" search={{ relation: "started" }}>
+            {t("shell.mySessions")}
+          </Link>
+        </PageBreadcrumbLink>
+      </PageBreadcrumb>
+    );
+  }
+  if (!here) return null;
   // A screen under an item leads back to the item's list, in the sidebar
   // item's own words.
   return (
@@ -329,18 +551,42 @@ function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
   );
 }
 
-function ShellMain({ children }: { readonly children: ReactNode }) {
+function ShellMain({
+  pathname,
+  titled,
+  tabs,
+  children,
+}: {
+  /** The screen on show (see `usePathname`). */
+  readonly pathname: string;
+  /** The phone's header line says the page's title. */
+  readonly titled: boolean;
+  /** The phone's tab line is under the page. */
+  readonly tabs: boolean;
+  readonly children: ReactNode;
+}) {
   // A session's chat fills the screen's height, so its detail frames its own
   // body; every other screen sits in the shared frame.
   // Read from the screen on show: switching the frame while the next one
   // loads would remount the leaving screen, which reads its queries again.
-  const pathname = useRouterState({
-    select: (state) => (state.resolvedLocation ?? state.location).pathname,
-  });
   const flush = SESSION_PATH.test(pathname);
   const area = settingsAreaOf(pathname);
   return (
-    <Main className="web-shell__main flex w-full min-w-0 flex-col bg-surface md:col-start-2 md:row-start-1">
+    <Main
+      className={cn(
+        "web-shell__main flex w-full min-w-0 flex-col bg-surface md:col-start-2 md:row-start-1",
+        // Below md the header's back button is the way up, so the line above
+        // the title goes; when the header says the title, the h1 stays for
+        // screen readers and the focus a page change gives it.
+        "max-md:[&_[data-slot=page-breadcrumb]]:hidden",
+        titled && "max-md:[&_[data-slot=page-header]_h1]:sr-only",
+        // The fixed tab line covers the page's last 56px; the frame's own
+        // 16 and this 16 keep 32 above it, and what sticks to the screen's
+        // foot stands on the line instead of under it.
+        tabs &&
+          "max-md:pb-[calc(var(--werft-layout-mobile-tabbar-height)+var(--werft-space-4))] max-md:[--werft-shell-foot:var(--werft-layout-mobile-tabbar-height)]",
+      )}
+    >
       <InstallationNotices />
       {flush ? (
         <div

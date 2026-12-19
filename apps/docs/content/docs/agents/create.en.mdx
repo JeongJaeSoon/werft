@@ -14,10 +14,14 @@ The local stack web console runs at `http://127.0.0.1:3000/`. Both admins and me
 1. If this is the workspace's first setup, open the one-time setup link (`/bootstrap#setup=…`) issued by your operator to create the first admin and sign in ([First admin and keys](/run-server/self-hosting/users-and-keys)).
 2. Open **Agents** in the left sidebar and click **New agent**.
 3. In **Name**, enter a name, slug, and optional description, choose a **Responsible team**, and click **Next**. The responsible team cannot be empty; a member who is not in any team must ask an admin to add them to a team first.
-4. In **What it does**, select a model connection, model, and response language, then click **Save and test**. Saving creates the first settings without publishing them; try them in **Test**, then click **Publish** to turn it on ([Model connections](/run-server/self-hosting/model-connections)).
+4. In **What it does**, select a model connection, model, and response language, then click **Save and test**. Saving creates the first settings without publishing them; try them in **Test**, then click **Publish** to turn it on ([Model connections](/run-server/self-hosting/model-connections)). If the responsible team has no [managing channel](/members) yet, the publish confirmation asks for a Slack channel, and you cannot publish until one is given. When the workspace has a Slack app installed, type part of a public channel's name to find and pick it; for a private channel, paste its channel ID or channel link (without an installed app, pasting is the only way). The channel is stored on the team, so the next agent of the same team is not asked.
 5. In **Connect channels**, attach a Slack app or click **Do this later**. Leaving this step keeps the agent active.
 
-You can change the managing team or add and remove administrators later on the agent's **Admins** tab. The console's **Change history** shows what changed from the previous settings (allowed repositories, model, tools and MCP, prompt, and settings) along with author and timestamp; credentials show only whether they changed, never their values.
+You can change the managing team or add and remove administrators later on the agent's **Access** tab. **Change history** on the **Settings** tab is where you find what changed, and when, and go back.
+
+- It lists only settings the agent has used as its current settings. Settings that were saved but never used get no row.
+- Each row shows **Saved at**, the author, and what changed from the row just before it (allowed repositories, model, tools and MCP, prompt, and settings). Credentials show only whether they changed, never their values.
+- A row that is not the current settings has one button, **Go back to these settings**. After you confirm, those settings become the current settings. The button shows only to people with the workspace-wide `agent.manage` permission or to that agent's administrators (users or teams named as administrators, and members of the managing team).
 
 ## Create and use settings via API [#create-and-deploy-via-api]
 
@@ -107,7 +111,7 @@ The ID of saved settings is the hash of the card, connection, and pinned runtime
 
 ### Use as the current settings [#activate]
 
-Use saved settings as the current settings with `POST /v1/agents/{id}/activate`. **Use these settings** and **Go back to these settings** in the console's **Change history** call the same API. Pass the agent's current `activation_revision` (`-1` initially) as `expected_revision`. Concurrent updates fail with `409 REVISION_CONFLICT`. Passing the ID of earlier settings goes back to them immediately using the same endpoint.
+Use saved settings as the current settings with `POST /v1/agents/{id}/activate`. **Go back to these settings** in the console's **Change history** calls the same API. Pass the agent's current `activation_revision` (`-1` initially) as `expected_revision`. Concurrent updates fail with `409 REVISION_CONFLICT`. Passing the ID of earlier settings goes back to them immediately using the same endpoint.
 
 ```bash
 curl -sS "$API/v1/agents/$AID/activate" "${WEB[@]}" \
@@ -224,11 +228,44 @@ Sending a key outside the workspace (such as `scripts/local.sh key quickstart �
 
 ## Sessions under way follow new current settings from their next turn [#active-release-changes-at-turn-boundaries]
 
-When you save new settings in **Settings** (**Save only and test** only saves them and does not change the current settings), or change the current settings with **Use these settings** or **Go back to these settings** in **Change history**, new sessions use these settings at once, and sessions under way **from their next turn**. Any turn already in progress (including one resuming after waiting for human input) finishes on the settings it started with, and the following turn picks up the new settings (model, connection, built-in tools, response language, and card MCP policy).
+The console changes the current settings in two places:
+
+- **Save** in **Settings** of a published agent. The saved settings become the current settings at once. An agent that is not published yet only saves; use **Save and test** to try those settings.
+- **Go back to these settings** in **Change history**.
+
+When the current settings change, new sessions use them at once, and sessions under way **from their next turn**. Any turn already in progress (including one resuming after waiting for human input) finishes on the settings it started with, and the following turn picks up the new settings (model, connection, built-in tools, response language, and card MCP policy).
+
+To see which turn switched, look at the session chat. Before the first turn on the new settings it shows "The agent's settings changed. The session runs with the new settings from this turn on." If the model changed too, the line ends with `Model: {old model} → {new model}`.
 
 When a session switches settings between turns, its worker restarts and restores conversation history and workspace files from the latest checkpoint (git-ignored files and background processes are not preserved). If the caller explicitly chose a model and the new connection still offers it, that model is preserved. Preview sessions stay pinned to their starting settings and do not follow updates.
 
 If a session cannot apply the new current settings, it keeps running on its previous settings without stopping, sets `agent.release_is_active` to `false`, and records the cause in `agent.release_unapplied_reason` (posting one notice per settings change in Slack threads). Once the blocker is fixed, the session switches to the current settings at the next turn boundary. Common blockers are a different engine, a disabled or missing connection, a model removed from the connection, a runtime version missing from the worker image, an unbound credential, or a queued message whose sender's caller limit conflicts with the new settings.
+
+## Emergency-stop an agent [#emergency-stop]
+
+When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. To stop one channel only, use the channel **Emergency stop** on the Slack tab ([Session lifecycle](/sessions/lifecycle)).
+
+This agent's admins and workspace admins can press it. An API key cannot.
+
+1. On the agent's **Settings** tab, under **Danger zone**, press **Emergency stop** on the **Emergency-stop the agent** row.
+2. Enter a reason and stop. The reason is kept in the audit log and shown to people who use this agent (up to 500 characters).
+
+When the agent stops:
+
+- Running turns stop where they are, and sessions take no new input.
+- A session with a checkpoint is paused. A session that needs recovery or has stopped already is left as it is.
+- Pending approvals and questions are cancelled. A later answer to one of them is refused with `409 REQUEST_EXPIRED`.
+- Until it is turned on again, the agent takes no new session or conversation, from Slack channels and routines included.
+- A band under the agent's header shows who stopped it, when, and why.
+- Work already done outside (a push, for example) is not undone.
+
+To turn it on again, press **Turn on** in the band or under **Danger zone**, and enter a reason. The agent takes new sessions and conversations again. A paused session does not go on by itself; someone who can control the session presses **Resume** on the session screen. A session with no checkpoint takes new messages straight away.
+
+Call the API with a web login session:
+
+- Stop: `POST /v1/agents/{id}/emergency-stop` (`{"reason": "…"}`). An agent that is already stopped returns `409 REVISION_CONFLICT`.
+- Turn on: `POST /v1/agents/{id}/reenable` (`{"reason": "…"}`). If the agent is not stopped, nothing changes and `receipt_id` is `null`.
+- While stopped, a new session gets `409 AGENT_NOT_RUNNABLE`, and input or resume on the agent's sessions gets `403`.
 
 ## Archive an agent
 

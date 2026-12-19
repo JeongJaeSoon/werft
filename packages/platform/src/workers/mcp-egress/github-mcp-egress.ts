@@ -28,9 +28,10 @@ export const GITHUB_MCP_UPSTREAM_PATH = builtinMcpPath(GITHUB_MCP_SERVER);
 
 /**
  * The `/mcp/github` route: the release carries GitHub settings, the agent's
- * switch is on, the session names who started it, and a tool call names a
- * tool the release exposes. A call the gate refuses past this leaves the
- * gate's own receipt.
+ * switch is on, the session names who started it (a person, a key, or a
+ * routine of its agent), and a tool call names a tool the release exposes.
+ * A call the gate refuses past this leaves the gate's own receipt; a write a
+ * routine's turn may not make is the server's to refuse, with its reason.
  */
 export function githubMcpEgress(deps: {
   store: Pick<GitHubMcpStore, "sessionState">;
