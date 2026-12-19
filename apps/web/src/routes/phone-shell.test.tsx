@@ -86,7 +86,7 @@ describe("the phone's header line", () => {
   test("a session: [New conversation] leading to the conversations, back to the sessions, no tab line", async () => {
     renderAt("/sessions/session-1", signedIn);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("세션"));
+    await waitFor(() => expect(headerTitle(line)).toBe("세션 관리"));
     const start = within(line).getByRole("link", { name: "새 대화" });
     expect(start.getAttribute("href")).toBe("/dm");
     expect(start.getAttribute("title")).toBe("새 대화");

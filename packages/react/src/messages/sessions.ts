@@ -9,7 +9,7 @@ import {
  * its own catalogs until its session screens move into this package.
  */
 export const sessionsKo = {
-  "nav.sessions": "세션",
+  "nav.sessions": "세션 관리",
 
   "sessions.title": "세션",
   "sessions.intro":
@@ -937,7 +937,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
 };
 
 export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
-  "nav.sessions": "セッション",
+  "nav.sessions": "セッション管理",
 
   "sessions.title": "セッション",
   "sessions.intro":
