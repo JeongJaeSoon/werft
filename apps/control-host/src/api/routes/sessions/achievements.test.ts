@@ -1273,12 +1273,16 @@ describe("POST /v1/achievements/{id}/review", () => {
   test("asks for achievement.review on the achievement's agent", async () => {
     recorded.length = 0;
     await review(ACHIEVEMENT, "admin", { action: "reject" });
-    expect(recorded).toEqual([
-      expect.objectContaining({
-        action: "achievement.review",
-        resource: { kind: "agent", id: AGENT, owner_scope: WORKSPACE },
-      }),
+    // The read of the achievement's session is kept before it, an ordinary
+    // allow.
+    expect(recorded.map((request) => request.action)).toEqual([
+      "session.read",
+      "achievement.review",
     ]);
+    expect(recorded.at(-1)).toMatchObject({
+      action: "achievement.review",
+      resource: { kind: "agent", id: AGENT, owner_scope: WORKSPACE },
+    });
   });
 
   test("a member reviews only as the agent's admin; an API key never; no login 401", async () => {

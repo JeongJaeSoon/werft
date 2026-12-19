@@ -4,10 +4,11 @@ import {
   type Principal,
   publicStatus,
   REQUEST_CANCELLED_BY_AGENT_STOP,
+  type RequestStopReason,
   receiptActorOf,
 } from "@werft-ai/platform";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { settleTurnPushIntents } from "../action/push-intents.ts";
+import { settleTurnPushIntents } from "../action/index.ts";
 import {
   INPUT_RECEIPT_OPERATIONS,
   OPEN_TURN_STATUSES,
@@ -144,27 +145,36 @@ export const sessionMadeUnderLinkKey = (link: "l") => {
   };
 };
 
-const CANCELLED_BY_STOP = {
+const cancelledByStop = (reason: RequestStopReason) => ({
   code: "REQUEST_STALE",
-  message: "the request was cancelled by an emergency stop of its agent",
-};
+  message:
+    reason === REQUEST_CANCELLED_BY_AGENT_STOP
+      ? "the request was cancelled by an emergency stop of its agent"
+      : "the request was cancelled by an emergency stop of its workspace",
+});
 
 /**
  * The approvals and questions the sessions wait on, cancelled in an
- * emergency stop of their agent, after the stop locked and stopped each
- * session: a parked one, answered or not, as a person's end of its turn
- * cancels it, and one of a fenced worker the stop's own `now` closed. Each
- * settles cancelled with REQUEST_CANCELLED_BY_AGENT_STOP, which refuses
- * every later answer to it, the agent turned on again or not. An answer
- * given to one fails its receipt; one nobody answered gets a failed
- * `answer` receipt with that reason, as a refused answer does. Answers how
- * many it cancelled.
+ * emergency stop of their agent or their workspace (`reason` says which),
+ * after the stop locked and stopped each session: a parked one, answered or
+ * not, as a person's end of its turn cancels it, and one of a fenced worker
+ * the stop's own `now` closed. Each settles cancelled with `reason`, which
+ * refuses every later answer to it, turned on again or not. An answer given
+ * to one fails its receipt; one nobody answered gets a failed `answer`
+ * receipt with that reason, as a refused answer does. Answers how many it
+ * cancelled.
  */
 export async function cancelWaitingRequests(
   tx: Database,
-  input: { sessionIds: readonly string[]; now: Date; principal: Principal },
+  input: {
+    sessionIds: readonly string[];
+    now: Date;
+    principal: Principal;
+    reason: RequestStopReason;
+  },
 ): Promise<number> {
   if (input.sessionIds.length === 0) return 0;
+  const cancelledError = cancelledByStop(input.reason);
   const at = sql`${input.now.toISOString()}::timestamptz`;
   const waiting = sql`p.session_id IN (${sql.join(
     [...input.sessionIds].sort().map((id) => sql`${id}::uuid`),
@@ -198,7 +208,7 @@ export async function cancelWaitingRequests(
       UPDATE pending_requests p SET
         resolved_at = coalesce(p.resolved_at, ${at}),
         settled_at = ${at}, settled_outcome = 'cancelled',
-        settled_reason = ${REQUEST_CANCELLED_BY_AGENT_STOP}
+        settled_reason = ${input.reason}
       FROM turns t, sessions s
       WHERE t.id = p.turn_id AND s.id = p.session_id AND ${waiting}
       RETURNING p.request_id AS "requestId",
@@ -212,7 +222,7 @@ export async function cancelWaitingRequests(
   if (answered.length > 0) {
     await tx
       .update(receipts)
-      .set({ status: "failed", error: CANCELLED_BY_STOP, updatedAt: input.now })
+      .set({ status: "failed", error: cancelledError, updatedAt: input.now })
       .where(
         and(inArray(receipts.id, answered), eq(receipts.status, "accepted")),
       );
@@ -230,8 +240,8 @@ export async function cancelWaitingRequests(
         request_id: row.requestId,
       },
       status: "failed",
-      result: { reason_code: REQUEST_CANCELLED_BY_AGENT_STOP },
-      error: CANCELLED_BY_STOP,
+      result: { reason_code: input.reason },
+      error: cancelledError,
     });
   }
   for (const [sessionId, waitingBefore] of waitedBefore) {
