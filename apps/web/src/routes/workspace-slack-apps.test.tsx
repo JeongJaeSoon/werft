@@ -106,7 +106,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     expect(section?.id).toBe("slack-apps");
     expect(section?.contains(table)).toBe(true);
     expect(
-      screen.getByRole("heading", { level: 1, name: "연동" }),
+      screen.getByRole("heading", { level: 1, name: "앱 연동" }),
     ).toBeTruthy();
 
     const link = within(rows[0] as HTMLElement);

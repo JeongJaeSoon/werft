@@ -429,7 +429,7 @@ describe("허용 주소 줄의 메서드와 경로", () => {
       ]),
     );
     const rows = within(
-      await screen.findByRole("list", { name: "허용 주소" }),
+      await screen.findByRole("list", { name: "외부 접속 주소" }),
     ).getAllByRole("listitem");
     expect(rows[0]?.textContent).toContain("읽기 전용(GET, HEAD, OPTIONS)");
     expect(rows[1]?.textContent).toContain("전체 메서드 · 경로 ^/v1/");
@@ -475,7 +475,7 @@ describe("허용 주소 줄의 메서드와 경로", () => {
     ];
     renderAt(PAGE, routes(items));
     const rows = within(
-      await screen.findByRole("list", { name: "허용 주소" }),
+      await screen.findByRole("list", { name: "외부 접속 주소" }),
     ).getAllByRole("listitem");
     const UNNARROWED =
       "같은 주소에 전체 메서드·전체 경로를 허용하는 줄이 있어 이 줄의 좁히기가 적용되지 않습니다. 요청은 한 줄이라도 허용하면 지나갑니다.";

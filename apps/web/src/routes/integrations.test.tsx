@@ -41,7 +41,7 @@ describe("연동 페이지의 탭", () => {
       GITHUB,
     );
     expect(
-      screen.getByRole("heading", { level: 1, name: "연동" }).tagName === "H1",
+      screen.getByRole("heading", { level: 1, name: "앱 연동" }).tagName === "H1",
     ).toBe(true);
   });
 });
@@ -83,7 +83,7 @@ describe("설정 사이드바의 연동 항목", () => {
   test("구성원이 주소로 열면 페이지는 열리지만 메뉴 항목은 없다", async () => {
     renderAt(SLACK, { "GET /v1/auth/me": () => json(200, memberMe()) });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "연동" }),
+      await screen.findByRole("heading", { level: 1, name: "앱 연동" }),
     ).toBeTruthy();
     expect(
       (await sidebar()).queryByRole("link", { name: "앱 연동" }),
@@ -104,7 +104,7 @@ describe("지운 경로", () => {
     expect(await screen.findByText("찾을 수 없는 화면입니다")).toBeTruthy();
     expect(history.location.pathname === old).toBe(true);
     expect(
-      screen.queryByRole("heading", { level: 1, name: "연동" }),
+      screen.queryByRole("heading", { level: 1, name: "앱 연동" }),
     ).toBeNull();
   });
 });

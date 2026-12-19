@@ -96,7 +96,7 @@ describe("지운 모델 연결 경로", () => {
       const { history } = renderAt(old, owner);
       expect(await screen.findByText("찾을 수 없는 화면입니다")).toBeTruthy();
       expect(history.location.pathname === old).toBe(true);
-      expect(screen.queryByRole("table", { name: "모델 연결" }) === null).toBe(
+      expect(screen.queryByRole("table", { name: "모델 프로바이더" }) === null).toBe(
         true,
       );
     },

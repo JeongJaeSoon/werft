@@ -69,7 +69,7 @@ export const settingsKo = {
   "settings.error.disabled": "사용 중지된 항목입니다.",
   "settings.error.invalid_entry": "입력이 올바르지 않습니다: {detail}",
 
-  "settings.connections.title": "모델 연결",
+  "settings.connections.title": "모델 프로바이더",
   "settings.connections.description":
     "이 설치의 모든 워크스페이스가 쓰는, 에이전트가 모델을 부르는 주소와 키, 그리고 연결마다 사용할 모델입니다. 콘솔에서 넣은 키는 암호화해 저장하고 끝 네 글자만 보입니다.",
   "settings.connections.add": "연결 추가",
@@ -263,7 +263,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.error.disabled": "This entry is disabled.",
   "settings.error.invalid_entry": "The entry is invalid: {detail}",
 
-  "settings.connections.title": "Model connections",
+  "settings.connections.title": "Model providers",
   "settings.connections.description":
     "Where agents reach a model, and with which key, for every workspace on this installation, and the models in use on each. A key entered here is stored encrypted; only its last four characters show.",
   "settings.connections.add": "Add connection",
@@ -459,7 +459,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.error.disabled": "使用停止した項目です。",
   "settings.error.invalid_entry": "入力が正しくありません: {detail}",
 
-  "settings.connections.title": "モデル接続",
+  "settings.connections.title": "モデルプロバイダー",
   "settings.connections.description":
     "このインストールのすべてのワークスペースが使う、エージェントがモデルを呼ぶアドレスとキー、そして接続ごとに使用するモデルです。コンソールで入れたキーは暗号化して保存し、末尾 4 文字だけ表示します。",
   "settings.connections.add": "接続を追加",

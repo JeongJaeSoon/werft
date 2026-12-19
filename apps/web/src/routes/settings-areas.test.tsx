@@ -174,6 +174,30 @@ describe("settings in the app sidebar", () => {
     ).toBe(BOOK);
   });
 
+  // A row of the list and its page say one name: the h1 is the row's word.
+  for (const [name, path] of [
+    ["외부 접속 주소", "/settings/workspace/network-access"],
+    ["모델 프로바이더", "/settings/workspace/model-connections"],
+    ["관리자 지정 필요", "/settings/workspace/ownerless-agents"],
+    ["앱 연동", "/settings/workspace/integrations/slack"],
+  ] as const) {
+    test(`the page of the "${name}" row has that name as its h1`, async () => {
+      const self = me();
+      renderAt(path, {
+        "GET /v1/auth/me": () =>
+          json(200, {
+            ...self,
+            permissions: [...self.permissions, "session.admin_list"],
+          }),
+      });
+      const nav = await mainNav();
+      await within(nav).findByRole("link", { name });
+      expect(
+        (await screen.findByRole("heading", { level: 1, name })).tagName,
+      ).toBe("H1");
+    });
+  }
+
   test("off the settings the admin side shows its rows and no way back", async () => {
     renderAt("/agents", { "GET /v1/auth/me": () => json(200, me()) });
     const nav = await mainNav();
