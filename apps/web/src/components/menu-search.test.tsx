@@ -612,6 +612,44 @@ describe("menu search: a server that answers as the real one", () => {
     expect(labelsNow()).toContain("끝남 1");
   });
 
+  test("words with a blank at either end list the server's rows for them, and say none when it finds none", async () => {
+    const found = workAgent("에이전트 갑");
+    renderAt("/inbox", liveRoutes({ agents: [keeper, found] }).routes);
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, " 에이전트 ");
+    await waitFor(() => expect(labelsNow()).toContain("에이전트 갑"));
+    await user.clear(input() as HTMLInputElement);
+    await user.type(input() as HTMLInputElement, " 없는말 ");
+    await waitFor(() =>
+      expect(screen.queryByText(NONE, { selector: "p" })).not.toBeNull(),
+    );
+  });
+
+  test("the count of what was found is read out once, though the two lists answer apart", async () => {
+    const { routes } = liveRoutes({
+      agents: [keeper, workAgent("에이전트 갑")],
+      sessions: [workSession("에이전트 세션", "idle")],
+    });
+    const sessions = hold(routes["GET /v1/sessions"]);
+    renderAt("/inbox", { ...routes, "GET /v1/sessions": sessions.route });
+    await ready();
+    const user = await openByRow();
+    const spoken: string[] = [];
+    const status = document.querySelector(
+      '[data-slot="command-search"] [role="status"]',
+    ) as HTMLElement;
+    new MutationObserver(() => {
+      if (status.textContent) spoken.push(status.textContent);
+    }).observe(status, { childList: true, characterData: true, subtree: true });
+    await user.type(input() as HTMLInputElement, "에이전트");
+    await waitFor(() => expect(labelsNow()).toContain("에이전트 갑"));
+    sessions.release();
+    await waitFor(() => expect(labelsNow()).toContain("에이전트 세션"));
+    await sleep(100);
+    expect(spoken).toHaveLength(1);
+  });
+
   for (const first of ["agents", "sessions"] as const) {
     test(`while the server is waited for or has answered one list (${first}), nothing found is neither shown nor read out; once both answered it is`, async () => {
       const { routes } = liveRoutes();
