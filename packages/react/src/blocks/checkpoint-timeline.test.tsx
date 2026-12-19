@@ -309,7 +309,9 @@ describe("상세 카드", () => {
       ).toBeTruthy(),
     );
     const card = document.querySelector("[data-slot=checkpoint-card]");
-    expect(card?.querySelectorAll("li").length).toBe(5);
+    expect(
+      card?.querySelectorAll("li:not([data-slot=checkpoint-more])").length,
+    ).toBe(5);
     expect(card?.textContent).toContain("외 2개");
     expect(button.getAttribute("aria-expanded")).toBe("true");
     fireEvent.keyDown(button, { key: "Escape" });

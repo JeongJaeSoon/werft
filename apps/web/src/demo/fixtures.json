@@ -841,7 +841,7 @@
           {
             "revision": 2,
             "parent_revision": 1,
-            "turn_id": "1",
+            "turn_id": "3bb67940-turn",
             "attempt_id": "att_3a91",
             "committed_at": "2026-12-16T05:01:00.000Z",
             "model": "claude-opus-5-5",
