@@ -154,6 +154,29 @@ export async function requireSnapshotCarry(
   }
 }
 
+/**
+ * This step of migrate, giving the warnings it notes. Before the schema
+ * migration it only checks, and touches no table this release's schema may
+ * change.
+ */
+export async function migrateStep(
+  db: Database,
+  env: Record<string, string | undefined>,
+  beforeMigrate: boolean,
+): Promise<string[]> {
+  if (beforeMigrate) {
+    await requireSnapshotCarry(() => snapshotCarryBeforeMigrate(db));
+    return [];
+  }
+  const { warnings } = await carryInstallationConfig(
+    env,
+    createPostgresInstallationConfigStore(db),
+  );
+  warnings.push(...(await carryEgressAllowlistOnMigrate(db, env)));
+  await requireSnapshotCarry(() => markSnapshotCarry(db));
+  return warnings;
+}
+
 async function main(): Promise<void> {
   const databaseUrl = Bun.env.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is required");
@@ -162,16 +185,11 @@ async function main(): Promise<void> {
     databaseUrl,
     createLogger(),
     async ({ db }) => {
-      if (process.argv.includes("--before-migrate")) {
-        await requireSnapshotCarry(() => snapshotCarryBeforeMigrate(db));
-        return;
-      }
-      const { warnings } = await carryInstallationConfig(
+      const warnings = await migrateStep(
+        db,
         process.env,
-        createPostgresInstallationConfigStore(db),
+        process.argv.includes("--before-migrate"),
       );
-      warnings.push(...(await carryEgressAllowlistOnMigrate(db, process.env)));
-      await requireSnapshotCarry(() => markSnapshotCarry(db));
       for (const warning of warnings)
         process.stderr.write(`note: ${warning}\n`);
     },
