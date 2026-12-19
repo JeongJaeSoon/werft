@@ -198,6 +198,9 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
       ["litellm_proxy/xai/grok-4.7", ["deepseek-chat"]],
       // Nothing before the slash: no prefix to strip, the answer carries.
       ["/gpt-5.5", ["deepseek-chat"]],
+      // An answer that is a table's card behind a prefix with no row: the
+      // snapshot must not price the alias from it.
+      ["alias", ["anthropic/claude-sonnet-5", "openai/gpt-5.5"]],
     ]);
     expect(
       plan(
@@ -212,6 +215,7 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
           "openai/gpt-5.5",
           "litellm_proxy/xai/grok-4.7",
           "/gpt-5.5",
+          "alias",
         ]),
         answered,
         lookup,
