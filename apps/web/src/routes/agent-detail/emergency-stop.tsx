@@ -141,7 +141,6 @@ export function EmergencyStopRow({
     return (
       <>
         <SettingRow
-          tone="danger"
           title={t("agent.estop.status")}
           description={
             <span className="[overflow-wrap:anywhere]">

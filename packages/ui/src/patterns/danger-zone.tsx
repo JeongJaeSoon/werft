@@ -75,10 +75,10 @@ export function DangerZone({
  * The row says what is done to what ("Delete team"); the button only says
  * what is done ("Delete") and is named after the row, so a screen reader
  * moving between buttons hears the target too. The button's word has to
- * appear unbroken in that name (label in name). The title and the button's
- * words are red, AA in either theme (tokens.css test); the description stays
- * muted. The button is the outlined `danger` one. It is a `SettingRow tone="danger"`,
- * so its button sits where every setting row's does.
+ * appear unbroken in that name (label in name). Only the button's words are
+ * red, AA in either theme (tokens.css test); the row title is plain and the
+ * description stays muted. The button is the outlined `danger` one. It is a
+ * `SettingRow`, so its button sits where every setting row's does.
  */
 export type DangerZoneRowProps = (
   | {
@@ -132,7 +132,6 @@ export function DangerZoneRow({
   return (
     <SettingRow
       data-slot="danger-zone-row"
-      tone="danger"
       title={title}
       description={description}
       actions={

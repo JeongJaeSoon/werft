@@ -449,7 +449,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
       <ul data-slot="row-list" data-variant="joined" data-framed="true" class="m-0 flex list-none flex-col p-0 [&amp;>li:last-child]:border-b-0 [&amp;>li]:border-b overflow-hidden rounded-card border bg-card border-destructive [&amp;>li]:border-b-[var(--werft-tone-danger-border)]">
         <li data-slot="danger-zone-row" class="min-h-[var(--werft-row-min-height)] flex-wrap gap-x-3 px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)] grid grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-y-[var(--werft-row-line-gap)]">
           <span class="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2 self-center leading-5">
-            <span class="m-0 font-medium text-control leading-5 text-destructive">팀 삭제</span>
+            <span class="m-0 font-medium text-control leading-5">팀 삭제</span>
           </span>
           <span class="col-start-1 row-start-2 flex min-w-0 flex-col gap-[var(--werft-row-line-gap)] wrap-anywhere leading-4">
             <p class="m-0 text-caption text-subtle-foreground leading-4">팀과 구성원 목록이 지워집니다. 되돌릴 수 없습니다.</p>
@@ -460,7 +460,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
         </li>
         <li data-slot="danger-zone-row" class="min-h-[var(--werft-row-min-height)] flex-wrap gap-x-3 px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)] grid grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-y-[var(--werft-row-line-gap)]">
           <span class="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2 self-center leading-5">
-            <span class="m-0 font-medium text-control leading-5 text-destructive">GitHub App 삭제</span>
+            <span class="m-0 font-medium text-control leading-5">GitHub App 삭제</span>
           </span>
           <span class="col-start-1 row-start-2 flex min-w-0 flex-col gap-[var(--werft-row-line-gap)] wrap-anywhere leading-4">
             <p class="m-0 text-caption text-subtle-foreground leading-4">저장소는 clone할 수 없게 됩니다.</p>

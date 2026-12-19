@@ -14,6 +14,7 @@ import {
   WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { expectStackGap } from "../test-support/stack-gap.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -712,6 +713,7 @@ describe("GitHub 연결 › 위험 구역", () => {
   test("App 연결 해제는 행 메뉴가 아니라 페이지 맨 아래 위험 구역에 App마다 있다", async () => {
     renderAt(PATH, routes(settingsWith([githubConnection(), reviewer])));
     const zone = await screen.findByRole("region", { name: "위험 구역" });
+    expectStackGap(zone, "var(--werft-space-section)");
     expect(
       within(zone)
         .getAllByRole("button")

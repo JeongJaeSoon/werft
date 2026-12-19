@@ -16,6 +16,7 @@ import {
   WORKSPACE_ID,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
+import { expectStackGap } from "../../test-support/stack-gap.ts";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the module pulls in @werft-ai/ui, which needs the DOM.
@@ -278,6 +279,10 @@ describe("Slack management", () => {
       screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }),
     ).toBeDefined();
     expect(screen.getByRole("region", { name: "위험 구역" })).toBeDefined();
+    expectStackGap(
+      screen.getByRole("region", { name: "위험 구역" }),
+      "var(--werft-space-section)",
+    );
     expect(screen.queryByRole("link", { name: "기본" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "홈 채널 고르기" }));
     await screen.findByText(

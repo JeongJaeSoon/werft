@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { json, me, memberMe, WORKSPACE_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { expectStackGap } from "../test-support/stack-gap.ts";
 
 const harness = await appHarness();
 const { screen, waitFor, within } = harness;
@@ -239,6 +240,10 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
     ).toEqual(["Slack", "Slack 게스트", "위험 구역"]);
+    expectStackGap(
+      document.querySelector("[data-slot=danger-zone]"),
+      "var(--werft-space-section)",
+    );
   });
 
   test.each(["/settings/workspace/slack-apps", "/settings/workspace/slack"])(

@@ -171,7 +171,7 @@ describe("DangerZone", () => {
     expect(row === null).toBe(false);
   });
 
-  test("행 제목은 빨간 글씨, 설명은 흐린 글씨다", () => {
+  test("행 제목은 보통 글씨, 설명은 흐린 글씨다", () => {
     const { getByText } = render(
       <DangerZone title="위험 구역">
         <DangerZoneRow
@@ -183,7 +183,7 @@ describe("DangerZone", () => {
       </DangerZone>,
     );
     const title = getByText("팀 삭제");
-    expect(title.className.split(" ")).toContain("text-destructive");
+    expect(title.className.split(" ")).not.toContain("text-destructive");
     const description = getByText("되돌릴 수 없습니다.");
     expect(description.className).not.toContain("text-destructive");
     expect(description.className.split(" ")).toContain(

@@ -32,6 +32,7 @@ import {
   appHarness,
   REPOSITORY_WAIT_IN_TESTS,
 } from "../test-support/render-app.tsx";
+import { expectStackGap } from "../test-support/stack-gap.ts";
 
 const {
   act,
@@ -2389,6 +2390,7 @@ describe("저장소 제거", () => {
     const zone = (
       await screen.findByRole("heading", { name: "위험 구역" })
     ).closest("section") as HTMLElement;
+    expectStackGap(zone, "var(--werft-space-section)");
     await user.click(within(zone).getByRole("button", { name: "저장소 제거" }));
     const dialog = await screen.findByRole("dialog", { name: "저장소 제거" });
     expect(dialog.textContent).toContain(
