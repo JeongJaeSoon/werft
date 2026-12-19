@@ -2,6 +2,7 @@ export {
   agentOf,
   audienceLimited,
   emergencyStopperName,
+  lockAgent,
   lockAgentToChange,
   managingTeamName,
   releaseSuperseded,
