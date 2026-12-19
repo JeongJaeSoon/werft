@@ -293,6 +293,7 @@ describe("database schema", () => {
       "tool_calls",
       "tool_descriptions",
       "turn_continuations",
+      "turn_settled_totals",
       "turns",
       "unassigned_sessions",
       "users",

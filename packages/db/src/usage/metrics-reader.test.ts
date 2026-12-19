@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import {
@@ -21,12 +22,15 @@ import { migrate } from "../migrate.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { MAX_SESSION_COST_USD } from "../schema.ts";
-import { recordSchedulerPass } from "../sessions/index.ts";
+import { actionableOfSession, recordSchedulerPass } from "../sessions/index.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
-import { readPlatformMetrics } from "./metrics-reader.ts";
+import {
+  readPlatformMetrics,
+  type SettledTurnStatus,
+} from "./metrics-reader.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
 const BUDGET = { costUsd: 25, tokens: null };
@@ -265,6 +269,71 @@ describe("sessions", () => {
     ]);
   });
 
+  test("awaiting is what a probe of each session's requests read", async () => {
+    const asking = async (
+      status: string,
+      kinds: ("permission" | "question")[],
+      change?: string,
+    ) => {
+      const id = await session({ status });
+      const att = await attempt(id);
+      const t = await turn(id, "running", {}, att);
+      for (const kind of kinds) {
+        await pending({ sessionId: id, turnId: t, attemptId: att }, { kind });
+      }
+      if (change) {
+        await client.query(change, [id]);
+      }
+    };
+    await asking("running", ["permission"]);
+    await asking("running", ["permission", "question"]);
+    await asking("running", ["question", "question"]);
+    await asking("idle", ["question"]);
+    // Expired, and asked by an attempt whose lease lapsed: neither counts.
+    await asking(
+      "running",
+      ["permission"],
+      `UPDATE pending_requests SET expires_at = now() - interval '1 second' WHERE session_id = $1`,
+    );
+    await asking(
+      "running",
+      ["question"],
+      `UPDATE attempts SET lease_expires_at = now() - interval '1 second' WHERE session_id = $1`,
+    );
+    for (const status of ["queued", "idle", "failed", "stopped"]) {
+      await session({ status });
+    }
+    await session({ status: "stopped", admission: "closed" });
+
+    const old = await db
+      .select({
+        status: schema.sessions.status,
+        admission: schema.sessions.admissionState,
+        awaitingApproval:
+          sql<boolean>`EXISTS (${actionableOfSession(db as unknown as Database, "permission")})`.as(
+            "awaiting_approval",
+          ),
+        awaitingAnswer:
+          sql<boolean>`EXISTS (${actionableOfSession(db as unknown as Database, "question")})`.as(
+            "awaiting_answer",
+          ),
+        count: sql<number>`count(*)`.mapWith(Number),
+      })
+      .from(schema.sessions)
+      .groupBy(sql`1, 2, 3, 4`);
+    const order = <T>(rows: T[]) =>
+      [...rows].sort((a, b) =>
+        JSON.stringify(a).localeCompare(JSON.stringify(b)),
+      );
+    const sessionsWhere = (flag: "awaitingApproval" | "awaitingAnswer") =>
+      old.reduce((sum, row) => sum + (row[flag] ? row.count : 0), 0);
+    expect([
+      sessionsWhere("awaitingApproval"),
+      sessionsWhere("awaitingAnswer"),
+    ]).toEqual([2, 3]);
+    expect(order((await read()).sessions)).toEqual(order(old));
+  });
+
   test("the counts add up to every session", async () => {
     await session({ status: "queued" });
     await session({ status: "idle", admission: "paused" });
@@ -407,6 +476,228 @@ describe("turns", () => {
     });
     expect(byStatus.outcome_unknown).toBeUndefined();
     expect(snapshot.outcomeUnknownTurns).toBe(1);
+  });
+});
+
+describe("settled turns read from their totals, as a count over every turn", () => {
+  // Every bound the metrics role asks for, 0 and one below it.
+  const BOUNDS = [-1, 0, 1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600];
+  const STATUSES = [
+    "queued",
+    "running",
+    "needs_input",
+    "outcome_unknown",
+    "completed",
+    "failed",
+    "interrupted",
+    "cancelled",
+  ];
+  // Seconds from start to end; null for a turn without both.
+  const DURATIONS = [
+    null,
+    0,
+    0.000001,
+    0.5,
+    1,
+    1.000001,
+    4.999999,
+    5,
+    59.999999,
+    60,
+    3599.999999,
+    3600,
+    3600.000001,
+    7200,
+    -3,
+  ];
+
+  // The statement the metrics read before the totals, as it was.
+  async function overTurns(buckets: readonly number[]) {
+    const seconds = sql`greatest(extract(epoch FROM ended_at - started_at), 0)`;
+    const timed = sql`started_at IS NOT NULL AND ended_at IS NOT NULL`;
+    const le = buckets.map(
+      (bound) =>
+        sql`count(*) FILTER (WHERE ${timed} AND ${seconds} <= ${bound})::int`,
+    );
+    const result = await db.execute<{
+      status: SettledTurnStatus;
+      count: number;
+      timed: number;
+      seconds: number;
+      le: (number | null)[];
+    }>(sql`
+      SELECT status, count(*)::int AS count,
+        count(*) FILTER (WHERE ${timed})::int AS timed,
+        coalesce(sum(${seconds}) FILTER (WHERE ${timed}), 0)::float8 AS seconds,
+        ARRAY[${le.length === 0 ? sql`NULL::int` : sql.join(le, sql`, `)}] AS le
+      FROM turns
+      WHERE status IN ('completed', 'failed', 'interrupted', 'cancelled')
+      GROUP BY 1`);
+    return sorted(
+      result.rows.map((row) => ({
+        status: row.status,
+        count: Number(row.count),
+        timed: Number(row.timed),
+        seconds: Number(row.seconds),
+        le: buckets.map((_, i) => Number(row.le[i] ?? 0)),
+      })),
+    );
+  }
+  const sorted = <T extends { status: string }>(rows: T[]) =>
+    [...rows].sort((a, b) => a.status.localeCompare(b.status));
+  const fromTotals = async (buckets: readonly number[]) =>
+    sorted(
+      (
+        await readPlatformMetrics(db as unknown as Database, {
+          budget: null,
+          buckets,
+          storageLimitBytes: null,
+        })
+      ).settledTurns,
+    );
+  async function expectSame() {
+    for (const buckets of [BOUNDS, []]) {
+      const expected = await overTurns(buckets);
+      expect(await fromTotals(buckets)).toEqual(expected);
+    }
+  }
+
+  async function timedTurn(
+    sessionId: string,
+    status: string,
+    seconds: number | null,
+  ): Promise<number> {
+    const result = await client.query<{ id: number }>(
+      `INSERT INTO turns (session_id, sequence, message, status, started_at, ended_at)
+       VALUES ($1, $2, 'hi', $3,
+         now() - ($4::text || ' seconds')::interval,
+         CASE WHEN $4::text IS NOT NULL THEN now() END)
+       RETURNING id`,
+      [sessionId, ++sequence, status, seconds],
+    );
+    return Number(result.rows[0]?.id);
+  }
+
+  async function everyKind(sessionId: string) {
+    const ids: number[] = [];
+    for (const status of STATUSES) {
+      for (const seconds of DURATIONS) {
+        ids.push(await timedTurn(sessionId, status, seconds));
+      }
+    }
+    // Started, never ended; ended, never started.
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, started_at)
+       VALUES ($1, $2, 'hi', 'completed', now())`,
+      [sessionId, ++sequence],
+    );
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, ended_at)
+       VALUES ($1, $2, 'hi', 'failed', now())`,
+      [sessionId, ++sequence],
+    );
+    return ids;
+  }
+
+  test("every status and duration, at every bound and at each edge", async () => {
+    await everyKind(await session());
+    await expectSame();
+  });
+
+  test("a turn settling, timed again, recovered, rolled back or deleted moves the totals as the turns move", async () => {
+    const id = await session();
+    const other = await session();
+    const ids = await everyKind(id);
+    await everyKind(other);
+    const queued = await timedTurn(id, "queued", null);
+
+    const steps: string[] = [
+      `UPDATE turns SET status = 'running', started_at = now() - interval '42.5 seconds' WHERE id = ${queued}`,
+      `UPDATE turns SET status = 'completed', ended_at = now() WHERE id = ${queued}`,
+      // Timed again, and moved between settled statuses.
+      `UPDATE turns SET ended_at = ended_at + interval '1 hour' WHERE id = ${queued}`,
+      `UPDATE turns SET status = 'cancelled' WHERE id = ${queued}`,
+      // An operator's recovery decision rewrites outcome_unknown.
+      `UPDATE turns SET status = 'failed' WHERE status = 'outcome_unknown'`,
+      `UPDATE turns SET status = 'outcome_unknown' WHERE id = ${ids[60]}`,
+      // A change the totals do not read.
+      `UPDATE turns SET message = 'edited', result_json = '{}' WHERE session_id = '${id}'`,
+      // Twice in one transaction, with an insert and a delete beside.
+      `BEGIN;
+       UPDATE turns SET status = 'interrupted', started_at = now() - interval '2 seconds', ended_at = now() WHERE id = ${ids[1]};
+       UPDATE turns SET started_at = started_at - interval '10 minutes' WHERE id = ${ids[1]};
+       INSERT INTO turns (session_id, sequence, message, status, started_at, ended_at)
+         VALUES ('${id}', ${++sequence}, 'hi', 'completed', now() - interval '3 seconds', now());
+       DELETE FROM turns WHERE id = ${ids[70]};
+       COMMIT;`,
+      // A settled status left with no turn at all: the count over turns has
+      // no row for it, so the totals' zero rows must not give one either.
+      `UPDATE turns SET status = 'failed' WHERE status = 'cancelled'`,
+      // A purge takes every turn of a session at once.
+      `DELETE FROM turns WHERE session_id = '${other}'`,
+    ];
+    for (const step of steps) {
+      await client.exec(step);
+      await expectSame();
+    }
+
+    const before = await fromTotals(BOUNDS);
+    await client.exec(`BEGIN;
+      UPDATE turns SET status = 'completed', started_at = now(), ended_at = now() WHERE status IN ('queued', 'running');
+      DELETE FROM turns WHERE status = 'failed';
+      ROLLBACK;`);
+    expect(await fromTotals(BOUNDS)).toEqual(before);
+    await expectSame();
+  });
+
+  test("a settle where storage_usage has no row yet is counted, and adds the row the charge would, at zero bytes", async () => {
+    const running = await timedTurn(await session(), "running", 7);
+    const kept = await client.query<{ bytes: string }>(
+      "SELECT bytes FROM storage_usage WHERE scope = 'installation'",
+    );
+    await client.query("DELETE FROM storage_usage");
+    try {
+      await client.query(
+        "UPDATE turns SET status = 'completed', ended_at = now() WHERE id = $1",
+        [running],
+      );
+      const usage = await client.query(
+        "SELECT scope, bytes::int AS bytes FROM storage_usage",
+      );
+      expect(usage.rows).toEqual([{ scope: "installation", bytes: 0 }]);
+      await expectSame();
+    } finally {
+      await client.query(
+        `INSERT INTO storage_usage (scope, bytes) VALUES ('installation', $1)
+         ON CONFLICT (scope) DO UPDATE SET bytes = EXCLUDED.bytes`,
+        [kept.rows[0]?.bytes ?? 0],
+      );
+    }
+  });
+
+  test("the migration's backfill counts the turns already there", async () => {
+    await everyKind(await session());
+    const folder = join(import.meta.dir, "../../migrations");
+    const file = readdirSync(folder).find((name) =>
+      name.endsWith("_turn_settled_totals.sql"),
+    );
+    const statement = readFileSync(join(folder, String(file)), "utf8")
+      .split("--> statement-breakpoint")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith('INSERT INTO "turn_settled_totals"'));
+    expect(statement).toBeDefined();
+    await client.exec("DELETE FROM turn_settled_totals");
+    expect(await fromTotals(BOUNDS)).toEqual([]);
+    await client.exec(String(statement));
+    await expectSame();
+  });
+
+  test("a bound the totals cannot answer exactly is refused, not read", async () => {
+    for (const bound of [1.5, 3601]) {
+      await expect(fromTotals([1, bound])).rejects.toThrow(
+        `turn duration bound ${bound}`,
+      );
+    }
   });
 });
 
