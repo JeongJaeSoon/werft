@@ -22,6 +22,7 @@ import {
   createPostgresDecisionLog,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createPostgresSessionShareStore,
   createPostgresSessionUnitOfWork,
   createPostgresWorkspaceKeyStore,
   DatabaseIdentityStore,
@@ -123,6 +124,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       agents: createDatabaseAgentAuthority(db),
       credentials,
       decisions: createPostgresDecisionLog(db),
+      sessions: createPostgresSessionShareStore(db),
     });
     const agents = createAgentService({
       authorization,

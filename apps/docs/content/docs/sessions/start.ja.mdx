@@ -296,7 +296,7 @@ Web コンソールでは、人が始めたセッションの作成者にだけ�
 
 `title` を指定すると連続する空白や改行を単一スペースにまとめて前後をトリムする。結果が空になるか 80 文字（絵文字・結合文字を 1 文字として計算）を超えると `400` になる。省略時は最初の `message` から同じ規則で自動生成する（80 文字超は先頭 79 文字 + `…`）。
 
-タイトル変更は作成者・エージェント管理者・ワークスペースの管理者が、Web コンソールではセッションタイトル下の **名前を変更** ボタンで、API ではログイン Cookie で `PATCH /v1/sessions/{id}`（`Idempotency-Key` 不要）を呼んで行う。API キーは `403` `web_session_required` で拒否される。セッション詳細の `renamable` は、呼び出し元がいま変更できるかを示す。変更されると更新後の `title` を載せた `status` SSE イベントが届く。
+タイトル変更は作成者・エージェント管理者・ワークスペースの管理者が、Web コンソールではセッションタイトル下の **名前を変更** ボタンで、API ではログイン Cookie で `PATCH /v1/sessions/{id}`（`Idempotency-Key` 不要）を呼んで行う。API キーは `403` `web_session_required` で拒否される。セッション詳細の `renamable` は、呼び出し元がいま変更できるかを示し、API キーで読むと常に `false` になる。変更されると更新後の `title` を載せた `status` SSE イベントが届く。
 
 ```bash
 curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Cookie: $WERFT_COOKIE" -H 'X-Requested-With: werft-web' \

@@ -909,13 +909,18 @@ describe("GET /v1/sessions/{id}/github/attribution", () => {
     }
   });
 
-  test("another owner's session or none is 404; no scope 403; no key 401; a store outage 503", async () => {
+  test("another owner's session or none is 404; any key 403 web_session_required; no key 401; a store outage 503", async () => {
     expect((await read(OTHER_OWNERS, "attr_reader")).status).toBe(404);
     expect(
       (await read("44444444-4444-4444-8444-444444444444", "attr_reader"))
         .status,
     ).toBe(404);
-    expect((await read(SESSION, "attr_none")).status).toBe(403);
+    const refused = await read(SESSION, "attr_none");
+    expect(refused.status).toBe(403);
+    expect(errorOf(refused.json)).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "web_session_required" },
+    });
     expect((await read(SESSION)).status).toBe(401);
     expect((await read(DOWN, "attr_reader")).status).toBe(503);
   });
@@ -1061,7 +1066,7 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
     ]);
   });
 
-  test("an unseen session is 404; no scope 403; no key 401; a store outage 503", async () => {
+  test("an unseen session is 404; any key 403 web_session_required; no key 401; a store outage 503", async () => {
     for (const path of ["outcomes", "github/refusals"]) {
       const at = (session: string) => `/v1/sessions/${session}/${path}`;
       expect(
@@ -1072,7 +1077,12 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
       expect((await read(at("not-a-uuid"), "out_reader")).status, path).toBe(
         404,
       );
-      expect((await read(at(SESSION), "out_none")).status, path).toBe(403);
+      const refused = await read(at(SESSION), "out_none");
+      expect(refused.status, path).toBe(403);
+      expect(errorOf(refused.json), path).toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "web_session_required" },
+      });
       expect((await read(at(SESSION))).status, path).toBe(401);
       expect((await read(at(DOWN), "out_reader")).status, path).toBe(503);
     }

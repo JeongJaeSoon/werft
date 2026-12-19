@@ -296,7 +296,7 @@ If the turn requester leaves a private channel, permission and question cards no
 
 When provided, `title` collapses consecutive whitespace and newlines into single spaces and trims both ends; an empty result or more than 80 characters (counting emoji and combining marks as 1) returns `400`. When omitted, the title is derived from the first `message` using the same rule (truncated to 79 characters plus `…`).
 
-Only the creator, agent admins, and workspace admins can rename a session: in the web console with the **Rename** button under the session title, or via `PATCH /v1/sessions/{id}` with the login cookie (no `Idempotency-Key` required; an API key is refused with `403` `web_session_required`). The session detail's `renamable` says whether the caller can rename it now. Renaming emits a `status` SSE event carrying the updated `title`.
+Only the creator, agent admins, and workspace admins can rename a session: in the web console with the **Rename** button under the session title, or via `PATCH /v1/sessions/{id}` with the login cookie (no `Idempotency-Key` required; an API key is refused with `403` `web_session_required`). The session detail's `renamable` says whether the caller can rename it now; read with an API key it is always `false`. Renaming emits a `status` SSE event carrying the updated `title`.
 
 ```bash
 curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Cookie: $WERFT_COOKIE" -H 'X-Requested-With: werft-web' \

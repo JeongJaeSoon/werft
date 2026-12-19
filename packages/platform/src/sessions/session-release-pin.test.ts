@@ -52,6 +52,7 @@ import { createSessionService } from "./session-service.ts";
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const MEMBER = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-00000000b0a1";
+const KEY = crypto.randomUUID();
 const RECEIPT = "019a0000-0000-7000-8000-00000000c0a1";
 
 const APP = {
@@ -123,6 +124,10 @@ function setup(
     privateChannels?: { conversationIds: string[]; pending: boolean };
     /** Who started the session, which then names AGENT's; absent, unread. */
     origin?: string;
+    /** The session was started by this API key, whose id is KEY. */
+    originKey?: boolean;
+    /** The caller is an API key (of MEMBER, or the session's own); absent, MEMBER's cookie. */
+    callerKey?: boolean;
   } = {},
 ) {
   const viewers: (SessionViewer | undefined)[] = [];
@@ -133,6 +138,16 @@ function setup(
   // The actions asked with record: false, kept out of the audit log.
   const unrecorded: string[] = [];
   const policy = createAuthorizationPolicy({
+    // A key's row names the person who made it.
+    ...(options.callerKey && {
+      identity: {
+        reread: async (subject) => ({
+          status: "ok" as const,
+          principal: subject.principal,
+          keyCreator: { userId: MEMBER, role: "member" as const },
+        }),
+      },
+    }),
     // The caller is on the agent's managing team.
     agents: {
       ...noAgentAuthority,
@@ -151,7 +166,7 @@ function setup(
         ...workspaceWideSessions,
         originOf: async () => ({
           creatorUserId: options.origin ?? null,
-          creatorApiKeyId: null,
+          creatorApiKeyId: options.originKey ? KEY : null,
         }),
       },
     }),
@@ -312,15 +327,24 @@ function setup(
     },
   });
   const caller = callerFor(
-    {
-      kind: "user",
-      id: MEMBER,
-      workspace_id: WORKSPACE,
-      role: "member",
-      scopes: [...scopesForRole("member")],
-    },
+    options.callerKey
+      ? {
+          kind: "api_key",
+          id: KEY,
+          owner_id: WORKSPACE,
+          workspace_id: WORKSPACE,
+          scopes: [...scopesForRole("member")],
+        }
+      : {
+          kind: "user",
+          id: MEMBER,
+          workspace_id: WORKSPACE,
+          role: "member",
+          scopes: [...scopesForRole("member")],
+        },
     { kind: options.surface ?? "web" },
     "r",
+    options.callerKey ? { creatorId: MEMBER, kind: "personal" } : undefined,
   );
   return {
     service,
@@ -481,6 +505,27 @@ describe("a session pinned to an agent release", () => {
       true,
     );
     expect(await renamable({ origin: MEMBER })).toBe(true);
+  });
+
+  test("a detail read with an API key says the session is not renamable, whichever key it is", async () => {
+    const renamable = async (
+      options: Parameters<typeof setup>[0],
+    ): Promise<boolean | undefined> => {
+      const s = setup({ session: sessionOn(), ...options });
+      return (await s.service.getSession(s.caller, SESSION)).renamable;
+    };
+
+    // The cookie of the person who started it may rename, as before.
+    expect(await renamable({ origin: MEMBER })).toBe(true);
+    // The key that started it, and its person's personal key, may not: the
+    // rename route takes a cookie session only.
+    expect(
+      await renamable({ origin: MEMBER, originKey: true, callerKey: true }),
+    ).toBe(false);
+    expect(await renamable({ origin: MEMBER, callerKey: true })).toBe(false);
+    expect(
+      await renamable({ origin: MEMBER, callerKey: true, agentAdmin: true }),
+    ).toBe(false);
   });
 
   test("limits that cannot be read still answer a replay of an input already taken", async () => {
