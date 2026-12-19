@@ -5,6 +5,19 @@ import { setupDom } from "../test-support/dom.ts";
 const { render } = await setupDom();
 const { StatusText } = await import("./status-dot.tsx");
 
+describe("StatusDot run", () => {
+  test("진행 중 점은 돌지 않는 8px 채운 점이다", () => {
+    const { container } = render(<StatusText status="run">진행 중</StatusText>);
+    const dot = container.querySelector<HTMLElement>("[data-slot=status-dot]");
+    const classes = (dot?.className ?? "").split(" ");
+    expect(classes).toContain("size-2");
+    expect(classes).toContain("bg-(color:--werft-color-status-dot-run)");
+    expect(classes).not.toContain("animate-spin");
+    expect(classes).not.toContain("border-r-transparent");
+    expect(dot?.style.animationDuration).toBe("");
+  });
+});
+
 describe("StatusText", () => {
   test("점과 글 사이는 6px(gap-1.5)이고 8px(gap-2)가 아니다", () => {
     const { getByText } = render(<StatusText status="done">활성</StatusText>);
