@@ -20,7 +20,7 @@ import { packageChart } from "../../.github/scripts/chart-package.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 import {
   checkWorkerNamespace,
-  ISOLATION_UNJUDGED,
+  NOT_JUDGED,
 } from "./render-check-worker-namespace.ts";
 
 // What the api template and values.yaml say, held here so a change to either
@@ -157,6 +157,7 @@ function check(
   manifests: Manifest[],
   scheduler: boolean,
   workerBudget = false,
+  separateWorkers = false,
 ): string[] {
   const errors: string[] = [];
   const fail = (m: Manifest, message: string) =>
@@ -177,8 +178,13 @@ function check(
     const wantsToken = component === "scheduler";
     // The cut-turn-retry-since hook reads its Deployments with its own token.
     const mounts = wantsToken || componentOf(m) === CUT_TURN_RETRY_SINCE;
-    if (pod.automountServiceAccountToken !== mounts) {
-      fail(m, `automountServiceAccountToken is not ${mounts}`);
+    // The isolation-check-targets hook patches its one ConfigMap with its own token.
+    const hands =
+      m.metadata.labels?.["app.kubernetes.io/component"] ===
+      "isolation-check-targets";
+    const expectMount = mounts || hands;
+    if (pod.automountServiceAccountToken !== expectMount) {
+      fail(m, `automountServiceAccountToken is not ${expectMount}`);
     }
     for (const c of [...(pod.initContainers ?? []), ...pod.containers]) {
       const where = `container ${c.name}`;
@@ -212,9 +218,14 @@ function check(
     errors.push(`${label}: only ${workloads} workloads rendered`);
   }
 
-  // checkCutTurnRetrySinceHook holds the hook's Role to its own rule.
+  // checkCutTurnRetrySinceHook holds that hook's Role to its own rule, and
+  // render-check-worker-namespace.ts the isolation-check-targets hook's.
   const roles = manifests.filter(
-    (m) => m.kind === "Role" && componentOf(m) !== CUT_TURN_RETRY_SINCE,
+    (m) =>
+      m.kind === "Role" &&
+      m.metadata.labels?.["app.kubernetes.io/component"] !==
+        "isolation-check-targets" &&
+      componentOf(m) !== CUT_TURN_RETRY_SINCE,
   );
   if (roles.length !== (scheduler ? 1 : 0)) {
     errors.push(
@@ -334,7 +345,9 @@ function check(
     const expected = [
       {
         component: "egress-proxy",
-        hasNamespace: false,
+        // The proxy is in the release namespace, so workers of a namespace of
+        // their own name it.
+        hasNamespace: separateWorkers,
         ports: ["TCP/3128", "TCP/3129"],
         peers: 1,
       },
@@ -4610,6 +4623,25 @@ function checkWorkerRuntimeClass(): string[] {
   ) {
     fail("the highest class alone changes what the standard level runs under");
   }
+  // In a worker namespace of its own both checks take the addresses from the
+  // one hook's ConfigMap.
+  const separate = manifestsOf(
+    text([
+      ...every,
+      "--set",
+      "worker.namespace.name=werft-workers",
+      "--set",
+      "worker.vm.runtimeClassName=werft-vm-standin",
+    ]),
+  ).filter(
+    (m) => m.kind === "Job" && m.metadata.name.startsWith(ISOLATION_CHECK),
+  );
+  const handoffs = separate.map((m) =>
+    podSpecOf(m).containers[0].env.find((e: EnvVar) => e.name === "HANDOFF"),
+  );
+  if (separate.length !== 2 || handoffs.some((e) => e === undefined)) {
+    fail("in a worker namespace of its own a check does not take the handoff");
+  }
   return found;
 }
 errors.push(...checkWorkerRuntimeClass());
@@ -4831,20 +4863,20 @@ async function checkIsolationCheck(): Promise<string[]> {
     fail("NOTES do not say where its verdict is");
   }
   // A worker namespace of its own, rendered where lookup reads no Service:
-  // the NOTES say the verdict waits for the next upgrade, and where it is.
+  // judged all the same, and NOTES say where its log is.
   const separateNotes = notesOf([
     "--set",
     "worker.namespace.name=werft-workers",
   ]);
   if (
-    notes.includes(ISOLATION_UNJUDGED) ||
-    !separateNotes.includes(ISOLATION_UNJUDGED) ||
+    notes.includes(NOT_JUDGED) ||
+    separateNotes.includes(NOT_JUDGED) ||
     !separateNotes.includes(
       `kubectl -n werft-workers logs job/${ISOLATION_CHECK}`,
     )
   ) {
     fail(
-      "NOTES of a worker namespace with no Service address do not say the check waits for the next upgrade, in that namespace",
+      "NOTES of a worker namespace say the check is not judged, or do not say where its log is",
     );
   }
   // On the worker's nodes and runtime, and outside the worker's
@@ -4900,10 +4932,10 @@ async function checkIsolationCheck(): Promise<string[]> {
   }
 
   const [, , script] = container.args as string[];
-  // With its workers in the release namespace it is never unjudged, and its
+  // With its workers in the release namespace it takes no handoff, and its
   // script is the one from before worker namespaces.
-  if (script?.includes("UNJUDGED")) {
-    fail("its script in the release namespace reads UNJUDGED");
+  if (script?.includes("UNJUDGED") || script?.includes("HANDOFF")) {
+    fail("its script in the release namespace reads UNJUDGED or HANDOFF");
   }
   const separateJob = render([
     "-f",
@@ -4926,7 +4958,9 @@ async function checkIsolationCheck(): Promise<string[]> {
   const proxy = `127.0.0.1:${open[0]?.port}`;
   const answering = `127.0.0.1:${open[1]?.port}`;
   const silent = `127.0.0.1:${closedPort}`;
-  const cases: [string, Record<string, string>, string, string?][] = [
+  const handoff = "werft/job/ap-werft-isolation-handoff";
+  // [label, env, last line, script of its own, a line the log holds]
+  const cases: [string, Record<string, string>, string, string?, string?][] = [
     [
       "every closed address blocked",
       { PROXY: proxy, CLOSED: `api=${silent}` },
@@ -4952,16 +4986,41 @@ async function checkIsolationCheck(): Promise<string[]> {
       { PROXY: proxy, CLOSED: "api=$(GONE_SERVICE_HOST):3000" },
       '{"verdict":"unproven","reached":[]}',
     ],
-    // Rendered unjudged in a worker namespace, it dials nothing, though the
-    // api here answers.
+    // Rendered for a worker namespace of its own, it takes the addresses the
+    // hook handed over; with none, it says where the hook's log is.
     [
-      "unjudged",
-      {
-        UNJUDGED: ISOLATION_UNJUDGED,
-        PROXY: proxy,
-        CLOSED: `api=${answering}`,
-      },
+      "handoff empty",
+      { HANDOFF: handoff },
       '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN no Service address was handed over: kubectl -n werft logs job/ap-werft-isolation-handoff\n",
+    ],
+    // A ConfigMap that holds one key only is no more a judgment than none.
+    [
+      "handoff proxy only",
+      { HANDOFF: handoff, PROXY: proxy },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN no Service address was handed over",
+    ],
+    [
+      "handoff CLOSED empty",
+      { HANDOFF: handoff, PROXY: proxy, CLOSED: "" },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN no Service address was handed over",
+    ],
+    [
+      "handoff reachable",
+      { HANDOFF: handoff, PROXY: proxy, CLOSED: `api=${answering}` },
+      `{"verdict":"reachable","reached":["api ${answering}"]}`,
+      separateScript,
+      "FAIL     workers are not isolated",
+    ],
+    [
+      "handoff isolated",
+      { HANDOFF: handoff, PROXY: proxy, CLOSED: `api=${silent}` },
+      '{"verdict":"isolated","reached":[]}',
       separateScript,
     ],
   ];
@@ -4989,10 +5048,12 @@ async function checkIsolationCheck(): Promise<string[]> {
       fail(`${label}: exit ${run?.status}, last line ${last}, not ${want}`);
     }
   });
-  const unjudged = runs[cases.length - 1]?.out ?? "";
-  if (!unjudged.includes(`UNPROVEN ${ISOLATION_UNJUDGED}\n`)) {
-    fail(`unjudged: its log does not say why: ${unjudged}`);
-  }
+  cases.forEach(([label, , , , line], i) => {
+    const out = runs[i]?.out ?? "";
+    if (line !== undefined && !out.includes(line)) {
+      fail(`${label}: its log does not hold ${JSON.stringify(line)}: ${out}`);
+    }
+  });
   return found;
 }
 errors.push(...(await checkIsolationCheck()));
@@ -5765,11 +5826,22 @@ function checkTestExamples(): string[] {
 }
 errors.push(...checkTestExamples());
 errors.push(...(await checkWorkerNamespace(chart, ciDigests)));
+// The isolation check's hook, in a worker namespace of its own, mounts a token
+// and so is held to the same Pod rules as the other workloads.
+errors.push(
+  ...check(
+    "worker namespace of its own",
+    render(["-f", ciDigests, "--set", "worker.namespace.name=werft-workers"]),
+    true,
+    false,
+    true,
+  ),
+);
 
 if (errors.length > 0) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there by ClusterIP or unjudged, its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, unjudged there too and nowhere else) and six runs of its script`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else) and eight runs of its script`,
 );

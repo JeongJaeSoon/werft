@@ -482,6 +482,9 @@ const UNSEEN: Readonly<Record<string, string>> = {
 const TOOL_TRUST =
   "a variable of the tools a session runs, written into the engine's environment and never read: it points them at the worker's bundle of the system roots and the egress authorities. Its value is a path the worker writes, and no operator sets it";
 
+const SERVICE_ADDRESSES =
+  "a fact of the host, not a behavior switch: the Service addresses the kubelet fills in as variables when the chart's isolation-check-targets hook Pod starts, which the chart hands to that Pod's command by these names so the command can pass them to the isolation check. No operator sets it, and no setting can hold it, since the address is not known before the Pod starts";
+
 /** Each name added since, with why it cannot be a setting or a code constant. */
 const ADDED: Readonly<Record<string, string>> = {
   CURL_CA_BUNDLE: TOOL_TRUST,
@@ -502,6 +505,8 @@ const ADDED: Readonly<Record<string, string>> = {
     "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",
   REQUESTS_CA_BUNDLE: TOOL_TRUST,
   SSL_CERT_FILE: TOOL_TRUST,
+  WERFT_HANDOFF_CLOSED: SERVICE_ADDRESSES,
+  WERFT_HANDOFF_PROXY: SERVICE_ADDRESSES,
 };
 
 /**
