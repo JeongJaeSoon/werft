@@ -58,7 +58,9 @@ describe("KeyValueList", () => {
       expect(terms).toHaveLength(2);
       for (const term of terms) {
         expect(term.className.split(" ")).toContain("text-subtle-foreground");
-        expect(term.className.split(" ")).not.toContain("text-muted-foreground");
+        expect(term.className.split(" ")).not.toContain(
+          "text-muted-foreground",
+        );
       }
     }
   });
