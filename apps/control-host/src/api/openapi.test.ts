@@ -968,7 +968,7 @@ describe("OpenAPI document", () => {
       }
     }
     expect(operation("post", "/v1/auth/logout").description).toContain(
-      "**Auth:** cookie session only",
+      "**Auth:** console only (cookie session); not for external callers",
     );
     expect(
       operation("get", "/v1/sessions/{id}/events").parameters.find(

@@ -127,7 +127,7 @@ curl --max-time 10 -sS -o /dev/null -w '%{http_code}\n' "$API/v1/auth/login" \
 rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 ```
 
-`200` means it worked. This check throws away the sign-in session the response gave. Move `admin-password` somewhere safe, such as a password manager, then delete it. How to call management APIs outside the console with the admin's sign-in session (`cookieSession`) is in the API reference the installation serves (`/docs`).
+`200` means it worked. This check throws away the sign-in session the response gave. Move `admin-password` somewhere safe, such as a password manager, then delete it. Managing members, teams and invites is done on the console screens.
 
 <a id="2-사용자별-key-발급" />
 ### 2. Issue per-user keys
@@ -195,13 +195,13 @@ scripts/test-ops.sh key create --workspace <workspace_id> --personal <user_id> \
 <a id="5-멤버-내보내기와-인수" />
 ### 5. Offboarding members and taking over sessions
 
-An admin calls `POST /v1/members/{user_id}/disable` (body `{}` or `{"reason": "…"}`) from a sign-in session. Another admin can be disabled too. You cannot disable yourself (`403 SELF_PROTECTED`), and the last live admin cannot be disabled (`409 LAST_ADMIN`). Nor can the emergency admin until another admin is made emergency admin (`409 REVISION_CONFLICT`, `reason_code: emergency_admin`).
+An admin disables a member on the console **Members** screen. This action is screen-only; it is not for API keys or scripts. Another admin can be disabled too. You cannot disable yourself (`403 SELF_PROTECTED`), and the last live admin cannot be disabled (`409 LAST_ADMIN`). Nor can the emergency admin until another admin is made emergency admin (`409 REVISION_CONFLICT`, `reason_code: emergency_admin`).
 
 - In one step it disables the membership, revokes all of that person's sign-in sessions and their personal keys in that workspace, and revokes the linked Slack account. Agent keys are not touched.
-- Open sessions that person requested wait for takeover. They finish only the running turn, and new messages are refused with `409 TAKEOVER_REQUIRED`. An admin lists them with `GET /v1/takeovers` and takes one over with `POST /v1/sessions/{id}/takeover`, becoming its requester.
-- `POST /v1/members/{user_id}/enable` restores only the membership. Revoked sign-in sessions, personal keys and Slack links do not come back, so the person signs in again and gets new keys. Sessions nobody took over yet go back to that person.
-- To block the whole account, use `POST /v1/users/{user_id}/disable` and `/enable`. It is allowed only when the target belongs only to workspaces where the caller is an admin.
-- There is no sync with an external directory (SCIM). Removing a person from your company SSO is not reflected here, so call this API separately. Until you do, the [maximum lifetime of a sign-in](#로그인과-키의-최대-수명) bounds how long their sign-in lasts, and their Slack link keeps working.
+- Open sessions that person requested wait for takeover. They finish only the running turn, and new messages are refused with `409 TAKEOVER_REQUIRED`. An admin sees them in the console and takes one over, becoming its requester.
+- **Re-enable** restores only the membership. Revoked sign-in sessions, personal keys and Slack links do not come back, so the person signs in again and gets new keys. Sessions nobody took over yet go back to that person.
+- To block or restore the whole account, use the console's account suspend and restore. It is allowed only when the target belongs only to workspaces where the caller is an admin.
+- There is no sync with an external directory (SCIM). Removing a person from your company SSO is not reflected here, so disable them separately in the console. Until you do, the [maximum lifetime of a sign-in](#로그인과-키의-최대-수명) bounds how long their sign-in lasts, and their Slack link keeps working.
 
 <a id="6-감사-기록과-보존-기간" />
 ### 6. Audit log and retention
