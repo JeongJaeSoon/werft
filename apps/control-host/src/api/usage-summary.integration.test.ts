@@ -1514,7 +1514,7 @@ integration("installation figures over HTTP on PostgreSQL", () => {
       },
     });
 
-  // The series, breakdown and tool-call reads refuse a period over 366 days
+  // The series, breakdown, tool-call and people reads refuse a period over 366 days
   // when `until` is absent, so a fixed date would turn red once it ages out.
   const recentSince = () =>
     new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
@@ -1538,7 +1538,7 @@ integration("installation figures over HTTP on PostgreSQL", () => {
         `/v1/usage/breakdown?scope=installation&since=${recentSince()}&by=agent`,
         `/v1/usage/tools/Bash/calls?scope=installation&since=${recentSince()}`,
         // The people of the workspace, with no agent named.
-        "/v1/usage/people?since=2026-10-01",
+        `/v1/usage/people?since=${recentSince()}`,
       ]) {
         const response = await get(path, role);
         expect(response.status, `${role} ${path}`).toBe(status);
