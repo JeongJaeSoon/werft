@@ -567,20 +567,10 @@ describe("성과", () => {
     expectDash("ko", "성과당 비용", "판정 비용 포함", "에이전트별"));
 
   test("en: 세션이 0개이고 미리보기 지출뿐이면 성과당 비용은 '—'이다", () =>
-    expectDash(
-      "en",
-      "Cost per achievement",
-      "With judging cost",
-      "By agent",
-    ));
+    expectDash("en", "Cost per achievement", "With judging cost", "By agent"));
 
   test("ja: 세션이 0개이고 미리보기 지출뿐이면 성과당 비용은 '—'이다", () =>
-    expectDash(
-      "ja",
-      "成果あたりの費用",
-      "判定費用込み",
-      "エージェント別",
-    ));
+    expectDash("ja", "成果あたりの費用", "判定費用込み", "エージェント別"));
 
   // The recent rows as a newer api sends them: the visible pull request with
   // its merge's files, the hidden one a merge of no files, the rest null.
