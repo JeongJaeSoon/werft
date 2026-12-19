@@ -1427,4 +1427,86 @@ describe("git workspace bundle verifier, light chains", () => {
     }
     expect(calls).toEqual([]);
   });
+
+  test("a light bundle with every ref a capture writes, twenty-two, is restorable", async () => {
+    const index = await one(
+      "commit-tree",
+      "-p",
+      head,
+      "-m",
+      "index",
+      await one("rev-parse", `${head}^{tree}`),
+    );
+    const refs: Array<[string, string]> = [
+      ...captured(head, worktree),
+      ["refs/checkpoint/instructions", base],
+      ["refs/checkpoint/index", index],
+      ...Array.from({ length: 16 }, (_, at): [string, string] => [
+        `${CHECKPOINT_SOURCE_PREFIX}s${at}`,
+        head,
+      ]),
+    ];
+    expect(refs).toHaveLength(22);
+    const bytes = await lightBundle([...carried, index], [base], refs);
+
+    expect(await judge([bytes], { commit: worktree, needs: [base] })).toEqual({
+      status: "restorable",
+    });
+  });
+
+  test("a light chain's git calls get no room for a thin pack's bases", async () => {
+    const first = await lightBundle(carried, [base], captured(head, worktree));
+    const second = await lightBundle(
+      later.packed,
+      [head],
+      captured(later.head, later.worktree),
+    );
+    const directory = await mkdtemp(join(root, "spool-"));
+    const seen: GitCommandOptions[] = [];
+    try {
+      const [bases, tip] = await Promise.all(
+        [first, second].map(async (bytes, at) => {
+          const path = join(directory, `${at}.bundle`);
+          await writeFile(path, bytes);
+          return { bytes: 1, key: `link-${at}`, path };
+        }),
+      );
+      expect(
+        await createGitWorkspaceBundleVerifier({
+          gitRunner: async (args, options) => {
+            seen.push(options);
+            return defaultGitRunner(args, options);
+          },
+          tempRoot,
+        }).verify({
+          ...(tip as NonNullable<typeof tip>),
+          bases: [bases as NonNullable<typeof bases>],
+          commit: later.worktree,
+          needs: [base],
+        }),
+      ).toEqual({ status: "restorable" });
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
+    expect(seen.length).toBeGreaterThan(0);
+    // 1 MiB of slack and the index of the 25 objects the two packs declare,
+    // which outweighs two one-byte bundles; a thin pack's room would add
+    // 1.5 GiB.
+    for (const { limits } of seen) {
+      expect(limits?.fileSizeBytes).toBe(1_050_600);
+    }
+  });
+
+  test("a light bundle whose ref cannot be named is a fault, not a verdict", async () => {
+    const bytes = await lightBundle(carried, [base], captured(head, worktree));
+    const gitRunner: GitCommandRunner = async (args, options) =>
+      args.includes("update-ref")
+        ? { exitCode: 128, stderr: "fatal: cannot lock ref\n", stdout: "" }
+        : defaultGitRunner(args, options);
+
+    await expect(
+      judge([bytes], { commit: worktree, needs: [base] }, gitRunner),
+    ).rejects.toThrow("git update-ref failed with exit code 128");
+    expect(await readdir(tempRoot)).toEqual([]);
+  });
 });
