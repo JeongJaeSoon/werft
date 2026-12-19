@@ -466,6 +466,9 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
         })
       ).status,
     ).toBe(200);
+    // An agent's admin who is not a workspace admin may name only a team
+    // they are in as its managing team.
+    await addToTeam(owner, managingId, agentAdmin);
     const memberUsage = await send(
       "GET",
       `/v1/agents/${agentId}/usage`,

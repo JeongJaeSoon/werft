@@ -516,7 +516,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     expect(await managementRows()).toEqual(before);
 
     // The same requests by the admin's cookie.
-    const expected = [201, 204, 200, 200, 200, 200];
+    const expected = [201, 204, 200, 200, 200, 201];
     for (const [index, request] of requests.entries()) {
       const done = await send(
         request.method,
