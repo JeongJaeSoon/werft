@@ -790,6 +790,9 @@ describe("성과", () => {
       "To review",
       "",
     ]);
+    expect(document.querySelector("tbody time")?.textContent).toBe(
+      "Today 11:05 AM",
+    );
     expect(heads("Recent achievements")).toEqual([
       "Time",
       "Agent",
@@ -828,6 +831,9 @@ describe("성과", () => {
           .querySelectorAll("option"),
       ].map((option) => option.textContent),
     ).toEqual(["過去30日", "過去7日", "今月"]);
+    expect(document.querySelector("tbody time")?.textContent).toBe(
+      "今日 11:05",
+    );
   });
 
   test("세션이 1개 있으면 성과당 비용은 금액이다", async () => {
