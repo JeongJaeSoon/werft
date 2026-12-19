@@ -123,11 +123,11 @@ function setup(
     /** The private channels the policy finds the caller a member of. */
     privateChannels?: { conversationIds: string[]; pending: boolean };
     /** Who started the session, which then names AGENT's; absent, unread. */
-    origin?: string;
+    origin?: string | null;
     /** The session was started by this API key, whose id is KEY. */
     originKey?: boolean;
-    /** The caller is an API key (of MEMBER, or the session's own); absent, MEMBER's cookie. */
-    callerKey?: boolean;
+    /** The caller is this kind of API key, with KEY's id; absent, MEMBER's cookie. */
+    callerKey?: "personal" | "agent";
   } = {},
 ) {
   const viewers: (SessionViewer | undefined)[] = [];
@@ -138,13 +138,16 @@ function setup(
   // The actions asked with record: false, kept out of the audit log.
   const unrecorded: string[] = [];
   const policy = createAuthorizationPolicy({
-    // A key's row names the person who made it.
+    // A personal key's row names the person who made it, an agent key's the
+    // agent it is bound to.
     ...(options.callerKey && {
       identity: {
         reread: async (subject) => ({
           status: "ok" as const,
           principal: subject.principal,
-          keyCreator: { userId: MEMBER, role: "member" as const },
+          ...(options.callerKey === "personal"
+            ? { keyCreator: { userId: MEMBER, role: "member" as const } }
+            : { keyAgentId: AGENT }),
         }),
       },
     }),
@@ -344,7 +347,11 @@ function setup(
         },
     { kind: options.surface ?? "web" },
     "r",
-    options.callerKey ? { creatorId: MEMBER, kind: "personal" } : undefined,
+    options.callerKey === "personal"
+      ? { creatorId: MEMBER, kind: "personal" }
+      : options.callerKey === "agent"
+        ? { creatorId: null, agentId: AGENT, kind: "agent" }
+        : undefined,
   );
   return {
     service,
@@ -515,23 +522,32 @@ describe("a session pinned to an agent release", () => {
     return (await s.service.getSession(s.caller, SESSION)).renamable;
   };
 
-  test("a detail read with the key that started the session says it is not renamable", async () => {
+  test("a detail read with the key that started the session says it is not renamable, whatever kind of key it is", async () => {
     expect(
-      await renamableBy({ origin: MEMBER, originKey: true, callerKey: true }),
+      await renamableBy({
+        origin: MEMBER,
+        originKey: true,
+        callerKey: "personal",
+      }),
+    ).toBe(false);
+    expect(
+      await renamableBy({ origin: null, originKey: true, callerKey: "agent" }),
     ).toBe(false);
     // Nor does that change for a key whose person administers the agent.
     expect(
       await renamableBy({
         origin: MEMBER,
         originKey: true,
-        callerKey: true,
+        callerKey: "personal",
         agentAdmin: true,
       }),
     ).toBe(false);
   });
 
   test("a detail read with the personal key of the person who started the session says it is not renamable, while their cookie says it is", async () => {
-    expect(await renamableBy({ origin: MEMBER, callerKey: true })).toBe(false);
+    expect(await renamableBy({ origin: MEMBER, callerKey: "personal" })).toBe(
+      false,
+    );
     expect(await renamableBy({ origin: MEMBER })).toBe(true);
   });
 

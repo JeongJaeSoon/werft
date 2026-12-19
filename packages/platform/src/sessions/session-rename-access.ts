@@ -15,7 +15,7 @@ export async function renameAccess(
   caller: Caller,
   sessionId: string,
 ) {
-  if (caller.subject.principal.kind === "api_key") return { renamable: false };
+  if (caller.subject.principal?.kind === "api_key") return { renamable: false };
   return {
     renamable: await wouldAllow(authorization, caller, "session.rename", {
       kind: "session",
