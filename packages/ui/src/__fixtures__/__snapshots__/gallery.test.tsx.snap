@@ -422,22 +422,22 @@ exports[`컴포넌트 갤러리 360px 1`] = `
   </div>
   <h2>StatCard</h2>
   <div class="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3">
-    <div data-slot="stat-card" class="flex flex-col gap-3 rounded-card border bg-card py-4 text-card-foreground min-w-0">
-      <div class="flex items-center gap-2 px-4 text-control text-muted-foreground">이번 주 세션</div>
-      <div class="px-4">
+    <div data-slot="stat-card" class="flex min-w-0 flex-col gap-1 rounded-card bg-(color:--werft-color-surface-sunken) p-4 max-md:p-3">
+      <div class="flex items-center gap-2 text-caption text-muted-foreground leading-4">이번 주 세션</div>
+      <div>
         <span data-slot="stat-value" class="font-medium font-mono text-number tracking-normal tabular-nums">128</span>
       </div>
-      <div class="px-4 text-caption text-subtle-foreground leading-4">지난주보다 12 많음</div>
+      <div class="truncate text-caption text-subtle-foreground leading-4">지난주보다 12 많음</div>
     </div>
-    <div data-slot="stat-card" class="flex flex-col gap-3 rounded-card border bg-card py-4 text-card-foreground min-w-0">
-      <div class="flex items-center gap-2 px-4 text-control text-muted-foreground">연결된 저장소</div>
-      <div class="px-4">
+    <div data-slot="stat-card" class="flex min-w-0 flex-col gap-1 rounded-card bg-(color:--werft-color-surface-sunken) p-4 max-md:p-3">
+      <div class="flex items-center gap-2 text-caption text-muted-foreground leading-4">연결된 저장소</div>
+      <div>
         <span data-slot="stat-value" class="font-medium font-mono text-number tracking-normal tabular-nums">7</span> <span class="font-medium text-body text-subtle-foreground">/ 10</span>
       </div>
     </div>
-    <div data-slot="stat-card" class="flex flex-col gap-3 rounded-card border bg-card py-4 text-card-foreground min-w-0">
-      <div class="flex items-center gap-2 px-4 text-control text-muted-foreground">실패한 턴</div>
-      <div class="px-4">
+    <div data-slot="stat-card" class="flex min-w-0 flex-col gap-1 rounded-card bg-(color:--werft-color-surface-sunken) p-4 max-md:p-3">
+      <div class="flex items-center gap-2 text-caption text-muted-foreground leading-4">실패한 턴</div>
+      <div>
         <span data-slot="stat-value" class="font-medium font-mono text-number tracking-normal tabular-nums text-subtle-foreground">—</span>
       </div>
     </div>

@@ -12,7 +12,7 @@ export function SelectFilter({
   readonly options: readonly (readonly [string, string])[];
 }) {
   return (
-    <div className="min-w-35 max-w-85 *:w-full max-md:min-w-0 max-md:flex-[1_1_140px]">
+    <div className="max-w-85 min-w-0">
       <NativeSelect
         aria-label={label}
         value={value}

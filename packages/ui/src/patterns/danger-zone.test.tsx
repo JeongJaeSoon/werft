@@ -203,10 +203,10 @@ describe("DangerZone", () => {
     const button = getByRole("button", { name: "리뷰용 App 삭제" });
     expect(button.textContent).toBe("삭제");
     const classes = button.className.split(" ");
-    expect(classes).toContain("bg-destructive-solid");
-    expect(classes).toContain("text-destructive-foreground");
-    expect(classes).not.toContain("bg-card");
-    expect(classes).not.toContain("text-destructive");
+    expect(classes).toContain("text-destructive");
+    expect(classes).toContain("border-[var(--werft-tone-danger-border)]");
+    expect(classes).not.toContain("bg-destructive-solid");
+    expect(classes).not.toContain("text-destructive-foreground");
     // A RowAction: 28px, width from the label down to the 48px floor.
     expect(button.getAttribute("data-size")).toBe("sm");
     expect(button.className).toContain(

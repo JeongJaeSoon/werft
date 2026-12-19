@@ -50,7 +50,10 @@ export function DangerZone({
         >
           {title}
         </Heading>
-        <RowList variant="joined" className="border-destructive">
+        <RowList
+          variant="joined"
+          className="border-destructive [&>li]:border-b-[var(--werft-tone-danger-border)]"
+        >
           {children}
         </RowList>
       </div>
@@ -62,9 +65,9 @@ export function DangerZone({
  * The row says what is done to what ("Delete team"); the button only says
  * what is done ("Delete") and is named after the row, so a screen reader
  * moving between buttons hears the target too. The button's word has to
- * appear unbroken in that name (label in name). The title is red and the
- * button filled red with white text, both AA in either theme (tokens.css
- * test); the description stays muted. It is a `SettingRow tone="danger"`,
+ * appear unbroken in that name (label in name). The title and the button's
+ * words are red, AA in either theme (tokens.css test); the description stays
+ * muted. The button is the outlined `danger` one. It is a `SettingRow tone="danger"`,
  * so its button sits where every setting row's does.
  */
 export type DangerZoneRowProps = (
@@ -108,7 +111,7 @@ export function DangerZoneRow({
   const button = (
     <RowAction
       ref={actionRef}
-      variant="destructive"
+      variant="danger"
       aria-label={name}
       disabled={disabled || withheld}
       onClick={onAction}
