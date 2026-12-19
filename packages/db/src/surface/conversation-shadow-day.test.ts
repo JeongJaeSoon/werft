@@ -635,34 +635,41 @@ describe("a new agent's shadow day", () => {
     ]);
   });
 
-  test("a switch moved off the day after the pass listed it stays: a person's choice, or an older version's that leaves its day behind", async () => {
+  test("a day judged again once its agent is locked: a switch moved off meanwhile (a person's choice, or an older version's that leaves its day behind) stays, and a day begun again meanwhile is not over", async () => {
+    type Listening = Awaited<ReturnType<typeof listening>>;
     for (const change of [
       {
         why: "a person's choice",
-        choose: (w: Awaited<ReturnType<typeof listening>>) =>
+        meanwhile: (w: Listening) =>
           setConversationRollout(db, {
             ...w.place,
             rollout: "off",
             by: "operator_cli",
           }),
+        rollout: "off",
       },
       {
         why: "an older version's choice, which leaves its day behind",
-        choose: (w: Awaited<ReturnType<typeof listening>>) =>
-          w.leaveAs("off", false, LONG_AGO),
+        meanwhile: (w: Listening) => w.leaveAs("off", false, LONG_AGO),
+        rollout: "off",
+      },
+      {
+        why: "a day begun again",
+        meanwhile: (w: Listening) => w.setSince(DAY_OVER),
+        rollout: "shadow",
       },
     ]) {
       await drain();
       const w = await listening();
       await w.setSince(LONG_AGO);
       await endShadowDays(
-        racing(db, () => change.choose(w)),
+        racing(db, () => change.meanwhile(w)),
         DAY_OVER,
         1,
       );
       expect({ why: change.why, rollout: (await w.agent())?.rollout }).toEqual({
         why: change.why,
-        rollout: "off",
+        rollout: change.rollout,
       });
       expect(
         (await w.receipts()).filter((receipt) => receipt.after === "on"),
@@ -713,7 +720,15 @@ describe("a new agent's shadow day", () => {
     ).toEqual([]);
   });
 
-  test("beginShadowDay says whether it began the day: not without a runtime report, once with one, never twice", async () => {
+  test("beginShadowDay says whether it began the day: not for a deleted agent, not without a runtime report, once with one, never twice", async () => {
+    const deleted = await world();
+    await deleted.remove();
+    expect(
+      await db.transaction((tx) =>
+        beginShadowDay(tx, deleted.place, INVITED_AT),
+      ),
+    ).toBe(false);
+    expect((await deleted.agent())?.rollout).toBe("off");
     const w = await world();
     const begin = () =>
       db.transaction((tx) => beginShadowDay(tx, w.place, INVITED_AT));
