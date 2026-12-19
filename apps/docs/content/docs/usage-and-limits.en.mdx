@@ -84,7 +84,7 @@ Below it, **Waiting by agent · now** counts, by agent, the sessions waiting for
 
 ### Usage
 
-On **Usage & limits > Usage**, pick a date range (last 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`).
+On **Usage & limits > Usage**, pick a date range (last 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
 
 The **Totals for the period** card sums up the whole period in six tiles.
 

@@ -3,6 +3,7 @@ import type {
   BudgetLimit,
   Team,
   TeamActor,
+  TeamLead,
   TeamMember,
   TeamMembershipResult,
   TeamPage,
@@ -595,6 +596,22 @@ export function createPostgresTeamStore(db: Database): TeamStore {
               AND ms.disabled_at IS NULL
               AND u.disabled_at IS NULL
           )`,
+          // The active leads, earliest added first: one subquery for every
+          // team of the page, not a read for each.
+          leads: sql<TeamLead[]>`(
+            SELECT coalesce(json_agg(json_build_object(
+                'userId', l.user_id, 'displayName', lu.display_name)
+              ORDER BY l.added_at, l.user_id), '[]'::json)
+            FROM ${memberTeamMembers} AS l
+            JOIN ${memberships} AS lms
+              ON lms.workspace_id = l.workspace_id AND lms.user_id = l.user_id
+            JOIN ${users} AS lu ON lu.id = l.user_id
+            WHERE l.team_id = ${outerTeamId}
+              AND l.role = 'lead'
+              AND l.removed_at IS NULL
+              AND lms.disabled_at IS NULL
+              AND lu.disabled_at IS NULL
+          )`,
         })
         .from(memberTeams)
         .where(
@@ -610,7 +627,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
         .orderBy(asc(memberTeams.name), asc(memberTeams.id))
         .limit(query.limit + 1);
       return pageOf(
-        rows.map(({ team, memberCount }) => ({
+        rows.map(({ team, memberCount, leads }) => ({
           id: team.id,
           workspaceId: team.workspaceId,
           name: team.name,
@@ -619,6 +636,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           revision: team.revision,
           memberCount,
           managingSlackChannelId: team.managingSlackChannelId,
+          leads,
         })),
         query.limit,
       );
