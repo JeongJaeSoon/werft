@@ -1514,6 +1514,11 @@ integration("installation figures over HTTP on PostgreSQL", () => {
       },
     });
 
+  // The series, breakdown and tool-call reads refuse a period over 366 days
+  // when `until` is absent, so a fixed date would turn red once it ages out.
+  const recentSince = () =>
+    new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+
   test("admins read GET /v1/limits and scope=installation; a member gets 403", async () => {
     const installation =
       "/v1/usage/summary?scope=installation&since=2026-10-01";
@@ -1529,9 +1534,9 @@ integration("installation figures over HTTP on PostgreSQL", () => {
         tools,
         "/v1/usage/outcomes?scope=installation&since=2026-10-01",
         "/v1/usage/achievements?scope=installation&since=2026-10-01",
-        "/v1/usage/series?scope=installation&since=2026-10-01",
-        "/v1/usage/breakdown?scope=installation&since=2026-10-01&by=agent",
-        "/v1/usage/tools/Bash/calls?scope=installation&since=2026-10-01",
+        `/v1/usage/series?scope=installation&since=${recentSince()}`,
+        `/v1/usage/breakdown?scope=installation&since=${recentSince()}&by=agent`,
+        `/v1/usage/tools/Bash/calls?scope=installation&since=${recentSince()}`,
         // The people of the workspace, with no agent named.
         "/v1/usage/people?since=2026-10-01",
       ]) {
@@ -1578,7 +1583,7 @@ integration("installation figures over HTTP on PostgreSQL", () => {
   test("a member reads their own series, breakdown and outcomes with scope=me", async () => {
     for (const role of ["member", "admin"] as const) {
       const series = await get(
-        "/v1/usage/series?scope=me&since=2026-10-01",
+        `/v1/usage/series?scope=me&since=${recentSince()}`,
         role,
       );
       expect(series.status, `${role} series`).toBe(200);
@@ -1587,7 +1592,7 @@ integration("installation figures over HTTP on PostgreSQL", () => {
         `${role} series`,
       ).toBeGreaterThan(0);
       const breakdown = await get(
-        "/v1/usage/breakdown?scope=me&since=2026-10-01&by=agent",
+        `/v1/usage/breakdown?scope=me&since=${recentSince()}&by=agent`,
         role,
       );
       expect(breakdown.status, `${role} breakdown`).toBe(200);
@@ -1596,7 +1601,7 @@ integration("installation figures over HTTP on PostgreSQL", () => {
         `${role} breakdown`,
       ).toMatchObject({ rows: [], totals: { session_count: 0 } });
       const outcomes = await get(
-        "/v1/usage/outcomes?scope=me&since=2026-10-01",
+        `/v1/usage/outcomes?scope=me&since=${recentSince()}`,
         role,
       );
       expect(outcomes.status, `${role} outcomes`).toBe(200);

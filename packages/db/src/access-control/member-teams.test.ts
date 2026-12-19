@@ -182,6 +182,33 @@ describe("a team's leads in the list", () => {
     expect(leads.get(empty)).toEqual([]);
   });
 
+  test("orders leads added at the same time by user id", async () => {
+    const workspaceId = await workspace();
+    const owner = await person(db, workspaceId, "admin");
+    const people = await Promise.all(
+      Array.from({ length: 4 }, () => person(db, workspaceId, "member")),
+    );
+    const byIdDescending = [...people].sort((a, b) =>
+      idOf(a) < idOf(b) ? 1 : -1,
+    );
+    const team = await newTeam(db, owner);
+    // Joined from the largest id down, so the insert order is the reverse of
+    // the expected one.
+    for (const who of byIdDescending) {
+      await joinTeam(db, owner, team, who, "lead");
+      await called(who, `lead-${idOf(who).slice(0, 8)}`);
+    }
+    await db
+      .update(memberTeamMembers)
+      .set({ addedAt: new Date(Date.UTC(2026, 10, 1)) })
+      .where(eq(memberTeamMembers.teamId, team));
+
+    const leads = (await leadsByTeam(workspaceId)).get(team);
+    expect(leads?.map((lead) => lead.userId)).toEqual(
+      [...byIdDescending].reverse().map(idOf),
+    );
+  });
+
   test("reads a lead's standing in the listed workspace only, and lists no other workspace's team", async () => {
     const a = await workspace();
     const b = await workspace();
