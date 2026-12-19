@@ -8392,6 +8392,27 @@ describe("launch spec", () => {
     );
   });
 
+  test("a launch rebuilt later asks for the runtime its row holds, and its spec names it", async () => {
+    const { backend, run, store } = harness();
+    store.addUnassigned(1);
+    await run();
+    const [row] = [...store.executions.values()];
+    if (!row?.image || !row.resources) throw new Error("no stored spec");
+    row.runtime = "highest";
+    backend.ensureCalls.length = 0;
+    const [name] = [...backend.containers.keys()];
+    if (name === undefined) throw new Error("no container");
+    backend.containers.delete(name);
+
+    await run();
+
+    const [intent] = backend.ensureCalls;
+    expect(intent?.runtime).toBe("highest");
+    expect(intent?.launchSpec).toBe(
+      launchSpecFingerprint(row.image, row.resources, "highest"),
+    );
+  });
+
   test("a pass with nobody to admit does not ask for the image", async () => {
     const { backend, run } = harness();
     const summary = await run();

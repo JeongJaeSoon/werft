@@ -492,9 +492,10 @@ describe("the runtime a launch runs in", () => {
     const standard = intentFor({ runtime: "standard" }).intent;
     const first = await host.ensureExecution(standard);
     api.setPhase(NS, podName, "Running");
-    const again = await host.ensureExecution(
-      intentFor({ runtime: "highest" }).intent,
-    );
+    const again = await host.ensureExecution({
+      ...standard,
+      runtime: "highest",
+    });
     expect(again.created).toBe(true);
     expect(again.providerRef).not.toBe(first.providerRef);
   });
