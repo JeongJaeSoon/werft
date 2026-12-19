@@ -173,7 +173,7 @@ describe("CommandSearch", () => {
     await waitFor(() => expect(onSelect.mock.calls).toEqual([["mcp"]]));
   });
 
-  test("고른 줄은 그 앞에 줄이 더해져도 그 줄이고, 그 줄이 사라지면 첫 줄이다", async () => {
+  test("고른 줄은 그 앞에 줄이 더해져도 그 줄이다", async () => {
     const onSelect = mock((_: string) => {});
     const { getByText, rerender } = render(<Harness onSelect={onSelect} />);
     const user = await openFrom(getByText);

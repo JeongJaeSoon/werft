@@ -229,7 +229,7 @@ const activeLabel = () =>
 const NONE = "찾은 것이 없습니다";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// A route that answers only once released.
+// A route that answers a search by words only once released.
 function hold(route: (request: Request) => Response) {
   let release = () => {};
   const gate = new Promise<void>((resolve) => {
@@ -238,7 +238,7 @@ function hold(route: (request: Request) => Response) {
   return {
     release: () => release(),
     route: async (request: Request) => {
-      await gate;
+      if (new URL(request.url).searchParams.has("q")) await gate;
       return route(request);
     },
   };
@@ -652,10 +652,7 @@ describe("menu search: a server that answers as the real one", () => {
     const answer = hold(routes["GET /v1/agents"]);
     const { history } = renderAt("/inbox", {
       ...routes,
-      "GET /v1/agents": (request: Request) =>
-        new URL(request.url).searchParams.has("q")
-          ? answer.route(request)
-          : routes["GET /v1/agents"](request),
+      "GET /v1/agents": answer.route,
     });
     await ready();
     const user = await openByRow();
