@@ -172,7 +172,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 | 화면 위 → 페이지 머리 | `--werft-space-page-top` 24px. 768px 미만은 상하좌우 모두 16px |
 | 마지막 섹션 → 페이지 끝 | `--werft-space-page-bottom` 64px. 768px 미만은 16px. 세션 상세의 대화 탭만 24px: 화면 높이를 채워 입력창을 화면 끝에 두는 틀이다 |
 | 제목 위 경로 → 제목 | 8px. 경로 줄은 글자 12/16, 항목 사이 4px |
-| 페이지 머리(제목·설명) → 첫 섹션 | `--werft-space-page-head` 24px |
+| 페이지 머리(제목·설명) → 첫 섹션 | `--werft-space-page-head` 24px. 768px 미만은 16px. 머리 안 설명 글 → 단추도 16px |
 | 섹션 ↔ 섹션 | `--werft-space-section` 32px |
 | 섹션 안 블록 ↔ 블록, 섹션 제목 → 내용 | `--werft-space-block` 16px |
 | 폼 필드 ↔ 필드 | 16px. 라디오·체크박스 묶음 안은 12px |
