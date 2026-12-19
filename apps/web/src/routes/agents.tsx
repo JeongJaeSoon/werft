@@ -500,6 +500,11 @@ function AgentsIn({
   return <AgentTable agents={agents} />;
 }
 
+/** The phone line's separator: a 6px gap on each side, as the design draws it. */
+function SummaryDot() {
+  return <span className="mx-1.5">·</span>;
+}
+
 /**
  * The page's agents, their 30-day cost last and its sum under it. A cost the
  * caller may not read is a dash, and the sum adds only the costs shown.
@@ -581,8 +586,14 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
                   summary={
                     <>
                       <AgentStateText agent={agent} />
-                      {` · ${agent.managing_team_name}`}
-                      {now === null ? null : ` · ${now}`}
+                      <SummaryDot />
+                      <span>{agent.managing_team_name}</span>
+                      {now === null ? null : (
+                        <>
+                          <SummaryDot />
+                          <span>{now}</span>
+                        </>
+                      )}
                     </>
                   }
                 >

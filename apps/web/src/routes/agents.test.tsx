@@ -607,6 +607,28 @@ describe("에이전트 목록", () => {
       expect(avatar.className.split(" ")).not.toContain("size-8");
     }
     expect(new Set(avatars.map((avatar) => avatar.className)).size).toBe(1);
+    // The design's colour is the first tone, not just one shared colour.
+    for (const avatar of avatars) {
+      const classes = avatar.className.split(" ");
+      expect(classes).toContain("bg-(color:--werft-avatar-1-bg)");
+      expect(classes).toContain("text-(color:--werft-avatar-1-fg)");
+      expect(avatar.className).not.toContain("--werft-avatar-2-");
+    }
+  });
+
+  test("새 에이전트 단추는 아이콘과 글 사이가 6px(gap-1.5)이다", async () => {
+    const { agents, costs } = costedAgents();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
+    });
+    await screen.findByRole("table");
+    const classes = screen
+      .getByRole("button", { name: "새 에이전트" })
+      .className.split(" ");
+    expect(classes).toContain("gap-1.5");
+    expect(classes).not.toContain("gap-2");
   });
 
   test("비용 대시는 정확히 0일 때만이고, 1달러보다 적은 비용은 금액으로 보인다", async () => {
@@ -678,17 +700,38 @@ describe("에이전트 목록", () => {
     const line = (name: string) =>
       rowOf(name).querySelector("[data-slot=table-summary]")?.textContent;
     await waitFor(() =>
-      expect(line("배포 지기")).toBe(
-        "켜짐 · 플랫폼 팀 · 진행 중 2 · 답변 대기 1",
-      ),
+      expect(line("배포 지기")).toBe("켜짐·플랫폼 팀·진행 중 2 · 답변 대기 1"),
     );
     // Not on: no sessions to tell.
-    expect(line("정산 도우미")).toBe("초안 · 고객지원 팀");
+    expect(line("정산 도우미")).toBe("초안·고객지원 팀");
     // Only the name cell and the sum stay on a phone.
     expect(
       [...rowOf("배포 지기").querySelectorAll("td[data-keep]")].length,
     ).toBe(0);
     expect(table.querySelectorAll("tfoot td[data-keep]")).toHaveLength(1);
+  });
+
+  test("폰 요약 줄의 '·'는 따로 된 칸이고 양쪽 간격이 6px(mx-1.5)이다", async () => {
+    const { agents, costs } = costedAgents();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
+    });
+    await screen.findByRole("table");
+    const dots = (name: string) =>
+      [
+        ...(rowOf(name).querySelector("[data-slot=table-summary]")?.children ??
+          []),
+      ].filter((part) => part.textContent === "·");
+    // Three parts after the state, so the "·" between them is two.
+    await waitFor(() => expect(dots("배포 지기")).toHaveLength(2));
+    for (const dot of dots("배포 지기")) {
+      expect(dot.className).toBe("mx-1.5");
+    }
+    // Not on: only the team follows the state.
+    expect(dots("정산 도우미")).toHaveLength(1);
+    expect(dots("정산 도우미")[0]?.className).toBe("mx-1.5");
   });
 
   test.each([
