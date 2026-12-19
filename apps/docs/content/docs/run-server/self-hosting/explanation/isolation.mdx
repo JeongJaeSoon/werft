@@ -243,6 +243,7 @@ worker Pod(`app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worke
 - chart가 만드는 worker namespace에는 release namespace의 Pod Security Admission 라벨(`pod-security.kubernetes.io/*`)을 설치·업그레이드 때 읽어 옮겨 단다. worker는 release namespace에서 받던 수준을 그대로 받으며, worker Pod가 그 수준을 만족하지 못하면 worker가 뜨지 않는다. `worker.namespace.podSecurity`(예: `{enforce: restricted}`)로 정한 값은 옮긴 같은 이름의 값보다 먼저다. render가 클러스터를 읽지 못하는 설치(`helm template`, GitOps)와 `worker.namespace.create=false`로 미리 만든 namespace에는 옮기지 못하므로, NOTES의 안내대로 worker namespace에 PSA 라벨을 직접 단다.
 - 이 설정 전에 설치한 release는 업그레이드해도 worker를 release namespace에 둔다. 옮기는 방법은 [Kubernetes 업그레이드의 worker namespace 옮기기](/run-server/self-hosting/upgrade-kubernetes#worker-namespace-옮기기)를 본다.
 - 새 설치인지는 클러스터를 읽어 정한다. `helm template`으로 그리는 GitOps 설치는 클러스터를 읽지 못하므로 `worker.namespace.name`을 정하지 않으면 release namespace를 쓰고, pull Secret 확인도 하지 않는다.
+- worker namespace에 있는 권한은 scheduler의 Role과, 격리 점검 주소를 넘기는 hook의 Role 둘뿐이다. 그 hook의 Role은 ConfigMap 하나(`<fullname>-isolation-handoff`)의 get·patch만 허용하고 Secret·Pod에는 닿지 않는다. 그 hook의 token은 release namespace의 hook Pod만 mount하며, worker Pod에는 token이 없다.
 
 ### API server 인증
 

@@ -13,5 +13,5 @@ export const webUiAllowlist: WebUiCounts = {
   "router.tsx": { "legacy-class": 1 },
   "routes/agents.tsx": { "legacy-class": 1 },
   "routes/layout.tsx": { "legacy-class": 1 },
-  "styles.css": { "legacy-class": 33 },
+  "styles.css": { "legacy-class": 3 },
 };
