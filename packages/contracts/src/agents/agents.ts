@@ -1170,6 +1170,26 @@ export const agentSummarySchema = z
       .nullable()
       .optional(),
     awaiting_me_count: z.number().int().nonnegative().optional(),
+    /**
+     * Of the agent's sessions the caller can see, all of them whatever their
+     * status, as `GET /v1/sessions?agent_id=` lists them to its end. Absent
+     * from a server older than the field.
+     */
+    session_count: z.number().int().nonnegative().optional(),
+    /**
+     * What the agent is connected to: its Slack channels in use (`ready`, not
+     * a DM) and, while its GitHub switch is on, the repositories its settings
+     * name. Absent from a server older than the field.
+     */
+    connection_counts: z
+      .object({
+        slack_channels: z.number().int().nonnegative(),
+        github_repositories: z.number().int().nonnegative(),
+      })
+      .strict()
+      .optional(),
+    /** The agent's routines that are not deleted. Absent from a server older than the field. */
+    routine_count: z.number().int().nonnegative().optional(),
     awaiting_me_more: z.boolean().optional().meta({
       description:
         "True when this page's agents had more open requests than the oldest ones `awaiting_me_count` judges, so any agent's count may be short. Absent from a server older than the field.",
