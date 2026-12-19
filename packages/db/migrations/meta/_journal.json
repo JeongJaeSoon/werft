@@ -3312,6 +3312,13 @@
       "when": 1797599939280,
       "tag": "0615_turn_settled_totals",
       "breakpoints": true
+    },
+    {
+      "idx": 618,
+      "version": "7",
+      "when": 1797658985311,
+      "tag": "0618_publish_notice",
+      "breakpoints": true
     }
   ]
 }
