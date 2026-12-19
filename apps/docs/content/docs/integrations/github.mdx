@@ -25,7 +25,7 @@ Werft는 저장소 자격 증명을 worker에 넘기지 않는다. clone은 work
 | **리뷰 승인** | 끔 | 리뷰 승인용 App: `contents: read`, `pull_requests: write` |
 | **자기 PR 머지** | 끔 | 작성용 App: `contents: write`, `pull_requests: read` |
 
-워크스페이스 상한과 에이전트 GitHub 탭 모두 켜져 있어야 기능이 동작한다. 꺼진 기능은 사람 승인으로 넘어가지 않고 이유 코드(`workflows_off`, `actions_off`, `review_off`, `merge_off`, REST 상한 초과 시 `over_workspace_ceiling`)로 거절된다. **자기 PR 머지**는 `PUT /v1/workspaces/{id}/github-settings`(`ceiling.merge`)로도 바꿀 수 있으며, 에이전트가 직접 연 PR만 ruleset 우회 없이(`bypass_rules: false`) squash 머지한다.
+워크스페이스 상한과 에이전트 GitHub 탭 모두 켜져 있어야 기능이 동작한다. 꺼진 기능은 사람 승인으로 넘어가지 않고 이유 코드(`workflows_off`, `actions_off`, `review_off`, `merge_off`, REST 상한 초과 시 `over_workspace_ceiling`)로 거절된다. **자기 PR 머지**는 콘솔의 GitHub 설정에서 바꾸며, 에이전트가 직접 연 PR만 ruleset 우회 없이(`bypass_rules: false`) squash 머지한다.
 
 ### 기본 브랜치 보호
 
@@ -51,7 +51,7 @@ API 컨테이너에서 `api.github.com:443`으로, egress proxy에서 `github.co
 
 ### GitHub Enterprise Server
 
-콘솔 App은 `github.com` 전용이다. GHES 저장소는 설정 문서로 가져온 뒤([설정 문서 가져오기·내보내기](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)) admin이 `POST /v1/installation/settings/repositories/{id}/credential`로 RSA private key PEM을 등록한다.
+콘솔 App은 `github.com` 전용이다. GHES 저장소는 설정 문서로 가져온 뒤([설정 문서 가져오기·내보내기](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)) admin이 RSA private key PEM을 등록한다(콘솔 화면 전용 경로이며 API 키나 스크립트로는 부를 수 없다).
 
 ```json
 {
@@ -232,9 +232,9 @@ GitHub 계정 하나는 구성원 한 명에게만 연결된다. 모든 commit�
 
 App 설치로 읽는 스킬 저장소의 변경을 몇 초 안에 감지하려면 webhook을 설정한다.
 
-1. admin이 **설정 > 연동 > GitHub**의 **웹훅 입구 주소**에 GitHub가 닿는 API `https` 주소를 저장한다(`PUT /v1/github-webhook-settings`). webhook URL은 `<저장한 주소>/v1/github/webhook`이며 설치 전체에 하나다.
-2. 주소를 저장하면 webhook secret이 있는 작성용 App의 GitHub webhook URL이 자동으로 갱신된다. 갱신에 실패한 App은 **다시 시도**(`POST /v1/github-webhook-settings/retry`)로 재전송한다.
-3. 키로만 등록한 기존 App은 GitHub 설정(General → Webhook)에서 Active·Webhook URL·Secret과 Push 이벤트를 켠 뒤 `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret`으로 같은 secret을 등록한다.
+1. admin이 **설정 > 연동 > GitHub**의 **웹훅 입구 주소**에 GitHub가 닿는 API `https` 주소를 저장한다. webhook URL은 `<저장한 주소>/v1/github/webhook`이며 설치 전체에 하나다.
+2. 주소를 저장하면 webhook secret이 있는 작성용 App의 GitHub webhook URL이 자동으로 갱신된다. 갱신에 실패한 App은 **다시 시도**로 재전송한다.
+3. 키로만 등록한 기존 App은 GitHub 설정(General → Webhook)에서 Active·Webhook URL·Secret과 Push 이벤트를 켠 뒤 같은 secret을 admin이 등록한다(콘솔 화면 전용 경로이며 API 키나 스크립트로는 부를 수 없다).
 
 `POST /v1/github/webhook`은 `X-Hub-Signature-256` 서명을 검증해 `202`로 받는다(서명 오류 `401`, 본문 64 KiB 초과 `413`, App 분당 한도 초과 `429`).
 

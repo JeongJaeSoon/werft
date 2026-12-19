@@ -238,7 +238,7 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Au
 2. **열린 것**과 **끝난 것**을 전환해 상태를 본다. **열린 것**에는 줄마다 **메모**(상태 **지켜보는 중**), **다음 리마인드**, **청한 사람**, **스레드**(**Slack 스레드** 링크)가 나오고, **끝난 것**에는 **어떻게 끝났나**(`woken`·`cancelled`·`replaced`·`dropped`와 사유), **끝난 때**, **청한 사람**, **스레드**가 나온다.
 3. 열린 리마인드를 멈추려면 해당 줄의 **끄기**를 누른다. **끄기**는 해당 에이전트 관리자(`routine.manage`)와 처음 청한 Werft 사용자만 할 수 있다.
 
-API는 웹 로그인 세션(`WEB` 헤더, [에이전트 만들기](/agents/create#로그인))으로 호출하며 API 키는 거절된다. `GET /v1/agents/{id}/follow-ups`는 `state=pending` 또는 `state=ended`로 거르고 `cursor`·`next_cursor`로 다음 쪽을 읽으며 `pending_count`를 함께 돌려준다. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel`은 리마인드를 `cancelled`(`end_reason: "cancelled_by_person"`)로 끝내고 메모를 비운다(이미 끝난 리마인드는 그대로 반환하며 `receipt_id`는 `null`).
+API는 웹 로그인 세션으로 호출하며 API 키는 거절된다. 아래 예의 `WEB`은 로그인 쿠키와 `X-Requested-With: werft-web` 헤더를 담은 curl 인자 배열이다. `GET /v1/agents/{id}/follow-ups`는 `state=pending` 또는 `state=ended`로 거르고 `cursor`·`next_cursor`로 다음 쪽을 읽으며 `pending_count`를 함께 돌려준다. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel`은 리마인드를 `cancelled`(`end_reason: "cancelled_by_person"`)로 끝내고 메모를 비운다(이미 끝난 리마인드는 그대로 반환하며 `receipt_id`는 `null`).
 
 ```bash
 curl -sS "$API/v1/agents/$AID/follow-ups?state=pending" "${WEB[@]}" \

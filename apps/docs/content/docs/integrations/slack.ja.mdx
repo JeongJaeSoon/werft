@@ -13,7 +13,7 @@ Slack の接続は、ワークスペース管理者とエージェント管理�
 
 エージェント詳細の **Slack** タブ（または新規エージェントの **チャンネル接続** ステップ）でアプリを作成しチャンネルを接続する。
 
-1. **App Configuration Token を登録**: ワークスペースの管理者が **設定 > ワークスペース > 連携 > Slack** に Slack App Configuration Token を保存する。イベント入口をコンソールと分ける場合は **イベント入口アドレス**（`PUT /v1/slack-settings`）も保存する。
+1. **App Configuration Token を登録**: ワークスペースの管理者が **設定 > ワークスペース > 連携 > Slack** に Slack App Configuration Token を保存する。イベント入口をコンソールと分ける場合は **イベント入口アドレス**も保存する。
 2. **アプリを作成してインストール**: エージェントを有効化し、**Slack** タブの **Slack アプリを作成してインストール** から Slack の同意を完了する。権限やイベントが変わった場合は **自動作成された Slack アプリ** の行から **再インストール** または **再承認** を押す。
 3. **ホームチャンネルを指定**: インストール直後の **ホームチャンネルを選ぶ** でホームチャンネルを設定する。エージェントを初めて公開すると、最初の挨拶が一度だけ投稿される。
 4. **チャンネル追加と反応設定**: **接続済みチャンネル** の **チャンネルを追加** から検索して接続する。チャンネルごとに **このチャンネルで使用**（`mode`）、**メンション時のみ反応**（`mention_only`）、**聞き取り**（`listen`: `free`・`mention`・`off`）、**報告方式**（`report_mode`）を設定する。**既定 > 新しいチャンネルの既定反応** で新規チャンネルの初期値を決める。Slack DM はエージェントの **会話** タブ上部の **1対1の会話** スイッチで切り替える。
@@ -30,9 +30,9 @@ Slack の接続は、ワークスペース管理者とエージェント管理�
 
 ### イベント URL 確認・要対応通知・削除
 
-- **イベントのリクエスト URL 確認**: **Slack アプリに入れるアドレス** 行で状態（`pending`・`verified`・`failed`）を確認する。`pending` が続く場合は **再確認**（`POST /v1/agents/{id}/slack/app/events/recheck`）を押すか、Slack アプリ設定の Event Subscriptions 画面で Verify を押す。
+- **イベントのリクエスト URL 確認**: **Slack アプリに入れるアドレス** 行で状態（`pending`・`verified`・`failed`）を確認する。`pending` が続く場合は **再確認**を押すか、Slack アプリ設定の Event Subscriptions 画面で Verify を押す。
 - **自動作成アプリ一覧と要対応通知**: 管理者は **設定 > ワークスペース > 連携 > Slack** の **自動作成された Slack アプリ**（`GET /v1/workspaces/{id}/slack/apps`）で連携用アプリとエージェントアプリの状態を確認できる。対応が必要なエージェントには **エージェント > すべて** に **Slack 要対応** リンク（`summary.slack_action`）が付き、管理者の **ホーム > 今やること** に最大 3 件表示される。
-- **危険な操作**: **Slack 接続解除** はエージェントの Slack ID とチャンネル接続だけを解除し、Slack アプリ自体は残す。**Slack アプリ削除**（`DELETE /v1/workspaces/{id}/slack/apps/{app_id}`）は Werft 側のインストール・接続・未送信メッセージ・判断バッファ・secret を閉じてから Slack に `auth.revoke` と `apps.manifest.delete` を送る（Slack 側が失敗したら `api.slack.com/apps` で手動削除する）。
+- **危険な操作**: **Slack 接続解除** はエージェントの Slack ID とチャンネル接続だけを解除し、Slack アプリ自体は残す。**Slack アプリ削除**は Werft 側のインストール・接続・未送信メッセージ・判断バッファ・secret を閉じてから Slack に `auth.revoke` と `apps.manifest.delete` を送る（Slack 側が失敗したら `api.slack.com/apps` で手動削除する）。
 
 ## Slack アカウントの連携
 
@@ -52,27 +52,21 @@ Slack の接続は、ワークスペース管理者とエージェント管理�
 
 ## guest の利用設定
 
-Slack のマルチ・シングルチャンネル guest がエージェントを使えるかをワークスペースの管理者が設定する。既定はオフで、Web ログイン cookie（`WEB`）でのみ変更できる（API キーは `403`）。
-
-```bash
-WS=$(curl -sS "$API/v1/auth/me" "${WEB[@]}" | jq -r .workspace.id)
-curl -sS "$API/v1/workspaces/$WS/slack-guest" "${WEB[@]}" \
-  -d '{"slack_guest_enabled": true}' | jq .
-```
+Slack のマルチ・シングルチャンネル guest がエージェントを使えるかをワークスペースの管理者が設定する。既定はオフで、コンソールのワークスペース設定画面でのみ変更できる（API キーやスクリプトは `403`）。
 
 オンにしても guest は自分の Slack アカウントを連携する必要がある。Slack Connect の外部組織ユーザーはこの設定に関係なく利用できない。
 
 ## チャンネル設定と権限境界
 
-エージェント管理者は Web セッションから次の API で Slack アプリとチャンネルを管理できる。
+エージェント管理者は、コンソールのエージェント詳細の Slack タブで Slack アプリとチャンネルを管理する。この画面は API キーやスクリプトでは呼べない。
 
-| エンドポイント | 用途 |
+| 画面でできること | 内容 |
 | --- | --- |
-| `GET /v1/agents/{id}/slack/app`、`…/manifest` | アプリ状態・`event_url`・`events`・`manifest_yaml` の取得 |
-| `GET`・`PUT /v1/agents/{id}/slack/app/settings` | 既定の `mention_only` 設定の読み書き |
-| `GET /v1/agents/{id}/slack-channels?ids=C1,C2` | 最大 50 チャンネルの名前・状態取得（60 秒キャッシュ） |
-| `PUT /v1/agents/{id}/slack-bindings` | チャンネルごとの `mode`・`listen`・`report_mode` の保存 |
-| `POST`・`GET`・`DELETE /v1/agents/{id}/identities` | エージェントの Slack ボット ID の接続・一覧・解除 |
+| アプリ状態 | アプリ状態・イベントのリクエスト URL・購読イベント・マニフェストの確認 |
+| 既定の反応 | 既定の `mention_only` 設定の読み書き |
+| チャンネル一覧 | 最大 50 チャンネルの名前・状態取得（60 秒キャッシュ） |
+| チャンネル設定 | チャンネルごとの `mode`・`listen`・`report_mode` の保存 |
+| アプリの ID | エージェントの Slack ボット ID の接続・一覧・解除 |
 
 - **外部共有チャンネル（Slack Connect）**: `listen: "free"` は保存できない（`400 external_shared_channel`）。外部共有チャンネル、guest 依頼、または共有状態・送信者を確認できないターンではワークスペース MCP サーバー呼び出しが自動遮断される（[ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)）。
 - **アーカイブ・名称変更・削除**: アーカイブと名称変更は状態・名前だけを更新する。チャンネルが削除されると binding が `gone` になり、ホーム設定・承認・チャンネル要約が消去される。Slack 側でアプリを削除（`app_uninstalled`、`tokens_revoked`）するとインストールと接続が `revoked` になる。
@@ -156,7 +150,7 @@ Slack・Web どちらで処理してもボタンは消え、結果（`許可済�
 
 ### 他ボットのメンション
 
-既定ではすべてのボットメッセージを無視する。エージェント管理者が **Slack > 既定 > 応答するボット**（`GET`・`PUT /v1/agents/{id}/slack/app/bots`）で同一ワークスペースの外部ボットを選ぶと、チャンネル・スレッドでの直接 @メンションにだけ応答する（DM、メンションなし投稿、自ボット、同一 Werft の他エージェントボット、Slackbot、Slack Connect ボットは常に除外）。
+既定ではすべてのボットメッセージを無視する。エージェント管理者が **Slack > 既定 > 応答するボット**で同一ワークスペースの外部ボットを選ぶと、チャンネル・スレッドでの直接 @メンションにだけ応答する（DM、メンションなし投稿、自ボット、同一 Werft の他エージェントボット、Slackbot、Slack Connect ボットは常に除外）。
 
 人なしで同じやり取りが 3 回続くか、進展なく 30 分経つと自動待機し、人の投稿または Web 応答で再開する。ボット開始セッションは開始者なしとなり、実行枠待ちで人のターンより後ろに並ぶ。復旧用 CLI は [Slack 運用者 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli) を参照する。
 

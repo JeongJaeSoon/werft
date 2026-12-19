@@ -238,7 +238,7 @@ Reminders an agent sets to check a Slack thread again appear in the **Watching**
 2. Switch between **Open** and **Ended**. **Open** shows each row's **Note** (state **Watching**), **Next reminder**, **Asked by**, and **Thread** (**Slack thread** link). **Ended** shows **How it ended** (`woken`, `cancelled`, `replaced`, or `dropped`, plus reason), **Ended**, **Asked by**, and **Thread**.
 3. To cancel an open reminder, click **Turn off** on its row. Only managers of that agent (`routine.manage`) and the Werft user who originally asked can turn one off.
 
-Through the API, call these endpoints from a signed-in web session (`WEB` headers from [Create](/agents/create#log-in)); API keys are refused. `GET /v1/agents/{id}/follow-ups` filters with `state=pending` or `state=ended`, paginates with `cursor` and `next_cursor`, and includes `pending_count`. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel` ends the reminder as `cancelled` (`end_reason: "cancelled_by_person"`) and clears its note (an already-ended reminder is returned as is with `receipt_id: null`).
+Through the API, call these endpoints from a signed-in web session; API keys are refused. `WEB` in the examples below is a curl argument array holding the login cookie and the `X-Requested-With: werft-web` header. `GET /v1/agents/{id}/follow-ups` filters with `state=pending` or `state=ended`, paginates with `cursor` and `next_cursor`, and includes `pending_count`. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel` ends the reminder as `cancelled` (`end_reason: "cancelled_by_person"`) and clears its note (an already-ended reminder is returned as is with `receipt_id: null`).
 
 ```bash
 curl -sS "$API/v1/agents/$AID/follow-ups?state=pending" "${WEB[@]}" \

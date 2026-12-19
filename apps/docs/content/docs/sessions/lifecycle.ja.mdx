@@ -238,7 +238,7 @@ Webコンソールのホームにある **前回の確認以降**（`GET /v1/tim
 2. **続いているもの** と **終わったもの** を切り替えます。**続いているもの** では行ごとに **メモ**（状態 **見守り中**）、**次のリマインド**、**依頼した人**、**スレッド**（**Slackスレッド** リンク）が表示され、**終わったもの** では **終わり方**（`woken`・`cancelled`・`replaced`・`dropped` と理由）、**終了**、**依頼した人**、**スレッド** が表示されます。
 3. 続いているリマインドを止めるには、該当行の **オフにする** を押します。**オフにする** はそのエージェントの管理者（`routine.manage`）と最初に依頼した Werft ユーザーだけが実行できます。
 
-API はサインイン済みの Web セッション（[作成](/agents/create#ログイン) の `WEB` ヘッダー）から呼び出せ、API キーは拒否されます。`GET /v1/agents/{id}/follow-ups` は `state=pending` または `state=ended` で絞り込み、`cursor` と `next_cursor` で次ページを取得でき、`pending_count` も返します。`POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel` はリマインドを `cancelled`（`end_reason: "cancelled_by_person"`）で終了してメモを消します（すでに終わっている場合はそのまま返り、`receipt_id` は `null` です）。
+API はサインイン済みの Web セッションから呼び出せ、API キーは拒否されます。以下の例の `WEB` は、ログイン cookie と `X-Requested-With: werft-web` ヘッダーを入れた curl の引数配列です。`GET /v1/agents/{id}/follow-ups` は `state=pending` または `state=ended` で絞り込み、`cursor` と `next_cursor` で次ページを取得でき、`pending_count` も返します。`POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel` はリマインドを `cancelled`（`end_reason: "cancelled_by_person"`）で終了してメモを消します（すでに終わっている場合はそのまま返り、`receipt_id` は `null` です）。
 
 ```bash
 curl -sS "$API/v1/agents/$AID/follow-ups?state=pending" "${WEB[@]}" \

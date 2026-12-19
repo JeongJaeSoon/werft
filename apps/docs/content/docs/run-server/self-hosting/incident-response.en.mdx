@@ -35,7 +35,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
   -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-For an open session in the console's session list, press **Admin stop** at the end of its row and enter a reason. For a session outside the share scope, which the list does not show, an admin calls `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`) with a sign-in session. API keys are refused. Either way, the requester cannot resume that session. If several sessions of one agent look suspicious, [emergency-stop the agent](/agents/create#emergency-stop) to stop all of its sessions at once and refuse new ones. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns ([Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)).
+For an open session in the console's session list, press **Admin stop** at the end of its row and enter a reason. For a session outside the share scope, which the list does not show, an admin stops it through `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`), a path for the admin's console sign-in only. API keys and scripts are refused. Either way, the requester cannot resume that session. If several sessions of one agent look suspicious, [emergency-stop the agent](/agents/create#emergency-stop) to stop all of its sessions at once and refuse new ones. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns ([Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)).
 
 ### 2. Revoke the execution rights [#2-실행-권한-회수]
 
@@ -55,7 +55,7 @@ In one transaction it does everything a terminate does, revokes every worker tok
 
 Take back the connections and credentials the session used. All of these take a person's sign-in session; an API key cannot do them. Allowed addresses are for workspace owners and admins, MCP servers and members for admins, and revoking a key for whoever may issue that kind of key. In the console, use **Members** (`/members`) and **Workspace settings** (`/settings/workspace`) in the **Workspace** group of the left menu, and revoke a personal key under **Personal settings** › **API keys** (`/settings/api-keys`).
 
-| What to cut | Console | API | Effect |
+| What to cut | Console | Path the screen calls (reference) | Effect |
 | --- | --- | --- | --- |
 | Allowed address | Agent connections › **Allowed addresses** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | Refused from the next new connection (at most 5 s later). Connections already open are asked about again every 30 s and cut |
 | A workspace MCP server's credential | Agent connections › **MCP servers** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | Deletes the stored tokens and asks the authorization server to revoke them. Agents' next calls are refused |
@@ -128,7 +128,7 @@ A session that is `stopped` after the terminate and can be resumed from its chec
 Without an API key, the operator can use `admin close-session` from [Close a session without an API key](/run-server/self-hosting/recover#api-key-없이-세션-내리기), but it closes only `active` and `paused` sessions and a `stopped` one that can be resumed. For a `recovery_required` session or a `stopped` one that cannot be resumed, it prints `needs a recovery decision, not a close` and exits 1. There are two ways to close such a session without a key.
 
 - A `recovery_required` session: send the terminate once more with the console's **Terminate session** button (a sign-in session). A terminate sent to a `recovery_required` session closes it, as the recovery decision `close` does.
-- Any other session (a `stopped` one that cannot be resumed, or `stopping`): an admin sends `{"decision": "close", …}` to `POST /v1/admin/sessions/{id}/recovery-decisions` with a sign-in session.
+- Any other session (a `stopped` one that cannot be resumed, or `stopping`): an admin sends `{"decision": "close", …}` to `POST /v1/admin/sessions/{id}/recovery-decisions`, a path for the admin's console sign-in only (API keys and scripts are refused).
 
 Then start the same work in a new session. A new session starts on a new workspace volume and clones the repository from scratch. Terminating and revoking do not revert a push already made, so check the commits on that branch in the repository before starting the new session.
 

@@ -32,7 +32,7 @@ API キーは `/v1` セッション API を呼ぶ Bearer トークン（`Authori
 
 ## 1. API キーを発行する
 
-Webコンソールの **個人設定 › API キー** で作成するか、Web ログイン cookie（[作成](/agents/create#ログイン)の `WEB` ヘッダー）で `POST /v1/api-keys` を呼びます。秘密値（`secret`）は応答に一度しか現れないため変数に保存し、出力しません。発行者の権限を超える scope を指定すると `403 SCOPE_NOT_GRANTABLE` になります。
+Webコンソールの **個人設定 › API キー** で作成するか、Web ログイン cookie（`WEB` ヘッダー）で `POST /v1/api-keys` を呼びます。秘密値（`secret`）は応答に一度しか現れないため変数に保存し、出力しません。発行者の権限を超える scope を指定すると `403 SCOPE_NOT_GRANTABLE` になります。
 
 ```bash
 issued=$(curl -sS "$API/v1/api-keys" "${WEB[@]}" \

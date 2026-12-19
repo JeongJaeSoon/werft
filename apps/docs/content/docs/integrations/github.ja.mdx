@@ -25,7 +25,7 @@ Werft はリポジトリの資格情報を worker に渡さない。clone は wo
 | **レビュー承認** | オフ | レビュー承認用 App: `contents: read`、`pull_requests: write` |
 | **自分の PR をマージ** | オフ | 作成用 App: `contents: write`、`pull_requests: read` |
 
-各機能はワークスペース上限とエージェントの GitHub タブの両方がオンのときだけ動く。オフの機能は人への承認に回らず、理由コード（`workflows_off`、`actions_off`、`review_off`、`merge_off`、REST で上限超過時は `over_workspace_ceiling`）で拒否される。**自分の PR をマージ** は `PUT /v1/workspaces/{id}/github-settings`（`ceiling.merge`）でも切り替えられ、そのセッションが開いた PR だけを ruleset バイパスなし（`bypass_rules: false`）で squash マージする。
+各機能はワークスペース上限とエージェントの GitHub タブの両方がオンのときだけ動く。オフの機能は人への承認に回らず、理由コード（`workflows_off`、`actions_off`、`review_off`、`merge_off`、REST で上限超過時は `over_workspace_ceiling`）で拒否される。**自分の PR をマージ** はコンソールの GitHub 設定で切り替え、そのセッションが開いた PR だけを ruleset バイパスなし（`bypass_rules: false`）で squash マージする。
 
 ### 既定ブランチの保護
 
@@ -51,7 +51,7 @@ API コンテナから `api.github.com:443`、egress プロキシから `github.
 
 ### GitHub Enterprise Server
 
-コンソールの App は `github.com` 専用である。GHES リポジトリは設定文書で取り込んだあと（[設定文書のインポート・エクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)）、管理者が `POST /v1/installation/settings/repositories/{id}/credential` で RSA 秘密鍵 PEM を登録する。
+コンソールの App は `github.com` 専用である。GHES リポジトリは設定文書で取り込んだあと（[設定文書のインポート・エクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)）、管理者が RSA 秘密鍵 PEM を登録する（コンソール画面専用の経路で、API キーやスクリプトからは呼べない）。
 
 ```json
 {
@@ -236,9 +236,9 @@ commit 作成者は常に GitHub App bot（`<App slug>[bot]`）になる。自�
 
 App インストールで読むスキルリポジトリの更新を数秒以内に検知するには webhook を設定する。
 
-1. 管理者が **設定 > 連携 > GitHub** の **Webhook 入口アドレス** に、GitHub から到達できる API の `https` アドレスを保存する（`PUT /v1/github-webhook-settings`）。Webhook URL は `<保存したアドレス>/v1/github/webhook` でインストール全体に共通である。
-2. 保存すると webhook secret を持つ作成用 App の GitHub Webhook URL が自動更新される。失敗した App は **再試行**（`POST /v1/github-webhook-settings/retry`）で再送する。
-3. 鍵だけで登録した既存 App は、GitHub 設定（General → Webhook）で Active・Webhook URL・Secret と Push イベントを有効にし、`PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` で同じ secret を登録する。
+1. 管理者が **設定 > 連携 > GitHub** の **Webhook 入口アドレス** に、GitHub から到達できる API の `https` アドレスを保存する。Webhook URL は `<保存したアドレス>/v1/github/webhook` でインストール全体に共通である。
+2. 保存すると webhook secret を持つ作成用 App の GitHub Webhook URL が自動更新される。失敗した App は **再試行** で再送する。
+3. 鍵だけで登録した既存 App は、GitHub 設定（General → Webhook）で Active・Webhook URL・Secret と Push イベントを有効にし、同じ secret を管理者が登録する（コンソール画面専用の経路で、API キーやスクリプトからは呼べない）。
 
 `POST /v1/github/webhook` は `X-Hub-Signature-256` 署名を検証して `202` を返す（署名不一致 `401`、64 KiB 超 `413`、App ごとの分あたり上限超過 `429`）。
 

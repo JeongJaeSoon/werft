@@ -23,11 +23,11 @@ A team monthly budget limit applies only to autonomous work started by the team'
 2. Enter **Monthly cost limit (USD)** (0 to 99,999,999, up to six decimal places) and/or **Monthly token limit** (leave either blank for no cap on that dimension).
 3. Click **Save**. The status line displays **No limit**, **Cost limit only**, **Token limit only**, or **Cost and token limits**.
 
-Through the API, read with `GET /v1/teams/{team_id}/budget-limit` and update with `PUT /v1/teams/{team_id}/budget-limit` (admins only). `PUT` replaces `cost_usd` and `tokens` together, and setting both to `null` removes the limit. Saved limits apply from the next model-call reservation against that month's spent and reserved totals and write a `set_team_budget_limit` receipt on change.
+The team budget is read and changed only on the console screen (admins only; API keys and scripts cannot call it). Saving replaces `cost_usd` and `tokens` together, and leaving both empty removes the limit. Saved limits apply from the next model-call reservation against that month's spent and reserved totals and write a `set_team_budget_limit` receipt on change.
 
 In the web console, the **Monthly budget** section on the agent's **Settings** tab shows this month's spend in money and tokens and the budget state, and an admin changes the values there. For anyone who can read the budget, the **Overview** tab's **Cost, last 7 days** figure adds "n% of this month's budget".
 
-An agent's monthly budget is read with `GET /v1/agents/{id}/budget-limit` and updated with `PUT /v1/agents/{id}/budget-limit`. Admins and the agent's admins can read it; only admins can update it. `PUT` replaces `cost_usd` and `tokens` together, and setting both to `null` removes the budget; send the `revision` you read as `expected_revision`, and a budget changed in the meantime is refused with 409. A saved budget applies from the next model-call reservation, is not part of an agent release, and writes a `set_agent_budget_limit` receipt on change. The response's `usage` shows, per part, whether 80% was reached (`agent_stopped`) and whether 100% was reached (`stopped`).
+An agent's monthly budget is changed only on the console screen. Admins and the agent's admins can read it; only admins can update it; API keys and scripts cannot call it. Saving replaces `cost_usd` and `tokens` together, and leaving both empty removes the budget; a budget someone else changed in the meantime is refused with 409. A saved budget applies from the next model-call reservation, is not part of an agent release, and writes a `set_agent_budget_limit` receipt on change. The response's `usage` shows, per part, whether 80% was reached (`agent_stopped`) and whether 100% was reached (`stopped`).
 
 ## Configure execution settings
 

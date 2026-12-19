@@ -13,7 +13,7 @@ For day-to-day team usage (mentions, DMs, stopping work, and approval cards), se
 
 Use the agent's **Slack** tab (or the **Connect channel** step when creating an agent) to install the app and connect channels.
 
-1. **Save the App Configuration Token**: A workspace admin saves a Slack App Configuration Token under **Settings > Workspace > Integrations > Slack**. If events arrive at a different host than the console, also save the **Events entrance URL** (`PUT /v1/slack-settings`).
+1. **Save the App Configuration Token**: A workspace admin saves a Slack App Configuration Token under **Settings > Workspace > Integrations > Slack**. If events arrive at a different host than the console, also save the **Events entrance URL**.
 2. **Create and install the app**: Enable the agent, click **Create and install Slack app** in the **Slack** tab, and finish consent in Slack. When scopes or events change, click **Reinstall** or **Reauthorize** on the app row under **Slack apps created automatically**.
 3. **Pick a home channel**: Choose a home channel in **Pick home channel** right after installation. When the agent is first published, the first greeting is posted there once.
 4. **Add channels and defaults**: In **Connected channels**, click **Add channel**, search by prefix, and connect. Configure **Use in this channel** (`mode`), **Respond only when mentioned** (`mention_only`), **Listening** (`listen`: `free`, `mention`, `off`), and **Report mode** (`report_mode`) per channel. Set **Default response for new channels** under **Defaults**. Toggle Slack DMs from **One-to-one conversations** at the top of the agent's **Conversations** tab.
@@ -30,9 +30,9 @@ When the bot cannot join a channel, the row shows a tag and retry guidance based
 
 ### Events URL checks, action notices, and removal
 
-- **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** (`POST /v1/agents/{id}/slack/app/events/recheck`) or click Verify in Slack's Event Subscriptions screen.
+- **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** or click Verify in Slack's Event Subscriptions screen.
 - **Created apps and action notices**: Workspace admins view the link app and agent apps under **Settings > Workspace > Integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All** and up to 3 items in admin **Home > Now to do**.
-- **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** (`DELETE /v1/workspaces/{id}/slack/apps/{app_id}`) closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack (if Slack cleanup fails, remove the app manually at `api.slack.com/apps`).
+- **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack (if Slack cleanup fails, remove the app manually at `api.slack.com/apps`).
 
 ## Link a Slack account
 
@@ -52,27 +52,21 @@ Members must link their Slack account to their Werft web account to request work
 
 ## Enable guest use
 
-A workspace admin controls whether Slack multi-channel or single-channel guests can use agents. Guest use is off by default and requires a web cookie session (`WEB`; API keys get `403`).
-
-```bash
-WS=$(curl -sS "$API/v1/auth/me" "${WEB[@]}" | jq -r .workspace.id)
-curl -sS "$API/v1/workspaces/$WS/slack-guest" "${WEB[@]}" \
-  -d '{"slack_guest_enabled": true}' | jq .
-```
+A workspace admin controls whether Slack multi-channel or single-channel guests can use agents. Guest use is off by default and is changed only on the console's workspace settings screen (API keys and scripts get `403`).
 
 Even when enabled, guests must link their Slack accounts. External organization users on Slack Connect cannot use agents regardless of this setting.
 
 ## Channel settings and permission boundaries
 
-Agent admins manage Slack apps and channel bindings through these web-session endpoints.
+Agent admins manage Slack apps and channel bindings on the agent detail's Slack tab in the console. These screens are not for API keys or scripts.
 
-| Endpoint | Purpose |
+| On the screen | Purpose |
 | --- | --- |
-| `GET /v1/agents/{id}/slack/app`, `…/manifest` | Read app state, `event_url`, `events`, and `manifest_yaml` |
-| `GET`, `PUT /v1/agents/{id}/slack/app/settings` | Read or update default `mention_only` behavior |
-| `GET /v1/agents/{id}/slack-channels?ids=C1,C2` | Look up up to 50 channel names and states (60s cache) |
-| `PUT /v1/agents/{id}/slack-bindings` | Save per-channel `mode` (`on`/`off`), `listen` (`free`/`mention`/`off`), and `report_mode` |
-| `POST`, `GET`, `DELETE /v1/agents/{id}/identities` | Bind, list, or remove an agent's Slack bot identity |
+| App state | See app state, event request URL, subscribed events, and the manifest |
+| Default reaction | Read or update default `mention_only` behavior |
+| Channel list | Look up up to 50 channel names and states (60s cache) |
+| Channel settings | Save per-channel `mode` (`on`/`off`), `listen` (`free`/`mention`/`off`), and `report_mode` |
+| App identity | Bind, list, or remove an agent's Slack bot identity |
 
 - **Externally shared channels (Slack Connect)**: `listen: "free"` is refused (`400 external_shared_channel`). In externally shared channels, guest requests, or turns where Slack cannot confirm sharing or sender identity, workspace MCP server calls are automatically blocked ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
 - **Channel archive, rename, and delete**: Archiving or renaming updates channel state and name only. Deleting a channel marks its binding `gone` and clears home status, approval, and channel summary. Uninstalling the app in Slack (`app_uninstalled`, `tokens_revoked`) revokes the installation and active identity.
@@ -156,7 +150,7 @@ You can also start it from the console. Open a turn on the agent's **Conversatio
 
 ### Mentions from other bots
 
-All bot messages are ignored by default. Agent admins can allow specific external bots from the same Slack workspace under **Slack > Defaults > Bots to answer** (`GET`, `PUT /v1/agents/{id}/slack/app/bots`). Allowed bots trigger replies only on direct @mentions in channels or threads (DMs, unmentioned posts, the agent's own bot, other Werft agent bots, Slackbot, and Slack Connect bots are always ignored).
+All bot messages are ignored by default. Agent admins can allow specific external bots from the same Slack workspace under **Slack > Defaults > Bots to answer**. Allowed bots trigger replies only on direct @mentions in channels or threads (DMs, unmentioned posts, the agent's own bot, other Werft agent bots, Slackbot, and Slack Connect bots are always ignored).
 
 If a bot conversation repeats the same pattern 3 times or goes 30 minutes without progress or human input, the thread pauses for a person. Bot-started sessions have no human requester and yield queue priority to human turns. For terminal recovery bot commands, see [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli).
 

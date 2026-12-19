@@ -72,7 +72,7 @@ routine을 만들 때 **한 회차 최대 토큰**을 넣으면, 열린 회차�
 | `monthly` | `day` (`1`~`31`), `time` | 매달 지정일(해당 일이 없는 달은 말일) |
 | `every_hours` | `hours` (1 이상 정수), `date`, `time` | 첫 실행 시각부터 경과 시간마다 |
 
-routine API는 웹 로그인 세션(`WEB` 헤더, [에이전트 만들기](/agents/create#로그인))으로만 부르며 API 키는 거절된다.
+routine API는 웹 로그인 세션으로만 부르며 API 키는 거절된다. 아래 예의 `WEB`은 로그인 쿠키와 `X-Requested-With: werft-web` 헤더를 담은 curl 인자 배열이다.
 
 1. `POST /v1/agents/{id}/routines`에 `Idempotency-Key` 헤더와 채널 `binding_id`, `name`, `instructions`, `schedule`, IANA `time_zone`을 보내 routine을 만든다. 이 토큰 수를 넘으면 세션이 턴 사이에 멈추게 하려면 `run_token_max`(양의 정수, 기본값 `null`)를 함께 보낸다. `thread_ts`(기본값 `null`)를 주면 그 스레드에서 돈다. 이때 그 채널에 그 스레드가 있는지 Slack에 물어, 없으면 400 `thread_not_found`로, Slack에 물을 수 없으면 503으로 거절한다.
    - `kind`에 `look_around`(기본값 `task`)를 주면 지시를 하는 대신 `sources`에 적은 볼 곳만 읽는 둘러보기 routine이 된다. 볼 곳은 저장소(`code`·`issues`·`ci`, `repository_id`), 워크스페이스 MCP 서버(`connector`, `server_id`), 지난 작업(`past_tasks`) 가운데 하나 이상이고, 에이전트가 지금 읽을 수 있는 곳이어야 한다. 둘러보기 routine은 그 에이전트를 읽을 수 있는 사람만 만들 수 있고, 다른 사람은 볼 곳을 살피기 전에 404로 거절한다. 채널에서만 만들 수 있고 다른 조직과 공유된 채널에서는 만들 수 없으며, 어긋나면 400(`look_around_in_thread`·`look_around_shared_channel`·`no_sources`·`source_repeated`·`source_unreadable`·`sources_not_look_around`)으로 거절한다. 이번 판에서는 만들어도 아직 돌지 않고, 목록의 켜진 routine 수와 하루 안 회차 수에도 세지 않는다.
