@@ -408,11 +408,14 @@ describe("에이전트 명단 (/dm)", () => {
   // the classes that produce them.
   test("이름 링크는 높이 27.5를 만드는 위아래 여백과 그만큼 되돌리는 음수 여백을 가진다", async () => {
     const { idle } = four();
-    renderAt("/dm", server({ agents: [idle] }));
+    const off = { ...workAgent("결제 에이전트"), dm_enabled: false };
+    renderAt("/dm", server({ agents: [idle, off] }));
     await rowNames();
-    const tokens = rowLink("리뷰 도우미").className.split(/\s+/);
-    expect(tokens).toContain("py-1");
-    expect(tokens).toContain("-my-1");
+    for (const name of ["리뷰 도우미", "결제 에이전트"]) {
+      const tokens = rowLink(name).className.split(/\s+/);
+      expect(tokens).toContain("py-1");
+      expect(tokens).toContain("-my-1");
+    }
   });
 
   test("탭 사이는 20px(gap-5)이고 탭 한 칸은 38px 높이에 옆 여백 2px다", async () => {
