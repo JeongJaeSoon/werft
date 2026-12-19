@@ -4997,6 +4997,8 @@ async function checkIsolationCheck(): Promise<string[]> {
       "127.0.0.1:99999",
       "127.0.0.1:0",
       "127.0.0.1:80x",
+      "80",
+      "127.0.0.1:18446744073709551617",
     ].flatMap((bad): IsolationCase[] => {
       const want = '{"verdict":"unproven","reached":[]}';
       const line = "UNPROVEN a Service address handed over is not <host>:<port>";
