@@ -602,13 +602,13 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
 
 export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "settings.mcp.pageDescription":
-    "エージェントが呼ぶリモート MCP サーバーです。アドミンが登録して認証します。",
+    "エージェントが呼ぶリモート MCP サーバーです。管理者が登録して認証します。",
   "workspaceMcp.title": "ワークスペースのサーバー",
   "workspaceMcp.description":
-    "アドミンが登録して認証したサーバーです。すべてのエージェントが既定でこの接続ひとつで呼び、token はエージェントに見えません。",
+    "管理者が登録して認証したサーバーです。すべてのエージェントが既定でこの接続ひとつで呼び、token はエージェントに見えません。",
   "workspaceMcp.add": "サーバーを登録",
   "workspaceMcp.empty": "登録したサーバーはありません。",
-  "workspaceMcp.readOnly": "表示のみできます。登録と接続はアドミンが行います。",
+  "workspaceMcp.readOnly": "表示のみできます。登録と接続は管理者が行います。",
   "workspaceMcp.auth.oauth": "OAuth",
   "workspaceMcp.auth.bearer": "静的 token",
   "workspaceMcp.auth.none": "認証なし",
@@ -873,7 +873,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.description":
     "ワークスペースのサーバーは既定ですべてオンです。オフにしたサーバーは実行中のセッションでも次のリクエストから拒否され、もう一度オンにしたサーバーと新しく登録されたサーバーは開始済みのセッションでも次のターンから使えます。",
   "agentWorkspaceMcp.empty":
-    "ワークスペースに登録したサーバーはありません。アドミンが設定 > MCP サーバーで登録します。",
+    "ワークスペースに登録したサーバーはありません。管理者が設定 > MCP サーバーで登録します。",
   "agentWorkspaceMcp.toggle": "{name} をオン",
   "agentWorkspaceMcp.actingAs": "{name} の外部アカウントで動作",
   "agentWorkspaceMcp.notConnected": "接続するまでツールは表示されません。",

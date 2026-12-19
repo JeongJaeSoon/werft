@@ -208,8 +208,8 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Au
 ```
 
 - `scope=me`: 期間内に自分（個人キーは発行者）が開始したセッションの合計。
-- `scope=agent&agent_id=…`: 対象エージェントの全セッション合計。workspace admin とそのエージェント管理者のみ閲覧可能（その他メンバー・API キーは `403`、存在しないエージェントは `404`、`group_by` 併用不可）。
-- `scope=installation` と `GET /v1/limits`（SDK `limits.get()` を含む）: ログイン済み workspace admin 専用（API キー・一般メンバーは `403`）。`GET /v1/limits` の `usage.outputs` は `out/` 成果物のサイズ（`used_bytes`、`updated_at`、`complete`）で checkpoint 間の重複を除いて集計され、`usage.storage` や `storage_limit_bytes` とは別管理です。
+- `scope=agent&agent_id=…`: 対象エージェントの全セッション合計。ワークスペースの管理者とそのエージェント管理者のみ閲覧可能（その他メンバー・API キーは `403`、存在しないエージェントは `404`、`group_by` 併用不可）。
+- `scope=installation` と `GET /v1/limits`（SDK `limits.get()` を含む）: ログイン済みワークスペースの管理者専用（API キー・一般メンバーは `403`）。`GET /v1/limits` の `usage.outputs` は `out/` 成果物のサイズ（`used_bytes`、`updated_at`、`complete`）で checkpoint 間の重複を除いて集計され、`usage.storage` や `storage_limit_bytes` とは別管理です。
 - `GET /v1/limits?scope=me`: ログイン済みメンバーなら誰でもセッション単位の設定値（`max_turn_seconds`、`session_cost_limit_usd`、`session_token_limit`）のみ取得可能（`usage` なし、API キーは `403`）。
 
 リファレンス: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
@@ -228,7 +228,7 @@ Web コンソールのセッション画面は、上から**自分のセッシ�
 
 Webコンソールのホームにある **前回の確認以降**（`GET /v1/timeline`、Web ログイン専用、API キーは `403`）は、前回確認以降の変化（セッション開始、ターン終了、承認リクエスト・質問、公開チャンネル返信）をエージェントごとに 1 行で表示します。初回は直近 7 日間を表示し、フィルターなしで 1 ページ目を読むと基準時刻が更新されます（**さらに表示** を開かなかった分は次回再表示されず、本文は含まれません）。
 
-公開チャンネルの返信は workspace admin と対象エージェント管理者のみ閲覧でき、非公開チャンネル・DM はホームではなく **会話** タブで確認します。会話タブ上部の **1対1の会話** トグルは全員が確認でき管理者のみ切り替えられます。詳細画面では非公開チャンネル・DM の本文と判断理由は参加者だけに表示され（非参加者には「この会話の内容は参加者だけが見られます」、ツール名は管理者に表示）、Slack 本文は Werft に保存されず必要時に取得またはリンクのみ表示します。
+公開チャンネルの返信はワークスペースの管理者と対象エージェント管理者のみ閲覧でき、非公開チャンネル・DM はホームではなく **会話** タブで確認します。会話タブ上部の **1対1の会話** トグルは全員が確認でき管理者のみ切り替えられます。詳細画面では非公開チャンネル・DM の本文と判断理由は参加者だけに表示され（非参加者には「この会話の内容は参加者だけが見られます」、ツール名は管理者に表示）、Slack 本文は Werft に保存されず必要時に取得またはリンクのみ表示します。
 
 ## 見守っていること [#follow-ups]
 
@@ -253,7 +253,7 @@ egress proxy が許可リストにない接続を遮断すると、セッショ�
 
 各記録には拒否の理由（`reason`）、開いて検査したリクエストならそのメソッド（`method`）、git clone・fetch が拒否されたなら案内の種類（`hint: "git_fetch"`）も入ります。このときもパスは残さず、これらの欄ができる前の記録には 3 つともありません。値の意味は[拒否されたアドレスを確認する](/agents/network-access#拒否されたアドレスを確認する)にあります。
 
-一覧は `GET /v1/sessions/{id}/egress-denials`（cursor ページネーション）で取得します。閲覧できるのは workspace admin と対象エージェント管理者のみ（セッション非公開なら `404`、それ以外は `403`）で、閲覧ごとに監査記録が残ります。記録は試行が終わっても、ワークスペースの監査保存期間（`audit_retention_days`）を過ぎても削除しません。
+一覧は `GET /v1/sessions/{id}/egress-denials`（cursor ページネーション）で取得します。閲覧できるのはワークスペースの管理者と対象エージェント管理者のみ（セッション非公開なら `404`、それ以外は `403`）で、閲覧ごとに監査記録が残ります。記録は試行が終わっても、ワークスペースの監査保存期間（`audit_retention_days`）を過ぎても削除しません。
 
 ## 次のステップ
 

@@ -249,7 +249,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.intro.requester":
     "{name} さんが開始した、または共有されたセッションをもとに表示しています。",
   "home.checklist.title": "はじめに",
-  "home.checklist.admin": "アドミンアカウントを作成",
+  "home.checklist.admin": "管理者アカウントを作成",
   "home.checklist.adminHint": "ワークスペースを作成したアカウントです。",
   "home.checklist.invite": "メンバーを招待",
   "home.checklist.inviteHint": "メンバー画面で招待リンクを作成します。",
@@ -272,7 +272,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.overview.installationSessionsNote": "インストール全体のセッション",
   "home.overview.agents": "エージェント",
   "home.overview.agentsNote": "有効 {active} · 下書き {draft}",
-  "home.overview.agentsWithheld": "全件はアドミンのみ表示できます",
+  "home.overview.agentsWithheld": "全件は管理者のみ表示できます",
   "home.recent.title": "最近のセッション",
   "home.glance.installation":
     "インストール全体 · インストール運用担当者のみ閲覧可",

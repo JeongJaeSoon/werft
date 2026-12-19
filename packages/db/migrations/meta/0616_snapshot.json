@@ -1,6 +1,6 @@
 {
   "id": "95d4328f-ad02-46d4-8271-861eb04c24fc",
-  "prevId": "ca30b45d-60e2-42b9-a5ff-e6d77470253f",
+  "prevId": "9c34657f-1d9b-48fc-8cc5-3b8189f423f5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9827,7 +9827,7 @@
       "checkConstraints": {
         "api_connection_fields_value_check": {
           "name": "api_connection_fields_value_check",
-          "value": "\"api_connection_fields\".\"field_no\" >= 1 AND \"api_connection_fields\".\"env_name\" ~ '^[A-Z][A-Z0-9_]{0,63}$' AND \"api_connection_fields\".\"placement\" IN ('header', 'bearer', 'basic_password', 'query') AND CASE \"api_connection_fields\".\"placement\" WHEN 'header' THEN \"api_connection_fields\".\"param_name\" ~ '^[a-z0-9][a-z0-9_-]*$' WHEN 'query' THEN \"api_connection_fields\".\"param_name\" <> '' AND \"api_connection_fields\".\"param_name\" !~ '[&=# ]' ELSE \"api_connection_fields\".\"param_name\" IS NULL END AND \"api_connection_fields\".\"fake_prefix\" ~ '^[!-~]*$' AND (\"api_connection_fields\".\"fake_length\" IS NULL OR \"api_connection_fields\".\"fake_length\" BETWEEN char_length(\"api_connection_fields\".\"fake_prefix\") + 1 AND 4096)"
+          "value": "\"api_connection_fields\".\"field_no\" >= 1 AND \"api_connection_fields\".\"env_name\" ~ '^[A-Z][A-Z0-9_]{0,63}$' AND \"api_connection_fields\".\"placement\" IN ('header', 'bearer', 'basic_password', 'query') AND CASE \"api_connection_fields\".\"placement\" WHEN 'header' THEN \"api_connection_fields\".\"param_name\" IS NOT NULL AND \"api_connection_fields\".\"param_name\" ~ '^[a-z0-9][a-z0-9_-]*$' WHEN 'query' THEN \"api_connection_fields\".\"param_name\" IS NOT NULL AND \"api_connection_fields\".\"param_name\" <> '' AND \"api_connection_fields\".\"param_name\" !~ '[&=# ]' ELSE \"api_connection_fields\".\"param_name\" IS NULL END AND \"api_connection_fields\".\"fake_prefix\" ~ '^[!-~]*$' AND (\"api_connection_fields\".\"fake_length\" IS NULL OR \"api_connection_fields\".\"fake_length\" BETWEEN char_length(\"api_connection_fields\".\"fake_prefix\") + 1 AND 4096)"
         }
       },
       "isRLSEnabled": false
@@ -26381,6 +26381,53 @@
         "session_forks_status_check": {
           "name": "session_forks_status_check",
           "value": "\"session_forks\".\"status\" IN ('requested', 'copying', 'copied', 'opened', 'failed') AND (\"session_forks\".\"status\" = 'failed') = (\"session_forks\".\"failure_reason\" IS NOT NULL) AND (\"session_forks\".\"status\" IN ('copied', 'opened')) = (\"session_forks\".\"copied\" IS NOT NULL) AND (\"session_forks\".\"status\" IN ('opened', 'failed')) = (\"session_forks\".\"settled_at\" IS NOT NULL) AND (\"session_forks\".\"cleaned_at\" IS NULL OR \"session_forks\".\"status\" = 'failed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.turn_settled_totals": {
+      "name": "turn_settled_totals",
+      "schema": "",
+      "columns": {
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "upto": {
+          "name": "upto",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turns": {
+          "name": "turns",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seconds": {
+          "name": "seconds",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "turn_settled_totals_status_upto_pk": {
+          "name": "turn_settled_totals_status_upto_pk",
+          "columns": ["status", "upto"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "turn_settled_totals_upto_check": {
+          "name": "turn_settled_totals_upto_check",
+          "value": "\"turn_settled_totals\".\"upto\" BETWEEN -1 AND 3601"
         }
       },
       "isRLSEnabled": false

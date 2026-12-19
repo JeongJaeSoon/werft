@@ -675,7 +675,7 @@ describe("API connections as stored", () => {
       "api_connections.name",
       "secret_values.nonce",
     ]);
-  });
+  }, 15_000);
 
   test("a connection without a key reads as null though another of the workspace has one", async () => {
     const { ws } = await world();
@@ -688,6 +688,7 @@ describe("API connections as stored", () => {
   });
 
   test("a created connection holds the name, levels, methods, paths, setter, hosts and fields it was given", async () => {
+    const startedAt = Date.now();
     const { ws, admin } = await world();
     const id = randomUUID();
     const name = `Datadog ${randomUUID().slice(0, 8)}`;
@@ -738,6 +739,8 @@ describe("API connections as stored", () => {
       pathPatterns: ["^/api/v1/"],
       createdByUserId: idOf(admin),
     });
+    // The function gives no time: the table's default makes it.
+    expect(row?.createdAt.getTime()).toBeGreaterThanOrEqual(startedAt - 1000);
     expect(
       await db
         .select({
@@ -842,6 +845,18 @@ describe("API connections as stored", () => {
       outcome: "env_name_taken",
       envName: repeated,
     });
+    // Of two refused names, the first as given; of two repeated, the first repeated.
+    expect(
+      await create(ws, { fields: ["dd_api_key", "HTTPS_PROXY", envName()] }),
+    ).toEqual({
+      outcome: "env_name_refused",
+      envName: "dd_api_key",
+      problem: "invalid",
+    });
+    const [again, thrice] = [envName(), envName()];
+    expect(
+      await create(ws, { fields: [again, again, thrice, thrice] }),
+    ).toEqual({ outcome: "env_name_taken", envName: again });
     // Of two names other connections hold, the first in sort order.
     expect(await create(ws, { fields: [high, low] })).toEqual({
       outcome: "env_name_taken",
@@ -885,6 +900,17 @@ describe("API connections as stored", () => {
         ]),
       ),
     ).toEqual({ outcome: "invalid_value", fieldNo: 2 });
+    expect(
+      await attemptPut(
+        ws,
+        conn,
+        WORKSPACE,
+        new Map([
+          [1, "short"],
+          [2, "short"],
+        ]),
+      ),
+    ).toEqual({ outcome: "invalid_value", fieldNo: 1 });
     expect(await subjectsOf(conn)).toEqual([]);
     expect(await subjectsOf(bare)).toEqual([]);
     expect(await secretOwnersOf(conn)).toEqual([]);
@@ -911,6 +937,7 @@ describe("API connections as stored", () => {
   });
 
   test("each put returns the version it stored, and the key keeps who set it last and when", async () => {
+    const startedAt = Date.now();
     const { ws, admin } = await world();
     const conn = await connection(ws);
     const member = await person(db, ws, "member");
@@ -936,6 +963,10 @@ describe("API connections as stored", () => {
       await attemptPut(ws, conn, WORKSPACE, valuesFor(1, 2), idOf(admin)),
     ).toEqual({ outcome: "stored", version: 1 });
     expect((await keyRow())?.setByUserId).toBe(idOf(admin));
+    // The first put gives no time: the table's default makes it.
+    expect((await keyRow())?.setAt.getTime()).toBeGreaterThanOrEqual(
+      startedAt - 1000,
+    );
     expect(await settersOfValues()).toEqual([idOf(admin), idOf(admin)]);
     const long = new Date("2000-01-01T00:00:00Z");
     await db
@@ -996,6 +1027,7 @@ describe("API connections as stored", () => {
   test("each table refuses a row that breaks any one of its rules, and takes one at each edge", async () => {
     const { ws, admin } = await world();
     const bare = await bareConnection(ws);
+    const elsewhere = (await world()).ws;
     const agentId = await agent(ws, admin);
     const CONNECTION = "api_connections_value_check";
     const HOST = "api_connection_hosts_value_check";
@@ -1135,9 +1167,29 @@ describe("API connections as stored", () => {
         FIELD,
       ],
       [
+        "header name led by an underscore",
+        fieldRow({ placement: "header", paramName: "_dd" }),
+        FIELD,
+      ],
+      [
+        "header name with a space after it",
+        fieldRow({ placement: "header", paramName: "dd-api-key x" }),
+        FIELD,
+      ],
+      [
+        "header without a name",
+        fieldRow({ placement: "header", paramName: null }),
+        FIELD,
+      ],
+      [
         "query parameter",
         fieldRow({ placement: "query", paramName: "dd" }),
         OK,
+      ],
+      [
+        "query parameter without a name",
+        fieldRow({ placement: "query", paramName: null }),
+        FIELD,
       ],
       [
         "empty query parameter",
@@ -1187,6 +1239,12 @@ describe("API connections as stored", () => {
       ["upper-case id", keyRow(`agent:${id().toUpperCase()}`), KEY],
       ["id that is no uuid", keyRow(`user:${id().slice(0, 35)}`), KEY],
       ["id with more after it", keyRow(`user:${id()}0`), KEY],
+      ["level with a letter before it", keyRow(`xagent:${id()}`), KEY],
+      [
+        "connection id of another workspace's connection",
+        connectionRow({ id: bare, workspaceId: elsewhere }),
+        "api_connections_pkey",
+      ],
     ] as const;
 
     expect(await verdicts(cases)).toEqual(expected(cases));

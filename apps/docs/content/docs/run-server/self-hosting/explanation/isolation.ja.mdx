@@ -178,7 +178,7 @@ credential route で枠を待つ要求は、エンジンが `60` 秒以内に再
 <a id="github-packages사설-npmgem" />
 ### GitHub Packages（プライベート npm・gem）
 
-組織のプライベート npm・gem は `github-npm`（`https://npm.pkg.github.com`）と `github-rubygems`（`https://rubygems.pkg.github.com`）経由で取得します。authorizer がワークスペースアドミン登録済みの bot classic PAT を `Authorization: Bearer` として付与するため、PAT は worker へ渡りません。設定手順は[プライベートパッケージ registry の許可](/run-server/self-hosting/build-images#사설-패키지-registry-허용)に従います。
+組織のプライベート npm・gem は `github-npm`（`https://npm.pkg.github.com`）と `github-rubygems`（`https://rubygems.pkg.github.com`）経由で取得します。authorizer がワークスペース管理者登録済みの bot classic PAT を `Authorization: Bearer` として付与するため、PAT は worker へ渡りません。設定手順は[プライベートパッケージ registry の許可](/run-server/self-hosting/build-images#사설-패키지-registry-허용)に従います。
 
 authorizer はパスで GitHub 要求を判定し、未許可パッケージ・不明パス・token 不在または期限切れは `403` と失敗 `fetch_github_package` receipt（`reason_code`）を残します（許可要求も `succeeded` receipt を記録し、receipt 書き込み失敗時は要求失敗）。npm 11 が `replace-registry-host=always` で `npm` route へ送る `/download/@owner/<name>/<version>/<digest>` 要求も GitHub 要求として判定します。
 

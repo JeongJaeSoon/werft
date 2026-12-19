@@ -138,7 +138,7 @@ export const apiConnectionFields = pgTable(
     ),
     check(
       "api_connection_fields_value_check",
-      sql`${table.fieldNo} >= 1 AND ${table.envName} ~ ${sql.raw(`'${ENV_VARIABLE_NAME_PATTERN}'`)} AND ${table.placement} IN (${sqlLiterals(API_CONNECTION_PLACEMENTS)}) AND CASE ${table.placement} WHEN 'header' THEN ${table.paramName} ~ '^[a-z0-9][a-z0-9_-]*$' WHEN 'query' THEN ${table.paramName} <> '' AND ${table.paramName} !~ '[&=# ]' ELSE ${table.paramName} IS NULL END AND ${table.fakePrefix} ~ '^[!-~]*$' AND (${table.fakeLength} IS NULL OR ${table.fakeLength} BETWEEN char_length(${table.fakePrefix}) + 1 AND 4096)`,
+      sql`${table.fieldNo} >= 1 AND ${table.envName} ~ ${sql.raw(`'${ENV_VARIABLE_NAME_PATTERN}'`)} AND ${table.placement} IN (${sqlLiterals(API_CONNECTION_PLACEMENTS)}) AND CASE ${table.placement} WHEN 'header' THEN ${table.paramName} IS NOT NULL AND ${table.paramName} ~ '^[a-z0-9][a-z0-9_-]*$' WHEN 'query' THEN ${table.paramName} IS NOT NULL AND ${table.paramName} <> '' AND ${table.paramName} !~ '[&=# ]' ELSE ${table.paramName} IS NULL END AND ${table.fakePrefix} ~ '^[!-~]*$' AND (${table.fakeLength} IS NULL OR ${table.fakeLength} BETWEEN char_length(${table.fakePrefix}) + 1 AND 4096)`,
     ),
   ],
 );
