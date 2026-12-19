@@ -302,7 +302,12 @@ interface PhoneHead {
   readonly title?: string;
   /** The page is an item's own, so its h1 says what the line says. */
   readonly own: boolean;
-  readonly back?: NavItem["to"] | "/more";
+  readonly back?: NavItem["to"] | "/more" | "/more/settings";
+}
+
+/** A workspace settings page leads back to the phone's list of them. */
+function settingsBack(pathname: string): "/more" | "/more/settings" {
+  return settingsAreaOf(pathname) === "workspace" ? "/more/settings" : "/more";
 }
 
 /**
@@ -319,6 +324,9 @@ function usePhoneHead(
   const settings = useWorkspaceSettingsNavGroups();
   if (/^\/more\/?$/.test(pathname)) {
     return { title: t("shell.tab.more"), own: true };
+  }
+  if (/^\/more\/settings\/?$/.test(pathname)) {
+    return { title: t("nav.workspaceSettings"), own: true, back: "/more" };
   }
   const work = groups[0];
   const here = navItemFor(
@@ -337,7 +345,7 @@ function usePhoneHead(
   if (!here) {
     return isWorkPath(pathname)
       ? { own: false }
-      : { own: false, back: "/more" };
+      : { own: false, back: settingsBack(pathname) };
   }
   const title = t(here.item.label);
   const own =
@@ -345,7 +353,9 @@ function usePhoneHead(
     pathname === `${here.item.to}/` ||
     ONE_PAGE_ITEMS.test(pathname);
   if (!own) return { title, own, back: here.item.to };
-  return here.group === work ? { title, own } : { title, own, back: "/more" };
+  return here.group === work
+    ? { title, own }
+    : { title, own, back: settingsBack(pathname) };
 }
 
 function ShellPhoneHeader({

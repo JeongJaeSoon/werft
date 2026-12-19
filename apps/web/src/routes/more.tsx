@@ -51,7 +51,16 @@ export function MoreScreen() {
           <PhoneMenu>
             {admin.items.map((item) => (
               <li key={item.to}>
-                <MenuLink item={item} note={NOTES[item.to]} />
+                <MenuLink
+                  item={item}
+                  note={NOTES[item.to]}
+                  // The settings row opens the phone's list of the pages.
+                  to={
+                    item.to === "/settings/workspace"
+                      ? "/more/settings"
+                      : item.to
+                  }
+                />
               </li>
             ))}
           </PhoneMenu>
@@ -76,12 +85,15 @@ export function MoreScreen() {
   );
 }
 
-function MenuLink({
+export function MenuLink({
   item,
   note,
+  to = item.to,
 }: {
   readonly item: NavItem;
   readonly note?: MessageKey | undefined;
+  /** Where the row leads, when not to the item's own page. */
+  readonly to?: NavItem["to"] | "/more/settings";
 }) {
   const { t } = useI18n();
   return (
@@ -92,7 +104,7 @@ function MenuLink({
       description={note ? t(note) : undefined}
       chevron={true}
     >
-      <Link to={item.to}>{t(item.label)}</Link>
+      <Link to={to}>{t(item.label)}</Link>
     </PhoneMenuRow>
   );
 }

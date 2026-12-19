@@ -25,7 +25,7 @@ const ADMIN_ROWS = [
   ["사용량·한도비용, 지금 도는 것, 도구, 에이전트 예산", "/operations"],
   ["성과성과와 그 비용", "/achievements"],
   ["구성원사람, 팀, 초대", "/members"],
-  ["워크스페이스 설정일반, 로그인, 연결·도구", "/settings/workspace"],
+  ["워크스페이스 설정일반, 로그인, 연결·도구", "/more/settings"],
 ];
 
 describe("More", () => {
@@ -93,6 +93,103 @@ describe("More", () => {
     expect(asked).toBe(1);
   });
 
+  test("the settings row opens the phone's list of the settings pages, which leads back to More", async () => {
+    setViewport({ width: 390, height: 844 });
+    const { history } = renderAt("/more", {
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const admin = await waitFor(() => section("관리"));
+    const user = await setupUser();
+    await user.click(
+      within(admin).getByRole("link", { name: /^워크스페이스 설정/ }),
+    );
+    await waitFor(() =>
+      expect(history.location.pathname).toBe("/more/settings"),
+    );
+    const line = await waitFor(
+      () => document.querySelector('[data-slot="phone-header"]') as HTMLElement,
+    );
+    expect(
+      line.querySelector('[data-slot="phone-header-title"]')?.textContent,
+    ).toBe("워크스페이스 설정");
+    expect(
+      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+    ).toBe("/more");
+  });
+});
+
+describe("the phone's list of the settings pages", () => {
+  test("an owner's list shows the sidebar's groups, each row leading to its page", async () => {
+    setViewport({ width: 390, height: 844 });
+    renderAt("/more/settings", { "GET /v1/auth/me": () => json(200, me()) });
+    await screen.findByRole("heading", { level: 1, name: "워크스페이스 설정" });
+    await waitFor(() =>
+      expect(rows(section("워크스페이스")).map(([, href]) => href)).toEqual([
+        "/settings/workspace",
+        "/settings/workspace/achievement-rules",
+        "/settings/workspace/login",
+        "/settings/workspace/limits",
+        "/settings/workspace/api-keys",
+        "/settings/workspace/ownerless-agents",
+        "/settings/workspace/audit-log",
+      ]),
+    );
+    expect(rows(section("연결·도구"))).toEqual([
+      ["앱 연동", "/settings/workspace/integrations/slack"],
+      ["모델 프로바이더", "/settings/workspace/model-connections"],
+      ["MCP 서버", "/settings/workspace/mcp-servers"],
+      ["외부 접속 주소", "/settings/workspace/network-access"],
+      ["스킬 라이브러리", "/settings/workspace/skills"],
+      ["패키지", "/settings/workspace/runtime/packages"],
+    ]);
+  });
+
+  test("a member's list holds only the pages a member reads", async () => {
+    setViewport({ width: 390, height: 844 });
+    renderAt("/more/settings", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    await screen.findByRole("heading", { level: 1, name: "워크스페이스 설정" });
+    await waitFor(() =>
+      expect(rows(section("워크스페이스"))).toEqual([
+        ["성과 규칙", "/settings/workspace/achievement-rules"],
+      ]),
+    );
+    expect(screen.queryByRole("region", { name: "연결·도구" })).toBeNull();
+  });
+
+  test("a row opens its page, whose way back is this list", async () => {
+    setViewport({ width: 390, height: 844 });
+    const { history } = renderAt("/more/settings", {
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const group = await waitFor(() => section("연결·도구"));
+    const user = await setupUser();
+    await user.click(within(group).getByRole("link", { name: "MCP 서버" }));
+    await waitFor(() =>
+      expect(history.location.pathname).toBe("/settings/workspace/mcp-servers"),
+    );
+    const line = await waitFor(
+      () => document.querySelector('[data-slot="phone-header"]') as HTMLElement,
+    );
+    expect(
+      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+    ).toBe("/more/settings");
+  });
+
+  test("from md a settings page lists the pages in the sidebar, not in a screen of its own", async () => {
+    renderAt("/settings/workspace/login", {
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    expect(
+      within(nav).getByRole("link", { name: "MCP 서버" }).getAttribute("href"),
+    ).toBe("/settings/workspace/mcp-servers");
+    expect(screen.queryByRole("link", { name: "뒤로" })).toBeNull();
+  });
+});
+
+describe("More's head", () => {
   test("from md the page shows its own head; below md the header line says it", async () => {
     renderAt("/more", { "GET /v1/auth/me": () => json(200, me()) });
     const title = await screen.findByRole("heading", {
