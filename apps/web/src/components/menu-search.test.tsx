@@ -204,6 +204,19 @@ describe("menu search: agents and sessions", () => {
     ]);
   });
 
+  test("a session the server found by a part of its id stays listed, though neither its title nor its words hold it", async () => {
+    renderAt("/", searchRoutes().routes);
+    await ready();
+    const user = await openByRow();
+    const part = fix.id.slice(9, 13);
+    await user.type(input() as HTMLInputElement, part);
+    await waitFor(() =>
+      expect(found().map(([label]) => label)).toContain(
+        "결제 웹훅 재시도 고치기",
+      ),
+    );
+  });
+
   test("a session row names its agent and short id, ends in one status dot, and opens the session", async () => {
     const { history } = renderAt("/", searchRoutes().routes);
     await ready();
