@@ -77,6 +77,9 @@ p=unset; [ -z "\${POSTGRES_APP_PASSWORD+x}" ] || p=\${#POSTGRES_APP_PASSWORD}
 echo "$t $p" >> "${dir}/stack-secrets-env"
 case "$*" in
   *" exec -T fake-git bun -e "*) echo "__Host-werft_session=stub-cookie" ;;
+  *" exec -T -e DEMO_KEY_SCOPES="*" fake-git bun -e "*)
+    { echo "cookie=$(cat)"; for a; do case "$a" in DEMO_KEY_SCOPES=*) echo "$a" ;; esac; done; } > "${dir}/demo-key"
+    echo "csp_stub-secret" ;;
   *" exec -T -e LOCAL_EXECUTION_SETTINGS="*" fake-git bun -e "*)
     { echo "cookie=$(cat)"; for a; do case "$a" in LOCAL_EXECUTION_SETTINGS=*) echo "$a" ;; esac; done; } > "${dir}/settings"
     exit "\${STUB_SETTINGS_EXIT:-0}" ;;
@@ -291,13 +294,40 @@ echo '{"status":"ready"}'
     expect(await calls("docker-calls")).toContain("volume rm ws-1");
   });
 
-  test("key with no argument names both forms the keys CLI takes, without calling docker", async () => {
+  test("demo-key makes the demo owner's personal key through the key route: the owner's cookie on stdin alone, the key on stdout, and nothing of the keys CLI", async () => {
+    const result = await run([
+      "demo-key",
+      "--scopes",
+      "sessions:read,sessions:write",
+    ]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe("csp_stub-secret\n");
+    expect(await readFile(join(dir, "demo-key"), "utf8")).toBe(
+      "cookie=__Host-werft_session=stub-cookie\nDEMO_KEY_SCOPES=sessions:read,sessions:write\n",
+    );
+    const docker = (await calls("docker-calls")).join("\n");
+    expect(docker).not.toContain("stub-cookie");
+    expect(docker).not.toContain("keys.ts");
+    expect(docker).not.toContain("--personal");
+  });
+
+  test("demo-key takes --scopes and nothing else, without calling docker", async () => {
+    for (const args of [["demo-key"], ["demo-key", "--personal", "x"]]) {
+      const result = await run(args);
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toContain(
+        "usage: scripts/local.sh demo-key --scopes",
+      );
+    }
+    expect(await calls("docker-calls")).toEqual([]);
+  });
+
+  test("key with no argument names the operator form and where a personal key is made, without calling docker", async () => {
     const result = await run(["key"]);
     expect(result.exitCode).not.toBe(0);
     expect(result.stderr).toContain("key <owner> --scopes");
-    expect(result.stderr).toContain(
-      "key --workspace <workspace_id> --personal <user_id> --scopes",
-    );
+    expect(result.stderr).toContain("a personal key is made by its owner on the web console");
+    expect(result.stderr).not.toContain("--personal");
     expect(await calls("docker-calls")).toEqual([]);
   });
 
