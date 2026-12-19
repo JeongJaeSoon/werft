@@ -60,7 +60,7 @@ import {
   pushRequesterOf,
   pushRequestWaiting,
 } from "../action/index.ts";
-import { releaseSuperseded } from "../agents/agents.ts";
+import { releaseSuperseded } from "../agents/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   dropInputMirror,
@@ -256,10 +256,10 @@ const promptRequestId = (row: SQL, prefix: "prompt:" | "push:") => {
 // not in it.
 const channelNotWaiting = (row: SQL) => sql`(
   NOT ${channelLeft(sql`${row}.installation_id`, sql`${row}.channel_id`)}
-  -- An emergency stop's line is told to a channel waiting for approval as
-  -- well: the bot may be in it, and only a channel it left is skipped.
+  -- An emergency stop's line, and a publish notice (it only tells; approval
+  -- is for answering), go to a waiting channel too, never to one the bot left.
   AND ((${row}.kind = 'notice' AND ${row}.session_id IS NULL)
-    OR ${row}.kind = 'emergency_stop_notice' OR NOT EXISTS (
+    OR ${row}.kind IN ('emergency_stop_notice', 'publish_notice') OR NOT EXISTS (
     SELECT 1 FROM surface_bindings b
     WHERE b.installation_id = ${row}.installation_id
       AND b.external_surface_id = ${row}.channel_id

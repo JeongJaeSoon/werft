@@ -280,6 +280,8 @@ function server(
           ? { outcome: "recorded", receiptId: RECEIPT }
           : { outcome: options.fenced };
       },
+      routineTurn: async () => null,
+      recordRoutineWriteRefusal: async () => {},
     },
     services,
   });

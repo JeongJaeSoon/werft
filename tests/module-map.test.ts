@@ -320,6 +320,7 @@ const extensionsChildren = [
   "bundles",
   "mcp",
   "builtin",
+  "api-connections",
   "ports",
   "index.ts",
 ];
@@ -640,9 +641,9 @@ describe("module map", () => {
         "packages/db/src/workspace-mcp-egress.integration.test.ts",
       ]),
     ).toEqual([
-      "apps/control-host/src/api/routes/extensions/skills.ts: only skills, bundles, mcp, builtin, ports, index.ts sit directly under extensions/",
+      "apps/control-host/src/api/routes/extensions/skills.ts: only skills, bundles, mcp, builtin, api-connections, ports, index.ts sit directly under extensions/",
       "packages/db/src/extensions/builtin/skill-store.ts: named like an extensions/skills/ file",
-      "packages/db/src/extensions/skill-store.ts: only skills, bundles, mcp, builtin, ports, index.ts sit directly under extensions/",
+      "packages/db/src/extensions/skill-store.ts: only skills, bundles, mcp, builtin, api-connections, ports, index.ts sit directly under extensions/",
       "packages/db/src/sessions/extension-bundles.ts: named like an extensions/ file, in sessions/",
       "packages/db/src/sessions/workspace-mcp.ts: named like an extensions/ file, in sessions/",
       "packages/platform/src/extensions/builtin/werft-mcp-egress.ts: an MCP relay belongs to workers/mcp-egress/, its port to workers/ports/",

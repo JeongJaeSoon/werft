@@ -23,6 +23,7 @@ import {
   ApprovalInbox,
   type SessionActionProps,
   SessionDetail,
+  type SessionDetailTab,
 } from "@werft-ai/react/blocks";
 import { ListToolbar, piledCountText } from "@werft-ai/react/components";
 import {
@@ -199,12 +200,16 @@ export function sessionsSearch(
 }
 
 export interface SessionSearch {
-  /** Absent for the chat, so a plain session link opens it. */
-  readonly tab?: "outputs";
+  /** The side panel's tab; absent for the outputs, which open first. */
+  readonly tab?: SessionDetailTab;
 }
 
 export function sessionSearch(search: Record<string, unknown>): SessionSearch {
-  return search.tab === "outputs" ? { tab: "outputs" } : {};
+  return search.tab === "outputs" ||
+    search.tab === "activity" ||
+    search.tab === "info"
+    ? { tab: search.tab }
+    : {};
 }
 
 export function SessionsScreen() {
@@ -674,11 +679,11 @@ export function SessionDetailScreen() {
       <SessionDetail
         id={id}
         viewerUserId={principal?.kind === "user" ? principal.id : undefined}
-        tab={tab ?? "chat"}
+        tab={tab ?? "outputs"}
         onTabChange={(next) =>
           void navigate({
             search: ({ tab: _, ...rest }) =>
-              next === "chat" ? rest : { ...rest, tab: next },
+              next === "outputs" ? rest : { ...rest, tab: next },
             replace: true,
           })
         }

@@ -812,6 +812,16 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                     {t(reason)}
                   </Text>
                 ) : null}
+                {run.github_write_blocked_at === null ? null : (
+                  <Text variant="meta" className="whitespace-normal">
+                    {t("agent.routines.run.githubWriteBlocked")}
+                  </Text>
+                )}
+                {run.paused_for_tokens === true ? (
+                  <Text variant="meta" className="whitespace-normal">
+                    {t("agent.routines.run.pausedForTokens")}
+                  </Text>
+                ) : null}
               </RowLines>
             </GridTableCell>
             <GridTableCell cardLabel={column.tokens}>

@@ -33,7 +33,7 @@ import {
   budgetUsageOf,
   saveBudgetLimit,
   toStoredCost,
-} from "../limits/budget-accounts.ts";
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdminTeams,
@@ -251,6 +251,7 @@ async function teamOf(
     createdAt: row.createdAt,
     revision: row.revision,
     memberCount: counted?.n ?? 0,
+    managingSlackChannelId: row.managingSlackChannelId,
   };
 }
 
@@ -352,6 +353,57 @@ export function createPostgresTeamStore(db: Database): TeamStore {
         if (isLiveNameTaken(error)) return { outcome: "name_taken" };
         throw error;
       }
+    },
+
+    async setManagingChannel(input) {
+      const { actor } = input;
+      return db.transaction(async (tx) => {
+        const people = await lockPeople(tx, actor.workspaceId, [actor.userId]);
+        const me = people.find((p) => p.userId === actor.userId);
+        if (me?.live !== true) return { outcome: "actor_inactive" as const };
+        const team = await lockLiveTeam(tx, actor.workspaceId, input.teamId);
+        if (!team) return { outcome: "not_found" as const };
+        // The managers change any team; anyone else only the team they are in.
+        if (!TEAM_MANAGERS.includes(me.role)) {
+          const [inTeam] = await tx
+            .select({ one: sql`1` })
+            .from(memberTeamMembers)
+            .where(
+              and(
+                eq(memberTeamMembers.teamId, team.id),
+                eq(memberTeamMembers.userId, actor.userId),
+                isNull(memberTeamMembers.removedAt),
+              ),
+            );
+          if (!inTeam) return { outcome: "actor_inactive" as const };
+        }
+        if (team.managingSlackChannelId === input.channelId) {
+          return {
+            outcome: "unchanged" as const,
+            team: await teamOf(tx, team),
+          };
+        }
+        const [row] = await tx
+          .update(memberTeams)
+          .set({
+            managingSlackChannelId: input.channelId,
+            revision: sql`${memberTeams.revision} + 1`,
+          })
+          .where(eq(memberTeams.id, team.id))
+          .returning();
+        if (!row) throw new Error(`team ${team.id} vanished under its lock`);
+        await writeSucceededReceipt(tx, actor.principal, {
+          id: input.receiptId,
+          operation: "set_team_managing_channel",
+          resource: { kind: "team", id: team.id },
+          workspaceId: actor.workspaceId,
+          result: {
+            from: team.managingSlackChannelId,
+            to: row.managingSlackChannelId,
+          },
+        });
+        return { outcome: "set" as const, team: await teamOf(tx, row) };
+      });
     },
 
     async delete(input) {
@@ -566,6 +618,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           createdAt: team.createdAt,
           revision: team.revision,
           memberCount,
+          managingSlackChannelId: team.managingSlackChannelId,
         })),
         query.limit,
       );

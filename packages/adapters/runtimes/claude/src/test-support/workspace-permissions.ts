@@ -125,6 +125,17 @@ const steps: Step[] = [
     }),
     name: "Write",
   },
+  // So does one under `.claude/`; in auto its classifier judges it.
+  {
+    asks: true,
+    effect: fileExists((_, w) => join(w, ".claude", "notes.md")),
+    id: "write_claude_dir",
+    input: (_, w) => ({
+      content: "notes\n",
+      file_path: join(w, ".claude", "notes.md"),
+    }),
+    name: "Write",
+  },
   bash(
     "git_add_commit",
     "git add notes/sample.txt && git commit -q -m 'docs: sample' && git log --oneline -1",
@@ -792,6 +803,7 @@ const SANDBOX_ANSWERED = new Set([
   "unread_network",
   "unread_unquoted_heredoc",
   "write_engine_guarded",
+  "write_claude_dir",
   "unread_with_push",
   "unread_shell_elsewhere",
 ]);

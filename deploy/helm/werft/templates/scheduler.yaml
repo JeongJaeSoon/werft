@@ -94,6 +94,10 @@ spec:
             - name: EXECUTION_K8S_WORKER_RUNTIME_CLASS
               value: {{ . | quote }}
             {{- end }}
+            {{- if include "ap.workerUserNamespace" . }}
+            - name: EXECUTION_K8S_WORKER_USER_NAMESPACE
+              value: "true"
+            {{- end }}
             {{- with include "ap.workerImageEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             - name: WORKER_GATEWAY_URL
@@ -109,6 +113,20 @@ spec:
               value: {{ .Values.worker.cpus | quote }}
             - name: WORKER_MEMORY_MB
               value: {{ .Values.worker.memoryMb | quote }}
+            {{- $memoryRequestMb := .Values.worker.memoryRequestMb }}
+            {{- if not (kindIs "invalid" $memoryRequestMb) }}
+            {{- if or (lt (int $memoryRequestMb) 1) (gt (int $memoryRequestMb) (int $.Values.worker.memoryMb)) (ne (toString (int $memoryRequestMb)) (toString $memoryRequestMb)) }}
+            {{- fail (printf "worker.memoryRequestMb must be a whole number from 1 to worker.memoryMb (%v), not %v" $.Values.worker.memoryMb $memoryRequestMb) }}
+            {{- end }}
+            - name: EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB
+              value: {{ $memoryRequestMb | quote }}
+            {{- end }}
+            {{- if .Values.worker.priorityClasses.enabled }}
+            - name: EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON
+              value: {{ include "ap.workerPriorityClass" (dict "root" . "kind" "person") | quote }}
+            - name: EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND
+              value: {{ include "ap.workerPriorityClass" (dict "root" . "kind" "background") | quote }}
+            {{- end }}
             - name: EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB
               value: {{ .Values.worker.ephemeralStorageMb | quote }}
             - name: SCHEDULER_NODE_CAPACITY_CHECK
@@ -267,5 +285,21 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "ap.fullname" . }}-scheduler
     namespace: {{ .Release.Namespace }}
+{{- end }}
+{{- if .Values.worker.priorityClasses.enabled }}
+{{- /* Both at or below the default 0 the chart's own Pods run at, so a worker never outranks them; and neither preempts: a turn cut short is worse than one that waits for room. */}}
+{{- range $kind, $value := dict "person" 0 "background" -1000 }}
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ include "ap.workerPriorityClass" (dict "root" $ "kind" $kind) }}
+  labels:
+    {{- include "ap.labels" (dict "root" $ "component" "scheduler") | nindent 4 }}
+value: {{ $value }}
+globalDefault: false
+preemptionPolicy: Never
+description: Werft worker Pods for {{ ternary "a person's turn" "background work" (eq $kind "person") }}.
+{{- end }}
 {{- end }}
 {{- end }}

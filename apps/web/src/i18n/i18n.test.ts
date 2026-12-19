@@ -30,6 +30,7 @@ import {
 } from "./achievements.ts";
 import { agentAccessEn, agentAccessJa, agentAccessKo } from "./agent-access.ts";
 import { agentAdminsEn, agentAdminsJa, agentAdminsKo } from "./agent-admins.ts";
+import { agentBudgetEn, agentBudgetJa, agentBudgetKo } from "./agent-budget.ts";
 import {
   agentConversationsEn,
   agentConversationsJa,
@@ -336,21 +337,21 @@ describe("i18n", () => {
       key: "workspace.retentionFoot",
       ko: "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
       en: "At least 30 days. Only an admin can change this.",
-      ja: "最短 30 日です。変更できるのはアドミンのみです。",
+      ja: "最短 30 日です。変更できるのは管理者のみです。",
     },
     {
       name: "the webhook-failed hint for a member asks an admin, in every locale",
       key: "github.newApp.webhookFailedHintMember",
       ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
       en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Integrations > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。アドミンに 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
     },
     {
       name: "the workspace memory ceiling hint names admins alone, in every locale",
       key: "memoryAccess.ceiling.hint",
       ko: "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 어드민이 바꿀 수 있습니다.",
       en: "No agent's memory works above this ceiling. Admins can change it.",
-      ja: "どのエージェントのメモリ設定も、この上限より高くは動きません。アドミンが変更できます。",
+      ja: "どのエージェントのメモリ設定も、この上限より高くは動きません。管理者が変更できます。",
     },
   ] as const;
 
@@ -362,6 +363,15 @@ describe("i18n", () => {
     expect(ko[hint.key]).toBe(hint.ko);
     expect(en[hint.key]).toBe(hint.en);
     expect(ja[hint.key]).toBe(hint.ja);
+  });
+
+  test("ja names the workspace role apart from the agent administrator in one sentence", () => {
+    expect(teamsJa["teams.mine.intro"]).toStartWith(
+      "ワークスペースの管理者が追加したチームです。",
+    );
+    expect(ja["slack.error.eventsUrl"]).not.toMatch(
+      /(?<!ワークスペースの)管理者/,
+    );
   });
 
   test("menu paths use one separator, '>', in every locale", () => {
@@ -511,6 +521,7 @@ describe("i18n", () => {
         agentCredentialsKo,
         agentOverviewKo,
         agentAdminsKo,
+        agentBudgetKo,
         modelsKo,
         sessionsKo,
         sessionListKo,
@@ -573,6 +584,7 @@ describe("i18n", () => {
         agentCredentialsJa,
         agentOverviewJa,
         agentAdminsJa,
+        agentBudgetJa,
         modelsJa,
         sessionsJa,
         sessionListJa,
@@ -635,6 +647,7 @@ describe("i18n", () => {
         agentCredentialsEn,
         agentOverviewEn,
         agentAdminsEn,
+        agentBudgetEn,
         modelsEn,
         sessionsEn,
         sessionListEn,

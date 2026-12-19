@@ -27,6 +27,8 @@ export const SECRET_PURPOSE_VALUES = [
   "mcp_pkce_verifier",
   "mcp_client_secret",
   "mcp_bearer_token",
+  // One key field of an API connection, at one level.
+  "api_connection_key",
 ] as const;
 export const secretPurposeSchema = z.enum(SECRET_PURPOSE_VALUES);
 

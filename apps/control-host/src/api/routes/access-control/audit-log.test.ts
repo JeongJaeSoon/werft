@@ -131,6 +131,8 @@ type Hooks = {
   mcp?: AuditEvent["mcp"];
   /** Every row's actor agent. */
   agentId?: string;
+  /** Given to every row: the reads it stands for. */
+  counted?: AuditEvent["counted"];
 };
 
 // Pages over `rows` rows; the cursor is the next row's index.
@@ -145,6 +147,7 @@ function readerWith(hooks: Hooks): AuditLogReader & {
       ...one,
       actor: { ...one.actor, agent_id: hooks.agentId ?? null },
       mcp: hooks.mcp ?? null,
+      ...(hooks.counted && { counted: hooks.counted }),
     };
   });
   const reader = {
@@ -752,6 +755,24 @@ test("agent_id reaches the reader for a page, an export and a count; one that is
     expect((await get(app, owner, bad)).status, bad).toBe(400);
     expect((await counts(app, owner, bad)).status, bad).toBe(400);
   }
+});
+
+test("how many reads a row stands for, and when the last was, reach an admin in the list and in the export; a row that counts none carries no such field", async () => {
+  const counted = { count: 7, last_at: "2026-11-20T00:59:59.123456Z" };
+  const { app } = appWith({ rows: 1, counted });
+  const page = listAuditEventsResponseSchema.parse(
+    await (await get(app, signIn("admin"))).json(),
+  );
+  expect(page.items.map((item) => item.counted)).toEqual([counted]);
+  const exported = await lines(
+    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
+  );
+  expect(auditExportRowSchema.parse(exported[0]).counted).toEqual(counted);
+
+  const plain = (await (
+    await get(appWith({ rows: 1 }).app, signIn("admin"))
+  ).json()) as { items: object[] };
+  expect(plain.items.map((item) => "counted" in item)).toEqual([false]);
 });
 
 test("an MCP call's server, tool and agent reach an admin, and nobody else: a member or an API key is refused before any row is read", async () => {

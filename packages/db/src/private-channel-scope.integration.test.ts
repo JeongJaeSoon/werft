@@ -9,7 +9,6 @@ import { and, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { sessionVisibleTo } from "./access-control/session-shares.ts";
-import { createPostgresSurfaceBindingStore } from "./access-control/surface-bindings.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -19,6 +18,7 @@ import {
   readChannelScopePlan,
 } from "./surface/channel-scope.ts";
 import { createPostgresSessionLinkStore } from "./surface/session-links.ts";
+import { createPostgresSurfaceBindingStore } from "./surface/surface-bindings.ts";
 import { makeFixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
