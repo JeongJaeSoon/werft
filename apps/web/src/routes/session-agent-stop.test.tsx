@@ -385,7 +385,7 @@ describe("긴급 정지가 취소한 요청", () => {
     );
     const line = await screen.findByText("에이전트가 긴급 정지되어 취소됨");
     expect(line.closest("li")?.textContent).toContain("권한 요청: Bash");
-    expect(screen.queryByRole("button", { name: /승인/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /허용/ })).toBeNull();
   });
 
   // The contract has one closed_reason and the response is checked against
