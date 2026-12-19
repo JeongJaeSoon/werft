@@ -3,7 +3,7 @@ import type { LoginProviderView } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness, comeBack } from "../test-support/render-app.tsx";
-import { expectStackGap } from "../test-support/stack-gap.ts";
+import { expectPaneGap, expectStackGap } from "../test-support/stack-gap.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -282,13 +282,12 @@ describe("로그인 공급자 상세", () => {
     );
   });
 
-  test("위험 구역은 위 64를 스스로 갖고 부모는 자기 gap 16을 적는다", async () => {
+  test("위험 구역은 위 64를 스스로 갖고 부모는 설정 구역 사이 32(768 이상 40)를 적는다", async () => {
     renderAt(PAGE, routes([provider()]));
     await screen.findByRole("heading", { level: 1, name: "Acme SSO" });
-    expectStackGap(
-      document.querySelector("[data-slot=danger-zone]"),
-      "var(--werft-space-block)",
-    );
+    const zone = document.querySelector("[data-slot=danger-zone]");
+    expectStackGap(zone, "var(--werft-space-section)");
+    expectPaneGap(zone);
   });
 
   test("the issuer, redirect URI and client ID are set to one line, whole in their title, the URLs beside copy buttons described as theirs", async () => {

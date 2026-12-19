@@ -48,6 +48,7 @@ import { reasonCode } from "../components/refusal.ts";
 import { Action } from "../components/setting-action.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
+import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
 
@@ -251,7 +252,7 @@ export function PasswordLoginSettings() {
   );
 
   return (
-    <div className="flex flex-col gap-[var(--werft-space-block)] [--werft-stack-gap:var(--werft-space-block)]">
+    <div className={SECTIONS}>
       <OutcomeLine outcome={outcome} live />
       <SettingsSection
         title={t("loginProviders.access.title")}

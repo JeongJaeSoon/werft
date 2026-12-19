@@ -149,6 +149,8 @@ describe("긴급 정지 대화상자", () => {
       name: "위험 구역",
     });
     const resume = within(zone).getByRole("button", { name: "다시 켜기" });
+    expect(resume.className.split(" ")).toContain("border");
+    expect(resume.className.split(" ")).toContain("bg-card");
     expect(resume.className.split(" ")).toContain("border-border-strong");
     expect(resume.className.split(" ")).not.toContain("border-border");
   });

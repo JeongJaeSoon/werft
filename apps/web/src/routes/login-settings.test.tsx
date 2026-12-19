@@ -12,7 +12,7 @@ import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
-import { expectStackGap } from "../test-support/stack-gap.ts";
+import { expectPaneGap, expectStackGap } from "../test-support/stack-gap.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -155,7 +155,8 @@ describe("비밀번호 로그인 설정", () => {
   test("닫기는 위험 구역의 위험 버튼이고, 열기와 바꾸기는 위험 구역 밖에 있다", async () => {
     renderAt(LIST_PAGE, routes(read({ password_login: "emergency_only" })));
     const zone = await dangerZone();
-    expectStackGap(zone, "var(--werft-space-block)");
+    expectStackGap(zone, "var(--werft-space-section)");
+    expectPaneGap(zone);
     const area = await section();
     const close = await closeButton();
     expect(close.className.split(" ")).toContain("text-destructive");

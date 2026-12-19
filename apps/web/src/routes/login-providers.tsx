@@ -69,6 +69,7 @@ import {
   PasswordLoginSettings,
 } from "./login-settings.tsx";
 import { FormDialog, SecretInput } from "./settings-entries.tsx";
+import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
 const LIST = "/settings/workspace/login";
@@ -629,7 +630,7 @@ function ProviderSettings({
     access.data.settings.enabled_providers <= 1;
 
   return (
-    <div className="flex flex-col gap-[var(--werft-space-block)] [--werft-stack-gap:var(--werft-space-block)]">
+    <div className={SECTIONS}>
       <OutcomeLine outcome={outcome} live />
       <SettingsSection
         title={t("loginProviders.section.general")}
