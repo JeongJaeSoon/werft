@@ -501,7 +501,8 @@ export function TableRow({
       data-selected={selected || undefined}
       className={cn(
         "max-md:group-data-[stack]/table:flex max-md:group-data-[stack]/table:items-center max-md:group-data-[stack]/table:gap-3 max-md:group-data-[stack]/table:border-b max-md:group-data-[stack]/table:py-3",
-        "md:data-[selected]:[&>td]:bg-hover md:data-[selected]:[&>td:first-child]:rounded-l-control md:data-[selected]:[&>td:last-child]:rounded-r-control",
+        selected &&
+          "md:[&>td]:bg-hover md:[&>td:first-child]:rounded-l-control md:[&>td:last-child]:rounded-r-control",
         className,
       )}
       {...props}
