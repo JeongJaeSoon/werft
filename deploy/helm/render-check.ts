@@ -4919,14 +4919,14 @@ async function checkIsolationCheck(): Promise<string[]> {
     // Blanks alone are no address: a CLOSED of them loops over nothing.
     [
       "handoff CLOSED blanks",
-      { HANDOFF: handoff, PROXY: proxy, CLOSED: " \t\n " },
+      { HANDOFF: handoff, PROXY: proxy, CLOSED: " \t\n\t\n" },
       '{"verdict":"unproven","reached":[]}',
       separateScript,
       "UNPROVEN no Service address was handed over",
     ],
     [
       "handoff PROXY blanks",
-      { HANDOFF: handoff, PROXY: " \t\n ", CLOSED: `api=${silent}` },
+      { HANDOFF: handoff, PROXY: " \t\n\t\n", CLOSED: `api=${silent}` },
       '{"verdict":"unproven","reached":[]}',
       separateScript,
       "UNPROVEN no Service address was handed over",
