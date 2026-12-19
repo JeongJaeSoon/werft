@@ -145,17 +145,19 @@ export function SideNav({
         ref={toggle}
         type="button"
         className={cn(
-          "flex h-10 w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring",
+          "flex h-[calc(var(--spacing)*10-1px)] w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring",
           WIDE.hideFoldedBar,
         )}
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="flex-none text-caption text-subtle-foreground">
+        <span className="flex-none text-caption leading-5 text-subtle-foreground">
           {label}
         </span>{" "}
-        <span className="min-w-0 flex-1 truncate font-medium">{current}</span>
+        <span className="min-w-0 flex-1 truncate font-medium leading-5">
+          {current}
+        </span>
         <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
       </button>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the handlers only watch clicks and keys from the links inside */}
@@ -201,7 +203,7 @@ export function SideNavGroup({
       {label ? (
         <p
           id={headingId}
-          className="m-0 px-2.5 pt-3 pb-1 text-caption text-subtle-foreground"
+          className="m-0 px-2.5 pt-3 pb-1 text-caption leading-4 text-subtle-foreground"
         >
           {label}
         </p>
@@ -235,7 +237,7 @@ export function SideNavLink({
       asChild
       variant="ghost"
       className={cn(
-        "w-full justify-start px-2.5 font-normal",
+        "w-full justify-start border-0 px-2.5 font-normal",
         current && "bg-hover font-medium text-foreground",
         className,
       )}

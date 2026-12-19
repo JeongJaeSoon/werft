@@ -67,6 +67,8 @@ describe("SideNav", () => {
     expect(link).not.toContain("text-subtle-foreground");
     // Items 2px apart; a heading has 12px above and 4px below, 10px in.
     expect(heading).toContain("pt-3");
+    // 12px type on a 16px line, so the list is not 2px taller per heading.
+    expect(heading).toContain("leading-4");
     expect(heading).toContain("pb-1");
     expect(heading).toContain("px-2.5");
     const toggle = getByRole("button", { name: /설정/ });
@@ -88,19 +90,26 @@ describe("SideNav", () => {
     expect(other).toContain("font-normal");
     expect(other).not.toContain("font-medium");
     expect(other).toContain("px-2.5");
+    // No 1px border: it would push the text 1px in from the 10px padding.
+    expect(other).toContain("border-0");
     expect(other).not.toContain("bg-hover");
   });
 
   test("접힌 한 줄은 높이 40에 이름은 작은 흐린 글자, 지금 항목은 굵기 500이다", () => {
     const { getByRole } = render(settings());
     const toggle = getByRole("button", { name: /^설정 Slack 앱/ });
-    expect(toggle.className.split(" ")).toContain("h-10");
+    // 40 with the bar's 1px bottom border inside it.
+    expect(toggle.className.split(" ")).toContain(
+      "h-[calc(var(--spacing)*10-1px)]",
+    );
     expect(toggle.className.split(" ")).toContain("lg:hidden");
     const [name, here] = Array.from(toggle.querySelectorAll("span"));
     expect(name?.textContent).toBe("설정");
     expect(name?.className.split(" ")).toContain("text-subtle-foreground");
+    expect(name?.className.split(" ")).toContain("leading-5");
     expect(here?.textContent).toBe("Slack 앱");
     expect(here?.className.split(" ")).toContain("font-medium");
+    expect(here?.className.split(" ")).toContain("leading-5");
   });
 
   test("current는 aria-current를 page로, location은 location으로 둔다", () => {
