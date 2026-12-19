@@ -123,6 +123,33 @@ describe("settings in the app sidebar", () => {
     });
   }
 
+  // The design's own icons: its key and trash are Lucide 0.468's, which the
+  // package has redrawn, and its book is the closed one, not the open one.
+  test("four rows keep the design's icons", async () => {
+    const self = me();
+    renderAt("/settings/workspace", {
+      "GET /v1/auth/me": () =>
+        json(200, {
+          ...self,
+          permissions: [...self.permissions, "session.admin_list"],
+        }),
+    });
+    const nav = await mainNav();
+    const KEY =
+      "m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4";
+    const BOOK =
+      "M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20";
+    for (const [name, firstPath] of [
+      ["조직 관리 키", KEY],
+      ["오래된 세션 정리", "M3 6h18"],
+      ["스킬 라이브러리", BOOK],
+      ["API 키", KEY],
+    ] as const) {
+      const link = await within(nav).findByRole("link", { name });
+      expect(link.querySelector("svg path")?.getAttribute("d")).toBe(firstPath);
+    }
+  });
+
   test("off the settings the admin side shows its rows and no way back", async () => {
     renderAt("/agents", { "GET /v1/auth/me": () => json(200, me()) });
     const nav = await mainNav();
