@@ -1,27 +1,552 @@
-import { ApprovalInbox } from "@werft-ai/react/blocks";
-import { Page } from "@werft-ai/ui";
-import { errorKey, useI18n } from "../i18n/i18n.tsx";
-import { NoRequests } from "./home.tsx";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import type {
+  AgentListItem,
+  AgentSlackAction,
+  AnswerablePendingRequest,
+} from "@werft-ai/contracts";
+import {
+  administeredAgentsQuery,
+  agentSlackActionsQuery,
+  answerablePendingRequestsQuery,
+} from "@werft-ai/core";
+import { useWerft } from "@werft-ai/react";
+import { InboxContext, InboxRequest } from "@werft-ai/react/blocks";
+import { shortSessionId, useMinute } from "@werft-ai/react/components";
+import {
+  Avatar,
+  avatarInitials,
+  avatarTone,
+  Badge,
+  Button,
+  cn,
+  DetailLayout,
+  DetailPanel,
+  DetailPanelRoot,
+  KeyValueList,
+  Page,
+  Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from "@werft-ai/ui";
+import { type JSX, type MouseEvent, useEffect, useRef, useState } from "react";
+import { useHasPermission } from "../auth/guard.tsx";
+import { errorKey, knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
+import { objectParticle } from "../i18n/korean-particle.ts";
 import { loadError, useUnavailable } from "./sessions.tsx";
+
+const TABS = ["all", "approval", "question", "setup"] as const;
+type InboxTab = (typeof TABS)[number];
+
+const MINUTE = 60_000;
+/** Past this wait a request is drawn in the attention colour. */
+const LATE_AFTER = 60 * MINUTE;
+
+type Kind = "approval" | "question" | "setup";
+
+/** One line of the list: a request to answer, or setup an agent waits on. */
+interface Row {
+  readonly id: string;
+  readonly kind: Kind;
+  readonly title: string;
+  readonly agent: string;
+  /** When it began waiting; setup has no start the API tells. */
+  readonly since: string | null;
+  readonly request?: AnswerablePendingRequest;
+  readonly setup?: {
+    readonly agent: AgentListItem;
+    readonly action: AgentSlackAction;
+  };
+}
+
+const KIND_TAG = {
+  approval: "blue",
+  question: "teal",
+  setup: "gray",
+} as const satisfies Record<Kind, string>;
+
+/** Reads `?tab=`; a name that is not a kind, or has none waiting, is "all". */
+function tabOf(search: unknown, present: ReadonlySet<InboxTab>): InboxTab {
+  const raw =
+    typeof search === "object" && search !== null && "tab" in search
+      ? search.tab
+      : undefined;
+  return TABS.find((tab) => tab === raw && present.has(tab)) ?? "all";
+}
 
 /**
  * Where everyone lands after signing in: every open request the viewer may
- * answer, sessions not shared with them included, answerable in place.
+ * answer, sessions not shared with them included, as a list with the picked
+ * one's detail and answer beside it.
  */
 export function InboxScreen() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
   const unavailable = useUnavailable();
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false });
+  const read = useQuery(answerablePendingRequestsQuery(client));
+  // The Slack setup an agent asks of a person who manages it: the workspace's
+  // agent managers see every agent's, an agent's admin only their own.
+  const managesAgents = useHasPermission("agent.manage");
+  const administered = useQuery({
+    ...administeredAgentsQuery(client),
+    enabled: !managesAgents,
+  });
+  const setupRead = useQuery({
+    ...agentSlackActionsQuery(client),
+    enabled: managesAgents || (administered.data?.items.length ?? 0) > 0,
+  });
+  const now = useMinute(true);
+
+  const mine = new Set(administered.data?.items.map((agent) => agent.id));
+  const requestRows: Row[] = [...(read.data?.items ?? [])]
+    .sort(
+      (a, b) =>
+        Date.parse(a.request.created_at) - Date.parse(b.request.created_at),
+    )
+    .map((item) => ({
+      id: `${item.session_id}:${item.request.request_id}`,
+      kind: item.request.kind === "permission" ? "approval" : "question",
+      title: item.session_title ?? shortSessionId(item.session_id),
+      agent: item.agent_name ?? t("session.agent.none"),
+      since: item.request.created_at,
+      request: item,
+    }));
+  const setupRows: Row[] = (
+    setupRead.isError ? [] : (setupRead.data?.items ?? [])
+  )
+    .filter((agent) => managesAgents || mine.has(agent.id))
+    .flatMap((agent) => {
+      const action = agent.summary?.slack_action;
+      return action
+        ? [
+            {
+              id: `setup:${agent.id}`,
+              kind: "setup" as const,
+              title: t(
+                action === "managing_channel_invite_needed"
+                  ? "inbox.setup.inviteTitle"
+                  : "inbox.setup.title",
+                { agent: agent.name },
+              ),
+              agent: agent.name,
+              since: null,
+              setup: { agent, action },
+            },
+          ]
+        : [];
+    });
+  // What waits on a person comes first, longest first; setup waits on no one.
+  const items = [...requestRows, ...setupRows];
+  const count = (kind: Kind) =>
+    items.filter((item) => item.kind === kind).length;
+  const counts = {
+    all: items.length,
+    approval: count("approval"),
+    question: count("question"),
+    setup: count("setup"),
+  };
+  // A kind with nothing waiting has no tab; "all" always stays.
+  const present = new Set<InboxTab>(
+    TABS.filter((tab) => tab === "all" || counts[tab] > 0),
+  );
+  const tab = tabOf(search, present);
+  const listed = items.filter((item) => tab === "all" || item.kind === tab);
+
+  const [pickedId, setPickedId] = useState<string | undefined>();
+  const [sheet, setSheet] = useState(false);
+  // The request an answer is on its way for: gone from the lists, still here.
+  const [going, setGoing] = useState<{
+    readonly id: string;
+    readonly item: Row;
+  } | null>(null);
+  // Where the pick goes once the answer is taken: the row after, else before.
+  const nextRef = useRef<string | undefined>(undefined);
+  const [sent, setSent] = useState(0);
+  const [focusId, setFocusId] = useState<string | null | undefined>();
+  const emptyRef = useRef<HTMLParagraphElement>(null);
+
+  const holding = going !== null && going.id === pickedId;
+  const effectiveId = holding
+    ? going.id
+    : listed.some((item) => item.id === pickedId)
+      ? pickedId
+      : listed[0]?.id;
+  const picked = holding
+    ? going.item
+    : listed.find((item) => item.id === effectiveId);
+
+  // After an answer, the keyboard goes to the request now picked.
+  useEffect(() => {
+    if (focusId === undefined) return;
+    if (focusId === null) emptyRef.current?.focus();
+    else
+      document
+        .querySelector<HTMLElement>(
+          `[data-inbox-link="${CSS.escape(focusId)}"]`,
+        )
+        ?.focus();
+    setFocusId(undefined);
+  }, [focusId]);
+
+  const goToTab = (next: InboxTab) =>
+    void navigate({
+      to: ".",
+      search: ((previous: Record<string, unknown>) => ({
+        ...previous,
+        tab: next === "all" ? undefined : next,
+      })) as never,
+      replace: true,
+    });
+
+  const waitText = (since: string) => {
+    const minutes = Math.max(0, Math.floor((now - Date.parse(since)) / MINUTE));
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    if (hours > 0 && rest > 0)
+      return t("inbox.wait.hoursMinutes", { hours, minutes: rest });
+    if (hours > 0) return t("inbox.wait.hours", { hours });
+    return minutes === 0
+      ? t("inbox.wait.now")
+      : t("inbox.wait.minutes", { minutes });
+  };
+  const isLate = (since: string | null) =>
+    since !== null && now - Date.parse(since) > LATE_AFTER;
+  const kindWord = (kind: Kind) => t(`inbox.tab.${kind}`);
+  const waited = (item: Row) =>
+    item.since === null ? (
+      <>
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">{t("inbox.setup.noWait")}</span>
+      </>
+    ) : (
+      <span
+        className={cn(isLate(item.since) && LATE)}
+        data-late={isLate(item.since) || undefined}
+      >
+        {waitText(item.since)}
+      </span>
+    );
+
+  const pick = (id: string) => {
+    setPickedId(id);
+    setSheet(true);
+  };
+
+  let body: JSX.Element;
+  if (read.data === undefined) {
+    body = read.isPending ? (
+      <Skeleton width="60%" label={t("status.loading.title")} />
+    ) : (
+      loadError(read.error, () => void read.refetch())
+    );
+  } else {
+    body = (
+      <>
+        <Tabs value={tab} onValueChange={(value) => goToTab(value as InboxTab)}>
+          <TabsList variant="line" aria-label={t("inbox.tabs")}>
+            {TABS.filter((name) => present.has(name)).map((name) => (
+              <TabsTrigger key={name} value={name} count={counts[name]}>
+                {t(`inbox.tab.${name}`)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        {listed.length === 0 ? (
+          <p
+            ref={emptyRef}
+            tabIndex={-1}
+            className="m-0 text-muted-foreground text-body"
+          >
+            {t("inbox.nothing")}
+          </p>
+        ) : (
+          <TableContainer label={t("inbox.list")}>
+            <Table stackOnPhone>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col" ratio={3}>
+                    {t("inbox.col.request")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={1}>
+                    {t("inbox.col.agent")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={0.8}>
+                    {t("inbox.col.waited")}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {listed.map((item) => {
+                  const id = item.id;
+                  const linkProps = {
+                    "data-inbox-link": id,
+                    "aria-current": id === effectiveId || undefined,
+                    className:
+                      "min-w-0 truncate text-foreground hover:underline focus-visible:underline",
+                    // The title picks the row; where it leads is the detail's link.
+                    onClick: (event: MouseEvent) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      pick(id);
+                    },
+                  };
+                  return (
+                    <TableRow
+                      key={id}
+                      data-selected={id === effectiveId || undefined}
+                      className="cursor-pointer data-[selected]:[&>td]:bg-muted"
+                      onClick={() => pick(id)}
+                    >
+                      <TableCell
+                        summary={
+                          <>
+                            {item.agent} ·{" "}
+                            {item.since === null ? "—" : waitText(item.since)}
+                          </>
+                        }
+                      >
+                        <span className="inline-flex max-w-full items-center gap-2 align-middle">
+                          <Badge variant={KIND_TAG[item.kind]}>
+                            {kindWord(item.kind)}
+                          </Badge>
+                          {item.request ? (
+                            <Link
+                              to="/sessions/$id"
+                              params={{ id: item.request.session_id }}
+                              {...linkProps}
+                            >
+                              {item.title}
+                            </Link>
+                          ) : item.setup ? (
+                            <Link {...setupTarget(item.setup)} {...linkProps}>
+                              {item.title}
+                            </Link>
+                          ) : null}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span className="inline-flex items-center gap-2 align-middle">
+                          <Avatar
+                            initials={avatarInitials(item.agent)}
+                            tone={avatarTone(item.agent)}
+                          />
+                          {item.agent}
+                        </span>
+                      </TableCell>
+                      <TableCell>{waited(item)}</TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+        {read.data.more ? (
+          <p className="m-0 text-caption text-muted-foreground">
+            {t("inbox.more", { count: read.data.items.length })}
+          </p>
+        ) : null}
+      </>
+    );
+  }
+
   return (
-    <Page title={t("nav.inbox")}>
-      <ApprovalInbox
-        source="answerable"
-        layout="summary"
-        title={t("home.requests.title")}
-        empty={<NoRequests />}
-        renderError={loadError}
-        unavailable={unavailable}
-        refusal={(error) => t(errorKey(error.code))}
-      />
+    <Page title={t("nav.inbox")} description={t("inbox.desc")}>
+      <DetailPanelRoot
+        open={sheet}
+        onOpenChange={(open) => {
+          setSheet(open);
+          // The sheet gave the keyboard nothing to return to: the picked row.
+          if (!open && effectiveId !== undefined) setFocusId(effectiveId);
+        }}
+      >
+        <DetailLayout>
+          <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)]">
+            <output className="sr-only">
+              {/* A fresh node each time, so every answer is announced. */}
+              {sent ? <span key={sent}>{t("inbox.answered")}</span> : null}
+            </output>
+            {body}
+          </div>
+          <DetailPanel
+            label={t("inbox.panel")}
+            closeLabel={t("inbox.panelClose")}
+          >
+            {picked === undefined ? null : (
+              <div className="flex min-w-0 flex-col gap-3">
+                <div className="flex min-w-0 items-start gap-2">
+                  <Badge variant={KIND_TAG[picked.kind]} className="mt-0.5">
+                    {kindWord(picked.kind)}
+                  </Badge>
+                  <h2 className="m-0 min-w-0 font-semibold text-body [overflow-wrap:anywhere]">
+                    {picked.title}
+                  </h2>
+                </div>
+                <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Avatar
+                      initials={avatarInitials(picked.agent)}
+                      tone={avatarTone(picked.agent)}
+                    />
+                    {picked.agent}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  {picked.since === null ? (
+                    <span>{t("inbox.setup.role")}</span>
+                  ) : (
+                    <span className={cn(isLate(picked.since) && LATE)}>
+                      {t("inbox.waitedSuffix", {
+                        wait: waitText(picked.since),
+                      })}
+                    </span>
+                  )}
+                  {picked.request?.request.kind === "permission" ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {t("inbox.answerUntil", {
+                          time: clock(
+                            picked.request.request.expires_at,
+                            locale,
+                          ),
+                        })}
+                      </span>
+                    </>
+                  ) : null}
+                </p>
+                {picked.request ? (
+                  <>
+                    <InboxRequest
+                      key={picked.id}
+                      sessionId={picked.request.session_id}
+                      request={picked.request.request}
+                      unavailable={unavailable}
+                      refusal={(error) => t(errorKey(error.code))}
+                      labels={{
+                        allow: t("inbox.allow"),
+                        deny: t("inbox.deny"),
+                        showInput: t("inbox.showInput"),
+                        answerDirect: t("inbox.answerDirect"),
+                      }}
+                      onSend={() => {
+                        const at = listed.findIndex(
+                          (item) => item.id === picked.id,
+                        );
+                        const next = listed[at + 1] ?? listed[at - 1];
+                        nextRef.current = next?.id;
+                        setPickedId(picked.id);
+                        setGoing({ id: picked.id, item: picked });
+                      }}
+                      onSettled={(taken) => {
+                        const next = nextRef.current;
+                        setGoing(null);
+                        if (!taken) return;
+                        setPickedId(next);
+                        setSent((n) => n + 1);
+                        setSheet(false);
+                        setFocusId(next ?? null);
+                      }}
+                    />
+                    <InboxContext
+                      key={`${picked.id}:context`}
+                      sessionId={picked.request.session_id}
+                      before={picked.request.request.created_at}
+                      heading={t("inbox.context")}
+                      viewLabel={t("inbox.viewInSession")}
+                      speakers={{
+                        agent: t("inbox.speakerAgent"),
+                        you: t("inbox.speakerYou"),
+                      }}
+                    />
+                  </>
+                ) : picked.setup ? (
+                  <SetupDetail setup={picked.setup} />
+                ) : null}
+              </div>
+            )}
+          </DetailPanel>
+        </DetailLayout>
+      </DetailPanelRoot>
     </Page>
+  );
+}
+
+const LATE = "text-(color:--werft-tone-attention-fg)";
+
+/** HH:MM in the console's zone, as the list's deadline reads. */
+function clock(at: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Seoul",
+  }).format(new Date(at));
+}
+
+/** Where a setup row leads: the agent's Slack tab, or the team that owns the managing channel. */
+function setupTarget({
+  agent,
+  action,
+}: {
+  readonly agent: AgentListItem;
+  readonly action: AgentSlackAction;
+}) {
+  return action === "managing_channel_unset"
+    ? ({
+        to: "/members/teams/$teamId",
+        params: { teamId: agent.managing_team_id },
+      } as const)
+    : ({
+        to: "/agents/$id",
+        params: { id: agent.id },
+        search: { tab: "slack" },
+      } as const);
+}
+
+function SetupDetail({
+  setup,
+}: {
+  readonly setup: {
+    readonly agent: AgentListItem;
+    readonly action: AgentSlackAction;
+  };
+}) {
+  const { t, locale } = useI18n();
+  const { agent, action } = setup;
+  return (
+    <>
+      <p className="m-0 [overflow-wrap:anywhere]">
+        {knownCodeLabel(t, "home.todo.effect", action, {
+          agent:
+            locale === "ko"
+              ? `${agent.name}${objectParticle(agent.name)}`
+              : agent.name,
+        })}
+      </p>
+      <div>
+        <Button asChild size="sm">
+          <Link {...setupTarget(setup)}>{t("inbox.setup.open")}</Link>
+        </Button>
+      </div>
+      <KeyValueList
+        items={[
+          { label: t("inbox.setup.team"), value: agent.managing_team_name },
+          {
+            label: t("inbox.setup.state"),
+            value: knownCodeLabel(t, "agents.slackAction", action),
+          },
+        ]}
+      />
+    </>
   );
 }
