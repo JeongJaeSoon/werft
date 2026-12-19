@@ -38,7 +38,8 @@ export function useFoundRows(
   const { t } = useI18n();
   const { client } = useWerft();
   const q = useSearchTerm(typed);
-  // Words typed but not yet settled on: the rows at rest are not theirs.
+  // Words typed but not yet settled on: the rows at rest are not theirs, and
+  // are not listed, or Enter would open one of them.
   const waiting = typed.trim() !== "" && q === undefined;
   const workspaceAdmin = useRole() === "admin";
   const agents = useQuery({
@@ -72,7 +73,9 @@ export function useFoundRows(
 
   const items: CommandSearchItem[] = [];
   const targets = new Map<string, FoundTarget>();
-  for (const agent of (agents.data?.items ?? []).slice(0, GROUP_ROWS)) {
+  const foundAgents = waiting ? [] : (agents.data?.items ?? []);
+  const foundSessions = waiting ? [] : (sessions.data?.items ?? []);
+  for (const agent of foundAgents.slice(0, GROUP_ROWS)) {
     // The agent's page is for those who manage it; anyone else is taken to
     // the conversation, which says why when conversations are off.
     const manages = workspaceAdmin || administers.has(agent.id);
@@ -92,7 +95,7 @@ export function useFoundRows(
       matched: true,
     });
   }
-  for (const session of (sessions.data?.items ?? []).slice(0, GROUP_ROWS)) {
+  for (const session of foundSessions.slice(0, GROUP_ROWS)) {
     const short = shortSessionId(session.id);
     const id = `session:${session.id}`;
     targets.set(id, { to: "/sessions/$id", params: { id: session.id } });
