@@ -131,7 +131,11 @@ spec:
                 local host="${1%:*}" port="${1##*:}"
                 case "$port" in "" | *[!0-9]*) return 1 ;; esac
                 [ "${#port}" -le 5 ] && [ "$((10#$port))" -ge 1 ] && [ "$((10#$port))" -le 65535 ] || return 1
-                HOST="$host" bun -e 'const h = process.env.HOST ?? ""; process.exit(require("node:net").isIP(h) || /^\$\([A-Z0-9_]+\)$/.test(h) ? 0 : 1)'
+                # A zone ID (fe80::1%eth0) passes isIP, but /dev/tcp cannot dial it.
+                case "$host" in *%*) return 1 ;; esac
+                # Only the word bun prints counts: one that exits 0 and says
+                # nothing accepts nothing.
+                [ "$(HOST="$host" bun -e 'const h = process.env.HOST ?? ""; if (require("node:net").isIP(h) || /^\$\([A-Z0-9_]+\)$/.test(h)) console.log("ok")')" = ok ]
               }
               badly=""
               shaped "$PROXY" || badly=1

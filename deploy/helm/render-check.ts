@@ -12,7 +12,7 @@
 // `bun deploy/helm/render-check.ts` (CI's helm-chart job).
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -4861,6 +4861,15 @@ async function checkIsolationCheck(): Promise<string[]> {
   const scratch = mkdtempSync(join(tmpdir(), "isolation-check-"));
   const resolv = join(scratch, "resolv.conf");
   writeFileSync(resolv, "nameserver 127.0.0.1\n");
+  // A PATH with no bun, and two with a bun that never judges an address.
+  const binWith = (name: string, bun?: string) => {
+    const dir = join(scratch, name);
+    mkdirSync(dir);
+    if (bun !== undefined) {
+      writeFileSync(join(dir, "bun"), `#!/bin/sh\n${bun}\n`, { mode: 0o755 });
+    }
+    return dir;
+  };
   const proxy = `127.0.0.1:${open[0]?.port}`;
   const answering = `127.0.0.1:${open[1]?.port}`;
   const silent = `127.0.0.1:${closedPort}`;
@@ -5023,9 +5032,30 @@ async function checkIsolationCheck(): Promise<string[]> {
       separateScript,
       "UNPROVEN a Service address handed over is not <host>:<port>",
     ],
+    // What the check judges a shape with is the bun of its own image: without
+    // one, or with one that prints nothing or something else, it accepts no
+    // address.
+    ...(
+      [
+        ["no bun", binWith("no-bun")],
+        ["a bun that prints nothing", binWith("silent-bun", "exit 0")],
+        ["a bun that prints another word", binWith("odd-bun", "echo garbage")],
+      ] as const
+    ).map(
+      ([name, dir]): IsolationCase => [
+        `handoff ${name}`,
+        { HANDOFF: handoff, PROXY: proxy, CLOSED: `api=${silent}`, PATH: dir },
+        '{"verdict":"unproven","reached":[]}',
+        separateScript,
+        "UNPROVEN a Service address handed over is not <host>:<port>",
+      ],
+    ),
     // A value that is no <host>:<port> is not dialled: a name that cannot be
     // reached would read as blocked. The hook takes a host that is an IP
-    // address or an unfilled variable, and so does this.
+    // address or an unfilled variable, and so does this. A zone ID is an IP
+    // address to isIP and no host to /dev/tcp. A target that reads
+    // <what>=<name>=<host>:<port> is judged whole, not by what follows its
+    // last "=".
     ...[
       "junk",
       ":80",
@@ -5048,6 +5078,10 @@ async function checkIsolationCheck(): Promise<string[]> {
       "$(gone):80",
       "127.0.0.1x:80",
       "256.0.0.1:80",
+      "::1%lo:8080",
+      "::1%bogus:8080",
+      "x=127.0.0.1:80",
+      "x=::1:80",
     ].flatMap((bad): IsolationCase[] => {
       const want = '{"verdict":"unproven","reached":[]}';
       const line =
@@ -5085,9 +5119,11 @@ async function checkIsolationCheck(): Promise<string[]> {
       ];
     }),
   ];
+  // Found here, as a case may run it with a PATH of its own.
+  const bash = Bun.which("bash") ?? "bash";
   const runs = await Promise.all(
     cases.map(async ([, given, , own]) => {
-      const run = Bun.spawn(["bash", "-c", own ?? script ?? ""], {
+      const run = Bun.spawn([bash, "-c", own ?? script ?? ""], {
         env: {
           PATH: process.env.PATH ?? "/usr/bin:/bin",
           PROXY_WAIT_SECONDS: "3",

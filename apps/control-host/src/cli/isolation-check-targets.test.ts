@@ -108,6 +108,10 @@ describe("the isolation-check-targets command", () => {
     ["a glob in a target", given(PROXY, "api=*:3000")],
     ["an empty CLOSED", given(PROXY, "  ")],
     ["a variable with a lower-case name", given("$(ap_werft):3128", CLOSED)],
+    ["a zone ID in the proxy host", given("::1%lo:8080", CLOSED)],
+    ["an unknown zone ID in the proxy host", given("::1%bogus:8080", CLOSED)],
+    ["a zone ID in a target host", given(PROXY, "api=::1%lo:8080")],
+    ["an unknown zone ID in a target host", given(PROXY, "api=::1%bogus:8080")],
   ])("C4: %s is refused, nothing is sent, exit 0", async (_name, env) => {
     const ran = await run(env);
     expect(ran.exit).toBe(0);
