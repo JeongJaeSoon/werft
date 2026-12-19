@@ -33,6 +33,7 @@ import { EmptyState } from "../patterns/empty-state.tsx";
 import { ErrorState } from "../patterns/error-state.tsx";
 import { KeyValueList } from "../patterns/key-value-list.tsx";
 import { Pagination } from "../patterns/pagination.tsx";
+import { SideNavSections } from "../patterns/side-nav.tsx";
 import { StatCard } from "../patterns/stat-card.tsx";
 import { Badge } from "../primitives/badge.tsx";
 import { Button } from "../primitives/button.tsx";
@@ -467,6 +468,36 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
           </Button>
         </CardFooter>
       </Card>
+
+      <h2>SideNavSections</h2>
+      <SideNavSections
+        aria-label="Slack 구역"
+        groups={[
+          {
+            items: [
+              { id: "gallery-app", label: "앱" },
+              { id: "gallery-channels", label: "채널" },
+            ],
+          },
+          {
+            label: "관리",
+            items: [{ id: "gallery-danger", label: "위험 구역" }],
+          },
+        ]}
+      >
+        <div className="flex flex-col gap-8">
+          {[
+            ["gallery-app", "앱"],
+            ["gallery-channels", "채널"],
+            ["gallery-danger", "위험 구역"],
+          ].map(([id, title]) => (
+            <section key={id} id={id} tabIndex={-1}>
+              <h3>{title}</h3>
+              <p>청구서 문의에 답하고 환불을 접수합니다.</p>
+            </section>
+          ))}
+        </div>
+      </SideNavSections>
 
       <h2>Table · Pagination</h2>
       {/* Cost is the last column with its sum under it; the long title ends in "…". */}

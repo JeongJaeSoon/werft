@@ -65,12 +65,51 @@ describe("SideNav", () => {
     const link = getByRole("link", { name: "일반" }).className.split(" ");
     expect(link).toContain("text-muted-foreground");
     expect(link).not.toContain("text-subtle-foreground");
-    // 12px between groups, as in the mockup's sidebar.
+    // Items 2px apart; a heading has 12px above and 4px below, 10px in.
+    expect(heading).toContain("pt-3");
+    // 12px type on a 16px line, so the list is not 2px taller per heading.
+    expect(heading).toContain("leading-4");
+    expect(heading).toContain("pb-1");
+    expect(heading).toContain("px-2.5");
     const toggle = getByRole("button", { name: /설정/ });
     const list = document.getElementById(
       toggle.getAttribute("aria-controls") ?? "",
     );
-    expect(list?.className.split(" ")).toContain("gap-3");
+    expect(list?.className.split(" ")).toContain("gap-0.5");
+  });
+
+  test("목차 폭은 토큰이고 목록 줄은 안쪽 10에 지금 줄만 굵기 500에 hover 바탕이다", () => {
+    const { getByRole } = render(settings());
+    const nav = getByRole("navigation", { name: "설정" }).className.split(" ");
+    expect(nav).toContain("lg:w-[var(--werft-layout-toc-width)]");
+    const here = getByRole("link", { name: "Slack 앱" }).className.split(" ");
+    expect(here).toContain("font-medium");
+    expect(here).toContain("bg-hover");
+    expect(here).toContain("text-foreground");
+    const other = getByRole("link", { name: "일반" }).className.split(" ");
+    expect(other).toContain("font-normal");
+    expect(other).not.toContain("font-medium");
+    expect(other).toContain("px-2.5");
+    // No 1px border: it would push the text 1px in from the 10px padding.
+    expect(other).toContain("border-0");
+    expect(other).not.toContain("bg-hover");
+  });
+
+  test("접힌 한 줄은 높이 40에 이름은 작은 흐린 글자, 지금 항목은 굵기 500이다", () => {
+    const { getByRole } = render(settings());
+    const toggle = getByRole("button", { name: /^설정 Slack 앱/ });
+    // 40 with the bar's 1px bottom border inside it.
+    expect(toggle.className.split(" ")).toContain(
+      "h-[calc(var(--spacing)*10-1px)]",
+    );
+    expect(toggle.className.split(" ")).toContain("lg:hidden");
+    const [name, here] = Array.from(toggle.querySelectorAll("span"));
+    expect(name?.textContent).toBe("설정");
+    expect(name?.className.split(" ")).toContain("text-subtle-foreground");
+    expect(name?.className.split(" ")).toContain("leading-5");
+    expect(here?.textContent).toBe("Slack 앱");
+    expect(here?.className.split(" ")).toContain("font-medium");
+    expect(here?.className.split(" ")).toContain("leading-5");
   });
 
   test("current는 aria-current를 page로, location은 location으로 둔다", () => {
@@ -156,7 +195,7 @@ describe("SideNav", () => {
   test("접힌 버튼은 이름과 지금 항목을 읽고 목록을 열고 닫는다", async () => {
     const user = await setupUser();
     const { getByRole } = render(settings());
-    const toggle = getByRole("button", { name: /^설정 · Slack 앱/ });
+    const toggle = getByRole("button", { name: /^설정 Slack 앱/ });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     const list = document.getElementById(
       toggle.getAttribute("aria-controls") ?? "",

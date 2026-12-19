@@ -1578,7 +1578,7 @@ describe("워크스페이스 설정", () => {
         .getAttribute("aria-current"),
     ).toBe("page");
     expect(
-      within(nav).getByRole("button", { name: /^워크스페이스 설정 · 일반/ }),
+      within(nav).getByRole("button", { name: /^워크스페이스 설정 일반/ }),
     ).toBeDefined();
   });
 });
