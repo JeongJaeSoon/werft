@@ -584,7 +584,7 @@ describe("에이전트 목록", () => {
     expect(classes(end)).not.toContain("max-sm:flex-col-reverse");
     const wrapper = search.parentElement;
     expect(classes(wrapper)).toEqual(
-      expect.arrayContaining(["max-sm:w-full", "sm:w-[240px]"]),
+      expect.arrayContaining(["max-sm:w-full", "sm:w-60"]),
     );
     expect(classes(wrapper)).not.toContain("sm:w-[260px]");
     // The picker keeps the design's 10px start and 28px end padding.

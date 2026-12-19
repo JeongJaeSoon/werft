@@ -334,7 +334,7 @@ function AgentList({
         searchFirst={true}
         endClassName="max-sm:flex-col max-sm:items-start"
         search={{
-          wrapperClassName: "max-sm:w-full sm:w-[240px]",
+          wrapperClassName: "max-sm:w-full sm:w-60",
           ref: search,
           type: "search",
           "aria-label": t("agents.search"),

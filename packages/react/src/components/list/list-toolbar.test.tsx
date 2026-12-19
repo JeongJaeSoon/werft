@@ -76,7 +76,11 @@ describe("ListToolbar", () => {
   test("endClassName을 안 주면 오른쪽 묶음은 폰에서도 한 줄이고, 주면 그 글만 더해진다", () => {
     const search = { "aria-label": "찾기", type: "search" } as const;
     const plain = render(
-      <ListToolbar filter={<Filter />} filters={<span>칩</span>} search={search} />,
+      <ListToolbar
+        filter={<Filter />}
+        filters={<span>칩</span>}
+        search={search}
+      />,
     );
     expect(
       plain.container.querySelector('[data-slot="list-toolbar-end"]')
