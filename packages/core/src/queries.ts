@@ -25,6 +25,7 @@ import type {
   ListMyTeamsResponse,
   ListPendingRequestsResponse,
   ListPushRequestsResponse,
+  ListSessionCheckpointsResponse,
   ListSessionEgressDenialsResponse,
   ListSessionOutcomesResponse,
   ListSessionsResponse,
@@ -273,6 +274,8 @@ export function queryKeysOf(client: ApiClient) {
       [s, "sessions", id, "pending-requests"] as const,
     answerablePendingRequests: [s, "pending-requests"] as const,
     sessionTurns: (id: string) => [s, "sessions", id, "turns"] as const,
+    sessionCheckpoints: (id: string) =>
+      [s, "sessions", id, "checkpoints"] as const,
     sessionEgressDenials: (id: string) =>
       [s, "sessions", id, "egress-denials"] as const,
     /** A session's push requests and intents, as the web's GitHub work list. */
@@ -979,6 +982,30 @@ export function sessionTurnsQuery(client: ApiClient, id: string) {
       );
       return { items, next_cursor: null };
     },
+    retry: false,
+  });
+}
+
+/** The checkpoints one page at a time, newest first. */
+export const CHECKPOINTS_PAGE_SIZE = 10;
+
+export function sessionCheckpointsQuery(client: ApiClient, id: string) {
+  return infiniteQueryOptions({
+    queryKey: queryKeysOf(client).sessionCheckpoints(id),
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/sessions/{id}/checkpoints", {
+          params: {
+            path: { id },
+            query: {
+              limit: CHECKPOINTS_PAGE_SIZE,
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        }),
+      ) as Promise<ListSessionCheckpointsResponse>,
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
     retry: false,
   });
 }

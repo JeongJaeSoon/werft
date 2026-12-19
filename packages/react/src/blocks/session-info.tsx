@@ -12,7 +12,7 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { Copy, Globe, KeyRound, UsersRound } from "lucide-react";
+import { ChevronRight, Copy, Globe, KeyRound, UsersRound } from "lucide-react";
 import {
   Fragment,
   type ReactNode,
@@ -199,8 +199,11 @@ export function SessionInfo({
   shareAction,
   viewerUserId,
   cost,
+  adminView,
 }: ShareProps & {
   readonly session: SessionDetailData;
+  /** Wraps the link's words in the host's way to the admin side; none draws no link. */
+  readonly adminView?: ((label: ReactNode) => ReactNode) | undefined;
   readonly title: ReactNode;
   /** Undefined until the turns are read, or with none. */
   readonly firstMessage: string | undefined;
@@ -294,13 +297,31 @@ export function SessionInfo({
     },
     { id: "cost", label: t("session.info.cost"), value: cost ?? none },
   ];
-  return (
+  const list = (
     <KeyValueList
       variant="grid"
       items={items}
       data-slot="session-info"
       className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
     />
+  );
+  if (!adminView) return list;
+  return (
+    <>
+      {list}
+      <Text as="p" className="-mt-3" data-slot="session-admin-view">
+        {adminView(
+          <>
+            {t("session.info.adminView")}
+            <ChevronRight
+              className="ml-0.5 inline size-3.5 align-text-bottom"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </>,
+        )}
+      </Text>
+    </>
   );
 }
 

@@ -117,14 +117,15 @@ test("netpol.sh finds the proxy beside the headless Service of the same label", 
   fake("bin/kind", ":");
   fake("deploy/kind/up.sh", ":");
   // Two Services answer the label, the second after a reader of one line left.
-  // Before up.sh no proxy Service: a first install, its workers in a
-  // namespace of their own, unjudged.
+  // The first install of workers in a namespace of their own is judged, with
+  // the addresses the cluster gave the Services (every other read says 10.0.0.1).
   fake(
     "bin/kubectl",
     `case "$*" in
-  *"get svc "*"--ignore-not-found -o name"*) ;;
   *"get svc -l "*) echo service/werft-egress-proxy; sleep 0.2; echo service/werft-proxy-pods ;;
-  *" logs job/"*) echo 'UNPROVEN Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge.'; echo '{"verdict":"unproven","reached":[]}' ;;
+  *"get configmap "*"data.PROXY"*) echo 10.0.0.1:3128 ;;
+  *"get configmap "*"data.CLOSED"*) echo 'api=10.0.0.1:3000 authorizer=10.0.0.1:3100 internal=10.0.0.1:3200' ;;
+  *" logs job/"*) echo '{"verdict":"isolated","reached":[]}' ;;
   *"delete pod netpol-worker --ignore"*) exit 7 ;;
   *) echo 10.0.0.1 ;;
 esac`,

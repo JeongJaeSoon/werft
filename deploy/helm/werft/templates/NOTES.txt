@@ -64,8 +64,4 @@ Worker isolation
   a quota) fails the hook, and the release with it.
 
     kubectl -n {{ $check.namespace }} logs job/{{ include "ap.fullname" . }}-isolation-check
-{{- if $check.unknown }}
-
-  {{ include "ap.isolationCheckUnjudged" . }}
-{{- end }}
 {{- end }}

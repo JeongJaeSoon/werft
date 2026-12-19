@@ -50,6 +50,7 @@ test("query keys", () => {
     sessionShare: keys.sessionShare("id-1"),
     pendingRequests: keys.pendingRequests("id-1"),
     sessionTurns: keys.sessionTurns("id-1"),
+    sessionCheckpoints: keys.sessionCheckpoints("id-1"),
     sessionEgressDenials: keys.sessionEgressDenials("id-1"),
     sessionGithubWork: keys.sessionGithubWork("id-1"),
     usageSeries: keys.usageSeries("installation", "2026-07-26", "2026-10-24"),

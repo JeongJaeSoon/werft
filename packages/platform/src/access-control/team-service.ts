@@ -13,6 +13,7 @@ import type {
   TeamBudgetLimitResponse,
   TeamChangeResponse,
   TeamDetail as TeamDetailView,
+  TeamListItem as TeamListItemView,
   TeamPublicDetail,
   TeamView,
   UpdateTeamRequest,
@@ -25,6 +26,7 @@ import type {
   TeamBudgetPartUsage,
   TeamBudgetUsage,
   TeamDetail,
+  TeamListItem,
   TeamStore,
 } from "./ports/team-store.ts";
 import { requirePermitted, wouldAllow } from "./require-permitted.ts";
@@ -107,6 +109,17 @@ export function teamView(team: Team): TeamView {
     created_at: team.createdAt.toISOString(),
     revision: team.revision,
     managing_slack_channel_id: team.managingSlackChannelId,
+  };
+}
+
+// Every member of the workspace reads the leads' names, as in the public view.
+function teamListItemView(team: TeamListItem): TeamListItemView {
+  return {
+    ...teamView(team),
+    leads: team.leads.map((lead) => ({
+      user_id: lead.userId,
+      display_name: lead.displayName,
+    })),
   };
 }
 
@@ -243,7 +256,10 @@ export function createTeamService(deps: {
         id: caller.ownerId,
       });
       const page = await store.list(caller.ownerId, query);
-      return { items: page.items.map(teamView), next_cursor: page.nextCursor };
+      return {
+        items: page.items.map(teamListItemView),
+        next_cursor: page.nextCursor,
+      };
     },
 
     // Reading one's own membership asks no policy, as with administered agents.

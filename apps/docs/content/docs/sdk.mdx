@@ -132,7 +132,7 @@ console.log(turn.status);
 
 완료 판정은 `GET …/turns/{turn_id}`의 `status`가 종료 상태(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)이거나 `ended_at`이 채워졌을 때며, `result` 이벤트는 완료 판정이 아니다. `onRequest` handler는 보안 경계이므로 정확히 일치하는 입력만 허용하고 나머지는 `reason`을 붙여 거절한다. handler가 `undefined`를 반환하거나 해당 kind의 handler가 없으면 요청을 열어 두어 콘솔·Slack의 사람에게 맡긴다.
 
-응답 결과(`AnswerOutcome`)는 `accepted`, `left_open`, `too_late`(`REQUEST_EXPIRED`·`REQUEST_STALE`), `conflict` 네 가지다. API로 답하려면 `sessions:approve`가 필요하며, 워크스페이스 안의 개인·에이전트 key는 이 스코프가 있어도 `403 FORBIDDEN`(`reason_code: role`)을 받으므로 개발용 서버의 운영자 key 외에는 handler 없이 기다린다. 대기 시한은 `signal` 하나뿐이며, `events` 옵션은 스트림을 하나 더 열어 깨어남을 앞당기고 실패하면 폴링으로 계속한다. 한 번만 처리할 때는 `answerPending(werft, sessionId, approvals)`를 쓴다.
+응답 결과(`AnswerOutcome`)는 `accepted`, `left_open`, `too_late`(`REQUEST_EXPIRED`·`REQUEST_STALE`), `conflict` 네 가지다. API로 답하려면 `sessions:approve`가 필요하며, 워크스페이스 안의 개인·에이전트 key는 이 스코프가 있어도 `403 FORBIDDEN`(`reason_code: web_session_required`)을 받으므로 개발용 서버의 운영자 key 외에는 handler 없이 기다린다. 대기 시한은 `signal` 하나뿐이며, `events` 옵션은 스트림을 하나 더 열어 깨어남을 앞당기고 실패하면 폴링으로 계속한다. 한 번만 처리할 때는 `answerPending(werft, sessionId, approvals)`를 쓴다.
 
 ## 세션 닫기와 push
 
