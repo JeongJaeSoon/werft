@@ -145,6 +145,7 @@ import {
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
+import { rosterEn, rosterJa, rosterKo } from "./roster.ts";
 import {
   runtimePackagesEn,
   runtimePackagesJa,
@@ -531,6 +532,7 @@ describe("i18n", () => {
         loginProvidersKo,
         loginSessionsKo,
         dmKo,
+        rosterKo,
         executionLimitsKo,
         budgetTimeZoneKo,
         auditLogKo,
@@ -594,6 +596,7 @@ describe("i18n", () => {
         loginProvidersJa,
         loginSessionsJa,
         dmJa,
+        rosterJa,
         executionLimitsJa,
         budgetTimeZoneJa,
         auditLogJa,
@@ -657,6 +660,7 @@ describe("i18n", () => {
         loginProvidersEn,
         loginSessionsEn,
         dmEn,
+        rosterEn,
         executionLimitsEn,
         budgetTimeZoneEn,
         auditLogEn,
