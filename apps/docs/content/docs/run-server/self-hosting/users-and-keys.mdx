@@ -174,12 +174,7 @@ workspace admin은 컨테이너에 들어가지 않고 웹 로그인 세션으�
 
 ### 4. 개인 key
 
-`keys create <owner_id>`로 만든 key는 운영자 key다. 웹 콘솔의 workspace 밖에서 그 owner를 묶음으로 쓴다. 멤버가 웹에서 만든 세션을 API에서도 같은 목록으로 보려면 그 멤버의 개인 key를 만든다.
-
-```bash
-scripts/test-ops.sh key create --workspace <workspace_id> --personal <user_id> \
-  --scopes sessions:read,sessions:write
-```
+`keys create <owner_id>`로 만든 key는 운영자 key다. 웹 콘솔의 workspace 밖에서 그 owner를 묶음으로 쓴다. 멤버가 웹에서 만든 세션을 API에서도 같은 목록으로 보려면 그 멤버가 본인의 개인 key를 만든다. 웹 콘솔의 설정 > 워크스페이스 > API key 화면이나 로그인 세션의 `POST /v1/api-keys`(`kind: "personal"`)로 만든다. 운영자가 남의 개인 key를 대신 내는 명령은 없다(`keys create --personal`은 알 수 없는 옵션으로 거절된다).
 
 - 개인 key는 key의 scope와 만든 사람의 지금 역할이 허용하는 scope의 교집합만 갖는다. 그 사람의 계정이나 membership이 비활성이 되면 다음 요청부터 `401`이다.
 - API key는 scope와 관계없이 관리 동작(멤버 관리, 세션 인수, key 발급)을 하지 못한다(`403`). 관리 동작은 사람의 로그인 세션으로 한다.

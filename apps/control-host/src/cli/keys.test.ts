@@ -191,6 +191,8 @@ function keysWrongAnywhere(parts: CliParts): fc.Arbitrary<KeysCase>[] {
         ["owner", "owner-a"],
         ["force"],
         ["all"],
+        ["personal", USER],
+        ["workspace", WORKSPACE],
       )
       .chain((option) =>
         refusedAs(
@@ -290,79 +292,6 @@ const ownerCase: fc.Arbitrary<KeysCase> = fc
             keysRefusal("Option '--scopes <value>' argument missing"),
             ["--scopes"],
           ),
-          uuidAnyCase.chain(({ typed: id }) =>
-            refusedAs(
-              "--workspace beside an owner",
-              withOption(parts, ["workspace", id]),
-              KEYS_USAGE,
-            ),
-          ),
-          uuidAnyCase.chain(({ typed: id }) =>
-            refusedAs(
-              "--personal without --workspace",
-              withOption(parts, ["personal", id]),
-              keysRefusal("--personal needs --workspace"),
-            ),
-          ),
-        ),
-      );
-    }),
-  );
-
-const workspaceCase: fc.Arbitrary<KeysCase> = fc
-  .record({
-    workspace: uuidAnyCase,
-    personal: uuidAnyCase,
-    scopes: fc.subarray([...SCOPES], { minLength: 1 }),
-  })
-  .chain(({ workspace, personal, scopes }) =>
-    scopesTyped(scopes).chain((typed) => {
-      const parts: CliParts = {
-        positionals: ["create"],
-        options: [
-          ["workspace", workspace.typed],
-          ["personal", personal.typed],
-          ["scopes", typed],
-        ],
-      };
-      return fc.oneof(
-        readAs<KeysCommand>(parts, {
-          command: "create",
-          workspaceId: workspace.id,
-          scopes,
-          personalFor: personal.id,
-        }),
-        fc.oneof(
-          ...keysWrongAnywhere(parts),
-          ...scopesWrong(parts, typed),
-          ...(["workspace", "personal"] as const).map((name) =>
-            fc
-              .oneof(notUuid, blank)
-              .chain((value) =>
-                refusedAs(
-                  `--${name} not a UUID`,
-                  withValue(parts, name, value),
-                  keysRefusal(`--${name} must be a UUID`),
-                ),
-              ),
-          ),
-          refusedAs(
-            "no --personal",
-            withoutOption(parts, "personal"),
-            keysRefusal(
-              "--workspace needs --personal: a key in a workspace is a member's own",
-            ),
-          ),
-          fc
-            .constantFrom("workspace", "personal", "scopes")
-            .chain((name) =>
-              refusedAs(
-                "option without value",
-                withoutOption(parts, name),
-                keysRefusal(`Option '--${name} <value>' argument missing`),
-                [`--${name}`],
-              ),
-            ),
         ),
       );
     }),
@@ -401,26 +330,12 @@ const revokeCase: fc.Arbitrary<KeysCase> = uuidAnyCase.chain(
             KEYS_USAGE,
           ),
         ),
-        uuidAnyCase.chain(({ typed: other }) =>
-          refusedAs(
-            "--workspace beside revoke",
-            withOption(parts, ["workspace", other]),
-            KEYS_USAGE,
-          ),
-        ),
-        uuidAnyCase.chain(({ typed: other }) =>
-          refusedAs(
-            "--personal without --workspace",
-            withOption(parts, ["personal", other]),
-            keysRefusal("--personal needs --workspace"),
-          ),
-        ),
       ),
     );
   },
 );
 
-const keysCase = fc.oneof(ownerCase, workspaceCase, revokeCase);
+const keysCase = fc.oneof(ownerCase, revokeCase);
 
 const KEYS_EXAMPLES: [KeysCase][] = [
   [
@@ -521,70 +436,25 @@ const KEYS_EXAMPLES: [KeysCase][] = [
 ];
 
 describe("keys CLI arguments", () => {
-  test("create --workspace issues a member's personal key and never a workspace-wide one", () => {
-    expect(() =>
-      parseKeysCommand([
+  test("--personal is an unknown option, and the refusal says a personal key is made on the web console", () => {
+    for (const argv of [
+      [
         "create",
-        "--workspace",
-        WORKSPACE.toUpperCase(),
-        "--scopes",
-        "sessions:read",
-      ]),
-    ).toThrow("--workspace needs --personal");
-    expect(
-      parseKeysCommand([
-        "create",
-        "--workspace",
-        WORKSPACE.toUpperCase(),
-        "--scopes",
-        "sessions:read",
-        "--personal",
-        USER,
-      ]),
-    ).toEqual({
-      command: "create",
-      workspaceId: WORKSPACE,
-      scopes: ["sessions:read"],
-      personalFor: USER,
-    });
-  });
-
-  test("--workspace and --personal take UUIDs and refuse a second owner", () => {
-    expect(() =>
-      parseKeysCommand([
-        "create",
-        "--workspace",
-        "acme",
-        "--scopes",
-        "sessions:read",
-      ]),
-    ).toThrow("--workspace must be a UUID");
-    expect(() =>
-      parseKeysCommand([
-        "create",
-        "owner-a",
         "--workspace",
         WORKSPACE,
-        "--scopes",
-        "sessions:read",
-      ]),
-    ).toThrow("Usage");
-    expect(() =>
-      parseKeysCommand([
-        "create",
-        "owner-a",
-        "--scopes",
-        "sessions:read",
         "--personal",
         USER,
-      ]),
-    ).toThrow("--personal needs --workspace");
-    expect(() =>
-      parseKeysCommand(["create", "--workspace", WORKSPACE]),
-    ).toThrow("--scopes is required");
-    expect(() =>
-      parseKeysCommand(["revoke", USER, "--workspace", WORKSPACE]),
-    ).toThrow("Usage");
+        "--scopes",
+        "sessions:read",
+      ],
+      ["create", "owner-a", "--scopes", "sessions:read", "--personal", USER],
+      ["create", "owner-a", "--scopes", "sessions:read", `--personal=${USER}`],
+      ["revoke", USER, "--personal", USER],
+    ]) {
+      expect(() => parseKeysCommand(argv), argv.join(" ")).toThrow(
+        /^Unknown option '--(personal|workspace)'\.[^\n]*\nUsage[\s\S]*A personal key is made by its owner on the web console/,
+      );
+    }
   });
 
   test("create <owner> --scopes reads the list in the vocabulary's order", () => {
@@ -641,19 +511,15 @@ describe("keys CLI arguments", () => {
     expect(
       parseKeysCommand([
         "create",
-        "--workspace",
-        WORKSPACE,
-        "--personal",
-        USER,
+        "owner-a",
         "--scopes",
         "sessions:read",
         "--expires-in-days=365",
       ]),
     ).toEqual({
       command: "create",
-      workspaceId: WORKSPACE,
+      ownerId: "owner-a",
       scopes: ["sessions:read"],
-      personalFor: USER,
       expiresInDays: 365,
     });
     // Without it the command names no expiry: the store fills the blank one.
@@ -760,6 +626,18 @@ describe("keys CLI arguments", () => {
         ["create", "   ", "--scopes", "sessions:read"],
         "owner_id must not be empty",
       ],
+      [
+        [
+          "create",
+          "--workspace",
+          WORKSPACE,
+          "--personal",
+          USER,
+          "--scopes",
+          "sessions:read",
+        ],
+        "Unknown option '--workspace'.",
+      ],
     ] as const) {
       const result = Bun.spawnSync(
         ["bun", "run", join(import.meta.dir, "keys.ts"), ...args],
@@ -783,6 +661,6 @@ describe("keys CLI arguments", () => {
       expect(stderr).not.toContain("throw new Error");
       expect(stderr).not.toMatch(/^\s+at /m);
     }
-    // Four cold spawns, each killed at 4 s: above that sum, not the 5 s default.
-  }, 20_000);
+    // Five cold spawns, each killed at 4 s: above that sum, not the 5 s default.
+  }, 25_000);
 });

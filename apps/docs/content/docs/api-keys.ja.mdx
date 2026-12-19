@@ -94,10 +94,9 @@ curl -sS "$API/v1" -H "Authorization: Bearer $KEY" | jq -c '{status}'
 
 ```sh
 scripts/local.sh key <owner> --scopes sessions:read,sessions:write
-scripts/local.sh key --workspace <workspace-id> --personal <user-id> --scopes sessions:read,sessions:write
 ```
 
-`--workspace` は `--personal` と組でのみ使用でき、単独指定や `<owner>` へのワークスペース ID 指定は拒否されます。CLI で発行した key も発行から 90 日後に期限切れになり、別の長さはインストールの最大有効期間の範囲で `--expires-in-days <days>` で指定します。エージェントキーは Webコンソールか `POST /v1/api-keys` で発行し、セッション実行には `sessions:read`・`sessions:write`・`sessions:control` を付けます。
+CLI が発行するのは運用者キーだけです。個人キーは本人が Web コンソールの 設定 > ワークスペース > API key 画面か、ログイン済みセッションの `POST /v1/api-keys` で作ります。他人の個人キーを代わりに発行する `--personal` はなく、指定すると不明なオプションとして拒否されます。`<owner>` へのワークスペース ID 指定も拒否されます。CLI で発行した key も発行から 90 日後に期限切れになり、別の長さはインストールの最大有効期間の範囲で `--expires-in-days <days>` で指定します。エージェントキーは Webコンソールか `POST /v1/api-keys` で発行し、セッション実行には `sessions:read`・`sessions:write`・`sessions:control` を付けます。
 
 ## 次のステップ
 
