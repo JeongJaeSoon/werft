@@ -12,5 +12,5 @@ import type { WebUiCounts } from "./architecture.test.ts";
 export const webUiAllowlist: WebUiCounts = {
   "router.tsx": { "legacy-class": 1 },
   "routes/layout.tsx": { "legacy-class": 1 },
-  "styles.css": { "legacy-class": 32 },
+  "styles.css": { "legacy-class": 2 },
 };
