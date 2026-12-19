@@ -327,9 +327,11 @@ function usePhoneHead(
     pathname,
   );
   // The conversations are no row of the nav (the work side draws them), so
-  // the h1's own word stands for them: a list, and a conversation that leads
-  // back to it.
-  if (DM_LIST_PATH.test(pathname)) return { title: t("dm.title"), own: true };
+  // the h1's own word stands for them: the agent roster at /dm says the
+  // agents' tab, and a conversation leads back to it.
+  if (DM_LIST_PATH.test(pathname)) {
+    return { title: t("shell.tab.agents"), own: true };
+  }
   if (DM_AGENT_PATH.test(pathname)) {
     return { title: t("dm.title"), own: true, back: "/dm" };
   }

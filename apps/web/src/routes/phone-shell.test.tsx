@@ -74,10 +74,10 @@ describe("the phone's header line", () => {
     );
   });
 
-  test("the conversations: their title, no way back, and no [New conversation], which leads here", async () => {
+  test("the agent roster: the agents' title, no way back, and no [New conversation], which leads here", async () => {
     renderAt("/dm", signedIn);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("대화"));
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
     expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
     expect(main().className).toContain(H1_HIDDEN);

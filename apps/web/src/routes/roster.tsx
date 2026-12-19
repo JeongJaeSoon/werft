@@ -169,7 +169,7 @@ export function RosterScreen() {
       ) : (
         <DetailPanelRoot open={open} onOpenChange={setOpen}>
           <DetailLayout>
-            <div className="flex min-w-0 flex-col gap-4">
+            <div className="flex min-w-0 flex-col gap-4 md:gap-6">
               <LinkTabs aria-label={t("roster.tabs")}>
                 <RosterTabLink
                   tab="all"
@@ -351,7 +351,7 @@ function RosterRow({
       aria-selected={picked}
       data-picked={picked || undefined}
       data-dm={off ? "off" : "on"}
-      className="cursor-pointer data-[picked]:bg-selected"
+      className="cursor-pointer md:data-[picked]:bg-active"
       onClick={(event) => {
         // The name's link is what a keyboard reaches; a click anywhere on the
         // row picks the same way and leaves focus there, so a closed sheet
@@ -441,22 +441,24 @@ function AgentPanel({
   );
   return (
     <div className="flex flex-col gap-3" data-slot="roster-panel">
-      <div className="flex min-w-0 items-center gap-2">
-        <AgentTile name={agent.name} />
-        <Heading level={2} className="min-w-0 truncate" title={agent.name}>
-          {agent.name}
-        </Heading>
-        {member && manager ? (
-          <Badge variant="gray" className="shrink-0">
-            {t("roster.manager")}
-          </Badge>
-        ) : null}
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <AgentTile name={agent.name} />
+          <Heading level={2} className="min-w-0 truncate" title={agent.name}>
+            {agent.name}
+          </Heading>
+          {member && manager ? (
+            <Badge variant="gray" className="shrink-0">
+              {t("roster.manager")}
+            </Badge>
+          ) : null}
+        </div>
+        <Text as="div" variant="meta" className="flex items-center gap-1.5">
+          <State state={state} />
+          <span aria-hidden="true">·</span>
+          <span>{t("roster.active", { count: activeSessions(agent) })}</span>
+        </Text>
       </div>
-      <Text as="div" variant="meta" className="flex items-center gap-1.5">
-        <State state={state} />
-        <span aria-hidden="true">·</span>
-        <span>{t("roster.active", { count: activeSessions(agent) })}</span>
-      </Text>
       {stop ? (
         <Text variant="sub" data-slot="stop-line">
           {emergencyStopLine(t, locale, stop)}
@@ -483,6 +485,8 @@ function AgentPanel({
         ) : null}
       </div>
       <KeyValueList
+        variant="grid"
+        className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6 border-t pt-4"
         items={[
           {
             label: t("roster.model"),
