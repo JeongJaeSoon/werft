@@ -51,6 +51,7 @@ import {
   createPostgresTurnInterrupts,
   type Database,
   dropUnopenedSessionLink,
+  endShadowDays,
   getSlackAppSettings,
   newSessionGitHubReaders,
   rolloutOf,
@@ -155,6 +156,7 @@ import {
   slackChannelIntroductions,
 } from "./channel-introductions.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
+import { slackShadowDayStep } from "./shadow-days.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -1040,6 +1042,10 @@ export async function main(
           logger,
           claimMs: 2 * settings.passBudgetMs,
         })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
+    await slackShadowDayStep(
+      () => endShadowDays(db, new Date(), settings.batchSize),
       logger,
     );
     // A routines' step that fails is logged and leaves the answers their pass.
