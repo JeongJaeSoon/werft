@@ -253,8 +253,9 @@ describe("inbox screen", () => {
     await user.click(within(panel).getByRole("button", { name: "허용" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("link", { name: "결제 웹훅 재시도 고치기" }),
-      ).toBeNull(),
+        screen.queryAllByRole("link", { name: "결제 웹훅 재시도 고치기" })
+          .length,
+      ).toBe(0),
     );
     const posts = api.calls.filter((call) => call.method === "POST");
     expect(posts).toHaveLength(1);
@@ -296,7 +297,9 @@ describe("inbox screen", () => {
     await screen.findByRole("table");
     await screen.findByRole("complementary", { name: "요청 상세" });
     await waitFor(() =>
-      expect(screen.queryByRole("heading", { name: "대화 맥락" })).toBeNull(),
+      expect(
+        screen.queryAllByRole("heading", { name: "대화 맥락" }).length,
+      ).toBe(0),
     );
   });
 
@@ -402,7 +405,9 @@ describe("inbox screen", () => {
         }),
       );
       await screen.findByRole("table");
-      expect(screen.queryByRole("tab", { name: /설정 할 일/ })).toBeNull();
+      expect(screen.queryAllByRole("tab", { name: /설정 할 일/ }).length).toBe(
+        0,
+      );
     });
 
     const asMember = (...managed: readonly ReturnType<typeof agentItem>[]) => ({
@@ -749,7 +754,7 @@ describe("answering", () => {
     await user.click(press);
     release();
     await waitFor(() =>
-      expect(screen.queryByRole("link", { name: "요청 1" })).toBeNull(),
+      expect(screen.queryAllByRole("link", { name: "요청 1" }).length).toBe(0),
     );
     expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
@@ -764,7 +769,7 @@ describe("answering", () => {
     const panel = await detail();
     await user.click(allow(panel));
     await waitFor(() =>
-      expect(screen.queryByRole("link", { name: "요청 1" })).toBeNull(),
+      expect(screen.queryAllByRole("link", { name: "요청 1" }).length).toBe(0),
     );
     expect(within(panel).getByRole("heading", { name: "요청 1" })).toBeTruthy();
     release();
@@ -824,7 +829,9 @@ describe("where the keyboard goes after an answer", () => {
         ).toBeTruthy(),
       );
       await waitFor(() =>
-        expect(screen.queryByRole("link", { name: "첫째 질문" })).toBeNull(),
+        expect(
+          screen.queryAllByRole("link", { name: "첫째 질문" }).length,
+        ).toBe(0),
       );
       return panel;
     }
@@ -958,7 +965,7 @@ describe("on a screen too narrow for the panel", () => {
     renderAt("/inbox", holding(lineup(2)).routes);
     await openRow(user);
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryAllByRole("dialog").length).toBe(0));
     await waitFor(() => expect(focused()).toBe("요청 1"));
   });
 
@@ -967,7 +974,7 @@ describe("on a screen too narrow for the panel", () => {
     renderAt("/inbox", holding(lineup(2)).routes);
     const sheet = await openRow(user);
     await user.click(allow(sheet));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryAllByRole("dialog").length).toBe(0));
     await waitFor(() => expect(focused()).toBe("요청 2"));
   });
 });
