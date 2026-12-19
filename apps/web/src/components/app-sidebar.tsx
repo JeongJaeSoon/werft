@@ -212,7 +212,7 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
 }
 
 /** The signed-in person's own settings, the same for every role. */
-const PERSONAL_SETTINGS_GROUP: NavGroup = {
+export const PERSONAL_SETTINGS_GROUP: NavGroup = {
   label: "nav.personalSettings",
   items: [
     { to: "/settings/preferences", label: "nav.preferences", icon: Globe },
@@ -245,10 +245,11 @@ export const SETTINGS_AREA_LABEL: Record<SettingsArea, MessageKey> = {
 };
 
 /**
- * The settings pages the viewer's sidebar lists: the workspace's, what agents
- * connect to, and the person's own.
+ * The workspace's settings pages the viewer's sidebar lists: the workspace's
+ * own and what agents connect to. The person's own follow in
+ * PERSONAL_SETTINGS_GROUP.
  */
-function useSettingsNavGroups(): readonly NavGroup[] {
+export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
   const workspaceManage = useHasPermission("workspace.manage");
   const retentionManage = useHasPermission("audit_retention.manage");
   const workspace: NavItem[] = [];
@@ -363,7 +364,6 @@ function useSettingsNavGroups(): readonly NavGroup[] {
   const groups: NavGroup[] = [
     { label: "shell.group.workspace", items: workspace },
     { label: "shell.group.agentConnections", items: agentConnections },
-    PERSONAL_SETTINGS_GROUP,
   ];
   return groups.filter((group) => group.items.length > 0);
 }
@@ -430,7 +430,10 @@ export function AppSidebar({
   // the admin side for everything else, the settings included.
   const side = isWorkPath(pathname) ? work : admin;
   // A settings page lists the settings pages in place of the side's rows.
-  const settings = useSettingsNavGroups();
+  const settings = [
+    ...useWorkspaceSettingsNavGroups(),
+    PERSONAL_SETTINGS_GROUP,
+  ];
   const inSettings = settingsAreaOf(pathname) !== undefined;
   const back = admin.items[0];
   const appName = t("common.appName");
