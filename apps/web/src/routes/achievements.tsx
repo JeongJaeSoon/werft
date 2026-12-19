@@ -70,6 +70,10 @@ export function achievementPeriod(
 
 type Recent = UsageAchievementsResponse["recent"][number];
 
+// The design's section head is 28px, 36px from its title's top to the table;
+// Section's is 32px.
+const SECTION_HEAD_HEIGHT = "[&>div:first-child]:min-h-7";
+
 const STATE_LABEL = {
   auto: "achievements.state.counted",
   confirmed: "achievements.state.counted",
@@ -268,7 +272,10 @@ export function AchievementsScreen() {
           {data ? (
             <>
               <div className="grid grid-cols-1 gap-[var(--werft-space-section)] lg:grid-cols-2">
-                <Section title={t("achievements.byRule")}>
+                <Section
+                  title={t("achievements.byRule")}
+                  className={SECTION_HEAD_HEIGHT}
+                >
                   {data.by_rule.length === 0 ? (
                     <EmptyState title={t("achievements.empty")} />
                   ) : (
@@ -328,7 +335,10 @@ export function AchievementsScreen() {
                     </TableContainer>
                   )}
                 </Section>
-                <Section title={t("achievements.byAgent")}>
+                <Section
+                  title={t("achievements.byAgent")}
+                  className={SECTION_HEAD_HEIGHT}
+                >
                   {data.by_agent.length === 0 ? (
                     <EmptyState title={t("achievements.empty")} />
                   ) : (
@@ -413,7 +423,11 @@ export function AchievementsScreen() {
                     />
                   ) : undefined
                 }
-                description={t("achievements.recentNote")}
+                description={
+                  <span className="mt-1 block leading-5">
+                    {t("achievements.recentNote")}
+                  </span>
+                }
               >
                 {data.recent.length === 0 ? (
                   <EmptyState title={t("achievements.empty")} />
