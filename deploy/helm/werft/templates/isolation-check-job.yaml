@@ -123,6 +123,25 @@ spec:
                 echo "UNPROVEN no Service address was handed over: kubectl -n ${HANDOFF%%/*} logs ${HANDOFF#*/}"
                 verdict unproven ""
               fi
+              # What is dialled is a <host>:<port>: a host that is not empty and
+              # a port of 1 to 65535. Anything else (the hook hands over what it
+              # was given) would be dialled as a name and read as blocked.
+              shaped() {
+                local host="${1%:*}" port="${1##*:}"
+                case "$1" in *:*) ;; *) return 1 ;; esac
+                case "$host" in "" | *[[:space:]]*) return 1 ;; esac
+                case "$port" in "" | *[!0-9]*) return 1 ;; esac
+                [ "${#port}" -le 5 ] && [ "$((10#$port))" -ge 1 ] && [ "$((10#$port))" -le 65535 ]
+              }
+              badly=""
+              shaped "$PROXY" || badly=1
+              for target in $CLOSED; do
+                shaped "${target#*=}" || badly=1
+              done
+              if [ -n "$badly" ]; then
+                echo "UNPROVEN a Service address handed over is not <host>:<port>: kubectl -n ${HANDOFF%%/*} logs ${HANDOFF#*/}"
+                verdict unproven ""
+              fi
               {{- end }}
               if unresolved "${PROXY%:*}"; then
                 echo "UNPROVEN the egress proxy Service has no address in this Pod"
