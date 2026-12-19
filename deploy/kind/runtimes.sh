@@ -13,20 +13,38 @@
 #
 #   deploy/kind/runtimes.sh      attach runsc to every node, create the classes
 #
-# The cluster must exist (up.sh makes it) before the chart is installed with
-# these names: a Pod naming a RuntimeClass that is not there is not created.
-# Run up.sh once, this script, then smoke.sh with REUSE_CLUSTER=1 and an
-# EXTRA_VALUES file naming the two classes.
+# The cluster must exist before the chart is installed with these names: a Pod
+# naming a RuntimeClass that is not there is not created. smoke.sh makes the
+# cluster (up.sh creates it, then builds the images, then installs), so start
+# it with an EXTRA_VALUES file naming the two classes and CLUSTER_NAME set,
+# and run this script with the same CLUSTER_NAME as soon as `kind get
+# clusters` lists the cluster, during the image build and before the install:
+#
+#   EXTRA_VALUES=<values naming the classes> CLUSTER_NAME=<name> deploy/kind/smoke.sh
+#   CLUSTER_NAME=<name> deploy/kind/runtimes.sh      (from a second terminal)
+#
+# Do not run up.sh first and smoke.sh after: smoke.sh builds the images again,
+# the worker image digest changes, and its upgrade-check stops with
+# WORKER_IMAGE_RUNTIME is not set.
 #
 # Settings: CLUSTER_NAME (default werft-dev) and STATE_DIR, as up.sh's.
-# GVISOR_URL (default the latest official release) is the folder holding
-# `<arch>/gvisor.tar.zstd` and its `.sha512`; the bundle is checked against
-# that sha512 before a node gets anything from it. Needs curl, tar with zstd,
-# shasum and docker on the host.
+# GVISOR_URL (default the pinned release below) is the folder holding
+# `<arch>/gvisor.tar.zstd`. Whatever it serves must match the sha512 pinned
+# here for the node's architecture, or the script stops before a node gets
+# anything from it. Needs curl, tar with zstd, shasum and docker on the host.
 set -euo pipefail
 
+# gVisor release 20261214.0. The sha512 of each bundle is the one published
+# next to it (<GVISOR_URL>/<arch>/gvisor.tar.zstd.sha512 under
+# https://storage.googleapis.com/gvisor/releases/release/20261214.0/) and was
+# also computed from the downloaded bundle. To move to another release, change
+# the three together.
+GVISOR_RELEASE="20261214.0"
+GVISOR_SHA512_X86_64="0017f87e94d855d103158a2d506933ba9ea047010d3edeaba5c8e93a6813a18c5fdb0e9e6c98b9605d8e8377244a121a9937eb0aec4154b4fa6d3c3bef6c51fb"
+GVISOR_SHA512_AARCH64="f0432ea1927fa0a5bddb76678280c3d442cd52df64d22d6f5d5c19ba7945ac9d94e79d3047c349949e1e9d5bbf445006f0e7706cde395f3998b37e6d483becf3"
+
 CLUSTER_NAME="${CLUSTER_NAME:-werft-dev}"
-GVISOR_URL="${GVISOR_URL:-https://storage.googleapis.com/gvisor/releases/release/latest}"
+GVISOR_URL="${GVISOR_URL:-https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE}}"
 STATE_DIR="${STATE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/werft/kind/${CLUSTER_NAME}}"
 export KUBECONFIG="${STATE_DIR}/kubeconfig"
 
@@ -59,14 +77,20 @@ EOF
 for node in $(kind get nodes --name "$CLUSTER_NAME"); do
   arch="$(docker exec "$node" uname -m)"
   case "$arch" in
-    x86_64 | aarch64) ;;
+    x86_64) want="$GVISOR_SHA512_X86_64" ;;
+    aarch64) want="$GVISOR_SHA512_AARCH64" ;;
     *) echo "node ${node}: no gVisor bundle for ${arch}" >&2; exit 1 ;;
   esac
   bundle="$work/${arch}"
   mkdir -p "$bundle"
   curl -fsSL -o "$bundle/gvisor.tar.zstd" "${GVISOR_URL}/${arch}/gvisor.tar.zstd"
-  curl -fsSL -o "$bundle/gvisor.tar.zstd.sha512" "${GVISOR_URL}/${arch}/gvisor.tar.zstd.sha512"
-  (cd "$bundle" && shasum -a 512 -c gvisor.tar.zstd.sha512)
+  got="$(shasum -a 512 "$bundle/gvisor.tar.zstd")"
+  got="${got%% *}"
+  if [ "$got" != "$want" ]; then
+    echo "node ${node}: the gVisor bundle for ${arch} is not the pinned release ${GVISOR_RELEASE} (sha512 ${got})" >&2
+    exit 1
+  fi
+  echo "gvisor.tar.zstd: sha512 matches the pinned release ${GVISOR_RELEASE} (${arch})"
   mkdir -p "$bundle/out"
   tar --zstd -xf "$bundle/gvisor.tar.zstd" -C "$bundle/out"
 

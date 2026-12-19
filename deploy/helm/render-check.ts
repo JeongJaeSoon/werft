@@ -4616,6 +4616,26 @@ function checkWorkerRuntimeClass(): string[] {
       `the isolation checks run under ${JSON.stringify(classes)}, not one per class`,
     );
   }
+  // The -vm Job is the standard one under another class: the same hardening,
+  // labels, token mount and handoff, so the one runs what the other proves.
+  const sameButClass = (job: Manifest | undefined) => {
+    const copy = structuredClone(job);
+    if (copy === undefined) return undefined;
+    copy.metadata.name = "";
+    podSpecOf(copy).runtimeClassName = "";
+    return JSON.stringify(copy);
+  };
+  const [standardJob, vmJob] = [ISOLATION_CHECK, `${ISOLATION_CHECK}-vm`].map(
+    (name) => checks.find((m) => m.metadata.name === name),
+  );
+  if (sameButClass(standardJob) !== sameButClass(vmJob)) {
+    fail(
+      "the -vm isolation check differs from the standard one by more than its name and class",
+    );
+  }
+  found.push(
+    ...check("worker runtime class and the highest class", vmManifests, true),
+  );
   const vmOnly = text([
     ...every,
     "--set",
