@@ -43,7 +43,7 @@ import { queryKeysOf, teamQuery } from "../api/queries.ts";
 import { useRole } from "../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
-import { objectParticle } from "../routes/achievement-rules.tsx";
+import { objectParticle } from "../i18n/korean-particle.ts";
 import { agentRefusal } from "./agent-refusal.ts";
 import { FormError } from "./auth-page.tsx";
 import { LoadFailure } from "./load-failure.tsx";

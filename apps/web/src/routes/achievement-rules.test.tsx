@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { objectParticle, subjectParticle } from "../i18n/korean-particle.ts";
 import {
   json,
   me,
@@ -12,10 +13,6 @@ import {
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
-// After the harness: Radix decides at import whether a DOM exists.
-const { objectParticle, subjectParticle } = await import(
-  "./achievement-rules.tsx"
-);
 
 const NOW = new Date("2026-11-02T02:10:00.000Z");
 const PATH = "/settings/workspace/achievement-rules";

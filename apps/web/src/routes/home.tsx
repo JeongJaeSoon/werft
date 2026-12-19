@@ -99,7 +99,7 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { objectParticle } from "./achievement-rules.tsx";
+import { objectParticle } from "../i18n/korean-particle.ts";
 import { expiryState } from "./api-keys.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
 import { HomeTimeline } from "./home-timeline.tsx";
