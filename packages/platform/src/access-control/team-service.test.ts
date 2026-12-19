@@ -22,6 +22,7 @@ import type { DecisionLog } from "./ports/decision-log.ts";
 import type {
   Team,
   TeamBudgetUsage,
+  TeamListItem,
   TeamMember,
   TeamStore,
 } from "./ports/team-store.ts";
@@ -156,6 +157,12 @@ const TEAM_ROW: Team = {
   managingSlackChannelId: null,
 };
 
+// The list line also names the team's active leads: a name, never an email.
+const LISTED_ROW: TeamListItem = {
+  ...TEAM_ROW,
+  leads: [{ userId: USERS.team_member, displayName: "Lead" }],
+};
+
 // The team lead is active; the other's workspace membership is off.
 const PEOPLE: TeamMember[] = [
   {
@@ -214,7 +221,7 @@ function recordingStore() {
     },
     async list(_workspaceId, query) {
       calls.push(`list:${JSON.stringify(query)}`);
-      return { items: [TEAM_ROW], nextCursor: "next" };
+      return { items: [LISTED_ROW], nextCursor: "next" };
     },
     async get(_workspaceId, teamId) {
       calls.push(`get:${teamId}`);
@@ -769,7 +776,12 @@ describe("every member reads the teams (item 2014)", () => {
     ]) {
       const s = services();
       expect(await s.teams.listTeams(who, query)).toEqual({
-        items: [TEAM_VIEW],
+        items: [
+          {
+            ...TEAM_VIEW,
+            leads: [{ user_id: USERS.team_member, display_name: "Lead" }],
+          },
+        ],
         next_cursor: "next",
       });
       expect(s.calls).toEqual([`list:${JSON.stringify(query)}`]);
@@ -779,7 +791,7 @@ describe("every member reads the teams (item 2014)", () => {
   test("one in two teams reads both whole and a third by its public view, the list naming all three", async () => {
     const SECOND = "019a0000-0000-7000-8000-00000000b0a2";
     const THIRD = "019a0000-0000-7000-8000-00000000b0a3";
-    const rows = [TEAM, SECOND, THIRD].map((id) => ({ ...TEAM_ROW, id }));
+    const rows = [TEAM, SECOND, THIRD].map((id) => ({ ...LISTED_ROW, id }));
     const { store } = recordingStore();
     const teams = createTeamService({
       authorization: createAuthorizationPolicy({ agents, identity: keys }),
