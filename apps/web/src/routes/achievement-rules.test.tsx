@@ -1687,6 +1687,10 @@ test("받침이 있으면 '을', 없으면 '를', 한글이 아니면 '을(를)'
   expect(objectParticle("김지민")).toBe("을");
   expect(objectParticle("이수")).toBe("를");
   expect(objectParticle("Owner")).toBe("을(를)");
+  // The first and the last syllable, and no name at all.
+  expect(objectParticle("가")).toBe("를");
+  expect(objectParticle("힣")).toBe("을");
+  expect(objectParticle("")).toBe("을(를)");
 });
 
 test("화면의 상한은 계약의 상한과 같다", async () => {

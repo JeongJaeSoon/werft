@@ -875,6 +875,20 @@ describe("홈 요약", () => {
       ).toBe("초대 방법 보기");
     });
 
+    test("영어 화면의 /invite에는 이름에 조사를 붙이지 않는다", async () => {
+      renderAt(
+        "/",
+        {
+          ...homeRoutes(),
+          "GET /v1/agents": listed(["managing_channel_invite_needed"]),
+        },
+        "en",
+      );
+      expect(
+        await screen.findByText(/Run \/invite @에이전트 0 there and the/),
+      ).toBeDefined();
+    });
+
     test("승인을 기다리는 비공개 채널이 있는 에이전트는 채널 승인 대기 행으로 보이고, 승인 전에는 답하지 않는다고 적는다", async () => {
       renderAt("/", {
         ...homeRoutes(),
