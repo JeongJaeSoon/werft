@@ -350,5 +350,5 @@ TRACE_INGEST_URL=http://api:4319
 モデル接続とリポジトリは DB 行で管理し、コンソールまたは設定ドキュメント（`{"version": 1, "connections": {…}, "repositories": {…}}`）で一括操作できます。インポートは追加専用（`add`・`unchanged`・`inactive`・`needs_value`）で、衝突時は `409 REVISION_CONFLICT`（形式誤りは `400 BAD_REQUEST`）となり何も書き込みません。
 
 - **Compose / Kubernetes CLI**: `bun run settings export > settings.json`、`bun run settings import --document - --dry-run < settings.json`（Kubernetes は `bun run settings:k8s …`）。
-- **画面専用の経路**: エクスポート（`GET /v1/installation/settings/export`）とインポート（`POST /v1/installation/settings/import?dry_run=true`）はコンソール画面専用です（管理者 Web セッションのみ、API key・スクリプトは `403`）。取り込みで加わるリポジトリは、git host が今解決されるアドレスで network（プライベート・公開）が決まります。loopback やインストール自身のアドレスなら `400 address_not_allowed`、名前が解決されなければ `503` で、何も書き込みません。
+- **運用者 CLI 専用**: 設定ドキュメントのエクスポート・インポートは上の `bun run settings export|import` で行います。コンソールにはこれを呼ぶ画面がありません（同名の Web 経路は管理者 Web セッションのみ受け付け、API key・スクリプトは `403`）。取り込みで加わるリポジトリは、git host が今解決されるアドレスで network（プライベート・公開）が決まります。loopback やインストール自身のアドレスなら `400 address_not_allowed`、名前が解決されなければ `503` で、何も書き込みません。
 - **廃止された旧設定**: `PLATFORM_CONFIG_DIR`・`PLATFORM_LEGACY_CONFIG_DIR`・`SESSION_CATALOG_JSON`・`SLACK_API_URL`・`SLACK_EVENTS_PUBLIC_URL` およびドキュメントの `mcp_servers`・`profiles` は使用しません（Slack イベント入口 URL とワークスペース MCP サーバーはコンソールから登録）。`auth_kind: "github_app_explicit"` 行を含む DB は非対応の旧イメージへ戻さないでください。

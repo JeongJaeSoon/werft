@@ -27,7 +27,7 @@ The team budget is read and changed only on the console screen (admins only; API
 
 In the web console, the **Monthly budget** section on the agent's **Settings** tab shows this month's spend in money and tokens and the budget state, and an admin changes the values there. For anyone who can read the budget, the **Overview** tab's **Cost, last 7 days** figure adds "n% of this month's budget".
 
-An agent's monthly budget is changed only on the console screen. Admins and the agent's admins can read it; only admins can update it; API keys and scripts cannot call it. Saving replaces `cost_usd` and `tokens` together, and leaving both empty removes the budget; a budget someone else changed in the meantime is refused with 409. A saved budget applies from the next model-call reservation, is not part of an agent release, and writes a `set_agent_budget_limit` receipt on change. The response's `usage` shows, per part, whether 80% was reached (`agent_stopped`) and whether 100% was reached (`stopped`).
+An agent's monthly budget is changed only on the console screen. Admins and the agent's admins can read it; only admins can update it; API keys and scripts cannot call it. Saving replaces `cost_usd` and `tokens` together, and leaving both empty removes the budget; a budget someone else changed in the meantime is refused with 409. A saved budget applies from the next model-call reservation, is not part of an agent release, and writes a `set_agent_budget_limit` receipt on change. `usage` shows, per part, whether 80% was reached (`agent_stopped`) and whether 100% was reached (`stopped`).
 
 ## Configure execution settings
 

@@ -32,14 +32,10 @@ API 키는 `/v1` 세션 API를 부르는 Bearer 토큰(`Authorization: Bearer <k
 
 ## 1. API 키 발급하기
 
-웹 콘솔의 **개인 설정 › API 키**에서 발급하거나, 웹 로그인 쿠키(`WEB` 헤더)로 `POST /v1/api-keys`를 부른다. 비밀값(`secret`)은 응답에 한 번만 나오므로 변수에 담고 출력하지 않는다. 발급자의 권한을 넘는 scope를 요청하면 `403 SCOPE_NOT_GRANTABLE`이다.
+웹 콘솔의 **개인 설정 › API 키**에서 발급한다. 비밀값(`secret`)은 발급 직후 한 번만 보이므로 복사해 변수에 담고 출력하지 않는다. 발급자의 권한을 넘는 scope를 요청하면 `403 SCOPE_NOT_GRANTABLE`이다.
 
 ```bash
-issued=$(curl -sS "$API/v1/api-keys" "${WEB[@]}" \
-  -d '{"kind": "personal", "name": "laptop", "scopes": ["sessions:read", "sessions:write"]}')
-MY_KEY=$(echo "$issued" | jq -r .secret)
-KEY_ID=$(echo "$issued" | jq -r .key.id)
-echo "$issued" | jq '{kind: .key.kind, name: .key.name, scopes: .key.scopes, receipt: (.receipt_id != null)}'
+# MY_KEY에는 화면에서 복사한 비밀값을 담아 둔다
 curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 ```
 
@@ -48,8 +44,7 @@ curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 `GET /v1/api-keys`는 본인 개인 키와 자신이 관리하는 에이전트 키만 돌려주며 비밀값은 빠진다. `last_used_at`은 마지막 인증 시각으로 키마다 1분에 최대 한 번 기록되며(같은 키로 세션 쓰기 중이면 다음 사용에 기록, 기록 없으면 `null`), `created_by_user`는 발급자 ID와 현재 표시 이름(퇴사·비활성화 후에도 유지, 운영자 CLI 키는 `null`)이다. `lifetime_applied_at`은 관리자가 최대 수명을 적용해 만료 없던 그 key에 지금의 `expires_at`을 준 시각이고, 그 밖의 key는 `null`이다.
 
 ```bash
-curl -sS "$API/v1/api-keys" "${WEB[@]}" | jq -c --arg id "$KEY_ID" '.items[] | select(.id == $id) | {kind, name, scopes, revoked_at, used: (.last_used_at != null), issuer: .created_by_user.display_name}'
-curl -sS -X DELETE "$API/v1/api-keys/$KEY_ID" "${WEB[@]}" | jq '{receipt: (.receipt_id != null)}'
+# 개인 설정 › API 키에서 폐기한 뒤 같은 키로 다시 부른다
 curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 ```
 

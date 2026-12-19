@@ -168,13 +168,6 @@ CA の有効期間は作成日から 2 年で、Werft は有効期限（`expires
 
 この欄はコンソール画面専用で、API キーやスクリプトでは呼べません。欄を開くだけでは CA は作成されません。**ローテーション**は未作成なら最初の CA を作り、作成済みなら**ローテーション**（`staged`）または**今すぐ切り替え**（`now`）に従って切り替えます。`next` が引き継ぎ待ちのときに**ローテーション**を再度押すと `409 rotation_pending` で拒否されます。
 
-```bash
-curl -sS "$API/v1/workspace/egress-ca" "${WEB[@]}" \
-  | jq '{waiting, items: [.items[] | {state, fingerprint, expires_at, trusted_until}]}'
-curl -sS -X POST "$API/v1/workspace/egress-ca/rotate" "${WEB[@]}" \
-  -d '{"mode": "staged"}' | jq '{receipt_id, waiting, states: [.items[].state]}'
-```
-
 ## 次に読む
 
 - [権限](/agents/permissions): ツール権限モード、エージェント管理者、ワークスペース MCP サーバー

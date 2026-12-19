@@ -51,7 +51,7 @@ Allow outbound traffic from the API container to `api.github.com:443` and from t
 
 ### GitHub Enterprise Server
 
-Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)) an admin registers the RSA private key PEM (a console-only path; API keys and scripts cannot call it).
+Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)), then an admin registers the RSA private key PEM (a console-only path; API keys and scripts cannot call it).
 
 ```json
 {

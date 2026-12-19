@@ -32,14 +32,10 @@ API キーは `/v1` セッション API を呼ぶ Bearer トークン（`Authori
 
 ## 1. API キーを発行する
 
-Webコンソールの **個人設定 › API キー** で作成するか、Web ログイン cookie（`WEB` ヘッダー）で `POST /v1/api-keys` を呼びます。秘密値（`secret`）は応答に一度しか現れないため変数に保存し、出力しません。発行者の権限を超える scope を指定すると `403 SCOPE_NOT_GRANTABLE` になります。
+Webコンソールの **個人設定 › API キー** で作成します。秘密値（`secret`）は作成直後に一度しか表示されないため、コピーして変数に保存し、出力しません。発行者の権限を超える scope を指定すると `403 SCOPE_NOT_GRANTABLE` になります。
 
 ```bash
-issued=$(curl -sS "$API/v1/api-keys" "${WEB[@]}" \
-  -d '{"kind": "personal", "name": "laptop", "scopes": ["sessions:read", "sessions:write"]}')
-MY_KEY=$(echo "$issued" | jq -r .secret)
-KEY_ID=$(echo "$issued" | jq -r .key.id)
-echo "$issued" | jq '{kind: .key.kind, name: .key.name, scopes: .key.scopes, receipt: (.receipt_id != null)}'
+# 画面でコピーした秘密値を MY_KEY に入れておく
 curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 ```
 
@@ -48,8 +44,7 @@ curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 `GET /v1/api-keys` は自分の個人キーと管理対象エージェントのキーのみ返し、秘密値は含まれません。`last_used_at` は最終認証時刻でキーごとに 1 分に最大 1 回記録されます（同じキーでセッションへ書き込み中なら次回記録、記録なしは `null`）。`created_by_user` は発行者 ID と現在の表示名（離脱・無効化後も保持、運用者 CLI キーは `null`）です。`lifetime_applied_at` は、管理者が最大有効期間を適用し、有効期限のなかったその key に今の `expires_at` を与えた時刻で、ほかの key では `null` です。
 
 ```bash
-curl -sS "$API/v1/api-keys" "${WEB[@]}" | jq -c --arg id "$KEY_ID" '.items[] | select(.id == $id) | {kind, name, scopes, revoked_at, used: (.last_used_at != null), issuer: .created_by_user.display_name}'
-curl -sS -X DELETE "$API/v1/api-keys/$KEY_ID" "${WEB[@]}" | jq '{receipt: (.receipt_id != null)}'
+# 個人設定 › API キーで取り消してから、同じキーでもう一度呼ぶ
 curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 ```
 
