@@ -170,6 +170,10 @@ export {
   PhoneTabBar,
   type PhoneTabProps,
 } from "./phone-nav.tsx";
+export {
+  RequestCard,
+  type RequestCardProps,
+} from "./request-card.tsx";
 export { RowAction, type RowActionProps } from "./row-action.tsx";
 export {
   SecretField,

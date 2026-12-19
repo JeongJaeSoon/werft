@@ -10,17 +10,20 @@ import {
   PanelRight,
   Pencil,
   Settings,
+  ShieldCheck,
   Trash2,
   Users,
   X,
 } from "lucide-react";
 import { type JSX, useState } from "react";
 
+import { ChatList, ChatMessage } from "../patterns/chat.tsx";
 import { Combobox, type ComboboxOption } from "../patterns/combobox.tsx";
 import {
   CommandSearch,
   type CommandSearchItem,
 } from "../patterns/command-search.tsx";
+import { DiffStat } from "../patterns/compact-list.tsx";
 import { ConfirmDialog } from "../patterns/confirm-dialog.tsx";
 import { DestructiveActionDialog } from "../patterns/destructive-action-dialog.tsx";
 import {
@@ -33,6 +36,7 @@ import { EmptyState } from "../patterns/empty-state.tsx";
 import { ErrorState } from "../patterns/error-state.tsx";
 import { KeyValueList } from "../patterns/key-value-list.tsx";
 import { Pagination } from "../patterns/pagination.tsx";
+import { RequestCard } from "../patterns/request-card.tsx";
 import { StatCard } from "../patterns/stat-card.tsx";
 import { Badge } from "../primitives/badge.tsx";
 import { Button } from "../primitives/button.tsx";
@@ -435,6 +439,38 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
           placeholder="acme/…"
         />
       </Field>
+
+      <h2>대화 부품</h2>
+      <ChatList>
+        <li>
+          <ChatMessage side="other" author="deploy" time="14:02">
+            배포 전에 확인할 것이 하나 있습니다.
+          </ChatMessage>
+        </li>
+        <li>
+          <ChatMessage side="self" author="나" time="14:03">
+            진행해 주세요.
+          </ChatMessage>
+        </li>
+      </ChatList>
+      <RequestCard
+        titleId="gallery-request"
+        icon={ShieldCheck}
+        title="승인 대기"
+        subject="Bash"
+        slot="approval-card"
+      >
+        <p className="m-0 text-control">git push origin main</p>
+        <div className="mt-1 flex justify-end gap-2">
+          <Button type="button" size="sm">
+            허용
+          </Button>
+          <Button type="button" variant="outline" size="sm">
+            거절
+          </Button>
+        </div>
+      </RequestCard>
+      <DiffStat additions={8} deletions={3} />
 
       <h2>StatCard</h2>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3">

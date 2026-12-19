@@ -4,6 +4,7 @@ import {
   CodeBlock,
   FieldError,
   formatTimestamp,
+  RequestCard,
   Text,
   type TimestampLocale,
 } from "@werft-ai/ui";
@@ -18,7 +19,6 @@ import {
 } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
 import { inputText } from "./input-text.ts";
-import { RequestCard } from "./request-card.tsx";
 
 export type PermissionRequest = Extract<PendingRequest, { kind: "permission" }>;
 
@@ -151,7 +151,7 @@ export function ApprovalCard({
           blocked={blocked}
         />
       ) : (
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="mt-1 flex flex-wrap justify-end gap-2">
           {/* While sending, not `disabled`: Chrome takes focus off a disabled
               button, and the keyboard would lose its place. */}
           <Button
