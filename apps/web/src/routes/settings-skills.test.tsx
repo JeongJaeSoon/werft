@@ -60,7 +60,6 @@ function check(over: Partial<SkillSyncCheck> = {}): SkillSyncCheck {
     result: "unchanged",
     version_id: versionId(1),
     issues: [],
-    auto_approval: null,
     ...over,
   };
 }

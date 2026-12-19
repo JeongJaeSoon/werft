@@ -51,17 +51,20 @@ import {
   sessions,
   storageUsage,
   toolCallAudits,
+  turnSettledTotals,
   turns,
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
 import {
-  actionableOfSession,
+  actionableKindsBySession,
+  INSTALLATION_STORAGE_SCOPE,
   readSchedulerPassTotals,
+  readWorkerStartupTotals,
   type SchedulerPassTotals,
-  SETTLED_TURN_STATUSES,
+  type SETTLED_TURN_STATUSES,
+  type WorkerStartupTotals,
 } from "../sessions/index.ts";
-import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // A tally only grows, and its row stays while its agent's does.
@@ -182,7 +185,30 @@ export const TOOL_DENIAL_BASES = TOOL_AUDIT_BASIS_VALUES.filter(
   (basis) => TOOL_AUDIT_BASIS_VERDICT[basis] === "deny",
 );
 
+/**
+ * What an open session holds, each session under the first that fits: a
+ * worker slot (an open launch), a pause, a restore point it was set aside to
+ * (its volume reclaimable), or else its workspace volume with no worker.
+ */
+export const OPEN_SESSION_HOLDINGS = [
+  "seat",
+  "paused",
+  "checkpoint",
+  "volume",
+] as const;
+export type OpenSessionHolding = (typeof OPEN_SESSION_HOLDINGS)[number];
+
+/** One agent's open sessions holding one thing. */
+export type OpenSessionRow = {
+  /** The agent's slug, NO_AGENT or UNKNOWN_AGENT. */
+  agent: string;
+  holding: OpenSessionHolding;
+  count: number;
+};
+
 export type PlatformMetricsSnapshot = {
+  /** Sessions not ended, by agent and what they hold; only pairs with one. */
+  openSessions: OpenSessionRow[];
   /**
    * Destinations the forward proxy refused that were recorded within the
    * window: all sessions' together, and the most one session recorded.
@@ -286,6 +312,8 @@ export type PlatformMetricsSnapshot = {
   providerLineOuts: ProviderLineOutRow[];
   /** Null before any scheduler pass added itself, as under an older scheduler. */
   schedulerPasses: SchedulerPassTotals | null;
+  /** Only start kinds a worker reported; none under an older gateway. */
+  workerStartups: WorkerStartupTotals[];
 };
 
 /**
@@ -317,6 +345,7 @@ export async function readPlatformMetrics(
   options: PlatformMetricsOptions,
 ): Promise<PlatformMetricsSnapshot> {
   const [
+    openSessions,
     sessionRows,
     settledTurns,
     outcomeUnknownTurns,
@@ -336,9 +365,11 @@ export async function readPlatformMetrics(
     providerLineWaits,
     providerLineOuts,
     schedulerPasses,
+    workerStartups,
     recentEgressDenials,
     recentToolDenials,
   ] = await Promise.all([
+    readOpenSessions(db),
     readSessions(db),
     readSettledTurns(db, options.buckets),
     readOutcomeUnknownTurns(db),
@@ -358,10 +389,12 @@ export async function readPlatformMetrics(
     readProviderLineWaits(db),
     readProviderLineOuts(db),
     readSchedulerPassTotals(db),
+    readWorkerStartupTotals(db),
     readRecentEgressDenials(db),
     readRecentToolDenials(db),
   ]);
   return {
+    openSessions,
     recentEgressDenials,
     recentToolDenials,
     sessions: sessionRows,
@@ -386,6 +419,7 @@ export async function readPlatformMetrics(
     providerLineWaits,
     providerLineOuts,
     schedulerPasses,
+    workerStartups,
   };
 }
 
@@ -583,27 +617,94 @@ async function readSessionWorkerImages(db: Database) {
   }));
 }
 
+// Every open session is read once per scrape; counting by release first
+// joins agents per release, not per session. The open launches are few, so
+// they are hashed once rather than probed per session.
+async function readOpenSessions(db: Database): Promise<OpenSessionRow[]> {
+  const rows = rowsOf<{
+    agent: string;
+    holding: OpenSessionHolding;
+    count: number | string;
+  }>(
+    await db.execute(sql`
+    SELECT coalesce(a.slug, CASE WHEN o.release_id IS NULL
+        THEN ${NO_AGENT} ELSE ${UNKNOWN_AGENT} END) AS agent,
+      o.holding, sum(o.n)::bigint AS count
+    FROM (
+      SELECT s.agent_release_id AS release_id,
+        CASE
+          WHEN l.session_id IS NOT NULL THEN 'seat'
+          WHEN s.admission_state IN ('pausing', 'paused') THEN 'paused'
+          WHEN s.dormant_since IS NOT NULL THEN 'checkpoint'
+          ELSE 'volume'
+        END AS holding,
+        count(*) AS n
+      FROM ${sessions} s
+      LEFT JOIN (
+        SELECT DISTINCT session_id FROM ${workerLaunches}
+        WHERE slot_released_at IS NULL AND session_id IS NOT NULL
+      ) l ON l.session_id = s.id
+      WHERE s.admission_state NOT IN (${sql.join(
+        ENDED_ADMISSION_STATES.map((admission) => sql`${admission}`),
+        sql`, `,
+      )})
+      GROUP BY 1, 2
+    ) o
+    LEFT JOIN ${agentReleases} r ON r.id = o.release_id
+    LEFT JOIN ${agents} a ON a.id = r.agent_id
+    GROUP BY 1, 2`),
+  );
+  return rows.map((row) => ({
+    agent: row.agent,
+    holding: row.holding,
+    count: Number(row.count),
+  }));
+}
+
+// The few sessions with an actionable request are hashed once; a probe of
+// each session's requests ran twice per session.
 async function readSessions(db: Database) {
-  const awaitingApproval = sql<boolean>`EXISTS (${actionableOfSession(db, "permission")})`;
-  const awaitingAnswer = sql<boolean>`EXISTS (${actionableOfSession(db, "question")})`;
+  const kinds = actionableKindsBySession(db);
   return db
     .select({
       status: sessions.status,
       admission: sessions.admissionState,
-      awaitingApproval: awaitingApproval.as("awaiting_approval"),
-      awaitingAnswer: awaitingAnswer.as("awaiting_answer"),
+      awaitingApproval: sql<boolean>`coalesce(${kinds.permission}, false)`.as(
+        "awaiting_approval",
+      ),
+      awaitingAnswer: sql<boolean>`coalesce(${kinds.question}, false)`.as(
+        "awaiting_answer",
+      ),
       count: sql<number>`count(*)`.mapWith(Number),
     })
     .from(sessions)
+    .leftJoin(kinds, eq(kinds.sessionId, sessions.id))
     .groupBy(sql`1, 2, 3, 4`);
 }
 
+/**
+ * The longest histogram bound the settled-turn totals answer exactly: they
+ * keep a turn's duration rounded up to whole seconds, up to this, and a
+ * bound reads `upto <= bound`.
+ */
+export const SETTLED_TURN_BOUND_MAX_SECONDS = 3600;
+
+// The totals the turns' triggers keep, never the turns: a scrape reads a
+// few thousand rows however many turns there are.
 async function readSettledTurns(db: Database, buckets: readonly number[]) {
-  const seconds = sql`greatest(extract(epoch FROM ${turns.endedAt} - ${turns.startedAt}), 0)`;
-  const timed = sql`${turns.startedAt} IS NOT NULL AND ${turns.endedAt} IS NOT NULL`;
+  const unexact = buckets.find(
+    (bound) =>
+      !Number.isInteger(bound) || bound > SETTLED_TURN_BOUND_MAX_SECONDS,
+  );
+  if (unexact !== undefined) {
+    throw new Error(
+      `turn duration bound ${unexact} is not whole seconds up to ${SETTLED_TURN_BOUND_MAX_SECONDS}`,
+    );
+  }
+  const t = turnSettledTotals;
   const le = buckets.map(
     (bound) =>
-      sql`count(*) FILTER (WHERE ${timed} AND ${seconds} <= ${bound})::int`,
+      sql`coalesce(sum(${t.turns}) FILTER (WHERE ${t.upto} >= 0 AND ${t.upto} <= ${bound}), 0)::int`,
   );
   const rows = rowsOf<{
     status: SettledTurnStatus;
@@ -613,17 +714,14 @@ async function readSettledTurns(db: Database, buckets: readonly number[]) {
     le: (number | null)[];
   }>(
     await db.execute(sql`
-    SELECT ${turns.status} AS status,
-      count(*)::int AS count,
-      count(*) FILTER (WHERE ${timed})::int AS timed,
-      coalesce(sum(${seconds}) FILTER (WHERE ${timed}), 0)::float8 AS seconds,
+    SELECT ${t.status} AS status,
+      sum(${t.turns})::int AS count,
+      coalesce(sum(${t.turns}) FILTER (WHERE ${t.upto} >= 0), 0)::int AS timed,
+      sum(${t.seconds})::float8 AS seconds,
       ARRAY[${le.length === 0 ? sql`NULL::int` : sql.join(le, sql`, `)}] AS le
-    FROM ${turns}
-    WHERE ${turns.status} IN (${sql.join(
-      SETTLED_TURN_STATUSES.map((status) => sql`${status}`),
-      sql`, `,
-    )})
+    FROM ${t}
     GROUP BY 1
+    HAVING sum(${t.turns}) > 0
   `),
   );
   return rows.map((row) => ({

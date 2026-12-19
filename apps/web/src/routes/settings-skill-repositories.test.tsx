@@ -1462,7 +1462,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 2개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 2개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
       ),
     ).toBeDefined();
   });
@@ -1505,7 +1505,7 @@ describe("스킬 스위치", () => {
     held.answer?.();
     expect(
       await screen.findByText(
-        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
       ),
     ).toBeDefined();
   });
@@ -1539,7 +1539,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     generation = skillRepositoryGenerationSchema.parse(4);
@@ -1548,7 +1548,7 @@ describe("스킬 스위치", () => {
     await waitFor(() => expect(reads).toBeGreaterThan(before));
     expect(
       await screen.findByText(
-        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByText(/pdf 스킬을 켰습니다/) === null).toBe(true);
@@ -1583,7 +1583,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     // Removed and registered again elsewhere: every switch is off.
@@ -1627,7 +1627,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     // Pointed at a ref without the directory: the row stays, switched on.

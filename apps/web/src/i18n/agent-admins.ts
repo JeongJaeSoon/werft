@@ -179,7 +179,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.intro":
     "担当チームとは別に、ここに追加した人やチームがこのエージェントのカード・設定・接続した認証情報・エージェントキーを管理します。チームを追加すると、そのチームのメンバー全員が管理者になります。",
   "agentAdmins.empty":
-    "エージェント管理者はまだいません。ワークスペースのアドミンは、ここに追加しなくてもすべてのエージェントを管理できます。",
+    "エージェント管理者はまだいません。ワークスペースの管理者は、ここに追加しなくてもすべてのエージェントを管理できます。",
   "agentAdmins.person": "人",
   "agentAdmins.team": "チーム",
   "agentAdmins.remove": "外す",

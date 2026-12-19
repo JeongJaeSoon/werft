@@ -45,6 +45,7 @@ import { withNodes } from "../../components/with-nodes.tsx";
 import { type Locale, useI18n } from "../../i18n/i18n.tsx";
 import { usagePeriod } from "../operations.tsx";
 import { usageSummaryQuery } from "../usage.tsx";
+import { budgetShareOf, useAgentBudget } from "./budget.tsx";
 import { cardRefs, credentialBindingsQuery } from "./credentials.tsx";
 import { ModelRemovedAlert } from "./model-removed.tsx";
 import { unreadableActiveRelease } from "./new-session.tsx";
@@ -121,6 +122,9 @@ function WeekCost({ agentId }: { readonly agentId: string }) {
     usageSummaryQuery(client, "agent", since, { until, agentId }),
   );
   const { data, error } = summary;
+  // Readers of the budget only; anyone else keeps the plain note.
+  const budget = useAgentBudget(agentId).data;
+  const share = budget ? budgetShareOf(budget.limit, budget.usage) : null;
   return (
     <Figure
       label={t("agent.glance.cost")}
@@ -146,7 +150,11 @@ function WeekCost({ agentId }: { readonly agentId: string }) {
           <Badge variant="amber">{t("agent.glance.costPartial")}</Badge>
         ) : null
       }
-      note={t("usage.kpi.costNote")}
+      note={
+        share === null
+          ? t("usage.kpi.costNote")
+          : `${t("usage.kpi.costNote")} · ${t("agentBudget.ofMonth", { percent: share })}`
+      }
     />
   );
 }

@@ -28,6 +28,8 @@ const ROUTINE_VIEW: Routine = {
   channel_id: "C1",
   thread_ts: null,
   run_token_max: null,
+  kind: "task",
+  sources: null,
   state: "on",
   paused_reason: null,
   next_run_at: "2026-12-15T01:00:00.000Z",
@@ -103,7 +105,76 @@ describe("POST /v1/agents/{id}/routines", () => {
     expect(seen[0]).toEqual([
       AGENT,
       "make-1",
-      { ...createBody(), thread_ts: null, run_token_max: null },
+      {
+        ...createBody(),
+        thread_ts: null,
+        run_token_max: null,
+        kind: "task",
+        sources: null,
+      },
+    ]);
+  });
+
+  test("a look-around body reaches the service with its places; before it, a place of no known kind, with a field of another kind or none of its own, an empty list or blank instructions is 400, and instructions past 32 KiB 413, as for a task routine", async () => {
+    const asked: unknown[] = [];
+    const routes = app({
+      create: async (_caller, _agentId, input) => {
+        asked.push([input.body.kind, input.body.sources]);
+        return {
+          created: true,
+          response: { routine: ROUTINE_VIEW, receipt_id: RECEIPT },
+        };
+      },
+    });
+    const server = crypto.randomUUID();
+    const watching = (sources: unknown, more: Record<string, unknown> = {}) =>
+      createBody({ kind: "look_around", sources, ...more });
+    const statuses: number[] = [];
+    for (const body of [
+      watching([
+        { kind: "code", repository_id: "repo-a" },
+        { kind: "connector", server_id: server },
+        { kind: "past_tasks" },
+      ]),
+      watching([{ kind: "slack_channel" }]),
+      watching([{ kind: "code", server_id: server }]),
+      watching([{ kind: "code", repository_id: "repo-a", server_id: server }]),
+      watching([
+        { kind: "connector", server_id: server, repository_id: "repo-a" },
+      ]),
+      watching([{ kind: "issues" }]),
+      watching([{ kind: "connector", server_id: "tracker" }]),
+      watching([{ kind: "past_tasks", repository_id: "repo-a" }]),
+      watching([{ kind: "ci", repository_id: "" }]),
+      watching([]),
+      createBody({ kind: "watch" }),
+      watching([{ kind: "past_tasks" }], { instructions: " \n\t" }),
+      watching([{ kind: "past_tasks" }], {
+        instructions: "x".repeat(32 * 1024 + 1),
+      }),
+      watching([{ kind: "past_tasks" }], {
+        instructions: "x".repeat(32 * 1024),
+      }),
+    ]) {
+      const response = await routes.request(
+        path,
+        send("POST", body, { "Idempotency-Key": crypto.randomUUID() }),
+      );
+      statuses.push(response.status);
+    }
+    expect(statuses).toEqual([
+      201, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 413, 201,
+    ]);
+    expect(asked).toEqual([
+      [
+        "look_around",
+        [
+          { kind: "code", repository_id: "repo-a" },
+          { kind: "connector", server_id: server },
+          { kind: "past_tasks" },
+        ],
+      ],
+      ["look_around", [{ kind: "past_tasks" }]],
     ]);
   });
 
@@ -240,6 +311,7 @@ describe("the other routine routes", () => {
       session_id: null,
       tokens_used: null,
       ended_at: "2026-12-15T01:00:01.000Z",
+      github_write_blocked_at: null,
     });
     const detailOf = (reasons: string[]) =>
       app({

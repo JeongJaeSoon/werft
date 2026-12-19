@@ -204,6 +204,31 @@ describe("worker Pod", () => {
     ).not.toBe(isolationStampFor(sandboxed, PROXY_ADDRESS));
   });
 
+  test("names hostUsers: false only when the user namespace is on, and then it is another isolation stamp", () => {
+    expect("hostUsers" in pod.spec).toBe(false);
+    const off = { ...config, userNamespace: false };
+    expect(
+      JSON.stringify(
+        podFor(off, intent, "secret-name", "fingerprint", PROXY_ADDRESS),
+      ),
+    ).toBe(JSON.stringify(pod));
+    expect(isolationStampFor(off, PROXY_ADDRESS)).toBe(
+      isolationStampFor(config, PROXY_ADDRESS),
+    );
+    const isolated = { ...config, userNamespace: true };
+    const placed = podFor(
+      isolated,
+      intent,
+      "secret-name",
+      "fingerprint",
+      PROXY_ADDRESS,
+    ) as PodShape & { spec: { hostUsers?: boolean } };
+    expect(placed.spec.hostUsers).toBe(false);
+    expect(isolationStampFor(isolated, PROXY_ADDRESS)).not.toBe(
+      isolationStampFor(config, PROXY_ADDRESS),
+    );
+  });
+
   test("a Pod that checked out at the mount's root reads as another stamp", () => {
     // This config's stamp before the checkout moved below the mount.
     expect(isolationStampFor(config, PROXY_ADDRESS)).not.toBe(
@@ -218,6 +243,83 @@ describe("worker Pod", () => {
       memory: String(1024 * 1024 * 1024),
     };
     expect(container.resources).toEqual({ limits, requests: limits });
+  });
+
+  test("a memory request under the launch's memory makes the Pod Burstable and changes nothing else; one above it is held to it", () => {
+    const at = (memoryRequestBytes: number) =>
+      podFor(
+        { ...config, memoryRequestBytes },
+        intent,
+        "secret-name",
+        "fingerprint",
+        PROXY_ADDRESS,
+      ) as PodShape;
+    const requested = at(256 * 1024 * 1024);
+    const [burst] = requested.spec.containers;
+    const limits = (container.resources as { limits: Record<string, string> })
+      .limits;
+    expect(burst?.resources).toEqual({
+      limits,
+      requests: { ...limits, memory: String(256 * 1024 * 1024) },
+    });
+    expect(
+      JSON.stringify({
+        ...requested,
+        spec: {
+          ...requested.spec,
+          containers: [{ ...burst, resources: container.resources }],
+        },
+      }),
+    ).toBe(JSON.stringify(pod));
+    const [over] = at(2 * 1024 * 1024 * 1024).spec.containers;
+    expect(over?.resources).toEqual(container.resources);
+    // Not part of the boundary: turning it on replaces no running Pod.
+    expect(
+      isolationStampFor(
+        { ...config, memoryRequestBytes: 256 * 1024 * 1024 },
+        PROXY_ADDRESS,
+      ),
+    ).toBe(isolationStampFor(config, PROXY_ADDRESS));
+  });
+
+  test("names no priority class unless the classes are set, then the person's for a person's launch or an unknown one and the background one for any other", () => {
+    expect("priorityClassName" in pod.spec).toBe(false);
+    expect(
+      JSON.stringify(
+        podFor(
+          config,
+          { ...intent, forPerson: false },
+          "secret-name",
+          "fingerprint",
+          PROXY_ADDRESS,
+        ),
+      ),
+    ).toBe(JSON.stringify(pod));
+    const ranked = {
+      ...config,
+      priorityClasses: {
+        background: "werft-worker-background",
+        person: "werft-worker-person",
+      },
+    };
+    const classOf = (forPerson?: boolean) =>
+      (
+        podFor(
+          ranked,
+          forPerson === undefined ? intent : { ...intent, forPerson },
+          "secret-name",
+          "fingerprint",
+          PROXY_ADDRESS,
+        ) as { spec: { priorityClassName?: string } }
+      ).spec.priorityClassName;
+    expect([classOf(true), classOf(undefined), classOf(false)]).toEqual([
+      "werft-worker-person",
+      "werft-worker-person",
+      "werft-worker-background",
+    ]);
+    expect(isolationStampFor(ranked, PROXY_ADDRESS)).toBe(
+      isolationStampFor(config, PROXY_ADDRESS),
+    );
   });
 
   test("the isolation stamp leaves the worker limits to the launch", () => {

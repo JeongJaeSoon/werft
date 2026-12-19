@@ -4,6 +4,7 @@ import {
   type Setting,
 } from "../limits/index.ts";
 import { fillSlots } from "./launch.ts";
+import { launchForPerson } from "./launch-order.ts";
 import {
   DEFAULT_DRAIN_DEADLINE_MS,
   DEFAULT_LAUNCH_FAILURE_LIMIT,
@@ -38,6 +39,33 @@ export * from "./options.ts";
 
 /** The pass time held to; one past it says so in a line of its own. */
 export const PASS_RAN_LONG_MS = 10_000;
+
+/**
+ * Whether the pass left work undone for a reason someone has to look at.
+ * The exit code, the pass totals and the summary line all read this, so the
+ * loop, the metrics and the log agree on which passes failed.
+ */
+export function passFailed(summary: SchedulerRunSummary): boolean {
+  return (
+    summary.failedLaunches.length > 0 ||
+    summary.imageUnresolved ||
+    summary.imagesRefused.length > 0 ||
+    summary.killFailed.length > 0 ||
+    // A network that could be neither removed nor repaired is a leaked
+    // address pool or a worker without egress; both need someone to look.
+    summary.networkScanFailed ||
+    summary.networksFailed.length > 0 ||
+    summary.orphansUnresolved.length > 0 ||
+    summary.reclaimFailed.length > 0 ||
+    summary.reconcileFailed.length > 0 ||
+    summary.settingsUnread ||
+    // A GC fault, not a GC judgement: `workspacesUnresolved` is deliberate
+    // and stays out of this, but a scan or a removal that threw means disk
+    // is being left behind for a reason nobody has looked at.
+    summary.workspaceScanFailed ||
+    summary.workspacesFailed.length > 0
+  );
+}
 
 /**
  * One scheduling pass. Each step is its own set of transactions so a crash
@@ -172,6 +200,7 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     activeBefore: 0,
     draining: [],
     drainsOverdue: [],
+    replacementsWaiting: [],
     failedLaunches: [],
     imageUnresolved: false,
     imagesRefused: [],
@@ -285,6 +314,7 @@ async function pass(
     bootstrapCredentialState: () =>
       store.bootstrapCredentialState(refOf(stored)),
     executionId: stored.executionId,
+    forPerson: launchForPerson(stored.queueOwner),
     generation: stored.generation,
     // A launch reserved before the spec was stored runs on the host's
     // current settings, as every launch used to.
@@ -388,12 +418,18 @@ async function pass(
     logger.warn("Queue sample not recorded", { error: messageOf(error) });
   }
   const durationMs = Math.max(0, now().getTime() - startedAt);
+  // A failure outranks `more`: the line it left matters less than the fault.
+  const outcome: SchedulerPassRecord["outcome"] = passFailed(summary)
+    ? "failed"
+    : summary.moreToLaunch
+      ? "more"
+      : "completed";
   // Its own transaction too: a pass the totals miss is one the metrics do
   // not count, not one that failed.
   try {
     await store.recordPass({
       durationMs,
-      outcome: summary.moreToLaunch ? "more" : "completed",
+      outcome,
       launches: summary.launched.length,
       reconciled: summary.activeBefore,
       idleStops: summary.idleWorkersStopped.length,
@@ -409,13 +445,16 @@ async function pass(
       phase_ms: phaseMs,
     });
   }
-  logger.info("Scheduling pass completed", {
+  const log = outcome === "failed" ? logger.error : logger.info;
+  log.call(logger, "Scheduling pass completed", {
+    outcome,
     active_after: summary.activeAfter,
     active_before: summary.activeBefore,
     duration_ms: durationMs,
     phase_ms: phaseMs,
     draining_count: summary.draining.length,
     drain_overdue_count: summary.drainsOverdue.length,
+    replacement_waiting_count: summary.replacementsWaiting.length,
     failed_count: summary.failedLaunches.length,
     image_unresolved: summary.imageUnresolved,
     images_refused: summary.imagesRefused,

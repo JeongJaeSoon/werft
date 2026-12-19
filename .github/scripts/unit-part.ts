@@ -112,11 +112,14 @@ const DOCS_PAGE_TESTS = [
   "packages/platform/src/extensions/builtin/parts/docs.test.ts",
 ];
 
-export function docsFiles(suite: string[]): string[] {
+// `pagesOnly`: a pull request that changes docs pages next to code already runs
+// the policy tests in its domains, so only the page tests are added.
+export function docsFiles(suite: string[], pagesOnly = false): string[] {
   const missing = DOCS_PAGE_TESTS.filter((path) => !suite.includes(path));
   if (missing.length > 0) {
     throw new Error(`docs tests missing from the suite: ${missing.join(", ")}`);
   }
+  if (pagesOnly) return [...DOCS_PAGE_TESTS].sort();
   return [
     ...suite.filter((path) => path.startsWith("tests/")),
     ...DOCS_PAGE_TESTS,
@@ -131,16 +134,20 @@ export function docsPart(files: string[], part: number): string[] {
 
 function docsMain(options: string[]): void {
   const part = Number(options[0]);
+  const pagesOnly = options[1] === "--pages";
   if (
-    options.length !== 1 ||
+    options.length !== (pagesOnly ? 2 : 1) ||
     !Number.isInteger(part) ||
     part < 1 ||
     part > DOCS_PARTS
   ) {
-    console.error(`usage: unit-part.ts docs <1..${DOCS_PARTS}>`);
+    console.error(`usage: unit-part.ts docs <1..${DOCS_PARTS}> [--pages]`);
     process.exit(2);
   }
-  const all = docsFiles(suiteFiles(join(import.meta.dir, "..", "..")));
+  const all = docsFiles(
+    suiteFiles(join(import.meta.dir, "..", "..")),
+    pagesOnly,
+  );
   const mine = docsPart(all, part);
   console.error(`docs part ${part}: ${mine.length} of ${all.length} files`);
   for (const path of mine) console.log(`./${path}`);

@@ -1,6 +1,6 @@
 /*
- * The zone is fixed to Asia/Seoul — the product is Korean-facing. Swap it for
- * the user's profile timezone when 설정 gains one.
+ * Times read in Asia/Seoul, the calendar every screen shares; only
+ * formatTableDateTime takes another zone.
  *
  * The *pattern* is assembled by hand rather than left to `dateStyle: "short"`,
  * which is not stable across platforms: the same instant rendered
@@ -89,59 +89,126 @@ export function formatClockTime(
   }).format(parsed);
 }
 
-/*
- * A table's time column: the year left out, the clock as people say it.
- * "11월 11일 오전 09:42", "Nov 11, 9:42 AM", "11月11日 9:42". The pattern is
- * assembled by hand like formatTimestamp's, for the same reason.
+const DAY_MS = 86_400_000;
+
+const CLOCK_FIELDS = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * Where `at` falls on the wall clock of `timeZone`: its calendar day (days
+ * since 1970-01-01 there) and how far into that day it is.
  */
-const TABLE_PARTS: Record<TimestampLocale, Intl.DateTimeFormat> = {
-  ko: new Intl.DateTimeFormat("ko-KR", {
-    timeZone: "Asia/Seoul",
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h12",
-  }),
-  ja: new Intl.DateTimeFormat("ja-JP", {
-    timeZone: "Asia/Seoul",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }),
-  en: new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Seoul",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hourCycle: "h12",
-  }),
+export function zonedDay(
+  at: number | Date,
+  timeZone: string,
+): { readonly day: number; readonly msIntoDay: number } {
+  let format = CLOCK_FIELDS.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+      hourCycle: "h23",
+    });
+    CLOCK_FIELDS.set(timeZone, format);
+  }
+  const date = new Date(at);
+  const field = new Map(
+    format.formatToParts(date).map((part) => [part.type, Number(part.value)]),
+  );
+  const of = (type: Intl.DateTimeFormatPartTypes): number =>
+    field.get(type) ?? 0;
+  return {
+    day: Date.UTC(of("year"), of("month") - 1, of("day")) / DAY_MS,
+    msIntoDay:
+      ((of("hour") * 60 + of("minute")) * 60 + of("second")) * 1000 +
+      date.getUTCMilliseconds(),
+  };
+}
+
+/*
+ * A table's time column: the year left out, the clock as people say it, ko
+ * and ja on 24 hours and en on 12. "12월 9일 09:02", "Dec 9, 9:02 AM",
+ * "12月9日 9:02"; with `now`, a time on that day or the one before reads
+ * "오늘 13:52" or "어제 17:31". The pattern is assembled by hand like
+ * formatTimestamp's, for the same reason.
+ */
+const TABLE_OPTIONS: Record<TimestampLocale, Intl.DateTimeFormatOptions> = {
+  ko: { month: "numeric", hour: "2-digit", hourCycle: "h23" },
+  ja: { month: "numeric", hour: "numeric", hourCycle: "h23" },
+  en: { month: "short", hour: "numeric", hourCycle: "h12" },
 };
+
+const TABLE_DAY_WORDS: Record<
+  TimestampLocale,
+  { readonly today: string; readonly yesterday: string }
+> = {
+  ko: { today: "오늘", yesterday: "어제" },
+  ja: { today: "今日", yesterday: "昨日" },
+  en: { today: "Today", yesterday: "Yesterday" },
+};
+
+const TABLE_PARTS = new Map<string, Intl.DateTimeFormat>();
+
+function tableParts(
+  locale: TimestampLocale,
+  timeZone: string,
+): Intl.DateTimeFormat {
+  const id = `${locale} ${timeZone}`;
+  let format = TABLE_PARTS.get(id);
+  if (!format) {
+    format = new Intl.DateTimeFormat(CLOCK[locale], {
+      ...TABLE_OPTIONS[locale],
+      timeZone,
+      day: "numeric",
+      minute: "2-digit",
+    });
+    TABLE_PARTS.set(id, format);
+  }
+  return format;
+}
 
 export function formatTableDateTime(
   iso: string,
   locale: TimestampLocale = "ko",
+  options: {
+    /** Names this day and the one before; without it every time has a date. */
+    readonly now?: number | Date | undefined;
+    readonly timeZone?: string | undefined;
+  } = {},
 ): string {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return iso;
+  const timeZone = options.timeZone ?? OPTIONS.timeZone;
   const parts = new Map(
-    TABLE_PARTS[locale]
+    tableParts(locale, timeZone)
       .formatToParts(parsed)
       .map((part) => [part.type, part.value] as const),
   );
   const at = (type: Intl.DateTimeFormatPartTypes): string =>
     parts.get(type) ?? "";
-  const time = `${at("hour")}:${at("minute")}`;
+  const time =
+    locale === "en"
+      ? `${at("hour")}:${at("minute")} ${at("dayPeriod").toUpperCase()}`
+      : `${at("hour")}:${at("minute")}`;
+
+  if (options.now !== undefined) {
+    const daysAgo =
+      zonedDay(options.now, timeZone).day - zonedDay(parsed, timeZone).day;
+    const words = TABLE_DAY_WORDS[locale];
+    if (daysAgo === 0) return `${words.today} ${time}`;
+    if (daysAgo === 1) return `${words.yesterday} ${time}`;
+  }
   switch (locale) {
     case "en":
-      return `${at("month")} ${at("day")}, ${time} ${at("dayPeriod").toUpperCase()}`;
+      return `${at("month")} ${at("day")}, ${time}`;
     case "ja":
       return `${at("month")}月${at("day")}日 ${time}`;
     default:
-      return `${at("month")}월 ${at("day")}일 ${at("dayPeriod")} ${time}`;
+      return `${at("month")}월 ${at("day")}일 ${time}`;
   }
 }
 
