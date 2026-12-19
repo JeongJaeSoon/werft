@@ -757,6 +757,17 @@ describe("성과", () => {
     }
   });
 
+  test("최근 성과 제목은 설명 줄이 있어도 규칙별·에이전트별처럼 섹션 위에서 4px 내려 앉는다", async () => {
+    await renderRecent(FIGURES.recent);
+    const classes = (name: string) =>
+      (screen.getAllByRole("region", { name })[0] as HTMLElement).className
+        .split(/\s+/)
+        .filter(Boolean);
+    expect(classes("최근 성과")).toEqual(["pt-1"]);
+    expect(classes("규칙별")).toEqual(["[&>div:first-child]:min-h-7"]);
+    expect(classes("에이전트별")).toEqual(["[&>div:first-child]:min-h-7"]);
+  });
+
   test("en: 숫자 칸 설명과 표 머리가 시안 글이다", async () => {
     await renderRecent(FIGURES.recent, {}, "en");
     const text = document.body.textContent ?? "";

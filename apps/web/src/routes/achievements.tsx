@@ -73,6 +73,9 @@ type Recent = UsageAchievementsResponse["recent"][number];
 // The design's section head is 28px, 36px from its title's top to the table;
 // Section's is 32px.
 const SECTION_HEAD_HEIGHT = "[&>div:first-child]:min-h-7";
+// With a description line the head is taller than 28px, so the title would sit
+// at the section's top; the design puts it 4px down, like the other two.
+const SECTION_TITLE_INSET = "pt-1";
 
 const STATE_LABEL = {
   auto: "achievements.state.counted",
@@ -412,6 +415,7 @@ export function AchievementsScreen() {
               </div>
               <Section
                 title={t("achievements.recent")}
+                className={SECTION_TITLE_INSET}
                 badge={
                   data.needs_review_count > 0 ? (
                     <ItemCount
