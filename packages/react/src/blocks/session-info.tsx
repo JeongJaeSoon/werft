@@ -311,8 +311,7 @@ export function SessionInfo({
       {list}
       <Text
         as="p"
-        variant="meta"
-        className="-mt-3 mb-0"
+        className="-mt-3"
         data-slot="session-admin-view"
       >
         {adminView(

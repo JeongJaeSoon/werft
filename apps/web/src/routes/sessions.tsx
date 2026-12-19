@@ -695,7 +695,7 @@ export function SessionDetailScreen() {
         adminView={
           admin
             ? (label) => (
-                <TextLink asChild underline="always">
+                <TextLink asChild className="font-normal">
                   <Link to="/sessions">{label}</Link>
                 </TextLink>
               )
