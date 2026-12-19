@@ -28,6 +28,9 @@ const LATER = "2026-12-07T11:30:00.000Z";
 
 const [FIRST, SECOND, THIRD] = [randomUUID(), randomUUID(), randomUUID()];
 
+const STALE =
+  "세션이 그새 다음으로 넘어가 이 요청은 더 이상 유효하지 않습니다.";
+
 function permission(
   sessionId: string,
   title: string,
@@ -282,11 +285,7 @@ describe("inbox screen", () => {
       name: "요청 상세",
     });
     await user.click(within(panel).getByRole("button", { name: "허용" }));
-    expect(
-      await screen.findByText(
-        "세션이 그새 다음으로 넘어가 이 요청은 더 이상 유효하지 않습니다.",
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText(STALE)).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "결제 웹훅 재시도 고치기" }),
     ).toBeTruthy();
@@ -303,7 +302,8 @@ describe("inbox screen", () => {
     );
   });
 
-  test("the context shows the two lines before the request and a link to the session", async () => {
+  /** The first request's session with an instruction and a reply before it. */
+  async function withContext() {
     const turn = {
       turn_id: "1",
       session_id: FIRST,
@@ -341,6 +341,11 @@ describe("inbox screen", () => {
     await waitFor(() =>
       expect(within(context).getAllByRole("listitem")).toHaveLength(2),
     );
+    return context;
+  }
+
+  test("the context shows the two lines before the request and a link to the session", async () => {
+    const context = await withContext();
     // Each line says what, then who said it and when (the console's zone).
     expect(
       within(context)
@@ -355,6 +360,137 @@ describe("inbox screen", () => {
         .getByRole("link", { name: "세션에서 보기" })
         .getAttribute("href"),
     ).toBe(`/sessions/${FIRST}`);
+  });
+
+  // happy-dom reads no CSS: the design's measured values are held by the
+  // classes that make them.
+  describe("the design's values, held by the classes that make them", () => {
+    const tokens = (element: Element | null | undefined) =>
+      (element?.getAttribute("class") ?? "").split(/\s+/);
+    const expectTokens = (
+      element: Element | null | undefined,
+      expected: readonly string[],
+    ) => {
+      const have = tokens(element);
+      for (const token of expected) expect(have).toContain(token);
+    };
+
+    test("the context: rule, heading, lines, icons and the session link", async () => {
+      const context = await withContext();
+      expectTokens(context, ["mt-1", "border-t", "pt-3"]);
+      expectTokens(within(context).getByRole("heading"), [
+        "my-1",
+        "font-medium",
+        "text-control",
+        "leading-5",
+        "in-data-[slot=sheet]:mt-4",
+      ]);
+      for (const line of within(context).getAllByRole("listitem")) {
+        expectTokens(line, [
+          "grid",
+          "grid-cols-[auto_minmax(0,1fr)]",
+          "gap-x-2",
+          "py-1.5",
+        ]);
+        const [mark, said, meta] = [...line.children];
+        expectTokens(mark, ["flex", "w-4"]);
+        const bubble = mark?.querySelector("svg");
+        expect(bubble).toBeTruthy();
+        expectTokens(bubble, ["mt-0.75", "size-3.5", "text-muted-foreground"]);
+        expect(bubble?.getAttribute("stroke-width")).toBe("1.5");
+        expectTokens(said, [
+          "line-clamp-2",
+          "text-control",
+          "leading-5",
+          "min-w-0",
+        ]);
+        expectTokens(meta, [
+          "col-start-2",
+          "text-caption",
+          "text-subtle-foreground",
+          "leading-4",
+        ]);
+      }
+      const link = within(context).getByRole("link", { name: "세션에서 보기" });
+      expectTokens(link.parentElement, ["mt-2", "flex"]);
+      expectTokens(link, [
+        "inline-flex",
+        "items-center",
+        "gap-0.5",
+        "text-control",
+        "text-link",
+        "leading-5",
+        "hover:underline",
+      ]);
+      expect(tokens(link)).not.toContain("underline");
+      const chevron = link.querySelector("svg");
+      expect(chevron).toBeTruthy();
+      expectTokens(chevron, ["size-3.5"]);
+      expect(chevron?.getAttribute("stroke-width")).toBe("1.5");
+    });
+
+    test("the tab row, the tabs, the table and a late wait", async () => {
+      renderAt("/inbox", routes());
+      await screen.findByRole("table");
+      const list = screen.getByRole("tablist");
+      expectTokens(list, [
+        "w-auto",
+        "justify-start",
+        "gap-4.5",
+        "border-b",
+        "max-md:-mx-4",
+        "max-md:px-4",
+        "md:w-full",
+      ]);
+      expectTokens(list.parentElement, ["max-md:-mt-2"]);
+      for (const tab of screen.getAllByRole("tab"))
+        expectTokens(tab, [
+          "group-data-[variant=line]/tabs-list:h-9.25",
+          "group-data-[variant=line]/tabs-list:px-0.5",
+          "group-data-[variant=line]/tabs-list:pb-px",
+          "group-data-[variant=line]/tabs-list:leading-5",
+          "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
+        ]);
+      expect(
+        screen.getByRole("table").closest('[class~="md:mt-2"]'),
+      ).toBeTruthy();
+      expectTokens(screen.getByRole("link", { name: "온보딩 문서 정리" }), [
+        "min-w-0",
+        "truncate",
+        "font-medium",
+        "text-foreground",
+        "hover:underline",
+        "focus-visible:underline",
+      ]);
+      const late = document.querySelector("[data-late]");
+      expect(late?.textContent).toBe("1시간 5분");
+      expect(late?.className).toBe("text-(color:--werft-tone-attention-fg)");
+    });
+
+    test("the detail: title, the line under it and the answer buttons", async () => {
+      renderAt("/inbox", routes());
+      const panel = await detail();
+      expectTokens(within(panel).getByRole("heading", { level: 2 }), [
+        "m-0",
+        "font-medium",
+        "text-body",
+        "leading-5",
+      ]);
+      const agent = within(panel).getByText("배포 지기", { selector: "span" });
+      expectTokens(agent, ["inline-flex", "items-center", "gap-1.5"]);
+      expectTokens(agent.parentElement, [
+        "gap-x-1.5",
+        "text-caption",
+        "text-subtle-foreground",
+      ]);
+      const late = within(panel).getByText("1시간 5분 기다림");
+      expect(late.className).toBe("text-(color:--werft-tone-attention-fg)");
+      expectTokens(allow(panel), ["border", "border-primary", "px-2.5"]);
+      expectTokens(within(panel).getByRole("button", { name: "거절" }), [
+        "border-border-strong",
+        "px-2.5",
+      ]);
+    });
   });
 
   test("?tab=question lists the questions only", async () => {
@@ -588,6 +724,9 @@ function holding(
     Object.assign(handlers, noContext(item.session_id));
     handlers[`POST /v1/sessions/${item.session_id}/answers`] = async () => {
       await gate;
+      // As the API: a request already answered is stale.
+      if (gone.has(item.session_id))
+        return apiError(409, "REQUEST_STALE", "stale");
       gone.add(item.session_id);
       return json(202, {
         receipt_id: RECEIPT_ID,
@@ -699,11 +838,11 @@ describe("answering", () => {
     const panel = await detail();
     await user.click(within(panel).getByRole("button", { name: "거절" }));
     await user.type(
-      within(panel).getByRole("textbox", { name: "거부하는 이유 (선택)" }),
+      within(panel).getByRole("textbox", { name: "거절하는 이유 (선택)" }),
       "범위 밖입니다",
     );
     await user.click(
-      within(panel).getByRole("button", { name: "거부 보내기" }),
+      within(panel).getByRole("button", { name: "거절 보내기" }),
     );
     await waitFor(() =>
       expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
@@ -752,47 +891,107 @@ describe("answering", () => {
     });
   });
 
-  test("pressing allow again while the answer is on its way sends nothing more", async () => {
+  test("a refused answer can be sent again", async () => {
     const user = await setupUser();
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
+    const { api } = renderAt("/inbox", {
+      ...routes(),
+      [`POST /v1/sessions/${FIRST}/answers`]: () =>
+        apiError(409, "REQUEST_STALE", "stale"),
     });
-    const { api } = renderAt("/inbox", holding(lineup(2), gate).routes);
     const panel = await detail();
-    const press = allow(panel);
-    await user.click(press);
-    await user.click(press);
-    await user.click(press);
-    release();
+    await user.click(allow(panel));
+    expect(await screen.findByText(STALE)).toBeTruthy();
+    await user.click(allow(panel));
     await waitFor(() =>
-      expect(screen.queryAllByRole("link", { name: "요청 1" }).length).toBe(0),
+      expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
+        2,
+      ),
     );
-    expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
 
-  test("a question form submitted again while the answer is on its way sends nothing more", async () => {
-    const user = await setupUser();
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
+  // Sent twice in one tick (a script, a double form submit) and once more
+  // after the answer shows as on its way: one answer goes, the second would
+  // be refused as stale and hide that the first was taken.
+  describe("sent again before the answer lands, only one answer goes", () => {
+    async function sendsOnce(
+      item: AnswerablePendingRequest,
+      open: (
+        panel: HTMLElement,
+        user: Awaited<ReturnType<typeof setupUser>>,
+      ) => Promise<() => void>,
+    ) {
+      const user = await setupUser();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { api } = renderAt("/inbox", holding([item], gate).routes);
+      const panel = await detail();
+      const fire = await open(panel, user);
+      fire();
+      fire();
+      await waitFor(() =>
+        expect(
+          panel.querySelector("[data-slot=inbox-request][aria-busy=true]"),
+        ).toBeTruthy(),
+      );
+      fire();
+      release();
+      expect(await screen.findByText("답했습니다.")).toBeTruthy();
+      expect(screen.queryAllByText(STALE)).toHaveLength(0);
+      expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
+        1,
+      );
+    }
+    const submitter = (panel: HTMLElement) => () =>
+      (panel.querySelector("form") as HTMLFormElement).requestSubmit();
+
+    test("allow", async () => {
+      await sendsOnce(
+        lineup(1)[0] as AnswerablePendingRequest,
+        async (panel) => {
+          const press = allow(panel);
+          return () => press.click();
+        },
+      );
     });
-    const { api } = renderAt("/inbox", holding([multiChoice()], gate).routes);
-    const panel = await detail();
-    await user.click(within(panel).getByRole("checkbox", { name: "표" }));
-    await user.click(within(panel).getByRole("button", { name: "답 보내기" }));
-    await waitFor(() =>
-      expect(
-        panel.querySelector("[data-slot=inbox-request][aria-busy=true]"),
-      ).toBeTruthy(),
-    );
-    // Not through the button: a script, or Enter in a field, submits the form too.
-    const form = panel.querySelector("form") as HTMLFormElement;
-    form.requestSubmit();
-    form.requestSubmit();
-    release();
-    await waitFor(() => expect(focused()).toBe("받은 것이 없습니다."));
-    expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(1);
+
+    test("an option", async () => {
+      await sendsOnce(question(randomUUID(), "말투", 5), async (panel) => {
+        const press = within(panel).getByRole("button", { name: "따뜻하게" });
+        return () => press.click();
+      });
+    });
+
+    test("a typed answer", async () => {
+      await sendsOnce(
+        question(randomUUID(), "말투", 5),
+        async (panel, user) => {
+          await user.click(
+            within(panel).getByRole("button", { name: "직접 답하기" }),
+          );
+          await user.type(within(panel).getByRole("textbox"), "짧게");
+          return submitter(panel);
+        },
+      );
+    });
+
+    test("a question's form", async () => {
+      await sendsOnce(multiChoice(), async (panel, user) => {
+        await user.click(within(panel).getByRole("checkbox", { name: "표" }));
+        return submitter(panel);
+      });
+    });
+
+    test("a denial", async () => {
+      await sendsOnce(
+        lineup(1)[0] as AnswerablePendingRequest,
+        async (panel, user) => {
+          await user.click(within(panel).getByRole("button", { name: "거절" }));
+          return submitter(panel);
+        },
+      );
+    });
   });
 
   test("the detail stays on the request being answered until the answer lands", async () => {
@@ -989,6 +1188,23 @@ describe("the address of a tab", () => {
     expect(history.location.search).toBe("?tab=setup");
   });
 
+  test("coming back to a tab with the list already read keeps the tab", async () => {
+    const q1 = question(randomUUID(), "첫째 질문", 40);
+    const a1 = permission(randomUUID(), "승인할 일", 35, "req_x");
+    const { history } = renderAt("/inbox", holding([q1, a1]).routes);
+    await detail();
+    history.push("/settings");
+    await waitFor(() => expect(screen.queryAllByRole("table")).toHaveLength(0));
+    history.push("/inbox?tab=question");
+    await screen.findByRole("table");
+    // Nothing to wait for: the tab stays, so give a wrong reset time to land.
+    await Bun.sleep(100);
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe(
+      "질문 1",
+    );
+    expect(history.location.search).toBe("?tab=question");
+  });
+
   test("a typed ?tab=all is left as it is", async () => {
     const { history } = renderAt("/inbox?tab=all", holding(lineup(2)).routes);
     await detail();
@@ -1014,63 +1230,160 @@ describe("the picked row", () => {
 });
 
 describe("the lines said before a request", () => {
-  test("only the two before it, left out what it followed with, and no error line", async () => {
-    const asked = permission(randomUUID(), "맥락 확인", 60, "req_c");
-    const id = asked.session_id;
-    const turn = (n: number, minutes: number, message: string) => ({
-      turn_id: String(n),
-      session_id: id,
-      status: "completed",
-      message,
-      channel: null,
-      created_by: null,
-      slack_permalink: null,
-      terminal_reason: null,
-      checkpoint_revision: null,
-      created_at: ago(minutes),
-      started_at: ago(minutes),
-      ended_at: ago(minutes - 1),
-    });
-    const frame = (n: number, minutes: number, event: string, data: unknown) =>
-      `id: ev_${n}\nevent: ${event}\ndata: ${JSON.stringify({
-        schema_version: 1,
-        session_id: id,
-        turn_id: "1",
-        attempt_id: null,
-        occurred_at: ago(minutes),
-        data,
-      })}\n\n`;
-    const said = (n: number, minutes: number, text: string) =>
-      frame(n, minutes, "assistant", { type: "assistant", text });
-    const body = [
-      said(1, 79, "첫째 답"),
-      said(2, 77, "둘째 답"),
-      frame(3, 76, "error", { message: "엔진이 멈췄습니다", code: "X" }),
-      said(4, 50, "요청 뒤의 말"),
-    ].join("");
+  const asked = (own: Partial<AnswerablePendingRequest> = {}) => ({
+    ...permission(randomUUID(), "맥락 확인", 60, "req_c"),
+    ...own,
+  });
+  const turn = (
+    n: number,
+    minutes: number,
+    message: string,
+    own: Record<string, unknown> = {},
+  ) => ({
+    turn_id: String(n),
+    status: "completed",
+    message,
+    channel: null,
+    created_by: null,
+    slack_permalink: null,
+    terminal_reason: null,
+    checkpoint_revision: null,
+    created_at: ago(minutes),
+    started_at: ago(minutes),
+    ended_at: ago(minutes - 1),
+    ...own,
+  });
+  type Frame = {
+    n: number;
+    turn?: number;
+    at: string;
+    event?: string;
+    data: unknown;
+  };
+  const said = (n: number, minutes: number, text: string, turnNo = 1) => ({
+    n,
+    turn: turnNo,
+    at: ago(minutes),
+    data: { type: "assistant", text },
+  });
+
+  /** The context drawn for `item` once `last` shows, as each line's text. */
+  async function linesOf(
+    item: AnswerablePendingRequest,
+    turns: readonly ReturnType<typeof turn>[],
+    frames: readonly Frame[],
+    last: string,
+  ) {
+    const id = item.session_id;
+    const body = frames
+      .map(
+        ({ n, turn: turnNo = 1, at, event = "assistant", data }) =>
+          `id: ev_${n}\nevent: ${event}\ndata: ${JSON.stringify({
+            schema_version: 1,
+            session_id: id,
+            turn_id: String(turnNo),
+            attempt_id: null,
+            occurred_at: at,
+            data,
+          })}\n\n`,
+      )
+      .join("");
     renderAt(
       "/inbox",
-      routes([asked], {
+      routes([item], {
         [`GET /v1/sessions/${id}/events`]: () =>
           new Response(body, {
             headers: { "content-type": "text/event-stream" },
           }),
         [`GET /v1/sessions/${id}/turns`]: () =>
           json(200, {
-            items: [turn(1, 80, "첫째 지시"), turn(2, 78, "둘째 지시")],
+            items: turns.map((one) => ({ ...one, session_id: id })),
             next_cursor: null,
           }),
       }),
     );
     const context = await screen.findByRole("region", { name: "대화 맥락" });
-    await waitFor(() =>
-      expect(within(context).getByText("둘째 답")).toBeTruthy(),
-    );
+    await waitFor(() => expect(within(context).getByText(last)).toBeTruthy());
+    return within(context)
+      .getAllByRole("listitem")
+      .map((line) => line.textContent);
+  }
+
+  test("only the two before it, left out what it followed with, and no error line", async () => {
     expect(
-      within(context)
-        .getAllByRole("listitem")
-        .map((line) => line.textContent),
+      await linesOf(
+        asked(),
+        [turn(1, 80, "첫째 지시"), turn(2, 78, "둘째 지시")],
+        [
+          said(1, 79, "첫째 답"),
+          said(2, 77, "둘째 답"),
+          {
+            n: 3,
+            at: ago(76),
+            event: "error",
+            data: { message: "엔진이 멈췄습니다", code: "X" },
+          },
+          said(4, 50, "요청 뒤의 말"),
+        ],
+        "둘째 답",
+      ),
     ).toEqual(["둘째 지시나 · 16:41", "둘째 답배포 지기 · 16:42"]);
+  });
+
+  test("a line said at the very instant of the request is not before it", async () => {
+    const item = asked();
+    expect(
+      await linesOf(
+        item,
+        [turn(1, 80, "첫째 지시")],
+        [
+          said(1, 79, "첫째 답"),
+          { ...said(2, 0, "같은 시각의 말"), at: item.request.created_at },
+        ],
+        "첫째 답",
+      ),
+    ).toEqual(["첫째 지시나 · 16:39", "첫째 답배포 지기 · 16:40"]);
+  });
+
+  test("a withheld turn leaves no empty line in the two", async () => {
+    expect(
+      await linesOf(
+        asked(),
+        [
+          turn(1, 80, "첫째 지시"),
+          // The API sends a withheld turn's instruction empty.
+          turn(2, 78, "", { source_deleted_at: ago(70) }),
+        ],
+        [said(1, 79, "첫째 답"), said(2, 77, "지운 답", 2)],
+        "첫째 답",
+      ),
+    ).toEqual(["첫째 지시나 · 16:39", "첫째 답배포 지기 · 16:40"]);
+  });
+
+  test("a person with an empty name reads as you", async () => {
+    expect(
+      await linesOf(
+        asked(),
+        [
+          turn(1, 80, "첫째 지시", {
+            created_by: { user_id: randomUUID(), display_name: "" },
+          }),
+        ],
+        [],
+        "첫째 지시",
+      ),
+    ).toEqual(["첫째 지시나 · 16:39"]);
+  });
+
+  test("an agent the list does not name reads as the agent", async () => {
+    expect(
+      await linesOf(
+        asked({ agent_name: null }),
+        [],
+        [said(1, 79, "첫째 답")],
+        "첫째 답",
+      ),
+    ).toEqual(["첫째 답에이전트 · 16:40"]);
   });
 });
 

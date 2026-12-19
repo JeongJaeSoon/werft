@@ -75,9 +75,13 @@ export function InboxRequest({
       ? t("session.answer.notAnswerer")
       : undefined);
   const blocked = reason !== undefined || answer.isPending;
+  // `isPending` shows only after the next render: a second press or submit in
+  // the same tick would send again, and its refusal would hide the first's success.
+  const sending = useRef(false);
 
   const send = (body: Parameters<typeof answer.mutate>[0]) => {
-    if (answer.isPending) return;
+    if (sending.current) return;
+    sending.current = true;
     setError(undefined);
     onSend?.();
     answer.mutate(body, {
@@ -85,6 +89,9 @@ export function InboxRequest({
       onError: (failure) => {
         setError(refused(failure));
         onSettled?.(false);
+      },
+      onSettled: () => {
+        sending.current = false;
       },
     });
   };
@@ -483,7 +490,10 @@ export function InboxContext({
             className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 py-1.5"
           >
             <span aria-hidden="true" className="flex w-4">
-              <MessageSquare className="mt-0.75 size-3.5 text-muted-foreground" />
+              <MessageSquare
+                className="mt-0.75 size-3.5 text-muted-foreground"
+                strokeWidth={1.5}
+              />
             </span>
             <span className="line-clamp-2 min-w-0 text-control leading-5 [overflow-wrap:anywhere]">
               {line.text}
@@ -505,7 +515,11 @@ export function InboxContext({
           children: (
             <>
               {viewLabel}
-              <ChevronRight aria-hidden="true" className="size-3.5" />
+              <ChevronRight
+                aria-hidden="true"
+                className="size-3.5"
+                strokeWidth={1.5}
+              />
             </>
           ),
         })}
