@@ -135,8 +135,7 @@ describe("비밀번호 로그인 설정", () => {
     ).closest("section")?.parentElement;
     const list = password?.parentElement;
     expect(lifetime?.parentElement).toBe(list);
-    for (const parent of [password, lifetime, list])
-      expectSectionsGap(parent);
+    for (const parent of [password, lifetime, list]) expectSectionsGap(parent);
   });
 
   test("두 행의 버튼은 서로의 글자를 안 보이게 품어 같은 폭이고, 위험 구역의 닫기는 제 글자 폭이다", async () => {
