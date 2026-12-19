@@ -443,7 +443,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     </div>
   </div>
   <h2>DangerZone</h2>
-  <section data-slot="danger-zone" aria-labelledby="_id27_">
+  <section data-slot="danger-zone" aria-labelledby="_id27_" class="mt-[calc(var(--werft-space-16)-var(--werft-stack-gap,0px))]">
     <div class="flex flex-col gap-3 [--werft-row-padding-x:var(--werft-space-4)]">
       <h2 id="_id27_" class="m-0 font-medium text-body text-destructive leading-5">위험 구역</h2>
       <ul data-slot="row-list" data-variant="joined" data-framed="true" class="m-0 flex list-none flex-col p-0 [&amp;>li:last-child]:border-b-0 [&amp;>li]:border-b overflow-hidden rounded-card border bg-card border-destructive [&amp;>li]:border-b-[var(--werft-tone-danger-border)]">

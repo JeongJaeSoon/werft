@@ -24,6 +24,10 @@ describe("DangerZone", () => {
     expect(heading.className).toContain("text-destructive");
     const list = region.querySelector("ul");
     expect(list?.className).toContain("border-destructive");
+    // 64 above the zone, less the gap a flex parent already adds.
+    expect(region.className).toContain(
+      "mt-[calc(var(--werft-space-16)-var(--werft-stack-gap,0px))]",
+    );
     expect(list?.children[0]?.getAttribute("data-slot")).toBe(
       "danger-zone-row",
     );
@@ -96,7 +100,11 @@ describe("DangerZone", () => {
     );
     const region = getByRole("region", { name: "위험 구역" });
     expect(region.getAttribute("tabindex")).toBe("-1");
-    expect(region.className.split(" ")).toEqual(["scroll-mt-4", "gap-8"]);
+    expect(region.className.split(" ")).toEqual([
+      "mt-[calc(var(--werft-space-16)-var(--werft-stack-gap,0px))]",
+      "scroll-mt-4",
+      "gap-8",
+    ]);
     const heading = getByRole("heading", { name: "위험 구역" });
     const inner = heading.parentElement as HTMLElement;
     expect(inner.parentElement === region).toBe(true);

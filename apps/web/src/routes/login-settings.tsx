@@ -251,7 +251,7 @@ export function PasswordLoginSettings() {
   );
 
   return (
-    <div className="flex flex-col gap-[var(--werft-space-block)]">
+    <div className="flex flex-col gap-[var(--werft-space-block)] [--werft-stack-gap:var(--werft-space-block)]">
       <OutcomeLine outcome={outcome} live />
       <SettingsSection
         title={t("loginProviders.access.title")}
@@ -312,11 +312,7 @@ export function PasswordLoginSettings() {
           </>
         }
       />
-      {/* Sections here sit a block apart; the danger zone sits a section apart. */}
-      <DangerZone
-        title={t("workspace.danger")}
-        className="mt-[calc(var(--werft-space-section)-var(--werft-space-block))]"
-      >
+      <DangerZone title={t("workspace.danger")}>
         <DangerZoneRow
           title={t("loginProviders.access.close.name")}
           description={t("loginProviders.access.closeDescription")}

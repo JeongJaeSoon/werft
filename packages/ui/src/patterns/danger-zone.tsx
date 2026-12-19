@@ -6,6 +6,7 @@ import {
   useId,
 } from "react";
 
+import { cn } from "../foundations/cn.ts";
 import { RowList } from "../primitives/row-list.tsx";
 import { DisabledReason } from "./disabled-reason.tsx";
 import { RowAction } from "./row-action.tsx";
@@ -26,21 +27,30 @@ export type DangerZoneProps = Omit<ComponentProps<"section">, "title"> & {
  * a red heading over one red-bordered box, a row per action. The danger
  * foreground holds AA on every surface in both themes (tokens.css test), so
  * the border drawn in it clears the 3:1 a component edge needs. Every zone
- * looks the same: `className` on the section places it on the page (scroll
- * and focus targets, a section-sized gap above it), and the heading, gap and
- * box sit in a wrapper it cannot reach.
+ * looks the same: the zone keeps 64px above itself, `className` on the
+ * section only places it on the page (scroll and focus targets), and the
+ * heading, gap and box sit in a wrapper it cannot reach.
  */
 export function DangerZone({
   title,
   titleAs: Heading = "h2",
   titleId,
   children,
+  className,
   ...props
 }: DangerZoneProps): JSX.Element {
   const ownId = useId();
   const headingId = titleId ?? ownId;
   return (
-    <section data-slot="danger-zone" aria-labelledby={headingId} {...props}>
+    <section
+      data-slot="danger-zone"
+      aria-labelledby={headingId}
+      className={cn(
+        "mt-[calc(var(--werft-space-16)-var(--werft-stack-gap,0px))]",
+        className,
+      )}
+      {...props}
+    >
       {/* A page may zero the row padding so unframed rows sit on its edge;
           rows inside the red box need it back, as in SettingsSection. */}
       <div className="flex flex-col gap-3 [--werft-row-padding-x:var(--werft-space-4)]">

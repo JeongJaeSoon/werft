@@ -77,7 +77,8 @@ import {
 import { shownVersion } from "./agent-detail/versions.tsx";
 
 // 24px under the tabs, sections 32px apart.
-const PANEL = "@container flex flex-col gap-8 pt-2";
+const PANEL =
+  "@container flex flex-col gap-8 pt-2 [--werft-stack-gap:var(--werft-space-8)]";
 
 export function AgentDetailScreen() {
   const { id } = useParams({ from: "/authed/agents/$id" });
