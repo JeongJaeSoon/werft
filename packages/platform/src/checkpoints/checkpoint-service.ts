@@ -47,6 +47,7 @@ import { checkpointOutputs } from "./checkpoint-outputs.ts";
 import { checkpointPushSource } from "./checkpoint-push-source.ts";
 import { checkpointRestore } from "./checkpoint-restore.ts";
 import {
+  bundleVerdictKey,
   chainOf,
   checkpointWorkspaceBytes,
   engineOf,
@@ -481,38 +482,15 @@ type RememberedVerdict = {
   version: string;
 };
 
-/**
- * Names one passing bundle verification by everything it depended on: the
- * verifier's version, the digest of every bundle in the chain in order (the
- * earlier checkpoints' bundles this one builds on, then its own), and the
- * commit and source branches asked of them. Change any one and it is another
- * verification.
- *
- * The digests are the ones the manifest names, and a manifest is the
- * worker's. They stand for the stored bytes only because the control plane
- * holds the bytes to them on both sides: a pass is recorded after it read
- * every link and hashed it to its digest, and reused only after the store's
- * own checksum, or another read, says each link still is (`unchanged`).
- */
-export function bundleVerdictKey(
-  verifierVersion: string,
-  workspace: CheckpointManifest["workspace"],
-): string {
-  return createHash("sha256")
-    .update(
-      JSON.stringify([
-        1,
-        verifierVersion,
-        chainOf(workspace).map((link) => link.sha256),
-        workspace.gitCommit,
-        (workspace.sources ?? []).map((source) => [source.name, source.commit]),
-      ]),
-    )
-    .digest("hex");
-}
+export { bundleVerdictKey };
 
 type VerifiedRefs = {
   objects: ReadonlySet<string>;
+};
+
+type BuiltOn = {
+  chain: readonly ObjectRef[];
+  version: CheckpointManifest["version"];
 };
 
 /**
@@ -587,10 +565,11 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     confined?: boolean;
     /**
      * Finalize only: the bundles the checkpoint the candidate builds on
-     * carries (`chainOf`), which a candidate's `baseBundles` must be exactly;
+     * carries (`chainOf`), which a candidate's `baseBundles` must be exactly,
+     * and its manifest's version, which the candidate's must be;
      * undefined when that checkpoint could not be read.
      */
-    builtOn?: readonly ObjectRef[];
+    builtOn?: BuiltOn;
     /**
      * Collects every version this validation read, with whether a legal
      * hold already covers it. Finalize holds the rest; restore passes none.
@@ -695,7 +674,6 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     const runtimeFault = runtimeProblem(manifest.runtime, codec.engine);
     if (runtimeFault !== undefined) return rejected(runtimeFault);
     if (input.confined === true) {
-      if (manifest.version === 3) return rejected("no verifier for version 3");
       const unbuilt = unbuiltChain(manifest, input.builtOn);
       if (unbuilt !== undefined) return rejected(unbuilt);
       const over = await workspaceOverLimit(manifest);
@@ -1351,6 +1329,9 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
           commit: gitCommit,
           ...(changes?.from === undefined ? {} : { diffFrom: changes.from }),
           key: tip.key,
+          ...(workspace.remoteBase === undefined
+            ? {}
+            : { needs: workspace.remoteBase.needs }),
           path: tip.path,
           ...(workspace.sources === undefined
             ? {}
@@ -1656,12 +1637,14 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
   async function committedChain(
     revision: number,
     reads: CommittedReads,
-  ): Promise<readonly ObjectRef[] | undefined> {
+  ): Promise<BuiltOn | undefined> {
     try {
       const pointer = await reads.pointer();
       if (pointer === null || pointer.revision !== revision) return undefined;
       const manifest = await reads.manifest(pointer);
-      return manifest === undefined ? undefined : chainOf(manifest.workspace);
+      return manifest === undefined
+        ? undefined
+        : { chain: chainOf(manifest.workspace), version: manifest.version };
     } catch {
       return undefined;
     }
@@ -1670,11 +1653,13 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
   /**
    * Why `manifest`'s bundle may not build on the bundles it names: at
    * finalize, only on exactly the ones the checkpoint before it carries, so
-   * the chain grows one link at a time from a checkpoint that committed.
+   * the chain grows one link at a time from a checkpoint that committed, and
+   * only under that checkpoint's version: a chain is whole bundles or light
+   * ones, never both.
    */
   function unbuiltChain(
     manifest: CheckpointManifest,
-    builtOn: readonly ObjectRef[] | undefined,
+    builtOn: BuiltOn | undefined,
   ): string | undefined {
     const bases = manifest.workspace.baseBundles;
     if (bases === undefined) return undefined;
@@ -1688,10 +1673,15 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
       left.bytes === right.bytes &&
       left.sha256 === right.sha256 &&
       (protection === "unversioned" || left.version === right.version);
-    return bases.length === builtOn.length &&
-      bases.every((base, index) => same(base, builtOn[index]))
+    if (
+      bases.length !== builtOn.chain.length ||
+      !bases.every((base, index) => same(base, builtOn.chain[index]))
+    ) {
+      return `workspace bundle builds on bundles other than revision ${previous}'s`;
+    }
+    return builtOn.version === manifest.version
       ? undefined
-      : `workspace bundle builds on bundles other than revision ${previous}'s`;
+      : `workspace bundle builds on revision ${previous}'s bundles, which a version ${builtOn.version} manifest wrote, in a version ${manifest.version} one`;
   }
 
   /**

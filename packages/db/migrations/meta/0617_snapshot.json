@@ -1,5 +1,9 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0617_snapshot.json
   "id": "9536262d-ed69-4eee-8247-ca59b66a1650",
+========
+  "id": "acdee31c-ee99-4cbb-9485-398502ecfb7d",
+>>>>>>>> origin/main:packages/db/migrations/meta/0619_snapshot.json
   "prevId": "95d4328f-ad02-46d4-8271-861eb04c24fc",
   "version": "7",
   "dialect": "postgresql",
@@ -16249,6 +16253,12 @@
         },
         "ended_at": {
           "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "github_write_blocked_at": {
+          "name": "github_write_blocked_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

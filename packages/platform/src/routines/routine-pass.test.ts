@@ -587,6 +587,7 @@ function stage(
             sessionTokensAtStart: null,
             sessionTokensAtEnd: null,
             endedAt: decision.start === null ? world.nowMs : null,
+            githubWriteBlockedAt: null,
           };
           world.runs.push(run);
         }
@@ -1730,6 +1731,7 @@ describe("runRoutinePass", () => {
         sessionTokensAtStart: 0,
         sessionTokensAtEnd: null,
         endedAt: null,
+        githubWriteBlockedAt: null,
       });
     }
     world.routine.nextRunAt = DUE + DAY;
