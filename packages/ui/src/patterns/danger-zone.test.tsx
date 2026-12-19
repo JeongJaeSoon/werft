@@ -183,7 +183,7 @@ describe("DangerZone", () => {
     );
   });
 
-  test("행의 버튼은 빨간 바탕에 흰 글씨이고 누르면 행이 아니라 호출한 쪽이 확인을 연다", async () => {
+  test("행의 버튼은 빨간 글과 옅은 빨강 테두리이고 누르면 행이 아니라 호출한 쪽이 확인을 연다", async () => {
     const user = await setupUser();
     let opened = 0;
     const { getByRole } = render(
