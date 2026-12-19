@@ -200,7 +200,7 @@ An admin disables a member on the console **Members** screen. This action is scr
 - In one step it disables the membership, revokes all of that person's sign-in sessions and their personal keys in that workspace, and revokes the linked Slack account. Agent keys are not touched.
 - Open sessions that person requested wait for takeover. They finish only the running turn, and new messages are refused with `409 TAKEOVER_REQUIRED`. An admin sees them in the console and takes one over, becoming its requester.
 - **Re-enable** restores only the membership. Revoked sign-in sessions, personal keys and Slack links do not come back, so the person signs in again and gets new keys. Sessions nobody took over yet go back to that person.
-- To block or restore the whole account, use the console's account suspend and restore. It is allowed only when the target belongs only to workspaces where the caller is an admin.
+- The console has no screen to suspend or restore a whole account right now. Suspend and activate on the console **Members** screen only affect membership in this workspace.
 - There is no sync with an external directory (SCIM). Removing a person from your company SSO is not reflected here, so disable them separately in the console. Until you do, the [maximum lifetime of a sign-in](#로그인과-키의-최대-수명) bounds how long their sign-in lasts, and their Slack link keeps working.
 
 <a id="6-감사-기록과-보존-기간" />
