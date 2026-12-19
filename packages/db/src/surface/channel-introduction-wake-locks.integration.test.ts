@@ -156,14 +156,20 @@ integration("two wakes of one introduction on PostgreSQL", () => {
     return { agentId, installationId, wake: { ...intro, ...placed } };
   }
 
-  /** Both wakes are blocked on the gate's row, not merely started. */
+  /**
+   * Both wakes are blocked, not merely started. The second one waits on the
+   * first (tuple lock, or the agent row), not on the gate, so count every
+   * waiting backend of this database but the gate.
+   */
   async function bothWaitOn(gatePid: number) {
     const until = Date.now() + 10_000;
     while (Date.now() < until) {
       const waiting = rowsOf<{ n: number }>(
         await db.execute(sql`
           SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE ${gatePid}::int = ANY(pg_blocking_pids(pid))`),
+          WHERE datname = current_database()
+            AND pid <> ${gatePid}::int
+            AND cardinality(pg_blocking_pids(pid)) > 0`),
       )[0]?.n;
       if (waiting === 2) return;
       await new Promise((resolve) => setTimeout(resolve, 20));
