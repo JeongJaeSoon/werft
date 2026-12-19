@@ -85,13 +85,47 @@ describe("the phone's header line", () => {
     expect(main().className).toContain(H1_HIDDEN);
   });
 
-  test("a person who cannot write sessions gets no [New conversation] pen on the roster", async () => {
-    const readOnly = {
-      "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")),
-    };
-    renderAt("/dm", readOnly);
+  // The pen follows the sidebar's [New conversation]: on every work screen a
+  // person without sessions:write sees it off, with the sidebar's reason.
+  const readOnly = {
+    "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")),
+  };
+  const MISSING_SCOPE = "sessions:write 권한이 있어야 할 수 있습니다.";
+  for (const [path, title] of [
+    ["/dm", "에이전트"],
+    ["/sessions/session-1", "세션"],
+    ["/inbox", "수신함"],
+  ] as const) {
+    test(`${path}: a person who cannot write sessions sees the pen off, with the reason, not gone`, async () => {
+      renderAt(path, readOnly);
+      const line = await header();
+      await waitFor(() => expect(headerTitle(line)).toBe(title));
+      expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
+      const pen = within(line).getByRole("button", { name: "새 대화" });
+      expect((pen as HTMLButtonElement).disabled).toBe(true);
+      expect(pen.getAttribute("title")).toBe(MISSING_SCOPE);
+    });
+
+    test(`${path}: a person who can write sessions gets the pen as a link`, async () => {
+      renderAt(path, signedIn);
+      const line = await header();
+      await waitFor(() => expect(headerTitle(line)).toBe(title));
+      expect(
+        within(line).queryByRole("button", { name: "새 대화" }),
+      ).toBeNull();
+      expect(
+        within(line)
+          .getByRole("link", { name: "새 대화" })
+          .getAttribute("href"),
+      ).toBe("/dm");
+    });
+  }
+
+  test("an admin page has no pen, for a person who cannot write sessions either", async () => {
+    renderAt("/agents", readOnly);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
+    expect(within(line).queryByRole("button", { name: "새 대화" })).toBeNull();
     expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
   });
 

@@ -404,6 +404,57 @@ describe("에이전트 명단 (/dm)", () => {
     ).toBeDefined();
   });
 
+  // happy-dom lays nothing out, so the design's measured values are held by
+  // the classes that produce them.
+  test("이름 링크는 높이 27.5를 만드는 위아래 여백과 그만큼 되돌리는 음수 여백을 가진다", async () => {
+    const { idle } = four();
+    renderAt("/dm", server({ agents: [idle] }));
+    await rowNames();
+    const tokens = rowLink("리뷰 도우미").className.split(/\s+/);
+    expect(tokens).toContain("py-1");
+    expect(tokens).toContain("-my-1");
+  });
+
+  test("탭 사이는 20px(gap-5)이고 탭 한 칸은 38px 높이에 옆 여백 2px다", async () => {
+    const { idle } = four();
+    renderAt("/dm", server({ agents: [idle] }));
+    await rowNames();
+    const nav = await screen.findByRole("navigation", {
+      name: "에이전트 상태",
+    });
+    expect(nav.className.split(/\s+/)).toContain("[&_ul]:gap-5");
+    const tab = within(nav).getByRole("link", { name: /전체/ });
+    const tokens = tab.className.split(/\s+/);
+    expect(tokens).toContain("group-data-[variant=line]/tabs-list:h-9.5");
+    expect(tokens).toContain("group-data-[variant=line]/tabs-list:px-0.5");
+  });
+
+  test("폰 상세의 키-값 목록은 시안 값(줄 6px, 칸 16px)이고 넓은 화면은 칸 24px를 지킨다", async () => {
+    const { idle } = four();
+    renderAt("/dm", server({ agents: [idle] }));
+    await rowNames();
+    const list = (
+      document.querySelector("[data-slot=roster-panel] dl") as HTMLElement
+    ).className.split(/\s+/);
+    expect(list).toContain("gap-x-6");
+    expect(list).toContain("max-md:gap-x-4");
+    expect(list).toContain("max-md:gap-y-1.5");
+  });
+
+  // At 390px the page frame leaves 358px for the line, so the sentence has
+  // to be short in every language, not only the one that was measured.
+  for (const [locale, text] of [
+    ["ko", "내가 관리하거나 담당하는 에이전트입니다."],
+    ["en", "Agents you manage or are in charge of."],
+    ["ja", "管理または担当しているエージェントです。"],
+  ] as const) {
+    test(`페이지 설명은 ${locale}에서 한 줄짜리 문구다`, async () => {
+      renderAt("/dm", server({ agents: [four().idle] }), locale);
+      await screen.findByRole("table");
+      expect(screen.getByText(text)).toBeDefined();
+    });
+  }
+
   describe("내가 관리 탭", () => {
     const administeredReads = (calls: readonly { readonly path: string }[]) =>
       calls.filter((call) => call.path === "/v1/administered-agents");

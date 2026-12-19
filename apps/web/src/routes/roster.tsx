@@ -523,7 +523,7 @@ function AgentPanel({
       </div>
       <KeyValueList
         variant="grid"
-        className="mt-1 grid-cols-[max-content_minmax(0,1fr)] gap-x-6 border-t pt-3 leading-5"
+        className="mt-1 grid-cols-[max-content_minmax(0,1fr)] gap-x-6 border-t pt-3 leading-5 max-md:gap-x-4 max-md:gap-y-1.5"
         items={[
           {
             label: t("roster.model"),

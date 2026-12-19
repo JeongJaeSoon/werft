@@ -252,7 +252,7 @@ function AuthedShell() {
             // A phone's header starts a new conversation on the work side's
             // screens, the agent roster too, as the design draws it: it has
             // no sidebar to hold the button. The roster is where the button
-            // leads, and a person who cannot write sessions gets none.
+            // leads, and a person who cannot write sessions gets it off.
             work={isWorkPath(pathname)}
           />
         ) : null}
@@ -379,7 +379,7 @@ function ShellPhoneHeader({
       }
       title={head.title}
       actions={
-        work && canWrite ? (
+        !work ? undefined : canWrite ? (
           // The start dialog is the work side's to add; until then the
           // conversations are where a new one starts.
           <PhoneHeaderButton
@@ -391,7 +391,18 @@ function ShellPhoneHeader({
               <SquarePen aria-hidden="true" />
             </Link>
           </PhoneHeaderButton>
-        ) : undefined
+        ) : (
+          // Without the permission the pen stays and is off, saying why in
+          // the words the sidebar's [New conversation] uses.
+          <PhoneHeaderButton
+            disabled={true}
+            className="disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+            aria-label={t("shell.newChat")}
+            title={t("guard.missingScope", { scope: "sessions:write" })}
+          >
+            <SquarePen aria-hidden="true" />
+          </PhoneHeaderButton>
+        )
       }
     />
   );
