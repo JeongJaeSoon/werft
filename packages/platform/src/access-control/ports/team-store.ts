@@ -20,6 +20,12 @@ export type Team = {
   managingSlackChannelId: string | null;
 };
 
+/** An active lead of a team, as every member of the workspace reads one. */
+export type TeamLead = { userId: string; displayName: string | null };
+
+/** A team as the list reads it: its active leads, earliest added first. */
+export type TeamListItem = Team & { leads: TeamLead[] };
+
 export type TeamMember = {
   userId: string;
   email: string;
@@ -160,7 +166,10 @@ export interface TeamStore {
    * One page by name, then id, of the teams whose name contains `q` when it
    * is given; a malformed cursor throws InvalidCursorError.
    */
-  list(workspaceId: string, query: ListTeamsQuery): Promise<TeamPage<Team>>;
+  list(
+    workspaceId: string,
+    query: ListTeamsQuery,
+  ): Promise<TeamPage<TeamListItem>>;
   get(workspaceId: string, teamId: string): Promise<TeamDetail | null>;
   /**
    * A live team's limit, both parts null when it has none, and its account

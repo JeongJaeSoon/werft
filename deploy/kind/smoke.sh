@@ -151,7 +151,6 @@ fi
 # up.sh: chart up, /readyz and /docs 200. After failed-install this is the
 # retry, which upgrade-check must let through.
 step install
-proxy_before="$(kind_proxy_service)"
 "$here/up.sh"
 # up.sh needed it for KIND_MODEL=real; nothing after this does.
 unset ANTHROPIC_API_KEY
@@ -164,9 +163,10 @@ fi
 if [ "$KIND_MODEL" = fake ]; then
   k rollout status "deploy/${fullname}-conversation-runtime" --timeout=300s
 fi
-# The install's hook: unjudged on a first install into a worker namespace
-# of its own; the upgrade below has the Services' addresses and judges.
-isolation_verdict_installed "$proxy_before"
+# The install's hook judges too, with the addresses the isolation-check-targets
+# hook handed over, though no Service of the release existed when it rendered.
+isolation_verdict isolated
+handoff_matches
 pass
 
 # The apps hold APP_DATABASE_URL: every connection a Werft role keeps open is

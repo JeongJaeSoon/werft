@@ -214,12 +214,14 @@ Pod has the worker labels too, and stays behind in a namespace workers left.
 
 {{/*
 Where the isolation check runs and what it dials, as JSON: {"namespace",
-"proxy": <host>:<port>, "closed": [<what>=<host>:<port>, ...], "unknown"}.
-In the release namespace the hosts are the kubelet's Service variables. In a
-worker namespace of its own no Service of the release gives one, so they are
-the ClusterIPs lookup reads at render; where it reads none (the first install
-there, helm template, a GitOps render, a dry run) "unknown" is true and the
-check dials nothing.
+"proxy": <host>:<port>, "closed": [<what>=<host>:<port>, ...], "handoff"}.
+The hosts are the kubelet's Service variables, filled when a Pod starts. In a
+worker namespace of its own the kubelet gives that Pod none of the release's
+Services, so "handoff" is true: the isolation-check-targets hook, a Pod in the
+release namespace, is given these same variables and hands the addresses over
+in a ConfigMap of that namespace, which the check reads. Nothing is read from
+the cluster at render, so an install, an upgrade, helm template and a GitOps
+render all take one way.
 */}}
 {{- define "ap.isolationCheckTargets" -}}
 {{- $release := .Release.Namespace }}
@@ -231,15 +233,9 @@ check dials nothing.
 {{- end }}
 {{- $proxy := "" }}
 {{- $closed := list }}
-{{- $unknown := false }}
 {{- range $targets }}
 {{- $service := index . 1 }}
 {{- $host := printf "$(%s_SERVICE_HOST)" ($service | upper | replace "-" "_") }}
-{{- if ne $namespace $release }}
-{{- $host = "" }}
-{{- with lookup "v1" "Service" $release $service }}{{ $host = .spec.clusterIP | default "" }}{{ end }}
-{{- if or (not $host) (eq $host "None") }}{{ $unknown = true }}{{ end }}
-{{- end }}
 {{- $address := printf "%s:%v" $host (index . 2) }}
 {{- if eq (index . 0) "proxy" }}
 {{- $proxy = $address }}
@@ -247,11 +243,18 @@ check dials nothing.
 {{- $closed = append $closed (printf "%s=%s" (index . 0) $address) }}
 {{- end }}
 {{- end }}
-{{- dict "namespace" $namespace "proxy" $proxy "closed" $closed "unknown" $unknown | toJson }}
+{{- dict "namespace" $namespace "proxy" $proxy "closed" $closed "handoff" (ne $namespace $release) | toJson }}
 {{- end -}}
 
-{{- define "ap.isolationCheckUnjudged" -}}
-Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge.
+{{/*
+The ConfigMap the isolation-check-targets hook fills, and the hook's own
+resources, all by this name. The suffix is 18 characters, under the 21 of
+cut-turn-retry-since, the longest hook name, so no fullname that installs today
+stops installing: a Job's name, with the label the Job controller puts on its
+Pods, must not pass 63 bytes.
+*/}}
+{{- define "ap.isolationCheckTargetsName" -}}
+{{- printf "%s-isolation-handoff" (include "ap.fullname" .) -}}
 {{- end -}}
 
 {{- define "ap.podSecurityContext" -}}

@@ -5,7 +5,7 @@ import {
   createUsageService,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
-import { bearerFor } from "../../test-support/bearer.ts";
+import { bearerFor, keyBearerFor } from "../../test-support/bearer.ts";
 import { registerUsageRoutes } from "./usage.ts";
 
 const createApiApp = recordRouteErrors("routes/usage/usage.test.ts");
@@ -101,8 +101,6 @@ const headers = { Authorization: bearerFor("owner-a") };
 
 test("refuses installation figures to a key that is not the installation's owner", async () => {
   for (const path of [
-    "/v1/limits",
-    "/v1/execution-queue",
     "/v1/usage/summary?scope=installation&since=2026-10-01",
     "/v1/usage/series?scope=installation&since=2026-10-01",
     "/v1/usage/breakdown?scope=installation&since=2026-10-01&by=model",
@@ -110,13 +108,30 @@ test("refuses installation figures to a key that is not the installation's owner
     "/v1/usage/tools/Bash/calls?scope=installation&since=2026-10-01",
     "/v1/usage/outcomes?scope=installation&since=2026-10-01",
     "/v1/usage/achievements?scope=installation&since=2026-10-01",
-    "/v1/usage/people?since=2026-10-01",
   ]) {
     const response = await app.request(path, { headers });
     expect(response.status, path).toBe(403);
     expect(apiErrorResponseSchema.parse(await response.json()).error.code).toBe(
       "FORBIDDEN",
     );
+  }
+});
+
+test("refuses the installation's limits, queue and people to any key, before the service", async () => {
+  // No key reads these: the key table refuses them, even an operator's.
+  const keyHeaders = { Authorization: keyBearerFor("owner-a") };
+  for (const path of [
+    "/v1/limits",
+    "/v1/execution-queue",
+    "/v1/usage/people?since=2026-10-01",
+  ]) {
+    const response = await app.request(path, { headers: keyHeaders });
+    expect(response.status, path).toBe(403);
+    const error = apiErrorResponseSchema.parse(await response.json()).error;
+    expect(error.code, path).toBe("FORBIDDEN");
+    expect(error.details, path).toEqual({
+      reason_code: "web_session_required",
+    });
   }
 });
 

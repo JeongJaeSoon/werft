@@ -114,6 +114,38 @@ describe("QuestionCard", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  test("보낼 버튼은 card 꼴에서만 위에 mt-1을 더한다", () => {
+    const card = render(
+      <QuestionCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onSubmit={() => {}}
+        now={NOW}
+      />,
+    );
+    expect(
+      card
+        .getByRole("button", { name: "Send answer" })
+        .classList.contains("mt-1"),
+    ).toBe(true);
+    card.unmount();
+
+    const plain = render(
+      <QuestionCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onSubmit={() => {}}
+        now={NOW}
+        variant="plain"
+      />,
+    );
+    expect(
+      plain
+        .getByRole("button", { name: "Send answer" })
+        .classList.contains("mt-1"),
+    ).toBe(false);
+  });
+
   test("만료되면 보낼 버튼이 없고 고를 수도 없다", () => {
     const { queryByRole, getByRole, getByText } = render(
       <QuestionCard

@@ -11,13 +11,13 @@
 #                  Service and the node's 6443) and an outside address are
 #                  blocked. An unlabelled Pod gets the opposite answers, so
 #                  the network itself is up and the outside address is
-#                  reachable at all. The isolation-check hook of a first
-#                  install into a worker namespace of its own has no Service
-#                  address yet: it says unproven, and to upgrade again.
+#                  reachable at all. The isolation-check hook of the first
+#                  install says isolated, with the addresses the
+#                  isolation-check-targets hook handed over.
 #   2. mutation    helm upgrade with networkPolicy.enabled=false: what step 1
 #                  blocked now answers. The blocks were the policy's doing.
 #                  The isolation-check hook, in the worker namespace and
-#                  dialling the Services' ClusterIPs, says reachable, and
+#                  dialling the addresses handed over, says reachable, and
 #                  the upgrade still succeeds: the hook only reports.
 #   3. restored    helm upgrade with it back on: step 1's answers again,
 #                  and the hook says isolated.
@@ -88,11 +88,11 @@ finish() {
 trap finish EXIT
 
 step install
-proxy_before="$(kind_proxy_service)"
 "$here/up.sh"
 echo "kind: $(kind version)"
 echo "kindnet image: $(kubectl -n kube-system get ds kindnet -o jsonpath='{.spec.template.spec.containers[0].image}')"
-isolation_verdict_installed "$proxy_before"
+isolation_verdict isolated
+handoff_matches
 pass
 
 installation="$(k get "deploy/${fullname}-scheduler" \

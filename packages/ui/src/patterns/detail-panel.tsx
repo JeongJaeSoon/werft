@@ -16,7 +16,9 @@ import { Sheet, SheetContent, SheetTrigger } from "../primitives/sheet.tsx";
  * whether a sheet may open.
  */
 
-const WIDE_SCREEN = "(min-width: 64rem)";
+/** The screens where a conversation's panel is a column beside it, for a part that places itself by it. */
+export const DETAIL_PANEL_BESIDE = "(min-width: 64rem)";
+const WIDE_SCREEN = DETAIL_PANEL_BESIDE;
 const TABLET = "(min-width: 48rem)";
 /** The container query `@min-[70rem]` below, in rems: its pixels follow the root font size. */
 const LIST_COLUMN_REMS = 70;
