@@ -1269,15 +1269,13 @@ export type SnapshotCarryState = "carried" | "nothing_to_carry" | "skipped";
 /**
  * Read in plain statements, so that it reads the schema of any release
  * since the tables were made, before this release's migration runs: an
- * installation without them is new and has nothing to carry.
+ * installation without them is new and has nothing to carry. The
+ * connections table is older than the config one.
  */
 async function snapshotCarryState(db: Database): Promise<SnapshotCarryState> {
-  const [tables] = rowsOf<{
-    config: string | null;
-    connections: string | null;
-  }>(
+  const [tables] = rowsOf<{ config: string | null }>(
     await db.execute(
-      sql`SELECT to_regclass('installation_config')::text AS config, to_regclass('provider_connections')::text AS connections`,
+      sql`SELECT to_regclass('installation_config')::text AS config`,
     ),
   );
   if (tables?.config == null) return "nothing_to_carry";
@@ -1287,7 +1285,6 @@ async function snapshotCarryState(db: Database): Promise<SnapshotCarryState> {
     ),
   );
   if (carried.length > 0) return "carried";
-  if (tables.connections == null) return "nothing_to_carry";
   const kinds = rowsOf<{ kind: string | null }>(
     await db.execute(
       sql`SELECT definition ->> 'kind' AS kind FROM provider_connections`,
