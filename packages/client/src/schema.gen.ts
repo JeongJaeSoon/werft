@@ -5886,7 +5886,7 @@ export interface paths {
         };
         /**
          * The workspace's teams, by name
-         * @description Every member reads it, and so does a member's personal key (`workspace.read`); an agent's key is 403. `member_count` counts the active people only. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.
+         * @description Every member reads it, and so does a member's personal key (`workspace.read`); an agent's key is 403. `member_count` counts the active people only. `leads` names the team's active leads, earliest added first, each by `user_id` and `display_name` alone. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -15145,6 +15145,12 @@ export interface components {
                 revision: number;
                 /** @description The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field. */
                 managing_slack_channel_id?: string | null;
+                /** @description The team's active leads, earliest added first. Absent from an API older than this field. */
+                leads?: {
+                    /** Format: uuid */
+                    user_id: string;
+                    display_name: string | null;
+                }[];
             }[];
             next_cursor: string | null;
         };
@@ -61594,7 +61600,13 @@ export interface operations {
                      *           "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "created_at": "2026-10-23T09:00:00Z",
                      *           "revision": 3,
-                     *           "managing_slack_channel_id": null
+                     *           "managing_slack_channel_id": null,
+                     *           "leads": [
+                     *             {
+                     *               "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *               "display_name": "Ada"
+                     *             }
+                     *           ]
                      *         }
                      *       ],
                      *       "next_cursor": null

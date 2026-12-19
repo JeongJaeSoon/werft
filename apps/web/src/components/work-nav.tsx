@@ -143,7 +143,7 @@ function agentDot(agent: AgentListItem): keyof typeof AGENT_DOT_LABEL {
 }
 
 /** The dot is colour only, so its name goes beside it for screen readers. */
-function Dot({
+export function Dot({
   status,
   children,
 }: {
