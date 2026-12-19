@@ -21,7 +21,7 @@ import {
   keyMayCall,
   keyRouteOf,
 } from "./key-routes.ts";
-import { hashApiKey } from "./keys.ts";
+import { generateApiKey, hashApiKey } from "./keys.ts";
 import { API_ROUTE_DECLARATIONS, type ApiOperationId } from "./openapi.ts";
 
 type Declaration = {
@@ -51,6 +51,75 @@ const KEYLESS_SCOPED: ApiOperationId[] = [
   "getUsagePeople",
 ];
 
+// The key kinds each route is open to, written out here and not read from the
+// table under test: a row changed in key-routes.ts differs from this list.
+const ALL: readonly ApiKeyKind[] = ["personal", "agent", "operator"];
+const PERSON: readonly ApiKeyKind[] = ["personal"];
+const EXPECTED = {
+  getApiRoot: ALL,
+  getAuthMe: ALL,
+  createSession: ALL,
+  listSessions: ALL,
+  countSessions: ALL,
+  getSession: ALL,
+  updateSession: ALL,
+  getSessionShare: ALL,
+  getSessionUsage: ALL,
+  listSessionOutputs: ALL,
+  downloadSessionOutput: ALL,
+  listSessionCheckpoints: ALL,
+  appendSessionMessage: ALL,
+  listSessionTurns: ALL,
+  getSessionTurn: ALL,
+  listSessionTurnToolCalls: ALL,
+  continueSessionTurn: ALL,
+  streamSessionEvents: ALL,
+  streamConsoleEvents: ALL,
+  listAnswerablePendingRequests: ALL,
+  listPendingRequests: ALL,
+  answerPendingRequest: ["operator"],
+  createPushRequest: ALL,
+  listPushRequests: ALL,
+  getPushRequest: ALL,
+  openPullRequest: ALL,
+  commentPullRequest: ALL,
+  dispatchWorkflow: ALL,
+  getWorkflowRun: ALL,
+  rerunWorkflow: ALL,
+  getSessionGitHubAttribution: ALL,
+  listSessionGitHubRefusals: ALL,
+  listSessionOutcomes: ALL,
+  listSessionAchievements: ALL,
+  submitPullRequestReview: ALL,
+  interruptSession: ALL,
+  pauseSession: ALL,
+  closeSession: ALL,
+  terminateSession: ALL,
+  restartSession: ALL,
+  resumeSession: ALL,
+  decideSessionRecovery: ALL,
+  listAgents: ["agent"],
+  listTeams: PERSON,
+  getTeam: PERSON,
+  listUsableAgents: ALL,
+  listConnectionOptions: PERSON,
+  listAchievementCategories: PERSON,
+  listAchievementTypes: PERSON,
+  listAchievementRules: PERSON,
+  getAchievementJudge: PERSON,
+  getUsageSummary: ALL,
+  getUsageOutcomes: ALL,
+  getUsageAchievements: ALL,
+  getUsageSeries: ALL,
+  getUsageBreakdown: ALL,
+  getUsageTools: ALL,
+  getUsageToolCalls: ALL,
+  getReceipt: ALL,
+} as const satisfies Partial<Record<ApiOperationId, readonly ApiKeyKind[]>>;
+
+const EXPECTED_KINDS: Partial<Record<ApiOperationId, readonly ApiKeyKind[]>> =
+  EXPECTED;
+
 const WORKSPACE = crypto.randomUUID();
 const OWNER_OF_OPERATOR_KEY = crypto.randomUUID();
 
@@ -58,12 +127,15 @@ function filled(path: string): string {
   return path.replace(/\{\w+\}/g, "x");
 }
 
-function keyRecord(kind: ApiKeyKind): ApiKeyRecord {
+function keyRecord(
+  kind: ApiKeyKind,
+  scopes: ApiKeyRecord["scopes"] = [...SESSION_SCOPE_VALUES],
+): ApiKeyRecord {
   return {
     id: crypto.randomUUID(),
     ownerId: kind === "operator" ? OWNER_OF_OPERATOR_KEY : WORKSPACE,
     workspaceId: kind === "operator" ? null : WORKSPACE,
-    scopes: [...SESSION_SCOPE_VALUES],
+    scopes,
     kind,
     createdByUserId: kind === "personal" ? crypto.randomUUID() : null,
     creatorRole: kind === "personal" ? "admin" : null,
@@ -85,6 +157,12 @@ function setup() {
       keyRecord(kind),
     );
   }
+  // A personal key that holds no scope at all.
+  const bareToken = generateApiKey();
+  records.set(
+    Buffer.from(hashApiKey(bareToken)).toString("hex"),
+    keyRecord("personal", []),
+  );
   const reached: string[] = [];
   const authorized: AuthorizationRequest[] = [];
   const authorization = {
@@ -166,7 +244,7 @@ function setup() {
       : reached.length - before === 1;
   }
 
-  return { web, tokens, reached, authorized, call, passes };
+  return { web, tokens, bareToken, reached, authorized, call, passes };
 }
 
 const world = setup();
@@ -176,9 +254,7 @@ describe("a key against every declared route", () => {
     describe(`${kind} key`, () => {
       for (const declaration of GUARDED) {
         const label = `${declaration.method.toUpperCase()} ${declaration.path}`;
-        const open = (
-          KEY_ROUTES as Partial<Record<ApiOperationId, readonly ApiKeyKind[]>>
-        )[declaration.operationId]?.includes(kind);
+        const open = EXPECTED_KINDS[declaration.operationId]?.includes(kind);
 
         if (open) {
           test(`${label} gets past the middleware`, async () => {
@@ -296,6 +372,56 @@ describe("keyRouteOf", () => {
     expect(keyRouteOf("POST", "/v1/auth/login")).toBeNull();
     expect(keyMayCall("personal", "POST", "/v1/auth/login")).toBe(true);
   });
+
+  test("a path parameter is one segment, never several", () => {
+    // `{id}` must not swallow `a/turns`: this path is a turn of session `a`
+    // named "usage", not the usage of a session called `a/turns`.
+    expect(keyRouteOf("GET", "/v1/sessions/a/turns/usage")).toBe(
+      "getSessionTurn",
+    );
+    expect(keyRouteOf("GET", "/v1/sessions/a/b")).toBeNull();
+    expect(keyRouteOf("GET", "/v1/agents/a/b/c/d")).toBeNull();
+    expect(keyRouteOf("GET", "/v1/sessions/a/turns/b/c/d")).toBeNull();
+    // An undeclared path stays the router's, so no key kind is refused it.
+    expect(keyMayCall("personal", "GET", "/v1/agents/a/b/c/d")).toBe(true);
+  });
+});
+
+describe("the key table is read before the scope check", () => {
+  test("a key without the scope is refused for the route, not for the scope", async () => {
+    const declaration = GUARDED.find(
+      (candidate) => candidate.operationId === "answerPendingRequest",
+    ) as Declaration;
+    const authorizedBefore = world.authorized.length;
+    const { response } = await world.call(
+      { token: world.bareToken },
+      declaration,
+    );
+    expect(response.status).toBe(403);
+    const error = (await response.json()) as {
+      error: { message: string; details?: { reason_code?: string } };
+    };
+    expect(error.error.details?.reason_code).toBe("web_session_required");
+    expect(error.error.message).not.toContain("does not hold");
+    expect(world.authorized.length - authorizedBefore).toBe(1);
+    expect(world.authorized.at(-1)?.action).toBe("workspace.manage");
+  });
+
+  test("a route open to the key still asks the key for its scope", async () => {
+    const declaration = GUARDED.find(
+      (candidate) => candidate.operationId === "listSessions",
+    ) as Declaration;
+    const { response } = await world.call(
+      { token: world.bareToken },
+      declaration,
+    );
+    expect(response.status).toBe(403);
+    const error = (await response.json()) as {
+      error: { message: string; details?: { reason_code?: string } };
+    };
+    expect(error.error.message).toContain("does not hold");
+    expect(error.error.details?.reason_code).not.toBe("web_session_required");
+  });
 });
 
 describe("the key table and the declarations", () => {
@@ -320,6 +446,17 @@ describe("the key table and the declarations", () => {
         !(declaration.operationId in KEY_ROUTES),
     ).map((declaration) => declaration.operationId);
     expect(missing.sort()).toEqual([...KEYLESS_SCOPED].sort());
+  });
+
+  test("the table gives each route the key kinds written out in this file", () => {
+    const sorted = (rows: Partial<Record<string, readonly string[]>>) =>
+      Object.fromEntries(
+        Object.entries(rows).map(([operationId, kinds]) => [
+          operationId,
+          [...(kinds ?? [])].sort(),
+        ]),
+      );
+    expect(sorted(KEY_ROUTES)).toEqual(sorted(EXPECTED));
   });
 
   test("every row names at least one key kind", () => {

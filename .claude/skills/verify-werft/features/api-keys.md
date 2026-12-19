@@ -41,4 +41,4 @@ echo "key issued: len ${#KEY} key_id: $KID"
 - `local.sh key`는 env의 project를 따른다. `lib.sh`를 source하지 않은 셸에서 부르면 기본 스택에 발급한다.
 - `bun run keys …`(package.json)는 `--profile apps`만 주고 이 run의 `COMPOSE_FILE`·profile을 다 싣지 않는다. 이 스킬에서는 `ap_revoke`를 쓴다.
 - key는 다시 볼 수 없다. 잃으면 새로 발급한다.
-- 이 파일은 운영자 CLI의 key다. 사람이 웹(cookie)에서 발급하는 권한별 개인 key·에이전트 key는 [access-control.md](./access-control.md) d다. API key로 `POST /v1/api-keys`를 부르면 `403` `reason_code: role`이다.
+- 이 파일은 운영자 CLI의 key다. 사람이 웹(cookie)에서 발급하는 권한별 개인 key·에이전트 key는 [access-control.md](./access-control.md) d다. API key로 `POST /v1/api-keys`를 부르면 `403` `reason_code: web_session_required`이다.
