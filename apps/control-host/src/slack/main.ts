@@ -51,6 +51,7 @@ import {
   createPostgresTurnInterrupts,
   type Database,
   dropUnopenedSessionLink,
+  endShadowDays,
   getSlackAppSettings,
   newSessionGitHubReaders,
   rolloutOf,
@@ -159,6 +160,7 @@ import {
   slackPublishNoticeStep,
   slackPublishNotices,
 } from "./publish-notices.ts";
+import { slackShadowDayStep } from "./shadow-days.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -1044,6 +1046,10 @@ export async function main(
           logger,
           claimMs: 2 * settings.passBudgetMs,
         })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
+    await slackShadowDayStep(
+      () => endShadowDays(db, new Date(), settings.batchSize),
       logger,
     );
     await slackPublishNoticeStep(

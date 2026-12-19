@@ -2,6 +2,7 @@ import {
   type ChannelIntroductionPlace,
   type ChannelIntroductionStore,
   channelIntroductionStep,
+  shadowDayOf,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -30,6 +31,8 @@ export async function placeOfIntroduction(
       listen: surfaceBindings.listen,
       status: surfaceBindings.status,
       rollout: agents.conversationRollout,
+      awaitsInvite: agents.conversationShadowAwaitsInvite,
+      since: agents.conversationShadowSince,
     })
     .from(surfaceBindings)
     .innerJoin(
@@ -49,7 +52,17 @@ export async function placeOfIntroduction(
     )
     .limit(1)
     .for("share");
-  return row ?? null;
+  if (row === undefined) return null;
+  return {
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    home: row.home,
+    mode: row.mode,
+    listen: row.listen,
+    status: row.status,
+    rollout: row.rollout,
+    shadowDay: shadowDayOf(row),
+  };
 }
 
 /** Channels' introductions, each written once before any model is asked. */

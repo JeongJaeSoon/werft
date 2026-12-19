@@ -16,7 +16,11 @@ export function channelIntroductionStep(
   if (place.home) return "home";
   if (place.mode === "off") return "binding_off";
   if (place.listen === "off") return "not_listening";
-  if (place.rollout !== "on") return "rollout_not_on";
+  // A new agent is introduced from its first invite on, through the day it
+  // only listens; a switch a person chose below `on` is not.
+  if (place.rollout !== "on" && place.shadowDay === null) {
+    return "rollout_not_on";
+  }
   if (place.status === "pending_approval") return "awaiting_approval";
   return place.status === "ready" ? "queued" : "not_ready";
 }

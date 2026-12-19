@@ -11,6 +11,7 @@ import type {
   SurfaceBindingStatus,
 } from "@werft-ai/contracts";
 import type { FollowUpTurnWrite } from "../../conversations/ports/follow-up-store.ts";
+import type { ShadowDay } from "../shadow-day.ts";
 
 /**
  * Where a channel's one introduction stands. Its row is written before any
@@ -54,6 +55,7 @@ export type ChannelIntroductionPlace = {
   listen: BindingListen;
   status: SurfaceBindingStatus;
   rollout: ConversationRollout;
+  shadowDay: ShadowDay;
 };
 
 export type ChannelIntroductionStore = {
