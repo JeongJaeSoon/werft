@@ -1,6 +1,6 @@
 {
-  "id": "9c34657f-1d9b-48fc-8cc5-3b8189f423f5",
-  "prevId": "ca30b45d-60e2-42b9-a5ff-e6d77470253f",
+  "id": "a886cb08-ad98-4b5d-9f4a-42111348fd6b",
+  "prevId": "9c34657f-1d9b-48fc-8cc5-3b8189f423f5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5296,6 +5296,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'off'"
+        },
+        "conversation_shadow_awaits_invite": {
+          "name": "conversation_shadow_awaits_invite",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "conversation_shadow_since": {
+          "name": "conversation_shadow_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "slack_allowed_bot_user_ids": {
           "name": "slack_allowed_bot_user_ids",
