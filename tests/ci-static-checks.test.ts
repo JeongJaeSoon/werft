@@ -240,6 +240,13 @@ test("the typecheck runs every package that has a typecheck script, plus root an
   expect(expected.length).toBeGreaterThan(0);
   const names = typecheckTargets().map((target) => target.name);
   expect([...names].sort()).toEqual([...expected, "root", "tests"].sort());
+  expect(HEAVIEST_FIRST).toEqual([
+    "tests",
+    "apps/control-host",
+    "root",
+    "packages/db",
+    "apps/web",
+  ]);
   expect(names.slice(0, HEAVIEST_FIRST.length)).toEqual(HEAVIEST_FIRST);
 });
 
@@ -388,12 +395,13 @@ describe("the typecheck pool", () => {
       // Two rounds of 0.3 s each: the seconds in the log are seconds.
       const seconds = (line?: string) =>
         Number.parseFloat(/ (\d+\.\d)s$/.exec(line ?? "")?.[1] ?? "");
+      // Counting in tenths of a second would print 3.0 and 6.0 here.
       for (const line of lines.filter((line) => line.startsWith("ok "))) {
         expect(seconds(line)).toBeGreaterThanOrEqual(0.3);
-        expect(seconds(line)).toBeLessThan(5);
+        expect(seconds(line)).toBeLessThan(1.5);
       }
       expect(seconds(lines.at(-1))).toBeGreaterThanOrEqual(0.6);
-      expect(seconds(lines.at(-1))).toBeLessThan(10);
+      expect(seconds(lines.at(-1))).toBeLessThan(3);
       let running = 0;
       let most = 0;
       for (const mark of readFileSync(marks, "utf8")
@@ -457,6 +465,76 @@ describe("scripts/typecheck.ts as a command", () => {
       expect(failed.exitCode).toBe(1);
       expect(failed.stderr.toString()).toContain("FAILED packages/db");
       expect(failed.stderr.toString()).toContain("db-broke");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("--jobs is the number of targets that run at once, not the number of targets", () => {
+    const dir = fakeRepo();
+    try {
+      const marks = join(dir, "marks");
+      for (const folder of ["apps/control-host", "apps/web", "packages/db"]) {
+        writeFileSync(
+          join(dir, folder, "package.json"),
+          JSON.stringify({
+            scripts: {
+              typecheck: `echo s >> ${marks}; sleep 0.5; echo e >> ${marks}`,
+            },
+          }),
+        );
+      }
+      for (const jobs of [1, 2, 3]) {
+        rmSync(marks, { force: true });
+        const result = typecheck(dir, "--jobs", String(jobs));
+        expect(result.exitCode).toBe(0);
+        let running = 0;
+        let most = 0;
+        for (const mark of readFileSync(marks, "utf8")
+          .split("\n")
+          .filter(Boolean)) {
+          running += mark === "s" ? 1 : -1;
+          most = Math.max(most, running);
+        }
+        expect(most).toBe(jobs);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("skips a package without a typecheck script, and refuses a repository missing a heaviest-first name", async () => {
+    const { typecheckTargets } = await import("../scripts/typecheck.ts");
+    const dir = fakeRepo();
+    try {
+      mkdirSync(join(dir, "packages/no-typecheck"), { recursive: true });
+      writeFileSync(
+        join(dir, "packages/no-typecheck/package.json"),
+        JSON.stringify({ scripts: { build: "true" } }),
+      );
+      mkdirSync(join(dir, "packages/no-scripts"), { recursive: true });
+      writeFileSync(join(dir, "packages/no-scripts/package.json"), "{}");
+      const names = typecheckTargets(dir).map((target) => target.name);
+      expect(names).not.toContain("packages/no-typecheck");
+      expect(names).not.toContain("packages/no-scripts");
+      expect(names).toHaveLength(5);
+
+      rmSync(join(dir, "apps/web"), { recursive: true });
+      expect(() => typecheckTargets(dir)).toThrow(
+        "HEAVIEST_FIRST names no target: apps/web",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses an option it does not know instead of dropping it", () => {
+    const dir = fakeRepo();
+    try {
+      const result = typecheck(dir, "--job", "2");
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr.toString()).toContain("--job");
+      expect(result.stdout.toString()).not.toContain("typecheck targets");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
