@@ -38,7 +38,7 @@ import {
   testCatalog,
 } from "../../../testing/catalog.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
-import { bearerFor } from "../../test-support/bearer.ts";
+import { bearerFor, keyBearerFor } from "../../test-support/bearer.ts";
 import { refuseDeletedAgents, registerAgentRoutes } from "./agents.ts";
 
 const createApiApp = recordRouteErrors("routes/agents/agents.test.ts");
@@ -305,8 +305,25 @@ async function codeOf(response: Response) {
 }
 
 const oversized = JSON.stringify({ name: "x".repeat(65 * 1024) });
-const keyOnly = () =>
-  app(store(), { authorization: createAuthorizationPolicy(), person: false });
+// Whatever the test sends, the caller is an API key, which the /v1
+// middleware turns away from a person's routes.
+const keyOnly = () => {
+  const api = app(store(), {
+    authorization: createAuthorizationPolicy(),
+    person: false,
+  });
+  const request = api.request.bind(api);
+  api.request = (input, init, ...rest) =>
+    request(
+      input,
+      {
+        ...init,
+        headers: { ...init?.headers, Authorization: keyBearerFor("owner-a") },
+      },
+      ...rest,
+    );
+  return api;
+};
 
 describe("GET /v1/agents", () => {
   test("lists the workspace's agents", async () => {

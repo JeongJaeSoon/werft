@@ -60,4 +60,4 @@ Samples exit `1` on failure and print code, message, and request ID to stderr (s
 | `WerftError`, `ConnectionError`, `TimeoutError`, `AbortedError`, `idempotencyKey`, `attempts` | reliability |
 | `TurnBlockedError` | control |
 
-Public types (`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`) are used directly in the samples. No sample calls `sessions.requests.answer`, `answerPending`, or `waitForTurn`'s `onAnswer`, because workspace keys return `403 FORBIDDEN` (`reason_code: role`); signed-in humans answer in the web console or Slack.
+Public types (`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`) are used directly in the samples. No sample calls `sessions.requests.answer`, `answerPending`, or `waitForTurn`'s `onAnswer`, because workspace keys return `403 FORBIDDEN` (`reason_code: web_session_required`); signed-in humans answer in the web console or Slack.

@@ -126,7 +126,7 @@ GitHub の `push` は権限モードに関係なく人の承認を求めない�
 
 ## 承認: 人だけが答える
 
-権限リクエストと質問に答えられるのはログインした人 (Webコンソールのセッション cookie + `X-Requested-With: werft-web`、または Werft アカウント連携済み Slack ユーザー) だけである。worker 内のエージェントは `/v1` で `401` になり自己承認できない。個人・エージェント API キーは `sessions:approve` があっても `403 FORBIDDEN` (セッション開始キーは `reason_code: self_approval`、それ以外は `role`) を返し、開発サーバーの運用者キー (`scripts/local.sh key`) のみ例外である。
+権限リクエストと質問に答えられるのはログインした人 (Webコンソールのセッション cookie + `X-Requested-With: werft-web`、または Werft アカウント連携済み Slack ユーザー) だけである。worker 内のエージェントは `/v1` で `401` になり自己承認できない。個人・エージェント API キーは `sessions:approve` があっても `403 FORBIDDEN` (`reason_code: web_session_required`) を返し、開発サーバーの運用者キー (`scripts/local.sh key`) のみ例外である。
 
 | セッションの種類 | 権限リクエスト・質問への回答と PR 承認ができる人 |
 | --- | --- |
