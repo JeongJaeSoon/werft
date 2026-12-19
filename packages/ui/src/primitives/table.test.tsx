@@ -338,6 +338,16 @@ describe("Table 칸", () => {
     );
   });
 
+  test("머리와 칸의 글 줄 높이는 정수 20px이다(상속한 1.5배가 18·19.5를 만들지 않는다)", () => {
+    const { container } = render(<MembersTable />);
+    for (const cell of [
+      container.querySelector("th"),
+      container.querySelector("td"),
+    ]) {
+      expect(cell?.classList.contains("leading-5")).toBe(true);
+    }
+  });
+
   test("본문 줄에 마우스를 올리면 넓은 화면에서 줄을 칠하고 양 끝을 둥글린다", () => {
     const { container } = render(<MembersTable />);
     const body = container.querySelector("tbody");

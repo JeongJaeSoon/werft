@@ -527,7 +527,7 @@ const CELL_VARIANT = {
 export type TableCellVariant = keyof typeof CELL_VARIANT;
 
 const CELL =
-  "overflow-hidden text-ellipsis whitespace-nowrap border-b px-[var(--werft-table-cell-padding-x)] py-0 align-middle first:pl-[var(--werft-table-padding-x)] last:pr-[var(--werft-table-padding-x)] group-data-[framed]/frame:first:pl-[var(--werft-space-4)] group-data-[framed]/frame:last:pr-[var(--werft-space-4)] data-[cut-stop]:focus-visible:outline-2 data-[cut-stop]:focus-visible:outline-focus-ring data-[cut-stop]:focus-visible:-outline-offset-2";
+  "overflow-hidden leading-5 text-ellipsis whitespace-nowrap border-b px-[var(--werft-table-cell-padding-x)] py-0 align-middle first:pl-[var(--werft-table-padding-x)] last:pr-[var(--werft-table-padding-x)] group-data-[framed]/frame:first:pl-[var(--werft-space-4)] group-data-[framed]/frame:last:pr-[var(--werft-space-4)] data-[cut-stop]:focus-visible:outline-2 data-[cut-stop]:focus-visible:outline-focus-ring data-[cut-stop]:focus-visible:-outline-offset-2";
 
 export type TableHeadProps = ComponentProps<"th"> & {
   readonly variant?: TableCellVariant;

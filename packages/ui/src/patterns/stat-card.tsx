@@ -34,7 +34,7 @@ export function StatCard({
 }: StatCardProps): JSX.Element {
   return (
     <Card data-slot="stat-card" className={cn("min-w-0", className)} {...props}>
-      <div className="flex items-center gap-2 px-4 text-control text-muted-foreground">
+      <div className="flex items-center gap-2 px-4 text-control leading-5 text-muted-foreground">
         {label}
         {badge}
       </div>
