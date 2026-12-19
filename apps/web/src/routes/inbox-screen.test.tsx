@@ -504,7 +504,11 @@ describe("inbox screen", () => {
       void services.queryClient.invalidateQueries();
       await waitFor(() => expect(failed).toBeGreaterThan(0));
       await waitFor(() =>
-        expect(screen.queryByRole("tab", { name: /설정 할 일/ })).toBeNull(),
+        expect(
+          screen
+            .queryAllByRole("tab")
+            .some((tab) => (tab.textContent ?? "").includes("설정 할 일")),
+        ).toBe(false),
       );
     });
 
