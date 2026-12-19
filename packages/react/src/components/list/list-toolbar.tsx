@@ -20,6 +20,8 @@ export interface ListToolbarProps {
   /** The search field, last on the right. */
   readonly search?: SearchInputProps | undefined;
   readonly className?: string | undefined;
+  /** Extra classes for the right group, e.g. to stack it on a phone. */
+  readonly endClassName?: string | undefined;
 }
 
 /*
@@ -37,6 +39,7 @@ export function ListToolbar({
   view,
   search,
   className,
+  endClassName,
 }: ListToolbarProps): JSX.Element {
   return (
     <div
@@ -50,7 +53,10 @@ export function ListToolbar({
       {filters || search || view ? (
         <div
           data-slot="list-toolbar-end"
-          className="ml-auto flex w-full items-center gap-2 sm:w-auto lg:shrink-0"
+          className={cn(
+            "ml-auto flex w-full items-center gap-2 sm:w-auto lg:shrink-0",
+            endClassName,
+          )}
         >
           {filters}
           {view}

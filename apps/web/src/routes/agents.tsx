@@ -34,6 +34,7 @@ import {
   TableSum,
   Text,
 } from "@werft-ai/ui";
+import { Plus } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import {
   administeredAgentsQuery,
@@ -129,6 +130,7 @@ export function AgentsScreen() {
             reason={reason}
             onClick={() => void navigate({ to: "/agents/new" })}
           >
+            <Plus aria-hidden="true" className="size-4" />
             {t("agents.new")}
           </ReasonButton>
         )
@@ -328,7 +330,9 @@ function AgentList({
             </NativeSelect>
           ) : undefined
         }
+        endClassName="max-sm:flex-col-reverse max-sm:items-start"
         search={{
+          wrapperClassName: "max-sm:w-full",
           ref: search,
           type: "search",
           "aria-label": t("agents.search"),
@@ -524,7 +528,9 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
   const costOf = (id: string) => {
     if (costs.isPending) return null;
     const amount = micros.get(id);
-    return amount === undefined ? withheld : usd(amount);
+    if (amount === undefined) return withheld;
+    // The design shows a dash for no spend; a screen reader hears the amount.
+    return amount === 0 ? <Dash label={usd(0)} /> : usd(amount);
   };
   const shown = agents.flatMap((agent) => micros.get(agent.id) ?? []);
   return (
@@ -579,7 +585,11 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
                   }
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <AgentAvatar name={agent.name} size="default" />
+                    <AgentAvatar
+                      name={agent.name}
+                      size="default"
+                      className="rounded-[var(--werft-radius-sm)]"
+                    />
                     <Link
                       to="/agents/$id"
                       params={{ id: agent.id }}
@@ -618,7 +628,7 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
             );
           })}
         </TableBody>
-        <TableFooter>
+        <TableFooter className="max-md:group-data-[stack]/table:[&>tr>td]:min-h-(--werft-row-head-min-height)">
           <TableRow>
             <TableCell>{t("agents.count", { count: agents.length })}</TableCell>
             <TableCell />

@@ -492,8 +492,25 @@ describe("에이전트 목록", () => {
     expect(
       on.querySelector("[data-slot=avatar]")?.getAttribute("aria-hidden"),
     ).toBe("true");
+    // As designed: a 6px avatar corner, a plus on the new-agent button, a
+    // search that says "이름으로 찾기", a phone toolbar with the search on top
+    // and a phone sum row that keeps the header row's height.
+    expect(on.querySelector("[data-slot=avatar]")?.className).toContain(
+      "rounded-[var(--werft-radius-sm)]",
+    );
+    const add = screen.getByRole("button", { name: "새 에이전트" });
+    expect(add.querySelector("svg.lucide-plus")).not.toBeNull();
+    expect(screen.getByRole("searchbox").getAttribute("placeholder")).toBe(
+      "이름으로 찾기",
+    );
+    expect(
+      document.querySelector("[data-slot=list-toolbar-end]")?.className,
+    ).toContain("max-sm:flex-col-reverse");
+    expect(table.querySelector("tfoot")?.className).toContain(
+      "max-md:group-data-[stack]/table:[&>tr>td]:min-h-(--werft-row-head-min-height)",
+    );
     // A draft knows no sessions, model or release: each a dash read as "없음".
-    // Its cost is 0, not withheld.
+    // Its cost is 0, not withheld: the design's dash, read as the amount.
     expect(cellsOf("정산 도우미").slice(1)).toEqual([
       "—없음",
       "초안",
@@ -501,7 +518,7 @@ describe("에이전트 목록", () => {
       "고객지원 팀",
       "—없음",
       "—없음",
-      "$0.00",
+      "—$0.00",
     ]);
     // The costs are read once for the page's agents.
     const asked = api.calls.filter(
@@ -1016,7 +1033,7 @@ describe("에이전트 목록 탭과 검색", () => {
     });
     const all = await screen.findByRole("button", { name: "전체 2" });
     const search = screen.getByRole("searchbox", {
-      name: "이름이나 식별자로 찾기",
+      name: "이름으로 찾기",
     });
     // Categories, then search: the toolbar's reading order.
     expect(
@@ -1180,7 +1197,7 @@ describe("에이전트 목록 탭과 검색", () => {
     await screen.findByRole("link", { name: "지원 담당" });
     expect(document.querySelector("output")?.textContent).toBe("1개 표시");
     await user.type(
-      screen.getByRole("searchbox", { name: "이름이나 식별자로 찾기" }),
+      screen.getByRole("searchbox", { name: "이름으로 찾기" }),
       "없는 이름",
     );
     expect(
@@ -1535,7 +1552,7 @@ describe("에이전트 목록 페이지", () => {
     });
     await screen.findByRole("link", { name: "에이전트 16" });
     await user.type(
-      screen.getByRole("searchbox", { name: "이름이나 식별자로 찾기" }),
+      screen.getByRole("searchbox", { name: "이름으로 찾기" }),
       "에이전트 1",
     );
     await waitFor(() => expect(history.location.search).toBe(""));
@@ -1546,9 +1563,7 @@ describe("에이전트 목록 페이지", () => {
     );
     expect(nav()).toBeNull();
 
-    await user.clear(
-      screen.getByRole("searchbox", { name: "이름이나 식별자로 찾기" }),
-    );
+    await user.clear(screen.getByRole("searchbox", { name: "이름으로 찾기" }));
     await screen.findByRole("link", { name: "에이전트 15" }, { timeout: 3000 });
     await user.click(screen.getByRole("button", { name: "다음 페이지" }));
     await screen.findByRole("link", { name: "에이전트 30" });
