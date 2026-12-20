@@ -1670,7 +1670,7 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
   });
   const dailyStep = daily?.steps.at(-1);
   const { EVENT, ...commonEnv } = step?.env ?? {};
-  expect(EVENT).toBe("${{ github.event.workflow_run.event }}");
+  expect(EVENT).toBe(`\${{ github.event.workflow_run.event }}`);
   expect(dailyStep?.env).toEqual(commonEnv);
   expect(dailyStep?.run).not.toContain("${{");
   expect(dailyStep?.run).toContain(
