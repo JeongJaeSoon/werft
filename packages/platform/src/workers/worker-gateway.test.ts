@@ -3146,6 +3146,25 @@ describe("WorkerGateway", () => {
     });
     expect(seen[2]?.unrestoredPaths).toBeUndefined();
 
+    expect(seen[1]?.stashLeftOut).toBeUndefined();
+    const stash = { ignored: 1, over_limit: 2, skipped: 3 };
+    await instance.ready(principal, {
+      ...scope,
+      restored_revision: 3,
+      stash_left_out: stash,
+    });
+    expect(seen[3]?.stashLeftOut).toEqual({
+      ignored: 1,
+      overLimit: 2,
+      skipped: 3,
+    });
+    await instance.ready(principal, {
+      ...scope,
+      restored_revision: null,
+      stash_left_out: stash,
+    });
+    expect(seen[4]?.stashLeftOut).toBeUndefined();
+
     answer = { outcome: "restore_mismatch" };
     await expect(
       instance.ready(principal, { ...scope, restored_revision: 3 }),

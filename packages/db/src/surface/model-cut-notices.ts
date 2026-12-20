@@ -3,12 +3,15 @@ import {
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   type ReleaseUnappliedReason,
+  type StashLeftOut,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
   type CheckpointStateInput,
   checkpointFallbackDedupeKey,
   checkpointFallbackNoticeText,
+  checkpointStashDedupeKey,
+  checkpointStashNoticeText,
   checkpointStorageLimitDedupeKey,
   checkpointStorageLimitNoticeText,
   checkpointTranscriptFullDedupeKey,
@@ -298,6 +301,30 @@ export function enqueueCheckpointUnrestoredNotices(
   });
 }
 
+/**
+ * The thread hears how many stash entries a restore did not bring back and
+ * why; once per revision brought back.
+ */
+export function enqueueCheckpointStashNotices(
+  tx: Database,
+  input: {
+    sessionId: string;
+    restoredRevision: number;
+    stashLeftOut: StashLeftOut;
+  },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) => checkpointStashNoticeText(locale, input.stashLeftOut),
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointStashDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.restoredRevision,
+        linkId,
+      ),
+  });
+}
+
 /** The Slack thread's part of the session runtime's notices. */
 export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueActionNotice,
@@ -313,6 +340,7 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueCheckpointRefusalNotices,
   enqueueTranscriptNearFullNotices,
   enqueueCheckpointUnrestoredNotices,
+  enqueueCheckpointStashNotices,
 };
 
 async function enqueueThreadNotice(

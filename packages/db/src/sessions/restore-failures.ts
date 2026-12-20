@@ -1,6 +1,8 @@
 import {
   type SessionAttention,
+  type StashLeftOut,
   WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+  WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
 } from "@werft-ai/contracts";
 import { launchRetryDelayMs } from "@werft-ai/platform";
 import { isUnsupportedFeaturesReason } from "@werft-ai/runtime-core";
@@ -364,6 +366,58 @@ export async function recordUnrestoredPaths(
     paths: [...input.unrestored.paths],
     count: Math.max(input.unrestored.count, input.unrestored.paths.length),
   };
+  await recordOncePerRevision(
+    tx,
+    WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+    input,
+    unrestored,
+  );
+  await notices.enqueueCheckpointUnrestoredNotices(tx, {
+    sessionId: input.sessionId,
+    restoredRevision: input.restoredRevision,
+    unrestored,
+  });
+}
+
+/**
+ * The timeline line and the thread notice for stash entries a restore did
+ * not bring back, once per revision brought back like the paths it left out.
+ */
+export async function recordStashNotRestored(
+  tx: Database,
+  notices: SessionThreadNotices,
+  input: {
+    sessionId: string;
+    attemptId: string;
+    restoredRevision: number;
+    stashLeftOut: StashLeftOut;
+    now: Date;
+  },
+): Promise<void> {
+  const { ignored, overLimit, skipped } = input.stashLeftOut;
+  await recordOncePerRevision(tx, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE, input, {
+    ignored,
+    over_limit: overLimit,
+    skipped,
+  });
+  await notices.enqueueCheckpointStashNotices(tx, {
+    sessionId: input.sessionId,
+    restoredRevision: input.restoredRevision,
+    stashLeftOut: input.stashLeftOut,
+  });
+}
+
+async function recordOncePerRevision(
+  tx: Database,
+  subtype: string,
+  input: {
+    sessionId: string;
+    attemptId: string;
+    restoredRevision: number;
+    now: Date;
+  },
+  fields: Record<string, unknown>,
+): Promise<void> {
   const [told] = await tx
     .select({ id: events.id })
     .from(events)
@@ -371,32 +425,26 @@ export async function recordUnrestoredPaths(
       and(
         eq(events.sessionId, input.sessionId),
         eq(events.type, "system"),
-        sql`${events.payload}->>'subtype' = ${WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE}`,
+        sql`${events.payload}->>'subtype' = ${subtype}`,
         sql`${events.payload}->>'restored_revision' = ${String(input.restoredRevision)}`,
       ),
     )
     .limit(1);
-  if (told === undefined) {
-    // The attempt goes in the payload, as with a fallback: the event's own
-    // attempt column numbers the worker's sourced stream.
-    await recordEvent(tx, {
-      sessionId: input.sessionId,
-      type: "system",
-      payload: {
-        type: "system",
-        subtype: WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
-        attempt_id: input.attemptId,
-        restored_revision: input.restoredRevision,
-        ...unrestored,
-      },
-      turnRowId: null,
-      now: input.now,
-    });
-  }
-  await notices.enqueueCheckpointUnrestoredNotices(tx, {
+  if (told !== undefined) return;
+  // The attempt goes in the payload, as with a fallback: the event's own
+  // attempt column numbers the worker's sourced stream.
+  await recordEvent(tx, {
     sessionId: input.sessionId,
-    restoredRevision: input.restoredRevision,
-    unrestored,
+    type: "system",
+    payload: {
+      type: "system",
+      subtype,
+      attempt_id: input.attemptId,
+      restored_revision: input.restoredRevision,
+      ...fields,
+    },
+    turnRowId: null,
+    now: input.now,
   });
 }
 

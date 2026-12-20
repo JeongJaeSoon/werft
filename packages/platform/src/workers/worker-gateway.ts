@@ -3615,6 +3615,16 @@ export function createWorkerGateway(deps: {
         request.restored_revision === null
           ? {}
           : { unrestoredPaths: request.unrestored_paths }),
+        ...(request.stash_left_out === undefined ||
+        request.restored_revision === null
+          ? {}
+          : {
+              stashLeftOut: {
+                ignored: request.stash_left_out.ignored,
+                overLimit: request.stash_left_out.over_limit,
+                skipped: request.stash_left_out.skipped,
+              },
+            }),
       });
       if (result.outcome === "restore_mismatch") {
         throw new WorkerGatewayError(

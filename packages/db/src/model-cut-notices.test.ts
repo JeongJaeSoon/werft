@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE } from "@werft-ai/contracts";
+import {
+  WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+  WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
+} from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -688,6 +691,7 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
     attemptId: string,
     restoredRevision: number,
     unrestoredPaths: typeof LEFT_OUT | null = LEFT_OUT,
+    stashLeftOut?: { ignored: number; overLimit: number; skipped: number },
   ) => {
     await db
       .update(sessions)
@@ -714,9 +718,13 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
       now: NOW,
       restoredRevision,
       ...(unrestoredPaths === null ? {} : { unrestoredPaths }),
+      ...(stashLeftOut === undefined ? {} : { stashLeftOut }),
     });
   };
-  const lines = (sessionId: string) =>
+  const lines = (
+    sessionId: string,
+    wanted: string = WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+  ) =>
     db
       .select({ payload: events.payload })
       .from(events)
@@ -724,9 +732,7 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
       .then((rows) =>
         rows
           .map(({ payload }) => payload as Record<string, unknown>)
-          .filter(
-            ({ subtype }) => subtype === WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
-          ),
+          .filter(({ subtype }) => subtype === wanted),
       );
 
   test("leaves one timeline line and one thread notice for the revision, however often it is reported", async () => {
@@ -750,6 +756,52 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
     const rows = await w.outbox();
     expect(posts(rows)).toHaveLength(1);
     expect(rows[0]?.body.text).toContain("`dist/`, `node_modules/` 외 1개");
+  });
+
+  test("stash entries left out leave their own timeline line and thread notice for the revision, once", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await w.thread(creator);
+    const stash = { ignored: 1, overLimit: 0, skipped: 2 };
+
+    await ready(w.sessionId, "att-1", 2, null, stash);
+    await ready(w.sessionId, "att-2", 2, null, stash);
+
+    expect(
+      await lines(w.sessionId, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE),
+    ).toEqual([
+      expect.objectContaining({
+        restored_revision: 2,
+        attempt_id: "att-1",
+        ignored: 1,
+        over_limit: 0,
+        skipped: 2,
+      }),
+    ]);
+    expect(await lines(w.sessionId)).toEqual([]);
+    const rows = await w.outbox();
+    expect(posts(rows)).toHaveLength(1);
+    expect(rows[0]?.body.text).toContain("싣지 못한 stash가 3개");
+  });
+
+  test("paths and stash entries left out in one report are told apart", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator);
+
+    await ready(w.sessionId, "att-1", 2, LEFT_OUT, {
+      ignored: 0,
+      overLimit: 1,
+      skipped: 0,
+    });
+
+    expect(await lines(w.sessionId)).toHaveLength(1);
+    expect(
+      await lines(w.sessionId, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE),
+    ).toHaveLength(1);
+    expect(await w.outbox()).toHaveLength(2);
   });
 
   test("another revision brought back tells again", async () => {

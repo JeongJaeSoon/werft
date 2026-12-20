@@ -16,6 +16,7 @@ import type {
   SanitizedToolDecision,
   SessionExtension,
   SpecSource,
+  StashLeftOut,
   WorkerEvent,
   WorkspaceMcpLeftOut,
   WorkspaceRepository,
@@ -747,6 +748,8 @@ export type ReadyInput = {
    * stored; the session's thread and timeline are told once per revision.
    */
   unrestoredPaths?: { paths: readonly string[]; count: number };
+  /** Stash entries that checkpoint did not carry, by reason; told once per revision. */
+  stashLeftOut?: StashLeftOut;
 };
 export type ReadyResult =
   // `activated` when this report completed a resume from `paused`.

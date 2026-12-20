@@ -1,6 +1,7 @@
 import type {
   ModelCutCause,
   ReleaseUnappliedReason,
+  StashLeftOut,
   UserLocale,
 } from "@werft-ai/contracts";
 import type {
@@ -124,6 +125,14 @@ export type SessionThreadNotices = {
       sessionId: string;
       restoredRevision: number;
       unrestored: { paths: readonly string[]; count: number };
+    },
+  ): Promise<number>;
+  enqueueCheckpointStashNotices(
+    tx: Database,
+    input: {
+      sessionId: string;
+      restoredRevision: number;
+      stashLeftOut: StashLeftOut;
     },
   ): Promise<number>;
 };
