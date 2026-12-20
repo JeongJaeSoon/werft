@@ -1342,4 +1342,109 @@ describe("verify-restore bundle chain", () => {
     expect(wholeResult.stdout).toBe("");
     expect(wholeResult.exitCode).toBe(0);
   }, 60_000);
+
+  // verify-restore.sh with docker and bun stood in for: docker answers the two
+  // queries and the object store's address, bun hands back the files in
+  // `stored` by key. The checks on the bundles themselves run for real.
+  async function verifyRestore(
+    workspace: Record<string, unknown>,
+    bundle: string,
+  ) {
+    const stubs = join(dir, "stubs");
+    const stored = join(dir, "stored");
+    await mkdir(stubs);
+    await mkdir(stored);
+    const bundleBytes = await readFile(bundle);
+    const manifest = JSON.stringify({
+      sessionId: "session-1",
+      revision: 1,
+      transcripts: { root: { parts: [] }, subagents: {} },
+      workspace: {
+        untracked: [],
+        bundle: {
+          key: "bundle",
+          version: "v1",
+          sha256: createHash("sha256").update(bundleBytes).digest("hex"),
+          bytes: bundleBytes.length,
+        },
+        ...workspace,
+      },
+    });
+    await writeFile(join(stored, "bundle"), bundleBytes);
+    await writeFile(join(stored, "manifest"), manifest);
+    await writeFile(
+      join(dir, "row"),
+      `session-1|1|manifest|${createHash("sha256").update(manifest).digest("hex")}|v1|t|1\n`,
+    );
+    await writeFile(
+      join(stubs, "docker"),
+      `#!/bin/bash
+case "$*" in
+  *"exec -T postgres sh -c"*) printf x ;;
+  *"count(*)"*) echo 0 ;;
+  *"exec -T postgres psql"*) cat "${dir}/row" ;;
+  *" port localstack 4566") echo 127.0.0.1:4566 ;;
+  *" port postgres 5432") echo 127.0.0.1:5432 ;;
+  *" ps -aq localstack") echo ls1 ;;
+  "inspect -f"*) printf 'AWS_DEFAULT_REGION=r\\nAWS_ACCESS_KEY_ID=k\\nAWS_SECRET_ACCESS_KEY=s\\n' ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    await writeFile(
+      join(stubs, "bun"),
+      `#!/bin/bash
+case "$2:$3" in
+  */object-store-cli.ts:read) cp "${stored}/$4" "$6"; echo ON ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    return bash(
+      `bash "${join(repoRoot, "scripts/verify-restore.sh")}" --project verify-chain`,
+      repoRoot,
+      { PATH: `${stubs}:${process.env.PATH ?? ""}` },
+    );
+  }
+
+  test("verify-restore.sh judges the bundles of a manifest that names a remote base as a light chain", async () => {
+    const scene = await lightScene();
+    const light = await lightBundle({
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: scene.refs,
+    });
+    const remoteBase = { commits: [scene.base], needs: [scene.base] };
+
+    const passes = await verifyRestore(
+      { gitCommit: scene.worktree, remoteBase },
+      light,
+    );
+    expect(passes.stdout).toContain("PASS session-1@1 pointer (");
+    expect(passes.stdout).toContain("checkpoints=1 passed=1 failed=0");
+    expect(passes.exitCode).toBe(0);
+
+    const other = scene.refs["refs/checkpoint/head"];
+    await rm(join(dir, "stubs"), { recursive: true });
+    await rm(join(dir, "stored"), { recursive: true });
+    const refused = await verifyRestore(
+      { gitCommit: other, remoteBase },
+      light,
+    );
+    expect(refused.stdout).toContain(
+      `FAIL session-1@1 pointer bundle: the last bundle's refs/checkpoint/worktree is ${scene.worktree}, not ${other} (bundle)`,
+    );
+    expect(refused.exitCode).toBe(5);
+  }, 60_000);
+
+  test("verify-restore.sh prints its whole usage", async () => {
+    const result = await bash(
+      `bash "${join(repoRoot, "scripts/verify-restore.sh")}" --help`,
+      repoRoot,
+    );
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toEndWith(
+      "[--image <worker image> [--record | --restorable-runtimes <file>]]\n",
+    );
+  });
 });
