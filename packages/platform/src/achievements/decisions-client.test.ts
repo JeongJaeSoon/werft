@@ -3,7 +3,7 @@ import {
   OutboundRefusedError,
   type OutboundRequest,
   type OutboundResponse,
-} from "../../ports/outbound-http.ts";
+} from "../ports/outbound-http.ts";
 import {
   DECISIONS_CHOICE_RESPONSE_FIXTURE,
   DECISIONS_ERROR_RESPONSE_FIXTURE,

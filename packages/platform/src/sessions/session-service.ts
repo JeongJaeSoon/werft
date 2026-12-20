@@ -89,6 +89,7 @@ import {
   sessionBudgetOf,
 } from "../limits/index.ts";
 import { payloadHash } from "../payload-hash.ts";
+import { deriveSessionTitle } from "../titles/index.ts";
 import { adminContactsFrom } from "./admin-contacts.ts";
 import { budgetAccountAttention } from "./budget-account-attention.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
@@ -128,7 +129,6 @@ import { forkExtensionsChanged, forkNotCopied } from "./session-forks.ts";
 import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import { startShareOf } from "./session-share-service.ts";
-import { deriveSessionTitle } from "./session-title.ts";
 import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
 import { startRepositoryRefusal } from "./start-repositories.ts";
 

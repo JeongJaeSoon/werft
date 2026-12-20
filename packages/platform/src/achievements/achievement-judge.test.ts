@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { SessionOutputsResult } from "../../checkpoints/checkpoint-service.ts";
+import type { SessionOutputsResult } from "../checkpoints/checkpoint-service.ts";
 import { createAchievementJudge } from "./achievement-judge.ts";
 import type {
   AchievementJudgmentStore,

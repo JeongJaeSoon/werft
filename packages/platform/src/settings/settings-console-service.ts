@@ -32,7 +32,9 @@ import {
   connectionKindOf,
   connectionNetworkOf,
   isRegisteredGitHubApp,
+  listProviderModels,
   MIN_CREDENTIAL_BYTES,
+  ModelDiscoveryError,
   resolveCredential,
 } from "../catalog/index.ts";
 import {
@@ -48,7 +50,6 @@ import {
   storedModelRates,
 } from "../limits/index.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
-import { listProviderModels, ModelDiscoveryError } from "./model-discovery.ts";
 import type {
   SettingsConsoleResult,
   SettingsDocumentStore,
