@@ -114,6 +114,7 @@ const AUDIT_TABLES: readonly {
     after: { fn: "authz_decisions_expire(integer)", mark: KEPT_MARK },
   },
   { table: "egress_accesses", after: null },
+  { table: "inbound_events", after: null },
 ];
 /**
  * What settling a receipt writes: what became of the operation and when.

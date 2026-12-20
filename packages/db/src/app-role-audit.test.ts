@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -252,6 +252,22 @@ describe("audit rows and the role the apps connect as", () => {
         )
       ).rows[0],
     ).toEqual({ reads: true, writes: true, updates: true, deletes: false });
+  });
+
+  test("an inbound event is not its to delete, and settles once", async () => {
+    const db = await prepared();
+    await db.query(
+      "INSERT INTO inbound_events (id, workspace_id, agent_id, source, kind, dedupe_key, target_kind, facts) VALUES ($1, $2, $3, 'slack', 'slack_reply', 'k', 'none', '{}')",
+      [randomUUID(), randomUUID(), randomUUID()],
+    );
+    const settle =
+      "UPDATE inbound_events SET state = 'dropped', reason = 'expired', settled_at = now()";
+    expect(await refusal(db, "DELETE FROM inbound_events")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+    expect(await refusal(db, settle)).toBeNull();
+    // The trigger's own refusal, which a right cannot lift.
+    expect(await refusal(db, settle)).toBe("P0001");
   });
 
   test("under the release before, whose migrations made no such function, a table stays its to delete until the function is there; a receipt never is", async () => {
