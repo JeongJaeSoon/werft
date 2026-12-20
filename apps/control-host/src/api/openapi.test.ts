@@ -85,6 +85,26 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
 
 const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 
+// Cookie-only operations no console screen calls yet.
+const SCREEN_PENDING_AUTH =
+  "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers";
+const SCREEN_PENDING_OPERATIONS = [
+  "get /v1/admin/sessions",
+  "get /v1/agents/{id}/caller-limits",
+  "post /v1/admin/sessions/{id}/execution-restore",
+  "post /v1/admin/sessions/{id}/execution-revocation",
+  "post /v1/admin/sessions/{id}/recovery-decisions",
+  "post /v1/installation/settings/repositories/{id}/credential",
+  "post /v1/sessions/{id}/audit-read",
+  "post /v1/workspaces/{id}/emergency-stop",
+  "post /v1/workspaces/{id}/reenable",
+  "put /v1/agents/{id}/caller-limits",
+  "put /v1/workspace/mcp-servers/{id}/default-install",
+  "put /v1/workspace/skills/{name}/default-install",
+  "put /v1/workspaces/{id}/github-apps/{role}/webhook-secret",
+  "put /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
+];
+
 type Operation = {
   description: string;
   tags?: string[];
@@ -963,7 +983,7 @@ describe("OpenAPI document", () => {
       if (scope && route.auth === "session") {
         // A scope beside `auth: "session"` is the signed-in role's check.
         const cookieOnly = route.screenPending
-          ? "console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers"
+          ? SCREEN_PENDING_AUTH
           : "console only (cookie session); not for external callers";
         expect(description, route.operationId).toContain(
           `**Auth:** ${cookieOnly}; scope \`${scope}\`.`,
@@ -1002,12 +1022,22 @@ describe("OpenAPI document", () => {
     expect(operation("post", "/v1/auth/logout").description).toContain(
       "**Auth:** console only (cookie session); not for external callers",
     );
-    for (const route of ROUTES.filter((r) => r.screenPending)) {
-      expect(route.auth, route.operationId).toBe("session");
-      expect(
-        operation(route.method, route.path).description,
-        route.operationId,
-      ).toContain("**Auth:** console screen in preparation; until then");
+    expect(
+      ROUTES.filter((r) => r.screenPending)
+        .map((r) => `${r.method} ${r.path}`)
+        .sort(),
+    ).toEqual([...SCREEN_PENDING_OPERATIONS].sort());
+    expect(
+      operations()
+        .filter(([, op]) => op.description.includes("screen in preparation"))
+        .map(([key]) => key)
+        .sort(),
+    ).toEqual([...SCREEN_PENDING_OPERATIONS].sort());
+    for (const key of SCREEN_PENDING_OPERATIONS) {
+      const [method, path] = key.split(" ") as [string, string];
+      expect(operation(method, path).description, key).toContain(
+        `**Auth:** ${SCREEN_PENDING_AUTH}; `,
+      );
     }
     expect(
       operation("get", "/v1/sessions/{id}/events").parameters.find(

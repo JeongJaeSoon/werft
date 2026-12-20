@@ -14,7 +14,7 @@ This page gives SDK and HTTP API developers a quick reference to the Werft `/v1`
 | --- | --- |
 | `/v1` session API | `Authorization: Bearer <key>` |
 | Console-only routes (called by the console, not for external callers) and approval answers | `Cookie: __Host-werft_session=…` + `X-Requested-With: werft-web` (non-GET) |
-| Routes whose console screen is in preparation (marked "console screen in preparation" in the reference; until then an exception called from an admin sign-in session, not for external callers) | Same as above |
+| Routes whose console screen is in preparation (marked "console screen in preparation" in the reference; until then an exception called from the sign-in session of a person with the admin right it needs, not for external callers) | Same as above |
 
 - **Errors**: Every error returns `{ "error": { "code", "message", "retryable", "request_id", "details" } }`. Retry the exact same request only when `retryable` is `true` or on `429`/`503` (after waiting `Retry-After` seconds).
 - **Idempotency and pagination**: `POST` commands that change a session (create, message, answer, control, recovery, push request, and so on) require a 1–255 character `Idempotency-Key` header (one UUID per intent is recommended); check each operation's header column in the reference to see whether it is needed (for a required one, reusing a key with a different body returns `409 IDEMPOTENCY_CONFLICT`). List endpoints return `next_cursor` to pass as the `cursor` query parameter.

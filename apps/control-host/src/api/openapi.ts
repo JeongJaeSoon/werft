@@ -3736,6 +3736,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "put",
     path: "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
     operationId: "putSlackAppSecret",
+    screenPending: true,
     tag: "Workspace settings",
     summary: "Set a secret of a Slack app made by hand (admin)",
     description:
@@ -11863,6 +11864,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/installation/settings/repositories/{id}/credential",
     operationId: "setSettingsRepositoryCredential",
+    screenPending: true,
     tag: "Installation settings",
     summary: "Replace a repository's stored credential",
     description: `Admins (\`workspace.manage\`), signed in; an API key is 403 whatever its scopes. ${SETTINGS_CREDENTIAL} For a repository naming its own GitHub App the value is the App's private key: anything but an RSA private key PEM is 400 \`invalid_private_key\`, and the repository's id, App and installation stay as they are. A repository using the App registered in the console is 404. The value is in no response, log or error.`,

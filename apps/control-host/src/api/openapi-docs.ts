@@ -337,7 +337,7 @@ export function accessNote(
   method: "get" | "post" | "put" | "patch" | "delete",
 ): string {
   const cookieOnly = context.screenPending
-    ? "console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers"
+    ? "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers"
     : "console only (cookie session); not for external callers";
   const who =
     context.auth === "session"
