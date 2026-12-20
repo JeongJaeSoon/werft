@@ -42,6 +42,7 @@ describe("the security levels the agent service is told are prepared", () => {
       true,
     );
     const spreads: string[][] = [];
+    const named: string[] = [];
     const visit = (node: ts.Node) => {
       if (
         ts.isCallExpression(node) &&
@@ -49,18 +50,29 @@ describe("the security levels the agent service is told are prepared", () => {
         node.expression.text === "createAgentService"
       ) {
         const [options] = node.arguments;
-        spreads.push(
+        const properties =
           options !== undefined && ts.isObjectLiteralExpression(options)
             ? options.properties
-                .filter(ts.isSpreadAssignment)
-                .map((spread) => spread.expression.getText(source))
-            : [],
+            : [];
+        spreads.push(
+          properties
+            .filter(ts.isSpreadAssignment)
+            .map((spread) => spread.expression.getText(source)),
         );
+        for (const property of properties) {
+          if (!ts.isSpreadAssignment(property) && property.name) {
+            named.push(property.name.getText(source));
+          }
+        }
       }
       ts.forEachChild(node, visit);
     };
     visit(source);
     expect(spreads).toEqual([["installedAgentDeps(process.env)"]]);
+    // TypeScript lets a same-named property sit after the spread and win.
+    const handed = Object.keys(installedAgentDeps({}));
+    expect(handed).toContain("installedIsolation");
+    expect(named.filter((name) => handed.includes(name))).toEqual([]);
   });
 
   test("Compose tells its api the Docker backend, so standard is prepared there", () => {

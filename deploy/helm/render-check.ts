@@ -1857,6 +1857,39 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ["-f", ciDigests, "--set", set],
     /must not be set through extraEnv or config\.limits/,
   ]),
+  // The api judges the isolation levels by these; one set for it alone
+  // would offer a level no worker runs under.
+  ...(
+    [
+      ["api.extraEnv.EXECUTION_BACKEND=local_docker", "leave it out"],
+      ["config.limits.EXECUTION_BACKEND=local_docker", "leave it out"],
+      [
+        "api.extraEnv.EXECUTION_K8S_WORKER_RUNTIME_CLASS=gvisor",
+        "set worker\\.runtimeClassName",
+      ],
+      [
+        "config.limits.EXECUTION_K8S_WORKER_RUNTIME_CLASS=gvisor",
+        "set worker\\.runtimeClassName",
+      ],
+      [
+        "api.extraEnv.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS=kata",
+        "set worker\\.vm\\.runtimeClassName",
+      ],
+      [
+        "config.limits.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS=kata",
+        "set worker\\.vm\\.runtimeClassName",
+      ],
+    ] as const
+  ).map(([set, fix]): [string, string[], RegExp] => {
+    const name = /([A-Z0-9_]+)=/.exec(set)?.[1] ?? "";
+    return [
+      `${name} through ${set.split(/[.=]/).slice(0, 2).join(".")}`,
+      ["-f", ciDigests, "--set", set],
+      new RegExp(
+        `${name} must not be set through api\\.extraEnv or config\\.limits; ${fix}`,
+      ),
+    ];
+  }),
   // Values an earlier chart read: kept, they would leave a key undelivered
   // without a word.
   [
@@ -4597,6 +4630,36 @@ function checkWorkerRuntimeClass(): string[] {
   ) {
     fail(
       `the highest class reaches ${JSON.stringify(vmCarriers)}, not the api, the scheduler and the two isolation checks alone`,
+    );
+  }
+  // The api offers the levels the scheduler's workers run under: the same
+  // two names, and no backend of its own (absent, it reads the names alone).
+  const envOf = (deployment: string) => {
+    const holder = vmManifests.find(
+      (m) => m.kind === "Deployment" && m.metadata.name === deployment,
+    );
+    return Object.fromEntries(
+      (holder ? (podSpecOf(holder).containers[0].env as EnvVar[]) : []).map(
+        (e) => [e.name, e.value],
+      ),
+    );
+  };
+  const [apiEnv, schedulerEnv] = ["ap-werft-api", "ap-werft-scheduler"].map(
+    envOf,
+  );
+  for (const name of [NAME, VM]) {
+    if (apiEnv[name] === undefined || apiEnv[name] !== schedulerEnv[name]) {
+      fail(
+        `the api is told ${name}=${apiEnv[name]}, the scheduler ${schedulerEnv[name]}`,
+      );
+    }
+  }
+  if (
+    "EXECUTION_BACKEND" in apiEnv &&
+    apiEnv.EXECUTION_BACKEND !== schedulerEnv.EXECUTION_BACKEND
+  ) {
+    fail(
+      `the api is told EXECUTION_BACKEND=${apiEnv.EXECUTION_BACKEND}, the scheduler ${schedulerEnv.EXECUTION_BACKEND}`,
     );
   }
   const checks = vmManifests.filter(

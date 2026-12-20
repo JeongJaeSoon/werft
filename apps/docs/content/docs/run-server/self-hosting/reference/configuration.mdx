@@ -205,7 +205,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 
 | env | Helm values | 비고 |
 | --- | --- | --- |
-| `EXECUTION_BACKEND` | 없음 | 항상 `kubernetes` |
+| `EXECUTION_BACKEND` | 없음 | 항상 `kubernetes`. `api.extraEnv`·`config.limits`에 적으면 렌더 거절 |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | 비면 미설정 |
 | `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 비면 새 설치는 `<release namespace>-workers`, 이 설정 전 설치는 release namespace([worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)) |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 제어 영역 Pod에도 적용. 같은 이름의 Secret이 worker namespace에도 있어야 한다 |

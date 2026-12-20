@@ -1466,13 +1466,14 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
               : Promise.reject(error),
         );
       // Lower it only once the save waits on the lock: before, the save would
-      // read reduced and be refused without the fix too.
+      // read reduced and be refused without the fix too. About 2 s, well
+      // inside the test's 5 s, so a save that takes no lock fails here.
       for (let tries = 0; ; tries++) {
         const { rows } = await pool.query(
           "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
         );
         if (rows[0].n > 0) break;
-        if (tries > 100) throw new Error("the save never waited");
+        if (tries > 40) throw new Error("the save never waited");
         await Bun.sleep(50);
       }
       await other.query(

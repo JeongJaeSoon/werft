@@ -177,7 +177,16 @@ describe("installedIsolation", () => {
         EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata-qemu",
       }),
     ).toEqual({ highest: false, standard: true });
-    for (const backend of ["kubernetes", "", "Local_Docker", undefined]) {
+    // The scheduler refuses a padded or longer value outright, so the api
+    // must not read one as Docker either.
+    for (const backend of [
+      "kubernetes",
+      "",
+      "Local_Docker",
+      " local_docker ",
+      "local_dockerx",
+      undefined,
+    ]) {
       expect(installedIsolation({ EXECUTION_BACKEND: backend })).toEqual({
         highest: false,
         standard: false,
