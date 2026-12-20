@@ -52,6 +52,8 @@ export const agentRoutinesKo = {
   "agent.routines.deleteTitle": "{name} 지우기",
   "agent.routines.deleteConsequence":
     "더는 회차를 열지 않고 목록에서 빠집니다. 회차 기록은 남고, 이미 열린 회차는 이어 갑니다. 되돌릴 수 없습니다.",
+  "agent.routines.refused.not_channel_member":
+    "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 다시 켤 수 있습니다.",
   "agent.routines.refused.no_run_left":
     "한 번 도는 일정의 시각이 이미 지났습니다.",
   "agent.routines.refused.binding_not_channel":
@@ -200,6 +202,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.deleteTitle": "Delete {name}",
   "agent.routines.deleteConsequence":
     "It opens no more runs and leaves the list. Its runs stay on record, and a run already open goes on. This cannot be undone.",
+  "agent.routines.refused.not_channel_member":
+    "Only someone in this private channel can make a routine here or turn theirs on again.",
   "agent.routines.refused.no_run_left":
     "The time of this one-time schedule has passed.",
   "agent.routines.refused.binding_not_channel":
@@ -350,6 +354,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.deleteTitle": "{name} を削除",
   "agent.routines.deleteConsequence":
     "これ以上実行を開かず、一覧から消えます。実行記録は残り、すでに開いている回は続きます。元に戻せません。",
+  "agent.routines.refused.not_channel_member":
+    "この非公開チャンネルに参加している人だけが、ここでルーティンを作成したり再開したりできます。",
   "agent.routines.refused.no_run_left":
     "1回だけのスケジュールの時刻はすでに過ぎています。",
   "agent.routines.refused.binding_not_channel":

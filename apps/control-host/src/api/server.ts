@@ -893,7 +893,13 @@ const conversationConsole = conversationConsoleRoutes({
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
 const agentSettings = agentSettingRoutes(
-  { db, authorization, agents: agentStore, routineThreads: slackThreads },
+  {
+    db,
+    authorization,
+    agents: agentStore,
+    routineThreads: slackThreads,
+    channelMembers: slackChannelMembers,
+  },
   logger,
 );
 const slackInstructionsHead = createInstructionsHeadService({

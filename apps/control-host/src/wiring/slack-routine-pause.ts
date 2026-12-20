@@ -47,6 +47,10 @@ export function slackRoutinePauser(deps: {
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(deps.db),
     // Only pause is asked of it; a create through it would answer 503.
     threads: { find: async () => "unavailable" },
+    members: {
+      answerMembership: async () => "unconfirmed",
+      cachedMembership: async () => "unconfirmed",
+    },
   });
   return {
     async pause(pressed) {

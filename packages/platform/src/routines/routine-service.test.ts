@@ -15,6 +15,7 @@ import {
   callerFor,
 } from "../access-control/policy.ts";
 import type { AgentWorkspaceMcpServerRow } from "../extensions/ports/agent-workspace-mcp-store.ts";
+import type { AnswerMembership } from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceBindingRecord } from "../surface/ports/surface-binding-store.ts";
 import type {
   RoutineRecord,
@@ -31,6 +32,7 @@ const BINDING = crypto.randomUUID();
 const DM_BINDING = crypto.randomUUID();
 const OTHER_BINDING = crypto.randomUUID();
 const SHARED_BINDING = crypto.randomUUID();
+const PRIVATE_BINDING = crypto.randomUUID();
 const REPO = "repo-payments";
 const OTHER_REPO = "repo-ledger";
 const SERVER = crypto.randomUUID();
@@ -97,6 +99,10 @@ const BINDINGS = [
   binding(DM_BINDING, AGENT, null),
   binding(OTHER_BINDING, OTHER_AGENT, "C2"),
   { ...binding(SHARED_BINDING, AGENT, "C3"), externalShared: true },
+  {
+    ...binding(PRIVATE_BINDING, AGENT, "C4"),
+    channelKind: "private_channel" as const,
+  },
 ];
 
 const daily = (time: string) => ({
@@ -151,14 +157,19 @@ type ThreadAnswers = Record<
   "found" | "unavailable" | { retryAfterSeconds: number }
 >;
 
+/** What Slack, asked or from its kept list, says of a person in a channel. */
+type Member = AnswerMembership | "pending";
+
 function world(
   allowed: readonly string[],
   routines: RoutineRecord[] = [],
   threads: ThreadAnswers = {},
   reach: Reach = REACH,
+  member: Member = "member",
 ) {
   const { authorization, asked } = policy(allowed);
   const threadAsks: string[] = [];
+  const memberAsks: string[] = [];
   const created: RoutineRecord[] = [];
   const moves: string[] = [];
   const runs: RoutineRunRead[] = [];
@@ -248,9 +259,19 @@ function world(
         return threads[`${channelId}/${threadTs}`] ?? "not_found";
       },
     },
+    members: {
+      answerMembership: async ({ channelId, userId }) => {
+        memberAsks.push(`answer ${channelId} ${userId}`);
+        return member as AnswerMembership;
+      },
+      cachedMembership: async ({ channelId, userId }) => {
+        memberAsks.push(`cached ${channelId} ${userId}`);
+        return member === "unknowable" ? "unconfirmed" : member;
+      },
+    },
     now: () => NOW,
   });
-  return { service, asked, created, moves, runs, threadAsks };
+  return { service, asked, created, moves, runs, threadAsks, memberAsks };
 }
 
 const outcome = async (work: Promise<unknown>): Promise<string> => {
@@ -604,6 +625,77 @@ describe("making a routine", () => {
   });
 });
 
+describe("making a routine in a private channel", () => {
+  const make = async (member: Member, who = person(MAKER)) => {
+    const at = world(
+      [startIn(PRIVATE_BINDING, String(who.subject.principal?.id))],
+      [],
+      {},
+      REACH,
+      member,
+    );
+    const answer = await outcome(
+      at.service.create(who, AGENT, {
+        idempotencyKey: "k",
+        body: createBody({ binding_id: PRIVATE_BINDING }),
+      }),
+    );
+    return [answer, at.created.length, at.memberAsks];
+  };
+  const askedOf = [`answer C4 ${MAKER}`];
+
+  test.each([
+    ["member", "ok", 1],
+    ["not_member", "FORBIDDEN not_channel_member", 0],
+    ["unknowable", "FORBIDDEN not_channel_member", 0],
+    ["unconfirmed", "BACKEND_UNAVAILABLE", 0],
+  ] as const)("is for one Slack says is in it: %s → %s", async (...row) => {
+    const [member, answer, made] = row;
+    expect(await make(member)).toEqual([answer, made, askedOf]);
+  });
+
+  test("is refused to a caller that is no person, with no one asked about", async () => {
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: crypto.randomUUID(),
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes: ["sessions:write"],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+    );
+    expect(await make("member", key)).toEqual([
+      "FORBIDDEN not_channel_member",
+      0,
+      [],
+    ]);
+  });
+
+  test("asks no one's membership in a public channel, nor before the start is allowed", async () => {
+    const { service, memberAsks } = world(
+      [startIn(BINDING, MAKER)],
+      [],
+      {},
+      REACH,
+      "not_member",
+    );
+    const made = (bindingId: string) =>
+      outcome(
+        service.create(person(MAKER), AGENT, {
+          idempotencyKey: "k",
+          body: createBody({ binding_id: bindingId }),
+        }),
+      );
+    expect([await made(BINDING), await made(PRIVATE_BINDING)]).toEqual([
+      "ok",
+      "FORBIDDEN role",
+    ]);
+    expect(memberAsks).toEqual([]);
+  });
+});
+
 const lookAround = (sources: unknown[], overrides = {}) =>
   createBody({ kind: "look_around", sources, ...overrides });
 
@@ -878,7 +970,12 @@ describe("stopping, turning on again and deleting", () => {
   test("turning on again and deleting are for its maker and its managers only", async () => {
     const made = routine({ state: "paused", pausedReason: "person" });
     const { service, moves } = world(
-      [startIn(BINDING, READER), readAgent(READER), manageAgent(MANAGER)],
+      [
+        startIn(BINDING, MAKER),
+        startIn(BINDING, READER),
+        readAgent(READER),
+        manageAgent(MANAGER),
+      ],
       [made],
     );
     expect([
@@ -906,12 +1003,134 @@ describe("stopping, turning on again and deleting", () => {
       },
       nextRunAt: null,
     });
-    const { service, moves } = world([readAgent(MAKER)], [past]);
+    const { service, moves } = world([startIn(BINDING, MAKER)], [past]);
     expect(await outcome(service.resume(person(MAKER), past.id))).toBe(
       "BAD_REQUEST no_run_left",
     );
     expect(moves).toEqual([]);
     expect(past.state).toBe("paused");
+  });
+
+  const resumes: [
+    what: string,
+    who: string,
+    channelId: string,
+    allowed: string[],
+    member: Member,
+    answer: string,
+    asks: number,
+  ][] = [
+    [
+      "a manager who did not make it, not in its private channel",
+      MANAGER,
+      "C4",
+      [manageAgent(MANAGER)],
+      "not_member",
+      "ok",
+      0,
+    ],
+    [
+      "its maker who may start work in its public channel",
+      MAKER,
+      "C1",
+      [startIn(BINDING, MAKER)],
+      "not_member",
+      "ok",
+      0,
+    ],
+    ...(
+      [
+        ["member", "ok"],
+        ["not_member", "FORBIDDEN not_channel_member"],
+        ["unknowable", "FORBIDDEN not_channel_member"],
+        ["unconfirmed", "BACKEND_UNAVAILABLE"],
+      ] as const
+    ).map(([member, answer]): (typeof resumes)[number] => [
+      "its maker who may start work in its private channel",
+      MAKER,
+      "C4",
+      [startIn(PRIVATE_BINDING, MAKER), readAgent(MAKER)],
+      member,
+      answer,
+      1,
+    ]),
+    [
+      "its maker who lost the right to start there and sees the agent",
+      MAKER,
+      "C1",
+      [readAgent(MAKER)],
+      "member",
+      "FORBIDDEN role",
+      0,
+    ],
+    [
+      "its maker who lost the right to start there and the agent",
+      MAKER,
+      "C1",
+      [],
+      "member",
+      "NOT_FOUND",
+      0,
+    ],
+    [
+      "its maker when no binding is live in its channel",
+      MAKER,
+      "C-gone",
+      [startIn(BINDING, MAKER), readAgent(MAKER)],
+      "member",
+      "FORBIDDEN role",
+      0,
+    ],
+    [
+      "its maker when its channel is now bound to another agent",
+      MAKER,
+      "C2",
+      [startIn(OTHER_BINDING, MAKER), readAgent(MAKER)],
+      "member",
+      "FORBIDDEN role",
+      0,
+    ],
+    [
+      "its maker who also manages it, when no binding is live",
+      MAKER,
+      "C-gone",
+      [manageAgent(MAKER)],
+      "member",
+      "ok",
+      0,
+    ],
+    [
+      "someone else who may start work there",
+      READER,
+      "C1",
+      [startIn(BINDING, READER), readAgent(READER)],
+      "member",
+      "FORBIDDEN role",
+      0,
+    ],
+  ];
+  test.each(resumes)(
+    "turning on again by %s",
+    async (_what, who, channelId, allowed, member, answer, asks) => {
+      const made = routine({
+        channelId,
+        state: "paused",
+        pausedReason: "person",
+      });
+      const at = world(allowed, [made], {}, REACH, member);
+      expect(await outcome(at.service.resume(person(who), made.id))).toBe(
+        answer,
+      );
+      expect(at.moves).toEqual(answer === "ok" ? [`${made.id} on`] : []);
+      expect(at.memberAsks).toHaveLength(asks);
+    },
+  );
+
+  test("its maker who lost the right to start there still deletes it", async () => {
+    const made = routine({ state: "paused", pausedReason: "person" });
+    const { service, moves } = world([], [made]);
+    await service.remove(person(MAKER), made.id);
+    expect(moves).toEqual([`${made.id} deleted`]);
   });
 
   test("a routine of another workspace or a deleted one is not found, and nothing is judged", async () => {
@@ -980,6 +1199,7 @@ describe("what the list and the detail say the caller may do", () => {
   ];
   const rules = [
     startIn(BINDING, READER),
+    startIn(BINDING, MAKER),
     manageAgent(MANAGER),
     readAgent(MAKER),
     readAgent(MANAGER),
@@ -1029,6 +1249,34 @@ describe("what the list and the detail say the caller may do", () => {
       null,
     ]);
   });
+
+  test.each([
+    ["may not start work there", "C1", [], "member", false, 0],
+    ["may, in a public channel", "C1", [BINDING], "not_member", true, 0],
+    ["may, in it", "C4", [PRIVATE_BINDING], "member", true, 1],
+    ["may, out of it", "C4", [PRIVATE_BINDING], "not_member", false, 1],
+    ["may, no list kept", "C4", [PRIVATE_BINDING], "pending", true, 1],
+    ["may, Slack silent", "C4", [PRIVATE_BINDING], "unconfirmed", true, 1],
+  ] as const)(
+    "turning on again is offered to a maker who %s, from the kept member list alone",
+    async (_what, channelId, starts, member, resume, asks) => {
+      const made = routine({ channelId });
+      const { service, memberAsks } = world(
+        [readAgent(MAKER), ...starts.map((id) => startIn(id, MAKER))],
+        [made],
+        {},
+        REACH,
+        member,
+      );
+      const detail = await service.get(person(MAKER), made.id, { limit: 50 });
+      expect(detail.routine.allowed).toEqual({
+        pause: true,
+        resume,
+        delete: true,
+      });
+      expect(memberAsks).toEqual(Array(asks).fill(`cached C4 ${MAKER}`));
+    },
+  );
 
   test("a channel no binding is live in does not let a start there stop it", async () => {
     const made = routine({ channelId: "C-gone" });
