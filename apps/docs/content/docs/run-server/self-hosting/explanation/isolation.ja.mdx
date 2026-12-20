@@ -77,6 +77,13 @@ worker プロセスは起動直後に `prctl(PR_SET_DUMPABLE, 0)` を呼び出�
 
 engine は non-dumpable ではないため、ツールコマンドが engine のメモリ（モデル token を含む）を読むことを防ぐのはホストカーネルの `kernel.yama.ptrace_scope` です。1 以上を推奨します。0 または Yama がない場合、Docker backend の scheduler が起動時にログへ warn を出します。
 
+<a id="에이전트의-보안-수준" />
+### エージェントのセキュリティレベル
+
+エージェントごとに、worker が動く囲いの強さを `reduced`、`standard`、`highest` から選びます。新しいエージェントも既存のエージェントも既定は `standard` です。`PATCH /v1/agents/{id}` の `security_level` で変更します（エージェント管理者とワークスペース管理者のみ。エージェントキーは拒否されます）。release は作られないため、release id と `activation_revision` は変わりません。エージェントを読むと常にこの値が載り、エージェントキーが自分のエージェントを読む場合も見えます。変更は `update_agent` receipt に `security_level` と `security_level_before` で残り、保存済みと同じ値を送っても receipt は残りません。現時点では値を保存するだけで、worker の起動時には読まれないため、値を変えても worker の囲いは変わりません。
+
+インストールが用意していないレベルへの変更は `400` と `details.reason_code` `isolation_level_unavailable` で拒否されます。Kubernetes のインストールでは、`standard` は `worker.runtimeClassName` を、`highest` は `worker.vm.runtimeClassName` を設定したインストールにだけあります（api は `EXECUTION_K8S_WORKER_RUNTIME_CLASS` と `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` として読みます）。Docker Compose のインストールでは worker が Docker デーモンの既定ランタイムで動くため `standard` は常にあり、VM ランタイムがないため `highest` はありません（Compose ファイルが api に `EXECUTION_BACKEND=local_docker` を渡します）。Kubernetes（Helm chart）のインストールではこの値を直接入れられません。`api.extraEnv`、`scheduler.extraEnv`、`config.limits` のどれかに `EXECUTION_BACKEND`、`EXECUTION_K8S_WORKER_RUNTIME_CLASS`、`EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` を書くと、chart はレンダリングを拒否します。レベルは `worker.runtimeClassName` と `worker.vm.runtimeClassName` で決めます。エージェントがすでに持つレベルを送る要求は拒否されないため、どちらも空の Kubernetes インストールでも、既定の `standard` のエージェントはほかの項目をそのまま保存できます。そのようなインストールで `reduced` に下げたエージェントは `standard` に戻せません。Docker Compose では `reduced` と `standard` の間を行き来できます。
+
 <a id="단일-서버-설치의-한계" />
 ### 単一サーバー構成の限界
 
@@ -229,7 +236,7 @@ claim 済みコンテナが stale の場合、scheduler は直ちに破棄せず
 <a id="turn-시간과-재시도를-바꿀-때" />
 ### turn 時間と再試行を変更するとき
 
-turn 時間とモデル要求再試行は Webコンソールの**設定 > ワークスペース > 実行設定**で管理します（レガシー env `MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES` は migrate も読みません）。どちらも隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。
+turn 時間とモデル要求再試行は Webコンソールの**設定 > ワークスペース > 実行の設定**で管理します（レガシー env `MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES` は migrate も読みません）。どちらも隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。
 
 コンソール値を変えると別値で予約済みの launch は次のように扱われます（ログ `Execution resource runs other worker limits`）。
 
@@ -255,13 +262,29 @@ worker Pod（`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=wo
 
 ### worker namespace [#worker-namespace]
 
-新規設置は worker Pod と workspace PVC を release namespace ではなく `<release namespace>-workers` namespace に置きます。scheduler が Secret を作成・読み取り・削除する Role はその namespace にしかないため、scheduler の権限では release namespace の DB・OIDC・credential Secret に届きません。worker namespace の外（release namespace を含む）で worker label を付けた Pod は、worker NetworkPolicy が許す経路（`egress-proxy`・`api`）を得られません。その許可は worker namespace 名（`kubernetes.io/metadata.name`）まで一致する必要があります。
+新規設置は worker Pod と workspace PVC を release namespace ではなく `<release namespace>-workers` namespace に置きます。worker namespace が release namespace と異なる間は、scheduler が Secret を作成・読み取り・削除する Role はその namespace にしかないため、scheduler の権限では release namespace の DB・OIDC・credential Secret に届きません。このとき worker namespace の外（release namespace を含む）で worker label を付けた Pod は、worker NetworkPolicy が許す経路（`egress-proxy`・`api`）を得られません。その許可は worker namespace 名（`kubernetes.io/metadata.name`）まで一致する必要があります。同じ namespace に置く場合（下の 2 つ目の項目）は、この区別がなくなります。
 
 - 名前は `worker.namespace.name` で決めます。作成済みの namespace を使うときは `worker.namespace.create=false` にします。chart が作った namespace には `helm.sh/resource-policy: keep` が付き、`helm uninstall` 後も残ります。
+- 分けずに従来どおり release namespace 1 つに置くには、新規設置でも `worker.namespace.name` に release namespace の名前をそのまま指定します（`--namespace werft` なら `worker.namespace.name=werft`）。すると chart は namespace を作らず（`create` は使われません）、worker のリソース・scheduler Role・worker NetworkPolicy・ServiceAccount がすべて release namespace にでき、pull Secret を別に置く必要も PSA ラベルを移す必要もありません。代わりに、namespace を分けることで防いでいたものが再び開きます。
+  - scheduler が Secret を作成・読み取り・削除する Role が release namespace にあるため、scheduler の権限でその namespace の DB・OIDC・credential Secret と master key に届きます。
+  - 同じ Role で scheduler は release namespace の Secret と Pod ログ（`pods/log`）を読み取り、Pod と PersistentVolumeClaim（PVC）を作成・削除できます。そのため、その namespace の別の ServiceAccount で Pod を起動でき（`serviceAccounts.api` に IRSA を付けた設置（`values-aws.example.yaml`）では api の cloud IAM ロールにまで届きます）、本体の Pod（api・egress-proxy など）を削除したり、本体のラベルを付けた Pod で本体 Service への接続を受けたりできます。運営者がその namespace に置いた PVC を削除したり、その PVC をマウントした Pod を起動してデータを読み取ったりできます。worker のネットワーク経路も release namespace の Pod に開きます（次の項目）。
+  - worker NetworkPolicy が worker namespace と release namespace を区別できません。release namespace で worker label を付けた Pod も、そのポリシーが許す経路（`egress-proxy`・`api`）を得ます。
 - `imagePullSecrets` の Secret は worker namespace にも同じ名前で必要です。chart は Secret をコピーせず、クラスタに届く設置では、ないときに理由と作成コマンドを示して止まります。
 - chart が作る worker namespace には、release namespace の Pod Security Admission ラベル（`pod-security.kubernetes.io/*`）を設置・アップグレード時に読んで移します。worker は release namespace で受けていた水準をそのまま受け、worker Pod がその水準を満たさなければ worker は起動しません。`worker.namespace.podSecurity`（例: `{enforce: restricted}`）で決めた値は、移した同じ名前の値より優先します。render がクラスタを読めない設置（`helm template`、GitOps）と `worker.namespace.create=false` で事前に作った namespace には移せないため、NOTES の案内どおり worker namespace に PSA ラベルを直接付けます。
 - この設定より前に設置した release は、アップグレードしても worker を release namespace に置きます。移す方法は [Kubernetes アップグレードの worker namespace の移動](/run-server/self-hosting/upgrade-kubernetes#worker-namespace-옮기기)を参照してください。
 - 新規設置かどうかはクラスタを読んで決めます。`helm template` で描く GitOps 設置はクラスタを読めないため、`worker.namespace.name` を決めなければ release namespace を使い、pull Secret の確認も行いません。
+- worker namespace にある chart の Role は 2 つだけです。scheduler の Role と、隔離点検のアドレスを渡す hook の Role です。その hook の Role は ConfigMap 1 つ（`<fullname>-isolation-handoff`）の get と patch だけを許し、Secret や Pod には届きません。その token を mount するのは release namespace の hook Pod だけで、worker Pod は token を持ちません。
+
+<a id="보안-수준과-worker-runtime" />
+### セキュリティレベルと worker の runtime
+
+Kubernetes 設置の worker は、セキュリティレベルによって別の runtime で動きます。エージェントの既定は標準です。ただし、scheduler は今はすべての worker を標準レベルで起動します。
+
+- **低め**: runtime 名を載せないため、ノードの既定 runtime で起動します。コンテナ隔離と NetworkPolicy だけが適用されます。既定 runtime を runc 以外に変えてあるクラスターでは runc ではありません。
+- **標準**: `worker.runtimeClassName` に書いた gVisor の RuntimeClass で動きます。プログラムとノードカーネルの間にユーザー空間カーネルが入ります。この値を書いていない設置はノードの既定 runtime で動きます。
+- **最高**: `worker.vm.runtimeClassName` に書いた RuntimeClass（Kata Containers）で動きます。Pod ごとに VM 一つと専用カーネルが付きます。
+
+chart は RuntimeClass を作らず、名前だけを受け取ります。どのレベルも NetworkPolicy の代わりにはならないため、worker の隔離は引き続き NetworkPolicy を強制する CNI に依存します。設置の値に書いた名前がクラスターにないと、worker Pod の作成が拒否されてセッションが始まらず、より低いレベルで黙って起動することもありません。scheduler と `isolationCheck.enabled`（既定で有効）が有効な設置では、設置とアップグレードのたびに、隔離確認 Job が標準レベルの runtime（値が空ならノードの既定 runtime）で一度実行され、`worker.vm.runtimeClassName` を設定していればその runtime でもう一度実行されます。二つの値に必要なもの、名前の規則、EKS のノードの案内は [Kubernetes 設置のより強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)に従ってください。
 
 <a id="api-server-인증" />
 ### API server 認証

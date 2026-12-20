@@ -134,17 +134,26 @@ export function storedIntentOf(
     image: execution.image,
     operationId: execution.operationId,
     resources: execution.resources,
+    ...(execution.runtime === undefined ? {} : { runtime: execution.runtime }),
     sessionId: execution.sessionId,
   };
 }
 
-/** The spec a launch was reserved with, or null when none was stored. */
+/**
+ * The spec a launch was reserved with, or null when none was stored. A launch
+ * that stored its runtime carries it in the spec; one without keeps the spec
+ * it was labelled with.
+ */
 export function storedSpecOf(
-  stored: Pick<StoredLaunchIntent, "image" | "resources">,
+  stored: Pick<StoredLaunchIntent, "image" | "resources" | "runtime">,
 ): string | null {
   return stored.image === null || stored.resources === null
     ? null
-    : launchSpecFingerprint(stored.image, stored.resources);
+    : launchSpecFingerprint(
+        stored.image,
+        stored.resources,
+        stored.runtime ?? undefined,
+      );
 }
 
 /**

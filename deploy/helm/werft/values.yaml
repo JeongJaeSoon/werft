@@ -258,7 +258,8 @@ api:
   # When this Ingress is in-house and Slack's events enter on a separate
   # internet-facing entrance routing just /v1/slack/events and
   # /v1/slack/interactions, an owner saves that entrance's https base in
-  # Settings > Integrations > Slack; it is not an environment variable.
+  # Settings > Connections & tools > App integrations > Slack; it is not an
+  # environment variable.
   #   extraEnv:
   #     CONSOLE_ORIGIN: https://werft.example.com
   extraEnv: {}
@@ -465,7 +466,12 @@ cutTurnRetrySince:
 # but a Pod that does not finish within 240 seconds (a slow image pull,
 # Pending, a quota) fails the hook and the release. It takes
 # images.controlHost and upgrade.resources, and the worker's nodeSelector,
-# tolerations and runtimeClassName.
+# tolerations and runtimeClassName. With worker.vm.runtimeClassName set it
+# runs a second time under that one, as a Job of its own. In a worker
+# namespace of its own, a hook Job in the release namespace
+# (templates/isolation-check-targets.yaml) first hands it the Services'
+# addresses in a ConfigMap there; that is the one ConfigMap its Role (get,
+# patch) reaches.
 isolationCheck:
   enabled: true
 
@@ -522,7 +528,11 @@ worker:
     # before this setting is the release namespace. Set a name (the release
     # namespace included) to move: running sessions end where they are and
     # their next workers start here. The Kubernetes upgrade page of the docs
-    # site tells it in full.
+    # site tells it in full. The release namespace's own name keeps a new
+    # install in one namespace, as before this setting: no namespace is
+    # made, and the scheduler Role is in the release namespace: it reads
+    # Secrets and Pod logs there and creates and deletes Secrets, Pods and
+    # PVCs there. The isolation page of the docs site lists the risks.
     name: ""
     # The chart creates the namespace and keeps it on uninstall, workspaces
     # and all. false: it already exists, made by someone allowed to create
@@ -542,9 +552,17 @@ worker:
   nodeSelector: {}
   tolerations: []
   # A RuntimeClass the cluster already has (gVisor's runsc, for one), named
-  # on worker Pods only; the chart does not create it. Empty: the node's
-  # default runtime.
+  # on the worker Pods of the standard level only; the chart does not create
+  # it. Empty or only spaces: the node's default runtime. Quote both names:
+  # unquoted, YAML reads 0 and false as no name and 007 as the name "7".
   runtimeClassName: ""
+  vm:
+    # The RuntimeClass of the highest level (a microVM such as Kata), named
+    # on the worker Pods of that level only; the chart does not create it.
+    # Empty or only spaces: the installation has no highest level, and a
+    # worker that asks for it is not launched. The same name as
+    # runtimeClassName above fails the render.
+    runtimeClassName: ""
   # true sets hostUsers: false on worker Pods only, so root inside the Pod
   # maps to an unprivileged user on the node. Needs Kubernetes 1.30 or newer,
   # a container runtime with user namespace support, and a workspace volume

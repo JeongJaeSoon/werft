@@ -28,7 +28,7 @@ const FILES: DocsFile[] = [
     path: "integrations/github.mdx",
     text: page(
       "GitHub",
-      'import { X } from "y";\n\n## 운영자가 할 일\n\n콘솔의 **설정 > 연동 > GitHub**에서 App을 연결한다. [슬랙](/integrations/slack#연결)도 본다.\n\n<Callout type="info">\n저장소를 고르면 생긴다.\n</Callout>\n\n## 이전 주소 [#old-urls]\n\n```bash\n## not a heading\nexport A=1\n```',
+      'import { X } from "y";\n\n## 운영자가 할 일\n\n콘솔의 **설정 > 연결·도구 > 앱 연동 > GitHub**에서 App을 연결한다. [슬랙](/integrations/slack#연결)도 본다.\n\n<Callout type="info">\n저장소를 고르면 생긴다.\n</Callout>\n\n## 이전 주소 [#old-urls]\n\n```bash\n## not a heading\nexport A=1\n```',
       "GitHub 저장소에서 세션을 돌린다",
     ),
   },
@@ -36,7 +36,7 @@ const FILES: DocsFile[] = [
     path: "integrations/github.en.mdx",
     text: page(
       "GitHub",
-      "## What the operator does\n\nConnect the App under **Settings > Integrations > GitHub** in the console.",
+      "## What the operator does\n\nConnect the App under **Settings > Connections & tools > App integrations > GitHub** in the console.",
     ),
   },
   {

@@ -7,8 +7,10 @@ import {
   type UsageSummaryResponse,
   usageAchievementsQuerySchema,
   usageAchievementsResponseSchema,
+  usageBreakdownResponseSchema,
   usageOutcomesQuerySchema,
   usageOutcomesResponseSchema,
+  usageSeriesResponseSchema,
   usageSummaryQuerySchema,
   usageSummaryResponseSchema,
   usageToolsResponseSchema,
@@ -60,7 +62,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { releaseIn } from "../testing/releases.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseApiKeyStore } from "./keys.ts";
+import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { registerPublicAuthRoutes } from "./routes/access-control/auth.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
@@ -1429,6 +1431,10 @@ integration("installation figures over HTTP on PostgreSQL", () => {
   const workspaceId = crypto.randomUUID();
   const secret = crypto.randomUUID();
   const cookies = {} as Record<WorkspaceRole, string>;
+  // Bearer secrets of a personal key the member made, an agent key and an
+  // operator key.
+  const keySecrets = {} as Record<"personal" | "agent" | "operator", string>;
+  let memberId = "";
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "usage_summary_http" });
@@ -1496,6 +1502,30 @@ integration("installation figures over HTTP on PostgreSQL", () => {
       expect(login.status).toBe(200);
       cookies[role] =
         (login.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
+      if (role === "member") memberId = user.id;
+    }
+    const agentId = crypto.randomUUID();
+    await fixtureAgent(db, {
+      id: agentId,
+      workspaceId,
+      managingTeamId: await fixtureTeam(db, workspaceId),
+      slug: "bot",
+      name: "Bot",
+    });
+    for (const kind of ["personal", "agent", "operator"] as const) {
+      const secret = generateApiKey();
+      keySecrets[kind] = secret;
+      await createApiKey(db, {
+        id: crypto.randomUUID(),
+        // An operator key stands outside every workspace.
+        ownerId: kind === "operator" ? crypto.randomUUID() : workspaceId,
+        keyHash: hashApiKey(secret),
+        scopes: ["sessions:read", "sessions:write"],
+        workspaceId: kind === "operator" ? null : workspaceId,
+        kind,
+        agentId: kind === "agent" ? agentId : null,
+        createdByUserId: kind === "personal" ? memberId : null,
+      });
     }
   }, 60_000);
 
@@ -1512,6 +1542,11 @@ integration("installation figures over HTTP on PostgreSQL", () => {
       },
     });
 
+  // The series, breakdown, tool-call and people reads refuse a period over 366 days
+  // when `until` is absent, so a fixed date would turn red once it ages out.
+  const recentSince = () =>
+    new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+
   test("admins read GET /v1/limits and scope=installation; a member gets 403", async () => {
     const installation =
       "/v1/usage/summary?scope=installation&since=2026-10-01";
@@ -1527,6 +1562,11 @@ integration("installation figures over HTTP on PostgreSQL", () => {
         tools,
         "/v1/usage/outcomes?scope=installation&since=2026-10-01",
         "/v1/usage/achievements?scope=installation&since=2026-10-01",
+        `/v1/usage/series?scope=installation&since=${recentSince()}`,
+        `/v1/usage/breakdown?scope=installation&since=${recentSince()}&by=agent`,
+        `/v1/usage/tools/Bash/calls?scope=installation&since=${recentSince()}`,
+        // The people of the workspace, with no agent named.
+        `/v1/usage/people?since=${recentSince()}`,
       ]) {
         const response = await get(path, role);
         expect(response.status, `${role} ${path}`).toBe(status);
@@ -1564,5 +1604,63 @@ integration("installation figures over HTTP on PostgreSQL", () => {
         findings: [],
       });
     }
+  });
+
+  // What the "my usage" screen reads: a member's own figures, whichever the
+  // chart (series), the split (breakdown) or the outcomes.
+  test("a member reads their own series, breakdown and outcomes with scope=me", async () => {
+    for (const role of ["member", "admin"] as const) {
+      const series = await get(
+        `/v1/usage/series?scope=me&since=${recentSince()}`,
+        role,
+      );
+      expect(series.status, `${role} series`).toBe(200);
+      expect(
+        usageSeriesResponseSchema.parse(await series.json()).buckets.length,
+        `${role} series`,
+      ).toBeGreaterThan(0);
+      const breakdown = await get(
+        `/v1/usage/breakdown?scope=me&since=${recentSince()}&by=agent`,
+        role,
+      );
+      expect(breakdown.status, `${role} breakdown`).toBe(200);
+      expect(
+        usageBreakdownResponseSchema.parse(await breakdown.json()),
+        `${role} breakdown`,
+      ).toMatchObject({ rows: [], totals: { session_count: 0 } });
+      const outcomes = await get(
+        `/v1/usage/outcomes?scope=me&since=${recentSince()}`,
+        role,
+      );
+      expect(outcomes.status, `${role} outcomes`).toBe(200);
+      expect(
+        usageOutcomesResponseSchema.parse(await outcomes.json()).scope,
+        `${role} outcomes`,
+      ).toBe("me");
+    }
+  });
+
+  // The usage screen is the console's: no key reads its own figure, even the
+  // member's personal key, while the member's cookie does.
+  test("every key kind gets 403 web_session_required on scope=me; the member's cookie gets 200", async () => {
+    const path = "/v1/usage/summary?scope=me&since=2026-10-01";
+    for (const [kind, secret] of Object.entries(keySecrets)) {
+      const refused = await app.request(path, {
+        headers: { Authorization: `Bearer ${secret}` },
+      });
+      expect(refused.status, kind).toBe(403);
+      expect(
+        apiErrorResponseSchema.parse(await refused.json()).error,
+        kind,
+      ).toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "web_session_required" },
+      });
+    }
+    const allowed = await get(path, "member");
+    expect(allowed.status).toBe(200);
+    expect(usageSummaryResponseSchema.parse(await allowed.json()).scope).toBe(
+      "me",
+    );
   });
 });

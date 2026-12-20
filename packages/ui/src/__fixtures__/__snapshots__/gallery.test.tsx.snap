@@ -420,6 +420,55 @@ exports[`컴포넌트 갤러리 360px 1`] = `
       </div>
     </div>
   </div>
+  <h2>대화 부품</h2>
+  <ol data-slot="chat-list" class="m-0 flex min-w-0 list-none flex-col gap-4 p-0 [&amp;>li]:min-w-0 [&amp;>li:has(>[data-slot=chat-tool-group])]:-my-1.5">
+    <li>
+      <article data-slot="chat-message" data-side="other" class="flex min-w-0 gap-3 justify-start">
+        <div class="flex min-w-0 flex-col gap-0.5 max-w-[min(680px,88%)] items-start">
+          <header class="flex flex-wrap items-baseline gap-x-2 text-caption">
+            <span class="font-medium text-control text-foreground">deploy</span>
+            <span class="text-muted-foreground">14:02</span>
+          </header>
+          <div data-slot="chat-bubble" class="w-fit min-w-0 max-w-full rounded-card px-3 py-2 text-control leading-[1.35rem] [overflow-wrap:anywhere] bg-muted text-foreground">배포 전에 확인할 것이 하나 있습니다.</div>
+        </div>
+      </article>
+    </li>
+    <li>
+      <article data-slot="chat-message" data-side="self" class="flex min-w-0 gap-3 justify-end">
+        <div class="flex min-w-0 flex-col gap-0.5 max-w-[min(680px,88%)] items-end">
+          <header class="flex flex-wrap items-baseline gap-x-2 text-caption">
+            <span class="font-medium text-control text-foreground">나</span>
+            <span class="text-muted-foreground">14:03</span>
+          </header>
+          <div data-slot="chat-bubble" class="w-fit min-w-0 max-w-full rounded-card px-3 py-2 text-control leading-[1.35rem] [overflow-wrap:anywhere] whitespace-pre-wrap bg-primary text-primary-foreground">진행해 주세요.</div>
+        </div>
+      </article>
+    </li>
+  </ol>
+  <article aria-labelledby="gallery-request" data-slot="approval-card" class="flex min-w-0 flex-col gap-2 text-control w-[min(680px,100%)] rounded-card border border-[var(--werft-tone-attention-border)] bg-[var(--werft-tone-attention-bg)] p-4">
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shield-check size-4 shrink-0 text-[var(--werft-tone-attention-fg)]" aria-hidden="true">
+        <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z">
+        </path>
+        <path d="m9 12 2 2 4-4">
+        </path>
+      </svg>
+      <span data-slot="text" data-variant="body" class="m-0 font-medium text-[var(--werft-tone-attention-fg)] text-control leading-5" id="gallery-request">승인 대기</span>
+      <span class="flex min-w-0 items-center gap-2">
+        <span aria-hidden="true" class="text-muted-foreground">·</span>
+        <span data-slot="text" data-variant="meta" class="m-0 text-caption font-normal min-w-0 text-foreground [overflow-wrap:anywhere] leading-normal">Bash</span>
+      </span>
+    </div>
+    <p class="m-0 text-control">git push origin main</p>
+    <div class="mt-1 flex justify-end gap-2">
+      <button data-slot="button" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 bg-primary text-primary-foreground hover:bg-primary-hover h-[var(--werft-control-height-sm)] px-2" type="button" data-werft-button="">허용</button>
+      <button data-slot="button" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border border-border bg-card hover:bg-hover hover:text-accent-foreground h-[var(--werft-control-height-sm)] px-2" type="button" data-werft-button="">거절</button>
+    </div>
+  </article>
+  <span data-slot="diff-stat" class="inline-flex gap-2 font-medium text-caption tabular-nums">
+    <span class="text-[var(--werft-tone-success-fg)]">+8</span>
+    <span class="text-[var(--werft-tone-danger-fg)]">−3</span>
+  </span>
   <h2>StatCard</h2>
   <div class="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3">
     <div data-slot="stat-card" class="flex flex-col gap-3 rounded-card border bg-card py-4 text-card-foreground min-w-0">
@@ -2597,30 +2646,51 @@ exports[`컴포넌트 갤러리 열린 검색 창 1`] = `
       <circle cx="11" cy="11" r="8">
       </circle>
     </svg>
-    <input role="combobox" autocomplete="off" spellcheck="false" aria-label="화면 찾기" aria-autocomplete="list" aria-expanded="true" aria-controls="_id3_-list" aria-activedescendant="_id3_-option-0" aria-describedby="_id3_-hint" placeholder="화면 찾기" class="h-full min-w-0 flex-1 border-0 bg-transparent text-control text-foreground outline-hidden! placeholder:text-muted-foreground" type="text" value="">
+    <input role="combobox" autocomplete="off" spellcheck="false" aria-label="에이전트, 세션, 화면 찾기" aria-autocomplete="list" aria-expanded="true" aria-controls="_id3_-list" aria-activedescendant="_id3_-option-0" aria-describedby="_id3_-hint" placeholder="에이전트, 세션, 화면 찾기" class="h-full min-w-0 flex-1 border-0 bg-transparent text-control text-foreground outline-hidden! placeholder:text-muted-foreground" type="text" value="">
   </div>
-  <div role="listbox" id="_id3_-list" aria-label="화면 찾기" class="max-h-[min(52vh,26.25rem)] overflow-y-auto px-2 pt-1 pb-2">
+  <div role="listbox" id="_id3_-list" aria-label="에이전트, 세션, 화면 찾기" class="max-h-[min(52vh,26.25rem)] overflow-y-auto px-2 pt-1 pb-2">
     <div role="group" aria-labelledby="_id3_-group-0">
-      <div id="_id3_-group-0" data-slot="command-search-group" class="px-2 pt-3 pb-1 text-caption text-subtle-foreground leading-4">화면</div>
-      <div role="option" id="_id3_-option-0" aria-selected="true" data-slot="command-search-item" data-active="true" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+      <div id="_id3_-group-0" data-slot="command-search-group" class="px-2 pt-3 pb-1 text-caption text-subtle-foreground leading-4">에이전트</div>
+      <div role="option" id="_id3_-option-0" aria-selected="true" data-slot="command-search-item" data-active="true" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground [&amp;>[data-slot=avatar]]:shrink-0">
+        <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">배지</span>
+        <span data-slot="command-search-label" class="min-w-0 flex-1 truncate">배포 지기 <span class="ml-1 text-caption text-subtle-foreground">릴리스와 배포를 돕습니다</span>
+        </span>
+      </div>
+    </div>
+    <div role="group" aria-labelledby="_id3_-group-1">
+      <div id="_id3_-group-1" data-slot="command-search-group" class="px-2 pt-3 pb-1 text-caption text-subtle-foreground leading-4">세션</div>
+      <div role="option" id="_id3_-option-1" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground [&amp;>[data-slot=avatar]]:shrink-0">
+        <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">배지</span>
+        <span data-slot="command-search-label" class="min-w-0 flex-1 truncate">결제 웹훅 재시도 고치기 <span class="ml-1 text-caption text-subtle-foreground">배포 지기 · 3bb67940</span>
+        </span>
+        <span class="flex shrink-0 items-center">
+          <span data-slot="status-dot" data-status="wait" aria-hidden="true" class="size-2 flex-none rounded-full bg-(color:--werft-color-status-dot-wait)">
+          </span>
+          <span class="sr-only">, 답을 기다림</span>
+        </span>
+      </div>
+    </div>
+    <div role="group" aria-labelledby="_id3_-group-2">
+      <div id="_id3_-group-2" data-slot="command-search-group" class="px-2 pt-3 pb-1 text-caption text-subtle-foreground leading-4">화면</div>
+      <div role="option" id="_id3_-option-2" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground [&amp;>[data-slot=avatar]]:shrink-0">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-messages-square" aria-hidden="true">
           <path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z">
           </path>
           <path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1">
           </path>
         </svg>
-        <span class="min-w-0 flex-1 truncate">대화</span>
+        <span data-slot="command-search-label" class="min-w-0 flex-1 truncate">대화</span>
       </div>
-      <div role="option" id="_id3_-option-1" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+      <div role="option" id="_id3_-option-3" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground [&amp;>[data-slot=avatar]]:shrink-0">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-house lucide-home" aria-hidden="true">
           <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8">
           </path>
           <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
           </path>
         </svg>
-        <span class="min-w-0 flex-1 truncate">홈</span>
+        <span data-slot="command-search-label" class="min-w-0 flex-1 truncate">홈</span>
       </div>
-      <div role="option" id="_id3_-option-2" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+      <div role="option" id="_id3_-option-4" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground [&amp;>[data-slot=avatar]]:shrink-0">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bot" aria-hidden="true">
           <path d="M12 8V4H8">
           </path>
@@ -2635,18 +2705,18 @@ exports[`컴포넌트 갤러리 열린 검색 창 1`] = `
           <path d="M9 13v2">
           </path>
         </svg>
-        <span class="min-w-0 flex-1 truncate">에이전트</span>
+        <span data-slot="command-search-label" class="min-w-0 flex-1 truncate">에이전트</span>
       </div>
-      <div role="option" id="_id3_-option-3" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+      <div role="option" id="_id3_-option-5" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground [&amp;>[data-slot=avatar]]:shrink-0">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-gauge" aria-hidden="true">
           <path d="m12 14 4-4">
           </path>
           <path d="M3.34 19a10 10 0 1 1 17.32 0">
           </path>
         </svg>
-        <span class="min-w-0 flex-1 truncate">사용량·한도</span>
+        <span data-slot="command-search-label" class="min-w-0 flex-1 truncate">사용량·한도</span>
       </div>
-      <div role="option" id="_id3_-option-4" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+      <div role="option" id="_id3_-option-6" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground [&amp;>[data-slot=avatar]]:shrink-0">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" aria-hidden="true">
           <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
           </path>
@@ -2657,29 +2727,29 @@ exports[`컴포넌트 갤러리 열린 검색 창 1`] = `
           <circle cx="9" cy="7" r="4">
           </circle>
         </svg>
-        <span class="min-w-0 flex-1 truncate">구성원</span>
+        <span data-slot="command-search-label" class="min-w-0 flex-1 truncate">구성원</span>
       </div>
-      <div role="option" id="_id3_-option-5" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+      <div role="option" id="_id3_-option-7" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground [&amp;>[data-slot=avatar]]:shrink-0">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings" aria-hidden="true">
           <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915">
           </path>
           <circle cx="12" cy="12" r="3">
           </circle>
         </svg>
-        <span class="min-w-0 flex-1 truncate">일반 <span class="ml-1 text-caption text-subtle-foreground">워크스페이스</span>
+        <span data-slot="command-search-label" class="min-w-0 flex-1 truncate">일반 <span class="ml-1 text-caption text-subtle-foreground">워크스페이스</span>
         </span>
       </div>
-      <div role="option" id="_id3_-option-6" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+      <div role="option" id="_id3_-option-8" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground [&amp;>[data-slot=avatar]]:shrink-0">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings" aria-hidden="true">
           <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915">
           </path>
           <circle cx="12" cy="12" r="3">
           </circle>
         </svg>
-        <span class="min-w-0 flex-1 truncate">MCP 서버 <span class="ml-1 text-caption text-subtle-foreground">에이전트 연결</span>
+        <span data-slot="command-search-label" class="min-w-0 flex-1 truncate">MCP 서버 <span class="ml-1 text-caption text-subtle-foreground">연결·도구</span>
         </span>
       </div>
-      <div role="option" id="_id3_-option-7" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+      <div role="option" id="_id3_-option-9" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground [&amp;>[data-slot=avatar]]:shrink-0">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-globe" aria-hidden="true">
           <circle cx="12" cy="12" r="10">
           </circle>
@@ -2688,12 +2758,12 @@ exports[`컴포넌트 갤러리 열린 검색 창 1`] = `
           <path d="M2 12h20">
           </path>
         </svg>
-        <span class="min-w-0 flex-1 truncate">언어·테마 <span class="ml-1 text-caption text-subtle-foreground">개인 설정</span>
+        <span data-slot="command-search-label" class="min-w-0 flex-1 truncate">언어·테마 <span class="ml-1 text-caption text-subtle-foreground">개인 설정</span>
         </span>
       </div>
     </div>
   </div>
-  <div role="status" class="sr-only">8개 찾음</div>
+  <div role="status" class="sr-only">10개 찾음</div>
   <p id="_id3_-hint" class="m-0 border-t px-4 py-2 text-caption text-subtle-foreground leading-4">↑↓ 고르기 · Enter 열기 · Esc 닫기</p>
 </div>"
 `;

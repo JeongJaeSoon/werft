@@ -14,6 +14,8 @@ on:
     paths:
       - deploy/helm/werft/templates/networkpolicies.yaml
       - deploy/helm/werft/templates/metrics.yaml
+      - deploy/helm/werft/templates/isolation-check-job.yaml
+      - deploy/helm/werft/templates/isolation-check-targets.yaml
       - deploy/kind/netpol.sh
       - deploy/kind/up.sh
       - deploy/kind/lib.sh

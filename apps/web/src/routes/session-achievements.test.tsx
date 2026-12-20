@@ -207,6 +207,17 @@ describe("session achievements", () => {
     expect(review?.textContent).not.toContain("머지 뒤");
     expect(document_?.textContent).not.toContain("머지 뒤");
     expect(review?.textContent).not.toContain("확률");
+    // The state is a dot and its name, as in the achievements list.
+    expect(
+      [merged, document_, review].map((item) => {
+        const status = item?.querySelector("[data-slot=status-text]");
+        return [status?.getAttribute("data-status"), status?.textContent];
+      }),
+    ).toEqual([
+      ["done", "집계됨"],
+      ["wait", "확인 필요"],
+      ["idle", "거절됨"],
+    ]);
 
     expect(line?.textContent).toContain("마지막 판정");
     expect(line?.textContent).toContain(
