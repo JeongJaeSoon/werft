@@ -795,7 +795,6 @@ const agents = createAgentService({
   githubSettings: githubSettingsStore,
   repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
-  keys: createPostgresWorkspaceKeyStore(db),
   ...installedAgentDeps(process.env),
   releaseInstructions: wireReleaseInstructions({
     catalog,

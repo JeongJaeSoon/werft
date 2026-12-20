@@ -70,13 +70,11 @@ export type CommentPullRequestParams = Schemas["CommentPullRequestRequest"];
 
 export type ApiRoot = Opened<Schemas["ApiRootResponse"]>;
 export type AuthMe = Opened<Schemas["AuthMeResponse"]>;
-export type Connections = Opened<Schemas["ListConnectionOptionsResponse"]>;
 export type Receipt = Opened<Schemas["Receipt"]>;
 export type ReceiptAccepted = Opened<Schemas["ReceiptAcceptedResponse"]>;
 export type SessionCreated = Opened<Schemas["CreateSessionResponse"]>;
 export type Session = Opened<Schemas["SessionDetail"]>;
 export type SessionSummary = Opened<Schemas["SessionSummary"]>;
-export type SessionShare = Opened<Schemas["SessionShare"]>;
 export type SessionUsage = Opened<Schemas["SessionUsageResponse"]>;
 export type TerminateAccepted = Opened<Schemas["TerminateSessionResponse"]>;
 export type MessageAccepted = Opened<Schemas["PostSessionMessageResponse"]>;

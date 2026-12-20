@@ -183,7 +183,6 @@ integration("starting an agent's session from the console", () => {
       store: createPostgresAgentStore(db),
       catalog,
       credentials,
-      keys: createPostgresWorkspaceKeyStore(db),
       runtimes: TEST_RUNTIMES,
     });
     const service = createSessionService({
@@ -459,7 +458,7 @@ integration("starting an agent's session from the console", () => {
       ).status,
     ).toBe(404);
 
-    // The agent's own key reads its unpublished agent, and previews nothing.
+    // The agent's own key previews nothing.
     const issued = await send("POST", "/v1/api-keys", asCookie(cookies.owner), {
       kind: "agent",
       agent_id: draftId,
@@ -469,13 +468,6 @@ integration("starting an agent's session from the console", () => {
     const keyHeaders = {
       Authorization: `Bearer ${((await issued.json()) as { secret: string }).secret}`,
     };
-    const own = await send("GET", "/v1/agents", keyHeaders);
-    expect(own.status).toBe(200);
-    expect(
-      ((await own.json()) as { items: { id: string }[] }).items.map(
-        (item) => item.id,
-      ),
-    ).toEqual([draftId]);
     expect((await startOn(keyHeaders, true)).status).toBe(400);
 
     // Published, the team sees it and starts it as any agent.

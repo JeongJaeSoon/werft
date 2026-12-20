@@ -5,8 +5,9 @@ import {
   type AgentUsageStore,
   decideUsage,
   type PutAgentUsageResult,
-  type UsageDecision,
+  relationOf,
   type UsageFacts,
+  type UsageReading,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { adminByManagingRole, lockPeople } from "../access-control/index.ts";
@@ -39,9 +40,9 @@ type Lockable<R> = PromiseLike<R> & {
 const MANAGERS: readonly string[] = WORKSPACE_MANAGER_ROLES;
 
 /**
- * Whether `who` may use the agent, as of this read, or as of these locks. One
- * function for both so the policy's answer and the store's re-decision cannot
- * differ. With `lock`, rows are taken FOR SHARE in this order, in one pass and
+ * Whether `who` may use the agent and who they are to it, as of this read, or
+ * as of these locks. One function for both so the policy's answer and the
+ * store's re-decision cannot differ. With `lock`, rows are taken FOR SHARE in this order, in one pass and
  * never through another helper: agent → agent_usage → admin rows → every team
  * it reads (id order) → relation rows → the requester's member rows. The caller
  * holds the user, membership, key and session rows already, which come before
@@ -60,7 +61,7 @@ export async function usageOf(
     };
     lock: boolean;
   },
-): Promise<UsageDecision> {
+): Promise<UsageReading> {
   const { workspaceId, agentId, who, lock } = input;
   const run = <R>(query: Lockable<R>): PromiseLike<R> =>
     lock ? query.for("share") : query;
@@ -73,7 +74,7 @@ export async function usageOf(
       .from(agents)
       .where(and(eq(agents.workspaceId, workspaceId), eq(agents.id, agentId))),
   );
-  if (!agent) return { allowed: false };
+  if (!agent) return { allowed: false, relation: "outside" };
   // An unpublished agent is reached only as `reachesBeforePublish` has it
   // (administers.ts): its admins and the workspace's managers. So neither
   // the workspace scope, a usage team nor managing-team membership counts.
@@ -101,9 +102,12 @@ export async function usageOf(
     managingAdmin: null,
     managingMember: null,
   };
-  if (agentKey || scope === "workspace" || who.userId === null) {
-    return decideUsage(facts);
-  }
+  const reading = (): UsageReading => ({
+    ...decideUsage(facts),
+    relation: relationOf(facts),
+  });
+  // A public agent is read on too: who is inside it does not follow from use.
+  if (agentKey || who.userId === null) return reading();
   const userId = who.userId.toLowerCase();
 
   // The usage row is held, so its targets and the admin rows cannot move
@@ -206,7 +210,7 @@ export async function usageOf(
       facts.managingAdmin = managing;
     }
   }
-  return decideUsage(facts);
+  return reading();
 }
 
 // One statement, so the scope and revision belong to the teams beside them.
