@@ -136,7 +136,8 @@ export function api503ByRoute(byKey: Map<string, number>) {
   for (const [key, n] of byKey) {
     const at = key.lastIndexOf(" ");
     const route = key.slice(0, at);
-    const entry = (result[route] ??= { total: 0, by_code: {} });
+    const entry = result[route] ?? { total: 0, by_code: {} };
+    result[route] = entry;
     entry.total += n;
     entry.by_code[key.slice(at + 1)] = n;
   }

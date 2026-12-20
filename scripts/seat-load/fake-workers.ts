@@ -172,6 +172,8 @@ import { startEgressProxy } from "../../apps/egress-proxy/src/proxy.ts";
 import { Link, SlowDownload } from "./link.ts";
 import { scaleClusterRefusal } from "./scale-cluster.ts";
 import {
+  api503ByRoute,
+  api503Key,
   beatWhileLeased,
   countLockWaits,
   dist,
@@ -182,8 +184,6 @@ import {
   type LockWait,
   lockWaitTable,
   noData,
-  api503ByRoute,
-  api503Key,
   type PassMarks,
   passPhases,
   phaseSummary,
@@ -531,7 +531,9 @@ class FakeWorker {
       bump(`${path} ${reply.status}`);
       if (reply.status === 503) {
         counters.proxy_503 += 1;
-        bump(`api503 ${api503Key("POST", `/internal/worker${path}`, reply.body)}`);
+        bump(
+          `api503 ${api503Key("POST", `/internal/worker${path}`, reply.body)}`,
+        );
       }
       if (isProxyRefusal(reply)) bump(`proxy503 ${path}`);
       // A proxy refusal says why in a line of plain text; an API error is
