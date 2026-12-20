@@ -136,7 +136,7 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 
 migrate Job が先にスキーマを更新し、完了後に api・egress-proxy・reconciler・scheduler・slack が配備されます。
 
-新規設置は worker を `<release namespace>-workers` に分けて置きます。従来どおり release namespace 1 つに置くには、上のコマンドに `--set worker.namespace.name=werft`（release namespace の名前）を加えます。values ファイルに書くときは、ドットでつないだキーではなく、`worker:` の下の `namespace:` の下に `name: werft` として入れ子で書きます。すると namespace は作られず worker のリソースが release namespace にできますが、scheduler Role が release namespace の Secret（master key を含む）と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになります。そのため、別の ServiceAccount（IRSA を含む）で Pod を起動したり、本体の Pod を削除したり、本体のラベルを付けた Pod で本体 Service への接続を受けたりできます。詳しくは [worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace) を参照してください。
+新規設置は worker を `<release namespace>-workers` に分けて置きます。従来どおり release namespace 1 つに置くには、上のコマンドに `--set worker.namespace.name=werft`（release namespace の名前）を加えます。values ファイルに書くときは、ドットでつないだキーではなく、`worker:` の下の `namespace:` の下に `name: werft` として入れ子で書きます。すると namespace は作られず worker のリソースが release namespace にできますが、scheduler Role が release namespace の Secret（master key を含む）と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになります。そのため、別の ServiceAccount（IRSA を含む）で Pod を起動したり、本体の Pod を削除したり、本体のラベルを付けた Pod で本体 Service への接続を受けたりできます。リスクの一覧は isolation を参照してください。詳しくは [worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace) を参照してください。
 
 2. migrate Job と各 Deployment の rollout 完了を確認します（`slack.enabled: false` ならループから `slack` を除き、release 名に `werft` がなければ `<release>-werft-…` に変更します）。
 
