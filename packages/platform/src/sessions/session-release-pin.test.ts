@@ -478,7 +478,7 @@ describe("a session pinned to an agent release", () => {
     ).toBe(false);
   });
 
-  test("a detail says whether its reader may read the refused destinations, without a record", async () => {
+  test("a detail says whether its reader may read the refused destinations and the reached addresses, without a record", async () => {
     const session = {
       ...sessionOn(),
       agent: {
@@ -492,16 +492,21 @@ describe("a session pinned to an agent release", () => {
       },
     };
     const member = setup({ session });
-    expect(
-      (await member.service.getSession(member.caller, SESSION))
-        .egress_denials_readable,
-    ).toBe(false);
+    const memberDetail = await member.service.getSession(
+      member.caller,
+      SESSION,
+    );
+    expect(memberDetail.egress_denials_readable).toBe(false);
+    expect(memberDetail.egress_accesses_readable).toBe(false);
     const admin = setup({ session, agentAdmin: true });
-    expect(
-      (await admin.service.getSession(admin.caller, SESSION))
-        .egress_denials_readable,
-    ).toBe(true);
-    expect(admin.unrecorded).toEqual(["egress_denial.read", "session.rename"]);
+    const adminDetail = await admin.service.getSession(admin.caller, SESSION);
+    expect(adminDetail.egress_denials_readable).toBe(true);
+    expect(adminDetail.egress_accesses_readable).toBe(true);
+    expect(admin.unrecorded).toEqual([
+      "egress_denial.read",
+      "egress_access.read",
+      "session.rename",
+    ]);
   });
 
   test("a detail says whether its reader may rename the session, by the rule the rename is judged by, without a record", async () => {

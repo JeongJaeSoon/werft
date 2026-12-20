@@ -1,0 +1,547 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  type EgressAccessRoute,
+  scopesForRole,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  createDatabaseAgentAuthority,
+  createDatabaseIdentityReader,
+  createPostgresDecisionLog,
+  createPostgresEgressAccessRead,
+  createPostgresSessionShareStore,
+  memberships,
+  users,
+} from "@werft-ai/db";
+import {
+  makeFixtureRelease,
+  SESSION_PIN_SQL_COLUMNS,
+  sessionPinSqlValues,
+} from "@werft-ai/db/testing/spec-pins";
+import {
+  type Caller,
+  callerFor,
+  createAuthorizationPolicy,
+  createEgressAccessReadService,
+  InvalidCursorError,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+
+// Who reads the addresses the sessions reached, over the real policy and
+// store: the workspace's admins all of them, an agent's admins that agent's
+// alone, anyone else nothing, and no one another workspace's.
+
+let pool: PGlite;
+let db: schema.Database;
+let accesses: ReturnType<typeof createEgressAccessReadService>;
+const ws = { a: "", b: "" };
+const people = { admin: "", agentAdmin: "", member: "", adminB: "" };
+const agentsOf = { a1: "", a2: "", b1: "" };
+const sessionsOf = { a1First: "", a1Second: "", a2: "", loose: "" };
+
+function caller(
+  workspaceId: string,
+  userId: string,
+  role: WorkspaceRole,
+): Caller {
+  return callerFor(
+    {
+      kind: "user",
+      id: userId,
+      workspace_id: workspaceId,
+      role,
+      scopes: [...scopesForRole(role)],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+}
+const admin = () => caller(ws.a, people.admin, "admin");
+const agentAdmin = () => caller(ws.a, people.agentAdmin, "member");
+const member = () => caller(ws.a, people.member, "member");
+const adminB = () => caller(ws.b, people.adminB, "admin");
+const adminKey = () =>
+  callerFor(
+    {
+      kind: "api_key",
+      id: crypto.randomUUID(),
+      owner_id: ws.a,
+      workspace_id: ws.a,
+      scopes: [...scopesForRole("admin")],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
+    { creatorId: people.admin },
+  );
+
+async function refusal(run: Promise<unknown>) {
+  try {
+    await run;
+  } catch (error) {
+    if (!(error instanceof SessionServiceError)) throw error;
+    return error.code;
+  }
+  throw new Error("not refused");
+}
+
+/** A new agent of the workspace, with the release its sessions run. */
+async function agentIn(workspaceId: string) {
+  const releaseId = await makeFixtureRelease(db, { workspaceId });
+  const { rows } = await pool.query<{ agent_id: string }>(
+    "SELECT agent_id FROM agent_releases WHERE id = $1",
+    [releaseId],
+  );
+  const agentId = rows[0]?.agent_id;
+  if (agentId === undefined) throw new Error("no fixture agent");
+  return { agentId, releaseId };
+}
+
+const at = (minute: number) =>
+  `2026-12-08T09:${String(minute).padStart(2, "0")}:00.000Z`;
+
+type Reached = {
+  /** The turn's sequence; null outside a turn. */
+  turn: number | null;
+  route?: EgressAccessRoute;
+  ref?: string | null;
+  host: string;
+  port?: number;
+  network?: "public" | "private";
+  first: number;
+  last: number;
+  connections?: number;
+  sent?: number;
+  received?: number;
+};
+
+/** One session of the release (null: none), with what its attempt reached. */
+async function reached(
+  workspaceId: string,
+  releaseId: string | null,
+  rows: Reached[],
+) {
+  const sessionId = crypto.randomUUID();
+  await pool.query(
+    `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', ${sessionPinSqlValues()})`,
+    [sessionId, workspaceId, releaseId],
+  );
+  const attemptId = `att_${crypto.randomUUID()}`;
+  await pool.query(
+    "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
+    [attemptId, sessionId],
+  );
+  const agentId = releaseId
+    ? (
+        await pool.query<{ agent_id: string }>(
+          "SELECT agent_id FROM agent_releases WHERE id = $1",
+          [releaseId],
+        )
+      ).rows[0]?.agent_id
+    : null;
+  const turnIds = new Map<number, number>();
+  for (const row of rows) {
+    if (row.turn !== null && !turnIds.has(row.turn)) {
+      const { rows: turn } = await pool.query<{ id: number }>(
+        "INSERT INTO turns (session_id, sequence, message, status, attempt_id) VALUES ($1, $2, 'hi', 'completed', $3) RETURNING id",
+        [sessionId, row.turn, attemptId],
+      );
+      turnIds.set(row.turn, Number(turn[0]?.id));
+    }
+    const route = row.route ?? "forward";
+    await pool.query(
+      `INSERT INTO egress_accesses (id, workspace_id, agent_id, session_id, attempt_id, turn_id, route, route_ref, host, port, network, first_allowed_at, last_at, connections, bytes_sent, bytes_received)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+      [
+        crypto.randomUUID(),
+        workspaceId,
+        agentId,
+        sessionId,
+        attemptId,
+        row.turn === null ? null : turnIds.get(row.turn),
+        route,
+        route === "forward" ? null : (row.ref ?? null),
+        row.host,
+        row.port ?? 443,
+        row.network ?? "public",
+        at(row.first),
+        at(row.last),
+        row.connections ?? 1,
+        row.sent ?? 10,
+        row.received ?? 100,
+      ],
+    );
+  }
+  return sessionId;
+}
+
+beforeEach(async () => {
+  pool = await migratedPGlite();
+  db = drizzle(pool, { schema }) as unknown as schema.Database;
+  ws.a = crypto.randomUUID();
+  ws.b = crypto.randomUUID();
+  const a1 = await agentIn(ws.a);
+  const a2 = await agentIn(ws.a);
+  const b1 = await agentIn(ws.b);
+  agentsOf.a1 = a1.agentId;
+  agentsOf.a2 = a2.agentId;
+  agentsOf.b1 = b1.agentId;
+  for (const [who, workspaceId, role] of [
+    ["admin", ws.a, "admin"],
+    ["agentAdmin", ws.a, "member"],
+    ["member", ws.a, "member"],
+    ["adminB", ws.b, "admin"],
+  ] as const) {
+    people[who] = crypto.randomUUID();
+    await db.insert(users).values({
+      id: people[who],
+      email: `${who.toLowerCase()}@example.com`,
+      displayName: who,
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId, userId: people[who], role });
+  }
+  await db.insert(schema.agentAdmins).values({
+    workspaceId: ws.a,
+    agentId: agentsOf.a1,
+    userId: people.agentAdmin,
+  });
+  // a1 reached api.example.com in three turns of two sessions, a clone before
+  // any turn, and a registry; a2 and a session without an agent once each; b1
+  // in the other workspace an address no reader of A may see.
+  sessionsOf.a1First = await reached(ws.a, a1.releaseId, [
+    {
+      turn: null,
+      route: "repository",
+      ref: "sample-app",
+      host: "github.com",
+      first: 0,
+      last: 0,
+    },
+    {
+      turn: 1,
+      host: "api.example.com",
+      first: 1,
+      last: 2,
+      connections: 2,
+      sent: 10,
+      received: 100,
+    },
+    {
+      turn: 2,
+      host: "api.example.com",
+      first: 5,
+      last: 6,
+      connections: 1,
+      sent: 5,
+      received: 50,
+    },
+    {
+      turn: 2,
+      route: "packages",
+      ref: "npm",
+      host: "registry.npmjs.org",
+      first: 6,
+      last: 6,
+    },
+  ]);
+  sessionsOf.a1Second = await reached(ws.a, a1.releaseId, [
+    {
+      turn: 1,
+      host: "api.example.com",
+      first: 7,
+      last: 8,
+      connections: 3,
+      sent: 1,
+      received: 2,
+    },
+  ]);
+  sessionsOf.a2 = await reached(ws.a, a2.releaseId, [
+    { turn: 1, host: "api.example.com", first: 3, last: 3 },
+  ]);
+  sessionsOf.loose = await reached(ws.a, null, [
+    { turn: 1, host: "10.0.0.5", network: "private", first: 4, last: 4 },
+  ]);
+  await reached(ws.b, b1.releaseId, [
+    { turn: 1, host: "only-b.example.com", first: 9, last: 9 },
+  ]);
+
+  accesses = createEgressAccessReadService({
+    authorization: createAuthorizationPolicy({
+      identity: createDatabaseIdentityReader(db),
+      agents: createDatabaseAgentAuthority(db),
+      decisions: createPostgresDecisionLog(db),
+      sessions: createPostgresSessionShareStore(db),
+    }),
+    store: createPostgresEgressAccessRead(db),
+  });
+});
+
+afterEach(async () => {
+  await pool.close();
+});
+
+describe("the workspace's reached addresses", () => {
+  test("an admin reads one line per agent, route, address and network, summed, the latest first, none of another workspace", async () => {
+    const page = await accesses.listWorkspaceEgressAccesses(admin(), {
+      limit: 50,
+    });
+    expect(page.next_cursor).toBeNull();
+    expect(
+      page.items.map((item) => [
+        item.agent_id,
+        item.route,
+        item.route_ref,
+        item.host,
+        item.last_at,
+      ]),
+    ).toEqual([
+      [agentsOf.a1, "forward", null, "api.example.com", at(8)],
+      [agentsOf.a1, "packages", "npm", "registry.npmjs.org", at(6)],
+      [null, "forward", null, "10.0.0.5", at(4)],
+      [agentsOf.a2, "forward", null, "api.example.com", at(3)],
+      [agentsOf.a1, "repository", "sample-app", "github.com", at(0)],
+    ]);
+    // Three turns of two sessions folded into one line.
+    expect(page.items[0]).toEqual({
+      agent_id: agentsOf.a1,
+      route: "forward",
+      route_ref: null,
+      host: "api.example.com",
+      port: 443,
+      network: "public",
+      first_allowed_at: at(1),
+      last_at: at(8),
+      turns: 3,
+      connections: 6,
+      bytes_sent: 16,
+      bytes_received: 152,
+    });
+    expect(page.items[2]?.network).toBe("private");
+    // The clone outside any turn adds a line and counts no turn.
+    expect(page.items[4]?.turns).toBe(0);
+  });
+
+  test("the route filter keeps one route's lines", async () => {
+    for (const [route, hosts] of [
+      ["forward", ["api.example.com", "10.0.0.5", "api.example.com"]],
+      ["repository", ["github.com"]],
+      ["packages", ["registry.npmjs.org"]],
+    ] as const) {
+      const page = await accesses.listWorkspaceEgressAccesses(admin(), {
+        route,
+        limit: 50,
+      });
+      expect(page.items.map((item) => item.host)).toEqual([...hosts]);
+    }
+  });
+
+  test("pages walk every line once, in the same order", async () => {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await accesses.listWorkspaceEgressAccesses(admin(), {
+        limit: 2,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      seen.push(
+        ...page.items.map(
+          (item) => `${item.agent_id} ${item.route} ${item.host}`,
+        ),
+      );
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined);
+    expect(seen).toEqual([
+      `${agentsOf.a1} forward api.example.com`,
+      `${agentsOf.a1} packages registry.npmjs.org`,
+      "null forward 10.0.0.5",
+      `${agentsOf.a2} forward api.example.com`,
+      `${agentsOf.a1} repository github.com`,
+    ]);
+  });
+
+  test("a cursor it did not mint is refused", async () => {
+    const forged = Buffer.from(JSON.stringify({ last_at: "x" })).toString(
+      "base64url",
+    );
+    await expect(
+      accesses.listWorkspaceEgressAccesses(admin(), {
+        limit: 50,
+        cursor: forged,
+      }),
+    ).rejects.toBeInstanceOf(InvalidCursorError);
+  });
+
+  test("a member is refused, an agent's admin among them, and so is an API key", async () => {
+    for (const reader of [member(), agentAdmin(), adminKey()]) {
+      expect(
+        await refusal(
+          accesses.listWorkspaceEgressAccesses(reader, { limit: 50 }),
+        ),
+      ).toBe("FORBIDDEN");
+    }
+  });
+
+  test("another workspace's admin reads only their own", async () => {
+    const page = await accesses.listWorkspaceEgressAccesses(adminB(), {
+      limit: 50,
+    });
+    expect(page.items.map((item) => [item.agent_id, item.host])).toEqual([
+      [agentsOf.b1, "only-b.example.com"],
+    ]);
+  });
+});
+
+describe("one agent's reached addresses", () => {
+  test("the agent's admin reads that agent's lines alone, and the route filter narrows them", async () => {
+    const page = await accesses.listAgentEgressAccesses(
+      agentAdmin(),
+      agentsOf.a1,
+      { limit: 50 },
+    );
+    expect(page.items.map((item) => [item.agent_id, item.host])).toEqual([
+      [agentsOf.a1, "api.example.com"],
+      [agentsOf.a1, "registry.npmjs.org"],
+      [agentsOf.a1, "github.com"],
+    ]);
+    const packages = await accesses.listAgentEgressAccesses(
+      agentAdmin(),
+      agentsOf.a1,
+      { route: "packages", limit: 50 },
+    );
+    expect(packages.items.map((item) => item.host)).toEqual([
+      "registry.npmjs.org",
+    ]);
+  });
+
+  test("the agent's admin may not read another agent's, nor a member any", async () => {
+    expect(
+      await refusal(
+        accesses.listAgentEgressAccesses(agentAdmin(), agentsOf.a2, {
+          limit: 50,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await refusal(
+        accesses.listAgentEgressAccesses(member(), agentsOf.a1, { limit: 50 }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  test("another workspace's agent is no agent of this one, even to an admin, and a deleted agent is none either", async () => {
+    expect(
+      await refusal(
+        accesses.listAgentEgressAccesses(admin(), agentsOf.b1, { limit: 50 }),
+      ),
+    ).toBe("NOT_FOUND");
+    expect(
+      await refusal(
+        accesses.listAgentEgressAccesses(adminB(), agentsOf.a1, { limit: 50 }),
+      ),
+    ).toBe("NOT_FOUND");
+    await pool.query("UPDATE agents SET status = 'archived' WHERE id = $1", [
+      agentsOf.a1,
+    ]);
+    expect(
+      await refusal(
+        accesses.listAgentEgressAccesses(admin(), agentsOf.a1, { limit: 50 }),
+      ),
+    ).toBe("NOT_FOUND");
+  });
+});
+
+describe("one session's reached addresses", () => {
+  test("an admin reads its lines oldest first, a clone outside a turn with no turn, the route filter and pages narrowing them", async () => {
+    const first = sessionsOf.a1First;
+    const all = await accesses.listSessionEgressAccesses(admin(), first, {
+      limit: 50,
+    });
+    expect(
+      all.items.map((item) => [item.turn_id, item.route, item.host]),
+    ).toEqual([
+      [null, "repository", "github.com"],
+      ["1", "forward", "api.example.com"],
+      ["2", "forward", "api.example.com"],
+      ["2", "packages", "registry.npmjs.org"],
+    ]);
+    expect(all.items[1]).toEqual({
+      turn_id: "1",
+      route: "forward",
+      route_ref: null,
+      host: "api.example.com",
+      port: 443,
+      network: "public",
+      first_allowed_at: at(1),
+      last_at: at(2),
+      connections: 2,
+      bytes_sent: 10,
+      bytes_received: 100,
+    });
+    const walked: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await accesses.listSessionEgressAccesses(admin(), first, {
+        limit: 1,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      walked.push(...page.items.map((item) => item.host));
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined);
+    expect(walked).toEqual([
+      "github.com",
+      "api.example.com",
+      "api.example.com",
+      "registry.npmjs.org",
+    ]);
+    const forward = await accesses.listSessionEgressAccesses(admin(), first, {
+      route: "forward",
+      limit: 50,
+    });
+    expect(forward.items.map((item) => item.turn_id)).toEqual(["1", "2"]);
+  });
+
+  test("another session's lines are not in it", async () => {
+    const page = await accesses.listSessionEgressAccesses(
+      admin(),
+      sessionsOf.a2,
+      { limit: 50 },
+    );
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]?.connections).toBe(1);
+  });
+
+  test("a session without an agent is read by the workspace's admin", async () => {
+    expect(
+      (
+        await accesses.listSessionEgressAccesses(admin(), sessionsOf.loose, {
+          limit: 50,
+        })
+      ).items.map((item) => item.network),
+    ).toEqual(["private"]);
+  });
+
+  test("whoever may not read the session reads none of its lines, though the workspace's lines hold them", async () => {
+    const codes: Record<string, string> = {};
+    for (const [who, reader, session] of [
+      ["member", member(), sessionsOf.a1First],
+      ["agentAdminOfAnother", agentAdmin(), sessionsOf.a2],
+      ["otherWorkspace", adminB(), sessionsOf.a1First],
+      ["apiKey", adminKey(), sessionsOf.a1First],
+    ] as const) {
+      codes[who] = await refusal(
+        accesses.listSessionEgressAccesses(reader, session, { limit: 50 }),
+      );
+    }
+    expect(codes).toEqual({
+      member: "NOT_FOUND",
+      agentAdminOfAnother: "NOT_FOUND",
+      otherWorkspace: "NOT_FOUND",
+      apiKey: "FORBIDDEN",
+    });
+  });
+});

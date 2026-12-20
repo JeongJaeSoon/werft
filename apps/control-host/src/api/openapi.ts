@@ -209,6 +209,8 @@ import {
   listCredentialBindingsResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
+  listEgressAccessesQuerySchema,
+  listEgressAccessSummariesResponseSchema,
   listEgressAllowRequestsQuerySchema,
   listEgressAllowRequestsResponseSchema,
   listEgressDenialSummariesQuerySchema,
@@ -237,6 +239,7 @@ import {
   listSessionCheckpointsResponseSchema,
   listSessionCleanupsQuerySchema,
   listSessionCleanupsResponseSchema,
+  listSessionEgressAccessesResponseSchema,
   listSessionEgressDenialsQuerySchema,
   listSessionEgressDenialsResponseSchema,
   listSessionGitHubRefusalsResponseSchema,
@@ -583,6 +586,7 @@ const requestComponents = {
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
   ListFollowUpsQuery: listFollowUpsQuerySchema,
+  ListEgressAccessesQuery: listEgressAccessesQuerySchema,
   ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
   ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
   ListEgressAllowRequestsQuery: listEgressAllowRequestsQuerySchema,
@@ -779,6 +783,8 @@ const responseComponents = {
   GitHubLinkCallbackResponse: githubLinkCallbackResponseSchema,
   SessionGitHubAttribution: sessionGitHubAttributionSchema,
   ListSessionGitHubRefusalsResponse: listSessionGitHubRefusalsResponseSchema,
+  ListSessionEgressAccessesResponse: listSessionEgressAccessesResponseSchema,
+  ListEgressAccessSummariesResponse: listEgressAccessSummariesResponseSchema,
   ListSessionEgressDenialsResponse: listSessionEgressDenialsResponseSchema,
   ListEgressDenialSummariesResponse: listEgressDenialSummariesResponseSchema,
   ListSessionOutcomesResponse: listSessionOutcomesResponseSchema,
@@ -1492,6 +1498,25 @@ const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
   "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal.";
+const EGRESS_ACCESS_ROUTES_NOTE =
+  "`route` is how it went out: `forward` for an address an admin allowed, `repository` for a git clone or fetch (`route_ref` is the repository's catalog id), `packages` for a public package registry (`route_ref` is the registry's name). Pass `route` to read one route alone. `connections` counts the tunnels that stood, or the requests for plain HTTP, git and packages; it and the byte totals are added a few seconds after the access, so a line the proxy has not reported yet reads 0. The host and port are kept, never a path, a query, a header or a body. A host longer than a DNS name may be is kept cut to its first 253 characters. `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400.";
+const EXAMPLE_EGRESS_ACCESS_LINE = {
+  route: "packages",
+  route_ref: "npm",
+  host: "registry.npmjs.org",
+  port: 443,
+  network: "public",
+  first_allowed_at: "2026-12-08T09:12:44.000Z",
+  last_at: "2026-12-11T02:40:05.000Z",
+  connections: 412,
+  bytes_sent: 183_204,
+  bytes_received: 25_839_117,
+};
+const EXAMPLE_EGRESS_ACCESS_SUMMARY = {
+  ...EXAMPLE_EGRESS_ACCESS_LINE,
+  agent_id: EXAMPLE_AGENT_ID,
+  turns: 3,
+};
 const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
   agent_id: EXAMPLE_AGENT_ID,
   host: "api.example.com",
@@ -6069,6 +6094,26 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/sessions/{id}/egress-accesses",
+    operationId: "listSessionEgressAccesses",
+    tag: "Sessions",
+    summary: "Read the addresses the session's engine reached outside",
+    description: `Each address the session's engine was allowed to reach, one line per turn, route and address, oldest first (ties by id). \`turn_id\` is null for a way out outside a turn, such as the clone a session starts with. ${EGRESS_ACCESS_ROUTES_NOTE} The lines stay after the attempt ends. A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (\`egress_access.read\`). API keys are refused. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressAccessesQuery",
+    success: {
+      status: 200,
+      schema: "ListSessionEgressAccessesResponse",
+      description: "A page of the addresses the session reached.",
+      example: {
+        items: [{ ...EXAMPLE_EGRESS_ACCESS_LINE, turn_id: "2" }],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
     path: "/v1/sessions/{id}/egress-denials",
     operationId: "listSessionEgressDenials",
     tag: "Sessions",
@@ -7381,6 +7426,40 @@ export const API_ROUTE_DECLARATIONS = [
       example: { items: [EXAMPLE_EGRESS_DESTINATION] },
     },
     errors: [401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-accesses",
+    operationId: "listWorkspaceEgressAccesses",
+    tag: "Workspace settings",
+    summary: "Network access: the addresses the workspace's sessions reached",
+    description: `The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: \`agent_id\` (null for sessions without an agent), \`first_allowed_at\`, \`last_at\`, \`turns\` (the turns that reached it; a way out outside a turn counts none) and the \`connections\` and byte totals. The latest reached first. ${EGRESS_ACCESS_ROUTES_NOTE} Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressAccessesQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressAccessSummariesResponse",
+      description: "A page of the addresses the workspace's sessions reached.",
+      example: { items: [EXAMPLE_EGRESS_ACCESS_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-accesses",
+    operationId: "listAgentEgressAccesses",
+    tag: "Agents",
+    summary: "Network access: the addresses the agent's sessions reached",
+    description: `The addresses the agent's sessions' engines were allowed to reach, as GET /v1/workspace/egress-accesses lists them for this agent. ${EGRESS_ACCESS_ROUTES_NOTE} Owners, admins and the agent's admins (\`egress_access.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressAccessesQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressAccessSummariesResponse",
+      description: "A page of the addresses the agent's sessions reached.",
+      example: { items: [EXAMPLE_EGRESS_ACCESS_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 404, 503],
   },
   {
     method: "get",
