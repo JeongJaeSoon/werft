@@ -19,6 +19,7 @@ spec:
         metadata:
           labels:
             {{- include "ap.labels" (dict "root" . "component" "checkpoint-gc") | nindent 12 }}
+            {{- include "ap.meshExcludedLabels" . | nindent 12 }}
         spec:
           restartPolicy: Never
           # The api's: releasing an object hold takes the control plane's

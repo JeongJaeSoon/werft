@@ -12,12 +12,12 @@ import {
 import { asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { settleTurnPushIntents } from "./action/push-intents.ts";
 import {
+  createPostgresPullRequestDrain,
   createPostgresPushIntents,
-  settleTurnPushIntents,
-} from "./action/push-intents.ts";
-import { createPostgresPushRequests } from "./action/push-requests.ts";
-import { createPostgresPullRequestDrain } from "./index.ts";
+  createPostgresPushRequests,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   pushIntents,
@@ -31,6 +31,7 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { testPolicyApproval } from "./testing/push-approval.ts";
@@ -418,7 +419,7 @@ integration("action_notice rows on PostgreSQL", () => {
     const { id, turnId } = await deferredIntent(sessionId);
     const settle = () =>
       db.transaction((tx) =>
-        settleTurnPushIntents(tx, {
+        settleTurnPushIntents(tx, slackSessionThreadNotices, {
           turnRowId: turnId,
           completedRevision: null,
         }),
@@ -443,7 +444,10 @@ integration("action_notice rows on PostgreSQL", () => {
     const sessionId = await threadedSession("en");
     const { turnId } = await deferredIntent(sessionId);
     await db.transaction((tx) =>
-      settleTurnPushIntents(tx, { turnRowId: turnId, completedRevision: 1 }),
+      settleTurnPushIntents(tx, slackSessionThreadNotices, {
+        turnRowId: turnId,
+        completedRevision: 1,
+      }),
     );
     expect(await notices(sessionId)).toEqual([]);
   });
@@ -474,7 +478,7 @@ integration("action_notice rows on PostgreSQL", () => {
     const { turnId } = await deferredIntent(sessionId);
     expect(
       await db.transaction((tx) =>
-        settleTurnPushIntents(tx, {
+        settleTurnPushIntents(tx, slackSessionThreadNotices, {
           turnRowId: turnId,
           completedRevision: null,
         }),

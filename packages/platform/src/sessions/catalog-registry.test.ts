@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { CatalogRepositoryRow } from "../catalog/ports/catalog-repository-store.ts";
+import type { SettingsSnapshot } from "../settings/installation-settings.ts";
 import {
   testConnection,
   testRepository,
@@ -11,7 +12,6 @@ import {
   registryCatalog,
   withConsoleRepositories,
 } from "./catalog-registry.ts";
-import type { SettingsSnapshot } from "./installation-settings.ts";
 
 const row = (id: string): CatalogRepositoryRow => ({
   id,

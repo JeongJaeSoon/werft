@@ -35,7 +35,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
   -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-For an open session in the console's session list, press **Admin stop** at the end of its row and enter a reason. For a session outside the share scope, which the list does not show, an admin calls `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`) with a sign-in session. API keys are refused. Either way, the requester cannot resume that session. If several sessions of one agent look suspicious, [emergency-stop the agent](/agents/create#emergency-stop) to stop all of its sessions at once and refuse new ones. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns ([Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)).
+For an open session in the console's session list, press **Admin stop** at the end of its row and enter a reason. For a session outside the share scope, which the list does not show, an admin stops it through `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`), a path for the admin's console sign-in only. API keys and scripts are refused. Either way, the requester cannot resume that session. If several sessions of one agent look suspicious, [emergency-stop the agent](/agents/create#emergency-stop) to stop all of its sessions at once and refuse new ones. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns. The audit-read screen is not ready yet; until then, as an exception, call the API from an admin sign-in session ([Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)).
 
 ### 2. Revoke the execution rights [#2-실행-권한-회수]
 
@@ -55,7 +55,7 @@ In one transaction it does everything a terminate does, revokes every worker tok
 
 Take back the connections and credentials the session used. All of these take a person's sign-in session; an API key cannot do them. Allowed addresses are for workspace owners and admins, MCP servers and members for admins, and revoking a key for whoever may issue that kind of key. In the console, use **Members** (`/members`) and **Workspace settings** (`/settings/workspace`) in the **Workspace** group of the left menu, and revoke a personal key under **Personal settings** › **API keys** (`/settings/api-keys`).
 
-| What to cut | Console | API | Effect |
+| What to cut | Console | Path the screen calls (reference) | Effect |
 | --- | --- | --- | --- |
 | Allowed address | Connections & tools › **External addresses** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | Refused from the next new connection (at most 5 s later). Connections already open are asked about again every 30 s and cut |
 | A workspace MCP server's credential | Connections & tools › **MCP servers** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | Deletes the stored tokens and asks the authorization server to revoke them. Agents' next calls are refused |
@@ -63,7 +63,7 @@ Take back the connections and credentials the session used. All of these take a 
 | API key | **Revoke** on the **API keys** or **Organization admin keys** page | `DELETE /v1/api-keys/{id}` | Refused from that key's next request. Running sessions are not stopped, so steps 1 and 2 come first |
 | Person | **Members** page | `POST /v1/members/{user_id}/disable` | Takes back that person's sign-ins, personal keys and Slack link at once |
 
-Find the key that started the session by `created_by_api_key_id` in the admin list `GET /v1/admin/sessions`. An operator can also revoke it from a checkout with `scripts/test-ops.sh key revoke <key_id>` ([Revocation contacts and execution rights](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)). For the detailed rules of allowed addresses and MCP tools, see [Allowed addresses](/agents/network-access) and [Workspace MCP servers](/agents/permissions#workspace-mcp-servers).
+Find the key that started the session by `created_by_api_key_id` in the admin list `GET /v1/admin/sessions` (the screen for the admin list is not ready yet; until then, as an exception, call the API from an admin sign-in session). An operator can also revoke it from a checkout with `scripts/test-ops.sh key revoke <key_id>` ([Revocation contacts and execution rights](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)). For the detailed rules of allowed addresses and MCP tools, see [Allowed addresses](/agents/network-access) and [Workspace MCP servers](/agents/permissions#workspace-mcp-servers).
 
 ### 4. Collect the records [#4-기록-모으기]
 
@@ -123,12 +123,12 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
   -d "$(jq -nc --argjson r "$REV" '{decision: "close", expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-A session that is `stopped` after the terminate and can be resumed from its checkpoint closes at once with `close`. A session in `recovery_required` because a running turn ended `outcome_unknown`, or a `stopped` session that cannot be resumed, gets `409 RECOVERY_REQUIRED`, and a `stopping` session whose terminate has not finished gets `409 SESSION_STOPPED`. For all three, send the recovery decision `close` (it accepts `stopping` too). For a session outside the share scope, an admin sends the same decision to `POST /v1/admin/sessions/{id}/recovery-decisions`.
+A session that is `stopped` after the terminate and can be resumed from its checkpoint closes at once with `close`. A session in `recovery_required` because a running turn ended `outcome_unknown`, or a `stopped` session that cannot be resumed, gets `409 RECOVERY_REQUIRED`, and a `stopping` session whose terminate has not finished gets `409 SESSION_STOPPED`. For all three, send the recovery decision `close` (it accepts `stopping` too). For a session outside the share scope, an admin sends the same decision to `POST /v1/admin/sessions/{id}/recovery-decisions` (the admin recovery screen is not ready yet; until then, as an exception, call the API from an admin sign-in session).
 
 Without an API key, the operator can use `admin close-session` from [Close a session without an API key](/run-server/self-hosting/recover#api-key-없이-세션-내리기), but it closes only `active` and `paused` sessions and a `stopped` one that can be resumed. For a `recovery_required` session or a `stopped` one that cannot be resumed, it prints `needs a recovery decision, not a close` and exits 1. There are two ways to close such a session without a key.
 
 - A `recovery_required` session: send the terminate once more with the console's **Terminate session** button (a sign-in session). A terminate sent to a `recovery_required` session closes it, as the recovery decision `close` does.
-- Any other session (a `stopped` one that cannot be resumed, or `stopping`): an admin sends `{"decision": "close", …}` to `POST /v1/admin/sessions/{id}/recovery-decisions` with a sign-in session.
+- Any other session (a `stopped` one that cannot be resumed, or `stopping`): the admin recovery screen is not ready yet; until then, as an exception, an admin sends `{"decision": "close", …}` to `POST /v1/admin/sessions/{id}/recovery-decisions` from a sign-in session (API keys and scripts are refused).
 
 Then start the same work in a new session. A new session starts on a new workspace volume and clones the repository from scratch. Terminating and revoking do not revert a push already made, so check the commits on that branch in the repository before starting the new session.
 

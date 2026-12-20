@@ -14,10 +14,14 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresPushIntents } from "./action/push-intents.ts";
 import { createPostgresCheckpointStore } from "./checkpoints/checkpoint-store.ts";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
-import { createPostgresWorkerUnitOfWork } from "./index.ts";
+import {
+  createPostgresPushIntents,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   pushIntents,
@@ -26,8 +30,6 @@ import {
   sessions,
   unassignedSessions,
 } from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { launchSession } from "./testing/launches.ts";
 import {
   fixtureRelease,
