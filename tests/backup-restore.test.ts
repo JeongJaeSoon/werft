@@ -931,13 +931,15 @@ describe("verify-restore bundle chain", () => {
     objects: string[];
     prerequisites: string[];
     refs: Record<string, string>;
+    /** Header lines before the prerequisites: the first line, then a version 3 bundle's capabilities. */
+    preamble?: string[];
   }) {
     const packing = Bun.spawn(
       ["git", "pack-objects", "--stdout", "--delta-base-offset"],
       {
         cwd: root,
         env: gitEnv(),
-        stdin: new Blob([`${input.objects.join("\n")}\n`]),
+        stdin: new Blob(input.objects.map((oid) => `${oid}\n`)),
         stderr: "pipe",
         stdout: "pipe",
       },
@@ -949,7 +951,7 @@ describe("verify-restore bundle chain", () => {
     ]);
     if (exitCode !== 0) throw new Error(`git pack-objects: ${stderr}`);
     const header = [
-      "# v2 git bundle",
+      ...(input.preamble ?? ["# v2 git bundle"]),
       ...input.prerequisites.map((oid) => `-${oid}`),
       ...Object.entries(input.refs).map(([name, oid]) => `${oid} ${name}`),
       "",
@@ -1150,6 +1152,105 @@ describe("verify-restore bundle chain", () => {
     const refused = await unbundleLight(scene.worktree, [scene.base], bundle);
     expect(refused.stdout).toContain(`bundle 1 of 1: needs ${head}`);
     expect(refused.exitCode).toBe(1);
+  });
+
+  /** A well-formed commit id no pack carries. */
+  const absentCommit = () =>
+    createHash("sha1").update(randomUUID()).digest("hex");
+
+  test("a light bundle whose ref names a commit its pack lacks fails", async () => {
+    const scene = await lightScene();
+    const lacking = absentCommit();
+    const bundle = await lightBundle({
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: { ...scene.refs, "refs/checkpoint/source/fork": lacking },
+    });
+    const refused = await unbundleLight(scene.worktree, [scene.base], bundle);
+    expect(refused.stdout).toBe(
+      `bundle 1 of 1: its pack has no object ${lacking} for refs/checkpoint/source/fork\n`,
+    );
+    expect(refused.exitCode).toBe(1);
+  });
+
+  test("a light chain refuses a file that is no git bundle, a bundle with no ref, and a ref without a full commit id", async () => {
+    const scene = await lightScene();
+    const whole = {
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: scene.refs,
+    };
+
+    const foreign = await unbundleLight(
+      scene.worktree,
+      [scene.base],
+      await lightBundle({ ...whole, preamble: ["# v9 git bundle"] }),
+    );
+    expect(foreign.stdout).toBe("bundle 1 of 1: not a git bundle\n");
+    expect(foreign.exitCode).toBe(1);
+
+    const first = await lightBundle(whole);
+    const refless = await lightBundle({
+      objects: [],
+      prerequisites: [],
+      refs: {},
+    });
+    const gap = await unbundleLight(
+      scene.worktree,
+      [scene.base],
+      first,
+      refless,
+      first,
+    );
+    expect(gap.stdout).toBe("bundle 2 of 3: offers no ref\n");
+    expect(gap.exitCode).toBe(1);
+
+    const short = scene.worktree.slice(0, 12);
+    const abbreviated = await unbundleLight(
+      scene.worktree,
+      [scene.base],
+      await lightBundle({
+        ...whole,
+        refs: { ...scene.refs, "refs/checkpoint/worktree": short },
+      }),
+    );
+    expect(abbreviated.stdout).toBe(
+      `bundle 1 of 1: its ref '${short} refs/checkpoint/worktree' has no object id\n`,
+    );
+    expect(abbreviated.exitCode).toBe(1);
+  });
+
+  test("a light bundle opens with a version 3 header, and a line outside refs/ is left alone", async () => {
+    const scene = await lightScene();
+    const whole = {
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: scene.refs,
+    };
+
+    const v3 = await unbundleLight(
+      scene.worktree,
+      [scene.base],
+      await lightBundle({
+        ...whole,
+        preamble: ["# v3 git bundle", "@object-format=sha1"],
+      }),
+    );
+    expect(v3.stdout).toBe("");
+    expect(v3.exitCode).toBe(0);
+
+    // `git bundle create HEAD` writes such a line; the checkpoint's own refs
+    // are the ones judged, so a HEAD no pack carries does not fail the bundle.
+    const outside = await unbundleLight(
+      scene.worktree,
+      [scene.base],
+      await lightBundle({
+        ...whole,
+        refs: { HEAD: absentCommit(), ...scene.refs },
+      }),
+    );
+    expect(outside.stdout).toBe("");
+    expect(outside.exitCode).toBe(0);
   });
 
   test("a light chain is judged in order, and ends at the manifest's commit", async () => {
