@@ -16,6 +16,7 @@ import {
   callerFor,
   createAuthorizationPolicy,
   noAgentAuthority,
+  workspaceWideSessions,
 } from "../access-control/policy.ts";
 import type { CallerLimitGate } from "../access-control/ports/agent-caller-limits-store.ts";
 import type { AgentContact } from "../access-control/ports/credential-binding-store.ts";
@@ -36,6 +37,7 @@ import {
   attachmentContext,
   memoryAttachmentStore,
 } from "../testing/repository-attachment-fakes.ts";
+import type { SessionViewer } from "./ports/session-share-store.ts";
 import {
   type AcceptSessionInput,
   type AcceptSessionResult,
@@ -50,6 +52,7 @@ import { createSessionService } from "./session-service.ts";
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const MEMBER = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-00000000b0a1";
+const KEY = crypto.randomUUID();
 const RECEIPT = "019a0000-0000-7000-8000-00000000c0a1";
 
 const APP = {
@@ -95,6 +98,8 @@ function setup(
     approvedAt?: string | null;
     /** The agent's active release; absent, the release named. */
     activeRelease?: string | null;
+    /** AGENT's active release when named by id, read at each start; absent, rel-1. */
+    agentActive?: { release: string | null };
     /** The session getSession and appendMessage find. */
     session?: SessionDetailRecord;
     /** What listSessions finds. */
@@ -115,8 +120,19 @@ function setup(
     agentAdmin?: boolean;
     /** Where the caller comes from; absent, the console. */
     surface?: "web" | "api";
+    /** The private channels the policy finds the caller a member of. */
+    privateChannels?: { conversationIds: string[]; pending: boolean };
+    /** Who started the session, which then names AGENT's; absent, unread. */
+    origin?: string | null;
+    /** The session was started by this API key, whose id is KEY. */
+    originKey?: boolean;
+    /** The caller is this kind of API key, with KEY's id; absent, MEMBER's cookie. */
+    callerKey?: "personal" | "agent" | "operator";
+    /** An operator key may belong to no workspace. */
+    keyWorkspace?: null;
   } = {},
 ) {
+  const viewers: (SessionViewer | undefined)[] = [];
   const accepted: AcceptSessionInput[] = [];
   const appended: string[] = [];
   const asked: AuthorizationRequest[] = [];
@@ -124,13 +140,43 @@ function setup(
   // The actions asked with record: false, kept out of the audit log.
   const unrecorded: string[] = [];
   const policy = createAuthorizationPolicy({
+    // A personal key's row names the person who made it, an agent key's the
+    // agent it is bound to.
+    ...(options.callerKey && {
+      identity: {
+        reread: async (subject) => ({
+          status: "ok" as const,
+          principal: subject.principal,
+          ...(options.callerKey === "personal"
+            ? { keyCreator: { userId: MEMBER, role: "member" as const } }
+            : options.callerKey === "agent"
+              ? { keyAgentId: AGENT }
+              : {}),
+        }),
+      },
+    }),
     // The caller is on the agent's managing team.
     agents: {
       ...noAgentAuthority,
+      ...(options.origin !== undefined && {
+        agentOf: async (workspaceId, resource) =>
+          resource.kind === "session"
+            ? AGENT
+            : noAgentAuthority.agentOf(workspaceId, resource),
+      }),
       isInside: async () => true,
       isAdmin: async () => options.agentAdmin ?? false,
     },
     credentials: { unboundRefs: async () => options.unbound ?? [] },
+    ...(options.origin !== undefined && {
+      sessions: {
+        ...workspaceWideSessions,
+        originOf: async () => ({
+          creatorUserId: options.origin ?? null,
+          creatorApiKeyId: options.originKey ? KEY : null,
+        }),
+      },
+    }),
   });
   const service = createSessionService({
     place: { observe: async () => {} },
@@ -140,6 +186,10 @@ function setup(
         if (authorizeOptions?.record === false) unrecorded.push(request.action);
         return policy.authorize(request, authorizeOptions);
       },
+      ...(options.privateChannels && {
+        privateChannelsOf: async () =>
+          options.privateChannels ?? { conversationIds: [], pending: false },
+      }),
     },
     catalog: options.catalog ?? catalog,
     callerLimits: {
@@ -165,6 +215,12 @@ function setup(
           ? options.activeRelease === undefined
             ? releaseId
             : options.activeRelease
+          : null,
+      activeReleaseOfAgent: async (_workspaceId, agentId) =>
+        agentId === AGENT
+          ? options.agentActive === undefined
+            ? "rel-1"
+            : options.agentActive.release
           : null,
       async resolveRelease(_workspaceId, releaseId) {
         if (!KNOWN_RELEASES.includes(releaseId)) {
@@ -258,7 +314,10 @@ function setup(
         next_cursor: null,
       }),
       countSessions: unreached,
-      getSession: async () => options.session ?? null,
+      getSession: async (_ownerId, _sessionId, viewer) => {
+        viewers.push(viewer);
+        return options.session ?? null;
+      },
       listTurns: unreached,
       getTurn: unreached,
       getReceipt: unreached,
@@ -275,19 +334,35 @@ function setup(
     },
   });
   const caller = callerFor(
-    {
-      kind: "user",
-      id: MEMBER,
-      workspace_id: WORKSPACE,
-      role: "member",
-      scopes: [...scopesForRole("member")],
-    },
-    { kind: options.surface ?? "web" },
+    options.callerKey
+      ? {
+          kind: "api_key",
+          id: KEY,
+          owner_id: WORKSPACE,
+          workspace_id: options.keyWorkspace === null ? null : WORKSPACE,
+          scopes: [...scopesForRole("member")],
+        }
+      : {
+          kind: "user",
+          id: MEMBER,
+          workspace_id: WORKSPACE,
+          role: "member",
+          scopes: [...scopesForRole("member")],
+        },
+    { kind: options.surface ?? (options.callerKey ? "api" : "web") },
     "r",
+    options.callerKey === "personal"
+      ? { creatorId: MEMBER, kind: "personal" }
+      : options.callerKey === "agent"
+        ? { creatorId: null, agentId: AGENT, kind: "agent" }
+        : options.callerKey === "operator"
+          ? { creatorId: null, kind: "operator" }
+          : undefined,
   );
   return {
     service,
     caller,
+    viewers,
     accepted,
     appended,
     asked,
@@ -311,6 +386,37 @@ describe("a session pinned to an agent release", () => {
       release_id: "rel-1",
     });
     expect(accepted[0]?.agentReleaseId).toBe("rel-1");
+  });
+
+  test("a start by agent_id runs the agent's active release as it is at that start", async () => {
+    const agentActive = { release: "rel-1" as string | null };
+    const s = setup({ agentActive });
+    const start = () =>
+      s.service.createSession(s.caller, {
+        idempotencyKey: crypto.randomUUID(),
+        body: { agent_id: AGENT, message: "hi" },
+      });
+    await start();
+    // A save makes a new release and activates it.
+    agentActive.release = "rel-active";
+    await start();
+    expect(s.accepted.map((input) => input.agentReleaseId)).toEqual([
+      "rel-1",
+      "rel-active",
+    ]);
+  });
+
+  test("a start by agent_id of an agent with no active release, or not in the workspace, is 404 and accepts nothing", async () => {
+    const s = setup({ agentActive: { release: null } });
+    for (const agentId of [AGENT, crypto.randomUUID()]) {
+      await expect(
+        s.service.createSession(s.caller, {
+          idempotencyKey: crypto.randomUUID(),
+          body: { agent_id: agentId, message: "hi" },
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    expect(s.accepted).toEqual([]);
   });
 
   test("limits that cannot be read refuse a new session; a detail leaves only its budget line out", async () => {
@@ -340,6 +446,38 @@ describe("a session pinned to an agent release", () => {
     );
   });
 
+  test("a detail reads other sessions, its forks, with the private channels the policy found its caller a member of, and says while some are still being confirmed", async () => {
+    const channel = crypto.randomUUID();
+    const confirming = setup({
+      session: sessionOn(),
+      privateChannels: { conversationIds: [channel], pending: true },
+    });
+    const detail = await confirming.service.getSession(
+      confirming.caller,
+      SESSION,
+    );
+    expect(confirming.viewers).toEqual([
+      {
+        userId: MEMBER,
+        apiKeyId: null,
+        keyAgentId: null,
+        privateChannels: [channel],
+      },
+    ]);
+    expect(detail.private_channels_pending).toBe(true);
+
+    const confirmed = setup({
+      session: sessionOn(),
+      privateChannels: { conversationIds: [], pending: false },
+    });
+    expect(
+      Object.hasOwn(
+        await confirmed.service.getSession(confirmed.caller, SESSION),
+        "private_channels_pending",
+      ),
+    ).toBe(false);
+  });
+
   test("a detail says whether its reader may read the refused destinations, without a record", async () => {
     const session = {
       ...sessionOn(),
@@ -363,7 +501,76 @@ describe("a session pinned to an agent release", () => {
       (await admin.service.getSession(admin.caller, SESSION))
         .egress_denials_readable,
     ).toBe(true);
-    expect(admin.unrecorded).toEqual(["egress_denial.read"]);
+    expect(admin.unrecorded).toEqual(["egress_denial.read", "session.rename"]);
+  });
+
+  test("a detail says whether its reader may rename the session, by the rule the rename is judged by, without a record", async () => {
+    const renamable = async (
+      options: Parameters<typeof setup>[0],
+    ): Promise<boolean | undefined> => {
+      const s = setup({ session: sessionOn(), ...options });
+      return (await s.service.getSession(s.caller, SESSION)).renamable;
+    };
+    const someoneElse = crypto.randomUUID();
+
+    expect(await renamable({ origin: someoneElse })).toBe(false);
+    expect(await renamable({ origin: someoneElse, agentAdmin: true })).toBe(
+      true,
+    );
+    expect(await renamable({ origin: MEMBER })).toBe(true);
+  });
+
+  // The rename route takes a cookie session only, so no key may rename.
+  const renamableBy = async (
+    options: Parameters<typeof setup>[0],
+  ): Promise<boolean | undefined> => {
+    const s = setup({ session: sessionOn(), ...options });
+    return (await s.service.getSession(s.caller, SESSION)).renamable;
+  };
+
+  test("a detail read with the key that started the session says it is not renamable, whatever kind of key it is", async () => {
+    expect(
+      await renamableBy({
+        origin: MEMBER,
+        originKey: true,
+        callerKey: "personal",
+      }),
+    ).toBe(false);
+    expect(
+      await renamableBy({ origin: null, originKey: true, callerKey: "agent" }),
+    ).toBe(false);
+    // An operator key, which may belong to no workspace, is a key as well.
+    expect(
+      await renamableBy({
+        origin: null,
+        originKey: true,
+        callerKey: "operator",
+      }),
+    ).toBe(false);
+    expect(
+      await renamableBy({
+        origin: null,
+        originKey: true,
+        callerKey: "operator",
+        keyWorkspace: null,
+      }),
+    ).toBe(false);
+    // Nor does that change for a key whose person administers the agent.
+    expect(
+      await renamableBy({
+        origin: MEMBER,
+        originKey: true,
+        callerKey: "personal",
+        agentAdmin: true,
+      }),
+    ).toBe(false);
+  });
+
+  test("a detail read with the personal key of the person who started the session says it is not renamable, while their cookie says it is", async () => {
+    expect(await renamableBy({ origin: MEMBER, callerKey: "personal" })).toBe(
+      false,
+    );
+    expect(await renamableBy({ origin: MEMBER })).toBe(true);
   });
 
   test("limits that cannot be read still answer a replay of an input already taken", async () => {
@@ -773,7 +980,7 @@ describe("a session pinned to an agent release", () => {
       const s = setup({ session: { ...sessionOn(), ...session } });
       return (await s.service.getSession(s.caller, SESSION)).attention;
     };
-    const spentTo = (owner: "user" | "team") => ({
+    const spentTo = (owner: "user" | "team" | "agent") => ({
       owner,
       reserveCostUsd: null,
     });
@@ -791,6 +998,13 @@ describe("a session pinned to an agent release", () => {
       reason: "The requester's monthly budget account refused a model call",
       budget_owner: "user",
     });
+    expect(
+      await attentionOf({ budget_account_refused: spentTo("agent") }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason: "The agent's monthly budget account refused a model call",
+      budget_owner: "agent",
+    });
     // Only the call's reserve took the account over its line: its cost too.
     expect(
       await attentionOf({
@@ -802,6 +1016,38 @@ describe("a session pinned to an agent release", () => {
         "The agent team's monthly budget account refused a model call: the call's highest expected cost goes past what is left of it",
       budget_owner: "team",
       budget_reserve_cost_usd: "2.867200",
+    });
+    // The budget time zone its month lifts in, as the refusal kept it.
+    expect(
+      await attentionOf({
+        budget_account_refused: {
+          owner: "user",
+          reserveCostUsd: null,
+          timeZone: "Asia/Seoul",
+        },
+      }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason: "The requester's monthly budget account refused a model call",
+      budget_owner: "user",
+      budget_time_zone: "Asia/Seoul",
+    });
+    // And the day it lifts on there.
+    expect(
+      await attentionOf({
+        budget_account_refused: {
+          owner: "team",
+          reserveCostUsd: null,
+          timeZone: "UTC",
+          liftsOn: "2027-02-01",
+        },
+      }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason: "The agent team's monthly budget account refused a model call",
+      budget_owner: "team",
+      budget_time_zone: "UTC",
+      budget_lifts_on: "2027-02-01",
     });
     // The session's own limit keeps its words and says nothing of an account.
     const spent = await attentionOf({

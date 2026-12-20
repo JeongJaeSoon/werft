@@ -14,8 +14,7 @@ export type UsageCardId =
   | "sessions"
   | "runTime"
   | "tokens"
-  | "byModel"
-  | "byAgent"
+  | "split"
   | "tokenMix"
   | "initiator"
   | "outcomes"
@@ -37,6 +36,12 @@ export type UsageCardProps = UsageCardViews & {
   readonly className?: string | undefined;
 };
 
+// A usage card's table, its column heads and rows answer to the mockup's
+// slot names, the ones scripts/verify/design-compare.mjs reads.
+export const TABLE_SLOT = { "data-slot": "table" } as const;
+export const HEAD_SLOT = { "data-slot": "table-head" } as const;
+export const ROW_SLOT = { "data-slot": "table-row" } as const;
+
 /** One card of the usage grid, its title inside the frame. */
 export function UsageCard({
   card,
@@ -54,7 +59,7 @@ export function UsageCard({
       data-card={card}
       aria-labelledby={titleId}
       className={cn(
-        "flex min-w-0 flex-1 flex-col gap-3 rounded-card border bg-card py-4 text-card-foreground",
+        "flex min-w-0 flex-1 flex-col gap-2 rounded-card border bg-card py-4 text-card-foreground",
         className,
       )}
     >
@@ -65,8 +70,10 @@ export function UsageCard({
           views && "min-h-8",
         )}
       >
-        <div className="flex min-w-0 flex-col gap-1">
-          <h2 id={titleId} className="m-0 font-medium text-body leading-5">
+        {/* The mockup's 28px title row, the title centred in it. A level-2
+            heading: the page's title is the level above. */}
+        <div className="flex min-h-7 min-w-0 flex-col justify-center gap-1">
+          <h2 id={titleId} className="m-0 font-medium text-control leading-5">
             {title}
           </h2>
           {description ? (

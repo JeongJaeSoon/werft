@@ -221,13 +221,13 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh deploy "$DEPLOYMENT_DIR/release.jso
 
 `deploy` 時に scheduler が quota を再度検査し、全サービスが healthy になる必要があります。object store 方式は初回 `deploy` 後に変更できません。
 
-2. 最初の admin を作成する一回限りの設定リンクをファイルに発行します。出力先は `DEPLOYMENT_DIR` 内の未使用ファイル名を選びます（バンドルディレクトリ内は `SHA256SUMS` 検証により拒否されます）。ファイルは `0600` 権限で作成され、画面にはパスと有効期限のみが表示されます。
+2. 最初の管理者を作成する一回限りの設定リンクをファイルに発行します。出力先は `DEPLOYMENT_DIR` 内の未使用ファイル名を選びます（バンドルディレクトリ内は `SHA256SUMS` 検証により拒否されます）。ファイルは `0600` 権限で作成され、画面にはパスと有効期限のみが表示されます。
 
 ```bash
 scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admin-link.json"
 ```
 
-ファイル内の `accept_url`（なければコンソールアドレスの後ろに `accept_path`）を開き、指定したメールで admin を作成します。ブラウザがない環境の手順とファイル項目は [最初の admin と利用者 key の発行](/run-server/self-hosting/users-and-keys)を参照してください。リンクは一度使うと無効になり 24 時間で失効します。紛失・失効時は別ファイル名で再実行すると新しいリンクが発行され旧リンクは無効化されます。admin 作成後はファイルを作らず終了コード 1 で終了します。
+ファイル内の `accept_url`（なければコンソールアドレスの後ろに `accept_path`）を開き、指定したメールで管理者を作成します。ブラウザがない環境の手順とファイル項目は [最初の管理者と利用者 key の発行](/run-server/self-hosting/users-and-keys)を参照してください。リンクは一度使うと無効になり 24 時間で失効します。紛失・失効時は別ファイル名で再実行すると新しいリンクが発行され旧リンクは無効化されます。管理者作成後はファイルを作らず終了コード 1 で終了します。
 
 ## 確認 [#확인]
 
@@ -264,7 +264,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 
 ## 次に読む [#다음에-읽을-곳]
 
-[アクセス経路](/run-server/self-hosting/access) → [最初の admin と key](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。運用開始前に [バックアップと復元](/run-server/self-hosting/backup-and-restore)を設定します。
+[アクセス経路](/run-server/self-hosting/access) → [最初の管理者と key](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。運用開始前に [バックアップと復元](/run-server/self-hosting/backup-and-restore)を設定します。
 
 ## 以前の URL 案内 [#이전-주소-안내]
 
@@ -319,7 +319,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 <a id="7-最初の-owner-と-api-key" />
 <a id="7-첫-owner와-api-key" />
 
-[最初の admin と利用者 key の発行](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
+[最初の管理者と利用者 key の発行](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
 
 <a id="8-enter-the-model-key" />
 <a id="alternative-put-the-model-key-in-an-environment-variable" />

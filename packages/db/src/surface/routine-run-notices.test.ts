@@ -1,0 +1,283 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { routineNoticeText, type UserLocale } from "@werft-ai/contracts";
+import type { RoutineRecord, RoutineRunRecord } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
+import * as schema from "../schema.ts";
+import {
+  type RoutineWorld,
+  routineInput,
+  routineWorld,
+} from "../testing/routines.ts";
+import {
+  createPostgresRoutinePausedLines,
+  routinePausedKey,
+  routinePauseMentions,
+} from "./routine-run-notices.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+
+describe("a routine's pause line", () => {
+  let client: PGlite;
+  let db: Database;
+  let world: RoutineWorld;
+
+  beforeEach(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    world = await routineWorld(db);
+  }, 60_000);
+
+  afterEach(async () => {
+    await client.close();
+  });
+
+  /** A live member of the workspace, with a Slack account in `team` unless null. */
+  const member = async (
+    slackUserId: string,
+    link: { team: string; status?: "active" | "stale" } | null = {
+      team: "T1",
+    },
+  ) => {
+    const userId = randomUUID();
+    await client.query(
+      "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'person')",
+      [userId, `${userId}@example.invalid`],
+    );
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [world.workspaceId, userId],
+    );
+    if (link !== null) {
+      await client.query(
+        "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, status, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', $4, $5, $6, 'slack_oidc', now())",
+        [
+          randomUUID(),
+          world.workspaceId,
+          userId,
+          link.team,
+          slackUserId,
+          link.status ?? "active",
+        ],
+      );
+    }
+    return userId;
+  };
+  const admin = (userId: string) =>
+    client.query(
+      "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
+      [world.workspaceId, world.agentId, userId],
+    );
+  const inManagingTeam = async (userId: string, removed = false) => {
+    await client.query(
+      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, removed_at)
+       SELECT $1, $2, a.managing_team_id, $3, CASE WHEN $4 THEN now() END
+       FROM agents a WHERE a.id = $5`,
+      [randomUUID(), world.workspaceId, userId, removed, world.agentId],
+    );
+  };
+
+  const routineMadeBy = (createdByUserId: string | null) =>
+    createPostgresRoutineStore(db).create(
+      routineInput(world, { createdByUserId }),
+    );
+
+  test("calls the maker and every admin of the agent, its managing team's members among them, once each", async () => {
+    const maker = await member("U0MAKER");
+    await admin(maker);
+    await inManagingTeam(maker);
+    await admin(await member("U0ADMIN"));
+    await inManagingTeam(await member("U0TEAM"));
+    const routine = await routineMadeBy(maker);
+    expect(await routinePauseMentions(db, routine)).toEqual([
+      "U0ADMIN",
+      "U0MAKER",
+      "U0TEAM",
+    ]);
+  });
+
+  test("leaves out one with no active Slack account in the routine's team, one no longer a live member, and one taken off the managing team", async () => {
+    await admin(await member("U0KEPT"));
+    await admin(await member("U0NOLINK", null));
+    await admin(await member("U0ELSEWHERE", { team: "T2" }));
+    await admin(await member("U0STALE", { team: "T1", status: "stale" }));
+    const gone = await member("U0GONE");
+    await admin(gone);
+    await client.query(
+      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+      [gone],
+    );
+    await inManagingTeam(await member("U0LEFTTEAM"), true);
+    const maker = await member("U0MAKERGONE");
+    await client.query(
+      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+      [maker],
+    );
+    const routine = await routineMadeBy(maker);
+    expect(await routinePauseMentions(db, routine)).toEqual(["U0KEPT"]);
+  });
+
+  test("a routine with no maker left calls its agent's admins", async () => {
+    await admin(await member("U0ADMIN"));
+    const routine = await routineMadeBy(null);
+    expect(await routinePauseMentions(db, routine)).toEqual(["U0ADMIN"]);
+  });
+
+  const pausedRun = (
+    routine: RoutineRecord,
+    reason: RoutineRunRecord["reason"] = "budget_refused",
+  ): RoutineRunRecord => ({
+    id: randomUUID(),
+    routineId: routine.id,
+    scheduledAt: Date.now(),
+    state: "skipped",
+    reason,
+    missedCount: 0,
+    noticeTs: null,
+    sessionId: null,
+    turnSequence: null,
+    sessionTokensAtStart: null,
+    sessionTokensAtEnd: null,
+    endedAt: Date.now(),
+    githubWriteBlockedAt: null,
+  });
+
+  const lines = async () =>
+    (
+      await client.query<{
+        dedupe_key: string;
+        kind: string;
+        channel_id: string;
+        thread_ts: string;
+        body: { text: string; locale: UserLocale; mention_user_ids?: string[] };
+      }>(
+        "SELECT dedupe_key, kind, channel_id, thread_ts, body FROM slack_outbox WHERE dedupe_key LIKE 'routine-paused:%'",
+      )
+    ).rows;
+
+  test("goes once to the top of a channel routine's channel, calling the people, however often it is asked for", async () => {
+    const maker = await member("U0MAKER");
+    await admin(await member("U0ADMIN"));
+    const made = await routineMadeBy(maker);
+    const routine = { ...made, consecutiveMisses: 3 };
+    const run = pausedRun(routine);
+    const say = createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    );
+    await say(routine, run);
+    await say(routine, run);
+    const [line, ...more] = await lines();
+    expect(more).toEqual([]);
+    const locale = line?.body.locale ?? "en";
+    expect(line).toEqual({
+      dedupe_key: routinePausedKey(run.id),
+      kind: "routine_notice",
+      channel_id: "C1",
+      thread_ts: "",
+      body: {
+        text: routineNoticeText(locale, {
+          kind: "paused_itself",
+          name: routine.name,
+          cause: "missed",
+          count: 3,
+          mentionUserIds: ["U0ADMIN", "U0MAKER"],
+        }),
+        locale,
+        mention_user_ids: ["U0ADMIN", "U0MAKER"],
+      },
+    });
+  });
+
+  test("goes in the thread of a routine made in a thread, and with no one to call carries no mentions", async () => {
+    const made = await createPostgresRoutineStore(db).create(
+      routineInput(world, { threadTs: "100.000100" }),
+    );
+    const routine = { ...made, consecutiveMisses: 4 };
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(routine, pausedRun(routine));
+    const [line] = await lines();
+    expect(line?.thread_ts).toBe("100.000100");
+    expect(line?.body.mention_user_ids).toBeUndefined();
+    expect(line?.body.text).toBe(
+      routineNoticeText(line?.body.locale ?? "en", {
+        kind: "paused_itself",
+        name: routine.name,
+        cause: "missed",
+        count: 4,
+        mentionUserIds: [],
+      }),
+    );
+  });
+
+  test("goes to the top of the channel for a routine made in a thread when the run that paused it could not reach its thread", async () => {
+    const made = await createPostgresRoutineStore(db).create(
+      routineInput(world, { threadTs: "100.000100" }),
+    );
+    const routine = { ...made, consecutiveMisses: 3 };
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(routine, pausedRun(routine, "place_unreachable"), true);
+    const [line] = await lines();
+    expect(line).toMatchObject({ channel_id: "C1", thread_ts: "" });
+    const text = line?.body.text ?? "";
+    expect(text).toBe(
+      routineNoticeText(line?.body.locale ?? "en", {
+        kind: "paused_itself",
+        name: routine.name,
+        cause: "thread_gone",
+        count: 3,
+        mentionUserIds: [],
+      }),
+    );
+    expect(text).not.toBe(
+      routineNoticeText(line?.body.locale ?? "en", {
+        kind: "paused_itself",
+        name: routine.name,
+        cause: "missed",
+        count: 3,
+        mentionUserIds: [],
+      }),
+    );
+  });
+
+  test("goes to the top of the channel when the thread is gone, whatever skipped the run that paused it", async () => {
+    const made = await createPostgresRoutineStore(db).create(
+      routineInput(world, { threadTs: "100.000100" }),
+    );
+    const routine = { ...made, consecutiveMisses: 3 };
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(routine, pausedRun(routine, "previous_run_open"), true);
+    const [line] = await lines();
+    expect(line).toMatchObject({ channel_id: "C1", thread_ts: "" });
+  });
+
+  test("a place_unreachable run that did not find the thread gone keeps the plain pause words", async () => {
+    const made = await createPostgresRoutineStore(db).create(
+      routineInput(world, { threadTs: "100.000100" }),
+    );
+    const routine = { ...made, consecutiveMisses: 3 };
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(routine, pausedRun(routine, "place_unreachable"));
+    const [line] = await lines();
+    expect(line?.body.text).toBe(
+      routineNoticeText(line?.body.locale ?? "en", {
+        kind: "paused_itself",
+        name: routine.name,
+        cause: "missed",
+        count: 3,
+        mentionUserIds: [],
+      }),
+    );
+  });
+});

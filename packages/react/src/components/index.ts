@@ -119,7 +119,17 @@ export {
   ToolsSummary,
   type ToolsSummaryProps,
 } from "./operations/tools-summary.tsx";
-export { UsageBasis, type UsageBasisProps } from "./operations/usage-basis.tsx";
+export {
+  UsageBasis,
+  type UsageBasisProps,
+  UsageReadAt,
+  type UsageReadAtProps,
+} from "./operations/usage-basis.tsx";
+export {
+  USAGE_BREAKDOWN_LIMIT,
+  UsageBreakdown,
+  type UsageBreakdownProps,
+} from "./operations/usage-breakdown.tsx";
 export {
   UsageCard,
   type UsageCardId,
@@ -164,6 +174,11 @@ export {
   UsageTokenMix,
   type UsageTokenMixProps,
 } from "./operations/usage-token-mix.tsx";
+export {
+  UsageToolCallsCard,
+  type UsageToolCallsCardProps,
+  type UsageToolCallsView,
+} from "./operations/usage-tool-calls.tsx";
 export {
   cacheHitRate,
   UsageTotalsCard,
@@ -248,6 +263,7 @@ export {
   type SessionStatusLabelProps,
   type SessionWaitLabel,
   sessionWaitMessage,
+  useShownWait,
   withWaitPlace,
 } from "./session/session-status-label.tsx";
 export {

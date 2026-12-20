@@ -462,12 +462,14 @@ export async function failLostWorkerTurns(
 
 /**
  * Refuses the exit path, before any statement, without the surface's part in
- * sources or the routines' part in judging a cut-off turn's requester.
+ * sources or the routines' parts: judging a cut-off turn's requester, and a
+ * run's tokens for the heavy token use pause.
  */
 export function refuseExitWithoutSources(
   sources: Partial<SessionSourceParticipation> & {
     place?: unknown;
     routineOn?: unknown;
+    routineRunTokensDue?: unknown;
   },
 ): void {
   refuseWithoutSources(sources, [
@@ -480,7 +482,11 @@ export function refuseExitWithoutSources(
     throw new Error("the session runtime needs its surface's part in sources");
   }
   // Without it a cut-off turn of a routine's could run after the routine stopped.
-  if (typeof sources.routineOn !== "function") {
+  // Without the second a run past its routine's maximum would never pause.
+  if (
+    typeof sources.routineOn !== "function" ||
+    typeof sources.routineRunTokensDue !== "function"
+  ) {
     throw new Error("the session runtime needs the routines' part in sources");
   }
 }

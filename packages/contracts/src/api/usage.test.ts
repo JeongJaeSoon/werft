@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  usageAgentCostsQuerySchema,
+  usageAgentCostsResponseSchema,
   usageBreakdownQuerySchema,
   usageBreakdownResponseSchema,
   usageConversationCostSchema,
@@ -354,5 +356,49 @@ describe("usageSummaryQuerySchema", () => {
       usageSummaryQuerySchema.safeParse({ scope: "team", since: "2026-10-01" })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("usageAgentCostsQuerySchema", () => {
+  const ids = (count: number) =>
+    Array.from({ length: count }, () => crypto.randomUUID()).join(",");
+  const accepts = (value: string) =>
+    usageAgentCostsQuerySchema.safeParse({ ids: value }).success;
+
+  test("takes up to a page of agent ids, 100", () => {
+    expect(accepts(ids(1))).toBe(true);
+    expect(accepts(ids(100))).toBe(true);
+    expect(
+      usageAgentCostsQuerySchema.parse({ ids: ids(100) }).ids,
+    ).toHaveLength(100);
+  });
+
+  // The route answers a refused query with 400 (requireQuery).
+  test("refuses more than 100 ids, none, and anything but agent ids", () => {
+    expect(accepts(ids(101))).toBe(false);
+    expect(accepts("")).toBe(false);
+    expect(usageAgentCostsQuerySchema.safeParse({}).success).toBe(false);
+    expect(accepts("review-bot")).toBe(false);
+    expect(accepts(`${ids(1)},`)).toBe(false);
+    expect(accepts(`${ids(1)},'; select 1`)).toBe(false);
+  });
+});
+
+describe("usageAgentCostsResponseSchema", () => {
+  test("holds whole, non-negative millionths of a dollar", () => {
+    const item = (cost_micros: number) => ({
+      since: "2026-11-18T00:00:00.000Z",
+      items: [{ agent_id: crypto.randomUUID(), cost_micros }],
+    });
+    expect(usageAgentCostsResponseSchema.safeParse(item(0)).success).toBe(true);
+    expect(
+      usageAgentCostsResponseSchema.safeParse(item(96_400_000)).success,
+    ).toBe(true);
+    expect(usageAgentCostsResponseSchema.safeParse(item(1.5)).success).toBe(
+      false,
+    );
+    expect(usageAgentCostsResponseSchema.safeParse(item(-1)).success).toBe(
+      false,
+    );
   });
 });

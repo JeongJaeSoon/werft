@@ -40,7 +40,6 @@ import {
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookSettingsStore,
-  createPostgresImagePackages,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
@@ -77,11 +76,9 @@ import {
   createPostgresSlackAppStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackGuestSetting,
-  createPostgresSlackInboundEventStore,
   createPostgresSlackInstallStore,
   createPostgresSlackOutboxStore,
   createPostgresSlackSettingsStore,
-  createPostgresSlackSourceMarkStore,
   createPostgresSurfaceBindingStore,
   createPostgresTaskCloses,
   createPostgresTeamStore,
@@ -105,11 +102,10 @@ import {
   forgetLostCheckpointsAtStart,
   hasUncollectedCheckpoint,
   listGitHubWebhookApps,
-  moveSummaryLinks,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
-  recordInstallationHostsHeld,
+  recordEgressAccess,
   recordPackageHold,
   reportComponentAddresses,
   reportedComponentAddresses,
@@ -185,7 +181,6 @@ import {
   createSettingsDocumentService,
   createSkillRepositoryService,
   createSkillService,
-  createSurfaceBindingService,
   createTaskClose,
   createTeamService,
   createThreadPostTexts,
@@ -244,6 +239,8 @@ import { skillGateProcess } from "../wiring/skill-gate.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
+  slackEventsStores,
+  wireSlackBindings,
   wireSlackBot,
   wireSlackChannels,
   wireSlackConfig,
@@ -273,9 +270,9 @@ import {
 } from "./app.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
+  installedAgentDeps,
   installedGatewayRuntimes,
   installedRuntimeKinds,
-  installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
   restorableRuntimesFromEnv,
@@ -320,6 +317,12 @@ import {
 } from "./egress/package-holds.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
+  egressTrustSource,
+  installationHostsHeldRecorder,
+  toolAuditLogger,
+  workerReportStores,
+} from "./gateway-wiring.ts";
+import {
   githubApiEnvWarnings,
   githubAppApiBaseFrom,
 } from "./github-api-config.ts";
@@ -352,6 +355,7 @@ import {
   noDiskQuotaFromEnv,
   noDiskQuotaWarning,
   objectStoreOnBeat,
+  privateConnectionAllowsUrl,
   privateConnectionOutbound,
   proxyAddressesDirect,
   proxyAddressesEndpoint,
@@ -376,6 +380,7 @@ import {
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
+import { registerWorkspaceRoutesOn } from "./personal-mcp-review-wiring.ts";
 import { API_POOL_TIMEOUTS, createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
@@ -403,7 +408,6 @@ import { registerLoginSettingsRoutes } from "./routes/access-control/login-setti
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
-import { registerWorkspaceRoutes } from "./routes/access-control/workspaces.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
@@ -488,6 +492,7 @@ import {
   createSlackSettingsAdmin,
   slackEventsBaseOf,
 } from "./slack-settings.ts";
+import { runStartPasses } from "./start-passes.ts";
 import { createStartupWait } from "./startup-wait.ts";
 import {
   runStorageCounterCheck,
@@ -669,19 +674,7 @@ scheduleStorageCounterCheck(() =>
     logger,
   ),
 );
-// Links from before the posting columns: each start moves the `summary` ones
-// left, so a failed start tries again on the next.
-moveSummaryLinks(db).then(
-  (moved) => {
-    if (moved > 0) logger.info("Summary session links moved", { links: moved });
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Summary session links could not be moved; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
-);
+runStartPasses(db, logger);
 // Linked sessions from before their parent conversation was kept; each start
 // fills what is left, so one that failed or had no person is tried again.
 fillSessionParents(db).then(
@@ -790,7 +783,7 @@ const agents = createAgentService({
   repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
   keys: createPostgresWorkspaceKeyStore(db),
-  runtimes: installedRuntimeVersions,
+  ...installedAgentDeps(process.env),
   releaseInstructions: wireReleaseInstructions({
     catalog,
     gate: () => github,
@@ -868,7 +861,7 @@ const { tokenRevoked: slackTokenRevoked, channelKinds: slackChannelKinds } =
         error: messageOf(error),
       }),
   });
-const slackBindings = createSurfaceBindingService({
+const slackBindings = wireSlackBindings(db, logger, {
   authorization,
   store: surfaceBindingStore,
   channels: slackChannelKinds,
@@ -888,7 +881,7 @@ const conversationConsole = conversationConsoleRoutes({
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
 const agentSettings = agentSettingRoutes(
-  { db, authorization, agents: agentStore },
+  { db, authorization, agents: agentStore, routineThreads: slackThreads },
   logger,
 );
 const slackInstructionsHead = createInstructionsHeadService({
@@ -985,9 +978,7 @@ const {
   welcome: slackWelcome,
   tokenRevoked: slackTokenRevoked,
   agentAuthority: createDatabaseAgentAuthority(db),
-  inbox: createPostgresSlackInboundEventStore(db),
-  sourceMarks: createPostgresSlackSourceMarkStore(db),
-  mirrorEchoes: createPostgresSlackOutboxStore(db),
+  ...slackEventsStores(db),
   identities: slackIdentityStore,
   installs: slackInstallStore,
   bindings: surfaceBindingStore,
@@ -1347,11 +1338,9 @@ const workspaceMcp = createWorkspaceMcpService({
   },
   privateRemote: {
     http: privateConnectionOutbound(installationHosts),
-    allowsUrl: (url) => {
-      const { protocol } = new URL(url);
-      return protocol === "https:" || protocol === "http:";
-    },
+    allowsUrl: privateConnectionAllowsUrl,
   },
+  logger: { warn: (message, fields) => logger.warn(message, fields) },
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });
@@ -1932,6 +1921,7 @@ const workers = createWorkerGateway({
   ...installedGatewayRuntimes,
   wakeup: notifier,
   telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
+  egressTrust: egressTrustSource(db, logger),
   authorization,
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),
@@ -1953,7 +1943,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  imagePackages: { store: createPostgresImagePackages(db), logger },
+  ...workerReportStores(db, logger),
   memory: agentMemory,
   attribution: {
     store: sessionAttribution,
@@ -1985,29 +1975,12 @@ const workers = createWorkerGateway({
         : null;
     },
   },
-  onInstallationHostsHeld: (held) =>
-    recordInstallationHostsHeld(db, held).catch((error: unknown) =>
-      logger.warn("A held model call was not recorded on its session", {
-        session_id: held.sessionId,
-        attempt_id: held.attemptId,
-        error: error instanceof Error ? error.name : "error",
-      }),
-    ),
+  onInstallationHostsHeld: installationHostsHeldRecorder(db, logger),
   onMcpReceiptError: (error) =>
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
     }),
-  onToolAudit: ({ dropped, conflicts, unverified, sessionId, attemptId }) => {
-    // Counts only: what the worker sent is never put in a log.
-    const fields = { session_id: sessionId, attempt_id: attemptId };
-    if (dropped > 0) logger.warn("tool_audit.dropped", { ...fields, dropped });
-    if (conflicts > 0) {
-      logger.warn("tool_audit.conflict", { ...fields, conflicts });
-    }
-    if (unverified > 0) {
-      logger.warn("tool_audit.unverified", { ...fields, unverified });
-    }
-  },
+  onToolAudit: toolAuditLogger(logger),
   onTurnStopped: (refused) =>
     logger.info("Egress refused: turn stopped", {
       session_id: refused.sessionId,
@@ -2034,6 +2007,7 @@ const workers = createWorkerGateway({
       }),
   packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
   packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
+  recordEgressAccess: (access) => recordEgressAccess(db, access),
   githubPackages: {
     store: githubPackagesStore,
     upstreams: githubPackagesConfig.upstreams,
@@ -2287,7 +2261,7 @@ const app = createApiApp({
     );
     registerAuthRoutes(router, auth);
     registerInviteRoutes(router, invites, consoleOrigin);
-    registerWorkspaceRoutes(router, {
+    registerWorkspaceRoutesOn(db, router, {
       authorization,
       retention: createPostgresAuditRetention(db),
       slackGuests,
@@ -2400,7 +2374,7 @@ const app = createApiApp({
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
-    registerTeamRoutes(router, teams, agentAdmins);
+    registerTeamRoutes(router, teams, agentAdmins, slackChannels);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerCredentialBindingRoutes(router, credentialBindingService);

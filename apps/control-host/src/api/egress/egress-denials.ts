@@ -1,6 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
-import type { ApiErrorCode } from "@werft-ai/contracts";
+import {
+  type ApiErrorCode,
+  egressDenialHintSchema,
+  egressDenialMethodSchema,
+  egressDenialReasonSchema,
+} from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { hashToken } from "@werft-ai/platform";
 import { z } from "zod";
@@ -16,8 +21,11 @@ export const EGRESS_DENIALS_PATH = "/egress-denials";
 
 const MAX_BODY_BYTES = 4096;
 
+// A name's shape, of any length: one longer than DNS allows is refused
+// before it is dialed, and its refusal is still recorded (cut to 253).
+// The request body's own size bounds it.
 export const DNS_NAME =
-  /^(?=.{1,253}$)[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/;
+  /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/;
 
 const reportSchema = z
   .object({
@@ -26,6 +34,12 @@ const reportSchema = z
     // query or userinfo can ride in it.
     host: z.string().refine((host) => isIP(host) !== 0 || DNS_NAME.test(host)),
     port: z.number().int().min(1).max(65_535),
+    // Of a request to an address the workspace allows, which the proxy
+    // read and refused all the same; left out, the destination is off the
+    // lists. Its path is never sent: `hint` is all that is said of it.
+    reason: egressDenialReasonSchema.exclude(["not_listed"]).optional(),
+    method: egressDenialMethodSchema.optional(),
+    hint: egressDenialHintSchema.optional(),
   })
   .strict();
 
@@ -40,11 +54,11 @@ export function routeEgressDenials(
       : rest(request);
 }
 
-export type EgressDenialRecorder = (report: {
-  tokenHash: Uint8Array;
-  host: string;
-  port: number;
-}) => Promise<{ outcome: string; sessionId?: string }>;
+export type EgressDenialRecorder = (
+  report: {
+    tokenHash: Uint8Array;
+  } & Omit<z.infer<typeof reportSchema>, "token">,
+) => Promise<{ outcome: string; sessionId?: string }>;
 
 export function createEgressDenialHandler(deps: {
   record: EgressDenialRecorder;
@@ -85,19 +99,21 @@ export function createEgressDenialHandler(deps: {
     if (!parsed.success) {
       return problem(400, "BAD_REQUEST", "Not an egress denial report");
     }
-    const { token, host, port } = parsed.data;
+    const { token, host, port, ...why } = parsed.data;
     try {
       const recorded = await deps.record({
         tokenHash: hashToken(token),
         host,
         port,
+        ...why,
       });
       // The host only: the report is the proxy's word about a refusal, and
-      // the token is the attempt's. The session, once recorded, is what an
+      // the token is the attempt's. The session, once kept, is what an
       // operator alerted on the refusal counts looks for.
       deps.logger.info("Egress denial reported", {
         host,
         port,
+        ...why,
         outcome: recorded.outcome,
         ...(recorded.sessionId === undefined
           ? {}

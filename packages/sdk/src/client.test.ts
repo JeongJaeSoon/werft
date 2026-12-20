@@ -2,6 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { SSE_SCHEMA_VERSION } from "@werft-ai/contracts";
 import openapi from "../../../docs/openapi.json" with { type: "json" };
 import pkg from "../package.json" with { type: "json" };
+// The type left the public API with the limits call; typecheck fails here if it comes back.
+// @ts-expect-error InstallationLimits is no longer exported
+import type { InstallationLimits } from "./index.ts";
 import {
   API_SPEC_VERSION,
   SDK_VERSION,
@@ -113,6 +116,20 @@ describe("construction", () => {
     expect(api.seen[0]?.headers.get("authorization")).toBe(
       "Bearer approve-key",
     );
+  });
+});
+
+describe("what the client offers a key", () => {
+  test("has no limits call: GET /v1/limits is cookie-session only in the API reference", () => {
+    const security = openapi.paths["/v1/limits"].get.security.flatMap(
+      Object.keys,
+    );
+    expect(security).toEqual(["cookieSession"]);
+    expect(
+      Object.keys(werft(fakeApi(() => json(200, ME)).fetch)),
+    ).not.toContain("limits");
+    const gone: InstallationLimits | undefined = undefined;
+    expect(gone).toBeUndefined();
   });
 });
 

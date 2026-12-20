@@ -3,7 +3,7 @@ import type {
   UsagePeopleResponse,
 } from "@werft-ai/contracts";
 import { cn, GridTable, GridTableCell, GridTableRow, Text } from "@werft-ai/ui";
-import type { JSX, ReactElement, ReactNode } from "react";
+import { type JSX, type ReactElement, type ReactNode, useId } from "react";
 import { keepWithCount } from "./keep-with-count.tsx";
 import type { UsageInitiatorSplitMessages } from "./messages.ts";
 import { Value } from "./placeholders.tsx";
@@ -21,10 +21,20 @@ export interface UsageInitiatorSplitProps {
   readonly messages?: Partial<UsageInitiatorSplitMessages> | undefined;
 }
 
+const KINDS = [
+  ["turn", "turn_usd"],
+  ["judgment", "judgment_usd"],
+  ["summary", "summary_usd"],
+  ["other", "other_usd"],
+] as const;
+
 /**
- * The period's spend by who started it: a person's conversation calls, the
- * agent's own, and task sessions. The three add up to the KPI cost; under
- * the person part, each person's share when the reader may see it.
+ * The period's spend by who started it, sessions and conversation calls
+ * alike: a person or the agent itself, the two adding up to the period's
+ * cost. Under the person part, each person's conversation calls when the
+ * reader may see them; below, the conversation cost by kind. An API from
+ * before the sessions' split answers in three parts: a person's calls, the
+ * agent's, and task sessions.
  */
 export function UsageInitiatorSplit({
   totals,
@@ -36,48 +46,81 @@ export function UsageInitiatorSplit({
     "usageInitiatorSplit",
     override,
   );
+  const kindsId = useId();
   const loading = totals === undefined;
-  const split = totals?.conversation?.by_requester;
-  const parts = [
-    ["person", messages.person, split?.person_usd ?? "0"],
-    ["agent", messages.agent, split?.agent_usd ?? "0"],
-    ["session", messages.session, totals?.cost_usd ?? "0"],
-  ] as const;
+  const conversation = totals?.conversation;
+  const split = conversation?.by_requester;
+  const sessions = totals?.session_by_requester;
+  // Only an answer without the sessions' split is drawn in three parts; while
+  // it is read the card already has the two, as today's API answers.
+  const threeParts = !loading && sessions === undefined;
+  const plus = (a: string | undefined, b: string | undefined) =>
+    String(Number(a ?? 0) + Number(b ?? 0));
+  const parts = threeParts
+    ? ([
+        ["person", messages.person, split?.person_usd ?? "0"],
+        ["agent", messages.agent, split?.agent_usd ?? "0"],
+        ["session", messages.session, totals?.cost_usd ?? "0"],
+      ] as const)
+    : ([
+        [
+          "person",
+          messages.personStarted,
+          plus(sessions?.person_usd, split?.person_usd),
+        ],
+        [
+          "agent",
+          messages.agentItself,
+          plus(sessions?.agent_usd, split?.agent_usd),
+        ],
+      ] as const);
   const total = parts.reduce((sum, [, , usd]) => sum + Number(usd), 0);
-  // Task sessions of calls of unknown price alone: a $0.00 would read as free.
+  // Calls of unknown price alone: a $0.00 would read as free.
   const unknownCalls = totals?.unknown_price?.call_count ?? 0;
   const sessionUnpriced =
     Number(totals?.cost_usd ?? 0) === 0 && unknownCalls > 0;
+  const partsUnpriced = !threeParts && total === 0 && unknownCalls > 0;
+  const unpriced = (key: string) =>
+    key === "session"
+      ? sessionUnpriced
+      : partsUnpriced && (key === "person" || key === "agent");
   // As the cost table: the known amount, then its calls of unknown price.
+  // Split by requester, they could be either part's, so they stand below.
   const unknownLine =
     unknownCalls === 0
       ? null
-      : sessionUnpriced
+      : (threeParts ? sessionUnpriced : partsUnpriced)
         ? unknownPrice.calls(format.count(unknownCalls))
         : `+ ${unknownPrice.calls(format.count(unknownCalls))}`;
+  const talkTotal = Number(conversation?.cost_usd ?? 0);
   const row = (
     key: string,
     label: ReactNode,
     share: string,
     usd: string,
     nested = false,
+    whole = total,
   ) => (
     <GridTableRow key={key}>
       <GridTableCell className={cn(nested && "ps-4 text-subtle-foreground")}>
-        {label}
+        {typeof label === "string" ? (
+          <span className="truncate" title={label}>
+            {label}
+          </span>
+        ) : (
+          label
+        )}
       </GridTableCell>
       <GridTableCell hideNarrow>
         <UsageMeter
           value={loading ? undefined : Number(usd)}
-          max={total || 1}
+          max={whole || 1}
           label={messages.share(share)}
         />
       </GridTableCell>
       <GridTableCell lines className="items-end tabular-nums">
         <Value loading={loading}>
-          {key === "session" && sessionUnpriced
-            ? unknownPrice.noAmount
-            : format.usd(usd)}
+          {unpriced(key) ? unknownPrice.noAmount : format.usd(usd)}
         </Value>
         {key === "session" && !loading && unknownLine ? (
           <Text
@@ -92,24 +135,28 @@ export function UsageInitiatorSplit({
       </GridTableCell>
       <GridTableCell className="text-subtle-foreground tabular-nums">
         <Value loading={loading} width="2rem">
-          {`${total ? Math.round((100 * Number(usd)) / total) : 0}%`}
+          {`${whole ? Math.round((100 * Number(usd)) / whole) : 0}%`}
         </Value>
       </GridTableCell>
     </GridTableRow>
   );
+  // Fixed figure columns, so the bars of the two tables start and end alike.
+  const table = {
+    columns: "minmax(0,1fr) minmax(48px,96px) 5.5rem 2.5rem",
+    narrowAt: 480,
+    narrowColumns: "minmax(0,1fr) 5.5rem 2.5rem",
+    align: ["start", "start", "end", "end"],
+  } as const;
+  const shares = people ?? [];
   return (
     <UsageCard
       card="initiator"
       title={messages.title}
-      description={messages.description}
+      description={
+        threeParts ? messages.descriptionThree : messages.description
+      }
     >
-      <GridTable
-        aria-label={messages.title}
-        columns="minmax(0,1fr) minmax(48px,120px) max-content max-content"
-        narrowAt={480}
-        narrowColumns="minmax(0,1fr) max-content max-content"
-        align={["start", "start", "end", "end"]}
-      >
+      <GridTable aria-label={messages.title} {...table}>
         {parts.flatMap(([key, label, usd]) => [
           row(
             key,
@@ -117,8 +164,26 @@ export function UsageInitiatorSplit({
             label,
             usd,
           ),
+          // Each person's figure is their conversation calls alone: under
+          // a part that holds sessions too, a line says so.
+          ...(key === "person" && !threeParts && shares.length > 0
+            ? [
+                <GridTableRow key="people">
+                  <GridTableCell className="col-span-full ps-4">
+                    <Text
+                      as="span"
+                      variant="meta"
+                      className="truncate"
+                      title={messages.peopleCaption}
+                    >
+                      {messages.peopleCaption}
+                    </Text>
+                  </GridTableCell>
+                </GridTableRow>,
+              ]
+            : []),
           ...(key === "person"
-            ? (people ?? []).map((person) => {
+            ? shares.map((person) => {
                 const name = person.label ?? messages.noPerson;
                 return row(
                   `person:${person.user_id ?? ""}`,
@@ -131,6 +196,34 @@ export function UsageInitiatorSplit({
             : []),
         ])}
       </GridTable>
+      {!threeParts && !loading && unknownLine ? (
+        <Text as="p" variant="meta" className="px-4">
+          {unknownLine}
+        </Text>
+      ) : null}
+      {loading || conversation ? (
+        <>
+          <Text as="p" variant="meta" id={kindsId} className="px-4">
+            {messages.kinds}
+          </Text>
+          <GridTable aria-labelledby={kindsId} {...table}>
+            {KINDS.filter(
+              ([kind, field]) =>
+                kind !== "other" ||
+                Number(conversation?.by_class[field] ?? 0) > 0,
+            ).map(([kind, field]) =>
+              row(
+                `kind:${kind}`,
+                messages[kind],
+                messages[kind],
+                conversation?.by_class[field] ?? "0",
+                false,
+                talkTotal,
+              ),
+            )}
+          </GridTable>
+        </>
+      ) : null}
     </UsageCard>
   );
 }

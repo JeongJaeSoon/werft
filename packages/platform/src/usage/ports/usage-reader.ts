@@ -91,11 +91,18 @@ export type UsageSummaryRecord = {
   sessionCount: number;
   /** The sum of `sessions.cost_usd` as the database prints the numeric. */
   costUsd: string;
+  sessionByRequester?: SessionByRequesterRecord;
   providerTokens: number;
   /** Ended turns without a cost report plus open turns. */
   incompleteTurnCount: number;
   runSeconds: number;
 };
+
+/**
+ * `costUsd` split by who started each session: a person, or an API key
+ * (`created_by_user_id` or `created_by_api_key_id`), and neither.
+ */
+export type SessionByRequesterRecord = { personUsd: string; agentUsd: string };
 
 /** One agent's or user's share of a summary; a null id is the sessions without one. */
 export type UsageSummaryGroupRecord = {
@@ -354,6 +361,8 @@ export type UsageBreakdownFiguresRecord = {
   outputTokens: number;
   cacheReadInputTokens: number;
   cacheCreationInputTokens: number;
+  /** The 1-hour part of cacheCreationInputTokens. */
+  cacheCreation1hInputTokens: number;
   /** As the database prints the numeric. */
   costUsd: string;
   /** The same sessions' calls of unknown price under the same key. */
@@ -375,6 +384,7 @@ export type UsageBreakdownRecord = {
   /** `sessionCount` and `costUsd` are the summary's. */
   totals: UsageBreakdownFiguresRecord & {
     conversation?: UsageConversationCostRecord;
+    sessionByRequester?: SessionByRequesterRecord;
   };
 };
 
@@ -435,6 +445,16 @@ export type UsageToolCallsFilter = UsageToolsFilter & {
 export interface UsageReader extends LimitsReader {
   /** Whether the workspace has this agent, archived or not. */
   agentExists(ownerId: string, agentId: string): Promise<boolean>;
+  /**
+   * Of the named agents, those of the workspace and not deleted, each with
+   * what its sessions created at or after `since` and its conversation calls
+   * made since then cost, in millionths of a dollar (0 with none).
+   */
+  agentCosts(
+    ownerId: string,
+    agentIds: readonly string[],
+    since: Date,
+  ): Promise<ReadonlyMap<string, number>>;
   /** null when the session is not visible to the owner. */
   sessionUsage(
     ownerId: string,
@@ -503,9 +523,12 @@ export interface UsageReader extends LimitsReader {
     filter: UsageSummaryFilter,
     calls: UsageToolCallsFilter,
   ): Promise<{ calls: UsageToolCallRecord[]; nextCursor: string | null }>;
-  /** Every UTC date the period touches, oldest first, zeros included. */
+  /**
+   * Every UTC date the period touches, oldest first, zeros included; without
+   * `name`, every tool's calls summed.
+   */
   usageToolDays(
     filter: UsageSummaryFilter,
-    tools: UsageToolsFilter & { name: string },
-  ): Promise<{ date: string; calls: number }[]>;
+    tools: UsageToolsFilter & { name?: string },
+  ): Promise<{ date: string; calls: number; failed: number }[]>;
 }

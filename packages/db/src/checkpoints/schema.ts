@@ -46,6 +46,11 @@ export const checkpoints = pgTable(
     // Set once a collection pass after collected_at deleted every object it
     // found; output usage counts the revision's outputs until then.
     objectsPurgedAt: timestamp("objects_purged_at", { withTimezone: true }),
+    // Set when the session's context was given up (start_fresh, a restart)
+    // while this revision was its pointer or the fallback base it ran on: no
+    // later checkpoint is built on it, and collection keeps what its manifest
+    // names all the same, for a context given up is not a record deleted.
+    contextRetiredAt: timestamp("context_retired_at", { withTimezone: true }),
     // The attempt's model.
     model: text(),
     // The verified manifest's RuntimeFingerprint, so a launch can pick an

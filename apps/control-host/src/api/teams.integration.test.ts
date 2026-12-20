@@ -10,6 +10,7 @@ import {
   listTeamsResponseSchema,
   teamChangeResponseSchema,
   teamDetailSchema,
+  teamPublicDetailSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -40,6 +41,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
+import type { SlackChannelSearchService } from "../wiring/chat-slack.ts";
 import { createApiApp } from "./app.ts";
 import { DatabaseApiKeyStore } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
@@ -118,6 +120,8 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
             authorization,
             store: createPostgresAgentAdminStore(db),
           }),
+          // Nothing here searches Slack.
+          {} as SlackChannelSearchService,
         );
       },
     });
@@ -259,7 +263,8 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     expect(await errorOf(create)).toMatchObject({
       details: { reason_code: "role" },
     });
-    expect((await send("GET", "/v1/teams", member)).status).toBe(403);
+    // Reading which teams there are is every member's.
+    expect((await send("GET", "/v1/teams", member)).status).toBe(200);
     expect(await myTeams(member)).toEqual([]);
   });
 
@@ -300,7 +305,8 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       { id: teamId, name: "research admins", role: "member" },
     ]);
     expect(await myTeams(admin)).toEqual([]);
-    // The member reads their own team, read only, and no other.
+    // The member reads their own team whole, read only; any other team by
+    // its public view.
     const own = await send("GET", `/v1/teams/${teamId}`, member);
     expect(own.status).toBe(200);
     expect(teamDetailSchema.parse(await own.json())).toEqual(detail);
@@ -309,13 +315,29 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     });
     const otherTeam = teamChangeResponseSchema.parse(await elsewhere.json())
       .team.id;
-    for (const path of [`/v1/teams/${otherTeam}`, "/v1/teams"]) {
-      const refused = await send("GET", path, member);
-      expect(refused.status, path).toBe(403);
-      expect(await errorOf(refused), path).toMatchObject({
-        details: { reason_code: "role" },
-      });
-    }
+    expect(
+      (
+        await send("POST", `/v1/teams/${otherTeam}/members`, owner, {
+          user_id: ownerId,
+        })
+      ).status,
+    ).toBe(200);
+    const other = await send("GET", `/v1/teams/${otherTeam}`, member);
+    expect(other.status).toBe(200);
+    expect(teamPublicDetailSchema.parse(await other.json()).members).toEqual([
+      { user_id: ownerId, display_name: "Owner", role: "member" },
+    ]);
+    const listed = await send("GET", "/v1/teams", member);
+    expect(
+      listTeamsResponseSchema
+        .parse(await listed.json())
+        .items.map((team) => [team.id, team.member_count]),
+    ).toEqual(
+      expect.arrayContaining([
+        [teamId, 1],
+        [otherTeam, 1],
+      ]),
+    );
     expect((await send("DELETE", `/v1/teams/${otherTeam}`, owner)).status).toBe(
       200,
     );
@@ -384,11 +406,10 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       ).items,
     ).toEqual([]);
     expect(await myTeams(member)).toEqual([]);
+    // Out of it, the team reads as any other team does.
     const gone = await send("GET", `/v1/teams/${teamId}`, member);
-    expect(gone.status).toBe(403);
-    expect(await errorOf(gone)).toMatchObject({
-      details: { reason_code: "role" },
-    });
+    expect(gone.status).toBe(200);
+    expect(teamPublicDetailSchema.parse(await gone.json()).members).toEqual([]);
   });
 
   test("back in, then the team deleted: refused again", async () => {
@@ -407,7 +428,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       details: { reason_code: "role" },
     });
     expect((await send("GET", `/v1/teams/${teamId}`, owner)).status).toBe(404);
-    expect((await send("GET", `/v1/teams/${teamId}`, member)).status).toBe(403);
+    expect((await send("GET", `/v1/teams/${teamId}`, member)).status).toBe(404);
   });
 
   test("every team change and refusal went through the decision log", async () => {
@@ -533,5 +554,138 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       [active]: null,
       [leaving]: disabledAt.toISOString(),
     });
+  });
+
+  const teamList = async (cookie: string) => {
+    const response = await send("GET", "/v1/teams?limit=100", cookie);
+    expect(response.status).toBe(200);
+    return listTeamsResponseSchema.parse(await response.json()).items;
+  };
+
+  test("every member reads each team's active leads by name alone, an admin the same list", async () => {
+    const emails = {
+      first: "lead-first@example.com",
+      second: "lead-second@example.com",
+      plain: "lead-plain@example.com",
+      off: "lead-off@example.com",
+    };
+    const first = await addUser(emails.first, "member");
+    const second = await addUser(emails.second, "member");
+    const plain = await addUser(emails.plain, "member");
+    const off = await addUser(emails.off, "member");
+    for (const [id, displayName] of [
+      [first, "가"],
+      [second, "나"],
+    ] as const) {
+      await db.update(users).set({ displayName }).where(eq(users.id, id));
+    }
+    const made = async (name: string) =>
+      teamChangeResponseSchema.parse(
+        await (await send("POST", "/v1/teams", owner, { name })).json(),
+      ).team.id;
+    const staffed = await made("leads view");
+    const leaderless = await made("leads none");
+    for (const [id, role] of [
+      [first, "lead"],
+      [second, "lead"],
+      [plain, "member"],
+      [off, "lead"],
+    ] as const) {
+      expect(
+        (
+          await send("POST", `/v1/teams/${staffed}/members`, owner, {
+            user_id: id,
+          })
+        ).status,
+      ).toBe(200);
+      if (role === "lead") {
+        expect(
+          (
+            await send("PATCH", `/v1/teams/${staffed}/members/${id}`, owner, {
+              role,
+            })
+          ).status,
+        ).toBe(200);
+      }
+    }
+    await db
+      .update(memberships)
+      .set({ disabledAt: new Date() })
+      .where(eq(memberships.userId, off));
+
+    for (const [who, cookie] of [
+      ["member", member],
+      ["admin", admin],
+    ] as const) {
+      const items = await teamList(cookie);
+      const leads = items.find((item) => item.id === staffed)?.leads;
+      expect(leads, who).toEqual([
+        { user_id: first, display_name: "가" },
+        { user_id: second, display_name: "나" },
+      ]);
+      for (const lead of leads ?? []) {
+        expect(Object.keys(lead), who).toEqual(["user_id", "display_name"]);
+      }
+      expect(items.find((item) => item.id === leaderless)?.leads, who).toEqual(
+        [],
+      );
+      const wire = JSON.stringify(items);
+      for (const email of Object.values(emails)) {
+        expect(wire, who).not.toContain(email);
+      }
+    }
+  });
+
+  test("a member's four team writes are 403 FORBIDDEN and change nothing; an admin's four pass", async () => {
+    const created = await send("POST", "/v1/teams", owner, {
+      name: "write target",
+    });
+    const target = teamChangeResponseSchema.parse(await created.json()).team.id;
+    const shape = async () =>
+      (await teamList(admin)).map((team) => [
+        team.id,
+        team.name,
+        team.member_count,
+        team.revision,
+      ]);
+    const before = await shape();
+
+    for (const response of [
+      await send("POST", "/v1/teams", member, { name: "member made" }),
+      await send("PATCH", `/v1/teams/${target}`, member, {
+        name: "member renamed",
+      }),
+      await send("POST", `/v1/teams/${target}/members`, member, {
+        user_id: memberId,
+      }),
+      await send("DELETE", `/v1/teams/${target}`, member),
+    ]) {
+      expect(response.status).toBe(403);
+      expect((await errorOf(response)).code).toBe("FORBIDDEN");
+    }
+    expect(await shape()).toEqual(before);
+    expect((await send("GET", `/v1/teams/${target}`, owner)).status).toBe(200);
+
+    expect(
+      (await send("POST", "/v1/teams", admin, { name: "admin made" })).status,
+    ).toBe(201);
+    expect(
+      (
+        await send("PATCH", `/v1/teams/${target}`, admin, {
+          name: "admin renamed",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await send("POST", `/v1/teams/${target}/members`, admin, {
+          user_id: memberId,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await send("DELETE", `/v1/teams/${target}`, admin)).status).toBe(
+      200,
+    );
+    expect((await send("GET", `/v1/teams/${target}`, owner)).status).toBe(404);
   });
 });

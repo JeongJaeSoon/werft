@@ -1,9 +1,49 @@
-import { type JSX, type ReactNode, type Ref, useId } from "react";
+import {
+  createContext,
+  type JSX,
+  type ReactNode,
+  type Ref,
+  useContext,
+  useId,
+} from "react";
 
 import { cn } from "../foundations/cn.ts";
 
+const PageBreadcrumbContext = createContext<ReactNode>(undefined);
+
+export interface PageBreadcrumbProviderProps {
+  /** A `PageBreadcrumb`, or what draws one when the page has a way up. */
+  readonly breadcrumb: ReactNode;
+  readonly children: ReactNode;
+}
+
+/**
+ * Hands every `PageHeader` below it the breadcrumb a shell works out from the
+ * address, so each screen need not build its own; a head's own `breadcrumb`
+ * replaces it.
+ */
+export function PageBreadcrumbProvider({
+  breadcrumb,
+  children,
+}: PageBreadcrumbProviderProps): JSX.Element {
+  return (
+    <PageBreadcrumbContext.Provider value={breadcrumb}>
+      {children}
+    </PageBreadcrumbContext.Provider>
+  );
+}
+
+/**
+ * The breadcrumb the shell handed down, for a screen that draws its own head
+ * instead of a `PageHeader`. Put it right above the title: the line brings
+ * its own 8px below.
+ */
+export function usePageBreadcrumb(): ReactNode {
+  return useContext(PageBreadcrumbContext);
+}
+
 export interface PageHeaderProps {
-  /** The page's one `h1`; match the sidebar and breadcrumb wording. */
+  /** The page's one `h1`; a sidebar item's own page matches its wording. */
   readonly title: ReactNode;
   /**
    * Beside the title on its line but outside the heading, such as a state
@@ -18,9 +58,10 @@ export interface PageHeaderProps {
    */
   readonly actions?: ReactNode | undefined;
   /**
-   * A `PageBreadcrumb` on the line above the title, where another page's
-   * title starts. A detail screen's way back to its list is a button at the end
-   * of `actions` instead.
+   * A `PageBreadcrumb` on the line above the title: the way up from this
+   * page, such as a detail screen's way back to its list. Left out, the head
+   * takes the breadcrumb a `PageBreadcrumbProvider` above hands down; `null`
+   * is a head with no line at all.
    */
   readonly breadcrumb?: ReactNode | undefined;
   /**
@@ -66,8 +107,10 @@ const STACK = {
 } as const;
 
 /**
- * The head of a console page: a 20/28 title, a 13/20 description, actions on
- * the right, no divider, 24px above the content.
+ * The head of a console page: a breadcrumb line when the page has a way up, a
+ * 20/28 title, a 13/20 description 4px under it, actions on the right, no
+ * divider, 16px between its parts and, from 768px, 24px above the content
+ * (16px below that).
  */
 export function PageHeader({
   title,
@@ -80,13 +123,14 @@ export function PageHeader({
   className,
 }: PageHeaderProps): JSX.Element {
   const descriptionId = useId();
+  const inherited = useContext(PageBreadcrumbContext);
   const hasDescription =
     description !== undefined && description !== null && description !== "";
   const heading = (
     <h1
       ref={titleRef}
       tabIndex={titleRef ? -1 : undefined}
-      className="m-0 font-medium text-foreground text-title"
+      className="m-0 font-medium text-foreground text-title tracking-normal"
       aria-describedby={hasDescription ? descriptionId : undefined}
     >
       {title}
@@ -96,15 +140,13 @@ export function PageHeader({
     <header
       data-slot="page-header"
       className={cn(
-        "mb-[var(--werft-space-page-head)] flex flex-col gap-3",
+        "mb-4 flex flex-col gap-4 md:mb-[var(--werft-space-page-head)]",
         STACK[stackBelow].head,
         className,
       )}
     >
-      <div
-        className={cn("flex min-w-0 flex-col gap-1", STACK[stackBelow].title)}
-      >
-        {breadcrumb}
+      <div className={cn("flex min-w-0 flex-col", STACK[stackBelow].title)}>
+        {breadcrumb === undefined ? inherited : breadcrumb}
         {titleAside ? (
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             {heading}
@@ -116,7 +158,7 @@ export function PageHeader({
         {hasDescription ? (
           <p
             id={descriptionId}
-            className="m-0 text-description text-muted-foreground"
+            className="m-0 mt-1 text-description text-muted-foreground"
           >
             {description}
           </p>

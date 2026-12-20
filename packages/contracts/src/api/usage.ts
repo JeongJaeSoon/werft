@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { AGENT_IDS_MAX } from "../agents/agents.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
@@ -454,7 +455,7 @@ export const usageSeriesQuerySchema = usagePeriodQuerySchema
 
 /**
  * GET /v1/usage/breakdown: the summary's sessions grouped by model, agent,
- * the person who started them or the agent's managing team now; `agent_id`
+ * the person who started them or the agent's managing team now. `agent_id`
  * and `team_id` narrow them and the conversation calls. `q` keeps the rows
  * whose label holds it, case aside; `limit` keeps the first rows of those
  * and sums the others into `rest`. Without either, every row.
@@ -552,6 +553,9 @@ const usageToolFiguresShape = {
  * tool called in the period, so one may name a tool `tools` does not list;
  * its `figures` are that tool's, as a row of `tools` would give them. A
  * server older than `figures` sends none and names only tools it lists.
+ * `per_day` sums every tool called, listed or not, per UTC date the period
+ * touches, zeros included; it is left out when the period spans more than
+ * USAGE_PERIOD_MAX_DAYS days, and a server older than it sends none.
  */
 export const usageToolsResponseSchema = z
   .object({
@@ -577,6 +581,17 @@ export const usageToolsResponseSchema = z
         })
         .strict(),
     ),
+    per_day: z
+      .array(
+        z
+          .object({
+            date: z.iso.date(),
+            calls: countSchema,
+            failed: countSchema,
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 
@@ -657,6 +672,16 @@ export const usageToolCallsResponseSchema = z
   .strict();
 
 /**
+ * The sessions' `cost_usd` by who started each session: `person_usd` a
+ * person or an API key, `agent_usd` neither (a routine, a Slack bot, the
+ * agent on its own). The two add up to `cost_usd`. Optional for readers of
+ * an API from before it.
+ */
+const sessionByRequesterSchema = z
+  .object({ person_usd: costUsdSchema, agent_usd: costUsdSchema })
+  .strict();
+
+/**
  * A session counts in the period it was created in, so `cost_usd` is the sum
  * of `GET /v1/sessions/{id}/usage` `cost.amount_usd` over the same sessions
  * and `cost_complete` is false when any of them is. It is the cost of the
@@ -674,6 +699,7 @@ export const usageSummaryResponseSchema = z
     session_count: countSchema,
     cost_usd: costUsdSchema,
     cost_complete: z.boolean(),
+    session_by_requester: sessionByRequesterSchema.optional(),
     token_count: countSchema,
     unknown_price: unknownPriceFiguresSchema,
     admin_zeroed: adminZeroedFiguresSchema.optional(),
@@ -1088,6 +1114,9 @@ const usageBreakdownFiguresSchema = z
     cache_read_input_tokens: countSchema,
     // The 1-hour cache writes are part of it, not a fifth column.
     cache_creation_input_tokens: countSchema,
+    // That part: the 5-minute writes are the rest. Optional for readers of
+    // an API from before it.
+    cache_creation_1h_input_tokens: countSchema.optional(),
     // The four columns' sum, the summary's `token_count` for the totals.
     token_count: countSchema,
     cost_usd: costUsdSchema,
@@ -1133,7 +1162,10 @@ export const usageBreakdownResponseSchema = z
         .strict(),
     ),
     totals: usageBreakdownFiguresSchema
-      .extend({ conversation: usageConversationCostSchema.optional() })
+      .extend({
+        conversation: usageConversationCostSchema.optional(),
+        session_by_requester: sessionByRequesterSchema.optional(),
+      })
       .strict(),
     // Only with `limit`: the `row_count` rows past it, summed column by
     // column, so without `q` the rows and `rest` add up to the totals
@@ -1148,6 +1180,40 @@ export const usageBreakdownResponseSchema = z
   })
   .strict();
 
+/** GET /v1/usage/agent-costs: comma-separated agent ids, a page of the agent list at most. */
+export const usageAgentCostsQuerySchema = z.object({
+  ids: z
+    .string()
+    .min(1)
+    .max(AGENT_IDS_MAX * 37)
+    .transform((value) => value.split(","))
+    .pipe(z.array(agentIdSchema).min(1).max(AGENT_IDS_MAX)),
+});
+
+/**
+ * Each agent's spend since `since` (00:00 UTC FLEET_COST_DAYS back) in
+ * millionths of a dollar: its sessions created since then and its
+ * conversation calls made since then. An agent whose usage the caller may
+ * not read, or of no agent in the workspace, has no item.
+ */
+export const usageAgentCostsResponseSchema = z
+  .object({
+    since: timestampSchema,
+    items: z.array(
+      z
+        .object({
+          agent_id: agentIdSchema,
+          cost_micros: z.number().int().nonnegative(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export type UsageAgentCostsQuery = z.infer<typeof usageAgentCostsQuerySchema>;
+export type UsageAgentCostsResponse = z.infer<
+  typeof usageAgentCostsResponseSchema
+>;
 export type UsageSummaryScope = (typeof USAGE_SUMMARY_SCOPE_VALUES)[number];
 export type UsageBreakdownBy = (typeof USAGE_BREAKDOWN_BY_VALUES)[number];
 export type UsageBreakdownQuery = z.infer<typeof usageBreakdownQuerySchema>;

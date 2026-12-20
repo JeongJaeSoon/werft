@@ -340,7 +340,7 @@ export const skillReviewJa = {
   "skills.reviewPage.rejectDescription":
     "却下したバージョンはエージェントに指定できません。すでに指定されている場合は、セッションの開始を止めます。",
   "skills.refused.self_review":
-    "自分で登録したバージョンは別のアドミンが承認または却下します。",
+    "自分で登録したバージョンは別の管理者が承認または却下します。",
   "skills.refused.version_archived": "アーカイブ済みのバージョンです。",
   "skills.refused.name_taken": "別の出所ですでに登録した名前です。",
   "skills.refused.source_mismatch":

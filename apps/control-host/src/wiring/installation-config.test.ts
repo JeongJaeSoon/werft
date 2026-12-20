@@ -37,6 +37,7 @@ function memoryStore(initial: Record<string, unknown> = {}) {
       return { changed: true };
     },
     allowedAddresses: async () => [],
+    budgetTimeZoneChange: async () => null,
     async importValue(key, value) {
       calls.importValue++;
       if (failing) throw new Error("database is down");

@@ -87,8 +87,8 @@ import {
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
 import {
-  EGRESS_DENIALS_PER_ATTEMPT,
   egressDenialsOf,
+  keepEgressDenial,
   recordEgressDenial,
 } from "./egress-denials.ts";
 import { acquireFence } from "./fence.ts";
@@ -856,7 +856,7 @@ integration("worker gateway on PostgreSQL", () => {
 
   // The proxy reports a refusal with the attempt's egress_report token. The
   // token is a lookup key for that report and opens nothing else.
-  test("a refusal the proxy reports is kept once per turn and host, and its token opens no route", async () => {
+  test("a refusal the proxy reports is one row per turn and host however often it comes, a row for each it has not met, and its token opens no route", async () => {
     const { claimed, session } = await claimAndDeliver(
       partitionFor("egress-denial"),
     );
@@ -883,7 +883,7 @@ integration("worker gateway on PostgreSQL", () => {
 
     expect(await report("example.com")).toBe("recorded");
     // The same turn and host: one row however often it is refused.
-    expect(await report("example.com")).toBe("duplicate");
+    expect(await report("example.com")).toBe("counted");
     // Another host, or another port of it: a row of its own.
     expect(await report("other.example")).toBe("recorded");
     expect(await report("example.com", 80)).toBe("recorded");
@@ -898,7 +898,7 @@ integration("worker gateway on PostgreSQL", () => {
       running.id,
     ]);
     expect(await report("example.com")).toBe("recorded");
-    expect(await report("example.com")).toBe("duplicate");
+    expect(await report("example.com")).toBe("counted");
     await pool.query("UPDATE turns SET status = 'running' WHERE id = $1", [
       running.id,
     ]);
@@ -949,23 +949,50 @@ integration("worker gateway on PostgreSQL", () => {
       [claimed.attempt_id],
     );
 
-    // A token in a tool's hands can add only so many rows.
+    // A token in a tool's hands adds a row for each refusal it has not met,
+    // as many as it meets, and none for one it meets again.
     const held = (await egressDenialsOf(db, claimed.attempt_id)).length;
-    for (let i = held; i < EGRESS_DENIALS_PER_ATTEMPT; i += 1) {
+    for (let i = held; i < 60; i += 1) {
       expect(await report(`host-${i}.example`)).toBe("recorded");
     }
-    expect(await report("one-more.example")).toBe("over_limit");
-    expect(await egressDenialsOf(db, claimed.attempt_id)).toHaveLength(
-      EGRESS_DENIALS_PER_ATTEMPT,
-    );
+    expect(await report("host-59.example")).toBe("counted");
+    expect(await egressDenialsOf(db, claimed.attempt_id)).toHaveLength(60);
 
     // The attempt's end revokes the token; its rows stay for the record.
     await gateway.release(principalOf(claimed), {
       ...scopeOf(claimed),
       reason: "idle_timeout",
     });
-    expect(await egressDenialsOf(db, claimed.attempt_id)).toHaveLength(50);
+    expect(await egressDenialsOf(db, claimed.attempt_id)).toHaveLength(60);
     expect(await report("example.com")).toBe("invalid_token");
+  });
+
+  test("two reports of one refusal at once are one row that counts both", async () => {
+    const { claimed, session } = await claimAndDeliver(
+      partitionFor("egress-denial-twice"),
+    );
+    const refusal = {
+      sessionId: session.session_id,
+      attemptId: claimed.attempt_id,
+      turnId: null,
+      host: "twice.example",
+      port: 443,
+    };
+    let second: Promise<"recorded" | "counted"> | undefined;
+    const first = await db.transaction(async (tx) => {
+      const outcome = await keepEgressDenial(tx, refusal);
+      // The second meets the first's row before it is committed, and waits
+      // for it rather than adding its own or going uncounted.
+      second = keepEgressDenial(db, refusal);
+      expect(await lockWaitSeen()).toBe(true);
+      return outcome;
+    });
+    expect([first, await second]).toEqual(["recorded", "counted"]);
+    const { rows } = await pool.query(
+      "SELECT count, first_at = created_at AS first_kept, last_at > first_at AS last_moved FROM egress_denials WHERE attempt_id = $1",
+      [claimed.attempt_id],
+    );
+    expect(rows).toEqual([{ count: 2, first_kept: true, last_moved: true }]);
   });
 
   test("the lease sweep revokes a lost attempt's tokens and keeps its refusals", async () => {

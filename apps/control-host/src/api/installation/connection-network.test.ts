@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -17,6 +18,7 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import ts from "typescript";
 import { createProviderRequest } from "../oidc/provider-http.ts";
 import { recordedExchange } from "../oidc/test-support/recorded-exchange.ts";
 import {
@@ -27,6 +29,7 @@ import {
   connectionNetworkCheck,
   judgedOnBeat,
   objectStoreOnBeat,
+  privateConnectionAllowsUrl,
   privateConnectionOutbound,
   UNJUDGED_BEAT_MS,
 } from "./connection-network.ts";
@@ -408,6 +411,67 @@ describe("privateConnectionOutbound", () => {
       outbound(get("http://llm.corp:4000/v1/models")),
     ).rejects.toBeInstanceOf(OutboundRefusedError);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("privateConnectionAllowsUrl", () => {
+  test("allows http and https, whatever the host", () => {
+    for (const url of [
+      "http://llm.corp:4000/v1/models",
+      "https://llm.corp/mcp",
+      "http://10.0.0.5:4000",
+    ]) {
+      expect([url, privateConnectionAllowsUrl(url)]).toEqual([url, true]);
+    }
+  });
+
+  test("refuses every other scheme", () => {
+    for (const url of [
+      "ftp://llm.corp/mcp",
+      "file:///srv/mcp",
+      "ws://llm.corp/mcp",
+      "javascript:void(0)",
+    ]) {
+      expect([url, privateConnectionAllowsUrl(url)]).toEqual([url, false]);
+    }
+  });
+
+  // The route tests run on a service of their own, so only this reads what
+  // server.ts gives a private MCP server's requests.
+  test("server.ts holds a private MCP server's requests to it", () => {
+    const path = new URL("../server.ts", import.meta.url);
+    const source = ts.createSourceFile(
+      "server.ts",
+      readFileSync(path, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const property = (node: ts.Node | undefined, name: string) =>
+      node !== undefined && ts.isObjectLiteralExpression(node)
+        ? node.properties.find(
+            (one): one is ts.PropertyAssignment =>
+              ts.isPropertyAssignment(one) &&
+              ts.isIdentifier(one.name) &&
+              one.name.text === name,
+          )?.initializer
+        : undefined;
+    const given: Array<string | null> = [];
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "createWorkspaceMcpService"
+      ) {
+        const allowsUrl = property(
+          property(node.arguments[0], "privateRemote"),
+          "allowsUrl",
+        );
+        given.push(allowsUrl?.getText(source) ?? null);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    expect(given).toEqual(["privateConnectionAllowsUrl"]);
   });
 });
 

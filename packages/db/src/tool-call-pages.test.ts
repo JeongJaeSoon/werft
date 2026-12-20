@@ -37,6 +37,7 @@ import {
   sessionPinColumns,
   TEST_CONNECTION_ID,
 } from "./testing/spec-pins.ts";
+import { createPostgresUsageReader } from "./usage/usage-reader.ts";
 
 const OWNER = "owner-a";
 const ME = "00000000-0000-4000-8000-000000000001";
@@ -454,15 +455,15 @@ describe("toolCallDays", () => {
         until: day(until),
       });
     expect(await days("2026-10-20T12:00:00Z", "2026-10-23T06:00:00Z")).toEqual([
-      { date: "2026-10-20", calls: 1 },
-      { date: "2026-10-21", calls: 0 },
-      { date: "2026-10-22", calls: 2 },
-      { date: "2026-10-23", calls: 1 },
+      { date: "2026-10-20", calls: 1, failed: 0 },
+      { date: "2026-10-21", calls: 0, failed: 0 },
+      { date: "2026-10-22", calls: 2, failed: 0 },
+      { date: "2026-10-23", calls: 1, failed: 0 },
     ]);
     // until at midnight touches no part of that date.
     expect(await days("2026-10-21T00:00:00Z", "2026-10-23T00:00:00Z")).toEqual([
-      { date: "2026-10-21", calls: 0 },
-      { date: "2026-10-22", calls: 2 },
+      { date: "2026-10-21", calls: 0, failed: 0 },
+      { date: "2026-10-22", calls: 2, failed: 0 },
     ]);
     expect(
       await days("2026-10-22T02:00:00Z", "2026-10-22T14:00:00Z", {
@@ -470,6 +471,139 @@ describe("toolCallDays", () => {
         ownerId: OWNER,
         userId: OTHER,
       }),
-    ).toEqual([{ date: "2026-10-22", calls: 0 }]);
+    ).toEqual([{ date: "2026-10-22", calls: 0, failed: 0 }]);
+  });
+});
+
+describe("toolCallDays without a name", () => {
+  // Both ends are part days, read from tool_calls; 10-20 is whole, read from
+  // tool_call_days.
+  const PERIOD = {
+    since: new Date("2026-10-19T12:00:00Z"),
+    until: new Date("2026-10-21T12:00:00Z"),
+  };
+  const HEAD = new Date("2026-10-19T18:00:00Z");
+  const TAIL = new Date("2026-10-21T06:00:00Z");
+
+  async function call(
+    sessionId: string,
+    id: string,
+    name: string,
+    createdAt = T0,
+    failed?: boolean,
+  ) {
+    await insert(
+      sessionId,
+      "tool_use",
+      createdAt,
+      { type: "assistant", tool_call: { id, name, input: {} } },
+      createdAt,
+    );
+    if (failed === undefined) return;
+    await insert(
+      sessionId,
+      "tool_result",
+      new Date(createdAt.getTime() + 100),
+      {
+        type: "tool_result",
+        tool_result: { tool_call_id: id, is_error: failed, text: "done" },
+      },
+      createdAt,
+    );
+  }
+
+  const project = () =>
+    projectToolCalls(db, {
+      batchSize: 1000,
+      budgetMs: 60_000,
+      marginSeconds: 0,
+    });
+
+  const sum = (rows: readonly { calls: number; failed: number }[]) => ({
+    calls: rows.reduce((total, row) => total + row.calls, 0),
+    failed: rows.reduce((total, row) => total + row.failed, 0),
+  });
+
+  test("every tool's calls and failures per date sum to every tool row, those past the listed 200 too", async () => {
+    const s = await session();
+    await call(s, "b-head", "Bash", HEAD, true);
+    await call(s, "b-day", "Bash", T0, true);
+    await call(s, "b-tail", "Bash", TAIL, false);
+    // 201 tools of one call each: with Bash first, two fall past the 200
+    // a tools response lists.
+    for (let i = 0; i <= 200; i += 1) {
+      await call(s, `t-${i}`, `tool-${String(i).padStart(3, "0")}`);
+    }
+    await project();
+    const days = await toolCallDays(db, installation, PERIOD);
+    expect(days).toEqual([
+      { date: "2026-10-19", calls: 1, failed: 1 },
+      { date: "2026-10-20", calls: 202, failed: 1 },
+      { date: "2026-10-21", calls: 1, failed: 0 },
+    ]);
+    const reader = createPostgresUsageReader(db);
+    const listed = await reader.usageTools(
+      installation,
+      { period: PERIOD },
+      200,
+    );
+    const every = await reader.usageTools(
+      installation,
+      { period: PERIOD },
+      1000,
+    );
+    expect(listed).toHaveLength(200);
+    expect(every).toHaveLength(202);
+    expect(sum(days)).toEqual(sum(every));
+    expect(sum(listed).calls).toBe(sum(every).calls - 2);
+    expect(
+      await reader.usageToolDays(installation, { period: PERIOD }),
+    ).toEqual(days);
+  });
+
+  test("follows agent_id and the caller's scope; another owner's sessions count only for the installation", async () => {
+    const agentSession = await session({ agent: true });
+    const plain = await session();
+    const theirs = await session({ createdBy: OTHER });
+    const elsewhere = await session({ owner: "owner-b" });
+    await call(agentSession, "a-day", "Bash", T0, true);
+    await call(agentSession, "a-tail", "Read", TAIL, true);
+    await call(plain, "p-day", "Read", T0);
+    await call(plain, "p-tail", "Edit", TAIL, true);
+    await call(theirs, "o-day", "Bash", T0, true);
+    await call(elsewhere, "e-day", "Bash", T0, true);
+    await call(elsewhere, "e-tail", "Bash", TAIL);
+    await project();
+    const read = async (filter: UsageSummaryFilter, agentId?: string) =>
+      (
+        await toolCallDays(db, filter, {
+          ...PERIOD,
+          ...(agentId === undefined ? {} : { agentId }),
+        })
+      ).map((row) => [row.date, row.calls, row.failed]);
+    expect(await read(installation)).toEqual([
+      ["2026-10-19", 0, 0],
+      ["2026-10-20", 4, 3],
+      ["2026-10-21", 3, 2],
+    ]);
+    expect(await read(installation, AGENT)).toEqual([
+      ["2026-10-19", 0, 0],
+      ["2026-10-20", 1, 1],
+      ["2026-10-21", 1, 1],
+    ]);
+    expect(await read(me)).toEqual([
+      ["2026-10-19", 0, 0],
+      ["2026-10-20", 2, 1],
+      ["2026-10-21", 2, 2],
+    ]);
+    expect(await read(me, AGENT)).toEqual(await read(installation, AGENT));
+    // My user id under another owner reads none of this owner's calls.
+    expect(
+      await read({ kind: "user", ownerId: "owner-b", userId: ME }),
+    ).toEqual([
+      ["2026-10-19", 0, 0],
+      ["2026-10-20", 1, 1],
+      ["2026-10-21", 1, 0],
+    ]);
   });
 });

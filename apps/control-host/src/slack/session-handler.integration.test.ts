@@ -46,6 +46,7 @@ import {
   conversationTurnLeaseIdSchema,
   DEFAULT_SURFACE_CEILING,
   GITHUB_CEILING_NONE,
+  inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
   SLACK_INBOUND_MAX_ATTEMPTS,
   SLACK_INTERACTION_ACTIONS,
@@ -78,6 +79,7 @@ import {
   createPostgresSurfaceBindingStore,
   createPostgresTopicTurnContexts,
   type Database,
+  endShadowDays,
   linkedAccounts,
   memberships,
   providerConnections,
@@ -3536,6 +3538,57 @@ describe.each(ENGINES)(
         .update(workspaces)
         .set({ settings: { slack_guest_enabled: true } })
         .where(eq(workspaces.id, fixture.workspaceId));
+      slack.users.set(GUEST, { isRestricted: true });
+      const { log, notHeld } = logged();
+      await deliver(fixture, message("100.000100", { user: GUEST }));
+      await deliver(fixture, message("100.000200"));
+      await drain(handler(undefined, log).handle);
+      expect(await heldTs(fixture)).toEqual(["100.000200"]);
+      expect(notHeld()).toEqual([
+        expect.objectContaining({ reason: "guest_author" }),
+      ]);
+    });
+
+    /**
+     * An agent its shadow day turned on, as a new agent's day ends on an
+     * install a conversation runtime has asked a turn on.
+     */
+    async function onByItsDay() {
+      await db.execute(sql`
+        INSERT INTO conversation_runtime_reports (id, turns_at_once, reported_at)
+        VALUES (true, 1, now())
+        ON CONFLICT (id) DO NOTHING`);
+      const fixture = await agentInSlack("main", { rollout: "shadow" });
+      await db
+        .update(agents)
+        .set({
+          conversationShadowAwaitsInvite: false,
+          conversationShadowSince: new Date("2026-12-01T00:00:00.000Z"),
+        })
+        .where(eq(agents.id, fixture.agentId));
+      await endShadowDays(db, new Date("2026-12-02T00:00:00.000Z"), 1_000);
+      const [agent] = await db
+        .select({ rollout: agents.conversationRollout })
+        .from(agents)
+        .where(eq(agents.id, fixture.agentId));
+      expect(agent?.rollout).toBe("on");
+      return fixture;
+    }
+
+    test("an agent its shadow day turned on still holds no unmentioned post of a channel another organization shares", async () => {
+      const fixture = await onByItsDay();
+      slack.channels.set(CHANNEL, { isExtShared: true });
+      const { log, notHeld } = logged();
+      await deliver(fixture, message("100.000100"));
+      await drain(handler(undefined, log).handle);
+      expect(await heldTs(fixture)).toEqual([]);
+      expect(notHeld()).toEqual([
+        expect.objectContaining({ reason: "external_shared_channel" }),
+      ]);
+    });
+
+    test("an agent its shadow day turned on still holds no guest's post; a member's beside it is", async () => {
+      const fixture = await onByItsDay();
       slack.users.set(GUEST, { isRestricted: true });
       const { log, notHeld } = logged();
       await deliver(fixture, message("100.000100", { user: GUEST }));
@@ -7466,6 +7519,15 @@ describe.each(ENGINES)(
     const answerLine = (text: string) => `${text}\n\nAI agent · Werft`;
     // Werft's own line is a grey notice: its text carries no AI line.
     const line = (text: string) => text;
+    /** A budget line as sent now: on the 1st of the next UTC month. */
+    const datedLine = async (text: string) => {
+      const { rows } = (await db.execute(sql`
+        SELECT (date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')
+          + interval '1 month')::date::text AS day`)) as unknown as {
+        rows: { day: string }[];
+      };
+      return inBudgetTimeZone(text, "UTC", rows[0]?.day);
+    };
 
     test("a model that fails twice and answers the third time: one retry line and the answer, three tries of one input, three ledger rows, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
@@ -7653,7 +7715,7 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.budgetAccountUser),
+        await datedLine(SLACK_NOTICE_MESSAGES.en.budgetAccountUser),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
       // Unanswered: its kept input stays 7 days from that pass, for no try
@@ -8569,7 +8631,7 @@ describe.each(ENGINES)(
       await sendOutbox();
       const texts = postsIn("100.000100").map((post) => post.text);
       expect(texts).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.unknownPriceTokens),
+        await datedLine(SLACK_NOTICE_MESSAGES.en.unknownPriceTokens),
       ]);
       expect(texts[0]).not.toContain("raises the limit");
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -8609,7 +8671,9 @@ describe.each(ENGINES)(
         expect(texts).toHaveLength(1);
         expect(
           texts[0]?.startsWith(
-            SLACK_NOTICE_MESSAGES[locale].budgetAccountUserAndUnknownPrice,
+            await datedLine(
+              SLACK_NOTICE_MESSAGES[locale].budgetAccountUserAndUnknownPrice,
+            ),
           ),
         ).toBe(true);
       });
