@@ -63,7 +63,13 @@ export const agentRoutinesKo = {
   "agent.routines.detail.instructions": "할 일",
   "agent.routines.detail.instructionsHidden":
     "이 에이전트를 읽을 수 있는 사람만 할 일을 봅니다.",
-  "agent.routines.detail.nextRun": "다음 실행",
+  "agent.routines.detail.readOnly": "읽기만 합니다",
+  "agent.routines.detail.nextRun": "다음 회차",
+  "agent.routines.detail.pausedWhy": "멈춘 까닭",
+  "agent.routines.detail.runsAbout.look_around":
+    "빈손인 회차는 채널에 글을 올리지 않고 여기에만 남습니다.",
+  "agent.routines.detail.runsAbout.task":
+    "정해진 시각마다 도는 회차와 그 결과가 여기에 남습니다.",
   "agent.routines.detail.loading": "회차 기록을 불러오는 중",
   "agent.routines.detail.empty": "아직 회차가 없습니다",
   "agent.routines.detail.more": "더 보기",
@@ -206,7 +212,13 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.instructions": "Task",
   "agent.routines.detail.instructionsHidden":
     "Only people who can read this agent see the task.",
+  "agent.routines.detail.readOnly": "Read-only",
   "agent.routines.detail.nextRun": "Next run",
+  "agent.routines.detail.pausedWhy": "Paused because",
+  "agent.routines.detail.runsAbout.look_around":
+    "A run that finds nothing posts nothing and is recorded here only.",
+  "agent.routines.detail.runsAbout.task":
+    "The runs of each scheduled time and how they went are recorded here.",
   "agent.routines.detail.loading": "Loading runs",
   "agent.routines.detail.empty": "No runs yet",
   "agent.routines.detail.more": "Show more",
@@ -350,7 +362,13 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.instructions": "タスク",
   "agent.routines.detail.instructionsHidden":
     "このエージェントを読める人だけがタスクを見られます。",
-  "agent.routines.detail.nextRun": "次の実行",
+  "agent.routines.detail.readOnly": "読み取りのみ",
+  "agent.routines.detail.nextRun": "次回の実行",
+  "agent.routines.detail.pausedWhy": "停止の理由",
+  "agent.routines.detail.runsAbout.look_around":
+    "何も見つからなかった実行はチャンネルに投稿せず、ここにのみ記録されます。",
+  "agent.routines.detail.runsAbout.task":
+    "決めた時刻ごとの実行とその結果がここに記録されます。",
   "agent.routines.detail.loading": "実行記録を読み込み中",
   "agent.routines.detail.empty": "まだ実行はありません",
   "agent.routines.detail.more": "さらに表示",

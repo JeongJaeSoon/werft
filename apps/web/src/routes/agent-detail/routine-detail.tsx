@@ -49,6 +49,7 @@ import { LoadFailure } from "../../components/load-failure.tsx";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-not-found.tsx";
 import {
+  KindBadge,
   labelOf,
   makerName,
   placeText,
@@ -248,7 +249,23 @@ function RoutineView({
   return (
     <Page
       title={routine.name}
-      description={scheduleText(t, locale, routine.schedule, routine.time_zone)}
+      titleAside={
+        <>
+          <StateText row={routine} />
+          <KindBadge kind={routine.kind} />
+        </>
+      }
+      description={
+        <>
+          {t("agent.routines.detail.readOnly")} ·{" "}
+          {t("agent.routines.detail.nextRun")}{" "}
+          {routine.next_run_at === null ? (
+            t("agent.routines.next.none")
+          ) : (
+            <TableTime value={routine.next_run_at} locale={locale} />
+          )}
+        </>
+      }
       breadcrumb={
         <PageBreadcrumb label={t("shell.breadcrumb")}>
           <PageBreadcrumbLink asChild>
@@ -296,37 +313,34 @@ function RoutineView({
         {notice}
       </output>
       <section>
+        {/* The label column is as wide as its longest label, as in the prototype. */}
         <KeyValueList
           variant="grid"
           stack="sm"
+          className="sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-6"
           items={[
             {
-              label: t("agent.routines.column.state"),
-              value: (
-                <RowLines>
-                  <StateText row={routine} />
-                  {routine.state === "paused" && pausedWhy ? (
-                    <Text variant="meta" className="whitespace-normal">
-                      {t(pausedWhy)}
-                    </Text>
-                  ) : null}
-                </RowLines>
+              label: t("agent.routines.column.schedule"),
+              value: scheduleText(
+                t,
+                locale,
+                routine.schedule,
+                routine.time_zone,
               ),
-            },
-            {
-              label: t("agent.routines.detail.nextRun"),
-              value:
-                routine.next_run_at === null ? (
-                  t("agent.routines.next.none")
-                ) : (
-                  <TableTime value={routine.next_run_at} locale={locale} />
-                ),
             },
             { label: t("agent.routines.column.place"), value: place },
             {
               label: t("agent.routines.column.maker"),
               value: makerName(t, names, routine),
             },
+            ...(routine.state === "paused" && pausedWhy
+              ? [
+                  {
+                    label: t("agent.routines.detail.pausedWhy"),
+                    value: t(pausedWhy),
+                  },
+                ]
+              : []),
             {
               label: t("agent.routines.form.tokenMax"),
               value:
@@ -348,7 +362,14 @@ function RoutineView({
           ]}
         />
       </section>
-      <Section title={t("agent.routines.runs")}>
+      <Section
+        title={t("agent.routines.runs")}
+        description={t(
+          routine.kind === "look_around"
+            ? "agent.routines.detail.runsAbout.look_around"
+            : "agent.routines.detail.runsAbout.task",
+        )}
+      >
         <div className="flex min-w-0 flex-col gap-4">
           {runs.length === 0 && runsState.error ? (
             <LoadFailure

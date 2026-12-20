@@ -37,8 +37,8 @@ const page = (line: Routine, runs: Run[] = []) => ({
 });
 
 describe("정해진 시간 실행 한 줄의 쪽", () => {
-  test("shows the way up, the name, the schedule and what the routine does, left aligned, with its runs under them", async () => {
-    const line = routine({ run_token_max: 2_000_000 });
+  test("shows the way up, the name with its state and kind beside it, what it does and when it runs next under it, and the facts left aligned, with its runs under them", async () => {
+    const line = routine({ run_token_max: 2_000_000, kind: "look_around" });
     renderAt(detailAt(line.id), page(line, [run()]));
     const title = await screen.findByRole("heading", {
       level: 1,
@@ -46,17 +46,34 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     });
     const way = within(screen.getByRole("navigation", { name: "위치" }));
     expect(
-      way.getByRole("link", { name: "결제 담당" }).getAttribute("href"),
-    ).toBe(`/agents/${AGENT_ID}`);
-    expect(
       way.getByRole("link", { name: "정해진 시간 실행" }).getAttribute("href"),
     ).toBe(`/agents/${AGENT_ID}?tab=routines`);
     expect(
-      screen.getByText("평일 09:00 (Asia/Seoul)", { selector: "p" }),
-    ).toBeDefined();
-    expect(title).toBeDefined();
+      way.getByRole("link", { name: "결제 담당" }).getAttribute("href"),
+    ).toBe(`/agents/${AGENT_ID}`);
+    const head = document.querySelector(
+      "[data-slot=page-header]",
+    ) as HTMLElement;
+    expect(stateOf(head)).toEqual({ text: "켜짐", dot: "done" });
+    expect(head.querySelector("[data-slot=badge]")?.textContent).toBe(
+      "둘러보기",
+    );
+    expect(title.textContent).toBe("어제 실패한 배포");
+    expect(within(head).getByText(/^읽기만 합니다 ·/).textContent).toMatch(
+      /^읽기만 합니다 · 다음 회차 .+/,
+    );
     const facts = document.querySelector("dl") as HTMLElement;
     expect(facts.getAttribute("data-variant")).toBe("grid");
+    expect(
+      [...facts.querySelectorAll("dt")].map((label) => label.textContent),
+    ).toEqual([
+      "일정",
+      "보고하는 곳",
+      "만든 사람",
+      "한 회차 최대 토큰",
+      "할 일",
+    ]);
+    expect(facts.textContent).toContain("평일 09:00 (Asia/Seoul)");
     expect(facts.textContent).toContain("2,000,000");
     await waitFor(() => expect(facts.textContent).toContain("Kim"));
     await waitFor(() =>
@@ -170,6 +187,46 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     ]);
   });
 
+  test("a paused routine says it is paused beside its name, has no next run, and gives why in the facts; the state is not a row of them", async () => {
+    const line = routine({
+      state: "paused",
+      paused_reason: "misses",
+      next_run_at: null,
+    });
+    renderAt(detailAt(line.id), page(line));
+    await screen.findByRole("heading", { level: 1 });
+    const head = document.querySelector(
+      "[data-slot=page-header]",
+    ) as HTMLElement;
+    expect(stateOf(head)).toEqual({ text: "멈춤", dot: "idle" });
+    expect(within(head).getByText(/^읽기만 합니다 ·/).textContent).toBe(
+      "읽기만 합니다 · 다음 회차 —",
+    );
+    const facts = document.querySelector("dl") as HTMLElement;
+    expect(facts.querySelector("[data-slot=status-text]")).toBeNull();
+    expect(facts.textContent).toContain(
+      "멈춘 까닭회차가 이어서 돌지 못해 스스로 멈췄습니다.",
+    );
+  });
+
+  test("the runs' head says what the record is for, by kind", async () => {
+    const task = routine();
+    renderAt(detailAt(task.id), page(task));
+    expect(
+      await screen.findByText(
+        "정해진 시각마다 도는 회차와 그 결과가 여기에 남습니다.",
+      ),
+    ).toBeDefined();
+    document.body.replaceChildren();
+    const look = routine({ kind: "look_around" });
+    renderAt(detailAt(look.id), page(look));
+    expect(
+      await screen.findByText(
+        "빈손인 회차는 채널에 글을 올리지 않고 여기에만 남습니다.",
+      ),
+    ).toBeDefined();
+  });
+
   test("a routine with no run yet says so", async () => {
     const line = routine();
     renderAt(detailAt(line.id), page(line));
@@ -258,8 +315,10 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
       dot: "failed",
     });
     expect(rows[1]?.textContent).not.toContain("팀 예산이 모자랐습니다");
-    const facts = document.querySelector("dl") as HTMLElement;
-    expect(stateOf(facts)).toEqual({ text: "알 수 없음", dot: "idle" });
+    const head = document.querySelector(
+      "[data-slot=page-header]",
+    ) as HTMLElement;
+    expect(stateOf(head)).toEqual({ text: "알 수 없음", dot: "idle" });
     expect(screen.queryByRole("button", { name: "멈춤" })).toBeNull();
     expect(screen.queryByRole("button", { name: "다시 켜기" })).toBeNull();
   });
