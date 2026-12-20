@@ -383,8 +383,10 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
       const top = await breakdown(by, { limit: "10" });
       for (const column of ["call_count", "token_count"] as const) {
         expect(
-          top.rows.reduce((sum, found) => sum + found.unknown_price[column], 0) +
-            (top.rest?.unknown_price[column] ?? 0),
+          top.rows.reduce(
+            (sum, found) => sum + found.unknown_price[column],
+            0,
+          ) + (top.rest?.unknown_price[column] ?? 0),
         ).toBe(top.totals.unknown_price[column]);
       }
     },
