@@ -100,35 +100,34 @@ domains:
       - tests/fixtures/golden/db/
     # Sized by .github/scripts/shard-weights.ts from median file times of
     # recent main push runs, so each shard's tests take under six minutes.
-    # ~1240s of tests over four shards.
+    # ~1240s of tests over five shards.
     # Files of 15s or more are named; every other file counts as 1s. A stale
     # weight only unbalances the shards.
-    shards: 4
+    shards: 5
     weights:
-      packages/db/src/scheduler/room-wait-slot-return.test.ts: 63
-      packages/db/src/scheduler/scheduler-store.test.ts: 50
+      packages/db/src/scheduler/room-wait-slot-return.test.ts: 64
       packages/db/src/sessions/turn-end-return.integration.test.ts: 49
-      packages/db/src/sessions/seat-handover.integration.test.ts: 45
-      packages/db/src/sessions/cleanup-sweep.test.ts: 36
+      packages/db/src/scheduler/scheduler-store.test.ts: 49
+      packages/db/src/sessions/seat-handover.integration.test.ts: 44
       packages/db/src/sessions/emergency-stop.test.ts: 36
+      packages/db/src/sessions/cleanup-sweep.test.ts: 36
       packages/db/src/sessions/worker-unit-of-work.integration.test.ts: 35
-      packages/db/src/sessions/heartbeat.test.ts: 31
-      packages/db/src/sessions/task-close.test.ts: 30
-      packages/db/src/sessions/release-follow.test.ts: 30
-      packages/db/src/sessions/egress-forward.test.ts: 30
+      packages/db/src/sessions/task-close.test.ts: 31
+      packages/db/src/sessions/heartbeat.test.ts: 30
+      packages/db/src/sessions/release-follow.test.ts: 29
+      packages/db/src/sessions/egress-forward.test.ts: 29
       packages/db/src/session-write-races.integration.test.ts: 27
-      packages/db/src/sessions/cut-turn-retry.test.ts: 25
       packages/db/src/sessions/audit-exports.test.ts: 25
+      packages/db/src/sessions/cut-turn-retry.test.ts: 25
       packages/db/src/sessions/line-waits.test.ts: 24
-      packages/db/src/pending-control-due.test.ts: 21
+      packages/db/src/pending-control-due.test.ts: 22
       packages/db/src/sessions/input-admission-order.test.ts: 21
       packages/db/src/sessions/session-forks.test.ts: 20
-      packages/db/src/pending-inbox-count.test.ts: 18
       packages/db/src/sessions/token-pause.test.ts: 18
-      packages/db/src/sessions/worker-unit-of-work.outside-turn.test.ts: 18
-      packages/db/src/sessions/context-restart.test.ts: 15
-      packages/db/src/sessions/session-event-archives.test.ts: 15
-      packages/db/src/sessions/cleanup-purge.test.ts: 15
+      packages/db/src/pending-inbox-count.test.ts: 17
+      packages/db/src/sessions/worker-unit-of-work.outside-turn.test.ts: 17
+      packages/db/src/sessions/context-restart.test.ts: 16
+      packages/db/src/sessions/session-event-archives.test.ts: 16
     paths:
       - packages/db/src/session
       - packages/db/src/scheduler/

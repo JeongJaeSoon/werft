@@ -93,7 +93,7 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 | domain | job 수 | 서비스 |
 | --- | --- | --- |
 | `db` | 5 | postgres |
-| `sessions` | 4 | postgres |
+| `sessions` | 5 | postgres |
 | `api` | 3 | postgres, localstack |
 | `surface` | 4 | postgres |
 | `storage` | 1 | localstack |
