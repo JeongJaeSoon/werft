@@ -348,9 +348,9 @@ describe("i18n", () => {
     {
       name: "the webhook-failed hint for a member asks an admin, in every locale",
       key: "github.newApp.webhookFailedHintMember",
-      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
-      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Integrations > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
+      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 接続・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
     },
     {
       name: "the workspace memory ceiling hint names admins alone, in every locale",
@@ -389,6 +389,65 @@ describe("i18n", () => {
         .map(([key]) => `${locale}:${key}`),
     );
     expect(withChevron).toEqual([]);
+  });
+
+  // The page and its sidebar row are one name: an h1 that keeps the old word
+  // beside a renamed row reads as another page.
+  test.each([
+    "networkAccess",
+    "settings.connections",
+    "ownerlessAgents",
+    "integrations",
+    "sessionCleanups",
+  ] as const)(
+    "the %s page is titled with its sidebar row's name, in every locale",
+    (page) => {
+      for (const locale of LOCALES) {
+        const catalog = catalogs[locale];
+        expect([locale, catalog[`${page}.title`]]).toEqual([
+          locale,
+          catalog[`${page}.nav`],
+        ]);
+      }
+    },
+  );
+
+  // The settings menu's names before the rename. A path that still says one
+  // sends people to a row that is no longer there. "연동 계정" and "連携アカウント"
+  // are the personal list's own row, so they stay.
+  const OLD_MENU_NAMES = {
+    ko: [
+      /에이전트 연결/,
+      /> 연동(?! 계정)/,
+      /> 모델 연결/,
+      /설정의 모델 연결에서/,
+      /설정의 허용 주소/,
+    ],
+    en: [
+      /Agent connections/,
+      /> Integrations/,
+      /> Model connections/,
+      /under Model connections/,
+      /under Allowed addresses in settings/,
+    ],
+    ja: [
+      /エージェント接続/,
+      /> 連携(?!アカウント)/,
+      /> モデル接続/,
+      /設定のモデル接続で、/,
+      /設定の「許可するアドレス」/,
+    ],
+  } as const;
+
+  test("no message names a settings menu by its old name", () => {
+    for (const locale of LOCALES) {
+      const stale = Object.entries(catalogs[locale])
+        .filter(([, text]) =>
+          OLD_MENU_NAMES[locale].some((old) => old.test(String(text))),
+        )
+        .map(([key]) => key);
+      expect([locale, stale]).toEqual([locale, []]);
+    }
   });
 
   test("Korean copy spells pause one way, 일시 정지, as the glossary does", () => {

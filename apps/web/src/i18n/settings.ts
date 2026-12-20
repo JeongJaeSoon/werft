@@ -100,8 +100,8 @@ export const settingsKo = {
 
   "home.setup.connection": "모델 연결 추가하기",
   "home.setup.connectionHint":
-    "설정의 모델 연결에서 엔드포인트와 키를 넣습니다.",
-  "home.setup.toConnections": "모델 연결",
+    "설정의 모델 프로바이더에서 엔드포인트와 키를 넣습니다.",
+  "home.setup.toConnections": "모델 프로바이더",
   "settings.connections.models": "모델",
   "settings.connections.noModels": "모델 없음",
   "settings.models.set": "모델",
@@ -295,8 +295,8 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
 
   "home.setup.connection": "Add a model connection",
   "home.setup.connectionHint":
-    "Enter an endpoint and a key under Model connections in Settings.",
-  "home.setup.toConnections": "Model connections",
+    "Enter an endpoint and a key under Model providers in Settings.",
+  "home.setup.toConnections": "Model providers",
   "settings.connections.models": "Models",
   "settings.connections.noModels": "No models",
   "settings.models.set": "Models",
@@ -490,8 +490,8 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
 
   "home.setup.connection": "モデル接続を追加する",
   "home.setup.connectionHint":
-    "設定のモデル接続で、エンドポイントとキーを入れます。",
-  "home.setup.toConnections": "モデル接続",
+    "設定のモデルプロバイダーで、エンドポイントとキーを入れます。",
+  "home.setup.toConnections": "モデルプロバイダー",
   "settings.connections.models": "モデル",
   "settings.connections.noModels": "モデルなし",
   "settings.models.set": "モデル",

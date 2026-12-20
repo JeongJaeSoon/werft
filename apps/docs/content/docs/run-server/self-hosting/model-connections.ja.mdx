@@ -68,7 +68,7 @@ Codex（`openai_responses`）接続は新規作成できません。成果判定
 ```
 
 2. [単一サーバーの手順 3](/run-server/self-hosting/single-server#3-release-입력-생성)で settings digest と release 入力を再生成します。既存のサーバーへ反映する場合は [Compose のアップグレード](/run-server/self-hosting/upgrade-compose)手順に従います。
-3. インポートした接続はキーを入れるまで `needs_value`（画面表示: **値が必要**）状態となり、セッションは動きません。**モデル接続**行の ⋯ メニューから**API キーを設定**（または**Bearer トークンを設定**）でキーを入れるか、管理者セッションで `POST /v1/installation/settings/connections/{id}/credential` を呼び出します。
+3. インポートした接続はキーを入れるまで `needs_value`（画面表示: **値が必要**）状態となり、セッションは動きません。**モデルプロバイダー**行の ⋯ メニューから**API キーを設定**（または**Bearer トークンを設定**）でキーを入れるか、管理者セッションで `POST /v1/installation/settings/connections/{id}/credential` を呼び出します。
 
 資格情報の値は 8 バイト以上で、制御文字や前後の空白を含んではいけません。値は `PLATFORM_SECRET_KEY` で暗号化されて DB に保存され、そのあとで同じ接続を含む設定文書を再インポートしても DB の行は維持されます。
 

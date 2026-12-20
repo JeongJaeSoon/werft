@@ -3424,7 +3424,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "events_url_unset" },
       ],
-      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
       absent: [],
     },
     {
@@ -3483,7 +3483,7 @@ describe("Slack management", () => {
         { reason_code: "events_url_unset" },
       ],
       lang: "ja",
-      text: "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携 > Slack のイベントの入口アドレスを入力してください。",
+      text: "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 接続・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
       absent: [],
     },
     {

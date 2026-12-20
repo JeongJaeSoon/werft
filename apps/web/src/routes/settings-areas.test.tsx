@@ -135,29 +135,34 @@ describe("settings in the app sidebar", () => {
         }),
     });
     const nav = await mainNav();
-    // Each part of the drawing: a path's shape, or the element's name with
-    // every attribute it carries (a circle's cx, cy and r).
-    const parts = (link: HTMLElement) =>
-      [...(link.querySelector("svg")?.children ?? [])].map(
-        (part) =>
-          part.getAttribute("d") ??
-          `${part.tagName.toLowerCase()} ${[...part.attributes]
-            .map((attr) => `${attr.name}=${attr.value}`)
-            .sort()
-            .join(" ")}`,
-      );
+    // Each part of the drawing: the svg itself, then every child, each as its
+    // name with every attribute it carries (the frame's viewBox, fill and
+    // stroke; a path's d; a circle's cx, cy and r).
+    const describe = (part: Element) =>
+      `${part.tagName.toLowerCase()} ${[...part.attributes]
+        .map((attr) => `${attr.name}=${attr.value}`)
+        .sort()
+        .join(" ")}`;
+    const parts = (link: HTMLElement) => {
+      const svg = link.querySelector("svg") as SVGElement;
+      return [svg, ...svg.children].map(describe);
+    };
+    const FRAME =
+      "svg aria-hidden=true fill=none height=24 stroke-linecap=round stroke-linejoin=round stroke=currentColor viewBox=0 0 24 24 width=24 xmlns=http://www.w3.org/2000/svg";
     const KEY = [
-      "m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4",
-      "m21 2-9.6 9.6",
+      FRAME,
+      "path d=m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4",
+      "path d=m21 2-9.6 9.6",
       "circle cx=7.5 cy=15.5 r=5.5",
     ];
     const TRASH = [
-      "M3 6h18",
-      "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6",
-      "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2",
+      FRAME,
+      "path d=M3 6h18",
+      "path d=M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6",
+      "path d=M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2",
     ];
     const BOOK =
-      "M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20";
+      "path d=M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20";
     for (const [name, drawn] of [
       ["조직 관리 키", KEY],
       ["오래된 세션 정리", TRASH],
@@ -170,7 +175,7 @@ describe("settings in the app sidebar", () => {
     expect(
       parts(
         await within(nav).findByRole("link", { name: "스킬 라이브러리" }),
-      )[0],
+      )[1],
     ).toBe(BOOK);
   });
 
@@ -180,6 +185,7 @@ describe("settings in the app sidebar", () => {
     ["모델 프로바이더", "/settings/workspace/model-connections"],
     ["관리자 지정 필요", "/settings/workspace/ownerless-agents"],
     ["앱 연동", "/settings/workspace/integrations/slack"],
+    ["오래된 세션 정리", "/settings/workspace/session-cleanups"],
   ] as const) {
     test(`the page of the "${name}" row has that name as its h1`, async () => {
       const self = me();

@@ -4,7 +4,7 @@
  */
 export const sessionCleanupsKo = {
   "sessionCleanups.nav": "오래된 세션 정리",
-  "sessionCleanups.title": "안 쓰는 세션 정리",
+  "sessionCleanups.title": "오래된 세션 정리",
   "sessionCleanups.description":
     "오래 쓰지 않아 곧 지울 세션, 지운 세션, 정리를 미룬 세션입니다. 지운 세션은 완전히 지우기 전까지 되살릴 수 있습니다.",
   "sessionCleanups.tabs": "정리 목록",
@@ -66,7 +66,7 @@ export const sessionCleanupsKo = {
 export const sessionCleanupsEn: Record<keyof typeof sessionCleanupsKo, string> =
   {
     "sessionCleanups.nav": "Inactive session cleanup",
-    "sessionCleanups.title": "Unused session cleanup",
+    "sessionCleanups.title": "Inactive session cleanup",
     "sessionCleanups.description":
       "Sessions unused for long that are about to be deleted, deleted sessions, and sessions whose cleanup was put off. A deleted session can be restored until it is purged.",
     "sessionCleanups.tabs": "Cleanup lists",
@@ -130,7 +130,7 @@ export const sessionCleanupsEn: Record<keyof typeof sessionCleanupsKo, string> =
 export const sessionCleanupsJa: Record<keyof typeof sessionCleanupsKo, string> =
   {
     "sessionCleanups.nav": "古いセッションの整理",
-    "sessionCleanups.title": "使われていないセッションの整理",
+    "sessionCleanups.title": "古いセッションの整理",
     "sessionCleanups.description":
       "長く使われず間もなく削除するセッション、削除したセッション、整理を延期したセッションです。削除したセッションは完全に削除されるまで復元できます。",
     "sessionCleanups.tabs": "整理の一覧",

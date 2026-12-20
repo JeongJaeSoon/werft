@@ -148,9 +148,9 @@ export const githubKo = {
   "github.newApp.webhookFailed":
     "App을 저장했지만 webhook URL을 GitHub에 넣지 못했습니다",
   "github.newApp.webhookFailedHint":
-    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 다시 시도하거나, 설치를 이어간 뒤 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장하세요.",
+    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 다시 시도하거나, 설치를 이어간 뒤 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장하세요.",
   "github.newApp.webhookFailedHintMember":
-    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
+    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
   "github.newApp.install": "GitHub에 설치하기",
   "github.newApp.retryFailed": "다시 시도했지만 이번에도 넣지 못했습니다.",
   "github.install.done": "GitHub 설치를 연결했습니다.",
@@ -486,9 +486,9 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.newApp.webhookFailed":
     "Saved the App, but its webhook URL could not be set on GitHub",
   "github.newApp.webhookFailedHint":
-    "GitHub keeps the webhook URL the App was made with. Retry, or go on to install and later clear and save again the webhook entrance in Settings > Integrations > GitHub.",
+    "GitHub keeps the webhook URL the App was made with. Retry, or go on to install and later clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
   "github.newApp.webhookFailedHintMember":
-    "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Integrations > GitHub.",
+    "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
   "github.newApp.install": "Install on GitHub",
   "github.newApp.retryFailed":
     "Retried, and it could not be set this time either.",
@@ -828,9 +828,9 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp.webhookFailed":
     "App を保存しましたが、webhook URL を GitHub に設定できませんでした",
   "github.newApp.webhookFailedHint":
-    "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで 設定 > 接続・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存してください。",
   "github.newApp.webhookFailedHintMember":
-    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 接続・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
   "github.newApp.install": "GitHub にインストール",
   "github.newApp.retryFailed": "再試行しましたが、今回も設定できませんでした。",
   "github.install.done": "GitHub のインストールを接続しました。",

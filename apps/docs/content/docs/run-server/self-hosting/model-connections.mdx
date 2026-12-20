@@ -63,7 +63,7 @@ Codex(`openai_responses`) 연결은 더 이상 생성할 수 없다. 성과 판�
 ```
 
 2. [단일 서버 3단계](/run-server/self-hosting/single-server#3-release-입력-생성)에서 settings digest와 release 입력을 다시 생성한다. 이미 설치한 서버라면 [Compose 업그레이드](/run-server/self-hosting/upgrade-compose) 절차로 적용한다.
-3. 가져온 연결은 키를 넣기 전까지 `needs_value`(화면 표시: **값 필요**) 상태이며 세션이 실행되지 않는다. **모델 연결** 행의 ⋯ 메뉴에서 **API 키 설정**(또는 **Bearer 토큰 설정**)으로 키를 입력하거나, admin 세션으로 `POST /v1/installation/settings/connections/{id}/credential`을 호출한다.
+3. 가져온 연결은 키를 넣기 전까지 `needs_value`(화면 표시: **값 필요**) 상태이며 세션이 실행되지 않는다. **모델 프로바이더** 행의 ⋯ 메뉴에서 **API 키 설정**(또는 **Bearer 토큰 설정**)으로 키를 입력하거나, admin 세션으로 `POST /v1/installation/settings/connections/{id}/credential`을 호출한다.
 
 자격 증명 값은 8바이트 이상이어야 하며 제어 문자와 앞뒤 공백이 없어야 한다. 값은 `PLATFORM_SECRET_KEY`로 암호화되어 DB에 저장되며, 이후 같은 연결이 든 설정 문서를 다시 가져와도 DB의 행은 유지된다.
 

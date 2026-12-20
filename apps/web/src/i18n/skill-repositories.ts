@@ -43,7 +43,7 @@ export const skillRepositoriesKo = {
   "skills.repos.addDialog.badAddress":
     "저장소는 owner/name 또는 https://github.com/owner/name 꼴로 적습니다.",
   "skills.repos.refused.no_installation":
-    "이 워크스페이스의 GitHub App이 설치된 곳이 없어 GitHub를 읽을 수 없습니다. 워크스페이스 설정 > 연동 > GitHub에서 작성자 역할의 App을 계정이나 조직 한 곳에 설치한 뒤 다시 추가합니다. 추가하려는 저장소에 설치할 필요는 없습니다.",
+    "이 워크스페이스의 GitHub App이 설치된 곳이 없어 GitHub를 읽을 수 없습니다. 설정 > 연결·도구 > 앱 연동 > GitHub에서 작성자 역할의 App을 계정이나 조직 한 곳에 설치한 뒤 다시 추가합니다. 추가하려는 저장소에 설치할 필요는 없습니다.",
   "skills.repos.refused.repository_not_reachable":
     "이 주소의 저장소를 읽지 못했습니다. 비공개 저장소라면 Werft GitHub App이 그 저장소에 설치되어 있어야 합니다. GitHub에서 App 설치에 이 저장소를 더한 뒤 다시 추가합니다. 공개 저장소라면 owner와 이름을 확인합니다.",
   "skills.repos.refused.repository_not_found":
@@ -124,7 +124,7 @@ export const skillRepositoriesEn = {
   "skills.repos.addDialog.badAddress":
     "Write the repository as owner/name or https://github.com/owner/name.",
   "skills.repos.refused.no_installation":
-    "No GitHub App of this workspace is installed anywhere, so GitHub cannot be read. Install the author App on an account or organization under Workspace settings > Integrations > GitHub, then add the repository again. It does not have to be installed on the repository you add.",
+    "No GitHub App of this workspace is installed anywhere, so GitHub cannot be read. Install the author App on an account or organization under Settings > Connections & tools > App integrations > GitHub, then add the repository again. It does not have to be installed on the repository you add.",
   "skills.repos.refused.repository_not_reachable":
     "The repository at this address could not be read. A private repository needs the Werft GitHub App installed on it: add this repository to the App's installation on GitHub, then add it again. For a public repository, check the owner and the name.",
   "skills.repos.refused.repository_not_found":
@@ -205,7 +205,7 @@ export const skillRepositoriesJa = {
   "skills.repos.addDialog.badAddress":
     "リポジトリは owner/name または https://github.com/owner/name の形式で入力します。",
   "skills.repos.refused.no_installation":
-    "このワークスペースの GitHub App がどこにもインストールされていないため、GitHub を読めません。ワークスペース設定 > 連携 > GitHub で作成者ロールの App をアカウントまたは組織のいずれかにインストールしてから、もう一度追加します。追加するリポジトリにインストールする必要はありません。",
+    "このワークスペースの GitHub App がどこにもインストールされていないため、GitHub を読めません。設定 > 接続・ツール > アプリ連携 > GitHub で作成者ロールの App をアカウントまたは組織のいずれかにインストールしてから、もう一度追加します。追加するリポジトリにインストールする必要はありません。",
   "skills.repos.refused.repository_not_reachable":
     "このアドレスのリポジトリを読めませんでした。非公開リポジトリなら、Werft GitHub App がそのリポジトリにインストールされている必要があります。GitHub で App のインストールにこのリポジトリを加えてから、もう一度追加します。公開リポジトリなら owner と名前を確認します。",
   "skills.repos.refused.repository_not_found":

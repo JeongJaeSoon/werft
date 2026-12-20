@@ -68,7 +68,7 @@ You can also add connections through the [settings document from single-server s
 ```
 
 2. Regenerate the settings digest and release input in [single-server step 3](/run-server/self-hosting/single-server#3-release-입력-생성). For an existing server, apply the update with the [Compose upgrade](/run-server/self-hosting/upgrade-compose) procedure.
-3. Imported connections remain in `needs_value` (**Needs a value** on screen) until a key is set, and sessions on them do not run. Enter the key from the **Model connections** row's ⋯ menu (**Set API key** or **Set Bearer token**), or call `POST /v1/installation/settings/connections/{id}/credential` with an admin session.
+3. Imported connections remain in `needs_value` (**Needs a value** on screen) until a key is set, and sessions on them do not run. Enter the key from the **Model providers** row's ⋯ menu (**Set API key** or **Set Bearer token**), or call `POST /v1/installation/settings/connections/{id}/credential` with an admin session.
 
 Credential values must be at least 8 bytes with no control characters and no leading or trailing whitespace. They are encrypted with `PLATFORM_SECRET_KEY` and stored in the database; later imports that still include the same connection leave the existing database row unchanged.
 

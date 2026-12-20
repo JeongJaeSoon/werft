@@ -8,7 +8,7 @@ export const agentAccessKo = {
   "agentAccess.activity.first": "처음 저장",
   "agentEgress.allowed.title": "허용 주소",
   "agentEgress.allowed.description":
-    "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 허용 주소에서 바꿉니다.",
+    "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 외부 접속 주소에서 바꿉니다.",
   "agentEgress.allowed.empty": "이 에이전트에 허용된 주소가 없습니다.",
   "agentEgress.scope.workspace": "워크스페이스 전체",
   "agentEgress.scope.agent": "이 에이전트만",
@@ -53,7 +53,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentAccess.activity.first": "First save",
   "agentEgress.allowed.title": "Allowed addresses",
   "agentEgress.allowed.description":
-    "The addresses this agent may reach without a credential. Workspace admins change them under Allowed addresses in settings.",
+    "The addresses this agent may reach without a credential. Workspace admins change them under External addresses in settings.",
   "agentEgress.allowed.empty": "No address is allowed for this agent.",
   "agentEgress.scope.workspace": "Whole workspace",
   "agentEgress.scope.agent": "This agent only",
@@ -98,7 +98,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentAccess.activity.first": "初回の保存",
   "agentEgress.allowed.title": "許可するアドレス",
   "agentEgress.allowed.description":
-    "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「許可するアドレス」で変更します。",
+    "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「外部接続先」で変更します。",
   "agentEgress.allowed.empty":
     "このエージェントに許可したアドレスはありません。",
   "agentEgress.scope.workspace": "ワークスペース全体",

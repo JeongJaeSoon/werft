@@ -194,9 +194,9 @@ export const agentGitHubKo = {
     "이 에이전트는 리뷰 승인이 꺼져 있습니다. 관리자가 에이전트 GitHub 설정에서 켤 수 있습니다.",
   "agentGitHub.refusal.not_own_pull_request": "이 세션이 열지 않은 PR",
   "agentGitHub.refusalNext.ambiguous_app":
-    "설정 > 워크스페이스 > 연동 > GitHub > 저장소 관리에서 이 저장소를 맡을 App을 고르세요",
+    "설정 > 연결·도구 > 앱 연동 > GitHub > 저장소 관리에서 이 저장소를 맡을 App을 고르세요",
   "agentGitHub.refusalNext.pinned_app_removed":
-    "설정 > 워크스페이스 > 연동 > GitHub > 저장소 관리에서 이 저장소를 맡을 다른 App을 고르세요",
+    "설정 > 연결·도구 > 앱 연동 > GitHub > 저장소 관리에서 이 저장소를 맡을 다른 App을 고르세요",
   "agentGitHub.saveRefused": "저장하지 못했습니다: {reason}",
   "agentGitHub.refused": "거절",
 };
@@ -400,9 +400,9 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.not_own_pull_request":
     "A pull request this session did not open",
   "agentGitHub.refusalNext.ambiguous_app":
-    "Choose the App that handles this repository under Settings > Workspace > Integrations > GitHub > Manage repositories",
+    "Choose the App that handles this repository under Settings > Connections & tools > App integrations > GitHub > Manage repositories",
   "agentGitHub.refusalNext.pinned_app_removed":
-    "Choose another App to handle this repository under Settings > Workspace > Integrations > GitHub > Manage repositories",
+    "Choose another App to handle this repository under Settings > Connections & tools > App integrations > GitHub > Manage repositories",
   "agentGitHub.saveRefused": "Not saved: {reason}",
   "agentGitHub.refused": "Refused",
 };
@@ -603,9 +603,9 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "このエージェントはレビュー承認がオフです。管理者がエージェントの GitHub 設定でオンにできます。",
   "agentGitHub.refusal.not_own_pull_request": "このセッションが開いていない PR",
   "agentGitHub.refusalNext.ambiguous_app":
-    "設定 > ワークスペース > 連携 > GitHub > リポジトリを管理 で、このリポジトリを担当する App を選んでください",
+    "設定 > 接続・ツール > アプリ連携 > GitHub > リポジトリを管理 で、このリポジトリを担当する App を選んでください",
   "agentGitHub.refusalNext.pinned_app_removed":
-    "設定 > ワークスペース > 連携 > GitHub > リポジトリを管理 で、このリポジトリを担当する別の App を選んでください",
+    "設定 > 接続・ツール > アプリ連携 > GitHub > リポジトリを管理 で、このリポジトリを担当する別の App を選んでください",
   "agentGitHub.saveRefused": "保存できませんでした: {reason}",
   "agentGitHub.refused": "拒否",
 };

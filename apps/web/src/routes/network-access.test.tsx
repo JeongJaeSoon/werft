@@ -62,7 +62,7 @@ const posts = <C extends Call>(calls: readonly C[]) =>
 const listReads = (calls: readonly Call[]) =>
   calls.filter((call) => call.method === "GET" && call.path === LIST).length;
 
-const list = async () => screen.findByRole("list", { name: "외부 접속 주소" });
+const list = async () => screen.findByRole("list", { name: "허용 주소" });
 
 async function openForm() {
   const user = await setupUser();
@@ -100,7 +100,7 @@ describe("허용 주소 화면", () => {
         within(alert).getByRole("button", { name: "다시 시도" }),
       ).toBeDefined();
       expect(screen.queryByText("허용한 주소가 없습니다.")).toBe(null);
-      expect(screen.queryByRole("list", { name: "외부 접속 주소" })).toBe(null);
+      expect(screen.queryByRole("list", { name: "허용 주소" })).toBe(null);
       expect(screen.getByRole("button", { name: "주소 더하기" })).toBeDefined();
     });
   }
@@ -319,7 +319,7 @@ describe("허용 주소 화면", () => {
       expect(posts(api.calls).length).toBe(1);
       // The page behind the open dialog is hidden from the accessibility tree.
       const rows = screen.getByRole("list", {
-        name: "외부 접속 주소",
+        name: "허용 주소",
         hidden: true,
       });
       expect(
