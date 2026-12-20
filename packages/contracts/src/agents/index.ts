@@ -3,5 +3,7 @@ export * from "./agent-emergency-stop.ts";
 export * from "./agents.ts";
 export * from "./builtin-mcp.ts";
 export * from "./env-variables.ts";
+export * from "./environment.ts";
+export * from "./isolation.ts";
 export * from "./session-extensions.ts";
 export * from "./surfaces.ts";

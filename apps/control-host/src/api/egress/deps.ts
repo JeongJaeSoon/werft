@@ -125,4 +125,6 @@ export type EgressAuthorizerDeps = {
   };
   token: string;
   deadlineMs?: number;
+  /** For tests; `GRANT_BILLING_REF` when absent. */
+  grantBillingRef?: boolean;
 };

@@ -8,18 +8,19 @@ export const workspaceKo = {
   "workspace.idHint": "API와 CLI에서 이 워크스페이스를 가리킬 때 씁니다.",
   "workspace.idCopied": "워크스페이스 ID를 복사했습니다.",
   "workspace.retention": "감사 기록 보존 기간",
-  "workspace.retentionDays": "보존 기간(일)",
+  "workspace.retentionDays": "보여 줄 기간(일)",
   "workspace.retentionUnit": "일",
-  "workspace.retentionHint": "허용·거절한 요청 기록을 이 기간 동안 보관합니다.",
+  "workspace.retentionHint":
+    "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
   "workspace.retentionFoot":
     "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
   "workspace.retentionFloor":
-    "감사 기록은 30일보다 짧게 보존할 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
+    "감사 기록 화면에는 30일보다 짧게 보여 줄 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
   "workspace.retentionCeiling":
-    "감사 기록은 최대 {max}일까지 보존할 수 있습니다. {max}일 이하로 정하세요.",
+    "감사 기록 화면에는 최대 {max}일까지 보여 줄 수 있습니다. {max}일 이하로 정하세요.",
   "workspace.retentionWhole":
-    "보존 기간은 소수 없이 일 단위의 정수로 정하세요.",
-  "workspace.retentionSaved": "감사 기록을 {days}일 보존합니다.",
+    "보여 줄 기간은 소수 없이 일 단위의 정수로 정하세요.",
+  "workspace.retentionSaved": "감사 기록 화면에 {days}일치를 보여 줍니다.",
   "workspace.save": "저장",
   "workspace.guest": "Slack 게스트",
   "workspace.guestLabel": "Slack 게스트도 에이전트를 쓸 수 있게 하기",
@@ -31,7 +32,7 @@ export const workspaceKo = {
   "workspace.guestSavedOff": "이제 Slack 게스트는 에이전트를 쓸 수 없습니다.",
   "workspace.readOnly":
     "지금 설정입니다. 바꾸려면 워크스페이스 어드민에게 요청하세요.",
-  "workspace.retentionValue": "감사 기록을 {days}일 보존합니다.",
+  "workspace.retentionValue": "감사 기록 화면에 {days}일치를 보여 줍니다.",
   "workspace.guestValueOn": "Slack 게스트도 에이전트를 쓸 수 있습니다.",
   "workspace.guestValueOff": "Slack 게스트는 에이전트를 쓸 수 없습니다.",
   "workspace.webFetch": "WebFetch 사전 도메인 확인(Anthropic)",
@@ -45,9 +46,22 @@ export const workspaceKo = {
   "workspace.webFetchValueOn": "WebFetch 전에 Anthropic에 도메인을 확인합니다.",
   "workspace.webFetchValueOff":
     "WebFetch가 Anthropic 도메인 확인 없이 동작합니다.",
+  "workspace.personalReview": "개인 계정 MCP 결과 검토",
+  "workspace.personalReviewLabel":
+    "개인 계정으로 얻은 결과는 모두 검토 뒤 올리기",
+  "workspace.personalReviewHint":
+    "켜면 채널에서 자기 계정으로 연결한 MCP 서버를 쓴 결과는 그 사람이 검토한 뒤에만 스레드에 올라가고, 물음 카드에 [허락]이 없습니다. DM과 나만 보기 세션은 바뀌지 않습니다. 어드민이 바꿀 수 있습니다.",
+  "workspace.personalReviewSavedOn":
+    "이제 개인 계정으로 얻은 결과는 모두 본인이 검토한 뒤 올라갑니다.",
+  "workspace.personalReviewSavedOff":
+    "이제 개인 계정으로 얻은 결과에 [허락]을 고를 수 있습니다.",
+  "workspace.personalReviewValueOn":
+    "개인 계정으로 얻은 결과는 모두 본인이 검토한 뒤 올라갑니다.",
+  "workspace.personalReviewValueOff":
+    "개인 계정으로 얻은 결과에 [허락]을 고를 수 있습니다.",
   "workspace.general": "일반",
-  "integrations.nav": "연동",
-  "integrations.title": "연동",
+  "integrations.nav": "앱 연동",
+  "integrations.title": "앱 연동",
   "integrations.tabs": "연동 종류",
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",
@@ -199,17 +213,18 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Use this ID to identify the workspace in the API and CLI.",
   "workspace.idCopied": "Copied the workspace ID.",
   "workspace.retention": "Audit log retention",
-  "workspace.retentionDays": "Keep for (days)",
+  "workspace.retentionDays": "Show for (days)",
   "workspace.retentionUnit": "days",
   "workspace.retentionHint":
-    "Records of allowed and denied requests are kept this long.",
+    "The audit log shows allowed and denied requests for this long. Records are never deleted.",
   "workspace.retentionFoot": "At least 30 days. Only an admin can change this.",
   "workspace.retentionFloor":
-    "Audit records must be kept for at least 30 days. Choose a number from 30 to 3650.",
+    "The audit log must show at least 30 days. Choose a number from 30 to 3650.",
   "workspace.retentionCeiling":
-    "Audit records can be kept for at most {max} days. Choose {max} or fewer.",
-  "workspace.retentionWhole": "Enter the retention as a whole number of days.",
-  "workspace.retentionSaved": "Audit records are kept for {days} days.",
+    "The audit log can show at most {max} days. Choose {max} or fewer.",
+  "workspace.retentionWhole":
+    "Enter the number of days to show as a whole number.",
+  "workspace.retentionSaved": "The audit log shows the last {days} days.",
   "workspace.save": "Save",
   "workspace.guest": "Slack guests",
   "workspace.guestLabel": "Let Slack guests use agents",
@@ -221,7 +236,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.guestSavedOff": "Slack guests can no longer use agents.",
   "workspace.readOnly":
     "These are the current settings. To change them, ask a workspace admin.",
-  "workspace.retentionValue": "Audit records are kept for {days} days.",
+  "workspace.retentionValue": "The audit log shows the last {days} days.",
   "workspace.guestValueOn": "Slack guests can use agents.",
   "workspace.guestValueOff": "Slack guests cannot use agents.",
   "workspace.webFetch": "WebFetch domain pre-check (Anthropic)",
@@ -236,9 +251,22 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "WebFetch checks the domain with Anthropic first.",
   "workspace.webFetchValueOff":
     "WebFetch runs without the Anthropic domain check.",
+  "workspace.personalReview": "Review of personal account MCP results",
+  "workspace.personalReviewLabel":
+    "Review every personal account result before posting",
+  "workspace.personalReviewHint":
+    "While on, a result from an MCP server someone connected with their own account in a channel is posted to the thread only after they review it, and the question card no longer offers [Allow]. DMs and sessions only they can see are not affected. An admin can change this.",
+  "workspace.personalReviewSavedOn":
+    "Every personal account result is now reviewed by its owner before it is posted.",
+  "workspace.personalReviewSavedOff":
+    "People can now choose [Allow] for their personal account results.",
+  "workspace.personalReviewValueOn":
+    "Every personal account result is reviewed by its owner before it is posted.",
+  "workspace.personalReviewValueOff":
+    "People can choose [Allow] for their personal account results.",
   "workspace.general": "General",
-  "integrations.nav": "Integrations",
-  "integrations.title": "Integrations",
+  "integrations.nav": "App integrations",
+  "integrations.title": "App integrations",
   "integrations.tabs": "Integration types",
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",
@@ -390,32 +418,32 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.idHint": "API や CLI でこのワークスペースを指すときに使います。",
   "workspace.idCopied": "ワークスペース ID をコピーしました。",
   "workspace.retention": "監査ログの保存期間",
-  "workspace.retentionDays": "保存日数",
+  "workspace.retentionDays": "表示日数",
   "workspace.retentionUnit": "日",
   "workspace.retentionHint":
-    "許可・拒否されたリクエストの記録をこの期間保存します。",
-  "workspace.retentionFoot": "最短 30 日です。変更できるのはアドミンのみです。",
+    "監査ログの画面に、許可・拒否されたリクエストをこの期間だけ表示します。記録は削除しません。",
+  "workspace.retentionFoot": "最短 30 日です。変更できるのは管理者のみです。",
   "workspace.retentionFloor":
-    "監査ログは 30 日以上保存する必要があります。30〜3650 の数値を入力してください。",
+    "監査ログの画面には 30 日分以上を表示する必要があります。30〜3650 の数値を入力してください。",
   "workspace.retentionCeiling":
-    "監査ログの保存期間は最長 {max} 日です。{max} 以下の数値を入力してください。",
+    "監査ログの画面に表示できるのは最長 {max} 日分です。{max} 以下の数値を入力してください。",
   "workspace.retentionWhole":
-    "保存期間は小数を使わず、日数の整数で入力してください。",
-  "workspace.retentionSaved": "監査ログを {days} 日間保存します。",
+    "表示期間は小数を使わず、日数の整数で入力してください。",
+  "workspace.retentionSaved": "監査ログの画面に {days} 日分を表示します。",
   "workspace.save": "保存",
   "workspace.guest": "Slack ゲスト",
   "workspace.guestLabel": "Slack ゲストにエージェントの利用を許可",
   "workspace.guestOn": "オン",
   "workspace.guestOff": "オフ",
   "workspace.guestHint":
-    "オンの場合でも、ゲストは先に Web で Slack アカウントを連携する必要があります。Slack コネクトで参加したほかの組織の人は、エージェントを利用できません。変更できるのはアドミンです。",
+    "オンの場合でも、ゲストは先に Web で Slack アカウントを連携する必要があります。Slack コネクトで参加したほかの組織の人は、エージェントを利用できません。変更できるのは管理者です。",
   "workspace.guestSavedOn":
     "Slack ゲストがエージェントを利用できるようになりました。",
   "workspace.guestSavedOff":
     "Slack ゲストはエージェントを利用できなくなりました。",
   "workspace.readOnly":
-    "現在の設定です。変更するには、ワークスペースのアドミンに依頼してください。",
-  "workspace.retentionValue": "監査ログを {days} 日間保存します。",
+    "現在の設定です。変更するには、ワークスペースの管理者に依頼してください。",
+  "workspace.retentionValue": "監査ログの画面に {days} 日分を表示します。",
   "workspace.guestValueOn": "Slack ゲストはエージェントを利用できます。",
   "workspace.guestValueOff": "Slack ゲストはエージェントを利用できません。",
   "workspace.webFetch": "WebFetch の事前ドメイン確認(Anthropic)",
@@ -430,9 +458,22 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "WebFetch の前に Anthropic でドメインを確認します。",
   "workspace.webFetchValueOff":
     "WebFetch は Anthropic のドメイン確認なしで動作します。",
+  "workspace.personalReview": "個人アカウントの MCP 結果の確認",
+  "workspace.personalReviewLabel":
+    "個人アカウントで得た結果はすべて確認してから投稿",
+  "workspace.personalReviewHint":
+    "オンの場合、チャンネルで自分のアカウントを接続した MCP サーバーを使った結果は、本人が確認してからでないとスレッドに投稿されず、質問カードに[許可]が表示されません。DM と自分だけが見られるセッションは変わりません。変更できるのは管理者です。",
+  "workspace.personalReviewSavedOn":
+    "個人アカウントで得た結果は、すべて本人が確認してから投稿されるようになりました。",
+  "workspace.personalReviewSavedOff":
+    "個人アカウントで得た結果に[許可]を選べるようになりました。",
+  "workspace.personalReviewValueOn":
+    "個人アカウントで得た結果は、すべて本人が確認してから投稿されます。",
+  "workspace.personalReviewValueOff":
+    "個人アカウントで得た結果に[許可]を選べます。",
   "workspace.general": "一般",
-  "integrations.nav": "連携",
-  "integrations.title": "連携",
+  "integrations.nav": "アプリ連携",
+  "integrations.title": "アプリ連携",
   "integrations.tabs": "連携の種類",
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",

@@ -147,7 +147,7 @@ describe("LinkTabs", () => {
     const classes = link.className.split(" ");
     expect(classes).toContain("router-link");
     expect(classes).toContain(
-      "group-data-[orientation=horizontal]/tabs:after:inset-x-2",
+      "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
     );
     await (await setupUser()).click(link);
     expect(onClick).toHaveBeenCalledTimes(1);
@@ -214,22 +214,23 @@ describe("LinkTabs", () => {
     );
     const list = getByRole("list").className.split(" ");
     expect(list).toContain("group/tabs-list");
-    expect(list).toContain("gap-1");
+    expect(list).toContain("gap-5");
+    expect(list).not.toContain("gap-1");
     expect(list).toContain("border-b");
     const classes = getByRole("link", { name: "실행 중 3" }).className.split(
       " ",
     );
     for (const name of [
-      "group-data-[variant=line]/tabs-list:h-9",
-      "group-data-[variant=line]/tabs-list:px-2",
+      "group-data-[variant=line]/tabs-list:px-0.5",
+      "group-data-[variant=line]/tabs-list:py-2",
       "gap-2",
-      "font-medium",
+      "aria-[current=page]:font-medium",
       "text-control",
       "text-muted-foreground",
       "no-underline!",
       "hover:text-foreground",
       "aria-[current=page]:text-foreground",
-      "group-data-[orientation=horizontal]/tabs:after:inset-x-2",
+      "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
       "group-data-[orientation=horizontal]/tabs:after:bottom-[-1px]",
       "group-data-[orientation=horizontal]/tabs:after:h-0.5",
       "group-data-[orientation=horizontal]/tabs:after:rounded-[1px]",
@@ -240,9 +241,12 @@ describe("LinkTabs", () => {
     ]) {
       expect(classes).toContain(name);
     }
-    // Link's own colour would change the tab's look, and v4 keeps one weight
-    // for the current tab and the rest.
+    // Link's own colour would change the tab's look, and only the current
+    // tab is medium: Link's font-medium gives way to a regular weight.
     expect(classes).not.toContain("text-link");
+    expect(classes).toContain("font-normal");
+    expect(classes).not.toContain("font-medium");
+    expect(classes).not.toContain("group-data-[variant=line]/tabs-list:h-9");
     // Only the underline's size and bar are shared with Tabs; its
     // transitions, radius and svg rules would change how a route tab looks.
     for (const name of [

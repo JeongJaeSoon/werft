@@ -1,9 +1,12 @@
 import {
+  FLEET_COST_DAYS,
   type SessionUsageResponse,
   USAGE_RECENT_ACHIEVEMENTS_LIMIT,
   USAGE_TOOLS_LIMIT,
   type UsageAchievementsQuery,
   type UsageAchievementsResponse,
+  type UsageAgentCostsQuery,
+  type UsageAgentCostsResponse,
   type UsageBreakdownQuery,
   type UsageBreakdownResponse,
   type UsageOutcomesQuery,
@@ -25,6 +28,7 @@ import {
   type Caller,
   requirePermitted,
   SessionServiceError,
+  wouldAllow,
 } from "../access-control/index.ts";
 import {
   budgetExceeded,
@@ -558,6 +562,44 @@ export function createUsageService(deps: {
           ...breakdownFigures(breakdown.totals),
           ...conversationOf(breakdown.totals.conversation),
         },
+      };
+    },
+
+    // A page of agents mixes those whose usage the caller reads with those it
+    // does not, so the others are left out rather than refused, and an agent
+    // of no workspace of the caller's is left out the same way.
+    async getUsageAgentCosts(
+      actor: Caller,
+      query: UsageAgentCostsQuery,
+    ): Promise<UsageAgentCostsResponse> {
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const since = new Date(today.getTime() - FLEET_COST_DAYS * DAY_MS);
+      const ids = [...new Set(query.ids.map((id) => id.toLowerCase()))];
+      const costs = await reader.agentCosts(actor.ownerId, ids, since);
+      const everyAgent = await wouldAllow(
+        authorization,
+        actor,
+        "usage.installation_read",
+        { kind: "workspace", id: actor.ownerId },
+      );
+      const readable = await Promise.all(
+        [...costs.keys()].map(
+          async (id) =>
+            everyAgent ||
+            (await wouldAllow(authorization, actor, "usage.agent_read", {
+              kind: "agent",
+              id,
+            })),
+        ),
+      );
+      return {
+        since: since.toISOString(),
+        items: [...costs].flatMap(([agentId, micros], index) =>
+          readable[index]
+            ? [{ agent_id: agentId, cost_micros: saturated(micros) }]
+            : [],
+        ),
       };
     },
 

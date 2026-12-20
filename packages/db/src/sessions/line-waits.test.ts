@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { queueOwnerKeySchema } from "@werft-ai/contracts/queue-keys";
 import {
@@ -459,6 +460,30 @@ describe("a turn another app's bot started", () => {
     const bot = await queuedBy("slack_bot", "agent:a", 1);
 
     expect(await placeOf(bot)).toBe(1);
+  });
+
+  test("a turn a wait woke waits as long work, behind a person's turn that came after it", async () => {
+    const woken = await queuedBy("agent", "agent:a", 400);
+    await db
+      .update(turns)
+      .set({
+        requesterAuth: {
+          method: "wait",
+          wait_id: randomUUID(),
+          root: {
+            requester_kind: "user",
+            requester_id: randomUUID(),
+            requester_auth: null,
+            via: [],
+          },
+        },
+      })
+      .where(eq(turns.sessionId, woken.sessionId));
+    const person = await queuedBy("user", "user:p1", 1, true);
+
+    expect(await longOf(woken)).toBe(true);
+    expect(await placeOf(person)).toBe(1);
+    expect(await placeOf(woken)).toBe(2);
   });
 
   test("only a bot's requester kind makes a session that never ran long work", async () => {
