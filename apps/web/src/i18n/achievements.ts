@@ -103,7 +103,7 @@ export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
   "achievements.filter.days": "過去{days}日",
   "achievements.filter.month": "今月",
   "achievements.filter.agent": "エージェント",
-  "achievements.filter.allAgents": "すべてのエージェント",
+  "achievements.filter.allAgents": "全エージェント",
   "achievements.filter.category": "区分",
   "achievements.filter.allCategories": "すべての区分",
   "achievements.counted": "集計された成果",

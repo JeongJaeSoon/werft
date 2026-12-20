@@ -855,6 +855,11 @@ describe("성과", () => {
           .querySelectorAll("option"),
       ].map((option) => option.textContent),
     ).toEqual(["過去30日", "過去7日", "今月"]);
+    expect(
+      screen
+        .getByRole("combobox", { name: "エージェント" })
+        .querySelector("option")?.textContent,
+    ).toBe("全エージェント");
     expect(document.querySelector("tbody time")?.textContent).toBe(
       "今日 11:05",
     );
