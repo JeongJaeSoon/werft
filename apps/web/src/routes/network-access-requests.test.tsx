@@ -32,6 +32,7 @@ const AGENT = crypto.randomUUID();
 const OTHER = crypto.randomUUID();
 const ID = crypto.randomUUID();
 const DECISION = `${REQUESTS}/${ID}/decision`;
+const READ_ONLY = ["GET", "HEAD", "OPTIONS"];
 
 const ask = (agentId: string, note: string | null = null) => ({
   agent_id: agentId,
@@ -66,6 +67,10 @@ const OPEN = request({
     reason: "Use the mirror",
     decided_at: AT,
   },
+});
+const OTHER_NAMED = request({
+  id: crypto.randomUUID(),
+  host: "named.example.com",
 });
 const RETURNED = request({
   state: "returned",
@@ -157,7 +162,7 @@ describe("허용 요청 탭", () => {
       name: "사설 주소를 허용할까요?",
     });
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
-      { decision: "allow", scope: "agent" },
+      { decision: "allow", scope: "agent", methods: READ_ONLY },
     ]);
     await user.click(
       within(confirm).getByRole("button", { name: "사설 주소 허용" }),
@@ -168,9 +173,133 @@ describe("허용 요청 탭", () => {
       ),
     ).toBeDefined();
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
-      { decision: "allow", scope: "agent" },
-      { decision: "allow", scope: "agent", acknowledge_private: true },
+      { decision: "allow", scope: "agent", methods: READ_ONLY },
+      {
+        decision: "allow",
+        scope: "agent",
+        methods: READ_ONLY,
+        acknowledge_private: true,
+      },
     ]);
+  });
+
+  test("막힌 메서드가 실린 요청은 허용 창이 그 메서드를 미리 골라 저장 전에 보이고, 관리자가 바꿀 수 있다", async () => {
+    const refused = request({
+      agents: [
+        { ...ask(AGENT), denied_methods: ["POST"] },
+        { ...ask(OTHER), denied_methods: ["DELETE", "POST"] },
+      ],
+    });
+    const { api } = renderAt(PAGE, {
+      ...routes([refused]),
+      [`POST ${DECISION}`]: () => json(200, {}),
+    } as never);
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "api.example.com:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "api.example.com:443을(를) 허용할까요?",
+    });
+    const summary = within(dialog).getByText("고급: 사용자 지정(POST, DELETE)");
+    await user.click(summary);
+    const post = within(dialog).getByRole("checkbox", { name: "POST" });
+    expect(post.getAttribute("aria-checked")).toBe("true");
+    await user.click(within(dialog).getByRole("checkbox", { name: "DELETE" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "GET" }));
+    expect(
+      within(dialog).getByText("고급: 사용자 지정(GET, POST)"),
+    ).toBeDefined();
+    await user.click(within(dialog).getByRole("button", { name: "허용" }));
+    await waitFor(() =>
+      expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
+        { decision: "allow", scope: "workspace", methods: ["GET", "POST"] },
+      ]),
+    );
+  });
+
+  test("허용 창은 IP 주소 요청이 읽기 전용이거나 막힌 메서드로 미리 골라진 사용자 지정이면 HTTPS 거절 경고를 보이고, 이름이거나 전체 메서드면 보이지 않는다", async () => {
+    const warning =
+      "IP 주소는 메서드나 경로를 가려 볼 수 없어 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. 전체 메서드에 경로 없이 열어야 통과합니다.";
+    renderAt(
+      PAGE,
+      routes([
+        request({ host: "10.0.0.5" }),
+        request({
+          id: crypto.randomUUID(),
+          host: "10.0.0.6",
+          agents: [{ ...ask(AGENT), denied_methods: ["POST"] }],
+        }),
+        OTHER_NAMED,
+      ]),
+    );
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "10.0.0.5:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "10.0.0.5:443을(를) 허용할까요?",
+    });
+    expect(within(dialog).getByText(warning)).toBeDefined();
+    await user.click(within(dialog).getByText("고급: 읽기 전용"));
+    await user.click(within(dialog).getByLabelText("전체 메서드"));
+    expect(within(dialog).queryByText(warning)).toBe(null);
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    await user.click(
+      await screen.findByRole("button", { name: "10.0.0.6:443 허용" }),
+    );
+    const custom = await screen.findByRole("dialog", {
+      name: "10.0.0.6:443을(를) 허용할까요?",
+    });
+    expect(within(custom).getByText(warning)).toBeDefined();
+    await user.click(within(custom).getByRole("button", { name: "취소" }));
+    await user.click(
+      await screen.findByRole("button", { name: "named.example.com:443 허용" }),
+    );
+    const named = await screen.findByRole("dialog", {
+      name: "named.example.com:443을(를) 허용할까요?",
+    });
+    expect(within(named).queryByText(warning)).toBe(null);
+  });
+
+  test("막힌 메서드가 없는 옛 요청은 허용 창이 읽기 전용으로 열린다", async () => {
+    renderAt(PAGE, routes([OPEN]));
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "api.example.com:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "api.example.com:443을(를) 허용할까요?",
+    });
+    await user.click(within(dialog).getByText("고급: 읽기 전용"));
+    expect(
+      within(dialog)
+        .getByRole("radio", { name: "읽기 전용" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  test("허용 창의 고급에서 전체 메서드를 고르면 methods 없이 보내고, 경로 칸은 없다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([OPEN]),
+      [`POST ${DECISION}`]: () => json(200, {}),
+    } as never);
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "api.example.com:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "api.example.com:443을(를) 허용할까요?",
+    });
+    await user.click(within(dialog).getByText("고급: 읽기 전용"));
+    expect(within(dialog).queryByLabelText("경로 패턴(선택)")).toBe(null);
+    await user.click(within(dialog).getByLabelText("전체 메서드"));
+    await user.click(within(dialog).getByRole("button", { name: "허용" }));
+    await waitFor(() =>
+      expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
+        { decision: "allow", scope: "workspace" },
+      ]),
+    );
   });
 
   test("[보안] 자격 증명이 실려 가는 주소는 거절 문구가 창에 남고 다시 보내지 않는다", async () => {
@@ -195,7 +324,7 @@ describe("허용 요청 탭", () => {
       ),
     ).toBeDefined();
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
-      { decision: "allow", scope: "workspace" },
+      { decision: "allow", scope: "workspace", methods: READ_ONLY },
     ]);
   });
 
@@ -221,7 +350,7 @@ describe("허용 요청 탭", () => {
       ),
     ).toBeDefined();
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
-      { decision: "allow", scope: "workspace" },
+      { decision: "allow", scope: "workspace", methods: READ_ONLY },
     ]);
   });
 
@@ -318,30 +447,59 @@ describe("허용 요청 탭", () => {
 });
 
 describe("열린 주소 요청 수", () => {
-  test("관리자에게는 열린 요청 수가 설정 메뉴의 허용 주소와 주요 메뉴의 워크스페이스 설정 옆에 보인다", async () => {
-    renderAt("/settings/workspace/achievement-rules", {
-      ...routes([
-        OPEN,
-        request({ id: crypto.randomUUID(), host: "b.example.com" }),
-      ]),
+  for (const [path, row] of [
+    ["/settings/workspace/achievement-rules", "외부 접속 주소"],
+    ["/agents", "워크스페이스 설정"],
+  ] as const) {
+    test(`관리자에게는 열린 요청 수가 ${path}의 ${row} 줄에 수신함 꼴 배지로 보인다`, async () => {
+      renderAt(path, {
+        ...routes([
+          OPEN,
+          request({ id: crypto.randomUUID(), host: "b.example.com" }),
+        ]),
+      });
+      const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+      const link = await within(nav).findByRole("link", {
+        name: `${row} 열린 주소 요청 2개`,
+      });
+      expect(
+        [...link.querySelectorAll("[data-slot=item-count]")].map((count) => [
+          count.textContent,
+          count.getAttribute("data-tone"),
+        ]),
+      ).toEqual([["2", "attention"]]);
+      expect(link.querySelectorAll("[data-slot=nav-count]")).toHaveLength(0);
     });
-    const settings = await screen.findByRole("navigation", {
-      name: "워크스페이스 설정",
+  }
+
+  test("관리 쪽 워크스페이스 설정 줄은 스킬과 주소 요청을 더한 수 하나를 센다", async () => {
+    renderAt("/agents", {
+      ...routes([OPEN]),
+      "GET /v1/workspace/skills": () =>
+        json(200, {
+          items: [
+            {
+              name: "release-notes",
+              source: "upload",
+              git: null,
+              pending_count: 2,
+              versions: [],
+              attachable_version_ids: [],
+              workspace_attachment: null,
+              default_install: false,
+            },
+          ],
+        }),
     });
-    const link = await within(settings).findByRole("link", {
-      name: "허용 주소 열린 주소 요청 2개",
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    const link = await within(nav).findByRole("link", {
+      name: "워크스페이스 설정 승인 대기 2개 열린 주소 요청 1개",
     });
     expect(
-      [...link.querySelectorAll("[data-slot=nav-count]")].map(
+      [...link.querySelectorAll("[data-slot=item-count]")].map(
         (count) => count.textContent,
       ),
-    ).toEqual(["2"]);
-    const rail = screen.getByRole("navigation", { name: "주요 메뉴" });
-    expect(
-      await within(rail).findByRole("link", {
-        name: "워크스페이스 설정 열린 주소 요청 2개",
-      }),
-    ).toBeDefined();
+    ).toEqual(["3"]);
   });
 
   test("[보안] 구성원은 요청 수를 묻지 않는다", async () => {

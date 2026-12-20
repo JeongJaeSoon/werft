@@ -15,7 +15,7 @@ import {
   sessionIdSchema,
   timestampSchema,
 } from "../shared/ids.ts";
-import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
+import { conversationTurnIdSchema } from "../worker-protocol/conversation-turn.ts";
 
 // A person's own DM with an agent, as the web reads it back: the topics, each
 // topic's messages and the turns that answered them. Werft's rows only; what a

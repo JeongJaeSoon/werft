@@ -200,8 +200,9 @@ const ROUTES: ReadonlyArray<{
       cookieValue: "sealed-flow",
     },
     status: 200,
-    // An API key has no console session.
-    args: [ID, undefined],
+    // The console login the request came in on; a key has none, and the
+    // /v1 middleware turns a key away from this route.
+    args: [ID, expect.any(String)],
     answer: {
       authorization_url: "https://idp.example.com/realms/acme/auth?state=s",
     },

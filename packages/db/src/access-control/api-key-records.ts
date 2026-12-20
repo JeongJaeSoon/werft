@@ -55,7 +55,7 @@ export async function createApiKey(
     if (workspace) {
       // Its partition would be the workspace's: a key across all of it.
       throw new Error(
-        `${input.ownerId} is a workspace; issue a member's key with --workspace and --personal`,
+        `${input.ownerId} is a workspace; an operator key cannot be issued inside it, and a member makes their own key on the web console`,
       );
     }
   }

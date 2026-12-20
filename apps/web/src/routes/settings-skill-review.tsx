@@ -20,7 +20,6 @@ import {
   Heading,
   Page,
   PageBreadcrumb,
-  PageBreadcrumbCurrent,
   PageBreadcrumbLink,
   RowLines,
   RowList,
@@ -128,7 +127,6 @@ export function SkillVersionScreen() {
           {name}
         </Link>
       </PageBreadcrumbLink>
-      <PageBreadcrumbCurrent>{label}</PageBreadcrumbCurrent>
     </PageBreadcrumb>
   );
   if (files.isPending)

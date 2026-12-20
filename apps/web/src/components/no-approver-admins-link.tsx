@@ -9,7 +9,7 @@ import { useAgentAccess } from "./agent-access.tsx";
 
 /**
  * After the notice of a request no one may answer: the way to the agent's
- * admins tab, only for a viewer who may name an admin there. Nothing while
+ * permissions tab, only for a viewer who may name an admin there. Nothing while
  * the agent cannot be read or the viewer only reads it.
  */
 export function NoApproverAdminsLink({
@@ -33,7 +33,7 @@ function AdminsLink({ agent }: { readonly agent: Agent }) {
         <Link
           to="/agents/$id"
           params={{ id: agent.id }}
-          search={{ tab: "admins" }}
+          search={{ tab: "permissions" }}
         >
           {t("agent.noApprover.toAdmins")}
         </Link>

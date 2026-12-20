@@ -132,6 +132,21 @@ export function agentServer({
         version_id: versionId,
       };
     }
+    // Asking for what the agent already runs changes nothing, and any kept
+    // save is dropped: a discard sends exactly the running card.
+    const running = releases.find((r) => r.id === active);
+    if (
+      running?.version_id === versionId &&
+      running.connection_id === body.connection_id
+    ) {
+      draftId = null;
+      return {
+        status: "unchanged" as const,
+        reason: null,
+        release_id: null,
+        version_id: versionId,
+      };
+    }
     const id = `rel-${versionId.slice(0, 8)}`;
     if (!releases.some((r) => r.id === id)) {
       releases.push(
@@ -207,6 +222,7 @@ export function agentServer({
         activation_revision: revision,
         auto_model_migration: false,
         packages_enabled: packagesEnabled,
+        security_level: "standard",
         dm_enabled: dmEnabled,
         model_migration_failure: null,
         ownerless: ownerlessSince !== undefined,
@@ -250,6 +266,7 @@ export function agentServer({
             role: "lead",
             added_by: USER_ID,
             added_at: "2026-10-01T00:00:00.000Z",
+            disabled_at: null,
           },
         ],
       }),

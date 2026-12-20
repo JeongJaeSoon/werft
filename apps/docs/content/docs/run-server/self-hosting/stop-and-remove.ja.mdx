@@ -59,7 +59,7 @@ helm -n werft uninstall werft
 
 ## 確認 [#확인]
 
-- **Compose**: `stop` 後にこの project のコンテナが落ちたか、`start` 後に同じ release・admin アカウント・データと `/readyz` が維持されたかを確認します。
+- **Compose**: `stop` 後にこの project のコンテナが落ちたか、`start` 後に同じ release・管理者アカウント・データと `/readyz` が維持されたかを確認します。
 - **Kubernetes**: Helm release と制御系 Deployment が削除されたことを確認し、残存する worker Pod・PVC・Job・Secret の一覧を記録します。
 
 ## よくある問題 [#자주-막히는-곳]

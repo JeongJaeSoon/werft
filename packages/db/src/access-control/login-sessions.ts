@@ -92,6 +92,7 @@ export async function resolveWebSession(
       workspaceId: memberships.workspaceId,
       role: memberships.role,
       expiresAt: endsAt,
+      newSessionShareScope: memberships.newSessionShareScope,
     })
     .from(webSessions)
     .innerJoin(users, eq(users.id, webSessions.userId))
@@ -118,7 +119,13 @@ export async function resolveWebSession(
     )
     .orderBy(asc(memberships.createdAt), asc(memberships.workspaceId))
     .limit(1);
-  return row ? { ...row, role: row.role as MembershipRole } : null;
+  if (!row) return null;
+  const { newSessionShareScope, ...rest } = row;
+  return {
+    ...rest,
+    role: row.role as MembershipRole,
+    ...(newSessionShareScope === null ? {} : { newSessionShareScope }),
+  };
 }
 
 /**

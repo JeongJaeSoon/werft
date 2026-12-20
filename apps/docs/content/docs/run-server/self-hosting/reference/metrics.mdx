@@ -28,6 +28,7 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | 이름 | 타입 | 라벨 | 뜻 |
 |---|---|---|---|
 | `werft_sessions` | gauge | `state`, `status`, `admission` | 세션 수. `state`는 아래 상태표로 정한다. `status`는 API가 보여 주는 상태(`needs_input` 포함), `admission`은 `sessions.admission_state` |
+| `werft_sessions_open` | gauge | `agent`, `holding` | 닫히지 않은 세션(`admission`이 `stopping`·`stopped`·`closing`·`closed`가 아닌 것) 수를 에이전트 slug와 쥔 것별로. 세션 하나는 아래 차례에서 처음 맞는 값 하나에만 든다. `seat`(launch가 worker 자리를 쥠), `paused`(`admission`이 `pausing`·`paused`), `checkpoint`(작업의 시간 규칙이 내려 둠. 저장본이 덮으면 volume을 거둘 수 있다), `volume`(그 밖: worker 없이 작업 공간 volume을 쥠). 네 값의 합이 열린 세션 수다. 열린 세션이 있는 에이전트만 나온다. `agent="_none"`은 에이전트가 없는 세션, `agent="_unknown"`은 에이전트를 되읽지 못한 세션이다. 팀 라벨은 없다. scrape마다 열린 세션을 모두 한 번 읽는다 |
 | `werft_sessions_by_worker_image` | gauge | `image` | `ended`가 아닌 세션 수를 마지막 launch가 고른 worker 이미지별로. launch한 적이 없는 세션은 세지 않는다. series가 없는 이미지는 그 이미지로 마지막 launch를 한 세션이 남지 않았다는 뜻이다 |
 | `werft_turns_total` | counter | `status` | `completed`·`failed`·`interrupted`·`cancelled`로 끝난 turn 수 |
 | `werft_turn_duration_seconds` | histogram | `status`, `le` | 위 turn 중 시작한 것의 시작부터 끝까지 걸린 시간. bucket 1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600초 |
@@ -46,17 +47,22 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_launch_queue_sessions` | gauge | 없음 | worker launch를 기다리는 세션 수 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | 없음 | launch 대기열에서 가장 오래 기다린 세션의 대기 시간. 비면 0 |
 | `werft_scheduler_pass_duration_seconds` | histogram | `le` | scheduler pass 하나의 길이. bucket 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 180초 |
-| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass 수. `completed`, `more`(제 시간에 띄우기를 끊고 줄을 남김) |
+| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass 수. `completed`, `more`(제 시간에 띄우기를 끊고 줄을 남김), `failed`(한 단계가 실패해 pass가 0 아닌 코드로 끝남. `more`보다 앞선다) |
 | `werft_scheduler_pass_launches_total` | counter | 없음 | pass들이 띄운 worker 수 |
 | `werft_scheduler_pass_reconciled_total` | counter | 없음 | pass들이 provider와 맞춰 본 실행 수의 합 |
 | `werft_scheduler_pass_idle_stops_total` | counter | 없음 | 기다리는 세션에 자리를 주려고 pass들이 내려가라고 한 쉬는 worker 수 |
 | `werft_scheduler_pass_workspaces_scanned_total` | counter | 없음 | pass들이 거두려고 훑은 작업 공간 volume 수의 합. 나이와 상관없이 목록에 든 것을 모두 센다 |
-| `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass들이 단계마다 쓴 초. `reconcile`(실행 맞춤, 주인 없는 자원, 망), `make_room`(쉬는 worker 내림, park 당김, 양보 청), `fill`(띄우기), `workspaces`(volume 거두기) |
+| `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass들이 단계마다 쓴 초. `reconcile`(실행 맞춤, 주인 없는 자원, 망), `make_room`(쉬는 worker 내림, park 당김, 자리 넘김 청, 양보 청), `fill`(띄우기), `workspaces`(volume 거두기) |
 | `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | 없음 | 마지막 pass가 끝난 때. DB 시계의 Unix 초 |
+| `werft_worker_startups_total` | counter | `start_kind` | 엔진의 첫 반응까지 간 worker 시작 수를 작업 폴더를 찾은 꼴별로. `restore`(저장본에서 되살림), `clone`(새로 받음), `reuse`(volume의 checkout을 그대로 씀), `recreate`(이 세션의 깨진 checkout을 다시 받음), `init`(저장소 없는 세션의 빈 git), `keep`(저장소 없는 세션의 자기 git) |
+| `werft_worker_startup_duration_seconds` | histogram | `phase`, `start_kind`, `le` | 위 시작의 단계별 시간. `launch`(자리 받음부터 worker의 claim까지, DB 시계), `workspace`(작업 폴더 준비부터 되살리기와 붙은 저장소까지), `engine`(그 뒤 엔진의 첫 반응까지). bucket 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300초 |
 | `werft_sessions_waiting_for_capacity` | gauge | 없음 | worker Pod를 띄웠지만 들어갈 node가 없어 시작을 기다리는 세션 수. Kubernetes가 Pod를 `Unschedulable`로 둔 경우다. Docker에서는 daemon이 worker 망을 `EXECUTION_NETWORK_LIMIT`개 쥐고 있어 worker를 만들지 못한 세션도 센다 |
+| `werft_seat_handover_requested_total` | counter | 없음 | 자리가 모두 찼을 때, 기다리는 사람에게 자리를 넘기려고 배경 작업을 멈추라고 알린 쉬는 worker 수. launch마다 한 번 센다. 이 값에서 `werft_seat_handover_duration_seconds_count`를 빼면 알림을 받고도 자리를 지킨 worker(저장 실패, 또는 멈추지 않게 띄운 worker)와 아직 멈추는 중인 worker의 수다. 자리를 지킨 worker는 저마다 로그에 `worker.handover.kept` 한 줄을 남긴다(`metric: seat_handover_kept_total`, `reason`은 `capture_failed`나 `not_stopped`, 저장이 거절된 까닭은 `capture_refused`) |
+| `werft_seat_handover_duration_seconds` | histogram | `le` | 위 worker 가운데 자리를 내놓은 것의, scheduler의 요청부터 자리가 돌아오기까지 걸린 시간. bucket 5, 15, 30, 60, 120, 300초 |
+| `werft_seat_handover_late_total` | counter | 없음 | 자리를 내놓은 위 worker 가운데, 알림을 받은 뒤 120초가 지나서야 자리가 돌아온 수. scheduler는 120초가 지나면 그 자리를 오는 자리로 세지 않고, 같은 사람을 위해 다음 worker에 요청한다 |
 | `werft_held_replies_unanswered` | gauge | 없음 | 작업의 판단을 기다리던 Slack 답글 가운데, M1이 끼어들기로 판단했는데 10분이 지나도 청하지 않은 턴도 세션 턴도 답하지 않은 글 수. 0이 아니면 slack 역할 로그의 `Slack reply M1 spoke to is left unanswered`를 본다. 링크가 먼저 닫혀 닫힌 스레드의 길로 간 글은 로그에 없고 이 값에만 있다 |
 | `werft_input_queue_oldest_age_seconds` | gauge | 없음 | worker가 아직 가져가지 않은 입력 중 가장 오래된 것의 나이. 비면 0 |
-| `werft_egress_denials_last_10m` | gauge | 없음 | 최근 10분에 기록된 막힌 주소 수. 모든 세션의 합이다. egress proxy가 세션의 엔진에게 막은 주소를 turn·host·port마다 한 번 적고, 실행 시도 하나에 50개까지 적는다 |
+| `werft_egress_denials_last_10m` | gauge | 없음 | 최근 10분에 처음 기록된 거절 수. 모든 세션의 합이다. egress proxy가 세션의 엔진에게 막은 요청을 turn·host·port·메서드·까닭마다 한 줄로 적고, 같은 거절이 되풀이되면 줄을 늘리지 않고 그 줄의 횟수만 올린다 |
 | `werft_egress_denials_top_session_last_10m` | gauge | 없음 | 위 수 가운데 한 세션이 기록한 가장 큰 수. 어느 세션인지는 지표에 없고 막힌 주소 기록에서 찾는다(아래 "막힌 연결과 거절") |
 | `werft_tool_denials_last_10m` | gauge | `basis` | 최근 10분에 거절된 도구 호출 수를 도구 감사 기록의 근거별로. `not_permitted`(에이전트 도구 정책), `hook_deny`(hook이 거절), `approval_denied`(사람이 거절), `approval_expired`(답 없이 만료), `approval_cancelled`(요청 취소). 다섯 값이 늘 나오고, 없으면 0이다 |
 | `werft_conversation_turns_waiting` | gauge | `class` | 대화 runtime이 아직 가져가지 않은 대화 턴 수를 우선순위 등급별로. `called`(사람이 부른 글: 멘션, DM, 웹 입력), `engaged`(에이전트가 낀 스레드의 답글), `overheard`(아무도 부르지 않은 채널 글), `scheduled`(routine 회차. 서버가 직접 실행하고 기다리는 사람이 없다). 네 등급이 늘 나온다 |
@@ -120,12 +126,13 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 
 - **launch 대기열**: scheduler가 다음 pass에 worker를 띄울 수 있는 세션이다. scheduler와 같은 SQL 조건으로 센다. launch 가능한 admission, 실행 회수·takeover 없음, 비용·토큰 상한 안, restore 재시도 시각 지남, 슬롯을 잡은 launch 없음. 상한은 scheduler와 같은 `config.limits`에서 읽는다. 대기 시간은 `unassigned_sessions.signaled_at`부터 잰다.
 - **입력 대기열**: `queue_messages` 중 아무 worker도 가져가지 않았고 보일 시각이 지난 입력이다. compose의 `werft.queue.oldest_age_seconds`와 뜻이 같다.
-- **자리 대기**: worker Pod의 `PodScheduled` 조건이 `Unschedulable`인 것을 scheduler가 처음 본 때부터 잰다. 기다리는 동안 scheduler는 그 Pod를 다시 만들거나 교체하지 않고, 기다리던 입력을 실패시키지도 않는다. launch 실패로 세지 않으므로 `recovery_required`로 가지 않는다. 15분이 지나면 scheduler는 그 Pod를 내리고 실행 자리를 줄에 돌려준다. 세션은 이미 기다리던 세션들 뒤에 다시 서서 새 Pod로 다시 해 보고, 이 launch는 gauge에서 빠진다. scheduler 로그에는 기다리기 시작할 때 `Execution waiting for capacity; no node has room`(warn)이, Kubernetes가 적은 이유가 바뀔 때 `Execution still waiting for capacity`(warn)가, 자리를 돌려줄 때 `Execution waited long for a node with room; its slot goes back to the line`(warn)이 남는다. 끝나지 않는 대기는 `werft_sessions_waiting_for_capacity`의 짧은 창 최댓값으로 알린다. Kubernetes가 적은 이유(Pod 이벤트 `FailedScheduling`과 같은 글)는 `fields.unschedulable_reason`에 있다.
+- **자리 대기**: worker Pod의 `PodScheduled` 조건이 `Unschedulable`인 것을 scheduler가 처음 본 때부터 잰다. 기다리는 동안 scheduler는 그 Pod를 다시 만들거나 교체하지 않고, 기다리던 입력을 실패시키지도 않는다. launch 실패로 세지 않으므로 `recovery_required`로 가지 않는다. 15분이 지나면 scheduler는 그 Pod를 내리고 실행 자리를 줄에 돌려준다. 세션은 이미 기다리던 세션들 뒤에 다시 서서 새 Pod로 다시 해 보고, 이 launch는 gauge에서 빠진다. 자리를 돌려준 뒤 15분 동안은 줄에 선 다른 세션이 짧은 일이든 긴 일이든 먼저 자리를 받고, 이 세션은 다른 세션이 다 받고 남은 빈 자리를 받는다. scheduler 로그에는 기다리기 시작할 때 `Execution waiting for capacity; no node has room`(warn)이, Kubernetes가 적은 이유가 바뀔 때 `Execution still waiting for capacity`(warn)가, 자리를 돌려줄 때 `Execution waited long for a node with room; its slot goes back to the line`(warn)이 남는다. 끝나지 않는 대기는 `werft_sessions_waiting_for_capacity`의 짧은 창 최댓값으로 알린다. Kubernetes가 적은 이유(Pod 이벤트 `FailedScheduling`과 같은 글)는 `fields.unschedulable_reason`에 있다.
 - **scheduler pass**: pass 잠금을 얻어 돈 pass만 끝날 때 DB의 한 행에 더한다. 잠금을 못 얻어 건너뛴 pass, DB가 멈춘 동안이나 180초에 끊긴 pass는 적히지 않는다. 그때는 `time() - werft_scheduler_last_pass_end_timestamp_seconds`가 늘어난다. 10초를 넘은 pass 수는 `_count`에서 `_bucket{le="10"}`을 뺀 값이다. 그런 pass는 scheduler 로그에 `Scheduling pass ran long`(warn)을 한 줄 남긴다. 모든 pass의 `Scheduling pass completed`에 `duration_ms`와 `phase_ms`가 있다. 아직 pass가 적지 않았으면(옛 scheduler 포함) 이 지표들은 0이 아니라 series가 없다.
+- **worker 시작**: worker는 엔진이 처음 답한 뒤 시작 한 번을 api에 한 번 알리고, api가 시작 종류마다 DB의 한 행에 더한다. 시작이 실패한 worker(작업 폴더를 거절함 등)는 세지 않는다. 알린 시작이 없는 종류는 series가 없다(옛 worker나 옛 api 포함). `workspace`와 `engine`은 worker가 잰 시간이고, `launch`는 DB가 찍은 두 시각의 차이라서 launch 행이 남아 있지 않거나 시각이 거꾸로면 그 시작은 `launch`에서만 빠진다. 그래서 `phase="launch"`의 `_count`는 `werft_worker_startups_total`보다 작을 수 있다. 되살리기가 느린지는 `start_kind="restore"`, `phase="workspace"`의 분위수로 본다.
 
 ### 막힌 연결과 거절
 
-- 이 지표들은 counter가 아니라 최근 10분 창의 gauge다. 막힌 주소(`egress_denials`)와 도구 감사 기록(`tool_call_audits`)은 감사 보존 기간이 지나면 지워지므로, 전체 수를 counter로 내면 값이 줄어 수집기가 reset으로 읽는다. 창은 코드에 고정되어 있다.
+- 이 지표들은 counter가 아니라 최근 10분 창의 gauge다. 창은 코드에 고정되어 있다.
 - 막힌 주소 한 행은 연결 한 번이 아니다. 같은 turn에서 같은 host·port가 다시 막혀도 한 번만 적고, 실행 시도 하나에 50행에서 멈춘다.
 - 세션 id는 라벨이 아니다. 경보가 뜨면 세션은 막힌 주소 기록과 감사 기록에서 찾는다. 세션별 막힌 주소, 워크스페이스·에이전트별 요약([네트워크 접근](/agents/network-access)의 API와 콘솔 탭), `tool_call_audits`의 `decision = 'deny'` 행, 그리고 proxy의 막힘 보고를 적은 api 로그 `Egress denial reported`다. 이 로그는 기록된 보고에만 `session_id`가 있다.
 - 자동으로 끊거나 격리하는 동작은 없다. 끊을지는 사람이 정한다.
@@ -142,7 +149,7 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 ## 라벨 규칙
 
 - 세션 id, turn id, 사용자 id, API key id, 에이전트 id, attempt id는 라벨로 쓰지 않는다. 에이전트별 비용은 `GET /v1/usage/*`로 본다.
-- `state`·`status`·`admission`·`outcome`·`priced_by`·`kind`·`phase`·`le`·`grade`·`basis`는 정해진 값만 나온다.
+- `state`·`status`·`admission`·`outcome`·`priced_by`·`kind`·`phase`·`le`·`grade`·`basis`·`start_kind`는 정해진 값만 나온다.
 - `agent`는 에이전트의 slug다. 에이전트 id는 쓰지 않는다. slug는 한 워크스페이스 안에서만 유일하므로, 워크스페이스가 여럿인 설치에서는 다른 워크스페이스의 같은 slug가 한 series로 합쳐진다. 지운 에이전트의 slug를 새 에이전트가 쓰면 같은 series로 이어진다. `_none`과 `_unknown`은 slug가 될 수 없는 값이다(slug는 영소문자나 숫자로 시작한다). 값 수는 같은 때 줄에 호출이 선 에이전트 수만큼이다.
 - `code`는 `200`·`400`·`401`·`408`·`413`·`429`·`500`·`503`·`other`만 나온다. 그 밖의 status는 `other`로 센다. `werft_egress_authorizer_refusals_total`의 `code`는 `401`·`409`뿐이고, 다른 status는 세지 않는다.
 - `image`는 설치 설정의 worker 이미지 참조다. 값 수는 아직 세션이 남아 있는 이미지 수로 묶인다.

@@ -692,6 +692,9 @@ describe("what a failed fork's copy left", () => {
         async readPushPinnedRevisions() {
           return [];
         },
+        async readRetiredRevisions() {
+          return [];
+        },
         async settleCollection() {
           return false;
         },

@@ -213,6 +213,12 @@ export type CheckpointWorkspace = {
   readonly baseBundles?: readonly ObjectRef[];
   readonly gitCommit: string;
   /**
+   * Present exactly on a version 3 manifest, whose bundles leave out the
+   * history a remote already has: a restore fetches `commits` from the
+   * session's remote by id before it opens the bundles.
+   */
+  readonly remoteBase?: CheckpointRemoteBase;
+  /**
    * Local branches other than the snapshot, by short name, each with the
    * commit it was at: what a push request may name as its source. Absent
    * when the workspace had none, which keeps such a manifest byte for byte
@@ -224,6 +230,21 @@ export type CheckpointWorkspace = {
   }>;
   /** Files git does not track, uploaded individually so restore is exact. */
   readonly untracked: readonly WorkspaceArtifact[];
+};
+
+export type CheckpointRemoteBase = {
+  /**
+   * What a restore fetches from the remote by commit id: only commits the
+   * worker itself fetched from it, never what `refs/remotes/origin/*` says,
+   * since the engine can move those onto a commit no remote has.
+   */
+  readonly commits: readonly string[];
+  /**
+   * The commits the bundle header lists as prerequisites, each one of
+   * `commits` or an ancestor of one. The bundle carries their trees but no
+   * file contents.
+   */
+  readonly needs: readonly string[];
 };
 
 /**
@@ -412,8 +433,12 @@ export type CheckpointManifest = {
    * shapes cannot both be called 1 — a reader would have to guess which it has.
    * No version 1 manifest is decoded: nothing outside tests has ever written
    * one, since the capture path lands in.
+   *
+   * 3 when `workspace.remoteBase` is present and 2 when it is not; a reader
+   * refuses any other pairing. A build that knows only 2 refuses a 3 rather
+   * than restoring it without the history it leaves out.
    */
-  readonly version: 2;
+  readonly version: 2 | 3;
   /** Absent unless the turn was parked, which keeps every other manifest's bytes. */
   readonly workerState?: WorkerCheckpointState;
   readonly workspace: CheckpointWorkspace;

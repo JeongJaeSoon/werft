@@ -61,7 +61,7 @@ export function KeyValueList({
       >
         {items.map((item, index) => (
           <Fragment key={keyOf(item, index)}>
-            <dt className="text-muted-foreground">{item.label}</dt>
+            <dt className="text-subtle-foreground">{item.label}</dt>
             <dd className="m-0 flex min-w-0 flex-wrap items-center gap-2">
               {item.value}
             </dd>
@@ -82,7 +82,7 @@ export function KeyValueList({
           key={keyOf(item, index)}
           className="flex min-h-6 items-center justify-between gap-3 text-control"
         >
-          <dt className="flex-none whitespace-nowrap text-muted-foreground">
+          <dt className="flex-none whitespace-nowrap text-subtle-foreground">
             {item.label}
           </dt>
           <dd className="m-0 inline-flex min-w-0 items-center justify-end gap-2 text-right tabular-nums">

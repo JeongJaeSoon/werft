@@ -1,4 +1,4 @@
-import type { UsageBreakdownBy } from "@werft-ai/contracts";
+import type { UsageBreakdownBy, UsageSeriesUnit } from "@werft-ai/contracts";
 import type { LimitsReader } from "../../limits/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 
@@ -32,19 +32,32 @@ export type SessionUsageRecord = {
 };
 
 /**
+ * Keeps only the sessions and conversation calls of the owner's agents that
+ * the agent and team name: the team is the agent's managing team now, so an
+ * agent that moved takes its past sessions along. An id the owner does not
+ * have keeps nothing.
+ */
+export type UsageNarrow = {
+  ownerId: string;
+  teamId?: string;
+  agentId?: string;
+};
+
+/**
  * Whose sessions a summary adds up: every owner's, or the ones one person
  * (a personal key counts as its creator) or one keyless caller started in
- * one owner partition.
+ * one owner partition; `narrow` keeps a part of them.
  */
-export type UsageSummaryFilter =
+export type UsageSummaryFilter = (
   | { kind: "installation" }
   | { kind: "user"; ownerId: string; userId: string }
-  | { kind: "api_key"; ownerId: string; apiKeyId: string };
+  | { kind: "api_key"; ownerId: string; apiKeyId: string }
+) & { narrow?: UsageNarrow };
 
 export type UsageTotalsFilter =
   | UsageSummaryFilter
   // Started from any release of the agent, whoever started them.
-  | { kind: "agent"; ownerId: string; agentId: string };
+  | { kind: "agent"; ownerId: string; agentId: string; narrow?: UsageNarrow };
 
 /**
  * The calls marked as of unknown price (`provider_usage.price_unknown`) of
@@ -97,22 +110,30 @@ export type UsageSummaryGroupsRecord = UsageSummaryRecord & {
   groups: UsageSummaryGroupRecord[];
 };
 
-/** One UTC day of a series: `UsageSummaryRecord`'s figures for that day. */
+/** One bucket of a series: `UsageSummaryRecord`'s figures for its span. */
 export type UsageSeriesBucketRecord = {
-  /** YYYY-MM-DD. */
+  /** YYYY-MM-DD, the bucket's first UTC day. */
   date: string;
+  /** The bucket's span cut to the period. */
+  since: Date;
+  until: Date;
+  /** The UTC days the span touches. */
+  days: number;
   sessionCount: number;
   costUsd: string;
   providerTokens: number;
   incompleteTurnCount: number;
   /** The floor of the running total minus the floor of the one before. */
   runSeconds: number;
-  /** The conversation calls created that day. */
+  /** The conversation calls created in the bucket. */
   conversationCostUsd: string;
   conversationIncompleteCallCount: number;
 };
 
-/** Every UTC day [since, until) touches, read in one statement. */
+/**
+ * Every UTC hour, day or week [since, until) touches, read in one statement.
+ * Weeks end at until, so the first may be shorter.
+ */
 export type UsageSeriesRecord = {
   readAt: Date;
   until: Date;
@@ -394,6 +415,16 @@ export type UsageToolCallsFilter = UsageToolsFilter & {
 export interface UsageReader extends LimitsReader {
   /** Whether the workspace has this agent, archived or not. */
   agentExists(ownerId: string, agentId: string): Promise<boolean>;
+  /**
+   * Of the named agents, those of the workspace and not deleted, each with
+   * what its sessions created at or after `since` and its conversation calls
+   * made since then cost, in millionths of a dollar (0 with none).
+   */
+  agentCosts(
+    ownerId: string,
+    agentIds: readonly string[],
+    since: Date,
+  ): Promise<ReadonlyMap<string, number>>;
   /** null when the session is not visible to the owner. */
   sessionUsage(
     ownerId: string,
@@ -435,6 +466,7 @@ export interface UsageReader extends LimitsReader {
   usageSeries(
     filter: UsageSummaryFilter,
     period: { since: Date; until?: Date },
+    unit: UsageSeriesUnit,
   ): Promise<UsageSeriesRecord>;
   usageBreakdown(
     filter: UsageSummaryFilter,
@@ -442,7 +474,7 @@ export interface UsageReader extends LimitsReader {
     by: UsageBreakdownBy,
   ): Promise<UsageBreakdownRecord>;
   usagePeople(
-    reach: { ownerId: string; agentId?: string },
+    reach: UsageNarrow,
     period: { since: Date; until?: Date },
   ): Promise<UsagePeopleRecord>;
   /** The most-called tools first, at most `limit` of them. */

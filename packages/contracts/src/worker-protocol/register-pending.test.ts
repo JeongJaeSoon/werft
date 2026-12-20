@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { APPROVAL_CHECKPOINT_FAILURE_VALUES } from "../api/event.ts";
+import { INT4_MAX } from "../shared/ids.ts";
 import { registerPendingRequestSchema } from "./index.ts";
 
 const body = (extra: Record<string, unknown> = {}) => ({
@@ -52,6 +53,15 @@ describe("registerPendingRequestSchema checkpoint_failure", () => {
         body({ checkpoint, checkpoint_failure: "capture_failed" }),
       ).success,
     ).toBe(false);
+  });
+
+  test("refuses a checkpoint whose answers_through an int4 column cannot hold", () => {
+    const through = (answers_through: number) =>
+      registerPendingRequestSchema.safeParse(
+        body({ checkpoint: { ...checkpoint, answers_through } }),
+      ).success;
+    expect(through(INT4_MAX)).toBe(true);
+    expect(through(INT4_MAX + 1)).toBe(false);
   });
 });
 

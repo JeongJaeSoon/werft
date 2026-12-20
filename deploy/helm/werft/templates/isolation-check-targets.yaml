@@ -1,0 +1,130 @@
+{{- $check := include "ap.isolationCheckTargets" . | fromJson }}
+{{- if and .Values.scheduler.enabled .Values.isolationCheck.enabled $check.handoff }}
+{{- /*
+In a worker namespace of its own the isolation check's Pod gets no variable
+for the release's Services, and with the worker NetworkPolicy held it cannot
+look a name up. This Pod runs in the release namespace, where the kubelet
+fills them in when it starts (after the install's Services exist), and hands
+the addresses over by patching one ConfigMap of the worker namespace, which
+the check reads. Its Pod is the third that mounts a token, after the
+scheduler's and cut-turn-retry-since's, and its Role reaches that ConfigMap
+alone: get and patch, no Secret, no Pod. The command always exits 0, since a
+failed hook fails the release; with nothing handed over the check says so
+(unproven).
+*/}}
+{{- $name := include "ap.isolationCheckTargetsName" . }}
+{{- $component := "isolation-check-targets" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ $check.namespace }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $check.namespace }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [{{ $name }}]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $check.namespace }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" $component) | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    # After cut-turn-retry-since (0), which waits for the api's and the
+    # proxy's rollout; before the isolation check (10), which reads this.
+    helm.sh/hook-weight: "5"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 60
+  template:
+    metadata:
+      labels:
+        {{- include "ap.labels" (dict "root" . "component" $component) | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: true
+      securityContext:
+        {{- include "ap.podSecurityContext" . | nindent 8 }}
+      {{- include "ap.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: isolation-check-targets
+          image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - bun
+            - run
+            - apps/control-host/src/cli/isolation-check-targets.ts
+            - --namespace
+            - {{ $check.namespace }}
+            - --config-map
+            - {{ $name }}
+          # The Services' variables, as the kubelet fills them in when this Pod starts.
+          env:
+            - name: WERFT_HANDOFF_PROXY
+              value: {{ $check.proxy | quote }}
+            - name: WERFT_HANDOFF_CLOSED
+              value: {{ join " " $check.closed | quote }}
+          resources:
+            {{- toYaml .Values.upgrade.resources | nindent 12 }}
+          securityContext:
+            {{- include "ap.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            {{- include "ap.tmpMount" . | nindent 12 }}
+      volumes:
+        {{- include "ap.tmpVolume" . | nindent 8 }}
+{{- end }}

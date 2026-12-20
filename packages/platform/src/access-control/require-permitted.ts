@@ -118,6 +118,24 @@ export async function requireAllowedUnrecorded(
 }
 
 /**
+ * requirePermitted for a session read one request asks more than once (a
+ * stream asks with every read). The first allow is the request's one row, so
+ * a later ask (`again`) keeps no allow, only an allow that became a refusal.
+ */
+export async function requireSessionRead(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  sessionId: string,
+  again: boolean,
+): Promise<void> {
+  const ask = again ? requireAllowedUnrecorded : requireAllowed;
+  await ask(authorization, caller, "session.read", {
+    kind: "session",
+    id: sessionId,
+  });
+}
+
+/**
  * A person's `member.manage` write, whose store re-checks them under its
  * locks and keeps the returned allow. A caller with no person is refused,
  * the policy's refusal being the request's one row.

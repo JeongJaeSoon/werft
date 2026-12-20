@@ -8,13 +8,14 @@ import {
   GridTableColumnHeader,
   GridTableHeader,
   GridTableRow,
-  Meter,
   Text,
 } from "@werft-ai/ui";
 import type { JSX, ReactElement, ReactNode } from "react";
 import { keepWithCount } from "./keep-with-count.tsx";
 import type { UsageCostTableMessages } from "./messages.ts";
-import { Box, Value } from "./placeholders.tsx";
+import { Value } from "./placeholders.tsx";
+import { HEAD_SLOT, ROW_SLOT, TABLE_SLOT } from "./usage-card.tsx";
+import { UsageMeter } from "./usage-meter.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 type Row = UsageBreakdownResponse["rows"][number];
@@ -62,6 +63,8 @@ export interface UsageCostTableProps {
     | undefined;
   /** How many rows hold their place while the rows are read. */
   readonly placeholderRows?: number | undefined;
+  /** False inside a card that frames it already. */
+  readonly framed?: boolean | undefined;
   readonly messages?: Partial<UsageCostTableMessages> | undefined;
 }
 
@@ -117,6 +120,7 @@ export function UsageCostTable({
   conversation = false,
   judgmentLink,
   placeholderRows = 3,
+  framed = true,
   messages: override,
 }: UsageCostTableProps): JSX.Element {
   const { messages, format, unknownPrice } = useOperationsMessages(
@@ -124,11 +128,12 @@ export function UsageCostTable({
     override,
   );
   if (rows?.length === 0) {
-    return (
+    const empty = (
       <EmptyState
         title={by === "agent" ? messages.emptyAgent : messages.emptyModel}
       />
     );
+    return framed ? empty : <div className="px-4">{empty}</div>;
   }
   const loading = rows === undefined;
   const spent = (r: Row) =>
@@ -144,159 +149,152 @@ export function UsageCostTable({
     "minmax(112px,max-content)",
   ];
   const shown = rows ?? Array.from({ length: placeholderRows }, () => null);
-  return (
-    <Card flush>
-      <GridTable
-        aria-label={label}
-        aria-busy={loading || undefined}
-        className={cn(
-          conversation ? NARROW_TABLE_TALK : tokens && NARROW_TABLE,
-        )}
-        columns={columns.join(" ")}
-        align={columns.map((_, i) => (i === 0 ? "start" : "end"))}
-      >
-        <GridTableHeader>
-          <GridTableColumnHeader>{head}</GridTableColumnHeader>
+  const table = (
+    <GridTable
+      aria-label={label}
+      aria-busy={loading || undefined}
+      className={cn(conversation ? NARROW_TABLE_TALK : tokens && NARROW_TABLE)}
+      columns={columns.join(" ")}
+      align={columns.map((_, i) => (i === 0 ? "start" : "end"))}
+      {...TABLE_SLOT}
+    >
+      <GridTableHeader>
+        <GridTableColumnHeader {...HEAD_SLOT}>{head}</GridTableColumnHeader>
+        <GridTableColumnHeader
+          className={cn(conversation && TALK_SESSIONS_HIDE)}
+          {...HEAD_SLOT}
+        >
+          {messages.sessions}
+        </GridTableColumnHeader>
+        {tokens ? (
           <GridTableColumnHeader
-            className={cn(conversation && TALK_SESSIONS_HIDE)}
+            className={conversation ? TALK_HIDE : NARROW_HIDE}
+            {...HEAD_SLOT}
           >
-            {messages.sessions}
+            {messages.tokens}
           </GridTableColumnHeader>
-          {tokens ? (
-            <GridTableColumnHeader
-              className={conversation ? TALK_HIDE : NARROW_HIDE}
-            >
-              {messages.tokens}
-            </GridTableColumnHeader>
-          ) : null}
-          {conversation ? (
-            <GridTableColumnHeader>
-              {messages.conversation}
-            </GridTableColumnHeader>
-          ) : null}
-          <GridTableColumnHeader>{messages.cost}</GridTableColumnHeader>
-        </GridTableHeader>
-        {shown.map((row, i) => {
-          const name =
-            row === null
-              ? ""
-              : (row.label ??
-                (by === "agent" ? messages.noAgent : messages.noModel));
-          return (
-            <GridTableRow key={row ? (row.key ?? "") : i}>
-              <GridTableCell lines className="gap-1">
-                {/* The whole name, wrapped anywhere: the cell truncates only
+        ) : null}
+        {conversation ? (
+          <GridTableColumnHeader {...HEAD_SLOT}>
+            {messages.conversation}
+          </GridTableColumnHeader>
+        ) : null}
+        <GridTableColumnHeader {...HEAD_SLOT}>
+          {messages.cost}
+        </GridTableColumnHeader>
+      </GridTableHeader>
+      {shown.map((row, i) => {
+        const name =
+          row === null
+            ? ""
+            : (row.label ??
+              (by === "agent" ? messages.noAgent : messages.noModel));
+        return (
+          <GridTableRow key={row ? (row.key ?? "") : i} {...ROW_SLOT}>
+            <GridTableCell lines className="gap-1">
+              {/* The whole name, wrapped anywhere: the cell truncates only
                     the lines after it. */}
-                <Text
-                  as="span"
-                  className={cn(
-                    "max-w-full [overflow-wrap:anywhere]",
-                    by === "model" && row?.label && "font-mono text-control",
-                  )}
-                >
-                  <Value loading={loading} width="8rem">
-                    {name}
-                  </Value>
-                </Text>
-                {row === null ? (
-                  <Box height="0.25rem" />
-                ) : (
-                  <Meter
-                    size="inline"
-                    value={spent(row)}
-                    max={max || 1}
-                    label={messages.costShare(name)}
-                    className="w-full"
-                  />
+              <Text
+                as="span"
+                className={cn(
+                  "max-w-full [overflow-wrap:anywhere]",
+                  by === "model" && row?.label && "font-mono text-control",
                 )}
-              </GridTableCell>
+              >
+                <Value loading={loading} width="8rem">
+                  {name}
+                </Value>
+              </Text>
+              <UsageMeter
+                value={row === null ? undefined : spent(row)}
+                max={max || 1}
+                label={messages.costShare(name)}
+              />
+            </GridTableCell>
+            <GridTableCell
+              className={cn("tabular-nums", conversation && TALK_SESSIONS_HIDE)}
+            >
+              <Value loading={loading} width="1.5rem">
+                {row ? format.count(row.session_count) : null}
+              </Value>
+            </GridTableCell>
+            {tokens ? (
               <GridTableCell
                 className={cn(
                   "tabular-nums",
-                  conversation && TALK_SESSIONS_HIDE,
+                  conversation ? TALK_HIDE : NARROW_HIDE,
                 )}
               >
-                <Value loading={loading} width="1.5rem">
-                  {row ? format.count(row.session_count) : null}
+                <Value loading={loading}>
+                  {row ? format.tokens(row.token_count) : null}
                 </Value>
               </GridTableCell>
-              {tokens ? (
-                <GridTableCell
-                  className={cn(
-                    "tabular-nums",
-                    conversation ? TALK_HIDE : NARROW_HIDE,
-                  )}
-                >
-                  <Value loading={loading}>
-                    {row ? format.tokens(row.token_count) : null}
-                  </Value>
-                </GridTableCell>
-              ) : null}
-              {conversation ? (
-                <GridTableCell lines className="items-end tabular-nums">
-                  <Value loading={loading}>
-                    {row ? format.usd(row.conversation?.cost_usd ?? 0) : null}
-                  </Value>
-                  {row?.conversation && row.conversation.call_count > 0
-                    ? classLines(row.conversation, messages).map(
-                        ([label, usd]) => {
-                          const text = `${label} ${format.usd(usd)}`;
-                          return (
-                            <Text
-                              key={label}
-                              as="span"
-                              variant="meta"
-                              title={text}
-                            >
-                              {label === messages.judgment &&
-                              judgmentLink &&
-                              row.key !== null
-                                ? judgmentLink(row.key, text)
-                                : text}
-                            </Text>
-                          );
-                        },
-                      )
-                    : null}
-                  {row?.conversation && row.conversation.call_count > 0
-                    ? (
-                        [
-                          [
-                            messages.person,
-                            row.conversation.by_requester.person_usd,
-                          ],
-                          [
-                            messages.agent,
-                            row.conversation.by_requester.agent_usd,
-                          ],
-                        ] as const
-                      ).map(([label, usd]) => (
-                        <Text
-                          key={label}
-                          as="span"
-                          variant="meta"
-                          title={`${label} ${format.usd(usd)}`}
-                        >
-                          {label} {format.usd(usd)}
-                        </Text>
-                      ))
-                    : null}
-                </GridTableCell>
-              ) : null}
+            ) : null}
+            {conversation ? (
               <GridTableCell lines className="items-end tabular-nums">
                 <Value loading={loading}>
-                  {row
-                    ? row.cost_usd === null
-                      ? unknownPrice.noAmount
-                      : format.usd(row.cost_usd)
-                    : null}
+                  {row ? format.usd(row.conversation?.cost_usd ?? 0) : null}
                 </Value>
-                {row ? <UnknownCalls row={row} /> : null}
+                {row?.conversation && row.conversation.call_count > 0
+                  ? classLines(row.conversation, messages).map(
+                      ([label, usd]) => {
+                        const text = `${label} ${format.usd(usd)}`;
+                        return (
+                          <Text
+                            key={label}
+                            as="span"
+                            variant="meta"
+                            title={text}
+                          >
+                            {label === messages.judgment &&
+                            judgmentLink &&
+                            row.key !== null
+                              ? judgmentLink(row.key, text)
+                              : text}
+                          </Text>
+                        );
+                      },
+                    )
+                  : null}
+                {row?.conversation && row.conversation.call_count > 0
+                  ? (
+                      [
+                        [
+                          messages.person,
+                          row.conversation.by_requester.person_usd,
+                        ],
+                        [
+                          messages.agent,
+                          row.conversation.by_requester.agent_usd,
+                        ],
+                      ] as const
+                    ).map(([label, usd]) => (
+                      <Text
+                        key={label}
+                        as="span"
+                        variant="meta"
+                        title={`${label} ${format.usd(usd)}`}
+                      >
+                        {label} {format.usd(usd)}
+                      </Text>
+                    ))
+                  : null}
               </GridTableCell>
-            </GridTableRow>
-          );
-        })}
-      </GridTable>
-    </Card>
+            ) : null}
+            <GridTableCell lines className="items-end tabular-nums">
+              <Value loading={loading}>
+                {row
+                  ? row.cost_usd === null
+                    ? unknownPrice.noAmount
+                    : format.usd(row.cost_usd)
+                  : null}
+              </Value>
+              {row ? <UnknownCalls row={row} /> : null}
+            </GridTableCell>
+          </GridTableRow>
+        );
+      })}
+    </GridTable>
   );
+  return framed ? <Card flush>{table}</Card> : table;
 }

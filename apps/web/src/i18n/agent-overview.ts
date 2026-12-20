@@ -1,11 +1,9 @@
 export const agentOverviewKo = {
   "agent.tabs.label": "에이전트 상세",
   "agent.tabs.overview": "개요",
-  "agent.tabs.card": "상세 설정",
-  "agent.tabs.release": "변경 이력",
-  "agent.tabs.admins": "관리자",
-  "agent.tabs.toRelease": "변경 이력 탭으로",
-  "agent.back": "에이전트 목록",
+  "agent.tabs.settings": "설정",
+  "agent.tabs.permissions": "권한",
+  "agent.tabs.toRelease": "변경 이력으로",
   "agent.delete": "에이전트 삭제",
   "agent.deleteHint":
     "새 세션을 더 받지 않고, Slack 연결과 에이전트 API 키도 함께 끊깁니다. 지난 세션은 그대로 볼 수 있습니다.",
@@ -15,17 +13,28 @@ export const agentOverviewKo = {
   "agent.panel.none": "없음",
   "agent.overview.notActive":
     "아직 게시하지 않았습니다. 저장한 설정을 시험해 본 뒤 게시하면 담당 팀의 새 세션이 이 에이전트를 씁니다.",
-  "agent.overview.newerVersion":
-    "지금 설정: 버전 {active}. 더 새로 저장한 버전 {latest}은(는) 쓰지 않는 중입니다.",
-  "agent.overview.upToDate": "지금 설정: 버전 {active}",
+  "agent.overview.upToDate": "지금 설정을 씁니다.",
   "agent.newSession": "이 에이전트로 새 세션",
   "agent.newSession.title": "새 세션 시작",
   "agent.newSession.description":
     "지금 설정으로 세션을 시작하고 세션 화면으로 이동합니다.",
+  "agent.newSession.continue": "팀 세션으로 이어가기",
+  "agent.newSession.continueNote":
+    "새 세션을 지금 설정으로 엽니다. 지난 대화는 넘어가지 않으니 필요한 내용은 첫 메시지에 적습니다. 원래 세션은 나만 보기로 남습니다.",
   "agent.newSession.message": "첫 메시지",
   "agent.newSession.messageRequired": "메시지를 입력하세요.",
   "agent.newSession.messageTooLong":
     "메시지가 너무 깁니다. {max}KB(UTF-8) 이하로 줄이세요. 한글은 한 글자가 3바이트입니다.",
+  "agent.newSession.share": "누가 보나",
+  "agent.newSession.share.private": "나만 보기",
+  "agent.newSession.share.workspace": "팀이 보기",
+  "agent.newSession.share.privateHint":
+    "나만 봅니다. 내 연결이 있으면 내 계정으로 읽습니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
+  "agent.newSession.share.teamHint":
+    "이 에이전트의 팀 사람이 봅니다. 에이전트 계정으로 합니다.",
+  "agent.newSession.share.workspaceHint":
+    "워크스페이스 모두가 봅니다. 에이전트 계정으로 합니다.",
+  "agent.newSession.share.kept": "다음 새 세션도 이렇게 시작합니다.",
   "agent.newSession.cancel": "취소",
   "agent.newSession.submit": "세션 시작",
   "agent.newSession.submitting": "시작하는 중…",
@@ -39,7 +48,7 @@ export const agentOverviewKo = {
   "agent.glance.cost": "최근 7일 비용",
   "agent.glance.waiting": "답변 대기",
   "agent.glance.waitingNote": "담당자가 답할 요청",
-  "agent.glance.running": "작업 중",
+  "agent.glance.running": "진행 중",
   "agent.glance.runningNote": "지금 실행 중인 세션",
   "agent.glance.countsWithheld": "어드민만 볼 수 있음",
   "agent.glance.costWithheld": "어드민과 에이전트 관리자만 볼 수 있음",
@@ -57,7 +66,7 @@ export const agentOverviewKo = {
   "agent.ready.release": "저장한 설정",
   "agent.ready.releaseDone": "저장한 설정이 {count}개 있습니다.",
   "agent.ready.releaseTodo":
-    "상세 설정 탭에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
+    "설정 탭에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "agent.ready.activate": "설정 쓰기",
   "agent.ready.notRunnable":
     "에이전트가 {status} 상태라 새 세션이 이 에이전트를 쓰지 않습니다.",
@@ -74,11 +83,9 @@ export const agentOverviewKo = {
 export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.label": "Agent details",
   "agent.tabs.overview": "Overview",
-  "agent.tabs.card": "Settings",
-  "agent.tabs.release": "Change history",
-  "agent.tabs.admins": "Admins",
-  "agent.tabs.toRelease": "Go to the Change history tab",
-  "agent.back": "Agents",
+  "agent.tabs.settings": "Settings",
+  "agent.tabs.permissions": "Access",
+  "agent.tabs.toRelease": "Go to Change history",
   "agent.delete": "Delete agent",
   "agent.deleteHint":
     "It takes no new sessions, and its Slack connection and agent API keys are cut too. Past sessions stay readable.",
@@ -88,17 +95,28 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.panel.none": "None",
   "agent.overview.notActive":
     "Not published yet. Test your saved settings, then publish them, and the responsible team's new sessions will use this agent.",
-  "agent.overview.newerVersion":
-    "Current settings: version {active}. Version {latest}, saved later, is not in use.",
-  "agent.overview.upToDate": "Current settings: version {active}",
+  "agent.overview.upToDate": "The current settings are in use.",
   "agent.newSession": "New session with this agent",
   "agent.newSession.title": "Start a new session",
   "agent.newSession.description":
     "Starts a session on the current settings and opens it.",
+  "agent.newSession.continue": "Continue in a team session",
+  "agent.newSession.continueNote":
+    "Opens a new session on the current settings. The conversation so far does not carry over, so put what is needed in the first message. The original session stays only yours.",
   "agent.newSession.message": "First message",
   "agent.newSession.messageRequired": "Enter a message.",
   "agent.newSession.messageTooLong":
     "The message is too long. Keep it within {max} KB of UTF-8; letters outside ASCII take 2 to 4 bytes each.",
+  "agent.newSession.share": "Who can see it",
+  "agent.newSession.share.private": "Only me",
+  "agent.newSession.share.workspace": "Team",
+  "agent.newSession.share.privateHint":
+    "Only you can see it. Your own connections are used when you have them. To carry on with your team later, open a new team session.",
+  "agent.newSession.share.teamHint":
+    "People on this agent's team can see it. The agent's account is used.",
+  "agent.newSession.share.workspaceHint":
+    "Everyone in the workspace can see it. The agent's account is used.",
+  "agent.newSession.share.kept": "New sessions start this way next time.",
   "agent.newSession.cancel": "Cancel",
   "agent.newSession.submit": "Start session",
   "agent.newSession.submitting": "Starting…",
@@ -112,7 +130,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.glance.cost": "Cost, last 7 days",
   "agent.glance.waiting": "Waiting for an answer",
   "agent.glance.waitingNote": "Requests for managers to answer",
-  "agent.glance.running": "Working",
+  "agent.glance.running": "In progress",
   "agent.glance.runningNote": "Sessions running now",
   "agent.glance.countsWithheld": "Only admins can see this",
   "agent.glance.costWithheld":
@@ -147,23 +165,33 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
 export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.label": "エージェント詳細",
   "agent.tabs.overview": "概要",
-  "agent.tabs.card": "詳細設定",
-  "agent.tabs.release": "変更履歴",
-  "agent.tabs.admins": "管理者",
-  "agent.tabs.toRelease": "「変更履歴」タブへ移動",
+  "agent.tabs.settings": "設定",
+  "agent.tabs.permissions": "権限",
+  "agent.tabs.toRelease": "「変更履歴」へ移動",
   "agent.overview.notActive":
     "まだ公開していません。保存した設定をテストしてから公開すると、担当チームの新しいセッションでこのエージェントが使われます。",
-  "agent.overview.newerVersion":
-    "現在の設定: バージョン {active}。後から保存したバージョン {latest} は使われていません。",
-  "agent.overview.upToDate": "現在の設定: バージョン {active}",
+  "agent.overview.upToDate": "現在の設定を使っています。",
   "agent.newSession": "このエージェントで新しいセッション",
   "agent.newSession.title": "新しいセッションを開始",
   "agent.newSession.description":
     "現在の設定でセッションを開始し、セッション画面に移動します。",
+  "agent.newSession.continue": "チームのセッションで続ける",
+  "agent.newSession.continueNote":
+    "現在の設定で新しいセッションを開きます。これまでの会話は引き継がれないため、必要な内容は最初のメッセージに書きます。元のセッションは自分だけのまま残ります。",
   "agent.newSession.message": "最初のメッセージ",
   "agent.newSession.messageRequired": "メッセージを入力してください。",
   "agent.newSession.messageTooLong":
     "メッセージが長すぎます。UTF-8 で {max}KB 以内にしてください。日本語は 1 文字 3 バイトです。",
+  "agent.newSession.share": "表示できる人",
+  "agent.newSession.share.private": "自分だけ",
+  "agent.newSession.share.workspace": "チーム",
+  "agent.newSession.share.privateHint":
+    "自分だけが見られます。自分の接続があれば自分のアカウントを使います。後でチームと続けるには、新しいチームのセッションを開きます。",
+  "agent.newSession.share.teamHint":
+    "このエージェントのチームの人が見られます。エージェントのアカウントを使います。",
+  "agent.newSession.share.workspaceHint":
+    "ワークスペースの全員が見られます。エージェントのアカウントを使います。",
+  "agent.newSession.share.kept": "次の新しいセッションもこの設定で始まります。",
   "agent.newSession.cancel": "キャンセル",
   "agent.newSession.submit": "セッションを開始",
   "agent.newSession.submitting": "開始しています…",
@@ -177,10 +205,10 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.glance.cost": "直近7日のコスト",
   "agent.glance.waiting": "回答待ち",
   "agent.glance.waitingNote": "担当者が回答するリクエスト",
-  "agent.glance.running": "作業中",
+  "agent.glance.running": "進行中",
   "agent.glance.runningNote": "いま実行中のセッション",
-  "agent.glance.countsWithheld": "アドミンのみ表示できます",
-  "agent.glance.costWithheld": "アドミンとエージェント管理者のみ表示できます",
+  "agent.glance.countsWithheld": "管理者のみ表示できます",
+  "agent.glance.costWithheld": "管理者とエージェント管理者のみ表示できます",
   "agent.glance.costPartial": "一部未集計",
   "agent.ready.title": "有効にするまで",
   "agent.ready.on": "有効",
@@ -195,7 +223,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.release": "保存した設定",
   "agent.ready.releaseDone": "保存した設定が{count}件あります。",
   "agent.ready.releaseTodo":
-    "「詳細設定」タブでモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
+    "「設定」タブでモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
   "agent.ready.activate": "設定を使う",
   "agent.ready.notRunnable":
     "エージェントが「{status}」のため、新しいセッションはこのエージェントを使いません。",
@@ -205,7 +233,6 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.sessions.release": "設定",
   "agent.sessions.open": "セッションを開く: {name}",
   "agent.sessions.all": "すべてのセッション",
-  "agent.back": "エージェント一覧",
   "agent.delete": "エージェントを削除",
   "agent.deleteHint":
     "新しいセッションを受け付けなくなり、Slack の接続とエージェントの API キーも切れます。過去のセッションはそのまま見られます。",

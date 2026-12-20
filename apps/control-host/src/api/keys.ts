@@ -70,9 +70,9 @@ export class DatabaseApiKeyStore implements ApiKeyStore, ApiKeyWriter {
   }
 }
 
-// Inside a workspace the CLI issues a member's personal key only: no key
-// acts across a workspace as itself, and an agent's key is issued by a
-// person who administers that agent.
+// The CLI issues operator keys only. A personal key is issued for a signed-in
+// member (by the HTTP route; tests may build one here), and an agent's key by
+// a person who administers that agent.
 export type KeyIssue = { expiresInDays?: number } & (
   | { ownerId: string; scopes: readonly SessionScope[] }
   | {
