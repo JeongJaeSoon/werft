@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
   type ConversationRuntimeTurn,
@@ -27,7 +28,19 @@ type Seen = {
    * could not be told.
    */
   repositoryReads: string | null;
+  /**
+   * SHA-256 of the instructions the topic's session was started from; null
+   * when they could not be read or did not reach it.
+   */
+  instructions: string | null;
 };
+
+/** Logged when a new session starts without its agent's instructions. */
+export const INSTRUCTIONS_LEFT_OUT_EVENT =
+  "Conversation turn started without its agent's instructions";
+
+const digestOf = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
 
 /**
  * The control host's half of a topic session's lifetime, in this process's
@@ -39,8 +52,9 @@ type Seen = {
  * row, as another API process may have served them. A turn given repository
  * read tools goes on only while its agent may read what it could when the
  * topic's last turn was handed out: a session that read a repository since
- * taken from the agent is not gone on in. Whatever cannot be told
- * is `drop`. A runtime that holds no session of the
+ * taken from the agent is not gone on in. Nor is one started from other
+ * instructions than the agent has now, which is how an edit reaches an open
+ * topic from its next turn. Whatever cannot be told is `drop`. A runtime that holds no session of the
  * topic starts anew either way, so this errs only towards a new session.
  */
 export function createTopicSessionChecks(deps: {
@@ -49,13 +63,16 @@ export function createTopicSessionChecks(deps: {
     "assemble" | "recordsDeletedAt" | "anyDeleted"
   >;
   turns: Pick<ConversationReadToolStore, "previousTurn">;
-  /** The agent's instructions a new session starts from. */
-  instructions?: (turn: ConversationRuntimeTurn) => string;
+  /** The agent's instructions now; "" for none. */
+  instructions?: (turn: ConversationRuntimeTurn) => Promise<string>;
   /**
    * What the agent of a turn given repository read tools may read now, as
    * one string. Absent, such a turn always starts anew.
    */
   repositoryReads?: (turn: ConversationRuntimeTurn) => Promise<string>;
+  logger?: {
+    warn(message: string, fields?: Record<string, unknown>): void;
+  };
   now?: () => number;
   idleMs?: number;
 }) {
@@ -82,6 +99,7 @@ export function createTopicSessionChecks(deps: {
     turnId: ConversationTurnId,
     recordsDeletedAt: number | null,
     repositoryReads: string | null,
+    instructions: string | null,
   ): Promise<SourceKey[] | null> {
     // A turn still out is one that never reported: its session is gone.
     if (entry === undefined || entry.endedAt === null || entry.overflow) {
@@ -89,6 +107,9 @@ export function createTopicSessionChecks(deps: {
     }
     // Null, unread either time, is equal to nothing.
     if (repositoryReads === null || repositoryReads !== entry.repositoryReads) {
+      return null;
+    }
+    if (instructions === null || instructions !== entry.instructions) {
       return null;
     }
     // NaN, unread either time, is equal to nothing.
@@ -144,11 +165,17 @@ export function createTopicSessionChecks(deps: {
           : await (deps.repositoryReads?.(turn) ?? Promise.resolve(null)).catch(
               () => null,
             );
+      // Null when they could not be read.
+      const instructions = await (
+        deps.instructions?.(turn) ?? Promise.resolve("")
+      ).catch(() => null);
+      const digest = instructions === null ? null : digestOf(instructions);
       const held = await goesOnWith(
         entry,
         turn.turn_id,
         recordsDeletedAt,
         repositoryReads,
+        digest,
       );
       const keep = held !== null;
       for (const [turnId, topic] of out)
@@ -156,7 +183,7 @@ export function createTopicSessionChecks(deps: {
       out.set(turn.turn_id, topicId);
       const assembled = await deps.contexts
         .assemble(topic, {
-          instructions: deps.instructions?.(turn) ?? "",
+          instructions: instructions ?? "",
           current: {
             inputId: null,
             body: turn.input.text,
@@ -165,7 +192,19 @@ export function createTopicSessionChecks(deps: {
           },
         })
         .catch(() => null);
-      if (assembled === null || assembled.outcome !== "assembled") {
+      const fallback = assembled === null || assembled.outcome !== "assembled";
+      if (instructions === null || (fallback && instructions !== "")) {
+        deps.logger?.warn(INSTRUCTIONS_LEFT_OUT_EVENT, {
+          workspace_id: topic.workspaceId,
+          agent_id: topic.agentId,
+          turn_id: turn.turn_id,
+          reason:
+            instructions === null
+              ? "unread"
+              : (assembled?.outcome ?? "context_unread"),
+        });
+      }
+      if (fallback) {
         // Nothing read now is safe to start from but the turn's own input.
         seen.set(topicId, {
           topic,
@@ -176,6 +215,8 @@ export function createTopicSessionChecks(deps: {
           overflow: false,
           endedAt: null,
           repositoryReads,
+          // A session started without them is not gone on in.
+          instructions: instructions === "" ? digest : null,
         });
         return {
           ...turn,
@@ -194,6 +235,7 @@ export function createTopicSessionChecks(deps: {
         overflow,
         endedAt: null,
         repositoryReads,
+        instructions: digest,
       });
       return {
         ...turn,

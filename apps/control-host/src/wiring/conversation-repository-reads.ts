@@ -1,4 +1,5 @@
 import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
+import { activeAgentsMd, type Database } from "@werft-ai/db";
 import {
   createConversationReadTools,
   createConversationRepositoryReads,
@@ -27,13 +28,16 @@ export function wireConversationRepositoryReads(deps: RepositoryReadDeps) {
 /**
  * A turn's read tools, answered here: the runtime holds no Slack token. The
  * agent's own turns read its repositories through the GitHub gate. Beside
- * them, what a topic's live session read, in this process's memory.
+ * them, what a topic's live session read, in this process's memory, and the
+ * agent's instructions a new one starts from.
  */
 export function wireConversationReads(
   deps: Omit<RepositoryReadDeps, "store"> &
     Omit<ReadToolDeps, "repositories" | "contexts"> & {
       contexts: ReadToolDeps["contexts"] &
         Parameters<typeof createTopicSessionChecks>[0]["contexts"];
+      db: Database;
+      logger?: Parameters<typeof createTopicSessionChecks>[0]["logger"];
     },
 ) {
   const repositories = wireConversationRepositoryReads(deps);
@@ -42,6 +46,9 @@ export function wireConversationReads(
       contexts: deps.contexts,
       turns: deps.store,
       repositoryReads: repositories.readable,
+      instructions: (turn) =>
+        activeAgentsMd(deps.db, turn.scope.workspace_id, turn.scope.agent_id),
+      ...(deps.logger === undefined ? {} : { logger: deps.logger }),
     }),
     readTools: createConversationReadTools({
       store: deps.store,

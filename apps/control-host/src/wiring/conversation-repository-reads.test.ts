@@ -1,13 +1,23 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
   type AgentGitHubSettingsRow,
   type ConversationRuntimeTurn,
+  type ConversationTurnId,
   conversationIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
 } from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import { agentReleases, agentVersions, type Database } from "@werft-ai/db";
+import {
+  activateRelease,
+  makeFixtureRelease,
+  releaseAgent,
+  TEST_MODEL,
+} from "@werft-ai/db/testing/spec-pins";
 import {
   type AgentRecord,
   type ConversationChannelBinding,
@@ -18,8 +28,14 @@ import {
   type GitHubGateReceipt,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
 import { createSlackChannelSharingReader } from "./chat-slack.ts";
-import { wireConversationRepositoryReads } from "./conversation-repository-reads.ts";
+import {
+  wireConversationReads,
+  wireConversationRepositoryReads,
+} from "./conversation-repository-reads.ts";
 import { wireGitHubAgentContext } from "./github-agent-context.ts";
 
 const NOW = Date.parse("2026-12-15T00:00:00.000Z");
@@ -286,4 +302,87 @@ describe("wireConversationRepositoryReads", () => {
     );
     expect(w.issued).toEqual([]);
   });
+});
+
+describe("the instructions a topic's turn starts from", () => {
+  test("are the active release's at that turn: never a draft's, and an earlier release's again after a rollback", async () => {
+    const client = await migratedPGlite();
+    const db = drizzle(client, { schema }) as unknown as Database;
+    const workspaceId = crypto.randomUUID();
+    const first = await makeFixtureRelease(db, {
+      workspaceId,
+      card: { agents_md: "Answer in Korean." },
+    });
+    const { agentId } = await releaseAgent(db, first);
+    const last: { turnId: ConversationTurnId | null } = { turnId: null };
+    const { topicSessionChecks } = wireConversationReads({
+      db,
+      contexts: {
+        assemble: async (_topic: unknown, input: { instructions: string }) => ({
+          outcome: "assembled",
+          text: input.instructions,
+          sources: { keys: [], overflow: false },
+        }),
+        recordsDeletedAt: async () => null,
+        anyDeleted: async () => false,
+      },
+      store: {
+        previousTurn: async () =>
+          last.turnId === null
+            ? null
+            : {
+                turnId: last.turnId,
+                ended: true,
+                sources: [],
+                overflow: false,
+              },
+      },
+      // Read by the read tools and the repository reads, which no turn here uses.
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    const scope = {
+      workspace_id: workspaceId,
+      agent_id: agentId,
+      conversation_id: conversationIdSchema.parse(crypto.randomUUID()),
+      topic_id: conversationTopicIdSchema.parse(crypto.randomUUID()),
+    };
+    const turn = async () => {
+      const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
+      const out = await topicSessionChecks.handOut({
+        turn_id: turnId,
+        scope,
+        input: { text: "hi" },
+        fresh_input: { text: "hi" },
+      } as ConversationRuntimeTurn);
+      topicSessionChecks.ended(turnId, true);
+      last.turnId = turnId;
+      return [out.topic_session, out.fresh_input.text];
+    };
+
+    expect(await turn()).toEqual(["drop", "Answer in Korean."]);
+
+    // A draft: a later version and its release, not made active.
+    const [release] = await db
+      .select()
+      .from(agentReleases)
+      .where(eq(agentReleases.id, first));
+    if (!release) throw new Error("release vanished");
+    const versionId = crypto.randomUUID();
+    await db.insert(agentVersions).values({
+      id: versionId,
+      agentId,
+      versionNo: 2,
+      card: { model: TEST_MODEL, agents_md: "Answer in Japanese." },
+      contentSha256: createHash("sha256").update(versionId).digest("hex"),
+    });
+    const draft = `sha256:${createHash("sha256").update("draft").digest("hex")}`;
+    await db.insert(agentReleases).values({ ...release, id: draft, versionId });
+    expect(await turn()).toEqual(["keep", "Answer in Korean."]);
+
+    await activateRelease(db, draft);
+    expect(await turn()).toEqual(["drop", "Answer in Japanese."]);
+
+    await activateRelease(db, first);
+    expect(await turn()).toEqual(["drop", "Answer in Korean."]);
+    await client.close();
+  }, 60_000);
 });

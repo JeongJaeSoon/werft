@@ -1889,6 +1889,7 @@ const conversationTurnQueue = turnQueueOn(db);
 const topicTurnContexts = createPostgresTopicTurnContexts(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
+  db,
   store: conversationReadToolStore,
   contexts: topicTurnContexts,
   threads: slackThreads,

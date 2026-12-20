@@ -390,6 +390,25 @@ async function activeBehaviorKey(
   );
 }
 
+/**
+ * The `agents_md` of the card the agent's active release was made from: not
+ * a draft's, and an earlier one again after a rollback. "" when it has none.
+ */
+export async function activeAgentsMd(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+): Promise<string> {
+  const [row] = await db
+    .select({ text: sql<string | null>`${agentVersions.card}->>'agents_md'` })
+    .from(agents)
+    .innerJoin(agentReleases, eq(agentReleases.id, agents.activeReleaseId))
+    .innerJoin(agentVersions, eq(agentVersions.id, agentReleases.versionId))
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
+    .limit(1);
+  return row?.text ?? "";
+}
+
 async function writeReceipt(
   tx: Database,
   principal: Principal,

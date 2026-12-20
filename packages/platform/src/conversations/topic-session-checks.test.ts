@@ -14,7 +14,10 @@ import type {
 } from "./context-assembler.ts";
 import type { ConversationTopicTurn } from "./ports/conversation-read-tool-store.ts";
 import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
-import { createTopicSessionChecks } from "./topic-session-checks.ts";
+import {
+  createTopicSessionChecks,
+  INSTRUCTIONS_LEFT_OUT_EVENT,
+} from "./topic-session-checks.ts";
 
 const place = (ts: string): SourceKey => ({
   inputId: null,
@@ -52,6 +55,7 @@ function contexts() {
     overflow: false,
     deleted: new Set<string>(),
     assembled: [] as TopicRef[],
+    instructions: [] as string[],
     result: null as TopicTurnContext | "throw" | null,
     checkThrows: false,
     recordsDeletedAt: null as number | null | "throw",
@@ -62,6 +66,7 @@ function contexts() {
   > = {
     async assemble(topic, input) {
       state.assembled.push(topic);
+      state.instructions.push(input.instructions);
       if (state.result === "throw") throw new Error("database down");
       if (state.result !== null) return state.result;
       return {
@@ -96,6 +101,9 @@ function setup(options: { repositoryReads?: false } = {}) {
     now: '[["api","web"],true]' as string | "throw",
     asked: [] as string[],
   };
+  // The agent's instructions now.
+  const agent = { instructions: "" as string | "throw" };
+  const warned: Record<string, unknown>[] = [];
   // The turns' rows, oldest first, as every API process sees them.
   const rows: (ConversationTopicTurn & { topicId: string })[] = [];
   const rowOf = (turnId: ConversationTurnId) =>
@@ -120,6 +128,13 @@ function setup(options: { repositoryReads?: false } = {}) {
             return readable.now;
           },
         }),
+    async instructions() {
+      if (agent.instructions === "throw") throw new Error("database down");
+      return agent.instructions;
+    },
+    logger: {
+      warn: (message, fields) => warned.push({ message, ...fields }),
+    },
     now: () => clock,
   });
   const row = (turn: ConversationRuntimeTurn) =>
@@ -133,6 +148,8 @@ function setup(options: { repositoryReads?: false } = {}) {
   return {
     ...c,
     readable,
+    agent,
+    warned,
     checks,
     rows,
     tick: (ms: number) => {
@@ -214,6 +231,68 @@ describe("a topic session that may have read a repository", () => {
     const s = setup({ repositoryReads: false });
     await s.serve(agentTurn());
     expect((await s.serve(agentTurn())).topic_session).toBe("drop");
+  });
+});
+
+describe("a topic session and its agent's instructions", () => {
+  test("a new session starts from them, goes on while they are the same, and starts anew once they change or are gone", async () => {
+    const s = setup();
+    s.agent.instructions = "A";
+    await s.serve();
+    expect((await s.serve()).topic_session).toBe("keep");
+    s.agent.instructions = "B";
+    expect((await s.serve()).topic_session).toBe("drop");
+    expect((await s.serve()).topic_session).toBe("keep");
+    s.agent.instructions = "";
+    expect((await s.serve()).topic_session).toBe("drop");
+    expect((await s.serve()).topic_session).toBe("keep");
+    expect(s.state.instructions).toEqual(["A", "A", "B", "B", "", ""]);
+  });
+
+  test("when they cannot be read the turn starts anew, and so does the one after", async () => {
+    const s = setup();
+    await s.serve();
+    s.agent.instructions = "throw";
+    expect((await s.serve()).topic_session).toBe("drop");
+    s.agent.instructions = "";
+    expect((await s.serve()).topic_session).toBe("drop");
+    expect((await s.serve()).topic_session).toBe("keep");
+  });
+
+  test("a turn that starts without them says so, and the turn after starts anew with them", async () => {
+    const s = setup();
+    s.agent.instructions = "A";
+    s.state.result = {
+      outcome: "too_large",
+      reason: "instructions",
+      bytes: 1,
+      capBytes: 0,
+    };
+    const turn = turnOf();
+    const out = await s.serve(turn);
+    expect(out.fresh_input.text).toBe("hi");
+    expect(s.warned).toEqual([
+      {
+        message: INSTRUCTIONS_LEFT_OUT_EVENT,
+        workspace_id: scope.workspace_id,
+        agent_id: scope.agent_id,
+        turn_id: turn.turn_id,
+        reason: "too_large",
+      },
+    ]);
+    s.state.result = null;
+    expect((await s.serve()).topic_session).toBe("drop");
+    expect((await s.serve()).topic_session).toBe("keep");
+    expect(s.warned).toHaveLength(1);
+  });
+
+  test("a turn of an agent with none that starts from the input alone says nothing, and goes on as before", async () => {
+    const s = setup();
+    s.state.result = "throw";
+    await s.serve();
+    s.state.result = null;
+    expect((await s.serve()).topic_session).toBe("keep");
+    expect(s.warned).toEqual([]);
   });
 });
 
