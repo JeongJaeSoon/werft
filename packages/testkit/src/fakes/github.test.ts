@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { startFakeGitHub } from "./fake-github.ts";
+import { startFakeGitHub } from "./github.ts";
 
 test("the local clone log exposes only request metadata", async () => {
   const inspected = await startFakeGitHub({

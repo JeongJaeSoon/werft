@@ -59,7 +59,7 @@ import type {
   UsageToolCallsFilter,
   UsageTotalsFilter,
 } from "./ports/usage-reader.ts";
-import { createUsageService } from "./usage-service.ts";
+import { createUsageService, sumUsd } from "./usage-service.ts";
 
 const limits: InstallationLimits &
   SessionLimits & { maxTurnSeconds: number; providerMaxRetries: number } = {
@@ -842,18 +842,33 @@ describe("usage service", () => {
     ]);
   });
 
-  test("scope=me sums what the caller started: a person's, else the key's", async () => {
+  test("scope=me sums what the person started; a caller that is no person is refused", async () => {
     asked.length = 0;
     await service().getUsageSummary(user("member"), query("me"));
-    await service().getUsageSummary(serviceKey(), query("me"));
-    expect(asked).toEqual([
-      { kind: "user", ownerId: WORKSPACE, userId: USER },
-      { kind: "api_key", ownerId: WORKSPACE, apiKeyId: SERVICE_KEY_ID },
-    ]);
-    const error = await service()
-      .getUsageSummary(testCaller(WORKSPACE), query("me"))
-      .catch((caught: unknown) => caught);
-    expect((error as SessionServiceError).code).toBe("FORBIDDEN");
+    expect(asked).toEqual([{ kind: "user", ownerId: WORKSPACE, userId: USER }]);
+    const storedOperatorKey = callerFor(
+      {
+        kind: "api_key",
+        id: SERVICE_KEY_ID,
+        owner_id: WORKSPACE,
+        workspace_id: null,
+        scopes: ["sessions:read"],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+      { creatorId: null, kind: "operator" },
+    );
+    for (const caller of [
+      serviceKey(),
+      testCaller(WORKSPACE),
+      storedOperatorKey,
+    ]) {
+      const error = await service()
+        .getUsageSummary(caller, query("me"))
+        .catch((caught: unknown) => caught);
+      expect((error as SessionServiceError).code).toBe("FORBIDDEN");
+    }
+    expect(asked).toHaveLength(1);
   });
 
   test("scope=agent sums one agent's sessions for its managers, after the agent is found", async () => {
@@ -1206,9 +1221,7 @@ describe("usage service", () => {
       "남",
     ]);
     expect(await names(user("member"), "me", "user")).toEqual(["나", null]);
-    expect(await names(serviceKey(), "me", "user")).toEqual([null, null]);
     expect(await names(user("member"), "me", "agent")).toEqual(["나", "남"]);
-    expect(await names(serviceKey(), "me", "agent")).toEqual(["나", "남"]);
     const [mine, theirs] =
       (await service().getUsageSummary(user("admin"), grouped("me", "user")))
         .groups ?? [];
@@ -1278,6 +1291,17 @@ describe("usage service", () => {
       },
       by_requester: { person_usd: "0.050000", agent_usd: "0.010000" },
     });
+  });
+
+  test("sumUsd adds the printed amounts exactly, carrying past the decimal point", () => {
+    expect(sumUsd(["0.999999", "0.000001"])).toBe("1.000000");
+    expect(sumUsd(["9.999999", "0.000001", "90"])).toBe("100.000000");
+    // As floats these would read 0.30000000000000004.
+    expect(sumUsd(["0.1", "0.2"])).toBe("0.3");
+    expect(sumUsd(["0.5", "0.25"])).toBe("0.75");
+    expect(sumUsd(["0.000001", "-0.000002"])).toBe("-0.000001");
+    expect(sumUsd(["12", "3"])).toBe("15");
+    expect(sumUsd([])).toBe("0");
   });
 
   test("breakdown token counts stop at the largest safe integer as provider_tokens does", async () => {

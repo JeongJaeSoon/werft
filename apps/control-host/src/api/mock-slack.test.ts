@@ -9,8 +9,8 @@ import {
 import {
   createFakeSlackWebApi,
   startFakeSlackApi,
-} from "@werft-ai/testkit/fake-slack-api";
-import { startMockSlackOidc } from "@werft-ai/testkit/mock-slack-oidc";
+} from "@werft-ai/testkit/fakes/slack";
+import { startMockSlackOidc } from "@werft-ai/testkit/fakes/slack-oidc";
 
 const post = async (
   url: string,

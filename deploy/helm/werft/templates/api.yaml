@@ -82,11 +82,6 @@ spec:
             {{- end }}
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             {{- with include "ap.workerRuntimeClassEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
-            # Read by the proxy no more: the API carries what it names once,
-            # at its start, into every workspace's allowed addresses as
-            # private ones. Handed one release more for that.
-            - name: EGRESS_PRIVATE_ALLOWLIST
-              value: {{ .Values.config.egress.privateAllowlist | default "" | quote }}
             # Read only as the API starts, to keep what it names as private;
             # handed one release more for that.
             - name: EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST
