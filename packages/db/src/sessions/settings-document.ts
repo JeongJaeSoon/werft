@@ -44,7 +44,7 @@ import {
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { lockPeople } from "../access-control/index.ts";
-import { lockCatalogWrites } from "../github/catalog-repositories.ts";
+import { lockCatalogWrites } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -57,7 +57,7 @@ import {
   secretValues,
   settingsGeneration,
 } from "../schema.ts";
-import { writeSecretInTx } from "../secrets/secret-values.ts";
+import { writeSecretInTx } from "../secrets/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";

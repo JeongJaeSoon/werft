@@ -14,6 +14,8 @@ export type JudgmentBufferPlace = {
   rollout: ConversationRollout;
   agentActive: boolean;
   channelState: ConversationChannelState;
+  /** The agent's whole workspace is emergency-stopped. */
+  workspaceStopped?: boolean;
 };
 
 /**

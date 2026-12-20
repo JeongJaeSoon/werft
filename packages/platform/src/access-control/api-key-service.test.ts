@@ -66,6 +66,7 @@ function fakeStore() {
         expiresAt: input.expiresAt,
         revokedAt: null,
         lastUsedAt: null,
+        lifetimeAppliedAt: null,
       };
       keys.set(key.id, key);
       return { outcome: "issued", key };
@@ -349,6 +350,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     expiresAt: null,
     revokedAt: null,
     lastUsedAt: null,
+    lifetimeAppliedAt: null,
   };
   const keysAnswering = (result: Record<string, unknown>) =>
     createApiKeyService({

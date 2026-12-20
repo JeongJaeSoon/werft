@@ -34,7 +34,12 @@ const read = (file: string) => {
 const kinds = new Map<string, "file" | "dir" | "other" | undefined>();
 const kind = (path: string) => {
   if (!kinds.has(path)) {
-    const stat = statSync(join(repo, path), { throwIfNoEntry: false });
+    let stat: ReturnType<typeof statSync> | undefined;
+    try {
+      stat = statSync(join(repo, path), { throwIfNoEntry: false });
+    } catch {
+      // A path through a file (`a.ts/b`) names nothing.
+    }
     kinds.set(
       path,
       stat?.isFile() ? "file" : stat?.isDirectory() ? "dir" : stat && "other",
@@ -99,12 +104,241 @@ export function valueSpecs(file: string, text: string) {
   return specs;
 }
 
+const owned = new Map<string, { paths: string[]; computed: string[] }>();
+const host = ts.createCompilerHost({});
+
+/**
+ * The repository paths a module names from its own place: join() or
+ * resolve() onto import.meta.dir (or dirname, or a const holding such a
+ * path), a template or `+` after it, and new URL("…", import.meta.url). A
+ * piece is a literal, or a const a for…of takes from an array of literals;
+ * after a piece that is neither, the directory the pieces before it name is
+ * read whole. The module's directory, or one above it, handed on as it is
+ * (readdir(import.meta.dir)) is read whole too. The repository root is no own
+ * place: a path built onto it is one of the strings from the root that reach
+ * takes, or not followed. `computed` lists, as `line: text`, the uses that
+ * name no path this way: a piece of neither kind joined straight onto the
+ * module's directory or one above it, and import.meta.url handed on.
+ */
+export function ownPaths(file: string, text: string) {
+  const hit = owned.get(file);
+  if (hit) return hit;
+  const result = { paths: [] as string[], computed: [] as string[] };
+  owned.set(file, result);
+  if (!text.includes("import.meta")) return result;
+  const here = dirname(file);
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const meta = (node: ts.Node, names: string[]) =>
+    ts.isPropertyAccessExpression(node) &&
+    ts.isMetaProperty(node.expression) &&
+    node.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+    names.includes(node.name.text);
+  const callee = (node: ts.CallExpression | ts.NewExpression) =>
+    ts.isIdentifier(node.expression)
+      ? node.expression.text
+      : ts.isPropertyAccessExpression(node.expression)
+        ? node.expression.name.text
+        : "";
+  const literal = (node: ts.Node | undefined) =>
+    node !== undefined && ts.isStringLiteralLike(node) ? node.text : undefined;
+  // Which declaration a name means where it is used: the same name in
+  // another scope (a parameter, an inner const) holds something else. The
+  // checker binds the file, which gives each scope its names (`locals`);
+  // nothing is type checked.
+  ts.createProgram(
+    [file],
+    { noLib: true, noResolve: true, types: [] },
+    {
+      ...host,
+      getSourceFile: (name) => (name.endsWith(file) ? source : undefined),
+    },
+  ).getTypeChecker();
+  const declarationOf = (name: ts.Identifier) => {
+    for (let scope: ts.Node | undefined = name; scope; scope = scope.parent) {
+      const { locals } = scope as { locals?: Map<string, ts.Symbol> };
+      const symbol = locals?.get(name.text);
+      if (symbol) return symbol.valueDeclaration;
+    }
+  };
+  const bases = new Map<ts.Node, string>();
+  const loops = new Map<ts.Node, string[]>();
+  type Named = { paths: string[]; whole: boolean };
+  const one = (path: string): Named => ({ paths: [path], whole: true });
+  // The repository paths an expression names from the module's place, and
+  // whether a piece of neither kind follows them.
+  const named = (node: ts.Node): Named | undefined => {
+    if (meta(node, ["dir", "dirname"])) return one(here);
+    if (meta(node, ["path", "filename"])) return one(file);
+    if (ts.isIdentifier(node)) {
+      const declaration = declarationOf(node);
+      const path = declaration && bases.get(declaration);
+      return path === undefined ? undefined : one(path);
+    }
+    if (ts.isParenthesizedExpression(node)) return named(node.expression);
+    if (ts.isNewExpression(node) && callee(node) === "URL") {
+      const [spec, base] = node.arguments ?? [];
+      const relative = literal(spec);
+      if (
+        base === undefined ||
+        !meta(base, ["url"]) ||
+        relative === undefined ||
+        /^(?:\/|[a-z]+:)/.test(relative)
+      )
+        return undefined;
+      return one(normalize(join(here, relative.replace(/[?#].*$/, ""))));
+    }
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "pathname")
+      return named(node.expression);
+    if (ts.isCallExpression(node)) {
+      const name = callee(node);
+      const [first, ...rest] = node.arguments;
+      if (first === undefined) return undefined;
+      if (name === "fileURLToPath" && rest.length === 0)
+        return meta(first, ["url"]) ? one(file) : named(first);
+      if (name !== "dirname" && name !== "join" && name !== "resolve")
+        return undefined;
+      const start = named(first);
+      if (!start?.whole) return undefined;
+      if (name === "dirname")
+        return rest.length === 0
+          ? { paths: start.paths.map((path) => dirname(path)), whole: true }
+          : undefined;
+      let { paths } = start;
+      for (const arg of rest) {
+        const piece = literal(arg);
+        const loop = ts.isIdentifier(arg) ? declarationOf(arg) : undefined;
+        const each = piece !== undefined ? [piece] : loop && loops.get(loop);
+        if (each === undefined) {
+          // `../migrations/${name}.sql`: the text up to the first substitution.
+          const head = ts.isTemplateExpression(arg) ? arg.head.text : "";
+          return {
+            paths: paths.map((path) => normalize(join(path, head))),
+            whole: false,
+          };
+        }
+        paths = paths.flatMap((path) =>
+          each.map((item) => normalize(join(path, item))),
+        );
+      }
+      return { paths, whole: true };
+    }
+    // Text glued on: a query (`${file}?run=${n}`) and what follows it are no
+    // part of the path.
+    const glued = (start: Named, text: string | undefined, more: boolean) => {
+      const piece = text?.replace(/[?#].*$/, "");
+      return {
+        paths: start.paths.map((path) => normalize(join(path, piece ?? ""))),
+        whole: piece !== undefined && (piece !== text || !more),
+      };
+    };
+    if (ts.isTemplateExpression(node) && node.head.text === "") {
+      const [span, ...more] = node.templateSpans;
+      const start = span && named(span.expression);
+      if (!span || !start?.whole) return undefined;
+      return glued(start, span.literal.text, more.length > 0);
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.PlusToken
+    ) {
+      const start = named(node.left);
+      if (!start?.whole) return undefined;
+      return glued(start, literal(node.right), false);
+    }
+    return undefined;
+  };
+  // A const may be used above its declaration (inside a function), so the
+  // bindings are taken before any use is read.
+  const bind = (node: ts.Node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      ts.getCombinedNodeFlags(node) & ts.NodeFlags.Const
+    ) {
+      const loop = node.parent.parent;
+      if (node.initializer) {
+        const value = named(node.initializer);
+        const [path] = value?.paths ?? [];
+        if (value?.whole && value.paths.length === 1 && path !== undefined)
+          bases.set(node, path);
+      } else if (
+        ts.isForOfStatement(loop) &&
+        ts.isArrayLiteralExpression(loop.expression)
+      ) {
+        const items = loop.expression.elements.map(literal);
+        if (items.every((item) => item !== undefined))
+          loops.set(node, items as string[]);
+      }
+    }
+    ts.forEachChild(node, bind);
+  };
+  for (let size = -1; size !== bases.size + loops.size; ) {
+    size = bases.size + loops.size;
+    bind(source);
+  }
+  const ancestor = (path: string) =>
+    path === here || here.startsWith(`${path}/`);
+  const line = (node: ts.Node) =>
+    `${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node
+      .getText()
+      .replace(/\s+/g, " ")
+      .slice(0, 120)}`;
+  const paths = new Set<string>();
+  const add = (path: string) => {
+    if (kind(path) !== undefined)
+      paths.add(kind(path) === "dir" ? `${path}/` : path);
+  };
+  const visit = (node: ts.Node, outer: boolean) => {
+    const { parent } = node;
+    // A const that holds a path names nothing until it is used.
+    const bound =
+      ts.isVariableDeclaration(parent) &&
+      ((parent.initializer === node && bases.has(parent)) ||
+        parent.name === node);
+    const value = outer && !bound ? named(node) : undefined;
+    // Handed on, not a declaration, a property's name or the place Bun
+    // resolves a package from.
+    const handed =
+      outer &&
+      !(
+        (ts.isVariableDeclaration(parent) &&
+          (parent.initializer === node || parent.name === node)) ||
+        ((ts.isPropertyAccessExpression(parent) ||
+          ts.isPropertyAssignment(parent)) &&
+          parent.name === node) ||
+        (ts.isCallExpression(parent) &&
+          callee(parent) === "resolveSync" &&
+          !literal(parent.arguments[0])?.startsWith("."))
+      );
+    if (value) {
+      for (let path of value.paths.map((path) => path.replace(/\/$/, ""))) {
+        // What follows the pieces may be anything under the directory they
+        // reach.
+        if (!value.whole)
+          while (path !== "." && kind(path) !== "dir") path = dirname(path);
+        if (path === "." || path.startsWith("..")) continue;
+        if (!ancestor(path)) add(path);
+        else if (!value.whole) result.computed.push(line(node));
+        else if (handed) add(path);
+      }
+    } else if (handed && meta(node, ["url"])) {
+      result.computed.push(line(parent));
+    }
+    // What a recognised expression holds is part of it, not a use apart.
+    ts.forEachChild(node, (child) => visit(child, outer && !value && !bound));
+  };
+  ts.forEachChild(source, (node) => visit(node, true));
+  result.paths = [...paths];
+  return result;
+}
+
 /**
  * What a job's files reach: relative imports, CSS @import and @source, the
  * workspace packages they import (as each package.json), and relative path
  * strings such as "../../docs/openapi.json" (and with `rootStrings`, ones from
- * the repository root such as "infra/compose.yml"). Not followed: paths built
- * from pieces, which a reviewer of the job's own files has to catch.
+ * the repository root such as "infra/compose.yml"), and the paths a module
+ * names from its own place (ownPaths). Not followed: paths built from pieces,
+ * which a reviewer of the job's own files has to catch.
  */
 export function reach(
   entries: string[],
@@ -235,6 +469,9 @@ export function reach(
         else stack.push(...source(pkg.dir));
       }
     }
+    for (const path of ownPaths(file, text).paths)
+      if (path.endsWith("/")) reached.add(path);
+      else leaf(path);
     // Such a string may be relative to a root the file names (join(ROOT,
     // "../../LICENSE")), not to the file: every ancestor's reading that exists
     // counts, and with none the file's own reading must match.

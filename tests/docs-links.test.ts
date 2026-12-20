@@ -403,6 +403,10 @@ const NOT_SETTINGS: Record<string, string> = {
     "kept out of public docs; an existing install sets it to keep its volumes",
   WORKER_WORKSPACE_PVC_CAPACITY_BYTES:
     "derived by the Kubernetes scheduler from the PVC's reported capacity",
+  WERFT_HANDOFF_PROXY:
+    "set by the chart for the isolation check's hook Pod, which hands the Service addresses the kubelet gave it to the check",
+  WERFT_HANDOFF_CLOSED:
+    "set by the chart for the isolation check's hook Pod, which hands the Service addresses the kubelet gave it to the check",
 };
 
 function withoutComments(source: string): string {

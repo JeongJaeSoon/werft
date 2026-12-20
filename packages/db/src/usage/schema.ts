@@ -45,6 +45,12 @@ export const sessionModelUsage = pgTable(
     cacheCreationInputTokens: bigint("cache_creation_input_tokens", {
       mode: "number",
     }).notNull(),
+    // The 1-hour part of cache_creation_input_tokens. Null on a pair from
+    // before the column until the start pass (cache-hour-writes.ts) sums its
+    // calls; the trigger leaves a null as it is.
+    cacheCreation1hInputTokens: bigint("cache_creation_1h_input_tokens", {
+      mode: "number",
+    }),
     costUsd: numeric("cost_usd", {
       precision: 14,
       scale: 6,

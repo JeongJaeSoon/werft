@@ -53,12 +53,13 @@ export {
   type UnknownPriceMessages,
   type UsageBasisMessages,
   type UsageCostTableMessages,
-  type UsageDailyCostMessages,
   type UsageFiltersMessages,
   type UsageInitiatorSplitMessages,
   type UsageKpisMessages,
   type UsageOutcomesMessages,
   type UsageTokenMixMessages,
+  type UsageTotalsMessages,
+  type UsageTrendMessages,
 } from "./operations/messages.ts";
 export {
   OperationsHead,
@@ -118,20 +119,45 @@ export {
   ToolsSummary,
   type ToolsSummaryProps,
 } from "./operations/tools-summary.tsx";
-export { UsageBasis, type UsageBasisProps } from "./operations/usage-basis.tsx";
+export {
+  UsageBasis,
+  type UsageBasisProps,
+  UsageReadAt,
+  type UsageReadAtProps,
+} from "./operations/usage-basis.tsx";
+export {
+  USAGE_BREAKDOWN_LIMIT,
+  UsageBreakdown,
+  type UsageBreakdownProps,
+} from "./operations/usage-breakdown.tsx";
+export {
+  UsageCard,
+  type UsageCardId,
+  type UsageCardProps,
+  UsageCell,
+  UsageGrid,
+  type UsageViewCardId,
+} from "./operations/usage-card.tsx";
 export {
   UsageCostTable,
   type UsageCostTableProps,
 } from "./operations/usage-cost-table.tsx";
 export {
-  UsageDailyCost,
-  type UsageDailyCostProps,
+  UsageCostTrend,
+  type UsageCostTrendProps,
 } from "./operations/usage-daily-cost.tsx";
 export {
   USAGE_PERIODS,
+  USAGE_SPLITS,
+  USAGE_TAB_PERIODS,
+  type UsageFilterPick,
   UsageFilters,
   type UsageFiltersProps,
   type UsagePeriod,
+  UsagePick,
+  type UsagePickOption,
+  type UsagePickProps,
+  type UsageSplit,
 } from "./operations/usage-filters.tsx";
 export {
   UsageInitiatorSplit,
@@ -148,6 +174,21 @@ export {
   UsageTokenMix,
   type UsageTokenMixProps,
 } from "./operations/usage-token-mix.tsx";
+export {
+  UsageToolCallsCard,
+  type UsageToolCallsCardProps,
+  type UsageToolCallsView,
+} from "./operations/usage-tool-calls.tsx";
+export {
+  cacheHitRate,
+  UsageTotalsCard,
+  type UsageTotalsCardProps,
+} from "./operations/usage-totals.tsx";
+export {
+  UsageTrendCard,
+  type UsageTrendCardProps,
+  type UsageTrendKind,
+} from "./operations/usage-trend.tsx";
 export { ReceiptLink, type ReceiptLinkProps } from "./receipt/receipt-link.tsx";
 export {
   RECEIPT_OPERATION_LABEL,
@@ -222,6 +263,7 @@ export {
   type SessionStatusLabelProps,
   type SessionWaitLabel,
   sessionWaitMessage,
+  useShownWait,
   withWaitPlace,
 } from "./session/session-status-label.tsx";
 export {

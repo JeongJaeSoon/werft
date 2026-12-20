@@ -6,7 +6,9 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  type McpAskChoice,
   type PendingQuestion,
+  type RoutineLocalTime,
   routineNoticeText,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -25,6 +27,7 @@ import type {
 } from "@werft-ai/platform";
 import { asWerftNotice } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
+import { slackMcpAskCard } from "./slack-account-ask.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
@@ -49,6 +52,12 @@ import {
   slackQuestionView,
   slackSettledCard,
 } from "./slack-prompts.ts";
+import {
+  type SlackRoutineDraft,
+  slackExpiredRoutineProposalMessage,
+  slackRoutineProposalMessage,
+  slackStartedRoutineProposalMessage,
+} from "./slack-routine-proposal.ts";
 import {
   type SlackSessionStatusMaterial,
   slackSessionStatus,
@@ -396,6 +405,97 @@ describe("Slack payload fixtures: cards", () => {
         proposalId: SESSION,
         text: "x".repeat(3001),
       }).text.length,
+    });
+  });
+
+  test("the MCP account question its requester alone sees, in every language", () => {
+    const card = (
+      locale: UserLocale,
+      reason: "failed" | "write",
+      offered: McpAskChoice[],
+    ) =>
+      slackMcpAskCard({
+        locale,
+        askId: SESSION,
+        channelId: "C0ROOM",
+        requesterSlackUserId: "U0ASKER",
+        serverName: "Linear",
+        reason,
+        offered,
+        connectUrl: "https://app.example/linked-accounts",
+      });
+    expectFixture("mcp-ask-card", {
+      failed: Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          card(locale, "failed", ["agent", "personal", "decline"]),
+        ]),
+      ),
+      write: Object.fromEntries(
+        LOCALES.map((locale) => [locale, card(locale, "write", ["decline"])]),
+      ),
+      channel: Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          card(locale, "failed", ["allow", "review", "decline"]),
+        ]),
+      ),
+    });
+  });
+
+  test("a routine's draft card, expired and started, in every language and both places", () => {
+    const draft = (
+      threadTs: string | null,
+      runTokenMax: number | null,
+    ): SlackRoutineDraft => ({
+      name: "Weekly CI report",
+      instructions: "Sum up last week's failed CI runs and who fixed them.",
+      schedule: {
+        kind: "weekly",
+        days: [1, 3],
+        time: "09:00" as RoutineLocalTime,
+      },
+      timeZone: "Asia/Seoul",
+      nextRunAt: Date.parse("2026-12-21T00:00:00Z"),
+      threadTs,
+      counts: { on: 2, runsWithinDay: 5 },
+      runTokenMax,
+    });
+    const text = "I can post this every Monday and Wednesday, <@U0ASKER>.";
+    expectFixture("routine-proposal", {
+      channel: Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackRoutineProposalMessage({
+            locale,
+            proposalId: SESSION,
+            text,
+            draft: draft(null, null),
+          }),
+        ]),
+      ),
+      "thread-token-max": Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackRoutineProposalMessage({
+            locale,
+            proposalId: SESSION,
+            text,
+            draft: draft("100.000100", 2_000_000),
+          }),
+        ]),
+      ),
+      expired: slackExpiredRoutineProposalMessage({
+        locale: "ko",
+        text,
+        draft: draft(null, null),
+      }),
+      started: slackStartedRoutineProposalMessage({
+        locale: "ko",
+        text,
+        draft: draft("100.000100", null),
+        starterSlackUserId: "U0STARTER",
+      }),
     });
   });
 
