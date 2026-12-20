@@ -585,6 +585,32 @@ export function createFakeSlackWebApi(
       };
     },
 
+    // The first posts of the channel's seeded threads, newest first.
+    "conversations.history"(context) {
+      installedBot(context);
+      const { channel, oldest, latest, limit } = context.params;
+      if (!channel) throw new SlackError("channel_not_found");
+      const top = [...threads]
+        .flatMap(([at, posts]) =>
+          at.startsWith(`${channel}/`) ? posts.slice(0, 1) : [],
+        )
+        .filter(
+          (post) =>
+            (oldest === undefined || Number(post.ts) > Number(oldest)) &&
+            (latest === undefined || Number(post.ts) < Number(latest)),
+        )
+        .sort((a, b) => Number(b.ts) - Number(a.ts))
+        .slice(0, Number(limit ?? 100))
+        .map((post) => ({
+          ts: post.ts,
+          text: post.text,
+          ...(post.user === undefined ? {} : { user: post.user }),
+          ...(post.botId === undefined ? {} : { bot_id: post.botId }),
+          ...(post.subtype === undefined ? {} : { subtype: post.subtype }),
+        }));
+      return { messages: top, has_more: false };
+    },
+
     // A seeded thread from its first post, then what the bot posted in it.
     "conversations.replies"(context) {
       const app = installedBot(context);
