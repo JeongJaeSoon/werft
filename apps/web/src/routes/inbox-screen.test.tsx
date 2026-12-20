@@ -911,6 +911,12 @@ describe("answering", () => {
         },
       );
     });
+
+    test("a question's form", async () => {
+      await sendsNothing(multiChoice(), async (panel, user) => {
+        await user.click(within(panel).getByRole("checkbox", { name: "표" }));
+      });
+    });
   });
 
   test("a choice on a question goes with the option picked", async () => {
@@ -1048,6 +1054,167 @@ describe("answering", () => {
         },
       );
     });
+  });
+
+  // The in-flight mark is let go as the answer settles, before the screen is
+  // drawn again: a send in that gap meets only what the last drawing holds.
+  describe("sent again as the answer settles, before the screen is drawn again, nothing more goes", () => {
+    async function inTheGap(
+      outcome: "success" | "error",
+      item: AnswerablePendingRequest,
+      open: (
+        panel: HTMLElement,
+        user: Awaited<ReturnType<typeof setupUser>>,
+      ) => Promise<() => void>,
+    ) {
+      const user = await setupUser();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { routes: held } = holding([item], gate);
+      const { api, services } = renderAt("/inbox", {
+        ...held,
+        ...(outcome === "error"
+          ? {
+              [`POST /v1/sessions/${item.session_id}/answers`]: async () => {
+                await gate;
+                return apiError(500, "INTERNAL", "boom");
+              },
+            }
+          : {}),
+      });
+      const panel = await detail();
+      const fire = await open(panel, user);
+      let fired = 0;
+      // A mutation-cache listener runs after the mutate callbacks and before
+      // React draws the settled state.
+      const stop = services.queryClient
+        .getMutationCache()
+        .subscribe((event) => {
+          if (
+            event.type === "updated" &&
+            event.action.type === outcome &&
+            fired === 0
+          ) {
+            fired += 1;
+            fire();
+          }
+        });
+      fire();
+      await waitFor(() =>
+        expect(
+          panel.querySelector("[data-slot=inbox-request][aria-busy=true]"),
+        ).toBeTruthy(),
+      );
+      release();
+      await waitFor(() => expect(fired).toBe(1));
+      await Bun.sleep(50);
+      stop();
+      expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
+        1,
+      );
+    }
+    const submitter = (panel: HTMLElement) => () =>
+      (panel.querySelector("form") as HTMLFormElement).requestSubmit();
+
+    for (const outcome of ["success", "error"] as const) {
+      describe(`on ${outcome}`, () => {
+        test("allow", async () => {
+          await inTheGap(
+            outcome,
+            lineup(1)[0] as AnswerablePendingRequest,
+            async (panel) => {
+              const press = allow(panel);
+              return () => press.click();
+            },
+          );
+        });
+
+        test("an option", async () => {
+          await inTheGap(
+            outcome,
+            question(randomUUID(), "말투", 5),
+            async (panel) => {
+              const press = within(panel).getByRole("button", {
+                name: "따뜻하게",
+              });
+              return () => press.click();
+            },
+          );
+        });
+
+        test("a typed answer", async () => {
+          await inTheGap(
+            outcome,
+            question(randomUUID(), "말투", 5),
+            async (panel, user) => {
+              await user.click(
+                within(panel).getByRole("button", { name: "직접 답하기" }),
+              );
+              await user.type(within(panel).getByRole("textbox"), "짧게");
+              return submitter(panel);
+            },
+          );
+        });
+
+        test("a question's form", async () => {
+          await inTheGap(outcome, multiChoice(), async (panel, user) => {
+            await user.click(
+              within(panel).getByRole("checkbox", { name: "표" }),
+            );
+            return submitter(panel);
+          });
+        });
+
+        test("a denial", async () => {
+          await inTheGap(
+            outcome,
+            lineup(1)[0] as AnswerablePendingRequest,
+            async (panel, user) => {
+              await user.click(
+                within(panel).getByRole("button", { name: "거절" }),
+              );
+              return submitter(panel);
+            },
+          );
+        });
+      });
+    }
+  });
+
+  test("an answer on its way holds only its own request: another picked meanwhile sends at once", async () => {
+    const user = await setupUser();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { api } = renderAt("/inbox", holding(lineup(2), gate).routes);
+    const panel = await detail();
+    await user.click(allow(panel));
+    await waitFor(() =>
+      expect(
+        panel.querySelector("[data-slot=inbox-request][aria-busy=true]"),
+      ).toBeTruthy(),
+    );
+    await user.click(screen.getByRole("link", { name: "요청 2" }));
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole("heading", { name: "요청 2" }),
+      ).toBeTruthy(),
+    );
+    await user.click(allow(panel));
+    try {
+      await waitFor(() =>
+        expect(
+          api.calls
+            .filter((call) => call.method === "POST")
+            .map((call) => (call.body as { request_id: string }).request_id),
+        ).toEqual(["req_1", "req_2"]),
+      );
+    } finally {
+      release();
+    }
   });
 
   test("the detail stays on the request being answered until the answer lands", async () => {

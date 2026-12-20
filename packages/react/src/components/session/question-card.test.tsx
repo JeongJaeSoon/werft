@@ -221,6 +221,30 @@ describe("QuestionCard", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
+  test("답할 수 없게 된 뒤에 폼이 단추를 거치지 않고 제출돼도 아무것도 보내지 않는다", async () => {
+    const user = await setupUser();
+    const onSubmit = mock((_answers: QuestionAnswer[]) => {});
+    const card = (disabled: boolean) => (
+      <QuestionCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onSubmit={onSubmit}
+        disabled={disabled}
+        now={NOW}
+      />
+    );
+    const { getByRole, container, rerender } = render(card(false));
+    await user.click(getByRole("radio", { name: "Red" }));
+    await user.click(getByRole("checkbox", { name: "git" }));
+    const form = container.querySelector("form") as HTMLFormElement;
+    rerender(card(true));
+    form.requestSubmit();
+    expect(onSubmit).not.toHaveBeenCalled();
+    rerender(card(false));
+    form.requestSubmit();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   test("직접 입력만으로도, 고른 것과 함께도 같은 모양의 답을 보낸다", async () => {
     const user = await setupUser();
     const onSubmit = mock((_answers: QuestionAnswer[]) => {});
