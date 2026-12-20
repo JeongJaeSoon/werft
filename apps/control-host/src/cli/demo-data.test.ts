@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { messageInputSchema } from "@werft-ai/contracts";
 import { PARAMS_WITHHELD } from "@werft-ai/observability";
 import type { CatalogProviderConfig } from "@werft-ai/platform";
+import { WORKSPACE_POLICY } from "@werft-ai/runtime-core";
 import {
   DEMO_SESSIONS,
   DemoClient,
@@ -99,6 +100,32 @@ describe("DEMO_SESSIONS", () => {
     );
     expect(new Set(titles).size).toBe(titles.length);
     expect(DEMO_SESSIONS.length - titles.length).toBe(1);
+  });
+
+  // A scripted write waits for a person only if the policy sends its path to
+  // one; otherwise the seed times out waiting for the request.
+  test("a permission session writes where the policy asks a person", () => {
+    const sessions = DEMO_SESSIONS.filter((s) => s.outcome === "permission");
+    expect(sessions.length).toBeGreaterThan(0);
+    const globs = WORKSPACE_POLICY.sensitiveEditPaths
+      .filter((glob) => !WORKSPACE_POLICY.refused.editPaths.includes(glob))
+      .map((glob) => new Bun.Glob(glob));
+    for (const session of sessions) {
+      const spec = /GATE-SPEC (\{.*\})/.exec(session.message)?.[1] ?? "{}";
+      const steps = (
+        JSON.parse(spec) as {
+          steps?: { tool: string; input: { file_path?: string } }[];
+        }
+      ).steps;
+      const writes = (steps ?? []).filter(
+        (step) => step.tool === "Write" || step.tool === "Edit",
+      );
+      expect(writes.length).toBeGreaterThan(0);
+      for (const step of writes) {
+        const path = step.input.file_path ?? "";
+        expect(globs.some((glob) => glob.match(path))).toBe(true);
+      }
+    }
   });
 
   test("every message passes the API's message rule", () => {
