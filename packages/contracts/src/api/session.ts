@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { releaseLabelSchema } from "../agents/agents.ts";
 import { envRefusalSchema } from "../agents/env-variables.ts";
-import { slackPermalinkSchema, surfaceKindSchema } from "../agents/surfaces.ts";
+import {
+  slackPermalinkSchema,
+  slackStartChannelSchema,
+  surfaceKindSchema,
+} from "../agents/surfaces.ts";
 import {
   BUDGET_OWNER_KIND_VALUES,
   SESSION_REFUSED_LIMIT_VALUES,
@@ -600,6 +604,10 @@ export const sessionSummarySchema = z.object({
   slack_permalink: slackPermalinkSchema.nullable().default(null).meta({
     description:
       "The Slack message that started the session, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for a session not started from Slack, one from before links were kept, or when Slack did not give a link.",
+  }),
+  slack_channel: slackStartChannelSchema.nullable().default(null).meta({
+    description:
+      "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.",
   }),
   revision: revisionSchema,
   admission_state: admissionStateSchema,

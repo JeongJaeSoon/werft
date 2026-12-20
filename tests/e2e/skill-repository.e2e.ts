@@ -29,7 +29,7 @@ const SKILL = "release-notes";
 const NAME = `skills:${SKILL}`;
 const MARKER = "fixture-skill-v1";
 const NEXT_MARKER = "fixture-skill-v2";
-// The fixture's SKILL.md (packages/testkit/src/local-github-main.ts) with
+// The fixture's SKILL.md (packages/testkit/src/fakes/github-main.ts) with
 // its last line's marker.
 const skillMd = (marker: string) =>
   `---\nname: ${SKILL}\ndescription: Use when writing release notes\n---\nStart every note with ${marker}.\n`;

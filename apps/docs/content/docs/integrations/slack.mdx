@@ -162,6 +162,8 @@ push는 정책으로 처리되므로 push 승인 카드는 올라오지 않는�
 
 Slack 멘션·DM·스레드 답글로 시작한 세션과 턴에는 `chat.getPermalink`로 받은 원본 링크(`slack_permalink`)가 함께 저장된다. 웹 세션 화면의 **Slack에서 보기** 링크로 원본 메시지로 이동할 수 있으며, 링크는 Slack에서 해당 메시지를 읽을 수 있는 사람에게만 열린다.
 
+채널에서 시작한 세션과 턴의 API 응답은 `slack_channel`에 채널 이름을 담는다. 비공개 채널 이름은 그 채널의 멤버로 확인된 사람에게만 보인다. 그 밖의 사람과 API 키, 확인하지 못한 경우에는 `name`이 `null`이고 `is_private`가 `true`다. DM은 `slack_channel`이 `null`이다.
+
 ## 다음 단계
 
 - [Slack에서 에이전트 쓰기](/integrations/slack-use): 팀원용 멘션·DM·승인·멈추기 사용법

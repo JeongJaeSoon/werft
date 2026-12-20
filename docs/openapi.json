@@ -1021,6 +1021,20 @@
               "week",
               "auto"
             ]
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "model",
+              "agent",
+              "user",
+              "team"
+            ]
+          },
+          "top": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
           }
         },
         "required": [
@@ -1080,8 +1094,20 @@
             "type": "string",
             "enum": [
               "model",
-              "agent"
+              "agent",
+              "user",
+              "team"
             ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
           }
         },
         "required": [
@@ -5862,6 +5888,40 @@
               }
             ]
           },
+          "slack_channel": {
+            "default": null,
+            "description": "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_private": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "is_private"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "revision": {
             "type": "integer",
             "minimum": 0,
@@ -6264,6 +6324,7 @@
           "created_by",
           "channel",
           "slack_permalink",
+          "slack_channel",
           "revision",
           "admission_state",
           "status",
@@ -6502,6 +6563,40 @@
               {
                 "type": "string",
                 "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slack_channel": {
+            "default": null,
+            "description": "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_private": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "is_private"
+                ],
+                "additionalProperties": false
               },
               {
                 "type": "null"
@@ -7870,6 +7965,7 @@
           "created_by",
           "channel",
           "slack_permalink",
+          "slack_channel",
           "revision",
           "admission_state",
           "status",
@@ -8195,6 +8291,40 @@
               }
             ]
           },
+          "slack_channel": {
+            "default": null,
+            "description": "The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_private": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "is_private"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_deleted_at": {
             "default": null,
             "description": "When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.",
@@ -8489,6 +8619,7 @@
           "created_by",
           "requester",
           "slack_permalink",
+          "slack_channel",
           "source_deleted_at",
           "terminal_reason",
           "prepended_turn_id",
@@ -8624,6 +8755,40 @@
               {
                 "type": "string",
                 "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slack_channel": {
+            "default": null,
+            "description": "The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_private": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "is_private"
+                ],
+                "additionalProperties": false
               },
               {
                 "type": "null"
@@ -9006,6 +9171,7 @@
           "created_by",
           "requester",
           "slack_permalink",
+          "slack_channel",
           "source_deleted_at",
           "terminal_reason",
           "prepended_turn_id",
@@ -31176,6 +31342,55 @@
               "week"
             ]
           },
+          "by": {
+            "type": "string",
+            "enum": [
+              "model",
+              "agent",
+              "user",
+              "team"
+            ]
+          },
+          "top": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "key",
+                    "none",
+                    "deleted"
+                  ]
+                },
+                "cost_usd": {
+                  "type": "string",
+                  "pattern": "^\\d+(\\.\\d+)?$"
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "kind",
+                "cost_usd"
+              ],
+              "additionalProperties": false
+            }
+          },
           "unknown_price": {
             "type": "object",
             "properties": {
@@ -31249,6 +31464,34 @@
                 },
                 "conversation_cost_complete": {
                   "type": "boolean"
+                },
+                "top": {
+                  "maxItems": 10,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "cost_usd": {
+                        "type": "string",
+                        "pattern": "^\\d+(\\.\\d+)?$"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "cost_usd"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "rest_cost_usd": {
+                  "type": "string",
+                  "pattern": "^\\d+(\\.\\d+)?$"
                 }
               },
               "required": [
@@ -31577,6 +31820,152 @@
               "cache_creation_input_tokens",
               "token_count",
               "cost_usd"
+            ],
+            "additionalProperties": false
+          },
+          "rest": {
+            "type": "object",
+            "properties": {
+              "session_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "input_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "output_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cache_read_input_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cache_creation_input_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "token_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cost_usd": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)?$"
+              },
+              "unknown_price": {
+                "type": "object",
+                "properties": {
+                  "call_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "token_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "call_count",
+                  "token_count"
+                ],
+                "additionalProperties": false
+              },
+              "row_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversation": {
+                "type": "object",
+                "properties": {
+                  "call_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "cost_usd": {
+                    "type": "string",
+                    "pattern": "^\\d+(\\.\\d+)?$"
+                  },
+                  "cost_complete": {
+                    "type": "boolean"
+                  },
+                  "by_class": {
+                    "type": "object",
+                    "properties": {
+                      "judgment_usd": {
+                        "type": "string",
+                        "pattern": "^\\d+(\\.\\d+)?$"
+                      },
+                      "turn_usd": {
+                        "type": "string",
+                        "pattern": "^\\d+(\\.\\d+)?$"
+                      },
+                      "summary_usd": {
+                        "type": "string",
+                        "pattern": "^\\d+(\\.\\d+)?$"
+                      },
+                      "other_usd": {
+                        "type": "string",
+                        "pattern": "^\\d+(\\.\\d+)?$"
+                      }
+                    },
+                    "required": [
+                      "judgment_usd",
+                      "turn_usd",
+                      "summary_usd",
+                      "other_usd"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "by_requester": {
+                    "type": "object",
+                    "properties": {
+                      "person_usd": {
+                        "type": "string",
+                        "pattern": "^\\d+(\\.\\d+)?$"
+                      },
+                      "agent_usd": {
+                        "type": "string",
+                        "pattern": "^\\d+(\\.\\d+)?$"
+                      }
+                    },
+                    "required": [
+                      "person_usd",
+                      "agent_usd"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "call_count",
+                  "cost_usd",
+                  "cost_complete",
+                  "by_class",
+                  "by_requester"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "session_count",
+              "input_tokens",
+              "output_tokens",
+              "cache_read_input_tokens",
+              "cache_creation_input_tokens",
+              "token_count",
+              "cost_usd",
+              "row_count"
             ],
             "additionalProperties": false
           }
@@ -72941,7 +73330,7 @@
           "Workspace settings"
         ],
         "summary": "Retired: change the workspace's pull request settings",
-        "description": "Retired with the pull request settings: a pull request is laid out on the repository's template when it has one, else the platform's, and always links the session. A signed-in console session is answered 410 ENDPOINT_RETIRED with `details.reason_code` `pull_request_settings_retired`, whatever its body, and nothing is stored; the checks the protected `/v1` routes share come first (401 without a login, 403 on a failed CSRF check, 408 and 413 while the body is read). An API key is refused with 403 `details.reason_code` `web_session_required`. The route will be removed in a later release. Settings saved before are not read.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Retired with the pull request settings: a pull request is laid out on the repository's template when it has one, else the platform's, and always links the session. A signed-in console session is answered 410 ENDPOINT_RETIRED with `details.reason_code` `pull_request_settings_retired`, whatever its body, and nothing is stored; the checks the protected `/v1` routes share come first (401 without a login, 403 on a failed CSRF check, 408 and 413 while the body is read). The route will be removed in a later release. Settings saved before are not read.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "deprecated": true,
         "security": [
           {
@@ -86056,6 +86445,7 @@
                       },
                       "channel": "web",
                       "slack_permalink": null,
+                      "slack_channel": null,
                       "revision": 7,
                       "admission_state": "active",
                       "status": "running",
@@ -86786,6 +87176,7 @@
                   },
                   "channel": "web",
                   "slack_permalink": null,
+                  "slack_channel": null,
                   "revision": 7,
                   "admission_state": "active",
                   "status": "running",
@@ -87062,6 +87453,7 @@
                   },
                   "channel": "web",
                   "slack_permalink": null,
+                  "slack_channel": null,
                   "revision": 7,
                   "admission_state": "active",
                   "status": "running",
@@ -91974,6 +92366,7 @@
                         "display_name": "Mina Park"
                       },
                       "slack_permalink": null,
+                      "slack_channel": null,
                       "terminal_reason": null,
                       "checkpoint_revision": 2,
                       "created_at": "2026-10-11T08:00:00Z",
@@ -91991,6 +92384,7 @@
                         "display_name": "Mina Park"
                       },
                       "slack_permalink": null,
+                      "slack_channel": null,
                       "terminal_reason": null,
                       "checkpoint_revision": null,
                       "created_at": "2026-10-11T08:14:00Z",
@@ -92255,6 +92649,7 @@
                     "display_name": "Mina Park"
                   },
                   "slack_permalink": null,
+                  "slack_channel": null,
                   "terminal_reason": null,
                   "checkpoint_revision": 2,
                   "created_at": "2026-10-11T08:00:00Z",
@@ -112321,7 +112716,7 @@
           "Workspace settings"
         ],
         "summary": "Network access: the workspace's allowed addresses",
-        "description": "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (`agent_id` null) or one agent. `source` `env_import` marks one carried once from the installation's `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`, which nothing reads now: removing it here closes it. A row allowed for some requests only names them in `methods` (null: every method) and `path_patterns` (none: every path); a host:port may have several rows, and a request passes when one of them allows it.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (`agent_id` null) or one agent. `source` `env_import` marks one an earlier release carried once from the installation's old forward allow lists, which nothing reads now: removing it here closes it. A row allowed for some requests only names them in `methods` (null: every method) and `path_patterns` (none: every path); a host:port may have several rows, and a request passes when one of them allows it.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -119372,7 +119767,7 @@
           "Workspace settings"
         ],
         "summary": "Upload a skill as its next version",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. `files` is one skill directory: `SKILL.md` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an admin and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 `reason_code` `skill_invalid` and `details.issues` (each with the uploaded `path` and a `code`): a second `SKILL.md` (`multiple_skills`), an engine manifest such as `.claude-plugin/plugin.json` (`engine_manifest`), a frontmatter `name` other than the request's `name` (`bad_frontmatter`), `allowed-tools` or any key outside `name`, `description`, `license`, `compatibility`, `metadata`, `disable-model-invocation` and `user-invocable`, or both `disable-model-invocation: true` and `user-invocable: false`, which leave a skill no one can call (`bad_frontmatter`). `metadata` is a one-level map of one-line strings, up to 32 keys. Before anything is stored, the upload passes the automatic check a registered repository's version passes, the same rules and secret scan: a file of a type it refuses (`file_type`), a hidden direction override (`hidden_override`) or a value shaped like a secret (`secret`) is the same 400 `skill_invalid`, each issue with the message `The automatic check refused this file.`; while other checks run, this one waits its turn inside the request, ahead of the daily repository check; a check that gives no answer (it ran out of time or failed) is 503 `BACKEND_UNAVAILABLE` `gate_unavailable`. Either way nothing is stored. Content the workspace already has under this name answers 200 with `already_registered` and that version, archived or not; the same content under another name, a skill from GitHub of this name, or the name the engine calls a repository skill `<name>:<name>` by is 409 `ALREADY_EXISTS` `source_mismatch`; the name of a GitHub skill registered by path, which was removed with its versions kept archived, is 409 `ALREADY_EXISTS` `name_retired`; a name an older multi-skill bundle holds is 409 `ALREADY_EXISTS`. A new version is `pending` until another manager reviews it, and writes a `register_extension` receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. `files` is one skill directory: `SKILL.md` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an admin and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 `reason_code` `skill_invalid` and `details.issues` (each with the uploaded `path` and a `code`): a second `SKILL.md` (`multiple_skills`), an engine manifest such as `.claude-plugin/plugin.json` (`engine_manifest`), a frontmatter `name` other than the request's `name` (`bad_frontmatter`), `allowed-tools` or any key outside `name`, `description`, `license`, `compatibility`, `metadata`, `disable-model-invocation` and `user-invocable`, or both `disable-model-invocation: true` and `user-invocable: false`, which leave a skill no one can call (`bad_frontmatter`). `metadata` is a one-level map of one-line strings, up to 32 keys. Before anything is stored, the upload passes the automatic check a registered repository's version passes, the same rules and secret scan: a file of a type it refuses (`file_type`), a hidden direction override (`hidden_override`) or a value shaped like a secret (`secret`) is the same 400 `skill_invalid`, each issue with the message `The automatic check refused this file.`; while other checks run, this one waits its turn inside the request, ahead of the daily repository check; a check that gives no answer (it ran out of time or failed) is 503 `BACKEND_UNAVAILABLE` `gate_unavailable`. Either way nothing is stored. Content the workspace already has under this name answers 200 with `already_registered` and that version, archived or not; the same content under another name, a skill from GitHub of this name, or the name the engine calls a repository skill `<name>:<name>` by is 409 `ALREADY_EXISTS` `source_mismatch`; the name of a GitHub skill registered by path, which was removed with its versions kept archived, is 409 `ALREADY_EXISTS` `name_retired`; a name an older multi-skill bundle holds is 409 `ALREADY_EXISTS`. A new version is `pending` until another manager reviews it, and writes a `register_extension` receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -119897,7 +120292,7 @@
           "Workspace settings"
         ],
         "summary": "Register a public GitHub repository for its skills",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Registering is the approval: no review follows. `url` is `https://github.com/<owner>/<name>`; `ref` is a branch, a tag or a commit SHA, and left out it is the repository's default branch as it is named now, kept by that name. An installation of the workspace's author Apps that covers the repository, is not suspended and grants contents reads it (`access` `installation`), public or private: the oldest such App's. With none covering it, the repository must be public (GitHub's `visibility` `public`; private and internal are refused) and is read with an installation of the workspace's oldest author App that has one (`access` `public`); an installation that covers it but is suspended or lacks contents is not passed over for that path. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Skill directories, plugins and the paths plugins name are not counted. Every skill is listed switched off, so registering makes no skill version; a skill is switched on by its own call. The repository takes a source name for good (`source_name`): its name, lowered with dots and underscores as hyphens, or `<owner>-<name>` when another repository of the workspace holds that; each of its skills is named `<source>:<SKILL.md name>` in the workspace and in sessions, and the engine calls a version written under that name by it too. Registering a repository that was removed brings the same row back (`outcome` `restored`), at the ref given, with every switch off. Refused with 400 `reason_code` `no_installation`, `repository_not_reachable` (GitHub answers no repository there that the App may read: one that is not there and a private one the App is not installed on look the same), `repository_not_public`, `ref_not_found` or `listing_refused` (with `details.issues`); a repository the workspace already follows is 409 `ALREADY_EXISTS` `repository_already_registered`, and one whose two source names other repositories of the workspace hold, removed ones too, is 409 `ALREADY_EXISTS` `source_name_taken` with `details.holders` naming each of them once (`skill_repository_id`, `repository`, `source_name`). Two source names are the same when they match after Unicode NFC, lowering, turning each run of characters other than `a-z0-9` into one hyphen, dropping hyphens at either end and cutting to 63; GitHub unreachable or refusing the App is 502 `GITHUB_UNAVAILABLE`. Writes a `register_skill_repository` receipt with the address, the repository's and its owner's GitHub ids, the ref, the commit and the license GitHub names.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. Registering is the approval: no review follows. `url` is `https://github.com/<owner>/<name>`; `ref` is a branch, a tag or a commit SHA, and left out it is the repository's default branch as it is named now, kept by that name. An installation of the workspace's author Apps that covers the repository, is not suspended and grants contents reads it (`access` `installation`), public or private: the oldest such App's. With none covering it, the repository must be public (GitHub's `visibility` `public`; private and internal are refused) and is read with an installation of the workspace's oldest author App that has one (`access` `public`); an installation that covers it but is suspended or lacks contents is not passed over for that path. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Skill directories, plugins and the paths plugins name are not counted. Every skill is listed switched off, so registering makes no skill version; a skill is switched on by its own call. The repository takes a source name for good (`source_name`): its name, lowered with dots and underscores as hyphens, or `<owner>-<name>` when another repository of the workspace holds that; each of its skills is named `<source>:<SKILL.md name>` in the workspace and in sessions, and the engine calls a version written under that name by it too. Registering a repository that was removed brings the same row back (`outcome` `restored`), at the ref given, with every switch off. Refused with 400 `reason_code` `no_installation`, `repository_not_reachable` (GitHub answers no repository there that the App may read: one that is not there and a private one the App is not installed on look the same), `repository_not_public`, `ref_not_found` or `listing_refused` (with `details.issues`); a repository the workspace already follows is 409 `ALREADY_EXISTS` `repository_already_registered`, and one whose two source names other repositories of the workspace hold, removed ones too, is 409 `ALREADY_EXISTS` `source_name_taken` with `details.holders` naming each of them once (`skill_repository_id`, `repository`, `source_name`). Two source names are the same when they match after Unicode NFC, lowering, turning each run of characters other than `a-z0-9` into one hyphen, dropping hyphens at either end and cutting to 63; GitHub unreachable or refusing the App is 502 `GITHUB_UNAVAILABLE`. Writes a `register_skill_repository` receipt with the address, the repository's and its owner's GitHub ids, the ref, the commit and the license GitHub names.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -120534,7 +120929,7 @@
           "Workspace settings"
         ],
         "summary": "Remove a skill repository",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. The repository becomes `removed` and a check that was running writes nothing: no listing, no skill version. Its skills are withdrawn: a new session leaves them out, even where an agent requires one, and a session that runs keeps the version it started with. No row and no version is deleted: registering the same repository again brings it back, every switch off. Writes a `remove_skill_repository` receipt; one already removed answers `receipt_id: null`.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. The repository becomes `removed` and a check that was running writes nothing: no listing, no skill version. Its skills are withdrawn: a new session leaves them out, even where an agent requires one, and a session that runs keeps the version it started with. No row and no version is deleted: registering the same repository again brings it back, every switch off. Writes a `remove_skill_repository` receipt; one already removed answers `receipt_id: null`.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -120817,7 +121212,7 @@
           "Workspace settings"
         ],
         "summary": "Read a skill repository's listing again now",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Resolves the ref to a commit again and reads the listing there. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Skill directories, plugins and the paths plugins name are not counted. One listing holds a repository at a time; while it does this answers `queued` and the process that runs it reads once more when it ends. A read that outlasts its hold may overlap the next and writes nothing. Should the process that holds the repository stop first, or fail to start the queued read, that request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing. A listing that reads GitHub for longer than the request's 30 seconds answers 503 and goes on: what it read is recorded unless the repository was removed, restored or pointed elsewhere meanwhile or another check took it over, and a check queued behind it is then read. GitHub is asked whether the repository is public before any file is read and again after. `last_sync` records the time, who asked, the commit and the result: `listed`, `source_missing` (the ref or the repository is gone, or it is no longer public), `rejected` with `issues`, or `github_unavailable`. Only `listed` changes the skills shown. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time. The answer is `lease_lost`, never `checked`, when another process took the repository over before this check had written everything. A removed repository is 400 `repository_removed`. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and reads nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. Resolves the ref to a commit again and reads the listing there. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Skill directories, plugins and the paths plugins name are not counted. One listing holds a repository at a time; while it does this answers `queued` and the process that runs it reads once more when it ends. A read that outlasts its hold may overlap the next and writes nothing. Should the process that holds the repository stop first, or fail to start the queued read, that request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing. A listing that reads GitHub for longer than the request's 30 seconds answers 503 and goes on: what it read is recorded unless the repository was removed, restored or pointed elsewhere meanwhile or another check took it over, and a check queued behind it is then read. GitHub is asked whether the repository is public before any file is read and again after. `last_sync` records the time, who asked, the commit and the result: `listed`, `source_missing` (the ref or the repository is gone, or it is no longer public), `rejected` with `issues`, or `github_unavailable`. Only `listed` changes the skills shown. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time. The answer is `lease_lost`, never `checked`, when another process took the repository over before this check had written everything. A removed repository is 400 `repository_removed`. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and reads nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -121204,7 +121599,7 @@
           "Workspace settings"
         ],
         "summary": "Point a skill repository at another ref",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. The repository must still read as its `access` says, asked as a check asks before the ref is resolved: read as `public`, still public (400 `repository_not_public`) and covered by no installation of its App (400 `access_changed`); read through `installation`, still covered by an installation of its App that may read it (400 `repository_not_reachable`); and under the account that owned it when it was registered (400 `owner_changed`). GitHub must then resolve `ref` to a commit first (400 `ref_not_found`; GitHub not answering is 502 `GITHUB_UNAVAILABLE`). The repository then follows it, a listing that was running at the old ref writes nothing, and the listing is read at the new one, with every skill switched on checked there: `check` says whether it ended (`checked`), waits behind a running one (`queued`) or was taken over (`lease_lost`). Writes an `update_skill_repository_ref` receipt with the ref before and after; the ref it already follows answers `receipt_id: null` and reads nothing. The listing starts even when the request's 30 seconds end just after the change commits; should the process stop between the two, or the deadline cut off the answer of the commit itself, `last_sync` is left as it was, and sending the same ref again reads nothing, so run a check. The repository may change while this call checks its ref: removed since, it answers 404; already at `ref`, 200 with `receipt_id: null`; restored or pointed elsewhere, 409 `REVISION_CONFLICT` (`repository_changed`) and nothing is written. Sent with `If-Match`, a `generation` the repository has moved past is 412 `VERSION_MISMATCH` instead, before GitHub is asked when it had already moved and even when the repository already follows `ref`, and nothing is written. An `Idempotency-Key` is not read: sending the call again is a new change. A removed repository is 400 `repository_removed`.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. The repository must still read as its `access` says, asked as a check asks before the ref is resolved: read as `public`, still public (400 `repository_not_public`) and covered by no installation of its App (400 `access_changed`); read through `installation`, still covered by an installation of its App that may read it (400 `repository_not_reachable`); and under the account that owned it when it was registered (400 `owner_changed`). GitHub must then resolve `ref` to a commit first (400 `ref_not_found`; GitHub not answering is 502 `GITHUB_UNAVAILABLE`). The repository then follows it, a listing that was running at the old ref writes nothing, and the listing is read at the new one, with every skill switched on checked there: `check` says whether it ended (`checked`), waits behind a running one (`queued`) or was taken over (`lease_lost`). Writes an `update_skill_repository_ref` receipt with the ref before and after; the ref it already follows answers `receipt_id: null` and reads nothing. The listing starts even when the request's 30 seconds end just after the change commits; should the process stop between the two, or the deadline cut off the answer of the commit itself, `last_sync` is left as it was, and sending the same ref again reads nothing, so run a check. The repository may change while this call checks its ref: removed since, it answers 404; already at `ref`, 200 with `receipt_id: null`; restored or pointed elsewhere, 409 `REVISION_CONFLICT` (`repository_changed`) and nothing is written. Sent with `If-Match`, a `generation` the repository has moved past is 412 `VERSION_MISMATCH` instead, before GitHub is asked when it had already moved and even when the repository already follows `ref`, and nothing is written. An `Idempotency-Key` is not read: sending the call again is a new change. A removed repository is 400 `repository_removed`.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -121675,7 +122070,7 @@
           "Workspace settings"
         ],
         "summary": "Read a skill repository with the App installation that covers it",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. For a repository read as `public` whose last check found an installation of the App covering it (`last_sync.result` `access_changed`): from now on it is read with the oldest author App's installation that covers it, is not suspended and grants contents (`access` `installation`), the repository and its skills' source rows together under a new `generation`, and it is checked with that installation at once (`check`). The versions its skills have stay; content the check reads is stored only after the gate passes it, and waits for an admin's approval as any new version does. No installation of the workspace's author Apps covers it, or none of them may read it, is 400 `repository_not_reachable`; another account owning it than when it was registered is 400 `owner_changed`; GitHub not answering is 502 `GITHUB_UNAVAILABLE`. Writes an `update_skill_repository_access` receipt with the access before and after and the installation; a repository already read with an installation answers `receipt_id: null` and reads nothing. Restored, pointed elsewhere or read another way while this call looked its installation up, it is 409 `REVISION_CONFLICT` (`repository_changed`) and nothing is written; sent with `If-Match`, a `generation` the repository has moved past is 412 `VERSION_MISMATCH`. A removed repository is 400 `repository_removed`.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. For a repository read as `public` whose last check found an installation of the App covering it (`last_sync.result` `access_changed`): from now on it is read with the oldest author App's installation that covers it, is not suspended and grants contents (`access` `installation`), the repository and its skills' source rows together under a new `generation`, and it is checked with that installation at once (`check`). The versions its skills have stay; content the check reads is stored only after the gate passes it, and waits for an admin's approval as any new version does. No installation of the workspace's author Apps covers it, or none of them may read it, is 400 `repository_not_reachable`; another account owning it than when it was registered is 400 `owner_changed`; GitHub not answering is 502 `GITHUB_UNAVAILABLE`. Writes an `update_skill_repository_access` receipt with the access before and after and the installation; a repository already read with an installation answers `receipt_id: null` and reads nothing. Restored, pointed elsewhere or read another way while this call looked its installation up, it is 409 `REVISION_CONFLICT` (`repository_changed`) and nothing is written; sent with `If-Match`, a `generation` the repository has moved past is 412 `VERSION_MISMATCH`. A removed repository is 400 `repository_removed`.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -122146,7 +122541,7 @@
           "Workspace settings"
         ],
         "summary": "Switch a repository's skill on or off",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `awaiting_approval` with none current and a version waiting for approval, `failed` with neither, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required for (`detached_agents`, present only when there were any, and the receipt's `detached` beside `moved_from`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An `Idempotency-Key` is not read.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `awaiting_approval` with none current and a version waiting for approval, `failed` with neither, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required for (`detached_agents`, present only when there were any, and the receipt's `detached` beside `moved_from`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An `Idempotency-Key` is not read.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -122816,7 +123211,7 @@
           "Workspace settings"
         ],
         "summary": "Move a skill's current version one step back",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. The current version moves to the highest approved version below it that is not archived; refused with 400 `no_previous_version` when there is none (or no current version). New sessions of a following attachment then take that version; running ones keep theirs. The reverted version stays approved and becomes current again only through a higher version's approval, so it never comes back by itself. Writes a `revert_extension` receipt with both versions.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. The current version moves to the highest approved version below it that is not archived; refused with 400 `no_previous_version` when there is none (or no current version). New sessions of a following attachment then take that version; running ones keep theirs. The reverted version stays approved and becomes current again only through a higher version's approval, so it never comes back by itself. Writes a `revert_extension` receipt with both versions.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -123126,7 +123521,7 @@
           "Workspace settings"
         ],
         "summary": "Read a skill version's files and its diff from the last approved one",
-        "description": "Every file of the stored tree with its text (null for a binary file), its hash, and how it differs from the previous approved version of the name: `added`, `changed` with a unified line diff, or `unchanged`; `removed` lists what that version had and this one drops. `checks` holds the fixed-rule checks the version fails against that same version, one per rule (the ones that hold back protected-branch auto-approve); they never approve or reject. Admins read it from a signed-in console session, where they review it; an API key is refused with 403 `web_session_required`.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Every file of the stored tree with its text (null for a binary file), its hash, and how it differs from the previous approved version of the name: `added`, `changed` with a unified line diff, or `unchanged`; `removed` lists what that version had and this one drops. `checks` holds the fixed-rule checks the version fails against that same version, one per rule (the ones that hold back protected-branch auto-approve); they never approve or reject. Admins read it from a signed-in console session, where they review it.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -123350,7 +123745,7 @@
           "Workspace settings"
         ],
         "summary": "Approve or reject a skill version",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. The one who registered the version may not review it while another live admin can (403 `reason_code` `self_review`); a workspace with one manager lets that person review, and the `approve_extension` receipt then says `self_review: \"sole_manager\"`. An archived version is not reviewed (400 `version_archived`). The same decision again changes nothing and answers `receipt_id: null`. Rejecting a version a scope attaches stays allowed, as a recall: a `required` attachment then refuses every session start it reaches and an `optional` one is left out, until the attachment is taken back. Approving a version whose number is higher than the skill's current version makes it current; rejecting the current version moves it back to the highest approved version below that is not archived, or to none; for a registered repository's skill, the highest of them that holds both a check's record and a person's approval. The receipt then records `current` with both version numbers. A registered repository's version is approved by any admin, the one who switched the skill on too, and only the one version of the skill waiting: the highest one a check stored since. It is approved only while its gate holds: the baseline it was measured against is still the last approved version below it, archived ones too, the repository's generation, grant and tree are the ones the check read, and GitHub still lets the repository be read; otherwise 409. Approved, it becomes the current version, whatever its number, and the receipt records the approver, the commit and the baseline. A version an upstream revert brings back becomes current again only if a person approved it over a check's pass; one a manager rejected or archived stays out. An uploaded version that waits is approved only after its tree passes the check an upload passes, run again as it is approved: what it refuses now is 400 `skill_invalid` with the issues an upload gets, and 503 `BACKEND_UNAVAILABLE` `gate_unavailable` when it gives no answer; the version keeps waiting. An approved upload is not checked again.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. The one who registered the version may not review it while another live admin can (403 `reason_code` `self_review`); a workspace with one manager lets that person review, and the `approve_extension` receipt then says `self_review: \"sole_manager\"`. An archived version is not reviewed (400 `version_archived`). The same decision again changes nothing and answers `receipt_id: null`. Rejecting a version a scope attaches stays allowed, as a recall: a `required` attachment then refuses every session start it reaches and an `optional` one is left out, until the attachment is taken back. Approving a version whose number is higher than the skill's current version makes it current; rejecting the current version moves it back to the highest approved version below that is not archived, or to none; for a registered repository's skill, the highest of them that holds both a check's record and a person's approval. The receipt then records `current` with both version numbers. A registered repository's version is approved by any admin, the one who switched the skill on too, and only the one version of the skill waiting: the highest one a check stored since. It is approved only while its gate holds: the baseline it was measured against is still the last approved version below it, archived ones too, the repository's generation, grant and tree are the ones the check read, and GitHub still lets the repository be read; otherwise 409. Approved, it becomes the current version, whatever its number, and the receipt records the approver, the commit and the baseline. A version an upstream revert brings back becomes current again only if a person approved it over a check's pass; one a manager rejected or archived stays out. An uploaded version that waits is approved only after its tree passes the check an upload passes, run again as it is approved: what it refuses now is 400 `skill_invalid` with the issues an upload gets, and 503 `BACKEND_UNAVAILABLE` `gate_unavailable` when it gives no answer; the version keeps waiting. An approved upload is not checked again.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -123726,7 +124121,7 @@
           "Workspace settings"
         ],
         "summary": "Archive a skill version",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. An archived version is never attached again and is not reviewed; its tree stays, so a session that ran it can still be read. Refused with 400 while a workspace or agent scope names it (`version_attached`), while it is the skill's current version (`version_current`: revert or reject it first) or a session that has not ended runs it (`version_in_use`), and with 403 `self_review` for the one who registered it while another manager can. Writes an `archive_extension` receipt; an archived version again answers `receipt_id: null`.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. An archived version is never attached again and is not reviewed; its tree stays, so a session that ran it can still be read. Refused with 400 while a workspace or agent scope names it (`version_attached`), while it is the skill's current version (`version_current`: revert or reject it first) or a session that has not ended runs it (`version_in_use`), and with 403 `self_review` for the one who registered it while another manager can. Writes an `archive_extension` receipt; an archived version again answers `receipt_id: null`.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -124019,7 +124414,7 @@
           "Workspace settings"
         ],
         "summary": "Name the skill version every agent of the workspace gets",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. `version_id` must be a version of `name` (400 `version_name_mismatch`), approved (`version_not_approved`) and not archived (`version_archived`); `mode: forbidden` takes any version that is not archived, approved or not, since it only keeps the name out. `follow: true` (with `required`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 `repository_skill_workspace`): it is attached to an agent only. A skill is on (`required`) or kept out (`forbidden`): `mode: optional` was removed and is 400 `skill_mode_removed`, whose message says to send `required`. Writes an `attach_extension` receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. `version_id` must be a version of `name` (400 `version_name_mismatch`), approved (`version_not_approved`) and not archived (`version_archived`); `mode: forbidden` takes any version that is not archived, approved or not, since it only keeps the name out. `follow: true` (with `required`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 `repository_skill_workspace`): it is attached to an agent only. A skill is on (`required`) or kept out (`forbidden`): `mode: optional` was removed and is 400 `skill_mode_removed`, whose message says to send `required`. Writes an `attach_extension` receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -124349,7 +124744,7 @@
           "Workspace settings"
         ],
         "summary": "Take a skill back from the workspace scope",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Writes a `detach_extension` receipt; when the scope names nothing for `name`, nothing is written and `receipt_id` is null.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. Writes a `detach_extension` receipt; when the scope names nothing for `name`, nothing is written and `receipt_id` is null.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -124593,7 +124988,7 @@
           "Workspace settings"
         ],
         "summary": "Set whether new agents start with a skill",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. `default_install: true` gives an agent created from now on the skill, attached to it and following the skill's current version (`required`). The agent is created without it while the skill has no current version (its versions are only pending, rejected or archived), while a repository's skill is switched off or its repository removed, and while the workspace attaches or forbids the name itself. Agents that exist keep their own attachments: nothing here adds or takes back one. There is no limit on how many skills are installed by default. `name` must be one a version was registered under (404 otherwise). Writes a `set_skill_default_install` receipt with the value before and after; `receipt_id` is null when nothing changed.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person. `default_install: true` gives an agent created from now on the skill, attached to it and following the skill's current version (`required`). The agent is created without it while the skill has no current version (its versions are only pending, rejected or archived), while a repository's skill is switched off or its repository removed, and while the workspace attaches or forbids the name itself. Agents that exist keep their own attachments: nothing here adds or takes back one. There is no limit on how many skills are installed by default. `name` must be one a version was registered under (404 otherwise). Writes a `set_skill_default_install` receipt with the value before and after; `receipt_id` is null when nothing changed.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -125137,7 +125532,7 @@
           "Agents"
         ],
         "summary": "Name the skill version the agent gets",
-        "description": "The agent's managers (admins, the agent's own admins, members of its admin teams and its managing team's lead) signed in to the console; an API key is refused with 403 `reason_code` `web_session_required`. The version and mode rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 `skill_unavailable`, with its `availability`) unless the mode is `forbidden`. Writes an `attach_extension` receipt on the agent.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "The agent's managers (admins, the agent's own admins, members of its admin teams and its managing team's lead) signed in to the console. The version and mode rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 `skill_unavailable`, with its `availability`) unless the mode is `forbidden`. Writes an `attach_extension` receipt on the agent.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -143762,7 +144157,7 @@
           "Agents"
         ],
         "summary": "Retired: change the agent's pull request settings",
-        "description": "Retired with the pull request settings: a pull request is laid out on the repository's template when it has one, else the platform's, and always links the session. A signed-in console session is answered 410 ENDPOINT_RETIRED with `details.reason_code` `pull_request_settings_retired`, whatever its body, and nothing is stored; the checks the protected `/v1` routes share come first (401 without a login, 403 on a failed CSRF check, 408 and 413 while the body is read). An API key is refused with 403 `details.reason_code` `web_session_required`. The route will be removed in a later release. Settings saved before are not read.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Retired with the pull request settings: a pull request is laid out on the repository's template when it has one, else the platform's, and always links the session. A signed-in console session is answered 410 ENDPOINT_RETIRED with `details.reason_code` `pull_request_settings_retired`, whatever its body, and nothing is stored; the checks the protected `/v1` routes share come first (401 without a login, 403 on a failed CSRF check, 408 and 413 while the body is read). The route will be removed in a later release. Settings saved before are not read.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "deprecated": true,
         "security": [
           {
@@ -164367,7 +164762,7 @@
           "Limits & receipts"
         ],
         "summary": "The usage summary of a period, one bucket per UTC hour, day or week",
-        "description": "Splits `GET /v1/usage/summary` by the UTC hour, day or week each session was created in: one bucket per span the period `[since, until)` touches, oldest first, empty ones included. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days.\n\n`bucket` is `day` when left out, or `hour`, `week` or `auto`. `hour` takes a period of at most 31 days. Weeks are seven UTC days counted back from the period's last day, so the last week ends at `until` and the first may be shorter (90 days read as 13 weeks, the first of 6 days). `auto` reads hours for a period of up to a day, days up to 31 days and weeks past that. The response's `bucket` is the unit read. Each bucket's `since` and `until` are its span cut to the period, `date` is its first UTC day and `days` the UTC days it touches.\n\nThe buckets of one response add up to the summary of the same period: `session_count`, `cost_usd` and `token_count` sum, and `cost_complete` is false on a bucket whose sessions include one the summary would mark incomplete. `run_seconds` is the floor of the running total of turn time minus the floor of the one before it, so two days of 0.6 seconds read 0 and 1, as the summary reads 1, and weeks add up to the same seconds as days. A long session's cost and time count in the bucket it started in.\n\n`conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created in the bucket, apart from `cost_usd`: the bucket's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller). `conversation_cost_complete` is false on a bucket with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, in the bucket the call was made in.\n\n`unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
+        "description": "Splits `GET /v1/usage/summary` by the UTC hour, day or week each session was created in: one bucket per span the period `[since, until)` touches, oldest first, empty ones included. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days.\n\n`bucket` is `day` when left out, or `hour`, `week` or `auto`. `hour` takes a period of at most 31 days. Weeks are seven UTC days counted back from the period's last day, so the last week ends at `until` and the first may be shorter (90 days read as 13 weeks, the first of 6 days). `auto` reads hours for a period of up to a day, days up to 31 days and weeks past that. The response's `bucket` is the unit read. Each bucket's `since` and `until` are its span cut to the period, `date` is its first UTC day and `days` the UTC days it touches.\n\nThe buckets of one response add up to the summary of the same period: `session_count`, `cost_usd` and `token_count` sum, and `cost_complete` is false on a bucket whose sessions include one the summary would mark incomplete. `run_seconds` is the floor of the running total of turn time minus the floor of the one before it, so two days of 0.6 seconds read 0 and 1, as the summary reads 1, and weeks add up to the same seconds as days. A long session's cost and time count in the bucket it started in.\n\n`conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created in the bucket, apart from `cost_usd`: the bucket's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller). `conversation_cost_complete` is false on a bucket with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, in the bucket the call was made in.\n\n`by` (`agent`, `model`, `user` or `team`) splits each bucket's whole spend, `cost_usd` plus `conversation_cost_usd`, into the `top` keys (4 when left out, at most 10) and the rest. The keys are picked once, by their spend over the whole period, largest first and then by key with the null key last, so every bucket names the same keys in the same order; the response's `top` lists them with their label, `kind` and period spend. The null key (no agent, no person, no team, or by `model` the spend from before proxy metering) is picked as any other, with `kind` `none`; a deleted agent has `kind` `deleted`, any other key `key`. Each bucket's `top` holds their spend in it, 0 when none, and `rest_cost_usd` the sum of every other key's spend in the bucket, so the two add up to the bucket and neither is below 0. By `model` the spend is read from the per-model record of the calls instead, so where that record differs from the sessions' cost the two do not add up to the bucket. `user` is the person who started a session or asked for a call, `team` the agent's managing team now. By `model` a session's spend counts under each model its metered calls used, not the one the session was set to, so a session on two models is split between them; a conversation call counts under the model it called. `top` without `by` is refused.\n\n`unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -164453,7 +164848,7 @@
             "name": "bucket",
             "in": "query",
             "required": false,
-            "description": "The size of one bucket; `day` is the only one.",
+            "description": "The size of one bucket: `hour`, `day`, `week` or `auto`; `day` when left out.",
             "schema": {
               "default": "day",
               "type": "string",
@@ -164463,6 +164858,32 @@
                 "week",
                 "auto"
               ]
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "description": "Splits each bucket's cost into the `top` keys of the whole period (agent, model, the person who started a session or asked for a call, or the agent's managing team) and the rest.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "model",
+                "agent",
+                "user",
+                "team"
+              ]
+            }
+          },
+          {
+            "name": "top",
+            "in": "query",
+            "required": false,
+            "description": "With `by`, how many keys to name, at most 10; 4 when left out.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
             }
           }
         ],
@@ -164777,13 +165198,36 @@
             "name": "by",
             "in": "query",
             "required": true,
-            "description": "Groups by the model the metered calls named, or by agent.",
+            "description": "Groups by the model the metered calls named, by agent, by the person who started the session, or by the agent's managing team now.",
             "schema": {
               "type": "string",
               "enum": [
                 "model",
-                "agent"
+                "agent",
+                "user",
+                "team"
               ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many items a page holds at most.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
             }
           }
         ],
