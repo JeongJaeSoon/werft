@@ -4093,6 +4093,39 @@ describe("에이전트 상세", () => {
     }
   });
 
+  test("지침 파일에 비밀처럼 보이는 줄이 있는 릴리스에는 파일 이름과 줄 번호만 있는 경고가 보이고, 없는 릴리스에는 없다", async () => {
+    const server = agentServer();
+    await releasedTwice(server);
+    const text = (secret_lines?: number[]) => ({
+      activated_at: "2026-10-11T02:30:00.000Z",
+      deactivated_at: "2026-10-11T02:31:00.000Z",
+      instructions_snapshot: {
+        kind: "text" as const,
+        repository_id: "sample-app",
+        commit: "a".repeat(40),
+        file: "AGENTS.md",
+        text: "앞부분",
+        bytes: 120,
+        truncated: false,
+        secret_lines,
+      },
+      instructions_length: 120,
+    });
+    server.releases.push(
+      { ...releaseFixture(5, { id: "rel-clean" }), ...text() },
+      { ...releaseFixture(6, { id: "rel-secret" }), ...text([3, 7]) },
+    );
+    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    const table = await screen.findByRole("table");
+    const [secret, clean] = within(table).getAllByRole("row").slice(1);
+    expect(
+      within(secret as HTMLElement).getByText(
+        "비밀처럼 보이는 줄이 있어요(AGENTS.md 3, 7번째 줄). 비밀은 연결 설정에 넣으세요.",
+      ),
+    ).toBeDefined();
+    expect(within(clean as HTMLElement).queryByText(/비밀/)).toBeNull();
+  });
+
   test("접근 변경은 릴리스 사이에 줄로 보이고 되돌리기가 없다", async () => {
     const server = agentServer({
       activity: [

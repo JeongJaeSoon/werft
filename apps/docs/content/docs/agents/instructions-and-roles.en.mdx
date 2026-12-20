@@ -19,6 +19,7 @@ Put an agent's role, tone, and working rules in `AGENTS.md` (or `CLAUDE.md` if a
 2. New sessions read the full committed file at start (`project_settings.claude_md: true` is pinned on releases). A file over 256 KiB is not handed over in part: the session does not start. Sessions restored from a checkpoint also refresh the file from the session branch tip, falling back to the checkpoint's copy if the fetch fails.
 3. Slack conversation judgments do not read the repository at runtime; they use only the first 4 KB saved when the release was created, so create a new release to update judgments.
 4. The file goes to the model on every run, so a longer one costs more on every run and affects performance. When the file read on saving the settings is over 40,000 characters (JavaScript string length, the way Claude Code counts a `CLAUDE.md`), the change history shows a warning only; it blocks neither those settings nor their sessions.
+5. When the file has lines that look like a secret (a token, a key, the value after `password=`), the change history warns with the file name and line numbers only. The value is kept nowhere, and this warning blocks neither the settings nor their sessions. Put secrets in the connection settings, not in the file. The warning lists up to the first 20 lines.
 
 Agents sharing a repository share its instruction file. Sessions and agents without a repository have no repository instructions.
 
