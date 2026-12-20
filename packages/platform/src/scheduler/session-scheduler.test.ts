@@ -138,6 +138,8 @@ class MemoryStore implements SchedulerStore {
   readonly heldReasons = new Map<string, HoldIncompatibleInput["reason"]>();
   /** The runtime each reservation assumed, by session. */
   readonly reservedRuntimes = new Map<string, ImageRuntime | undefined>();
+  /** The worker runtime every new reservation is made at, as an agent's level will choose it. */
+  reserveAt: "highest" | undefined;
 
   async pointerRuntimeOf(sessionId: string) {
     return {
@@ -321,6 +323,7 @@ class MemoryStore implements SchedulerStore {
     if (this.live().some((e) => e.sessionId === input.sessionId)) return null;
     if (this.live().length >= input.slotLimit) return null;
     this.reservedRuntimes.set(input.sessionId, input.imageRuntime);
+    const runtime = this.reserveAt ?? input.runtime;
     const generation =
       Math.max(
         0,
@@ -333,7 +336,7 @@ class MemoryStore implements SchedulerStore {
       generation,
       image: input.image,
       resources: input.resources,
-      ...(input.runtime === undefined ? {} : { runtime: input.runtime }),
+      ...(runtime === undefined ? {} : { runtime }),
       sessionId: input.sessionId,
     });
     if (seeded.operationId === null) {
@@ -8451,6 +8454,24 @@ describe("launch spec", () => {
         "highest",
         "highest",
       ]);
+    });
+
+    test("a launch reserved at the highest level is not built as standard, and is a failed launch", async () => {
+      const { backend, run, store } = harness();
+      store.reserveAt = "highest";
+      store.addUnassigned(1);
+      backend.highestInstalled = false;
+
+      const refused = await run();
+
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+      ]);
+      expect(backend.containers.size).toBe(0);
+      expect(refused.failedLaunches).toHaveLength(1);
+      expect(refused.launched).toHaveLength(0);
+      expect(store.launchFailures).toHaveLength(1);
+      expect(store.launchFailures[0]?.error).toContain("highest_unavailable");
     });
 
     test("a launch committed and not yet built is not built as standard, and is a failed launch", async () => {
