@@ -9,6 +9,7 @@ import {
   CHECKPOINT_INDEX_REF,
   CHECKPOINT_INSTRUCTIONS_REF,
   CHECKPOINT_SOURCE_PREFIX,
+  CHECKPOINT_STASH_PREFIX,
   CHECKPOINT_UPSTREAM_PREFIX,
   CHECKPOINT_WORKTREE_REF,
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
@@ -28,6 +29,7 @@ import {
   required,
   unrepresentable,
 } from "./capture-checks.ts";
+import { CHECKPOINT_STASH_WRITE, readStashes } from "./checkpoint-stash.ts";
 import type { GitExtras } from "./git-environment.ts";
 import { bundleHeader, lightObjects } from "./light-bundle.ts";
 import {
@@ -77,6 +79,8 @@ export type WorkspaceCapture = {
    * `remoteBase` names, and `carried` for the next capture's `remoteBase`.
    */
   remoteBase?: { carried: string[]; commits: string[]; needs: string[] };
+  /** Stash entries left behind: some held ignored files, some did not fit. */
+  stashLeftOut?: { ignored: number; overLimit: number };
   /** Local branches kept so a push can name them, newest commit first. */
   sources: Array<{ commit: string; name: string }>;
   /**
@@ -365,6 +369,8 @@ type WorkspaceCaptureInput = {
   keepBranches?: boolean;
   /** Carry the index; `CHECKPOINT_INDEX_WRITE` when not given. */
   writeIndex?: boolean;
+  /** Carry the stash entries; `CHECKPOINT_STASH_WRITE` when not given. */
+  writeStash?: boolean;
   /**
    * Leave out what a remote already has: `commits` are those the worker
    * itself fetched from it, and `carried` what the bundles this one builds on
@@ -531,8 +537,9 @@ async function captureWorkspaceOnce(
     const run = async (
       args: string[],
       env: Record<string, string>,
+      stdin?: string,
     ): Promise<GitResult> => {
-      const result = await runBytes(args, env);
+      const result = await runBytes(args, env, undefined, stdin);
       return { ...result, stdout: new TextDecoder().decode(result.stdout) };
     };
     const workspace: Git = (args) =>
@@ -650,7 +657,7 @@ async function captureWorkspaceOnce(
     );
 
     const branch = await workspace(["symbolic-ref", "--quiet", "HEAD"]);
-    const refs: Array<[string, string]> = [
+    let refs: Array<[string, string]> = [
       [CHECKPOINT_HEAD_REF, headCommit],
       [CHECKPOINT_WORKTREE_REF, gitCommit],
     ];
@@ -690,6 +697,15 @@ async function captureWorkspaceOnce(
         );
       }
       refs.push([CHECKPOINT_INSTRUCTIONS_REF, pin.commit]);
+    }
+    const stashes =
+      (input.writeStash ?? CHECKPOINT_STASH_WRITE)
+        ? await readStashes((args, stdin) =>
+            run(args, { GIT_DIR: gitDirectory, GIT_WORK_TREE: root }, stdin),
+          )
+        : { commits: [], ignored: 0 };
+    for (const [at, commit] of stashes.commits.entries()) {
+      refs.push([`${CHECKPOINT_STASH_PREFIX}${at}`, commit]);
     }
     // Written to disk under a file size limit one byte past the bundle's,
     // so an oversized history costs that much disk and is stopped there
@@ -831,7 +847,6 @@ async function captureWorkspaceOnce(
       return here;
     };
     const remote = await stillHere(input.remoteBase?.commits ?? []);
-    let built: (Written & { tips: string[]; incremental: boolean }) | undefined;
     // Leaves out `chain`'s tips and, for a light bundle, the remote's commits.
     const incremental = async (chain: string[], maxBytes: number) => {
       const negatives = [...remote, ...chain];
@@ -896,34 +911,34 @@ async function captureWorkspaceOnce(
     // A chain written under a larger limit than this one may leave nothing.
     const chain =
       base !== undefined && base.maxBytes > 0 ? await stillHere(base.tips) : [];
-    if (base !== undefined && chain.length > 0) {
-      built = await incremental(chain, base.maxBytes);
-    }
-    if (built === undefined && remote.length > 0) {
-      built = await incremental([], limits.maxBundleBytes);
-      if (built === undefined) {
-        return tooLarge(
-          `the workspace bundle is over the ${limits.maxBundleBytes} bytes the control plane verifies`,
-        );
-      }
-    }
-    if (built === undefined) {
+    const build = async () => {
+      const chained =
+        base !== undefined && chain.length > 0
+          ? await incremental(chain, base.maxBytes)
+          : undefined;
+      if (chained !== undefined) return chained;
+      if (remote.length > 0) return incremental([], limits.maxBundleBytes);
       await direct();
       const digest = await bundleOnto(
         refs.map(([name]) => name),
         [],
         limits.maxBundleBytes,
       );
-      if (digest === undefined) {
-        return tooLarge(
-          `the workspace bundle is over the ${limits.maxBundleBytes} bytes the control plane verifies`,
-        );
-      }
-      built = {
-        ...digest,
-        incremental: false,
-        tips: refs.map(([, oid]) => oid),
-      };
+      return digest === undefined
+        ? undefined
+        : { ...digest, incremental: false, tips: refs.map(([, oid]) => oid) };
+    };
+    let built = await build();
+    const overLimit = built === undefined ? stashes.commits.length : 0;
+    // A stash must not stop a checkpoint that fits without it.
+    if (overLimit > 0) {
+      refs = refs.filter(([name]) => !name.startsWith(CHECKPOINT_STASH_PREFIX));
+      built = await build();
+    }
+    if (built === undefined) {
+      return tooLarge(
+        `the workspace bundle is over the ${limits.maxBundleBytes} bytes the control plane verifies`,
+      );
     }
 
     const untracked: UntrackedCapture[] = [];
@@ -991,6 +1006,9 @@ async function captureWorkspaceOnce(
         ...(light === undefined
           ? {}
           : { remoteBase: { ...light, commits: remote } }),
+        ...(stashes.ignored + overLimit === 0
+          ? {}
+          : { stashLeftOut: { ignored: stashes.ignored, overLimit } }),
         sources,
         untracked,
       },
@@ -1023,6 +1041,7 @@ type CaptureGit = (
   args: string[],
   env: Record<string, string>,
   maxStdoutBytes?: number,
+  input?: string,
 ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>;
 
 /** Git as a capture runs it, under its settings and limits. */
@@ -1033,10 +1052,11 @@ function captureGit(
   neutralized: Array<[string, string]>,
 ): CaptureGit {
   const gitLimits = checkpointGitLimits(limits);
-  return (args, env, maxStdoutBytes = OUTPUT_LIMIT_BYTES) =>
+  return (args, env, maxStdoutBytes = OUTPUT_LIMIT_BYTES, input) =>
     runGitBytes(args, {
       cwd: root,
       extra: { config: CHECKPOINT_GIT_CONFIG, env },
+      ...(input === undefined ? {} : { input }),
       limits: gitLimits,
       maxStdoutBytes,
       network: null,

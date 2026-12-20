@@ -189,8 +189,7 @@ export function checkpointBundleRefs(
   const stashes = stashRefs
     .map((name) => name.slice(CHECKPOINT_STASH_PREFIX.length))
     .sort((a, b) => Number(a) - Number(b));
-  const skipped = stashes.findIndex((number, at) => number !== String(at));
-  if (skipped >= 0) {
+  if (stashes.some((number, at) => number !== String(at))) {
     return invalid(
       `Checkpoint bundle's stash entries skip a number or are not numbered: ${stashRefs.join(", ")}`,
     );
@@ -266,7 +265,8 @@ export function checkpointBundleRefs(
         }))
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
       stashes: stashes.map(
-        (number) => commits.get(`${CHECKPOINT_STASH_PREFIX}${number}`) as string,
+        (number) =>
+          commits.get(`${CHECKPOINT_STASH_PREFIX}${number}`) as string,
       ),
       upstream:
         merge === null || upstreamCommit == null
