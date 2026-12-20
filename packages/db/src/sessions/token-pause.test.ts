@@ -18,6 +18,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresSessionControl,
   createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -43,7 +44,6 @@ import { routineInput, routineWorld } from "../testing/routines.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
-import { createPostgresWorkerPendingStore } from "./pending-control.ts";
 
 /**
  * A session that counts no cost pauses between turns each time it has used

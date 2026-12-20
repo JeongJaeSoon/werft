@@ -45,7 +45,7 @@ description: リポジトリの指示ファイル (AGENTS.md・CLAUDE.md)、回�
 | `agents_md` | | エージェント自身の指示 (Markdown、まだモデル未伝達) |
 
 - **名前・説明**: `name` (1〜120 文字)・`description` (0〜2,000 文字) はカードではなく `POST /v1/agents`・`PATCH /v1/agents/{id}` のエージェント項目である。
-- **回答言語**: 省略時は `follow-user` (相手に合わせる)。`ko`・`en`・`ja` は Claude Agent SDK `settings.language` として渡され (システムプロンプト外)、その設定を使うと、新しいセッションはすぐに、進行中のセッションは次のターンから固定される。
+- **回答言語**: 省略時は `follow-user` (相手に合わせる)。`ko`・`en`・`ja` は Claude Agent SDK `settings.language` として渡され (システムプロンプト外)、その設定を使うと、新しいセッションはすぐに、未完了のセッションは次のターンから固定される。
 - **ツール・MCP**: リリースがランタイムの全組み込みツールを固定する ([権限](/agents/permissions))。MCP サーバーとツール権限は[ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)で管理しエージェントの **設定** タブでオフにする。
 - **エージェントの指示**: `agents_md` には `CLAUDE.md` と同じ形で、エージェントが誰か、役割と口調、引き受ける仕事としてはいけないことを書く。ビルド・テスト・コーディングの規則はリポジトリの `AGENTS.md` に置く。サイズの基準はリポジトリの指示ファイルと同じで、UTF-8 で 256 KiB を超えると `400` で拒否し、40,000 文字 (JavaScript の文字列長) を超えると保存したうえで応答に `warnings: ["agents_md_long"]` を載せる。リクエスト本文はワークスペース admin のコンソールセッションなら 320 KiB まで、それ以外 (API キー、member) は 64 KiB まで受け付け、超えると `413` になる。指示だけを変えても新しい version・release になる。まだどのセッションや会話判断にも渡されない。
 - **互換キー**: `role`、`instructions`、`agent_instructions` (未保存)、`capabilities.tools`、`tool_policy.default`、`tool_policy.per_tool` の組み込みツール、空または組み込みツールのみの `capabilities.forbidden` は無視される。`capabilities.forbidden` に MCP ツールがあると `400` になる。
@@ -63,26 +63,7 @@ worker がシステムプロンプトに追加するのは 2 点のみである�
 
 ## カード修正とバージョン反映
 
-`PATCH /v1/agents/{id}` に `name`・`description` だけを送るとバージョンもリリースも作られず即時反映される (`release.status: unchanged`)。`card` を送ると新バージョンが追加されリリースが作成・即時有効化される (`release.status: applied`、`activation_revision` が増加。以降の手動有効化では新しい `activation_revision` を `expected_revision` に送る)。現行と同じカードなら `unchanged` になる。コンソール詳細設定の **保存** も同じ動作である。
-
-[作成](/agents/create)の `AID` と `WEB` を引き続き使う。
-
-```bash
-curl -sS -X PATCH "$API/v1/agents/$AID" "${WEB[@]}" -d '{
-  "description": "Reads the repository and answers questions",
-  "card": {
-    "model": "claude-sonnet-5",
-    "language": "en",
-    "capabilities": { "mcp": null },
-    "rules": [{ "id": "no-guess", "text": "Never invent a file path.", "source": "user" }]
-  }
-}' | jq -c '.versions[] | {version_no, language: .card.language}'
-```
-
-```text
-{"version_no":1,"language":"follow-user"}
-{"version_no":2,"language":"en"}
-```
+カードはコンソールのエージェント詳細設定でのみ編集する。API キーやスクリプトでは呼べない。名前・説明だけを変えるとバージョンもリリースも作られず即時反映される。カードを変えて **保存** すると新バージョンが追加されリリースが作成・即時有効化され、`activation_revision` が増える。現行と同じカードなら何も変わらない。
 
 ## 次のステップ
 

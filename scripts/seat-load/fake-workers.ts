@@ -111,6 +111,7 @@ import {
   createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionShareStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   DatabaseIdentityStore,
@@ -165,7 +166,6 @@ import { PostgresSessionNotifier } from "../../apps/control-host/src/api/session
 import { createShutdown } from "../../apps/control-host/src/api/shutdown.ts";
 import { withRoleDatabase } from "../../apps/control-host/src/job-database.ts";
 import { startEgressProxy } from "../../apps/egress-proxy/src/proxy.ts";
-import { createPostgresSessionUnitOfWork } from "../../packages/db/src/sessions/postgres-unit-of-work.ts";
 import { Link, SlowDownload } from "./link.ts";
 import { scaleClusterRefusal } from "./scale-cluster.ts";
 import {
@@ -1669,6 +1669,7 @@ try {
           return runScheduler({
             backend,
             image: WORKER_IMAGE,
+            installedIsolation: { standard: true, highest: false },
             logger: silent,
             // The scheduler role's default interval, so a pass stops
             // launching where the product's does; the loop below runs the

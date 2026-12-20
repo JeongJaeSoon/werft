@@ -19,10 +19,10 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresPendingRequests,
   createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import { attempts, sessions, turns, workerCredentials } from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { createPostgresRepositoryAttachments } from "./sessions/repository-attachments.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { claimedSession } from "./testing/sessions.ts";

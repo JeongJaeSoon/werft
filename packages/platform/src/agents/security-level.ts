@@ -1,24 +1,25 @@
 import type { SecurityLevel } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 
-/** Which levels above `reduced` the installation prepared a runtime for. */
+/** Which runtimes above the daemon's or node's default the installation prepared. */
 export type InstalledLevels = {
   readonly standard: boolean;
   readonly highest: boolean;
 };
 
 /**
- * Refuses a save that moves an agent to a level the installation has not
- * prepared. The level the agent already has is never refused, so an agent on
- * the default `standard` still saves its other fields where no runtime was
- * prepared. A host that names no levels prepared none.
+ * Refuses a save that moves an agent to `highest` where the installation has
+ * no runtime for it. `reduced` and `standard` are always accepted: where no
+ * standard runtime was prepared the worker launches at `reduced` instead, so
+ * the choice is kept. The level the agent already has is never refused. A host
+ * that names no levels prepared none.
  */
 export function assertLevelAvailable(
   installed: InstalledLevels | undefined,
   level: SecurityLevel,
   current: SecurityLevel,
 ): void {
-  if (level === current || level === "reduced" || installed?.[level] === true) {
+  if (level !== "highest" || level === current || installed?.highest === true) {
     return;
   }
   throw new SessionServiceError(

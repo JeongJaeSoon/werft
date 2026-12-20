@@ -45,7 +45,7 @@ description: スキルライブラリにスキルを登録・承認し、エー�
 - オフになっている、またはリポジトリが削除された GitHub リポジトリのスキル
 - ワークスペース単位ですでに指定または禁止されているスキル名
 
-既定のインストールはサインイン済みワークスペースの管理者の Web セッションから API で切り替えます（API キーは `403 web_session_required`）。変更すると receipt が残ります。
+既定のインストールをオン・オフする画面は準備中です。それまでは例外として、ワークスペースの管理者が admin のログインセッションから API で切り替えます（API キーは `403 web_session_required`）。変更すると receipt が残ります。
 
 1. スキルの既定のインストールを変更するには、`PUT /v1/workspace/skills/{name}/default-install` に `{"default_install": true}` または `{"default_install": false}` を送ります。未登録の名前は `404` です。現在値は `GET /v1/workspace/skills` の `default_install` で確認できます。
 2. ワークスペース MCP サーバーの既定のインストールも `PUT /v1/workspace/mcp-servers/{id}/default-install` で同様に切り替えます。MCP サーバーは初期値がオンで、オフにすると新しいエージェントではオフの状態で始まります。ただし OAuth や静的トークン認証が必要なサーバーは、ワークスペースの接続が `active` でなければ既定のインストールがオンでも新しいエージェントではオフのまま始まります（[ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)）。
