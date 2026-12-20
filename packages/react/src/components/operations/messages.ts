@@ -161,13 +161,27 @@ export interface UsageCostTableMessages {
 
 export interface UsageInitiatorSplitMessages {
   readonly title: string;
+  /** The two parts, sessions and conversation calls alike. */
   readonly description: string;
+  readonly personStarted: string;
+  readonly agentItself: string;
+  /** Over each person's line, which counts their conversation calls alone. */
+  readonly peopleCaption: string;
+  /** An API from before the sessions' split: the three parts below. */
+  readonly descriptionThree: string;
   readonly person: string;
   readonly agent: string;
   readonly session: string;
   /** A person's calls made on a key nobody owns. */
   readonly noPerson: string;
   readonly share: (label: string) => string;
+  /** The conversation cost by kind, below the parts. */
+  readonly kinds: string;
+  readonly turn: string;
+  readonly judgment: string;
+  readonly summary: string;
+  /** Calls from before the kind was recorded; shown only when not zero. */
+  readonly other: string;
 }
 
 export interface UsageOutcomesMessages {
@@ -227,6 +241,14 @@ export interface UsageTokenMixMessages {
   readonly cacheRead: string;
   readonly cacheWrite: string;
   readonly share: (label: string) => string;
+  /** "입력 대 출력 2.0 : 1", fresh input over output. */
+  readonly ioRatio: (ratio: string) => string;
+  readonly write5m: string;
+  readonly write1h: string;
+  /** A finer kind nested under its own: "그 가운데 5분 캐시". */
+  readonly of: (part: string) => string;
+  /** That kind's share of its own kind: "캐시 쓰기의 68%". */
+  readonly ofKind: (kind: string, percent: string) => string;
 }
 
 /**
@@ -524,7 +546,7 @@ function format(
 
 const STATUS_KO: Record<SessionStatus, string> = {
   queued: "대기 중",
-  running: "작업 중",
+  running: "진행 중",
   needs_input: "답변 대기",
   idle: "쉬는 중",
   failed: "실패",
@@ -532,7 +554,7 @@ const STATUS_KO: Record<SessionStatus, string> = {
 };
 const STATUS_JA: Record<SessionStatus, string> = {
   queued: "待機中",
-  running: "作業中",
+  running: "進行中",
   needs_input: "回答待ち",
   idle: "入力待ち",
   failed: "失敗",
@@ -540,7 +562,7 @@ const STATUS_JA: Record<SessionStatus, string> = {
 };
 const STATUS_EN: Record<SessionStatus, string> = {
   queued: "Queued",
-  running: "Working",
+  running: "In progress",
   needs_input: "Waiting for an answer",
   idle: "Idle",
   failed: "Failed",
@@ -768,12 +790,21 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageInitiatorSplit: {
         title: "누가 시작했나",
-        description: "세 칸을 더하면 이 기간의 비용입니다",
+        description: "두 줄을 더하면 이 기간의 비용입니다",
+        personStarted: "사람이 시작",
+        agentItself: "에이전트 스스로 (루틴, 타이머)",
+        peopleCaption: "그 가운데 대화 호출, 사람별",
+        descriptionThree: "세 칸을 더하면 이 기간의 비용입니다",
         person: "사람",
         agent: "에이전트",
         session: "작업 세션",
         noPerson: "사람 없는 key",
         share: (label) => `${label} 비용 비율`,
+        kinds: "대화 호출 비용의 종류",
+        turn: "대화 턴",
+        judgment: "끼어들지 판단",
+        summary: "채널 요약",
+        other: "기타",
       },
       usageOutcomes: {
         title: "성과당 비용",
@@ -801,7 +832,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `${day} · ${cost} · 세션 ${sessions}개${partial ? " · 보고 안 된 비용 있음" : ""}`,
       },
       usageTokenMix: {
-        title: "토큰 구성",
+        title: "토큰 구성과 캐시",
         description: (total) =>
           `모든 호출의 토큰 ${total}을 종류별로 나눴습니다`,
         input: "입력",
@@ -809,6 +840,11 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cacheRead: "캐시 읽기",
         cacheWrite: "캐시 쓰기",
         share: (label) => `${label} 토큰 비율`,
+        ioRatio: (ratio) => `입력 대 출력 ${ratio} : 1`,
+        write5m: "5분 캐시",
+        write1h: "1시간 캐시",
+        of: (part) => `그 가운데 ${part}`,
+        ofKind: (kind, percent) => `${kind}의 ${percent}`,
       },
       usageTotals: {
         title: "기간 합계",
@@ -1082,12 +1118,21 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageInitiatorSplit: {
         title: "誰が始めたか",
-        description: "3つを足すとこの期間のコストです",
+        description: "2行を足すとこの期間のコストです",
+        personStarted: "人が開始",
+        agentItself: "エージェント自身(ルーティン・タイマー)",
+        peopleCaption: "そのうち会話呼び出し、人別",
+        descriptionThree: "3つを足すとこの期間のコストです",
         person: "人",
         agent: "エージェント",
         session: "作業セッション",
         noPerson: "人のいないキー",
         share: (label) => `${label}のコスト比率`,
+        kinds: "会話呼び出し費用の種類",
+        turn: "会話ターン",
+        judgment: "判断",
+        summary: "チャンネル要約",
+        other: "その他",
       },
       usageOutcomes: {
         title: "成果あたりのコスト",
@@ -1117,7 +1162,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `${day} · ${cost} · セッション${sessions}件${partial ? " · 未報告のコストあり" : ""}`,
       },
       usageTokenMix: {
-        title: "トークン構成",
+        title: "トークン構成とキャッシュ",
         description: (total) =>
           `すべての呼び出しのトークン ${total} を種類別に分けました`,
         input: "入力",
@@ -1125,6 +1170,11 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cacheRead: "キャッシュ読み取り",
         cacheWrite: "キャッシュ書き込み",
         share: (label) => `${label} のトークン比率`,
+        ioRatio: (ratio) => `入力 対 出力 ${ratio} : 1`,
+        write5m: "5分キャッシュ",
+        write1h: "1時間キャッシュ",
+        of: (part) => `うち ${part}`,
+        ofKind: (kind, percent) => `${kind}の${percent}`,
       },
       usageTotals: {
         title: "期間の合計",
@@ -1401,12 +1451,21 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageInitiatorSplit: {
         title: "Who started it",
-        description: "The three add up to this period's cost",
+        description: "The two add up to this period's cost",
+        personStarted: "Started by a person",
+        agentItself: "The agent itself (routines, timers)",
+        peopleCaption: "Conversation calls among them, by person",
+        descriptionThree: "The three add up to this period's cost",
         person: "People",
         agent: "Agent",
         session: "Task sessions",
         noPerson: "Key with no person",
         share: (label) => `${label} cost share`,
+        kinds: "Conversation call cost by kind",
+        turn: "Conversation turns",
+        judgment: "Judgments",
+        summary: "Channel summaries",
+        other: "Other",
       },
       usageOutcomes: {
         title: "Cost per outcome",
@@ -1435,13 +1494,19 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `${day} · ${cost} · ${sessions} sessions${partial ? " · some cost not reported" : ""}`,
       },
       usageTokenMix: {
-        title: "Token mix",
+        title: "Token mix and cache",
         description: (total) => `${total} tokens from every call, by type`,
         input: "Input",
         output: "Output",
         cacheRead: "Cache read",
         cacheWrite: "Cache write",
         share: (label) => `${label} share of tokens`,
+        ioRatio: (ratio) => `Input to output ${ratio} : 1`,
+        write5m: "5-minute cache",
+        write1h: "1-hour cache",
+        // Mid-sentence, so the kind's name in lower case.
+        of: (part) => `of which ${part.toLowerCase()}`,
+        ofKind: (kind, percent) => `${percent} of ${kind.toLowerCase()}`,
       },
       usageTotals: {
         title: "Totals for the period",

@@ -96,13 +96,16 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 </Tab>
 </Tabs>
 
-進行中状態は `queued`・`running`・`needs_input`、終了状態は `completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown` です。`completed` はエンジンが正常終了した意味にとどまるため、依頼の達成は `result` ではなく `assistant`・`tool_result` イベントで確認します。
+未完了状態は `queued`・`running`・`needs_input`、終了状態は `completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown` です。`completed` はエンジンが正常終了した意味にとどまるため、依頼の達成は `result` ではなく `assistant`・`tool_result` イベントで確認します。
 
 - **worker の途切れ**: lease を失った場合は `failed`（`terminal_reason: worker_ownership_lost`、受付 `WORKER_OWNERSHIP_LOST`）、OOM・強制終了・ノード喪失などは `failed`（`terminal_reason: worker_gone`）で終わります。セッションは `idle` のまま最後の checkpoint から続けられ、やり直さない途切れたターンではコンソールに **中断** と **続きから進める**（`POST /v1/sessions/{id}/turns/{turn_id}/continue`、Slack スレッドも同様）が出ます。何度押しても新規ターンは 1 つだけ追加され、後続ターンがすでにあると `409 CONTROL_SUPERSEDED` です。後続ターンには途切れたターンの入力が先頭に一度だけ付加されます（`prepended_turn_id`、原文削除や続きから進めるで作成したターンは除外）。途切れたターンが外に届いた痕跡を残していれば、同じ作業が二度行われるおそれがあるため付加しません。その依頼がまだ必要なら送り直します。人の要求による終了（`terminate`・`close`・実行権限取り消し・対象ターンの `interrupt`）の途中で worker が消えた場合のみ `outcome_unknown` と `recovery_required` になります。
 - **途切れたターンの自動やり直し**: 途切れたターンが外に届いた痕跡（許可アドレスへ出る呼び出しを許可された印、受け付けた MCP ツール呼び出し）を残していなければ、プラットフォームがその入力そのままで新しいターンをキューに入れ、30 秒後（二度目に途切れたときは 60 秒後）に次の worker が最後の checkpoint から続けます。一つの依頼は最初の実行を含めて 3 回まで動きます。3 は自動のやり直しが終わる位置で、受け付ける作業の数ではなく、人が押す **続きから進める** と新しいメッセージは回数に関係なく受け付けます。Slack スレッドには最初に途切れたときに「作業中のターンが途切れたため、再試行します。」の一行だけが投稿され、3 回目も途切れると最後のターンに「作業中のターンが途切れ、再試行しましたが続けられませんでした。」と **続きから進める** ボタンが投稿されます。誰がセッションを始めたか（人、API key、エージェント、ルーティン）に関係なく同じです。ただし、ターンを求めた側が今そのエージェントを使えないとき（ユーザーやメンバーシップが無効、API key の取り消し・期限切れ、ルーティンが停止、Slack bot が許可リストから外れた）、エージェントがアーカイブされたとき、セッションが一時停止中のときはやり直しません。痕跡のある途切れたターンも自動ではやり直されません。運用者が upgrade の最後に書く時刻（`cut_turn_retry_since`、[Compose upgrade の 4 段階目](/run-server/self-hosting/upgrade-compose#4-끊긴-턴-재시도-시각-적기)）より前に始まったターンは痕跡があるものとみなし、値がなければ再試行は行われません。そのターンを動かした worker が起動時に外へ出る呼び出しのトークンを自分のアドレスに結び付けられなかったとき（結び付けが失敗した、または応答を受け取れなかった）、そのトークンが別のアドレスで使われて取り消されたときも、呼び出しが印なしで出た可能性があるため痕跡があるものとみなします。最後の checkpoint より後にそのターンが行ったことは残っている場合があるので確認します。
 - **停滞ターン**: 1 ターンのツール呼び出し回数は数えず、長時間ターンはターン時間経過後に次のツール手前で止めて継続します。モデルのストリーミング出力もツール出力もないまま `turn_stall_after_sec`（既定 30 分、人への回答待ちやエンジン投入前を除く、単一の長いツール呼び出しは含む）を経過すると `failed`（`terminal_reason: turn_stalled`）で終わり Slack スレッドに 1 行残ります。猶予内にエンジンが応答しなければ `outcome_unknown` です。
 - **保存サーバーの障害**: ターンの途中でオブジェクトストレージが応答しなくなると（接続拒否、名前解決の失敗、応答ヘッドを受け取る前のタイムアウト、応答ヘッドを受け取る前の接続切断）、worker は会話記録の書き込みを保持したまま再送し、復旧すれば順番どおりに書き込んでターンをそのまま終えます。2 分を超えて復旧しない場合、そのターンは `failed`（`terminal_reason: storage_unavailable`）で終わり、worker は終了します。ストレージが応答しなくなってからターンが実際に終わるまで、最大で約 3 分 30 秒かかることがあります。ストレージが失敗を返した場合（5xx など）はこれに当たらず、これまでどおり checkpoint が止まり、新しい入力は `409 CHECKPOINT_UNAVAILABLE` で拒否されます（終了した worker がそのターンの結果を不明のまま残した場合は `409 RECOVERY_REQUIRED`）。そのターンで変更したファイルは保存されません。セッションは `idle` のまま最後の checkpoint から続けられ、worker の途切れと同じく **続きから進める** が出て、次のターンの先頭に途切れたターンの入力が一度だけ付加されます（外に届いた痕跡を残したターンは付加しません）。自動での再実行は行いません。
 - **Slack チャンネル緊急停止**: 管理者がエージェントの Slack タブから理由付きで **緊急停止**（`POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop`）を実行すると、同じ Slack team 内の全インストールで対象チャンネルが同時に止まります。実行中ターンは `failed`（`terminal_reason: emergency_stopped`）、待機入力は取り消され、checkpoint のあるセッションは `pause_reason: emergency_stopped` で一時停止します。停止中のメッセージと再開は `403 FORBIDDEN` です。解除は理由付きで `POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable`（セッション詳細の `emergency_stop_binding_id`、非公開チャンネルは最大 5 分キャッシュの現在メンバーも可能、API キー不可）を呼び、その後手動で再開します。再開後の次のメッセージには途切れた入力を先頭付加しません（`prepend_skip_reason: emergency_stopped`）。
+- **エージェントの緊急停止**: 一つのチャンネルではなく、エージェントのすべてのセッションを同じ方法で止めます。待っていた承認と質問も取り消されます。セッション画面には、エージェントが緊急停止されたことと止めた理由が表示されます。管理者がエージェントを再びオンにしたあと、**再開** を押して続けます（[エージェントの緊急停止](/agents/create#emergency-stop)）。
+- **管理者による終了**: 管理者がセッション一覧のアイコンボタン（名前は `aria-label` の `管理者による終了: <セッション名>`）で理由を書いて止めたセッションは、続けられません。再開と `start_fresh` の復旧判断は `403 FORBIDDEN`（`reason_code: admin_terminated`）です。セッション画面は入力欄を止め、「管理者がこのセッションを停止しました。理由: …」、`管理者による終了 · <時刻>` の行、**このエージェントで新しいセッション** ボタンを表示します。入力欄の位置には再開できない旨の案内が出ます。続けるには新しいセッションを開きます。
+- **ワークスペース緊急停止**: ログイン済みのワークスペース管理者が理由付きで `POST /v1/workspaces/{id}/emergency-stop` を呼ぶと、そのワークスペースの開いているセッションが、エージェントを問わず、エージェント緊急停止と同じ方法（`terminal_reason: emergency_stopped`、`pause_reason: emergency_stopped`）でまとめて止まります。待機中だった承認と質問は `closed_reason: workspace_emergency_stopped` で閉じられ（エージェント停止は従来どおり `agent_emergency_stopped`）、会話ターンと未送信の Slack 投稿も終わります。停止中は新しいセッションが `409 AGENT_NOT_RUNNABLE`、セッションのメッセージ・再開・復旧の判断・外部接続が `403 FORBIDDEN` になり、いずれも `reason_code: workspace_stopped` が付きます。すでに流れていた外部呼び出しは 30 秒以内に切れます。解除は理由付きで `POST /v1/workspaces/{id}/reenable` を呼びます（どちらの呼び出しも API キーは拒否されます）。解除後も自動では何も続かず、一時停止したセッションは人が再開し、途切れたターンは **続きから進める** からだけ再開できます。現在の値は `GET /v1/auth/me` の `workspace.settings.kill_switch` です。
 
 ## 実行中のターンを止める（`interrupt`）
 
@@ -197,25 +200,35 @@ curl -sS "$API/v1/sessions/$SID/usage" -H "Authorization: Bearer $KEY" \
 </Tab>
 </Tabs>
 
-期間合計（`GET /v1/usage/summary`）と個人向けセッション設定値（`GET /v1/limits?scope=me`）は HTTP API で取得します。`since` は `YYYY-MM-DD`（UTC 00:00）またはオフセット付き時刻で、`until` を省くと現在までです。`group_by=agent` または `group_by=user` を付けると `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` が返ります（メールは含まず、`scope=me` の本人以外の `name` は `null`、エージェントや作成者なしのセッションは `id: null`）。
+期間合計（`GET /v1/usage/summary`）と個人向けセッション設定値（`GET /v1/limits?scope=me`）は、サインイン済みの Web セッション（[作成](/agents/create#ログイン) の `WEB` ヘッダー）から HTTP API で取得します。API キーは `403` `web_session_required` で拒否されます。`since` は `YYYY-MM-DD`（UTC 00:00）またはオフセット付き時刻で、`until` を省くと現在までです。`group_by=agent` または `group_by=user` を付けると `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` が返ります（メールは含まず、`scope=me` の本人以外の `name` は `null`、エージェントや作成者なしのセッションは `id: null`）。
 
 ```bash
-curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" "${WEB[@]}" \
   | jq '{session_count, cost_usd, cost_complete, groups: [.groups[] | {name, session_count, cost_usd}]}'
 ```
 
-- `scope=me`: 期間内に自分（個人キーは発行者）が開始したセッションの合計。
-- `scope=agent&agent_id=…`: 対象エージェントの全セッション合計。workspace admin とそのエージェント管理者のみ閲覧可能（その他メンバー・API キーは `403`、存在しないエージェントは `404`、`group_by` 併用不可）。
-- `scope=installation` と `GET /v1/limits`（SDK `limits.get()` を含む）: ログイン済み workspace admin 専用（API キー・一般メンバーは `403`）。`GET /v1/limits` の `usage.outputs` は `out/` 成果物のサイズ（`used_bytes`、`updated_at`、`complete`）で checkpoint 間の重複を除いて集計され、`usage.storage` や `storage_limit_bytes` とは別管理です。
+- `scope=me`: 期間内に自分が開始したセッションの合計。
+- `scope=agent&agent_id=…`: 対象エージェントの全セッション合計。ワークスペースの管理者とそのエージェント管理者のみ閲覧可能（その他メンバーは `403`、存在しないエージェントは `404`、`group_by` 併用不可）。
+- `scope=installation` と `GET /v1/limits`: ログイン済みワークスペースの管理者専用（一般メンバーは `403`、API キーは `403` `web_session_required`）。`GET /v1/limits` の `usage.outputs` は `out/` 成果物のサイズ（`used_bytes`、`updated_at`、`complete`）で checkpoint 間の重複を除いて集計され、`usage.storage` や `storage_limit_bytes` とは別管理です。
 - `GET /v1/limits?scope=me`: ログイン済みメンバーなら誰でもセッション単位の設定値（`max_turn_seconds`、`session_cost_limit_usd`、`session_token_limit`）のみ取得可能（`usage` なし、API キーは `403`）。
 
 リファレンス: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
+
+## Webコンソールのセッション画面 [#console-screen]
+
+Webコンソールのセッション画面は、上から**自分のセッション**へ戻る経路、タイトルと状態の点、進行行（ステップ、ツール呼び出し、所要時間、費用の合計）を置き、中央に会話と入力欄、横にセッション情報パネルを置く。セッション情報パネルには3つのタブがある。
+
+- **成果物**: 成果、PR・レビュー、`out/` ファイル、GitHub 作業。最初に開くタブ。
+- **アクティビティ**: ターンごとに1行（指示、状態、所要時間）。終わったターンのコンテキストトークン、前半を要約したかどうか、時間の内訳（待機・起動・モデル・ツール・承認待ち・仕上げ）、打ち切られた理由とブロックされた理由は、その行の下に展開しなくても常に表示される。チェックポイント: 作業スペースを保存した場所を新しい順のタイムラインで表示し、10件ずつ追加で読み込む。試行が切り替わる箇所には「#n から続行」「新規開始」が付き、リポジトリのないセッションは変更ファイルを数えない。
+- **詳細**: タイトルと名前の変更、セッション ID、エージェントとリリース、依頼者、開始元、最初のメッセージ、開始日時、共有範囲、費用（トークン数と見積もりの根拠を含む）、コンテキストの使用量。値の一覧の下にある**管理画面で開く**リンク（ワークスペース管理者のみ表示）で管理側のセッション一覧を開く。一番下に**一時停止**・**再開**・**セッションを終了**などの操作ボタンがある。
+
+広い画面ではセッション情報パネルが会話の横に常に開いており、狭い画面ではヘッダーの**サイドパネルを開く**で開く。アドレスに `?tab=activity` か `?tab=info` を付けるとそのタブで開く。
 
 ## ホームタイムライン
 
 Webコンソールのホームにある **前回の確認以降**（`GET /v1/timeline`、Web ログイン専用、API キーは `403`）は、前回確認以降の変化（セッション開始、ターン終了、承認リクエスト・質問、公開チャンネル返信）をエージェントごとに 1 行で表示します。初回は直近 7 日間を表示し、フィルターなしで 1 ページ目を読むと基準時刻が更新されます（**さらに表示** を開かなかった分は次回再表示されず、本文は含まれません）。
 
-公開チャンネルの返信は workspace admin と対象エージェント管理者のみ閲覧でき、非公開チャンネル・DM はホームではなく **会話** タブで確認します。会話タブ上部の **1対1の会話** トグルは全員が確認でき管理者のみ切り替えられます。詳細画面では非公開チャンネル・DM の本文と判断理由は参加者だけに表示され（非参加者には「この会話の内容は参加者だけが見られます」、ツール名は管理者に表示）、Slack 本文は Werft に保存されず必要時に取得またはリンクのみ表示します。
+公開チャンネルの返信はワークスペースの管理者と対象エージェント管理者のみ閲覧でき、非公開チャンネル・DM はホームではなく **会話** タブで確認します。会話タブ上部の **1対1の会話** トグルは全員が確認でき管理者のみ切り替えられます。詳細画面では非公開チャンネル・DM の本文と判断理由は参加者だけに表示され（非参加者には「この会話の内容は参加者だけが見られます」、ツール名は管理者に表示）、Slack 本文は Werft に保存されず必要時に取得またはリンクのみ表示します。
 
 ## 見守っていること [#follow-ups]
 
@@ -236,11 +249,11 @@ curl -sS -X POST "$API/v1/agents/$AID/follow-ups/$FID/cancel" "${WEB[@]}" \
 
 ## ブロックした宛先
 
-egress proxy が許可リストにない接続を遮断すると、セッション履歴に `ブロックした宛先: api.example.com:443（許可リストにありません）` が残ります。`host:port` のみ記録しパスや本文は残しません。同一ターン内の重複や同じ実行試行（attempt）内 5 秒キャッシュでの再試行は 1 行にまとまり、1 試行あたり最大 50 件まで記録されます。
+egress proxy が許可リストにない接続を遮断すると、セッション履歴に `ブロックした宛先: api.example.com:443（許可リストにありません）` が残ります。`host:port` のみ記録しパスや本文は残しません。同一ターン内の重複や同じ実行試行（attempt）内 5 秒キャッシュでの再試行は 1 行にまとまります。
 
 各記録には拒否の理由（`reason`）、開いて検査したリクエストならそのメソッド（`method`）、git clone・fetch が拒否されたなら案内の種類（`hint: "git_fetch"`）も入ります。このときもパスは残さず、これらの欄ができる前の記録には 3 つともありません。値の意味は[拒否されたアドレスを確認する](/agents/network-access#拒否されたアドレスを確認する)にあります。
 
-一覧は `GET /v1/sessions/{id}/egress-denials`（cursor ページネーション）で取得します。閲覧できるのは workspace admin と対象エージェント管理者のみ（セッション非公開なら `404`、それ以外は `403`）で、閲覧ごとに監査記録が残ります。試行終了後もワークスペースの監査保存期間（`audit_retention_days`、既定 90 日、最小 30 日）経過後に reconciler が削除します。
+一覧は `GET /v1/sessions/{id}/egress-denials`（cursor ページネーション）で取得します。閲覧できるのはワークスペースの管理者と対象エージェント管理者のみ（セッション非公開なら `404`、それ以外は `403`）で、閲覧ごとに監査記録が残ります。記録は試行が終わっても、ワークスペースの監査保存期間（`audit_retention_days`）を過ぎても削除しません。
 
 ## 次のステップ
 

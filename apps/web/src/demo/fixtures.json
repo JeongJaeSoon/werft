@@ -45,8 +45,10 @@
           "usage.people_read",
           "audit_retention.manage",
           "audit_log.read",
+          "session.admin_list",
           "agent.restore",
-          "installation.settings.manage"
+          "installation.settings.manage",
+          "session.admin_list"
         ]
       }
     },
@@ -172,10 +174,10 @@
       "status": 200,
       "json": {
         "rows": [
-          {"key":"00000000-0000-4000-8000-000200000004","label":"문의 분류","session_count":89,"input_tokens":852134,"output_tokens":723739,"cache_read_input_tokens":7853062,"cache_creation_input_tokens":1043294,"token_count":10472229,"cost_usd":"185.750000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":159,"cost_usd":"4.767914","cost_complete":true,"by_class":{"judgment_usd":"1.287337","turn_usd":"2.956107","summary_usd":"0.524470","other_usd":"0.000000"},"by_requester":{"person_usd":"3.671294","agent_usd":"1.096620"}}},
-          {"key":"00000000-0000-4000-8000-000200000002","label":"배포 지기","session_count":74,"input_tokens":1104100,"output_tokens":360579,"cache_read_input_tokens":5559033,"cache_creation_input_tokens":438052,"token_count":7461764,"cost_usd":"132.750000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":114,"cost_usd":"3.407487","cost_complete":true,"by_class":{"judgment_usd":"0.920021","turn_usd":"2.112642","summary_usd":"0.374824","other_usd":"0.000000"},"by_requester":{"person_usd":"2.623765","agent_usd":"0.783722"}}},
-          {"key":"00000000-0000-4000-8000-000200000001","label":"리뷰 도우미","session_count":88,"input_tokens":826806,"output_tokens":413916,"cache_read_input_tokens":3900887,"cache_creation_input_tokens":272636,"token_count":5414245,"cost_usd":"96.400000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":82,"cost_usd":"2.474439","cost_complete":true,"by_class":{"judgment_usd":"0.668099","turn_usd":"1.534152","summary_usd":"0.272188","other_usd":"0.000000"},"by_requester":{"person_usd":"1.905318","agent_usd":"0.569121"}}},
-          {"key":"00000000-0000-4000-8000-000200000003","label":"문서 지기","session_count":61,"input_tokens":445723,"output_tokens":252960,"cache_read_input_tokens":2989919,"cache_creation_input_tokens":325560,"token_count":4014162,"cost_usd":"71.300000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":61,"cost_usd":"1.830160","cost_complete":true,"by_class":{"judgment_usd":"0.494143","turn_usd":"1.134699","summary_usd":"0.201318","other_usd":"0.000000"},"by_requester":{"person_usd":"1.409223","agent_usd":"0.420937"}}}
+          {"key":"00000000-0000-4000-8000-000200000004","label":"문의 분류","session_count":89,"input_tokens":852134,"output_tokens":723739,"cache_read_input_tokens":7853062,"cache_creation_input_tokens":1043294,"cache_creation_1h_input_tokens":333854,"token_count":10472229,"cost_usd":"185.750000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":159,"cost_usd":"4.767914","cost_complete":true,"by_class":{"judgment_usd":"1.287337","turn_usd":"2.956107","summary_usd":"0.524470","other_usd":"0.000000"},"by_requester":{"person_usd":"3.671294","agent_usd":"1.096620"}}},
+          {"key":"00000000-0000-4000-8000-000200000002","label":"배포 지기","session_count":74,"input_tokens":1104100,"output_tokens":360579,"cache_read_input_tokens":5559033,"cache_creation_input_tokens":438052,"cache_creation_1h_input_tokens":140177,"token_count":7461764,"cost_usd":"132.750000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":114,"cost_usd":"3.407487","cost_complete":true,"by_class":{"judgment_usd":"0.920021","turn_usd":"2.112642","summary_usd":"0.374824","other_usd":"0.000000"},"by_requester":{"person_usd":"2.623765","agent_usd":"0.783722"}}},
+          {"key":"00000000-0000-4000-8000-000200000001","label":"리뷰 도우미","session_count":88,"input_tokens":826806,"output_tokens":413916,"cache_read_input_tokens":3900887,"cache_creation_input_tokens":272636,"cache_creation_1h_input_tokens":87244,"token_count":5414245,"cost_usd":"96.400000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":82,"cost_usd":"2.474439","cost_complete":true,"by_class":{"judgment_usd":"0.668099","turn_usd":"1.534152","summary_usd":"0.272188","other_usd":"0.000000"},"by_requester":{"person_usd":"1.905318","agent_usd":"0.569121"}}},
+          {"key":"00000000-0000-4000-8000-000200000003","label":"문서 지기","session_count":61,"input_tokens":445723,"output_tokens":252960,"cache_read_input_tokens":2989919,"cache_creation_input_tokens":325560,"cache_creation_1h_input_tokens":104179,"token_count":4014162,"cost_usd":"71.300000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":61,"cost_usd":"1.830160","cost_complete":true,"by_class":{"judgment_usd":"0.494143","turn_usd":"1.134699","summary_usd":"0.201318","other_usd":"0.000000"},"by_requester":{"person_usd":"1.409223","agent_usd":"0.420937"}}}
         ],
         "totals": {
           "session_count": 312,
@@ -183,9 +185,11 @@
           "output_tokens": 1751194,
           "cache_read_input_tokens": 20302901,
           "cache_creation_input_tokens": 2079542,
+          "cache_creation_1h_input_tokens": 665454,
           "token_count": 27362400,
           "cost_usd": "486.200000",
           "unknown_price": {"call_count":0,"token_count":0},
+          "session_by_requester": {"person_usd":"374.370000","agent_usd":"111.830000"},
           "conversation": {"call_count":416,"cost_usd":"12.480000","cost_complete":true,"by_class":{"judgment_usd":"3.369600","turn_usd":"7.737600","summary_usd":"1.372800","other_usd":"0.000000"},"by_requester":{"person_usd":"9.609600","agent_usd":"2.870400"}}
         }
       }
@@ -194,9 +198,9 @@
       "status": 200,
       "json": {
         "rows": [
-          {"key":"claude-haiku-5-5","label":"claude-haiku-5-5","session_count":89,"input_tokens":852134,"output_tokens":723739,"cache_read_input_tokens":7853062,"cache_creation_input_tokens":1043294,"token_count":10472229,"cost_usd":"185.750000","unknown_price":{"call_count":0,"token_count":0}},
-          {"key":"claude-sonnet-5-5","label":"claude-sonnet-5-5","session_count":149,"input_tokens":1272529,"output_tokens":666876,"cache_read_input_tokens":6890806,"cache_creation_input_tokens":598196,"token_count":9428407,"cost_usd":"167.700000","unknown_price":{"call_count":0,"token_count":0}},
-          {"key":"claude-opus-5-5","label":"claude-opus-5-5","session_count":74,"input_tokens":1104100,"output_tokens":360579,"cache_read_input_tokens":5559033,"cache_creation_input_tokens":438052,"token_count":7461764,"cost_usd":"132.750000","unknown_price":{"call_count":0,"token_count":0}}
+          {"key":"claude-haiku-5-5","label":"claude-haiku-5-5","session_count":89,"input_tokens":852134,"output_tokens":723739,"cache_read_input_tokens":7853062,"cache_creation_input_tokens":1043294,"cache_creation_1h_input_tokens":333854,"token_count":10472229,"cost_usd":"185.750000","unknown_price":{"call_count":0,"token_count":0}},
+          {"key":"claude-sonnet-5-5","label":"claude-sonnet-5-5","session_count":149,"input_tokens":1272529,"output_tokens":666876,"cache_read_input_tokens":6890806,"cache_creation_input_tokens":598196,"cache_creation_1h_input_tokens":191423,"token_count":9428407,"cost_usd":"167.700000","unknown_price":{"call_count":0,"token_count":0}},
+          {"key":"claude-opus-5-5","label":"claude-opus-5-5","session_count":74,"input_tokens":1104100,"output_tokens":360579,"cache_read_input_tokens":5559033,"cache_creation_input_tokens":438052,"cache_creation_1h_input_tokens":140177,"token_count":7461764,"cost_usd":"132.750000","unknown_price":{"call_count":0,"token_count":0}}
         ],
         "totals": {
           "session_count": 312,
@@ -204,9 +208,11 @@
           "output_tokens": 1751194,
           "cache_read_input_tokens": 20302901,
           "cache_creation_input_tokens": 2079542,
+          "cache_creation_1h_input_tokens": 665454,
           "token_count": 27362400,
           "cost_usd": "486.200000",
-          "unknown_price": {"call_count":0,"token_count":0}
+          "unknown_price": {"call_count":0,"token_count":0},
+          "session_by_requester": {"person_usd":"374.370000","agent_usd":"111.830000"}
         }
       }
     },
@@ -221,6 +227,7 @@
         "cost_complete": true,
         "token_count": 27362400,
         "unknown_price": {"call_count":0,"token_count":0},
+        "session_by_requester": {"person_usd":"374.370000","agent_usd":"111.830000"},
         "run_seconds": 148260,
         "basis": {
           "sessions": "created_in_period",
@@ -818,6 +825,887 @@
         "session_count": 4
       }
     },
+    "/v1/sessions/3bb67940-0000-4000-8000-000000000000": {
+      "status": 200,
+      "json": {"id":"3bb67940-0000-4000-8000-000000000000","title":"결제 웹훅 재시도 고치기","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting","since":"2026-12-16T04:53:30.000Z","kinds":["permission"],"request_ids":["req-1"],"park_at":null,"expires_at":"2026-12-16T09:00:00.000Z"},"waiting_since":"2026-12-16T04:53:30.000Z","runtime":null,"model":"claude-opus-5-5","repository_id":"00000000-0000-4000-8000-000400000001","repository":{"id":"00000000-0000-4000-8000-000400000001","full_name":"werft-demo/payments-api","branch":"fix/webhook-retry"},"current_turn_id":"3bb67940-turn","queued_turn_count":0,"turn_time_ms":780000,"last_turn_cut_off":false,"cost_usd":"0.84","last_event_at":"2026-12-16T05:05:00.000Z","created_at":"2026-12-16T04:52:00.000Z","updated_at":"2026-12-16T05:05:00.000Z","execution":null,"checkpoint_revision":3,"pending_request_count":1,"attention":null,"renamable":true,"durability":{"last_transcript_persisted_at":"2026-12-16T04:53:30.000Z","checkpoint_committed_at":"2026-12-16T04:52:35.000Z","checkpoint_revision":3,"last_completed_turn_id":"1","last_checkpointed_turn_id":"1","checkpoint_pending_reason":null,"checkpoint_fallback_revision":null,"context_reset_turn_id":null}}
+    },
+    "/v1/sessions/3cf2e832-0000-4000-8000-000000000000/pending-requests": {
+      "status": 200,
+      "json": {
+        "items": [],
+        "answerable": true
+      }
+    },
+    "/v1/sessions/3bb67940-0000-4000-8000-000000000000/checkpoints?limit=10": {
+      "status": 200,
+      "json": {
+        "session_id": "3bb67940-0000-4000-8000-000000000000",
+        "current_revision": 3,
+        "items": [
+          {
+            "revision": 3,
+            "parent_revision": 2,
+            "turn_id": "3bb67940-turn",
+            "attempt_id": "att_7f2c",
+            "committed_at": "2026-12-16T05:07:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": true,
+            "retired": false,
+            "collected": false,
+            "changes": {
+              "files_changed": 2,
+              "additions": 74,
+              "deletions": 4,
+              "files": [
+                {
+                  "path": "payments/webhook/retry.ts",
+                  "previous_path": null,
+                  "additions": 18,
+                  "deletions": 0,
+                  "binary": false,
+                  "untracked": false
+                },
+                {
+                  "path": "payments/webhook/retry.test.ts",
+                  "previous_path": null,
+                  "additions": 56,
+                  "deletions": 4,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          },
+          {
+            "revision": 2,
+            "parent_revision": 1,
+            "turn_id": "3bb67940-turn",
+            "attempt_id": "att_3a91",
+            "committed_at": "2026-12-16T05:01:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": false,
+            "collected": false,
+            "changes": {
+              "files_changed": 2,
+              "additions": 70,
+              "deletions": 12,
+              "files": [
+                {
+                  "path": "payments/webhook/retry.ts",
+                  "previous_path": null,
+                  "additions": 30,
+                  "deletions": 12,
+                  "binary": false,
+                  "untracked": false
+                },
+                {
+                  "path": "payments/webhook/retry.test.ts",
+                  "previous_path": null,
+                  "additions": 40,
+                  "deletions": 0,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          },
+          {
+            "revision": 1,
+            "parent_revision": null,
+            "turn_id": "1",
+            "attempt_id": "att_3a91",
+            "committed_at": "2026-12-16T04:55:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": false,
+            "collected": false,
+            "changes": {
+              "files_changed": 0,
+              "additions": 0,
+              "deletions": 0,
+              "files": [],
+              "more_files": 0
+            }
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions/3ecd8e9d-0000-4000-8000-000000000000": {
+      "status": 200,
+      "json": {
+        "id": "3ecd8e9d-0000-4000-8000-000000000000",
+        "title": "야간 빌드 실패 원인",
+        "title_deleted_at": null,
+        "agent": {
+          "id": "00000000-0000-4000-8000-000200000001",
+          "name": "리뷰 도우미",
+          "release_version_no": 9,
+          "release_label": "2026-12-02_10:00:00",
+          "release_is_active": true,
+          "release_unapplied_reason": null,
+          "archived": false
+        },
+        "preview": false,
+        "agent_hidden": false,
+        "created_by": {
+          "user_id": "00000000-0000-4000-8000-000100000004",
+          "display_name": "이준우"
+        },
+        "channel": "slack",
+        "slack_permalink": null,
+        "revision": 1,
+        "admission_state": "closed",
+        "status": "stopped",
+        "input_wait": null,
+        "waiting_since": null,
+        "runtime": null,
+        "model": "claude-sonnet-5-5",
+        "repository_id": null,
+        "repository": null,
+        "current_turn_id": null,
+        "queued_turn_count": 0,
+        "turn_time_ms": 1080000,
+        "last_turn_cut_off": false,
+        "cost_usd": "0.61",
+        "last_event_at": "2026-12-15T14:20:00.000Z",
+        "created_at": "2026-12-15T14:02:00.000Z",
+        "updated_at": "2026-12-15T14:20:00.000Z",
+        "execution": null,
+        "checkpoint_revision": 3,
+        "pending_request_count": 0,
+        "attention": null,
+        "renamable": true,
+        "durability": {
+          "last_transcript_persisted_at": "2026-12-15T14:20:00.000Z",
+          "checkpoint_committed_at": "2026-12-15T14:20:00.000Z",
+          "checkpoint_revision": 3,
+          "last_completed_turn_id": "3",
+          "last_checkpointed_turn_id": "3",
+          "checkpoint_pending_reason": null,
+          "checkpoint_fallback_revision": null,
+          "context_reset_turn_id": null
+        }
+      }
+    },
+    "/v1/sessions/3ecd8e9d-0000-4000-8000-000000000000/turns": {
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "turn_id": "1",
+            "session_id": "3ecd8e9d-0000-4000-8000-000000000000",
+            "status": "completed",
+            "message": "야간 빌드가 또 깨졌네요. 원인 좀 봐 주세요.",
+            "channel": "slack",
+            "created_by": {
+              "user_id": "00000000-0000-4000-8000-000100000004",
+              "display_name": "이준우"
+            },
+            "slack_permalink": null,
+            "terminal_reason": null,
+            "checkpoint_revision": 1,
+            "created_at": "2026-12-15T14:02:00.000Z",
+            "started_at": "2026-12-15T14:02:00.000Z",
+            "ended_at": "2026-12-15T14:08:00.000Z"
+          },
+          {
+            "turn_id": "2",
+            "session_id": "3ecd8e9d-0000-4000-8000-000000000000",
+            "status": "completed",
+            "message": "그럼 설치 단계에 재시도를 두는 안으로 문서 하나 써 주세요.",
+            "channel": "slack",
+            "created_by": {
+              "user_id": "00000000-0000-4000-8000-000100000004",
+              "display_name": "이준우"
+            },
+            "slack_permalink": null,
+            "terminal_reason": null,
+            "checkpoint_revision": 2,
+            "created_at": "2026-12-15T14:11:00.000Z",
+            "started_at": "2026-12-15T14:11:00.000Z",
+            "ended_at": "2026-12-15T14:15:00.000Z"
+          },
+          {
+            "turn_id": "3",
+            "session_id": "3ecd8e9d-0000-4000-8000-000000000000",
+            "status": "completed",
+            "message": "지난 일주일 실패 횟수도 표로 붙여 주세요.",
+            "channel": "slack",
+            "created_by": {
+              "user_id": "00000000-0000-4000-8000-000100000004",
+              "display_name": "이준우"
+            },
+            "slack_permalink": null,
+            "terminal_reason": null,
+            "checkpoint_revision": 3,
+            "created_at": "2026-12-15T14:17:00.000Z",
+            "started_at": "2026-12-15T14:17:00.000Z",
+            "ended_at": "2026-12-15T14:20:00.000Z"
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions/3ecd8e9d-0000-4000-8000-000000000000/checkpoints?limit=10": {
+      "status": 200,
+      "json": {
+        "session_id": "3ecd8e9d-0000-4000-8000-000000000000",
+        "current_revision": 3,
+        "items": [
+          {
+            "revision": 3,
+            "parent_revision": 2,
+            "turn_id": "3",
+            "attempt_id": "att_51d8",
+            "committed_at": "2026-12-15T14:20:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": true,
+            "retired": false,
+            "collected": false,
+            "changes": null
+          },
+          {
+            "revision": 2,
+            "parent_revision": 1,
+            "turn_id": "2",
+            "attempt_id": "att_51d8",
+            "committed_at": "2026-12-15T14:15:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": false,
+            "collected": false,
+            "changes": null
+          },
+          {
+            "revision": 1,
+            "parent_revision": null,
+            "turn_id": "1",
+            "attempt_id": "att_51d8",
+            "committed_at": "2026-12-15T14:08:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": false,
+            "collected": false,
+            "changes": null
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions/3cf2e832-0000-4000-8000-000000000000": {
+      "status": 200,
+      "json": {
+        "id": "3cf2e832-0000-4000-8000-000000000000",
+        "title": "주문 테이블에 환불 사유 칸 추가",
+        "title_deleted_at": null,
+        "agent": {
+          "id": "00000000-0000-4000-8000-000200000002",
+          "name": "배포 지기",
+          "release_version_no": 14,
+          "release_label": "2026-12-09_10:00:00",
+          "release_is_active": true,
+          "release_unapplied_reason": null,
+          "archived": false
+        },
+        "preview": false,
+        "agent_hidden": false,
+        "created_by": {
+          "user_id": "00000000-0000-4000-8000-000100000003",
+          "display_name": "박하린"
+        },
+        "channel": "slack",
+        "slack_permalink": null,
+        "revision": 1,
+        "admission_state": "active",
+        "status": "needs_input",
+        "input_wait": null,
+        "waiting_since": null,
+        "runtime": null,
+        "model": "claude-opus-5-5",
+        "repository_id": "00000000-0000-4000-8000-000400000002",
+        "repository": {
+          "id": "00000000-0000-4000-8000-000400000002",
+          "branch": "feat/refund-reason",
+          "full_name": "werft-demo/orders"
+        },
+        "current_turn_id": null,
+        "queued_turn_count": 0,
+        "turn_time_ms": 4320000,
+        "last_turn_cut_off": false,
+        "cost_usd": "1.37",
+        "last_event_at": "2026-12-16T04:47:00.000Z",
+        "created_at": "2026-12-16T03:35:00.000Z",
+        "updated_at": "2026-12-16T04:47:00.000Z",
+        "execution": null,
+        "checkpoint_revision": 12,
+        "pending_request_count": 0,
+        "attention": null,
+        "renamable": true,
+        "durability": {
+          "last_transcript_persisted_at": "2026-12-16T04:53:30.000Z",
+          "checkpoint_committed_at": "2026-12-16T04:52:35.000Z",
+          "checkpoint_revision": 12,
+          "last_completed_turn_id": "1",
+          "last_checkpointed_turn_id": "1",
+          "checkpoint_pending_reason": null,
+          "checkpoint_fallback_revision": null,
+          "context_reset_turn_id": null
+        }
+      }
+    },
+    "/v1/sessions/3cf2e832-0000-4000-8000-000000000000/turns": {
+      "status": 200,
+      "json": {
+        "items": [],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions/3cf2e832-0000-4000-8000-000000000000/checkpoints?limit=10": {
+      "status": 200,
+      "json": {
+        "session_id": "3cf2e832-0000-4000-8000-000000000000",
+        "current_revision": 12,
+        "items": [
+          {
+            "revision": 12,
+            "parent_revision": 11,
+            "turn_id": null,
+            "attempt_id": "att_new",
+            "committed_at": "2026-12-16T09:48:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": true,
+            "retired": false,
+            "collected": false,
+            "changes": {
+              "files_changed": 1,
+              "additions": 15,
+              "deletions": 0,
+              "files": [
+                {
+                  "path": "orders/src/refund.ts",
+                  "previous_path": null,
+                  "additions": 15,
+                  "deletions": 0,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          },
+          {
+            "revision": 11,
+            "parent_revision": 10,
+            "turn_id": null,
+            "attempt_id": "att_new",
+            "committed_at": "2026-12-16T09:44:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": false,
+            "collected": false,
+            "changes": {
+              "files_changed": 1,
+              "additions": 14,
+              "deletions": 2,
+              "files": [
+                {
+                  "path": "orders/src/refund.ts",
+                  "previous_path": null,
+                  "additions": 14,
+                  "deletions": 2,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          },
+          {
+            "revision": 10,
+            "parent_revision": 9,
+            "turn_id": null,
+            "attempt_id": "att_new",
+            "committed_at": "2026-12-16T09:40:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": false,
+            "collected": false,
+            "changes": {
+              "files_changed": 1,
+              "additions": 13,
+              "deletions": 1,
+              "files": [
+                {
+                  "path": "orders/src/refund.ts",
+                  "previous_path": null,
+                  "additions": 13,
+                  "deletions": 1,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          },
+          {
+            "revision": 9,
+            "parent_revision": 8,
+            "turn_id": null,
+            "attempt_id": "att_new",
+            "committed_at": "2026-12-16T09:36:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": false,
+            "collected": false,
+            "changes": {
+              "files_changed": 1,
+              "additions": 12,
+              "deletions": 0,
+              "files": [
+                {
+                  "path": "orders/src/refund.ts",
+                  "previous_path": null,
+                  "additions": 12,
+                  "deletions": 0,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          },
+          {
+            "revision": 8,
+            "parent_revision": null,
+            "turn_id": null,
+            "attempt_id": "att_new",
+            "committed_at": "2026-12-16T09:32:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": false,
+            "collected": false,
+            "changes": {
+              "files_changed": 1,
+              "additions": 11,
+              "deletions": 2,
+              "files": [
+                {
+                  "path": "orders/src/refund.ts",
+                  "previous_path": null,
+                  "additions": 11,
+                  "deletions": 2,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          },
+          {
+            "revision": 7,
+            "parent_revision": 6,
+            "turn_id": null,
+            "attempt_id": "att_old",
+            "committed_at": "2026-12-16T09:28:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": true,
+            "collected": false,
+            "changes": {
+              "files_changed": 1,
+              "additions": 10,
+              "deletions": 1,
+              "files": [
+                {
+                  "path": "orders/src/refund.ts",
+                  "previous_path": null,
+                  "additions": 10,
+                  "deletions": 1,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          },
+          {
+            "revision": 6,
+            "parent_revision": 5,
+            "turn_id": null,
+            "attempt_id": "att_old",
+            "committed_at": "2026-12-16T09:24:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": true,
+            "collected": false,
+            "changes": {
+              "files_changed": 1,
+              "additions": 9,
+              "deletions": 0,
+              "files": [
+                {
+                  "path": "orders/src/refund.ts",
+                  "previous_path": null,
+                  "additions": 9,
+                  "deletions": 0,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          },
+          {
+            "revision": 5,
+            "parent_revision": 4,
+            "turn_id": null,
+            "attempt_id": "att_old",
+            "committed_at": "2026-12-16T09:20:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": true,
+            "collected": false,
+            "changes": {
+              "files_changed": 1,
+              "additions": 8,
+              "deletions": 2,
+              "files": [
+                {
+                  "path": "orders/src/refund.ts",
+                  "previous_path": null,
+                  "additions": 8,
+                  "deletions": 2,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          },
+          {
+            "revision": 4,
+            "parent_revision": 3,
+            "turn_id": null,
+            "attempt_id": "att_old",
+            "committed_at": "2026-12-16T09:16:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": true,
+            "collected": false,
+            "changes": {
+              "files_changed": 1,
+              "additions": 7,
+              "deletions": 1,
+              "files": [
+                {
+                  "path": "orders/src/refund.ts",
+                  "previous_path": null,
+                  "additions": 7,
+                  "deletions": 1,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          },
+          {
+            "revision": 3,
+            "parent_revision": 2,
+            "turn_id": null,
+            "attempt_id": "att_old",
+            "committed_at": "2026-12-16T09:12:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": true,
+            "collected": false,
+            "changes": {
+              "files_changed": 1,
+              "additions": 6,
+              "deletions": 0,
+              "files": [
+                {
+                  "path": "orders/src/refund.ts",
+                  "previous_path": null,
+                  "additions": 6,
+                  "deletions": 0,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          }
+        ],
+        "next_cursor": "c1"
+      }
+    },
+    "/v1/sessions/3cf2e832-0000-4000-8000-000000000000/checkpoints?cursor=c1&limit=10": {
+      "status": 200,
+      "json": {
+        "session_id": "3cf2e832-0000-4000-8000-000000000000",
+        "current_revision": 12,
+        "items": [
+          {
+            "revision": 2,
+            "parent_revision": 1,
+            "turn_id": null,
+            "attempt_id": "att_old",
+            "committed_at": "2026-12-16T09:08:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": true,
+            "collected": false,
+            "changes": {
+              "files_changed": 1,
+              "additions": 5,
+              "deletions": 2,
+              "files": [
+                {
+                  "path": "orders/src/refund.ts",
+                  "previous_path": null,
+                  "additions": 5,
+                  "deletions": 2,
+                  "binary": false,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          },
+          {
+            "revision": 1,
+            "parent_revision": null,
+            "turn_id": null,
+            "attempt_id": "att_old",
+            "committed_at": "2026-12-16T09:04:00.000Z",
+            "model": "claude-opus-5-5",
+            "current": false,
+            "retired": true,
+            "collected": true,
+            "changes": {
+              "files_changed": 2,
+              "additions": 0,
+              "deletions": 0,
+              "files": [
+                {
+                  "path": "orders/migrations/0412_refund_reason.sql",
+                  "previous_path": null,
+                  "additions": null,
+                  "deletions": null,
+                  "binary": false,
+                  "untracked": true
+                },
+                {
+                  "path": "orders/fixtures/refund-sample.xlsx",
+                  "previous_path": null,
+                  "additions": null,
+                  "deletions": null,
+                  "binary": true,
+                  "untracked": false
+                }
+              ],
+              "more_files": 0
+            }
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions/3ecd8e9d-0000-4000-8000-000000000000/usage": {
+      "status": 200,
+      "json": {
+        "session_id": "3ecd8e9d-0000-4000-8000-000000000000",
+        "period": "session_lifetime",
+        "refreshed_at": "2026-12-16T05:05:00.000Z",
+        "cost": {
+          "amount_usd": "0.84",
+          "kind": "estimated",
+          "source": "provider_usage",
+          "completeness_scope": "turn_reports",
+          "complete": false,
+          "reported_turn_count": 1,
+          "unreported_turn_count": 0,
+          "open_turn_count": 1,
+          "estimated_call_count": 0
+        },
+        "cost_limit_usd": "25",
+        "token_count": 412000,
+        "token_limit": null,
+        "unknown_price": {
+          "call_count": 0,
+          "token_count": 0
+        },
+        "budget_exceeded": false,
+        "queued_input_count": 0,
+        "opening_turn": null
+      }
+    },
+    "/v1/sessions/3ecd8e9d-0000-4000-8000-000000000000/share": {
+      "status": 200,
+      "json": {
+        "session_id": "3ecd8e9d-0000-4000-8000-000000000000",
+        "scope": "team",
+        "user_ids": [],
+        "team_ids": [
+          "00000000-0000-4000-8000-000300000001"
+        ],
+        "revision": 1,
+        "updated_by": null,
+        "updated_at": null,
+        "audience_limited": false
+      }
+    },
+    "/v1/sessions/3ecd8e9d-0000-4000-8000-000000000000/outputs": {
+      "status": 200,
+      "json": {
+        "session_id": "3ecd8e9d-0000-4000-8000-000000000000",
+        "checkpoint_revision": 3,
+        "items": []
+      }
+    },
+    "/v1/sessions/3ecd8e9d-0000-4000-8000-000000000000/outcomes": {
+      "status": 200,
+      "json": {
+        "items": []
+      }
+    },
+    "/v1/sessions/3ecd8e9d-0000-4000-8000-000000000000/github/refusals": {
+      "status": 200,
+      "json": {
+        "items": []
+      }
+    },
+    "/v1/sessions/3ecd8e9d-0000-4000-8000-000000000000/achievements": {
+      "status": 200,
+      "json": {
+        "items": [],
+        "judgment": null,
+        "judgment_count": 0,
+        "judge_cost_usd": 0
+      }
+    },
+    "/v1/sessions/3ecd8e9d-0000-4000-8000-000000000000/pending-requests": {
+      "status": 200,
+      "json": {
+        "items": [],
+        "answerable": true
+      }
+    },
+    "/v1/sessions/3ecd8e9d-0000-4000-8000-000000000000/events": {
+      "status": 200,
+      "sse": ""
+    },
+    "/v1/sessions/3cf2e832-0000-4000-8000-000000000000/usage": {
+      "status": 200,
+      "json": {
+        "session_id": "3cf2e832-0000-4000-8000-000000000000",
+        "period": "session_lifetime",
+        "refreshed_at": "2026-12-16T05:05:00.000Z",
+        "cost": {
+          "amount_usd": "0.84",
+          "kind": "estimated",
+          "source": "provider_usage",
+          "completeness_scope": "turn_reports",
+          "complete": false,
+          "reported_turn_count": 1,
+          "unreported_turn_count": 0,
+          "open_turn_count": 1,
+          "estimated_call_count": 0
+        },
+        "cost_limit_usd": "25",
+        "token_count": 412000,
+        "token_limit": null,
+        "unknown_price": {
+          "call_count": 0,
+          "token_count": 0
+        },
+        "budget_exceeded": false,
+        "queued_input_count": 0,
+        "opening_turn": null
+      }
+    },
+    "/v1/sessions/3cf2e832-0000-4000-8000-000000000000/share": {
+      "status": 200,
+      "json": {
+        "session_id": "3cf2e832-0000-4000-8000-000000000000",
+        "scope": "team",
+        "user_ids": [],
+        "team_ids": [
+          "00000000-0000-4000-8000-000300000001"
+        ],
+        "revision": 1,
+        "updated_by": null,
+        "updated_at": null,
+        "audience_limited": false
+      }
+    },
+    "/v1/sessions/3cf2e832-0000-4000-8000-000000000000/outputs": {
+      "status": 200,
+      "json": {
+        "session_id": "3cf2e832-0000-4000-8000-000000000000",
+        "checkpoint_revision": 3,
+        "items": []
+      }
+    },
+    "/v1/sessions/3cf2e832-0000-4000-8000-000000000000/outcomes": {
+      "status": 200,
+      "json": {
+        "items": []
+      }
+    },
+    "/v1/sessions/3cf2e832-0000-4000-8000-000000000000/github/refusals": {
+      "status": 200,
+      "json": {
+        "items": []
+      }
+    },
+    "/v1/sessions/3cf2e832-0000-4000-8000-000000000000/achievements": {
+      "status": 200,
+      "json": {
+        "items": [],
+        "judgment": null,
+        "judgment_count": 0,
+        "judge_cost_usd": 0
+      }
+    },
+    "/v1/sessions/3cf2e832-0000-4000-8000-000000000000/events": {
+      "status": 200,
+      "sse": ""
+    },
+    "/v1/sessions/3bb67940-0000-4000-8000-000000000000/turns": {
+      "status": 200,
+      "json": {"items":[{"turn_id":"1","session_id":"3bb67940-0000-4000-8000-000000000000","status":"completed","message":"웹훅 실패하면 재시도가 한 번만 되는 것 같아요. 세 번까지 간격 늘려서 다시 보내게 고쳐 주세요.","channel":"slack","created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"slack_permalink":null,"terminal_reason":null,"checkpoint_revision":3,"created_at":"2026-12-16T04:52:00.000Z","started_at":"2026-12-16T04:52:00.000Z","ended_at":"2026-12-16T04:52:35.000Z","context":{"tokens":48200,"window":200000,"model":"claude-opus-5-5","compacted_from_tokens":161000,"compaction":{"threshold_tokens":160000,"max_tokens":200000}},"timing":{"queued_ms":400,"startup_ms":2100,"model_ms":18000,"tool_ms":13500,"approval_wait_ms":0,"finishing_ms":1000,"total_ms":35000}},{"turn_id":"3bb67940-turn","session_id":"3bb67940-0000-4000-8000-000000000000","status":"needs_input","message":"4xx는 다시 보내지 말아 주세요. 결제사가 거절한 건 다시 보내도 같아요.","channel":"web","created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"slack_permalink":null,"terminal_reason":null,"checkpoint_revision":null,"created_at":"2026-12-16T04:52:45.000Z","started_at":"2026-12-16T04:52:45.000Z","ended_at":null}],"next_cursor":null}
+    },
+    "/v1/sessions/3bb67940-0000-4000-8000-000000000000/usage": {
+      "status": 200,
+      "json": {"session_id":"3bb67940-0000-4000-8000-000000000000","period":"session_lifetime","refreshed_at":"2026-12-16T05:05:00.000Z","cost":{"amount_usd":"0.84","kind":"estimated","source":"provider_usage","completeness_scope":"turn_reports","complete":false,"reported_turn_count":1,"unreported_turn_count":0,"open_turn_count":1,"estimated_call_count":0},"cost_limit_usd":"25","token_count":412000,"token_limit":null,"unknown_price":{"call_count":0,"token_count":0},"budget_exceeded":false,"queued_input_count":0,"opening_turn":null}
+    },
+    "/v1/sessions/3bb67940-0000-4000-8000-000000000000/share": {
+      "status": 200,
+      "json": {"session_id":"3bb67940-0000-4000-8000-000000000000","scope":"team","user_ids":[],"team_ids":["00000000-0000-4000-8000-000300000001"],"revision":1,"updated_by":null,"updated_at":null,"audience_limited":false}
+    },
+    "/v1/sessions/3bb67940-0000-4000-8000-000000000000/outputs": {
+      "status": 200,
+      "json": {"session_id":"3bb67940-0000-4000-8000-000000000000","checkpoint_revision":3,"items":[]}
+    },
+    "/v1/sessions/3bb67940-0000-4000-8000-000000000000/outcomes": {
+      "status": 200,
+      "json": {"items":[]}
+    },
+    "/v1/sessions/3bb67940-0000-4000-8000-000000000000/github/refusals": {
+      "status": 200,
+      "json": {"items":[]}
+    },
+    "/v1/sessions/3bb67940-0000-4000-8000-000000000000/achievements": {
+      "status": 200,
+      "json": {"items":[],"judgment":null,"judgment_count":0,"judge_cost_usd":0}
+    },
+    "/v1/sessions/3bb67940-0000-4000-8000-000000000000/events": {"status":200,"sse":"id: ev_01\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:02.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_1_1\",\"name\":\"Grep\",\"input\":{\"pattern\":\"retry\",\"path\":\"payments/\"}}}}\n\nid: ev_02\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:02.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_1_1\",\"is_error\":false,\"text\":\"payments/webhook/retry.ts\"}}}\n\nid: ev_03\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:06.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_1_2\",\"name\":\"Read\",\"input\":{\"file_path\":\"payments/webhook/retry.ts\"}}}}\n\nid: ev_04\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:06.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_1_2\",\"is_error\":false,\"text\":\"const MAX_RETRY = 1;\"}}}\n\nid: ev_05\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:10.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_1_3\",\"name\":\"Read\",\"input\":{\"file_path\":\"payments/webhook/sender.ts\"}}}}\n\nid: ev_06\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:10.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_1_3\",\"is_error\":false,\"text\":\"export async function send(event) {\"}}}\n\nid: ev_07\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:14.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_1_4\",\"name\":\"Bash\",\"input\":{\"command\":\"bun test payments/webhook\"}}}}\n\nid: ev_08\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:14.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_1_4\",\"is_error\":false,\"text\":\"12 pass\"}}}\n\nid: ev_09\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:18.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_1_5\",\"name\":\"Read\",\"input\":{\"file_path\":\"payments/config.ts\"}}}}\n\nid: ev_10\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:18.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_1_5\",\"is_error\":false,\"text\":\"export const config = {\"}}}\n\nid: ev_11\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:22.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_1_6\",\"name\":\"Grep\",\"input\":{\"pattern\":\"MAX_RETRY\"}}}}\n\nid: ev_12\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:22.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_1_6\",\"is_error\":false,\"text\":\"payments/webhook/retry.ts:3\"}}}\n\nid: ev_13\nevent: assistant\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"1\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:30.000Z\",\"data\":{\"type\":\"assistant\",\"text\":\"원인을 찾았습니다. 재시도 횟수가 설정이 아니라 코드에 1로 적혀 있고, 실패한 요청을 다시 줄에 넣을 때 간격도 고정 5초입니다.\"}}\n\nid: ev_14\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:50.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_2_1\",\"name\":\"Edit\",\"input\":{\"file_path\":\"payments/webhook/retry.ts\"}}}}\n\nid: ev_15\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:50.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_2_1\",\"is_error\":false,\"text\":\"ok\"}}}\n\nid: ev_16\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:54.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_2_2\",\"name\":\"Edit\",\"input\":{\"file_path\":\"payments/webhook/retry.test.ts\"}}}}\n\nid: ev_17\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:54.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_2_2\",\"is_error\":false,\"text\":\"ok\"}}}\n\nid: ev_18\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:58.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_2_3\",\"name\":\"Bash\",\"input\":{\"command\":\"bun test payments/webhook\"}}}}\n\nid: ev_19\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:52:58.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_2_3\",\"is_error\":false,\"text\":\"14 pass\"}}}\n\nid: ev_20\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:53:02.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_2_4\",\"name\":\"Bash\",\"input\":{\"command\":\"git checkout -b fix/webhook-retry\"}}}}\n\nid: ev_21\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:53:02.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_2_4\",\"is_error\":false,\"text\":\"Switched to a new branch 'fix/webhook-retry'\"}}}\n\nid: ev_22\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:53:06.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_2_5\",\"name\":\"Bash\",\"input\":{\"command\":\"git add payments/webhook\"}}}}\n\nid: ev_23\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:53:06.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_2_5\",\"is_error\":false,\"text\":\"\"}}}\n\nid: ev_24\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:53:10.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_2_6\",\"name\":\"Bash\",\"input\":{\"command\":\"git commit -m \\\"fix: retry webhooks three times\\\"\"}}}}\n\nid: ev_25\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:53:10.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_2_6\",\"is_error\":false,\"text\":\"1 file changed\"}}}\n\nid: ev_26\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:53:14.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_2_7\",\"name\":\"Bash\",\"input\":{\"command\":\"git log --oneline -3\"}}}}\n\nid: ev_27\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:53:14.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_2_7\",\"is_error\":false,\"text\":\"a1b2c3d fix: retry webhooks three times\"}}}\n\nid: ev_28\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:53:18.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_2_8\",\"name\":\"Bash\",\"input\":{\"command\":\"git status --short\"}}}}\n\nid: ev_29\nevent: tool_result\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:53:18.000Z\",\"data\":{\"tool_result\":{\"tool_call_id\":\"tu_2_8\",\"is_error\":false,\"text\":\"\"}}}\n\nid: ev_30\nevent: assistant\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:53:24.000Z\",\"data\":{\"type\":\"assistant\",\"text\":\"고쳤습니다. 5xx와 시간 초과만 세 번까지 다시 보내고 간격은 30초, 2분, 10분입니다. 테스트 14개가 모두 통과했습니다. PR을 열려면 브랜치를 올려야 합니다.\"}}\n\nid: ev_31\nevent: tool_use\ndata: {\"schema_version\":1,\"session_id\":\"3bb67940-0000-4000-8000-000000000000\",\"turn_id\":\"3bb67940-turn\",\"attempt_id\":null,\"occurred_at\":\"2026-12-16T04:53:30.000Z\",\"data\":{\"type\":\"assistant\",\"tool_call\":{\"id\":\"tu_2_9\",\"name\":\"Bash\",\"input\":{\"command\":\"git push origin fix/webhook-retry\"}}}}\n\n"},
     "/v1/sessions/3bb67940-0000-4000-8000-000000000000/pending-requests": {
       "status": 200,
       "json": {
@@ -894,15 +1782,110 @@
       "status": 200,
       "json": {"counts":{"all":5,"administered":5,"active":4,"draft":1,"inactive":0,"ownerless":0}}
     },
+    "/v1/usage/agent-costs?ids=00000000-0000-4000-8000-000200000001%2C00000000-0000-4000-8000-000200000002%2C00000000-0000-4000-8000-000200000003%2C00000000-0000-4000-8000-000200000004%2C00000000-0000-4000-8000-000200000005": {
+      "status": 200,
+      "json": {"since":"2026-11-16T00:00:00.000Z","items":[{"agent_id":"00000000-0000-4000-8000-000200000001","cost_micros":96400000},{"agent_id":"00000000-0000-4000-8000-000200000002","cost_micros":132750000},{"agent_id":"00000000-0000-4000-8000-000200000003","cost_micros":71300000},{"agent_id":"00000000-0000-4000-8000-000200000004","cost_micros":185750000},{"agent_id":"00000000-0000-4000-8000-000200000005","cost_micros":0}]}
+    },
     "/v1/agents?include=summary&limit=100": {
       "status": 200,
       "json": {
         "items": [
-          {"id":"00000000-0000-4000-8000-000200000001","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"review","name":"리뷰 도우미","description":"PR을 읽고 리뷰 의견을 답니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"review-v9","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-02T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":9,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-12-02_10:00:00","release_model":"claude-sonnet-5-5","bound_credential_refs":[],"admins":["박하린"],"needs_input_count":0,"running_count":0,"parked_wait_count":0,"cost_usd":"96.400000","current_task":null,"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack","github"]}},
-          {"id":"00000000-0000-4000-8000-000200000002","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"deploy","name":"배포 지기","description":"릴리스와 배포를 돕습니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"deploy-v14","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-09T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":14,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-12-09_10:00:00","release_model":"claude-opus-5-5","bound_credential_refs":[],"admins":["박하린"],"needs_input_count":2,"running_count":0,"parked_wait_count":0,"cost_usd":"132.750000","current_task":null,"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack","github"]}},
-          {"id":"00000000-0000-4000-8000-000200000003","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"docs","name":"문서 지기","description":"문서 초안을 쓰고 낡은 문서를 정리합니다","managing_team_id":"00000000-0000-4000-8000-000300000003","managing_team_name":"문서 팀","status":"active","emergency_stop":null,"active_release_id":"docs-v6","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000006","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-11-27T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":6,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-11-27_10:00:00","release_model":"claude-sonnet-5-5","bound_credential_refs":[],"admins":["한지우"],"needs_input_count":2,"running_count":0,"parked_wait_count":0,"cost_usd":"71.300000","current_task":null,"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack","github"]}},
-          {"id":"00000000-0000-4000-8000-000200000004","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"triage","name":"문의 분류","description":"들어온 문의를 나누고 요약합니다","managing_team_id":"00000000-0000-4000-8000-000300000002","managing_team_name":"고객지원 팀","status":"active","emergency_stop":null,"active_release_id":"triage-v21","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000004","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-11T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":21,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-12-11_10:00:00","release_model":"claude-haiku-5-5","bound_credential_refs":[],"admins":["이준우"],"needs_input_count":0,"running_count":1,"parked_wait_count":0,"cost_usd":"185.750000","current_task":{"session_id":"3d911fab-0000-4000-8000-000000000000","title":"주간 문의 요약"},"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack"]}},
-          {"id":"00000000-0000-4000-8000-000200000005","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"ledger","name":"정산 도우미","description":"월말 정산 표를 맞춰 봅니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":null,"activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-14T00:00:00.000Z","activation":"draft","summary":{"version":{"version_no":1,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":null,"release_model":null,"bound_credential_refs":[],"admins":["박하린"],"needs_input_count":0,"running_count":0,"parked_wait_count":0,"cost_usd":"0.000000","current_task":null,"slack_action":null,"pending_channel_count":0,"engine":null,"channels":[]}}
+          {"id":"00000000-0000-4000-8000-000200000001","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"review","name":"리뷰 도우미","description":"PR을 읽고 리뷰 의견을 답니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"review-v9","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-02T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":9,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-12-02_10:00:00","release_model":"claude-sonnet-5-5","bound_credential_refs":[],"admins":["박하린"],"needs_input_count":0,"running_count":0,"parked_wait_count":0,"cost_usd":"96.400000","session_count":88,"connection_counts":{"slack_channels":2,"github_repositories":3},"routine_count":1,"current_task":null,"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack","github"]}},
+          {"id":"00000000-0000-4000-8000-000200000002","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"deploy","name":"배포 지기","description":"릴리스와 배포를 돕습니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"deploy-v14","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-09T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":14,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-12-09_10:00:00","release_model":"claude-opus-5-5","bound_credential_refs":[],"admins":["박하린"],"needs_input_count":2,"running_count":0,"parked_wait_count":0,"cost_usd":"132.750000","session_count":74,"connection_counts":{"slack_channels":3,"github_repositories":2},"routine_count":3,"current_task":null,"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack","github"]}},
+          {"id":"00000000-0000-4000-8000-000200000003","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"docs","name":"문서 지기","description":"문서 초안을 쓰고 낡은 문서를 정리합니다","managing_team_id":"00000000-0000-4000-8000-000300000003","managing_team_name":"문서 팀","status":"active","emergency_stop":null,"active_release_id":"docs-v6","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000006","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-11-27T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":6,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-11-27_10:00:00","release_model":"claude-sonnet-5-5","bound_credential_refs":[],"admins":["한지우"],"needs_input_count":2,"running_count":0,"parked_wait_count":0,"cost_usd":"71.300000","session_count":61,"connection_counts":{"slack_channels":1,"github_repositories":1},"routine_count":0,"current_task":null,"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack","github"]}},
+          {"id":"00000000-0000-4000-8000-000200000004","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"triage","name":"문의 분류","description":"들어온 문의를 나누고 요약합니다","managing_team_id":"00000000-0000-4000-8000-000300000002","managing_team_name":"고객지원 팀","status":"active","emergency_stop":null,"active_release_id":"triage-v21","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000004","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-11T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":21,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-12-11_10:00:00","release_model":"claude-haiku-5-5","bound_credential_refs":[],"admins":["이준우"],"needs_input_count":0,"running_count":1,"parked_wait_count":0,"cost_usd":"185.750000","session_count":89,"connection_counts":{"slack_channels":4,"github_repositories":0},"routine_count":2,"current_task":{"session_id":"3d911fab-0000-4000-8000-000000000000","title":"주간 문의 요약"},"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack"]}},
+          {"id":"00000000-0000-4000-8000-000200000005","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"ledger","name":"정산 도우미","description":"월말 정산 표를 맞춰 봅니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":null,"activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-14T00:00:00.000Z","activation":"draft","summary":{"version":{"version_no":1,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":null,"release_model":null,"bound_credential_refs":[],"admins":["박하린"],"needs_input_count":0,"running_count":0,"parked_wait_count":0,"cost_usd":"0.000000","current_task":null,"slack_action":null,"pending_channel_count":0,"engine":null,"channels":[]}}
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions?agent_id=00000000-0000-4000-8000-000200000001&limit=5": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"id":"3ecd8e9d-0000-4000-8000-000000000000","title":"야간 빌드 실패 원인","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000001","name":"리뷰 도우미","release_version_no":9,"release_label":"2026-12-02_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000004","display_name":"이준우"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"closed","status":"stopped","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":1080000,"last_turn_cut_off":false,"cost_usd":"0.61","last_event_at":"2026-12-15T14:20:00.000Z","created_at":"2026-12-15T14:02:00.000Z","updated_at":"2026-12-15T14:20:00.000Z"},
+          {"id":"37c9d2e1-0000-4000-8000-000000000000","title":"PR #482 리뷰","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000001","name":"리뷰 도우미","release_version_no":9,"release_label":"2026-12-02_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":540000,"last_turn_cut_off":false,"cost_usd":"0.29","last_event_at":"2026-12-15T08:40:00.000Z","created_at":"2026-12-15T08:31:00.000Z","updated_at":"2026-12-15T08:40:00.000Z"}
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/agents?limit=4": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"id":"00000000-0000-4000-8000-000200000001","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"review","name":"리뷰 도우미","description":"PR을 읽고 리뷰 의견을 답니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"review-v9","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-02T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":9,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-12-02_10:00:00","release_model":"claude-sonnet-5-5","bound_credential_refs":[],"admins":["박하린"],"needs_input_count":0,"running_count":0,"parked_wait_count":0,"cost_usd":"96.400000","current_task":null,"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack","github"]}},
+          {"id":"00000000-0000-4000-8000-000200000002","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"deploy","name":"배포 지기","description":"릴리스와 배포를 돕습니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"deploy-v14","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-09T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":14,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-12-09_10:00:00","release_model":"claude-opus-5-5","bound_credential_refs":[],"admins":["박하린"],"needs_input_count":2,"running_count":0,"parked_wait_count":0,"cost_usd":"132.750000","current_task":null,"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack","github"]}},
+          {"id":"00000000-0000-4000-8000-000200000003","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"docs","name":"문서 지기","description":"문서 초안을 쓰고 낡은 문서를 정리합니다","managing_team_id":"00000000-0000-4000-8000-000300000003","managing_team_name":"문서 팀","status":"active","emergency_stop":null,"active_release_id":"docs-v6","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000006","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-11-27T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":6,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-11-27_10:00:00","release_model":"claude-sonnet-5-5","bound_credential_refs":[],"admins":["한지우"],"needs_input_count":2,"running_count":0,"parked_wait_count":0,"cost_usd":"71.300000","current_task":null,"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack","github"]}},
+          {"id":"00000000-0000-4000-8000-000200000004","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"triage","name":"문의 분류","description":"들어온 문의를 나누고 요약합니다","managing_team_id":"00000000-0000-4000-8000-000300000002","managing_team_name":"고객지원 팀","status":"active","emergency_stop":null,"active_release_id":"triage-v21","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000004","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-11T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":21,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-12-11_10:00:00","release_model":"claude-haiku-5-5","bound_credential_refs":[],"admins":["이준우"],"needs_input_count":0,"running_count":1,"parked_wait_count":0,"cost_usd":"185.750000","current_task":{"session_id":"3d911fab-0000-4000-8000-000000000000","title":"주간 문의 요약"},"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack"]}}
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions?agent_id=00000000-0000-4000-8000-000200000002&limit=5": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"id":"3bb67940-0000-4000-8000-000000000000","title":"결제 웹훅 재시도 고치기","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:54:00.000Z","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":780000,"last_turn_cut_off":false,"cost_usd":"0.84","last_event_at":"2026-12-16T05:05:00.000Z","created_at":"2026-12-16T04:52:00.000Z","updated_at":"2026-12-16T05:05:00.000Z"},
+          {"id":"3cf2e832-0000-4000-8000-000000000000","title":"주문 테이블에 환불 사유 칸 추가","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:01:00.000Z","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":4320000,"last_turn_cut_off":false,"cost_usd":"1.37","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T03:35:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"},
+          {"id":"41466c81-0000-4000-8000-000000000000","title":"배포 창 목요일로 옮기기","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"closed","status":"stopped","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":540000,"last_turn_cut_off":false,"cost_usd":"0.33","last_event_at":"2026-12-13T01:23:00.000Z","created_at":"2026-12-13T01:14:00.000Z","updated_at":"2026-12-13T01:23:00.000Z"},
+          {"id":"3a17c2d0-0000-4000-8000-000000000000","title":"3.20 되돌리기 점검","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000006","display_name":"한지우"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"failed","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":240000,"last_turn_cut_off":false,"cost_usd":"0.12","last_event_at":"2026-12-12T07:52:00.000Z","created_at":"2026-12-12T07:48:00.000Z","updated_at":"2026-12-12T07:52:00.000Z"},
+          {"id":"38a1f04c-0000-4000-8000-000000000000","title":"스테이징 인증서 갱신 점검","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":1320000,"last_turn_cut_off":false,"cost_usd":"0.47","last_event_at":"2026-12-09T00:24:00.000Z","created_at":"2026-12-09T00:02:00.000Z","updated_at":"2026-12-09T00:24:00.000Z"}
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions?agent_id=00000000-0000-4000-8000-000200000003&limit=5": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"id":"3c54b0b9-0000-4000-8000-000000000000","title":"12월 릴리스 노트 초안","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:32:00.000Z","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":2460000,"last_turn_cut_off":false,"cost_usd":"0.52","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T04:06:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"},
+          {"id":"3e2f5724-0000-4000-8000-000000000000","title":"온보딩 문서 정리","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T03:06:00.000Z","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":7620000,"last_turn_cut_off":false,"cost_usd":"0.96","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T02:40:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"},
+          {"id":"35e02c19-0000-4000-8000-000000000000","title":"API 문서 전면 개편 초안","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000006","display_name":"한지우"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"closed","status":"stopped","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":5160000,"last_turn_cut_off":false,"cost_usd":"7.61","last_event_at":"2026-12-04T06:46:00.000Z","created_at":"2026-12-04T05:20:00.000Z","updated_at":"2026-12-04T06:46:00.000Z"},
+          {"id":"2a02f1d3-0000-4000-8000-000000000000","title":"오류 알림 묶기 2","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":240000,"last_turn_cut_off":false,"cost_usd":"0.23","last_event_at":"2026-12-03T01:11:00.000Z","created_at":"2026-12-03T01:07:00.000Z","updated_at":"2026-12-03T01:11:00.000Z"}
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions?agent_id=00000000-0000-4000-8000-000200000004&limit=5": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"id":"3d911fab-0000-4000-8000-000000000000","title":"주간 문의 요약","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류","release_version_no":21,"release_label":"2026-12-11_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":null,"channel":null,"slack_permalink":null,"revision":1,"admission_state":"active","status":"running","runtime":null,"model":"claude-haiku-5-5","repository_id":null,"repository":null,"current_turn_id":"3d911fab-turn","queued_turn_count":0,"turn_time_ms":360000,"last_turn_cut_off":false,"cost_usd":"0.18","last_event_at":"2026-12-16T05:06:00.000Z","created_at":"2026-12-16T05:00:00.000Z","updated_at":"2026-12-16T05:06:00.000Z"},
+          {"id":"36f4b7aa-0000-4000-8000-000000000000","title":"환불 문의 묶음 정리","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류","release_version_no":21,"release_label":"2026-12-11_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000005","display_name":"최민서"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-haiku-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":2040000,"last_turn_cut_off":false,"cost_usd":"0.71","last_event_at":"2026-12-15T02:49:00.000Z","created_at":"2026-12-15T02:15:00.000Z","updated_at":"2026-12-15T02:49:00.000Z"},
+          {"id":"2a05e3a6-0000-4000-8000-000000000000","title":"문의 답변 초안 3","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류","release_version_no":21,"release_label":"2026-12-11_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-haiku-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":300000,"last_turn_cut_off":false,"cost_usd":"0.36","last_event_at":"2026-12-03T02:19:00.000Z","created_at":"2026-12-03T02:14:00.000Z","updated_at":"2026-12-03T02:19:00.000Z"}
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/agents?q=%EB%B0%B0%ED%8F%AC": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"id":"00000000-0000-4000-8000-000200000002","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"deploy","name":"배포 지기","description":"릴리스와 배포를 돕습니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"deploy-v14","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-09T01:00:00.000Z","activation":"active","summary":{"version":{"version_no":14,"role":null,"instructions":null,"mcp_servers":[],"credential_refs":[]},"connection_id":"anthropic","release_label":"2026-12-09_10:00:00","release_model":"claude-opus-5-5","bound_credential_refs":[],"admins":["박하린"],"needs_input_count":2,"running_count":0,"parked_wait_count":0,"cost_usd":"132.750000","current_task":null,"slack_action":null,"pending_channel_count":0,"engine":null,"channels":["slack","github"]}}
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions?limit=4": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"id":"3bb67940-0000-4000-8000-000000000000","title":"결제 웹훅 재시도 고치기","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:54:00.000Z","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":780000,"last_turn_cut_off":false,"cost_usd":"0.84","last_event_at":"2026-12-16T05:05:00.000Z","created_at":"2026-12-16T04:52:00.000Z","updated_at":"2026-12-16T05:05:00.000Z"},
+          {"id":"3c54b0b9-0000-4000-8000-000000000000","title":"12월 릴리스 노트 초안","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:32:00.000Z","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":2460000,"last_turn_cut_off":false,"cost_usd":"0.52","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T04:06:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"},
+          {"id":"3cf2e832-0000-4000-8000-000000000000","title":"주문 테이블에 환불 사유 칸 추가","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:01:00.000Z","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":4320000,"last_turn_cut_off":false,"cost_usd":"1.37","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T03:35:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"},
+          {"id":"3e2f5724-0000-4000-8000-000000000000","title":"온보딩 문서 정리","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T03:06:00.000Z","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":7620000,"last_turn_cut_off":false,"cost_usd":"0.96","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T02:40:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"}
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions?q=%EB%B0%B0%ED%8F%AC": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"id":"3bb67940-0000-4000-8000-000000000000","title":"결제 웹훅 재시도 고치기","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:54:00.000Z","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":780000,"last_turn_cut_off":false,"cost_usd":"0.84","last_event_at":"2026-12-16T05:05:00.000Z","created_at":"2026-12-16T04:52:00.000Z","updated_at":"2026-12-16T05:05:00.000Z"},
+          {"id":"3cf2e832-0000-4000-8000-000000000000","title":"주문 테이블에 환불 사유 칸 추가","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:01:00.000Z","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":4320000,"last_turn_cut_off":false,"cost_usd":"1.37","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T03:35:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"},
+          {"id":"41466c81-0000-4000-8000-000000000000","title":"배포 창 목요일로 옮기기","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"closed","status":"stopped","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":540000,"last_turn_cut_off":false,"cost_usd":"0.33","last_event_at":"2026-12-13T01:23:00.000Z","created_at":"2026-12-13T01:14:00.000Z","updated_at":"2026-12-13T01:23:00.000Z"},
+          {"id":"3a17c2d0-0000-4000-8000-000000000000","title":"3.20 되돌리기 점검","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000006","display_name":"한지우"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"failed","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":240000,"last_turn_cut_off":false,"cost_usd":"0.12","last_event_at":"2026-12-12T07:52:00.000Z","created_at":"2026-12-12T07:48:00.000Z","updated_at":"2026-12-12T07:52:00.000Z"}
         ],
         "next_cursor": null
       }
@@ -911,11 +1894,11 @@
       "status": 200,
       "json": {
         "items": [
-          {"id":"00000000-0000-4000-8000-000200000001","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"review","name":"리뷰 도우미","description":"PR을 읽고 리뷰 의견을 답니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"review-v9","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-02T01:00:00.000Z"},
-          {"id":"00000000-0000-4000-8000-000200000002","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"deploy","name":"배포 지기","description":"릴리스와 배포를 돕습니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"deploy-v14","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-09T01:00:00.000Z"},
-          {"id":"00000000-0000-4000-8000-000200000003","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"docs","name":"문서 지기","description":"문서 초안을 쓰고 낡은 문서를 정리합니다","managing_team_id":"00000000-0000-4000-8000-000300000003","managing_team_name":"문서 팀","status":"active","emergency_stop":null,"active_release_id":"docs-v6","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000006","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-11-27T01:00:00.000Z"},
-          {"id":"00000000-0000-4000-8000-000200000004","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"triage","name":"문의 분류","description":"들어온 문의를 나누고 요약합니다","managing_team_id":"00000000-0000-4000-8000-000300000002","managing_team_name":"고객지원 팀","status":"active","emergency_stop":null,"active_release_id":"triage-v21","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000004","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-11T01:00:00.000Z"},
-          {"id":"00000000-0000-4000-8000-000200000005","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"ledger","name":"정산 도우미","description":"월말 정산 표를 맞춰 봅니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":null,"activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-14T00:00:00.000Z"}
+          {"id":"00000000-0000-4000-8000-000200000001","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"review","name":"리뷰 도우미","description":"PR을 읽고 리뷰 의견을 답니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"review-v9","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-02T01:00:00.000Z"},
+          {"id":"00000000-0000-4000-8000-000200000002","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"deploy","name":"배포 지기","description":"릴리스와 배포를 돕습니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"deploy-v14","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-09T01:00:00.000Z"},
+          {"id":"00000000-0000-4000-8000-000200000003","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"docs","name":"문서 지기","description":"문서 초안을 쓰고 낡은 문서를 정리합니다","managing_team_id":"00000000-0000-4000-8000-000300000003","managing_team_name":"문서 팀","status":"active","emergency_stop":null,"active_release_id":"docs-v6","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000006","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-11-27T01:00:00.000Z"},
+          {"id":"00000000-0000-4000-8000-000200000004","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"triage","name":"문의 분류","description":"들어온 문의를 나누고 요약합니다","managing_team_id":"00000000-0000-4000-8000-000300000002","managing_team_name":"고객지원 팀","status":"active","emergency_stop":null,"active_release_id":"triage-v21","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000004","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-11T01:00:00.000Z"},
+          {"id":"00000000-0000-4000-8000-000200000005","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"ledger","name":"정산 도우미","description":"월말 정산 표를 맞춰 봅니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":null,"activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-14T00:00:00.000Z"}
         ]
       }
     },
@@ -994,12 +1977,12 @@
           {"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","session_count":74,"cost_usd":"132.750000","achievement_count":6,"cost_per_achievement_usd":"22.13"}
         ],
         "recent": [
-          {"id":"00000000-0000-4000-8000-000800000001","created_at":"2026-12-16T04:20:00.000Z","rule_id":"00000000-0000-4000-8000-000600000001","rule_title":"PR 병합","evidence_kind":"github_pull_request","judge":"always","review_state":"auto","type_key":"pr_merged","type_name":"PR 병합","agent_id":"00000000-0000-4000-8000-000200000001","agent_name":"리뷰 도우미","session_cost_usd":"0.42","session_achievement_count":1,"hidden":false,"session_id":null,"session_title":"PR #479 리뷰","title":"hanbit/payments#479 병합됨","link":"https://github.com/hanbit/payments/pull/479"},
-          {"id":"00000000-0000-4000-8000-000800000002","created_at":"2026-12-16T02:48:00.000Z","rule_id":"00000000-0000-4000-8000-000600000003","rule_title":"문의 해결","evidence_kind":"conversation","judge":"luna","review_state":"needs_review","type_key":"inquiry_resolved","type_name":"문의 해결","agent_id":"00000000-0000-4000-8000-000200000004","agent_name":"문의 분류","session_cost_usd":"0.71","session_achievement_count":1,"hidden":false,"session_id":null,"session_title":"환불 문의 묶음 정리","title":"문의 3건이 해결로 닫힘","link":null},
-          {"id":"00000000-0000-4000-8000-000800000003","created_at":"2026-12-15T09:02:00.000Z","rule_id":"00000000-0000-4000-8000-000600000002","rule_title":"문서 게시","evidence_kind":"out_file","judge":"always","review_state":"auto","type_key":"doc_published","type_name":"문서 게시","agent_id":"00000000-0000-4000-8000-000200000003","agent_name":"문서 지기","session_cost_usd":"7.61","session_achievement_count":1,"hidden":false,"session_id":null,"session_title":"API 문서 전면 개편 초안","title":"docs.hanbit.example/api 게시","link":"https://docs.hanbit.example/api"},
-          {"id":"00000000-0000-4000-8000-000800000004","created_at":"2026-12-15T06:31:00.000Z","rule_id":"00000000-0000-4000-8000-000600000003","rule_title":"문의 해결","evidence_kind":"conversation","judge":"luna","review_state":"needs_review","type_key":"inquiry_resolved","type_name":"문의 해결","agent_id":"00000000-0000-4000-8000-000200000004","agent_name":"문의 분류","session_cost_usd":"0.42","session_achievement_count":1,"hidden":false,"session_id":null,"session_title":"배송 지연 문의 분류","title":"문의 1건 · 고객 답 없음","link":null},
-          {"id":"00000000-0000-4000-8000-000800000005","created_at":"2026-12-14T00:00:00.000Z","rule_id":"00000000-0000-4000-8000-000600000001","rule_title":"PR 병합","evidence_kind":"github_pull_request","judge":"always","review_state":"auto","type_key":"pr_merged","type_name":"PR 병합","agent_id":"00000000-0000-4000-8000-000200000002","agent_name":"배포 지기","session_cost_usd":"11.37","session_achievement_count":1,"hidden":false,"session_id":null,"session_title":"결제 모듈 의존성 올리기","title":"hanbit/payments#482 병합됨","link":"https://github.com/hanbit/payments/pull/482"},
-          {"id":"00000000-0000-4000-8000-000800000006","created_at":"2026-12-13T00:00:00.000Z","rule_id":"00000000-0000-4000-8000-000600000003","rule_title":"문의 해결","evidence_kind":"conversation","judge":"luna","review_state":"rejected","type_key":"inquiry_resolved","type_name":"문의 해결","agent_id":"00000000-0000-4000-8000-000200000004","agent_name":"문의 분류","session_cost_usd":"0.42","session_achievement_count":1,"hidden":false,"session_id":null,"session_title":"로그인 문의 묶음","title":"같은 문의가 다시 열림","link":null}
+          {"id":"00000000-0000-4000-8000-000800000001","created_at":"2026-12-16T04:20:00.000Z","rule_id":"00000000-0000-4000-8000-000600000001","rule_title":"PR 병합","evidence_kind":"github_pull_request","judge":"always","review_state":"auto","type_key":"pr_merged","type_name":"PR 병합","agent_id":"00000000-0000-4000-8000-000200000001","agent_name":"리뷰 도우미","session_cost_usd":"0.42","session_achievement_count":1,"hidden":false,"session_id":"00000000-0000-4000-8000-000900000001","session_title":"PR #479 리뷰","title":"hanbit/payments#479 병합됨","link":"https://github.com/hanbit/payments/pull/479"},
+          {"id":"00000000-0000-4000-8000-000800000002","created_at":"2026-12-16T02:48:00.000Z","rule_id":"00000000-0000-4000-8000-000600000003","rule_title":"문의 해결","evidence_kind":"conversation","judge":"luna","review_state":"needs_review","type_key":"inquiry_resolved","type_name":"문의 해결","agent_id":"00000000-0000-4000-8000-000200000004","agent_name":"문의 분류","session_cost_usd":"0.71","session_achievement_count":1,"hidden":false,"session_id":"36f4b7aa-0000-4000-8000-000000000000","session_title":"환불 문의 묶음 정리","title":"문의 3건이 해결로 닫힘","link":"/sessions/36f4b7aa-0000-4000-8000-000000000000"},
+          {"id":"00000000-0000-4000-8000-000800000003","created_at":"2026-12-15T09:02:00.000Z","rule_id":"00000000-0000-4000-8000-000600000002","rule_title":"문서 게시","evidence_kind":"out_file","judge":"always","review_state":"auto","type_key":"doc_published","type_name":"문서 게시","agent_id":"00000000-0000-4000-8000-000200000003","agent_name":"문서 지기","session_cost_usd":"7.61","session_achievement_count":1,"hidden":false,"session_id":"35e02c19-0000-4000-8000-000000000000","session_title":"API 문서 전면 개편 초안","title":"docs.hanbit.example/api 게시","link":"https://docs.hanbit.example/api"},
+          {"id":"00000000-0000-4000-8000-000800000004","created_at":"2026-12-15T06:31:00.000Z","rule_id":"00000000-0000-4000-8000-000600000003","rule_title":"문의 해결","evidence_kind":"conversation","judge":"luna","review_state":"needs_review","type_key":"inquiry_resolved","type_name":"문의 해결","agent_id":"00000000-0000-4000-8000-000200000004","agent_name":"문의 분류","session_cost_usd":"0.42","session_achievement_count":1,"hidden":false,"session_id":"00000000-0000-4000-8000-000900000004","session_title":"배송 지연 문의 분류","title":"문의 1건 · 고객 답 없음","link":"/sessions/00000000-0000-4000-8000-000900000004"},
+          {"id":"00000000-0000-4000-8000-000800000005","created_at":"2026-12-14T00:00:00.000Z","rule_id":"00000000-0000-4000-8000-000600000001","rule_title":"PR 병합","evidence_kind":"github_pull_request","judge":"always","review_state":"auto","type_key":"pr_merged","type_name":"PR 병합","agent_id":"00000000-0000-4000-8000-000200000002","agent_name":"배포 지기","session_cost_usd":"11.37","session_achievement_count":1,"hidden":false,"session_id":"00000000-0000-4000-8000-000900000005","session_title":"결제 모듈 의존성 올리기","title":"hanbit/payments#482 병합됨","link":"https://github.com/hanbit/payments/pull/482"},
+          {"id":"00000000-0000-4000-8000-000800000006","created_at":"2026-12-13T00:00:00.000Z","rule_id":"00000000-0000-4000-8000-000600000003","rule_title":"문의 해결","evidence_kind":"conversation","judge":"luna","review_state":"rejected","type_key":"inquiry_resolved","type_name":"문의 해결","agent_id":"00000000-0000-4000-8000-000200000004","agent_name":"문의 분류","session_cost_usd":"0.42","session_achievement_count":1,"hidden":false,"session_id":"00000000-0000-4000-8000-000900000006","session_title":"로그인 문의 묶음","title":"같은 문의가 다시 열림","link":"/sessions/00000000-0000-4000-8000-000900000006"}
         ]
       }
     },
@@ -1023,6 +2006,9 @@
           {"id":"00000000-0000-4000-8000-000400000003","name":"고객 응대","position":3,"created_by":"00000000-0000-4000-8000-000000000001","created_at":"2026-10-01T00:00:00.000Z","archived_at":null,"archived_by":null}
         ]
       }
-    }
+    },
+    "/v1/agents/00000000-0000-4000-8000-000200000001": {"status":200,"json":{"agent":{"id":"00000000-0000-4000-8000-000200000001","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"review","name":"리뷰 도우미","description":"PR을 읽고 리뷰 의견을 답니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"review-v9","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-02T01:00:00.000Z"},"versions":[],"releases":[],"active_release":null,"unreadable_releases":[],"behavior_revision":1,"draft":null,"effective_behavior":{"applied":null,"draft":null}}},
+    "/v1/login-settings": {"status":200,"json":{"settings":{"password_login":"on","emergency_admin":{"user_id":"00000000-0000-4000-8000-000000000001","email":"seoyun@hanbit.example","display_name":"정서윤","eligible":true},"enabled_providers":0},"emergency_admin_candidates":[],"caller_has_provider_account":false}},
+    "/v1/login-providers": {"status":200,"json":{"providers":[],"console_origin_configured":true}}
   }
 }

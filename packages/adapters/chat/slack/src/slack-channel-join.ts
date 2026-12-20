@@ -2,6 +2,7 @@ import type { SurfaceMembership } from "@werft-ai/contracts";
 import type {
   AgentIdentityStore,
   AgentWelcomable,
+  ChannelIntroductionStore,
   ChannelJoinable,
   SurfaceChannelLifecycle,
   SurfaceInboundClaim,
@@ -82,14 +83,46 @@ const memberJoinedSchema = z.object({
   type: z.literal("member_joined_channel"),
   user: z.string().min(1),
   channel: z.string().min(1),
+  inviter: z.string().min(1).optional(),
 });
+
+// Slackbot's own account, which Slack does not mark as a bot.
+const SLACKBOT_USER_ID = "USLACKBOT";
+
+/**
+ * Whether the Slack user who invited the bot is a person: an app's bot user
+ * and Slackbot are not. One Slack refused to describe counts as no person; a
+ * rate limit or no answer throws, so the event is tried again.
+ */
+export async function invitedByPerson(
+  slack: Pick<SlackBotApi, "userInfo">,
+  botToken: string,
+  inviter: string,
+  botUserId: string,
+): Promise<boolean> {
+  if (inviter === botUserId || inviter === SLACKBOT_USER_ID) return false;
+  try {
+    const user = await slack.userInfo(botToken, inviter);
+    return user.is_bot !== true && user.deleted !== true;
+  } catch (error) {
+    if (
+      error instanceof SlackApiError &&
+      error.answered &&
+      error.code !== "ratelimited"
+    ) {
+      return false;
+    }
+    throw error;
+  }
+}
 
 /**
  * The `slack` role's handler for `member_joined_channel`: when the one who
  * joined is this app's bot, the channel is bound if it was not (an invite
  * is how a person adds the agent to a channel), the binding is `joined`, a
  * channel the bot had left waits for approval again, and a home hears the
- * welcome it was waiting for. Every other event goes
+ * welcome it was waiting for. A person's invite writes the channel's one
+ * introduction, at the step its binding allows. Every other event goes
  * to `next`.
  */
 export function createSlackMemberJoinedHandler(deps: {
@@ -102,7 +135,8 @@ export function createSlackMemberJoinedHandler(deps: {
     | "requireApproval"
   >;
   welcome: Pick<AgentWelcomable, "welcome">;
-  slack: Pick<SlackBotApi, "channelKind">;
+  introductions: Pick<ChannelIntroductionStore, "claim">;
+  slack: Pick<SlackBotApi, "channelKind" | "userInfo">;
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
   next: SlackInboundHandler;
 }): SlackInboundHandler {
@@ -172,6 +206,19 @@ export function createSlackMemberJoinedHandler(deps: {
     if (binding.home && binding.status === "ready") {
       await deps.welcome.welcome(binding.workspaceId, binding.agentId, {
         ask: false,
+      });
+    }
+    // Slack names no inviter when the bot joined on its own
+    // (`conversations.join`, a console save): no person asked for it.
+    const { inviter } = parsed.data;
+    if (
+      inviter !== undefined &&
+      (await invitedByPerson(deps.slack, botToken, inviter, agent.botUserId))
+    ) {
+      await deps.introductions.claim({
+        installationId: agent.installationId,
+        channelId: channel,
+        inviterSlackUserId: inviter,
       });
     }
   };

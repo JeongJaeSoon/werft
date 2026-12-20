@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import {
   type PendingQuestion,
+  parseAgentId,
+  parseUserId,
+  parseWorkspaceId,
   type RoutinePauseResult,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTE_VIEW_CALLBACK,
@@ -17,6 +20,7 @@ import {
   type DecisionEntry,
   type IdentityReader,
   type LinkedSubject,
+  type McpAccountAskForPress,
   SessionServiceError,
   type SurfaceAiLabel,
   type SurfacePostedCardKey,
@@ -2482,5 +2486,297 @@ describe("a card's value against the message pressed", () => {
       channel: LOCKED_CHANNEL,
       outcome: "allow",
     });
+  });
+});
+
+// The MCP account question its requester alone sees: Slack names a press on
+// it by its container, with no message; the value names the stored question.
+describe("a press on the MCP account question, as Slack sends it", () => {
+  let askId: string;
+  let ask: McpAccountAskForPress;
+  let chosen: unknown[];
+
+  beforeEach(() => {
+    askId = crypto.randomUUID();
+    ask = {
+      workspaceId: parseWorkspaceId(WORKSPACE),
+      agentId: parseAgentId(AGENT),
+      requesterUserId: parseUserId(USER),
+      requesterSlackUserId: LINKED,
+      slack: { teamId: TEAM, channelId: CHANNEL, threadTs: THREAD_TS },
+      offered: ["agent", "decline"],
+      turnRequesterUserId: parseUserId(USER),
+      standing: "open",
+    };
+    chosen = [];
+  });
+
+  const asks: NonNullable<SlackInteractionDeps["mcpAsks"]> = {
+    forPress: async (id) => (id === askId ? ask : null),
+    choose: async (input) => {
+      chosen.push(input);
+      ask = { ...ask, standing: "chosen" };
+      return true;
+    },
+  };
+
+  function alone(
+    actionId: string,
+    value: unknown,
+    user = LINKED,
+    container: Record<string, unknown> = {},
+  ) {
+    return form({
+      type: "block_actions",
+      api_app_id: APP,
+      team: { id: TEAM, domain: "ops" },
+      user: { id: user, username: "someone", team_id: TEAM },
+      channel: { id: CHANNEL, name: "ops" },
+      container: {
+        type: "message",
+        message_ts: CARD_TS,
+        channel_id: CHANNEL,
+        is_ephemeral: true,
+        thread_ts: THREAD_TS,
+        ...container,
+      },
+      trigger_id: "trigger-1",
+      response_url: "https://hooks.slack.com/actions/T0OPS/1/x",
+      state: {
+        values: {
+          b1: {
+            [SLACK_INTERACTION_ACTIONS.mcpAskRemember]: {
+              type: "checkboxes",
+              selected_options: [{ value: "remember" }],
+            },
+          },
+        },
+      },
+      actions: [
+        {
+          action_id: actionId,
+          block_id: "b0",
+          type: "button",
+          value: typeof value === "string" ? value : JSON.stringify(value),
+          action_ts: "1761300001.000100",
+        },
+      ],
+    });
+  }
+
+  async function sendAlone(
+    body: string,
+    more: Partial<SlackInteractionDeps> = { mcpAsks: asks },
+  ) {
+    const outcome = await createSlackInteractionService({
+      ...deps(),
+      ...more,
+    }).receive({
+      agentId: AGENT,
+      rawBody: new TextEncoder().encode(body),
+      ...signed(body),
+    });
+    await drain();
+    return outcome.kind === "ok" && outcome.result === "accepted"
+      ? { ...outcome, result: results.at(-1) ?? "accepted" }
+      : outcome;
+  }
+
+  test("the requester's press is taken with the checkbox, and nothing is told", async () => {
+    const outcome = await sendAlone(
+      alone(SLACK_INTERACTION_ACTIONS.mcpAskAgent, { a: askId, c: "agent" }),
+    );
+    expect(outcome).toEqual({
+      kind: "ok",
+      body: { ok: true },
+      result: "mcp_ask:chosen",
+    });
+    expect(chosen).toEqual([{ id: askId, choice: "agent", remember: true }]);
+    expect(called("ephemeral")).toEqual([]);
+  });
+
+  test.each([
+    [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review"],
+  ] as const)(
+    "the requester's press of %s on the channel card is taken",
+    async (actionId, choice) => {
+      ask = { ...ask, offered: ["allow", "review", "decline"] };
+      const outcome = await sendAlone(alone(actionId, { a: askId, c: choice }));
+      expect((outcome as { result: string }).result).toBe("mcp_ask:chosen");
+      expect(chosen).toEqual([{ id: askId, choice, remember: true }]);
+      expect(called("ephemeral")).toEqual([]);
+    },
+  );
+
+  test.each([
+    [SLACK_INTERACTION_ACTIONS.mcpAskAgent, "agent"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review"],
+  ] as const)(
+    "a teammate's press of %s with the requester's value is refused and told to them alone",
+    async (actionId, choice) => {
+      ask = { ...ask, offered: ["agent", "allow", "review", "decline"] };
+      const teammate: SlackInteractionDeps["links"] = {
+        async resolveLinkedSubject(ref) {
+          const subject = await deps().links.resolveLinkedSubject({
+            ...ref,
+            externalUserId: LINKED,
+          });
+          return subject.status === "linked" && ref.externalUserId === STRANGER
+            ? { ...subject, userId: OTHER_USER }
+            : subject;
+        },
+      };
+      const outcome = await sendAlone(
+        alone(actionId, { a: askId, c: choice }, STRANGER),
+        { mcpAsks: asks, links: teammate },
+      );
+      expect((outcome as { result: string }).result).toBe(
+        "mcp_ask:not_requester",
+      );
+      expect(chosen).toEqual([]);
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      expect(told[0]?.args[1]).toMatchObject({
+        channelId: CHANNEL,
+        userId: STRANGER,
+        threadTs: THREAD_TS,
+      });
+      expect(JSON.stringify(told[0]?.args)).toContain(
+        SLACK_NOTICE_MESSAGES.en.mcpAskNotYours,
+      );
+    },
+  );
+
+  test.each([
+    [
+      "a choice the card did not offer",
+      { a: "ask", c: "personal" },
+      "mcpAskChanged",
+    ],
+    ["a question no one asked", { a: "other", c: "agent" }, "mcpAskChanged"],
+    [
+      "a field beside the two",
+      { a: "ask", c: "agent", s: "x" },
+      "mcpAskChanged",
+    ],
+  ] as const)(
+    "a value changed to %s is refused and told",
+    async (_name, raw, notice) => {
+      const value = {
+        ...raw,
+        a: raw.a === "ask" ? askId : crypto.randomUUID(),
+      };
+      const outcome = await sendAlone(
+        alone(SLACK_INTERACTION_ACTIONS.mcpAskAgent, value),
+      );
+      expect((outcome as { result: string }).result).toBe("mcp_ask:changed");
+      expect(chosen).toEqual([]);
+      expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
+        SLACK_NOTICE_MESSAGES.en[notice],
+      );
+    },
+  );
+
+  test.each([
+    ["chosen", "mcp_ask:already", "mcpAskAlreadyChosen"],
+    ["expired", "mcp_ask:expired", "mcpAskExpired"],
+  ] as const)(
+    "a question %s before the press takes nothing and says so",
+    async (standing, result, notice) => {
+      ask = { ...ask, standing };
+      const outcome = await sendAlone(
+        alone(SLACK_INTERACTION_ACTIONS.mcpAskDecline, {
+          a: askId,
+          c: "decline",
+        }),
+      );
+      expect((outcome as { result: string }).result).toBe(result);
+      expect(chosen).toEqual([]);
+      expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
+        SLACK_NOTICE_MESSAGES.en[notice],
+      );
+    },
+  );
+
+  test("the checkbox's own press, the console link and any other id choose nothing", async () => {
+    for (const actionId of [
+      SLACK_INTERACTION_ACTIONS.mcpAskRemember,
+      SLACK_INTERACTION_ACTIONS.mcpAskConnect,
+      SLACK_INTERACTION_ACTIONS.routinePause,
+      "mcp_ask.agent ",
+    ]) {
+      const outcome = await sendAlone(
+        alone(actionId, { a: askId, c: "agent" }),
+      );
+      expect(outcome).toEqual({
+        kind: "ok",
+        body: { ok: true },
+        result: "ignored",
+      });
+    }
+    expect(chosen).toEqual([]);
+    expect(called("ephemeral")).toEqual([]);
+  });
+
+  test("with no question store wired, a press is answered and nothing is chosen or told", async () => {
+    const outcome = await sendAlone(
+      alone(SLACK_INTERACTION_ACTIONS.mcpAskAgent, { a: askId, c: "agent" }),
+      {},
+    );
+    expect((outcome as { result: string }).result).toBe("mcp_ask:unavailable");
+    expect(called("ephemeral")).toEqual([]);
+  });
+
+  test("a press from another app is not judged", async () => {
+    const body = form({
+      ...JSON.parse(
+        decodeURIComponent(
+          alone(SLACK_INTERACTION_ACTIONS.mcpAskAgent, {
+            a: askId,
+            c: "agent",
+          }).slice("payload=".length),
+        ),
+      ),
+      api_app_id: "A0OTHER",
+    });
+    expect(await sendAlone(body)).toEqual({
+      kind: "ok",
+      body: { ok: true },
+      result: "app_mismatch",
+    });
+    expect(chosen).toEqual([]);
+  });
+
+  test("a press on a message the channel sees goes where it went before, whatever its id", async () => {
+    // A card's own button press, the mcp_ask id on a posted message, and a
+    // message press whose container says it is not ephemeral.
+    expect(
+      (
+        (await sendAlone(
+          press("routine.pause", { t: crypto.randomUUID() }),
+        )) as { result: string }
+      ).result,
+    ).toBe("routine:paused");
+    expect(
+      await sendAlone(
+        press(SLACK_INTERACTION_ACTIONS.mcpAskAgent, {
+          a: askId,
+          c: "agent",
+        }),
+      ),
+    ).toEqual({ kind: "ok", body: { ok: true }, result: "ignored" });
+    expect(
+      await sendAlone(
+        alone(
+          SLACK_INTERACTION_ACTIONS.mcpAskAgent,
+          { a: askId, c: "agent" },
+          LINKED,
+          { is_ephemeral: false },
+        ),
+      ),
+    ).toEqual({ kind: "bad_request" });
+    expect(chosen).toEqual([]);
   });
 });

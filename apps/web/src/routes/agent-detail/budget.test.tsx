@@ -19,7 +19,7 @@ import {
   RECEIPT_ID,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
-import { usagePeriod } from "../operations.tsx";
+import { usagePeriod } from "../usage.tsx";
 import { budgetPercentOf, budgetStateOf } from "./budget.tsx";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();

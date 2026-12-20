@@ -50,7 +50,21 @@ function demoRoutes() {
   );
 }
 
+/** Resolves once the app has made no new call for four turns of 25 ms. */
+async function untilQuiet(calls: readonly unknown[]) {
+  for (let quiet = 0, seen = -1; quiet < 4; ) {
+    await new Promise((settle) => setTimeout(settle, 25));
+    quiet = calls.length === seen ? quiet + 1 : 0;
+    seen = calls.length;
+  }
+}
+
 describe("데모 픽스처", () => {
+  test("데모 관리자는 모든 세션을 보는 권한이 있어 세션 관리 표에 종료 단추가 선다", () => {
+    const me = answer<{ permissions: string[] }>("/v1/auth/me");
+    expect(me.permissions).toContain("session.admin_list");
+  });
+
   test("녹화한 JSON 응답은 모두 그 GET의 계약을 지킨다", () => {
     const broken = responses.flatMap(([key, recorded]) => {
       if (!("json" in recorded)) return [];
@@ -96,6 +110,11 @@ describe("데모 픽스처", () => {
         expect(total(breakdown.rows, (row) => row[column])).toBe(
           breakdown.totals[column],
         );
+      // Card 7 nests the cache writes' parts only when the totals carry it.
+      expect(breakdown.totals.cache_creation_1h_input_tokens).toBeNumber();
+      expect(
+        total(breakdown.rows, (row) => row.cache_creation_1h_input_tokens ?? 0),
+      ).toBe(breakdown.totals.cache_creation_1h_input_tokens ?? 0);
       expect(total(breakdown.rows, (row) => micros(row.cost_usd ?? "0"))).toBe(
         micros(breakdown.totals.cost_usd),
       );
@@ -135,6 +154,16 @@ describe("데모 픽스처", () => {
     expect(summary.session_count).toBe(agents.totals.session_count);
     expect(summary.token_count).toBe(agents.totals.token_count);
     expect(micros(summary.cost_usd)).toBe(micros(agents.totals.cost_usd));
+    for (const split of [
+      summary.session_by_requester,
+      agents.totals.session_by_requester,
+      models.totals.session_by_requester,
+    ]) {
+      if (!split) throw new Error("no session_by_requester");
+      expect(micros(split.person_usd) + micros(split.agent_usd)).toBe(
+        micros(summary.cost_usd),
+      );
+    }
 
     expect(total(people.people, (p) => micros(p.cost_usd))).toBe(
       micros(people.totals.cost_usd),
@@ -174,7 +203,8 @@ describe("데모 픽스처", () => {
     ]) {
       cleanup();
       const { api } = renderAt(path, routes);
-      await new Promise((settle) => setTimeout(settle, 1500));
+      await screen.findByRole("heading", { level: 1 });
+      await untilQuiet(api.calls);
       for (const call of api.calls)
         if (call.method === "GET" && !recorded.has(call.path))
           missing.push(`${path}: ${call.path}`);
@@ -184,7 +214,7 @@ describe("데모 픽스처", () => {
     const table = await screen.findByRole("table", { name: "에이전트별" });
     for (const name of ["문의 분류", "배포 지기", "리뷰 도우미", "문서 지기"])
       expect(within(table).getByText(name)).toBeDefined();
-  }, 60_000);
+  });
 
   // The inbox clock starts just before the fetch's, so a request recorded
   // exactly N minutes old would read N-1: the recording sits 30 s further back.
@@ -209,5 +239,16 @@ describe("데모 픽스처", () => {
     const tabs = await screen.findByRole("navigation", { name: "구성원 보기" });
     expect(within(tabs).getByRole("link", { name: "구성원" })).toBeDefined();
     expect(within(tabs).getByRole("link", { name: "팀" })).toBeDefined();
+  });
+
+  test("설정 사이드바에 시안처럼 오래된 세션 정리 줄이 보인다", async () => {
+    const me = answer<unknown>("/v1/auth/me");
+    renderAt("/settings/workspace", { "GET /v1/auth/me": () => json(200, me) });
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    expect(
+      (
+        await within(nav).findByRole("link", { name: "오래된 세션 정리" })
+      ).getAttribute("href"),
+    ).toBe("/settings/workspace/session-cleanups");
   });
 });

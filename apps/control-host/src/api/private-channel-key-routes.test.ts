@@ -26,6 +26,7 @@ import {
   type SessionAccess,
 } from "@werft-ai/platform";
 import { createApiApp } from "./app.ts";
+import { keyMayCall } from "./key-routes.ts";
 import { hashApiKey } from "./keys.ts";
 import { API_ROUTE_DECLARATIONS } from "./openapi.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
@@ -409,16 +410,24 @@ describe("a key on a private channel's session, over HTTP", () => {
           (row) =>
             row.sessionId === SESSION && row.reason === "private_channel_key",
         );
+        const text = await response.text();
         outcomes[route.operationId] =
           response.status === 404 && refused
             ? "404 private_channel_key"
-            : `${response.status} ${refused ? "refused" : "not refused"} ${(await response.text()).slice(0, 200)}`;
+            : response.status === 403 &&
+                text.includes('"reason_code":"web_session_required"')
+              ? "403 not open to API keys"
+              : `${response.status} ${refused ? "refused" : "not refused"} ${text.slice(0, 200)}`;
       }
+      // A route no key of this kind may call is refused by the /v1
+      // middleware alike for every session id, so it names none.
       expect(outcomes).toEqual(
         Object.fromEntries(
           declared.map((route) => [
             route.operationId,
-            "404 private_channel_key",
+            keyMayCall(kind, route.method, route.path)
+              ? "404 private_channel_key"
+              : "403 not open to API keys",
           ]),
         ),
       );
@@ -484,7 +493,9 @@ describe("a key on a session stopped for a deleted Slack source", () => {
       expect(await status(SESSION, kind)).toEqual({
         appendSessionMessage: "404 NOT_FOUND",
         resumeSession: "404 NOT_FOUND",
-        answerPendingRequest: "404 NOT_FOUND",
+        // Only an operator key answers: the /v1 middleware refuses these two
+        // kinds before any session is named.
+        answerPendingRequest: "403 FORBIDDEN",
       });
       // No key answers a request, whatever state its session is in.
       expect(await status(OPEN_SESSION, kind)).toEqual({

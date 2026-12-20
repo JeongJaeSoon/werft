@@ -1,6 +1,7 @@
 import {
-  BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+  type LookAroundSource,
   type ReceiptOperation,
+  type RoutineKind,
   type RoutineSchedule,
   type RoutineSkipReason,
   type RoutineTimeZone,
@@ -37,6 +38,8 @@ import {
 import type { Database } from "../queries.ts";
 import { textArrayLiteral } from "../schema-shared.ts";
 import {
+  budgetRefusedOnTurn,
+  HEAVY_TOKEN_USE,
   insertAcceptance,
   lastTurnStatus,
   principalReceipt,
@@ -78,6 +81,8 @@ type RoutineRow = {
   channel_id: string;
   thread_ts: string | null;
   run_token_max: Big | null;
+  kind: RoutineKind;
+  sources: LookAroundSource[] | null;
   state: RoutineState;
   paused_reason: RoutinePausedReason | null;
   next_run_at: Instant | null;
@@ -99,6 +104,7 @@ type RunRow = {
   session_tokens_at_start: Big | null;
   session_tokens_at_end: Big | null;
   ended_at: Instant | null;
+  github_write_blocked_at: Instant | null;
 };
 
 // The receipt each console move writes.
@@ -130,6 +136,8 @@ function routineOf(row: RoutineRow): RoutineRecord {
     channelId: row.channel_id,
     threadTs: row.thread_ts,
     runTokenMax: numberOrNull(row.run_token_max),
+    kind: row.kind,
+    sources: row.sources,
     state: row.state,
     pausedReason: row.paused_reason,
     nextRunAt: msOrNull(row.next_run_at),
@@ -153,6 +161,7 @@ function runOf(row: RunRow): RoutineRunRecord {
     sessionTokensAtStart: numberOrNull(row.session_tokens_at_start),
     sessionTokensAtEnd: numberOrNull(row.session_tokens_at_end),
     endedAt: msOrNull(row.ended_at),
+    githubWriteBlockedAt: msOrNull(row.github_write_blocked_at),
   };
 }
 
@@ -223,14 +232,16 @@ async function insertRoutine(
     await executor.execute(sql`
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, schedule, time_zone, installation_id,
-        channel_id, thread_ts, run_token_max, state, next_run_at)
+        channel_id, thread_ts, run_token_max, kind, sources, state,
+        next_run_at)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
         ${JSON.stringify(input.schedule)}::jsonb, ${input.timeZone},
         ${input.installationId}::uuid, ${input.channelId},
-        ${input.threadTs}, ${input.runTokenMax}::bigint, 'on',
-        ${instant(input.nextRunAt)}::timestamptz)
+        ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},
+        ${input.sources === null ? null : JSON.stringify(input.sources)}::jsonb,
+        'on', ${instant(input.nextRunAt)}::timestamptz)
       RETURNING *`),
   );
   if (row === undefined) throw new Error("routine store: insert lost");
@@ -264,11 +275,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       return row === undefined ? null : routineOf(row);
     },
 
+    // Only task routines: a look-around one is not run yet.
     async due(limit) {
       return rowsOf<RoutineRow>(
         await db.execute(sql`
           SELECT * FROM routines
-          WHERE state = 'on' AND next_run_at <= now()
+          WHERE state = 'on' AND next_run_at <= now() AND kind = 'task'
           ORDER BY next_run_at, id
           LIMIT ${limit}`),
       ).map(routineOf);
@@ -477,11 +489,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               AND t.requester_id = ${run.routineId}::text
               AND t.sequence >= ${run.turnSequence}
               AND (t.terminal_reason = ${TURN_BUDGET_EXCEEDED_REASON}
-                OR EXISTS (
-                  SELECT 1 FROM events e
-                  WHERE e.session_id = t.session_id AND e.turn_id = t.id
-                    AND e.type = 'error'
-                    AND e.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}))
+                OR ${budgetRefusedOnTurn(sql`t.session_id`, sql`t.id`)})
           ) AS refused`),
       );
       return row?.refused === true;
@@ -527,7 +535,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           ? sql``
           : sql`AND u.scheduled_at < ${decodeRoutineRunCursor(page.cursor).at}::timestamptz`;
       const rows = rowsOf<
-        RunRow & { session_tokens_now: Big | null; cursor_at: string }
+        RunRow & {
+          session_tokens_now: Big | null;
+          paused_for_tokens: boolean;
+          cursor_at: string;
+        }
       >(
         await db
           .execute(sql`
@@ -535,6 +547,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               CASE WHEN u.state = 'open'
                 THEN ${sessionProviderTokens(sql`u.session_id`)}
               END AS session_tokens_now,
+              u.state = 'open' AND EXISTS (
+                SELECT 1 FROM sessions s
+                WHERE s.id = u.session_id
+                  AND s.admission_state IN ('pausing', 'paused')
+                  AND s.pause_reason = ${HEAVY_TOKEN_USE}
+              ) AS paused_for_tokens,
               ${microsecondText(sql`u.scheduled_at`)} AS cursor_at
             FROM routine_runs u
             WHERE u.routine_id = ${routineId}::uuid ${before}
@@ -549,6 +567,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           (row): RoutineRunRead => ({
             ...runOf(row),
             sessionTokensNow: numberOrNull(row.session_tokens_now),
+            pausedForTokens: row.paused_for_tokens,
           }),
         ),
         nextCursor:

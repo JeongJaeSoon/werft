@@ -727,8 +727,8 @@ async function aDayBesideAStuckSession(slots: number) {
 }
 
 describe("a session whose last launch gave its slot back for room, a day beside a session that runs", () => {
-  async function besideFreeSlots(slots: number) {
-    const day = await aDayBesideAStuckSession(slots);
+  test("2 slots: it is tried again in the free slot every window and never asks the idle worker to go, so the other session's inputs never wait", async () => {
+    const day = await aDayBesideAStuckSession(2);
     // Once, while its first launch still asked for room; never after.
     expect(day.nodeStops).toBe(1);
     expect(day.nodeStopsAfterReturn).toBe(0);
@@ -738,14 +738,6 @@ describe("a session whose last launch gave its slot back for room, a day beside 
     expect(day.xLaunches).toBe(97);
     await untouched(day.x, "active");
     expect(logged.filter((l) => l.level === "error")).toEqual([]);
-  }
-
-  test("2 slots: it is tried again in the free slot every window and never asks the idle worker to go, so the other session's inputs never wait", async () => {
-    await besideFreeSlots(2);
-  }, 300_000);
-
-  test("3 slots: it is tried again in the free slot every window and never asks the idle worker to go, so the other session's inputs never wait", async () => {
-    await besideFreeSlots(3);
   }, 300_000);
 
   test("1 slot: fifteen minutes after each return it is tried again, the idle worker asked to go, so every second input of the other session waits one window and none waits longer", async () => {

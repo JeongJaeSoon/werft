@@ -1,5 +1,6 @@
 import type { ProviderUsage } from "@werft-ai/platform";
 import { z } from "zod";
+import { withChargedIds } from "./billing-ref.ts";
 import type { EgressAuthorizerDeps } from "./deps.ts";
 
 const tokenCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -26,7 +27,7 @@ export const usageSchema = z
 
 // A session's call, one achievement judgment's, which no session pays, or a
 // conversation call's, which its budget account pays.
-export const usageReportSchema = z.union([
+const chargedReportSchema = z.union([
   z
     .object({
       exchange_id: z.string().uuid(),
@@ -50,6 +51,12 @@ export const usageReportSchema = z.union([
     })
     .strict(),
 ]);
+
+/** A report naming who is charged, in id fields or by a grant's ref. */
+export const usageReportSchema = z.preprocess(
+  withChargedIds,
+  chargedReportSchema,
+);
 
 /** The report's snake_case usage as the platform counts it. */
 export function countedOf(usage: z.infer<typeof usageSchema>): ProviderUsage {

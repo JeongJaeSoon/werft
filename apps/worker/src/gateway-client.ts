@@ -59,6 +59,9 @@ import {
   repositoryPinsResponseSchema,
   requestBodyInvalidDetailsSchema,
   restorePlanResponseSchema,
+  type StartupReportRequest,
+  type StartupReportResponse,
+  startupReportResponseSchema,
   type WorkerCapabilities,
   type WorkerReadyRequest,
   type WorkerReadyResponse,
@@ -332,6 +335,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
 
   ready(request: WorkerReadyRequest): Promise<WorkerReadyResponse> {
     return this.post("/ready", request, workerReadyResponseSchema);
+  }
+
+  startup(request: StartupReportRequest): Promise<StartupReportResponse> {
+    return this.post("/startup", request, startupReportResponseSchema);
   }
 
   finalize(request: FinalizeRequest): Promise<FinalizeResponse> {

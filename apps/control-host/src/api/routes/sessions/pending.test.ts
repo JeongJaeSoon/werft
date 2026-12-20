@@ -24,9 +24,22 @@ const createApiApp = recordRouteErrors("routes/sessions/pending.test.ts");
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
 
-function app(overrides: Partial<PendingRequestStore> = {}) {
+// A signed-in person the store has no request place for is answerable by no
+// one under the real policy; this list route only asks what the policy says.
+const allowing = {
+  authorize: async () => ({
+    outcome: "allow",
+    reason_code: "ok",
+    decision_id: "019a0000-0000-7000-8000-0000000000d2",
+  }),
+} as unknown as AuthorizationPolicy;
+
+function app(
+  overrides: Partial<PendingRequestStore> = {},
+  authorization: AuthorizationPolicy = createAuthorizationPolicy(),
+) {
   const service = createPendingRequestService({
-    authorization: createAuthorizationPolicy(),
+    authorization,
     store: {
       listOpen: async () => null,
       listStopCancelled: async () => [],
@@ -130,7 +143,16 @@ describe("pending-request routes", () => {
       listOpen: async () => [request("req_open")],
       listStopCancelled: async (ownerId, sessionId) => {
         asked.push(`${ownerId} ${sessionId}`);
-        return [request("req_stopped")];
+        return [
+          {
+            ...request("req_stopped"),
+            closed_reason: "agent_emergency_stopped",
+          },
+          {
+            ...request("req_workspace_stopped"),
+            closed_reason: "workspace_emergency_stopped",
+          },
+        ];
       },
     }).request(`/v1/sessions/${SESSION}/pending-requests`, {
       headers: { Authorization: bearerFor("owner-a") },
@@ -146,33 +168,41 @@ describe("pending-request routes", () => {
         answerable: false,
         closed_reason: "agent_emergency_stopped",
       },
+      {
+        ...request("req_workspace_stopped"),
+        answerable: false,
+        closed_reason: "workspace_emergency_stopped",
+      },
     ]);
   });
 
   test("GET /v1/pending-requests lists the owner's open requests with their session", async () => {
     const asked: [string, number][] = [];
-    const response = await app({
-      listOpenAcross: async (ownerId, limit) => {
-        asked.push([ownerId, limit]);
-        return [
-          {
-            sessionId: SESSION,
-            sessionTitle: "Fix README",
-            agentName: "docs",
-            request: {
-              request_id: "req_1",
-              kind: "permission",
-              turn_id: "1",
-              attempt_id: "att_1",
-              tool: "Bash",
-              input: { command: "ls" },
-              created_at: "2026-09-23T00:00:00.000Z",
-              expires_at: "2026-09-23T00:30:00.000Z",
+    const response = await app(
+      {
+        listOpenAcross: async (ownerId, limit) => {
+          asked.push([ownerId, limit]);
+          return [
+            {
+              sessionId: SESSION,
+              sessionTitle: "Fix README",
+              agentName: "docs",
+              request: {
+                request_id: "req_1",
+                kind: "permission",
+                turn_id: "1",
+                attempt_id: "att_1",
+                tool: "Bash",
+                input: { command: "ls" },
+                created_at: "2026-09-23T00:00:00.000Z",
+                expires_at: "2026-09-23T00:30:00.000Z",
+              },
             },
-          },
-        ];
+          ];
+        },
       },
-    }).request("/v1/pending-requests", {
+      allowing,
+    ).request("/v1/pending-requests", {
       headers: { Authorization: bearerFor("owner-a") },
     });
     expect(response.status).toBe(200);
@@ -247,7 +277,16 @@ describe("pending-request routes", () => {
     const cases: Array<[AnswerRequestResult, number, ApiErrorCode]> = [
       [{ outcome: "expired" }, 409, "REQUEST_EXPIRED"],
       [{ outcome: "stale" }, 409, "REQUEST_STALE"],
-      [{ outcome: "emergency_stopped" }, 409, "REQUEST_EXPIRED"],
+      [
+        { outcome: "emergency_stopped", reason: "agent_emergency_stopped" },
+        409,
+        "REQUEST_EXPIRED",
+      ],
+      [
+        { outcome: "emergency_stopped", reason: "workspace_emergency_stopped" },
+        409,
+        "REQUEST_EXPIRED",
+      ],
       [{ outcome: "conflict" }, 409, "IDEMPOTENCY_CONFLICT"],
       [{ outcome: "not_found" }, 404, "NOT_FOUND"],
       [
@@ -282,8 +321,26 @@ describe("pending-request routes", () => {
         reasonCode: "answer_too_long",
       }),
     ).toEqual({ reason_code: "answer_too_long" });
-    expect(await detailsOf({ outcome: "emergency_stopped" })).toEqual({
-      reason_code: "agent_emergency_stopped",
+    expect(
+      await detailsOf({
+        outcome: "emergency_stopped",
+        reason: "agent_emergency_stopped",
+      }),
+    ).toEqual({ reason_code: "agent_emergency_stopped" });
+    // A request its workspace's stop cancelled says so, not its agent's.
+    const workspaceStopped = await (
+      await answer({
+        outcome: "emergency_stopped",
+        reason: "workspace_emergency_stopped",
+      }).response
+    ).json();
+    expect(workspaceStopped).toMatchObject({
+      error: {
+        code: "REQUEST_EXPIRED",
+        message:
+          "An emergency stop of the workspace cancelled this request; it takes no answer",
+        details: { reason_code: "workspace_emergency_stopped" },
+      },
     });
     expect(
       await detailsOf({
