@@ -58,16 +58,15 @@ export function SettingRow({
 }: SettingRowProps): JSX.Element {
   const labelled = control !== undefined && control !== null;
   const below = Boolean(description) || (meta !== undefined && meta !== null);
-  const titleClass = TITLE;
   const body = (
     <>
       <span className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2 self-center leading-5">
         {labelled ? (
-          <FieldLabel htmlFor={ownId(control)} className={titleClass}>
+          <FieldLabel htmlFor={ownId(control)} className={TITLE}>
             {title}
           </FieldLabel>
         ) : (
-          <span className={titleClass}>{title}</span>
+          <span className={TITLE}>{title}</span>
         )}
         {badge}
       </span>

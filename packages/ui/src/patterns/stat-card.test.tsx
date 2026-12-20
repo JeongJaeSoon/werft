@@ -36,6 +36,11 @@ describe("StatCard 높이", () => {
     expect(cardClasses).toContain("gap-1");
     expect(cardClasses).toContain("border-0");
     expect(cardClasses).not.toContain("gap-3");
+    expect(cardClasses).toContain("bg-surface-sunken");
+    expect(cardClasses).toContain("rounded-card");
+    expect(cardClasses).not.toContain("rounded-none");
+    expect(rows[0]?.classList.contains("text-caption")).toBe(true);
+    expect(rows[0]?.classList.contains("text-muted-foreground")).toBe(true);
     expect(rows[0]?.classList.contains("leading-4")).toBe(true);
     expect(rows[2]?.classList.contains("leading-4")).toBe(true);
     expect(value.classList.contains("text-number")).toBe(true);
@@ -86,6 +91,17 @@ describe("StatCard 한 줄", () => {
   test("글 설명은 잘려도 전체를 볼 수 있게 title로 단다", () => {
     const { parts: rows } = parts();
     expect(rows[2]?.getAttribute("title")).toBe("지난 7일");
+  });
+
+  test("숫자 설명에는 title을 달지 않는다", () => {
+    const { container } = render(
+      <StatCard label="연결된 저장소" value="7" description={42} />,
+    );
+    const note = container.querySelector<HTMLElement>(
+      '[data-slot="stat-card"] > div:last-child',
+    );
+    expect(note?.textContent).toBe("42");
+    expect(note?.hasAttribute("title")).toBe(false);
   });
 
   test("노드 설명에는 title을 달지 않는다", () => {
