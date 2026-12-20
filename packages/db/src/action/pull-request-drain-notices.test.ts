@@ -9,7 +9,10 @@ import type {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresPullRequestDrain } from "../index.ts";
+import {
+  createPostgresPullRequestDrain,
+  createPostgresPushRequests,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -20,12 +23,12 @@ import {
   slackInstallations,
   slackOutbox,
 } from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { testPolicyApproval } from "../testing/push-approval.ts";
 import {
   createPullRequestDrainWith,
   type PullRequestDrainNotices,
 } from "./pull-request-drain.ts";
-import { createPostgresPushRequests } from "./push-requests.ts";
 
 // Whether the thread already heard of a pull request is the surface's
 // question, which the drain is handed. These pin where the drain asks it, how
@@ -193,6 +196,7 @@ function askingDrain(answer: boolean) {
       calls.push({ inTransaction: tx !== db, ...input });
       return answer;
     },
+    enqueueActionNotice: slackSessionThreadNotices.enqueueActionNotice,
   };
   return { drain: createPullRequestDrainWith(db, notices), calls };
 }

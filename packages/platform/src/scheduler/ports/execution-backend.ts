@@ -526,7 +526,9 @@ export class HighestRuntimeUnavailableError extends AppError {
  * Refuses a launch at the highest runtime when `installed` has none: nothing
  * is built, and a launch is never run in a weaker fence than it asks for.
  * Compose installs have no runtime to choose, so only `highest` is refused
- * there; `default` and `standard` both run in the daemon's own.
+ * there. The scheduler plans a standard agent on `default` for them; a launch
+ * that carries `standard` anyway (a row from before plans) runs in the
+ * daemon's own runtime as well.
  */
 export function assertRuntimeInstalled(
   intent: Pick<LaunchIntent, "executionId" | "generation" | "runtime">,
@@ -535,6 +537,30 @@ export function assertRuntimeInstalled(
   if (launchRuntimeOf(intent) === "highest" && !installed.highest) {
     throw new HighestRuntimeUnavailableError(intent);
   }
+}
+
+/** Which levels above `reduced` an installation prepared a runtime for. */
+export type InstalledIsolation = {
+  readonly standard: boolean;
+  readonly highest: boolean;
+};
+
+/**
+ * Which runtimes the installation prepared, read without building a backend.
+ * It says only what was prepared: the two RuntimeClass names, whichever
+ * backend runs the workers. A name left unset is a runtime not prepared, so
+ * Compose, whose workers run in the Docker daemon's own runtime, prepared
+ * neither.
+ */
+export function installedIsolation(
+  environment: Readonly<Record<string, string | undefined>>,
+): InstalledIsolation {
+  const named = (value: string | undefined) =>
+    value !== undefined && value.trim() !== "";
+  return {
+    standard: named(environment.EXECUTION_K8S_WORKER_RUNTIME_CLASS),
+    highest: named(environment.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS),
+  };
 }
 
 /**

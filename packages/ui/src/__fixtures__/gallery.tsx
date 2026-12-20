@@ -25,6 +25,7 @@ import {
 } from "../patterns/command-search.tsx";
 import { DiffStat } from "../patterns/compact-list.tsx";
 import { ConfirmDialog } from "../patterns/confirm-dialog.tsx";
+import { DangerZone, DangerZoneRow } from "../patterns/danger-zone.tsx";
 import { DestructiveActionDialog } from "../patterns/destructive-action-dialog.tsx";
 import {
   DetailLayout,
@@ -514,6 +515,23 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
         <StatCard label="연결된 저장소" value="7" outOf="10" />
         <StatCard label="실패한 턴" value="—" muted={true} />
       </div>
+
+      <h2>DangerZone</h2>
+      <DangerZone title="위험 구역">
+        <DangerZoneRow
+          title="팀 삭제"
+          description="팀과 구성원 목록이 지워집니다. 되돌릴 수 없습니다."
+          actionLabel="삭제"
+          onAction={() => {}}
+        />
+        <DangerZoneRow
+          title="GitHub App 삭제"
+          description="저장소는 clone할 수 없게 됩니다."
+          actionLabel="삭제"
+          onAction={() => {}}
+          reason="연결된 에이전트가 있습니다"
+        />
+      </DangerZone>
       <Card>
         <CardHeader>
           <CardTitle>결제 담당</CardTitle>
@@ -643,7 +661,7 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
         open={openDialog === "destructive"}
         onOpenChange={noop}
         title="에이전트를 보관할까요?"
-        consequence="카드와 release가 비활성화되고, 진행 중인 세션은 종료됩니다."
+        consequence="카드와 release가 비활성화되고, 끝나지 않은 세션은 종료됩니다."
         resourceName="결제 담당"
         confirmLabel="보관"
         onConfirm={noop}

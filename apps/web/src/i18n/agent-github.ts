@@ -31,10 +31,10 @@ export const agentGitHubKo = {
   "agentGitHub.badge.default": "기본",
   "agentGitHub.badge.unsaved": "저장 전",
   "agentGitHub.enabledHint":
-    "끄면 이 에이전트에 새 GitHub 토큰을 내주지 않습니다. 진행 중인 세션도 다음 GitHub 요청부터 거절됩니다. 바로 반영됩니다.",
+    "끄면 이 에이전트에 새 GitHub 토큰을 내주지 않습니다. 끝나지 않은 세션도 다음 GitHub 요청부터 거절됩니다. 바로 반영됩니다.",
   "agentGitHub.disableTitle": "GitHub 사용을 끌까요?",
   "agentGitHub.disableBody":
-    "진행 중인 세션도 다음 GitHub 요청부터 거절됩니다. clone, push, PR, 워크플로 실행이 모두 멈춥니다.",
+    "끝나지 않은 세션도 다음 GitHub 요청부터 거절됩니다. clone, push, PR, 워크플로 실행이 모두 멈춥니다.",
   "agentGitHub.disableConfirm": "끄기",
   "agentGitHub.enabledOn": "GitHub 사용을 켰습니다.",
   "agentGitHub.enabledOff": "GitHub 사용을 껐습니다.",
@@ -43,7 +43,7 @@ export const agentGitHubKo = {
   "agentGitHub.pending.title": "저장하지 않은 변경 {count}건",
   "agentGitHub.pending.firstTitle": "GitHub 설정을 아직 저장하지 않았습니다",
   "agentGitHub.pending.body":
-    "저장하면 새 세션은 바로, 에이전트 설정으로 도는 진행 중인 세션은 다음 턴부터 적용됩니다. 권한을 줄이는 변경은 진행 중인 턴에도 바로 적용됩니다.",
+    "저장하면 새 세션은 바로, 에이전트 설정으로 도는 끝나지 않은 세션은 다음 턴부터 적용됩니다. 권한을 줄이는 변경은 진행 중인 턴에도 바로 적용됩니다.",
   "agentGitHub.pending.save": "저장",
   "agentGitHub.pending.saving": "저장하는 중…",
   "agentGitHub.pending.revert": "되돌리기",
@@ -56,7 +56,7 @@ export const agentGitHubKo = {
   "agentGitHub.legacy":
     "이 에이전트에는 저장한 GitHub 설정이 아직 없습니다. 그동안은 지금 설정의 GitHub 값(없으면 워크스페이스가 허용하는 저장소 전체)으로 동작하고, 저장하면 이후 세션부터 아래 설정을 씁니다.",
   "agentGitHub.repositoriesHint":
-    '이 에이전트가 쓸 GitHub 저장소를 켭니다. 켜고 끄는 즉시 저장되고, 처음 켜면 나머지 GitHub 설정도 지금 적용 중인 값으로 함께 저장됩니다. 켠 저장소는 붙인 저장소 목록을 가진 세션(에이전트 설정으로 도는 세션)이면 실행 중에도 붙일 수 있고, 그 밖의 세션(시작할 때의 설정으로 도는 세션)은 다음 세션부터 씁니다. 끈 저장소는 진행 중인 세션에서도 바로 쓸 수 없습니다. 토큰은 켠 저장소 하나로만 좁혀 발급합니다. 자세한 내용은 문서 GitHub 연동의 "세션 도중 저장소 붙이기"를 보세요.',
+    '이 에이전트가 쓸 GitHub 저장소를 켭니다. 켜고 끄는 즉시 저장되고, 처음 켜면 나머지 GitHub 설정도 지금 적용 중인 값으로 함께 저장됩니다. 켠 저장소는 붙인 저장소 목록을 가진 세션(에이전트 설정으로 도는 세션)이면 실행 중에도 붙일 수 있고, 그 밖의 세션(시작할 때의 설정으로 도는 세션)은 다음 세션부터 씁니다. 끈 저장소는 끝나지 않은 세션에서도 바로 쓸 수 없습니다. 토큰은 켠 저장소 하나로만 좁혀 발급합니다. 자세한 내용은 문서 GitHub 연동의 "세션 도중 저장소 붙이기"를 보세요.',
   "agentGitHub.repositoriesNone":
     "이 App이 닿는 저장소가 없습니다. 워크스페이스 GitHub 설정에서 App 설치를 확인하세요.",
   "agentGitHub.ceilingUnset":

@@ -271,9 +271,9 @@ import {
 } from "./app.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
+  installedAgentDeps,
   installedGatewayRuntimes,
   installedRuntimeKinds,
-  installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
   restorableRuntimesFromEnv,
@@ -795,7 +795,7 @@ const agents = createAgentService({
   repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
   keys: createPostgresWorkspaceKeyStore(db),
-  runtimes: installedRuntimeVersions,
+  ...installedAgentDeps(process.env),
   releaseInstructions: wireReleaseInstructions({
     catalog,
     gate: () => github,

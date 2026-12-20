@@ -130,6 +130,7 @@ spec:
             {{- include "ap.removedCodexSandboxValues" . }}
             {{- include "ap.componentHostsReserved" . }}
             {{- include "ap.checkpointEnvReserved" . }}
+            {{- include "ap.isolationEnvReserved" . }}
             {{- include "ap.checkpointEnv" . | nindent 12 }}
             {{- include "ap.extraEnv" .Values.api.extraEnv | nindent 12 }}
           # /healthz answers while the process serves HTTP; /readyz also

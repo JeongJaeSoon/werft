@@ -20,6 +20,7 @@ spec:
         metadata:
           labels:
             {{- include "ap.labels" (dict "root" . "component" "session-purge") | nindent 12 }}
+            {{- include "ap.meshExcludedLabels" . | nindent 12 }}
         spec:
           restartPolicy: Never
           # The api's: releasing a hold takes the control plane's object store

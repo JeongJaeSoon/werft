@@ -26,7 +26,9 @@ import { readPointerRuntime } from "./checkpoints/checkpoint-runtime.ts";
 import {
   createPostgresPendingRequests,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -45,8 +47,6 @@ import {
   workspaces,
 } from "./schema.ts";
 import { openSystemPark } from "./sessions/pause-control.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { insertDecisionModel } from "./testing/decision-model.ts";
 import { launchSession } from "./testing/launches.ts";
 import {

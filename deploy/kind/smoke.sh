@@ -413,5 +413,26 @@ grep -Eq '^ *[1-9][0-9]* pass$' "$log" || fail "no test ran"
 ! grep -Eq '^ *[1-9][0-9]* (skip|todo|fail)$' "$log" || fail "a test skipped or failed"
 pass
 
+# The highest level's own isolation-check Job (`-vm`), the last step because
+# the release keeps the setting: a RuntimeClass over runc stands in for the
+# microVM class, since kind has no /dev/kvm. The verdict proves the worker
+# NetworkPolicy holds for a Pod under that class's own name; it does not prove
+# microVM isolation, which no step here can.
+step highest-level
+vm_class=werft-vm-standin
+kubectl apply -f - <<EOF
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: ${vm_class}
+handler: runc
+EOF
+helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
+  --namespace "$NAMESPACE" --reuse-values --set "worker.vm.runtimeClassName=${vm_class}" --timeout 10m
+[ "$(helm_status)" = deployed ] || fail "the upgrade left the release $(helm_status)"
+isolation_verdict isolated -vm
+isolation_runtime "$vm_class" -vm
+pass
+
 echo
 echo "k8s-smoke: every step passed"

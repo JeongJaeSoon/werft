@@ -5,7 +5,7 @@ import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { workAgent, workSession } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 
 const realResizeObserver = globalThis.ResizeObserver;
 afterEach(() => {
@@ -251,10 +251,11 @@ describe("에이전트 명단 (/dm)", () => {
       return event;
     };
     // 새 탭으로 여는 눌림이다: 링크가 그대로 일하고, 줄이 대신 고르지도 않는다.
-    expect(click({ metaKey: true }).defaultPrevented).toBe(false);
-    expect(click({ ctrlKey: true }).defaultPrevented).toBe(false);
-    // A pick would show after the next render, so give it one.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // A pick would show after the next render; act flushes that render.
+    await act(async () => {
+      expect(click({ metaKey: true }).defaultPrevented).toBe(false);
+      expect(click({ ctrlKey: true }).defaultPrevented).toBe(false);
+    });
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
       "배포 지기",
     );
@@ -416,7 +417,7 @@ describe("에이전트 명단 (/dm)", () => {
     const link = await screen.findByRole("link", { name: /배포 점검/ });
     expect(link.getAttribute("href")).toBe(`/sessions/${session.id}`);
     expect(link.querySelector("[data-slot=status-text]")?.textContent).toBe(
-      "작업 중",
+      "진행 중",
     );
   });
 
@@ -442,14 +443,14 @@ describe("에이전트 명단 (/dm)", () => {
     expect(dotOf("정산 도우미")).toBe("failed");
   });
 
-  test("진행 중인 세션 수는 답변을 기다리는 세션과 일하는 세션을 합한 수이고, 표와 상세가 같다", async () => {
+  test("끝나지 않은 세션 수는 답변을 기다리는 세션과 일하는 세션을 합한 수이고, 표와 상세가 같다", async () => {
     const busy = workAgent("배포 지기", { waiting: 2, running: 1 });
     renderAt("/dm", server({ agents: [busy] }));
     await rowNames();
     const cells = rowLink("배포 지기").closest("tr")?.querySelectorAll("td");
-    // 에이전트, 소개, 상태, 진행 중인 세션, 담당 팀
+    // 에이전트, 소개, 상태, 끝나지 않은 세션, 담당 팀
     expect(cells?.[3]?.textContent).toBe("3");
-    expect(panelOf().getByText("진행 중인 세션 3")).toBeDefined();
+    expect(panelOf().getByText("끝나지 않은 세션 3")).toBeDefined();
   });
 
   test("모르는 ?tab 값은 전체 탭으로 읽는다", async () => {
@@ -636,8 +637,12 @@ describe("에이전트 명단 (/dm)", () => {
     // 머리 위 간격 4.
     const recent = await screen.findByRole("link", { name: /배포 점검/ });
     expect(tokens(recent)).toContain("py-2.5");
+    for (const token of ["text-foreground", "no-underline", "hover:bg-hover"]) {
+      expect(tokens(recent)).toContain(token);
+    }
     const title = recent.querySelector("span span");
     expect(tokens(title)).toContain("font-medium");
+    expect(tokens(title)).toContain("text-control");
     expect(tokens(title)).toContain("leading-5");
     expect(tokens(title?.nextElementSibling)).toContain("leading-5");
     const status = recent.querySelector("[data-slot=status-text]");
@@ -690,7 +695,13 @@ describe("에이전트 명단 (/dm)", () => {
 
     // 머리 줄: 글자와 숫자가 바탕선에 서고, 숫자는 작고 옅고 폭이 같다.
     const head = recent.closest("section")?.querySelector("h3");
-    for (const token of ["flex", "items-baseline", "gap-1.5", "text-control"]) {
+    for (const token of [
+      "flex",
+      "items-baseline",
+      "gap-1.5",
+      "text-control",
+      "leading-5",
+    ]) {
       expect(tokens(head)).toContain(token);
     }
     expect(head?.textContent).toContain("74");
@@ -704,6 +715,9 @@ describe("에이전트 명단 (/dm)", () => {
     }
 
     // 표: 꺼진 줄의 이름만 옅고, 이름 칸은 타일·이름·표시를 한 줄에 둔다.
+    expect(tokens(rowLink("리뷰 도우미").closest("tr"))).toContain(
+      "cursor-pointer",
+    );
     expect(tokens(rowLink("결제 에이전트"))).toContain("text-muted-foreground");
     expect(tokens(rowLink("결제 에이전트"))).not.toContain("text-foreground");
     expect(tokens(rowLink("리뷰 도우미"))).toContain("text-foreground");
@@ -720,7 +734,7 @@ describe("에이전트 명단 (/dm)", () => {
     const cells = [
       ...(rowLink("리뷰 도우미").closest("tr")?.querySelectorAll("td") ?? []),
     ];
-    // 에이전트, 소개, 상태, 진행 중인 세션, 담당 팀
+    // 에이전트, 소개, 상태, 끝나지 않은 세션, 담당 팀
     for (const [at, variant] of [
       [2, "nowrap"],
       [3, "numeric"],
@@ -743,6 +757,22 @@ describe("에이전트 명단 (/dm)", () => {
       renderAt("/dm", server({ agents: [four().idle] }), locale);
       await screen.findByRole("table");
       expect(screen.getByText(text)).toBeDefined();
+    });
+  }
+
+  for (const [locale, column, detail] of [
+    ["ko", "끝나지 않은 세션", "끝나지 않은 세션 3"],
+    ["en", "Unfinished sessions", "Unfinished sessions 3"],
+    ["ja", "未完了のセッション", "未完了のセッション 3"],
+  ] as const) {
+    test(`끝나지 않은 세션 열과 상세 줄은 ${locale}에서 running의 이름과 다르다`, async () => {
+      const busy = workAgent("배포 지기", { waiting: 2, running: 1 });
+      renderAt("/dm", server({ agents: [busy] }), locale);
+      await rowNames();
+      expect(
+        screen.getAllByRole("columnheader").map((head) => head.textContent),
+      ).toContain(column);
+      expect(panelOf().getByText(detail)).toBeDefined();
     });
   }
 
@@ -891,7 +921,7 @@ describe("에이전트 명단 (/dm)", () => {
       expect(headers).toEqual([
         "에이전트",
         "상태",
-        "진행 중인 세션",
+        "끝나지 않은 세션",
         "담당 팀",
       ]);
     });
@@ -956,7 +986,7 @@ describe("에이전트 명단 (/dm)", () => {
         "에이전트",
         "소개",
         "상태",
-        "진행 중인 세션",
+        "끝나지 않은 세션",
         "담당 팀",
       ]);
     });

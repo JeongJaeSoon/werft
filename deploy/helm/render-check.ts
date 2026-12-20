@@ -20,8 +20,11 @@ import { packageChart } from "../../.github/scripts/chart-package.ts";
 import {
   REFUSED,
   RUNTIME_CLASS_NAME_CASES,
+  runtimeClassNameCasesMissing,
+  visible,
 } from "../../packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
+import { nextWorkersGate } from "./next-workers-gate.ts";
 import {
   checkWorkerNamespace,
   NOT_JUDGED,
@@ -1506,6 +1509,32 @@ const CODEX_LISTED = listedWorker({
   runtime: { engine: "codex", sdkVersion: "1", cliVersion: "1" },
   releasedAt: "2026-11-12T00:00:00Z",
 });
+// The names the api judges the isolation levels by, each with the way out the
+// chart's refusal names (a RegExp source). The way out is read from the
+// helper's own list, so the two texts cannot drift; a name the helper no
+// longer lists fails here.
+const reservedHelper = readFileSync(
+  join(dir, "werft/templates/_helpers.tpl"),
+  "utf8",
+);
+const ISOLATION_ENV = [
+  "EXECUTION_BACKEND",
+  "EXECUTION_K8S_WORKER_RUNTIME_CLASS",
+  "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
+].map((name): [string, string] => {
+  const fix = reservedHelper.match(
+    new RegExp(`^\\s*"${name}" "([^"]+)"$`, "m"),
+  );
+  if (fix?.[1] === undefined) {
+    throw new Error(`render-check: _helpers.tpl lists no way out for ${name}`);
+  }
+  return [name, fix[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")];
+});
+const ISOLATION_ENV_PLACES = [
+  "api.extraEnv",
+  "scheduler.extraEnv",
+  "config.limits",
+] as const;
 const MUST_FAIL: [string, string[], RegExp][] = [
   ["default values (no digests)", [], /digest must be sha256/],
   [
@@ -1861,6 +1890,22 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ["-f", ciDigests, "--set", set],
     /must not be set through extraEnv or config\.limits/,
   ]),
+  // The api judges the isolation levels by these; one set for it or for the
+  // scheduler alone would have it offer a level no worker runs under. An
+  // empty one counts: the scheduler's extraEnv comes last and would blank
+  // the name the api still holds.
+  ...ISOLATION_ENV.flatMap(([name, fix]) =>
+    ISOLATION_ENV_PLACES.flatMap((place) =>
+      ["x", ""].map((value): [string, string[], RegExp] => [
+        `${name}=${value} through ${place}`,
+        ["-f", ciDigests, "--set", `${place}.${name}=${value}`],
+        new RegExp(
+          `: ${name} must not be set through api\\.extraEnv, scheduler\\.extraEnv or config\\.limits; ${fix}$`,
+          "m",
+        ),
+      ]),
+    ),
+  ),
   // Values an earlier chart read: kept, they would leave a key undelivered
   // without a word.
   [
@@ -3801,6 +3846,14 @@ const packagedFile = (file: string) => {
   return result.stdout;
 };
 /**
+ * How many times the checks below run next-workers.jq; without jq, see
+ * nextWorkersGate.
+ */
+const NEXT_WORKERS_RUNS = 8;
+const hasJq = spawnSync("jq", ["--version"]).status === 0;
+let nextWorkersRuns = 0;
+const skipped: string[] = [];
+/**
  * files/next-workers.jq of the package, run as the upgrade docs run it, on
  * the package's own files/release-images.json; the values file it writes.
  */
@@ -3810,6 +3863,7 @@ const nextWorkers = (
   known: Record<string, unknown> = {},
   release = packagedFile("files/release-images.json"),
 ): { ok: true; file: string } | { ok: false; out: string } => {
+  nextWorkersRuns += 1;
   const tmp = mkdtempSync(join(tmpdir(), "render-check-next-"));
   const program = join(tmp, "next-workers.jq");
   writeFileSync(program, packagedFile("files/next-workers.jq"));
@@ -3948,7 +4002,9 @@ errors.push(
 // The upgrade docs' procedures on the package, each values file from the
 // package's own next-workers.jq: a single image kept through the control
 // phase, and single image -> list -> next list.
-{
+if (
+  nextWorkersGate(hasJq, process.env.CI, NEXT_WORKERS_RUNS, errors, skipped)
+) {
   const deployedImage: Entry = {
     repository: WORKER_REPOSITORY,
     digest: `sha256:${"7".repeat(64)}`,
@@ -4147,11 +4203,44 @@ errors.push(
       );
     }
   }
+  if (first.ok && nextWorkersRuns !== NEXT_WORKERS_RUNS) {
+    errors.push(
+      `next-workers: ${nextWorkersRuns} runs of next-workers.jq, not ${NEXT_WORKERS_RUNS}`,
+    );
+  }
 }
 for (const [label, args, message] of MUST_FAIL) {
   const { ok, out } = helmTemplate(args);
   if (ok || !message.test(out)) {
     errors.push(`${label}: expected the render to fail with ${message}`);
+  }
+}
+// The refusal is of those names whole: a name that only holds one of them is
+// the operator's own, and reaches the role it was set for.
+// Each one on its own render, so a failure names the name; the ones with an
+// extra in the middle (an X_ after any one underscore) are where a wildcard
+// between the name's ends would refuse the operator's own.
+const NEAR_ISOLATION_ENV = ISOLATION_ENV.flatMap(([name]) => [
+  `X_${name}`,
+  `${name}_X`,
+  `X_${name}_X`,
+  ...[...name.matchAll(/_/g)].map(
+    ({ index }) => `${name.slice(0, index + 1)}X_${name.slice(index + 1)}`,
+  ),
+]);
+for (const place of ISOLATION_ENV_PLACES) {
+  for (const other of NEAR_ISOLATION_ENV) {
+    const { ok, out } = helmTemplate([
+      "-f",
+      ciDigests,
+      "--set",
+      `${place}.${other}=x`,
+    ]);
+    if (!ok || !out.includes(`- name: "${other}"\n`)) {
+      errors.push(
+        `${other} through ${place}: expected the render to carry it, got ${ok ? "a render without it" : out}`,
+      );
+    }
   }
 }
 
@@ -4480,11 +4569,12 @@ const ISOLATION_CHECK = "ap-werft-isolation-check";
  * the highest level, with a second isolation check of its own. Unset, the
  * render is what it was before the values existed.
  */
-let runtimeClassTextsRendered = 0;
 function checkWorkerRuntimeClass(): string[] {
   const found: string[] = [];
+  let runtimeClassTextsRendered = 0;
   const fail = (message: string) =>
     found.push(`worker runtime class: ${message}`);
+  runtimeClassNameCasesMissing().forEach(fail);
   const NAME = "EXECUTION_K8S_WORKER_RUNTIME_CLASS";
   // Every optional workload on, so a Pod the value must not reach renders.
   const every = [
@@ -4602,6 +4692,33 @@ function checkWorkerRuntimeClass(): string[] {
   ) {
     fail(
       `the highest class reaches ${JSON.stringify(vmCarriers)}, not the api, the scheduler and the two isolation checks alone`,
+    );
+  }
+  // The api offers the levels the scheduler's workers run under: the same
+  // two names, and no backend of its own (absent, it reads the names alone).
+  const envOf = (deployment: string) => {
+    const holder = vmManifests.find(
+      (m) => m.kind === "Deployment" && m.metadata.name === deployment,
+    );
+    return Object.fromEntries(
+      (holder ? (podSpecOf(holder).containers[0].env as EnvVar[]) : []).map(
+        (e) => [e.name, e.value],
+      ),
+    );
+  };
+  const [apiEnv, schedulerEnv] = ["ap-werft-api", "ap-werft-scheduler"].map(
+    envOf,
+  );
+  for (const name of [NAME, VM]) {
+    if (apiEnv[name] === undefined || apiEnv[name] !== schedulerEnv[name]) {
+      fail(
+        `the api is told ${name}=${apiEnv[name]}, the scheduler ${schedulerEnv[name]}`,
+      );
+    }
+  }
+  if ("EXECUTION_BACKEND" in apiEnv) {
+    fail(
+      `the api is told EXECUTION_BACKEND=${apiEnv.EXECUTION_BACKEND}, where the chart names it no backend`,
     );
   }
   const checks = vmManifests.filter(
@@ -4727,10 +4844,12 @@ function checkWorkerRuntimeClass(): string[] {
   ) {
     fail("a name with spaces around it renders other than the name alone");
   }
-  // One name for both levels leaves the highest no fence of its own.
+  // One name for both levels leaves the highest no fence of its own. Go's trim
+  // drops U+0085, so the last pair is one name too.
   for (const [standard, vm] of [
     ["gvisor", "gvisor"],
     [" gvisor", "gvisor "],
+    ["gvisor", "\u0085gvisor"],
   ]) {
     const same = helmTemplate([
       ...every,
@@ -4744,7 +4863,7 @@ function checkWorkerRuntimeClass(): string[] {
       )
     ) {
       fail(
-        `both levels under one name (${JSON.stringify([standard, vm])}) is not refused`,
+        `both levels under one name (${visible(standard)}, ${visible(vm)}) is not refused`,
       );
     }
     if (!same.out.includes("leave worker.vm.runtimeClassName empty")) {
@@ -4814,16 +4933,12 @@ function checkWorkerRuntimeClass(): string[] {
   // the name the scheduler reads from it, or is refused as the scheduler
   // refuses it, in either slot.
   const valuesDir = mkdtempSync(join(tmpdir(), "runtime-class-"));
-  // Escaped, so the values file holds no character YAML reads otherwise.
-  const yamlText = (value: string) =>
-    JSON.stringify(value).replace(
-      /[^\x20-\x7e]/g,
-      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
-    );
+  // The values file holds each text escaped, so no character YAML reads
+  // otherwise.
   for (const [at, nameCase] of RUNTIME_CLASS_NAME_CASES.entries()) {
     for (const vmSlot of [false, true]) {
       const key = vmSlot ? vmKey : standardKey;
-      const where = `${key} ${yamlText(nameCase.value)}`;
+      const where = `${key} ${visible(nameCase.value)}`;
       // Beside a standard name, as a highest level is, unless that would be
       // one name for both.
       const beside = nameCase.chart === "gvisor" ? '""' : '"gvisor"';
@@ -4831,8 +4946,8 @@ function checkWorkerRuntimeClass(): string[] {
       writeFileSync(
         file,
         vmSlot
-          ? `worker:\n  runtimeClassName: ${beside}\n  vm:\n    runtimeClassName: ${yamlText(nameCase.value)}\n`
-          : `worker:\n  runtimeClassName: ${yamlText(nameCase.value)}\n`,
+          ? `worker:\n  runtimeClassName: ${beside}\n  vm:\n    runtimeClassName: ${visible(nameCase.value)}\n`
+          : `worker:\n  runtimeClassName: ${visible(nameCase.value)}\n`,
       );
       const rendered = helmTemplate(["-f", ciDigests, "-f", file]);
       runtimeClassTextsRendered += 1;
@@ -4842,7 +4957,7 @@ function checkWorkerRuntimeClass(): string[] {
           !rendered.out.includes(`${key} "`) ||
           !rendered.out.includes("is not a Kubernetes object name")
         ) {
-          fail(`${where} is not refused, as the scheduler refuses it`);
+          fail(`${where} is not refused as no Kubernetes object name`);
         }
         continue;
       }
@@ -4877,9 +4992,10 @@ function checkWorkerRuntimeClass(): string[] {
       }
     }
   }
-  if (runtimeClassTextsRendered !== RUNTIME_CLASS_NAME_CASES.length * 2) {
+  const wanted = RUNTIME_CLASS_NAME_CASES.length * 2;
+  if (runtimeClassTextsRendered !== wanted) {
     fail(
-      `${runtimeClassTextsRendered} RuntimeClass texts rendered, not ${RUNTIME_CLASS_NAME_CASES.length * 2} (each text in both slots)`,
+      `${runtimeClassTextsRendered} RuntimeClass texts rendered, not ${wanted} (each text in both slots)`,
     );
   }
   return found;
@@ -5064,6 +5180,9 @@ async function checkIsolationCheck(): Promise<string[]> {
   if (env.get("PROXY") !== proxyVariable) {
     fail(`PROXY is ${env.get("PROXY")}, not ${proxyVariable}`);
   }
+  if (env.get("CONTROL") !== "192.0.2.1:9") {
+    fail(`CONTROL is ${env.get("CONTROL")}, not 192.0.2.1:9`);
+  }
   const closed = [
     `api=${variableOf("ap-werft-api", 3000)}`,
     `authorizer=${variableOf("ap-werft-api-authorizer", 3100)}`,
@@ -5102,6 +5221,17 @@ async function checkIsolationCheck(): Promise<string[]> {
   if (!notes.includes(`logs job/${ISOLATION_CHECK}`)) {
     fail("NOTES do not say where its verdict is");
   }
+  // The highest level's Job has a log of its own, and only with worker.vm.
+  if (notes.includes(`logs job/${ISOLATION_CHECK}-vm`)) {
+    fail("NOTES name the -vm Job without worker.vm");
+  }
+  if (
+    !notesOf(["--set", "worker.vm.runtimeClassName=werft-vm"]).includes(
+      `logs job/${ISOLATION_CHECK}-vm`,
+    )
+  ) {
+    fail("NOTES with worker.vm do not say where the -vm Job's verdict is");
+  }
   // A worker namespace of its own, rendered where lookup reads no Service:
   // judged all the same, and NOTES say where its log is.
   const separateNotes = notesOf([
@@ -5118,6 +5248,16 @@ async function checkIsolationCheck(): Promise<string[]> {
     fail(
       "NOTES of a worker namespace say the check is not judged, or do not say where its log is",
     );
+  }
+  if (
+    !notesOf([
+      "--set",
+      "worker.namespace.name=werft-workers",
+      "--set",
+      "worker.vm.runtimeClassName=werft-vm",
+    ]).includes(`kubectl -n werft-workers logs job/${ISOLATION_CHECK}-vm`)
+  ) {
+    fail("NOTES of a worker namespace do not say where the -vm Job's log is");
   }
   // On the worker's nodes and runtime, and outside the worker's
   // disruption budget, which only waits on launches.
@@ -5225,6 +5365,24 @@ async function checkIsolationCheck(): Promise<string[]> {
     [
       "a closed address answers",
       { PROXY: proxy, CLOSED: `api=${silent} authorizer=${answering}` },
+      `{"verdict":"reachable","reached":["authorizer ${answering}"]}`,
+    ],
+    // A mesh sidecar takes every connection inside the Pod, so a reached
+    // address shows nothing: the control that nothing answers ends it.
+    [
+      "a Pod that takes every connection",
+      { PROXY: proxy, CONTROL: answering, CLOSED: `api=${answering}` },
+      '{"verdict":"unproven","reached":[]}',
+      undefined,
+      `UNPROVEN ${answering}, where nothing answers, took a connection`,
+    ],
+    [
+      "the control silent, a closed address answers",
+      {
+        PROXY: proxy,
+        CONTROL: silent,
+        CLOSED: `api=${silent} authorizer=${answering}`,
+      },
       `{"verdict":"reachable","reached":["authorizer ${answering}"]}`,
     ],
     [
@@ -5485,6 +5643,8 @@ async function checkIsolationCheck(): Promise<string[]> {
           PATH: process.env.PATH ?? "/usr/bin:/bin",
           PROXY_WAIT_SECONDS: "3",
           RESOLV_CONF: resolv,
+          // Where nothing answers, as the chart's address does in a cluster.
+          CONTROL: silent,
           ...given,
         },
         stdout: "pipe",
@@ -5511,6 +5671,108 @@ async function checkIsolationCheck(): Promise<string[]> {
   return found;
 }
 errors.push(...(await checkIsolationCheck()));
+
+// What keeps a Pod out of a service mesh, as Istio reads it: the values are
+// those strings, so a boolean or "disabled" reads as nothing.
+const MESH_OPT_OUT = {
+  "sidecar.istio.io/inject": "false",
+  "istio.io/dataplane-mode": "none",
+};
+// The isolation check's Pod carries the worker's component label.
+const MESH_OUTSIDE = [
+  "isolation-check-targets",
+  "egress-proxy",
+  "conversation-runtime",
+  "worker",
+  "migrate",
+  "upgrade-check",
+  "cut-turn-retry-since",
+  "checkpoint-gc",
+  "session-archive",
+  "session-purge",
+  "worker-prepull",
+];
+// Left to the namespace's setting until the mesh membership of the control
+// Pods is decided.
+const MESH_BY_NAMESPACE = [
+  "api",
+  "scheduler",
+  "reconciler",
+  "slack",
+  "metrics",
+];
+
+function podTemplateOf(
+  m: Manifest,
+): { metadata?: { labels?: Record<string, string> } } | undefined {
+  switch (m.kind) {
+    case "Deployment":
+    case "StatefulSet":
+    case "DaemonSet":
+    case "Job":
+      return m.spec.template;
+    case "CronJob":
+      return m.spec.jobTemplate.spec.template;
+    default:
+      return undefined;
+  }
+}
+
+function checkMeshExclusion(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`mesh exclusion: ${message}`);
+  const manifests = render([
+    "-f",
+    ciDigests,
+    ...[
+      "conversationRuntime.enabled=true",
+      "worker.prePull.enabled=true",
+      "slack.enabled=true",
+      "metrics.enabled=true",
+      // The hand-over Job and the second isolation check render only with
+      // these two.
+      "worker.namespace.name=werft-workers",
+      "worker.vm.runtimeClassName=werft-vm-standin",
+    ].flatMap((value) => ["--set", value]),
+  ]);
+  const keys = Object.keys(MESH_OPT_OUT);
+  const seen = new Set<string>();
+  for (const m of manifests) {
+    const template = podTemplateOf(m);
+    if (template === undefined) continue;
+    const name = `${m.kind}/${m.metadata.name}`;
+    const labels = template.metadata?.labels ?? {};
+    const component = labels["app.kubernetes.io/component"] ?? "";
+    seen.add(component);
+    if (MESH_OUTSIDE.includes(component)) {
+      for (const [key, want] of Object.entries(MESH_OPT_OUT)) {
+        if (labels[key] !== want) {
+          fail(
+            `${name} has ${key}=${JSON.stringify(labels[key])}, not ${JSON.stringify(want)}`,
+          );
+        }
+      }
+    } else if (MESH_BY_NAMESPACE.includes(component)) {
+      for (const key of keys) {
+        if (key in labels) fail(`${name} (${component}) has ${key}`);
+      }
+    } else {
+      fail(`${name} (${component}) is in neither mesh list: decide its side`);
+    }
+    // A selector that names the label would stop matching Pods once it is
+    // dropped.
+    for (const key of keys) {
+      if (key in (m.spec.selector?.matchLabels ?? {})) {
+        fail(`${name} selects on ${key}`);
+      }
+    }
+  }
+  for (const component of [...MESH_OUTSIDE, ...MESH_BY_NAMESPACE]) {
+    if (!seen.has(component)) fail(`no Pod template of ${component} rendered`);
+  }
+  return found;
+}
+errors.push(...checkMeshExclusion());
 
 const smallNodeExample = join(chart, "values-small-node.example.yaml");
 
@@ -6292,10 +6554,12 @@ errors.push(
   ),
 );
 
+const leftOut = skipped.map((what) => `render-check: SKIPPED ${what}`);
 if (errors.length > 0) {
-  console.error(errors.join("\n"));
+  console.error([...errors, ...leftOut].join("\n"));
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${runtimeClassTextsRendered} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values, a Pod that takes every connection too); the service mesh opt-out (rendered with a worker namespace and a highest-level class set, so every conditional Pod template shows up: the Pod templates of the egress proxy, conversation runtime, isolation checks, the check's hand-over Job, hooks, CronJobs and pre-pull carry both labels as strings, the api, scheduler, reconciler, Slack and metrics Pods neither, a Pod template of any other component refused, no selector naming them)`,
 );
+if (leftOut.length > 0) console.log(leftOut.join("\n"));

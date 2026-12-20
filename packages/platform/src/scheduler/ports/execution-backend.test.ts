@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   assertRuntimeInstalled,
   HighestRuntimeUnavailableError,
+  installedIsolation,
   launchRuntimeOf,
   launchSpecFingerprint,
   parseExecutionResources,
@@ -142,6 +143,43 @@ describe("assertRuntimeInstalled", () => {
     expect(refused.reason).toBe("highest_unavailable");
     expect(refused.message).toContain("exec-1");
     expect(refused.message).toContain("highest_unavailable");
+  });
+});
+
+describe("installedIsolation", () => {
+  test("the installation's levels are the two RuntimeClass names that are set", () => {
+    const read = (standard?: string, vm?: string) =>
+      installedIsolation({
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: standard,
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: vm,
+      });
+    expect(read()).toEqual({ highest: false, standard: false });
+    expect(read("", " ")).toEqual({ highest: false, standard: false });
+    expect(read("gvisor")).toEqual({ highest: false, standard: true });
+    expect(read(undefined, "kata-qemu")).toEqual({
+      highest: true,
+      standard: false,
+    });
+    expect(read("gvisor", "kata-qemu")).toEqual({
+      highest: true,
+      standard: true,
+    });
+  });
+
+  test("the backend's name changes nothing: Docker prepared no runtime, and names it sets are read as on any backend", () => {
+    for (const backend of ["local_docker", "kubernetes", "", undefined]) {
+      expect(installedIsolation({ EXECUTION_BACKEND: backend })).toEqual({
+        highest: false,
+        standard: false,
+      });
+      expect(
+        installedIsolation({
+          EXECUTION_BACKEND: backend,
+          EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
+          EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata-qemu",
+        }),
+      ).toEqual({ highest: true, standard: true });
+    }
   });
 });
 

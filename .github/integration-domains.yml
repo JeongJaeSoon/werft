@@ -256,6 +256,7 @@ domains:
       - scripts/lib/
       - scripts/test-ops.sh
       - scripts/third-party-notices.
+      - scripts/verify-restore.sh
       - scripts/verify/github-sandbox/settings.json
       - tests/compat/run.sh
       - tests/compose-layers.
@@ -570,6 +571,7 @@ domains:
       - tests/codex-purge-setting.
       - tests/comment-tags.
       - tests/commit-notice-roles.
+      - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.
       - tests/docs-links.
       - tests/docs-meta-pairs.

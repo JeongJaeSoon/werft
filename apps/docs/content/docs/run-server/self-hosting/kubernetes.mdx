@@ -27,6 +27,76 @@ chart는 PostgreSQL, object store, Secret, Git 서버를 만들지 않으며, wo
 
 아래 예시는 namespace와 release 이름이 모두 `werft`인 기준이다. 시작 전에 `kubectl config current-context`와 `KUBECONFIG`가 대상 클러스터를 가리키는지 확인한다. `helm`은 `KUBECONFIG`(없으면 `~/.kube/config`)를 읽으므로 k3s에서는 root 셸에서 `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml`을 지정한다. release 이름에 `werft`가 없으면 fullname은 `<release>-werft`가 되므로 `-n`·`--namespace`·`deploy/werft-*`·`svc/werft-*`를 실제 값으로 바꾼다. 설치 id는 **32자 이하 소문자 DNS label**로 정하고, 원격 bootstrap 전에 [접속 경로](/run-server/self-hosting/access)도 준비한다.
 
+### 서비스 메시(Istio)가 있는 클러스터 [#service-mesh]
+
+Istio가 없는 클러스터에서는 할 일이 없다. 아래 label은 아무 일도 하지 않는다. NetworkPolicy를 강제하는 CNI만 있으면 된다.
+
+sidecar 주입이나 ambient가 켜진 클러스터에서는 chart와 scheduler가 아래 Pod에 `sidecar.istio.io/inject: "false"`와 `istio.io/dataplane-mode: none` label을 달아 mesh 밖에 둔다. 두 값은 Pod label로만 달고 annotation은 쓰지 않는다. Pod label은 namespace의 주입 설정보다 앞서므로 namespace를 고칠 필요가 없다. 두 label이 모두 필요한 까닭은 모드마다 읽는 label이 다르기 때문이다. ambient 모드는 `sidecar.istio.io/inject`를 보지 않으므로, ambient namespace에서는 `inject: "false"`만 단 Pod가 ztunnel로 들어간다.
+
+지원하는 Istio는 1.31 이상(공식 지원 판)이다. `istio.io/dataplane-mode: none`은 Istio 1.22부터 쓸 수 있다. 근거는 2026-12-20 기준 Istio 공식 문서다: [sidecar 주입 label](https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/), [지원 판](https://istio.io/latest/docs/releases/supported-releases/), [ambient에서 Pod 빼기](https://istio.io/latest/docs/ambient/usage/add-workloads/), [dataplane 모드 개요](https://istio.io/latest/docs/overview/dataplane-modes/), [1.22 변경 사항](https://istio.io/latest/news/releases/1.22.x/announcing-1.22/change-notes/).
+
+| Pod | mesh 밖에 두는 까닭 |
+| --- | --- |
+| worker | worker NetworkPolicy가 sidecar를 istiod와 DNS에서 막는다. 주입된 sidecar는 설정을 받지 못해 egress proxy로 가는 연결까지 끊고, 고전 sidecar는 worker가 끝나도 Pod를 Running으로 붙잡는다. |
+| 대화 런타임 | 자기 NetworkPolicy(`-conversation-runtime`)가 worker처럼 egress proxy만 허용하고 DNS도 막는다. 그래서 worker와 같은 까닭으로 sidecar가 설정을 받지 못한다. |
+| 격리 점검 Job | worker와 같은 모양으로 점검해야 한다. sidecar가 붙으면 Job이 끝나지 않아 release가 실패한다. |
+| 격리 점검 주소 넘기기 Job(`worker.namespace.name`을 따로 둘 때만) | post-install·post-upgrade hook이다. 고전 sidecar가 붙으면 일이 끝나도 Pod가 끝나지 않아 hook이 deadline에서 실패하고 release도 실패한다. |
+| egress proxy | proxy는 worker의 egress report 토큰을 연결의 출발 주소에 묶는다. sidecar가 붙으면 모든 worker의 출발 주소가 한 주소(REDIRECT 모드 sidecar는 `127.0.0.6`)로 보여 이 보호가 약해진다. |
+| migrate·업그레이드 전 검사·cut-turn-retry-since Job, checkpoint-gc·session-archive·session-purge CronJob | 고전 sidecar는 일이 끝나도 Pod를 끝내지 않아 hook이 deadline에서 실패하고 설치·업그레이드도 실패한다. |
+| worker 이미지 미리 받기 | hook이 아니라 늘 도는 DaemonSet이다. sidecar의 `istio-init`이 `NET_ADMIN`을 요구해 Pod 보안 표준이 거절할 수 있고, 노드마다 sidecar 자원이 붙는다. |
+
+api, scheduler, reconciler, slack, metrics Pod에는 이 label을 달지 않는다. 이 Pod들은 namespace의 설정을 따른다.
+
+mesh 밖에 둔 Pod 때문에 운영자가 알아야 할 것이 셋 있다.
+
+- **관측**: mesh 밖 Pod(worker, egress proxy, 대화 런타임, hook Job, CronJob, 이미지 미리 받기)는 Istio telemetry(metrics, trace, access log)와 Kiali 그래프에 나타나지 않는다.
+- **전송 암호화**: worker → egress proxy → api 연결은 mesh mTLS가 아니라 평문이다. 모든 Pod 사이의 mTLS가 필요한 정책이면 이 연결은 그 정책 밖이다.
+- **DB와 object store의 mTLS**: mesh 밖 hook Job(migrate, 업그레이드 전 검사, cut-turn-retry-since)과 CronJob(checkpoint-gc, session-archive, session-purge)은 DB와 object store로 평문을 보낸다. 클러스터 안의 DB나 object store가 mesh 안이고 mTLS가 STRICT이면 이 연결이 거절되어 설치와 업그레이드가 실패한다. 그 서비스에서 해당 포트만 PERMISSIVE로 두는 PeerAuthentication을 만들거나, sidecar 모드라면 그 포트를 inbound 가로채기에서 뺀다(`traffic.sidecar.istio.io/excludeInboundPorts`). DB와 object store가 클러스터 밖(관리형 서비스)이면 해당 없다.
+
+release namespace 자체가 sidecar 주입이나 ambient 대상이면 chart의 NetworkPolicy(기본으로 켜져 있다)가 mesh 자신의 통신을 막는다. Istio 1.31.6의 kind 클러스터에서 확인한 것이다.
+
+- **sidecar 모드**: slack Pod의 egress 정책(`<fullname>-slack-egress`)은 DNS(53), `443`, DB 포트만 연다. 그래서 slack Pod의 sidecar가 istiod `15012`에 닿지 못해 Pod가 Ready가 되지 않는다.
+- **ambient 모드**: slack Pod가 ztunnel의 HBONE 포트 `15008`로 나가지 못한다. api의 NetworkPolicy도 `15008`로 들어오는 연결을 열지 않아, mesh 안에서 api로 가는 연결이 막힌다.
+
+권하는 대처는 release namespace를 sidecar 주입과 ambient 대상에서 빼는 것이다. 주입 label(`istio-injection`, `istio.io/rev`)과 `istio.io/dataplane-mode` label을 namespace에서 지운다. 그러면 아래 api 목록은 해당 없다. 다른 길로, 그 포트(`15012`, `15008`)만 여는 NetworkPolicy를 운영자가 더할 수 있다. api, scheduler, reconciler, slack, metrics 다섯 Pod를 mesh 안에 두는 구성은 아직 지원하지 않는다(후속 작업 D1).
+
+api를 mesh 안에 두면 아래를 확인한다.
+
+- **mTLS STRICT**: mesh 밖인 egress proxy가 api의 `3100`, `3200`, `config.tracing.ingestPort`(기본 `4319`)로 보내는 평문 연결이 거절된다. 아래 둘 중 하나를 한다.
+  - 그 세 포트만 PERMISSIVE로 두는 PeerAuthentication을 만든다(아래 예시).
+  - release namespace를 주입 대상에서 뺀다.
+
+  이 세 포트는 NetworkPolicy가 이미 egress proxy만 받게 막고 있으므로(`networkPolicy.worker.allowDirectGateway`를 켠 설치에서는 `3200`에 worker도 닿는다) PERMISSIVE로 둬도 다른 Pod가 닿지 못한다.
+- **AuthorizationPolicy**: api에 기본 거절 정책이 있으면 위 포트를 허용하는 규칙에 `principals` 조건을 두지 않는다. proxy의 요청에는 mesh 신원이 없다.
+- **DestinationRule**: api 쪽 DestinationRule이 egress proxy Service에 `ISTIO_MUTUAL`을 강제하면 api에서 proxy `3129`로 가는 연결이 실패한다. proxy에는 sidecar가 없다.
+- **`outboundTrafficPolicy: REGISTRY_ONLY`**: mesh 안의 api, slack, scheduler, reconciler가 클러스터 밖(DB, object store, Slack, OIDC)을 부르려면 ServiceEntry가 필요하다.
+
+PeerAuthentication 예시다. `<release>`와 `<namespace>`를 설치 값으로 바꾼다.
+
+```yaml
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: werft-api-from-egress-proxy
+  namespace: <namespace>
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: <release>
+      app.kubernetes.io/component: api
+  mtls:
+    mode: STRICT
+  portLevelMtls:
+    3100:
+      mode: PERMISSIVE
+    3200:
+      mode: PERMISSIVE
+    4319:
+      mode: PERMISSIVE
+```
+
+sidecar를 살리려고 worker에게 istiod나 DNS로 가는 길을 여는 NetworkPolicy를 더하지 않는다. NetworkPolicy는 합집합이라 worker의 DNS 길이 함께 열리고, 격리 점검이 reachable로 판정한다.
+
 ## 단계
 
 ### 1. 정확한 chart 버전 선택
@@ -136,6 +206,8 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 
 migrate Job이 먼저 schema를 적용한 뒤 api·egress-proxy·reconciler·scheduler·slack이 함께 배포된다.
 
+새 설치는 worker를 `<release namespace>-workers`에 따로 둔다. 예전처럼 release namespace 하나에 두려면 위 명령에 `--set worker.namespace.name=werft`(release namespace 이름)를 더한다. values 파일에 적을 때는 점으로 이은 키가 아니라 `worker:` 아래 `namespace:` 아래 `name: werft`로 중첩해 적는다. 그러면 namespace를 만들지 않고 worker 자원이 release namespace에 생기지만, scheduler Role이 release namespace의 Secret(master key 포함)과 Pod 로그를 읽고, Secret·Pod·PVC를 만들고 지울 수 있게 된다. 그래서 다른 ServiceAccount(IRSA 포함)로 Pod를 띄우고, 본체 Pod를 지우거나 본체 라벨을 단 Pod로 본체 Service의 연결을 받을 수 있다. 위험 목록은 isolation을 본다. 자세한 것은 [worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)를 본다.
+
 2. migrate Job과 각 Deployment의 rollout 완료를 확인한다(`slack.enabled: false`면 반복문에서 `slack`을 빼고, release 이름에 `werft`가 없으면 `<release>-werft-…`로 바꾼다).
 
 ```bash
@@ -203,7 +275,7 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 ### 6. 더 강한 격리(gVisor·Kata, 선택) [#6-더-강한-격리gvisor-선택]
 
-worker Pod의 보안 수준은 낮춤·표준·최고 셋이다. 에이전트의 기본은 표준이다. 수준마다 worker Pod가 뜨는 runtime이 다르고, 설치가 준비한 수준만 쓸 수 있다.
+worker Pod의 보안 수준은 낮춤·표준·최고 셋이다. 에이전트의 기본은 표준이다. 수준마다 worker Pod가 뜨는 runtime이 다르고, 표준은 어느 설치에서나 고를 수 있고, 최고는 설치에 VM 런타임이 있어야 한다.
 
 | 수준(화면의 말) | 기술 이름 | 설치에서 준비하는 것 |
 | --- | --- | --- |
@@ -336,12 +408,12 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
-3. worker 격리 판정을 읽는다. scheduler가 켜진 설치는 설치·업그레이드 뒤마다 hook Job이 돈다. 표준 Job `werft-isolation-check`는 `worker.runtimeClassName`으로 돌고(값이 비면 노드의 기본 runtime), `worker.vm.runtimeClassName`을 채운 설치에서는 `-vm` Job `werft-isolation-check-vm`이 그 runtime으로 한 번 더 돈다. 두 Job은 runtime 이름만 다르고 시험과 판정이 같다. 각 Job은 worker 라벨을 단 Pod를 worker와 같은 `worker.nodeSelector`·`worker.tolerations`로 띄워, api 세 포트(`3000`·`3100`·`3200`, `networkPolicy.worker.allowDirectGateway: true`면 `3200`은 빼고)와 클러스터 DNS(resolver 주소의 TCP 53과 이름 조회)에 닿는지만 시험하고, 로그 마지막 줄에 판정을 남긴다. 인터넷, 클라우드 메타데이터 주소(`169.254.169.254`), 데이터베이스로 가는 길은 시험하지 않는다. 어느 판정도 설치·업그레이드를 막지 않지만, Pod가 240초 안에 끝나지 못하면(이미지 pull 지연, Pending, quota) hook이 실패해 release가 실패할 수 있다. `isolationCheck.enabled: false`로 끌 수 있다.
+3. worker 격리 판정을 읽는다. scheduler가 켜진 설치는 설치·업그레이드 뒤마다 hook Job이 돈다. 표준 Job `werft-isolation-check`는 `worker.runtimeClassName`으로 돌고(값이 비면 노드의 기본 runtime), `worker.vm.runtimeClassName`을 채운 설치에서는 `-vm` Job `werft-isolation-check-vm`이 그 runtime으로 한 번 더 돈다. 두 Job은 runtime 이름만 다르고 시험과 판정이 같다. 각 Job은 worker 라벨을 단 Pod를 worker와 같은 `worker.nodeSelector`·`worker.tolerations`로 띄워, api 세 포트(`3000`·`3100`·`3200`, `networkPolicy.worker.allowDirectGateway: true`면 `3200`은 빼고)와 클러스터 DNS(resolver 주소의 TCP 53과 이름 조회)에 닿는지만 시험하고(그 전에 아무도 답하지 않는 대조 주소 `192.0.2.1:9`에 연결 하나를 걸어 본다), 로그 마지막 줄에 판정을 남긴다. 인터넷, 클라우드 메타데이터 주소(`169.254.169.254`), 데이터베이스로 가는 길은 시험하지 않는다. 어느 판정도 설치·업그레이드를 막지 않지만, Pod가 240초 안에 끝나지 못하면(이미지 pull 지연, Pending, quota) hook이 실패해 release가 실패할 수 있다. `isolationCheck.enabled: false`로 끌 수 있다.
    - 이 Pod는 주소를 알려고 worker와 다르게 돈다. worker는 클러스터 resolver가 없고(`dnsPolicy: None`), Service 환경 변수를 받지 않으며(`enableServiceLinks: false`), egress proxy 이름을 `hostAliases`로 받는다. 이 Pod는 클러스터 resolver와 Service 환경 변수로 주소를 얻는다. 그래서 DNS 시험은 worker의 DNS 설정을 보는 것이 아니라, 주소를 아는 worker가 클러스터 DNS에 직접 닿을 수 있는지(NetworkPolicy가 그 길을 막는지)를 본다.
    - worker namespace(`worker.namespace`, 새 설치는 `<release namespace>-workers`)가 release namespace와 다르면 Job은 worker namespace에서 그곳의 worker NetworkPolicy를 받고 돈다. 그곳에는 release의 Service 환경 변수가 없다. 그래서 release namespace의 hook Job `werft-isolation-handoff`가 실행 때 Service 주소(egress proxy와 api 세 포트)를 받아 worker namespace의 ConfigMap `werft-isolation-handoff`에 적어 두고, 점검 Job은 그 주소로 시험한다. render 때 클러스터를 읽지 않으므로 첫 설치·업그레이드·`helm template`·GitOps 모두 같은 길로 판정한다. 주소를 넘기지 못하면 `unproven`이고, 로그가 `kubectl -n werft logs job/werft-isolation-handoff`를 가리킨다.
    - release namespace에 egress를 막는 NetworkPolicy를 따로 둔 설치는 hook Pod(`<fullname>-isolation-handoff`)가 `kubernetes.default`(API 서버)에 닿을 수 있어야 한다. 닿지 못하면 판정은 `unproven`으로 남고, 설치·업그레이드는 실패하지 않는다.
    - release namespace에서 worker namespace로 옮긴 설치에는 옮기기 전의 Job이 release namespace에 남는다. 그 Pod는 worker로 세지 않으므로 옮김을 막지 않고, 지워도 된다.
-   - hook이 업그레이드마다 약 37초를 더해 업그레이드가 길어지므로, 그동안 답하지 않은 권한 요청은 park 시간(`pending_request_park_after_sec`, 기본 300초)을, 입력 없이 기다리는 worker는 idle 시간(`worker_idle_sec`, 기본 120초)을 넘기기 쉽다. park된 요청은 답하면 이어지고, idle로 끝난 worker의 세션은 다음 입력에 새 worker로 이어진다.
+   - hook이 업그레이드마다 최대 약 38초를 더해 업그레이드가 길어지므로, 그동안 답하지 않은 권한 요청은 park 시간(`pending_request_park_after_sec`, 기본 300초)을, 입력 없이 기다리는 worker는 idle 시간(`worker_idle_sec`, 기본 120초)을 넘기기 쉽다. park된 요청은 답하면 이어지고, idle로 끝난 worker의 세션은 다음 입력에 새 worker로 이어진다.
    - 판정은 worker namespace를 따로 둔 설치(새 설치)는 아래 첫 줄로, worker가 release namespace에 있는 설치는 둘째 줄로 읽는다. `-vm` Job의 판정은 같은 명령에서 Job 이름만 `werft-isolation-check-vm`으로 바꿔 읽는다.
 
 ```bash
@@ -353,7 +425,7 @@ kubectl -n werft logs job/werft-isolation-check
 | --- | --- | --- |
 | `isolated` | worker 라벨 Pod가 egress proxy에는 닿고, 시험한 api 포트와 클러스터 DNS에는 닿지 못했다 | 없음 |
 | `reachable` | api나 DNS에 닿았다(`FAIL` 줄이 닿은 주소를 적는다). worker가 격리되지 않은 상태다 | 클러스터 CNI가 NetworkPolicy를 집행하는지 확인한다(EKS는 VPC CNI network policy agent를 켠다). `networkPolicy.enabled`가 `true`인지도 본다. 고친 뒤 같은 `VERSION`으로 4단계 명령을 다시 실행하면 Job이 다시 돈다 |
-| `unproven` | egress proxy에도 닿지 못했거나 Service 주소를 받지 못해 판정할 수 없다. 주소를 넘겨받지 못한 경우에는 `UNPROVEN no Service address was handed over` 줄이, 넘겨받은 주소가 `<host>:<port>` 꼴이 아니면 `UNPROVEN a Service address handed over is not <host>:<port>` 줄이 남는다 | egress proxy Pod가 ready인지 확인하고 4단계 명령을 다시 실행한다. 주소를 넘겨받지 못했다면 줄에 적힌 넘김 Job 로그(`kubectl -n <release namespace> logs job/werft-isolation-handoff`)를 본다 |
+| `unproven` | egress proxy에도 닿지 못했거나 Service 주소를 받지 못해 판정할 수 없다. Pod 안의 무언가(service mesh sidecar, ztunnel)가 아무도 답하지 않는 주소(`192.0.2.1:9`)의 연결까지 받아, 닿음 여부를 가를 수 없는 경우에는 `UNPROVEN 192.0.2.1:9, where nothing answers, took a connection` 줄이 남는다. 주소를 넘겨받지 못한 경우에는 `UNPROVEN no Service address was handed over` 줄이, 넘겨받은 주소가 `<host>:<port>` 꼴이 아니면 `UNPROVEN a Service address handed over is not <host>:<port>` 줄이 남는다 | egress proxy Pod가 ready인지 확인하고 4단계 명령을 다시 실행한다. 주소를 넘겨받지 못했다면 줄에 적힌 넘김 Job 로그(`kubectl -n <release namespace> logs job/werft-isolation-handoff`)를 본다. 대조 주소 줄이 남았다면 점검 Pod와 worker Pod에 `sidecar.istio.io/inject: "false"`·`istio.io/dataplane-mode: none` label이 있는지, 그 namespace의 mesh 주입 설정을 확인한다([서비스 메시(Istio)가 있는 클러스터](#service-mesh)) |
 
 4. worker 노드를 점검한다. 아래 두 값은 노드의 설정이라 위 Job도 Werft도 확인하지 않는다. 틀려도 worker는 조용히 돈다. worker가 뜨는 노드(`worker.nodeSelector`로 고른 노드 풀)마다 확인한다.
 

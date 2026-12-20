@@ -12,11 +12,10 @@
 #   scripts/local.sh status              containers and /readyz
 #   scripts/local.sh logs [service...]   follow the logs, one readable line per JSON log line (scripts/local-logs.jq)
 #   scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
-#   scripts/local.sh key --workspace <workspace_id> --personal <user_id> --scopes <scope>[,<scope>...]
-#                                        print a new API key once (same CLI as `bun run keys create`):
-#                                        an operator key, or that member's personal key in the workspace
+#                                        print a new operator API key once (same CLI as `bun run keys create`)
 #   scripts/local.sh demo-key --scopes <scope>[,<scope>...]
-#                                        print a new personal API key of the demo owner in workspace `demo`
+#                                        print a new personal API key of the demo owner in workspace `demo`,
+#                                        made through the key route with the owner's web login
 #   scripts/local.sh demo-agent <agent slug>
 #                                        print the id of a demo agent (e.g. release-notes), the agent_id a session names
 #   scripts/local.sh demo-release <agent slug>
@@ -596,7 +595,7 @@ logs() {
 
 key() {
   [ "$#" -ge 1 ] || die "usage: scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
-       scripts/local.sh key --workspace <workspace_id> --personal <user_id> --scopes <scope>[,<scope>...]"
+       (an operator key; a personal key is made by its owner on the web console)"
   compose exec -T api bun run apps/control-host/src/cli/keys.ts create "$@"
 }
 
@@ -606,16 +605,15 @@ demo_read() {
 }
 
 # Sessions run an agent release in a workspace, so the guides' key is the
-# demo admin's own key in workspace `demo`, not an operator key.
+# demo owner's own key in workspace `demo`, not an operator key. The owner
+# makes it as a person does: signed in, through the key route.
 demo_key() {
-  local ids workspace user
-  ids=$(demo_read "SELECT w.id, u.id FROM workspaces w
-    JOIN memberships m ON m.workspace_id = w.id AND m.role = 'admin'
-    JOIN users u ON u.id = m.user_id
-    WHERE w.slug = 'demo' AND u.email = 'demo-owner@example.test'")
-  read -r workspace user <<<"$ids"
-  [ -n "${user:-}" ] || die "no demo admin in workspace demo; start the stack with scripts/local.sh up --fake-model"
-  key --workspace "$workspace" --personal "$user" "$@"
+  [ "$#" -eq 2 ] && [ "$1" = --scopes ] ||
+    die "usage: scripts/local.sh demo-key --scopes <scope>[,<scope>...]"
+  # Its text, as fake-git's image carries no scripts/.
+  local program
+  program=$(<scripts/local-demo-key.ts)
+  demo_owner_cookie | compose exec -T -e DEMO_KEY_SCOPES="$2" fake-git bun -e "$program"
 }
 
 demo_agent() {

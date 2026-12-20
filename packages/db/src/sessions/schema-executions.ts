@@ -45,6 +45,7 @@ import {
 import { bytea } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { receipts, sessions, turns } from "./schema.ts";
+import { launchPlans } from "./schema-launch-plans.ts";
 
 // A repository the session's agent attached mid-session, one row per repository: a
 // second call reads the row instead of attaching again. `pending` until a
@@ -502,6 +503,9 @@ export const workerLaunches = pgTable(
     runtimeProfileScheme: integer("runtime_profile_scheme"),
     // Null on a launch reserved before it was kept; it runs standard.
     runtime: text(),
+    // The launch plan the runtime was taken from; null on a launch reserved
+    // without one.
+    planId: uuid("plan_id").references(() => launchPlans.id),
     // Launch attempts that failed before any worker bound: a create or start
     // the provider refused, or a resource that exited unclaimed. Never reset,
     // so a launch that keeps failing reaches the scheduler's limit and gives

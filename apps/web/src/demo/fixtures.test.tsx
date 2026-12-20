@@ -49,7 +49,21 @@ function demoRoutes() {
   );
 }
 
+/** Resolves once the app has made no new call for four turns of 25 ms. */
+async function untilQuiet(calls: readonly unknown[]) {
+  for (let quiet = 0, seen = -1; quiet < 4; ) {
+    await new Promise((settle) => setTimeout(settle, 25));
+    quiet = calls.length === seen ? quiet + 1 : 0;
+    seen = calls.length;
+  }
+}
+
 describe("데모 픽스처", () => {
+  test("데모 관리자는 모든 세션을 보는 권한이 있어 세션 관리 표에 종료 단추가 선다", () => {
+    const me = answer<{ permissions: string[] }>("/v1/auth/me");
+    expect(me.permissions).toContain("session.admin_list");
+  });
+
   test("녹화한 JSON 응답은 모두 그 GET의 계약을 지킨다", () => {
     const broken = responses.flatMap(([key, recorded]) => {
       if (!("json" in recorded)) return [];
@@ -163,7 +177,8 @@ describe("데모 픽스처", () => {
     ]) {
       cleanup();
       const { api } = renderAt(path, routes);
-      await new Promise((settle) => setTimeout(settle, 1500));
+      await screen.findByRole("heading", { level: 1 });
+      await untilQuiet(api.calls);
       for (const call of api.calls)
         if (call.method === "GET" && !recorded.has(call.path))
           missing.push(`${path}: ${call.path}`);
@@ -173,7 +188,7 @@ describe("데모 픽스처", () => {
     const table = await screen.findByRole("table", { name: "에이전트별" });
     for (const name of ["문의 분류", "배포 지기", "리뷰 도우미", "문서 지기"])
       expect(within(table).getByText(name)).toBeDefined();
-  }, 60_000);
+  });
 
   // The inbox clock starts just before the fetch's, so a request recorded
   // exactly N minutes old would read N-1: the recording sits 30 s further back.

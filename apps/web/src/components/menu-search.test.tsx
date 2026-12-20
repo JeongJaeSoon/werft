@@ -57,7 +57,7 @@ const OWNER_FOUND = [
   ["수신함", null],
   ["홈", null],
   ["에이전트", null],
-  ["세션", null],
+  ["세션 관리", null],
   ["사용량·한도", null],
   ["성과", null],
   ["구성원", null],
@@ -485,7 +485,7 @@ describe("menu search: a server that answers as the real one", () => {
         row.querySelector(".sr-only")?.textContent,
       ];
     };
-    expect(await dotOf(/작업 세션/)).toEqual(["run", ", 작업 중"]);
+    expect(await dotOf(/작업 세션/)).toEqual(["run", ", 진행 중"]);
     expect(await dotOf(/답변 세션/)).toEqual(["wait", ", 답변 대기"]);
     expect(await dotOf(/쉬는 세션/)).toEqual(["idle", ", 쉬는 중"]);
   });
@@ -756,7 +756,7 @@ describe("menu search", () => {
     expect(found()).toEqual([
       ["수신함", null],
       ["에이전트", null],
-      ["세션", null],
+      ["세션 관리", null],
       ["사용량·한도", null],
       ["성과", null],
       ["성과 규칙", "워크스페이스"],
@@ -944,7 +944,7 @@ describe("menu search", () => {
         onOpenChange={() => {}}
         role="alertdialog"
         title="에이전트를 보관할까요?"
-        consequence="진행 중인 세션은 종료됩니다."
+        consequence="끝나지 않은 세션은 종료됩니다."
         onConfirm={() => {}}
       />,
     );
