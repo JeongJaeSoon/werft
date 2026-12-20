@@ -13,10 +13,8 @@ import { type AgentCard, agentCardSchema } from "./agents.ts";
 import {
   ENV_RESERVED_NAMES,
   ENV_RESERVED_PREFIXES,
-  ENV_VARIABLE_VALUE_MAX_BYTES,
   type EnvNameProblem,
   envNameProblem,
-  envValueProblem,
 } from "./env-variables.ts";
 
 const card = {
@@ -104,43 +102,6 @@ describe("variable names", () => {
       ["CURL_CA_BUNDLE", "reserved"],
       ["REQUESTS_CA_BUNDLE", "reserved"],
     ]);
-  });
-});
-
-describe("variable values", () => {
-  test("a plain value may be empty and may hold line breaks", () => {
-    expect(envValueProblem("", "plain")).toBeNull();
-    expect(
-      envValueProblem("-----BEGIN KEY-----\nabc\n-----END KEY-----\n", "plain"),
-    ).toBeNull();
-  });
-
-  test("a leading byte order mark is text and is kept", () => {
-    expect(envValueProblem("﻿abc", "plain")).toBeNull();
-  });
-
-  test("NUL and a lone surrogate are refused", () => {
-    expect(envValueProblem("a\0b", "plain")).toBe("invalid_text");
-    expect(envValueProblem("a\ud800b", "plain")).toBe("invalid_text");
-  });
-
-  test("the limit counts UTF-8 bytes, not characters", () => {
-    const limit = ENV_VARIABLE_VALUE_MAX_BYTES;
-    expect(envValueProblem("a".repeat(limit), "plain")).toBeNull();
-    expect(envValueProblem("a".repeat(limit + 1), "plain")).toBe("too_large");
-    // Three bytes each: fewer characters than the limit, more bytes.
-    expect(envValueProblem("가".repeat(limit / 3), "plain")).toBeNull();
-    expect(envValueProblem("가".repeat(limit / 3 + 1), "plain")).toBe(
-      "too_large",
-    );
-  });
-
-  test("a secret under eight bytes is refused, eight is not", () => {
-    expect(envValueProblem("1234567", "secret")).toBe("too_short_secret");
-    expect(envValueProblem("12345678", "secret")).toBeNull();
-    // Two characters, six bytes.
-    expect(envValueProblem("가나", "secret")).toBe("too_short_secret");
-    expect(envValueProblem("1234567", "plain")).toBeNull();
   });
 });
 

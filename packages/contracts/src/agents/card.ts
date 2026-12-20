@@ -167,8 +167,9 @@ export const agentCapabilitiesSchema = z
       )
       .optional(),
     /**
-     * The variable names the release takes as input; only these reach a
-     * session. Optional for the same reason as `tool_policy`.
+     * Retired user variables: the names a saved card declared. Nothing acts on
+     * them, but removing the field would refuse those cards, since this object
+     * is strict.
      */
     env: cardEnvDeclarationSchema.optional(),
   })

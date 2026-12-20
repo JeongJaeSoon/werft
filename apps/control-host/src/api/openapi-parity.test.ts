@@ -33,7 +33,6 @@ import type {
   EgressCaService,
   EgressDenialReadService,
   EgressDestinationService,
-  EnvVariableService,
   ExecutionRevocationAdminService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -95,7 +94,6 @@ import {
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
 import { registerCredentialBindingRoutes } from "./routes/access-control/credential-bindings.ts";
-import { registerEnvVariableRoutes } from "./routes/access-control/env-variables.ts";
 import {
   registerInviteRoutes,
   registerPublicInviteRoutes,
@@ -299,7 +297,6 @@ function apiApp() {
       registerAgentUsageRoutes(router, {} as AgentUsageService);
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
       registerCredentialBindingRoutes(router, {} as CredentialBindingService);
-      registerEnvVariableRoutes(router, {} as EnvVariableService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
