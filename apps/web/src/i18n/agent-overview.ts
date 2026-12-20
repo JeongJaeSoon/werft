@@ -130,7 +130,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.glance.cost": "Cost, last 7 days",
   "agent.glance.waiting": "Waiting for an answer",
   "agent.glance.waitingNote": "Requests for managers to answer",
-  "agent.glance.running": "Working",
+  "agent.glance.running": "In progress",
   "agent.glance.runningNote": "Sessions running now",
   "agent.glance.countsWithheld": "Only admins can see this",
   "agent.glance.costWithheld":
@@ -205,7 +205,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.glance.cost": "直近7日のコスト",
   "agent.glance.waiting": "回答待ち",
   "agent.glance.waitingNote": "担当者が回答するリクエスト",
-  "agent.glance.running": "作業中",
+  "agent.glance.running": "進行中",
   "agent.glance.runningNote": "いま実行中のセッション",
   "agent.glance.countsWithheld": "管理者のみ表示できます",
   "agent.glance.costWithheld": "管理者とエージェント管理者のみ表示できます",

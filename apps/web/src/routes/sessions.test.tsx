@@ -1105,8 +1105,9 @@ describe("sessions list", () => {
     const row = link.closest("tr") as HTMLElement;
     expect(screen.getByRole("table", { name: "Sessions table" })).toBeTruthy();
     // The status cell and the phone's line under the title.
-    expect(within(row).getAllByText("Working")).toHaveLength(2);
-    expect(within(row).getByText("In progress")).toBeTruthy();
+    // Two for the status (cell and phone line) and the third, "In progress", is
+    // the other cell that already said it.
+    expect(within(row).getAllByText("In progress")).toHaveLength(3);
     expect(screen.getByRole("searchbox", { name: "Find by title or ID" }));
     expect(screen.queryByText(/세션/)).toBeNull();
     expect(

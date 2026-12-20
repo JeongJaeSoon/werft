@@ -40,6 +40,7 @@ export const OLD_MENU_NAMES = {
     /> Runtime >|Settings > Runtime\b/,
     /Workspace > (App integrations|Model providers|MCP servers|External addresses|Skill library|Packages(?! lists every bun))/,
     /Workspace > Unused session cleanup/,
+    /\bWorking\b(?! (through earlier|tree|on it))/,
   ],
   ja: [
     /エージェント接続/,
@@ -53,5 +54,6 @@ export const OLD_MENU_NAMES = {
     /モデル接続(の)?画面/,
     /ワークスペース > (アプリ連携|モデルプロバイダー|MCP サーバー|外部接続先|スキルライブラリ|パッケージ)/,
     /ワークスペース > 使われていないセッションの整理/,
+    /作業中(?!の(ターン|返信|スレッド))/,
   ],
 } as const;

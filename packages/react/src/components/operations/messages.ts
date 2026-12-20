@@ -510,7 +510,7 @@ const STATUS_KO: Record<SessionStatus, string> = {
 };
 const STATUS_JA: Record<SessionStatus, string> = {
   queued: "待機中",
-  running: "作業中",
+  running: "進行中",
   needs_input: "回答待ち",
   idle: "入力待ち",
   failed: "失敗",
@@ -518,7 +518,7 @@ const STATUS_JA: Record<SessionStatus, string> = {
 };
 const STATUS_EN: Record<SessionStatus, string> = {
   queued: "Queued",
-  running: "Working",
+  running: "In progress",
   needs_input: "Waiting for an answer",
   idle: "Idle",
   failed: "Failed",
