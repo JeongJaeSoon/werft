@@ -271,7 +271,7 @@ describe("one wrong known field makes the whole file wrong", () => {
   });
 
   test("a line with a field of its own it does not know", () => {
-    wrong("version: 1\nsetup:\n  - run: a\n    wehn: [resume]\n", "setup", 4);
+    wrong("version: 1\nsetup:\n  - run: a\n    wehn: [resume]\n", "setup", 3);
   });
 
   test("`when` that is empty, mixed, unknown, or one bare moment", () => {

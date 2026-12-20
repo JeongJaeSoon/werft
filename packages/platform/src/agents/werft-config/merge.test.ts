@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WerftConfig } from "@werft-ai/contracts";
-import fc from "fast-check";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { mergeWerftConfigs, type RepositoryConfig } from "./merge.ts";
 
 const none = { connectionNames: new Set<string>() };
@@ -176,7 +176,7 @@ describe("attaching one more repository never changes what was already decided",
     .map((configs) => configs.map((parts, index) => repo(`r${index}`, parts)));
 
   test("the version of a tool and the value of a variable stay; docker never goes from on to off", () => {
-    fc.assert(
+    assertProperty(
       fc.property(repositories, repositoryConfig, (before, extra) => {
         const first = mergeWerftConfigs(before, none);
         const after = mergeWerftConfigs(
@@ -195,7 +195,7 @@ describe("attaching one more repository never changes what was already decided",
   });
 
   test("every tool and variable of every repository ends up in the result", () => {
-    fc.assert(
+    assertProperty(
       fc.property(repositories, (list) => {
         const merged = mergeWerftConfigs(list, none);
         for (const { config } of list) {

@@ -1,10 +1,6 @@
-import {
-  WERFT_CONFIG_MOMENTS,
-  type WerftConfig,
-  type WerftConfigCommand,
-  type WerftConfigMoment,
-} from "@werft-ai/contracts";
+import { WERFT_CONFIG_MOMENTS, type WerftConfig } from "@werft-ai/contracts";
 import { type Document, isNode, LineCounter, parseDocument } from "yaml";
+import { z } from "zod";
 
 export const WERFT_CONFIG_LIMITS = {
   fileBytes: 64 * 1024,
@@ -47,134 +43,67 @@ export type WerftConfigParse =
     }
   | { readonly kind: "unknown_version"; readonly version: number };
 
-// Fields this version reads. `preview` is read and dropped.
-const FIELDS = [
-  "version",
-  "tools",
-  "docker",
-  "env",
-  "setup",
-  "start",
-  "preview",
-];
-const DEFAULT_WHEN: readonly WerftConfigMoment[] = WERFT_CONFIG_MOMENTS;
+const KNOWN_FIELDS = ["version", "tools", "docker", "env", "setup", "start"];
+// `preview` is read and dropped: its meaning is not decided yet.
+const READ_AND_DROPPED = ["preview"];
 // Control characters other than a line break.
 const CONTROL = /(?!\n)\p{Cc}/u;
-const QUOTE_HINT = '판은 따옴표로 적는다 (예: node: "22")';
 
-type Path = (string | number)[];
+const text = (maxBytes: number) =>
+  z.string().refine((value) => Buffer.byteLength(value) <= maxBytes);
 
-class FieldShape extends Error {
-  constructor(
-    readonly path: Path,
-    readonly hint?: string,
-  ) {
-    super("field_shape");
-  }
-}
+const textMap = (maxEntries: number) =>
+  z
+    .record(z.string(), text(WERFT_CONFIG_LIMITS.valueBytes))
+    .refine((map) => Object.keys(map).length <= maxEntries)
+    .default({});
 
-function shape(path: Path, hint?: string): never {
-  throw new FieldShape(path, hint);
-}
+const when = z
+  .union([
+    z.literal("on_request"),
+    z
+      .array(z.enum(WERFT_CONFIG_MOMENTS))
+      .min(1)
+      .transform((moments) =>
+        WERFT_CONFIG_MOMENTS.filter((moment) => moments.includes(moment)),
+      ),
+  ])
+  .default(() => [...WERFT_CONFIG_MOMENTS]);
 
-function record(value: unknown, path: Path): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return shape(path);
-  }
-  return value as Record<string, unknown>;
-}
+// A bare string is a line with no `when`.
+const command = z.preprocess(
+  (item) => (typeof item === "string" ? { run: item } : item),
+  z.strictObject({
+    run: text(WERFT_CONFIG_LIMITS.commandBytes)
+      .transform((run) => run.trim())
+      .refine((run) => run !== "" && !CONTROL.test(run)),
+    when,
+  }),
+);
 
-function text(value: unknown, path: Path, maxBytes: number): string {
-  if (typeof value !== "string" || Buffer.byteLength(value) > maxBytes) {
-    return shape(path);
-  }
-  return value;
-}
+const commands = z
+  .array(command)
+  .max(WERFT_CONFIG_LIMITS.commandsPerList)
+  .default([]);
 
-function stringMap(
-  value: unknown,
-  path: Path,
-  maxEntries: number,
-  maxBytes: number,
-  hint?: string,
-): Record<string, string> {
-  if (value === undefined) return {};
-  const entries = Object.entries(record(value, path));
-  if (entries.length > maxEntries) return shape(path);
-  return Object.fromEntries(
-    entries.map(([name, item]) => {
-      if (typeof item !== "string") return shape([...path, name], hint);
-      return [name, text(item, [...path, name], maxBytes)];
-    }),
-  );
-}
+const fields = z.object({
+  tools: textMap(WERFT_CONFIG_LIMITS.tools),
+  docker: z.boolean().default(false),
+  env: textMap(WERFT_CONFIG_LIMITS.envEntries),
+  setup: commands,
+  start: commands,
+});
 
-function when(value: unknown, path: Path): WerftConfigCommand["when"] {
-  if (value === undefined) return DEFAULT_WHEN;
-  if (value === "on_request") return value;
-  if (
-    !Array.isArray(value) ||
-    value.length === 0 ||
-    !value.every((moment) => WERFT_CONFIG_MOMENTS.some((m) => m === moment))
-  ) {
-    return shape(path);
-  }
-  return WERFT_CONFIG_MOMENTS.filter((moment) => value.includes(moment));
-}
-
-function command(item: unknown, path: Path): WerftConfigCommand {
-  const entry = typeof item === "string" ? { run: item } : record(item, path);
-  for (const key of Object.keys(entry)) {
-    if (key !== "run" && key !== "when") return shape([...path, key]);
-  }
-  const runPath = typeof item === "string" ? path : [...path, "run"];
-  const run = text(entry.run, runPath, WERFT_CONFIG_LIMITS.commandBytes).trim();
-  if (run === "" || CONTROL.test(run)) return shape(runPath);
-  return { run, when: when(entry.when, [...path, "when"]) };
-}
-
-function commands(value: unknown, field: string): WerftConfigCommand[] {
-  if (value === undefined) return [];
-  if (
-    !Array.isArray(value) ||
-    value.length > WERFT_CONFIG_LIMITS.commandsPerList
-  ) {
-    return shape([field]);
-  }
-  return value.map((item, index) => command(item, [field, index]));
-}
-
-function configOf(root: Record<string, unknown>): WerftConfig {
-  return {
-    version: 1,
-    tools: stringMap(
-      root.tools,
-      ["tools"],
-      WERFT_CONFIG_LIMITS.tools,
-      WERFT_CONFIG_LIMITS.valueBytes,
-      QUOTE_HINT,
-    ),
-    docker: root.docker === undefined ? false : boolean(root.docker),
-    env: stringMap(
-      root.env,
-      ["env"],
-      WERFT_CONFIG_LIMITS.envEntries,
-      WERFT_CONFIG_LIMITS.valueBytes,
-      "값은 따옴표로 적는다",
-    ),
-    setup: commands(root.setup, "setup"),
-    start: commands(root.start, "start"),
-  };
-}
-
-function boolean(value: unknown): boolean {
-  return typeof value === "boolean" ? value : shape(["docker"]);
-}
+// A number where a quoted word was meant: `node: 22`, and `3.10` read as 3.1.
+const QUOTE_HINTS: Record<string, string> = {
+  tools: '판은 따옴표로 적는다 (예: node: "22")',
+  env: "값은 따옴표로 적는다",
+};
 
 function lineAt(
   doc: Document.Parsed,
   lines: LineCounter,
-  path: Path,
+  path: readonly PropertyKey[],
 ): number | null {
   // A field that is missing has no node: say where its parent is.
   for (let end = path.length; end > 0; end--) {
@@ -217,28 +146,33 @@ export function parseWerftConfig(bytes: Uint8Array): WerftConfigParse {
   if (root === null || typeof root !== "object" || Array.isArray(root)) {
     return invalid("not_a_mapping");
   }
-  const fields = root as Record<string, unknown>;
-  if (!Object.hasOwn(fields, "version")) return invalid("version_missing");
-  try {
-    const version = fields.version;
-    if (typeof version !== "number" || !Number.isInteger(version)) {
-      shape(["version"]);
-    }
-    if (version !== 1) return { kind: "unknown_version", version };
-    const config = configOf(fields);
-    const ignored = Object.keys(fields)
-      .filter((name) => !FIELDS.includes(name))
-      .slice(0, WERFT_CONFIG_LIMITS.ignoredNames)
-      .map((name) => name.slice(0, WERFT_CONFIG_LIMITS.ignoredNameLength));
-    return { kind: "ok", config, ignored };
-  } catch (error) {
-    if (!(error instanceof FieldShape)) throw error;
+  const given = root as Record<string, unknown>;
+  if (!Object.hasOwn(given, "version")) return invalid("version_missing");
+  const fieldShape = (path: readonly PropertyKey[]): WerftConfigParse => {
+    const field = String(path[0]);
+    const hint = path.length > 1 ? QUOTE_HINTS[field] : undefined;
     return {
       kind: "invalid",
       reason: "field_shape",
-      line: lineAt(doc, lines, error.path),
-      field: String(error.path[0]),
-      ...(error.hint === undefined ? {} : { hint: error.hint }),
+      line: lineAt(doc, lines, path),
+      field,
+      ...(hint === undefined ? {} : { hint }),
     };
+  };
+  const { version } = given;
+  if (typeof version !== "number" || !Number.isInteger(version)) {
+    return fieldShape(["version"]);
   }
+  // Checked before the other fields: a later version may shape them differently.
+  if (version !== 1) return { kind: "unknown_version", version };
+  const parsed = fields.safeParse(given);
+  if (!parsed.success) return fieldShape(parsed.error.issues[0]?.path ?? []);
+  const ignored = Object.keys(given)
+    .filter(
+      (name) =>
+        !KNOWN_FIELDS.includes(name) && !READ_AND_DROPPED.includes(name),
+    )
+    .slice(0, WERFT_CONFIG_LIMITS.ignoredNames)
+    .map((name) => name.slice(0, WERFT_CONFIG_LIMITS.ignoredNameLength));
+  return { kind: "ok", config: { version: 1, ...parsed.data }, ignored };
 }
