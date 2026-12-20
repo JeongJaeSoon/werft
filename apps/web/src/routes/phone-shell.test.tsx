@@ -223,9 +223,8 @@ describe("the phone's header line", () => {
     // Only the screen asks: its detail and its agent-stop notice. The line,
     // the trail and the sidebar watch the cache those fill.
     expect(
-      detail?.observers.filter(
-        (observer) => observer.options.enabled !== false,
-      ).length,
+      detail?.observers.filter((observer) => observer.options.enabled !== false)
+        .length,
     ).toBe(2);
   });
 
