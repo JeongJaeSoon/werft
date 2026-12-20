@@ -18,6 +18,7 @@ import type {
   UsageBreakdownResponse,
   UsageOutcomesResponse,
   UsagePeopleResponse,
+  UsageSeriesQuery,
   UsageSeriesResponse,
   UsageSummaryScope,
   UsageToolCallsResponse,
@@ -27,10 +28,6 @@ import {
   privateChannelsPending,
   refetchWhilePending,
   scopedKey,
-  usageBreakdownQuery,
-  usageOutcomesQuery,
-  usagePeopleQuery,
-  usageSeriesQuery,
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -136,6 +133,91 @@ function useUsageFilters() {
     setDays: (next: UsagePeriod) =>
       void navigate({ to: ".", search: (prev) => ({ ...prev, days: next }) }),
   };
+}
+
+/**
+ * Day buckets of a period. A fixed `until` lets a screen read 90 days once
+ * and cut the 7- and 30-day views from the same answer.
+ */
+function usageSeriesQuery(
+  client: ApiClient,
+  scope: UsageSummaryScope,
+  since: string,
+  until: string,
+  /** Left out, the API reads days. */
+  bucket?: UsageSeriesQuery["bucket"],
+) {
+  return queryOptions({
+    queryKey:
+      bucket === undefined
+        ? scopedKey(client, "usage-series", scope, since, until)
+        : scopedKey(client, "usage-series", scope, since, until, bucket),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/series", {
+          params: {
+            query: {
+              scope,
+              since,
+              until,
+              ...(bucket === undefined ? {} : { bucket }),
+            },
+          },
+        }),
+      ) as Promise<UsageSeriesResponse>,
+    retry: false,
+  });
+}
+
+function usageBreakdownQuery(
+  client: ApiClient,
+  scope: UsageSummaryScope,
+  since: string,
+  by: UsageBreakdownBy,
+  until: string,
+) {
+  return queryOptions({
+    queryKey: scopedKey(client, "usage-breakdown", scope, since, until, by),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/breakdown", {
+          params: { query: { scope, since, by, until } },
+        }),
+      ) as Promise<UsageBreakdownResponse>,
+    retry: false,
+  });
+}
+
+/** The period's session cost against the outcomes those sessions reached. */
+function usageOutcomesQuery(
+  client: ApiClient,
+  scope: UsageSummaryScope,
+  since: string,
+  until: string,
+) {
+  return queryOptions({
+    queryKey: scopedKey(client, "usage-outcomes", scope, since, until),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/outcomes", {
+          params: { query: { scope, since, until } },
+        }),
+      ) as Promise<UsageOutcomesResponse>,
+    retry: false,
+  });
+}
+
+function usagePeopleQuery(client: ApiClient, since: string, until: string) {
+  return queryOptions({
+    queryKey: scopedKey(client, "usage-people", since, until, null),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/people", {
+          params: { query: { since, until } },
+        }),
+      ) as Promise<UsagePeopleResponse>,
+    retry: false,
+  });
 }
 
 function usageToolsQuery(

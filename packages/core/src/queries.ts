@@ -39,13 +39,6 @@ import type {
   SessionUsageResponse,
   TeamDetail,
   UsageAgentCostsResponse,
-  UsageBreakdownBy,
-  UsageBreakdownResponse,
-  UsageOutcomesResponse,
-  UsagePeopleResponse,
-  UsageSeriesQuery,
-  UsageSeriesResponse,
-  UsageSummaryScope,
 } from "@werft-ai/contracts";
 
 type Options<T, K extends QueryKey> = QueryObserverOptions<
@@ -74,33 +67,29 @@ function queryOptions<T, K extends QueryKey>(
   };
 }
 
-type InfiniteOptions<T, K extends QueryKey, P> = InfiniteQueryObserverOptions<
+type Cursor = string | null;
+type InfiniteOptions<T, K extends QueryKey> = InfiniteQueryObserverOptions<
   T,
   DefaultError,
-  InfiniteData<T, P>,
+  InfiniteData<T, Cursor>,
   K,
-  P
-> & { queryKey: K; queryFn: QueryFunction<T, K, P>; initialPageParam: P };
+  Cursor
+> & {
+  queryKey: DataTag<K, InfiniteData<T, Cursor>, DefaultError>;
+  queryFn: QueryFunction<T, K, Cursor>;
+  initialPageParam: Cursor;
+};
 
 function infiniteQueryOptions<
-  T extends { next_cursor: string | null },
+  T extends { next_cursor: Cursor },
   K extends QueryKey,
 >(
   queryKey: K,
-  queryFn: QueryFunction<T, K, string | null>,
-  options?: Pick<
-    InfiniteOptions<T, K, string | null>,
-    "gcTime" | "refetchInterval"
-  >,
-): InfiniteOptions<T, K, string | null> & {
-  queryKey: DataTag<K, InfiniteData<T, string | null>, DefaultError>;
-} {
+  queryFn: QueryFunction<T, K, Cursor>,
+  options?: Pick<InfiniteOptions<T, K>, "gcTime" | "refetchInterval">,
+): InfiniteOptions<T, K> {
   return {
-    queryKey: queryKey as DataTag<
-      K,
-      InfiniteData<T, string | null>,
-      DefaultError
-    >,
+    queryKey: queryKey as InfiniteOptions<T, K>["queryKey"],
     queryFn,
     initialPageParam: null,
     getNextPageParam: (page) => page.next_cursor,
@@ -302,31 +291,6 @@ export function queryKeysOf(client: ApiClient) {
     /** A session's push requests and intents, as the web's GitHub work list. */
     sessionGithubWork: (id: string) =>
       [s, "sessions", id, "github-work"] as const,
-    usageSeries: (
-      scope: UsageSummaryScope,
-      since: string,
-      until: string | null,
-      bucket?: UsageSeriesQuery["bucket"],
-    ) =>
-      bucket === undefined
-        ? ([s, "usage-series", scope, since, until] as const)
-        : ([s, "usage-series", scope, since, until, bucket] as const),
-    usageBreakdown: (
-      scope: UsageSummaryScope,
-      since: string,
-      until: string | null,
-      by: UsageBreakdownBy,
-    ) => [s, "usage-breakdown", scope, since, until, by] as const,
-    usageOutcomes: (
-      scope: UsageSummaryScope,
-      since: string,
-      until: string | null,
-    ) => [s, "usage-outcomes", scope, since, until] as const,
-    usagePeople: (
-      since: string,
-      until: string | null,
-      agentId: string | null,
-    ) => [s, "usage-people", since, until, agentId] as const,
     usageAgentCosts: (ids: readonly string[]) =>
       [s, "usage-agent-costs", [...ids].sort()] as const,
   };
@@ -1118,99 +1082,6 @@ export function sessionShareQuery(client: ApiClient, id: string) {
       unwrap(
         client.GET("/v1/sessions/{id}/share", { params: { path: { id } } }),
       ) as Promise<SessionShareView>,
-  );
-}
-
-/**
- * Day buckets of a period. A fixed `until` lets a screen read 90 days once
- * and cut the 7- and 30-day views from the same answer.
- */
-export function usageSeriesQuery(
-  client: ApiClient,
-  scope: UsageSummaryScope,
-  since: string,
-  until: string | null = null,
-  /** Left out, the API reads days. */
-  bucket?: UsageSeriesQuery["bucket"],
-) {
-  return queryOptions(
-    queryKeysOf(client).usageSeries(scope, since, until, bucket),
-    () =>
-      unwrap(
-        client.GET("/v1/usage/series", {
-          params: {
-            query: {
-              scope,
-              since,
-              ...(until === null ? {} : { until }),
-              ...(bucket === undefined ? {} : { bucket }),
-            },
-          },
-        }),
-      ) as Promise<UsageSeriesResponse>,
-  );
-}
-
-export function usageBreakdownQuery(
-  client: ApiClient,
-  scope: UsageSummaryScope,
-  since: string,
-  by: UsageBreakdownBy,
-  until: string | null = null,
-) {
-  return queryOptions(
-    queryKeysOf(client).usageBreakdown(scope, since, until, by),
-    () =>
-      unwrap(
-        client.GET("/v1/usage/breakdown", {
-          params: {
-            query: { scope, since, by, ...(until === null ? {} : { until }) },
-          },
-        }),
-      ) as Promise<UsageBreakdownResponse>,
-  );
-}
-
-/** The period's session cost against the outcomes those sessions reached. */
-export function usageOutcomesQuery(
-  client: ApiClient,
-  scope: UsageSummaryScope,
-  since: string,
-  until: string | null = null,
-) {
-  return queryOptions(
-    queryKeysOf(client).usageOutcomes(scope, since, until),
-    () =>
-      unwrap(
-        client.GET("/v1/usage/outcomes", {
-          params: {
-            query: { scope, since, ...(until === null ? {} : { until }) },
-          },
-        }),
-      ) as Promise<UsageOutcomesResponse>,
-  );
-}
-
-export function usagePeopleQuery(
-  client: ApiClient,
-  since: string,
-  until: string | null = null,
-  agentId: string | null = null,
-) {
-  return queryOptions(
-    queryKeysOf(client).usagePeople(since, until, agentId),
-    () =>
-      unwrap(
-        client.GET("/v1/usage/people", {
-          params: {
-            query: {
-              since,
-              ...(until === null ? {} : { until }),
-              ...(agentId === null ? {} : { agent_id: agentId }),
-            },
-          },
-        }),
-      ) as Promise<UsagePeopleResponse>,
   );
 }
 
