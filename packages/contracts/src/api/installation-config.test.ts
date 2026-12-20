@@ -219,6 +219,10 @@ test("a proposal stays open 24 hours by default, as long as the rule's own defau
   );
 });
 
+test("a session whose worker left keeps its workspace 24 hours by default", () => {
+  expect(INSTALLATION_CONFIG.workspace_detached_ttl_sec.default).toBe(86_400);
+});
+
 test("the cleanup of unused sessions is off by default; a change turns it off with 0 or on with 30 to 3650 whole days", () => {
   expect(INSTALLATION_CONFIG.session_cleanup_after_days.default).toBe(0);
   expect(installationConfigEnvOf("session_cleanup_after_days")).toBeUndefined();
