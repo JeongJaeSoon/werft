@@ -17,6 +17,7 @@ import {
   GridTableCell,
   GridTableColumnHeader,
   GridTableHeader,
+  GridTableNarrowOnly,
   GridTableRow,
   GridTableRowOpener,
   RowLines,
@@ -382,13 +383,12 @@ function RoutineTable({
                 <Text as="span" className="min-w-0 truncate" title={row.name}>
                   {row.name}
                 </Text>
-                {/* GridTable's narrowAt={640}, where the other columns drop. */}
-                <span className="hidden min-w-0 items-center gap-2 [@container(max-width:640px)]:flex">
+                <GridTableNarrowOnly>
                   <StateText row={row} />
                   <Text as="span" variant="meta" className="min-w-0 truncate">
                     · {schedule}
                   </Text>
-                </span>
+                </GridTableNarrowOnly>
               </RowLines>
             </GridTableCell>
             <GridTableCell hideNarrow>
