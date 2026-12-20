@@ -210,6 +210,7 @@ export * from "./sessions/ports/origin-wording.ts";
 export * from "./sessions/ports/session-outcomes.ts";
 export * from "./sessions/ports/session-place-observer.ts";
 export * from "./sessions/ports/session-share-store.ts";
+export * from "./sessions/ports/session-start-channels.ts";
 export * from "./titles/ports/session-title-store.ts";
 export * from "./sessions/ports/session-unit-of-work.ts";
 export * from "./settings/ports/settings-document-store.ts";

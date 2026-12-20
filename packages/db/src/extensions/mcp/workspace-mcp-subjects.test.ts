@@ -100,8 +100,7 @@ describe("a workspace MCP connection's subject", () => {
       await tx.insert(workspaceMcpConnections).values({
         serverId,
         subject: ref,
-        // A person signs in with OAuth only; the row is all these tests read.
-        authKind: subject.kind === "user" ? "oauth" : "bearer",
+        authKind: "bearer",
         state: "active",
         generation: 1,
         connectedAt: new Date(),

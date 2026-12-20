@@ -129,6 +129,14 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0615-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.15`
+
+<a id="옛-egress-env를-받기만-하던-줄을-지우는-릴리스" />
+#### The release that stops passing the old egress env variables
+
+From this release nothing reads `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`. A value left in the env is ignored, with no warning. The release's compose file and chart no longer pass either name, and the chart values `config.egress.allowlist` and `config.egress.privateAllowlist` are gone. If you still keep them in the env, check the allowed addresses in the console under [Network access](/agents/network-access), add what is missing, then remove them from the env and the values. An upgrade that skips `v0.6.15` never carried the private list, and one that comes straight from before `v0.6.13` never carried the public list either. There is no migration.
+
 <a id="v0615로-올릴-때" />
 ### Upgrading to `v0.6.15`
 

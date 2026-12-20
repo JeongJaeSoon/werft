@@ -212,9 +212,8 @@ export const workspaceMcpServerSchema = z
     /**
      * The kinds a connection to it may sign in with, the workspace's
      * `auth_kind` among them; empty for a server that takes no credential.
-     * The workspace's and an agent's connection pick one of them; a person's
-     * own connection signs in with `oauth` only. Absent from a release before
-     * it: then `auth_kind` alone.
+     * Each connection (the workspace's, an agent's, a person's own) picks one
+     * of them. Absent from a release before it: then `auth_kind` alone.
      */
     accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema).optional(),
     /**
