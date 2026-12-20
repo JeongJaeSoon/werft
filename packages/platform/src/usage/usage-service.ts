@@ -2,6 +2,7 @@ import {
   FLEET_COST_DAYS,
   type SessionUsageResponse,
   USAGE_RECENT_ACHIEVEMENTS_LIMIT,
+  USAGE_SERIES_TOP_DEFAULT,
   USAGE_TOOLS_LIMIT,
   type UsageAchievementsQuery,
   type UsageAchievementsResponse,
@@ -574,6 +575,9 @@ export function createUsageService(deps: {
           ...(query.until === undefined ? {} : { until: query.until }),
         },
         unit,
+        query.by === undefined
+          ? undefined
+          : { by: query.by, top: query.top ?? USAGE_SERIES_TOP_DEFAULT },
       );
       return {
         period: {
@@ -582,6 +586,17 @@ export function createUsageService(deps: {
         },
         refreshed_at: series.readAt.toISOString(),
         bucket: unit,
+        ...(query.by === undefined || series.top === undefined
+          ? {}
+          : {
+              by: query.by,
+              top: series.top.map((key) => ({
+                key: key.key,
+                label: key.label,
+                kind: key.kind,
+                cost_usd: key.costUsd,
+              })),
+            }),
         unknown_price: unknownPriceFigures(
           await reader.unknownPriceUsage({
             filter,
@@ -601,6 +616,15 @@ export function createUsageService(deps: {
           conversation_cost_usd: bucket.conversationCostUsd,
           conversation_cost_complete:
             bucket.conversationIncompleteCallCount === 0,
+          ...(bucket.top === undefined || bucket.restCostUsd === undefined
+            ? {}
+            : {
+                top: bucket.top.map((key) => ({
+                  key: key.key,
+                  cost_usd: key.costUsd,
+                })),
+                rest_cost_usd: bucket.restCostUsd,
+              }),
         })),
       };
     },
