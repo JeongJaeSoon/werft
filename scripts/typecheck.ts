@@ -1,7 +1,9 @@
-// Runs every typecheck of the repository, at most one per CPU at a time.
-// Twenty-nine tsc processes at once need more than a 16 GB runner has and the
-// kernel kills the largest one; a pool of availableParallelism() finishes
-// sooner and stays well under it.
+// Runs every typecheck of the repository, a few at a time. Twenty-nine tsc
+// processes at once need more than a 16 GB runner has and the kernel kills the
+// largest one. CI (the CI variable) runs one per CPU, which fits its runner.
+// Elsewhere the default is LOCAL_JOBS: a tsc takes up to 3.7 GB, and one per
+// CPU of a 18-core Mac peaked near 17 GB, enough to restart a machine that
+// several agents share. `--jobs` overrides either.
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
@@ -17,6 +19,8 @@ export const HEAVIEST_FIRST = [
   "packages/db",
   "apps/web",
 ];
+
+const LOCAL_JOBS = 3;
 
 const repoRoot = join(import.meta.dir, "..");
 
@@ -138,7 +142,11 @@ if (import.meta.main) {
     strict: true,
   });
   const jobs =
-    values.jobs === undefined ? availableParallelism() : +values.jobs;
+    values.jobs === undefined
+      ? process.env.CI
+        ? availableParallelism()
+        : LOCAL_JOBS
+      : +values.jobs;
   if (!Number.isInteger(jobs) || jobs < 1) {
     console.error("--jobs needs a positive integer");
     process.exit(2);

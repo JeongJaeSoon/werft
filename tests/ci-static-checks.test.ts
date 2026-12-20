@@ -447,6 +447,7 @@ describe("scripts/typecheck.ts as a command", () => {
   const typecheck = (dir: string, ...args: string[]) =>
     Bun.spawnSync([process.execPath, "scripts/typecheck.ts", ...args], {
       cwd: dir,
+      env: { ...process.env, CI: "" },
     });
 
   test("exits 0 when every target passes and 1 when one fails", () => {
@@ -454,9 +455,17 @@ describe("scripts/typecheck.ts as a command", () => {
     try {
       const passed = typecheck(dir);
       expect(passed.stdout.toString()).toContain(
-        `5 typecheck targets, ${availableParallelism()} at a time`,
+        "5 typecheck targets, 3 at a time",
       );
       expect(passed.exitCode).toBe(0);
+      // CI runs one per CPU.
+      const ci = Bun.spawnSync([process.execPath, "scripts/typecheck.ts"], {
+        cwd: dir,
+        env: { ...process.env, CI: "true" },
+      });
+      expect(ci.stdout.toString()).toContain(
+        `5 typecheck targets, ${availableParallelism()} at a time`,
+      );
       writeFileSync(
         join(dir, "packages/db/package.json"),
         JSON.stringify({ scripts: { typecheck: "echo db-broke; exit 2" } }),
