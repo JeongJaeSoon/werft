@@ -638,9 +638,15 @@ describe("a conversation call and a model of unknown price, by account and month
     );
   });
 
-  test("a call held on no account counts in its agent's month as the budget time zone cuts it", async () => {
-    const { agentId } = await agentOf({ teamArchived: true });
+  /** A call of unknown price left on no account, as an older image held the call of an agent whose team is archived. */
+  async function heldOnNoAccount(agentId: string) {
     await used(await issued(agentId, agentKey, PRICED), usageOf(UNPRICED, 900));
+    await db.update(budgetReservations).set({ accountId: null });
+  }
+
+  test("a call held on no account counts in its agent's month as the budget time zone cuts it", async () => {
+    const { agentId } = await agentOf();
+    await heldOnNoAccount(agentId);
     // 23:30 on December 31st in Seoul.
     await db.execute(
       sql`UPDATE conversation_calls SET created_at = '2026-12-31T14:30:00Z' WHERE agent_id = ${agentId}::uuid`,
@@ -656,8 +662,8 @@ describe("a conversation call and a model of unknown price, by account and month
   });
 
   test("a December call, cut in UTC, does not hold January once Asia/Seoul cuts from January", async () => {
-    const { agentId } = await agentOf({ teamArchived: true });
-    await used(await issued(agentId, agentKey, PRICED), usageOf(UNPRICED, 900));
+    const { agentId } = await agentOf();
+    await heldOnNoAccount(agentId);
     // 05:00 on January 1st in Seoul, still December while UTC cuts.
     await db.execute(
       sql`UPDATE conversation_calls SET created_at = '2026-12-31T20:00:00Z' WHERE agent_id = ${agentId}::uuid`,
@@ -679,8 +685,8 @@ describe("a conversation call and a model of unknown price, by account and month
   });
 
   test("a December call, cut in UTC, still does not hold January once America/New_York is saved on January 10th", async () => {
-    const { agentId } = await agentOf({ teamArchived: true });
-    await used(await issued(agentId, agentKey, PRICED), usageOf(UNPRICED, 900));
+    const { agentId } = await agentOf();
+    await heldOnNoAccount(agentId);
     // 05:00 on January 1st in Seoul, still December while UTC cuts.
     await db.execute(
       sql`UPDATE conversation_calls SET created_at = '2026-12-31T20:00:00Z' WHERE agent_id = ${agentId}::uuid`,
