@@ -98,6 +98,10 @@ describe("ItemCount", () => {
     );
     const classes = (badge?.className ?? "").split(" ");
     for (const name of [
+      "inline-grid",
+      "place-items-center",
+      "rounded-full",
+      "border",
       "h-4",
       "min-w-4",
       "px-1",
