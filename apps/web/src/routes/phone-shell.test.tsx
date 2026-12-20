@@ -5,7 +5,7 @@ import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 const { phoneTabOf } = await import("./layout.tsx");
 
 const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
@@ -196,7 +196,68 @@ describe("the phone's header line", () => {
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
     ).toBe("/my-sessions");
+    // The line names the session but is no page's own title: the screen's
+    // h1 stays in view.
+    await screen.findByRole("heading", { level: 1, name: /결제 오류 살피기/ });
+    expect(main().className).not.toContain(H1_HIDDEN);
   });
+
+  test("the line asks for nothing: it reads the cache the screen's own read fills", async () => {
+    const summary = workSession("캐시만 읽는 세션", "idle");
+    const { services } = renderAt(`/sessions/${summary.id}`, {
+      ...signedIn,
+      [`GET /v1/sessions/${summary.id}`]: () =>
+        json(200, workSessionDetail(summary)),
+    });
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("캐시만 읽는 세션"));
+    const detail = services.queryClient
+      .getQueryCache()
+      .getAll()
+      .find(
+        ({ queryKey }) =>
+          queryKey.length === 3 &&
+          queryKey[1] === "sessions" &&
+          queryKey[2] === summary.id,
+      );
+    // Only the screen asks: its detail and its agent-stop notice. The line,
+    // the trail and the sidebar watch the cache those fill.
+    expect(
+      detail?.observers.filter(
+        (observer) => observer.options.enabled !== false,
+      ).length,
+    ).toBe(2);
+  });
+
+  // The design's task screen reads its own session; the line never says the
+  // one the person came from.
+  for (const [who, signIn] of [
+    ["a person who can write sessions", signedIn],
+    ["a person who cannot write sessions", readOnly],
+  ] as const) {
+    test(`${who} moving to another session: the line drops the first one's title while the next is read and when its read fails`, async () => {
+      const first = workSession("첫 세션 제목", "idle");
+      const reading = workSession("읽는 중인 둘째", "idle");
+      const failed = workSession("실패한 셋째", "idle");
+      const { history } = renderAt(`/sessions/${first.id}`, {
+        ...signIn,
+        [`GET /v1/sessions/${first.id}`]: () =>
+          json(200, workSessionDetail(first)),
+        [`GET /v1/sessions/${reading.id}`]: () =>
+          new Promise<Response>(() => {}),
+        [`GET /v1/sessions/${failed.id}`]: () =>
+          apiError(500, "INTERNAL", "boom"),
+      });
+      const line = await header();
+      await waitFor(() => expect(headerTitle(line)).toBe("첫 세션 제목"));
+      await act(() => history.push(`/sessions/${reading.id}`));
+      await screen.findByText("불러오는 중입니다");
+      expect(headerTitle(line)).toBe("세션 관리");
+      await act(() => history.push(`/sessions/${failed.id}`));
+      await screen.findByRole("button", { name: "다시 시도" });
+      expect(headerTitle(line)).toBe("세션 관리");
+    });
+  }
 
   test("an untitled session the screen has read: the sessions row's word", async () => {
     const untitled = workSessionDetail({
@@ -235,7 +296,10 @@ describe("the phone's header line", () => {
         apiError(500, "INTERNAL", "boom"),
     });
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("세션 관리"));
+    // The first frame says the row's word too: wait for the failure first.
+    await screen.findByRole("button", { name: "다시 시도" });
+    expect(screen.queryByRole("link", { name: "내 세션" })).toBeNull();
+    expect(headerTitle(line)).toBe("세션 관리");
     expect(screen.queryByText("실패한 세션")).toBeNull();
   });
 
