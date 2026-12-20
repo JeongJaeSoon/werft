@@ -27,6 +27,58 @@ The chart does not create PostgreSQL, the object store, the Secret, or a Git ser
 
 The examples below assume both the namespace and release are named `werft`. Before running commands, check `kubectl config current-context` and `KUBECONFIG` point at the right cluster. Because `helm` reads `KUBECONFIG` (or `~/.kube/config`), on k3s run `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` from a root shell. If your release name does not contain `werft`, the fullname is `<release>-werft`; replace `-n`, `--namespace`, `deploy/werft-*`, and `svc/werft-*` accordingly. Pick an installation id that is a **lowercase DNS label of 32 characters or fewer**, and prepare your [access path](/run-server/self-hosting/access) before remote bootstrap.
 
+### Clusters with a service mesh (Istio) [#service-mesh]
+
+On a cluster without Istio there is nothing to do. The labels below have no effect. You only need a CNI that enforces NetworkPolicy.
+
+On a cluster with sidecar injection or ambient mode turned on, the chart and the scheduler put `sidecar.istio.io/inject: "false"` and `istio.io/dataplane-mode: none` labels on the Pods below, which keeps them out of the mesh. A Pod label wins over the namespace's injection setting, so you do not need to change the namespace.
+
+| Pod | Why it stays out of the mesh |
+| --- | --- |
+| Workers, conversation runtime | The worker NetworkPolicy shuts a sidecar off from istiod and DNS. An injected sidecar never gets its configuration and cuts the connection to the egress proxy, and a classic sidecar keeps the Pod Running after the worker exits. |
+| Isolation check Job | It must check from the same position as a worker. With a sidecar the Job never ends and the release fails. |
+| Egress proxy | The proxy binds a worker's egress report token to the address a connection comes from. With a sidecar every worker appears to come from one address (`127.0.0.6` for a REDIRECT-mode sidecar), which weakens that protection. |
+| The migrate, upgrade check and cut-turn-retry-since Jobs, the checkpoint-gc, session-archive and session-purge CronJobs, the worker image pre-pull | A classic sidecar keeps the Pod alive after its work ends, so the hook fails at its deadline and the install or upgrade fails with it. |
+
+The api, scheduler, reconciler, slack and metrics Pods get no such label. They follow the namespace's setting.
+
+If the api is inside the mesh, check the following.
+
+- **mTLS STRICT**: the plaintext connections the egress proxy, which is outside the mesh, makes to the api's `3100`, `3200` and `config.tracing.ingestPort` (default `4319`) are refused. Do one of the following.
+  - Create a PeerAuthentication that sets only those three ports to PERMISSIVE (example below).
+  - Take the release namespace out of injection.
+
+  A NetworkPolicy already lets only the egress proxy reach these three ports (where `networkPolicy.worker.allowDirectGateway` is on, workers also reach `3200`), so leaving them PERMISSIVE does not open them to other Pods.
+- **AuthorizationPolicy**: if the api has a deny-by-default policy, give the rule that allows these ports no `principals` condition. The proxy's requests carry no mesh identity.
+- **DestinationRule**: if a DestinationRule on the api side forces `ISTIO_MUTUAL` to the egress proxy Service, connections from the api to proxy port `3129` fail. The proxy has no sidecar.
+- **`outboundTrafficPolicy: REGISTRY_ONLY`**: calls the api, slack, scheduler and reconciler inside the mesh make to the outside (database, object store, Slack, OIDC) need a ServiceEntry.
+
+An example PeerAuthentication. Replace `<release>` and `<namespace>` with your values.
+
+```yaml
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: werft-api-from-egress-proxy
+  namespace: <namespace>
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: <release>
+      app.kubernetes.io/component: api
+  mtls:
+    mode: STRICT
+  portLevelMtls:
+    3100:
+      mode: PERMISSIVE
+    3200:
+      mode: PERMISSIVE
+    4319:
+      mode: PERMISSIVE
+```
+
+Do not add a NetworkPolicy that opens istiod or DNS to workers to keep a sidecar alive. NetworkPolicies add up, so the worker's DNS path opens with it, and the isolation check judges it reachable.
+
 ## Steps [#단계]
 
 ### 1. Choose the exact chart version [#1-정확한-chart-버전-선택]
