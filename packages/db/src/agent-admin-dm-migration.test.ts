@@ -6,7 +6,7 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-const TAG = "0638_agent_admin_dm";
+const TAG = "0641_agent_admin_dm";
 
 let client: PGlite;
 let before: string;
@@ -32,7 +32,7 @@ async function beforeIt() {
   await client.exec("SET session_replication_role = replica");
 }
 
-describe("0638 agent_admin_dm", () => {
+describe("0641 agent_admin_dm", () => {
   test("before it the kind is refused, after it a direct message to a person is allowed and the rows already there stay", async () => {
     await beforeIt();
     await insert("reply", "C0PUBLIC", "row:0");
