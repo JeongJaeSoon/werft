@@ -4002,16 +4002,9 @@ errors.push(
 // The upgrade docs' procedures on the package, each values file from the
 // package's own next-workers.jq: a single image kept through the control
 // phase, and single image -> list -> next list.
-const nextWorkersChecks = nextWorkersGate(
-  hasJq,
-  process.env.CI,
-  NEXT_WORKERS_RUNS,
-);
-if ("error" in nextWorkersChecks) {
-  errors.push(nextWorkersChecks.error);
-} else if ("skipped" in nextWorkersChecks) {
-  skipped.push(nextWorkersChecks.skipped);
-} else {
+if (
+  nextWorkersGate(hasJq, process.env.CI, NEXT_WORKERS_RUNS, errors, skipped)
+) {
   const deployedImage: Entry = {
     repository: WORKER_REPOSITORY,
     digest: `sha256:${"7".repeat(64)}`,
@@ -5252,6 +5245,16 @@ async function checkIsolationCheck(): Promise<string[]> {
     fail(
       "NOTES of a worker namespace say the check is not judged, or do not say where its log is",
     );
+  }
+  if (
+    !notesOf([
+      "--set",
+      "worker.namespace.name=werft-workers",
+      "--set",
+      "worker.vm.runtimeClassName=werft-vm",
+    ]).includes(`kubectl -n werft-workers logs job/${ISOLATION_CHECK}-vm`)
+  ) {
+    fail("NOTES of a worker namespace do not say where the -vm Job's log is");
   }
   // On the worker's nodes and runtime, and outside the worker's
   // disruption budget, which only waits on launches.

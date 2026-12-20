@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { uninstalledImageEngines } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
@@ -658,24 +659,52 @@ describe("next-workers.jq, Codex images", () => {
 
 // What render-check does with the checks above when jq is not on the PATH.
 describe("nextWorkersGate", () => {
+  const gate = (hasJq: boolean, ci: string | undefined, runs: number) => {
+    const errors: string[] = [];
+    const skipped: string[] = [];
+    const run = nextWorkersGate(hasJq, ci, runs, errors, skipped);
+    return { run, errors, skipped };
+  };
+
   test("runs the checks when jq is there, in CI or not", () => {
     for (const ci of [undefined, "", "false", "true"]) {
-      expect(nextWorkersGate(true, ci, 8)).toEqual({ run: true });
+      expect(gate(true, ci, 8)).toEqual({ run: true, errors: [], skipped: [] });
     }
   });
 
   test("leaves the checks out and says how many, outside CI", () => {
     for (const ci of [undefined, "", "false", "0", "1"]) {
-      expect(nextWorkersGate(false, ci, 8)).toEqual({
-        skipped: "8 next-workers.jq runs: jq is not on the PATH",
+      expect(gate(false, ci, 8)).toEqual({
+        run: false,
+        errors: [],
+        skipped: ["8 next-workers.jq runs: jq is not on the PATH"],
       });
     }
+    expect(gate(false, undefined, 3).skipped).toEqual([
+      "3 next-workers.jq runs: jq is not on the PATH",
+    ]);
   });
 
   test("fails in CI, naming how many checks it cannot run", () => {
-    expect(nextWorkersGate(false, "true", 8)).toEqual({
-      error:
+    expect(gate(false, "true", 8)).toEqual({
+      run: false,
+      errors: [
         "next-workers: jq is not on the PATH, and CI runs 8 next-workers.jq runs",
+      ],
+      skipped: [],
     });
+    expect(gate(false, "true", 3).errors).toEqual([
+      "next-workers: jq is not on the PATH, and CI runs 3 next-workers.jq runs",
+    ]);
+  });
+
+  test("render-check gates the next-workers.jq checks on it, with its own jq lookup and lists", () => {
+    const source = readFileSync(
+      join(import.meta.dir, "../deploy/helm/render-check.ts"),
+      "utf8",
+    );
+    expect(source).toMatch(
+      /\nif \(\s*nextWorkersGate\(hasJq, process\.env\.CI, NEXT_WORKERS_RUNS, errors, skipped\)\s*\) \{\n {2}const deployedImage: Entry = \{/,
+    );
   });
 });

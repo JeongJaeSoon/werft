@@ -207,7 +207,7 @@ test("smoke.sh's last step runs the highest level's checks under the stand-in cl
     /kind: RuntimeClass\nmetadata:\n {2}name: \$\{vm_class\}\nhandler: runc\n/,
   );
   expect(step).toMatch(
-    /--namespace "\$NAMESPACE" --reuse-values --set "worker\.vm\.runtimeClassName=\$\{vm_class\}"/,
+    /helm upgrade "\$RELEASE" "\$root\/deploy\/helm\/werft" \\\n\s+--namespace "\$NAMESPACE" --reuse-values --set "worker\.vm\.runtimeClassName=\$\{vm_class\}"/,
   );
   expect(step).toContain('[ "$(helm_status)" = deployed ]');
   expect(step).toContain("isolation_verdict isolated -vm");
