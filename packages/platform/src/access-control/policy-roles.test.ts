@@ -388,6 +388,49 @@ describe("design 4.1 role table", () => {
     }
   });
 
+  test("workspace.read is a person's alone: an operator key and a Slack installation get role", async () => {
+    const policy = createAuthorizationPolicy({
+      identity: {
+        reread: async (s) => ({ status: "ok", principal: s.principal }),
+      },
+      agents,
+    });
+    const operatorKey = callerFor(
+      { ...key(), workspace_id: null },
+      { kind: "api" },
+      "r",
+      { creatorId: null, kind: "operator" },
+    );
+    const installation = callerFor(
+      {
+        kind: "installation",
+        id: KEY,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes: ["sessions:read"],
+      },
+      {
+        kind: "slack",
+        channel_kind: "public_channel",
+        slack_user_kind: "member",
+        agent_id: AGENT_A,
+      },
+      "r",
+    );
+    for (const caller of [operatorKey, installation]) {
+      expect(
+        authorizationDecisionSchema.parse(
+          await policy.authorize({
+            subject: caller.subject,
+            action: "workspace.read",
+            resource: { ...onWorkspace, owner_scope: WORKSPACE },
+            request_id: caller.requestId,
+          }),
+        ),
+      ).toMatchObject({ outcome: "deny", reason_code: "role" });
+    }
+  });
+
   test("an admin holds a member's session scopes and recovery", () => {
     expect(scopesForRole("admin")).toEqual([
       ...scopesForRole("member"),

@@ -846,7 +846,23 @@ describe("usage service", () => {
     asked.length = 0;
     await service().getUsageSummary(user("member"), query("me"));
     expect(asked).toEqual([{ kind: "user", ownerId: WORKSPACE, userId: USER }]);
-    for (const caller of [serviceKey(), testCaller(WORKSPACE)]) {
+    const storedOperatorKey = callerFor(
+      {
+        kind: "api_key",
+        id: SERVICE_KEY_ID,
+        owner_id: WORKSPACE,
+        workspace_id: null,
+        scopes: ["sessions:read"],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+      { creatorId: null, kind: "operator" },
+    );
+    for (const caller of [
+      serviceKey(),
+      testCaller(WORKSPACE),
+      storedOperatorKey,
+    ]) {
       const error = await service()
         .getUsageSummary(caller, query("me"))
         .catch((caught: unknown) => caught);
