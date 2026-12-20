@@ -1987,6 +1987,17 @@
         "next_cursor": null
       }
     },
+    "/v1/team-budgets?limit=100": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"team_id":"00000000-0000-4000-8000-000300000001","name":"플랫폼 팀","limit":{"cost_usd":250,"tokens":null},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"UTC","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":118.4,"reserved":0,"agent_stopped":false},"tokens":{"spent":3200000,"reserved":0,"agent_stopped":null}},"days":[{"date":"2026-12-02","cost_usd":40.4,"tokens":1100000},{"date":"2026-12-09","cost_usd":38,"tokens":1000000},{"date":"2026-12-15","cost_usd":40,"tokens":1100000}]},
+          {"team_id":"00000000-0000-4000-8000-000300000002","name":"고객지원 팀","limit":{"cost_usd":300,"tokens":null},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"UTC","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":151.2,"reserved":0,"agent_stopped":false},"tokens":{"spent":2800000,"reserved":0,"agent_stopped":null}},"days":[{"date":"2026-12-03","cost_usd":50.2,"tokens":900000},{"date":"2026-12-10","cost_usd":52,"tokens":1000000},{"date":"2026-12-15","cost_usd":49,"tokens":900000}]},
+          {"team_id":"00000000-0000-4000-8000-000300000003","name":"문서 팀","limit":{"cost_usd":100,"tokens":null},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"UTC","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":36,"reserved":0,"agent_stopped":false},"tokens":{"spent":900000,"reserved":0,"agent_stopped":null}},"days":[{"date":"2026-12-04","cost_usd":11.5,"tokens":300000},{"date":"2026-12-11","cost_usd":12.5,"tokens":330000},{"date":"2026-12-15","cost_usd":12,"tokens":270000}]}
+        ],
+        "next_cursor": null
+      }
+    },
     "/v1/usage/achievements?scope=installation&since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
       "status": 200,
       "json": {
