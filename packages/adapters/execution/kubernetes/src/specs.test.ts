@@ -617,6 +617,8 @@ describe("worker Pod", () => {
       "werft.session-id": intent.sessionId,
       "app.kubernetes.io/component": "worker",
       "app.kubernetes.io/part-of": "werft",
+      "istio.io/dataplane-mode": "none",
+      "sidecar.istio.io/inject": "false",
     });
     expect(pod.metadata.annotations).toEqual({
       "werft.bootstrap-fingerprint": "fingerprint",
@@ -628,6 +630,14 @@ describe("worker Pod", () => {
       "cluster-autoscaler.kubernetes.io/safe-to-evict": "false",
       "karpenter.sh/do-not-disrupt": "true",
     });
+  });
+
+  test("stays out of a service mesh without changing the isolation stamp", () => {
+    expect(pod.metadata.labels["sidecar.istio.io/inject"]).toBe("false");
+    expect(pod.metadata.labels["istio.io/dataplane-mode"]).toBe("none");
+    expect(pod.metadata.annotations["werft.isolation"]).toBe(
+      isolationStampFor(config, PROXY_ADDRESS),
+    );
   });
 
   test("keeps Cluster Autoscaler and Karpenter off its node and gathers with this installation's workers", () => {

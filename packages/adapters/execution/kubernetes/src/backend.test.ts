@@ -774,7 +774,10 @@ describe("inspect", () => {
     await backend.ensureExecution(intent);
     api.setPhase(NS, podName, "Failed", {
       containerStatuses: [
-        { state: { terminated: { exitCode: 137, reason: "OOMKilled" } } },
+        {
+          name: "worker",
+          state: { terminated: { exitCode: 137, reason: "OOMKilled" } },
+        },
       ],
     });
     api.logs.set(podName, "booting\nallocating\n");
@@ -800,7 +803,10 @@ describe("inspect", () => {
     await backend.ensureExecution(intent);
     api.setPhase(NS, podName, "Failed", {
       containerStatuses: [
-        { state: { terminated: { exitCode: 137, reason: "Error" } } },
+        {
+          name: "worker",
+          state: { terminated: { exitCode: 137, reason: "Error" } },
+        },
       ],
       reason: "Evicted",
     });
@@ -870,7 +876,10 @@ describe("inspect", () => {
     api.logs.set(podName, "done\n");
     api.setPhase(NS, podName, "Succeeded", {
       containerStatuses: [
-        { state: { terminated: { exitCode: 0, reason: "Completed" } } },
+        {
+          name: "worker",
+          state: { terminated: { exitCode: 0, reason: "Completed" } },
+        },
       ],
     });
     const observed = await backend.inspect(intent);
@@ -884,6 +893,28 @@ describe("inspect", () => {
       "terminationReason",
     );
     expect(logReads(api)).toEqual([]);
+  });
+
+  test("the exit code is the worker container's, not an injected container listed first", async () => {
+    const { api, backend } = setup();
+    const { intent } = intentFor();
+    await backend.ensureExecution(intent);
+    api.setPhase(NS, podName, "Failed", {
+      containerStatuses: [
+        {
+          name: "istio-proxy",
+          state: { terminated: { exitCode: 0, reason: "Completed" } },
+        },
+        {
+          name: "worker",
+          state: { terminated: { exitCode: 137, reason: "OOMKilled" } },
+        },
+      ],
+    });
+    expect(await backend.inspect(intent)).toMatchObject({
+      exitCode: 137,
+      terminationReason: "OOMKilled",
+    });
   });
 
   test("keeps the last lines, then the last 8 KiB of them", async () => {
