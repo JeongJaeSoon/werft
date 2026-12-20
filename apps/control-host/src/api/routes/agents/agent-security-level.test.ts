@@ -286,6 +286,20 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
       { security_level: "highest", security_level_before: "standard" },
       { security_level: "reduced", security_level_before: "highest" },
     ]);
+
+    // A save that leaves the level unchanged names none in its receipt.
+    expect(
+      (
+        await patchAs(service, admin, agentId, {
+          packages_enabled: true,
+          security_level: "reduced",
+        })
+      ).status,
+    ).toBe(200);
+    expect((await updates(workspaceId)).at(-1)).toEqual({
+      packages_enabled: true,
+      packages_enabled_before: false,
+    });
   });
 
   test("a member who does not administer the agent, an agent key and another workspace's admin change nothing", async () => {
