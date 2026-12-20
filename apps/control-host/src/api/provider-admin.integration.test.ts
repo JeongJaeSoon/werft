@@ -37,7 +37,7 @@ import {
   type MockOidcClaims,
   type MockOidcServer,
   startMockOidcServer,
-} from "@werft-ai/testkit/mock-oidc";
+} from "@werft-ai/testkit/fakes/oidc";
 import { eq, like } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";

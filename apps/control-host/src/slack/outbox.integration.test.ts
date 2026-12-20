@@ -103,7 +103,7 @@ import {
 import {
   slackEventEnvelope,
   startFakeSlackApi,
-} from "@werft-ai/testkit/fake-slack-api";
+} from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   createTempDatabase,

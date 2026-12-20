@@ -87,8 +87,8 @@ export function createLimitsService(deps: {
   const limitsNow = () => readSetting(deps.limits);
 
   return {
-    // Settings only, with nobody's usage, so every signed-in member's; a key
-    // is not a member.
+    // Settings only, with nobody's usage, so every signed-in member's. API
+    // keys never reach this route; the check below is the second layer.
     async getMemberLimits(actor: Caller): Promise<MemberLimitsResponse> {
       if (actor.actor?.principal.kind !== "user") {
         throw new SessionServiceError(

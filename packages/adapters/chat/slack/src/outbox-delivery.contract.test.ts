@@ -7,7 +7,7 @@ import type {
   DeliverySubject,
 } from "@werft-ai/platform/testing/delivery";
 import { describeNotifiableContract } from "@werft-ai/platform/testing/notifiable";
-import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import {
   createSlackBotApi,

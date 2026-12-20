@@ -15,7 +15,6 @@ import {
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { lockedRole } from "../../access-control/index.ts";
 import { lockAgent } from "../../agents/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
@@ -37,9 +36,15 @@ import type {
   ApiConnectionSubjectKind,
 } from "./schema.ts";
 
-// API connections and their keys at three levels, as stored. Who may write
-// and the receipt are the caller's; every function runs in its caller's
-// transaction. No error or result carries a key value.
+// API connections and their keys at two levels (workspace, agent), as stored.
+// Who may write and the receipt are the caller's; every function runs in its
+// caller's transaction. No error or result carries a key value.
+
+/** The levels a key can have: the MCP subjects without the person's. */
+export type ApiConnectionSubject = Exclude<
+  WorkspaceMcpSubject,
+  { kind: "user" }
+>;
 
 export type ApiConnectionField = {
   fieldNo: number;
@@ -193,8 +198,8 @@ export async function createApiConnection(
 
 /**
  * Stores `subject`'s key, one value per field of the connection, under a new
- * version. The agent must be live in the workspace and the person a member
- * of it, both held under lock until the caller commits.
+ * version. An agent must be live in the workspace, held under lock until the
+ * caller commits.
  */
 export async function putApiConnectionKey(
   tx: Database,
@@ -202,7 +207,7 @@ export async function putApiConnectionKey(
   input: {
     workspaceId: WorkspaceId;
     connectionId: string;
-    subject: WorkspaceMcpSubject;
+    subject: ApiConnectionSubject;
     values: ReadonlyMap<number, string>;
     setByUserId: UserId | null;
   },
@@ -213,14 +218,11 @@ export async function putApiConnectionKey(
     }
   }
   const { workspaceId, connectionId, subject } = input;
-  if (subject.kind === "agent") {
-    if (!(await lockAgent(tx, workspaceId, subject.agentId))) {
-      return { outcome: "subject_not_found" };
-    }
-  } else if (subject.kind === "user") {
-    if ((await lockedRole(tx, workspaceId, subject.userId)) === null) {
-      return { outcome: "subject_not_found" };
-    }
+  if (
+    subject.kind === "agent" &&
+    !(await lockAgent(tx, workspaceId, subject.agentId))
+  ) {
+    return { outcome: "subject_not_found" };
   }
   const [connection] = await tx
     .select({ subjectKinds: apiConnections.subjectKinds })
@@ -287,7 +289,7 @@ export async function readApiConnectionKey(
   key: SecretKey,
   workspaceId: WorkspaceId,
   connectionId: string,
-  subject: WorkspaceMcpSubject,
+  subject: ApiConnectionSubject,
 ): Promise<{ version: number; values: Map<number, string> } | null> {
   const ref = workspaceMcpSubjectRef(subject);
   const [row] = await db
@@ -348,13 +350,13 @@ export async function deleteApiConnection(
 }
 
 /**
- * Drops `subject`'s keys, rows and values, in one workspace or (null) all of
- * them: the agent is deleted, or the person's access ends.
+ * Drops the agent's keys, rows and values, in one workspace or (null) all of
+ * them: the agent is deleted.
  */
 export async function dropApiConnectionKeysOf(
   tx: Database,
   workspaceId: WorkspaceId | null,
-  subject: Exclude<WorkspaceMcpSubject, { kind: "workspace" }>,
+  subject: Extract<ApiConnectionSubject, { kind: "agent" }>,
 ): Promise<number> {
   const ref = workspaceMcpSubjectRef(subject);
   const held = await tx
