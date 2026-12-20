@@ -40,7 +40,6 @@ import {
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookSettingsStore,
-  createPostgresImagePackages,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
@@ -182,7 +181,6 @@ import {
   createSettingsDocumentService,
   createSkillRepositoryService,
   createSkillService,
-  createSurfaceBindingService,
   createTaskClose,
   createTeamService,
   createThreadPostTexts,
@@ -242,6 +240,7 @@ import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
   slackEventsStores,
+  wireSlackBindings,
   wireSlackBot,
   wireSlackChannels,
   wireSlackConfig,
@@ -271,9 +270,9 @@ import {
 } from "./app.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
+  installedAgentDeps,
   installedGatewayRuntimes,
   installedRuntimeKinds,
-  installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
   restorableRuntimesFromEnv,
@@ -321,6 +320,7 @@ import {
   egressTrustSource,
   installationHostsHeldRecorder,
   toolAuditLogger,
+  workerReportStores,
 } from "./gateway-wiring.ts";
 import {
   githubApiEnvWarnings,
@@ -355,6 +355,7 @@ import {
   noDiskQuotaFromEnv,
   noDiskQuotaWarning,
   objectStoreOnBeat,
+  privateConnectionAllowsUrl,
   privateConnectionOutbound,
   proxyAddressesDirect,
   proxyAddressesEndpoint,
@@ -782,7 +783,7 @@ const agents = createAgentService({
   repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
   keys: createPostgresWorkspaceKeyStore(db),
-  runtimes: installedRuntimeVersions,
+  ...installedAgentDeps(process.env),
   releaseInstructions: wireReleaseInstructions({
     catalog,
     gate: () => github,
@@ -860,7 +861,7 @@ const { tokenRevoked: slackTokenRevoked, channelKinds: slackChannelKinds } =
         error: messageOf(error),
       }),
   });
-const slackBindings = createSurfaceBindingService({
+const slackBindings = wireSlackBindings(db, logger, {
   authorization,
   store: surfaceBindingStore,
   channels: slackChannelKinds,
@@ -1337,11 +1338,9 @@ const workspaceMcp = createWorkspaceMcpService({
   },
   privateRemote: {
     http: privateConnectionOutbound(installationHosts),
-    allowsUrl: (url) => {
-      const { protocol } = new URL(url);
-      return protocol === "https:" || protocol === "http:";
-    },
+    allowsUrl: privateConnectionAllowsUrl,
   },
+  logger: { warn: (message, fields) => logger.warn(message, fields) },
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });
@@ -1944,7 +1943,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  imagePackages: { store: createPostgresImagePackages(db), logger },
+  ...workerReportStores(db, logger),
   memory: agentMemory,
   attribution: {
     store: sessionAttribution,
@@ -2375,7 +2374,7 @@ const app = createApiApp({
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
-    registerTeamRoutes(router, teams, agentAdmins);
+    registerTeamRoutes(router, teams, agentAdmins, slackChannels);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerCredentialBindingRoutes(router, credentialBindingService);

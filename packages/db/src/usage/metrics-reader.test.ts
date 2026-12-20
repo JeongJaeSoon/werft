@@ -7,9 +7,13 @@ import {
   test,
 } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import type { ConversationTurnPriorityClass } from "@werft-ai/contracts";
+import {
+  type ConversationTurnPriorityClass,
+  ENDED_ADMISSION_STATES,
+} from "@werft-ai/contracts";
 import { SEAT_RULES } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -18,12 +22,15 @@ import { migrate } from "../migrate.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { MAX_SESSION_COST_USD } from "../schema.ts";
-import { recordSchedulerPass } from "../sessions/index.ts";
+import { actionableOfSession, recordSchedulerPass } from "../sessions/index.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
-import { readPlatformMetrics } from "./metrics-reader.ts";
+import {
+  readPlatformMetrics,
+  type SettledTurnStatus,
+} from "./metrics-reader.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
 const BUDGET = { costUsd: 25, tokens: null };
@@ -262,6 +269,71 @@ describe("sessions", () => {
     ]);
   });
 
+  test("awaiting is what a probe of each session's requests read", async () => {
+    const asking = async (
+      status: string,
+      kinds: ("permission" | "question")[],
+      change?: string,
+    ) => {
+      const id = await session({ status });
+      const att = await attempt(id);
+      const t = await turn(id, "running", {}, att);
+      for (const kind of kinds) {
+        await pending({ sessionId: id, turnId: t, attemptId: att }, { kind });
+      }
+      if (change) {
+        await client.query(change, [id]);
+      }
+    };
+    await asking("running", ["permission"]);
+    await asking("running", ["permission", "question"]);
+    await asking("running", ["question", "question"]);
+    await asking("idle", ["question"]);
+    // Expired, and asked by an attempt whose lease lapsed: neither counts.
+    await asking(
+      "running",
+      ["permission"],
+      `UPDATE pending_requests SET expires_at = now() - interval '1 second' WHERE session_id = $1`,
+    );
+    await asking(
+      "running",
+      ["question"],
+      `UPDATE attempts SET lease_expires_at = now() - interval '1 second' WHERE session_id = $1`,
+    );
+    for (const status of ["queued", "idle", "failed", "stopped"]) {
+      await session({ status });
+    }
+    await session({ status: "stopped", admission: "closed" });
+
+    const old = await db
+      .select({
+        status: schema.sessions.status,
+        admission: schema.sessions.admissionState,
+        awaitingApproval:
+          sql<boolean>`EXISTS (${actionableOfSession(db as unknown as Database, "permission")})`.as(
+            "awaiting_approval",
+          ),
+        awaitingAnswer:
+          sql<boolean>`EXISTS (${actionableOfSession(db as unknown as Database, "question")})`.as(
+            "awaiting_answer",
+          ),
+        count: sql<number>`count(*)`.mapWith(Number),
+      })
+      .from(schema.sessions)
+      .groupBy(sql`1, 2, 3, 4`);
+    const order = <T>(rows: T[]) =>
+      [...rows].sort((a, b) =>
+        JSON.stringify(a).localeCompare(JSON.stringify(b)),
+      );
+    const sessionsWhere = (flag: "awaitingApproval" | "awaitingAnswer") =>
+      old.reduce((sum, row) => sum + (row[flag] ? row.count : 0), 0);
+    expect([
+      sessionsWhere("awaitingApproval"),
+      sessionsWhere("awaitingAnswer"),
+    ]).toEqual([2, 3]);
+    expect(order((await read()).sessions)).toEqual(order(old));
+  });
+
   test("the counts add up to every session", async () => {
     await session({ status: "queued" });
     await session({ status: "idle", admission: "paused" });
@@ -269,6 +341,105 @@ describe("sessions", () => {
     await session({ status: "failed" });
     const rows = (await read()).sessions;
     expect(rows.reduce((sum, row) => sum + row.count, 0)).toBe(4);
+  });
+});
+
+describe("open sessions", () => {
+  async function release(slug: string): Promise<string> {
+    const agentId = crypto.randomUUID();
+    await client.query(
+      `INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status)
+       VALUES ($1, $2, $3, $4, $4, 'active')`,
+      [agentId, crypto.randomUUID(), crypto.randomUUID(), slug],
+    );
+    const id = `rel-${crypto.randomUUID()}`;
+    await client.query(
+      `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
+         repository_id, runtime_config_snapshot, effective_tools, policy_pins,
+         ${RELEASE_SPEC_SQL_COLUMNS})
+       VALUES ($1, $2, $3, $4, 'sample-app', '{}', '{}', '{}', ${releaseSpecSqlValues()})`,
+      [id, agentId, crypto.randomUUID(), randomBytes(32).toString("hex")],
+    );
+    return id;
+  }
+  async function open(
+    releaseId: string | null,
+    seed: { admission?: string; dormant?: boolean; launches?: boolean[] } = {},
+  ): Promise<string> {
+    const id = await session({ admission: seed.admission ?? "active" });
+    await client.query(
+      `UPDATE sessions SET agent_release_id = $2,
+         dormant_since = CASE WHEN $3::boolean THEN now() END WHERE id = $1`,
+      [id, releaseId, seed.dormant ?? false],
+    );
+    // true: a launch still holding its slot; false: one that gave it back.
+    for (const [generation, held] of (seed.launches ?? []).entries()) {
+      await client.query(
+        `INSERT INTO worker_launches (execution_id, generation, session_id, backend, slot_released_at)
+         VALUES ($1, $2, $3, 'local_docker', CASE WHEN $4::boolean THEN NULL ELSE now() END)`,
+        [`exec-${crypto.randomUUID()}`, generation, id, held],
+      );
+    }
+    return id;
+  }
+  const rows = async () =>
+    (await read()).openSessions.sort((a, b) => {
+      const [x, y] = [`${a.agent} ${a.holding}`, `${b.agent} ${b.holding}`];
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+
+  test("every open session counted once, by its agent and the first thing it holds; ended ones count nowhere", async () => {
+    await client.exec("SET session_replication_role = replica");
+    try {
+      const helper = await release("helper");
+      const triage = await release("triage");
+      // seat: a held slot wins over a pause, and two held launches are one session.
+      await open(helper, { launches: [true] });
+      await open(helper, { launches: [false, true, true] });
+      await open(helper, { admission: "pausing", launches: [true] });
+      // paused: a pause wins over being set aside.
+      await open(helper, { admission: "paused" });
+      await open(helper, { admission: "paused", dormant: true });
+      // checkpoint: set aside with no slot held.
+      await open(triage, { dormant: true });
+      await open(triage, { dormant: true, launches: [false] });
+      // volume: anything else open, a slot given back included.
+      await open(triage);
+      await open(triage, { launches: [false] });
+      await open(triage, { admission: "resuming" });
+      await open(triage, { admission: "recovery_required" });
+      await open(null);
+      await open(`rel-${crypto.randomUUID()}`);
+      for (const admission of ENDED_ADMISSION_STATES) {
+        await open(helper, { admission, launches: [true] });
+        await open(triage, { admission, dormant: true });
+      }
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+
+    expect(await rows()).toEqual([
+      { agent: "_none", holding: "volume", count: 1 },
+      { agent: "_unknown", holding: "volume", count: 1 },
+      { agent: "helper", holding: "paused", count: 2 },
+      { agent: "helper", holding: "seat", count: 3 },
+      { agent: "triage", holding: "checkpoint", count: 2 },
+      { agent: "triage", holding: "volume", count: 4 },
+    ]);
+    const [stored] = (
+      await client.query<{ open: number }>(
+        `SELECT count(*)::int AS open FROM sessions
+         WHERE admission_state NOT IN ('stopping', 'stopped', 'closing', 'closed')`,
+      )
+    ).rows;
+    const counted = (await rows()).reduce((sum, row) => sum + row.count, 0);
+    expect(counted).toBe(13);
+    expect(counted).toBe(stored?.open ?? -1);
+  });
+
+  test("no open session: no row", async () => {
+    await session({ status: "stopped", admission: "closed" });
+    expect(await rows()).toEqual([]);
   });
 });
 
@@ -305,6 +476,228 @@ describe("turns", () => {
     });
     expect(byStatus.outcome_unknown).toBeUndefined();
     expect(snapshot.outcomeUnknownTurns).toBe(1);
+  });
+});
+
+describe("settled turns read from their totals, as a count over every turn", () => {
+  // Every bound the metrics role asks for, 0 and one below it.
+  const BOUNDS = [-1, 0, 1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600];
+  const STATUSES = [
+    "queued",
+    "running",
+    "needs_input",
+    "outcome_unknown",
+    "completed",
+    "failed",
+    "interrupted",
+    "cancelled",
+  ];
+  // Seconds from start to end; null for a turn without both.
+  const DURATIONS = [
+    null,
+    0,
+    0.000001,
+    0.5,
+    1,
+    1.000001,
+    4.999999,
+    5,
+    59.999999,
+    60,
+    3599.999999,
+    3600,
+    3600.000001,
+    7200,
+    -3,
+  ];
+
+  // The statement the metrics read before the totals, as it was.
+  async function overTurns(buckets: readonly number[]) {
+    const seconds = sql`greatest(extract(epoch FROM ended_at - started_at), 0)`;
+    const timed = sql`started_at IS NOT NULL AND ended_at IS NOT NULL`;
+    const le = buckets.map(
+      (bound) =>
+        sql`count(*) FILTER (WHERE ${timed} AND ${seconds} <= ${bound})::int`,
+    );
+    const result = await db.execute<{
+      status: SettledTurnStatus;
+      count: number;
+      timed: number;
+      seconds: number;
+      le: (number | null)[];
+    }>(sql`
+      SELECT status, count(*)::int AS count,
+        count(*) FILTER (WHERE ${timed})::int AS timed,
+        coalesce(sum(${seconds}) FILTER (WHERE ${timed}), 0)::float8 AS seconds,
+        ARRAY[${le.length === 0 ? sql`NULL::int` : sql.join(le, sql`, `)}] AS le
+      FROM turns
+      WHERE status IN ('completed', 'failed', 'interrupted', 'cancelled')
+      GROUP BY 1`);
+    return sorted(
+      result.rows.map((row) => ({
+        status: row.status,
+        count: Number(row.count),
+        timed: Number(row.timed),
+        seconds: Number(row.seconds),
+        le: buckets.map((_, i) => Number(row.le[i] ?? 0)),
+      })),
+    );
+  }
+  const sorted = <T extends { status: string }>(rows: T[]) =>
+    [...rows].sort((a, b) => a.status.localeCompare(b.status));
+  const fromTotals = async (buckets: readonly number[]) =>
+    sorted(
+      (
+        await readPlatformMetrics(db as unknown as Database, {
+          budget: null,
+          buckets,
+          storageLimitBytes: null,
+        })
+      ).settledTurns,
+    );
+  async function expectSame() {
+    for (const buckets of [BOUNDS, []]) {
+      const expected = await overTurns(buckets);
+      expect(await fromTotals(buckets)).toEqual(expected);
+    }
+  }
+
+  async function timedTurn(
+    sessionId: string,
+    status: string,
+    seconds: number | null,
+  ): Promise<number> {
+    const result = await client.query<{ id: number }>(
+      `INSERT INTO turns (session_id, sequence, message, status, started_at, ended_at)
+       VALUES ($1, $2, 'hi', $3,
+         now() - ($4::text || ' seconds')::interval,
+         CASE WHEN $4::text IS NOT NULL THEN now() END)
+       RETURNING id`,
+      [sessionId, ++sequence, status, seconds],
+    );
+    return Number(result.rows[0]?.id);
+  }
+
+  async function everyKind(sessionId: string) {
+    const ids: number[] = [];
+    for (const status of STATUSES) {
+      for (const seconds of DURATIONS) {
+        ids.push(await timedTurn(sessionId, status, seconds));
+      }
+    }
+    // Started, never ended; ended, never started.
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, started_at)
+       VALUES ($1, $2, 'hi', 'completed', now())`,
+      [sessionId, ++sequence],
+    );
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, ended_at)
+       VALUES ($1, $2, 'hi', 'failed', now())`,
+      [sessionId, ++sequence],
+    );
+    return ids;
+  }
+
+  test("every status and duration, at every bound and at each edge", async () => {
+    await everyKind(await session());
+    await expectSame();
+  });
+
+  test("a turn settling, timed again, recovered, rolled back or deleted moves the totals as the turns move", async () => {
+    const id = await session();
+    const other = await session();
+    const ids = await everyKind(id);
+    await everyKind(other);
+    const queued = await timedTurn(id, "queued", null);
+
+    const steps: string[] = [
+      `UPDATE turns SET status = 'running', started_at = now() - interval '42.5 seconds' WHERE id = ${queued}`,
+      `UPDATE turns SET status = 'completed', ended_at = now() WHERE id = ${queued}`,
+      // Timed again, and moved between settled statuses.
+      `UPDATE turns SET ended_at = ended_at + interval '1 hour' WHERE id = ${queued}`,
+      `UPDATE turns SET status = 'cancelled' WHERE id = ${queued}`,
+      // An operator's recovery decision rewrites outcome_unknown.
+      `UPDATE turns SET status = 'failed' WHERE status = 'outcome_unknown'`,
+      `UPDATE turns SET status = 'outcome_unknown' WHERE id = ${ids[60]}`,
+      // A change the totals do not read.
+      `UPDATE turns SET message = 'edited', result_json = '{}' WHERE session_id = '${id}'`,
+      // Twice in one transaction, with an insert and a delete beside.
+      `BEGIN;
+       UPDATE turns SET status = 'interrupted', started_at = now() - interval '2 seconds', ended_at = now() WHERE id = ${ids[1]};
+       UPDATE turns SET started_at = started_at - interval '10 minutes' WHERE id = ${ids[1]};
+       INSERT INTO turns (session_id, sequence, message, status, started_at, ended_at)
+         VALUES ('${id}', ${++sequence}, 'hi', 'completed', now() - interval '3 seconds', now());
+       DELETE FROM turns WHERE id = ${ids[70]};
+       COMMIT;`,
+      // A settled status left with no turn at all: the count over turns has
+      // no row for it, so the totals' zero rows must not give one either.
+      `UPDATE turns SET status = 'failed' WHERE status = 'cancelled'`,
+      // A purge takes every turn of a session at once.
+      `DELETE FROM turns WHERE session_id = '${other}'`,
+    ];
+    for (const step of steps) {
+      await client.exec(step);
+      await expectSame();
+    }
+
+    const before = await fromTotals(BOUNDS);
+    await client.exec(`BEGIN;
+      UPDATE turns SET status = 'completed', started_at = now(), ended_at = now() WHERE status IN ('queued', 'running');
+      DELETE FROM turns WHERE status = 'failed';
+      ROLLBACK;`);
+    expect(await fromTotals(BOUNDS)).toEqual(before);
+    await expectSame();
+  });
+
+  test("a settle where storage_usage has no row yet is counted, and adds the row the charge would, at zero bytes", async () => {
+    const running = await timedTurn(await session(), "running", 7);
+    const kept = await client.query<{ bytes: string }>(
+      "SELECT bytes FROM storage_usage WHERE scope = 'installation'",
+    );
+    await client.query("DELETE FROM storage_usage");
+    try {
+      await client.query(
+        "UPDATE turns SET status = 'completed', ended_at = now() WHERE id = $1",
+        [running],
+      );
+      const usage = await client.query(
+        "SELECT scope, bytes::int AS bytes FROM storage_usage",
+      );
+      expect(usage.rows).toEqual([{ scope: "installation", bytes: 0 }]);
+      await expectSame();
+    } finally {
+      await client.query(
+        `INSERT INTO storage_usage (scope, bytes) VALUES ('installation', $1)
+         ON CONFLICT (scope) DO UPDATE SET bytes = EXCLUDED.bytes`,
+        [kept.rows[0]?.bytes ?? 0],
+      );
+    }
+  });
+
+  test("the migration's backfill counts the turns already there", async () => {
+    await everyKind(await session());
+    const folder = join(import.meta.dir, "../../migrations");
+    const file = readdirSync(folder).find((name) =>
+      name.endsWith("_turn_settled_totals.sql"),
+    );
+    const statement = readFileSync(join(folder, String(file)), "utf8")
+      .split("--> statement-breakpoint")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith('INSERT INTO "turn_settled_totals"'));
+    expect(statement).toBeDefined();
+    await client.exec("DELETE FROM turn_settled_totals");
+    expect(await fromTotals(BOUNDS)).toEqual([]);
+    await client.exec(String(statement));
+    await expectSame();
+  });
+
+  test("a bound the totals cannot answer exactly is refused, not read", async () => {
+    for (const bound of [1.5, 3601]) {
+      await expect(fromTotals([1, bound])).rejects.toThrow(
+        `turn duration bound ${bound}`,
+      );
+    }
   });
 });
 
@@ -1170,5 +1563,37 @@ describe("scheduler passes", () => {
         workspaces: 0.25,
       },
     });
+  });
+});
+
+describe("worker startups", () => {
+  test("none before a startup was reported, then each start kind's totals as stored", async () => {
+    await client.query("DELETE FROM worker_startup_totals");
+    expect((await read()).workerStartups).toEqual([]);
+
+    const le = (n: number) => Array.from({ length: 10 }, () => n);
+    await db.insert(schema.workerStartupTotals).values({
+      startKind: "reuse",
+      startups: 3,
+      launchCount: 2,
+      launchSeconds: 7,
+      launchLe: le(2),
+      workspaceSeconds: 1.5,
+      workspaceLe: le(3),
+      engineSeconds: 0.75,
+      engineLe: le(3),
+    });
+
+    expect((await read()).workerStartups).toEqual([
+      {
+        startKind: "reuse",
+        startups: 3,
+        phases: {
+          launch: { count: 2, seconds: 7, le: le(2) },
+          workspace: { count: 3, seconds: 1.5, le: le(3) },
+          engine: { count: 3, seconds: 0.75, le: le(3) },
+        },
+      },
+    ]);
   });
 });

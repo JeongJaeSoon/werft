@@ -79,14 +79,38 @@ export async function stopAgentConversationTurns(
   tx: Database,
   place: Omit<ChannelTurnPlace, "channelId">,
 ): Promise<number> {
+  return stopConversationTurnsOf(
+    tx,
+    place.workspaceId,
+    sql`AND ct.agent_id = ${place.agentId}::uuid`,
+  );
+}
+
+/**
+ * The same for every conversation turn of the workspace, whatever its
+ * agent. The caller holds the workspace's row, as a turn's start reads it
+ * before the queue.
+ */
+export async function stopWorkspaceConversationTurns(
+  tx: Database,
+  workspaceId: string,
+): Promise<number> {
+  return stopConversationTurnsOf(tx, workspaceId, sql``);
+}
+
+async function stopConversationTurnsOf(
+  tx: Database,
+  workspaceId: string,
+  ofAgent: SQL,
+): Promise<number> {
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))`,
   );
   const open = rowsOf<{ id: string }>(
     await tx.execute(sql`
       SELECT ct.id::text AS id FROM conversation_turns ct
-      WHERE ct.workspace_id = ${place.workspaceId}::uuid
-        AND ct.agent_id = ${place.agentId}::uuid
+      WHERE ct.workspace_id = ${workspaceId}::uuid
+        ${ofAgent}
         AND (ct.state = 'running' OR EXISTS (
           SELECT 1 FROM conversation_turn_queue q
           WHERE q.turn_id = ct.id AND q.state IN ('queued', 'leased')))
@@ -115,8 +139,8 @@ export async function stopAgentConversationTurns(
       AND q.input_unanswered_at IS NULL
       AND ct.origin = 'm2' AND ct.state = 'no_decision'
       AND ct.requester_kind <> 'operator'
-      AND ct.workspace_id = ${place.workspaceId}::uuid
-      AND ct.agent_id = ${place.agentId}::uuid
+      AND ct.workspace_id = ${workspaceId}::uuid
+      ${ofAgent}
     RETURNING q.turn_id::text AS id`),
   );
   return new Set([...ended, ...dequeued, ...waiting].map((row) => row.id)).size;

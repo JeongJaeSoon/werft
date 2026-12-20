@@ -29,6 +29,7 @@ import { placeInstructionFiles } from "./instruction-files.ts";
 import { GitResourceLimitError, GitWorkspace } from "./workspace.ts";
 import {
   type BundleBase,
+  CHECKPOINT_INDEX_WRITE,
   CHECKPOINT_WORKTREE_REF,
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
@@ -477,6 +478,202 @@ describe("restoring a captured checkout", () => {
   }, 30_000);
 });
 
+describe("a capture that carries the index", () => {
+  const capturedWithIndex = async (base?: BundleBase) => {
+    const result = await captureWorkspace({
+      root,
+      bundlePath: join(scratch, `capture-${crypto.randomUUID()}.bundle`),
+      signal: new AbortController().signal,
+      writeIndex: true,
+      ...(base === undefined ? {} : { base }),
+    });
+    if (result.status !== "captured") throw new Error(result.reason);
+    return result.capture;
+  };
+  const verdict = (tip: WorkspaceCapture, ...bases: WorkspaceCapture[]) =>
+    createGitWorkspaceBundleVerifier({ tempRoot: scratch }).verify({
+      bases: bases.map((base, index) => ({
+        bytes: base.bundle.bytes,
+        key: `base-${index}`,
+        path: base.bundle.path,
+      })),
+      bytes: tip.bundle.bytes,
+      commit: tip.gitCommit,
+      key: "tip",
+      path: tip.bundle.path,
+    });
+  const restoredFrom = async (
+    tip: WorkspaceCapture,
+    ...bases: WorkspaceCapture[]
+  ) => {
+    const target = await staleRoot();
+    await restoreCheckpointTree({
+      origin: "https://git.example.test/acme/app.git",
+      root: target,
+      signal: new AbortController().signal,
+      staged: await stageCheckpointBundle({
+        bases: bases.map((base) => base.bundle.path),
+        bundle: tip.bundle.path,
+        gitCommit: tip.gitCommit,
+        repository: join(scratch, `staged-${crypto.randomUUID()}.git`),
+        signal: new AbortController().signal,
+      }),
+    });
+    return target;
+  };
+  const gitState = async (at: string) => ({
+    head: (await git(at, "rev-parse", "HEAD")).trim(),
+    status: await git(at, "status", "--porcelain=v1", "--untracked-files=all"),
+    index: await git(at, "ls-files", "-s"),
+    staged: await git(at, "diff", "--cached", "--binary"),
+    unstaged: await git(at, "diff", "--binary"),
+  });
+
+  test("puts back what was staged and what was not, each as it was", async () => {
+    const head = await commitFiles({
+      "both.txt": "both\n",
+      "deleted.txt": "deleted\n",
+      "removed.txt": "removed\n",
+      "staged.txt": "staged\n",
+      "unstaged.txt": "unstaged\n",
+    });
+    await writeFile(join(root, "staged.txt"), "staged, then added\n");
+    await writeFile(join(root, "both.txt"), "both, added\n");
+    await writeFile(join(root, "added.txt"), "new and added\n");
+    await git(root, "add", "staged.txt", "both.txt", "added.txt");
+    await writeFile(join(root, "both.txt"), "both, added, then edited\n");
+    await writeFile(join(root, "unstaged.txt"), "unstaged, edited\n");
+    await writeFile(join(root, "marked.txt"), "marked\n");
+    await git(root, "add", "--intent-to-add", "marked.txt");
+    await git(root, "rm", "--quiet", "removed.txt");
+    await rm(join(root, "deleted.txt"));
+    const before = await gitState(root);
+
+    const capture = await capturedWithIndex();
+    const target = await restoredFrom(capture);
+
+    expect(await verdict(capture)).toEqual({ status: "restorable" });
+    expect(before.status).toBe(
+      [
+        "A  added.txt",
+        "MM both.txt",
+        " D deleted.txt",
+        " A marked.txt",
+        "D  removed.txt",
+        "M  staged.txt",
+        " M unstaged.txt",
+        "",
+      ].join("\n"),
+    );
+    expect(await gitState(target)).toEqual({ ...before, head });
+    expect(await git(target, "symbolic-ref", "HEAD")).toBe("refs/heads/main\n");
+    expect(await git(target, "show", ":both.txt")).toBe("both, added\n");
+    expect(await readFile(join(target, "both.txt"), "utf8")).toBe(
+      "both, added, then edited\n",
+    );
+    expect(await git(target, "for-each-ref", "refs/restore/")).toBe("");
+  });
+
+  // Untracked files are read by descriptor, through procfs, and travel
+  // outside the bundle: the session's restore writes them back after the
+  // tree.
+  test.skipIf(!existsSync("/proc/self/fd"))(
+    "leaves an untracked file out of the index it puts back",
+    async () => {
+      await commitFiles({ "a.txt": "a\n" });
+      await writeFile(join(root, "a.txt"), "a, added\n");
+      await git(root, "add", "a.txt");
+      await writeFile(join(root, "notes.txt"), "untracked\n");
+      const before = await gitState(root);
+
+      const capture = await capturedWithIndex();
+      const target = await restoredFrom(capture);
+      await writeFile(join(target, "notes.txt"), "untracked\n");
+
+      expect(capture.untracked.map(({ path }) => path)).toEqual(["notes.txt"]);
+      expect(before.status).toBe("M  a.txt\n?? notes.txt\n");
+      expect(await gitState(target)).toEqual(before);
+    },
+  );
+
+  test("leaves a detached HEAD detached on its own commit", async () => {
+    const head = await commitFiles({ "a.txt": "a\n" });
+    await git(root, "checkout", "--quiet", "--detach");
+    await writeFile(join(root, "a.txt"), "a, added\n");
+    await git(root, "add", "a.txt");
+
+    const target = await restoredFrom(await capturedWithIndex());
+
+    expect((await git(target, "rev-parse", "HEAD")).trim()).toBe(head);
+    await expect(
+      git(target, "symbolic-ref", "--quiet", "HEAD"),
+    ).rejects.toThrow();
+    expect(await git(target, "status", "--porcelain=v1")).toBe("M  a.txt\n");
+  });
+
+  test("carries the index in a bundle built on the checkpoint before", async () => {
+    await commitFiles({ "a.txt": "a\n", "b.txt": "b\n" });
+    await writeFile(join(root, "a.txt"), "a, added\n");
+    await git(root, "add", "a.txt");
+    const first = await capturedWithIndex();
+    await writeFile(join(root, "b.txt"), "b, added\n");
+    await git(root, "add", "b.txt");
+    await writeFile(join(root, "b.txt"), "b, added, then edited\n");
+
+    const second = await capturedWithIndex({
+      maxBytes: DEFAULT_WORKSPACE_CAPTURE_LIMITS.maxBundleBytes,
+      tips: first.bundle.tips,
+    });
+
+    expect(second.bundle.incremental).toBe(true);
+    expect(await verdict(second, first)).toEqual({ status: "restorable" });
+    const target = await restoredFrom(second, first);
+    expect(await git(target, "status", "--porcelain=v1")).toBe(
+      "M  a.txt\nMM b.txt\n",
+    );
+    expect(await gitState(target)).toEqual(await gitState(root));
+  });
+
+  test("carries no index while writing it is off, and restores as before", async () => {
+    await commitFiles({ "a.txt": "a\n" });
+    await writeFile(join(root, "a.txt"), "a, added\n");
+    await git(root, "add", "a.txt");
+
+    const result = await captureWorkspace({
+      root,
+      bundlePath: join(scratch, "default.bundle"),
+      signal: new AbortController().signal,
+    });
+    if (result.status !== "captured") throw new Error(result.reason);
+
+    expect(CHECKPOINT_INDEX_WRITE).toBe(false);
+    expect(
+      (await git(scratch, "bundle", "list-heads", result.capture.bundle.path))
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line) => line.split(" ")[1])
+        .sort(),
+    ).toEqual([
+      "refs/checkpoint/head",
+      "refs/checkpoint/worktree",
+      "refs/heads/main",
+    ]);
+    const target = await restoredFrom(result.capture);
+    expect(await git(target, "status", "--porcelain=v1")).toBe(" M a.txt\n");
+  });
+
+  test("carries no index that matches HEAD", async () => {
+    await commitFiles({ "a.txt": "a\n" });
+    await writeFile(join(root, "a.txt"), "a, edited\n");
+
+    const capture = await capturedWithIndex();
+
+    expect(
+      await git(scratch, "bundle", "list-heads", capture.bundle.path),
+    ).not.toContain("refs/checkpoint/index");
+  });
+});
+
 describe("staging a checkpoint bundle", () => {
   test("reads AGENTS.md from the pinned commit before CLAUDE.md", async () => {
     const pinned = await commitFiles({
@@ -620,6 +817,14 @@ describe("a bundle finalize and restore both refuse", () => {
         "refs/checkpoint/worktree",
         "refs/heads/main",
         "refs/checkpoint/upstream/tags/v1",
+      ],
+    ],
+    [
+      "with an index that does not build on HEAD",
+      [
+        "refs/checkpoint/head",
+        "refs/checkpoint/worktree",
+        "refs/checkpoint/index",
       ],
     ],
   ])(

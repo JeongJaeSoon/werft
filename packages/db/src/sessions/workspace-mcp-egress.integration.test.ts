@@ -17,7 +17,6 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import {
   createPostgresSessionPlaceChannels,
   createPostgresWorkerUnitOfWork,
@@ -38,6 +37,7 @@ import {
   workspaceMcpServers,
   workspaces,
 } from "../schema.ts";
+import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { launchSession } from "../testing/launches.ts";

@@ -71,6 +71,7 @@ import type {
   TeamService,
   TimelineService,
   UsageService,
+  WorkspaceEmergencyStopService,
   WorkspaceMcpService,
 } from "@werft-ai/platform";
 import type { AccountLinkCookies } from "./account-link-cookie.ts";
@@ -105,6 +106,7 @@ import { registerLoginSettingsRoutes } from "./routes/access-control/login-setti
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
+import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
 import {
   registerWorkspaceRoutes,
   type WorkspaceRouteDeps,
@@ -273,6 +275,9 @@ function apiApp() {
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
       });
+      registerWorkspaceEmergencyStopRoutes(router, {
+        service: {} as WorkspaceEmergencyStopService,
+      });
       registerAgentBudgetRoutes(router, {} as AgentBudgetService);
       registerSlackInstructionsHeadRoutes(
         router,
@@ -285,7 +290,12 @@ function apiApp() {
         github: { oauth: { client: async () => null }, redirectUri: null },
       });
       registerApiKeyRoutes(router, {} as ApiKeyService);
-      registerTeamRoutes(router, {} as TeamService, {} as AgentAdminService);
+      registerTeamRoutes(
+        router,
+        {} as TeamService,
+        {} as AgentAdminService,
+        {} as SlackChannelSearchService,
+      );
       registerAgentUsageRoutes(router, {} as AgentUsageService);
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
       registerCredentialBindingRoutes(router, {} as CredentialBindingService);

@@ -13,6 +13,7 @@ import {
   type CheckpointPointer,
   type CheckpointStore,
   createCheckpointService,
+  IDLE_BACKGROUND_WAIT_MS,
   restorePlanOnWire,
 } from "@werft-ai/platform";
 import {
@@ -59,6 +60,7 @@ import {
   WorkerHost,
   type WorkerLogger,
 } from "../apps/worker/src/worker-host.ts";
+import { OUTSIDE_TURN_CHECKPOINT } from "../apps/worker/src/worker-host-types.ts";
 import { GitWorkspace } from "../apps/worker/src/workspace.ts";
 import {
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
@@ -734,4 +736,15 @@ describe("the worker's checkpoints against the control plane's service", () => {
       }),
     );
   }, 180_000);
+});
+
+describe("the time background work is left running", () => {
+  test("the scheduler counts the thirty minutes a worker waits before it stops it", () => {
+    // Neither side imports the other: a replacement waits on the
+    // scheduler's number for a worker that stops by its own.
+    expect(IDLE_BACKGROUND_WAIT_MS).toBe(
+      OUTSIDE_TURN_CHECKPOINT.idleBackgroundGraceMs,
+    );
+    expect(IDLE_BACKGROUND_WAIT_MS).toBe(30 * 60_000);
+  });
 });

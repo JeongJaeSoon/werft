@@ -510,7 +510,7 @@ function format(
 
 const STATUS_KO: Record<SessionStatus, string> = {
   queued: "대기 중",
-  running: "작업 중",
+  running: "진행 중",
   needs_input: "답변 대기",
   idle: "쉬는 중",
   failed: "실패",
@@ -518,7 +518,7 @@ const STATUS_KO: Record<SessionStatus, string> = {
 };
 const STATUS_JA: Record<SessionStatus, string> = {
   queued: "待機中",
-  running: "作業中",
+  running: "進行中",
   needs_input: "回答待ち",
   idle: "入力待ち",
   failed: "失敗",
@@ -526,7 +526,7 @@ const STATUS_JA: Record<SessionStatus, string> = {
 };
 const STATUS_EN: Record<SessionStatus, string> = {
   queued: "Queued",
-  running: "Working",
+  running: "In progress",
   needs_input: "Waiting for an answer",
   idle: "Idle",
   failed: "Failed",

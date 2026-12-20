@@ -98,7 +98,7 @@ const workspaceSettingsFields = (
   kill_switch: z.boolean().default(false),
   daily_cost_limit_usd: z.number().nonnegative().nullable().default(null),
   idle_pause_minutes: z.number().int().positive().default(30),
-  /** How long `authz_decisions` rows are kept before the reconciler deletes them. */
+  /** The window the audit log lists; no audit row is deleted when it passes. */
   audit_retention_days: auditRetentionDaysSchema.default(
     AUDIT_RETENTION_DEFAULT_DAYS,
   ),
@@ -172,6 +172,48 @@ export const webFetchPreflightRequestSchema = z
   .strict();
 export const webFetchPreflightResponseSchema = z
   .object({ web_fetch_preflight: z.boolean(), receipt_id: receiptIdSchema })
+  .strict();
+
+/**
+ * `details.reason_code` of every refusal an emergency stop of the whole
+ * workspace makes while it holds: a new session, a session's input, resume
+ * or recovery decision, and the egress authorizer's answer to a call of that
+ * workspace. An admin's stop, not a failure of the worker or the platform.
+ */
+export const WORKSPACE_STOPPED_REASON = "workspace_stopped";
+/** What each of those refusals says. */
+export const WORKSPACE_STOPPED_MESSAGE =
+  "An admin emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again";
+
+/** Why the workspace is stopped, or turned on again: required, kept in the receipt. */
+export const workspaceEmergencyStopRequestSchema = z
+  .object({ reason: z.string().trim().min(1).max(500) })
+  .strict();
+
+/** What the stop stopped, as counts only: nothing anyone wrote is returned. */
+export const workspaceEmergencyStopResponseSchema = z
+  .object({
+    workspace_id: workspaceIdSchema,
+    stopped: z
+      .object({
+        sessions: z.number().int().nonnegative(),
+        turns: z.number().int().nonnegative(),
+        posts: z.number().int().nonnegative(),
+      })
+      .strict(),
+    receipt_id: receiptIdSchema,
+  })
+  .strict();
+
+/**
+ * The workspace is on again, or was not stopped: then `receipt_id` is null
+ * and nothing was written.
+ */
+export const reenableWorkspaceResponseSchema = z
+  .object({
+    workspace_id: workspaceIdSchema,
+    receipt_id: receiptIdSchema.nullable(),
+  })
   .strict();
 
 export const personalMcpReviewRequestSchema = z
@@ -445,6 +487,15 @@ export type AchievementJudgeResponse = z.infer<
 >;
 export type AchievementJudgeChangeResponse = z.infer<
   typeof achievementJudgeChangeResponseSchema
+>;
+export type WorkspaceEmergencyStopRequest = z.infer<
+  typeof workspaceEmergencyStopRequestSchema
+>;
+export type WorkspaceEmergencyStopResponse = z.infer<
+  typeof workspaceEmergencyStopResponseSchema
+>;
+export type ReenableWorkspaceResponse = z.infer<
+  typeof reenableWorkspaceResponseSchema
 >;
 export type Workspace = z.infer<typeof workspaceSchema>;
 export type MemberView = z.infer<typeof memberViewSchema>;

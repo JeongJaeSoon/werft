@@ -247,6 +247,7 @@ export {
   type SessionStatusLabelProps,
   type SessionWaitLabel,
   sessionWaitMessage,
+  useShownWait,
   withWaitPlace,
 } from "./session/session-status-label.tsx";
 export {

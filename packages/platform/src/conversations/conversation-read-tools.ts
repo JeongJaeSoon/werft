@@ -1,4 +1,5 @@
 import {
+  CHANNEL_INTRODUCTION_DECISIONS,
   CONVERSATION_READ_LIST_LIMIT,
   CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
   CONVERSATION_THREAD_READ_MESSAGE_LIMIT,
@@ -8,6 +9,7 @@ import {
   type ConversationReadTool,
   type ConversationReadToolRefusal,
   type ConversationRuntimeId,
+  type ConversationTurnDecision,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
   conversationDecisionTools,
@@ -530,8 +532,11 @@ export function createConversationReadTools(deps: {
       // A person's turn with no Slack installation is a web input's. Every
       // tool of the requester's kind, whatever its runtime was handed: one it
       // was not handed it cannot call.
-      const allowed =
-        turn.requester.kind === "user" && turn.installationId === null
+      // An introduction's turn introduces or stays quiet, and no other turn
+      // introduces.
+      const allowed: readonly ConversationTurnDecision[] = turn.introduction
+        ? CHANNEL_INTRODUCTION_DECISIONS
+        : turn.requester.kind === "user" && turn.installationId === null
           ? WEB_INPUT_TURN_DECISIONS
           : conversationDecisionTools(
               turn.requester.kind,

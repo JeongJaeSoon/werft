@@ -22,6 +22,8 @@ export type WorkspaceKey = {
   expiresAt: Date | null;
   revokedAt: Date | null;
   lastUsedAt: Date | null;
+  /** When an admin's apply gave this key, which had none, its expiry. */
+  lifetimeAppliedAt: Date | null;
 };
 
 export type IssueKeyInput = {

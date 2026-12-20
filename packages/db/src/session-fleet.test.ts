@@ -273,12 +273,14 @@ describe("the fleet reads the sessions the list shows", () => {
       sorted(ids.open, ids.mine, ids.other),
     );
     const byAgent = await fleet().agentFleet(ws, [agentA, agentB], creator);
+    // Every status and age counts, the private channel's session does not.
     expect(byAgent.get(agentA)).toEqual({
       costUsd: "11.000000",
       currentTask: {
         session_id: ids.mine,
         title: `task ${ids.mine.slice(0, 4)}`,
       },
+      sessionCount: 4,
     });
 
     const other = viewerOf(member, [privConv]);
@@ -290,6 +292,7 @@ describe("the fleet reads the sessions the list shows", () => {
           session_id: ids.priv,
           title: `task ${ids.priv.slice(0, 4)}`,
         },
+        sessionCount: 4,
       },
     );
   });
@@ -316,6 +319,7 @@ describe("the fleet reads the sessions the list shows", () => {
         session_id: ids.open,
         title: `task ${ids.open.slice(0, 4)}`,
       },
+      sessionCount: 3,
     });
   });
 
@@ -325,8 +329,8 @@ describe("the fleet reads the sessions the list shows", () => {
     expect(await requested(outside)).toEqual([]);
     const byAgent = await fleet().agentFleet(ws, [agentA, agentB], outside);
     expect([...byAgent]).toEqual([
-      [agentA, { costUsd: "0", currentTask: null }],
-      [agentB, { costUsd: "0", currentTask: null }],
+      [agentA, { costUsd: "0", currentTask: null, sessionCount: 0 }],
+      [agentB, { costUsd: "0", currentTask: null, sessionCount: 0 }],
     ]);
   });
 
@@ -338,6 +342,7 @@ describe("the fleet reads the sessions the list shows", () => {
     expect(byAgent.get(agentB)).toEqual({
       costUsd: "32.000000",
       currentTask: null,
+      sessionCount: 1,
     });
 
     // needs_input is in flight too: a viewer who sees only that session.
