@@ -442,7 +442,7 @@ export const executionLimitsKo = {
   "limits.cleanup.hint":
     "오래 쓰지 않은 세션을 미리 알린 뒤 지우고, 되살리기 기간이 지나면 완전히 지웁니다.",
   "limits.cleanup.detail":
-    "지울 날 7일 전에 세션의 Slack 스레드와 정리 목록으로 알립니다. 지운 세션은 7일 동안 워크스페이스 관리자가 되살릴 수 있고, 그 뒤 대화 기록과 스냅샷을 완전히 지웁니다. 작업 공간의 파일도 지워집니다. 사용량·비용 기록과 PR 목록은 남습니다.",
+    "지울 날 7일 전에 세션의 Slack 스레드와 정리 목록으로 알립니다. 지운 세션은 7일 동안 워크스페이스 관리자가 되살릴 수 있고, 그 뒤 스냅샷을 완전히 지웁니다. 대화 기록도 지워집니다. 작업 공간의 파일도 지워집니다. 감사 기록은 남습니다. 사용량·비용 기록과 PR 목록은 남습니다.",
   "limits.cleanup.daysLabel": "지우기까지 쓰지 않은 기간 (일)",
   "limits.cleanup.daysUnit": "일",
   "limits.cleanup.daysValue": "{value}일",
@@ -937,7 +937,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.cleanup.hint":
       "Deletes sessions unused for long after a notice, and purges them once their restore period is over.",
     "limits.cleanup.detail":
-      "7 days before the deletion date, the session's Slack thread and the cleanup list announce it. A workspace admin can restore a deleted session for 7 days; after that its conversation and snapshots are purged. The files in its workspace are deleted too. Usage and cost records and the pull request list stay.",
+      "7 days before the deletion date, the session's Slack thread and the cleanup list announce it. A workspace admin can restore a deleted session for 7 days; after that its snapshots are purged. The conversation is deleted too. The files in its workspace are deleted too. Audit records stay. Usage and cost records and the pull request list stay.",
     "limits.cleanup.daysLabel": "Unused before deleting (days)",
     "limits.cleanup.daysUnit": "days",
     "limits.cleanup.daysValue": "{value} days",
@@ -1445,7 +1445,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.cleanup.hint":
       "長く使われていないセッションを事前にお知らせしてから削除し、復元できる期間が過ぎると完全に削除します。",
     "limits.cleanup.detail":
-      "削除日の 7 日前に、セッションの Slack スレッドと整理の一覧でお知らせします。削除したセッションは 7 日間ワークスペースの管理者が復元でき、その後は会話の記録とスナップショットを完全に削除します。作業スペースのファイルも削除されます。使用量・コストの記録と PR の一覧は残ります。",
+      "削除日の 7 日前に、セッションの Slack スレッドと整理の一覧でお知らせします。削除したセッションは 7 日間ワークスペースの管理者が復元でき、その後はスナップショットを完全に削除します。会話の記録も削除されます。作業スペースのファイルも削除されます。監査記録は残ります。使用量・コストの記録と PR の一覧は残ります。",
     "limits.cleanup.daysLabel": "削除までの未使用期間 (日)",
     "limits.cleanup.daysUnit": "日",
     "limits.cleanup.daysValue": "{value}日",
