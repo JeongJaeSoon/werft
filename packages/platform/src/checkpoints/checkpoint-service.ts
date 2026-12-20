@@ -42,7 +42,7 @@ import {
   type ChangesRequest,
   changesBasis,
   changesOf,
-  diffBaseOf,
+  diffFromOf,
 } from "./checkpoint-changes.ts";
 import { checkpointOutputs } from "./checkpoint-outputs.ts";
 import { checkpointPushSource } from "./checkpoint-push-source.ts";
@@ -1322,28 +1322,13 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
         files.push({ bytes: body.bytes, key: link.key, path });
       }
       const tip = files[files.length - 1] as WorkspaceBundleFile;
-      const diffFrom =
-        changes === undefined
-          ? undefined
-          : await diffBaseOf(changes.from, chain, async (at, link) => {
-              const read = await readLink(files.length + at, link, left);
-              if (
-                "problem" in read ||
-                read.body?.status !== "read" ||
-                read.body.sha256 !== link.sha256
-              ) {
-                return undefined;
-              }
-              left -= read.body.bytes;
-              return { bytes: read.body.bytes, key: link.key, path: read.path };
-            });
       let verdict: Awaited<ReturnType<typeof bundles.verify>>;
       try {
         verdict = await bundles.verify({
           ...(files.length > 1 ? { bases: files.slice(0, -1) } : {}),
           bytes: tip.bytes,
           commit: gitCommit,
-          ...(diffFrom === undefined ? {} : { diffFrom }),
+          ...(await diffFromOf(changes, chain, readLink, files.length, left)),
           key: tip.key,
           ...(workspace.remoteBase === undefined
             ? {}
@@ -1354,8 +1339,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
             : { sources: workspace.sources }),
         });
       } catch (error) {
-        // Only the verifier's own throws: a store that failed the read above
-        // says nothing about this bundle.
+        // Only the verifier's throws: a store failing a read says nothing here.
         cooling.start(bundleCooldownKey(workspace), bundle.key, error);
         throw error;
       }

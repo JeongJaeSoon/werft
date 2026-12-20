@@ -102,21 +102,38 @@ export async function changesBasis(
   }
 }
 
+/** What reading one bundle of a chain to a file of its own answered. */
+type LinkRead =
+  | { readonly problem: unknown }
+  | {
+      readonly body:
+        | {
+            readonly bytes: number;
+            readonly sha256: string;
+            readonly status: "read";
+          }
+        | { readonly status: "over" }
+        | undefined;
+      readonly path: string;
+    };
+
 /**
  * What the verifier is asked to count from. A chain that started over holds
  * nothing of its parent's commit, so the parent's bundles come along, only to
- * count against: `open` reads one, or says it cannot. Whatever keeps them from
- * being read leaves the count out, not the checkpoint.
+ * count against: `read` spools one, in a file named after `spooled` and its
+ * place. Whatever keeps them from being read, within `room` bytes each, leaves
+ * the count out, not the checkpoint.
  */
-export async function diffBaseOf(
-  from: ChangesFrom,
+export async function diffFromOf(
+  changes: ChangesRequest | undefined,
   chain: readonly ObjectRef[],
-  open: (
-    at: number,
-    link: ObjectRef,
-  ) => Promise<WorkspaceBundleFile | undefined>,
-): Promise<WorkspaceDiffBase> {
-  if (!("commit" in from)) return from;
+  read: (index: number, link: ObjectRef, room: number) => Promise<LinkRead>,
+  spooled: number,
+  room: number,
+): Promise<{ diffFrom?: WorkspaceDiffBase }> {
+  const from = changes?.from;
+  if (from === undefined) return {};
+  if (!("commit" in from)) return { diffFrom: from };
   const parent = {
     commit: from.commit,
     ...(from.needs === undefined ? {} : { needs: from.needs }),
@@ -125,18 +142,28 @@ export async function diffBaseOf(
   if (
     chain.some((link) => link.key === tip?.key && link.sha256 === tip.sha256)
   ) {
-    return parent;
+    return { diffFrom: parent };
   }
   try {
     const bundles: WorkspaceBundleFile[] = [];
     for (const [at, link] of from.chain.entries()) {
-      const file = await open(at, link);
-      if (file === undefined) return parent;
-      bundles.push(file);
+      const spool = await read(spooled + at, link, room);
+      if (
+        "problem" in spool ||
+        spool.body?.status !== "read" ||
+        spool.body.sha256 !== link.sha256
+      ) {
+        return { diffFrom: parent };
+      }
+      bundles.push({
+        bytes: spool.body.bytes,
+        key: link.key,
+        path: spool.path,
+      });
     }
-    return { ...parent, bundles };
+    return { diffFrom: { ...parent, bundles } };
   } catch {
-    return parent;
+    return { diffFrom: parent };
   }
 }
 
