@@ -52,6 +52,7 @@ import {
 } from "./execution-limits-data.ts";
 import { ExecutionNow } from "./execution-now.tsx";
 import { useDeletedCount } from "./session-cleanups.tsx";
+import { SlackChannelKindCheck } from "./slack-channel-kind-check.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
@@ -174,6 +175,7 @@ export function ExecutionLimitsScreen() {
         <OutcomeLine outcome={outcome} live />
         <ExecutionNow />
         <Limits onOutcome={setOutcome} />
+        <SlackChannelKindCheck onOutcome={setOutcome} />
       </div>
     </Page>
   );

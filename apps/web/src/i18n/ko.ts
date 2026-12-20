@@ -53,6 +53,7 @@ import { skillRepositoryKo } from "./skill-repository.ts";
 import { skillRepositorySkillsKo } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
+import { slackChannelKindCheckKo } from "./slack-channel-kind-check.ts";
 import { teamBudgetKo } from "./team-budget.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
@@ -497,6 +498,7 @@ export const ko = {
   ...loginProvidersKo,
   ...executionLimitsKo,
   ...budgetTimeZoneKo,
+  ...slackChannelKindCheckKo,
   ...auditLogKo,
   ...outputsKo,
   ...sessionTaskKo,

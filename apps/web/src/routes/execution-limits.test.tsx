@@ -95,6 +95,8 @@ const DEFAULTS: InstallationConfig = {
   slack_task_reply_wait_sec: entry(30),
   packages_min_release_age_days: entry(7),
   budget_time_zone: entry("UTC"),
+  slack_channel_kind_check_utc_minute: entry(240),
+  slack_channel_kind_check_interval_hours: entry(24),
   session_archive: { available: true, reason: null },
 };
 
