@@ -12,7 +12,7 @@ const NAME = "payments-ops-secret";
 type Channel = { name: string; isPrivate: boolean } | Error;
 
 function setup(
-  channel: Channel,
+  channel: Channel | ((call: number) => Channel),
   membership: ChannelMembership | "pending" = "member",
   options: { token?: string | null } = {},
 ) {
@@ -31,8 +31,10 @@ function setup(
     slack: {
       channelNamed: async () => {
         calls.info += 1;
-        if (channel instanceof Error) throw channel;
-        return channel;
+        const answer =
+          typeof channel === "function" ? channel(calls.info) : channel;
+        if (answer instanceof Error) throw answer;
+        return answer;
       },
     },
     members: {
@@ -44,10 +46,15 @@ function setup(
     logger: { warn: (...args) => logs.push(args) },
     now: () => clock,
   });
-  const ask = (viewerUserId: string | null = VIEWER, channelId = "C0AAA") =>
+  const ask = (
+    viewerUserId: string | null = VIEWER,
+    channelId = "C0AAA",
+    owner: { workspaceId?: string; agentId?: string } = {},
+  ) =>
     named.named({
       workspaceId: WORKSPACE,
       agentId: AGENT,
+      ...owner,
       channelId,
       viewerUserId,
     });
@@ -99,19 +106,80 @@ describe("createSlackStartChannels", () => {
     expect(calls.info).toBe(0);
   });
 
-  test("what Slack cannot say is held private, and no log carries a name", async () => {
-    const failing = setup(
+  test.each([
+    [
+      "Slack's refusal",
       new SlackApiError("conversations.info", "boom", true),
-    );
-    expect(await failing.ask()).toEqual({ name: null, is_private: true });
-    const noToken = setup({ name: NAME, isPrivate: false }, "member", {
+      { reason: "slack_error", slack_error: "boom" },
+    ],
+    [
+      "no answer",
+      new SlackApiError("conversations.info", "timeout", false),
+      { reason: "slack_unanswered", slack_error: "timeout" },
+    ],
+    ["another failure", new Error(NAME), { reason: "failed" }],
+  ])("%s is held private and logged without a name", async (_, error, log) => {
+    const { ask, logs } = setup(error);
+    expect(await ask()).toEqual({ name: null, is_private: true });
+    expect(logs).toEqual([[expect.any(String), expect.objectContaining(log)]]);
+    expect(JSON.stringify(logs)).not.toContain(NAME);
+  });
+
+  test("an agent with no bot token is held private and logged", async () => {
+    const { ask, logs } = setup({ name: NAME, isPrivate: false }, "member", {
       token: null,
     });
-    expect(await noToken.ask()).toEqual({ name: null, is_private: true });
-    for (const { logs } of [failing, noToken]) {
-      expect(logs.length).toBe(1);
-      expect(JSON.stringify(logs)).not.toContain(NAME);
-    }
+    expect(await ask()).toEqual({ name: null, is_private: true });
+    expect(logs).toEqual([
+      [expect.any(String), expect.objectContaining({ reason: "no_bot_token" })],
+    ]);
+    expect(JSON.stringify(logs)).not.toContain(NAME);
+  });
+
+  test.each([
+    ["workspace", { workspaceId: "019a0000-0000-7000-8000-0000000000f2" }],
+    ["agent", { agentId: "019a0000-0000-7000-8000-0000000000c2" }],
+  ])("the same channel id under another %s is read apart", async (_, owner) => {
+    const { ask, calls } = setup((call) => ({
+      name: `channel-${call}`,
+      isPrivate: false,
+    }));
+    expect(await ask()).toMatchObject({ name: "channel-1" });
+    expect(await ask(VIEWER, "C0AAA", owner)).toMatchObject({
+      name: "channel-2",
+    });
+    expect(await ask()).toMatchObject({ name: "channel-1" });
+    expect(calls.info).toBe(2);
+  });
+
+  test("reads of one channel at the same time ask Slack once", async () => {
+    const { ask, calls } = setup({ name: NAME, isPrivate: false });
+    const answer = { name: NAME, is_private: false };
+    expect(await Promise.all([ask(), ask()])).toEqual([answer, answer]);
+    expect(calls.info).toBe(1);
+  });
+
+  test("past 25,000 channels the oldest read is dropped", async () => {
+    const { ask, calls, tick } = setup({ name: NAME, isPrivate: false });
+    const read = (index: number) => ask(VIEWER, `C${index}`);
+    await read(0);
+    tick(SLACK_CHANNEL_CACHE_TTL_MS);
+    await read(1);
+    // Read again after its time, channel 0 is now newer than channel 1.
+    await read(0);
+    for (let index = 2; index < 25_000; index += 1) await read(index);
+    let asked = calls.info;
+    await read(0);
+    await read(1);
+    expect(calls.info).toBe(asked);
+
+    await read(25_000);
+    asked = calls.info;
+    await read(0);
+    await read(25_000);
+    expect(calls.info).toBe(asked);
+    await read(1);
+    expect(calls.info).toBe(asked + 1);
   });
 
   test("a read is kept until its time is up", async () => {
