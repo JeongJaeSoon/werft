@@ -57,6 +57,11 @@ beforeEach(async () => {
   await write("dir/b.txt", "b\n");
   await write("untouched.txt", "only the remote has this\n");
   await write("dir/untouched.txt", "nor this\n");
+  await write("dir/.gitattributes", "*.txt text eol=lf\n");
+  await write(
+    "dir/.gitmodules",
+    '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n',
+  );
   await write("gone.txt", "gone\n");
   await write("removed.txt", "removed\n");
   await write("renamed.txt", "renamed\n");
@@ -338,6 +343,37 @@ describe("a light checkpoint, opened where the remote's history is", () => {
     });
   });
 
+  test("carries the .gitattributes and .gitmodules of the remote's folders as well as its root", async () => {
+    await commitLocally("a.txt", "a, local\n", "local");
+    const objects = await packed((await capture()).bundle.path);
+
+    for (const path of [
+      ".gitattributes",
+      "dir/.gitattributes",
+      "dir/.gitmodules",
+    ]) {
+      expect(objects).toContain(
+        (await git(work, "rev-parse", `${base}:${path}`)).trim(),
+      );
+    }
+  });
+
+  test("leaves a stash out of the bundle and the restored tree", async () => {
+    await writeFile(join(work, "a.txt"), "a, stashed\n");
+    await git(work, "stash", "push", "--quiet", "-m", "set aside");
+    const stash = (await git(work, "rev-parse", "refs/stash")).trim();
+    await commitLocally("n.txt", "new\n", "local");
+
+    const light = await capture();
+    const root = await restored(light);
+
+    expect(await packed(light.bundle.path)).not.toContain(stash);
+    expect(
+      await git(scratch, "bundle", "list-heads", light.bundle.path),
+    ).not.toContain("stash");
+    expect(await git(root, "stash", "list")).toBe("");
+  });
+
   test("is a whole bundle when the workspace no longer holds the remote's commit", async () => {
     await commitLocally("a.txt", "a, local\n", "local");
     const whole = await capture({ commits: ["1".repeat(40)] });
@@ -358,8 +394,10 @@ describe("a light checkpoint, opened where the remote's history is", () => {
     const size = (await capture()).bundle.bytes;
     const limited = (maxBundleBytes: number) => attempt({ maxBundleBytes });
 
-    expect(await limited(size)).toMatchObject({ status: "captured" });
-    expect(await limited(size - 1)).toMatchObject({
+    // Each capture writes a snapshot commit stamped to the second, which can
+    // move the size by a byte, so the edges leave room for that.
+    expect(await limited(size + 32)).toMatchObject({ status: "captured" });
+    expect(await limited(size - 32)).toMatchObject({
       overLimit: true,
       status: "refused",
     });

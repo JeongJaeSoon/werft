@@ -808,6 +808,8 @@ function unlistedTreeReaders(input: {
 const NOT_THE_CHECKOUT: Record<string, string> = {
   "apps/control-host/src/api/push-executor.test.ts":
     "reads the credential files a push left under its own temporary root",
+  "apps/worker/src/checkpoint-remote-base.test.ts":
+    "git ls-files in the temporary repositories it captures and restores",
   "apps/worker/src/checkpoint-restore.test.ts":
     "git ls-files in the repositories it restores into",
   "apps/worker/src/conversation/topic-sessions.test.ts":
