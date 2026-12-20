@@ -387,7 +387,6 @@ import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
-import { RequestTracing } from "./request-tracing.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
 import { registerAgentIdentityRoutes } from "./routes/access-control/agent-identities.ts";
 import { registerAgentUsageRoutes } from "./routes/access-control/agent-usage.ts";
@@ -2465,9 +2464,7 @@ const internalApp = createInternalApiApp({
   registerInternalRoutes: (router) =>
     registerInternalApiRoutes(router, {
       workers,
-      tracing: new RequestTracing(tracer),
-      logger,
-      storagePressure,
+      ...listener,
       stop: shutdown.stopWaiting,
       ...runtimeRoutes,
     }),
