@@ -38,7 +38,11 @@ import {
   githubPolicyOfRow,
   workspaceFeatureCeiling,
 } from "./github-settings.ts";
-import { causeOfTurn, routineOfTurn } from "./routine-of-turn.ts";
+import {
+  causeOfTurn,
+  routineOfTurn,
+  type TurnCause,
+} from "./routine-of-turn.ts";
 
 /**
  * The built-in `github` server of a claimed session. A `release` session gets
@@ -101,14 +105,25 @@ async function ceilingFor(
 /**
  * A session a routine opened names no person: it acts as the routine's
  * installation, for its agent, as its create_session receipt does. A turn a
- * person sent there is that person's, as in a session they started.
+ * person sent there is that person's, as in a session they started. Null in a
+ * session no routine of the agent ran on.
  */
-function routineActorOf(
-  installationId: string | null,
+async function routineSessionActorOf(
+  db: Database,
+  sessionId: string,
   personTurnUserId: string | null,
   agentId: string,
-): ReceiptActor | null {
-  if (installationId === null) return null;
+): Promise<ReceiptActor | null> {
+  // routine_runs_session_idx keeps this to the session's own runs.
+  const [run] = await db
+    .select({ installationId: routines.installationId })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(
+      and(eq(routineRuns.sessionId, sessionId), eq(routines.agentId, agentId)),
+    )
+    .limit(1);
+  if (run === undefined) return null;
   if (personTurnUserId !== null) {
     return {
       principal: { kind: "user", id: personTurnUserId },
@@ -117,7 +132,7 @@ function routineActorOf(
     };
   }
   return {
-    principal: { kind: "installation", id: installationId },
+    principal: { kind: "installation", id: run.installationId },
     actor_user_id: null,
     agent_id: agentId,
   };
@@ -154,38 +169,31 @@ async function installationActorOfRoutine(
 }
 
 /**
- * Who the attempt's running turn acts as, judged by the input that caused it
- * (`causeOfTurn`), not by who started the session. A routine's turn is the
- * routine's installation, in a person's thread too. Any other turn is the
- * session creator's; in a session a routine opened, which names no person, a
- * person's word is that person's and any other input the installation's.
+ * Who a turn's MCP calls act as, judged by the input that caused it
+ * (`causeOfTurn`; null between turns), not by who started the session. A
+ * routine's turn is the routine's installation, in a person's thread too. Any
+ * other turn is the session creator's; in a session a routine opened, which
+ * names no person, a person's word is that person's and any other input the
+ * installation's.
  */
-async function actorOf(
+export async function actorOf(
   db: Database,
   session: {
     createdByUserId: string | null;
     createdByApiKeyId: string | null;
-    routineInstallationId: string | null;
     agentId: string;
   },
-  attemptId: string,
   sessionId: string,
+  cause: TurnCause | null,
 ): Promise<ReceiptActor | null> {
-  const turnId = await runningTurnId(db, { sessionId, attemptId });
-  const cause =
-    turnId === null
-      ? null
-      : await causeOfTurn(db, {
-          sessionId,
-          turn: { sequence: Number(turnId) },
-        });
   if (cause?.kind === "routine") {
     return installationActorOfRoutine(db, cause.id, session.agentId);
   }
   return (
     creatorOf(session, session.agentId) ??
-    routineActorOf(
-      session.routineInstallationId,
+    routineSessionActorOf(
+      db,
+      sessionId,
       cause?.kind === "user" ? cause.id : null,
       session.agentId,
     )
@@ -206,13 +214,6 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           agentId: agentReleases.agentId,
           enabled: agents.githubEnabled,
           ...githubPolicyColumns,
-          // routine_runs_session_idx keeps this to the session's own runs.
-          routineInstallationId: sql<string | null>`(
-            SELECT r.installation_id::text FROM ${routineRuns} rr
-            JOIN ${routines} r ON r.id = rr.routine_id
-            WHERE rr.session_id = ${sessions.id}
-              AND r.agent_id = ${agentReleases.agentId}
-            LIMIT 1)`,
         })
         .from(sessions)
         .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
@@ -225,6 +226,14 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
         .limit(1);
       if (!session || session.agentReleaseId === null) return null;
       const policy = githubPolicyOfRow(session);
+      const turnId = await runningTurnId(db, { sessionId, attemptId });
+      const cause =
+        turnId === null
+          ? null
+          : await causeOfTurn(db, {
+              sessionId,
+              turn: { sequence: Number(turnId) },
+            });
       return {
         ownerId: session.ownerId,
         agentId: session.agentId,
@@ -237,7 +246,7 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           db,
           session.agentWorkspaceId ?? session.workspaceId,
         )),
-        actor: await actorOf(db, session, attemptId, sessionId),
+        actor: await actorOf(db, session, sessionId, cause),
       };
     },
 
