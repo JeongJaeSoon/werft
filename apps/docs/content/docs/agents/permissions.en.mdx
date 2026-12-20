@@ -135,7 +135,7 @@ Only a signed-in person answers permission requests and questions: a web console
 | Slack DM session | Requester only |
 | Scheduled run | That agent's administrators only (not workspace admins alone) |
 
-The agent's own follow-up turn in a session a scheduled run (routine) opened follows the scheduled-run row too. The card and the notification go to that agent's administrators, it is refused at once with `409 NO_APPROVER` when there is no one to approve, and with no answer the session pauses. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started.
+The agent's own follow-up turn is judged by the last input before it that was not the agent's own. After a scheduled run's (routine's) turn, in a session the routine opened or in a thread a person opened, it follows the scheduled-run row too. The card and the notification go to that agent's administrators, it is refused at once with `409 NO_APPROVER` when there is no one to approve, and with no answer the session pauses. After a person's word it is that person's work: the person answers the card, and the agent's administrators answer as in a session that person started. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started.
 
 A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console disables allow/deny buttons with the reason.
 

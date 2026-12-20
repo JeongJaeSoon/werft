@@ -11615,7 +11615,7 @@ export interface components {
                     server: string;
                     tool: string | null;
                 } | null;
-                /** @description Only on a `call_mcp` or `request_push` receipt of a turn a routine's run asked for: the routine, so a screen reads "routine, agent". The agent is `actor.agent_id`. Absent from a server older than the field, and from a turn a person sent directly. */
+                /** @description Only on a `call_mcp` or `request_push` receipt of a routine's work, a turn its run asked for or the agent's own turn after it: the routine, so a screen reads "routine, agent" whoever else the row names. The agent is `actor.agent_id`. Absent from a server older than the field, from a turn a person sent directly, and from the agent's own turn after a person's word. */
                 routine?: {
                     /** Format: uuid */
                     id: string;
@@ -11693,7 +11693,7 @@ export interface components {
                 server: string;
                 tool: string | null;
             } | null;
-            /** @description Only on a `call_mcp` or `request_push` receipt of a turn a routine's run asked for: the routine, so a screen reads "routine, agent". The agent is `actor.agent_id`. Absent from a server older than the field, and from a turn a person sent directly. */
+            /** @description Only on a `call_mcp` or `request_push` receipt of a routine's work, a turn its run asked for or the agent's own turn after it: the routine, so a screen reads "routine, agent" whoever else the row names. The agent is `actor.agent_id`. Absent from a server older than the field, from a turn a person sent directly, and from the agent's own turn after a person's word. */
             routine?: {
                 /** Format: uuid */
                 id: string;
