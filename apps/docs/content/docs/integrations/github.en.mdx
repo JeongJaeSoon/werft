@@ -25,7 +25,7 @@ Creating an App from the console requires `CONSOLE_ORIGIN` (for example `https:/
 | **Approve reviews** | Off | Review App: `contents: read`, `pull_requests: write` |
 | **Merge own pull requests** | Off | Author App: `contents: write`, `pull_requests: read` |
 
-A capability works only when both the workspace ceiling and the agent's GitHub tab enable it. Disabled capabilities are refused immediately with a reason code (`workflows_off`, `actions_off`, `review_off`, `merge_off`, or `over_workspace_ceiling` on REST) instead of asking a person. **Merge own pull requests** can also be toggled via `PUT /v1/workspaces/{id}/github-settings` (`ceiling.merge`), and squash-merges only PRs opened by that session with ruleset bypass disabled (`bypass_rules: false`).
+A capability works only when both the workspace ceiling and the agent's GitHub tab enable it. Disabled capabilities are refused immediately with a reason code (`workflows_off`, `actions_off`, `review_off`, `merge_off`, or `over_workspace_ceiling` on REST) instead of asking a person. **Merge own pull requests** is toggled in the console's GitHub settings, and squash-merges only PRs opened by that session with ruleset bypass disabled (`bypass_rules: false`).
 
 ### Default branch protection
 
@@ -51,7 +51,7 @@ Allow outbound traffic from the API container to `api.github.com:443` and from t
 
 ### GitHub Enterprise Server
 
-Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)) and upload the RSA private key PEM via `POST /v1/installation/settings/repositories/{id}/credential`.
+Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)), then an admin registers the RSA private key PEM. The screen for this is not ready yet. Until then, as an exception, an admin calls `POST /v1/installation/settings/repositories/{id}/credential` from an admin sign-in session.
 
 ```json
 {
@@ -73,7 +73,7 @@ Console Apps target `github.com` only. For GHES repositories, import them in the
 }
 ```
 
-Allow outbound traffic from the API and the egress proxy to `<ghes-host>:443`. The proxy puts the credential on that host by the repository row. For a GHES on a private address, through this release, put `<ghes-host>:443` in the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and the API keeps that repository as private at its next start. Changing `app_id`, `installation_id`, or `api_base` marks existing sessions on that repository as `CATALOG_MISMATCH`.
+Allow outbound traffic from the API and the egress proxy to `<ghes-host>:443`. The proxy puts the credential on that host by the repository row. For a GHES on a private address, put `<ghes-host>:443` in the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and the API keeps that repository as private at its next start. Changing `app_id`, `installation_id`, or `api_base` marks existing sessions on that repository as `CATALOG_MISMATCH`.
 
 ## What the user does
 
@@ -236,9 +236,9 @@ Reference: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspa
 
 Configure a push webhook to detect updates in App-installed skill repositories within seconds.
 
-1. Save the public `https` API origin under **Settings > Connections & tools > App integrations > GitHub → Webhook entrance URL** (`PUT /v1/github-webhook-settings`). The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
-2. Saving updates the GitHub webhook URL on every authoring App that has a stored webhook secret. Retry any failed App with **Retry** (`POST /v1/github-webhook-settings/retry`).
-3. For key-imported Apps, enable Active, Webhook URL, Secret, and Push events on GitHub (General → Webhook), then save the same secret with `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret`.
+1. Save the public `https` API origin under **Settings > Connections & tools > App integrations > GitHub → Webhook entrance URL**. The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
+2. Saving updates the GitHub webhook URL on every authoring App that has a stored webhook secret. Retry any failed App with **Retry**.
+3. For key-imported Apps, enable Active, Webhook URL, Secret, and Push events on GitHub (General → Webhook), then have an admin register the same secret. The screen for this is not ready yet. Until then, as an exception, an admin calls `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` from an admin sign-in session.
 
 `POST /v1/github/webhook` verifies `X-Hub-Signature-256` and returns `202` (`401` on invalid signature, `413` above 64 KiB, `429` over per-App rate limit).
 

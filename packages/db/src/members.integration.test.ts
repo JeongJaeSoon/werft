@@ -40,7 +40,12 @@ import {
 } from "./schema.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
-import { launchSession, TEST_QUEUE, waitingIds } from "./testing/launches.ts";
+import {
+  launchSession,
+  planLaunchFor,
+  TEST_QUEUE,
+  waitingIds,
+} from "./testing/launches.ts";
 import { memberManageAllow } from "./testing/member-manage-allow.ts";
 import { listenForWakes } from "./testing/session-wakes.ts";
 import {
@@ -1042,6 +1047,9 @@ integration("members, identity and takeover on PostgreSQL", () => {
         .insert(unassignedSessions)
         .values({ sessionId, partition, signaledAt: new Date() })
         .onConflictDoNothing();
+      // Planned to launch, so waiting for a takeover is the only reason it is
+      // left out.
+      await planLaunchFor(db, sessionId);
       const store = createPostgresSchedulerStore(db, {
         sessionBudget: { costUsd: 1_000, tokens: null },
         connectForLock: () => pool.connect(),

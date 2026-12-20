@@ -3,8 +3,8 @@ import { scopesForRole } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   callerFor,
-} from "../../access-control/policy.ts";
-import { answerOf, type OutcomeRow } from "../../testing/store-outcomes.ts";
+} from "../access-control/policy.ts";
+import { answerOf, type OutcomeRow } from "../testing/store-outcomes.ts";
 import {
   createSessionAchievementService,
   type SessionAchievementService,

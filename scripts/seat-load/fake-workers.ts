@@ -1669,6 +1669,7 @@ try {
           return runScheduler({
             backend,
             image: WORKER_IMAGE,
+            installedIsolation: { standard: true, highest: false },
             logger: silent,
             // The scheduler role's default interval, so a pass stops
             // launching where the product's does; the loop below runs the

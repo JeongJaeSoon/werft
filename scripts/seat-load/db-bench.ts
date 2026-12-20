@@ -33,6 +33,7 @@ import { insertDecisionModel } from "../../packages/db/src/testing/decision-mode
 import { testWorkerGateway } from "../../packages/db/src/testing/gateway.ts";
 import {
   launchSession,
+  planLaunchFor,
   TEST_QUEUE,
 } from "../../packages/db/src/testing/launches.ts";
 import {
@@ -192,7 +193,10 @@ try {
     Array.from({ length: QUEUED }, (_, i) => i),
     16,
     async (i) => {
-      waiting.push(await accept(owners[(i * 7) % OWNERS] ?? ""));
+      const sessionId = await accept(owners[(i * 7) % OWNERS] ?? "");
+      // The line a pass reads holds the sessions that have a plan.
+      await planLaunchFor(db, sessionId);
+      waiting.push(sessionId);
     },
   );
   const counts = await connections.query(

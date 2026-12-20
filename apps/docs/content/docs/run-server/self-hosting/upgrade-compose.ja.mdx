@@ -194,11 +194,11 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 このリリースの egress proxy は `EGRESS_CREDENTIAL_ALLOWLIST`・`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` を読みません。credential route は API が grant ごとに付ける表示だけで開きます。モデル接続・リポジトリ・MCP サーバーは登録された network（プライベートならプライベートアドレスの規則、それ以外は公開 https）、object store は object store 設定、パッケージレジストリは packages route が決めます。表示のない grant は拒否します。コンソールはこれらのホストをワークスペースの許可するアドレスとして受け付けません。migration はありません。
 
 - **network が空の行は公開アドレスとして判断します。** 公開アドレスだけに解決される https でなければ、その行にはキーを送りません。コンソールで登録する接続・MCP サーバーと、API で取り込む設定文書のリポジトリは追加時に判断するため、作業はありません。
-- **プライベートアドレスの行は、このリリースまで api の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` で移します。** api は起動時に、このリストの `host:port` にある接続・リポジトリ・MCP サーバーのうち network が空の行だけを一度プライベートとして残します。すでに network がある行には触れません。コマンドライン（`bun run settings import`）や `PLATFORM_SETTINGS_DOCUMENT` のシードで加えたプライベート GHES のリポジトリは network が空のまま残り、次に api が起動するときに移り、それまでは拒否されます。
+- **プライベートアドレスの行は、api の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` でプライベートのまま残します。** api は起動時に、このリストの `host:port` にある接続・リポジトリ・MCP サーバーのうち network が空の行だけを一度プライベートとして残します。すでに network がある行には触れません。コマンドライン（`bun run settings import`）や `PLATFORM_SETTINGS_DOCUMENT` のシードで加えたプライベート GHES のリポジトリは network が空のまま残り、次に api が起動するときに移り、それまでは拒否されます。運用者の設定ドキュメントのインポート（`bun run settings import`）とこの環境変数で内部アドレスのモデル接続をつなぐ経路は、引き続きサポートします。
 - **object store は api がそのアドレスを判断した後に開きます。** 公開アドレスの `http` object store は拒否します。判断がまだない間(api が起動した直後や、インストール自身のアドレスを一時的に確定できないとき)、worker の object store リクエストは拒否ではなく再送を求める `503`(`object_store_unjudged`)を受け取り、api は 5 秒ごとに判断し直します。判断が最後まで出ない場合、worker は起動待ちの上限で停止し、`worker.checkpoint.store_wait_ended` のログにその理由を残します。
 - **ローカルスタックの `localstack` サービスが object store の場合、egress proxy だけを先に上げません。** scheduler がアドレスを代わりに報告するコンテナのため、インストール自身のアドレスとして扱われますが、このリリースの api は object store の grant に限り、その名前が今答えたアドレスを object store の `host:port` で開きます。ほかの grant と接続・MCP サーバーの登録は、そのアドレスを引き続き拒否します。以前の api はこの object store の grant に表示を付けないため、このリリースの proxy が拒否します。この順序はサポートしません。api を先に、または同時に上げます。
 - **`EGRESS_CREDENTIAL_ALLOWLIST` は何も開きません。** api はプライベートリストの移行から外すホストを選ぶときだけ読みます。
-- 値が残っていると egress proxy の起動ログに `Ignored removed settings` が、api の起動ログに `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing …` の警告が残ります。移した後、Compose env と Helm の `config.egress.credentialAllowlist`・`config.egress.credentialPrivateAllowlist` から二つのリストを一緒に削除します。chart は `credentialPrivateAllowlist` をもう一リリース api にだけ渡し、`credentialAllowlist` はどこにも渡しません。release の compose ファイルはローカルの偽サーバーをプライベートに保つため、もう一リリース api にだけプライベートリストを渡します。
+- 値が残っていると egress proxy の起動ログに `Ignored removed settings` が、api の起動ログに `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing …` の警告が残ります。プライベートリスト（Compose env の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`、Helm の `config.egress.credentialPrivateAllowlist`）は削除しません。プライベートアドレスの接続・リポジトリを使う間、api が読み続けます。chart は `credentialPrivateAllowlist` を api にだけ渡し、`credentialAllowlist` はどこにも渡しません。release の compose ファイルはローカルの偽サーバーをプライベートに保つため、api にだけプライベートリストを渡します。
 - **api を egress proxy より先に、または同時に上げます。** 以前の api が表示なしで出した grant は、このリリースの proxy が拒否します。Kubernetes は egress proxy を先に上げるため、二つの `helm upgrade` の間はその grant が拒否されます。
 - 戻すと以前の proxy は二つのリストを再び読みます。削除したリストは戻す前に書き直します。
 
@@ -251,7 +251,7 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 - **上げた日に 90 日を超えているログインは、次のリクエストで再ログインになります。** エージェントセッションはサーバーで動き続けるため、失うものはありません。
 - **期限なしで発行した key は、これからは 90 日後に期限切れになります。** API、コンソール、`keys create` のどれも同じで、365 日より先の期限は `400` で拒否されます。key を発行して期限がないことを前提にするスクリプトは、最大有効期間の範囲の日付か `--expires-in-days` を指定します。
 - **すでにある key には触れません。** 期限があってもなくても同じです。
-- ある種類を以前の動作のままにするには、管理者が `PATCH /v1/credential-lifetimes` でその種類に `null` を保存します。
+- ある種類を以前の動作のままにするには、管理者がコンソールの **設定 > ワークスペース > ログイン** の **ログインと API キーの最大有効期間** で、その種類を **最大有効期間なし** にして保存します。
 - 戻すと、以前のリリースはこの値を読まないため、ログインは以前のようにスライドし、key は要求した期限で発行されます。その間に発行した key の期限はそのまま残ります。
 
 <a id="이미-시작한-세션도-다음-턴부터-스킬-지정을-따르는-릴리스" />

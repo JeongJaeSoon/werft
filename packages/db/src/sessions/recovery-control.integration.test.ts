@@ -42,6 +42,7 @@ import {
 import {
   confirmExecutionGone,
   launchSession,
+  planLaunchFor,
   waitingIds,
 } from "../testing/launches.ts";
 import {
@@ -1295,7 +1296,8 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
       .from(unassignedSessions)
       .where(eq(unassignedSessions.sessionId, session.session_id));
     expect(signal?.partition).toBe(l.partition);
-    // The scheduler now sees it as launchable.
+    // The scheduler now sees it as launchable, once a pass has planned it.
+    await planLaunchFor(db, session.session_id);
     const demand = await store().inspectDemand({ limit: 100 });
     expect(waitingIds(demand)).toContain(session.session_id);
     expect((await receiptRow(result.response.receipt_id)).result).toEqual({

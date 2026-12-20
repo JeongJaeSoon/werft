@@ -35,6 +35,7 @@ import {
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import {
   confirmExecutionGone,
+  planLaunchFor,
   TEST_QUEUE,
   waitingIds,
 } from "./testing/launches.ts";
@@ -112,7 +113,12 @@ integration("startup failures before ready on PostgreSQL", () => {
       sessionBudget: { costUsd: 1_000, tokens: null },
     });
 
-  const newSession = (name: string) => newPartitionedSession(db, name);
+  // Planned to launch: only a session with such a plan is in the line.
+  const newSession = async (name: string) => {
+    const session = await newPartitionedSession(db, name);
+    await planLaunchFor(db, session.sessionId);
+    return session;
+  };
 
   // The scheduler's own path: demand, reservation, nonce, claim.
   async function claimReserved(session: Session) {

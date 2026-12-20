@@ -157,6 +157,7 @@ integration("scheduler launch failures on PostgreSQL", () => {
       runScheduler({
         backend,
         image: "worker:test",
+        installedIsolation: { standard: true, highest: false },
         launchFailureLimit: 3,
         logger: {
           error: (message) => logged.push(message),

@@ -256,6 +256,7 @@ domains:
       - scripts/lib/
       - scripts/test-ops.sh
       - scripts/third-party-notices.
+      - scripts/verify-restore.sh
       - scripts/verify/github-sandbox/settings.json
       - tests/compat/run.sh
       - tests/compose-layers.

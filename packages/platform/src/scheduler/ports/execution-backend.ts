@@ -526,7 +526,9 @@ export class HighestRuntimeUnavailableError extends AppError {
  * Refuses a launch at the highest runtime when `installed` has none: nothing
  * is built, and a launch is never run in a weaker fence than it asks for.
  * Compose installs have no runtime to choose, so only `highest` is refused
- * there; `default` and `standard` both run in the daemon's own.
+ * there. The scheduler plans a standard agent on `default` for them; a launch
+ * that carries `standard` anyway (a row from before plans) runs in the
+ * daemon's own runtime as well.
  */
 export function assertRuntimeInstalled(
   intent: Pick<LaunchIntent, "executionId" | "generation" | "runtime">,
@@ -544,18 +546,15 @@ export type InstalledIsolation = {
 };
 
 /**
- * Which levels the installation prepared, read without building a backend.
- * Workers on the host's Docker daemon (the backend Compose names) run
- * standard in the daemon's own runtime and have no VM runtime for highest.
- * Anywhere else it is the two RuntimeClass names: one left unset is a level
- * not prepared, and so is an installation that does not name its backend.
+ * Which runtimes the installation prepared, read without building a backend.
+ * It says only what was prepared: the two RuntimeClass names, whichever
+ * backend runs the workers. A name left unset is a runtime not prepared, so
+ * Compose, whose workers run in the Docker daemon's own runtime, prepared
+ * neither.
  */
 export function installedIsolation(
   environment: Readonly<Record<string, string | undefined>>,
 ): InstalledIsolation {
-  if (environment.EXECUTION_BACKEND === "local_docker") {
-    return { standard: true, highest: false };
-  }
   const named = (value: string | undefined) =>
     value !== undefined && value.trim() !== "";
   return {

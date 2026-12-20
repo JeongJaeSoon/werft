@@ -146,7 +146,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-reco
 
 ## 終了不明の予算予約の解放 [#끝을-모르는-예산-예약-풀기]
 
-lease（`5` 分）内に使用量報告がなく `unknown_at` となった予約のうち、終了済みターンの予約は開始 `1` 時間後に reconciler が推定確定（`resolution: "estimated"`）で自動精算します。その他（`outcome_unknown` ターン、ターンなしの判断・要約呼び出し）は運用者 CLI で確認・解放します。
+lease（`5` 分）内に使用量報告がなく `unknown_at` となった予約のうち、終了済みターンの予約と、ターンなしの判断・要約呼び出しの予約は、開始 `1` 時間後に reconciler が推定確定（`resolution: "estimated"`）で自動精算します。ターンなしの判断・要約呼び出しはリクエストサイズから推定し、送信バイト数の 4 分の 1 を入力トークン、出力は `0` として計上します。その他（`outcome_unknown` ターン、ターンが削除された m2 呼び出し、呼び出し種別のない古い行）は運用者 CLI で確認・解放します。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20
