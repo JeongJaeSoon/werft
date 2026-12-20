@@ -441,7 +441,10 @@ describe("deployment welcome", () => {
       {},
     );
     w.guest.answer = "present";
-    const expected = { status: "guests_present", channelId: "C0HOME" };
+    const expected = {
+      status: "guests_present",
+      channelId: "C0HOME",
+    } as const;
     expect(await w.activate(R1.id)).toEqual(expected);
     expect(await w.welcome.welcome(WORKSPACE, AGENT, { ask: false })).toEqual(
       expected,
@@ -538,7 +541,7 @@ describe("deployment welcome", () => {
       guests: null,
       logger: { info: () => {}, warn: () => {} },
     });
-    const expected = { status: "deferred", channelId: "C0HOME" };
+    const expected = { status: "deferred", channelId: "C0HOME" } as const;
     expect(await apiSide.activated(WORKSPACE, AGENT, R1.id)).toEqual(expected);
     expect(await apiSide.welcome(WORKSPACE, AGENT, { ask: true })).toEqual(
       expected,

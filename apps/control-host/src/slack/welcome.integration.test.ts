@@ -219,6 +219,9 @@ async function installedAgent() {
     apps: appStore,
     outbox: createPostgresSlackOutboxStore(db),
     join,
+    // This welcome stands for the worker's, which decides the guests; the
+    // API's own never enqueues (`deferred`).
+    guests: async () => "absent",
     logger,
   });
   const agents = createAgentService({
