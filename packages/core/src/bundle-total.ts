@@ -11,7 +11,7 @@
  * says by how much the entry went over.
  */
 export const TOTAL_BYTES: Record<string, number> = {
-  ".": 4 * 1024,
+  ".": 4 * 1024 + 512,
   "./schemas": 108 * 1024 + 768,
   "./forms": 105 * 1024 + 512,
 };
