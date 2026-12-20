@@ -263,6 +263,10 @@ describe("a push of a light checkpoint", () => {
         { commits: [base], fetch: false, needs: [base] },
       ),
     );
-    expect(result).toMatchObject({ status: "refused", refusal: "push_failed" });
+    expect(result).toEqual({
+      status: "refused",
+      refusal: "push_failed",
+      detail: "the bundles could not be opened",
+    });
   }, 30_000);
 });
