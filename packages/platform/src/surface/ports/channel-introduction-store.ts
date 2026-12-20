@@ -23,7 +23,8 @@ import type { ShadowDay } from "../shadow-day.ts";
  * `posted`, or `silent` (nothing to say). Closed with no turn: a guest or a
  * person of another organization is in the channel (`guests_present`), the
  * channel is no longer one to introduce (`withdrawn`), or its day passed or
- * its tries were used up (`expired`).
+ * its tries were used up (`expired`). A team with no budget at all gets the
+ * fixed greeting and no turn (`greeted`).
  */
 export const CHANNEL_INTRODUCTION_STATES = [
   "awaiting_approval",
@@ -33,6 +34,7 @@ export const CHANNEL_INTRODUCTION_STATES = [
   "posting",
   "posted",
   "silent",
+  "greeted",
   "guests_present",
   "withdrawn",
   "expired",
