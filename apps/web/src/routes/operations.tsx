@@ -176,7 +176,9 @@ function usageSeriesQuery(
               until,
               ...(bucket === undefined ? {} : { bucket }),
               ...narrowQuery(narrow),
-              ...(by === undefined ? {} : { by, top: USAGE_SERIES_TOP_DEFAULT }),
+              ...(by === undefined
+                ? {}
+                : { by, top: USAGE_SERIES_TOP_DEFAULT }),
             },
           },
         }),
