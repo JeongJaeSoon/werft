@@ -570,6 +570,7 @@ domains:
       - tests/codex-purge-setting.
       - tests/comment-tags.
       - tests/commit-notice-roles.
+      - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.
       - tests/docs-links.
       - tests/docs-meta-pairs.
