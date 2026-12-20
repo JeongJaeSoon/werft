@@ -54,13 +54,16 @@ async function mapped<T>(work: () => Promise<T>): Promise<T> {
     return await work();
   } catch (error) {
     if (error instanceof WorkerGatewayError) {
-      throw new ApiHttpError(
+      const answer = new ApiHttpError(
         error.status,
         error.code,
         error.message,
         error.retryable,
         error.retryAfterSeconds,
       );
+      // Left out of the answer; the app's error hook logs it.
+      answer.cause = error.cause;
+      throw answer;
     }
     throw error;
   }
@@ -83,24 +86,47 @@ export function registerWorkerRoutes(
       body: z.infer<Routes[P]["request"]>,
       token: string | null,
       gone: AbortSignal,
+      asked: boolean,
     ) => Promise<z.input<Routes[P]["response"]>>,
+    // An answer from one statement that judges the token itself, asked
+    // before anything else reads storage; null leaves the call to `handle`,
+    // told it was asked.
+    quiet?: (
+      token: string | null,
+      body: z.infer<Routes[P]["request"]>,
+    ) => Promise<z.input<Routes[P]["response"]> | null>,
   ) {
     const { request, response } = WORKER_PROTOCOL_ROUTES[path];
     router.post(`${WORKER_ROUTE_PREFIX}${path}`, async (context) => {
       const token = bearerToken(context.req.header("Authorization"));
-      const principal = await mapped(() => gateway.authenticate(token));
+      const authenticate = () => mapped(() => gateway.authenticate(token));
+      const first = quiet === undefined ? await authenticate() : undefined;
       // TypeScript widens the generic lookup to the union of every route.
       const body = (await parseJsonBody(
         context,
         request,
         REQUEST_BODY_MAX_BYTES,
         storable,
-      )) as z.infer<Routes[P]["request"]>;
-      // Only a call the token's own session acts for may join that turn's
-      // trace; the gateway rejects a body naming another session below.
+      ).catch(async (error: unknown) => {
+        // A body that will not parse is refused after the token.
+        if (first === undefined) await authenticate();
+        throw error;
+      })) as z.infer<Routes[P]["request"]>;
       // Not every request carries a scope (bootstrap-claim has none).
       const claimed: Record<string, unknown> =
         typeof body === "object" && body !== null ? body : {};
+      if (quiet !== undefined) {
+        const started = Date.now();
+        const answered = await mapped(() => quiet(token, body));
+        if (answered !== null) {
+          // Only now is the token known to act for the session the body names.
+          tracing.gatewayCallAnswered(context, claimed, started, 200);
+          return jsonWithSchema(context, response, answered);
+        }
+      }
+      const principal = first ?? (await authenticate());
+      // Only a call the token's own session acts for may join that turn's
+      // trace; the gateway rejects a body naming another session below.
       const scope =
         principal.kind === "session" &&
         principal.sessionId === claimed.session_id
@@ -109,7 +135,7 @@ export function registerWorkerRoutes(
       const gone = context.req.raw.signal;
       return tracing.traceGatewayCall(context, scope, async () => {
         const result = await mapped(() =>
-          handle(principal, body, token, gone),
+          handle(principal, body, token, gone, quiet !== undefined),
         ).catch((error: unknown) => {
           if (gone.aborted && error === gone.reason) return undefined;
           throw error;
@@ -185,6 +211,7 @@ export function registerWorkerRoutes(
   call("/image-packages", (principal, body) =>
     gateway.imagePackages(principal, body),
   );
+  call("/startup", (principal, body) => gateway.startup(principal, body));
   call("/memory-files", (principal, body) =>
     gateway.memoryFiles(principal, body),
   );
@@ -198,8 +225,13 @@ export function registerWorkerRoutes(
   call("/register-pending", (principal, body) =>
     gateway.registerPending(principal, body),
   );
-  call("/pending-control", (principal, body) =>
-    gateway.pendingControl(principal, body),
+  // A turn polls every second; one with nothing to hand over is answered by
+  // one statement that judges the token too.
+  call(
+    "/pending-control",
+    (principal, body, _token, _gone, asked) =>
+      gateway.pendingControl(principal, body, asked),
+    (token, body) => gateway.quietPendingControl(token, body),
   );
   call("/park-declined", (principal, body) =>
     gateway.parkDeclined(principal, body),

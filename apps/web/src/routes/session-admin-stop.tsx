@@ -16,7 +16,7 @@ import {
   Text,
   Textarea,
 } from "@werft-ai/ui";
-import { OctagonX } from "lucide-react";
+import { CircleStop, OctagonX } from "lucide-react";
 import { useId, useState } from "react";
 import { useCan, useHasPermission } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
@@ -85,13 +85,13 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
     <>
       <Button
         type="button"
-        variant="danger"
+        variant="ghost"
         size="icon-sm"
         aria-label={name}
         title={name}
         onClick={() => setOpen(true)}
       >
-        <OctagonX strokeWidth={1.5} aria-hidden="true" />
+        <CircleStop strokeWidth={1.5} aria-hidden="true" />
       </Button>
       <ConfirmDialog
         open={open}
@@ -193,5 +193,10 @@ function NewSessionWith({ agentId }: { readonly agentId: string }) {
 }
 
 function NewSessionFrom({ detail }: { readonly detail: AgentDetail }) {
-  return <NewSessionButton start={useNewSessionStart(detail)} />;
+  return (
+    <NewSessionButton
+      start={useNewSessionStart(detail)}
+      audienceLimited={detail.agent.audience_limited}
+    />
+  );
 }

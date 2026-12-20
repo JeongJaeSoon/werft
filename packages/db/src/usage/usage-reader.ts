@@ -15,19 +15,9 @@ import {
   type UsageSummaryFilter,
   type UsageTotalsFilter,
 } from "@werft-ai/platform";
-import {
-  type AnyColumn,
-  and,
-  eq,
-  inArray,
-  isNull,
-  not,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, eq, inArray, isNull, not, type SQL, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
 import { servedTitle, turnsOpening } from "../conversations/index.ts";
-import { lateReportJoin } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   achievementCategories,
@@ -40,6 +30,7 @@ import {
   checkpointOutputTotals,
   checkpoints,
   conversationCalls,
+  memberTeams,
   providerUsage,
   sessionAchievements,
   sessionEventArchives,
@@ -54,6 +45,7 @@ import {
 } from "../schema.ts";
 import {
   executionQueueFlow,
+  INSTALLATION_STORAGE_SCOPE,
   installationSessionCounts,
   lineCounts,
   sessionCleanedUp,
@@ -64,16 +56,18 @@ import {
   toolDescriptionsOf,
   withModelLine,
 } from "../sessions/index.ts";
-import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { mentionsWaitingLate } from "../surface/ports/mentions-waiting.ts";
 import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
+import { agentCostsOf } from "./agent-costs.ts";
+import { pairTokenSums } from "./cache-hour-writes.ts";
 import { readProviderLineAgentWaits } from "./metrics-reader.ts";
 import {
   type RecentAchievementRow,
   recentAchievement,
 } from "./recent-achievements.ts";
+import { seriesBuckets } from "./series-buckets.ts";
 import {
   costReported,
   incomplete,
@@ -86,45 +80,25 @@ import {
   requesterSplit,
   runSeconds,
 } from "./session-figures.ts";
+import { talkCost, talkFrom, talkIncomplete } from "./talk-cost.ts";
+import {
+  type BreakdownFiguresRow,
+  breakdownByModel,
+  figuresOf,
+  type UnknownPriceGroupRow,
+  unknownPriceByKey,
+} from "./usage-breakdown.ts";
+import { callNarrowed, startedBy, talkedBy } from "./usage-filter.ts";
+import {
+  rollupOfPeriod,
+  type SeriesTopRow,
+  seriesPart,
+  seriesTop,
+} from "./usage-series-top.ts";
 
 // An open period ends at the read, and never before it starts.
 const untilOf = (period: { since: Date; until?: Date }) =>
   period.until ?? new Date(Math.max(Date.now(), period.since.getTime()));
-
-function startedBy(filter: UsageTotalsFilter): SQL | undefined {
-  switch (filter.kind) {
-    case "installation":
-      return undefined;
-    case "user":
-      return and(
-        eq(sessions.ownerId, filter.ownerId),
-        eq(sessions.createdByUserId, filter.userId),
-      );
-    case "api_key":
-      return and(
-        eq(sessions.ownerId, filter.ownerId),
-        eq(sessions.createdByApiKeyId, filter.apiKeyId),
-      );
-    case "agent":
-      return and(
-        eq(sessions.ownerId, filter.ownerId),
-        sql`EXISTS (SELECT 1 FROM ${agentReleases} WHERE ${agentReleases.id} = ${sessions.agentReleaseId} AND ${agentReleases.agentId} = ${filter.agentId})`,
-      );
-  }
-}
-
-// The conversation calls a read counts beside its sessions: by the person
-// they were asked for. A call keeps no API key, so a key's own read has none.
-function talkedBy(filter: UsageSummaryFilter): SQL {
-  switch (filter.kind) {
-    case "installation":
-      return sql`TRUE`;
-    case "user":
-      return sql`${conversationCalls.workspaceId} = ${filter.ownerId} AND ${conversationCalls.requesterUserId} = ${filter.userId}`;
-    case "api_key":
-      return sql`FALSE`;
-  }
-}
 
 // The provider calls of one session, or of the sessions created in a period.
 function callsOf(
@@ -138,18 +112,6 @@ function callsOf(
     WHERE ${sessions.createdAt} >= ${since} AND ${sessions.createdAt} < ${until}
       AND ${startedBy(of.filter) ?? sql`TRUE`})`;
 }
-
-// A call's cost is what settled it (conversation_calls_settled_check) or,
-// for one an operator resolved, the late report its adjustment recorded:
-// the resolve's charge plus that adjustment, as the budget account spent
-// it. A reserved, in-flight, timed-out or resolved call with no such report
-// keeps the figure incomplete, as an open or unreported turn keeps a
-// session's. A released one never ran and is read nowhere (talkInPeriod),
-// so an agent with only those has no row.
-const lateReport = lateReportJoin(sql`${conversationCalls.id}`);
-const talkFrom = sql`${conversationCalls} ${lateReport.join}`;
-const talkCost = sql`coalesce(${conversationCalls.costUsd}, ${lateReport.costUsd})`;
-const talkIncomplete = sql`${conversationCalls.state} IN ('reserved', 'in_flight', 'timed_out', 'resolved') AND NOT ${lateReport.reported}`;
 
 // Each split of a conversation's cost is one FILTER list over the calls.
 const TALK_BY_CLASS = [
@@ -257,150 +219,106 @@ async function executeWithoutJit<Row>(db: Database, query: SQL) {
   });
 }
 
-const pairTokenSums = sql`sum(${sessionModelUsage.inputTokens}) AS input_tokens,
-  sum(${sessionModelUsage.outputTokens}) AS output_tokens,
-  sum(${sessionModelUsage.cacheReadInputTokens}) AS cache_read_input_tokens,
-  sum(${sessionModelUsage.cacheCreationInputTokens}) AS cache_creation_input_tokens`;
+type BreakdownRow = Partial<TalkColumns> & BreakdownFiguresRow;
 
-type BreakdownRow = Partial<TalkColumns> & {
-  key: string | null;
-  label: string | null;
-  total: boolean;
-  session_count: number;
-  input_tokens: number | string;
-  output_tokens: number | string;
-  cache_read_input_tokens: number | string;
-  cache_creation_input_tokens: number | string;
-  cost_usd: string;
-};
+// What a row counts under, read alike from the sessions, the rollup and the
+// conversation calls: the agent, the person who started the session or
+// asked for the call, or the agent's managing team now (an agent that moved
+// takes its past sessions along).
+function breakdownKeys(by: "agent" | "user" | "team") {
+  const ofAgent = sql`${sessions} LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}`;
+  return {
+    agent: {
+      session: sql`${agentReleases.agentId}`,
+      sessionFrom: ofAgent,
+      pair: sql`${sessionModelUsage.agentId}`,
+      pairFrom: sql`${sessionModelUsage}`,
+      talk: sql`${conversationCalls.agentId}`,
+      talkFrom,
+      label: sql`${agents.name}`,
+      named: sql`LEFT JOIN ${agents} ON ${agents.id} = keyed.group_key`,
+    },
+    user: {
+      session: sql`${sessions.createdByUserId}`,
+      sessionFrom: sql`${sessions}`,
+      pair: sql`${sessions.createdByUserId}`,
+      pairFrom: sql`${sessionModelUsage} JOIN ${sessions} ON ${sessions.id} = ${sessionModelUsage.sessionId}`,
+      talk: sql`${conversationCalls.requesterUserId}`,
+      talkFrom,
+      label: sql`${users.displayName}`,
+      named: sql`LEFT JOIN ${users} ON ${users.id} = keyed.group_key`,
+    },
+    team: {
+      session: sql`${agents.managingTeamId}`,
+      sessionFrom: sql`${ofAgent} LEFT JOIN ${agents} ON ${agents.id} = ${agentReleases.agentId}`,
+      pair: sql`${agents.managingTeamId}`,
+      pairFrom: sql`${sessionModelUsage} LEFT JOIN ${agents} ON ${agents.id} = ${sessionModelUsage.agentId}`,
+      talk: sql`${agents.managingTeamId}`,
+      talkFrom: sql`${talkFrom} LEFT JOIN ${agents} ON ${agents.id} = ${conversationCalls.agentId}`,
+      label: sql`${memberTeams.name}`,
+      named: sql`LEFT JOIN ${memberTeams} ON ${memberTeams.id} = keyed.group_key`,
+    },
+  }[by];
+}
 
-// Each session under its agent; the total row is the GROUPING SETS () one.
-// Counts and cost come from the sessions, tokens from the rollup's copy of
-// each session's agent, and the conversation calls beside them from their
-// own rows, so an agent with calls and no session still has a row.
-function breakdownByAgent(inPeriod: SQL, pairs: SQL, talk: SQL) {
+// Each session under one key; the total row is the GROUPING SETS () one.
+// Counts and cost come from the sessions, tokens from the rollup, and the
+// conversation calls beside them from their own rows, so a key with calls
+// and no session still has a row.
+function breakdownByKey(
+  by: "agent" | "user" | "team",
+  inPeriod: SQL,
+  pairs: SQL,
+  talk: SQL,
+) {
+  const key = breakdownKeys(by);
   return sql`
     WITH counted AS (
-      SELECT ${agentReleases.agentId} AS agent_id,
-             grouping(${agentReleases.agentId}) = 1 AS total,
+      SELECT ${key.session} AS group_key,
+             grouping(${key.session}) = 1 AS total,
              count(*) AS session_count, sum(${sessions.costUsd}) AS cost_usd
-      FROM ${sessions}
-      LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
+      FROM ${key.sessionFrom}
       WHERE ${inPeriod}
-      GROUP BY GROUPING SETS ((${agentReleases.agentId}), ())
+      GROUP BY GROUPING SETS ((${key.session}), ())
     ),
     tokens AS (
-      SELECT ${sessionModelUsage.agentId} AS agent_id,
-             grouping(${sessionModelUsage.agentId}) = 1 AS total, ${pairTokenSums}
-      FROM ${sessionModelUsage}
+      SELECT ${key.pair} AS group_key,
+             grouping(${key.pair}) = 1 AS total, ${pairTokenSums}
+      FROM ${key.pairFrom}
       WHERE ${pairs}
-      GROUP BY GROUPING SETS ((${sessionModelUsage.agentId}), ())
+      GROUP BY GROUPING SETS ((${key.pair}), ())
     ),
     talk AS (
-      SELECT ${conversationCalls.agentId} AS agent_id,
-             grouping(${conversationCalls.agentId}) = 1 AS total, ${talkFigures}
-      FROM ${talkFrom}
+      SELECT ${key.talk} AS group_key,
+             grouping(${key.talk}) = 1 AS total, ${talkFigures}
+      FROM ${key.talkFrom}
       WHERE ${talk}
-      GROUP BY GROUPING SETS ((${conversationCalls.agentId}), ())
+      GROUP BY GROUPING SETS ((${key.talk}), ())
     ),
     keyed AS (
-      SELECT agent_id, total FROM counted
+      SELECT group_key, total FROM counted
       UNION
-      SELECT agent_id, total FROM talk
+      SELECT group_key, total FROM talk
     )
-    SELECT keyed.agent_id::text AS key, ${agents.name} AS label, keyed.total,
+    SELECT keyed.group_key::text AS key, ${key.label} AS label, keyed.total,
            coalesce(counted.session_count, 0)::int AS session_count,
            coalesce(tokens.input_tokens, 0) AS input_tokens,
            coalesce(tokens.output_tokens, 0) AS output_tokens,
            coalesce(tokens.cache_read_input_tokens, 0) AS cache_read_input_tokens,
            coalesce(tokens.cache_creation_input_tokens, 0) AS cache_creation_input_tokens,
+           coalesce(tokens.cache_creation_1h_input_tokens, 0) AS cache_creation_1h_input_tokens,
            coalesce(counted.cost_usd, 0)::text AS cost_usd,
            ${talkSelect}
     FROM keyed
     LEFT JOIN counted ON counted.total = keyed.total
-      AND counted.agent_id IS NOT DISTINCT FROM keyed.agent_id
+      AND counted.group_key IS NOT DISTINCT FROM keyed.group_key
     LEFT JOIN tokens ON tokens.total = keyed.total
-      AND tokens.agent_id IS NOT DISTINCT FROM keyed.agent_id
+      AND tokens.group_key IS NOT DISTINCT FROM keyed.group_key
     LEFT JOIN talk ON talk.total = keyed.total
-      AND talk.agent_id IS NOT DISTINCT FROM keyed.agent_id
-    LEFT JOIN ${agents} ON ${agents.id} = keyed.agent_id
+      AND talk.group_key IS NOT DISTINCT FROM keyed.group_key
+    ${key.named}
     ORDER BY coalesce(counted.cost_usd, 0) + coalesce(talk.cost_usd, 0) DESC,
              key NULLS LAST`;
-}
-
-// Every model a session called, from the per-session rollup the period's
-// `pairs` select; the cost from before proxy metering is the null row. The
-// totals' count and cost are the sessions'.
-function breakdownByModel(inPeriod: SQL, pairs: SQL, preMetered: SQL) {
-  return sql`
-    WITH picked AS (
-      SELECT count(*) AS session_count, sum(${sessions.costUsd}) AS cost_usd
-      FROM ${sessions}
-      WHERE ${inPeriod}
-    ),
-    models AS (
-      SELECT ${sessionModelUsage.model} AS model, count(*) AS session_count,
-             ${pairTokenSums}, sum(${sessionModelUsage.costUsd}) AS cost_usd
-      FROM ${sessionModelUsage}
-      WHERE ${pairs}
-      GROUP BY ${sessionModelUsage.model}
-    ),
-    pre AS (
-      SELECT count(*) AS session_count, sum(${sessionPreMeteringCost.costUsd}) AS cost_usd
-      FROM ${sessionPreMeteringCost}
-      WHERE ${preMetered}
-    ),
-    grouped AS (
-      SELECT model AS key, false AS total, session_count, input_tokens, output_tokens,
-             cache_read_input_tokens, cache_creation_input_tokens, cost_usd
-      FROM models
-      UNION ALL
-      SELECT NULL, false, session_count, 0, 0, 0, 0, cost_usd
-      FROM pre
-      WHERE session_count > 0
-      UNION ALL
-      SELECT NULL, true, picked.session_count,
-             coalesce(sum(models.input_tokens), 0), coalesce(sum(models.output_tokens), 0),
-             coalesce(sum(models.cache_read_input_tokens), 0),
-             coalesce(sum(models.cache_creation_input_tokens), 0),
-             coalesce(picked.cost_usd, 0)
-      FROM picked
-      LEFT JOIN models ON TRUE
-      GROUP BY picked.session_count, picked.cost_usd
-    )
-    SELECT key, key AS label, total, session_count::int AS session_count,
-           input_tokens, output_tokens, cache_read_input_tokens,
-           cache_creation_input_tokens, cost_usd::text AS cost_usd
-    FROM grouped
-    ORDER BY grouped.cost_usd DESC, key NULLS LAST`;
-}
-
-type UnknownPriceGroupRow = {
-  key: string | null;
-  total: boolean;
-  call_count: number;
-  tokens: number | string;
-};
-
-// The same sessions' calls of unknown price under the breakdown's key, the
-// model the proxy recorded or the session's agent; the total row is the
-// GROUPING SETS () one. The rows are few
-// (provider_usage_session_price_unknown_idx holds them alone).
-function unknownPriceByKey(inPeriod: SQL, by: "model" | "agent") {
-  const key =
-    by === "model"
-      ? sql`${providerUsage.model}`
-      : sql`${agentReleases.agentId}`;
-  return sql`
-    SELECT ${key}::text AS key, grouping(${key}) = 1 AS total,
-           count(*)::int AS call_count,
-           coalesce(sum(${providerUsage.inputTokens} + ${providerUsage.outputTokens}
-             + ${providerUsage.cacheCreationInputTokens} + ${providerUsage.cacheReadInputTokens}), 0) AS tokens
-    FROM ${providerUsage}
-    JOIN ${sessions} ON ${sessions.id} = ${providerUsage.sessionId}
-    LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
-    WHERE ${providerUsage.priceUnknown} AND ${inPeriod}
-    GROUP BY GROUPING SETS ((${key}), ())`;
 }
 
 // The summary's figures per agent or holding user, with
@@ -801,29 +719,11 @@ function groupRules(
   return [...groups.values()];
 }
 
-// By agent only: the model breakdown selects no talk columns.
+// The model breakdown alone selects no talk columns.
 function conversationOfRow(row: BreakdownRow) {
   return row.talk_cost_usd === undefined
     ? {}
     : { conversation: talkOf(row as TalkColumns) };
-}
-
-function figuresOf(row: BreakdownRow, unknown: UnknownPriceGroupRow[]) {
-  const hit = unknown.find(
-    (group) => group.total === row.total && group.key === row.key,
-  );
-  return {
-    unknownPrice: {
-      callCount: hit?.call_count ?? 0,
-      tokens: Number(hit?.tokens ?? 0),
-    },
-    sessionCount: row.session_count,
-    inputTokens: Number(row.input_tokens),
-    outputTokens: Number(row.output_tokens),
-    cacheReadInputTokens: Number(row.cache_read_input_tokens),
-    cacheCreationInputTokens: Number(row.cache_creation_input_tokens),
-    costUsd: row.cost_usd,
-  };
 }
 
 function counted(condition: SQL | undefined) {
@@ -918,6 +818,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         );
       return row !== undefined;
     },
+
+    agentCosts: (ownerId, agentIds, since) =>
+      agentCostsOf(db, ownerId, agentIds, since),
 
     async sessionUsage(ownerId, sessionId) {
       const [row] = await db
@@ -1199,17 +1102,19 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       };
     },
 
-    async usageSeries(filter, period) {
+    async usageSeries(filter, period, unit, split) {
       const { since, until } = periodBounds(period);
+      const started = startedBy(filter);
       const inPeriod = sql`${sessions.createdAt} >= ${since}
             AND ${sessions.createdAt} < ${until}
-            AND ${startedBy(filter) ?? sql`TRUE`}`;
-      const day = sql`(${sessions.createdAt} AT TIME ZONE 'UTC')::date`;
-      // The summary's figures per UTC day of created_at. Sessions and their
-      // turns are each grouped by day, never by session, so a long period is
-      // two hash aggregates. Run time is summed exactly (numeric) per day and
-      // floored on the running total, so the days add up to the summary's
-      // one floor over the whole period.
+            AND ${started ?? sql`TRUE`}`;
+      const span = seriesBuckets(unit, since, until);
+      const day = span.key(sessions.createdAt);
+      // The summary's figures per bucket of created_at. Sessions and their
+      // turns are each grouped by bucket, never by session, so a long period
+      // is two hash aggregates. Run time is summed exactly (numeric) per
+      // bucket and floored on the running total, so the buckets add up to
+      // the summary's one floor over the whole period.
       const query = sql`
         WITH per_day AS (
           SELECT ${day} AS day,
@@ -1221,7 +1126,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           GROUP BY 1
         ),
         talk_day AS (
-          SELECT (${conversationCalls.createdAt} AT TIME ZONE 'UTC')::date AS day,
+          SELECT ${span.key(conversationCalls.createdAt)} AS day,
                  sum(${talkCost}) AS cost_usd,
                  count(*) FILTER (WHERE ${talkIncomplete}) AS incomplete
           FROM ${talkFrom}
@@ -1237,18 +1142,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           WHERE ${inPeriod}
           GROUP BY 1
         ),
-        bounds AS (
-          SELECT (${since} AT TIME ZONE 'UTC')::date AS first,
-                 ((${until} AT TIME ZONE 'UTC') - interval '1 microsecond')::date AS last
-        ),
-        days AS (
-          -- date + integer: a generate_series over dates steps timestamptz
-          -- in the session's time zone, and a DST jump at midnight skips a day.
-          SELECT bounds.first + n AS day
-          FROM bounds, generate_series(0, bounds.last - bounds.first) n
-        ),
+        days AS (${span.slots}),
         buckets AS (
-          SELECT days.day,
+          SELECT days.start AS day, days.date, days.since, days.until, days.days,
                  coalesce(per_day.session_count, 0) AS session_count,
                  coalesce(per_day.cost_usd, 0) AS cost_usd,
                  coalesce(per_day.provider_tokens, 0) AS provider_tokens,
@@ -1257,13 +1153,13 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                  coalesce(talk_day.cost_usd, 0) AS talk_cost_usd,
                  coalesce(talk_day.incomplete, 0) AS talk_incomplete
           FROM days
-          LEFT JOIN per_day ON per_day.day = days.day
-          LEFT JOIN turn_day ON turn_day.day = days.day
-          LEFT JOIN talk_day ON talk_day.day = days.day
+          LEFT JOIN per_day ON per_day.day = days.start
+          LEFT JOIN turn_day ON turn_day.day = days.start
+          LEFT JOIN talk_day ON talk_day.day = days.start
         )
         SELECT now() AS read_at,
                ${until} AS until,
-               to_char(day, 'YYYY-MM-DD') AS date,
+               date, since, until AS bucket_until, days::int AS days,
                session_count::int AS session_count,
                cost_usd::text AS cost_usd,
                provider_tokens::bigint AS provider_tokens,
@@ -1275,10 +1171,14 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         FROM buckets
         WINDOW running AS (ORDER BY day ROWS UNBOUNDED PRECEDING)
         ORDER BY day`;
-      const rows = await executeWithoutJit<{
-        read_at: Date | string;
-        until: Date | string;
+      type At = Date | string;
+      type Row = {
+        read_at: At;
+        until: At;
         date: string;
+        since: At;
+        bucket_until: At;
+        days: number;
         session_count: number;
         cost_usd: string;
         provider_tokens: number | string;
@@ -1286,14 +1186,59 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         run_seconds: number | string;
         talk_cost_usd: string;
         talk_incomplete: number;
-      }>(db, query);
+      };
+      // A split reads the same snapshot and now(), so its top and rest add
+      // up to the buckets beside them.
+      const { rows, split: parts } = await db.transaction(
+        async (tx) => {
+          await tx.execute(sql`SET LOCAL jit = off`);
+          const rows = rowsOf<Row>(await tx.execute(query));
+          if (split === undefined) return { rows, split: undefined };
+          const topQuery = seriesTop({
+            split,
+            key: split.by === "model" ? undefined : breakdownKeys(split.by),
+            bucketOf: span.key,
+            slots: span.slots,
+            inPeriod,
+            rollup: rollupOfPeriod({ since, until, started }, inPeriod),
+            talk: {
+              from: talkFrom,
+              cost: talkCost,
+              where: talkInPeriod(filter, since, until),
+            },
+          });
+          return {
+            rows,
+            split: rowsOf<SeriesTopRow>(await tx.execute(topQuery)),
+          };
+        },
+        split === undefined
+          ? undefined
+          : { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
       const [first] = rows;
-      if (!first) throw new Error("usage series read returned no day");
+      if (!first) throw new Error("usage series read returned no bucket");
+      if (parts !== undefined && parts.length !== rows.length)
+        throw new Error("usage series split read another bucket count");
       return {
         readAt: new Date(first.read_at),
         until: new Date(first.until),
-        buckets: rows.map((row) => ({
+        ...(parts === undefined
+          ? {}
+          : {
+              top: (parts[0]?.keys ?? []).map((key) => ({
+                key: key.key,
+                label: key.label,
+                kind: key.kind,
+                costUsd: key.cost_usd,
+              })),
+            }),
+        buckets: rows.map((row, index) => ({
+          ...seriesPart(parts, index),
           date: row.date,
+          since: new Date(row.since),
+          until: new Date(row.bucket_until),
+          days: row.days,
           sessionCount: row.session_count,
           costUsd: row.cost_usd,
           providerTokens: Number(row.provider_tokens),
@@ -1311,14 +1256,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       const inPeriod = sql`${sessions.createdAt} >= ${since}
         AND ${sessions.createdAt} < ${until}
         AND ${started ?? sql`TRUE`}`;
-      // The installation's rollup rows are the period's alone; anyone
-      // else's go through their sessions.
-      const ofPeriod = (createdAt: AnyColumn, sessionId: AnyColumn) =>
-        sql`${createdAt} >= ${since} AND ${createdAt} < ${until} AND ${
-          started
-            ? sql`${sessionId} IN (SELECT ${sessions.id} FROM ${sessions} WHERE ${inPeriod})`
-            : sql`TRUE`
-        }`;
+      const ofPeriod = rollupOfPeriod({ since, until, started }, inPeriod);
       const pairs = ofPeriod(
         sessionModelUsage.sessionCreatedAt,
         sessionModelUsage.sessionId,
@@ -1329,8 +1267,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           await tx.execute(sql`SET LOCAL jit = off`);
           const grouped = rowsOf<BreakdownRow>(
             await tx.execute(
-              by === "agent"
-                ? breakdownByAgent(
+              by !== "model"
+                ? breakdownByKey(
+                    by,
                     inPeriod,
                     pairs,
                     talkInPeriod(filter, since, until),
@@ -1402,9 +1341,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           WHERE ${conversationCalls.createdAt} >= ${since}
             AND ${conversationCalls.createdAt} < ${until}
             AND ${conversationCalls.state} <> 'released'
-            AND ${conversationCalls.workspaceId} = ${reach.ownerId}
+            AND ${callNarrowed(reach)}
             AND ${rootKindIn(INITIATOR_ROOT_KINDS.person)}
-            ${reach.agentId === undefined ? sql`` : sql`AND ${conversationCalls.agentId} = ${reach.agentId}`}
           GROUP BY GROUPING SETS
             ((${conversationCalls.requesterUserId}, ${users.displayName}), ())
           ORDER BY total DESC, sum(${talkCost}) DESC NULLS LAST,

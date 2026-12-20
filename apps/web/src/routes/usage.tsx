@@ -6,6 +6,24 @@ import type {
 import { scopedKey } from "../api/queries.ts";
 import type { Translate } from "../i18n/i18n.tsx";
 
+const DAY_MS = 86_400_000;
+
+// Cut at the next UTC midnight so the query key stays the same all day.
+export function usagePeriod(
+  days: number,
+  now = new Date(),
+): { readonly since: string; readonly until: string } {
+  const until = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate() + 1,
+  );
+  return {
+    since: new Date(until - days * DAY_MS).toISOString(),
+    until: new Date(until).toISOString(),
+  };
+}
+
 export function usageSummaryQuery(
   client: ApiClient,
   scope: UsageSummaryQuery["scope"],

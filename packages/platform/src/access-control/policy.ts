@@ -47,6 +47,7 @@ import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approves, approvesEach } from "./approvers.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
+import { routineRunSeen } from "./routine-run-private-channels.ts";
 import { AuthorizationUndecidedError } from "./service-errors.ts";
 
 export type RecordedActor = {
@@ -174,6 +175,11 @@ export type IdentityReading =
        * routine's run: the one agent it reaches, with no person behind it.
        */
       keyAgentId?: string;
+      /**
+       * Set for a routine's run alone: the channel its routine posts in, as
+       * the routine's row has it now.
+       */
+      routineChannelId?: string;
     }
   | {
       status: Extract<
@@ -449,7 +455,8 @@ function claimedActorMatches(
   return subject.actor_user_id === expected;
 }
 
-// A reason is given to be kept: every decision that carries one is.
+// False for an ordinary allow, kept all the same and marked as one. A reason
+// is given to be kept: every decision that carries one is no ordinary allow.
 export function mustRecord(
   request: AuthorizationRequest,
   decision: AuthorizationDecision,
@@ -802,7 +809,13 @@ export function createAuthorizationPolicy(
     if (places.length === 0 || principal.kind === "api_key") return none;
     const same = (a: string | undefined, b: string) =>
       a !== undefined && a.toLowerCase() === b.toLowerCase();
-    if (principal.kind !== "user") return none;
+    if (principal.kind !== "user") {
+      const { routineChannelId, keyAgentId } = reading;
+      return {
+        ...none,
+        seen: routineRunSeen(routineChannelId, keyAgentId, places, mode),
+      };
+    }
     const members = deps.channelMembers;
     // The signed payload stands in for the member check only; the agent
     // access is checked all the same.
@@ -1424,13 +1437,13 @@ export function createAuthorizationPolicy(
         !decisions ||
         options?.record === false ||
         (options?.record === "deny" && decision.outcome === "allow") ||
-        !parsed.success ||
-        !mustRecord(parsed.data, decision)
+        !parsed.success
       ) {
         return decision;
       }
+      const ordinary = !mustRecord(parsed.data, decision);
       try {
-        await decisions.record({ request: parsed.data, decision });
+        await decisions.record({ request: parsed.data, decision, ordinary });
         return decision;
       } catch (error) {
         deps.logger?.warn("Authorization decision could not be recorded", {

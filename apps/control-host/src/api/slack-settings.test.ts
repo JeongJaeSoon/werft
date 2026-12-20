@@ -317,7 +317,7 @@ describe("carrying SLACK_EVENTS_PUBLIC_URL in on upgrade", () => {
     );
     expect(row()).toEqual({ eventsPublicUrl: EVENTS });
     expect(warnings).toEqual([
-      "SLACK_EVENTS_PUBLIC_URL was carried into Settings > Integrations > Slack and is no longer read; remove it",
+      "SLACK_EVENTS_PUBLIC_URL was carried into Settings > Connections & tools > App integrations > Slack and is no longer read; remove it",
     ]);
   });
 
@@ -368,7 +368,7 @@ describe("carrying SLACK_EVENTS_PUBLIC_URL in on upgrade", () => {
 
 describe("the carry-over at start", () => {
   const CARRIED =
-    "SLACK_EVENTS_PUBLIC_URL was carried into Settings > Integrations > Slack and is no longer read; remove it";
+    "SLACK_EVENTS_PUBLIC_URL was carried into Settings > Connections & tools > App integrations > Slack and is no longer read; remove it";
   const RETRYING = "Slack settings could not be read; retrying";
 
   /** A memory store whose reads fail while `down` is set. */

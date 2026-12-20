@@ -1,4 +1,5 @@
 import {
+  BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   backgroundTasksStoppedKey,
   eventToolCall,
   eventToolResult,
@@ -135,6 +136,20 @@ export function chatItems(
     ),
   ]);
   const withheldTurns = new Set(withheldAt.keys());
+  // A budget's refusal, an account's or the session's own limit, has its own
+  // line; the engine reads the same 403 as an authentication failure, which
+  // would read as a second fault with no cause.
+  const budgetRefusedTurns = new Set(
+    events.flatMap((frame) =>
+      frame.turnId !== null &&
+      frame.payload.event === "error" &&
+      frame.payload.data.code === BUDGET_ACCOUNT_REFUSED_EVENT_CODE &&
+      (typeof frame.payload.data.budget_owner === "string" ||
+        typeof frame.payload.data.session_limit === "string")
+        ? [frame.turnId]
+        : [],
+    ),
+  );
   const items: ChatItem[] = (turns ?? []).map((turn) => {
     const deletedAt = withheldAt.get(turn.turn_id);
     return {
@@ -190,6 +205,13 @@ export function chatItems(
       continue;
     }
     if (payload.event === "error") {
+      if (
+        payload.data.code === "authentication_failed" &&
+        frame.turnId !== null &&
+        budgetRefusedTurns.has(frame.turnId)
+      ) {
+        continue;
+      }
       const presentation = presentTurnEvent(payload);
       const text = turnSummaryText(presentation.summary, formatMessage);
       if (text) {
@@ -261,6 +283,24 @@ export function chatItems(
         });
       } else {
         const presented = presentTurnEvent(payload).summary;
+        // The turns from here on run other settings than the ones above it,
+        // so the person reads where that happened.
+        if (
+          presented.some(
+            (part) =>
+              "key" in part &&
+              (part.key === "session.event.agentReleaseChanged" ||
+                part.key === "session.event.agentReleaseChangedModel"),
+          )
+        ) {
+          items.push({
+            kind: "notice",
+            id: frame.id,
+            at: frame.occurredAt,
+            text: turnSummaryText(presented, formatMessage),
+          });
+          continue;
+        }
         // Every attempt that goes back records it; the same step back is one
         // loss to the reader, as it is one post in the Slack thread.
         const step = `${payload.data.pointer_revision}:${payload.data.restored_revision}`;

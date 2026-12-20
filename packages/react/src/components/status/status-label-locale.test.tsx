@@ -20,7 +20,7 @@ const LABELS: readonly (readonly [
   string,
 ])[] = [
   ["session", "queued", "대기 중", "Queued", "待機中"],
-  ["session", "running", "작업 중", "Working", "作業中"],
+  ["session", "running", "진행 중", "In progress", "進行中"],
   ["session", "needs_input", "답변 대기", "Waiting for an answer", "回答待ち"],
   ["session", "idle", "쉬는 중", "Idle", "入力待ち"],
   ["session", "failed", "실패", "Failed", "失敗"],

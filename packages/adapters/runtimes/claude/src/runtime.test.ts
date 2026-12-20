@@ -19,8 +19,10 @@ import { APPROVAL_BARRIER_MS, ClaudeSdkRun, InputStream } from "./run.ts";
 import {
   buildSdkOptions,
   ClaudeSdkRuntime,
+  devModsDenyRules,
   resolvePinnedClaudeExecutable,
   settingsFileDenyRules,
+  writeEngineSettings,
 } from "./runtime.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 
@@ -1315,12 +1317,17 @@ describe("Claude SDK adapter options", () => {
         unknown
       >;
       expect(file.autoMode).toEqual(inline.autoMode);
-      // The workspace policy's deny rules, then the settings file's own.
+      // The workspace policy's deny rules, then the settings file's own,
+      // then the folder of mods the engine writes during a session.
       expect(file.permissions.deny).toEqual([
         ...(inline.permissions as { deny: string[] }).deny,
         "Edit(~/.claude/launcher-settings.json)",
         `Edit(/${path})`,
+        ...devModsDenyRules(local),
       ]);
+      expect(file.permissions.deny).toContain(
+        `Write(/${join(home, ".claude", "dev-mods")}/**)`,
+      );
 
       // An agent's edit, or a link left in the file's place, does not
       // survive the next start.
@@ -1343,6 +1350,49 @@ describe("Claude SDK adapter options", () => {
     expect(
       settingsFileDenyRules("/home/bun/.claude/s.json", "/home/bun"),
     ).toEqual(["Edit(~/.claude/s.json)", "Edit(//home/bun/.claude/s.json)"]);
+  });
+
+  test("the engine's session mods folder is denied to Edit and Write under the home and under the config directory", () => {
+    expect(
+      devModsDenyRules({
+        claudeConfigDir: "/home/bun/.claude",
+        home: "/home/bun",
+      }),
+    ).toEqual([
+      "Edit(//home/bun/.claude/dev-mods/**)",
+      "Edit(~/.claude/dev-mods/**)",
+      "Write(//home/bun/.claude/dev-mods/**)",
+      "Write(~/.claude/dev-mods/**)",
+    ]);
+    expect(
+      devModsDenyRules({ claudeConfigDir: "/state/engine", home: "/home/bun" }),
+    ).toEqual([
+      "Edit(//state/engine/dev-mods/**)",
+      "Edit(//home/bun/.claude/dev-mods/**)",
+      "Edit(~/.claude/dev-mods/**)",
+      "Write(//state/engine/dev-mods/**)",
+      "Write(//home/bun/.claude/dev-mods/**)",
+      "Write(~/.claude/dev-mods/**)",
+    ]);
+  });
+
+  test("a user's own deny rules stay in front of the mods folder rules", () => {
+    const home = mkdtempSync(join(tmpdir(), "engine-settings-"));
+    try {
+      const path = writeEngineSettings(
+        { claudeConfigDir: join(home, ".claude"), home },
+        { permissions: { deny: ["Bash(rm -rf /)"] } },
+      );
+      const { deny } = JSON.parse(readFileSync(path, "utf8")).permissions;
+      expect(deny[0]).toBe("Bash(rm -rf /)");
+      expect(deny).toEqual(
+        expect.arrayContaining(
+          devModsDenyRules({ claudeConfigDir: join(home, ".claude"), home }),
+        ),
+      );
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("rejects an unknown permission mode before starting a query", () => {
@@ -1454,4 +1504,148 @@ describe("Claude SDK adapter options", () => {
       }
     }
   }, 20_000);
+});
+
+describe("Claude SDK wakeups and Monitor sources", () => {
+  const watching = { ...config, tools: ["Read", "Monitor", "ScheduleWakeup"] };
+  const signal = new AbortController().signal;
+
+  test("only the main thread's ScheduleWakeup result reaches the host, after it ran", async () => {
+    const seen: Array<[string, unknown]> = [];
+    const options = buildSdkOptions(watching, {
+      onPermission: async () => ({ behavior: "allow" }),
+      wakeupScheduled: (toolUseId, response) =>
+        seen.push([toolUseId, response]),
+    });
+    const settle = (
+      event: "PostToolUse" | "PostToolUseFailure",
+      toolUseId: string,
+      tool: string,
+      agentId?: string,
+    ) => {
+      const callback = options.hooks?.[event]?.[0]?.hooks[0];
+      if (callback === undefined) throw new Error(`${event} hook is required`);
+      return callback(
+        {
+          hook_event_name: event,
+          tool_name: tool,
+          tool_input: {},
+          tool_response: { scheduledFor: 1_800_000_000_000 },
+          error: "failed",
+          tool_use_id: toolUseId,
+          ...(agentId === undefined ? {} : { agent_id: agentId }),
+        } as never,
+        toolUseId,
+        { signal },
+      );
+    };
+
+    await settle("PostToolUse", "toolu_1", "ScheduleWakeup");
+    await settle("PostToolUse", "toolu_2", "Read");
+    await settle("PostToolUse", "toolu_3", "ScheduleWakeup", "agent_1");
+    await settle("PostToolUseFailure", "toolu_4", "ScheduleWakeup");
+
+    expect(seen).toEqual([["toolu_1", { scheduledFor: 1_800_000_000_000 }]]);
+  });
+
+  test("an answer the ledger sees begin with no input pending reaches the host", () => {
+    const ledger = new TurnLedger("s1");
+    let began = 0;
+    buildSdkOptions(
+      watching,
+      {
+        onPermission: async () => ({ behavior: "allow" }),
+        unpromptedAnswerBegan: () => {
+          began += 1;
+        },
+      },
+      ledger,
+    );
+
+    ledger.observe({ type: "system", subtype: "init", session_id: "s1" });
+    expect(began).toBe(1);
+  });
+
+  test.each([
+    ["a WebSocket", { ws: { url: "wss://example.test/feed" } }],
+    [
+      "a command beside a WebSocket",
+      { command: "tail -f build.log", ws: { url: "wss://example.test/feed" } },
+    ],
+    ["an empty command", { command: "" }],
+    ["a command that is not text", { command: ["tail", "-f"] }],
+    ["no source at all", {}],
+  ])("PreToolUse refuses a Monitor that watches %s", async (_, source) => {
+    const ledger = new TurnLedger("s1");
+    const prechecked: string[] = [];
+    const options = buildSdkOptions(
+      watching,
+      {
+        onPermission: async () => ({ behavior: "allow" }),
+        precheckTool: async (tool) => {
+          prechecked.push(tool);
+          return null;
+        },
+      },
+      ledger,
+    );
+    const pre = options.hooks?.PreToolUse?.[0]?.hooks[0];
+    if (pre === undefined) throw new Error("PreToolUse hook is required");
+
+    const answer = await pre(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "Monitor",
+        tool_input: { description: "build", timeout_ms: 60_000, ...source },
+        tool_use_id: "toolu_1",
+      } as never,
+      "toolu_1",
+      { signal },
+    );
+
+    expect(answer).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason:
+          "Monitor watches a command's output only; other sources are not allowed here",
+      },
+    });
+    expect(prechecked).toEqual([]);
+    expect(ledger.prepareCheckpoint().status).toBe("ready");
+  });
+
+  test("PreToolUse lets a Monitor of a command through, and a WebSocket field on another tool", async () => {
+    const options = buildSdkOptions(
+      { ...watching, tools: [...watching.tools, "Bash"] },
+      { onPermission: async () => ({ behavior: "allow" }) },
+    );
+    const pre = options.hooks?.PreToolUse?.[0]?.hooks[0];
+    if (pre === undefined) throw new Error("PreToolUse hook is required");
+    const call = (toolUseId: string, tool: string, input: object) =>
+      pre(
+        {
+          hook_event_name: "PreToolUse",
+          tool_name: tool,
+          tool_input: input,
+          tool_use_id: toolUseId,
+        } as never,
+        toolUseId,
+        { signal },
+      );
+
+    expect(
+      await call("toolu_1", "Monitor", {
+        description: "build",
+        timeout_ms: 60_000,
+        command: "tail -f build.log",
+      }),
+    ).toEqual({});
+    expect(
+      await call("toolu_2", "Bash", {
+        command: "ls",
+        ws: { url: "wss://example.test/feed" },
+      }),
+    ).toEqual({});
+  });
 });

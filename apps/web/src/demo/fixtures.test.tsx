@@ -1,16 +1,216 @@
 import { describe, expect, test } from "bun:test";
+import type {
+  UsageBreakdownResponse,
+  UsagePeopleResponse,
+  UsageSeriesResponse,
+  UsageSummaryResponse,
+} from "@werft-ai/contracts";
+import { contractValidators } from "@werft-ai/core/schemas";
 import { json } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { createDemoFetch, type DemoFixtures } from "./fetch.ts";
 import fixtures from "./fixtures.json";
 
-const { renderAt, screen, within } = await appHarness();
+const { cleanup, renderAt, screen, within } = await appHarness();
+const demo = fixtures as DemoFixtures;
+const responses = Object.entries(demo.responses);
 
-// The placeholder demo signs in as an owner; the sidebar shows 구성원 only
-// for member.manage, and its 팀 tab lists teams only for team.manage.
-describe("데모 자리표시 픽스처", () => {
+/** The recorded answer whose key starts with `prefix` and holds `part`. */
+function answer<T>(prefix: string, part = ""): T {
+  const found = responses.find(
+    ([key]) =>
+      (key === prefix || key.startsWith(`${prefix}?`)) && key.includes(part),
+  )?.[1];
+  if (!found || !("json" in found)) throw new Error(`no ${prefix} ${part}`);
+  return found.json as T;
+}
+const micros = (usd: string) => Math.round(Number(usd) * 1e6);
+const total = <T,>(rows: readonly T[], of: (row: T) => number) =>
+  rows.reduce((sum, row) => sum + of(row), 0);
+
+// Exact paths before those with a {param}, so /v1/sessions/counts is not a
+// session id.
+const operations = Object.keys(contractValidators.responses ?? {})
+  .filter((operation) => operation.startsWith("GET "))
+  .sort((a, b) => a.split("{").length - b.split("{").length)
+  .map((operation) => ({
+    operation,
+    path: new RegExp(`^${operation.slice(4).replace(/\{[^}]+\}/g, "[^/]+")}$`),
+  }));
+
+/** Every recorded path served by the demo fetch, as the harness wants routes. */
+function demoRoutes() {
+  const demoFetch = createDemoFetch(demo);
+  return Object.fromEntries(
+    [...new Set(responses.map(([key]) => key.split("?")[0]))].map((path) => [
+      `GET ${path}`,
+      (request: Request) => demoFetch(request.url, { signal: request.signal }),
+    ]),
+  );
+}
+
+/** Resolves once the app has made no new call for four turns of 25 ms. */
+async function untilQuiet(calls: readonly unknown[]) {
+  for (let quiet = 0, seen = -1; quiet < 4; ) {
+    await new Promise((settle) => setTimeout(settle, 25));
+    quiet = calls.length === seen ? quiet + 1 : 0;
+    seen = calls.length;
+  }
+}
+
+describe("데모 픽스처", () => {
+  test("데모 관리자는 모든 세션을 보는 권한이 있어 세션 관리 표에 종료 단추가 선다", () => {
+    const me = answer<{ permissions: string[] }>("/v1/auth/me");
+    expect(me.permissions).toContain("session.admin_list");
+  });
+
+  test("녹화한 JSON 응답은 모두 그 GET의 계약을 지킨다", () => {
+    const broken = responses.flatMap(([key, recorded]) => {
+      if (!("json" in recorded)) return [];
+      const path = key.split("?")[0] ?? key;
+      const match = operations.find((op) => op.path.test(path));
+      if (!match) return [`${key}: no contract`];
+      const issues =
+        contractValidators.responses?.[
+          match.operation as keyof typeof contractValidators.responses
+        ]?.(recorded.json) ?? [];
+      return issues.map((issue) => `${key}: ${issue.path} ${issue.message}`);
+    });
+
+    expect(broken).toEqual([]);
+  });
+
+  test("사용량의 나눔은 전체와 맞는다: 에이전트·모델·날·사람의 합", () => {
+    const agents = answer<UsageBreakdownResponse>(
+      "/v1/usage/breakdown",
+      "by=agent",
+    );
+    const models = answer<UsageBreakdownResponse>(
+      "/v1/usage/breakdown",
+      "by=model",
+    );
+    const series = answer<UsageSeriesResponse>("/v1/usage/series");
+    const summary = answer<UsageSummaryResponse>(
+      "/v1/usage/summary",
+      "scope=installation",
+    );
+    const people = answer<UsagePeopleResponse>("/v1/usage/people");
+    const talk = agents.totals.conversation;
+    if (!talk) throw new Error("no conversation totals");
+
+    for (const breakdown of [agents, models]) {
+      for (const column of [
+        "input_tokens",
+        "output_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+        "token_count",
+      ] as const)
+        expect(total(breakdown.rows, (row) => row[column])).toBe(
+          breakdown.totals[column],
+        );
+      // Card 7 nests the cache writes' parts only when the totals carry it.
+      expect(breakdown.totals.cache_creation_1h_input_tokens).toBeNumber();
+      expect(
+        total(breakdown.rows, (row) => row.cache_creation_1h_input_tokens ?? 0),
+      ).toBe(breakdown.totals.cache_creation_1h_input_tokens ?? 0);
+      expect(total(breakdown.rows, (row) => micros(row.cost_usd ?? "0"))).toBe(
+        micros(breakdown.totals.cost_usd),
+      );
+    }
+    expect(total(agents.rows, (row) => row.session_count)).toBe(
+      agents.totals.session_count,
+    );
+    const rowTalk = (of: (c: NonNullable<typeof talk>) => string) =>
+      total(agents.rows, (row) =>
+        micros(row.conversation ? of(row.conversation) : "0"),
+      );
+    expect(rowTalk((c) => c.cost_usd)).toBe(micros(talk.cost_usd));
+    expect(rowTalk((c) => c.by_requester.person_usd)).toBe(
+      micros(talk.by_requester.person_usd),
+    );
+    expect(
+      micros(talk.by_requester.person_usd) +
+        micros(talk.by_requester.agent_usd),
+    ).toBe(micros(talk.cost_usd));
+    expect(
+      micros(talk.by_class.judgment_usd) +
+        micros(talk.by_class.turn_usd) +
+        micros(talk.by_class.summary_usd) +
+        micros(talk.by_class.other_usd),
+    ).toBe(micros(talk.cost_usd));
+
+    const buckets = series.buckets;
+    expect(total(buckets, (b) => b.session_count)).toBe(summary.session_count);
+    expect(total(buckets, (b) => micros(b.cost_usd))).toBe(
+      micros(summary.cost_usd),
+    );
+    expect(total(buckets, (b) => b.token_count)).toBe(summary.token_count);
+    expect(total(buckets, (b) => b.run_seconds)).toBe(summary.run_seconds);
+    expect(total(buckets, (b) => micros(b.conversation_cost_usd))).toBe(
+      micros(talk.cost_usd),
+    );
+    expect(summary.session_count).toBe(agents.totals.session_count);
+    expect(summary.token_count).toBe(agents.totals.token_count);
+    expect(micros(summary.cost_usd)).toBe(micros(agents.totals.cost_usd));
+
+    expect(total(people.people, (p) => micros(p.cost_usd))).toBe(
+      micros(people.totals.cost_usd),
+    );
+    expect(total(people.people, (p) => p.call_count)).toBe(
+      people.totals.call_count,
+    );
+    expect(micros(people.totals.cost_usd)).toBe(
+      micros(talk.by_requester.person_usd),
+    );
+  });
+
+  test("범위 안 화면은 녹화한 GET만 부르고, 사용량은 시안의 에이전트 넷을 그린다", async () => {
+    const recorded = new Set(responses.map(([key]) => key.split("?")[0]));
+    const routes = demoRoutes();
+    const missing: string[] = [];
+    for (const path of [
+      "/",
+      "/sessions",
+      "/agents",
+      "/members",
+      "/achievements",
+      "/operations",
+      "/operations/tools",
+      "/operations/limits",
+      "/operations/usage",
+    ]) {
+      cleanup();
+      const { api } = renderAt(path, routes);
+      await screen.findByRole("heading", { level: 1 });
+      await untilQuiet(api.calls);
+      for (const call of api.calls)
+        if (call.method === "GET" && !recorded.has(call.path))
+          missing.push(`${path}: ${call.path}`);
+    }
+
+    expect(missing).toEqual([]);
+    const table = await screen.findByRole("table", { name: "에이전트별" });
+    for (const name of ["문의 분류", "배포 지기", "리뷰 도우미", "문서 지기"])
+      expect(within(table).getByText(name)).toBeDefined();
+  });
+
+  // The inbox clock starts just before the fetch's, so a request recorded
+  // exactly N minutes old would read N-1: the recording sits 30 s further back.
+  test("홈 요청함의 대기 시간은 시안과 같다: 12분, 34분, 65분, 120분", async () => {
+    renderAt("/", demoRoutes());
+
+    for (const minutes of [12, 34, 65, 120])
+      expect(
+        await screen.findByText(`${minutes}분째 대기`, { exact: false }),
+      ).toBeDefined();
+  });
+
+  // The demo signs in as an admin; the sidebar shows 구성원 only for
+  // member.manage, and its 팀 tab lists teams only for team.manage.
   test("로그인 응답만으로 구성원 메뉴와 구성원·팀 탭이 보인다", async () => {
-    const answer = fixtures.responses["/v1/auth/me"].json;
-    renderAt("/members", { "GET /v1/auth/me": () => json(200, answer) });
+    const me = answer<unknown>("/v1/auth/me");
+    renderAt("/members", { "GET /v1/auth/me": () => json(200, me) });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(
       await within(nav).findByRole("link", { name: "구성원" }),
@@ -18,5 +218,16 @@ describe("데모 자리표시 픽스처", () => {
     const tabs = await screen.findByRole("navigation", { name: "구성원 보기" });
     expect(within(tabs).getByRole("link", { name: "구성원" })).toBeDefined();
     expect(within(tabs).getByRole("link", { name: "팀" })).toBeDefined();
+  });
+
+  test("설정 사이드바에 시안처럼 오래된 세션 정리 줄이 보인다", async () => {
+    const me = answer<unknown>("/v1/auth/me");
+    renderAt("/settings/workspace", { "GET /v1/auth/me": () => json(200, me) });
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    expect(
+      (
+        await within(nav).findByRole("link", { name: "오래된 세션 정리" })
+      ).getAttribute("href"),
+    ).toBe("/settings/workspace/session-cleanups");
   });
 });

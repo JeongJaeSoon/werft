@@ -26,5 +26,7 @@ test("attribute names are the strings operators search by", () => {
     errorCode: "werft.error.code",
     errorCategory: "werft.error.category",
     errorRetryable: "werft.error.retryable",
+    dbQueryCount: "werft.db.query_count",
+    dbDurationMs: "werft.db.duration_ms",
   });
 });

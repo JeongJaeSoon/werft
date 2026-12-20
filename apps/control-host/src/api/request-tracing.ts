@@ -1,6 +1,7 @@
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
+  countQueries,
   noopTracer,
   parseTraceparent,
   SPAN_ATTRIBUTES,
@@ -10,7 +11,7 @@ import {
   turnTraceId,
 } from "@werft-ai/observability";
 import type { Context } from "hono";
-import { routePath } from "hono/route";
+import { matchedRoutes, routePath } from "hono/route";
 
 /** What an error answer told its caller, as the app's error answer sets it. */
 export interface ApiErrorNote {
@@ -49,6 +50,36 @@ function spanName(context: Context): string {
   return UNMATCHED_ROUTES.has(template)
     ? context.req.method
     : `${context.req.method} ${template}`;
+}
+
+/**
+ * Routes whose statements are summed onto their span (`countQueries`)
+ * instead of a span each: the most statements per request when measured,
+ * the two GETs being what a client polls a session with.
+ */
+const QUERY_COUNTED_ROUTES: ReadonlySet<string> = new Set([
+  "GET /v1/sessions/:id",
+  "GET /v1/sessions/:id/pending-requests",
+  "POST /v1/sessions",
+  "POST /internal/worker/append-events",
+  "POST /internal/worker/finalize",
+]);
+
+// Read past the catch-alls: when the console is served, its `GET *` is the
+// last match of every GET, which is also why such a span is named `GET`.
+function countsQueries(context: Context): boolean {
+  const route = matchedRoutes(context)
+    .filter(({ path }) => !UNMATCHED_ROUTES.has(path))
+    .at(-1);
+  return QUERY_COUNTED_ROUTES.has(`${context.req.method} ${route?.path}`);
+}
+
+function underSpan<T>(
+  context: Context,
+  span: Span,
+  work: () => Promise<T>,
+): Promise<T> {
+  return countsQueries(context) ? countQueries(span, work) : work();
 }
 
 // ApiHttpError lives in app.ts, which imports this module.
@@ -113,7 +144,7 @@ export class RequestTracing {
       },
       async (span) => {
         try {
-          return await work();
+          return await underSpan(context, span, work);
         } finally {
           const status = context.res.status;
           span.setAttribute("http.response.status_code", status);
@@ -160,7 +191,7 @@ export class RequestTracing {
       },
       async (span) => {
         try {
-          const response = await work();
+          const response = await underSpan(context, span, work);
           span.setAttribute("http.response.status_code", response.status);
           return { response };
         } catch (error) {
