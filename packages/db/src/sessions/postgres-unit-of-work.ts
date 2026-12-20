@@ -491,7 +491,7 @@ export function createPostgresSessionUnitOfWork(
         let callerLimit: CallerLimit | null = null;
         let limitedAgentId: string | null = null;
         if (input.agentReleaseId !== undefined && workspaceId) {
-          // Before any lock on a team (lockAgentUse below): see lockAgentUsage.
+          // Before any other lock on a team: see lockAgentUsage.
           usage = await lockAgentUsage(
             tx,
             requester,
@@ -513,8 +513,8 @@ export function createPostgresSessionUnitOfWork(
               dimension: input.callerLimited,
             };
           }
-          // Right after the usage rows, so the rule's teams and the caller's
-          // member rows are taken in id order before lockAgentUse's.
+          // Right after the usage rows, which already hold what lockAgentUse
+          // reads again.
           limitedAgentId = await agentOfRelease(tx, input.agentReleaseId);
           if (limitedAgentId !== null) {
             callerLimit = await lockCallerLimit(tx, {

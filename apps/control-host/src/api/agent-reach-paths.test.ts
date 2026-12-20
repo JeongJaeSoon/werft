@@ -268,7 +268,6 @@ function sessionService() {
 
 function dmService() {
   const { usageOf } = schema.createDatabaseAgentAuthority(db);
-  if (usageOf === undefined) throw new Error("no usage");
   return createDirectMessageWriteService({
     authorization: policy(),
     agents: {
@@ -590,6 +589,49 @@ describe("who reaches an agent, path by path", () => {
         return listed.some((row) => row.agent.id === agentId) ? "o" : "n";
       }),
     ).toBe("onn");
+  });
+
+  test("who each person is to it, private or open, published or not", async () => {
+    const { usageOf } = schema.createDatabaseAgentAuthority(db);
+    const relations = () =>
+      Promise.all(
+        PEOPLE.map(async (who) => {
+          const read = await usageOf(ws, agentId, {
+            userId: users[who],
+            role: "member",
+            keyAgentId: null,
+          });
+          return read.relation;
+        }),
+      );
+    const setScope = (scope: "private" | "workspace") =>
+      client.query("UPDATE agent_usage SET scope = $2 WHERE agent_id = $1", [
+        agentId,
+        scope,
+      ]);
+    expect(await relations()).toEqual(["inside", "usage", "outside"]);
+    await setScope("workspace");
+    expect(await relations()).toEqual(["inside", "usage", "usage"]);
+    // Before publication only its admins are inside, and no one else uses it.
+    await client.query(
+      "UPDATE agents SET active_release_id = NULL, activation_revision = -1 WHERE id = $1",
+      [agentId],
+    );
+    expect(await relations()).toEqual(["inside", "outside", "outside"]);
+    // Of the holding team, only a lead is its admin.
+    const setHolding = (holds: boolean) =>
+      client.query(
+        "UPDATE member_teams SET holds_unassigned = $2 WHERE id = (SELECT managing_team_id FROM agents WHERE id = $1)",
+        [agentId, holds],
+      );
+    await setHolding(true);
+    expect(await relations()).toEqual(["outside", "outside", "outside"]);
+    await setHolding(false);
+    await client.query(
+      "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
+      [agentId, releaseId],
+    );
+    await setScope("private");
   });
 
   test("dm × continue: the person's own web DM, on and off", async () => {

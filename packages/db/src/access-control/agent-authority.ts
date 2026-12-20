@@ -1,4 +1,4 @@
-import type { AgentAuthority } from "@werft-ai/platform";
+import type { AgentAuthority, UsageReader } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
@@ -13,7 +13,9 @@ import { notDeleted } from "../soft-delete.ts";
 import { usageOf as usageDecisionOf } from "../usage/index.ts";
 import { agentsAdministeredBy, insideAgent } from "./administers.ts";
 
-export function createDatabaseAgentAuthority(db: Database): AgentAuthority {
+export function createDatabaseAgentAuthority(
+  db: Database,
+): AgentAuthority & { usageOf: UsageReader } {
   return {
     async agentOf(workspaceId, resource) {
       // A malformed id would reach a uuid column as a 22P02.
@@ -118,7 +120,7 @@ export function createDatabaseAgentAuthority(db: Database): AgentAuthority {
 
     async usageOf(workspaceId, agentId, who) {
       if (![workspaceId, agentId].every((v) => UUID.test(v))) {
-        return { allowed: false };
+        return { allowed: false, relation: "outside" };
       }
       return usageDecisionOf(db, {
         workspaceId,

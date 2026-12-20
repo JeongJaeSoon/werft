@@ -1,5 +1,6 @@
 // The entrance other platform domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
+export { decideReach } from "./agent-reach.ts";
 export { approverRule } from "./approvers.ts";
 export {
   type CallerLimitDimension,
@@ -19,6 +20,7 @@ export {
   MANAGEMENT_ROLES,
   type Principal,
   receiptActorOf,
+  type UsageReader,
 } from "./policy.ts";
 export {
   agentPrivateError,

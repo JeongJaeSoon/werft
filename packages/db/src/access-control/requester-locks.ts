@@ -3,8 +3,9 @@ import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
 import {
   type ApprovalPlace,
   approverRule,
+  decideReach,
   type Principal,
-  type UsageDecision,
+  type UsageReading,
 } from "@werft-ai/platform";
 import { and, arrayContains, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
@@ -263,22 +264,22 @@ export async function keyReaches(
  * Whether the requester may use `releaseId`'s agent, judged again over the
  * rows the policy's usage decision rests on: agent, agent_usage,
  * every team it reads in id order, relation rows, member rows, in one pass
- * (`usageOf`). Take it before any helper that locks teams (lockAgentUse,
- * lockSessionReach): a team's archive holds agent_usage and then the team,
- * so a team lock taken first here would cross it.
+ * (`usageOf`). Take it before any helper that locks teams without the usage
+ * row (lockSessionReach): a team's archive holds agent_usage and then the
+ * team, so a team lock taken first here would cross it.
  */
 export async function lockAgentUsage(
   tx: Database,
   requester: Requester,
   workspaceId: string,
   releaseId: string,
-): Promise<UsageDecision> {
+): Promise<UsageReading> {
   const [release] = await tx
     .select({ agentId: agentReleases.agentId })
     .from(agentReleases)
     .where(eq(agentReleases.id, releaseId))
     .limit(1);
-  if (!release) return { allowed: false };
+  if (!release) return { allowed: false, relation: "outside" };
   const usage = await usageOf(tx, {
     workspaceId,
     agentId: release.agentId,
@@ -301,7 +302,7 @@ export async function lockAgentUsage(
       requester.slackBotUserId,
     ))
   ) {
-    return { allowed: false };
+    return { allowed: false, relation: "outside" };
   }
   return usage;
 }
@@ -442,9 +443,9 @@ async function lockAdminReach(
 
 /**
  * Whether the requester may start a session of `releaseId`'s agent, judged
- * again under the rows the policy's decision rests on: only those inside
- * the agent start it (agent-rbac (b)). After keyReaches, so an agent key is
- * already held to its own agent.
+ * again under the rows the policy's decision rests on (`usageOf`). After
+ * keyReaches, so an agent key is already held to its own agent. Where the
+ * session starts is not known here: the start row is the same in every place.
  */
 export async function lockAgentUse(
   tx: Database,
@@ -453,58 +454,19 @@ export async function lockAgentUse(
   releaseId: string,
 ): Promise<boolean> {
   if (requester.keyAgentId !== null) return true;
-  if (requester.role !== null && MANAGERS.includes(requester.role)) {
-    return true;
-  }
-  const { userId } = requester;
-  if (userId === null) return false;
-  const [agent] = await tx
-    .select({
-      id: agents.id,
-      managingTeamId: agents.managingTeamId,
-      activeReleaseId: agents.activeReleaseId,
-    })
-    .from(agents)
-    .innerJoin(agentReleases, eq(agentReleases.agentId, agents.id))
-    .where(
-      and(eq(agentReleases.id, releaseId), eq(agents.workspaceId, workspaceId)),
-    )
-    .limit(1)
-    .for("share", { of: agents });
-  if (!agent) return false;
-  const published = agent.activeReleaseId !== null;
-  const { direct, liveTeams, lending } = await lockAdminReach(
-    tx,
+  const [release] = await tx
+    .select({ agentId: agentReleases.agentId })
+    .from(agentReleases)
+    .where(eq(agentReleases.id, releaseId))
+    .limit(1);
+  if (!release) return false;
+  const { relation } = await usageOf(tx, {
     workspaceId,
-    agent.id,
-    agent.managingTeamId,
-    userId,
-  );
-  if (direct) return true;
-  if (liveTeams.size === 0) return false;
-  const reaching = [
-    ...lending,
-    ...(liveTeams.has(agent.managingTeamId) ? [agent.managingTeamId] : []),
-  ];
-  if (reaching.length === 0) return false;
-  const member = await tx
-    .select({ teamId: memberTeamMembers.teamId })
-    .from(memberTeamMembers)
-    .where(
-      and(
-        inArray(memberTeamMembers.teamId, [...liveTeams]),
-        eq(memberTeamMembers.userId, userId),
-        isNull(memberTeamMembers.removedAt),
-      ),
-    )
-    .orderBy(asc(memberTeamMembers.id))
-    .for("share");
-  if (!member.some((row) => reaching.includes(row.teamId))) return false;
-  // Over the rows held above: an unpublished agent lets in only its admins.
-  return (
-    published ||
-    (await reachesBeforePublishNow(tx, workspaceId, userId, agent.id))
-  );
+    agentId: release.agentId,
+    who: requester,
+    lock: true,
+  });
+  return decideReach({ relation, place: "web", act: "start" }).allowed;
 }
 
 /**

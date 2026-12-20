@@ -7,15 +7,16 @@ import {
   type ResendDmMirrorResponse,
 } from "@werft-ai/contracts";
 import {
-  type AgentAuthority,
   type AuthorizationPolicy,
   agentPrivateError,
   type Caller,
+  decideReach,
   NOT_FOUND,
   permitted,
   requireAllowed,
   requirePermitted,
   SessionServiceError,
+  type UsageReader,
 } from "../access-control/index.ts";
 import type { AgentRecord, AgentStore } from "../agents/ports/agent-store.ts";
 import type { ConversationInputStore } from "./ports/conversation-input-store.ts";
@@ -78,7 +79,7 @@ function notStarted(
 export function createDirectMessageWriteService(deps: {
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
-  usage: Required<Pick<AgentAuthority, "usageOf">>;
+  usage: { usageOf: UsageReader };
   conversations: Pick<ConversationStore, "findOrCreateConversation">;
   dms: Pick<DirectMessageReadStore, "dmConversation">;
   inputs: ConversationInputStore;
@@ -139,22 +140,31 @@ export function createDirectMessageWriteService(deps: {
         throw new SessionServiceError("BAD_REQUEST", `Invalid ${invalid}`);
       }
       const workspaceId = caller.ownerId;
-      const usage = await deps.usage.usageOf(workspaceId, agentId, {
+      const { relation } = await deps.usage.usageOf(workspaceId, agentId, {
         userId: principal.id,
         role: principal.role,
         keyAgentId: null,
       });
-      if (!usage.allowed) {
+      const record =
+        relation === "outside"
+          ? null
+          : await deps.agents.get(workspaceId, agentId);
+      const reach = decideReach({
+        relation,
+        place: "dm",
+        act: "continue",
+        dm: { own: true, enabled: record?.agent.dm_enabled === true },
+      });
+      if (!reach.allowed && reach.reason !== "dm_off") {
         const sees = await permitted(authorization, caller, "agent.read", {
           kind: "agent",
           id: agentId,
         });
         throw sees ? agentPrivateError() : NOT_FOUND();
       }
-      const record = await deps.agents.get(workspaceId, agentId);
       if (record === null) throw NOT_FOUND();
       // Before the row: off, nothing is kept, the conversation included.
-      if (!record.agent.dm_enabled) throw dmOff();
+      if (!reach.allowed) throw dmOff();
       const conversation = await deps.conversations.findOrCreateConversation({
         kind: "dm",
         workspaceId,
