@@ -313,11 +313,10 @@ function RoutineView({
         {notice}
       </output>
       <section>
-        {/* The label column is as wide as its longest label, as in the prototype. */}
+        {/* The label column is as wide as its longest label, as in the prototype, also on a phone. */}
         <KeyValueList
           variant="grid"
-          stack="sm"
-          className="sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-6"
+          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
           items={[
             {
               label: t("agent.routines.column.schedule"),
