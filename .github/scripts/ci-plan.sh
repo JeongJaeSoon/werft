@@ -226,7 +226,11 @@ if [ -n "$base" ]; then
     ui_pack_path=false
     while IFS= read -r -d '' path; do
       count=$((count + 1))
-      is_doc_path "$path" || docs_only=false
+      # A pull request that only edits CHANGELOG.md takes the docs-only plan; a
+      # main push keeps the full plan, since a new release heading starts one.
+      if ! is_doc_path "$path" && ! { [ "$event" = pull_request ] && [ "$path" = CHANGELOG.md ]; }; then
+        docs_only=false
+      fi
       case "$path" in
         apps/docs/content/*) site=true docs_content=true ;;
       esac
