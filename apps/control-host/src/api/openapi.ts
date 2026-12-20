@@ -1636,8 +1636,7 @@ const SKILL_REPOSITORY_CHECK =
   "After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. GitHub's rate limit, at any step, fails nothing: the check stops there, the listing and the skills' checks read before stay, and `last_sync.result` is `github_waiting` with `retry_at`, when the limit resets; the daily pass, which runs every 10 minutes, reads the repository again after that, and a limit met again waits for its next reset. A reset more than a day off is not waited for: the repository is read again at the usual daily time, and `retry_at` is that time.";
 const SKILL_GITHUB_WAIT =
   "Here GitHub's rate limit adds `details.retry_at`, when it resets: send the request again after it. Nothing is scheduled.";
-const SKILL_MANAGERS =
-  "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`.";
+const SKILL_MANAGERS = "Admins signed in to the console as a person.";
 const SKILL_REPOSITORY_IF_MATCH =
   "The repository's `generation` as last read, as a number (an entity tag's quotes are allowed). One the repository has left since (it was removed, registered again or pointed at another ref) answers `412 VERSION_MISMATCH` and nothing is written or started. A repository removed and not registered again answers `400` `repository_removed` first, whatever this says. Optional for now: a call without it is not checked against a generation. A later release requires it.";
 const SKILL_REPOSITORY_MISMATCH =
@@ -2054,6 +2053,7 @@ const EXAMPLE_SESSION_SUMMARY = {
   },
   channel: "web",
   slack_permalink: null,
+  slack_channel: null,
   revision: 7,
   admission_state: "active",
   status: "running",
@@ -2106,6 +2106,7 @@ const EXAMPLE_TURN_SUMMARY = {
   channel: "web",
   created_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
   slack_permalink: null,
+  slack_channel: null,
   terminal_reason: null,
   checkpoint_revision: 2,
   created_at: "2026-10-11T08:00:00Z",
@@ -3431,7 +3432,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Retired: change the workspace's pull request settings",
     description:
-      "Retired with the pull request settings: a pull request is laid out on the repository's template when it has one, else the platform's, and always links the session. A signed-in console session is answered 410 ENDPOINT_RETIRED with `details.reason_code` `pull_request_settings_retired`, whatever its body, and nothing is stored; the checks the protected `/v1` routes share come first (401 without a login, 403 on a failed CSRF check, 408 and 413 while the body is read). An API key is refused with 403 `details.reason_code` `web_session_required`. The route will be removed in a later release. Settings saved before are not read.",
+      "Retired with the pull request settings: a pull request is laid out on the repository's template when it has one, else the platform's, and always links the session. A signed-in console session is answered 410 ENDPOINT_RETIRED with `details.reason_code` `pull_request_settings_retired`, whatever its body, and nothing is stored; the checks the protected `/v1` routes share come first (401 without a login, 403 on a failed CSRF check, 408 and 413 while the body is read). The route will be removed in a later release. Settings saved before are not read.",
     auth: "session",
     success: { status: 204, never: true },
     errors: [401, 403, 410, 413, 503],
@@ -7357,7 +7358,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listEgressDestinations",
     tag: "Workspace settings",
     summary: "Network access: the workspace's allowed addresses",
-    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. \`source\` \`env_import\` marks one carried once from the installation's \`EGRESS_ALLOWLIST\` or \`EGRESS_PRIVATE_ALLOWLIST\`, which nothing reads now: removing it here closes it. A row allowed for some requests only names them in \`methods\` (null: every method) and \`path_patterns\` (none: every path); a host:port may have several rows, and a request passes when one of them allows it.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. \`source\` \`env_import\` marks one an earlier release carried once from the installation's old forward allow lists, which nothing reads now: removing it here closes it. A row allowed for some requests only names them in \`methods\` (null: every method) and \`path_patterns\` (none: every path); a host:port may have several rows, and a request passes when one of them allows it.`,
     auth: "session",
     success: {
       status: 200,
@@ -8265,7 +8266,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "Read a skill version's files and its diff from the last approved one",
     description:
-      "Every file of the stored tree with its text (null for a binary file), its hash, and how it differs from the previous approved version of the name: `added`, `changed` with a unified line diff, or `unchanged`; `removed` lists what that version had and this one drops. `checks` holds the fixed-rule checks the version fails against that same version, one per rule (the ones that hold back protected-branch auto-approve); they never approve or reject. Admins read it from a signed-in console session, where they review it; an API key is refused with 403 `web_session_required`.",
+      "Every file of the stored tree with its text (null for a binary file), its hash, and how it differs from the previous approved version of the name: `added`, `changed` with a unified line diff, or `unchanged`; `removed` lists what that version had and this one drops. `checks` holds the fixed-rule checks the version fails against that same version, one per rule (the ones that hold back protected-branch auto-approve); they never approve or reject. Admins read it from a signed-in console session, where they review it.",
     auth: "session",
     success: {
       status: 200,
@@ -8441,7 +8442,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putAgentSkillAttachment",
     tag: "Agents",
     summary: "Name the skill version the agent gets",
-    description: `The agent's managers (admins, the agent's own admins, members of its admin teams and its managing team's lead) signed in to the console; an API key is refused with 403 \`reason_code\` \`web_session_required\`. The version and mode rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 \`skill_unavailable\`, with its \`availability\`) unless the mode is \`forbidden\`. Writes an \`attach_extension\` receipt on the agent.`,
+    description: `The agent's managers (admins, the agent's own admins, members of its admin teams and its managing team's lead) signed in to the console. The version and mode rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 \`skill_unavailable\`, with its \`availability\`) unless the mode is \`forbidden\`. Writes an \`attach_extension\` receipt on the agent.`,
     auth: "session",
     body: "PutSkillAttachmentRequest",
     requestExample: { version_id: EXAMPLE_SKILL_VERSION_ID, mode: "required" },
@@ -10187,7 +10188,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Retired: change the agent's pull request settings",
     description:
-      "Retired with the pull request settings: a pull request is laid out on the repository's template when it has one, else the platform's, and always links the session. A signed-in console session is answered 410 ENDPOINT_RETIRED with `details.reason_code` `pull_request_settings_retired`, whatever its body, and nothing is stored; the checks the protected `/v1` routes share come first (401 without a login, 403 on a failed CSRF check, 408 and 413 while the body is read). An API key is refused with 403 `details.reason_code` `web_session_required`. The route will be removed in a later release. Settings saved before are not read.",
+      "Retired with the pull request settings: a pull request is laid out on the repository's template when it has one, else the platform's, and always links the session. A signed-in console session is answered 410 ENDPOINT_RETIRED with `details.reason_code` `pull_request_settings_retired`, whatever its body, and nothing is stored; the checks the protected `/v1` routes share come first (401 without a login, 403 on a failed CSRF check, 408 and 413 while the body is read). The route will be removed in a later release. Settings saved before are not read.",
     auth: "session",
     success: { status: 204, never: true },
     errors: [401, 403, 410, 413, 503],
@@ -12206,7 +12207,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "The usage summary of a period, one bucket per UTC hour, day or week",
     description:
-      "Splits `GET /v1/usage/summary` by the UTC hour, day or week each session was created in: one bucket per span the period `[since, until)` touches, oldest first, empty ones included. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days.\n\n`bucket` is `day` when left out, or `hour`, `week` or `auto`. `hour` takes a period of at most 31 days. Weeks are seven UTC days counted back from the period's last day, so the last week ends at `until` and the first may be shorter (90 days read as 13 weeks, the first of 6 days). `auto` reads hours for a period of up to a day, days up to 31 days and weeks past that. The response's `bucket` is the unit read. Each bucket's `since` and `until` are its span cut to the period, `date` is its first UTC day and `days` the UTC days it touches.\n\nThe buckets of one response add up to the summary of the same period: `session_count`, `cost_usd` and `token_count` sum, and `cost_complete` is false on a bucket whose sessions include one the summary would mark incomplete. `run_seconds` is the floor of the running total of turn time minus the floor of the one before it, so two days of 0.6 seconds read 0 and 1, as the summary reads 1, and weeks add up to the same seconds as days. A long session's cost and time count in the bucket it started in.\n\n`conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created in the bucket, apart from `cost_usd`: the bucket's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller). `conversation_cost_complete` is false on a bucket with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, in the bucket the call was made in.\n\n`unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.",
+      "Splits `GET /v1/usage/summary` by the UTC hour, day or week each session was created in: one bucket per span the period `[since, until)` touches, oldest first, empty ones included. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days.\n\n`bucket` is `day` when left out, or `hour`, `week` or `auto`. `hour` takes a period of at most 31 days. Weeks are seven UTC days counted back from the period's last day, so the last week ends at `until` and the first may be shorter (90 days read as 13 weeks, the first of 6 days). `auto` reads hours for a period of up to a day, days up to 31 days and weeks past that. The response's `bucket` is the unit read. Each bucket's `since` and `until` are its span cut to the period, `date` is its first UTC day and `days` the UTC days it touches.\n\nThe buckets of one response add up to the summary of the same period: `session_count`, `cost_usd` and `token_count` sum, and `cost_complete` is false on a bucket whose sessions include one the summary would mark incomplete. `run_seconds` is the floor of the running total of turn time minus the floor of the one before it, so two days of 0.6 seconds read 0 and 1, as the summary reads 1, and weeks add up to the same seconds as days. A long session's cost and time count in the bucket it started in.\n\n`conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created in the bucket, apart from `cost_usd`: the bucket's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller). `conversation_cost_complete` is false on a bucket with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, in the bucket the call was made in.\n\n`by` (`agent`, `model`, `user` or `team`) splits each bucket's whole spend, `cost_usd` plus `conversation_cost_usd`, into the `top` keys (4 when left out, at most 10) and the rest. The keys are picked once, by their spend over the whole period, largest first and then by key with the null key last, so every bucket names the same keys in the same order; the response's `top` lists them with their label, `kind` and period spend. The null key (no agent, no person, no team, or by `model` the spend from before proxy metering) is picked as any other, with `kind` `none`; a deleted agent has `kind` `deleted`, any other key `key`. Each bucket's `top` holds their spend in it, 0 when none, and `rest_cost_usd` the sum of every other key's spend in the bucket, so the two add up to the bucket and neither is below 0. By `model` the spend is read from the per-model record of the calls instead, so where that record differs from the sessions' cost the two do not add up to the bucket. `user` is the person who started a session or asked for a call, `team` the agent's managing team now. By `model` a session's spend counts under each model its metered calls used, not the one the session was set to, so a session on two models is split between them; a conversation call counts under the model it called. `top` without `by` is refused.\n\n`unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.",
     scope: "read",
     auth: "session",
     query: "UsageSeriesQuery",
@@ -12807,8 +12808,13 @@ const QUERY_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "The Slack channel ids to look up, comma-separated, at most 50.",
   type_id: "Counts only the achievements of this achievement type.",
   category_id: "Counts only the achievements of this category.",
-  bucket: "The size of one bucket; `day` is the only one.",
-  by: "Groups by the model the metered calls named, or by agent.",
+  bucket:
+    "The size of one bucket: `hour`, `day`, `week` or `auto`; `day` when left out.",
+  by: "Groups by the model the metered calls named, by agent, by the person who started the session, or by the agent's managing team now.",
+  "GET /v1/usage/series by":
+    "Splits each bucket's cost into the `top` keys of the whole period (agent, model, the person who started a session or asked for a call, or the agent's managing team) and the rest.",
+  "GET /v1/usage/series top":
+    "With `by`, how many keys to name, at most 10; 4 when left out.",
   sort: "`recent` lists the latest call first, `slowest` the longest first.",
   installation_id:
     "The GitHub App installation to list. Required while the role has several connections.",
