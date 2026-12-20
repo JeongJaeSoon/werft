@@ -2457,6 +2457,48 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(notices).toEqual([]);
   });
 
+  test("unmentioned thread talk whose channel kind Slack cannot be asked about is tried again", async () => {
+    const fixture = await agentInSlack();
+    const { handle, notices } = handler();
+    slack.failures.set("conversations.info", "internal_error");
+    await deliver(
+      fixture,
+      message("100.000200", { thread_ts: "100.000100", channel_type: "group" }),
+    );
+
+    expect(await drain(handle)).toMatchObject({ processed: 0, retried: 1 });
+    expect(await bindingOf()).toMatchObject({
+      status: "ready",
+      surfaceKind: "public_channel",
+    });
+    expect(await inboxStatuses()).toEqual(["received"]);
+    expect(notices).toEqual([]);
+  });
+
+  test("with no bot token left to ask Slack with, a group post still sends the public binding to approval and its session to the channel", async () => {
+    const fixture = await agentInSlack();
+    const { handle } = handler();
+    await deliver(fixture, mention("100.000100"));
+    await drain(handle);
+    expect(await scopesOf(fixture)).toEqual(["workspace"]);
+    await createPostgresSecretStore(db, key).delete({
+      workspaceId: fixture.workspaceId,
+      owner: { kind: "slack_app", id: fixture.slackAppId },
+      purpose: "slack_bot_token",
+    });
+    await deliver(
+      fixture,
+      message("200.000200", { thread_ts: "200.000100", channel_type: "group" }),
+    );
+    await drain(handle);
+
+    expect(await bindingOf()).toMatchObject({
+      status: "pending_approval",
+      surfaceKind: "private_channel",
+    });
+    expect(await scopesOf(fixture)).toEqual(["private_channel"]);
+  });
+
   test("a public channel Slack now reports as private waits for approval and answers nothing", async () => {
     const fixture = await agentInSlack();
     const { handle, notices } = handler();
