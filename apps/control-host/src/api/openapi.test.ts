@@ -892,13 +892,14 @@ describe("OpenAPI document", () => {
     expect(rename?.description).not.toContain("Scope:");
   });
 
-  test("a cookie-only operation's scope is one the admin role's session holds", () => {
+  test("a cookie-only operation's scope is one the member role's session holds", () => {
     // The 403 text omits the scope of a cookie-only operation on that premise.
-    const adminScopes: readonly string[] = scopesForRole("admin");
+    // Admin holds every scope, so only a narrower role can fail this.
+    const memberScopes: readonly string[] = scopesForRole("member");
     for (const route of ROUTES) {
       const scope = operation(route.method, route.path)["x-scope"];
       if (scope && route.auth === "session") {
-        expect(adminScopes, route.operationId).toContain(scope);
+        expect(memberScopes, route.operationId).toContain(scope);
       }
     }
   });
