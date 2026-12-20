@@ -2181,7 +2181,10 @@ describe("새 에이전트", () => {
     await toJobStep(user);
     await fillJob(user);
     await atStep("시험");
-    await user.type(screen.getByLabelText("보낼 메시지"), "환불 문의에 답해 봐");
+    await user.type(
+      screen.getByLabelText("보낼 메시지"),
+      "환불 문의에 답해 봐",
+    );
     await user.click(screen.getByRole("button", { name: "보내기" }));
     const said = (await screen.findByText("환불 문의에 답해 봐")).closest(
       "[data-slot='chat-message']",
