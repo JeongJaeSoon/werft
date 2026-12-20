@@ -10,7 +10,9 @@ import type {
   SurfaceBindingStore,
   SurfaceOutboxEntry,
 } from "@werft-ai/platform";
+import type { ChannelGuests } from "./slack-channel-guests.ts";
 import { createSlackChannelJoiner } from "./slack-channel-join.ts";
+import type { SlackChannelRef } from "./slack-channel-members.ts";
 import {
   SlackApiError,
   type SlackBotApi,
@@ -131,6 +133,10 @@ function world(
   const fake = fakeSlack(channels);
   const logged: unknown[] = [];
   let onApp = () => {};
+  const guest = {
+    answer: "absent" as ChannelGuests,
+    asked: [] as SlackChannelRef[],
+  };
   const welcome = createSlackWelcome({
     agents,
     bindings,
@@ -161,6 +167,10 @@ function world(
       slack: fake.slack,
       botToken: async () => "bot-credential",
     }),
+    guests: async (channel) => {
+      guest.asked.push(channel);
+      return guest.answer;
+    },
     logger: {
       info: (message, fields) => logged.push({ message, ...fields }),
       warn: (message, fields) => logged.push({ message, ...fields }),
@@ -168,6 +178,7 @@ function world(
   });
   return {
     welcome,
+    guest,
     outbox,
     rows,
     fake,
@@ -419,6 +430,123 @@ describe("deployment welcome", () => {
     expect(none.fake.calls).toEqual([]);
   });
 
+  test("a home with a guest or someone of another organization hears nothing; it hears once they are gone", async () => {
+    const w = world(
+      [
+        binding(HOME, "C0HOME", {
+          home: true,
+          membership: { state: "joined", error: null },
+        }),
+      ],
+      {},
+    );
+    w.guest.answer = "present";
+    const expected = { status: "guests_present", channelId: "C0HOME" };
+    expect(await w.activate(R1.id)).toEqual(expected);
+    expect(await w.welcome.welcome(WORKSPACE, AGENT, { ask: false })).toEqual(
+      expected,
+    );
+    expect(w.outbox.size).toBe(0);
+    expect(w.guest.asked).toEqual([
+      {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        installationId: INSTALLATION,
+        channelId: "C0HOME",
+      },
+      expect.anything(),
+    ]);
+
+    // The channel is not closed: the sweep asks again, and when the person
+    // has left, the welcome goes out.
+    w.guest.answer = "absent";
+    expect(await w.welcome.welcome(WORKSPACE, AGENT, { ask: false })).toEqual({
+      status: "enqueued",
+      channelId: "C0HOME",
+    });
+    expect(w.outbox.size).toBe(1);
+    // A person arriving after the welcome changes nothing.
+    w.guest.answer = "present";
+    expect(await w.welcome.welcome(WORKSPACE, AGENT, { ask: false })).toEqual({
+      status: "guests_present",
+      channelId: "C0HOME",
+    });
+    expect(w.outbox.size).toBe(1);
+  });
+
+  test("a channel whose guests cannot be told yet hears nothing and is asked again", async () => {
+    const w = world(
+      [
+        binding(HOME, "C0HOME", {
+          home: true,
+          membership: { state: "joined", error: null },
+        }),
+      ],
+      {},
+    );
+    w.guest.answer = "unknown";
+    expect(await w.welcome.welcome(WORKSPACE, AGENT, { ask: false })).toEqual({
+      status: "guests_unknown",
+      channelId: "C0HOME",
+    });
+    expect(w.outbox.size).toBe(0);
+    w.guest.answer = "absent";
+    expect(await w.welcome.welcome(WORKSPACE, AGENT, { ask: false })).toEqual({
+      status: "enqueued",
+      channelId: "C0HOME",
+    });
+  });
+
+  test("guests are asked only of a home the bot is in", async () => {
+    const w = world([binding(HOME, "G0HOME", { home: true })], {});
+    w.guest.answer = "present";
+    expect(await w.welcome.welcome(WORKSPACE, AGENT, { ask: false })).toEqual({
+      status: "unknown_membership",
+      channelId: "G0HOME",
+    });
+    expect(w.guest.asked).toEqual([]);
+  });
+
+  test("where guests are not read, a due welcome is deferred to the sweep and nothing is queued", async () => {
+    const w = world(
+      [
+        binding(HOME, "C0HOME", {
+          home: true,
+          membership: { state: "joined", error: null },
+        }),
+      ],
+      {},
+    );
+    const outbox = new Map<string, SurfaceOutboxEntry>();
+    const apiSide = createSlackWelcome({
+      agents: {
+        get: async () =>
+          ({
+            agent: { name: "Analyst", active_release_id: R1.id },
+          }) as AgentDetail,
+        releaseSuperseded: async () => false,
+      },
+      bindings: { list: async () => w.rows },
+      apps: { findForAgent: async () => ({ id: SLACK_APP }) as never },
+      outbox: {
+        enqueue: async (entry) => {
+          outbox.set(entry.dedupeKey, entry);
+          return "enqueued";
+        },
+      },
+      join: null,
+      guests: null,
+      logger: { info: () => {}, warn: () => {} },
+    });
+    const expected = { status: "deferred", channelId: "C0HOME" };
+    expect(await apiSide.activated(WORKSPACE, AGENT, R1.id)).toEqual(expected);
+    expect(await apiSide.welcome(WORKSPACE, AGENT, { ask: true })).toEqual(
+      expected,
+    );
+    await apiSide.finalize(installed);
+    expect(outbox.size).toBe(0);
+  });
+
   test("an outbox that throws fails nothing: the activation hears null and the log says why", async () => {
     const w = world(
       [
@@ -440,6 +568,7 @@ describe("deployment welcome", () => {
       apps: { findForAgent: async () => null },
       outbox: { enqueue: async () => "enqueued" },
       join: null,
+      guests: null,
       logger: {
         info: () => {},
         warn: (message, fields) => w.logged.push({ message, ...fields }),
