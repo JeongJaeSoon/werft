@@ -49,6 +49,7 @@ const KEYLESS_SCOPED: ApiOperationId[] = [
   "countAuditEvents",
   "getInstallationLimits",
   "getUsagePeople",
+  "getUsageAgentCosts",
 ];
 
 // The key kinds each route is open to, written out here and not read from the

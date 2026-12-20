@@ -47,6 +47,7 @@ import {
 } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { useCan, useMe } from "../auth/guard.tsx";
+import { ReasonButton } from "../auth/reason-button.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import {
   AppSidebar,
@@ -62,7 +63,6 @@ import {
 import { FormError } from "../components/auth-page.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
-import { SettingsLayout } from "../components/settings-nav.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { applyTheme, storedTheme } from "../components/theme.ts";
 import { isWorkPath } from "../components/work-nav.tsx";
@@ -250,9 +250,10 @@ function AuthedShell() {
           <ShellPhoneHeader
             head={head}
             // A phone's header starts a new conversation on the work side's
-            // screens: it has no sidebar to hold the button. The
-            // conversations list is where the button leads.
-            work={isWorkPath(pathname) && !DM_LIST_PATH.test(pathname)}
+            // screens, the agent roster too, as the design draws it: it has
+            // no sidebar to hold the button. The roster is where the button
+            // leads, and a person who cannot write sessions gets it off.
+            work={isWorkPath(pathname)}
           />
         ) : null}
         <AppSidebar
@@ -303,7 +304,12 @@ interface PhoneHead {
   readonly title?: string;
   /** The page is an item's own, so its h1 says what the line says. */
   readonly own: boolean;
-  readonly back?: NavItem["to"] | "/more";
+  readonly back?: NavItem["to"] | "/more" | "/more/settings";
+}
+
+/** A settings page, the person's own too, leads back to the phone's list of them. */
+function settingsBack(pathname: string): "/more" | "/more/settings" {
+  return settingsAreaOf(pathname) === undefined ? "/more" : "/more/settings";
 }
 
 /**
@@ -321,15 +327,23 @@ function usePhoneHead(
   if (/^\/more\/?$/.test(pathname)) {
     return { title: t("shell.tab.more"), own: true };
   }
+  if (/^\/more\/settings\/?$/.test(pathname)) {
+    return { title: t("nav.workspaceSettings"), own: true, back: "/more" };
+  }
   const work = groups[0];
+  // The settings come first: the admin side's "Workspace settings" row and the
+  // settings' "General" share an address, and the line says the page's own
+  // word, as its h1 does.
   const here = navItemFor(
-    [...groups, ...settings, PERSONAL_SETTINGS_GROUP],
+    [...settings, PERSONAL_SETTINGS_GROUP, ...groups],
     pathname,
   );
   // The conversations are no row of the nav (the work side draws them), so
-  // the h1's own word stands for them: a list, and a conversation that leads
-  // back to it.
-  if (DM_LIST_PATH.test(pathname)) return { title: t("dm.title"), own: true };
+  // the h1's own word stands for them: the agent roster at /dm says the
+  // agents' tab, and a conversation leads back to it.
+  if (DM_LIST_PATH.test(pathname)) {
+    return { title: t("shell.tab.agents"), own: true };
+  }
   if (DM_AGENT_PATH.test(pathname)) {
     return { title: t("dm.title"), own: true, back: "/dm" };
   }
@@ -338,15 +352,21 @@ function usePhoneHead(
   if (!here) {
     return isWorkPath(pathname)
       ? { own: false }
-      : { own: false, back: "/more" };
+      : { own: false, back: settingsBack(pathname) };
   }
-  const title = t(here.item.label);
   const own =
     pathname === here.item.to ||
     pathname === `${here.item.to}/` ||
     ONE_PAGE_ITEMS.test(pathname);
+  // The agent list's page title is longer than its nav word; the line says
+  // the page's, and only on the list itself.
+  const title = t(
+    own && here.item.to === "/agents" ? "agents.title" : here.item.label,
+  );
   if (!own) return { title, own, back: here.item.to };
-  return here.group === work ? { title, own } : { title, own, back: "/more" };
+  return here.group === work
+    ? { title, own }
+    : { title, own, back: settingsBack(pathname) };
 }
 
 function ShellPhoneHeader({
@@ -357,6 +377,7 @@ function ShellPhoneHeader({
   readonly work: boolean;
 }) {
   const { t } = useI18n();
+  const canWrite = useCan("sessions:write");
   return (
     <PhoneHeader
       back={
@@ -375,7 +396,7 @@ function ShellPhoneHeader({
       }
       title={head.title}
       actions={
-        work ? (
+        !work ? undefined : canWrite ? (
           // The start dialog is the work side's to add; until then the
           // conversations are where a new one starts.
           <PhoneHeaderButton
@@ -387,7 +408,22 @@ function ShellPhoneHeader({
               <SquarePen aria-hidden="true" />
             </Link>
           </PhoneHeaderButton>
-        ) : undefined
+        ) : (
+          // Without the permission the pen stays and is off, saying why in
+          // the words the sidebar's [New conversation] uses; a phone has no
+          // hover, so the reason opens on a tap.
+          <PhoneHeaderButton
+            asChild={true}
+            className="aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
+            aria-label={t("shell.newChat")}
+          >
+            <ReasonButton
+              reason={t("guard.missingScope", { scope: "sessions:write" })}
+            >
+              <SquarePen aria-hidden="true" />
+            </ReasonButton>
+          </PhoneHeaderButton>
+        )
       }
     />
   );
@@ -570,7 +606,6 @@ function ShellMain({
   // Read from the screen on show: switching the frame while the next one
   // loads would remount the leaving screen, which reads its queries again.
   const flush = SESSION_PATH.test(pathname);
-  const area = settingsAreaOf(pathname);
   return (
     <Main
       className={cn(
@@ -596,13 +631,7 @@ function ShellMain({
           {children}
         </div>
       ) : (
-        <PageFrame className="flex-1">
-          {area ? (
-            <SettingsLayout area={area}>{children}</SettingsLayout>
-          ) : (
-            children
-          )}
-        </PageFrame>
+        <PageFrame className="flex-1">{children}</PageFrame>
       )}
     </Main>
   );

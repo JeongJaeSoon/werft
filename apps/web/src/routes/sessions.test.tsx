@@ -1214,6 +1214,10 @@ describe("sessions list", () => {
     await screen.findByRole("link", { name: "세션 열기: README 정리" });
     expect(screen.getByText("2개 표시")).toBeTruthy();
     expect((search as HTMLInputElement).maxLength).toBe(200);
+    // The phone toolbar keeps its one row: only the agents list stacks it.
+    const end = document.querySelector("[data-slot=list-toolbar-end]");
+    expect(end).not.toBeNull();
+    expect(end?.className).not.toContain("flex-col");
 
     await user.type(search, "  readme ");
     expect(await screen.findByText("1개 표시")).toBeTruthy();
@@ -2203,6 +2207,44 @@ describe("session detail", () => {
     });
   }
 
+  test("the held-checkpoint notice stands once, in the checkpoints section above its heading", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          durability: {
+            ...detail.durability,
+            checkpoint_pending_reason: "publish_failed",
+          },
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/checkpoints?limit=10`]: () =>
+        json(200, {
+          session_id: SESSION_ID,
+          current_revision: null,
+          items: [],
+          next_cursor: null,
+        }),
+    });
+    await screen.findByRole("heading", { level: 1 });
+    const section = await waitFor(() => {
+      const found = document.querySelector('[data-slot="session-checkpoints"]');
+      expect(found).not.toBeNull();
+      return found as Element;
+    });
+    const notices = document.querySelectorAll(
+      '[data-slot="session-checkpoint-held"]',
+    );
+    expect(notices.length).toBe(1);
+    const notice = notices[0] as Element;
+    expect(section.contains(notice)).toBe(true);
+    const heading = section.querySelector("h2") as Element;
+    expect(
+      notice.compareDocumentPosition(heading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   test("a budget account's refusal says whose limit it is", async () => {
     const refused = {
       ...detail,
@@ -2472,7 +2514,7 @@ describe("session detail", () => {
   for (const [session_limit, words] of [
     [
       "unknown_price_tokens",
-      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 에이전트 연결 > 모델 연결에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
+      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 연결·도구 > 모델 프로바이더에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
     ],
     [
       "spend",
@@ -7404,6 +7446,13 @@ describe("session steps", () => {
     let down = true;
     renderAt(`/sessions/${SESSION_ID}?tab=activity`, {
       ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/checkpoints?limit=10`]: () =>
+        json(200, {
+          session_id: SESSION_ID,
+          current_revision: null,
+          items: [],
+          next_cursor: null,
+        }),
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
         down
           ? apiError(503, "BACKEND_UNAVAILABLE", "down")

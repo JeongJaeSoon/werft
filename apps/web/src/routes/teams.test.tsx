@@ -491,6 +491,10 @@ describe("팀 화면", () => {
     const box = await screen.findByRole("searchbox", {
       name: "이름으로 팀 찾기",
     });
+    // The phone toolbar keeps its one row: only the agents list stacks it.
+    const end = document.querySelector("[data-slot=list-toolbar-end]");
+    expect(end).not.toBeNull();
+    expect(end?.className).not.toContain("flex-col");
     await user.type(box, "결제");
     await waitFor(() =>
       expect(api.calls.some((c) => c.search.startsWith("?q="))).toBe(true),

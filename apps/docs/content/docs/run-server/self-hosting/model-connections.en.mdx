@@ -29,7 +29,7 @@ This page shows workspace admins how to configure model connections and their al
 
 A session calls its model through the model connection chosen by its agent's settings. Each connection requires both credentials and a list of models in use.
 
-1. In the web console, go to **Settings > Agent connections > Model connections** and choose **Add connection**.
+1. In the web console, go to **Settings > Connections & tools > Model providers** and choose **Add connection**.
 2. Choose kind `anthropic`, leave the default address (`https://api.anthropic.com`), paste the Anthropic key, and choose **Create**. **Create** stays disabled until the key has at least 8 characters; the key is encrypted in the database and only its last four characters appear on screen.
 3. When the connection is created, the **Models in use** dialog opens and the server fetches the provider's model list via `GET /v1/models`. Check the models to allow (for example `claude-sonnet-5`) and choose **Save models** (up to 64 models per connection).
 4. When creating an agent, pick this connection in the **What it does** step ([Create](/agents/create)). Settings on an `anthropic` connection run in the `auto` permission mode.
@@ -68,7 +68,7 @@ You can also add connections through the [settings document from single-server s
 ```
 
 2. Regenerate the settings digest and release input in [single-server step 3](/run-server/self-hosting/single-server#3-release-입력-생성). For an existing server, apply the update with the [Compose upgrade](/run-server/self-hosting/upgrade-compose) procedure.
-3. Imported connections remain in `needs_value` (**Needs a value** on screen) until a key is set, and sessions on them do not run. Enter the key from the **Model connections** row's ⋯ menu (**Set API key** or **Set Bearer token**), or call `POST /v1/installation/settings/connections/{id}/credential` with an admin session.
+3. Imported connections remain in `needs_value` (**Needs a value** on screen) until a key is set, and sessions on them do not run. Enter the key from the **Model providers** row's ⋯ menu (**Set API key** or **Set Bearer token**), or call `POST /v1/installation/settings/connections/{id}/credential` with an admin session.
 
 Credential values must be at least 8 bytes with no control characters and no leading or trailing whitespace. They are encrypted with `PLATFORM_SECRET_KEY` and stored in the database; later imports that still include the same connection leave the existing database row unchanged.
 
@@ -124,7 +124,7 @@ models:
 
 You can override billing for individual models without changing the connection definition (`billing`).
 
-1. In the web console under **Settings > Agent connections > Model connections**, open **Cost per model** from the connection row's ⋯ menu.
+1. In the web console under **Settings > Connections & tools > Model providers**, open **Cost per model** from the connection row's ⋯ menu.
 2. Change the billing setting for priced models and save. Setting a priced model to 0 shows a one-line warning before saving. A model the Claude and OpenAI price tables and the length-tier price table do not list (LiteLLM price snapshot models included), and a model that already has rates, shows rate fields (input, output, cache read, cache write, long cache write; USD per million tokens); entering input and output switches that model to per token. There is no button to remove rates. To block a model with rates again, take it off the connection's model list: a turn already running on it finishes, and after that no new turn or conversation call goes to it.
 3. To configure via API, call `POST /v1/installation/settings/connections/{id}/model-billing` with an admin session and `{"model": "<model>", "billing": "none"}` or `"per_token"`. In a settings document, write `connections.<id>.model_billing` as `{"<model>": "none"}`.
 
@@ -162,7 +162,7 @@ Start a session on an agent whose current settings use this connection and confi
 <a id="자주-막히는-곳" />
 ## Troubleshooting
 
-- **Missing model key error**: Check the **Model connections** screen from step 1 to verify a key is saved on the connection.
+- **Missing model key error**: Check the **Model providers** screen from step 1 to verify a key is saved on the connection.
 - **Settings cannot be used**: Settings on a connection with an empty model list cannot be used.
 - **Unbounded paid model spend**: A private endpoint does not guarantee `billing: none` is safe. Marking a model that fronts a paid upstream as `none` removes cost-limit protection.
 

@@ -514,6 +514,8 @@ import {
   updateTeamRequestSchema,
   usageAchievementsQuerySchema,
   usageAchievementsResponseSchema,
+  usageAgentCostsQuerySchema,
+  usageAgentCostsResponseSchema,
   usageBreakdownQuerySchema,
   usageBreakdownResponseSchema,
   usageOutcomesQuerySchema,
@@ -601,6 +603,7 @@ const requestComponents = {
   UsageAchievementsQuery: usageAchievementsQuerySchema,
   UsageSeriesQuery: usageSeriesQuerySchema,
   UsageBreakdownQuery: usageBreakdownQuerySchema,
+  UsageAgentCostsQuery: usageAgentCostsQuerySchema,
   UsagePeopleQuery: usagePeopleQuerySchema,
   UsageToolsQuery: usageToolsQuerySchema,
   UsageToolCallsQuery: usageToolCallsQuerySchema,
@@ -887,6 +890,7 @@ const responseComponents = {
   UsageAchievementsResponse: usageAchievementsResponseSchema,
   UsageSeriesResponse: usageSeriesResponseSchema,
   UsageBreakdownResponse: usageBreakdownResponseSchema,
+  UsageAgentCostsResponse: usageAgentCostsResponseSchema,
   UsagePeopleResponse: usagePeopleResponseSchema,
   UsageToolsResponse: usageToolsResponseSchema,
   UsageToolCallsResponse: usageToolCallsResponseSchema,
@@ -6990,7 +6994,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The workspace's agents",
     description:
-      "Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, live credential bindings, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count); each narrows the same order, so the cursor works as before. An agent key that holds `sessions:write` gets its own agent alone, on one page, so it can find its `id` to send as `agent_id` to `POST /v1/sessions`, its `emergency_stop.stopped_by` null (when and why the agent stopped, not who); it is refused `include=summary`, `q` and `ids` keep its agent only when it matches them, and every other API key is refused.",
+      "Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, live credential bindings, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else, `session_count`: all of the agent's sessions the caller can see, `connection_counts`: its Slack channels in use and the repositories its GitHub settings name while the switch is on, and `routine_count`: its routines not deleted), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count); each narrows the same order, so the cursor works as before. An agent key that holds `sessions:write` gets its own agent alone, on one page, so it can find its `id` to send as `agent_id` to `POST /v1/sessions`, its `emergency_stop.stopped_by` null (when and why the agent stopped, not who); it is refused `include=summary`, `q` and `ids` keep its agent only when it matches them, and every other API key is refused.",
     // A key needs sessions:write here, the right to start a session on the
     // agent it finds; a person's role holds it.
     scope: "write",
@@ -12257,6 +12261,32 @@ export const API_ROUTE_DECLARATIONS = [
           token_count: 1552000,
           cost_usd: "3.218400",
         },
+      },
+    },
+    errors: [400, 401, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/usage/agent-costs",
+    operationId: "getUsageAgentCosts",
+    tag: "Limits & receipts",
+    summary: "What each of a page of agents cost in the last 30 days",
+    description:
+      "For each agent named in `ids` (comma-separated, at most 100), what it cost since `since`, 00:00 UTC 30 days before today: its sessions created since then (`GET /v1/usage/breakdown` `by=agent`'s `cost_usd`) and its conversation calls made since then (that row's `conversation.cost_usd`), added up in millionths of a dollar (`cost_micros`, so 1.5 USD is 1500000). A call reserved, in flight or timed out adds 0 until it settles; a released call adds nothing. An agent with no session or call since then has `cost_micros` 0.\n\nWho reads which agent is as for `GET /v1/usage/summary` with `scope=agent`: the workspace's admins every agent, an agent's admins that agent. An agent the caller may not read, an agent of another workspace and an id of no agent are left out of `items` alike, with no error, so a list can ask for its whole page. `items` follow the order of `ids`, each agent once. More than 100 ids, or an id that is not a UUID, is 400.\n\nAn API key cannot call it: every key gets 403 (`web_session_required`), and it is called only with the console login (the cookie session), whatever the scope line below says.\n\nIt changes nothing.",
+    scope: "read",
+    query: "UsageAgentCostsQuery",
+    success: {
+      status: 200,
+      schema: "UsageAgentCostsResponse",
+      description: "The agents' costs the caller may read.",
+      example: {
+        since: "2026-11-18T00:00:00.000Z",
+        items: [
+          {
+            agent_id: "019a0000-0000-7000-8000-0000000000c1",
+            cost_micros: 96400000,
+          },
+        ],
       },
     },
     errors: [400, 401, 503],

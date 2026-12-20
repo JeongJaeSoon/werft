@@ -3,7 +3,6 @@
  * run, as each image announced it.
  */
 export const runtimePackagesKo = {
-  "runtimePackages.group": "실행 환경",
   "runtimePackages.nav": "패키지",
   "runtimePackages.title": "패키지",
   "runtimePackages.description":
@@ -29,7 +28,6 @@ export const runtimePackagesKo = {
 
 export const runtimePackagesEn: Record<keyof typeof runtimePackagesKo, string> =
   {
-    "runtimePackages.group": "Runtime",
     "runtimePackages.nav": "Packages",
     "runtimePackages.title": "Packages",
     "runtimePackages.description":
@@ -55,7 +53,6 @@ export const runtimePackagesEn: Record<keyof typeof runtimePackagesKo, string> =
 
 export const runtimePackagesJa: Record<keyof typeof runtimePackagesKo, string> =
   {
-    "runtimePackages.group": "実行環境",
     "runtimePackages.nav": "パッケージ",
     "runtimePackages.title": "パッケージ",
     "runtimePackages.description":

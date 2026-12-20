@@ -92,6 +92,7 @@ import {
   backendKindOf,
   observedStateOf,
   replaceReasonOf,
+  workerRuntimeOf,
 } from "./execution-row.ts";
 import { launchFailedCause, quarantineLaunch } from "./launch-quarantine.ts";
 import { acquireSchedulerPassLock, type PassLockClient } from "./pass-lock.ts";
@@ -317,6 +318,7 @@ export function createPostgresSchedulerStore(
           operationId: randomUUID(),
           queueOwner: input.queue.owner,
           resources: parseExecutionResources(input.resources),
+          runtime: input.runtime ?? null,
           sessionId: input.sessionId,
         };
         await tx.insert(executions).values({
@@ -343,6 +345,7 @@ export function createPostgresSchedulerStore(
           queueOwner: input.queue.owner,
           queueSource: input.queue.source,
           resources: intent.resources,
+          runtime: intent.runtime,
           sessionId: intent.sessionId,
           slotReservedAt: input.now,
           ...(input.imageRuntime === undefined
@@ -1030,6 +1033,7 @@ export function createPostgresSchedulerStore(
           replacementCount: workerLaunches.replacementCount,
           replacementReason: workerLaunches.replacementReason,
           resources: workerLaunches.resources,
+          runtime: workerLaunches.runtime,
           sessionId: executions.sessionId,
         })
         .from(workerLaunches)
@@ -1076,6 +1080,7 @@ export function createPostgresSchedulerStore(
           row.resources === null
             ? null
             : parseExecutionResources(row.resources),
+        runtime: workerRuntimeOf(row.runtime),
         sessionId: row.sessionId,
       }));
     },

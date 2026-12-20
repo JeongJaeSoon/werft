@@ -57,8 +57,8 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 
 | 끊을 것 | 콘솔 | API | 효과 |
 | --- | --- | --- | --- |
-| 허용 주소 | 에이전트 연결 › **허용 주소** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 다음 새 연결부터(길어야 5초 뒤) 거절. 이미 열린 연결은 30초마다 다시 물어 끊긴다 |
-| 워크스페이스 MCP 서버의 자격 | 에이전트 연결 › **MCP 서버** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 저장한 토큰을 지우고 인증 서버에 회수를 요청. 에이전트의 다음 호출부터 거절 |
+| 허용 주소 | 연결·도구 › **외부 접속 주소** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 다음 새 연결부터(길어야 5초 뒤) 거절. 이미 열린 연결은 30초마다 다시 물어 끊긴다 |
+| 워크스페이스 MCP 서버의 자격 | 연결·도구 › **MCP 서버** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 저장한 토큰을 지우고 인증 서버에 회수를 요청. 에이전트의 다음 호출부터 거절 |
 | MCP 도구 하나 | 같은 화면 | `PUT /v1/workspace/mcp-servers/{id}/tools` | 막은 도구는 도는 세션에서도 다음 `tools/call`부터 거절(`tool_not_allowed`) |
 | API key | **API 키** 또는 **조직 관리 키** 화면의 **폐기** | `DELETE /v1/api-keys/{id}` | 그 key의 다음 요청부터 거절. 돌던 세션은 멈추지 않으므로 1·2단계가 먼저다 |
 | 사람 | **구성원** 화면 | `POST /v1/members/{user_id}/disable` | 그 사람의 로그인, 개인 key, Slack 연결을 한 번에 회수 |
@@ -71,7 +71,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 
 | 기록 | 어디서 | 남는 것 |
 | --- | --- | --- |
-| 막힌 연결 | `GET /v1/sessions/{id}/egress-denials`, 허용 주소 › **막힌 주소** 탭 | proxy가 거절한 host와 port, 턴. 경로는 남지 않는다. admin이나 그 에이전트의 관리자가 로그인 세션으로 읽고 API key는 거절된다 |
+| 막힌 연결 | `GET /v1/sessions/{id}/egress-denials`, 외부 접속 주소 › **막힌 주소** 탭 | proxy가 거절한 host와 port, 턴. 경로는 남지 않는다. admin이나 그 에이전트의 관리자가 로그인 세션으로 읽고 API key는 거절된다 |
 | 도구 호출 | `GET /v1/sessions/{id}/turns`, `GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | 턴마다 도구 이름, 종류, 대상, 오류 여부. `run`의 대상은 명령 이름뿐이다. `tool-calls`는 로그인 세션으로 읽고 API key는 거절된다 |
 | 허용된 연결 | egress proxy 로그의 `Egress allowed` 줄 | 연결이 열린 뒤 한 줄. host, port, 연결한 주소와 `session_id`·`attempt_id`. 주인을 알아내지 못하면 `session_id` 없이 `identity_missing`만 남는다 |
 | 워크스페이스 허용으로 열린 연결 | `Egress allowed by the workspace` 줄 | 허용 주소로 열린 연결에만 더해지는 줄. host, port, 연결한 주소, scope. `session_id`는 없으므로 같은 연결의 `Egress allowed` 줄과 시각, host로 맞춘다 |

@@ -80,6 +80,7 @@ export {
   type DestructiveActionDialogProps,
 } from "./destructive-action-dialog.tsx";
 export {
+  DETAIL_PANEL_BESIDE,
   DetailLayout,
   type DetailLayoutProps,
   DetailPanel,

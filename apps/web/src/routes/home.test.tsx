@@ -158,8 +158,8 @@ describe("bootstrap checklist", () => {
     const links = stepLinks();
     expect(links.map((link) => link?.slice(0, 2) ?? null)).toEqual([
       null,
-      ["모델 연결", "/settings/workspace/model-connections"],
-      ["모델 연결", "/settings/workspace/model-connections"],
+      ["모델 프로바이더", "/settings/workspace/model-connections"],
+      ["모델 프로바이더", "/settings/workspace/model-connections"],
       ["구성원 목록", "/members"],
       ["에이전트 목록", "/agents"],
       ["세션 목록", "/sessions"],

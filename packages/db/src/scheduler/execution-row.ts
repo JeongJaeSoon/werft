@@ -1,6 +1,8 @@
 import {
   type ExecutionBackend as ExecutionBackendKind,
   executionBackendSchema,
+  type WorkerRuntime,
+  workerRuntimeSchema,
 } from "@werft-ai/contracts";
 import type { ExecutionObservation, ReplaceReason } from "@werft-ai/platform";
 
@@ -33,6 +35,16 @@ export function backendKindOf(value: string): ExecutionBackendKind {
   const parsed = executionBackendSchema.safeParse(value);
   if (!parsed.success) {
     throw new Error(`worker_launches.backend holds unknown value ${value}`);
+  }
+  return parsed.data;
+}
+
+/** Null on a launch reserved before the runtime was kept. */
+export function workerRuntimeOf(value: string | null): WorkerRuntime | null {
+  if (value === null) return null;
+  const parsed = workerRuntimeSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error(`worker_launches.runtime holds unknown value ${value}`);
   }
   return parsed.data;
 }

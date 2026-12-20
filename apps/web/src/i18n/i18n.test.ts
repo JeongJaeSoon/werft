@@ -145,6 +145,7 @@ import {
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
+import { rosterEn, rosterJa, rosterKo } from "./roster.ts";
 import {
   runtimePackagesEn,
   runtimePackagesJa,
@@ -299,18 +300,24 @@ describe("i18n", () => {
     // A key-set comparison passes when every locale drops or misspells a
     // value together, so the words themselves are pinned.
     const group = {
-      ko: "에이전트 연결",
-      en: "Agent connections",
-      ja: "エージェント接続",
+      ko: "연결·도구",
+      en: "Connections & tools",
+      ja: "接続・ツール",
+    };
+    const row = {
+      ko: "모델 프로바이더",
+      en: "Model providers",
+      ja: "モデルプロバイダー",
     };
     const guidance = {
-      ko: "설정 > 에이전트 연결 > 모델 연결",
-      en: "Settings > Agent connections > Model connections",
-      ja: "設定 > エージェント接続 > モデル接続",
+      ko: "설정 > 연결·도구 > 모델 프로바이더",
+      en: "Settings > Connections & tools > Model providers",
+      ja: "設定 > 接続・ツール > モデルプロバイダー",
     };
     for (const locale of LOCALES) {
       const catalog = catalogs[locale];
       expect(catalog["shell.group.agentConnections"]).toBe(group[locale]);
+      expect(catalog["settings.connections.nav"]).toBe(row[locale]);
       expect(catalog["agentCard.connectionNone"]).toContain(guidance[locale]);
     }
   });
@@ -342,9 +349,9 @@ describe("i18n", () => {
     {
       name: "the webhook-failed hint for a member asks an admin, in every locale",
       key: "github.newApp.webhookFailedHintMember",
-      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
-      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Integrations > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
+      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 接続・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
     },
     {
       name: "the workspace memory ceiling hint names admins alone, in every locale",
@@ -383,6 +390,143 @@ describe("i18n", () => {
         .map(([key]) => `${locale}:${key}`),
     );
     expect(withChevron).toEqual([]);
+  });
+
+  // The page and its sidebar row are one name: an h1 that keeps the old word
+  // beside a renamed row reads as another page.
+  test.each([
+    "networkAccess",
+    "settings.connections",
+    "ownerlessAgents",
+    "integrations",
+    "sessionCleanups",
+  ] as const)(
+    "the %s page is titled with its sidebar row's name, in every locale",
+    (page) => {
+      for (const locale of LOCALES) {
+        const catalog = catalogs[locale];
+        expect([locale, catalog[`${page}.title`]]).toEqual([
+          locale,
+          catalog[`${page}.nav`],
+        ]);
+      }
+    },
+  );
+
+  // The settings menu's names before the rename. A path, link or button that
+  // still says one sends people to a row that is no longer there. "연동 계정"
+  // and "連携アカウント" are the personal list's own row, and the en row is
+  // lowercase "App integrations", so they stay. "허용 주소" is still the tab
+  // inside External addresses, so only the sentences that sent people to it as
+  // a row are old.
+  const OLD_MENU_NAMES = {
+    ko: [
+      /에이전트 연결/,
+      /(?<!앱 )연동 >/,
+      /> 연동(?! 계정)/,
+      /^연동$/,
+      /설정의 허용 주소/,
+    ],
+    en: [
+      /Agent connections/,
+      /\bIntegrations\b/,
+      /\bModel connections\b/,
+      /\bAgents without admins\b/,
+      /under Allowed addresses in settings/,
+    ],
+    ja: [
+      /エージェント接続/,
+      /(?<!アプリ)連携 >/,
+      /> 連携(?!アカウント)/,
+      /設定の「許可するアドレス」/,
+    ],
+  } as const;
+  // Old row names that are also plain nouns: a model connection is what a
+  // provider holds, and an agent can have no admin. They are old only where
+  // they name the row, so the keys below, which use them as nouns, stay.
+  const OLD_MENU_WORDS = {
+    ko: [/모델 연결/, /관리자 없는 에이전트/],
+    en: [],
+    ja: [/モデル接続/, /管理者のいないエージェント/],
+  } as const;
+  const MENU_WORDS_AS_NOUNS = new Set([
+    "slack.releaseUnavailable.body",
+    "home.checklist.agentHint",
+    "agents.flow.jobIntro",
+    "agent.created",
+    "agentCard.connection",
+    "agentCard.connectionNone",
+    "agent.effective.connection",
+    "agent.rollback.connection",
+    "agent.releases.field.connection",
+    "agent.ready.releaseTodo",
+    "agent.newSession.blocked.connection",
+    "settings.connections.empty",
+    "home.setup.connection",
+    "home.setup.models",
+    "session.blocked.catalogMismatch",
+    "session.release.unapplied.connectionMissing",
+    "session.event.error.modelConnectionRemoved",
+    "dm.notStarted.connection",
+    "workspace.webFetchHint",
+    "networkAccess.error.credential_route_host",
+    "decisionModel.add",
+    "error.RELEASE_SPEC_UNAVAILABLE",
+    "permission.agent.ownerless.manage",
+    "ownerlessAgents.empty",
+    "error.LAST_AGENT_ADMIN",
+  ]);
+
+  test("no message names a settings menu by its old name", () => {
+    for (const locale of LOCALES) {
+      const stale = Object.entries(catalogs[locale])
+        .filter(
+          ([key, text]) =>
+            OLD_MENU_NAMES[locale].some((old) => old.test(String(text))) ||
+            (!MENU_WORDS_AS_NOUNS.has(key) &&
+              OLD_MENU_WORDS[locale].some((old) => old.test(String(text)))),
+        )
+        .map(([key]) => key);
+      expect([locale, stale]).toEqual([locale, []]);
+    }
+  });
+
+  // What the catalog wrote before the rename, one per name above, so dropping
+  // a name from the lists turns this red even when no message says it today.
+  test.each([
+    ["ko", "설정 > 에이전트 연결 > MCP 서버"],
+    ["ko", "연동 > GitHub로"],
+    ["ko", "워크스페이스 설정 > 연동"],
+    ["ko", "연동"],
+    [
+      "ko",
+      "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 허용 주소에서 바꿉니다.",
+    ],
+    ["ko", "모델 연결"],
+    ["ko", "관리자 없는 에이전트"],
+    ["en", "Settings > Agent connections > MCP servers"],
+    ["en", "Back to Integrations > GitHub"],
+    ["en", "Model connections"],
+    ["en", "Agents without admins"],
+    [
+      "en",
+      "The addresses this agent may reach without a credential. Workspace admins change them under Allowed addresses in settings.",
+    ],
+    ["ja", "設定 > エージェント接続 > MCP サーバー"],
+    ["ja", "連携 > GitHub に戻る"],
+    ["ja", "ワークスペース設定 > 連携"],
+    [
+      "ja",
+      "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「許可するアドレス」で変更します。",
+    ],
+    ["ja", "モデル接続"],
+    ["ja", "管理者のいないエージェント"],
+  ] as const)("the old names catch the %s path %p", (locale, old) => {
+    const caught = [
+      ...OLD_MENU_NAMES[locale],
+      ...OLD_MENU_WORDS[locale],
+    ].filter((pattern) => pattern.test(old));
+    expect(caught).toHaveLength(1);
   });
 
   test("Korean copy spells pause one way, 일시 정지, as the glossary does", () => {
@@ -531,6 +675,7 @@ describe("i18n", () => {
         loginProvidersKo,
         loginSessionsKo,
         dmKo,
+        rosterKo,
         executionLimitsKo,
         budgetTimeZoneKo,
         auditLogKo,
@@ -594,6 +739,7 @@ describe("i18n", () => {
         loginProvidersJa,
         loginSessionsJa,
         dmJa,
+        rosterJa,
         executionLimitsJa,
         budgetTimeZoneJa,
         auditLogJa,
@@ -657,6 +803,7 @@ describe("i18n", () => {
         loginProvidersEn,
         loginSessionsEn,
         dmEn,
+        rosterEn,
         executionLimitsEn,
         budgetTimeZoneEn,
         auditLogEn,
@@ -812,9 +959,9 @@ describe("no profile in copy", () => {
   // Merging starts off on the agent and the workspace caps it; the hint must
   // say where the cap is and must not claim there is no merge at all.
   test.each([
-    ["ko", agentGitHubKo, /연동 > GitHub/, /머지.*꺼진 채로 시작하고/],
-    ["en", agentGitHubEn, /Integrations > GitHub/, /Merging.*start off/],
-    ["ja", agentGitHubJa, /連携 > GitHub/, /マージ.*オフで始まり/],
+    ["ko", agentGitHubKo, /앱 연동 > GitHub/, /머지.*꺼진 채로 시작하고/],
+    ["en", agentGitHubEn, /App integrations > GitHub/, /Merging.*start off/],
+    ["ja", agentGitHubJa, /アプリ連携 > GitHub/, /マージ.*オフで始まり/],
   ] as const)(
     "%s agent GitHub hint says merging starts off and where the workspace allows it",
     (_locale, table, where, allowed) => {
@@ -830,9 +977,9 @@ describe("no profile in copy", () => {
   // The three hints name the workspace menu at one depth in every locale; en
   // once ran the full path while ko and ja ran the short one.
   test.each([
-    ["ko", agentGitHubKo, "연동 > GitHub", "설정 >"],
-    ["en", agentGitHubEn, "Integrations > GitHub", "Settings >"],
-    ["ja", agentGitHubJa, "連携 > GitHub", "設定 >"],
+    ["ko", agentGitHubKo, "앱 연동 > GitHub", "설정 >"],
+    ["en", agentGitHubEn, "App integrations > GitHub", "Settings >"],
+    ["ja", agentGitHubJa, "アプリ連携 > GitHub", "設定 >"],
   ] as const)(
     "%s agent GitHub hints name the workspace menu at the same depth",
     (_locale, table, where, fullPathStart) => {
