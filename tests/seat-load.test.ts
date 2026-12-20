@@ -1124,6 +1124,19 @@ describe("seat-load company scenes", () => {
       expect(waits.fake_delay_sec).toBe(2);
     });
 
+    test("a call admitted after the window ends is left out", () => {
+      const late = id();
+      const planned: Planned = new Map([
+        [late, planOfTurn("bg", 60, { owner: "bg0", calls: 3, sleepSec: 30 })],
+      ]);
+      const waits = lineWaits(
+        [admit(late, 1400), admit(late, 1440), admit(late, 1600)],
+        planned,
+        input,
+      );
+      expect(waits.by_agent.bg0?.calls).toBe(1);
+    });
+
     test("an agent is told from the others by its name, a group by its tag; a turn with a question or a retried call is skipped and counted", () => {
       const turns = [id(), id(), id(), id()];
       const [flood, quiet, asked, retried] = turns as [
