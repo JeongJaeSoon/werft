@@ -18997,6 +18997,12 @@ export interface components {
                 created_by_user_id: string | null;
                 /** Format: date-time */
                 created_at: string;
+                /** @description What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field. */
+                allowed?: {
+                    pause: boolean;
+                    resume: boolean;
+                    delete: boolean;
+                };
             }[];
         };
         PreviewRoutineRequest: {
@@ -19195,6 +19201,12 @@ export interface components {
                 created_by_user_id: string | null;
                 /** Format: date-time */
                 created_at: string;
+                /** @description What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field. */
+                allowed?: {
+                    pause: boolean;
+                    resume: boolean;
+                    delete: boolean;
+                };
             };
             receipt_id: string | null;
         };
@@ -19290,6 +19302,12 @@ export interface components {
                 created_by_user_id: string | null;
                 /** Format: date-time */
                 created_at: string;
+                /** @description What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field. */
+                allowed?: {
+                    pause: boolean;
+                    resume: boolean;
+                    delete: boolean;
+                };
             };
             runs: {
                 /** Format: uuid */
