@@ -44,7 +44,11 @@ const approver = werft.withOptions({
 });
 ```
 
-権限リクエストと質問には Webコンソールまたは Slack でサインインした人だけが応答でき、個人・エージェント API キーは `403 FORBIDDEN` を受けます（[承認待ちと再開](/sessions/waiting-and-resume)）。エージェントキーは自分の `agent_release_id` でセッションを作り、`sessions:read`・`sessions:write`・`sessions:control` が必要です。PR はセッションを作った `sessions:write` キー、またはセッション共有範囲内の `sessions:read`・`sessions:approve` キーで開けます。手順と出力例は [push サンプル README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)にあります。
+権限リクエストと質問には Webコンソールまたは Slack でサインインした人だけが応答でき、個人・エージェント API キーは `403 FORBIDDEN` を受けます（[承認待ちと再開](/sessions/waiting-and-resume)）。
+
+- エージェントキーは `agent_id` でセッションを作り、`sessions:read`・`sessions:write`・`sessions:control` が必要です。`agent_release_id` は 1 リリースだけ使えます。
+- PR は `sessions:write` でセッションを作ったキーか、共有範囲内の `sessions:read`・`sessions:approve` キーで開けます。
+- 例: [push サンプル README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)
 
 ## ラップしているメソッド一覧
 

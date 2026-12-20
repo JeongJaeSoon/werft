@@ -44,7 +44,11 @@ const approver = werft.withOptions({
 });
 ```
 
-권한 요청과 질문에는 웹 콘솔이나 Slack에서 로그인한 사람만 답할 수 있으며 개인·에이전트 API key는 `403 FORBIDDEN`을 받는다([승인 대기와 재개](/sessions/waiting-and-resume)). 에이전트 key는 자기 에이전트의 `agent_release_id`로 세션을 만들며 `sessions:read`·`sessions:write`·`sessions:control` 스코프가 필요하다. PR은 `sessions:write`로 세션을 만든 key나 `sessions:read`·`sessions:approve`를 가진 별도 승인자 key(세션 공유 범위 내)가 열 수 있다. 전체 설정과 출력은 [push 샘플 README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)에 있다.
+권한 요청과 질문에는 웹 콘솔이나 Slack에서 로그인한 사람만 답할 수 있으며 개인·에이전트 API key는 `403 FORBIDDEN`을 받는다([승인 대기와 재개](/sessions/waiting-and-resume)).
+
+- 에이전트 key는 `agent_id`로 세션을 만들며 `sessions:read`·`sessions:write`·`sessions:control`이 필요하다. `agent_release_id`는 한 릴리스만 받는다.
+- PR은 `sessions:write`로 세션을 만든 key나 `sessions:read`·`sessions:approve`를 가진 별도 승인자 key(세션 공유 범위 내)가 연다.
+- 전체 설정과 출력: [push 샘플 README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)
 
 ## 감싸는 메서드 목록
 

@@ -44,7 +44,11 @@ const approver = werft.withOptions({
 });
 ```
 
-Only a person signed in to the web console or Slack can answer permission requests and questions; personal and agent API keys receive `403 FORBIDDEN` ([Waiting for approval and resuming](/sessions/waiting-and-resume)). An agent key creates sessions on its own `agent_release_id` and needs `sessions:read`, `sessions:write`, and `sessions:control`. Pull requests can be opened by a key with `sessions:write` or a separate key with `sessions:read` and `sessions:approve` whose owner is in the session's share scope. See the [push sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md) for setup and output.
+Only a person signed in to the web console or Slack can answer permission requests and questions; personal and agent API keys receive `403 FORBIDDEN` ([Waiting for approval and resuming](/sessions/waiting-and-resume)).
+
+- An agent key creates sessions with `agent_id` and needs `sessions:read`, `sessions:write`, and `sessions:control`. `agent_release_id` works for one release.
+- A key with `sessions:write` opens pull requests, as does a separate key with `sessions:read` and `sessions:approve` within the session's share scope.
+- Setup: [push sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)
 
 ## Wrapped methods
 
