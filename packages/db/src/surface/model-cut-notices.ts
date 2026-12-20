@@ -33,7 +33,6 @@ import {
   TRANSCRIPT_LIMITS,
 } from "@werft-ai/runtime-core";
 import { eq } from "drizzle-orm";
-import { sessionNoticeThread } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, slackOutbox } from "../schema.ts";
