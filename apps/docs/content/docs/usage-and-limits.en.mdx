@@ -74,7 +74,7 @@ Changes to session cost and token limits take effect within 10 seconds: lowered 
 
 ### Execution queue
 
-The **Execution queue · last hour** card on **Usage & limits > Overview** counts turns that started and finished in the last hour across the installation (admins with whole-installation usage access only). If no turn ran, both metrics show **Not measurable**.
+The **Execution queue · last hour** card on **Usage > Overview** counts turns that started and finished in the last hour across the installation (admins with whole-installation usage access only). If no turn ran, both metrics show **Not measurable**.
 
 | Metric | Meaning |
 | --- | --- |
@@ -85,9 +85,13 @@ The **Execution queue · last hour** card on **Usage & limits > Overview** count
 
 Below it, **Waiting by agent · now** counts, by agent, the sessions waiting for a slot now and the model calls waiting in line while a model provider holds them back, with how many wait and the longest wait for each. The agent that has waited longest in either is at the top, and work started without an agent is grouped in one **No agent** row. Like the cards above, only admins with installation-wide usage access see it.
 
+### Execution capacity
+
+The **Execution capacity** card on **Usage > Overview** shows the installation's **Slots in use** (with the number free) and **Kept input** (input messages only) against their limits. Only admins with installation-wide usage access see it.
+
 ### Usage
 
-On **Usage & limits > Usage**, pick a date range (last 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
+On **Usage > Usage**, pick a date range (last 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
 
 The **Totals for the period** card sums up the whole period in six tiles.
 
@@ -108,6 +112,19 @@ The page also shows **Cost per day**, **By agent**, **By model**, **Token mix**,
 - **Preview sessions**: [Preview sessions](/agents/create) are excluded from `session_count` in `GET /v1/usage/outcomes` and `GET /v1/usage/achievements` while their cost remains in `cost_usd`, so session counts may be lower than in `GET /v1/usage/summary`.
 
 For API usage endpoints, see [Status and lifecycle](/sessions/lifecycle).
+
+### Team budgets
+
+The **Monthly team budgets** table on **Usage > Team budgets** shows this month for every team, one row each. Only admins who can manage teams see it, and a team's name opens the team page where its budget is changed.
+
+| Column | Meaning |
+| --- | --- |
+| Budget · Spent · Left | The monthly cost limit, what was charged to the team's account this month, and the difference (read in tokens when the team has a token limit and no cost limit) |
+| Used | Share of the budget spent |
+| Per day | Spent ÷ days of the month so far, today included |
+| Runs out at this pace | The day the budget is used up if the daily figure holds. **Not within this month** when it lasts to the end of the month, **Used up** when nothing is left |
+
+The month and its days follow **Budget month time zone** in **Execution settings**. **Active limits** below the table shows the limits in force and where each stands (members see their sessions; admins the whole installation).
 
 ## When a budget stops a call (`403 budget_exceeded`)
 
