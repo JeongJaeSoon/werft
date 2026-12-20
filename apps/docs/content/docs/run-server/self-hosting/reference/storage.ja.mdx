@@ -79,7 +79,7 @@ worker は checkpoint ごとに `out/` 配下の通常ファイルを索引し�
 | checkout 後 | `W`, `I`, `T`, `U` | `2B + T + U` |
 | fresh fetch（checkpoint なし再利用） | 既存 `W, I, T, U` + bare mirror `M` + `Δ` | セッション使用量 + `M + Δ` |
 
-- **回収条件と TTL**: scheduler は volume 一覧を先に取得してから DB 照会する fail-safe 方式で回収します。実行設定「新規作業領域保護」（既定 `3600` 秒）未満の volume やマウント中（`409`）は除外します。`stopped` セッション（基準 `sessions.updated_at`、旧 `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`）と復元可能な `paused` セッション（基準 `sessions.paused_at`、旧 `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`）は既定 `86400` 秒（`24` 時間）後に回収対象となり、作業規則が復旧判断なしで閉じたセッションは `sessions.workspace_retained_until`（`14` 日）まで残ります。
+- **回収条件と TTL**: scheduler は volume 一覧を先に取得してから DB 照会する fail-safe 方式で回収します。実行設定「新規作業領域保護」（既定 `3600` 秒）未満の volume やマウント中（`409`）は除外します。`stopped` セッション（基準 `sessions.updated_at`、旧 `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`）と復元可能な `paused` セッション（基準 `sessions.paused_at`、旧 `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`）は既定 `86400` 秒（`24` 時間）後に回収対象となります。worker が離れた開いたセッションも、実行設定「待機中のセッションの作業領域」（`workspace_detached_ttl_sec`、既定 `86400` 秒）が過ぎ、最後のターンまで checkpoint が覆っていれば同じです。作業規則が復旧判断なしで閉じたセッションは `sessions.workspace_retained_until`（`14` 日）まで残ります。
 - **resume との直列化**: 削除前に DB で claim（`workspace_reclaim_id`）を取り、claim 中の resume・parked 回答は `503 BACKEND_UNAVAILABLE`（`retryable: true`）で拒否します。既存 volume のバイト容量ラベルが新設定と異なる場合は `WorkspaceQuotaError` で交換を止めて稼働 worker を保ちます（[既存 workspace の移行](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)）。
 
 ## 共通 object store 保護 [#공통-object-store-보호]
