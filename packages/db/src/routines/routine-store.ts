@@ -35,6 +35,7 @@ import {
   microsecondText,
   rethrowCursorCastError,
 } from "../cursors.ts";
+import { turnCarriesRoutine } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { textArrayLiteral } from "../schema-shared.ts";
 import {
@@ -163,12 +164,21 @@ function runOf(row: RunRow): RoutineRunRecord {
   };
 }
 
-/** Whether the session is paused on a request nobody answered, as a value in SQL. */
-const sessionPausedForInput = (sessionId: SQL) =>
+/**
+ * Whether the session is paused on a request of a routine's work that nobody
+ * answered, as a value in SQL. A request a person's turn made is theirs to
+ * answer, not the agent admins'.
+ */
+const sessionPausedForInput = (sessionId: SQL, agentId: SQL) =>
   sql`EXISTS (SELECT 1 FROM sessions pa
     WHERE pa.id = ${sessionId}
       AND pa.admission_state IN ('pausing', 'paused')
-      AND pa.pause_reason = 'awaiting_input')`;
+      AND pa.pause_reason = 'awaiting_input'
+      AND EXISTS (SELECT 1 FROM pending_requests ask
+        JOIN turns asking ON asking.id = ask.turn_id
+        WHERE ask.session_id = pa.id
+          AND ask.resolved_at IS NULL
+          AND ${turnCarriesRoutine(sql`pa.id`, sql`asking.sequence`, agentId)}))`;
 
 const pausedSet = (reason: RoutinePausedReason) =>
   sql`paused_reason = ${reason}`;
@@ -307,10 +317,24 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               EXISTS (SELECT 1 FROM routine_runs o
                 WHERE o.routine_id = r.id AND o.state = 'open')
                 AS previous_run_open,
-              ${sessionPausedForInput(sql`(
-                SELECT o.session_id FROM routine_runs o
-                WHERE o.routine_id = r.id AND o.session_id IS NOT NULL
-                ORDER BY o.scheduled_at DESC LIMIT 1)`)}
+              ${sessionPausedForInput(
+                // A thread's routine joins the thread's session, which a
+                // first run has no earlier run to name; any other routine
+                // joins the session of its latest run.
+                sql`COALESCE((
+                  SELECT l.session_id FROM session_links l
+                  WHERE r.thread_ts IS NOT NULL
+                    AND l.installation_id = r.installation_id
+                    AND l.channel_id = r.channel_id
+                    AND l.thread_id = r.thread_ts
+                    AND l.role = 'primary'
+                    AND l.session_id IS NOT NULL
+                  LIMIT 1), (
+                  SELECT o.session_id FROM routine_runs o
+                  WHERE o.routine_id = r.id AND o.session_id IS NOT NULL
+                  ORDER BY o.scheduled_at DESC LIMIT 1))`,
+                sql`r.agent_id`,
+              )}
                 AS session_awaiting_input
             FROM routines r
             WHERE r.state = 'on' AND r.next_run_at <= now() ${one}
@@ -575,7 +599,10 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   AND s.pause_reason = ${HEAVY_TOKEN_USE}
               ) AS paused_for_tokens,
               u.awaiting_input OR (u.state = 'open'
-                AND ${sessionPausedForInput(sql`u.session_id`)})
+                AND ${sessionPausedForInput(
+                  sql`u.session_id`,
+                  sql`(SELECT x.agent_id FROM routines x WHERE x.id = u.routine_id)`,
+                )})
                 AS paused_for_input,
               ${microsecondText(sql`u.scheduled_at`)} AS cursor_at
             FROM routine_runs u
