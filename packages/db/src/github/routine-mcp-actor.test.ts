@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { SESSION_SCOPE_VALUES } from "@werft-ai/contracts";
 import type { ClaimedRoutine, RoutineRecord } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -8,6 +9,7 @@ import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
+  apiKeys,
   attempts,
   receipts,
   routineRuns,
@@ -625,6 +627,99 @@ describe("who a session's GitHub MCP calls act as", () => {
     const own = crypto.randomUUID();
     await runningTurn(own, { kind: "routine", id: routine.id });
     expect(await actorAt(own)).toEqual(installation());
+  });
+
+  test("in a session another person started, a person's word and the agent's own turn after it act as that speaker; the starter's own word as the starter", async () => {
+    const starter = await person();
+    await startedBy(starter);
+    const speaker = await person();
+    for (const sequence of [2, 3, 4]) {
+      await db.insert(turns).values({
+        sessionId: world.sessionId,
+        sequence,
+        message: `turn ${sequence}`,
+        status: "queued",
+      });
+    }
+    const attemptId = crypto.randomUUID();
+    const actors = [];
+    for (const [sequence, requester] of [
+      [1, { kind: "user", id: speaker }],
+      [2, { kind: "agent", id: world.agentId }],
+      [3, { kind: "user", id: starter.toUpperCase() }],
+      [4, { kind: "agent", id: world.agentId }],
+    ] as const) {
+      await runningTurn(attemptId, requester, sequence);
+      actors.push(await actorAt(attemptId));
+      await db
+        .update(turns)
+        .set({ status: "completed" })
+        .where(
+          and(
+            eq(turns.sessionId, world.sessionId),
+            eq(turns.sequence, sequence),
+          ),
+        );
+    }
+    expect(actors).toEqual([
+      asPerson(speaker),
+      asPerson(speaker),
+      asPerson(starter),
+      asPerson(starter),
+    ]);
+  });
+
+  test("a key's session keeps the key for its owner's word and names another speaker, also for a key with no person", async () => {
+    const owner = await person();
+    const speaker = await person();
+    const keyId = crypto.randomUUID();
+    await db.insert(apiKeys).values({
+      id: keyId,
+      keyHash: Buffer.from(crypto.randomUUID()),
+      ownerId: world.workspaceId,
+      workspaceId: world.workspaceId,
+      kind: "personal",
+      scopes: [...SESSION_SCOPE_VALUES],
+      createdByUserId: owner,
+    });
+    await db
+      .update(sessions)
+      .set({ createdByUserId: owner, createdByApiKeyId: keyId })
+      .where(eq(sessions.id, world.sessionId));
+    const own = crypto.randomUUID();
+    await runningTurn(own, { kind: "user", id: owner });
+    expect(await actorAt(own)).toEqual({
+      principal: { kind: "api_key", id: keyId },
+      actor_user_id: owner,
+      agent_id: world.agentId,
+    });
+    await runningTurn(own, { kind: "user", id: speaker });
+    expect(await actorAt(own)).toEqual(asPerson(speaker));
+    await db
+      .update(sessions)
+      .set({ createdByUserId: null })
+      .where(eq(sessions.id, world.sessionId));
+    expect(await actorAt(own)).toEqual(asPerson(speaker));
+  });
+
+  test("a turn that is not a person's word acts as the starter", async () => {
+    const starter = await person();
+    await startedBy(starter);
+    const attemptId = crypto.randomUUID();
+    for (const kind of ["api_key", "slack_bot", "unknown_kind"]) {
+      await runningTurn(attemptId, { kind, id: crypto.randomUUID() });
+      expect(await actorAt(attemptId)).toEqual(asPerson(starter));
+    }
+    await runningTurn(attemptId, null);
+    expect(await actorAt(attemptId)).toEqual(asPerson(starter));
+  });
+
+  test("a call in another person's turn leaves a receipt that names that person", async () => {
+    await startedBy(await person());
+    const speaker = await person();
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "user", id: speaker });
+    expect((await callReceipt(attemptId)).actor).toEqual(asPerson(speaker));
   });
 
   test("a person's turn in another session, or one that has ended, does not name the person for a later turn", async () => {
