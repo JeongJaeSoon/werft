@@ -3593,7 +3593,7 @@ export interface paths {
         };
         /**
          * Network access: the workspace's allowed addresses
-         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (`agent_id` null) or one agent. `source` `env_import` marks one carried once from the installation's `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`, which nothing reads now: removing it here closes it. A row allowed for some requests only names them in `methods` (null: every method) and `path_patterns` (none: every path); a host:port may have several rows, and a request passes when one of them allows it.
+         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (`agent_id` null) or one agent. `source` `env_import` marks one an earlier release carried once from the installation's old forward allow lists, which nothing reads now: removing it here closes it. A row allowed for some requests only names them in `methods` (null: every method) and `path_patterns` (none: every path); a host:port may have several rows, and a request passes when one of them allows it.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
