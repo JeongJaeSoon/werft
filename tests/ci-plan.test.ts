@@ -341,6 +341,12 @@ describe("CHANGELOG.md", () => {
     });
   });
 
+  test("only the root CHANGELOG.md counts", () => {
+    const result = plan(fixture(undefined, ["packages/a/CHANGELOG.md"]));
+    expect(result.exitCode).toBe(0);
+    expect(result.output.docs_only).toBe("false");
+  });
+
   test("a main push that adds a release heading keeps the full plan", () => {
     const f = fixture(["README.md"]);
     put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.1.0\n");

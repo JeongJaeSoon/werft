@@ -416,6 +416,11 @@ describe("docs-checks parts", () => {
     expect(() =>
       docsFiles(suite.filter((path) => !path.endsWith("werft-docs.test.ts"))),
     ).toThrow("docs tests missing from the suite");
+    expect(() =>
+      docsFiles(
+        suite.filter((path) => !path.endsWith("migration-safety.test.ts")),
+      ),
+    ).toThrow("docs tests missing from the suite");
     expect(() => docsPart(["tests/a.test.ts"], 2)).toThrow(
       "docs part 2 has no files",
     );
