@@ -168,7 +168,7 @@ if (import.meta.main) {
   });
   const jobs =
     values.jobs === undefined
-      ? process.env.CI
+      ? process.env.CI && process.env.CI !== "false"
         ? availableParallelism()
         : LOCAL_JOBS
       : +values.jobs;

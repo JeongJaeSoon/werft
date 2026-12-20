@@ -468,6 +468,14 @@ describe("scripts/typecheck.ts as a command", () => {
       expect(ci.stdout.toString()).toContain(
         `5 typecheck targets, ${availableParallelism()} at a time`,
       );
+      // CI="false" is not CI.
+      const notCi = Bun.spawnSync([process.execPath, "scripts/typecheck.ts"], {
+        cwd: dir,
+        env: { ...process.env, CI: "false" },
+      });
+      expect(notCi.stdout.toString()).toContain(
+        "5 typecheck targets, 3 at a time",
+      );
       writeFileSync(
         join(dir, "packages/db/package.json"),
         JSON.stringify({ scripts: { typecheck: "echo db-broke; exit 2" } }),
