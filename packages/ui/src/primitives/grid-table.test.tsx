@@ -254,6 +254,40 @@ describe("GridTable", () => {
     expect(queryByText("보이면 안 됨")).toBeNull();
   });
 
+  test.each([480, 640, 760, 820, 860] as const)(
+    "narrowAt=%i에서 GridTableNarrowOnly는 열을 숨기는 container 조건과 같은 조건에서만 flex가 된다",
+    (narrowAt) => {
+      const { getByRole } = render(
+        <GridTable
+          aria-label="루틴"
+          columns="minmax(0,1fr) 96px"
+          narrowAt={narrowAt}
+          narrowColumns="minmax(0,1fr)"
+        >
+          <GridTableRow>
+            <GridTableCell>
+              이름
+              <GridTableNarrowOnly>켜짐</GridTableNarrowOnly>
+            </GridTableCell>
+            <GridTableCell hideNarrow={true}>켜짐</GridTableCell>
+          </GridTableRow>
+        </GridTable>,
+      );
+      const hidden = getByRole("table").querySelector(
+        "[role=cell][class*=':hidden']",
+      );
+      const condition = hidden?.className
+        .split(" ")
+        .find((name) => name.endsWith(":hidden"))
+        ?.slice(0, -":hidden".length);
+      expect(condition).toContain(`${narrowAt}px`);
+      const line = getByRole("table").querySelector(
+        "[data-slot=grid-table-narrow-only]",
+      );
+      expect(line?.classList.contains(`${condition}:flex`)).toBe(true);
+    },
+  );
+
   test("narrowCards가 아니면 cardLabel을 그리지 않는다", () => {
     const { getByRole } = render(
       <GridTable
