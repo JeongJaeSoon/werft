@@ -7354,7 +7354,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listEgressDestinations",
     tag: "Workspace settings",
     summary: "Network access: the workspace's allowed addresses",
-    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. \`source\` \`env_import\` marks one carried once from the installation's \`EGRESS_ALLOWLIST\` or \`EGRESS_PRIVATE_ALLOWLIST\`, which nothing reads now: removing it here closes it. A row allowed for some requests only names them in \`methods\` (null: every method) and \`path_patterns\` (none: every path); a host:port may have several rows, and a request passes when one of them allows it.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. \`source\` \`env_import\` marks one an earlier release carried once from the installation's old forward allow lists, which nothing reads now: removing it here closes it. A row allowed for some requests only names them in \`methods\` (null: every method) and \`path_patterns\` (none: every path); a host:port may have several rows, and a request passes when one of them allows it.`,
     auth: "session",
     success: {
       status: 200,
