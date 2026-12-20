@@ -55,10 +55,13 @@ for (const surface of SURFACES) {
       expect(onAllow.mock.calls[0]).toEqual([]);
       // No field to type an allow's text into, and no button that opens one.
       expect(view.queryByRole("textbox")).toBeNull();
-      expect(view.getAllByRole("button").map((b) => b.textContent)).toEqual([
-        "Allow",
-        "Deny",
-      ]);
+      // The card also has its input toggle; the row folds that away.
+      expect(
+        view
+          .getAllByRole("button")
+          .map((b) => b.textContent)
+          .filter((text) => text !== "input"),
+      ).toEqual(["Allow", "Deny"]);
     });
 
     test("거부는 폼을 펼치고 초점이 이유 칸으로 간다", async () => {

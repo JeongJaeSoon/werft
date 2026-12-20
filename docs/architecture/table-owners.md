@@ -6,7 +6,7 @@
 - 주인이 아닌 폴더가 표를 읽어야 하면, 주인 폴더의 `index.ts`가 내는 함수를 부릅니다.
 - `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞춥니다. 주인이 아닌 폴더의 쓰기와 읽기는 시험이 찾지 않고 리뷰가 봅니다.
 - 표를 더하는 PR은 같은 PR에서 이 표에 줄을 더합니다.
-- 표는 주인 폴더의 `schema.ts`에 선언합니다. `sessions`는 `schema.ts`·`schema-executions.ts`·`schema-achievements.ts`·`schema-audit-exports.ts`·`schema-cleanups.ts`·`schema-forks.ts`로, `conversations`는 `schema.ts`·`schema-follow-ups.ts`·`schema-runtime-tokens.ts`로, `extensions`는 `skills`·`bundles`·`mcp` 아래의 `schema.ts`로 나눕니다. `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 하고, 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
+- 표는 주인 폴더의 `schema.ts`에 선언합니다. `sessions`는 `schema.ts`·`schema-executions.ts`·`schema-achievements.ts`·`schema-audit-exports.ts`·`schema-cleanups.ts`·`schema-forks.ts`·`schema-scheduler-totals.ts`·`schema-turn-settled-totals.ts`로, `conversations`는 `schema.ts`·`schema-follow-ups.ts`·`schema-runtime-tokens.ts`로, `extensions`는 `skills`·`bundles`·`mcp`·`api-connections` 아래의 `schema.ts`로 나눕니다. `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 하고, 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
 
 주인은 지금 그 표에 가장 많이 쓰는 폴더로 정했습니다. 설계가 다른 주인을 정한 표와, 아무 폴더도 쓰지 않는 표(trigger가 쓰거나 이전 기능의 표)는 비고에 그 까닭을 적었습니다.
 
@@ -20,6 +20,7 @@
 | `agent_usage` | `access-control` | Musterrolle |
 | `api_keys` | `access-control` | Musterrolle |
 | `auth_attempt_windows` | `access-control` | Musterrolle |
+| `authz_decision_repeats` | `access-control` | Musterrolle. 한 시간 창에 되풀이된 읽기 허용의 횟수와 마지막 시각. 판정 줄(`authz_decisions`)은 고칠 수 없어 그 옆에 둔다 |
 | `authz_decisions` | `access-control` | Musterrolle |
 | `bootstrap_token_uses` | `access-control` | Musterrolle. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `credential_bindings` | `access-control` | Musterrolle |
@@ -77,11 +78,17 @@
 | `mention_thread_statuses` | `conversations` | Wache |
 | `task_proposal_sources` | `conversations` | Wache. 작업 제안이 나온 Slack 글의 자리(팀, 채널, ts)만 적고 본문은 없다. 글이 지워지면 이 표로 그 글을 출처로 가진 열린 제안을 찾는다 |
 | `task_proposals` | `conversations` | Wache. 에이전트가 스레드에 스스로 낸 작업 제안. 그 스레드의 첫 사람 답은 시각(`first_reply_at`)만 적고 본문은 없다. 제안한 turn이 지워지면 같이 지워진다 |
+| `agent_api_connections` | `extensions` | Takelage |
 | `agent_workspace_mcp_server_tools` | `extensions` | Takelage |
 | `agent_workspace_mcp_servers` | `extensions` | Takelage |
 | `agent_workspace_mcp_servers_off` | `extensions` | Takelage |
+| `api_connection_fields` | `extensions` | Takelage |
+| `api_connection_hosts` | `extensions` | Takelage |
+| `api_connection_keys` | `extensions` | Takelage. 키 값은 없고 단계(주인)와 판 번호만 적는다. 값은 `secret_values`에 봉해 둔다 |
+| `api_connections` | `extensions` | Takelage |
 | `extension_attachments` | `extensions` | Takelage |
 | `extension_bundles` | `extensions` | Takelage |
+| `mcp_account_asks` | `extensions` | Takelage. 턴을 부른 사람에게만 Slack으로 묻는 MCP 계정 물음 한 건. 버튼 값은 이 줄의 id만 싣는다. 그 턴이나 서버가 지워지면 같이 지워진다 |
 | `retired_catalog_mcp` | `extensions` | Takelage. 이전 기능의 표. `packages/db/src`의 제품 코드는 이 표를 고치지 않고 읽기만 한다 |
 | `skill_default_installs` | `extensions` | Takelage |
 | `skill_git_sources` | `extensions` | Takelage |
@@ -160,6 +167,7 @@
 | `idempotency_keys` | `sessions` | Kiel |
 | `installation_component_addresses` | `sessions` | Kiel |
 | `installation_config` | `sessions` | Kiel |
+| `launch_plans` | `sessions` | Kiel. 줄에 선 세션에 작업자를 띄울지 멈출지, 띄우면 어느 런타임인지 정한 줄. 지우지 않고, 쓰인 launch와 새 계획이 대신한 때만 한 번씩 채운다(trigger). 세션 정리 뒤에도 남는다 |
 | `neutral_field_progress` | `sessions` | Kiel |
 | `no_approver_notices` | `sessions` | Kiel |
 | `outcome_refresh_quotas` | `sessions` | Kiel |
@@ -193,12 +201,14 @@
 | `tool_calls` | `sessions` | Kiel |
 | `tool_descriptions` | `sessions` | Kiel |
 | `turn_continuations` | `sessions` | Kiel |
+| `turn_settled_totals` | `sessions` | Kiel. 끝난 턴을 상태·길이 칸별로 더한 수. `turns`의 trigger가 그 턴을 쓰는 transaction에서 올리고, metrics 역할이 scrape 때 읽는다 |
 | `turns` | `sessions` | Kiel |
 | `unassigned_sessions` | `sessions` | Kiel |
 | `worker_credentials` | `sessions` | Kiel |
 | `worker_image_packages` | `sessions` | Kiel. worker 이미지가 claim 때 digest로 알린 패키지 목록. digest마다 처음 받은 한 행만 둔다(`sessions/image-packages.ts`) |
 | `worker_image_refusals` | `sessions` | Kiel |
 | `worker_launches` | `sessions` | Kiel |
+| `worker_startup_totals` | `sessions` | Kiel. 시작 종류마다 한 행(최대 여섯). worker가 엔진의 첫 반응 뒤 `/startup`으로 보낸 단계별 시간을 더하고, metrics 역할이 scrape 때 읽는다(`sessions/worker-startup-totals.ts`) |
 | `workers` | `sessions` | Kiel |
 | `workspace_egress_destinations` | `sessions` | Kiel. 묶음 전의 허용 주소. 옛 image만 읽고 쓴다. 이 판은 콘솔에서 항목을 뺄 때 같은 붙인 곳의 행을 지우기만 하고, 다음 릴리스가 표와 trigger를 지운다(`sessions/egress-destinations.ts`) |
 | `channel_introductions` | `surface` | Wache. 사람이 에이전트를 채널에 처음 초대했을 때의 소개 한 번. 채널마다 하나이고 모델을 부르기 전에 쓴다. 글 본문은 두지 않는다 |
@@ -220,7 +230,7 @@
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_thread_status` | `surface` | Wache |
-| `surface_bindings` | `surface` | Wache. Architect A4: access-control/surface-bindings.ts가 남의 표를 쓴다 |
+| `surface_bindings` | `surface` | Wache |
 | `task_thread_mirrors` | `surface` | Wache |
 | `thread_personal_sessions` | `surface` | Wache. Slack 스레드에서 부탁해 본인만 쓰는 개인 세션과 그 스레드의 이음. 스레드 × 사람마다 하나. 세션 link는 두지 않는다. 세션이 지워지면 같이 지워진다 |
 | `agent_usage_targets` | `usage` | 걸침 |

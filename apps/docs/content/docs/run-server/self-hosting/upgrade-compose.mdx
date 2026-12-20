@@ -73,7 +73,7 @@ API `/readyz` 응답 하나만으로 업그레이드 안전성을 판정할 수 
 - **현재·직전 이미지 지원 창**: scheduler는 checkpoint 포인터에 기록된 runtime 조합(engine·SDK·CLI·profile digest scheme)에 맞는 이미지를 현재 → 직전 순으로 고른다. 두 이미지 모두 맞지 않으면 세션은 `recovery_required`로 멈춘다. 지원 창은 한 릴리스이며, 다음 worker 업그레이드 전까지 이전 이미지 세션을 이어 가거나 닫아야 한다.
 - **rolling update 순서**: migration과 control-host가 worker보다 앞서야 strict API가 새 worker 보고를 거절하지 않는다. `billing: none`, session prompt, transcript reason, `outputs` 같은 기능은 DB에 데이터를 남기므로 설정을 끄는 것과 옛 바이너리로 되돌리는 것은 다르다.
 - **checkpoint와 복원**: incremental bundle 사슬과 release 도구 목록도 복원 계약에 속한다. 이전 빌드가 모르는 형식은 ready가 성공해도 읽히지 않으며, `start_fresh`는 이전 context를 버리는 복구 결정이다.
-- **schema와 실행 중 worker**: migration은 rollout보다 먼저 실행되므로 확장 → 전환 → 정리 순서를 따른다. worker 이미지 교체는 실행 중인 컨테이너를 즉시 끊지 않으며, 격리 stamp가 바뀐 worker는 현재 turn 경계까지 drain한다. 격리 계약 버전 상승, egress proxy 주소·credential 포트 변경, 철회된 이미지로 도는 worker에는 drain 기한(turn 시간 + `5`분)이 적용되고, 기한 초과 turn은 `worker_gone`으로 끝나 사람이 이어서 한다([실행 격리](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)).
+- **schema와 실행 중 worker**: migration은 rollout보다 먼저 실행되므로 확장 → 전환 → 정리 순서를 따른다. worker 이미지 교체는 실행 중인 컨테이너를 즉시 끊지 않으며, 격리 stamp가 바뀐 worker는 현재 turn 경계까지 drain한다. 버전을 올린 뒤에도 배경 빌드가 돌던 worker는 최대 약 32분 옛 이미지로 남는다. 격리 계약 버전 상승, egress proxy 주소·credential 포트 변경, 철회된 이미지로 도는 worker에는 drain 기한(turn 시간 + `5`분)이 적용되고, 기한 초과 turn은 `worker_gone`으로 끝나 사람이 이어서 한다([실행 격리](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)).
 
 ## 실행 전 게이트
 
@@ -138,9 +138,9 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 re
 
 이 릴리스의 migrate가 LiteLLM 스냅샷 단가로 세던 연결의 모델에 그 단가를 운영자 단가로 한 번 옮겨 적는다. 다음 릴리스는 스냅샷을 빼므로, 옮겨 적은 모델은 그 뒤로도 같은 단가로 센다. migration은 없다.
 
-- **옮기는 모델.** 연결의 사용할 모델 가운데 관리자가 따로 정하지 않았고 스냅샷이 단가를 주는 모델(API `model_billing[].basis`가 `litellm`)이다. 스냅샷이 모르는 별칭으로 요청하고 응답 이름이 스냅샷에 있던 호출이 있으면, 그 요청 이름(연결 목록에 있을 때)에 응답 이름들의 부분별 가장 비싼 단가를 옮긴다. 꺼 둔 연결도 옮긴다. 연결 정의가 `billing: none`인 연결, 성과 판정 연결, 관리자가 이미 값을 정한 모델, Claude·OpenAI 가격표가 아는 이름(`azure/`처럼 첫 `/` 앞을 뗀 이름 포함)은 건드리지 않는다.
+- **옮기는 모델.** 연결의 사용할 모델 가운데 관리자가 따로 정하지 않았고 스냅샷이 단가를 주는 모델(API `model_billing[].basis`가 `litellm`)이다. 스냅샷이 모르는 별칭으로 요청하고 응답 이름이 스냅샷에 있던 호출이 있으면, 그 요청 이름(연결 목록에 있을 때)에 응답 이름들의 부분별 가장 비싼 단가를 옮긴다. 꺼 둔 연결도 옮긴다. 연결 정의가 `billing: none`인 연결, 성과 판정 연결, 관리자가 이미 값을 정한 모델, Claude·OpenAI 가격표와 길이 구간 가격표가 이름 그대로 아는 모델은 건드리지 않는다. `azure/claude-…`처럼 `/` 앞말이 붙은 이름은 이 가격표들이 아는 이름이 아니므로, 스냅샷에 그 이름 그대로 행이 있으면 옮긴다.
 - 옮긴 모델은 근거가 `admin`으로 바뀌고 넣은 사람은 비어 있으며, 저장 항목에 옮긴 스냅샷의 `price_version`이 `carried_from`으로 붙는다. 연결마다 `set_connection_model_billing` receipt가 `by: price_snapshot_carry`로 남는다. 그 뒤 호출은 `priced_by=admin`, `price_version=admin@<옮긴 시각>`으로 적히고 금액은 같다. 소수 6자리를 넘는 스냅샷 단가는 6자리로 올려 적는다.
-- **프롬프트 길이에 따라 단가가 바뀌는 모델은 옮기지 않는다.** 운영자 단가에는 길이 구간이 없다. 이 릴리스 동안은 스냅샷이 구간대로 센다. API `model_billing[]`에 `not_carried: "prompt_tiers"`가 붙은 모델이다. 다음 릴리스로 올리기 전에 콘솔에서 그 모델의 단가를 넣는다. 넣지 않으면 다음 릴리스부터 공개 주소 연결에서는 호출 전에 거절되고, 사설망 연결에서는 0원이 된다.
+- **프롬프트 길이에 따라 단가가 바뀌는 모델은 옮기지 않는다.** 운영자 단가에는 길이 구간이 없다. 이 릴리스부터 Werft의 길이 구간 가격표가 Bedrock 지역, Azure 데이터 영역, 재판매사 같은 경로마다 그 경로의 공식 가격 페이지에서 확인한 구간 단가로 센다(근거 `table`). 스냅샷과 값이 다른 경로는 확인한 값으로 세므로 금액이 바뀐다(예: `us.openai.gpt-5.6-sol` 출력이 백만 토큰당 22에서 33 USD). 공식 페이지에서 구간 단가나 구간이 바뀌는 토큰 수를 확인하지 못한 경로는 이 릴리스 동안 스냅샷이 구간대로 센다. 콘솔 **모델별 비용**의 그 모델 줄에 "옮기지 않음(길이 구간)"이 보이고, API `model_billing[]`에는 `not_carried: "prompt_tiers"`가 붙는다. 다음 릴리스로 올리기 전에 그 줄의 단가 칸에 단가를 넣는다. 넣지 않으면 다음 릴리스부터 공개 주소 연결에서는 호출 전에 거절되고, 사설망 연결에서는 0원이 된다.
 - 올린 뒤 migrate 로그의 `note:` 줄로 결과를 본다. `The LiteLLM snapshot's rates were carried into the operator's rates of N models on M connections`면 옮긴 것이다. 옮기지 않은 모델 수는 `prices by prompt length were not carried` 줄에, 연결이나 요청 이름을 몰라 읽지 못한 호출 수는 `were not read for names to carry` 줄에 나온다. 옮겨 적기는 한 번만 돌고(`installation_config`의 `model_rates_carried`), 다음 migrate는 아무 줄도 남기지 않는다. 관리자가 나중에 지운 단가는 다시 생기지 않는다.
 - **앞선 api가 남은 동안에는 옮긴 모델의 값을 콘솔에서 바꾸지 않는다.** 앞선 api는 연결 정의와 같은 `per_token`을 저장하면 그 모델의 항목을 지우므로, 옮겨 적은 단가가 사라진다. 앞선 판은 옮긴 모델을 여전히 스냅샷 단가로 세므로, 섞여 도는 동안에도 금액은 같다.
 - 되돌릴 때 지울 것은 없다. 앞선 판은 단가 칸을 읽지 않고 스냅샷으로 센다.
@@ -246,6 +246,14 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 re
 
 - **web을 api보다 먼저 또는 함께 올린다.** 새 목록을 정할 수 없어 세션이 앞 목록으로 계속 돌 때, api는 세션 응답의 `agent.release_unapplied_reason`에 새 값 `skills_unresolved`를 보낸다. 앞선 web은 이 값을 몰라 세션 화면에 이유를 보이지 않는다.
 - 되돌릴 때 지울 것은 없다. 되돌린 뒤의 세션은 그때 가진 스킬 목록을 끝까지 쓴다.
+
+#### 감사 기록을 보존 기간 뒤에도 지우지 않는 릴리스
+
+이 릴리스부터 권한 판정(`authz_decisions`)·도구 감사(`tool_call_audits`)·막힌 주소(`egress_denials`)를 워크스페이스 보존 기간(`audit_retention_days`)이 지나도 DB에서 지우지 않는다. 보존 기간은 감사 기록 화면에 보이는 기간만 정한다. migration `0582_audit_rows_kept`가 정리 함수 `authz_decisions_expire`·`tool_call_audits_expire`를 아무 행도 지우지 않는 함수로 바꾸고, migrate의 앱 role 단계가 `egress_denials`의 `DELETE`를 거둔다. 두 함수는 이름만 남기고 다음 판에 지운다.
+
+- **migrate가 끝나면 control-host를 곧바로 올린다.** 그 사이 앞선 판 reconciler는 막힌 주소 지우기에서 권한 오류(`42501`)를 받아 그 pass를 실패로 끝낸다. 실패가 있으면 reconciler의 healthcheck가 unhealthy가 되고, 실패가 3번 이어지면 그 role이 다시 시작해 같은 일을 되풀이한다. 새 control-host가 뜨면 멈춘다.
+- **그동안 미뤄지는 정리.** 앞선 reconciler는 그 지우기 뒤의 단계를 하지 못한다. 만료한 웹 세션 행 지우기, 복사된 세션 변수 값 지우기, 오래 안 쓴 세션 정리, 끝난 시도·판정·공급자 exchange와 budget 정산(알 수 없는 budget 보고 포함), 대화 호출 정리, 작업 제안 만료, 세션 fork 복사가 여기에 든다. 잃는 것은 없고 새 reconciler가 다음 pass에서 이어 한다.
+- **감사 표가 계속 커진다.** DB와 백업이 감사 행만큼 늘어나므로 디스크와 백업 크기를 지켜본다.
 
 ### `v0.6.14`로 올릴 때
 

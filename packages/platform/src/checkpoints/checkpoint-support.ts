@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   type CheckpointManifest,
   type CheckpointObjectStore,
@@ -115,6 +116,40 @@ export function chainOf(
   workspace: CheckpointManifest["workspace"],
 ): readonly ObjectRef[] {
   return [...(workspace.baseBundles ?? []), workspace.bundle];
+}
+
+/**
+ * Names one passing bundle verification by everything it depended on: the
+ * verifier's version, the digest of every bundle in the chain in order (the
+ * earlier checkpoints' bundles this one builds on, then its own), the
+ * commit and source branches asked of them, and the remote base they leave
+ * history to. Change any one and it is another verification.
+ *
+ * The digests are the ones the manifest names, and a manifest is the
+ * worker's. They stand for the stored bytes only because the control plane
+ * holds the bytes to them on both sides: a pass is recorded after it read
+ * every link and hashed it to its digest, and reused only after the store's
+ * own checksum, or another read, says each link still is (`unchanged`).
+ */
+export function bundleVerdictKey(
+  verifierVersion: string,
+  workspace: CheckpointManifest["workspace"],
+): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        1,
+        verifierVersion,
+        chainOf(workspace).map((link) => link.sha256),
+        workspace.gitCommit,
+        (workspace.sources ?? []).map((source) => [source.name, source.commit]),
+        // Only when there is one, so a version 2 key is what it was.
+        ...(workspace.remoteBase === undefined
+          ? []
+          : [[workspace.remoteBase.commits, workspace.remoteBase.needs]]),
+      ]),
+    )
+    .digest("hex");
 }
 
 /**

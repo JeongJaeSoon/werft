@@ -432,6 +432,13 @@ export const SESSION_WAIT_REASON_VALUES = [
 ] as const;
 export const sessionWaitReasonSchema = z.enum(SESSION_WAIT_REASON_VALUES);
 export type SessionWaitReason = z.infer<typeof sessionWaitReasonSchema>;
+/** Where a wakeup the session's engine set for itself stands. */
+export const SESSION_WAKEUP_STATE_VALUES = ["next", "paused"] as const;
+export const sessionWakeupSchema = z.object({
+  state: z.enum(SESSION_WAKEUP_STATE_VALUES),
+  at: timestampSchema,
+});
+export type SessionWakeup = z.infer<typeof sessionWakeupSchema>;
 /** How far down the line a session's place is counted, at most. */
 export const SESSION_WAIT_PLACE_COUNTED = 50;
 export const sessionWaitPositionSchema = z
@@ -656,6 +663,10 @@ export const sessionSummarySchema = z.object({
     description:
       "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
   }),
+  wakeup: sessionWakeupSchema.nullable().optional().meta({
+    description:
+      "A wakeup the session's agent set for itself to check back later, read from its latest worker. `next`: one is still set and that worker is running; `at` is the earliest still set. `paused`: one went without running: that worker ended with it still set (`at` is the earliest such), or the worker said it dropped one (when the session goes idle, a person stopped its turn, its budget ran out, …) and no turn started since (`at` is the one dropped). Sending the session a message goes on from there; a wakeup is not carried to a new worker. Null when none is set or was dropped, for a closed session, and once those records were archived. Absent from a server older than the field.",
+  }),
   admin_termination: z
     .object({ at: timestampSchema, reason: z.string().min(1) })
     .strict()
@@ -829,7 +840,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   private_channels_pending: privateChannelsPendingSchema,
   renamable: z.boolean().optional().meta({
     description:
-      "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Absent from a server older than the field.",
+      "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field.",
   }),
 });
 

@@ -584,6 +584,21 @@ export function createMemorySlackAppStore(input: {
       const row = live(workspaceId, agentId);
       return row ? record(row) : null;
     },
+    // The fake has no identities: a stored bot token is what installed means.
+    async findInstalledAgentApp(workspaceId) {
+      const row = [...rows.values()]
+        .filter(
+          (candidate) =>
+            candidate.workspaceId === workspaceId &&
+            candidate.kind === "agent" &&
+            candidate.state === "created" &&
+            input.secrets.values.has(
+              input.secrets.slotKey(slot(candidate, "slack_bot_token")),
+            ),
+        )
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
+      return row ? record(row) : null;
+    },
     async linkAppClient(workspaceId) {
       const row = [...rows.values()].find(
         (candidate) =>

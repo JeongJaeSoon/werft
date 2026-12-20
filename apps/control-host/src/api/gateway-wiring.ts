@@ -1,4 +1,9 @@
-import { type Database, recordInstallationHostsHeld } from "@werft-ai/db";
+import {
+  createPostgresImagePackages,
+  createPostgresWorkerStartups,
+  type Database,
+  recordInstallationHostsHeld,
+} from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { createWorkerGateway } from "@werft-ai/platform";
 import { egressCaStoreOf } from "./egress/egress-ca.ts";
@@ -17,6 +22,17 @@ export function egressTrustSource(
         attempt_id: failure.attemptId,
         reason: failure.reason,
       }),
+  };
+}
+
+/** The stores behind what a worker reports: its package list, its startup. */
+export function workerReportStores(
+  db: Database,
+  logger: StructuredLogger,
+): Pick<GatewayDeps, "imagePackages" | "startups"> {
+  return {
+    imagePackages: { store: createPostgresImagePackages(db), logger },
+    startups: { store: createPostgresWorkerStartups(db), logger },
   };
 }
 

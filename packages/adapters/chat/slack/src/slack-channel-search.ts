@@ -17,6 +17,7 @@ import {
   type SecretStore,
   SessionServiceError,
   type SurfaceAppLookup,
+  type SurfaceAppRecord,
   type SurfaceBindingService,
 } from "@werft-ai/platform";
 import { z } from "zod";
@@ -309,7 +310,7 @@ export function createSlackChannelSearchService(deps: {
   authorization: AuthorizationPolicy;
   agents: Pick<AgentAuthority, "agentOf">;
   /** Null when the API runs without a master key. */
-  apps: Pick<SurfaceAppLookup, "findForAgent"> | null;
+  apps: Pick<SurfaceAppLookup, "findForAgent" | "findInstalledAgentApp"> | null;
   secrets: Pick<SecretStore, "get"> | null;
   api: SlackChannelApi;
   cache?: SlackChannelCache;
@@ -464,7 +465,6 @@ export function createSlackChannelSearchService(deps: {
       if (deps.apps === null || deps.secrets === null) {
         throw SECRET_STORE_OFF();
       }
-      const secrets = deps.secrets;
       const app = await deps.apps.findForAgent(caller.ownerId, agentId);
       if (app === null || app.state !== "created") {
         // The policy lets an owner through for any id; an agent of another
@@ -477,95 +477,124 @@ export function createSlackChannelSearchService(deps: {
           ? new SessionServiceError("NOT_FOUND", "Resource not found")
           : notInstalled();
       }
-      const startedAt = new Date();
-      const q = normalizeChannelQuery(query.q);
-      const from =
-        query.cursor === undefined ? null : decodeCursor(query.cursor);
-      if (from !== null && from.q !== q) {
-        throw new SessionServiceError(
-          "BAD_REQUEST",
-          "The cursor belongs to another search",
-        );
-      }
+      return searchWithApp(app, agentId, query, false);
+    },
 
-      let lookup: SlackChannelLookup;
-      const held = from === null ? null : cache.held(app.id, from.snapshot);
-      if (held !== null) {
-        lookup = held;
-      } else if (from !== null) {
-        throw new SessionServiceError(
-          "CURSOR_EXPIRED",
-          SLACK_CHANNEL_SEARCH_MESSAGES.cursorExpired,
-        );
-      } else {
-        let usedToken: string | null = null;
-        try {
-          lookup = await cache.lookup(app.id, async () => {
-            const botToken = await secrets.get({
-              workspaceId: app.workspaceId,
-              owner: { kind: "slack_app", id: app.id },
-              purpose: "slack_bot_token",
-            });
-            if (botToken === null) throw notInstalled();
-            usedToken = botToken;
-            return (cursor) => api.listChannels(botToken, cursor);
-          });
-        } catch (error) {
-          if (error instanceof SlackRateLimitedError) {
-            throw new SessionServiceError(
-              "BACKEND_UNAVAILABLE",
-              SLACK_CHANNEL_SEARCH_MESSAGES.rateLimited,
-              { afterSeconds: error.retryAfterSeconds },
-            );
-          }
-          if (error instanceof SlackApiError) {
-            if (isTokenGone(error)) {
-              if (isTokenRevoked(error) && usedToken !== null) {
-                await deps.tokenRevoked?.({
-                  workspaceId: app.workspaceId,
-                  agentId,
-                  slackAppId: app.id,
-                  appId: app.appId,
-                  failedToken: usedToken,
-                  since: startedAt,
-                });
-              }
-              throw notInstalled();
-            }
-            throw new SessionServiceError(
-              "BACKEND_UNAVAILABLE",
-              `Slack did not answer ${error.method}; try again`,
-              { afterSeconds: 5 },
-            );
-          }
-          throw error;
-        }
+    /**
+     * The public channels of the workspace's installed Werft app, for a
+     * picker no agent owns (a team's managing channel). Private channels are
+     * left out: their names are not for everyone who may name the team's.
+     * Where no agent's bot is installed the answer is `SLACK_NOT_INSTALLED`.
+     */
+    async searchWorkspacePublicChannels(
+      workspaceId: string,
+      query: SearchSlackChannelsQuery,
+    ): Promise<SlackChannelSearchResult> {
+      if (deps.apps === null || deps.secrets === null) {
+        throw SECRET_STORE_OFF();
       }
-
-      const { snapshot } = lookup;
-      const matches =
-        q === ""
-          ? snapshot.channels
-          : snapshot.channels.filter((channel) =>
-              channel.name.toLowerCase().startsWith(q),
-            );
-      const offset = from?.offset ?? 0;
-      const end = offset + query.limit;
-      return {
-        page: {
-          items: matches.slice(offset, end),
-          next_cursor:
-            end < matches.length
-              ? encodeCursor({ snapshot: snapshot.id, offset: end, q })
-              : null,
-          truncated: snapshot.truncated,
-          stale: lookup.cache === "stale",
-        },
-        slackAppId: app.id,
-        cache: lookup.cache,
-      };
+      const app = await deps.apps.findInstalledAgentApp(workspaceId);
+      if (app === null || app.agentId === null) throw notInstalled();
+      return searchWithApp(app, app.agentId, query, true);
     },
   };
+
+  async function searchWithApp(
+    app: SurfaceAppRecord,
+    agentId: string,
+    query: SearchSlackChannelsQuery,
+    publicOnly: boolean,
+  ): Promise<SlackChannelSearchResult> {
+    const secrets = deps.secrets;
+    if (secrets === null) throw SECRET_STORE_OFF();
+    const startedAt = new Date();
+    const q = normalizeChannelQuery(query.q);
+    const from = query.cursor === undefined ? null : decodeCursor(query.cursor);
+    if (from !== null && from.q !== q) {
+      throw new SessionServiceError(
+        "BAD_REQUEST",
+        "The cursor belongs to another search",
+      );
+    }
+
+    let lookup: SlackChannelLookup;
+    const held = from === null ? null : cache.held(app.id, from.snapshot);
+    if (held !== null) {
+      lookup = held;
+    } else if (from !== null) {
+      throw new SessionServiceError(
+        "CURSOR_EXPIRED",
+        SLACK_CHANNEL_SEARCH_MESSAGES.cursorExpired,
+      );
+    } else {
+      let usedToken: string | null = null;
+      try {
+        lookup = await cache.lookup(app.id, async () => {
+          const botToken = await secrets.get({
+            workspaceId: app.workspaceId,
+            owner: { kind: "slack_app", id: app.id },
+            purpose: "slack_bot_token",
+          });
+          if (botToken === null) throw notInstalled();
+          usedToken = botToken;
+          return (cursor) => api.listChannels(botToken, cursor);
+        });
+      } catch (error) {
+        if (error instanceof SlackRateLimitedError) {
+          throw new SessionServiceError(
+            "BACKEND_UNAVAILABLE",
+            SLACK_CHANNEL_SEARCH_MESSAGES.rateLimited,
+            { afterSeconds: error.retryAfterSeconds },
+          );
+        }
+        if (error instanceof SlackApiError) {
+          if (isTokenGone(error)) {
+            if (isTokenRevoked(error) && usedToken !== null) {
+              await deps.tokenRevoked?.({
+                workspaceId: app.workspaceId,
+                agentId,
+                slackAppId: app.id,
+                appId: app.appId,
+                failedToken: usedToken,
+                since: startedAt,
+              });
+            }
+            throw notInstalled();
+          }
+          throw new SessionServiceError(
+            "BACKEND_UNAVAILABLE",
+            `Slack did not answer ${error.method}; try again`,
+            { afterSeconds: 5 },
+          );
+        }
+        throw error;
+      }
+    }
+
+    const { snapshot } = lookup;
+    const visible = publicOnly
+      ? snapshot.channels.filter((channel) => !channel.is_private)
+      : snapshot.channels;
+    const matches =
+      q === ""
+        ? visible
+        : visible.filter((channel) => channel.name.toLowerCase().startsWith(q));
+    const offset = from?.offset ?? 0;
+    const end = offset + query.limit;
+    return {
+      page: {
+        items: matches.slice(offset, end),
+        next_cursor:
+          end < matches.length
+            ? encodeCursor({ snapshot: snapshot.id, offset: end, q })
+            : null,
+        truncated: snapshot.truncated,
+        stale: lookup.cache === "stale",
+      },
+      slackAppId: app.id,
+      cache: lookup.cache,
+    };
+  }
 }
 
 export type SlackChannelSearchService = ReturnType<

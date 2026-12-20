@@ -57,6 +57,7 @@ import {
   readBodyWithin,
   requestDeadline,
 } from "./deadline.ts";
+import { keyMayCall } from "./key-routes.ts";
 import type { ApiKeyStore } from "./keys.ts";
 import { INTERNAL_ROUTE_RANKS, V1_ROUTE_RANKS } from "./line-ranks.ts";
 import {
@@ -822,6 +823,48 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
           : "Authentication is required",
       );
     }
+    const caller = callerFor(
+      authenticated.principal,
+      { kind: authenticated.webSession ? "web" : "api" },
+      context.get("requestId"),
+      authenticated.storedKey,
+      authenticated.webSession?.sessionId as WebSessionId | undefined,
+    );
+    if (
+      authenticated.storedKey !== undefined &&
+      !keyMayCall(
+        authenticated.storedKey.kind,
+        context.req.method,
+        context.req.path,
+      )
+    ) {
+      logger.warn("API request refused: route not open to API keys", {
+        method: context.req.method,
+        path: context.req.path,
+        key_kind: authenticated.storedKey.kind,
+      });
+      // A role action, which the policy refuses to every key and records.
+      await options.authorization
+        ?.authorize({
+          subject: caller.subject,
+          action: "workspace.manage",
+          resource: {
+            kind: "workspace",
+            id: caller.ownerId,
+            owner_scope: caller.ownerId,
+          },
+          request_id: caller.requestId,
+        })
+        .catch(() => undefined);
+      return errorResponse(
+        context,
+        403,
+        "FORBIDDEN",
+        "This route takes a signed-in person, not an API key",
+        false,
+        { reason_code: "web_session_required" },
+      );
+    }
     const violation = csrfViolation(context, authenticated.principal);
     if (violation) {
       logger.warn("API request refused by CSRF check", {
@@ -835,13 +878,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       context.req.method,
       context.req.path,
       authenticated.principal,
-    );
-    const caller = callerFor(
-      authenticated.principal,
-      { kind: authenticated.webSession ? "web" : "api" },
-      context.get("requestId"),
-      authenticated.storedKey,
-      authenticated.webSession?.sessionId as WebSessionId | undefined,
     );
     if (missing) {
       logger.warn("API request refused for a missing scope", {

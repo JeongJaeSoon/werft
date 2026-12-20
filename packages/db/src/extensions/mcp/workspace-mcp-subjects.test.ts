@@ -100,6 +100,8 @@ describe("a workspace MCP connection's subject", () => {
       await tx.insert(workspaceMcpConnections).values({
         serverId,
         subject: ref,
+        // A person signs in with OAuth only; the row is all these tests read.
+        authKind: subject.kind === "user" ? "oauth" : "bearer",
         state: "active",
         generation: 1,
         connectedAt: new Date(),
@@ -170,7 +172,11 @@ describe("a workspace MCP connection's subject", () => {
       await refusedBy(
         db
           .insert(workspaceMcpConnections)
-          .values({ serverId, subject: `agent:${agentId}` })
+          .values({
+            serverId,
+            subject: `agent:${agentId}`,
+            authKind: "bearer",
+          })
           .execute(),
       ),
     ).toBe("workspace_mcp_connections_pk");
@@ -191,7 +197,9 @@ describe("a workspace MCP connection's subject", () => {
     ]) {
       const insert = db
         .insert(workspaceMcpConnections)
-        .values({ serverId, subject })
+        // With a kind every subject may have, so the subject is all the row
+        // has wrong.
+        .values({ serverId, subject, authKind: "oauth" })
         .execute();
       expect([subject, await refusedBy(insert)]).toEqual([
         subject,

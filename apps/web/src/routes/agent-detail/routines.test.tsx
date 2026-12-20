@@ -55,6 +55,8 @@ function routine(over: Partial<Routine> = {}): Routine {
     channel_id: "C0DEPLOY",
     thread_ts: null,
     run_token_max: null,
+    kind: "task",
+    sources: null,
     state: "on",
     paused_reason: null,
     next_run_at: NEXT,
@@ -75,6 +77,7 @@ function run(over: Partial<Run> = {}): Run {
     session_id: crypto.randomUUID(),
     tokens_used: 48210,
     ended_at: "2026-12-17T00:03:00.000Z",
+    github_write_blocked_at: null,
     ...over,
   };
 }
@@ -328,6 +331,8 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       binding_id: BINDING_ID,
       thread_ts: null,
       run_token_max: null,
+      kind: "task",
+      sources: null,
       schedule: { kind: "every_hours", hours: 8, time: "09:00" },
     });
     expect(
@@ -601,6 +606,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
               state: "failed",
               reason: "budget_refused",
               tokens_used: 1200,
+              github_write_blocked_at: "2026-12-17T00:01:00.000Z",
             }),
             run({
               state: "skipped",
@@ -650,6 +656,11 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     ).toBe(`/sessions/${sessionId}`);
     expect(rows[1]?.textContent).toContain("실패");
     expect(rows[1]?.textContent).toContain("팀 예산이 모자랐습니다");
+    // A refused GitHub write is said on its own run only.
+    const writeBlocked =
+      "GitHub 쓰기(push, PR, workflow, 리뷰)를 하려다 막혔습니다. 정해진 시간 실행은 아직 GitHub을 읽기만 합니다";
+    expect(rows[1]?.textContent).toContain(writeBlocked);
+    expect(rows[0]?.textContent).not.toContain(writeBlocked);
     expect(rows[2]?.textContent).toContain("서버가 쉼, 3번");
     expect(rows[2]?.textContent).not.toContain("건너뜀");
     expect(rows[3]?.textContent).toContain("건너뜀");

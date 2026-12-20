@@ -211,6 +211,7 @@ export function registerWorkerRoutes(
   call("/image-packages", (principal, body) =>
     gateway.imagePackages(principal, body),
   );
+  call("/startup", (principal, body) => gateway.startup(principal, body));
   call("/memory-files", (principal, body) =>
     gateway.memoryFiles(principal, body),
   );

@@ -4,6 +4,7 @@ import {
   type Setting,
 } from "../limits/index.ts";
 import { fillSlots } from "./launch.ts";
+import { launchForPerson } from "./launch-order.ts";
 import {
   DEFAULT_DRAIN_DEADLINE_MS,
   DEFAULT_LAUNCH_FAILURE_LIMIT,
@@ -26,7 +27,10 @@ import type {
   ExecutionResources,
   LaunchIntent,
 } from "./ports/execution-backend.ts";
-import { parseExecutionResources } from "./ports/execution-backend.ts";
+import {
+  launchRuntimeOf,
+  parseExecutionResources,
+} from "./ports/execution-backend.ts";
 import type {
   SchedulerPassRecord,
   StoredLaunchIntent,
@@ -199,6 +203,7 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     activeBefore: 0,
     draining: [],
     drainsOverdue: [],
+    replacementsWaiting: [],
     failedLaunches: [],
     imageUnresolved: false,
     imagesRefused: [],
@@ -312,6 +317,7 @@ async function pass(
     bootstrapCredentialState: () =>
       store.bootstrapCredentialState(refOf(stored)),
     executionId: stored.executionId,
+    forPerson: launchForPerson(stored.queueOwner),
     generation: stored.generation,
     // A launch reserved before the spec was stored runs on the host's
     // current settings, as every launch used to.
@@ -324,6 +330,7 @@ async function pass(
     launchSpec: storedSpecOf(stored),
     operationId: stored.operationId,
     resources: resourcesOf(stored),
+    runtime: launchRuntimeOf(stored),
     sessionId: stored.sessionId,
   });
   const summary = emptySummary(options.slotLimit);
@@ -451,6 +458,7 @@ async function pass(
     phase_ms: phaseMs,
     draining_count: summary.draining.length,
     drain_overdue_count: summary.drainsOverdue.length,
+    replacement_waiting_count: summary.replacementsWaiting.length,
     failed_count: summary.failedLaunches.length,
     image_unresolved: summary.imageUnresolved,
     images_refused: summary.imagesRefused,

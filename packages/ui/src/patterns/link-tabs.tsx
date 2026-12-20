@@ -46,7 +46,7 @@ export function LinkTabs({
     >
       <ul
         data-variant="line"
-        className="group/tabs-list m-0 flex w-max min-w-full list-none gap-1 border-border border-b py-0 pr-1 pl-0"
+        className="group/tabs-list m-0 flex w-max min-w-full list-none gap-5 border-border border-b py-0 pr-1 pl-0"
       >
         {children}
       </ul>
@@ -116,8 +116,8 @@ export function LinkTab({
         aria-current={current ? "page" : undefined}
         asChild={child !== null}
         className={cn(
-          "relative flex items-center gap-2 whitespace-nowrap font-medium text-control text-muted-foreground no-underline!",
-          "hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:after:opacity-100",
+          "relative flex items-center gap-2 whitespace-nowrap font-normal text-control text-muted-foreground no-underline!",
+          "hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:after:opacity-100",
           underlineTabClassName,
           className,
         )}

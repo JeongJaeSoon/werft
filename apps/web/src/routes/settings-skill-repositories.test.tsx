@@ -32,6 +32,7 @@ import {
   appHarness,
   REPOSITORY_WAIT_IN_TESTS,
 } from "../test-support/render-app.tsx";
+import { expectStackGap } from "../test-support/stack-gap.ts";
 
 const {
   act,
@@ -363,7 +364,7 @@ describe("스킬 저장소 목록", () => {
     expect(second.textContent).toContain("제거됨");
     // The settings nav and the page trail still read as the skills page.
     expect(
-      within(screen.getByRole("navigation", { name: "워크스페이스 설정" }))
+      within(screen.getByRole("navigation", { name: "주요 메뉴" }))
         .getByRole("link", { name: /스킬 라이브러리/ })
         .getAttribute("aria-current"),
     ).toBe("page");
@@ -551,7 +552,7 @@ describe("스킬 저장소 추가", () => {
       apiError(400, "BAD_REQUEST", "No author App", false, {
         reason_code: "no_installation",
       }),
-      "이 워크스페이스의 GitHub App이 설치된 곳이 없어 GitHub를 읽을 수 없습니다. 워크스페이스 설정 > 연동 > GitHub에서 작성자 역할의 App을 계정이나 조직 한 곳에 설치한 뒤 다시 추가합니다. 추가하려는 저장소에 설치할 필요는 없습니다.",
+      "이 워크스페이스의 GitHub App이 설치된 곳이 없어 GitHub를 읽을 수 없습니다. 설정 > 연결·도구 > 앱 연동 > GitHub에서 작성자 역할의 App을 계정이나 조직 한 곳에 설치한 뒤 다시 추가합니다. 추가하려는 저장소에 설치할 필요는 없습니다.",
     ],
     [
       "저장소를 찾지 못함",
@@ -708,7 +709,7 @@ describe("스킬 저장소 추가", () => {
     expect(within(dialog).getByText("설치할 App: werft-author")).toBeDefined();
     expect(
       within(dialog)
-        .getByRole("link", { name: "연동 > GitHub 열기" })
+        .getByRole("link", { name: "앱 연동 > GitHub 열기" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
   });
@@ -2389,6 +2390,7 @@ describe("저장소 제거", () => {
     const zone = (
       await screen.findByRole("heading", { name: "위험 구역" })
     ).closest("section") as HTMLElement;
+    expectStackGap(zone, "var(--werft-space-section)");
     await user.click(within(zone).getByRole("button", { name: "저장소 제거" }));
     const dialog = await screen.findByRole("dialog", { name: "저장소 제거" });
     expect(dialog.textContent).toContain(
