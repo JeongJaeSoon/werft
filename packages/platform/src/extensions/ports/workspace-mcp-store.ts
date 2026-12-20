@@ -278,7 +278,7 @@ export interface WorkspaceMcpServerStore {
       /** Left out or null: `authKind` alone. Else it names `authKind` too. */
       acceptedAuthKinds?: readonly WorkspaceMcpConnectionAuthKind[] | null;
       /** Left out: all three. */
-      connectionLayers?: readonly WorkspaceMcpConnectionLayer[];
+      connectionLayers?: readonly WorkspaceMcpConnectionLayer[] | undefined;
       /** `private` only once the manager acknowledged it. */
       network: WorkspaceMcpNetwork;
       oauth: WorkspaceMcpOAuthPin | null;
