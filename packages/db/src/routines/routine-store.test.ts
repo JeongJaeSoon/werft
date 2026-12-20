@@ -868,6 +868,59 @@ describe("routine store", () => {
     expect(await paused()).toBe(false);
   });
 
+  test("a run page reads a follow-up turn's request as its root's: a person's does not count after a routine's turn, a routine's does after a person's word", async () => {
+    const open = await openRun(1_000);
+    const person = crypto.randomUUID();
+    const asker = (kind: "routine" | "user") => ({
+      requester_kind: kind,
+      requester_id: kind === "user" ? person : open.routineId,
+    });
+    await db.insert(schema.turns).values({
+      sessionId: world.sessionId,
+      sequence: 2,
+      message: "the push was approved",
+      status: "queued",
+      requesterKind: "agent",
+      requesterId: world.agentId,
+    });
+    await client.query(
+      `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
+         kind, payload, input_hash, expires_at)
+       SELECT $2, $1, t.id, $3, 'permission',
+         '{"kind":"permission","tool":"Bash","input":{}}'::jsonb, $4,
+         now() + interval '1 hour'
+       FROM turns t WHERE t.session_id = $1 AND t.sequence = 2`,
+      [
+        world.sessionId,
+        crypto.randomUUID(),
+        crypto.randomUUID(),
+        crypto.randomUUID(),
+      ],
+    );
+    await pauseSession("paused", "awaiting_input");
+    const waiting = async (
+      before: "routine" | "user",
+      root: "routine" | "user",
+    ) => {
+      const first = asker(before);
+      await client.query(
+        "UPDATE turns SET requester_kind = $2, requester_id = $3 WHERE session_id = $1 AND sequence = 1",
+        [world.sessionId, first.requester_kind, first.requester_id],
+      );
+      await client.query(
+        "UPDATE turns SET requester_auth = $2::jsonb WHERE session_id = $1 AND sequence = 2",
+        [
+          world.sessionId,
+          JSON.stringify({ method: "push_decision", root: asker(root) }),
+        ],
+      );
+      return (await store.runPage(open.routineId, { size: 10 })).runs[0]
+        ?.pausedForInput;
+    };
+    expect(await waiting("routine", "user")).toBe(false);
+    expect(await waiting("user", "routine")).toBe(true);
+  });
+
   test("a run skipped behind a run whose session waits for input keeps saying so after the answer; a skip behind a running session, or for another reason, does not", async () => {
     const routine = await created();
     const first = await store.claim(startDue);

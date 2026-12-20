@@ -14,6 +14,10 @@ const ROUTINE_NAMING_REQUESTER_KINDS = new Set<string>([
   "slack_bot",
 ]);
 
+const ROOTED_METHODS_SQL = [...ROOTED_REQUESTER_METHODS]
+  .map((method) => `'${method}'`)
+  .join(", ");
+
 export type RoutineOfTurn = { routine_id?: string; routine_run_id?: string };
 
 /** The input a turn carries on: its requester, and the turn's own sequence. */
@@ -106,27 +110,35 @@ export async function causeOfTurn(
 }
 
 /**
- * In SQL: whether the turn at `sequence` of the session carries on a routine's
- * run of the agent, that is whether the last input at or before it that was
- * not the agent's own is a turn of one of the agent's routines. The same
- * answer as `causeOfTurn` gives for a turn nothing roots elsewhere.
+ * In SQL: whether the turn at `sequence` of the session is, or carries on,
+ * work of one of the agent's routines. The answer `causeOfTurn` gives: a
+ * follow-up's root, else the last input at or before the turn that was not
+ * the agent's own.
  */
 export const turnCarriesRoutine = (
   sessionId: SQL,
   sequence: SQL,
   agentId: SQL,
 ) => sql`EXISTS (
-  SELECT 1 FROM ${turns} cause_turn
-  JOIN ${routines} cause_routine
-    ON cause_routine.id::text = cause_turn.requester_id
-  WHERE cause_turn.session_id = ${sessionId}
-    AND cause_turn.requester_kind = 'routine'
-    AND cause_routine.agent_id = ${agentId}
-    AND cause_turn.sequence = (
-      SELECT max(last_input.sequence) FROM ${turns} last_input
+  SELECT 1 FROM ${routines} cause_routine
+  WHERE cause_routine.agent_id = ${agentId}
+    AND cause_routine.id::text = COALESCE((
+      SELECT CASE
+        WHEN rooted.requester_auth->>'method' IN (${sql.raw(ROOTED_METHODS_SQL)})
+          AND rooted.requester_auth->'root'->>'requester_kind' <> 'agent'
+        THEN CASE WHEN rooted.requester_auth->'root'->>'requester_kind' = 'routine'
+          THEN rooted.requester_auth->'root'->>'requester_id' ELSE '' END
+        END
+      FROM ${turns} rooted
+      WHERE rooted.session_id = ${sessionId} AND rooted.sequence = ${sequence}
+    ), (
+      SELECT CASE WHEN last_input.requester_kind = 'routine'
+        THEN last_input.requester_id END
+      FROM ${turns} last_input
       WHERE last_input.session_id = ${sessionId}
         AND last_input.sequence <= ${sequence}
-        AND last_input.requester_kind IS DISTINCT FROM 'agent'))`;
+        AND last_input.requester_kind IS DISTINCT FROM 'agent'
+      ORDER BY last_input.sequence DESC LIMIT 1)))`;
 
 /**
  * The routine run a turn belongs to, for a record of what the turn did to
