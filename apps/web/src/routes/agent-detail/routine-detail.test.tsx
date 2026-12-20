@@ -1,0 +1,410 @@
+import { describe, expect, test } from "bun:test";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
+import { apiError, json, USER_ID } from "../../test-support/fake-api.ts";
+import { appHarness } from "../../test-support/render-app.tsx";
+import {
+  detailAt,
+  detailOf,
+  EVERYTHING,
+  LIST,
+  listed,
+  managerRoutes,
+  memberRoutes,
+  NOTHING,
+  type Routine,
+  type Run,
+  routine,
+  routinePath,
+  run,
+  stateOf,
+  TAB,
+} from "./routine-fixtures.ts";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+const bodyRows = (list: HTMLElement, count: number) =>
+  waitFor(() => {
+    const found = within(list).getAllByRole("row").slice(1);
+    expect(found.length).toBe(count);
+    return found;
+  });
+
+const page = (line: Routine, runs: Run[] = []) => ({
+  ...agentServer().routes,
+  ...managerRoutes,
+  [`GET ${routinePath(line.id)}`]: () => detailOf(line, runs),
+});
+
+describe("정해진 시간 실행 한 줄의 쪽", () => {
+  test("shows the way up, the name, the schedule and what the routine does, left aligned, with its runs under them", async () => {
+    const line = routine({ run_token_max: 2_000_000 });
+    renderAt(detailAt(line.id), page(line, [run()]));
+    const title = await screen.findByRole("heading", {
+      level: 1,
+      name: "어제 실패한 배포",
+    });
+    const way = within(screen.getByRole("navigation", { name: "위치" }));
+    expect(
+      way.getByRole("link", { name: "결제 담당" }).getAttribute("href"),
+    ).toBe(`/agents/${AGENT_ID}`);
+    expect(
+      way.getByRole("link", { name: "정해진 시간 실행" }).getAttribute("href"),
+    ).toBe(`/agents/${AGENT_ID}?tab=routines`);
+    expect(
+      screen.getByText("평일 09:00 (Asia/Seoul)", { selector: "p" }),
+    ).toBeDefined();
+    expect(title).toBeDefined();
+    const facts = document.querySelector("dl") as HTMLElement;
+    expect(facts.getAttribute("data-variant")).toBe("grid");
+    expect(facts.textContent).toContain("2,000,000");
+    await waitFor(() => expect(facts.textContent).toContain("Kim"));
+    await waitFor(() =>
+      expect(facts.textContent).toContain("#deploys, 회차마다 새 스레드"),
+    );
+    const task = within(facts).getByText(
+      "어제 실패한 배포와 맡은 사람을 정리해 줘.",
+    );
+    expect(task.className).toContain("whitespace-pre-wrap");
+    expect(task.closest("dd")?.className).not.toContain("text-end");
+    expect(screen.getByRole("table", { name: "회차 기록" })).toBeDefined();
+  });
+
+  test("the runs say how each went: tokens used, a failure's reason, one row for the server's down time, and a link to the session", async () => {
+    const line = routine();
+    const sessionId = crypto.randomUUID();
+    renderAt(
+      detailAt(line.id),
+      page(line, [
+        run({ session_id: sessionId }),
+        run({
+          state: "failed",
+          reason: "budget_refused",
+          tokens_used: 1200,
+          github_write_blocked_at: "2026-12-17T00:01:00.000Z",
+        }),
+        run({
+          state: "skipped",
+          reason: "server_down",
+          missed_count: 3,
+          session_id: null,
+          tokens_used: null,
+        }),
+        run({
+          state: "skipped",
+          reason: "previous_run_open",
+          session_id: null,
+          tokens_used: null,
+        }),
+        run({
+          state: "skipped",
+          reason: "place_unreachable",
+          session_id: null,
+          tokens_used: null,
+        }),
+      ]),
+    );
+    const runs = await screen.findByRole("table", { name: "회차 기록" });
+    expect(
+      within(runs)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual(["정해진 시각", "결과", "쓴 토큰", "세션"]);
+    const rows = await bodyRows(runs, 5);
+    expect(rows[0]?.textContent).toContain("끝남");
+    expect(rows[0]?.textContent).toContain("48,210");
+    expect(
+      within(rows[0] as HTMLElement)
+        .getByRole("link", { name: "세션 열기" })
+        .getAttribute("href"),
+    ).toBe(`/sessions/${sessionId}`);
+    expect(rows[1]?.textContent).toContain("실패");
+    expect(rows[1]?.textContent).toContain("팀 예산이 모자랐습니다");
+    // A refused GitHub write is said on its own run only.
+    const writeBlocked =
+      "GitHub 쓰기(push, PR, workflow, 리뷰)를 하려다 막혔습니다. 정해진 시간 실행은 아직 GitHub을 읽기만 합니다";
+    expect(rows[1]?.textContent).toContain(writeBlocked);
+    expect(rows[0]?.textContent).not.toContain(writeBlocked);
+    expect(rows[2]?.textContent).toContain("서버가 쉼, 3번");
+    expect(rows[2]?.textContent).not.toContain("건너뜀");
+    expect(rows[3]?.textContent).toContain("건너뜀");
+    expect(rows[3]?.textContent).toContain("앞 회차가 아직 열려 있었습니다");
+    expect(rows[4]?.textContent).toContain("건너뜀");
+    expect(rows[4]?.textContent).toContain("채널이나 스레드에 닿지 못했습니다");
+    expect(rows.map((row) => stateOf(row as HTMLElement).dot)).toEqual([
+      "done",
+      "failed",
+      "idle",
+      "idle",
+      "idle",
+    ]);
+    expect(runs.querySelector("[data-slot=badge]")).toBeNull();
+  });
+
+  test("an open run paused for its tokens says so and how to go on; one going on, or from a server without the field, does not", async () => {
+    const line = routine({ run_token_max: 1_000 });
+    const open = { state: "open", ended_at: null } as const;
+    renderAt(
+      detailAt(line.id),
+      page(line, [
+        run({ ...open, tokens_used: 1_500, paused_for_tokens: true }),
+        run({ ...open, tokens_used: 400, paused_for_tokens: false }),
+        run({ ...open, tokens_used: 1_500 }),
+      ]),
+    );
+    const rows = await bodyRows(
+      await screen.findByRole("table", { name: "회차 기록" }),
+      3,
+    );
+    const paused =
+      "토큰을 많이 써서 멈췄습니다. 스레드에 한 줄 남기면 이어 갑니다.";
+    expect(rows.map((row) => row.textContent?.includes(paused))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(rows.map((row) => row.textContent?.includes("도는 중"))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  test("a routine with no run yet says so", async () => {
+    const line = routine();
+    renderAt(detailAt(line.id), page(line));
+    expect(await screen.findByText("아직 회차가 없습니다")).toBeDefined();
+  });
+
+  test("a state, run or reason a later server adds opens, as unknown, with no switch to press", async () => {
+    const line = routine({
+      name: "새 상태",
+      state: "archived" as Routine["state"],
+    });
+    renderAt(
+      detailAt(line.id),
+      page(line, [
+        run({ state: "queued" as Run["state"] }),
+        run({ state: "failed", reason: "toString" as Run["reason"] }),
+      ]),
+      "ko",
+      "warn",
+    );
+    const runs = await screen.findByRole("table", { name: "회차 기록" });
+    const rows = await bodyRows(runs, 2);
+    expect(stateOf(rows[0] as HTMLElement)).toEqual({
+      text: "알 수 없음",
+      dot: "idle",
+    });
+    expect(stateOf(rows[1] as HTMLElement)).toEqual({
+      text: "실패",
+      dot: "failed",
+    });
+    expect(rows[1]?.textContent).not.toContain("팀 예산이 모자랐습니다");
+    const facts = document.querySelector("dl") as HTMLElement;
+    expect(stateOf(facts)).toEqual({ text: "알 수 없음", dot: "idle" });
+    expect(screen.queryByRole("button", { name: "멈춤" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 켜기" })).toBeNull();
+  });
+
+  test("a routine of another agent, or one the server does not give, is shown as not found", async () => {
+    const elsewhere = routine({ agent_id: crypto.randomUUID() });
+    renderAt(detailAt(elsewhere.id), page(elsewhere));
+    expect(
+      await screen.findByText("에이전트를 찾을 수 없습니다"),
+    ).toBeDefined();
+  });
+
+  test("a routine the server says is gone is shown as not found", async () => {
+    const line = routine();
+    renderAt(detailAt(line.id), {
+      ...agentServer().routes,
+      ...managerRoutes,
+      [`GET ${routinePath(line.id)}`]: () =>
+        apiError(404, "NOT_FOUND", "not found"),
+    });
+    expect(
+      await screen.findByText("에이전트를 찾을 수 없습니다"),
+    ).toBeDefined();
+  });
+});
+
+describe("멈춤, 다시 켜기, 지우기", () => {
+  test("a routine that is on has a pause button; pressing it posts, reads the routine again and says it is paused", async () => {
+    const line = routine();
+    let paused = false;
+    const { api } = renderAt(detailAt(line.id), {
+      ...agentServer().routes,
+      ...managerRoutes,
+      [`GET ${routinePath(line.id)}`]: () =>
+        detailOf(
+          paused ? { ...line, state: "paused", paused_reason: "person" } : line,
+        ),
+      [`POST ${routinePath(line.id)}/pause`]: () => {
+        paused = true;
+        return json(200, {
+          routine: { ...line, state: "paused", paused_reason: "person" },
+          receipt_id: crypto.randomUUID(),
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "멈춤" }));
+    expect(await screen.findByText("멈췄습니다.")).toBeDefined();
+    expect(await screen.findByText("사람이 멈췄습니다.")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "멈춤" })).toBeNull();
+    expect(screen.getByRole("button", { name: "다시 켜기" })).toBeDefined();
+    expect(
+      api.calls.filter((c) => c.method === "POST").map((c) => c.path),
+    ).toEqual([`${routinePath(line.id)}/pause`]);
+  });
+
+  test("a paused routine has a turn-on button; pressing it posts, and one already on says that", async () => {
+    const stopped = routine({
+      state: "paused",
+      paused_reason: "misses",
+      next_run_at: null,
+    });
+    const { api } = renderAt(detailAt(stopped.id), {
+      ...page(stopped),
+      [`POST ${routinePath(stopped.id)}/resume`]: () =>
+        json(200, { routine: routine(), receipt_id: null }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "다시 켜기" }));
+    expect(await screen.findByText("이미 켜져 있었습니다.")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "멈춤" })).toBeNull();
+    expect(
+      api.calls.filter((c) => c.method === "POST").map((c) => c.path),
+    ).toEqual([`${routinePath(stopped.id)}/resume`]);
+  });
+
+  test("deleting asks first in the danger zone, then deletes it and returns to the list", async () => {
+    const line = routine();
+    let deleted = false;
+    const { api } = renderAt(detailAt(line.id), {
+      ...page(line),
+      [`GET ${LIST}`]: () => (deleted ? listed([], 0, 0) : listed([line])),
+      [`DELETE ${routinePath(line.id)}`]: () => {
+        deleted = true;
+        return json(200, { receipt_id: crypto.randomUUID() });
+      },
+    });
+    const zone = await screen.findByRole("region", { name: "위험 구역" });
+    const user = await setupUser();
+    expect(within(zone).getByText("이 루틴 지우기")).toBeDefined();
+    await user.click(
+      within(zone).getByRole("button", { name: "이 루틴 지우기" }),
+    );
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "어제 실패한 배포 지우기",
+    });
+    expect(api.calls.some((c) => c.method === "DELETE")).toBe(false);
+    await user.click(within(confirm).getByRole("button", { name: "지우기" }));
+    expect(
+      await screen.findByText("정해진 시간 실행이 없습니다"),
+    ).toBeDefined();
+    expect(
+      api.calls.filter((c) => c.method === "DELETE").map((c) => c.path),
+    ).toEqual([routinePath(line.id)]);
+  });
+
+  test("cancelling the confirmation deletes nothing", async () => {
+    const line = routine();
+    const { api } = renderAt(detailAt(line.id), page(line));
+    const user = await setupUser();
+    await user.click(
+      within(
+        await screen.findByRole("region", { name: "위험 구역" }),
+      ).getByRole("button", { name: "이 루틴 지우기" }),
+    );
+    const confirm = await screen.findByRole("alertdialog");
+    await user.click(within(confirm).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  // What the server says the caller may do decides the buttons, nothing else:
+  // the console's own guess of a role would miss a routine.manage the policy
+  // records without a role, and a start in the routine's channel.
+  const callers = [
+    { who: "its maker", allowed: EVERYTHING },
+    { who: "someone with routine.manage", allowed: EVERYTHING },
+    { who: "someone routine.manage was recorded for", allowed: EVERYTHING },
+    {
+      who: "someone who only starts work in its channel",
+      allowed: { pause: true, resume: false, delete: false },
+    },
+    { who: "someone with nothing", allowed: NOTHING },
+  ] as const;
+  for (const { who, allowed } of callers) {
+    test(`${who}: pause ${allowed.pause}, turn on again ${allowed.resume}, delete ${allowed.delete}`, async () => {
+      const on = routine({ allowed });
+      const stopped = routine({ allowed, state: "paused" });
+      renderAt(detailAt(on.id), page(on));
+      await screen.findByRole("heading", { level: 1 });
+      expect(!!screen.queryByRole("button", { name: "멈춤" })).toBe(
+        allowed.pause,
+      );
+      expect(!!screen.queryByRole("region", { name: "위험 구역" })).toBe(
+        allowed.delete,
+      );
+      expect(screen.queryByRole("button", { name: "다시 켜기" })).toBeNull();
+      document.body.replaceChildren();
+      renderAt(detailAt(stopped.id), page(stopped));
+      await screen.findByRole("heading", { level: 1 });
+      expect(!!screen.queryByRole("button", { name: "다시 켜기" })).toBe(
+        allowed.resume,
+      );
+      expect(screen.queryByRole("button", { name: "멈춤" })).toBeNull();
+    });
+  }
+
+  test("a server that gives no allowed answer shows no button to press", async () => {
+    const { allowed: _, ...old } = routine();
+    renderAt(detailAt(old.id), page(old as Routine));
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("button", { name: "멈춤" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "위험 구역" })).toBeNull();
+  });
+
+  test("a refusal is said on that routine's page only: the next routine opened shows none", async () => {
+    const first = routine({ name: "첫째", created_by_user_id: USER_ID });
+    const second = routine({ name: "둘째" });
+    renderAt(TAB, {
+      ...agentServer().routes,
+      ...memberRoutes,
+      [`GET ${LIST}`]: () => listed([first, second]),
+      [`GET ${routinePath(first.id)}`]: () => detailOf(first),
+      [`GET ${routinePath(second.id)}`]: () => detailOf(second),
+      [`POST ${routinePath(first.id)}/pause`]: () =>
+        apiError(403, "FORBIDDEN", "forbidden"),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("link", { name: "첫째 열기" }));
+    await user.click(await screen.findByRole("button", { name: "멈춤" }));
+    const refusal =
+      "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 멤버.";
+    expect(await screen.findByText(refusal)).toBeDefined();
+    await user.click(screen.getByRole("link", { name: "정해진 시간 실행" }));
+    await user.click(await screen.findByRole("link", { name: "둘째 열기" }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "둘째" }),
+    ).toBeDefined();
+    expect(screen.queryByText(refusal)).toBeNull();
+  });
+});
+
+describe("speaks other languages", () => {
+  for (const [locale, crumb, pause] of [
+    ["en", "Scheduled runs", "Pause"],
+    ["ja", "定期実行", "停止"],
+  ] as const) {
+    test(locale, async () => {
+      const line = routine();
+      renderAt(detailAt(line.id), page(line), locale);
+      expect(await screen.findByRole("link", { name: crumb })).toBeDefined();
+      expect(screen.getByRole("button", { name: pause })).toBeDefined();
+    });
+  }
+});
