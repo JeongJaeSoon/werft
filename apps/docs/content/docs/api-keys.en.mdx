@@ -16,7 +16,7 @@ There are two key types: **Personal keys** (`personal`) and **Agent keys** (`age
 | Personal key (`personal`) | Any member (own keys only) | Intersection of key scopes and issuer's current role |
 | Agent key (`agent`) | Workspace admin, agent admin | That agent's sessions only |
 
-API keys can check themselves (`GET /v1`, `/v1/auth/me`), find usable agents (`GET /v1/usable-agents`), start sessions and read their status, turns, events, pending requests, cost and result files, send messages, control sessions (`interrupt`, `pause`, `resume`, `restart`, `close`, `terminate`), record recovery decisions, work with push requests and pull requests, and read receipts. Only a personal key lists sessions (`GET /v1/sessions`). Every other route answers `403 FORBIDDEN` (`reason_code: web_session_required`).
+API keys can check themselves (`GET /v1`, `/v1/auth/me`), find usable agents (`GET /v1/usable-agents`), start sessions and read their status, turns, events, pending requests, cost and result files, send messages, control sessions (`interrupt`, `pause`, `resume`, `restart`, `close`, `terminate`), record recovery decisions, work with push requests and pull requests, and read receipts. Only a personal key or an operator key lists sessions (`GET /v1/sessions`). Every other route answers `403 FORBIDDEN` (`reason_code: web_session_required`).
 
 A personal key acts as its issuer and stops with `401` if that user is deactivated. An agent key acts as itself and keeps working after its issuer leaves.
 
