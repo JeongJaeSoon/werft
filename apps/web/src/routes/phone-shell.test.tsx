@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
-import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
+import {
+  workAgent,
+  workSession,
+  workSessionDetail,
+} from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
@@ -474,6 +478,28 @@ describe("the phone's tab line", () => {
     const pill = inbox.querySelector('[data-slot="item-count"]');
     expect(pill?.textContent).toBe("3");
     expect(pill?.getAttribute("data-tone")).toBe("attention");
+  });
+
+  test("the inbox tab counts the setup the inbox lists too", async () => {
+    renderAt("/dm", {
+      ...signedIn,
+      "GET /v1/pending-requests": () => json(200, answerable(1)),
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [
+            workAgent("설치 전", { summary: { slack_action: "install" } }),
+            workAgent("다 됨"),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const bar = await tabBar();
+    const inbox = await within(bar).findByRole("link", {
+      name: "수신함 할 일 2개",
+    });
+    expect(inbox.querySelector('[data-slot="item-count"]')?.textContent).toBe(
+      "2",
+    );
   });
 
   test("a list cut short says there are more", async () => {
