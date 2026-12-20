@@ -116,6 +116,18 @@ describe("construction", () => {
   });
 });
 
+describe("what the client offers a key", () => {
+  test("has no limits call: GET /v1/limits is cookie-session only in the API reference", () => {
+    const security = openapi.paths["/v1/limits"].get.security.flatMap(
+      Object.keys,
+    );
+    expect(security).toEqual(["cookieSession"]);
+    expect(
+      Object.keys(werft(fakeApi(() => json(200, ME)).fetch)),
+    ).not.toContain("limits");
+  });
+});
+
 describe("versions", () => {
   test("follow the package, the spec and the SSE contract", () => {
     expect(SDK_VERSION).toBe(pkg.version);
