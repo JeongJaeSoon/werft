@@ -436,6 +436,19 @@ export const SESSION_WAKEUP_STATE_VALUES = ["next", "paused"] as const;
 export const sessionWakeupSchema = z.object({
   state: z.enum(SESSION_WAKEUP_STATE_VALUES),
   at: timestampSchema,
+  set_at: timestampSchema.nullable().optional().meta({
+    description:
+      "When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field.",
+  }),
+  asked_by: z
+    .object({ display_name: z.string() })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field.",
+    }),
 });
 export type SessionWakeup = z.infer<typeof sessionWakeupSchema>;
 /** How far down the line a session's place is counted, at most. */

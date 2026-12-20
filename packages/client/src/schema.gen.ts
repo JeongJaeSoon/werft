@@ -8665,6 +8665,12 @@ export interface components {
                 state: "next" | "paused";
                 /** Format: date-time */
                 at: string;
+                /** @description When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field. */
+                set_at?: string | null;
+                /** @description The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field. */
+                asked_by?: {
+                    display_name: string;
+                } | null;
             } | null;
             /** @description When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field. */
             admin_termination?: {
@@ -8843,6 +8849,12 @@ export interface components {
                 state: "next" | "paused";
                 /** Format: date-time */
                 at: string;
+                /** @description When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field. */
+                set_at?: string | null;
+                /** @description The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field. */
+                asked_by?: {
+                    display_name: string;
+                } | null;
             } | null;
             /** @description When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field. */
             admin_termination?: {
