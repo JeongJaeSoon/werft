@@ -7,12 +7,7 @@ import {
   parseWorkspaceId,
   type WorkspaceId,
 } from "@werft-ai/contracts";
-import {
-  type Caller,
-  MANAGEMENT_ROLES,
-  SecretKey,
-  type WorkspaceMcpSubject,
-} from "@werft-ai/platform";
+import { type Caller, MANAGEMENT_ROLES, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -27,7 +22,6 @@ import {
   apiConnectionHosts,
   apiConnectionKeys,
   apiConnections,
-  memberships,
   secretValues,
   workspaces,
 } from "../../schema.ts";
@@ -38,6 +32,7 @@ import { fixtureTeam } from "../../testing/fixture-team.ts";
 import { idOf, person } from "../../testing/people.ts";
 import {
   type ApiConnectionField,
+  type ApiConnectionSubject,
   type CreateApiConnectionInput,
   createApiConnection,
   deleteApiConnection,
@@ -81,14 +76,10 @@ const expected = (
   cases: readonly (readonly [string, () => Promise<unknown>, string])[],
 ): [string, string][] => cases.map(([label, , want]) => [label, want]);
 
-const WORKSPACE: WorkspaceMcpSubject = { kind: "workspace" };
-const agentOf = (id: string): WorkspaceMcpSubject => ({
+const WORKSPACE: ApiConnectionSubject = { kind: "workspace" };
+const agentOf = (id: string): ApiConnectionSubject => ({
   kind: "agent",
   agentId: parseAgentId(id),
-});
-const userOf = (caller: Caller): WorkspaceMcpSubject => ({
-  kind: "user",
-  userId: parseUserId(idOf(caller)),
 });
 
 const field = (fieldNo: number, envName: string): ApiConnectionField => ({
@@ -208,7 +199,7 @@ describe("API connections as stored", () => {
   const attemptPut = (
     ws: WorkspaceId,
     connectionId: string,
-    subject: WorkspaceMcpSubject,
+    subject: ApiConnectionSubject,
     values: ReadonlyMap<number, string>,
     setByUserId: string | null = null,
   ) =>
@@ -229,7 +220,7 @@ describe("API connections as stored", () => {
   async function put(
     ws: WorkspaceId,
     connectionId: string,
-    subject: WorkspaceMcpSubject,
+    subject: ApiConnectionSubject,
     values = [fakeKey(), fakeKey()],
   ) {
     const result = await db.transaction((tx) =>
@@ -248,13 +239,13 @@ describe("API connections as stored", () => {
   const read = (
     ws: WorkspaceId,
     connectionId: string,
-    subject: WorkspaceMcpSubject,
+    subject: ApiConnectionSubject,
   ) => readApiConnectionKey(db, key, ws, connectionId, subject);
 
   const valuesOf = async (
     ws: WorkspaceId,
     connectionId: string,
-    subject: WorkspaceMcpSubject,
+    subject: ApiConnectionSubject,
   ) => {
     const stored = await read(ws, connectionId, subject);
     return stored === null ? null : [...stored.values.values()];
@@ -285,21 +276,14 @@ describe("API connections as stored", () => {
     const conn = await connection(ws);
     const first = await agent(ws, admin);
     const second = await agent(ws, admin);
-    const member = await person(db, ws, "member");
-    const other = await person(db, ws, "member");
     const workspaceKey = await put(ws, conn, WORKSPACE);
     const agentKey = await put(ws, conn, agentOf(first));
-    const userKey = await put(ws, conn, userOf(member));
 
     expect(await valuesOf(ws, conn, WORKSPACE)).toEqual(workspaceKey);
     expect(await valuesOf(ws, conn, agentOf(first))).toEqual(agentKey);
-    expect(await valuesOf(ws, conn, userOf(member))).toEqual(userKey);
     // No key of their own reads as none, not as the workspace's.
     expect(await read(ws, conn, agentOf(second))).toBeNull();
-    expect(await read(ws, conn, userOf(other))).toBeNull();
-    expect(await subjectsOf(conn)).toEqual(
-      [`agent:${first}`, `user:${idOf(member)}`, "workspace"].sort(),
-    );
+    expect(await subjectsOf(conn)).toEqual([`agent:${first}`, "workspace"]);
   });
 
   test("a connection id of another workspace reads as null", async () => {
@@ -324,14 +308,13 @@ describe("API connections as stored", () => {
     );
   });
 
-  test("a key goes only to a live agent or a member of the workspace, at a level the connection takes, for every field", async () => {
+  test("a key goes only to a live agent of the workspace, at a level the connection takes, for every field", async () => {
     const { ws, admin } = await world();
     const conn = await connection(ws);
     const other = await world();
     const strangerAgent = await agent(other.ws, other.admin);
-    const stranger = await person(db, other.ws, "member");
     const attempt = (
-      subject: WorkspaceMcpSubject,
+      subject: ApiConnectionSubject,
       values: ReadonlyMap<number, string>,
       connectionId = conn,
     ) =>
@@ -349,9 +332,6 @@ describe("API connections as stored", () => {
       [2, fakeKey()],
     ]);
     expect(await attempt(agentOf(strangerAgent), both)).toEqual({
-      outcome: "subject_not_found",
-    });
-    expect(await attempt(userOf(stranger), both)).toEqual({
       outcome: "subject_not_found",
     });
     expect(await attempt(WORKSPACE, new Map([[1, fakeKey()]]))).toEqual({
@@ -445,37 +425,27 @@ describe("API connections as stored", () => {
     expect(await switchesOf(conn)).toEqual([stays]);
   });
 
-  test("dropping a person's keys takes theirs in every workspace and leaves the rest", async () => {
-    const { ws } = await world();
-    const elsewhere = (await world()).ws;
+  test("dropping an agent's keys in every workspace leaves the rest", async () => {
+    const { ws, admin } = await world();
     const conn = await connection(ws);
-    const farConn = await connection(elsewhere);
-    const leaver = await person(db, ws, "member");
-    const stays = await person(db, ws, "member");
-    await db
-      .insert(memberships)
-      .values({ workspaceId: elsewhere, userId: idOf(leaver), role: "member" });
+    const gone = await agent(ws, admin);
+    const stays = await agent(ws, admin);
     await put(ws, conn, WORKSPACE);
-    await put(ws, conn, userOf(leaver));
-    await put(ws, conn, userOf(stays));
-    await put(elsewhere, farConn, userOf(leaver));
-    const subject = userOf(leaver);
-    if (subject.kind !== "user") throw new Error("not a person");
+    await put(ws, conn, agentOf(gone));
+    await put(ws, conn, agentOf(stays));
+    const subject = agentOf(gone);
+    if (subject.kind !== "agent") throw new Error("not an agent");
 
     const dropped = await db.transaction((tx) =>
       dropApiConnectionKeysOf(tx, null, subject),
     );
 
-    expect(dropped).toBe(2);
-    expect(await subjectsOf(farConn)).toEqual([]);
-    expect(await secretOwnersOf(farConn)).toEqual([]);
-    expect(await subjectsOf(conn)).toEqual(
-      [`user:${idOf(stays)}`, "workspace"].sort(),
-    );
+    expect(dropped).toBe(1);
+    expect(await subjectsOf(conn)).toEqual([`agent:${stays}`, "workspace"]);
     expect(await secretOwnersOf(conn)).toEqual(
       [
-        `api_connection:${conn}:user:${idOf(stays)}:1`,
-        `api_connection:${conn}:user:${idOf(stays)}:2`,
+        `api_connection:${conn}:agent:${stays}:1`,
+        `api_connection:${conn}:agent:${stays}:2`,
         `api_connection:${conn}:workspace:1`,
         `api_connection:${conn}:workspace:2`,
       ].sort(),
@@ -611,7 +581,6 @@ describe("API connections as stored", () => {
     const values = [
       ...(await put(ws, conn, WORKSPACE)),
       ...(await put(ws, conn, agentOf(await agent(ws, admin)))),
-      ...(await put(ws, conn, userOf(await person(db, ws, "member")))),
     ];
     const columns = rowsOf<{
       table_name: string;
@@ -919,17 +888,18 @@ describe("API connections as stored", () => {
   test("a put reports its first fault: the value, the subject, the connection, the level, then the fields", async () => {
     const { ws, admin } = await world();
     const conn = await connection(ws);
-    const stranger = await person(db, (await world()).ws, "member");
+    const otherWorld = await world();
+    const stranger = agentOf(await agent(otherWorld.ws, otherWorld.admin));
     await db
       .update(apiConnections)
       .set({ subjectKinds: ["workspace"] })
       .where(eq(apiConnections.id, conn));
 
     expect(
-      await attemptPut(ws, conn, userOf(stranger), new Map([[1, "short"]])),
+      await attemptPut(ws, conn, stranger, new Map([[1, "short"]])),
     ).toEqual({ outcome: "invalid_value", fieldNo: 1 });
     expect(
-      await attemptPut(ws, randomUUID(), userOf(stranger), valuesFor(1, 2)),
+      await attemptPut(ws, randomUUID(), stranger, valuesFor(1, 2)),
     ).toEqual({ outcome: "subject_not_found" });
     expect(
       await attemptPut(ws, conn, agentOf(await agent(ws, admin)), valuesFor(1)),
@@ -1002,26 +972,18 @@ describe("API connections as stored", () => {
     }
   });
 
-  test("dropping a person's keys in one workspace leaves their keys in another", async () => {
-    const { ws } = await world();
-    const elsewhere = (await world()).ws;
+  test("dropping an agent's keys in its workspace takes its keys and values", async () => {
+    const { ws, admin } = await world();
     const conn = await connection(ws);
-    const farConn = await connection(elsewhere);
-    const leaver = await person(db, ws, "member");
-    await db
-      .insert(memberships)
-      .values({ workspaceId: elsewhere, userId: idOf(leaver), role: "member" });
-    await put(ws, conn, userOf(leaver));
-    const farValues = await put(elsewhere, farConn, userOf(leaver));
-    const subject = userOf(leaver);
-    if (subject.kind !== "user") throw new Error("not a person");
+    const subject = agentOf(await agent(ws, admin));
+    if (subject.kind !== "agent") throw new Error("not an agent");
+    await put(ws, conn, subject);
 
     expect(
       await db.transaction((tx) => dropApiConnectionKeysOf(tx, ws, subject)),
     ).toBe(1);
     expect(await subjectsOf(conn)).toEqual([]);
     expect(await secretOwnersOf(conn)).toEqual([]);
-    expect(await valuesOf(elsewhere, farConn, subject)).toEqual(farValues);
   });
 
   test("each table refuses a row that breaks any one of its rules, and takes one at each edge", async () => {
@@ -1091,11 +1053,21 @@ describe("API connections as stored", () => {
       ],
       [
         "every level",
-        connectionRow({ subjectKinds: ["workspace", "agent", "user"] }),
+        connectionRow({ subjectKinds: ["workspace", "agent"] }),
         OK,
       ],
       [
-        "a level that is none of the three",
+        "the person level alone",
+        connectionRow({ subjectKinds: ["user" as never] }),
+        CONNECTION,
+      ],
+      [
+        "the agent and person levels",
+        connectionRow({ subjectKinds: ["agent", "user"] as never }),
+        CONNECTION,
+      ],
+      [
+        "a level that is none of the two",
         connectionRow({ subjectKinds: ["team" as never] }),
         CONNECTION,
       ],
@@ -1232,13 +1204,13 @@ describe("API connections as stored", () => {
       ["stand-in of 4097", fieldRow({ fakeLength: 4097 }), FIELD],
       ["workspace key", keyRow("workspace"), OK],
       ["agent key", keyRow(`agent:${agentId}`), OK],
-      ["person key", keyRow(`user:${idOf(admin)}`), OK],
+      ["person key", keyRow(`user:${idOf(admin)}`), KEY],
       ["version 0", keyRow(`agent:${id()}`, 0), KEY],
-      ["level outside the three", keyRow(`team:${id()}`), KEY],
+      ["level outside the two", keyRow(`team:${id()}`), KEY],
       ["workspace with an id", keyRow(`workspace:${id()}`), KEY],
       ["upper-case id", keyRow(`agent:${id().toUpperCase()}`), KEY],
-      ["id that is no uuid", keyRow(`user:${id().slice(0, 35)}`), KEY],
-      ["id with more after it", keyRow(`user:${id()}0`), KEY],
+      ["id that is no uuid", keyRow(`agent:${id().slice(0, 35)}`), KEY],
+      ["id with more after it", keyRow(`agent:${id()}0`), KEY],
       ["level with a letter before it", keyRow(`xagent:${id()}`), KEY],
       [
         "connection id of another workspace's connection",
