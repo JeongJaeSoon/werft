@@ -1089,6 +1089,24 @@ describe("sessions list", () => {
     ).toBeGreaterThan(0);
   });
 
+  test("in ja a running row says 進行中 for the status and 未完了 for the duration", async () => {
+    renderAt(
+      "/sessions",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/sessions": () =>
+          json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      },
+      "ja",
+    );
+    const link = await screen.findByRole("link", {
+      name: `セッションを開く: ${SESSION_ID}`,
+    });
+    const row = link.closest("tr") as HTMLElement;
+    expect(within(row).getAllByText("進行中")).toHaveLength(2);
+    expect(within(row).getAllByText("未完了")).toHaveLength(1);
+  });
+
   test("in en the list speaks English", async () => {
     renderAt(
       "/sessions",

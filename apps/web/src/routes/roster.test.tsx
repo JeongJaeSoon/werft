@@ -760,6 +760,22 @@ describe("에이전트 명단 (/dm)", () => {
     });
   }
 
+  for (const [locale, column, detail] of [
+    ["ko", "끝나지 않은 세션", "끝나지 않은 세션 3"],
+    ["en", "Unfinished sessions", "Unfinished sessions 3"],
+    ["ja", "未完了のセッション", "未完了のセッション 3"],
+  ] as const) {
+    test(`끝나지 않은 세션 열과 상세 줄은 ${locale}에서 running의 이름과 다르다`, async () => {
+      const busy = workAgent("배포 지기", { waiting: 2, running: 1 });
+      renderAt("/dm", server({ agents: [busy] }), locale);
+      await rowNames();
+      expect(
+        screen.getAllByRole("columnheader").map((head) => head.textContent),
+      ).toContain(column);
+      expect(panelOf().getByText(detail)).toBeDefined();
+    });
+  }
+
   describe("내가 관리 탭", () => {
     const administeredReads = (calls: readonly { readonly path: string }[]) =>
       calls.filter((call) => call.path === "/v1/administered-agents");
