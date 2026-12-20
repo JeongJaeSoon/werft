@@ -5,28 +5,19 @@
 # than the `k8s-smoke` job in ci.yml, whose `egress` step checks the same
 # Pods once on every pull request. This one stays off that path.
 #
-# Not a required check. The pull request trigger covers only the templates
-# that hold a NetworkPolicy, the scripts and this file.
+# Runs nightly and on demand. Scheduled failures are reported by main-failure.yml.
 name: K8s NetworkPolicy
 
 on:
-  pull_request:
-    paths:
-      - deploy/helm/werft/templates/networkpolicies.yaml
-      - deploy/helm/werft/templates/metrics.yaml
-      - deploy/helm/werft/templates/isolation-check-job.yaml
-      - deploy/helm/werft/templates/isolation-check-targets.yaml
-      - deploy/kind/netpol.sh
-      - deploy/kind/up.sh
-      - deploy/kind/lib.sh
-      - .github/workflows/k8s-netpol.yml
+  schedule:
+    - cron: "17 20 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: k8s-netpol-${{ github.event.pull_request.number || github.run_id }}
+  group: k8s-netpol-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:

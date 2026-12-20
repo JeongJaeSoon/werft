@@ -29,6 +29,7 @@ export const OLD_MENU_NAMES = {
     /모델 연결 화면/,
     /워크스페이스 > (앱 연동|모델 프로바이더|MCP 서버|외부 접속 주소|스킬 라이브러리|패키지)/,
     /워크스페이스 > 안 쓰는 세션 정리/,
+    /작업 중(?! 답글)/,
   ],
   en: [
     /Agent connections/,
@@ -39,6 +40,7 @@ export const OLD_MENU_NAMES = {
     /> Runtime >|Settings > Runtime\b/,
     /Workspace > (App integrations|Model providers|MCP servers|External addresses|Skill library|Packages(?! lists every bun))/,
     /Workspace > Unused session cleanup/,
+    /\bWorking\b(?! (through earlier|tree|on it))/,
   ],
   ja: [
     /エージェント接続/,
@@ -52,5 +54,6 @@ export const OLD_MENU_NAMES = {
     /モデル接続(の)?画面/,
     /ワークスペース > (アプリ連携|モデルプロバイダー|MCP サーバー|外部接続先|スキルライブラリ|パッケージ)/,
     /ワークスペース > 使われていないセッションの整理/,
+    /作業中(?!の(ターン|返信|スレッド))/,
   ],
 } as const;
