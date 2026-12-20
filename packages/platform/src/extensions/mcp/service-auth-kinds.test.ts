@@ -432,6 +432,13 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
     expect(
       await refusal(context.service.putAcceptedAuthKinds(admin, open.id, body)),
     ).toMatchObject({ code: "BAD_REQUEST", reason: "no_credential" });
+    expect(
+      await refusal(
+        context.service.putConnectionLayers(admin, open.id, {
+          connection_layers: ["user"],
+        }),
+      ),
+    ).toMatchObject({ code: "BAD_REQUEST", reason: "no_credential" });
   });
 
   test("a manager turns layers off once the disconnection is acknowledged, on a token-only server too; no one else does", async () => {

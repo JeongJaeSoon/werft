@@ -424,7 +424,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         url: body.url,
         authKind: body.auth_kind,
         oauth,
-        bearerToken: body.auth_kind === "bearer" ? body.token : null,
+        bearerToken: body.auth_kind === "bearer" ? (body.token ?? null) : null,
         network,
       });
       switch (result.outcome) {
