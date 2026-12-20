@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import {
   flowEn,
@@ -20,6 +18,7 @@ import {
   RECEIPT_OPERATION_LABEL,
 } from "@werft-ai/react/components";
 import { OPERATIONS_MESSAGES } from "../../../../packages/react/src/components/operations/messages.ts";
+import { OLD_MENU_NAMES } from "../test-support/old-menu-names.ts";
 import {
   achievementRulesEn,
   achievementRulesJa,
@@ -415,57 +414,6 @@ describe("i18n", () => {
     },
   );
 
-  // The settings menu's names before the rename. A path, link or button that
-  // still says one sends people to a row that is no longer there. "연동 계정"
-  // and "連携アカウント" are the personal list's own row, and the en row is
-  // lowercase "App integrations", so they stay. "허용 주소" is still the tab
-  // inside External addresses, so only the sentences that sent people to it as
-  // a row are old. The path shapes (`> 모델 연결`, 설정의 모델 연결에서, and the
-  // ja pair) hold for every key, allowed or not: the allowed keys below use
-  // the bare noun, never a path. 설정의 연동 and 「連携」 are the shapes without
-  // an arrow; the new rows are "앱 연동" and 「アプリ連携」, which they skip.
-  // The Runtime group is gone (Packages sits under Connections & tools), a
-  // "모델 연결 화면" is the old page however it is reached, and the rows of
-  // Connections & tools under Workspace are the old group with new row names.
-  // "Unused session cleanup" is still a section title inside Execution
-  // settings, so only the path that made it a Workspace row is old.
-  const OLD_MENU_NAMES = {
-    ko: [
-      /에이전트 연결/,
-      /(?<!앱 )연동 >/,
-      /> 연동(?! 계정)/,
-      /^연동$/,
-      /> 모델 연결/,
-      /설정의 모델 연결에서/,
-      /설정의 연동/,
-      /설정의 허용 주소/,
-      /실행 환경 >|> 실행 환경/,
-      /모델 연결 화면/,
-      /워크스페이스 > (앱 연동|모델 프로바이더|MCP 서버|외부 접속 주소|스킬 라이브러리|패키지)/,
-    ],
-    en: [
-      /Agent connections/,
-      /\bIntegrations\b/,
-      /\bModel connections\b/,
-      /\bAgents without admins\b/,
-      /under Allowed addresses in settings/,
-      /> Runtime >|Settings > Runtime\b/,
-      /Workspace > (App integrations|Model providers|MCP servers|External addresses|Skill library|Packages)/,
-      /Workspace > Unused session cleanup/,
-    ],
-    ja: [
-      /エージェント接続/,
-      /(?<!アプリ)連携 >/,
-      /> 連携(?!アカウント)/,
-      /> モデル接続/,
-      /設定のモデル接続で/,
-      /「連携」/,
-      /設定の「許可するアドレス」/,
-      /実行環境 >|> 実行環境/,
-      /モデル接続(の)?画面/,
-      /ワークスペース > (アプリ連携|モデルプロバイダー|MCP サーバー|外部接続先|スキルライブラリ|パッケージ)/,
-    ],
-  } as const;
   // Old row names that are also plain nouns: a model connection is what a
   // provider holds, and an agent can have no admin. They are old only where
   // they name the row, so the keys below, which use them as nouns, stay.
@@ -516,8 +464,9 @@ describe("i18n", () => {
     }
   });
 
-  // What the catalog wrote before the rename, one per name above, so dropping
-  // a name from the lists turns this red even when no message says it today.
+  // What the catalog wrote before the rename, one per name in OLD_MENU_NAMES
+  // and one per half or row of a name that joins several, so dropping or
+  // narrowing one turns this red even when no message says it today.
   test.each([
     ["ko", "설정 > 에이전트 연결 > MCP 서버"],
     ["ko", "연동 > GitHub로"],
@@ -535,8 +484,16 @@ describe("i18n", () => {
       "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 허용 주소에서 바꿉니다.",
     ],
     ["ko", "설정 > 실행 환경 > 패키지"],
+    ["ko", "설정 > 실행 환경"],
+    ["ko", "실행 환경 > 패키지"],
     ["ko", "본인의 API key는 콘솔의 모델 연결 화면에서 넣는다."],
+    ["ko", "모델 연결 화면으로 가세요"],
     ["ko", "설정 > 워크스페이스 > 앱 연동 > GitHub에서 등록한다."],
+    ["ko", "설정 > 워크스페이스 > 모델 프로바이더"],
+    ["ko", "설정 > 워크스페이스 > MCP 서버"],
+    ["ko", "설정 > 워크스페이스 > 외부 접속 주소"],
+    ["ko", "설정 > 워크스페이스 > 스킬 라이브러리"],
+    ["ko", "설정 > 워크스페이스 > 패키지"],
     ["en", "Settings > Agent connections > MCP servers"],
     ["en", "Back to Integrations > GitHub"],
     ["en", "Model connections"],
@@ -546,7 +503,14 @@ describe("i18n", () => {
       "The addresses this agent may reach without a credential. Workspace admins change them under Allowed addresses in settings.",
     ],
     ["en", "Settings > Runtime > Packages: what the worker images can run"],
+    ["en", "Pick the images under Settings > Runtime."],
+    ["en", "Workspace > Runtime > Packages"],
     ["en", "Settings > Workspace > App integrations > Slack"],
+    ["en", "Settings > Workspace > Model providers"],
+    ["en", "Settings > Workspace > MCP servers"],
+    ["en", "Settings > Workspace > External addresses"],
+    ["en", "Settings > Workspace > Skill library"],
+    ["en", "Settings > Workspace > Packages"],
     ["en", "Settings > Workspace > Unused session cleanup"],
     ["ja", "設定 > エージェント接続 > MCP サーバー"],
     ["ja", "連携 > GitHub に戻る"],
@@ -561,8 +525,17 @@ describe("i18n", () => {
       "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「許可するアドレス」で変更します。",
     ],
     ["ja", "設定 > 実行環境 > パッケージ"],
+    ["ja", "設定 > 実行環境"],
+    ["ja", "実行環境 > パッケージ"],
     ["ja", "コンソールのモデル接続画面でキーを入れます。"],
+    ["ja", "モデル接続画面"],
+    ["ja", "モデル接続の画面でキーを入れます。"],
     ["ja", "設定 > ワークスペース > アプリ連携 > GitHub"],
+    ["ja", "設定 > ワークスペース > モデルプロバイダー"],
+    ["ja", "設定 > ワークスペース > MCP サーバー"],
+    ["ja", "設定 > ワークスペース > 外部接続先"],
+    ["ja", "設定 > ワークスペース > スキルライブラリ"],
+    ["ja", "設定 > ワークスペース > パッケージ"],
   ] as const)("the old names catch the %s path %p", (locale, old) => {
     const caught = OLD_MENU_NAMES[locale].filter((pattern) =>
       pattern.test(old),
@@ -592,65 +565,6 @@ describe("i18n", () => {
       ]);
     }
   });
-
-  // Outside the catalogs the same names sit in operator logs, CLI usage, API
-  // texts, Slack notices, the status tool, scripts and comments. The words that
-  // are plain nouns (OLD_MENU_WORDS) are not read there; the names and paths
-  // are. apps/docs keeps its own page titles ("Model connections", the
-  // Integrations group) and is not read; tests and snapshots quote old texts.
-  // The catalog files are read too, for their comments: their messages already
-  // pass the names above. .claude holds the verify skill an agent follows to
-  // check the console, so an old path there sends it to a page that is gone.
-  test("no source outside the catalogs names a settings menu by its old name", () => {
-    const root = join(import.meta.dir, "../../../..");
-    const tracked = Bun.spawnSync(
-      [
-        "git",
-        "ls-files",
-        "apps",
-        "packages",
-        "scripts",
-        "deploy",
-        "docs",
-        ".claude",
-      ],
-      { cwd: root },
-    )
-      .stdout.toString()
-      .split("\n")
-      .filter(
-        (path) =>
-          /\.(ts|tsx|sh|md|json|ya?ml)$/.test(path) &&
-          !path.startsWith("apps/docs/") &&
-          !path.startsWith("packages/react/src/messages/") &&
-          !/(\.test\.|__snapshots__|\.snap$|snapshot\.json$)/.test(path),
-      );
-    for (const path of [
-      "docs/quickstart.md",
-      "docs/openapi.json",
-      "scripts/local.sh",
-      "deploy/helm/werft/values.yaml",
-      "packages/platform/src/surface/model-cut-notice.ts",
-      "apps/control-host/src/api/slack-settings.ts",
-      "apps/web/src/routes/workspace-github.tsx",
-      "apps/web/src/i18n/runtime-packages.ts",
-      ".claude/skills/verify-werft/features/web-settings.md",
-    ]) {
-      expect(tracked).toContain(path);
-    }
-    const stale = tracked.flatMap((path) =>
-      readFileSync(join(root, path), "utf8")
-        .split("\n")
-        .flatMap((line, at) =>
-          LOCALES.some((locale) =>
-            OLD_MENU_NAMES[locale].some((old) => old.test(line)),
-          )
-            ? [`${path}:${at + 1}`]
-            : [],
-        ),
-    );
-    expect(stale).toEqual([]);
-  }, 60_000);
 
   test("Korean copy spells pause one way, 일시 정지, as the glossary does", () => {
     const korean = [

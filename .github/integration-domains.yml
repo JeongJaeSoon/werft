@@ -156,12 +156,6 @@ domains:
       - apps/control-host/
       - docs/api/
       - docs/openapi.json
-      # Named by i18n.test.ts, which reads every tracked source for old
-      # settings menu names; a change to one of these is what it checks.
-      - docs/quickstart.md
-      - scripts/local.sh
-      - deploy/helm/werft/values.yaml
-      - .claude/skills/verify-werft/features/web-settings.md
       - packages/adapters/runtimes/claude-codec/
       - packages/adapters/runtimes/codec-kit/
       - packages/adapters/runtimes/codecs/
@@ -180,7 +174,6 @@ domains:
       apps/web/src/routes/teams.test.tsx: 22
       apps/web/src/routes/agent-detail/github.test.tsx: 21
     reads_tree:
-      - apps/web/src/i18n/i18n.test.ts
       - apps/web/src/routes/workspace-shell-split.test.tsx
       - packages/client/src/boundary.test.ts
       - packages/core/src/boundary.test.ts
@@ -595,6 +588,7 @@ domains:
       - tests/module-load.
       - tests/module-map.
       - tests/no-owner-role.
+      - tests/old-menu-names.
       - tests/package-tests-stay-in-package.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
