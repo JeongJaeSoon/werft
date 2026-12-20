@@ -2684,4 +2684,56 @@ describe("scripts/changed.ts as a command", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("test runs the test file of a changed package", () => {
+    const dir = mkdtempSync(join(tmpdir(), "changed-test-run-"));
+    try {
+      const repo = join(import.meta.dir, "..");
+      for (const file of [
+        "scripts/changed.ts",
+        "scripts/typecheck.ts",
+        ".github/scripts/test-files.ts",
+      ]) {
+        mkdirSync(join(dir, file, ".."), { recursive: true });
+        copyFileSync(join(repo, file), join(dir, file));
+      }
+      // The typecheck targets must exist even when only tests are picked.
+      const manifests: Record<string, object> = {
+        "package.json": { workspaces: ["packages/*", "apps/*"] },
+        "apps/control-host/package.json": { scripts: { typecheck: "true" } },
+        "apps/web/package.json": { scripts: { typecheck: "true" } },
+        "packages/db/package.json": { scripts: { typecheck: "true" } },
+        "packages/pkg/package.json": { name: "pkg" },
+      };
+      for (const [file, manifest] of Object.entries(manifests)) {
+        mkdirSync(join(dir, file, ".."), { recursive: true });
+        writeFileSync(join(dir, file), JSON.stringify(manifest));
+      }
+      const git = (...args: string[]) =>
+        Bun.spawnSync(
+          ["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args],
+          { cwd: dir },
+        ).exitCode;
+      expect(git("init", "-q")).toBe(0);
+      expect(git("add", ".")).toBe(0);
+      expect(git("commit", "-q", "-m", "base")).toBe(0);
+      expect(git("update-ref", "refs/remotes/origin/main", "HEAD")).toBe(0);
+      // Untracked, so the package counts as changed.
+      writeFileSync(join(dir, "packages/pkg/index.ts"), "export {};\n");
+      writeFileSync(
+        join(dir, "packages/pkg/pkg.test.ts"),
+        'import { expect, test } from "bun:test";\ntest("ran", () => expect(1).toBe(1));\n',
+      );
+      const result = Bun.spawnSync(
+        [process.execPath, "scripts/changed.ts", "test"],
+        { cwd: dir, env: { ...process.env, QUEUE_DATABASE_URL: "" } },
+      );
+      const output = result.stdout.toString() + result.stderr.toString();
+      expect(output).not.toContain("no test file in the changed packages");
+      expect(output).toContain("Ran 1 test across 1 file");
+      expect(result.exitCode).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
