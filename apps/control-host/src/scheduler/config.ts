@@ -17,7 +17,9 @@ import {
   type ExecutionResources,
   type InstallationLimits,
   type InstallationLimitsEnvironment,
+  type InstalledIsolation,
   installationLimitsFromEnv,
+  installedIsolation,
   MAX_TURN_SECONDS_CEILING,
   type SchedulerOptions,
   uninstalledImageEngines,
@@ -234,6 +236,21 @@ export function stopDeadlineMsOf(execution: SchedulerExecution): number {
       ? execution.docker
       : execution.kubernetes;
   return stopTimeoutSeconds * 1_000 + requestTimeoutMs;
+}
+
+/**
+ * The levels the installation prepared, read under the backend the scheduler
+ * runs: with `EXECUTION_BACKEND` unset that is Docker, so the variable alone
+ * would read an installation that does name its backend as one that does not.
+ */
+export function installedIsolationOf(
+  environment: SchedulerEnvironment,
+  execution: SchedulerExecution,
+): InstalledIsolation {
+  return installedIsolation({
+    ...environment,
+    EXECUTION_BACKEND: execution.backend,
+  });
 }
 
 /** Docker's smallest CPU quota is 0.01 CPU; below that NanoCpus rounds to "no limit". */

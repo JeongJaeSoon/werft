@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { PASS_LOOP_ROLES } from "../pass-loop/loop.ts";
 import {
+  installedIsolationOf,
   type SchedulerConfig,
   type SchedulerEnvironment,
   schedulerConfigFromEnv,
@@ -375,6 +376,30 @@ describe("schedulerConfigFromEnv", () => {
       schedulerConfigFromEnv({ ...base, EXECUTION_BACKEND: "local_docker" })
         .execution.backend,
     ).toBe("local_docker");
+  });
+
+  test("the levels the installation prepared follow the backend the scheduler runs, also when EXECUTION_BACKEND is left unset", () => {
+    const installed = (environment: SchedulerEnvironment) =>
+      installedIsolationOf(
+        environment,
+        schedulerConfigFromEnv(environment).execution,
+      );
+    // Compose names the backend for the api alone; the scheduler runs Docker
+    // by default and its workers run standard in the daemon's own runtime.
+    const docker = { standard: true, highest: false };
+    expect(installed(base)).toEqual(docker);
+    expect(installed({ ...base, EXECUTION_BACKEND: "" })).toEqual(docker);
+    expect(installed({ ...base, EXECUTION_BACKEND: "local_docker" })).toEqual(
+      docker,
+    );
+    expect(installed(kubernetes)).toEqual({ standard: false, highest: false });
+    expect(
+      installed({
+        ...kubernetes,
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata",
+      }),
+    ).toEqual({ standard: true, highest: true });
   });
 
   test("EXECUTION_BACKEND=kubernetes reads the cluster settings and no Docker ones", () => {

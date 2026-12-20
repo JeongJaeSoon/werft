@@ -4,7 +4,6 @@ import {
 } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import {
-  installedIsolation,
   LAUNCH_STARTS_AT_ONCE,
   messageOf,
   passFailed,
@@ -21,7 +20,11 @@ import {
 } from "../pass-loop/loop.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { schedulerBackendFor } from "./backend.ts";
-import { schedulerConfigFromEnv, stopDeadlineMsOf } from "./config.ts";
+import {
+  installedIsolationOf,
+  schedulerConfigFromEnv,
+  stopDeadlineMsOf,
+} from "./config.ts";
 import { latchOnConnectionLoss } from "./connection-latch.ts";
 import { proxyRefusalNotice } from "./proxy-refusal.ts";
 import { QUOTA_PREFLIGHT_MARKER_ENV } from "./quota-preflight.ts";
@@ -104,7 +107,7 @@ export async function main(
         ...(config.imageRuntime === undefined
           ? {}
           : { imageRuntime: config.imageRuntime }),
-        installedIsolation: installedIsolation(environment),
+        installedIsolation: installedIsolationOf(environment, config.execution),
         olderImages: config.olderImages,
         retractedImages: config.retractedImages,
         engineOfKind: (kind) =>
