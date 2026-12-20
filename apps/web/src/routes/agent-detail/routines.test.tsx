@@ -442,6 +442,56 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     });
   });
 
+  // Each is long by a plainer count, and within the title rule the server judges.
+  const sentNames = [
+    {
+      what: "80 graphemes of several code units each",
+      name: "🧑‍💻".repeat(SESSION_TITLE_MAX_GRAPHEMES),
+    },
+    {
+      what: "runs of spaces that collapse to 80 characters",
+      name: `  ${Array.from({ length: 27 }, () => "가가").join("   ")}  `,
+    },
+    {
+      what: "exactly the raw limit, all but one of it spaces",
+      name: `가${" ".repeat(SESSION_TITLE_MAX_CHARS - 1)}`,
+    },
+  ];
+  test.each(sentNames)("a name of $what is sent", async ({ name }) => {
+    const { api } = renderAt(TAB, {
+      ...agentServer().routes,
+      ...managerRoutes,
+      [`GET ${LIST}`]: () => listed([], 0, 0),
+      [`POST ${PREVIEW}`]: () => json(200, { on_count: 1, runs_within_day: 1 }),
+      [`POST ${LIST}`]: () =>
+        json(201, { routine: routine(), receipt_id: crypto.randomUUID() }),
+    });
+    await screen.findByText("정해진 시간 실행이 없습니다");
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "새 루틴" }));
+    const form = within(await screen.findByRole("dialog"));
+    for (const [label, text] of [
+      ["이름", name],
+      ["할 일", "정리해 줘."],
+    ] as const) {
+      await user.click(form.getByLabelText(label));
+      await user.paste(text);
+    }
+    await waitFor(() =>
+      expect(form.getAllByRole("option").length).toBeGreaterThan(6),
+    );
+    await user.selectOptions(form.getByLabelText("채널"), BINDING_ID);
+    await user.click(form.getByRole("button", { name: "시작" }));
+    await waitFor(() =>
+      expect(
+        api.calls.filter((c) => c.method === "POST" && c.path === LIST).length,
+      ).toBe(1),
+    );
+    expect(
+      api.calls.find((c) => c.method === "POST" && c.path === LIST)?.body,
+    ).toMatchObject({ name: name.trim() });
+  });
+
   test("a refusal to create says the reason the server gave", async () => {
     renderAt(TAB, {
       ...agentServer().routes,
