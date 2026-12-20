@@ -18,6 +18,16 @@
 
 T2와 T4의 gate는 PR의 merge를 막지 않는다. 실패가 어디에 남는지는 [필수가 아닌 gate](#필수가-아닌-gate)의 표에 있다.
 
+## 3단 구성
+
+| 단 | 이름 | 무엇 | 도는 때 |
+| --- | --- | --- | --- |
+| 1단 | `check` | 타입, lint, 정책·단위 시험, 문서, chart. 빨리 끝나는 것만 | 모든 PR, main push |
+| 2단 | `integration` | 서비스가 붙는 시험, `e2e`, `quickstart`, 그리고 무거운 job(`k8s-smoke`, `sdk-pack-smoke`, `ui-pack`). 뒤 티켓이 더하는 무거운 job도 여기에 둔다 | 모든 PR, main push. 무거운 job은 계획이 true일 때만 |
+| 3단 | main, 야간, 릴리스 | conformance, `workspace-quota`, 릴리스 gate, 야간 gate | main push, schedule, 수동 dispatch |
+
+VL 확인 worker는 job 하나만 필요하면 `gh workflow run ci.yml -f only=<job>`으로 돌린다. `only`에는 `check`, `integration`과 위 job 이름이 있고, `all`이 아닌 값은 나머지를 skip한다. schedule이나 `pull_request.paths`로 도는 workflow는 모두 `workflow_dispatch`가 있어야 하고, `tests/ci-dispatch-coverage.test.ts`가 이를 지킨다.
+
 ## 필수 check
 
 ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 내는 check 이름이다. `tests/ci-static-checks.test.ts`가 이 표의 이름이 표에 적힌 job의 이름과 같은지, PR에서 도는 workflow에 같은 이름의 job이 둘이 아닌지를 확인한다. 그 시험은 job의 `if`와 `paths`, matrix 값에서 오는 이름을 보지 않는다.
@@ -53,21 +63,23 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `integration (<domain>)` | [integration의 구성원](#integration의-구성원)과 같은 job이다. `check`도 읽는다 | 아래 | 아래 |
 | `docs` | 문서 사이트가 빌드되고 self-hosting URL 규칙을 지킨다 | PR에서만. 사이트가 빌드에 쓰는 경로(`ci-plan.sh`의 `is_site_path`)나 사이트 내용을 바꿨을 때 | 3분 / 10분 |
 | `pages` | Pages에 올릴 사이트의 구조와 크기 예산 | `docs` 뒤 | 1분 / 5분 |
-| `ui-pack` | UI 패키지의 tarball 내용, 빈 앱에서의 설치·타입·빌드·렌더 | UI 패키지가 쓰는 경로(`is_ui_pack_path`)를 바꾼 PR. 재사용하지 않은 main push | 2분 / 10분 |
-| `sdk-pack-smoke` | SDK 번들의 버전, 빈 프로젝트에서의 설치·타입·샘플 실행 | `packages/sdk`, `packages/client`, `packages/contracts`, `examples`, lockfile처럼 SDK를 받는 쪽에 닿는 것을 바꾼 PR과 push | 2분 / 15분 |
 | `workspace-quota` | quota가 되는 daemon에서 workspace 시험 | `docker` domain을 계획한 릴리스용 push 또는 수동 실행. `daily-suites.yml`이 main head에서 하루 한 번 확인한다 | 3분 / 15분 |
 | `helm-chart` | `helm lint`, render 검사, kubeconform | chart 검사가 쓰는 경로(`is_helm_path`)를 바꾼 PR. 재사용하지 않은 main push | 1분 / 10분 |
-| `k8s-smoke` | kind에 chart를 설치하고 install, session, reclaim, egress, upgrade, contract 단계를 지난다 | `deploy/` 아래, 실행 backend, scheduler, kind가 쓰는 stand-in, Dockerfile, lockfile, CI 계획 파일을 바꾼 PR. main push는 게시물을 이루는 경로와 릴리스가 필요한 commit도. 목록은 `.github/scripts/ci-plan.sh`의 `is_k8s_path`, `is_publish_path` | 9분 / 30분 |
 
-`pages`와 `k8s-smoke`도 실패하면 `check`가 빨갛다. 필수 이름은 아니지만 필수 check를 막는다.
+`pages`도 실패하면 `check`가 빨갛다. 필수 이름은 아니지만 필수 check를 막는다.
 
 ### integration의 구성원
+
+무거운 job(`k8s-smoke`, `sdk-pack-smoke`, `ui-pack`)은 `check`가 아니라 `integration`이 기다린다. `integration`의 `heavy-results` 단계가 `changes`의 계획과 대조한다. 계획이 true인 job은 `success`여야 하고, false이거나 dispatch `only`가 그 job이 아니면 `skipped`여야 한다. 돌아야 하는데 skip된 job, cancelled, failure는 실패다. 새 무거운 job은 그 단계의 jq 표에 한 줄 더한다.
 
 | job | 지키는 것 | 도는 때 | 실행 시간 예산 (p90) / 한도 |
 | --- | --- | --- | --- |
 | `integration (<domain>)` 또는 `integration (<domain> i/N)` | 그 domain의 시험 파일 전부. junit을 읽어, 맡은 파일이 모두 돌았고 선언된 skip만 건너뛰었는지 확인한다 | 문서만 바꾼 변경은 없음. web console만 바꾼 변경은 `surface`. 그 밖의 PR은 바뀐 경로가 닿는 시험 파일이 든 domain(아래). 그런 domain이 없으면 없음. main push는 전부 | 6분 / 15분 |
 | `e2e` (`e2e-gate`) | 위 표 | 위 표 | 위 표 |
 | `quickstart` (`quickstart-gate`) | 위 표 | 위 표 | 위 표 |
+| `k8s-smoke` | kind에 chart를 설치하고 install, session, reclaim, egress, upgrade, contract 단계를 지난다 | `deploy/` 아래, 실행 backend, scheduler, kind가 쓰는 stand-in, Dockerfile, lockfile, CI 계획 파일을 바꾼 PR. main push는 게시물을 이루는 경로와 릴리스가 필요한 commit도. 목록은 `.github/scripts/ci-plan.sh`의 `is_k8s_path`, `is_publish_path` | 9분 / 30분 |
+| `sdk-pack-smoke` | SDK 번들의 버전, 빈 프로젝트에서의 설치·타입·샘플 실행 | `packages/sdk`, `packages/client`, `packages/contracts`, `examples`, lockfile처럼 SDK를 받는 쪽에 닿는 것을 바꾼 PR과 push | 2분 / 15분 |
+| `ui-pack` | UI 패키지의 tarball 내용, 빈 앱에서의 설치·타입·빌드·렌더 | UI 패키지가 쓰는 경로(`is_ui_pack_path`)를 바꾼 PR. 재사용하지 않은 main push | 2분 / 10분 |
 | `conformance (<engine>)` | 엔진 셋의 conformance suite | PR에서는 돌지 않는다. 릴리스가 필요한 main push(릴리스 여부를 읽지 못한 push도), 수동 run, 하루 한 번 main head의 수동 run(`daily-suites.yml`) | - / 30분 |
 
 domain과 그 서비스는 `.github/integration-domains.yml`에 한 번 적는다.
@@ -168,7 +180,7 @@ gate가 지키는 동작은 어느 경로의 코드로도 바뀔 수 있다. 아
 | 막힌 것이 정책 때문이다(정책을 끄면 열리고, 켜면 다시 막힌다) | 보지 않는다 | 본다 |
 | 정책 변경이 node에 닿을 때까지 기다렸다가 판정한다 | 한 번만 시도한다 | 기다린다 |
 
-`k8s-smoke`는 필수 `check`의 구성원이고 chart와 실행 backend를 바꾼 PR에서 돈다. 그래서 worker Pod가 cluster 안의 api, DB, DNS에 닿게 되는 회귀는 PR에서 잡힌다. worker Pod가 바깥 주소나 kube-apiserver에 닿게 되는 회귀와, 막힌 것이 정책 덕분인지는 `k8s-netpol`만 본다.
+`k8s-smoke`는 필수 `integration`의 구성원이고 chart와 실행 backend를 바꾼 PR에서 돈다. 그래서 worker Pod가 cluster 안의 api, DB, DNS에 닿게 되는 회귀는 PR에서 잡힌다. worker Pod가 바깥 주소나 kube-apiserver에 닿게 되는 회귀와, 막힌 것이 정책 덕분인지는 `k8s-netpol`만 본다.
 
 ## 시간 목표와 runner
 
