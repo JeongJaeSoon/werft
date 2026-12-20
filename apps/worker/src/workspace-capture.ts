@@ -2,11 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { type FileHandle, lstat, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
-  MAX_UNRESTORED_PATHS,
-  UNRESTORED_PATH_PATTERN,
-} from "@werft-ai/contracts";
+import { CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT } from "@werft-ai/contracts";
 import {
   CHECKPOINT_BRANCH_PREFIX,
   CHECKPOINT_HEAD_REF,
@@ -23,7 +19,15 @@ import {
   UNTRACKED_PART_BYTES,
 } from "@werft-ai/runtime-core";
 import type { GitResourceLimits } from "@werft-ai/system";
-import { copyIndex, required, unrepresentable } from "./capture-checks.ts";
+import {
+  copyIndex,
+  IGNORED_LISTING_BYTES,
+  ignoredPaths,
+  lineEndingProblem,
+  namesOf,
+  required,
+  unrepresentable,
+} from "./capture-checks.ts";
 import type { GitExtras } from "./git-environment.ts";
 import { bundleHeader, lightObjects } from "./light-bundle.ts";
 import {
@@ -1438,68 +1442,6 @@ async function trackedSizes(
   return undefined;
 }
 
-/**
- * A tracked file whose line endings on disk are not what checking out its
- * staged blob writes under `CHECKPOINT_GIT_CONFIG`, which is how a restore writes
- * it. Staging normalizes a text file's line endings into the blob, so a file
- * the engine's own config wrote with CRLF (`core.eol`, `core.autocrlf`), or
- * one a `.gitattributes` edit since left stale, would come back different
- * without anything failing. `ls-files --eol` reads the working tree itself
- * rather than trusting the index's stat data.
- */
-async function lineEndingProblem(
-  git: (
-    args: string[],
-  ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>,
-): Promise<string | undefined> {
-  const listed = await git(["ls-files", "--eol", "-z"]);
-  if (listed.code !== 0) {
-    throw new OutsideError(
-      "git",
-      `git ls-files failed (exit ${listed.code}): ${listed.stderr.trim()}`,
-    );
-  }
-  const entries = namesOf(listed.stdout);
-  if (entries === undefined) return "a tracked file's name is not valid UTF-8";
-  for (const entry of entries.split("\0")) {
-    if (entry === "") continue;
-    const tab = entry.indexOf("\t");
-    const info = /^i\/(\S*)\s+w\/(\S*)\s+attr\/(.*)$/.exec(entry.slice(0, tab));
-    if (tab < 0 || info === null) {
-      throw new Error(`git ls-files --eol printed ${JSON.stringify(entry)}`);
-    }
-    const [, staged, disk, attributes] = info as unknown as [
-      string,
-      string,
-      string,
-      string,
-    ];
-    const attribute = attributes.trim().split(/\s+/);
-    // `eol` implies `text`; `text=auto` converts only what git calls text.
-    const converted =
-      !attribute.includes("-text") &&
-      (attribute.includes("text") ||
-        attribute.some((value) => value.startsWith("eol=")) ||
-        (attribute.includes("text=auto") && staged !== "-text"));
-    if (!converted) continue;
-    const written = attribute.includes("eol=crlf") ? "crlf" : "lf";
-    const differs =
-      written === "lf"
-        ? disk === "crlf" || disk === "mixed"
-        : disk === "lf" || disk === "mixed";
-    if (differs) {
-      return `${entry.slice(tab + 1)} has ${disk} line endings on disk, and a restore would write ${written}`;
-    }
-  }
-  return undefined;
-}
-
-/**
- * NUL-separated names as git listed them, or undefined when they are not
- * UTF-8. Strict, because a lossy decode turns `a\xff` into `a\ufffd`, which
- * may be another file entirely; and a leading U+FEFF is part of the name
- * (`\ufeff.env` is not `.env`), not a byte-order mark to drop.
- */
 const HASH_CHUNK_BYTES = 1024 * 1024;
 
 /**
@@ -1531,78 +1473,6 @@ async function hashParts(
   // One byte past what fstat said, so a file that grew is not cut short.
   const { bytesRead } = await file.read(buffer, 0, 1, size);
   return bytesRead === 0 ? parts : undefined;
-}
-
-/** Enough for the names a person reads; past it they are not listed. */
-const IGNORED_LISTING_BYTES = 1024 * 1024;
-/**
- * What .gitignore keeps out of the capture, each ignored directory once
- * (`--directory`), for the restore to name. Best effort: a listing past
- * its bytes, or one git refuses, names nothing.
- */
-async function ignoredPaths(
-  written: ReadonlySet<string>,
-  git: (
-    args: string[],
-  ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>,
-): Promise<WorkspaceCapture["ignored"]> {
-  const none = { count: 0, paths: [] };
-  let listed: { code: number; stdout: Uint8Array };
-  try {
-    listed = await git([
-      "ls-files",
-      "-z",
-      "--others",
-      "--ignored",
-      "--exclude-standard",
-      "--directory",
-    ]);
-  } catch (error) {
-    if (error instanceof GitOutputLimitError) return none;
-    throw error;
-  }
-  if (listed.code !== 0) return none;
-  // Each name on its own: one that is not UTF-8 is left out of the list but
-  // still counted, and does not silence the rest.
-  const all: string[] = [];
-  const parents = new Set<string>();
-  let unreadable = 0;
-  let start = 0;
-  for (let end = 0; end <= listed.stdout.length; end += 1) {
-    if (end < listed.stdout.length && listed.stdout[end] !== 0) continue;
-    if (end > start) {
-      const path = namesOf(listed.stdout.subarray(start, end));
-      if (path === undefined) unreadable += 1;
-      else if (!written.has(path)) {
-        all.push(path);
-        for (let slash = path.indexOf("/"); slash >= 0; ) {
-          if (slash + 1 < path.length) parents.add(path.slice(0, slash + 1));
-          slash = path.indexOf("/", slash + 1);
-        }
-      }
-    }
-    start = end + 1;
-  }
-  // git lists every level above a nested ignored directory too; the
-  // directory itself is the one to name.
-  all.sort();
-  const leaves = all.filter((path) => !parents.has(path));
-  return {
-    count: leaves.length + unreadable,
-    paths: leaves
-      .filter((path) => UNRESTORED_PATH_PATTERN.test(path))
-      .slice(0, MAX_UNRESTORED_PATHS),
-  };
-}
-
-function namesOf(listed: Uint8Array): string | undefined {
-  try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      listed,
-    );
-  } catch {
-    return undefined;
-  }
 }
 
 function lastLine(result: GitResult): string {

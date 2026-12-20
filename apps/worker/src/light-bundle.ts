@@ -21,7 +21,7 @@ const GIT_METADATA = /(^|\/)\.git(attributes|modules)$/;
  * nor `chain` do) it carries, so that a server with no remote can read it:
  * each needed commit and all its folders, the `.gitattributes` and
  * `.gitmodules` files git's fsck reads, and the needed side of every file
- * that differs from `snapshot`. What `carried` already holds is left out.
+ * that differs in `snapshot`. What `carried` already holds is left out.
  *
  * `covered` are the commits a ref names that `remote` or `chain` already
  * has, which the bundle carries a tag over. Undefined when a prerequisite is
