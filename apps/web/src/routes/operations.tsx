@@ -88,9 +88,9 @@ import {
 } from "./operations-search.ts";
 import { builtinToolNote } from "./operations-tool-notes.ts";
 import { SESSION_FILTERS } from "./sessions.tsx";
+import { usagePeriod } from "./usage.tsx";
 import { UsageAdminZeroed } from "./usage-admin-zeroed.tsx";
 
-const DAY_MS = 86_400_000;
 const USAGE_STALE_MS = 60_000;
 const TOP_AGENTS = 3;
 const USAGE_TRENDS: readonly UsageTrendKind[] = [
@@ -98,22 +98,6 @@ const USAGE_TRENDS: readonly UsageTrendKind[] = [
   "runTime",
   "tokens",
 ];
-
-// Cut at the next UTC midnight so the query key stays the same all day.
-export function usagePeriod(
-  days: number,
-  now = new Date(),
-): { readonly since: string; readonly until: string } {
-  const until = Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate() + 1,
-  );
-  return {
-    since: new Date(until - days * DAY_MS).toISOString(),
-    until: new Date(until).toISOString(),
-  };
-}
 
 function useUsageFilters() {
   // Every tab with filters validates its search as OperationsSearch at least.
