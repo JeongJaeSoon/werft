@@ -42,7 +42,7 @@ bun examples/sdk-discovery/src/discover.ts
 | --- | --- |
 | `new Werft(options)`（`baseUrl`・`apiKey`・`maxRetries`・`timeoutMs`・`defaultHeaders`・`fetch`） | discovery, reliability |
 | `withOptions` | discovery, reliability, push |
-| `root.get`、`auth.me`、`limits.get` | discovery |
+| `root.get`、`auth.me`、`connections.list` | discovery |
 | `SDK_VERSION`、`API_SPEC_VERSION`、`SUPPORTED_SSE_SCHEMA_VERSIONS` | discovery |
 | `sessions.create`（`agent_release_id`、`title`） | 全セッションサンプル |
 | `sessions.get`、`sessions.list`（`q`・`relation`・`status`・`limit`、`nextPage`、`for await`） | inventory、全セッションサンプル |
@@ -60,4 +60,4 @@ bun examples/sdk-discovery/src/discover.ts
 | `WerftError`、`ConnectionError`、`TimeoutError`、`AbortedError`、`idempotencyKey`、`attempts` | reliability |
 | `TurnBlockedError` | control |
 
-公開型（`ClientOptions`、`Page`、`EventStream`、`StreamOptions`、`RequestOptions`、`MutationOptions`、`PendingRequestHandlers`、`CloseParams`、`CloseReceiptResult`、`CloseBlockedAttention`、`ClientErrorCode`）は各サンプルで直接使用しています。`sessions.requests.answer`、`answerPending`、`waitForTurn` の `onAnswer` はワークスペースキーで回答すると `403 FORBIDDEN`（`reason_code: role`）になるためサンプルがなく、Webコンソールか Slack でログインした人が回答します。
+公開型（`ClientOptions`、`Page`、`EventStream`、`StreamOptions`、`RequestOptions`、`MutationOptions`、`PendingRequestHandlers`、`CloseParams`、`CloseReceiptResult`、`CloseBlockedAttention`、`ClientErrorCode`）は各サンプルで直接使用しています。`sessions.requests.answer`、`answerPending`、`waitForTurn` の `onAnswer` はワークスペースキーで回答すると `403 FORBIDDEN`（`reason_code: web_session_required`）になるためサンプルがなく、Webコンソールか Slack でログインした人が回答します。

@@ -33,6 +33,8 @@ function addressProblem(address: string): string | null {
   if (colon < 1) return "it is not <host>:<port>";
   const host = address.slice(0, colon);
   const port = address.slice(colon + 1);
+  // isIP takes a zone ID (fe80::1%eth0), which the check's /dev/tcp cannot dial.
+  if (host.includes("%")) return "its host carries a zone ID";
   if (isIP(host) === 0 && !UNFILLED.test(host)) {
     return "its host is neither an IP address nor an unfilled Service variable";
   }

@@ -41,6 +41,7 @@ import { releasePolicy } from "@werft-ai/platform/testing/github";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
 import { hashApiKey } from "../../keys.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import {
   registerGitHubWorkRoutes,
   registerSessionAttributionRoutes,
@@ -49,6 +50,8 @@ import {
 
 const createApiApp = recordRouteErrors("routes/github/github-work.test.ts");
 
+// A signed-in person's request names the owner as an id the policy accepts.
+const OWNER_A = "019a0000-0000-7000-8000-0000000000a1";
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const AGENT = "019a0000-0000-7000-8000-0000000000e1";
 const RELEASE = "019a0000-0000-7000-8000-0000000000f1";
@@ -59,6 +62,8 @@ const COMMIT = "a".repeat(40);
 const KEYS: Record<string, readonly SessionScope[]> = {
   csp_writer: ["sessions:read", "sessions:write"],
   csp_reader: ["sessions:read"],
+  // The same scopes as the signed-in writer, but a key.
+  csp_key: ["sessions:read", "sessions:write"],
 };
 // Values no receipt, log or response may repeat.
 const SECRET_INPUTS = {
@@ -204,7 +209,7 @@ function app(
       context: async (sessionId) =>
         sessionId === SESSION
           ? {
-              ownerId: "owner-a",
+              ownerId: OWNER_A,
               sessionId,
               repositoryId: "app",
               attachedRepositoryIds: null,
@@ -213,7 +218,7 @@ function app(
                 branch: "main",
               },
               startedBy: null,
-              agent: { id: AGENT, workspaceId: "owner-a", githubEnabled: true },
+              agent: { id: AGENT, workspaceId: OWNER_A, githubEnabled: true },
               release: { id: RELEASE },
               policy:
                 options.policy ?? releasePolicy(options.settings ?? SETTINGS),
@@ -298,7 +303,7 @@ function app(
         return key
           ? {
               id: `key-${key}`,
-              ownerId: "owner-a",
+              ownerId: OWNER_A,
               workspaceId: null,
               kind: "operator" as const,
               createdByUserId: null,
@@ -322,7 +327,10 @@ function app(
       {
         method,
         headers: {
-          Authorization: `Bearer ${key}`,
+          // These routes are a signed-in person's; the read-only key stays a
+          // key, which the /v1 middleware refuses.
+          Authorization:
+            key === "csp_writer" ? bearerFor(OWNER_A) : `Bearer ${key}`,
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         ...(body === undefined
@@ -637,12 +645,7 @@ describe("GitHub work routes", () => {
       path: ".github/workflows/ci.yml",
       head_branch: "feature/x",
     });
-    const read = await target.send(
-      "GET",
-      `/workflow-runs/${pushed}`,
-      undefined,
-      "csp_reader",
-    );
+    const read = await target.send("GET", `/workflow-runs/${pushed}`);
     expect(read.status).toBe(200);
     expect(githubWorkflowRunSchema.parse(read.json)).toEqual({
       id: pushed,
@@ -721,15 +724,18 @@ describe("GitHub work routes", () => {
       expect(errorOf(response.json).code).toBe(code);
     }
     const target = app();
-    for (const response of [
-      await target.dispatch(
-        { workflow: "deploy.yml", ref: "main" },
-        "csp_reader",
-      ),
-      await target.send("POST", "/workflow-runs/1/rerun", {}, "csp_reader"),
-    ]) {
-      expect(response.status).toBe(403);
-      expect(errorOf(response.json).code).toBe("FORBIDDEN");
+    for (const key of ["csp_reader", "csp_key"]) {
+      for (const response of [
+        await target.dispatch({ workflow: "deploy.yml", ref: "main" }, key),
+        await target.send("POST", "/workflow-runs/1/rerun", {}, key),
+        await target.send("GET", "/workflow-runs/1", undefined, key),
+      ]) {
+        expect(response.status).toBe(403);
+        expect(errorOf(response.json)).toMatchObject({
+          code: "FORBIDDEN",
+          details: { reason_code: "web_session_required" },
+        });
+      }
     }
     expect(target.receipts.filter((r) => r.status === "succeeded")).toEqual([]);
   });
@@ -792,7 +798,7 @@ describe("GET /v1/sessions/{id}/github/attribution", () => {
   } | null = null;
   const records: Record<string, SessionAttributionRecord> = {
     [SESSION]: {
-      ownerId: "owner-a",
+      ownerId: OWNER_A,
       trigger: "personal_key",
       agentId: AGENT,
       agentReleaseId: RELEASE,
@@ -819,7 +825,7 @@ describe("GET /v1/sessions/{id}/github/attribution", () => {
         return key
           ? {
               id: `key-${key}`,
-              ownerId: "owner-a",
+              ownerId: OWNER_A,
               workspaceId: null,
               kind: "operator" as const,
               createdByUserId: null,
@@ -851,7 +857,15 @@ describe("GET /v1/sessions/{id}/github/attribution", () => {
   const read = async (session: string, key?: string) => {
     const response = await api.request(
       `/v1/sessions/${session}/github/attribution`,
-      key === undefined ? {} : { headers: { Authorization: `Bearer ${key}` } },
+      key === undefined
+        ? {}
+        : {
+            headers: {
+              // The reader is a signed-in person; the other key is a key.
+              Authorization:
+                key === "attr_reader" ? bearerFor(OWNER_A) : `Bearer ${key}`,
+            },
+          },
     );
     const text = await response.text();
     return { status: response.status, json: text ? JSON.parse(text) : null };
@@ -895,13 +909,18 @@ describe("GET /v1/sessions/{id}/github/attribution", () => {
     }
   });
 
-  test("another owner's session or none is 404; no scope 403; no key 401; a store outage 503", async () => {
+  test("another owner's session or none is 404; any key 403 web_session_required; no key 401; a store outage 503", async () => {
     expect((await read(OTHER_OWNERS, "attr_reader")).status).toBe(404);
     expect(
       (await read("44444444-4444-4444-8444-444444444444", "attr_reader"))
         .status,
     ).toBe(404);
-    expect((await read(SESSION, "attr_none")).status).toBe(403);
+    const refused = await read(SESSION, "attr_none");
+    expect(refused.status).toBe(403);
+    expect(errorOf(refused.json)).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "web_session_required" },
+    });
     expect((await read(SESSION)).status).toBe(401);
     expect((await read(DOWN, "attr_reader")).status).toBe(503);
   });
@@ -969,7 +988,7 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
         code: "ECONNREFUSED",
       });
     }
-    return owner === "owner-a" && session === SESSION ? items : null;
+    return owner === OWNER_A && session === SESSION ? items : null;
   };
   const api = createApiApp({
     keyStore: {
@@ -980,7 +999,7 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
         return key
           ? {
               id: `key-${key}`,
-              ownerId: "owner-a",
+              ownerId: OWNER_A,
               workspaceId: null,
               kind: "operator" as const,
               createdByUserId: null,
@@ -1011,7 +1030,14 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
   const read = async (path: string, key?: string) => {
     const response = await api.request(
       path,
-      key === undefined ? {} : { headers: { Authorization: `Bearer ${key}` } },
+      key === undefined
+        ? {}
+        : {
+            headers: {
+              Authorization:
+                key === "out_reader" ? bearerFor(OWNER_A) : `Bearer ${key}`,
+            },
+          },
     );
     const text = await response.text();
     return { status: response.status, json: text ? JSON.parse(text) : null };
@@ -1035,12 +1061,12 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
       listSessionGitHubRefusalsResponseSchema.parse(refusals.json),
     ).toEqual({ items: [refusal] });
     expect(asked.slice(-2)).toEqual([
-      ["owner-a", SESSION],
-      ["owner-a", SESSION, 10],
+      [OWNER_A, SESSION],
+      [OWNER_A, SESSION, 10],
     ]);
   });
 
-  test("an unseen session is 404; no scope 403; no key 401; a store outage 503", async () => {
+  test("an unseen session is 404; any key 403 web_session_required; no key 401; a store outage 503", async () => {
     for (const path of ["outcomes", "github/refusals"]) {
       const at = (session: string) => `/v1/sessions/${session}/${path}`;
       expect(
@@ -1051,7 +1077,12 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
       expect((await read(at("not-a-uuid"), "out_reader")).status, path).toBe(
         404,
       );
-      expect((await read(at(SESSION), "out_none")).status, path).toBe(403);
+      const refused = await read(at(SESSION), "out_none");
+      expect(refused.status, path).toBe(403);
+      expect(errorOf(refused.json), path).toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "web_session_required" },
+      });
       expect((await read(at(SESSION))).status, path).toBe(401);
       expect((await read(at(DOWN), "out_reader")).status, path).toBe(503);
     }
@@ -1303,9 +1334,14 @@ describe("reviewing a pull request", () => {
         })
       ).status,
     ).toBe(413);
-    const reader = await review(target, approve, OPENED, "csp_reader");
-    expect(reader.status).toBe(403);
-    expect(errorOf(reader.json).code).toBe("FORBIDDEN");
+    for (const key of ["csp_reader", "csp_key"]) {
+      const refused = await review(target, approve, OPENED, key);
+      expect(refused.status).toBe(403);
+      expect(errorOf(refused.json)).toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "web_session_required" },
+      });
+    }
     expect(target.receipts).toEqual([]);
     const elsewhere = await review(app({ repository: "elsewhere" }), approve);
     expect(elsewhere.status).toBe(409);

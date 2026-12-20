@@ -67,7 +67,7 @@ const writes = <C extends { readonly method: string }>(calls: readonly C[]) =>
 
 async function openCharges() {
   const user = await setupUser();
-  const table = await screen.findByRole("table", { name: "모델 연결" });
+  const table = await screen.findByRole("table", { name: "모델 프로바이더" });
   await user.click(
     within(table).getByRole("button", { name: "lite-internal 메뉴" }),
   );
@@ -364,7 +364,7 @@ describe("모델별 비용", () => {
       "ko",
       "warn",
     );
-    const table = await screen.findByRole("table", { name: "모델 연결" });
+    const table = await screen.findByRole("table", { name: "모델 프로바이더" });
     expect(rowText(table)).toContain(
       "litellm · 이 콘솔이 모르는 비용 집계 방식",
     );
@@ -380,7 +380,7 @@ describe("모델별 비용", () => {
       [`GET ${CONNECTIONS}`]: () => listed(internal(undefined)),
     });
     const user = await setupUser();
-    const table = await screen.findByRole("table", { name: "모델 연결" });
+    const table = await screen.findByRole("table", { name: "모델 프로바이더" });
     expect(rowText(table)).toContain("litellm · ");
     await user.click(
       within(table).getByRole("button", { name: "lite-internal 메뉴" }),
@@ -402,7 +402,7 @@ describe("모델별 비용", () => {
     });
     await screen.findByText("이 화면을 볼 권한이 없습니다");
     expect(screen.queryByText("모델별 비용")).toBeNull();
-    expect(screen.queryByRole("table", { name: "모델 연결" })).toBeNull();
+    expect(screen.queryByRole("table", { name: "모델 프로바이더" })).toBeNull();
     expect(api.calls.some((call) => call.path.startsWith(CONNECTIONS))).toBe(
       false,
     );

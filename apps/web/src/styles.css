@@ -83,11 +83,6 @@ select:focus-visible,
   gap: var(--werft-space-4);
 }
 
-.web-page__intro {
-  margin: 0;
-  color: var(--werft-color-muted-foreground);
-}
-
 @media (min-width: 48rem) {
   .web-auth {
     padding: var(--werft-space-8) var(--werft-space-6);

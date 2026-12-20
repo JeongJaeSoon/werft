@@ -126,7 +126,7 @@ The shapes are copied from the policy file as they are. `*` matches any characte
 
 ## Approval: only a person answers
 
-Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: self_approval` for the key that started the session, otherwise `role`); only the development server's operator key (`scripts/local.sh key`) is exempt.
+Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: web_session_required`); only the development server's operator key (`scripts/local.sh key`) is exempt.
 
 | Session type | Who can answer permission requests/questions and approve PRs |
 | --- | --- |
@@ -204,7 +204,7 @@ An agent is `ownerless: true` when no active individual admin, admin-team member
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover administrators in order:
 
-1. Open **Settings › Workspace › Agents without admins** (API: `GET /v1/ownerless-agents`, earliest `ownerless_since` first, up to 100 items plus total `count`, web admin only).
+1. Open **Settings › Workspace › Needs an admin** (API: `GET /v1/ownerless-agents`, earliest `ownerless_since` first, up to 100 items plus total `count`, web admin only).
 2. Click **Name admin** and pick an active member or a team with an active member (API: `POST /v1/ownerless-agents/{id}/admins`, writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
 3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning or `GET /v1/takeovers?agent_id={id}`, then run **Take over session** (`POST /v1/sessions/{id}/takeover`; unshared sessions require a reason).
 
@@ -238,7 +238,7 @@ Removing a binding (`DELETE /v1/agents/{id}/credential-bindings/{binding_id}`) d
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
-Remote MCP servers registered by a workspace admin under **Settings › Agent connections › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Settings** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn.
+Remote MCP servers registered by a workspace admin under **Settings › Connections & tools › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Settings** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn.
 
 ### Task sessions only
 

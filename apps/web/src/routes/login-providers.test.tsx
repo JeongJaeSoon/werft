@@ -91,7 +91,8 @@ describe("로그인 공급자 목록", () => {
       expect(screen.queryByText("Acme SSO") === null).toBe(true),
     );
     expect(api.calls.some((call) => call.path === API)).toBe(false);
-    const nav = screen.getByRole("navigation", { name: "워크스페이스 설정" });
+    const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
+    await within(nav).findByRole("link", { name: "성과 규칙" });
     expect(within(nav).queryByRole("link", { name: "로그인" }) === null).toBe(
       true,
     );
@@ -125,7 +126,7 @@ describe("로그인 공급자 목록", () => {
         .getByRole("link", { name: "Acme SSO" })
         .getAttribute("href"),
     ).toBe(PAGE);
-    const nav = screen.getByRole("navigation", { name: "워크스페이스 설정" });
+    const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
     expect(
       within(nav).getByRole("link", { name: "로그인" }).getAttribute("href"),
     ).toBe(LIST_PAGE);

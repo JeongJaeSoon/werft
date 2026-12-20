@@ -70,7 +70,6 @@ export type CommentPullRequestParams = Schemas["CommentPullRequestRequest"];
 
 export type ApiRoot = Opened<Schemas["ApiRootResponse"]>;
 export type AuthMe = Opened<Schemas["AuthMeResponse"]>;
-export type InstallationLimits = Opened<Schemas["InstallationLimitsResponse"]>;
 export type Connections = Opened<Schemas["ListConnectionOptionsResponse"]>;
 export type Receipt = Opened<Schemas["Receipt"]>;
 export type ReceiptAccepted = Opened<Schemas["ReceiptAcceptedResponse"]>;
