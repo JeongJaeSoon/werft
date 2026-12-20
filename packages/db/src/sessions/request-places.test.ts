@@ -161,6 +161,40 @@ describe("approvalPlaceOf", () => {
     ).toEqual(["public_channel", "private_channel", "dm", "console"]);
   });
 
+  test("the agent's own turn in a routine's run is asked where only the agent's admins answer; outside one, where it runs", () => {
+    for (const session of SESSIONS) {
+      const place = approvalPlaceOf({
+        ...session,
+        creatorApiKeyId: null,
+        turnKind: "agent",
+        turnAuth: null,
+        inRoutineRun: true,
+      });
+      expect(place).toBe("scheduled");
+      expect(approverRule(place).notify).toBe("agent_admins");
+    }
+    expect(SESSIONS.map((session) => placeOf(session, "agent"))).toEqual([
+      "public_channel",
+      "private_channel",
+      "dm",
+      "console",
+    ]);
+  });
+
+  test("a person's turn is not a routine's even in a routine's run", () => {
+    expect(
+      approvalPlaceOf({
+        conversationKind: null,
+        behind: false,
+        channel: "web",
+        creatorApiKeyId: null,
+        turnKind: "user",
+        turnAuth: null,
+        inRoutineRun: true,
+      }),
+    ).toBe("console");
+  });
+
   test("a person's turn in the same session is asked where it was", () => {
     expect(SESSIONS.map((session) => placeOf(session, "user"))).toEqual([
       "public_channel",

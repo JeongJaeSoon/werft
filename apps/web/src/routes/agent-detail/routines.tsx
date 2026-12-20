@@ -812,11 +812,13 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                     {t(reason)}
                   </Text>
                 ) : null}
-                {run.github_write_blocked_at === null ? null : (
+                {run.paused_for_input === true ? (
                   <Text variant="meta" className="whitespace-normal">
-                    {t("agent.routines.run.githubWriteBlocked")}
+                    {run.state === "open"
+                      ? t("agent.routines.run.pausedForInput")
+                      : t("agent.routines.run.skippedBehindInput")}
                   </Text>
-                )}
+                ) : null}
                 {run.paused_for_tokens === true ? (
                   <Text variant="meta" className="whitespace-normal">
                     {t("agent.routines.run.pausedForTokens")}

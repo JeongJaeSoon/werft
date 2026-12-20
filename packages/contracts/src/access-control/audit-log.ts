@@ -103,6 +103,20 @@ export const auditEventSchema = z
         description:
           "The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row.",
       }),
+    routine: z
+      .object({
+        id: z.uuid(),
+        name: z.string().nullable().meta({
+          description:
+            "The routine's name now; null when the routine no longer exists, which leaves its `id` alone.",
+        }),
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          'Only on a `call_mcp` or `request_push` receipt of a turn a routine\'s run asked for: the routine, so a screen reads "routine, agent". The agent is `actor.agent_id`. Absent from a server older than the field, and from a turn a person sent directly.',
+      }),
     counted: z
       .object({
         count: z.number().int().positive(),

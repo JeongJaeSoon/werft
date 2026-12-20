@@ -263,7 +263,7 @@ describe("the record a call leaves in a session a routine opened", () => {
       .set({ requesterKind: "routine", requesterId: routine.id })
       .where(and(eq(turns.sessionId, other.sessionId), eq(turns.sequence, 1)));
     const attemptId = crypto.randomUUID();
-    await runningTurn(attemptId, { kind: "agent", id: world.agentId });
+    await runningTurn(attemptId, { kind: "user", id: await person() });
     expect((await callReceipt(attemptId)).result).toEqual({
       attempt_id: attemptId,
       server_id: "github",
@@ -350,8 +350,8 @@ describe("the record a call leaves in a session a routine opened", () => {
       expect((await callReceipt(attemptId)).result).toEqual(bare(attemptId));
     });
 
-    test("the agent's own turn names no routine, in a run or before it", async () => {
-      await routineRun(2);
+    test("the agent's own turn names the routine in a run, and none before it", async () => {
+      const { routine, runId } = await routineRun(2);
       await secondTurn();
       await startedBy(null);
       const attemptId = crypto.randomUUID();
@@ -361,7 +361,15 @@ describe("the record a call leaves in a session a routine opened", () => {
           { kind: "agent", id: world.agentId },
           sequence,
         );
-        expect((await callReceipt(attemptId)).result).toEqual(bare(attemptId));
+        expect((await callReceipt(attemptId)).result).toEqual(
+          sequence === 1
+            ? bare(attemptId)
+            : {
+                ...bare(attemptId),
+                routine_id: routine.id,
+                routine_run_id: runId,
+              },
+        );
         await db
           .update(turns)
           .set({ status: "completed" })
@@ -510,190 +518,43 @@ describe("who a session's GitHub MCP calls act as", () => {
   });
 });
 
-describe("a routine's turn", () => {
-  test("is the running turn a routine asked for, with the run that put it there", async () => {
-    const { routine, runId } = await routineRun();
-    const attemptId = crypto.randomUUID();
-    const store = createPostgresGitHubMcpStore(db);
-    await runningTurn(attemptId, { kind: "routine", id: routine.id });
-    expect(
-      await store.routineTurn({ sessionId: world.sessionId, attemptId }),
-    ).toEqual({ routineId: routine.id, runId });
-    // Another attempt's call, or a person's turn, is no routine's.
-    expect(
-      await store.routineTurn({
-        sessionId: world.sessionId,
-        attemptId: crypto.randomUUID(),
-      }),
-    ).toBeNull();
-    await runningTurn(attemptId, { kind: "user", id: crypto.randomUUID() });
-    expect(
-      await store.routineTurn({ sessionId: world.sessionId, attemptId }),
-    ).toBeNull();
-  });
-
-  test("the agent's own turn in a session its routine opened is a routine's write-blocked turn; api_key and slack_bot turns are not", async () => {
-    const { routine, runId } = await routineRun();
-    const attemptId = crypto.randomUUID();
-    const store = createPostgresGitHubMcpStore(db);
-    await runningTurn(attemptId, { kind: "agent", id: world.agentId });
-    expect(
-      await store.routineTurn({ sessionId: world.sessionId, attemptId }),
-    ).toEqual({ routineId: routine.id, runId });
-    for (const kind of ["api_key", "slack_bot"]) {
-      await runningTurn(attemptId, { kind, id: crypto.randomUUID() });
-      expect(
-        await store.routineTurn({ sessionId: world.sessionId, attemptId }),
-      ).toBeNull();
-    }
-    // Another agent's turn names no run of this agent's routines.
-    await runningTurn(attemptId, { kind: "agent", id: await otherAgent() });
-    expect(
-      await store.routineTurn({ sessionId: world.sessionId, attemptId }),
-    ).toBeNull();
-  });
-
-  test("the agent's own turn is not blocked by a run of its routine on another session", async () => {
-    const other = await newPartitionedSession(db, "other");
-    await routineRun(1, world.agentId, other.sessionId);
-    const attemptId = crypto.randomUUID();
-    await runningTurn(attemptId, { kind: "agent", id: world.agentId });
-    expect(
-      await createPostgresGitHubMcpStore(db).routineTurn({
-        sessionId: world.sessionId,
-        attemptId,
-      }),
-    ).toBeNull();
-  });
-
-  test("the agent's own turn before its routine's run began is not a routine's turn", async () => {
-    await secondTurn();
-    await routineRun(2);
-    const attemptId = crypto.randomUUID();
-    await runningTurn(attemptId, { kind: "agent", id: world.agentId }, 1);
-    expect(
-      await createPostgresGitHubMcpStore(db).routineTurn({
-        sessionId: world.sessionId,
-        attemptId,
-      }),
-    ).toBeNull();
-  });
-
-  test("the agent's own turn names its own routine's run, not a later run of another agent's routine", async () => {
+describe("which routine an agent's own turn names", () => {
+  test("its own routine's run, not a later run of another agent's routine", async () => {
     const own = await routineRun(1);
     await secondTurn();
-    const attemptId = crypto.randomUUID();
     const foreign = await routineRun(2, await otherAgent());
+    await startedBy(null);
+    const attemptId = crypto.randomUUID();
     await runningTurn(attemptId, { kind: "agent", id: world.agentId }, 2);
-    expect(
-      await createPostgresGitHubMcpStore(db).routineTurn({
-        sessionId: world.sessionId,
-        attemptId,
-      }),
-    ).toEqual({ routineId: own.routine.id, runId: own.runId });
+    expect((await callReceipt(attemptId)).result).toMatchObject({
+      routine_id: own.routine.id,
+      routine_run_id: own.runId,
+    });
     expect(foreign.runId).not.toBe(own.runId);
   });
 
-  test("a routine's turn that has ended does not block a person's turn of the same attempt", async () => {
-    const { routine } = await routineRun();
-    await secondTurn();
+  test("no routine when its routine ran on another session only", async () => {
+    const other = await newPartitionedSession(db, "other");
+    await routineRun(1, world.agentId, other.sessionId);
+    await startedBy(await person());
     const attemptId = crypto.randomUUID();
-    await runningTurn(attemptId, { kind: "routine", id: routine.id });
-    await db
-      .update(turns)
-      .set({ status: "completed" })
-      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 1)));
-    await runningTurn(attemptId, { kind: "user", id: await person() }, 2);
-    expect(
-      await createPostgresGitHubMcpStore(db).routineTurn({
-        sessionId: world.sessionId,
-        attemptId,
-      }),
-    ).toBeNull();
+    await runningTurn(attemptId, { kind: "agent", id: world.agentId });
+    expect((await callReceipt(attemptId)).result).not.toHaveProperty(
+      "routine_id",
+    );
   });
 
-  test("with two routines' runs on the session, carries the run of the routine that asked", async () => {
+  test("a routine's own turn names the routine that asked, with two routines' runs on the session", async () => {
     const first = await routineRun(1);
     await secondTurn();
     const second = await routineRun(2);
+    await startedBy(null);
     const attemptId = crypto.randomUUID();
     await runningTurn(attemptId, { kind: "routine", id: first.routine.id }, 2);
-    expect(
-      await createPostgresGitHubMcpStore(db).routineTurn({
-        sessionId: world.sessionId,
-        attemptId,
-      }),
-    ).toEqual({ routineId: first.routine.id, runId: first.runId });
+    expect((await callReceipt(attemptId)).result).toMatchObject({
+      routine_id: first.routine.id,
+      routine_run_id: first.runId,
+    });
     expect(second.runId).not.toBe(first.runId);
-  });
-
-  test("a write it may not make leaves a refused receipt naming the routine and its run, and marks the run once", async () => {
-    const { routine, runId } = await routineRun();
-    const attemptId = crypto.randomUUID();
-    await runningTurn(attemptId, { kind: "routine", id: routine.id });
-    const store = createPostgresGitHubMcpStore(db);
-    const actor = {
-      principal: { kind: "user" as const, id: crypto.randomUUID() },
-      actor_user_id: null,
-      agent_id: world.agentId,
-    };
-    const blockedAt = async () =>
-      (
-        await db
-          .select({ at: routineRuns.githubWriteBlockedAt })
-          .from(routineRuns)
-          .where(eq(routineRuns.id, runId))
-      )[0]?.at ?? null;
-    const refuse = (tool: string) =>
-      store.recordRoutineWriteRefusal({
-        ownerId: world.workspaceId,
-        sessionId: world.sessionId,
-        attemptId,
-        tool,
-        requestId: crypto.randomUUID(),
-        actor,
-        routine: { routineId: routine.id, runId },
-      });
-
-    await refuse("request_push");
-    const first = await blockedAt();
-    expect(first).not.toBeNull();
-    await refuse("dispatch_workflow");
-    expect(await blockedAt()).toEqual(first);
-
-    const written = await db
-      .select({
-        status: receipts.status,
-        result: receipts.result,
-        error: receipts.error,
-        actor: receipts.actor,
-        targetRef: receipts.targetRef,
-      })
-      .from(receipts)
-      .where(eq(receipts.operation, "call_mcp"));
-    expect(
-      written.map((row) => [
-        row.status,
-        row.result,
-        (row.error as { code: string }).code,
-        row.actor,
-        (row.targetRef as { turn_id: string | null }).turn_id,
-      ]),
-    ).toEqual(
-      ["request_push", "dispatch_workflow"].map((tool) => [
-        "failed",
-        {
-          attempt_id: attemptId,
-          server_id: "github",
-          tool,
-          reason: "routine_write_blocked",
-          routine_id: routine.id,
-          routine_run_id: runId,
-        },
-        "FORBIDDEN",
-        actor,
-        "1",
-      ]),
-    );
   });
 });

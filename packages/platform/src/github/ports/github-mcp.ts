@@ -33,23 +33,6 @@ export type GitHubMcpSessionState = {
   actor: ReceiptActor | null;
 };
 
-/** The routine whose run the attempt's running turn is, and that run. */
-export type GitHubMcpRoutineTurn = {
-  routineId: string;
-  /** Null when no run of the routine names the turn. */
-  runId: string | null;
-};
-
-export type GitHubRoutineWriteRefusal = {
-  ownerId: string;
-  sessionId: string;
-  attemptId: string;
-  tool: string;
-  requestId: string;
-  actor: ReceiptActor;
-  routine: GitHubMcpRoutineTurn;
-};
-
 export interface GitHubMcpStore {
   /** Null when the session pins no agent release. */
   sessionState(sessionId: string): Promise<GitHubMcpSessionState | null>;
@@ -66,19 +49,6 @@ export interface GitHubMcpStore {
    * sent, after the attempt is fenced out.
    */
   recordToolCall(input: GitHubToolCallRecord): Promise<GitHubToolCallOutcome>;
-  /**
-   * The routine the attempt's running turn was asked by, whoever started the
-   * session; null for any other turn, and between turns.
-   */
-  routineTurn(input: {
-    sessionId: string;
-    attemptId: string;
-  }): Promise<GitHubMcpRoutineTurn | null>;
-  /**
-   * A write a routine's turn may not make: a refused `call_mcp` receipt
-   * naming the routine and its run, and the run's first such time.
-   */
-  recordRoutineWriteRefusal(input: GitHubRoutineWriteRefusal): Promise<void>;
 }
 
 export type GitHubToolCallRecord = {

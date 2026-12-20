@@ -42,6 +42,8 @@ import {
   memberships,
   memberTeams,
   pendingRequests,
+  routineRuns,
+  routines,
   sessionShares,
   sessionShareTargets,
   sessions,
@@ -716,6 +718,7 @@ type PlaceRow = {
   rootKeyCreator: string | null;
   turnActor: string | null;
   turnAuth: unknown;
+  inRoutineRun: boolean;
 };
 
 const sessionKey = alias(apiKeys, "session_key");
@@ -747,6 +750,13 @@ function placeQuery(db: Database, where: SQL, turnRowId = false) {
       rootKeyCreator: rootKey.createdByUserId,
       turnAuth: turns.requesterAuth,
       turnActor: turns.actorId,
+      // routine_runs_session_idx keeps this to the session's own runs.
+      inRoutineRun: sql<boolean>`EXISTS (
+        SELECT 1 FROM ${routineRuns} rr
+        JOIN ${routines} r ON r.id = rr.routine_id
+        WHERE rr.session_id = ${turns.sessionId}
+          AND r.agent_id = ${agentReleases.agentId}
+          AND rr.turn_sequence <= ${turns.sequence})`,
     })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))

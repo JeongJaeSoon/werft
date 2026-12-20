@@ -445,6 +445,7 @@ export function createPostgresPushIntents(db: Database): PushIntentStore {
         const result = await createPostgresPushRequests(tx).create({
           ...input,
           origin: "intent",
+          turnId: row.turnId,
           // The runner, not a request, makes it.
           requestId: null,
           // Copied in the same transaction and session row lock as the

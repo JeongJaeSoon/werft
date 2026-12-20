@@ -104,7 +104,6 @@ type RunRow = {
   session_tokens_at_start: Big | null;
   session_tokens_at_end: Big | null;
   ended_at: Instant | null;
-  github_write_blocked_at: Instant | null;
 };
 
 // The receipt each console move writes.
@@ -161,9 +160,15 @@ function runOf(row: RunRow): RoutineRunRecord {
     sessionTokensAtStart: numberOrNull(row.session_tokens_at_start),
     sessionTokensAtEnd: numberOrNull(row.session_tokens_at_end),
     endedAt: msOrNull(row.ended_at),
-    githubWriteBlockedAt: msOrNull(row.github_write_blocked_at),
   };
 }
+
+/** Whether the session is paused on a request nobody answered, as a value in SQL. */
+const sessionPausedForInput = (sessionId: SQL) =>
+  sql`EXISTS (SELECT 1 FROM sessions pa
+    WHERE pa.id = ${sessionId}
+      AND pa.admission_state IN ('pausing', 'paused')
+      AND pa.pause_reason = 'awaiting_input')`;
 
 const pausedSet = (reason: RoutinePausedReason) =>
   sql`paused_reason = ${reason}`;
@@ -291,13 +296,22 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         const one =
           only === undefined ? sql`` : sql`AND r.id = ${only.routineId}::uuid`;
         const [held] = rowsOf<
-          RoutineRow & { db_now: Instant; previous_run_open: boolean }
+          RoutineRow & {
+            db_now: Instant;
+            previous_run_open: boolean;
+            session_awaiting_input: boolean;
+          }
         >(
           await tx.execute(sql`
             SELECT r.*, now() AS db_now,
               EXISTS (SELECT 1 FROM routine_runs o
                 WHERE o.routine_id = r.id AND o.state = 'open')
-                AS previous_run_open
+                AS previous_run_open,
+              ${sessionPausedForInput(sql`(
+                SELECT o.session_id FROM routine_runs o
+                WHERE o.routine_id = r.id AND o.session_id IS NOT NULL
+                ORDER BY o.scheduled_at DESC LIMIT 1)`)}
+                AS session_awaiting_input
             FROM routines r
             WHERE r.state = 'on' AND r.next_run_at <= now() ${one}
             ORDER BY r.next_run_at
@@ -317,17 +331,23 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         }
         let run: RoutineRunRecord | null = null;
         if (start !== null || skipped !== null) {
+          // The work a run was skipped behind: its session, last held by the
+          // routine's latest run, was paused on a request nobody answered.
+          const behindInput =
+            held.session_awaiting_input &&
+            (skipped?.reason === "previous_run_open" ||
+              skipped?.reason === "thread_work_stopped");
           const values =
             start !== null
-              ? sql`${instant(start)}::timestamptz, 'open', NULL, 0, NULL`
+              ? sql`${instant(start)}::timestamptz, 'open', NULL, 0, NULL, false`
               : sql`${instant(skipped?.at ?? null)}::timestamptz, 'skipped',
                   ${skipped?.reason ?? null},
                   ${skipped?.reason === "server_down" ? skipped.count : 0},
-                  now()`;
+                  now(), ${behindInput}`;
           const [inserted] = rowsOf<RunRow>(
             await tx.execute(sql`
               INSERT INTO routine_runs (id, routine_id, scheduled_at, state,
-                reason, missed_count, ended_at)
+                reason, missed_count, ended_at, awaiting_input)
               VALUES (gen_random_uuid(), ${routine.id}::uuid, ${values})
               ON CONFLICT (routine_id, scheduled_at) DO NOTHING
               RETURNING *`),
@@ -538,6 +558,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         RunRow & {
           session_tokens_now: Big | null;
           paused_for_tokens: boolean;
+          paused_for_input: boolean;
           cursor_at: string;
         }
       >(
@@ -553,6 +574,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   AND s.admission_state IN ('pausing', 'paused')
                   AND s.pause_reason = ${HEAVY_TOKEN_USE}
               ) AS paused_for_tokens,
+              u.awaiting_input OR (u.state = 'open'
+                AND ${sessionPausedForInput(sql`u.session_id`)})
+                AS paused_for_input,
               ${microsecondText(sql`u.scheduled_at`)} AS cursor_at
             FROM routine_runs u
             WHERE u.routine_id = ${routineId}::uuid ${before}
@@ -568,6 +592,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             ...runOf(row),
             sessionTokensNow: numberOrNull(row.session_tokens_now),
             pausedForTokens: row.paused_for_tokens,
+            pausedForInput: row.paused_for_input,
           }),
         ),
         nextCursor:

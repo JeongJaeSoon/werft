@@ -572,13 +572,17 @@ function actorLabel(
   if (actor.principal_kind === "api_key" && actor.principal_id) {
     return t("auditLog.actor.apiKey", { id: short(actor.principal_id) });
   }
-  if (actor.agent_id) {
-    return (
-      agentNameOf.get(actor.agent_id) ??
-      t("auditLog.actor.agent", { id: short(actor.agent_id) })
-    );
+  const agent = actor.agent_id
+    ? (agentNameOf.get(actor.agent_id) ??
+      t("auditLog.actor.agent", { id: short(actor.agent_id) }))
+    : null;
+  if (row.routine) {
+    const routine =
+      row.routine.name ??
+      t("auditLog.actor.routine", { id: short(row.routine.id) });
+    return agent === null ? routine : `${routine}, ${agent}`;
   }
-  return t("auditLog.actor.unknown");
+  return agent ?? t("auditLog.actor.unknown");
 }
 
 /** One line of a cell: cut with "…" at the column's edge, whole on hover. */

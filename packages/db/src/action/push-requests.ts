@@ -47,7 +47,11 @@ import {
   lockIdempotencyScope,
   UUID,
 } from "../control-shared.ts";
-import { githubPolicyColumns, githubPolicyOfRow } from "../github/index.ts";
+import {
+  githubPolicyColumns,
+  githubPolicyOfRow,
+  routineOfTurn,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
@@ -384,6 +388,22 @@ async function closeUnpushed(
   }
 }
 
+// The routine whose run asked, for the request's record to name: nothing for
+// a request no turn made, or one a person's turn made.
+async function routineOfAsk(
+  tx: Database,
+  sessionId: string,
+  actor: ReceiptActor | null,
+  turnId: number | undefined,
+) {
+  if (turnId === undefined) return {};
+  return routineOfTurn(tx, {
+    sessionId,
+    agentId: actor?.agent_id ?? null,
+    turn: { id: turnId },
+  });
+}
+
 async function insertRefusal(
   tx: Database,
   input: PushRefusalRecord,
@@ -399,7 +419,10 @@ async function insertRefusal(
       request_id: input.result.push_request_id,
     },
     status: "failed",
-    result: input.result,
+    result: {
+      ...input.result,
+      ...(await routineOfAsk(tx, input.sessionId, input.actor, input.turnId)),
+    },
     error: PUSH_REFUSAL_ERRORS[input.refusal],
     actor: input.actor,
   });
@@ -546,6 +569,7 @@ export function createPostgresPushRequests(
           requestId: input.requestId,
           operation: "request_push",
           refusal,
+          ...(input.turnId === undefined ? {} : { turnId: input.turnId }),
           result: resultOf(row, {
             action: null,
             verdict: "refuse",
@@ -633,6 +657,7 @@ export function createPostgresPushRequests(
               checkpoint_revision: input.checkpointRevision,
               git_commit: input.gitCommit,
               target_branch: targetBranch,
+              ...(await routineOfAsk(tx, sessionId, input.actor, input.turnId)),
               ...input.policyFields,
             } satisfies PushReceiptResult,
             actor: input.actor,

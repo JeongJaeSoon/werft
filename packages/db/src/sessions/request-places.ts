@@ -25,9 +25,10 @@ function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
 
 /**
  * The place a session's requests are asked in. A routine's run is asked
- * where no one waits on it, wherever it runs. A DM is its person's alone;
- * a channel no binding calls public is private. A Slack session with no
- * conversation is held to its requester, like a DM.
+ * where no one waits on it, wherever it runs, and so is the agent's own turn
+ * that carries a routine's run on (`inRoutineRun`). A DM is its person's
+ * alone; a channel no binding calls public is private. A Slack session with
+ * no conversation is held to its requester, like a DM.
  */
 export function approvalPlaceOf(row: {
   conversationKind: string | null;
@@ -36,8 +37,13 @@ export function approvalPlaceOf(row: {
   creatorApiKeyId: string | null;
   turnKind: string | null;
   turnAuth: unknown;
+  /** The turn is at or after a run of its agent's routine on its session. */
+  inRoutineRun?: boolean;
 }): ApprovalPlace {
-  if (askingKind(row) === "routine") return "scheduled";
+  const asking = askingKind(row);
+  if (asking === "routine" || (asking === "agent" && row.inRoutineRun)) {
+    return "scheduled";
+  }
   if (row.conversationKind === "dm") return "dm";
   if (row.behind) return "private_channel";
   if (row.conversationKind === "channel") return "public_channel";

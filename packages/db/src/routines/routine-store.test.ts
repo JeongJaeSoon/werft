@@ -794,6 +794,105 @@ describe("routine store", () => {
     expect(await paused()).toEqual([false, false]);
   });
 
+  const pauseSession = (admission: string, reason: string | null) =>
+    client.query(
+      "UPDATE sessions SET admission_state = $2, pause_reason = $3 WHERE id = $1",
+      [world.sessionId, admission, reason],
+    );
+
+  test("a run page says an open run is paused for input only while its session is paused or pausing on a request no one answered", async () => {
+    const open = await openRun(1_000);
+    const ended = await openRun(1_000);
+    await store.finishRun(ended.id, "ended");
+    const paused = () =>
+      Promise.all(
+        [open, ended].map(
+          async ({ routineId }) =>
+            (await store.runPage(routineId, { size: 10 })).runs[0]
+              ?.pausedForInput,
+        ),
+      );
+    expect(await paused()).toEqual([false, false]);
+    await pauseSession("pausing", "awaiting_input");
+    expect(await paused()).toEqual([true, false]);
+    await pauseSession("paused", "awaiting_input");
+    expect(await paused()).toEqual([true, false]);
+    await pauseSession("paused", "heavy_token_use");
+    expect(await paused()).toEqual([false, false]);
+    await pauseSession("paused", null);
+    expect(await paused()).toEqual([false, false]);
+  });
+
+  test("a run skipped behind a run whose session waits for input keeps saying so after the answer; a skip behind a running session, or for another reason, does not", async () => {
+    const routine = await created();
+    const first = await store.claim(startDue);
+    if (first?.run == null) throw new Error("no run");
+    await store.attachRunSession(first.run.id, {
+      sessionId: world.sessionId,
+      sessionTokensAtStart: 0,
+      turnSequence: 1,
+      noticeTs: null,
+    });
+    const skipAt = async (
+      minutes: number,
+      reason: RoutineSkipReason,
+    ): Promise<string> => {
+      await client.query(
+        "UPDATE routines SET next_run_at = now() - make_interval(mins => $2) WHERE id = $1",
+        [routine.id, minutes],
+      );
+      const claim = await store.claim(skipDue(reason, 1));
+      if (claim?.run == null) throw new Error("no run");
+      return claim.run.id;
+    };
+    const behindRunning = await skipAt(2, "previous_run_open");
+    await pauseSession("paused", "awaiting_input");
+    const behindInput = await skipAt(3, "previous_run_open");
+    const downWhilePaused = await skipAt(4, "server_down");
+    await pauseSession("paused", null);
+    const page = await store.runPage(routine.id, { size: 10 });
+    const waiting = (id: string) =>
+      page.runs.find((run) => run.id === id)?.pausedForInput;
+    expect({
+      behindRunning: waiting(behindRunning),
+      behindInput: waiting(behindInput),
+      downWhilePaused: waiting(downWhilePaused),
+      // Answered since: the open run's session runs again.
+      open: waiting(first.run.id),
+    }).toEqual({
+      behindRunning: false,
+      behindInput: true,
+      downWhilePaused: false,
+      open: false,
+    });
+  });
+
+  test("a run skipped because a thread's work stopped, while the thread's session waits for input, says so", async () => {
+    const routine = await created({ threadTs: "1700000000.000100" });
+    const first = await store.claim(startDue);
+    if (first?.run == null) throw new Error("no run");
+    await store.attachRunSession(first.run.id, {
+      sessionId: world.sessionId,
+      sessionTokensAtStart: 0,
+      turnSequence: 1,
+      noticeTs: null,
+    });
+    await store.finishRun(first.run.id, "ended");
+    await pauseSession("paused", "awaiting_input");
+    await client.query(
+      "UPDATE routines SET next_run_at = now() - interval '2 minutes' WHERE id = $1",
+      [routine.id],
+    );
+    const claim = await store.claim(skipDue("thread_work_stopped", 1));
+    if (claim?.run == null) throw new Error("no run");
+    const page = await store.runPage(routine.id, { size: 10 });
+    expect(page.runs.find((run) => run.id === claim.run?.id)).toMatchObject({
+      state: "skipped",
+      reason: "thread_work_stopped",
+      pausedForInput: true,
+    });
+  });
+
   test("a run page goes back by scheduled time from its cursor, and a forged cursor is refused", async () => {
     const routine = await created();
     for (let i = 0; i < 3; i++) {
