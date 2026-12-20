@@ -31,6 +31,8 @@ export function expectPaneGap(zone: Element | null): void {
  */
 export function expectSectionsGap(parent: Element | null | undefined): void {
   const classes = parent?.className.split(" ");
+  // `flex-col` and `gap` only act on a flex box.
+  expect(classes).toContain("flex");
   expect(classes).toContain("flex-col");
   expect(classes).toContain("gap-[var(--werft-space-section)]");
   expect(classes).toContain("[--werft-stack-gap:var(--werft-space-section)]");

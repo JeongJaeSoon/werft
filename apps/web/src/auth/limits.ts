@@ -24,6 +24,8 @@ export const REPOSITORY_BRANCH_PATTERN =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
   /^(?![-/.])(?!.*\.\.)(?!.*@\{)(?!.*\/\/)(?!.*\/\.)(?!.*\/$)(?!.*\.lock$)[^\s\x00-\x1f\x7f~^:?*[\\]+$/;
 export const MESSAGE_MAX_BYTES = 32 * 1024;
+export const SESSION_TITLE_MAX_CHARS = 1024;
+export const SESSION_TITLE_MAX_GRAPHEMES = 80;
 export const WORKSPACE_MCP_RESERVED_NAMES: readonly string[] = [
   "github",
   "browser",
