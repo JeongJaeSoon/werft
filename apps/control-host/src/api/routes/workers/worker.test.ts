@@ -43,7 +43,11 @@ import {
   turnTraceId,
 } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
-import { createWorkerGateway, type WorkerGateway } from "@werft-ai/platform";
+import {
+  createWorkerGateway,
+  type WorkerGateway,
+  WorkerGatewayError,
+} from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, count, DrizzleQueryError, eq, isNotNull, sql } from "drizzle-orm";
@@ -1565,6 +1569,50 @@ describe("/internal/worker bundles", () => {
     expect(response.status).toBe(409);
     await tracer.shutdown();
     expect(exported).toEqual([turnTraceId(binding.session_id, 1)]);
+  });
+
+  test("a pending-control poll its token refuses is not traced into the turn it names", async () => {
+    const exported: string[] = [];
+    const tracer = createOtelTracer({
+      serviceName: "werft-api-test",
+      sampler: { kind: "always_on", ratio: 1 },
+      headers: {},
+      tenantHeaders: () => ({}),
+      exporter: {
+        export(batch, done) {
+          for (const span of batch) exported.push(span.spanContext().traceId);
+          done({ code: 0 });
+        },
+        shutdown: async () => {},
+      },
+    });
+    const refusing = {
+      quietPendingControl: async () => {
+        throw new WorkerGatewayError(403, "FORBIDDEN", "not this session's");
+      },
+    } as unknown as WorkerGateway;
+    const { binding } = await claimed((await seedSession()).session_id);
+    app = createApiApp({
+      tracer,
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(router, refusing, new RequestTracing(tracer)),
+    });
+    const response = await app.request("/internal/worker/pending-control", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${binding.session_credential}`,
+        traceparent: formatTraceparent({
+          traceId: turnTraceId(binding.session_id, 1),
+          spanId: "00f067aa0ba902b7",
+          sampled: true,
+        }),
+      },
+      body: JSON.stringify({ ...scope(binding, "1"), answers_after: 0 }),
+    });
+    expect(response.status).toBe(403);
+    await tracer.shutdown();
+    expect(exported).toEqual([]);
   });
 });
 
