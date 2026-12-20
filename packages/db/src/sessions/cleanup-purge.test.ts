@@ -314,6 +314,13 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId}, 'forward',
       'api.example.invalid', 443, 'public', 3)`);
   await db.execute(sql`
+    INSERT INTO inbound_events (id, workspace_id, agent_id, source, kind,
+      dedupe_key, target_kind, facts, state, turn_session_id, turn_sequence,
+      settled_at)
+    VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+      'github_read', 'pr_checks', ${randomUUID()}, 'none', '{}', 'delivered',
+      ${id}, 1, now())`);
+  await db.execute(sql`
     INSERT INTO session_title_requests (session_id, attempt_id, token_hash,
       auth_revision, issued_title, expires_at)
     VALUES (${id}, ${attemptId}, ${randomBytes(32)}, 0, ${words}, now())`);
@@ -506,13 +513,16 @@ async function keptRowsOf(s: Seeded): Promise<Record<string, number>> {
     "conversation_inputs",
     "session_cleanups",
     "egress_accesses",
+    "inbound_events",
   ]) {
     const column =
       table === "sessions"
         ? sql`id`
         : table === "conversation_inputs"
           ? sql`turn_id`
-          : sql`session_id`;
+          : table === "inbound_events"
+            ? sql`turn_session_id`
+            : sql`session_id`;
     const of =
       table === "conversation_inputs"
         ? sql`${s.turnId}`
@@ -765,6 +775,7 @@ describe("the rows of a purged session", () => {
       egress_denials: 1,
       tool_call_audits: 1,
       authz_decisions: 1,
+      inbound_events: 1,
     });
     await run();
     expect(await keptRowsOf(s)).toEqual(before);

@@ -1,0 +1,128 @@
+import type {
+  InboundEvent,
+  InboundEventStore,
+  InboundTurn,
+} from "@werft-ai/platform";
+import { and, desc, eq, isNull, type SQL } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { inboundEvents } from "./schema.ts";
+
+type Row = typeof inboundEvents.$inferSelect;
+
+function turnOf(row: Row): InboundTurn | null {
+  if (row.conversationTurnId !== null) {
+    return { conversationTurnId: row.conversationTurnId };
+  }
+  // The table holds the two session columns together.
+  if (row.turnSessionId === null || row.turnSequence === null) return null;
+  return { sessionId: row.turnSessionId, sequence: row.turnSequence };
+}
+
+const eventOf = (row: Row): InboundEvent => ({
+  id: row.id,
+  workspaceId: row.workspaceId,
+  agentId: row.agentId,
+  source: row.source,
+  kind: row.kind,
+  dedupeKey: row.dedupeKey,
+  target:
+    row.targetId === null
+      ? { kind: "none" }
+      : { kind: "wait", id: row.targetId },
+  originRef: row.originRef,
+  facts: row.facts,
+  state: row.state,
+  reason: row.reason,
+  turn: turnOf(row),
+  receivedAt: row.receivedAt,
+  settledAt: row.settledAt,
+});
+
+export function createPostgresInboundEventStore(
+  db: Database,
+): InboundEventStore {
+  const newest = async (where: SQL | undefined, limit: number) => {
+    const rows = await db
+      .select()
+      .from(inboundEvents)
+      .where(where)
+      .orderBy(desc(inboundEvents.receivedAt), desc(inboundEvents.id))
+      .limit(limit);
+    return rows.map(eventOf);
+  };
+
+  return {
+    async record({ target, now, ...input }) {
+      const targetId = target.kind === "wait" ? target.id : null;
+      const [written] = await db
+        .insert(inboundEvents)
+        .values({
+          ...input,
+          targetKind: target.kind,
+          targetId,
+          receivedAt: now,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (written) return eventOf(written);
+      // A statement of its own, so it sees the row a concurrent call
+      // committed while the insert waited on it.
+      const [kept] = await db
+        .select()
+        .from(inboundEvents)
+        .where(
+          and(
+            eq(inboundEvents.workspaceId, input.workspaceId),
+            eq(inboundEvents.source, input.source),
+            eq(inboundEvents.dedupeKey, input.dedupeKey),
+            targetId === null
+              ? isNull(inboundEvents.targetId)
+              : eq(inboundEvents.targetId, targetId),
+          ),
+        );
+      return kept ? eventOf(kept) : null;
+    },
+
+    async settle(workspaceId, id, settlement) {
+      const turn = settlement.state === "delivered" ? settlement.turn : null;
+      const [settled] = await db
+        .update(inboundEvents)
+        .set({
+          state: settlement.state,
+          reason: settlement.state === "delivered" ? null : settlement.reason,
+          ...(turn && "sessionId" in turn
+            ? { turnSessionId: turn.sessionId, turnSequence: turn.sequence }
+            : { conversationTurnId: turn?.conversationTurnId ?? null }),
+          settledAt: settlement.now,
+        })
+        .where(
+          and(
+            eq(inboundEvents.workspaceId, workspaceId),
+            eq(inboundEvents.id, id),
+            // The trigger refuses a second end; this answers null instead.
+            eq(inboundEvents.state, "received"),
+          ),
+        )
+        .returning();
+      return settled ? eventOf(settled) : null;
+    },
+
+    listOfAgent: (workspaceId, agentId, limit) =>
+      newest(
+        and(
+          eq(inboundEvents.workspaceId, workspaceId),
+          eq(inboundEvents.agentId, agentId),
+        ),
+        limit,
+      ),
+
+    listOfWait: (workspaceId, waitId, limit) =>
+      newest(
+        and(
+          eq(inboundEvents.workspaceId, workspaceId),
+          eq(inboundEvents.targetId, waitId),
+        ),
+        limit,
+      ),
+  };
+}
