@@ -1673,7 +1673,9 @@ describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
     expect(area.textContent).toContain(
       "저장한 값이 없어 기본값(정리하지 않음(0))을 씁니다.",
     );
+    expect(area.textContent).toContain("대화 기록도 지워집니다.");
     expect(area.textContent).toContain("작업 공간의 파일도 지워집니다.");
+    expect(area.textContent).toContain("감사 기록은 남습니다.");
     expect(area.textContent).toContain(
       "사용량·비용 기록과 PR 목록은 남습니다.",
     );
