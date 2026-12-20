@@ -443,12 +443,12 @@ describe("inbox screen", () => {
         "max-md:px-4",
         "md:w-full",
       ]);
-      expectTokens(list.parentElement, ["max-md:-mt-2"]);
+      expect(list.parentElement?.className).not.toContain("max-md:-mt-2");
       for (const tab of screen.getAllByRole("tab"))
         expectTokens(tab, [
           "group-data-[variant=line]/tabs-list:h-9.25",
           "group-data-[variant=line]/tabs-list:px-0.5",
-          "group-data-[variant=line]/tabs-list:pb-px",
+          "group-data-[variant=line]/tabs-list:pb-2",
           "group-data-[variant=line]/tabs-list:leading-5",
           "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
         ]);
