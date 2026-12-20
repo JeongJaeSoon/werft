@@ -147,7 +147,7 @@ const MENU_SEARCH_ITEMS: readonly CommandSearchItem[] = [
   {
     id: "mcp",
     label: "MCP 서버",
-    sub: "에이전트 연결",
+    sub: "연결·도구",
     icon: <Settings aria-hidden="true" />,
   },
   {

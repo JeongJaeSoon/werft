@@ -112,7 +112,7 @@ Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usag
   allowed, or disallowing one that is not, changes and records nothing.
 Environment: DATABASE_URL and PLATFORM_SECRET_KEY, or PLATFORM_SECRET_KEY_FILE naming a file that holds it (required),
              CONSOLE_ORIGIN (the console's public origin: create's OAuth redirect and finalize's events address,
-             unless an owner saved one in Settings > Integrations > Slack)
+             unless an owner saved one in Settings > Connections & tools > App integrations > Slack)
 Test only:   MOCK_SLACK_API_URL (default https://slack.com/api; for the mock Slack stack)
 Exit codes: 0 created, or the agent or workspace already had it, or finalized, or a bot command ran
             (allow-bot and disallow-bot also exit 0 when the list was already as asked); 1 unexpected error; 2 usage;

@@ -14,8 +14,9 @@ The check runs once under the standard level's runtime, and once more, as a
 Job of its own, under worker.vm.runtimeClassName when that is set: a worker
 at the highest level has the same policy applied from another runtime.
 */}}
-{{- $variants := list (dict "suffix" "" "runtime" .Values.worker.runtimeClassName) }}
-{{- with .Values.worker.vm.runtimeClassName }}
+{{- $names := include "ap.workerRuntimeClasses" . | fromJson }}
+{{- $variants := list (dict "suffix" "" "runtime" $names.standard) }}
+{{- with $names.vm }}
 {{- $variants = append $variants (dict "suffix" "-vm" "runtime" .) }}
 {{- end }}
 {{- range $at, $variant := $variants }}
@@ -134,6 +135,29 @@ spec:
               CLOSED="$(trim "${CLOSED:-}")"
               if [ -z "$PROXY" ] || [ -z "$CLOSED" ]; then
                 echo "UNPROVEN no Service address was handed over: kubectl -n ${HANDOFF%%/*} logs ${HANDOFF#*/}"
+                verdict unproven ""
+              fi
+              # What is dialled is a <host>:<port> as the hook's CLI accepts it: an
+              # IP address or a variable left unfilled, and a port of 1 to 65535.
+              # Anything else (the hook hands over what it was given) would be
+              # dialled as a name and read as blocked.
+              shaped() {
+                local host="${1%:*}" port="${1##*:}" out
+                case "$port" in "" | *[!0-9]*) return 1 ;; esac
+                [ "${#port}" -le 5 ] && [ "$((10#$port))" -ge 1 ] && [ "$((10#$port))" -le 65535 ] || return 1
+                # A zone ID (fe80::1%eth0) passes isIP, but /dev/tcp cannot dial it.
+                case "$host" in *%*) return 1 ;; esac
+                # Only the word bun prints, from a bun that exits 0, counts: one
+                # that says nothing accepts nothing.
+                out="$(HOST="$host" bun -e 'const h = process.env.HOST ?? ""; if (require("node:net").isIP(h) || /^\$\([A-Z0-9_]+\)$/.test(h)) console.log("ok")')" && [ "$out" = ok ]
+              }
+              badly=""
+              shaped "$PROXY" || badly=1
+              for target in $CLOSED; do
+                shaped "${target#*=}" || badly=1
+              done
+              if [ -n "$badly" ]; then
+                echo "UNPROVEN a Service address handed over is not <host>:<port>: kubectl -n ${HANDOFF%%/*} logs ${HANDOFF#*/}"
                 verdict unproven ""
               fi
               {{- end }}

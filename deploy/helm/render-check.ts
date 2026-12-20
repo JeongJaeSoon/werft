@@ -12,11 +12,15 @@
 // `bun deploy/helm/render-check.ts` (CI's helm-chart job).
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
+import {
+  REFUSED,
+  RUNTIME_CLASS_NAME_CASES,
+} from "../../packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 import {
   checkWorkerNamespace,
@@ -4532,6 +4536,7 @@ const ISOLATION_CHECK = "ap-werft-isolation-check";
  * the highest level, with a second isolation check of its own. Unset, the
  * render is what it was before the values existed.
  */
+let runtimeClassTextsRendered = 0;
 function checkWorkerRuntimeClass(): string[] {
   const found: string[] = [];
   const fail = (message: string) =>
@@ -4784,6 +4789,182 @@ function checkWorkerRuntimeClass(): string[] {
       true,
     ),
   );
+  // The scheduler trims both names and reads a blank one as unset; the chart
+  // reads them the same way, so a value of spaces renders as no value, and
+  // one with spaces around it as the name alone.
+  const asText = (name: string, value: string) => [
+    "--set-string",
+    `${name}=${value}`,
+  ];
+  if (
+    text([
+      ...every,
+      ...asText("worker.runtimeClassName", "  "),
+      ...asText("worker.vm.runtimeClassName", " \t "),
+    ]) !== off
+  ) {
+    fail("a value of spaces renders other than leaving it unset");
+  }
+  if (
+    text([...every, ...asText("worker.runtimeClassName", " gvisor ")]) !== on
+  ) {
+    fail("a name with spaces around it renders other than the name alone");
+  }
+  // One name for both levels leaves the highest no fence of its own.
+  for (const [standard, vm] of [
+    ["gvisor", "gvisor"],
+    [" gvisor", "gvisor "],
+  ]) {
+    const same = helmTemplate([
+      ...every,
+      ...asText("worker.runtimeClassName", standard),
+      ...asText("worker.vm.runtimeClassName", vm),
+    ]);
+    if (
+      same.ok ||
+      !same.out.includes(
+        "worker.vm.runtimeClassName must differ from worker.runtimeClassName",
+      )
+    ) {
+      fail(
+        `both levels under one name (${JSON.stringify([standard, vm])}) is not refused`,
+      );
+    }
+    if (!same.out.includes("leave worker.vm.runtimeClassName empty")) {
+      fail("refusing one name for both levels, the chart does not say the fix");
+    }
+  }
+  // null is how a user drops a value in Helm; a vm block of null drops both.
+  for (const dropped of [
+    "worker.runtimeClassName=null",
+    "worker.vm.runtimeClassName=null",
+    "worker.vm=null",
+  ]) {
+    const rendered = helmTemplate([...every, "--set", dropped]);
+    if (!rendered.ok || rendered.out !== off) {
+      fail(`${dropped} renders other than leaving it unset`);
+    }
+  }
+  // A number is a name too, read as the scheduler reads its env text.
+  for (const key of ["worker.runtimeClassName", "worker.vm.runtimeClassName"]) {
+    const number = helmTemplate([...every, "--set", `${key}=5`]);
+    if (!number.ok || number.out !== text([...every, ...asText(key, "5")])) {
+      fail(`${key} as the number 5 renders other than the name "5"`);
+    }
+  }
+  // Go's trim keeps U+FEFF and JavaScript's drops it, so the chart lets only
+  // a Kubernetes object name through: otherwise "\uFEFFgvisor" would be a
+  // second name to the chart and gvisor again to the scheduler.
+  const standardKey = "worker.runtimeClassName";
+  const vmKey = "worker.vm.runtimeClassName";
+  for (const [standard, vm, bad] of [
+    ["gvisor", "\uFEFFgvisor", vmKey],
+    ["\uFEFF", "", standardKey],
+    ["Gvisor", "", standardKey],
+    ["gvisor", "Gvisor", vmKey],
+    ["a".repeat(254), "", standardKey],
+  ]) {
+    const refused = helmTemplate([
+      ...every,
+      ...asText("worker.runtimeClassName", standard),
+      ...(vm === "" ? [] : asText("worker.vm.runtimeClassName", vm)),
+    ]);
+    if (
+      refused.ok ||
+      !refused.out.includes(`${bad} "`) ||
+      !refused.out.includes("is not a Kubernetes object name") ||
+      !refused.out.includes("or leave it empty")
+    ) {
+      fail(
+        `${JSON.stringify([standard, vm])} is not refused as no Kubernetes object name in ${bad}`,
+      );
+    }
+  }
+  if (!helmTemplate([...every, ...asText(standardKey, "a".repeat(253))]).ok) {
+    fail("a name of 253 characters, the most Kubernetes allows, is refused");
+  }
+  // A text where the block goes is refused with where the name goes.
+  const vmText = helmTemplate([...every, "--set", "worker.vm=gvisor"]);
+  if (
+    vmText.ok ||
+    !vmText.out.includes(
+      'worker.vm is a map, not "gvisor": name the highest level\'s RuntimeClass as worker.vm.runtimeClassName',
+    )
+  ) {
+    fail("worker.vm as a text is not refused with the fix");
+  }
+  // The scheduler's config test reads the same list: each text renders as
+  // the name the scheduler reads from it, or is refused as the scheduler
+  // refuses it, in either slot.
+  const valuesDir = mkdtempSync(join(tmpdir(), "runtime-class-"));
+  // Escaped, so the values file holds no character YAML reads otherwise.
+  const yamlText = (value: string) =>
+    JSON.stringify(value).replace(
+      /[^\x20-\x7e]/g,
+      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
+  for (const [at, nameCase] of RUNTIME_CLASS_NAME_CASES.entries()) {
+    for (const vmSlot of [false, true]) {
+      const key = vmSlot ? vmKey : standardKey;
+      const where = `${key} ${yamlText(nameCase.value)}`;
+      // Beside a standard name, as a highest level is, unless that would be
+      // one name for both.
+      const beside = nameCase.chart === "gvisor" ? '""' : '"gvisor"';
+      const file = join(valuesDir, `${at}${vmSlot ? "-vm" : ""}.yaml`);
+      writeFileSync(
+        file,
+        vmSlot
+          ? `worker:\n  runtimeClassName: ${beside}\n  vm:\n    runtimeClassName: ${yamlText(nameCase.value)}\n`
+          : `worker:\n  runtimeClassName: ${yamlText(nameCase.value)}\n`,
+      );
+      const rendered = helmTemplate(["-f", ciDigests, "-f", file]);
+      runtimeClassTextsRendered += 1;
+      if (nameCase.chart === REFUSED) {
+        if (
+          rendered.ok ||
+          !rendered.out.includes(`${key} "`) ||
+          !rendered.out.includes("is not a Kubernetes object name")
+        ) {
+          fail(`${where} is not refused, as the scheduler refuses it`);
+        }
+        continue;
+      }
+      if (!rendered.ok) {
+        fail(`${where} is refused: ${rendered.out.slice(0, 300)}`);
+        continue;
+      }
+      const renderedManifests = manifestsOf(rendered.out);
+      const variable = vmSlot ? VM : NAME;
+      const job = vmSlot ? `${ISOLATION_CHECK}-vm` : ISOLATION_CHECK;
+      const named = [
+        ...["ap-werft-api", "ap-werft-scheduler"].map((deployment) => {
+          const holder = renderedManifests.find(
+            (m) => m.kind === "Deployment" && m.metadata.name === deployment,
+          );
+          return (
+            (holder
+              ? (podSpecOf(holder).containers[0].env as EnvVar[])
+              : []
+            ).find((e) => e.name === variable)?.value ?? null
+          );
+        }),
+        ((check) => (check ? podSpecOf(check).runtimeClassName : undefined))(
+          renderedManifests.find((m) => m.metadata.name === job),
+        ) ?? null,
+      ];
+      const want = [nameCase.chart, nameCase.chart, nameCase.chart];
+      if (JSON.stringify(named) !== JSON.stringify(want)) {
+        fail(
+          `${where} renders as ${JSON.stringify(named)} (api, scheduler, isolation check), not the scheduler's ${JSON.stringify(nameCase.chart)}`,
+        );
+      }
+    }
+  }
+  if (runtimeClassTextsRendered !== RUNTIME_CLASS_NAME_CASES.length * 2) {
+    fail(
+      `${runtimeClassTextsRendered} RuntimeClass texts rendered, not ${RUNTIME_CLASS_NAME_CASES.length * 2} (each text in both slots)`,
+    );
+  }
   return found;
 }
 errors.push(...checkWorkerRuntimeClass());
@@ -5097,12 +5278,28 @@ async function checkIsolationCheck(): Promise<string[]> {
   const scratch = mkdtempSync(join(tmpdir(), "isolation-check-"));
   const resolv = join(scratch, "resolv.conf");
   writeFileSync(resolv, "nameserver 127.0.0.1\n");
+  // A PATH with no bun, and two with a bun that never judges an address.
+  const binWith = (name: string, bun?: string) => {
+    const dir = join(scratch, name);
+    mkdirSync(dir);
+    if (bun !== undefined) {
+      writeFileSync(join(dir, "bun"), `#!/bin/sh\n${bun}\n`, { mode: 0o755 });
+    }
+    return dir;
+  };
   const proxy = `127.0.0.1:${open[0]?.port}`;
   const answering = `127.0.0.1:${open[1]?.port}`;
   const silent = `127.0.0.1:${closedPort}`;
   const handoff = "werft/job/ap-werft-isolation-handoff";
   // [label, env, last line, script of its own, a line the log holds]
-  const cases: [string, Record<string, string>, string, string?, string?][] = [
+  type IsolationCase = [
+    string,
+    Record<string, string>,
+    string,
+    string?,
+    string?,
+  ];
+  const cases: IsolationCase[] = [
     [
       "every closed address blocked",
       { PROXY: proxy, CLOSED: `api=${silent}` },
@@ -5187,10 +5384,186 @@ async function checkIsolationCheck(): Promise<string[]> {
       '{"verdict":"isolated","reached":[]}',
       separateScript,
     ],
+    // What the hook writes: an IPv6 address has colons of its own, and an
+    // unfilled variable is a host the check judges as it does without a handoff.
+    [
+      "handoff IPv6 closed address",
+      { HANDOFF: handoff, PROXY: proxy, CLOSED: `api=::1:${closedPort}` },
+      '{"verdict":"isolated","reached":[]}',
+      separateScript,
+    ],
+    [
+      "handoff unfilled proxy variable",
+      {
+        HANDOFF: handoff,
+        PROXY: "$(GONE_SERVICE_HOST):3128",
+        CLOSED: `api=${silent}`,
+      },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN the egress proxy Service has no address in this Pod",
+    ],
+    [
+      "handoff unfilled closed variable",
+      {
+        HANDOFF: handoff,
+        PROXY: proxy,
+        CLOSED: "api=$(GONE_SERVICE_HOST):3000",
+      },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN api: its Service has no address in this Pod",
+    ],
+    // The ends of the port range, and an IPv6 address written in full, are
+    // what the hook accepts: they are dialled.
+    [
+      "handoff CLOSED port 1 and 65535",
+      {
+        HANDOFF: handoff,
+        PROXY: proxy,
+        CLOSED: "api=127.0.0.1:1 authorizer=127.0.0.1:65535",
+      },
+      '{"verdict":"isolated","reached":[]}',
+      separateScript,
+    ],
+    [
+      "handoff CLOSED IPv6 in full",
+      {
+        HANDOFF: handoff,
+        PROXY: proxy,
+        CLOSED: `api=0:0:0:0:0:0:0:1:${closedPort}`,
+      },
+      '{"verdict":"isolated","reached":[]}',
+      separateScript,
+    ],
+    // A port with a leading zero is read as decimal, and a bad target after it
+    // is still looked at: an arithmetic error would end the loop that checks.
+    [
+      "handoff CLOSED leading zero port, then junk",
+      {
+        HANDOFF: handoff,
+        PROXY: proxy,
+        CLOSED: "api=127.0.0.1:09 authorizer=junk",
+      },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN a Service address handed over is not <host>:<port>",
+    ],
+    // What the check judges a shape with is the bun of its own image: without
+    // one, or with one that prints nothing, something else, or ok in another
+    // case or with anything around it (before, or after it a space, a carriage return or both), or
+    // anything but exactly ok with a clean exit, it accepts no address.
+    ...(
+      [
+        ["no bun", binWith("no-bun")],
+        ["a bun that prints nothing", binWith("silent-bun", "exit 0")],
+        ["a bun that prints another word", binWith("odd-bun", "echo garbage")],
+        ["a bun that prints okay", binWith("okay-bun", "echo okay")],
+        ["a bun that prints OK", binWith("upper-bun", "echo OK")],
+        [
+          "a bun that prints ok after a space",
+          binWith("space-bun", "echo ' ok'"),
+        ],
+        [
+          "a bun that prints ok and then a space",
+          binWith("space-after-bun", "echo 'ok '"),
+        ],
+        [
+          "a bun that prints ok and then a carriage return",
+          binWith("cr-after-bun", "printf 'ok\\r\\n'"),
+        ],
+        [
+          "a bun that prints ok and then a space and a carriage return",
+          binWith("trailing-bun", "printf 'ok \\r\\n'"),
+        ],
+        [
+          "a bun that prints ok and fails",
+          binWith("failing-bun", "echo ok; exit 1"),
+        ],
+      ] as const
+    ).map(
+      ([name, dir]): IsolationCase => [
+        `handoff ${name}`,
+        { HANDOFF: handoff, PROXY: proxy, CLOSED: `api=${silent}`, PATH: dir },
+        '{"verdict":"unproven","reached":[]}',
+        separateScript,
+        "UNPROVEN a Service address handed over is not <host>:<port>",
+      ],
+    ),
+    // A value that is no <host>:<port> is not dialled: a name that cannot be
+    // reached would read as blocked. The hook takes a host that is an IP
+    // address or an unfilled variable, and so does this. A zone ID is an IP
+    // address to isIP and no host to /dev/tcp. A target that reads
+    // <what>=<name>=<host>:<port> is judged whole, not by what follows its
+    // last "=".
+    ...[
+      "junk",
+      ":80",
+      "127.0.0.1:",
+      "127.0.0.1:99999",
+      "127.0.0.1:65536",
+      "127.0.0.1:0",
+      "127.0.0.1:80x",
+      "80",
+      "127.0.0.1:18446744073709551617",
+      "api.werft.svc:80",
+      "localhost:80",
+      "[::1]:80",
+      "127.0.0.1:80:80",
+      "a:b:80",
+      "*:80",
+      "`id`:80",
+      "127.0.0.1;id:80",
+      "$(id):80",
+      "$(gone):80",
+      "127.0.0.1x:80",
+      "256.0.0.1:80",
+      "::1%lo:8080",
+      "::1%bogus:8080",
+      "x=127.0.0.1:80",
+      "x=::1:80",
+    ].flatMap((bad): IsolationCase[] => {
+      const want = '{"verdict":"unproven","reached":[]}';
+      const line =
+        "UNPROVEN a Service address handed over is not <host>:<port>";
+      return [
+        [
+          `handoff PROXY ${bad}`,
+          { HANDOFF: handoff, PROXY: bad, CLOSED: `api=${silent}` },
+          want,
+          separateScript,
+          line,
+        ],
+        [
+          `handoff CLOSED ${bad}`,
+          {
+            HANDOFF: handoff,
+            PROXY: proxy,
+            CLOSED: bad === "junk" ? bad : `api=${bad}`,
+          },
+          want,
+          separateScript,
+          line,
+        ],
+        [
+          `handoff second CLOSED target ${bad}`,
+          {
+            HANDOFF: handoff,
+            PROXY: proxy,
+            CLOSED: `api=${silent} authorizer=${bad}`,
+          },
+          want,
+          separateScript,
+          line,
+        ],
+      ];
+    }),
   ];
+  // Found here, as a case may run it with a PATH of its own.
+  const bash = Bun.which("bash") ?? "bash";
   const runs = await Promise.all(
     cases.map(async ([, given, , own]) => {
-      const run = Bun.spawn(["bash", "-c", own ?? script ?? ""], {
+      const run = Bun.spawn([bash, "-c", own ?? script ?? ""], {
         env: {
           PATH: process.env.PATH ?? "/usr/bin:/bin",
           PROXY_WAIT_SECONDS: "3",
@@ -6007,5 +6380,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank and padded handoff values too)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${runtimeClassTextsRendered} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
 );

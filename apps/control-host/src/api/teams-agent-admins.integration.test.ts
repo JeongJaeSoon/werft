@@ -374,6 +374,18 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
       operator: bearer(operator.plaintext),
     };
 
+    // Reading the teams is the console's too: the admin's own personal key is
+    // refused before any service, the admin's cookie reads them.
+    const keyTeams = await send("GET", "/v1/teams", keyHeaders.personal);
+    expect(keyTeams.status).toBe(403);
+    expect(await keyTeams.json()).toMatchObject({
+      error: {
+        code: "FORBIDDEN",
+        details: { reason_code: "web_session_required" },
+      },
+    });
+    expect((await send("GET", "/v1/teams", asCookie(owner))).status).toBe(200);
+
     const usageRead = await send(
       "GET",
       `/v1/agents/${agentId}/usage`,

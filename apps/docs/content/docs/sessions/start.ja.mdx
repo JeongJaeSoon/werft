@@ -211,7 +211,7 @@ console.log(detail.repository);
 
 ```bash
 curl -sS "$API/v1/sessions?limit=5" -H "Authorization: Bearer $KEY" | jq -c '.items[] | {id, title, status}'
-curl -sS "$API/v1/sessions/counts?relation=started" -H "Authorization: Bearer $KEY" | jq -c
+curl -sS "$API/v1/sessions/counts?relation=started" -H "Cookie: $WERFT_COOKIE" | jq -c
 curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .repository
 ```
 
@@ -233,7 +233,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | `agent_id` | 特定エージェントのセッションのみ抽出 |
 | `last_turn_cut_off` | `status=idle` と併用し、lease 喪失で中断したセッション（`true`）と通常待機（`false`）を分離 |
 
-`GET /v1/sessions/counts`（HTTP API 専用）は状態別件数・`total`・`idle` のうち最終ターンが lease 喪失で中断した `cut_off` 件数を返す。コンソールのセッション一覧の **すべて**・**入力待ち**・**中断**・**停止**・**失敗** タブは、件数が 1,000 を超えると `1,000+` と表示される。各項目には `agent`（エージェント・リリース情報）、`created_by`（引き継ぎ後も不変）、`channel`（`web`・`api`・`slack`）、Slack 起点時の `slack_permalink` が含まれる。`repository` は作成時点の `id`・`full_name`・clone した `branch` のスナップショットであり、リポジトリ URL 自体は返さない。
+`GET /v1/sessions/counts`（HTTP API 専用。ログイン Cookie `$WERFT_COOKIE` で呼び、API キーは `403` `web_session_required` で拒否される。Cookie は[エージェントを作る](/agents/create)と同じようにログインして受け取る）は状態別件数・`total`・`idle` のうち最終ターンが lease 喪失で中断した `cut_off` 件数を返す。コンソールのセッション一覧の **すべて**・**入力待ち**・**中断**・**停止**・**失敗** タブは、件数が 1,000 を超えると `1,000+` と表示される。各項目には `agent`（エージェント・リリース情報）、`created_by`（引き継ぎ後も不変）、`channel`（`web`・`api`・`slack`）、Slack 起点時の `slack_permalink` が含まれる。`repository` は作成時点の `id`・`full_name`・clone した `branch` のスナップショットであり、リポジトリ URL 自体は返さない。
 
 別のセッションのチェックポイントから分岐したセッションでは、詳細の `forked_from` が分岐元のセッションとそのチェックポイントの `revision` を、`forks` がここから分岐したセッションを新しい順に最大 20 件返す（呼び出し元が閲覧できないセッションは名前とリンクを隠すか、一覧から除く）。Web コンソールでは、タイトル下の行（「… から分岐 · チェックポイント #n · ここから分岐したセッション n件」）と **詳細** タブの **分岐元**・**ここから分岐したセッション** のまとまりで相互に行き来できる。
 
@@ -296,10 +296,10 @@ Web コンソールでは、人が始めたセッションの作成者にだけ�
 
 `title` を指定すると連続する空白や改行を単一スペースにまとめて前後をトリムする。結果が空になるか 80 文字（絵文字・結合文字を 1 文字として計算）を超えると `400` になる。省略時は最初の `message` から同じ規則で自動生成する（80 文字超は先頭 79 文字 + `…`）。
 
-タイトル変更は作成者・エージェント管理者・ワークスペースの管理者が、Web コンソールではセッションタイトル下の **名前を変更** ボタンで、API では `PATCH /v1/sessions/{id}`（`Idempotency-Key` 不要）で行う。セッション詳細の `renamable` は、呼び出し元がいま変更できるかを示す。変更されると更新後の `title` を載せた `status` SSE イベントが届く。
+タイトル変更は作成者・エージェント管理者・ワークスペースの管理者が、Web コンソールではセッションタイトル下の **名前を変更** ボタンで、API ではログイン Cookie で `PATCH /v1/sessions/{id}`（`Idempotency-Key` 不要）を呼んで行う。API キーは `403` `web_session_required` で拒否される。セッション詳細の `renamable` は、呼び出し元がいま変更できるかを示し、API キーで読むと常に `false` になる。変更されると更新後の `title` を載せた `status` SSE イベントが届く。
 
 ```bash
-curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
+curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Cookie: $WERFT_COOKIE" -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' -d '{"title":"Fix payment test"}' | jq '{id, title}'
 ```
 
