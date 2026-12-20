@@ -27,6 +27,76 @@ chart は PostgreSQL・object store・Secret・Git サーバーを作成せず�
 
 以下の例は namespace と release 名がいずれも `werft` の構成です。実行前に `kubectl config current-context` と `KUBECONFIG` が対象クラスタを指しているか確認します。`helm` は `KUBECONFIG`（未設定時は `~/.kube/config`）を読むため、k3s では root シェルで `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` を指定します。release 名に `werft` を含まない場合 fullname は `<release>-werft` になるため、`-n`・`--namespace`・`deploy/werft-*`・`svc/werft-*` を実際の名前に置き換えます。設置 id は **32 文字以下の小文字 DNS label** で決め、リモート bootstrap 前に [アクセス経路](/run-server/self-hosting/access)も準備します。
 
+### サービスメッシュ（Istio）があるクラスタ [#service-mesh]
+
+Istio がないクラスタでは何もする必要がありません。下の label は何も起こしません。NetworkPolicy を強制する CNI があれば足ります。
+
+sidecar 注入や ambient が有効なクラスタでは、chart と scheduler が下の Pod に `sidecar.istio.io/inject: "false"` と `istio.io/dataplane-mode: none` の label を付け、mesh の外に置きます。2 つとも Pod の label としてだけ付け、annotation は使いません。Pod の label は namespace の注入設定より優先されるため、namespace を直す必要はありません。2 つの label がどちらも必要なのは、モードごとに読む label が違うからです。ambient モードは `sidecar.istio.io/inject` を見ないため、ambient の namespace では `inject: "false"` だけを付けた Pod が ztunnel に入ってしまいます。
+
+対応する Istio は 1.31 以上（公式サポート対象の版）です。`istio.io/dataplane-mode: none` は Istio 1.22 から使えます。根拠は 2026-12-20 時点の Istio 公式ドキュメントです: [sidecar 注入の label](https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/)、[サポート対象の版](https://istio.io/latest/docs/releases/supported-releases/)、[ambient から Pod を外す](https://istio.io/latest/docs/ambient/usage/add-workloads/)、[dataplane モードの概要](https://istio.io/latest/docs/overview/dataplane-modes/)、[1.22 の変更点](https://istio.io/latest/news/releases/1.22.x/announcing-1.22/change-notes/)。
+
+| Pod | mesh の外に置く理由 |
+| --- | --- |
+| worker | worker NetworkPolicy が sidecar を istiod と DNS から遮断します。注入された sidecar は設定を受け取れず、egress proxy への接続まで切ります。従来型の sidecar は、worker が終わっても Pod を Running のままにします。 |
+| 会話ランタイム | 専用の NetworkPolicy（`-conversation-runtime`）が、worker と同じく egress proxy だけを許可し、DNS も遮断します。そのため同じ理由で sidecar は設定を受け取れません。 |
+| 隔離点検 Job | worker と同じ位置から点検する必要があります。sidecar が付くと Job が終わらず、release が失敗します。 |
+| 隔離点検のアドレス受け渡し Job（`worker.namespace.name` を別にしたときだけ） | post-install・post-upgrade の hook です。従来型の sidecar は仕事が終わっても Pod を終わらせないため、hook が deadline で失敗し、release も失敗します。 |
+| egress proxy | proxy は worker の egress report token を接続の送信元アドレスに結び付けます。sidecar が付くと全 worker の送信元が 1 つのアドレス（REDIRECT モードの sidecar では `127.0.0.6`）に見え、この保護が弱まります。 |
+| migrate・アップグレード前検査・cut-turn-retry-since の Job、checkpoint-gc・session-archive・session-purge の CronJob | 従来型の sidecar は仕事が終わっても Pod を終わらせないため、hook が deadline で失敗し、設置やアップグレードも失敗します。 |
+| worker イメージの事前取得 | hook ではなく常に動く DaemonSet です。sidecar の `istio-init` が `NET_ADMIN` を要求するため Pod Security に拒否されることがあり、ノードごとに sidecar の資源も付きます。 |
+
+api・scheduler・reconciler・slack・metrics の Pod にはこの label を付けません。これらの Pod は namespace の設定に従います。
+
+これらの Pod を mesh の外に置くことで、運用者が知っておくことが 3 つあります。
+
+- **可観測性**: mesh の外の Pod（worker、egress proxy、会話ランタイム、hook Job、CronJob、イメージの事前取得）は、Istio の telemetry（metrics、trace、access log）にも Kiali のグラフにも表示されません。
+- **通信の暗号化**: worker → egress proxy → api の経路は mesh の mTLS ではなく平文です。すべての Pod 間で mTLS を求めるポリシーでは、この経路は対象外になります。
+- **DB と object store の mTLS**: mesh の外の hook Job（migrate、アップグレード前検査、cut-turn-retry-since）と CronJob（checkpoint-gc、session-archive、session-purge）は、DB と object store へ平文を送ります。クラスタ内の DB や object store が mesh の中にあり mTLS が STRICT だと、この接続が拒否され、設置とアップグレードが失敗します。そのサービスの該当ポートだけを PERMISSIVE にする PeerAuthentication を作るか、sidecar モードならそのポートを inbound の横取りから外します（`traffic.sidecar.istio.io/excludeInboundPorts`）。DB や object store がクラスタの外（マネージドサービス）にある場合は対象外です。
+
+release namespace 自体が sidecar 注入や ambient の対象になっていると、chart の NetworkPolicy（既定で有効）が mesh 自身の通信を塞ぎます。Istio 1.31.6 の kind クラスタで確認したことです。
+
+- **sidecar モード**: slack Pod の egress ポリシー（`<fullname>-slack-egress`）は DNS（53）、`443`、DB のポートしか開けません。そのため slack Pod の sidecar が istiod の `15012` に届かず、Pod が Ready になりません。
+- **ambient モード**: slack Pod が ztunnel の HBONE ポート `15008` へ出られません。api の NetworkPolicy も `15008` で入ってくる接続を開けないため、mesh の中から api への接続が塞がれます。
+
+推奨する対処は、release namespace を sidecar 注入と ambient の対象から外すことです。namespace から注入の label（`istio-injection`、`istio.io/rev`）と `istio.io/dataplane-mode` label を外します。そうすれば、下の api の一覧は対象外になります。別の方法として、そのポート（`15012`、`15008`）だけを開ける NetworkPolicy を運用者が追加できます。api、scheduler、reconciler、slack、metrics の 5 つの Pod を mesh の中に置く構成は、まだサポートしていません（後続の作業 D1）。
+
+api を mesh の中に置く場合は、次を確認します。
+
+- **mTLS STRICT**: mesh の外にある egress proxy が api の `3100`・`3200`・`config.tracing.ingestPort`（既定 `4319`）へ送る平文の接続が拒否されます。次のどちらかを行います。
+  - その 3 ポートだけを PERMISSIVE にする PeerAuthentication を作ります（下の例）。
+  - release namespace を注入の対象から外します。
+
+  この 3 ポートは NetworkPolicy がすでに egress proxy からしか受けないようにしているため（`networkPolicy.worker.allowDirectGateway` を有効にした設置では `3200` に worker も届きます）、PERMISSIVE にしても他の Pod は届きません。
+- **AuthorizationPolicy**: api に既定拒否のポリシーがある場合、上のポートを許可するルールに `principals` の条件を付けません。proxy の要求には mesh の身元がありません。
+- **DestinationRule**: api 側の DestinationRule が egress proxy の Service に `ISTIO_MUTUAL` を強制すると、api から proxy の `3129` への接続が失敗します。proxy には sidecar がありません。
+- **`outboundTrafficPolicy: REGISTRY_ONLY`**: mesh の中の api・slack・scheduler・reconciler がクラスタの外（DB、object store、Slack、OIDC）を呼ぶには、ServiceEntry が必要です。
+
+PeerAuthentication の例です。`<release>` と `<namespace>` は設置の値に置き換えます。
+
+```yaml
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: werft-api-from-egress-proxy
+  namespace: <namespace>
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: <release>
+      app.kubernetes.io/component: api
+  mtls:
+    mode: STRICT
+  portLevelMtls:
+    3100:
+      mode: PERMISSIVE
+    3200:
+      mode: PERMISSIVE
+    4319:
+      mode: PERMISSIVE
+```
+
+sidecar を生かすために、worker へ istiod や DNS への経路を開く NetworkPolicy を追加しないでください。NetworkPolicy は和集合なので worker の DNS の経路も開き、隔離点検は reachable と判定します。
+
 ## 手順 [#단계]
 
 ### 1. 正確な chart バージョンの選択 [#1-정확한-chart-버전-선택]
