@@ -10,6 +10,7 @@ import {
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import { sessions, turns, unassignedSessions } from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import {
   launchSession,
   type TestLaunch,
@@ -182,7 +183,7 @@ describe("a claim asked for again", () => {
 
 describe("a checkpoint held as incompatible before launch", () => {
   const hold = (sessionId: string) =>
-    holdIncompatibleBeforeLaunch(db, {
+    holdIncompatibleBeforeLaunch(db, slackSessionThreadNotices, {
       sessionId,
       checkpointRevision: 1,
       reason: "incompatible_checkpoint",

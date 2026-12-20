@@ -44,7 +44,6 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { enqueueWorkerImageReplacedNotices } from "../access-control/index.ts";
 import { readPointerImageRuntime } from "../checkpoints/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { OPEN_TURN_STATUSES, UUID } from "../control-shared.ts";
@@ -396,7 +395,7 @@ export function createPostgresSchedulerStore(
             turnRowId: null,
             now: await dbNow(tx),
           });
-          await enqueueWorkerImageReplacedNotices(tx, {
+          await sources.notices.enqueueWorkerImageReplacedNotices(tx, {
             sessionId: input.sessionId,
             generation: intent.generation,
           });
@@ -436,7 +435,7 @@ export function createPostgresSchedulerStore(
     },
 
     holdIncompatibleBeforeLaunch: (input) =>
-      holdIncompatibleBeforeLaunch(db, input),
+      holdIncompatibleBeforeLaunch(db, sources.notices, input),
 
     async issueBootstrapNonce(
       ref: ExecutionRef,
