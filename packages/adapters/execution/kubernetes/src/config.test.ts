@@ -257,6 +257,18 @@ describe("kubernetesConfigFromEnv", () => {
   });
 
   test.each([undefined, "", "  "])(
+    "reads the standard-level RuntimeClass %j as none",
+    (value) => {
+      expect(
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_RUNTIME_CLASS: value },
+          () => "agents",
+        ).runtimeClassName,
+      ).toBeNull();
+    },
+  );
+
+  test.each([undefined, "", "  "])(
     "reads the highest-level RuntimeClass %j as none",
     (value) => {
       expect(

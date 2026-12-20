@@ -300,16 +300,32 @@ both ask here, so they cannot disagree.
 {{- end -}}
 
 {{/*
+The RuntimeClass names of the standard and the highest worker level, as the
+scheduler reads them: surrounding whitespace is dropped, and a value that is
+blank after that is unset. Both levels under one name is refused, since the
+installation would then have no second fence.
+*/}}
+{{- define "ap.workerRuntimeClasses" -}}
+{{- $standard := default "" .Values.worker.runtimeClassName | toString | trim -}}
+{{- $vm := default "" .Values.worker.vm.runtimeClassName | toString | trim -}}
+{{- if and $vm (eq $vm $standard) -}}
+{{- fail (printf "worker.vm.runtimeClassName must differ from worker.runtimeClassName (both are %q)" $vm) -}}
+{{- end -}}
+{{- dict "standard" $standard "vm" $vm | toJson -}}
+{{- end -}}
+
+{{/*
 The RuntimeClass names of the standard and the highest worker level, as env
 entries: the scheduler names them on the worker Pods it makes, and the api
-reads which of the two the installation has. An empty value adds no entry.
+reads which of the two the installation has. An unset value adds no entry.
 */}}
 {{- define "ap.workerRuntimeClassEnv" -}}
-{{- with .Values.worker.runtimeClassName }}
+{{- $names := include "ap.workerRuntimeClasses" . | fromJson }}
+{{- with $names.standard }}
 - name: EXECUTION_K8S_WORKER_RUNTIME_CLASS
   value: {{ . | quote }}
 {{- end }}
-{{- with .Values.worker.vm.runtimeClassName }}
+{{- with $names.vm }}
 - name: EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS
   value: {{ . | quote }}
 {{- end }}
