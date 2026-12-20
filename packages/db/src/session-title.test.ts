@@ -68,9 +68,7 @@ async function workspaceAdmin(workspaceId: string) {
     passwordHash: "argon2id$placeholder",
     displayName: "member",
   });
-  await db
-    .insert(memberships)
-    .values({ workspaceId, userId, role: "admin" });
+  await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
   return callerFor(
     userPrincipal(userId, workspaceId, "admin"),
     { kind: "web" },
@@ -270,15 +268,13 @@ describe("session titles (94S-804)", () => {
   test("a key renames nothing, with or without a workspace", async () => {
     const id = await create({ message: "hello" });
     const operatorKey = testCaller(OWNER.ownerId);
-    const workspaceKey = {
-      ...operatorKey,
-      subject: {
-        ...operatorKey.subject,
-        principal: {
-          ...operatorKey.subject.principal,
-          workspace_id: OWNER.ownerId,
-        },
-      },
+    const workspaceKey = testCaller(OWNER.ownerId);
+    workspaceKey.subject.principal = {
+      kind: "api_key",
+      id: OWNER.ownerId,
+      owner_id: OWNER.ownerId,
+      workspace_id: OWNER.ownerId,
+      scopes: ["sessions:read", "sessions:write"],
     };
     for (const caller of [operatorKey, workspaceKey]) {
       const refused = await service()
