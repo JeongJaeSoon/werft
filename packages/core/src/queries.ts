@@ -75,14 +75,30 @@ type InfiniteOptions<T, K extends QueryKey, P> = InfiniteQueryObserverOptions<
   P
 > & { queryKey: K; queryFn: QueryFunction<T, K, P>; initialPageParam: P };
 
-/** `queryOptions` for a paged list, as react-query's `infiniteQueryOptions`. */
-function infiniteQueryOptions<T, K extends QueryKey, P>(
-  options: InfiniteOptions<T, K, P>,
-): InfiniteOptions<T, K, P> & {
-  queryKey: DataTag<K, InfiniteData<T, P>, DefaultError>;
+function infiniteQueryOptions<
+  T extends { next_cursor: string | null },
+  K extends QueryKey,
+>(
+  queryKey: K,
+  queryFn: QueryFunction<T, K, string | null>,
+  options?: Pick<
+    InfiniteOptions<T, K, string | null>,
+    "gcTime" | "refetchInterval"
+  >,
+): InfiniteOptions<T, K, string | null> & {
+  queryKey: DataTag<K, InfiniteData<T, string | null>, DefaultError>;
 } {
-  return options as InfiniteOptions<T, K, P> & {
-    queryKey: DataTag<K, InfiniteData<T, P>, DefaultError>;
+  return {
+    queryKey: queryKey as DataTag<
+      K,
+      InfiniteData<T, string | null>,
+      DefaultError
+    >,
+    queryFn,
+    initialPageParam: null,
+    getNextPageParam: (page) => page.next_cursor,
+    retry: false,
+    ...options,
   };
 }
 
@@ -378,25 +394,24 @@ function idChunks(ids: readonly string[]): string[][] {
   return chunks;
 }
 
-/** Every item of a paged list, and its last page for any page-level fields. */
+/** Every item of a paged list, in the same shape as a single page. */
 async function readEveryPage<
   Page extends { items: unknown[]; next_cursor: string | null },
 >(
   read: (query: { cursor?: string; limit: number }) => Promise<Page>,
-): Promise<{ items: Page["items"]; last: Page }> {
+): Promise<{ items: Page["items"]; next_cursor: null }> {
   const items: Page["items"] = [];
   let cursor: string | null = null;
-  let last: Page;
   do {
-    last = await read(
+    const page = await read(
       cursor
         ? { cursor, limit: READ_ALL_PAGE_LIMIT }
         : { limit: READ_ALL_PAGE_LIMIT },
     );
-    items.push(...last.items);
-    cursor = last.next_cursor;
+    items.push(...page.items);
+    cursor = page.next_cursor;
   } while (cursor);
-  return { items, last };
+  return { items, next_cursor: null };
 }
 
 /**
@@ -420,9 +435,9 @@ export function firstMembersQuery(client: ApiClient) {
  * or email contains `q` when one is given.
  */
 export function memberPagesQuery(client: ApiClient, q?: string) {
-  return infiniteQueryOptions({
-    queryKey: queryKeysOf(client).memberPages(q),
-    queryFn: ({ pageParam }) =>
+  return infiniteQueryOptions(
+    queryKeysOf(client).memberPages(q),
+    ({ pageParam }) =>
       unwrap(
         client.GET("/v1/members", {
           params: {
@@ -433,13 +448,12 @@ export function memberPagesQuery(client: ApiClient, q?: string) {
           },
         }),
       ) as Promise<ListMembersResponse>,
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_cursor,
-    // A list left behind (another search, another tab) is dropped, so coming
-    // back reads its first page instead of every page it had.
-    gcTime: 0,
-    retry: false,
-  });
+    {
+      // A list left behind (another search, another tab) is dropped, so coming
+      // back reads its first page instead of every page it had.
+      gcTime: 0,
+    },
+  );
 }
 
 /**
@@ -524,7 +538,7 @@ export function agentsQuery(client: ApiClient) {
     queryKey: queryKeysOf(client).agents,
     queryFn: async (): Promise<ListAgentsResponse> => {
       const pages: ListAgentsResponse[] = [];
-      const { items } = await readEveryPage(async (query) => {
+      const result = await readEveryPage(async (query) => {
         const page = (await unwrap(
           client.GET("/v1/agents", {
             params: { query: { include: "summary", ...query } },
@@ -533,7 +547,7 @@ export function agentsQuery(client: ApiClient) {
         pages.push(page);
         return page;
       });
-      return { items, next_cursor: null, ...pendingOf(pages) };
+      return { ...result, ...pendingOf(pages) };
     },
     refetchInterval: refetchWhilePending(),
     retry: false,
@@ -554,9 +568,9 @@ export function agentPagesQuery(
   /** Only the agents this team manages. */
   teamId?: string,
 ) {
-  return infiniteQueryOptions({
-    queryKey: queryKeysOf(client).agentPages(q, limit, ownerless, teamId),
-    queryFn: ({ pageParam }) =>
+  return infiniteQueryOptions(
+    queryKeysOf(client).agentPages(q, limit, ownerless, teamId),
+    ({ pageParam }) =>
       unwrap(
         client.GET("/v1/agents", {
           params: {
@@ -571,13 +585,12 @@ export function agentPagesQuery(
           },
         }),
       ) as Promise<ListAgentsResponse>,
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_cursor,
-    // As memberPagesQuery: coming back reads the first page, not every page.
-    gcTime: 0,
-    refetchInterval: refetchWhilePending(),
-    retry: false,
-  });
+    {
+      // As memberPagesQuery: coming back reads the first page, not every page.
+      gcTime: 0,
+      refetchInterval: refetchWhilePending(),
+    },
+  );
 }
 
 /**
@@ -668,12 +681,11 @@ export function agentQuery(client: ApiClient, id: string) {
   });
 }
 
-/** Every team of the workspace, every page read, by name. */
 /** One page of the workspace's teams, the search going with it. */
 export function teamPagesQuery(client: ApiClient, q?: string) {
-  return infiniteQueryOptions({
-    queryKey: queryKeysOf(client).teamPages(q),
-    queryFn: ({ pageParam }) =>
+  return infiniteQueryOptions(
+    queryKeysOf(client).teamPages(q),
+    ({ pageParam }) =>
       unwrap(
         client.GET("/v1/teams", {
           params: {
@@ -684,25 +696,22 @@ export function teamPagesQuery(client: ApiClient, q?: string) {
           },
         }),
       ) as Promise<ListTeamsResponse>,
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_cursor,
-    gcTime: 0,
-    retry: false,
-  });
+    {
+      gcTime: 0,
+    },
+  );
 }
 
 export function teamsQuery(client: ApiClient) {
   return queryOptions({
     queryKey: queryKeysOf(client).teams,
-    queryFn: async (): Promise<ListTeamsResponse> => {
-      const { items } = await readEveryPage(
+    queryFn: (): Promise<ListTeamsResponse> =>
+      readEveryPage(
         (query) =>
           unwrap(
             client.GET("/v1/teams", { params: { query } }),
           ) as Promise<ListTeamsResponse>,
-      );
-      return { items, next_cursor: null };
-    },
+      ),
     retry: false,
   });
 }
@@ -743,20 +752,17 @@ export function administeredAgentsQuery(client: ApiClient) {
   });
 }
 
-/** The teams the caller is in now, names only. */
 /** Every team the caller belongs to, every page read, by name. */
 export function myTeamsQuery(client: ApiClient) {
   return queryOptions({
     queryKey: queryKeysOf(client).myTeams,
-    queryFn: async (): Promise<ListMyTeamsResponse> => {
-      const { items } = await readEveryPage(
+    queryFn: (): Promise<ListMyTeamsResponse> =>
+      readEveryPage(
         (query) =>
           unwrap(
             client.GET("/v1/my-teams", { params: { query } }),
           ) as Promise<ListMyTeamsResponse>,
-      );
-      return { items, next_cursor: null };
-    },
+      ),
     retry: false,
   });
 }
@@ -779,15 +785,13 @@ export function linkedAccountsQuery(client: ApiClient) {
 export function apiKeysQuery(client: ApiClient) {
   return queryOptions({
     queryKey: queryKeysOf(client).apiKeys,
-    queryFn: async (): Promise<ListApiKeysResponse> => {
-      const { items } = await readEveryPage(
+    queryFn: (): Promise<ListApiKeysResponse> =>
+      readEveryPage(
         (query) =>
           unwrap(
             client.GET("/v1/api-keys", { params: { query } }),
           ) as Promise<ListApiKeysResponse>,
-      );
-      return { items, next_cursor: null };
-    },
+      ),
     retry: false,
     // The key tabs share this list; issuing and revoking invalidate it.
     staleTime: 30_000,
@@ -825,19 +829,18 @@ export function sessionListStatusOf(query: {
 }
 
 export function sessionsQuery(client: ApiClient) {
-  return infiniteQueryOptions({
-    queryKey: queryKeysOf(client).sessions,
-    queryFn: ({ pageParam }) =>
+  return infiniteQueryOptions(
+    queryKeysOf(client).sessions,
+    ({ pageParam }) =>
       unwrap(
         client.GET("/v1/sessions", {
           params: { query: pageParam ? { cursor: pageParam } : {} },
         }),
       ) as Promise<ListSessionsResponse>,
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_cursor,
-    refetchInterval: refetchWhilePending(),
-    retry: false,
-  });
+    {
+      refetchInterval: refetchWhilePending(),
+    },
+  );
 }
 
 /** The first page of sessions waiting on an answer, for the sidebar's badge. */
@@ -971,17 +974,15 @@ export function sessionQuery(client: ApiClient, id: string) {
 export function sessionTurnsQuery(client: ApiClient, id: string) {
   return queryOptions({
     queryKey: queryKeysOf(client).sessionTurns(id),
-    queryFn: async (): Promise<ListTurnsResponse> => {
-      const { items } = await readEveryPage(
+    queryFn: (): Promise<ListTurnsResponse> =>
+      readEveryPage(
         (query) =>
           unwrap(
             client.GET("/v1/sessions/{id}/turns", {
               params: { path: { id }, query },
             }),
           ) as Promise<ListTurnsResponse>,
-      );
-      return { items, next_cursor: null };
-    },
+      ),
     retry: false,
   });
 }
@@ -990,9 +991,9 @@ export function sessionTurnsQuery(client: ApiClient, id: string) {
 export const CHECKPOINTS_PAGE_SIZE = 10;
 
 export function sessionCheckpointsQuery(client: ApiClient, id: string) {
-  return infiniteQueryOptions({
-    queryKey: queryKeysOf(client).sessionCheckpoints(id),
-    queryFn: ({ pageParam }) =>
+  return infiniteQueryOptions(
+    queryKeysOf(client).sessionCheckpoints(id),
+    ({ pageParam }) =>
       unwrap(
         client.GET("/v1/sessions/{id}/checkpoints", {
           params: {
@@ -1004,10 +1005,7 @@ export function sessionCheckpointsQuery(client: ApiClient, id: string) {
           },
         }),
       ) as Promise<ListSessionCheckpointsResponse>,
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_cursor,
-    retry: false,
-  });
+  );
 }
 
 /**
@@ -1017,17 +1015,15 @@ export function sessionCheckpointsQuery(client: ApiClient, id: string) {
 export function sessionEgressDenialsQuery(client: ApiClient, id: string) {
   return queryOptions({
     queryKey: queryKeysOf(client).sessionEgressDenials(id),
-    queryFn: async (): Promise<ListSessionEgressDenialsResponse> => {
-      const { items } = await readEveryPage(
+    queryFn: (): Promise<ListSessionEgressDenialsResponse> =>
+      readEveryPage(
         (query) =>
           unwrap(
             client.GET("/v1/sessions/{id}/egress-denials", {
               params: { path: { id }, query },
             }),
           ) as Promise<ListSessionEgressDenialsResponse>,
-      );
-      return { items, next_cursor: null };
-    },
+      ),
     retry: false,
   });
 }
