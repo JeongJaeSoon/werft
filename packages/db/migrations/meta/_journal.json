@@ -3363,6 +3363,13 @@
       "breakpoints": true
     },
     {
+      "idx": 637,
+      "version": "7",
+      "when": 1797790371456,
+      "tag": "0637_mcp_personal_key_check",
+      "breakpoints": true
+    },
+    {
       "idx": 652,
       "version": "7",
       "when": 1797799716950,
