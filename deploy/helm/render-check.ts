@@ -4480,6 +4480,7 @@ const ISOLATION_CHECK = "ap-werft-isolation-check";
  * the highest level, with a second isolation check of its own. Unset, the
  * render is what it was before the values existed.
  */
+let runtimeClassTextsRendered = 0;
 function checkWorkerRuntimeClass(): string[] {
   const found: string[] = [];
   const fail = (message: string) =>
@@ -4834,6 +4835,7 @@ function checkWorkerRuntimeClass(): string[] {
           : `worker:\n  runtimeClassName: ${yamlText(nameCase.value)}\n`,
       );
       const rendered = helmTemplate(["-f", ciDigests, "-f", file]);
+      runtimeClassTextsRendered += 1;
       if (nameCase.chart === REFUSED) {
         if (
           rendered.ok ||
@@ -4874,6 +4876,11 @@ function checkWorkerRuntimeClass(): string[] {
         );
       }
     }
+  }
+  if (runtimeClassTextsRendered !== RUNTIME_CLASS_NAME_CASES.length * 2) {
+    fail(
+      `${runtimeClassTextsRendered} RuntimeClass texts rendered, not ${RUNTIME_CLASS_NAME_CASES.length * 2} (each text in both slots)`,
+    );
   }
   return found;
 }
@@ -6290,5 +6297,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${runtimeClassTextsRendered} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
 );

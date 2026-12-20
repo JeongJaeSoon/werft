@@ -77,6 +77,10 @@ export const RUNTIME_CLASS_NAME_CASES: RuntimeClassNameCase[] = [
   { value: "\u180Egvisor", chart: REFUSED },
   { value: "\uFF47visor", chart: REFUSED },
   { value: "\u212Aata", chart: REFUSED },
+  // U+FEFF inside a name or right before a dot: JavaScript's trim keeps it
+  // there, so the scheduler refuses it too.
+  { value: "g\uFEFFvisor", chart: REFUSED },
+  { value: "gvisor\uFEFF.kata", chart: REFUSED },
   { value: a(254), chart: REFUSED },
   { value: dotted254, chart: REFUSED },
   // Go's trim keeps U+FEFF and JavaScript's drops it: the chart refuses what
