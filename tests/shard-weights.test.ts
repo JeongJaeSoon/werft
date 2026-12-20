@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   domainMedians,
+  domainReports,
   fileSeconds,
   parseArgs,
   plan,
@@ -50,6 +54,60 @@ test("only files at the weight floor get a weight, rounded", () => {
     360,
   );
   expect(p.weights).toEqual({ "at.test.ts": 15 });
+  const exact = plan(new Map([["at.test.ts", 15]]), 300, 360);
+  expect(exact.weights).toEqual({ "at.test.ts": 15 });
+});
+
+test("a suite without time is skipped and a file's top-level suites add up", () => {
+  const sums = `<testsuites>
+  <testsuite name="n" file="n.test.ts" hostname="x">
+  <testsuite name="y1" file="y.test.ts" time="2" hostname="x">
+  <testsuite name="y2" file="y.test.ts" time="3" hostname="x">
+`;
+  expect(fileSeconds(sums)).toEqual(new Map([["y.test.ts", 5]]));
+});
+
+test("a worst shard exactly at the max is still ok", () => {
+  const p = plan(new Map([["f.test.ts", 360]]), 300, 360);
+  expect(p.worst).toBe(360);
+  expect(p.ok).toBe(true);
+});
+
+test("a domain without files reports no slowest shard and is not an error", () => {
+  const r = render(new Map([["d", [new Map()]]]), 300, 360);
+  expect(r.err).toEqual([]);
+  expect(r.out[0]).toBe("# d: 0s of tests in 0 files, slowest shard ~0s");
+});
+
+test("domainReports merges a domain's shards and lets the later attempt win", () => {
+  const dir = mkdtempSync(join(tmpdir(), "shard-weights-test-"));
+  try {
+    const put = (name: string, body: string) => {
+      mkdirSync(join(dir, name));
+      writeFileSync(join(dir, name, "junit.xml"), body);
+    };
+    const suite = (file: string, time: number) =>
+      `<testsuites>\n  <testsuite name="${file}" file="${file}" time="${time}">\n`;
+    put("junit-sessions-1-1", suite("a.test.ts", 10));
+    put("junit-sessions-2-1", suite("b.test.ts", 20));
+    put("junit-sessions-1-2", suite("a.test.ts", 30));
+    put("junit-worker-1-1", suite("c.test.ts", 5));
+    put("other-artifact", suite("z.test.ts", 1));
+    expect(domainReports(dir)).toEqual(
+      new Map([
+        [
+          "sessions",
+          new Map([
+            ["a.test.ts", 30],
+            ["b.test.ts", 20],
+          ]),
+        ],
+        ["worker", new Map([["c.test.ts", 5]])],
+      ]),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("never uses more shards than there are files", () => {
@@ -74,6 +132,7 @@ test("domain median takes the middle of an odd count and the mean of an even one
       ?.get("f.test.ts");
   expect(med([9, 1, 5])).toBe(5);
   expect(med([4, 2])).toBe(3);
+  expect(med([100, 9, 10])).toBe(10);
 });
 
 test("yaml lists weights only for a split domain that has some", () => {

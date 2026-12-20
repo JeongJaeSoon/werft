@@ -90,7 +90,7 @@ export function plan(
     if (s >= WEIGHT_FLOOR) weights[file] = Math.round(s);
   }
   const total = [...seconds.values()].reduce((a, b) => a + b, 0);
-  let best = { shards: 1, worst: Infinity };
+  let best = { shards: 1, worst: seconds.size === 0 ? 0 : Infinity };
   for (
     let shards = Math.max(1, Math.min(seconds.size, Math.ceil(total / target)));
     shards <= seconds.size;
@@ -158,6 +158,26 @@ export function render(
   return { out, err };
 }
 
+/**
+ * One report per domain from a download dir of `junit-<domain>-<shard>-<attempt>`
+ * artifacts. A domain's shards are one report of the whole domain. A retry
+ * reports the same files again, and the sorted names put the later attempt last.
+ */
+export function domainReports(dir: string): Map<string, Map<string, number>> {
+  const perDomain = new Map<string, Map<string, number>>();
+  for (const name of readdirSync(dir).sort()) {
+    const domain = /^junit-(.+)-\d+-\d+$/.exec(name)?.[1];
+    if (!domain) continue;
+    const merged = perDomain.get(domain) ?? new Map<string, number>();
+    const report = fileSeconds(
+      readFileSync(join(dir, name, "junit.xml"), "utf8"),
+    );
+    for (const [file, s] of report) merged.set(file, s);
+    perDomain.set(domain, merged);
+  }
+  return perDomain;
+}
+
 function main(argv: string[]): number {
   const { ids, limit, target, max } = parseArgs(argv);
   if (ids.length === 0) {
@@ -193,20 +213,7 @@ function main(argv: string[]): number {
       console.error(`run ${id}: no junit artifacts, skipped`);
       continue;
     }
-    // A domain's shards are one report of the whole domain. A retry reports
-    // the same files again, and the sorted names put the later attempt last.
-    const perDomain = new Map<string, Map<string, number>>();
-    for (const name of readdirSync(dir).sort()) {
-      const domain = /^junit-(.+)-\d+-\d+$/.exec(name)?.[1];
-      if (!domain) continue;
-      const merged = perDomain.get(domain) ?? new Map<string, number>();
-      const report = fileSeconds(
-        readFileSync(join(dir, name, "junit.xml"), "utf8"),
-      );
-      for (const [file, s] of report) merged.set(file, s);
-      perDomain.set(domain, merged);
-    }
-    for (const [domain, report] of perDomain) {
+    for (const [domain, report] of domainReports(dir)) {
       runs.set(domain, [...(runs.get(domain) ?? []), report]);
     }
   }
