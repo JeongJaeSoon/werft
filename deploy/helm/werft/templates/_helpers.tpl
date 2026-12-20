@@ -581,7 +581,7 @@ the api offer a level no worker runs under.
 {{- define "ap.isolationEnvReserved" -}}
 {{- $names := concat (keys .Values.config.limits) (keys .Values.api.extraEnv) (keys .Values.scheduler.extraEnv) -}}
 {{- $keys := dict
-  "EXECUTION_BACKEND" "leave it out: the chart's workers run on Kubernetes alone, and the levels the api offers follow worker.runtimeClassName and worker.vm.runtimeClassName"
+  "EXECUTION_BACKEND" "leave it out: the chart's workers run on Kubernetes alone, and the api offers the highest level only when worker.vm.runtimeClassName is set"
   "EXECUTION_K8S_WORKER_RUNTIME_CLASS" "set worker.runtimeClassName"
   "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS" "set worker.vm.runtimeClassName"
 -}}

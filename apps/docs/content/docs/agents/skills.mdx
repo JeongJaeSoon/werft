@@ -45,7 +45,7 @@ description: 워크스페이스 스킬 라이브러리에 스킬을 등록·승�
 - 꺼져 있거나 저장소가 삭제된 GitHub 저장소 스킬
 - 워크스페이스 수준에서 이미 필수 지정하거나 금지한 스킬 이름
 
-기본 설치는 콘솔에 로그인한 워크스페이스 admin 세션의 API로 켜고 끈다(API 키는 `403 web_session_required`로 거절). 변경 시 receipt가 남는다.
+기본 설치를 켜고 끄는 화면은 준비 중이다. 그때까지는 예외로 워크스페이스 admin이 admin 로그인 세션으로 API를 부른다(API 키는 `403 web_session_required`로 거절). 변경 시 receipt가 남는다.
 
 1. 스킬 기본 설치를 바꾸려면 `PUT /v1/workspace/skills/{name}/default-install`에 `{"default_install": true}` 또는 `{"default_install": false}`를 보낸다. 등록된 적 없는 이름은 `404`다. 현재 값은 `GET /v1/workspace/skills`의 `default_install`에서 읽는다.
 2. 워크스페이스 MCP 서버의 기본 설치도 `PUT /v1/workspace/mcp-servers/{id}/default-install`로 같은 방식으로 바꾼다. MCP 서버는 기본값이 켜짐이며, 끄면 새 에이전트가 해당 서버를 끈 채 시작한다. 단, OAuth나 정적 토큰 인증이 필요한 서버는 워크스페이스 연결이 `active`가 아니면 기본 설치가 켜져 있어도 새 에이전트에서 꺼진 채 시작한다([워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)).

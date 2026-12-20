@@ -61,26 +61,7 @@ description: 에이전트의 저장소 지시 파일(AGENTS.md·CLAUDE.md), 응�
 
 ## 카드 수정과 버전 반영
 
-`PATCH /v1/agents/{id}`에 `name`·`description`만 보내면 버전과 release 없이 즉시 반영된다(`release.status: unchanged`). `card`를 보내면 새 version이 추가되고 release가 생성·즉시 활성화되며(`release.status: applied`, `activation_revision` 증가), 이후 직접 활성화할 때는 오른 `activation_revision`을 `expected_revision`으로 보낸다. 현재 활성 카드와 같으면 `unchanged`다. 콘솔 상세 설정의 **저장**도 같게 동작한다.
-
-[만들기](/agents/create)의 `AID`와 `WEB`을 이어 쓴다.
-
-```bash
-curl -sS -X PATCH "$API/v1/agents/$AID" "${WEB[@]}" -d '{
-  "description": "Reads the repository and answers questions",
-  "card": {
-    "model": "claude-sonnet-5",
-    "language": "en",
-    "capabilities": { "mcp": null },
-    "rules": [{ "id": "no-guess", "text": "Never invent a file path.", "source": "user" }]
-  }
-}' | jq -c '.versions[] | {version_no, language: .card.language}'
-```
-
-```text
-{"version_no":1,"language":"follow-user"}
-{"version_no":2,"language":"en"}
-```
+콘솔 에이전트 상세 설정에서만 고친다. API 키나 스크립트로 부를 수 없다. 이름·설명만 고치면 버전과 release 없이 즉시 반영된다. 카드를 고치고 **저장**하면 새 version이 추가되고 release가 생성·즉시 활성화되며 `activation_revision`이 오른다. 현재 활성 카드와 같으면 아무것도 바뀌지 않는다.
 
 ## 다음 단계
 

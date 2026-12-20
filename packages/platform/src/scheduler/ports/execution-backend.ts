@@ -544,18 +544,15 @@ export type InstalledIsolation = {
 };
 
 /**
- * Which levels the installation prepared, read without building a backend.
- * Workers on the host's Docker daemon (the backend Compose names) run
- * standard in the daemon's own runtime and have no VM runtime for highest.
- * Anywhere else it is the two RuntimeClass names: one left unset is a level
- * not prepared, and so is an installation that does not name its backend.
+ * Which runtimes the installation prepared, read without building a backend.
+ * It says only what was prepared: the two RuntimeClass names, whichever
+ * backend runs the workers. A name left unset is a runtime not prepared, so
+ * Compose, whose workers run in the Docker daemon's own runtime, prepared
+ * neither.
  */
 export function installedIsolation(
   environment: Readonly<Record<string, string | undefined>>,
 ): InstalledIsolation {
-  if (environment.EXECUTION_BACKEND === "local_docker") {
-    return { standard: true, highest: false };
-  }
   const named = (value: string | undefined) =>
     value !== undefined && value.trim() !== "";
   return {

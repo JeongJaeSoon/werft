@@ -72,31 +72,12 @@ If you set **Max tokens per run** when making a routine, an open run that has us
 | `monthly` | `day` (`1`–`31`), `time` | On that day each month (last day if the month is shorter) |
 | `every_hours` | `hours` (integer >= 1), `date`, `time` | Every N elapsed hours from the first run |
 
-Routine endpoints work only from a signed-in web session (`WEB` headers from [Create](/agents/create#log-in)); API keys are refused.
+You create a routine, read the list and run history, pause, turn it on again, and delete it on the **Scheduled runs** tab of the agent detail. The endpoints below are the ones that screen calls; they accept only a signed-in web session, and API keys are refused.
 
 1. Send `POST /v1/agents/{id}/routines` with an `Idempotency-Key` header, the Slack channel `binding_id`, `name`, `instructions`, `schedule`, and an IANA `time_zone`. Optionally include `run_token_max` (positive integer, default `null`) to set the tokens one run may use before pausing the session. Give `thread_ts` (default `null`) to have the routine run in that thread. Werft then asks Slack whether the thread is in that channel and refuses with 400 `thread_not_found` when it is not, or with 503 when Slack cannot be asked.
    - Give `kind` `look_around` (default `task`) to make a look-around routine that does not carry out instructions but only reads the places in `sources`: one or more of a repository (`code`, `issues`, `ci`, with `repository_id`), a workspace MCP server (`connector`, with `server_id`), and past tasks (`past_tasks`), each one the agent may read now. Only someone who may read the agent can make a look-around routine; anyone else is refused with 404 before its places are looked at. It is made in a channel only, never one another organization shares, and a request that breaks this is refused with 400 (`look_around_in_thread`, `look_around_shared_channel`, `no_sources`, `source_repeated`, `source_unreadable`, `sources_not_look_around`). In this release, one made does not run yet and is not counted in the list's routines on or runs within a day.
 2. Call `GET /v1/agents/{id}/routines` to list routines and `GET /v1/routines/{id}` to inspect runs (`state`: `open`, `ended`, `skipped`, `failed`). `POST /v1/agents/{id}/routines/preview` previews the active routine count (`on_count`) and the runs within 24 hours (`runs_within_day`) without saving.
 3. Pause with `POST /v1/routines/{id}/pause`, turn on again with `POST /v1/routines/{id}/resume`, or delete with `DELETE /v1/routines/{id}`. The person who made a routine can pause it without any channel permission; turning it on again and deleting are only for its maker or an agent manager (`routine.manage`).
-
-```bash
-curl -sS -X POST "$API/v1/agents/$AID/routines" "${WEB[@]}" \
-  -H "Idempotency-Key: routine-$(date +%s)" \
-  -d '{
-    "name": "Daily deploy check",
-    "instructions": "Summarize failed deploys from the last 24 hours.",
-    "schedule": { "kind": "weekdays", "time": "09:00" },
-    "time_zone": "Asia/Seoul",
-    "binding_id": "'"$BINDING_ID"'",
-    "run_token_max": 200000
-  }' | jq '{id: .routine.id, state: .routine.state, next: .routine.next_run_at}'
-```
-
-```bash
-curl -sS "$API/v1/routines/$RID" "${WEB[@]}" | jq '{state: .routine.state, runs: [.runs[] | {scheduled_at, state}]}'
-curl -sS -X POST "$API/v1/routines/$RID/pause" "${WEB[@]}" | jq '.routine.state'
-curl -sS -X POST "$API/v1/routines/$RID/resume" "${WEB[@]}" | jq '{state: .routine.state, next: .routine.next_run_at}'
-```
 
 ## Turn it on and off
 
@@ -106,7 +87,7 @@ How admins control where an agent responds in Slack:
 - **A new agent's first day**: A newly created agent starts at **Off**. When a person first invites it to a channel with no guest and no person of another organization (Slack Connect), it listens quietly (**Listen quietly**) for a day from when it can hear that channel (the invite for a public channel, the approval for a private one), then moves to **Answer when called** by itself. An invite by a bot, or to a guest or Slack Connect channel, does not start the day; it waits for the next invite. If the server's [conversation runtime](/run-server/self-hosting/reference/configuration#대화-런타임) has never reported, the day does not start and the agent stays at **Off**; the next invite after a runtime reports starts it. If a day is over and no runtime has ever reported, the agent is not raised to **Answer when called**. The day is counted once per agent; a second channel's invite does not restart it. If a workspace admin picks the switch before the day ends (even the value it already holds), that value stays and it no longer moves by itself. Agents created before this feature are not changed. A move by itself is recorded too, as a `set_conversation_rollout` receipt with `by: shadow_day`.
 - **Disable one channel**: Turn off **Use** or set **Listening** to **Off** under **Connected channels**.
 - **Emergency stop**: Click **Emergency stop** under **Connected channels** to stop running work immediately and disable the channel. Current members of a private channel can also lift an emergency stop with a reason.
-- **Workspace emergency stop**: When a workspace admin stops the whole workspace through the API (`POST /v1/workspaces/{id}/emergency-stop`, not the web console), Slack takes no new requests either. The channel shows one line: "A workspace admin emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace admin". Approval and question cards that were waiting close as "Cancelled: the workspace was emergency-stopped" (an agent stop keeps its own "the agent was emergency-stopped" wording), and answering a closed card says "This request was cancelled by the workspace's emergency stop". It holds until an admin calls `POST /v1/workspaces/{id}/reenable`; even then, stopped sessions must be resumed by a person on the web console.
+- **Workspace emergency stop**: The screen for stopping the whole workspace is not ready yet. Until then, as an exception, a workspace admin stops it by calling the API (`POST /v1/workspaces/{id}/emergency-stop`) from an admin sign-in session. Once stopped, Slack takes no new requests either. The channel shows one line: "A workspace admin emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace admin". Approval and question cards that were waiting close as "Cancelled: the workspace was emergency-stopped" (an agent stop keeps its own "the agent was emergency-stopped" wording), and answering a closed card says "This request was cancelled by the workspace's emergency stop". It holds until an admin calls `POST /v1/workspaces/{id}/reenable`; even then, stopped sessions must be resumed by a person on the web console.
 - **Disable DMs**: Turn off **One-to-one conversations** at the top of the agent's **Conversations** tab (workspace admin or agent admin only). Applies to both web console DMs and Slack DMs.
 
 ## Publish notice [#publish-notice]
