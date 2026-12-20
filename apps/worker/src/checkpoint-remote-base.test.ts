@@ -89,6 +89,7 @@ const attempt = (
     signal,
     keepBranches: true,
     writeIndex: true,
+    writeStash: true,
     limits: {
       ...DEFAULT_WORKSPACE_CAPTURE_LIMITS,
       ...(more.maxBundleBytes === undefined
@@ -410,6 +411,27 @@ describe("a light checkpoint, opened where the remote's history is", () => {
 
     expect(await git(root, "cat-file", "-t", merged)).toBe("commit\n");
     expect(await git(root, "show", "HEAD:upstream.txt")).toBe("newer\n");
+  });
+
+  test("brings back the stash on a light checkpoint, and names the commit an entry builds on", async () => {
+    await git(work, "checkout", "--quiet", "--detach", older);
+    await writeFile(join(work, "a.txt"), "a, stashed on an old commit\n");
+    await git(work, "stash", "push", "--quiet", "-m", "on an old commit");
+    await git(work, "checkout", "--quiet", "main");
+    await commitLocally("n.txt", "new\n", "local");
+    await writeFile(join(work, "a.txt"), "a, edited\n");
+    await git(work, "stash", "push", "--quiet", "-m", "on the base's branch");
+    const before = await git(work, "stash", "list");
+
+    const light = await capture();
+    const root = await restored(light);
+
+    // The entry's parent is a commit of the remote the base does not hold.
+    expect(light.remoteBase?.needs).toContain(older);
+    expect(await git(root, "stash", "list")).toBe(before);
+    expect(await git(root, "stash", "show", "-p", "stash@{1}")).toBe(
+      await git(work, "stash", "show", "-p", "stash@{1}"),
+    );
   });
 
   test("a second link carries only what the first did not", async () => {

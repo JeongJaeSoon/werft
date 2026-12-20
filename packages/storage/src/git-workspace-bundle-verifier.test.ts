@@ -1379,10 +1379,10 @@ describe("git workspace bundle verifier, light chains", () => {
     const whole = [...carried, ...own, ...olderSide];
 
     expect(
-      await judge(
-        [await lightBundle(whole, [base, older], refs)],
-        { commit: worktree, needs: [base, older] },
-      ),
+      await judge([await lightBundle(whole, [base, older], refs)], {
+        commit: worktree,
+        needs: [base, older],
+      }),
     ).toEqual({ status: "restorable" });
     expect(
       await judge([await lightBundle([...carried, ...own], [base], refs)], {
