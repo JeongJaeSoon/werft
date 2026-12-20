@@ -22,7 +22,7 @@ import { and, eq, inArray, not, type SQL, sql } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { DB_NOW_EPOCH_MS, dbNow, parseDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { heldByPlan } from "../scheduler/launch-plans.ts";
+import { heldByPlan } from "../scheduler/index.ts";
 import {
   attempts,
   sessions,
