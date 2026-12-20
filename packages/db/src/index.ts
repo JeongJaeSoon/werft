@@ -19,6 +19,7 @@ import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from
 import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
 import { routineRunTokens } from "./routines/run-token-pause.ts";
+import { withTurnRoutines } from "./routines/turn-routines.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
   remindParkedGroups as remindParkedGroupsWith,
@@ -355,9 +356,9 @@ export const providerExchangeStores = (
 
 /**
  * The session reads: a deleted source withholds what it gave, a task's
- * detail counts its threads' activity, and a session's detail says whether
+ * detail counts its threads' activity, a session's detail says whether
  * an emergency stop holds it and names the binding whose stop holds its
- * channel.
+ * channel, and a turn a routine opened names the routine.
  */
 export const createPostgresSessionReader = (
   db: Database,
@@ -384,6 +385,20 @@ export const createPostgresSessionReader = (
           ? { start_fresh_available: false }
           : {}),
       };
+    },
+    async listTurns(ownerId, sessionId, query, viewer) {
+      const page = await reader.listTurns(ownerId, sessionId, query);
+      if (!page) return page;
+      return {
+        ...page,
+        items: await withTurnRoutines(db, sessionId, page.items, viewer),
+      };
+    },
+    async getTurn(ownerId, sessionId, turnId, viewer) {
+      const turn = await reader.getTurn(ownerId, sessionId, turnId);
+      if (!turn) return turn;
+      const [named] = await withTurnRoutines(db, sessionId, [turn], viewer);
+      return named ?? turn;
     },
   };
 };

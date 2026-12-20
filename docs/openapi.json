@@ -8185,6 +8185,34 @@
               }
             ]
           },
+          "routine": {
+            "default": null,
+            "description": "The routine that opened this turn and its name now, so a rename shows here; a deleted routine keeps its name. Set only when `requester.kind` is `routine` and the routine is one of this workspace's. Null for any other turn, for a reader who may not see the session's agent (`agent_hidden`), as the routine belongs to it, and from a server before the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "slack_permalink": {
             "default": null,
             "description": "The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.",
@@ -8491,6 +8519,7 @@
           "channel",
           "created_by",
           "requester",
+          "routine",
           "slack_permalink",
           "source_deleted_at",
           "terminal_reason",
@@ -8612,6 +8641,34 @@
                   "id",
                   "auth_method",
                   "carried"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "routine": {
+            "default": null,
+            "description": "The routine that opened this turn and its name now, so a rename shows here; a deleted routine keeps its name. Set only when `requester.kind` is `routine` and the routine is one of this workspace's. Null for any other turn, for a reader who may not see the session's agent (`agent_hidden`), as the routine belongs to it, and from a server before the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
                 ],
                 "additionalProperties": false
               },
@@ -9008,6 +9065,7 @@
           "channel",
           "created_by",
           "requester",
+          "routine",
           "slack_permalink",
           "source_deleted_at",
           "terminal_reason",

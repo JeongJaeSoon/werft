@@ -1391,6 +1391,9 @@ function summarizeTurn(
         ? null
         : { user_id: row.actorId, display_name: creatorName },
     requester: requesterView(row),
+    // Named by the routines' part (routines/turn-routines.ts), which the
+    // session reader of db/src/index.ts adds.
+    routine: null,
     // A reason an engine wrote may quote what the turn read.
     terminal_reason: sourceDeletedAt === null ? row.terminalReason : null,
     prepended_turn_id:

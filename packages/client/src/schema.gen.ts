@@ -9110,6 +9110,15 @@ export interface components {
                 carried: boolean;
             } | null;
             /**
+             * @description The routine that opened this turn and its name now, so a rename shows here; a deleted routine keeps its name. Set only when `requester.kind` is `routine` and the routine is one of this workspace's. Null for any other turn, for a reader who may not see the session's agent (`agent_hidden`), as the routine belongs to it, and from a server before the field.
+             * @default null
+             */
+            routine: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            /**
              * @description The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.
              * @default null
              */
@@ -9206,6 +9215,15 @@ export interface components {
                 id: string;
                 auth_method: string | null;
                 carried: boolean;
+            } | null;
+            /**
+             * @description The routine that opened this turn and its name now, so a rename shows here; a deleted routine keeps its name. Set only when `requester.kind` is `routine` and the routine is one of this workspace's. Null for any other turn, for a reader who may not see the session's agent (`agent_hidden`), as the routine belongs to it, and from a server before the field.
+             * @default null
+             */
+            routine: {
+                /** Format: uuid */
+                id: string;
+                name: string;
             } | null;
             /**
              * @description The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.

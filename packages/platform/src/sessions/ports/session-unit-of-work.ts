@@ -358,17 +358,21 @@ export interface SessionReader {
     sessionId: string,
     viewer?: SessionViewer,
   ): Promise<SessionDetailRecord | null>;
-  // null when the session is not visible to the owner.
+  // null when the session is not visible to the owner. With `viewer`, a
+  // session whose agent the viewer may not use shows no routine name
+  // (`agent_hidden`); without, the read is internal and shows it.
   listTurns(
     ownerId: string,
     sessionId: string,
     query: ListTurnsQuery,
+    viewer?: SessionViewer,
   ): Promise<{ items: TurnSummary[]; next_cursor: string | null } | null>;
   // null when the session or the turn is not visible to the owner.
   getTurn(
     ownerId: string,
     sessionId: string,
     turnId: string,
+    viewer?: SessionViewer,
   ): Promise<TurnDetail | null>;
   // null when the receipt does not exist or belongs to another owner.
   getReceipt(ownerId: string, receiptId: string): Promise<ReceiptRead | null>;

@@ -1578,7 +1578,12 @@ export function createSessionService(deps: {
         justification,
       );
       const session = await detailOf(actor, sessionId);
-      const turns = await reader.listTurns(actor.ownerId, sessionId, query);
+      const turns = await reader.listTurns(
+        actor.ownerId,
+        sessionId,
+        query,
+        viewerOf(actor),
+      );
       if (!turns) {
         throw NOT_FOUND();
       }
@@ -1594,7 +1599,12 @@ export function createSessionService(deps: {
         kind: "session",
         id: sessionId,
       });
-      const page = await reader.listTurns(actor.ownerId, sessionId, query);
+      const page = await reader.listTurns(
+        actor.ownerId,
+        sessionId,
+        query,
+        viewerOf(actor),
+      );
       if (!page) {
         throw NOT_FOUND();
       }
@@ -1610,7 +1620,12 @@ export function createSessionService(deps: {
         kind: "session",
         id: sessionId,
       });
-      const turn = await reader.getTurn(actor.ownerId, sessionId, turnId);
+      const turn = await reader.getTurn(
+        actor.ownerId,
+        sessionId,
+        turnId,
+        viewerOf(actor),
+      );
       if (!turn) {
         throw NOT_FOUND();
       }
