@@ -14,7 +14,7 @@ export const agentReleasesKo = {
   "agent.releases.instructionsLong":
     "지침 파일이 {length}자로 {warn}자를 넘습니다. 지침은 실행마다 모델에 들어가므로, 길면 실행마다 비용이 늘고 성능에 영향이 있습니다. 이 설정과 세션은 막지 않습니다.",
   "agent.releases.instructionsSecret":
-    "비밀처럼 보이는 줄이 있어요({file} {lines}번째 줄). 비밀은 연결 설정에 넣으세요.",
+    "비밀처럼 보이는 줄이 있습니다({file} {lines}번째 줄). 비밀은 연결 설정에 넣으세요.",
   "agent.releases.instructionsReadFailed":
     "저장소의 지침 파일을 읽지 못해 대화 판단은 고정 기준만 씁니다. 설정을 바꿔 저장하면 다시 읽습니다.",
   "agent.releases.instructionsRefused":

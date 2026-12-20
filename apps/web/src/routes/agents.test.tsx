@@ -4114,13 +4114,15 @@ describe("에이전트 상세", () => {
     server.releases.push(
       { ...releaseFixture(5, { id: "rel-clean" }), ...text() },
       { ...releaseFixture(6, { id: "rel-secret" }), ...text([3, 7]) },
+      { ...releaseFixture(7, { id: "rel-empty" }), ...text([]) },
     );
     renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
-    const [secret, clean] = within(table).getAllByRole("row").slice(1);
+    const [empty, secret, clean] = within(table).getAllByRole("row").slice(1);
+    expect(within(empty as HTMLElement).queryByText(/비밀/)).toBeNull();
     expect(
       within(secret as HTMLElement).getByText(
-        "비밀처럼 보이는 줄이 있어요(AGENTS.md 3, 7번째 줄). 비밀은 연결 설정에 넣으세요.",
+        "비밀처럼 보이는 줄이 있습니다(AGENTS.md 3, 7번째 줄). 비밀은 연결 설정에 넣으세요.",
       ),
     ).toBeDefined();
     expect(within(clean as HTMLElement).queryByText(/비밀/)).toBeNull();
