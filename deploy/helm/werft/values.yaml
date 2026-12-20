@@ -465,10 +465,12 @@ cutTurnRetrySince:
 # but a Pod that does not finish within 240 seconds (a slow image pull,
 # Pending, a quota) fails the hook and the release. It takes
 # images.controlHost and upgrade.resources, and the worker's nodeSelector,
-# tolerations and runtimeClassName. In a worker namespace of its own, a hook
-# Job in the release namespace (templates/isolation-check-targets.yaml) first
-# hands it the Services' addresses in a ConfigMap there; that is the one
-# ConfigMap its Role (get, patch) reaches.
+# tolerations and runtimeClassName. With worker.vm.runtimeClassName set it
+# runs a second time under that one, as a Job of its own. In a worker
+# namespace of its own, a hook Job in the release namespace
+# (templates/isolation-check-targets.yaml) first hands it the Services'
+# addresses in a ConfigMap there; that is the one ConfigMap its Role (get,
+# patch) reaches.
 isolationCheck:
   enabled: true
 
@@ -545,9 +547,15 @@ worker:
   nodeSelector: {}
   tolerations: []
   # A RuntimeClass the cluster already has (gVisor's runsc, for one), named
-  # on worker Pods only; the chart does not create it. Empty: the node's
-  # default runtime.
+  # on the worker Pods of the standard level only; the chart does not create
+  # it. Empty: the node's default runtime.
   runtimeClassName: ""
+  vm:
+    # The RuntimeClass of the highest level (a microVM such as Kata), named
+    # on the worker Pods of that level only; the chart does not create it.
+    # Empty: the installation has no highest level, and a worker that asks
+    # for it is not launched.
+    runtimeClassName: ""
   # true sets hostUsers: false on worker Pods only, so root inside the Pod
   # maps to an unprivileged user on the node. Needs Kubernetes 1.30 or newer,
   # a container runtime with user namespace support, and a workspace volume

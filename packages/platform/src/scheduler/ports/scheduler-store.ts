@@ -1,4 +1,7 @@
-import type { ExecutionBackend as ExecutionBackendKind } from "@werft-ai/contracts";
+import type {
+  ExecutionBackend as ExecutionBackendKind,
+  WorkerRuntime,
+} from "@werft-ai/contracts";
 import type {
   QueueOwnerKey,
   QueueSourceKey,
@@ -111,6 +114,8 @@ export type ReserveLaunchInput = {
   imageRuntime?: ImageRuntime;
   now: Date;
   resources: ExecutionResources;
+  /** The runtime the launch runs in, kept with it for every later build. */
+  runtime?: WorkerRuntime;
   /**
    * The retracted images as configured and as this backend pins them. When
    * the session's previous launch ran one and this launch takes another
@@ -163,9 +168,16 @@ export type StoredLaunchIntent = Omit<
   | "issueBootstrapNonce"
   | "bootstrapCredentialState"
   | "forPerson"
+  | "runtime"
 > & {
   image: string | null;
   resources: ExecutionResources | null;
+  /**
+   * The runtime the launch was reserved to run in; null on a launch reserved
+   * before it was kept, which runs in the standard one. Absent where a store
+   * does not read it.
+   */
+  runtime?: WorkerRuntime | null;
   /**
    * Whose share the launch was reserved for; null on a launch reserved
    * before it was kept. Absent where a store does not read it.

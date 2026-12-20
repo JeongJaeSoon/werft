@@ -126,7 +126,7 @@ GitHub `push`는 권한 모드와 무관하게 사람 승인을 받지 않는다
 
 ## 승인: 사람만 답한다
 
-권한 요청과 질문에는 로그인한 사람(웹 콘솔 세션 쿠키 + `X-Requested-With: werft-web`, 또는 Werft 계정에 연결된 Slack 사용자)만 답할 수 있다. 워커 안 에이전트는 `/v1`에서 `401`을 받아 스스로 승인하지 못한다. 개인·에이전트 API 키는 `sessions:approve` 스코프가 있어도 `403 FORBIDDEN`(세션을 시작한 키는 `reason_code: self_approval`, 그 밖은 `role`)을 받으며, 개발 서버 운영자 키(`scripts/local.sh key`)만 예외다.
+권한 요청과 질문에는 로그인한 사람(웹 콘솔 세션 쿠키 + `X-Requested-With: werft-web`, 또는 Werft 계정에 연결된 Slack 사용자)만 답할 수 있다. 워커 안 에이전트는 `/v1`에서 `401`을 받아 스스로 승인하지 못한다. 개인·에이전트 API 키는 `sessions:approve` 스코프가 있어도 `403 FORBIDDEN`(`reason_code: web_session_required`)을 받으며, 개발 서버 운영자 키(`scripts/local.sh key`)만 예외다.
 
 | 세션 종류 | 권한 요청·질문에 답하고 PR을 승인할 수 있는 사람 |
 | --- | --- |

@@ -389,8 +389,12 @@ describe("achievement rule management", () => {
     for (const path of READS) {
       const refused = await call("GET", path, "agent_key");
       expect(refused.status, path).toBe(403);
+      // The /v1 middleware: these routes are open to a personal key only.
       expect(await refused.json()).toMatchObject({
-        error: { code: "FORBIDDEN", details: { reason_code: "role" } },
+        error: {
+          code: "FORBIDDEN",
+          details: { reason_code: "web_session_required" },
+        },
       });
     }
   });

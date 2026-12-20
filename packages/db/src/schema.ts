@@ -32,6 +32,7 @@ export * from "./sessions/schema-audit-exports.ts";
 export * from "./sessions/schema-cleanups.ts";
 export * from "./sessions/schema-executions.ts";
 export * from "./sessions/schema-forks.ts";
+export * from "./sessions/schema-scheduler-totals.ts";
 export * from "./sessions/schema-turn-settled-totals.ts";
 export * from "./surface/schema.ts";
 export * from "./surface/schema-introductions.ts";

@@ -4470,9 +4470,11 @@ const ISOLATION_CHECK = "ap-werft-isolation-check";
 
 /**
  * worker.runtimeClassName reaches the scheduler, which names it on the
- * worker Pods it makes, and the isolation check's Pod, which stands in for
- * one; no other Pod the chart renders runs under it. Unset, the render is
- * what it was before the value existed.
+ * worker Pods it makes, the api, which tells which levels the installation
+ * has, and the isolation check's Pod, which stands in for one; no other Pod
+ * the chart renders runs under it. worker.vm.runtimeClassName is the same for
+ * the highest level, with a second isolation check of its own. Unset, the
+ * render is what it was before the values existed.
  */
 function checkWorkerRuntimeClass(): string[] {
   const found: string[] = [];
@@ -4498,56 +4500,207 @@ function checkWorkerRuntimeClass(): string[] {
     return out;
   };
   const off = text(every);
-  if (text([...every, "--set", "worker.runtimeClassName="]) !== off) {
+  if (
+    text([
+      ...every,
+      "--set",
+      "worker.runtimeClassName=",
+      "--set",
+      "worker.vm.runtimeClassName=",
+    ]) !== off
+  ) {
     fail("an empty value renders other than leaving it unset");
   }
-  if (off.includes("runtimeClassName") || off.includes(NAME)) {
+  if (off.includes("runtimeClassName") || off.includes("RUNTIME_CLASS")) {
     fail("unset, the render still names a runtime class");
   }
   const on = text([...every, "--set", "worker.runtimeClassName=gvisor"]);
-  const manifests = (Bun.YAML.parse(on) as (Manifest | null)[]).filter(
-    (doc): doc is Manifest => doc !== null,
-  );
-  const carriers = manifests.flatMap((m) =>
-    [podSpecOf(m) ?? m.spec?.template?.spec]
-      .filter((spec) => spec !== undefined)
-      .flatMap((spec) => [
-        ...("runtimeClassName" in spec ? [`${m.kind}/${m.metadata.name}`] : []),
-        ...[...(spec.initContainers ?? []), ...(spec.containers ?? [])]
-          .filter((c: Container) => c.env?.some((e) => e.name === NAME))
-          .map(
-            (c: { name: string }) => `${m.kind}/${m.metadata.name}/${c.name}`,
-          ),
-      ]),
-  );
-  if (
-    JSON.stringify(carriers.sort()) !==
-    `["Deployment/ap-werft-scheduler/scheduler","Job/${ISOLATION_CHECK}"]`
-  ) {
+  const manifestsOf = (rendered: string) =>
+    (Bun.YAML.parse(rendered) as (Manifest | null)[]).filter(
+      (doc): doc is Manifest => doc !== null,
+    );
+  // The workloads that name a class on their Pod, and the containers that
+  // carry the env entry `name`.
+  const carriersOf = (manifests: Manifest[], name: string) =>
+    manifests
+      .flatMap((m) =>
+        [podSpecOf(m) ?? m.spec?.template?.spec]
+          .filter((spec) => spec !== undefined)
+          .flatMap((spec) => [
+            ...("runtimeClassName" in spec
+              ? [`${m.kind}/${m.metadata.name}`]
+              : []),
+            ...[...(spec.initContainers ?? []), ...(spec.containers ?? [])]
+              .filter((c: Container) => c.env?.some((e) => e.name === name))
+              .map(
+                (c: { name: string }) =>
+                  `${m.kind}/${m.metadata.name}/${c.name}`,
+              ),
+          ]),
+      )
+      .sort();
+  const manifests = manifestsOf(on);
+  const carriers = carriersOf(manifests, NAME);
+  // The api holds the name too: it tells which levels the installation has.
+  const expected = [
+    "Deployment/ap-werft-api/api",
+    "Deployment/ap-werft-scheduler/scheduler",
+    `Job/${ISOLATION_CHECK}`,
+  ];
+  if (JSON.stringify(carriers) !== JSON.stringify(expected)) {
     fail(
-      `set, it reaches ${JSON.stringify(carriers)}, not the scheduler and the isolation check alone`,
+      `set, it reaches ${JSON.stringify(carriers)}, not the api, the scheduler and the isolation check alone`,
     );
   }
-  const scheduler = manifests.find(
-    (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-scheduler",
-  );
-  const value = (
-    scheduler ? (podSpecOf(scheduler).containers[0].env as EnvVar[]) : []
-  ).find((e) => e.name === NAME)?.value;
-  if (value !== "gvisor") fail(`the scheduler is told ${value}, not gvisor`);
-  // The one env entry and the isolation check's one field are the whole
-  // difference.
+  for (const deployment of ["ap-werft-api", "ap-werft-scheduler"]) {
+    const holder = manifests.find(
+      (m) => m.kind === "Deployment" && m.metadata.name === deployment,
+    );
+    const value = (
+      holder ? (podSpecOf(holder).containers[0].env as EnvVar[]) : []
+    ).find((e) => e.name === NAME)?.value;
+    if (value !== "gvisor") fail(`${deployment} is told ${value}, not gvisor`);
+  }
+  // The env entry on the api and on the scheduler and the isolation check's
+  // one field are the whole difference.
   const entry = `\n            - name: ${NAME}\n              value: "gvisor"`;
   const field = `\n      runtimeClassName: "gvisor"`;
   if (
     !on.includes(entry) ||
     !on.includes(field) ||
-    on.replace(entry, "").replace(field, "") !== off
+    on.replaceAll(entry, "").replace(field, "") !== off
   ) {
     fail(
-      "set, the render differs by more than the scheduler's one entry and the isolation check's one field",
+      "set, the render differs by more than the api's and the scheduler's one entry and the isolation check's one field",
     );
   }
+  // The highest level's class: the same two entries, and a second isolation
+  // check under it; nothing else names it.
+  const VM = "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS";
+  const both = text([
+    ...every,
+    "--set",
+    "worker.runtimeClassName=gvisor",
+    "--set",
+    "worker.vm.runtimeClassName=werft-vm-standin",
+  ]);
+  const vmManifests = manifestsOf(both);
+  const vmCarriers = carriersOf(vmManifests, VM);
+  if (
+    JSON.stringify(vmCarriers) !==
+    JSON.stringify([
+      "Deployment/ap-werft-api/api",
+      "Deployment/ap-werft-scheduler/scheduler",
+      `Job/${ISOLATION_CHECK}`,
+      `Job/${ISOLATION_CHECK}-vm`,
+    ])
+  ) {
+    fail(
+      `the highest class reaches ${JSON.stringify(vmCarriers)}, not the api, the scheduler and the two isolation checks alone`,
+    );
+  }
+  const checks = vmManifests.filter(
+    (m) => m.kind === "Job" && m.metadata.name.startsWith(ISOLATION_CHECK),
+  );
+  const classes = Object.fromEntries(
+    checks.map((m) => [m.metadata.name, podSpecOf(m).runtimeClassName]),
+  );
+  if (
+    JSON.stringify(classes) !==
+    JSON.stringify({
+      [ISOLATION_CHECK]: "gvisor",
+      [`${ISOLATION_CHECK}-vm`]: "werft-vm-standin",
+    })
+  ) {
+    fail(
+      `the isolation checks run under ${JSON.stringify(classes)}, not one per class`,
+    );
+  }
+  // The -vm Job is the standard one under another class: the same hardening,
+  // labels, token mount and handoff, so the one runs what the other proves.
+  const sameButClass = (job: Manifest | undefined) => {
+    const copy = structuredClone(job);
+    if (copy === undefined) return undefined;
+    copy.metadata.name = "";
+    // Deleted, not blanked: a Job without a class would gain the key last.
+    delete podSpecOf(copy).runtimeClassName;
+    return JSON.stringify(copy);
+  };
+  const vmDiffers = (jobs: Manifest[], where: string) => {
+    const [standardJob, vmJob] = [ISOLATION_CHECK, `${ISOLATION_CHECK}-vm`].map(
+      (name) => jobs.find((m) => m.metadata.name === name),
+    );
+    if (sameButClass(standardJob) !== sameButClass(vmJob)) {
+      fail(
+        `${where}the -vm isolation check differs from the standard one by more than its name and class`,
+      );
+    }
+  };
+  vmDiffers(checks, "");
+  found.push(
+    ...check("worker runtime class and the highest class", vmManifests, true),
+  );
+  const vmOnly = text([
+    ...every,
+    "--set",
+    "worker.vm.runtimeClassName=werft-vm-standin",
+  ]);
+  const standardCheck = manifestsOf(vmOnly).find(
+    (m) => m.metadata.name === ISOLATION_CHECK,
+  );
+  if (
+    vmOnly.includes(NAME) ||
+    !standardCheck ||
+    podSpecOf(standardCheck).runtimeClassName !== undefined
+  ) {
+    fail("the highest class alone changes what the standard level runs under");
+  }
+  // In a worker namespace of its own both checks take the addresses from the
+  // one hook's ConfigMap.
+  // The same two rules as above hold there: the token mounts differ with the
+  // handoff, and only the -vm Job's class may.
+  const separateManifests = manifestsOf(
+    text([
+      ...every,
+      "--set",
+      "worker.namespace.name=werft-workers",
+      "--set",
+      "worker.vm.runtimeClassName=werft-vm-standin",
+    ]),
+  );
+  const separate = separateManifests.filter(
+    (m) => m.kind === "Job" && m.metadata.name.startsWith(ISOLATION_CHECK),
+  );
+  const handoffs = separate.map((m) =>
+    podSpecOf(m).containers[0].env.find((e: EnvVar) => e.name === "HANDOFF"),
+  );
+  if (separate.length !== 2 || handoffs.some((e) => e === undefined)) {
+    fail("in a worker namespace of its own a check does not take the handoff");
+  }
+  const separateClasses = Object.fromEntries(
+    separate.map((m) => [m.metadata.name, podSpecOf(m).runtimeClassName]),
+  );
+  if (
+    JSON.stringify(separateClasses) !==
+    JSON.stringify({
+      [ISOLATION_CHECK]: undefined,
+      [`${ISOLATION_CHECK}-vm`]: "werft-vm-standin",
+    })
+  ) {
+    fail(
+      `in a worker namespace of its own the isolation checks run under ${JSON.stringify(separateClasses)}, not one per class`,
+    );
+  }
+  vmDiffers(separate, "in a worker namespace of its own, ");
+  found.push(
+    ...check(
+      "worker runtime class and the highest class, worker namespace of its own",
+      separateManifests,
+      true,
+      false,
+      true,
+    ),
+  );
   return found;
 }
 errors.push(...checkWorkerRuntimeClass());
@@ -5949,5 +6102,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler and isolation check alone), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
 );
