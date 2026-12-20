@@ -302,14 +302,22 @@ both ask here, so they cannot disagree.
 {{/*
 The RuntimeClass names of the standard and the highest worker level, as the
 scheduler reads them: surrounding whitespace is dropped, and a value that is
-blank after that is unset. Both levels under one name is refused, since the
-installation would then have no second fence.
+blank after that is unset. A name left after that must be a Kubernetes object
+name, the scheduler's own test: Go's trim keeps some characters JavaScript's
+drops (U+FEFF), so without it the two would read one value as two names. Both
+levels under one name is refused, since the installation would then have no
+second fence.
 */}}
 {{- define "ap.workerRuntimeClasses" -}}
 {{- $standard := default "" .Values.worker.runtimeClassName | toString | trim -}}
-{{- $vm := default "" .Values.worker.vm.runtimeClassName | toString | trim -}}
+{{- $vm := default "" (default (dict) .Values.worker.vm).runtimeClassName | toString | trim -}}
+{{- range $key, $name := dict "worker.runtimeClassName" $standard "worker.vm.runtimeClassName" $vm -}}
+{{- if and $name (or (gt (len $name) 253) (not (regexMatch `^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$` $name))) -}}
+{{- fail (printf "%s %q is not a Kubernetes object name: name a RuntimeClass of the cluster (lowercase letters, digits, '-' and '.', at most 253 characters), or leave it empty" $key $name) -}}
+{{- end -}}
+{{- end -}}
 {{- if and $vm (eq $vm $standard) -}}
-{{- fail (printf "worker.vm.runtimeClassName must differ from worker.runtimeClassName (both are %q)" $vm) -}}
+{{- fail (printf "worker.vm.runtimeClassName must differ from worker.runtimeClassName (both are %q): leave worker.vm.runtimeClassName empty, or name another RuntimeClass there" $vm) -}}
 {{- end -}}
 {{- dict "standard" $standard "vm" $vm | toJson -}}
 {{- end -}}

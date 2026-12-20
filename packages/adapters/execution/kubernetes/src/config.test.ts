@@ -280,6 +280,19 @@ describe("kubernetesConfigFromEnv", () => {
     },
   );
 
+  test("reads both RuntimeClass names without the spaces around them, as the chart does", () => {
+    const config = kubernetesConfigFromEnv(
+      {
+        ...BASE,
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: " gvisor ",
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: " kata-qemu ",
+      },
+      () => "agents",
+    );
+    expect(config.runtimeClassName).toBe("gvisor");
+    expect(config.vmRuntimeClassName).toBe("kata-qemu");
+  });
+
   test("the installation's levels are the two RuntimeClass names that are set", () => {
     const read = (standard?: string, vm?: string) =>
       installedIsolation({

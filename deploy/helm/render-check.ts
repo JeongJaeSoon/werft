@@ -4742,6 +4742,55 @@ function checkWorkerRuntimeClass(): string[] {
         `both levels under one name (${JSON.stringify([standard, vm])}) is not refused`,
       );
     }
+    if (!same.out.includes("leave worker.vm.runtimeClassName empty")) {
+      fail("refusing one name for both levels, the chart does not say the fix");
+    }
+  }
+  // null is how a user drops a value in Helm; a vm block of null drops both.
+  for (const dropped of [
+    "worker.runtimeClassName=null",
+    "worker.vm.runtimeClassName=null",
+    "worker.vm=null",
+  ]) {
+    const rendered = helmTemplate([...every, "--set", dropped]);
+    if (!rendered.ok || rendered.out !== off) {
+      fail(`${dropped} renders other than leaving it unset`);
+    }
+  }
+  // A number is a name too, read as the scheduler reads its env text.
+  for (const key of ["worker.runtimeClassName", "worker.vm.runtimeClassName"]) {
+    const number = helmTemplate([...every, "--set", `${key}=5`]);
+    if (!number.ok || number.out !== text([...every, ...asText(key, "5")])) {
+      fail(`${key} as the number 5 renders other than the name "5"`);
+    }
+  }
+  // Go's trim keeps U+FEFF and JavaScript's drops it, so the chart lets only
+  // a Kubernetes object name through: otherwise "\uFEFFgvisor" would be a
+  // second name to the chart and gvisor again to the scheduler.
+  const standardKey = "worker.runtimeClassName";
+  const vmKey = "worker.vm.runtimeClassName";
+  for (const [standard, vm, bad] of [
+    ["gvisor", "\uFEFFgvisor", vmKey],
+    ["\uFEFF", "", standardKey],
+    ["Gvisor", "", standardKey],
+    ["gvisor", "Gvisor", vmKey],
+    ["a".repeat(254), "", standardKey],
+  ]) {
+    const refused = helmTemplate([
+      ...every,
+      ...asText("worker.runtimeClassName", standard),
+      ...(vm === "" ? [] : asText("worker.vm.runtimeClassName", vm)),
+    ]);
+    if (
+      refused.ok ||
+      !refused.out.includes(`${bad} "`) ||
+      !refused.out.includes("is not a Kubernetes object name") ||
+      !refused.out.includes("or leave it empty")
+    ) {
+      fail(
+        `${JSON.stringify([standard, vm])} is not refused as no Kubernetes object name in ${bad}`,
+      );
+    }
   }
   return found;
 }
@@ -6158,5 +6207,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces read as unset, one name for both refused), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both and a name no Kubernetes object may have refused), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
 );
