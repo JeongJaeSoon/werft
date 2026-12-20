@@ -2,6 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { SSE_SCHEMA_VERSION } from "@werft-ai/contracts";
 import openapi from "../../../docs/openapi.json" with { type: "json" };
 import pkg from "../package.json" with { type: "json" };
+// The type left the public API with the limits call; typecheck fails here if it comes back.
+// @ts-expect-error InstallationLimits is no longer exported
+import type { InstallationLimits } from "./index.ts";
 import {
   API_SPEC_VERSION,
   SDK_VERSION,
@@ -125,6 +128,8 @@ describe("what the client offers a key", () => {
     expect(
       Object.keys(werft(fakeApi(() => json(200, ME)).fetch)),
     ).not.toContain("limits");
+    const gone: InstallationLimits | undefined = undefined;
+    expect(gone).toBeUndefined();
   });
 });
 
