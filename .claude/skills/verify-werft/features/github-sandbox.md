@@ -17,7 +17,7 @@ owner가 워크스페이스에 GitHub App을 등록하고 에이전트 상한을
 
 ## How to get to it (user POV)
 
-- 웹: 설정 > 워크스페이스 > 연동 > GitHub(`/settings/workspace/integrations/github`, App 등록·상한), 에이전트 상세 GitHub 탭. 이 파일은 같은 API를 cookie와 key로 몬다. 화면은 [web-settings.md](./web-settings.md)·[web-members-agents.md](./web-members-agents.md)의 `browser.mjs`로 본다.
+- 웹: 설정 > 연결·도구 > 앱 연동 > GitHub(`/settings/workspace/integrations/github`, App 등록·상한), 에이전트 상세 GitHub 탭. 이 파일은 같은 API를 cookie와 key로 몬다. 화면은 [web-settings.md](./web-settings.md)·[web-members-agents.md](./web-members-agents.md)의 `browser.mjs`로 본다.
 - push·PR·dispatch는 콘솔에 화면이 없다. 세션 API로만 한다.
 - GitHub 쪽 확인과 정리는 이 머신에 로그인된 `gh`로 한다.
 
@@ -93,7 +93,7 @@ for i in $(seq 1 60); do [ "$(ap_get "/v1/sessions/$SID/turns/1" | head -1 | jq 
 ap_get "/v1/sessions/$SID/turns/1" | tee "$EVIDENCE/gh-turn.txt"
 ```
 
-기대: 세션 `201`(저장소 `sandbox`. 설정 행이 없는 에이전트라서이고, 행이 있는 에이전트는 `repository_id: null`로 시작한다). Bash 권한 요청은 올 때만 답한다. 권한 요청 없이 Bash가 실행되어 `needs_input`을 거치지 않고 turn 1이 끝날 수 있다. 요청이 오면 `needs_input`에 하나, answers `202`(사람의 cookie로 답한다. 웹에서 발급한 개인 key로 자기 세션에 답하면 `403 FORBIDDEN` `self_approval`. key로 먼저 답하면 `403`과 `receipt_id`를 받고, 이어서 cookie로 답하면 `202`다. 아래 "npm 의존성 설치"의 N1), turn 1 `completed`. clone이 실패하면 세션이 `failed`이고 이유는 6의 `mint_github_token` 거절 receipt에 있다.
+기대: 세션 `201`(저장소 `sandbox`. 설정 행이 없는 에이전트라서이고, 행이 있는 에이전트는 `repository_id: null`로 시작한다). Bash 권한 요청은 올 때만 답한다. 권한 요청 없이 Bash가 실행되어 `needs_input`을 거치지 않고 turn 1이 끝날 수 있다. 요청이 오면 `needs_input`에 하나, answers `202`(사람의 cookie로 답한다. 웹에서 발급한 개인 key로 답하면 `403 FORBIDDEN` `web_session_required`(서비스에 닿기 전이라 receipt가 없다). key로 먼저 답해도 요청은 열린 채라, 이어서 cookie로 답하면 `202`다. 아래 "npm 의존성 설치"의 N1), turn 1 `completed`. clone이 실패하면 세션이 `failed`이고 이유는 6의 `mint_github_token` 거절 receipt에 있다.
 
 ```sh
 # 4b. push 입력 거절 (push 요청이 없는 상태에서, 5보다 먼저)
@@ -123,10 +123,10 @@ printf 'PRID=%s\n' "$PRID"
 ```sh
 # 5b. 성과: PR 근거 → 바로 인정 성과
 . "$VERIFY_RUN/ids.sh"; ap_as owner
-for i in $(seq 1 60); do n=$(ap_get "/v1/sessions/$SID/achievements" | head -1 | jq '.items | length'); [ "$n" -gt 0 ] && break; sleep 5; done
-ap_get "/v1/sessions/$SID/achievements" | head -1 | jq -c '.items[] | {title, judge, review_state, evidence_kind, probability, payload}' | tee "$EVIDENCE/gh-achievement.txt"
-ap_get "/v1/sessions/$SID/achievements" | head -1 | jq -c '{judgment: (.judgment | {trigger, status}), judgment_count, judge_cost_usd}'
-ap_get "/v1/usage/achievements?scope=me&since=$(date -u -v-1d +%FT%TZ)" | head -1 | jq -c '{achievement_count, needs_review_count, cost_usd, cost_per_achievement_usd, judge_cost_usd}'
+for i in $(seq 1 60); do n=$(ap_web GET "/v1/sessions/$SID/achievements" | head -1 | jq '.items | length'); [ "$n" -gt 0 ] && break; sleep 5; done
+ap_web GET "/v1/sessions/$SID/achievements" | head -1 | jq -c '.items[] | {title, judge, review_state, evidence_kind, probability, payload}' | tee "$EVIDENCE/gh-achievement.txt"
+ap_web GET "/v1/sessions/$SID/achievements" | head -1 | jq -c '{judgment: (.judgment | {trigger, status}), judgment_count, judge_cost_usd}'
+ap_web GET "/v1/usage/achievements?scope=me&since=$(date -u -v-1d +%FT%TZ)" | head -1 | jq -c '{achievement_count, needs_review_count, cost_usd, cost_per_achievement_usd, judge_cost_usd}'
 ap_compose exec -T postgres psql -U postgres -d sessions -c "select trigger, status, backend, calls, cost_usd, error_code from achievement_judgments where session_id = '$SID'"
 ```
 
@@ -135,12 +135,12 @@ ap_compose exec -T postgres psql -U postgres -d sessions -c "select trigger, sta
 ```sh
 # 6. dispatch·run·rerun과 게이트 receipt
 . "$VERIFY_RUN/ids.sh"; ap_as owner
-ap_post "/v1/sessions/$SID/github/workflow-dispatches" '{"workflow":"sandbox-dispatch.yml","ref":"main"}' | tee "$EVIDENCE/gh-dispatch.txt"
-ap_post "/v1/sessions/$SID/github/workflow-dispatches" '{"workflow":"sandbox-other.yml","ref":"main"}'        # 403 workflow_not_allowed
-ap_post "/v1/sessions/$SID/github/workflow-dispatches" "$(jq -nc --arg r "agent/$SID" '{workflow:"sandbox-dispatch.yml", ref:$r}')"   # 403 agent_ref_refused
-ap_post "/v1/sessions/$SID/github/workflow-runs/1/rerun" '{}'                                                  # 403 run_ref_unprovable
-ap_get "/v1/sessions/$SID/github/workflow-runs/1"                                                              # actions_read: App에 Actions가 없으면 409 app_permission_missing
-RC=$(ap_post "/v1/sessions/$SID/github/workflow-dispatches" '{"workflow":"sandbox-other.yml","ref":"main"}' | head -1 | jq -r .error.details.receipt_id)
+ap_web POST "/v1/sessions/$SID/github/workflow-dispatches" '{"workflow":"sandbox-dispatch.yml","ref":"main"}' | tee "$EVIDENCE/gh-dispatch.txt"
+ap_web POST "/v1/sessions/$SID/github/workflow-dispatches" '{"workflow":"sandbox-other.yml","ref":"main"}'        # 403 workflow_not_allowed
+ap_web POST "/v1/sessions/$SID/github/workflow-dispatches" "$(jq -nc --arg r "agent/$SID" '{workflow:"sandbox-dispatch.yml", ref:$r}')"   # 403 agent_ref_refused
+ap_web POST "/v1/sessions/$SID/github/workflow-runs/1/rerun" '{}'                                                  # 403 run_ref_unprovable
+ap_web GET "/v1/sessions/$SID/github/workflow-runs/1"                                                              # actions_read: App에 Actions가 없으면 409 app_permission_missing
+RC=$(ap_web POST "/v1/sessions/$SID/github/workflow-dispatches" '{"workflow":"sandbox-other.yml","ref":"main"}' | head -1 | jq -r .error.details.receipt_id)
 ap_get "/v1/receipts/$RC" | head -1 | jq -c '{operation, status, result}'                                     # 거절을 다른 경로로 다시 읽는다
 ap_web GET "/v1/agents/$AID/github/activity" | head -1 | jq -c '[.items[] | {operation, status, reason_code: .result.reason_code, purpose: .result.purpose}]'
 ap_compose exec -T postgres psql -U postgres -d sessions -c "select operation, status, result->>'purpose' purpose, result->>'reason_code' reason from receipts where target_ref->>'session_id' = '$SID' order by created_at"
@@ -199,7 +199,7 @@ SPEC="GATE-SPEC $(jq -nc --arg w "$W" --arg n "$N" '{id:"n1",steps:[{tool:"mcp__
 N1=$(ap_post /v1/sessions "$(jq -nc --arg r "$REL" --arg m "$SPEC" '{agent_release_id:$r, message:$m}')" | head -1 | jq -r .session_id)
 for i in $(seq 1 90); do s=$(ap_get "/v1/sessions/$N1" | head -1 | jq -r .status); case $s in needs_input|failed|idle) break;; esac; sleep 2; done
 REQ=$(ap_get "/v1/sessions/$N1/pending-requests" | head -1 | jq -r '.items[0].request_id')
-ap_post "/v1/sessions/$N1/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r, kind:"permission", action:"allow"}')"    # 403 self_approval
+ap_post "/v1/sessions/$N1/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r, kind:"permission", action:"allow"}')"    # 403 web_session_required
 ap_web POST "/v1/sessions/$N1/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r, kind:"permission", action:"allow"}')" # 202
 # 승인 확인은 .kube/ 쓰기의 카드로 한다. 뒤의 Bash 줄은 auto에서 묻지 않는다. 설치가 끝나 idle이 될 때까지 기다린다.
 for i in $(seq 1 150); do [ "$(ap_get "/v1/sessions/$N1" | head -1 | jq -r .status)" = idle ] && break; sleep 2; done

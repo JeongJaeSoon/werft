@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import {
   API_ERROR_CODE_VALUES,
   SESSION_SCOPE_VALUES,
+  scopesForRole,
 } from "@werft-ai/contracts";
 import {
   API_REFERENCE_OUTPUT_PATH,
@@ -742,6 +743,7 @@ describe("OpenAPI document", () => {
         "/v1/usage/summary",
         "/v1/usage/outcomes",
         "/v1/usage/people",
+        "/v1/usage/agent-costs",
         "/v1/usage/achievements",
         "/v1/usage/series",
         "/v1/usage/breakdown",
@@ -882,6 +884,24 @@ describe("OpenAPI document", () => {
     const login = operation("post", "/v1/auth/login").responses["403"];
     expect(login?.description).toContain("every caller must send the header");
     expect(login?.description).not.toContain("Scope:");
+    // A cookie-only operation answers with the credential cause, never a scope.
+    const rename = operation("patch", "/v1/sessions/{id}").responses["403"];
+    expect(rename?.description).toContain(
+      "a signed-in web session is required (`details.reason_code` `web_session_required`)",
+    );
+    expect(rename?.description).not.toContain("Scope:");
+  });
+
+  test("a cookie-only operation's scope is one the member role's session holds", () => {
+    // The 403 text omits the scope of a cookie-only operation on that premise.
+    // Admin holds every scope, so only a narrower role can fail this.
+    const memberScopes: readonly string[] = scopesForRole("member");
+    for (const route of ROUTES) {
+      const scope = operation(route.method, route.path)["x-scope"];
+      if (scope && route.auth === "session") {
+        expect(memberScopes, route.operationId).toContain(scope);
+      }
+    }
   });
 
   test("413 names the `message` limit only where the body has a `message`", () => {
@@ -940,7 +960,16 @@ describe("OpenAPI document", () => {
         route.path,
       );
       const scope = rest["x-scope"];
-      if (scope) {
+      if (scope && route.auth === "session") {
+        // A scope beside `auth: "session"` is the signed-in role's check.
+        expect(description, route.operationId).toContain(
+          `**Auth:** cookie session only; scope \`${scope}\`.`,
+        );
+        expect(description, route.operationId).not.toContain(
+          "(API key or cookie session)",
+        );
+        expect(security).toEqual([{ cookieSession: [] }]);
+      } else if (scope) {
         expect(description, route.operationId).toContain(
           `**Scope:** \`${scope}\``,
         );

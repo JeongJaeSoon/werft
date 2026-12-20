@@ -151,9 +151,9 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   SLACK_APP_GONE:
     "Slack에 이 앱이 없습니다 — Slack 탭에서 앱을 삭제하고 다시 설치하세요.",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 연동 > Slack 설정을 요청하세요.",
+    "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 앱 연동 > Slack 설정을 요청하세요.",
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 연동 > GitHub의 사용자 연결 설정을 요청하세요.",
+    "GitHub 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 앱 연동 > GitHub의 사용자 연결 설정을 요청하세요.",
   AGENT_NOT_ACTIVE:
     "지금 설정이 없는 에이전트입니다 — 변경 이력에서 설정을 쓴 뒤 다시 시도하세요.",
   SLACK_INSTALL_STATE_INVALID:
@@ -312,9 +312,9 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   SLACK_APP_GONE:
     "Slack no longer has this app — delete it on the Slack tab and install again.",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack account linking isn't available yet — ask a workspace admin to set up Slack in Integrations.",
+    "Slack account linking isn't available yet — ask a workspace admin to set up Slack in App integrations.",
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub account linking isn't available yet — ask a workspace admin to set up user linking in Integrations > GitHub.",
+    "GitHub account linking isn't available yet — ask a workspace admin to set up user linking in App integrations > GitHub.",
   AGENT_NOT_ACTIVE:
     "This agent has no current settings — use settings from the change history, then try again.",
   SLACK_INSTALL_STATE_INVALID:
@@ -493,9 +493,9 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   SLACK_APP_GONE:
     "Slack にこのアプリがありません — Slack タブでアプリを削除し、もう一度インストールしてください。",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack アカウントの連携はまだ使えません — ワークスペースの管理者に 連携 > Slack の設定を依頼してください。",
+    "Slack アカウントの連携はまだ使えません — ワークスペースの管理者に アプリ連携 > Slack の設定を依頼してください。",
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub アカウントの連携はまだ使えません — ワークスペースの管理者に 連携 > GitHub のユーザー連携の設定を依頼してください。",
+    "GitHub アカウントの連携はまだ使えません — ワークスペースの管理者に アプリ連携 > GitHub のユーザー連携の設定を依頼してください。",
   AGENT_NOT_ACTIVE:
     "現在の設定がないエージェントです — 変更履歴で設定を使ってからもう一度お試しください。",
   SLACK_INSTALL_STATE_INVALID:

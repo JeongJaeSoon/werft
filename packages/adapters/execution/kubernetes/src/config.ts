@@ -55,10 +55,15 @@ export type KubernetesBackendConfig = {
   nodeSelector: Record<string, string>;
   tolerations: Toleration[];
   /**
-   * A RuntimeClass the cluster operator made (gVisor, for one); null runs
-   * the Pod on the node's default runtime.
+   * A RuntimeClass the cluster operator made (gVisor, for one) for workers
+   * at the standard level; null runs those Pods on the node's default runtime.
    */
   runtimeClassName: string | null;
+  /**
+   * The RuntimeClass of workers at the highest level; null means the
+   * installation has none, and no worker is launched at that level.
+   */
+  vmRuntimeClassName: string | null;
   /**
    * true sets `hostUsers: false` on the worker Pod, so its root is an
    * unprivileged user on the node. Absent or false leaves the field out.
@@ -214,6 +219,9 @@ export function kubernetesConfigFromEnv(
       [],
     ) as Toleration[],
     user: DEFAULT_WORKER_USER,
+    vmRuntimeClassName: nonEmpty(
+      environment.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS,
+    ),
     userNamespace: booleanFromEnv(
       "EXECUTION_K8S_WORKER_USER_NAMESPACE",
       environment.EXECUTION_K8S_WORKER_USER_NAMESPACE,
@@ -260,6 +268,7 @@ export function validateKubernetesConfig(
     ["EXECUTION_K8S_WORKER_SERVICE_ACCOUNT", config.workerServiceAccount],
     ["EXECUTION_K8S_STORAGE_CLASS", config.storageClass],
     ["EXECUTION_K8S_WORKER_RUNTIME_CLASS", config.runtimeClassName],
+    ["EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS", config.vmRuntimeClassName],
     [
       "EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON",
       config.priorityClasses?.person ?? null,

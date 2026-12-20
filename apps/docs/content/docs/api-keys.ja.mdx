@@ -20,13 +20,13 @@ API キーは `/v1` セッション API を呼ぶ Bearer トークン（`Authori
 
 | scope | 許可される操作 |
 | --- | --- |
-| `sessions:read` | セッション・ターン・イベント・使用量・receipt の閲覧 |
+| `sessions:read` | セッション・ターン・イベント・セッション使用量・receipt の閲覧 |
 | `sessions:write` | セッション作成、メッセージ送信、push リクエスト |
 | `sessions:control` | `interrupt`、`pause`、`resume`、`close`、`terminate` |
 | `sessions:approve` | PR の作成・コメント（権限リクエスト・質問への回答は不可） |
 | `sessions:recover` | 復旧判断（`write`・`control` には含まれない） |
 
-必要な scope がないと本文を読む前に `403 FORBIDDEN` が返ります。個人キー・エージェントキーのどちらも `sessions:approve` を付けて発行できますが、権限リクエストと質問に回答すると `403 FORBIDDEN`（`reason_code: role`）で拒否されます。回答は Webコンソールや Slack でログインした人のみ行え、開発用サーバーの運用者キー（`scripts/local.sh key`）だけが例外です。PR は `sessions:write`（セッション作成キー）か、共有範囲内の別キー（`sessions:read`・`sessions:approve`）で開けます（[権限](/agents/permissions)、[承認用のキーを分けて使う](/sdk#separate-approval-key)）。
+必要な scope がないと本文を読む前に `403 FORBIDDEN` が返ります。個人キー・エージェントキーのどちらも `sessions:approve` を付けて発行できますが、権限リクエストと質問に回答すると `403 FORBIDDEN`（`reason_code: web_session_required`）で拒否されます。回答は Webコンソールや Slack でログインした人のみ行え、開発用サーバーの運用者キー（`scripts/local.sh key`）だけが例外です。PR は `sessions:write`（セッション作成キー）か、共有範囲内の別キー（`sessions:read`・`sessions:approve`）で開けます（[権限](/agents/permissions)、[承認用のキーを分けて使う](/sdk#separate-approval-key)）。
 
 任意の `name` は前後空白を除き 1〜64 文字（未指定は `null`）です。key の有効期限は発行時に決まります。`expires_at` を省略すると今から 90 日後に期限切れになり、それより先の日付は、その種類の key の最大有効期間（管理者が変えていなければ 365 日）まで受け付けます。最大有効期間を超える日付は `400 BAD_REQUEST` になり、`details.reason_code: expires_beyond_max` と最大日数（`details.max_days`）が付きます。Webコンソールの **新しいエージェントキー** 画面では既定で 90 日後が入力され、空欄にしても同じ 90 日です。管理者がその種類の最大有効期間をなしにしたインストールでのみ、`expires_at` なしで発行した key は取り消すまで有効です（[ログインとキーの最大有効期間](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)）。最大有効期間を変えると、その後に発行する key から効き、すでにある key の期限はそのままです。有効期限のない key は、管理者が最大有効期間を適用したときにだけ、その時点から 30 日後の期限を受け取ります。**組織管理キー**（Terraform・CI・SCIM 用）は未提供でワークスペースの管理者画面に **準備中です** と表示され、提供時は有効期限が必須になります。
 
@@ -94,10 +94,9 @@ curl -sS "$API/v1" -H "Authorization: Bearer $KEY" | jq -c '{status}'
 
 ```sh
 scripts/local.sh key <owner> --scopes sessions:read,sessions:write
-scripts/local.sh key --workspace <workspace-id> --personal <user-id> --scopes sessions:read,sessions:write
 ```
 
-`--workspace` は `--personal` と組でのみ使用でき、単独指定や `<owner>` へのワークスペース ID 指定は拒否されます。CLI で発行した key も発行から 90 日後に期限切れになり、別の長さはインストールの最大有効期間の範囲で `--expires-in-days <days>` で指定します。エージェントキーは Webコンソールか `POST /v1/api-keys` で発行し、セッション実行には `sessions:read`・`sessions:write`・`sessions:control` を付けます。
+CLI が発行するのは運用者キーだけです。個人キーは本人が Web コンソールの **個人設定 › API キー**（`/settings/api-keys`）か、ログイン済みセッションの `POST /v1/api-keys` で作ります。他人の個人キーを代わりに発行する `--personal` はなく、指定すると不明なオプションとして拒否されます。`<owner>` へのワークスペース ID 指定も拒否されます。CLI で発行した key も発行から 90 日後に期限切れになり、別の長さはインストールの最大有効期間の範囲で `--expires-in-days <days>` で指定します。エージェントキーは Webコンソールか `POST /v1/api-keys` で発行し、セッション実行には `sessions:read`・`sessions:write`・`sessions:control` を付けます。
 
 ## 次のステップ
 

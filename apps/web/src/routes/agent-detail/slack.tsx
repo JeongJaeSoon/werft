@@ -34,7 +34,7 @@ export { SlackConnect } from "./slack/connect.tsx";
 /**
  * An agent's Slack tab, in the GitHub tab's frame: the Slack card, then what
  * this agent does in Slack (its channels and basic settings), then for its
- * managers the sections Integrations > Slack has, under the same names and in
+ * managers the sections App integrations > Slack has, under the same names and in
  * the same order, saying what this agent uses, and last the danger zone.
  */
 export default function SlackTab({

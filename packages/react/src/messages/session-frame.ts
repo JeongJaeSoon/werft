@@ -25,6 +25,7 @@ export const sessionFrameKo = {
   "session.info.started": "시작",
   "session.info.share": "공유 범위",
   "session.info.cost": "비용",
+  "session.info.adminView": "관리 화면에서 보기",
 } as const;
 
 export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
@@ -50,6 +51,7 @@ export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
   "session.info.started": "Started",
   "session.info.share": "Shared with",
   "session.info.cost": "Cost",
+  "session.info.adminView": "Open in Admin",
 };
 
 export const sessionFrameJa: Record<keyof typeof sessionFrameKo, string> = {
@@ -75,4 +77,5 @@ export const sessionFrameJa: Record<keyof typeof sessionFrameKo, string> = {
   "session.info.started": "開始",
   "session.info.share": "共有範囲",
   "session.info.cost": "費用",
+  "session.info.adminView": "管理画面で開く",
 };

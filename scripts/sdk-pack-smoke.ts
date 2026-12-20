@@ -95,7 +95,7 @@ async function readmeExample(): Promise<string> {
   return block[1];
 }
 
-/** Just enough of /v1 for the discovery sample: the root, the key, the catalog, and the limits a key may not read. */
+/** Just enough of /v1 for the discovery sample: the root, the key, and the catalog. */
 function fakeApi() {
   const seen = new Set<string>();
   const server = Bun.serve({
@@ -134,7 +134,6 @@ function fakeApi() {
           ],
         });
       }
-      if (path === "/v1/limits") return error(403, "FORBIDDEN");
       return error(404, "NOT_FOUND");
     },
   });
@@ -249,11 +248,12 @@ try {
     for (const line of [
       "principal: api_key, scopes sessions:read",
       "connection fake-messages: anthropic, metered, models claude-sonnet-5",
-      "limits: 403 FORBIDDEN (owner sign-in only)",
     ]) {
       if (!stdout.includes(line)) fail(`sample output lacks "${line}"`);
     }
-    if (!fake.seen.has("/v1/limits")) fail("sample never read the limits");
+    if (!fake.seen.has("/v1/connections")) {
+      fail("sample never read the connections");
+    }
   } finally {
     await fake.server.stop(true);
   }

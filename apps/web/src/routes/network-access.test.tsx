@@ -364,7 +364,7 @@ describe("허용 주소 화면", () => {
     expect(
       await screen.findByText("이 화면을 볼 권한이 없습니다"),
     ).toBeDefined();
-    expect(screen.queryByRole("link", { name: "허용 주소" })).toBe(null);
+    expect(screen.queryByRole("link", { name: "외부 접속 주소" })).toBe(null);
     expect(screen.queryByRole("button", { name: "주소 더하기" })).toBe(null);
     expect(screen.queryByRole("button", { name: /빼기/ })).toBe(null);
     expect(listReads(api.calls)).toBe(0);

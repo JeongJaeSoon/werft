@@ -382,6 +382,11 @@ services:
       # workers reach the credential routes at is refused.
       EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url
       EXECUTION_EGRESS_CREDENTIAL_PORT: *egress-credential-port
+      # The scheduler's backend here. The API reads it for which security
+      # levels an agent may be set to: standard runs in the Docker daemon's
+      # own runtime, and there is no VM runtime for highest. Without it the
+      # API finds neither prepared. Not a value to set.
+      EXECUTION_BACKEND: local_docker
       # Read by this release's API no more: migrate carries it into the
       # console once. Kept for the release before, which a rollback starts.
       PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}

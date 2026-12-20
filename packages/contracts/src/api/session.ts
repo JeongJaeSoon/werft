@@ -839,7 +839,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   private_channels_pending: privateChannelsPendingSchema,
   renamable: z.boolean().optional().meta({
     description:
-      "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Absent from a server older than the field.",
+      "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field.",
   }),
 });
 

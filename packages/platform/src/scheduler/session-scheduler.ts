@@ -27,7 +27,10 @@ import type {
   ExecutionResources,
   LaunchIntent,
 } from "./ports/execution-backend.ts";
-import { parseExecutionResources } from "./ports/execution-backend.ts";
+import {
+  launchRuntimeOf,
+  parseExecutionResources,
+} from "./ports/execution-backend.ts";
 import type {
   SchedulerPassRecord,
   StoredLaunchIntent,
@@ -327,6 +330,7 @@ async function pass(
     launchSpec: storedSpecOf(stored),
     operationId: stored.operationId,
     resources: resourcesOf(stored),
+    runtime: launchRuntimeOf(stored),
     sessionId: stored.sessionId,
   });
   const summary = emptySummary(options.slotLimit);
