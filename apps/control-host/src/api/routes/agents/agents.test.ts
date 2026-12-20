@@ -233,6 +233,8 @@ function app(
     deleted?: (workspaceId: string, agentId: string) => Promise<boolean>;
     /** Signed in to the console with this role, the cookie path's caller. */
     console?: "admin" | "member";
+    /** A route that reads the raw body, so only the ingest limit can refuse it. */
+    rawProbe?: string;
   } = {},
 ) {
   const catalog = testCatalog({
@@ -306,6 +308,11 @@ function app(
     registerRoutes: (router) => {
       if (options.deleted) refuseDeletedAgents(router, options.deleted);
       registerAgentRoutes(router, routed);
+      if (options.rawProbe) {
+        router.on(["POST", "PATCH"], options.rawProbe, async (context) =>
+          context.json({ bytes: (await context.req.arrayBuffer()).byteLength }),
+        );
+      }
     },
   });
 }
@@ -1816,6 +1823,32 @@ describe("an agent save's body carries agents_md up to 256 KiB", () => {
       expect(
         (await send(admin, "POST", other, oversized, consoleHeaders)).status,
       ).toBe(413);
+    }
+  });
+
+  test("the larger ingest limit holds only for the save routes themselves", async () => {
+    // A handler that reads the raw body answers 200 if ingest let it through,
+    // so only the ingest limit can produce the 413 here.
+    const probe = "/agents/probe/sub";
+    const admin = app(store(), { console: "admin", rawProbe: probe });
+    for (const method of ["POST", "PATCH"]) {
+      const refused = await send(
+        admin,
+        method,
+        `/v1${probe}`,
+        oversized,
+        consoleHeaders,
+      );
+      expect(refused.status).toBe(413);
+      expect(await codeOf(refused)).toBe("PAYLOAD_TOO_LARGE");
+      const small = await send(
+        admin,
+        method,
+        `/v1${probe}`,
+        { name: "x" },
+        consoleHeaders,
+      );
+      expect(small.status).toBe(200);
     }
   });
 });
