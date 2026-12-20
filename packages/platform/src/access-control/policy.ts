@@ -43,13 +43,14 @@ import {
   RECORDED_ALLOW_ACTIONS,
   scopeOf,
 } from "./action-rules.ts";
-import {
-  type AgentRelation,
-  decideReach,
-  type UsageReading,
-} from "./agent-reach.ts";
+import { type AgentRelation, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approves, approvesEach } from "./approvers.ts";
+import type {
+  AgentAuthority,
+  AgentUsageReader,
+  UsageRequester,
+} from "./ports/agent-usage-store.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
 import { routineRunSeen } from "./routine-run-private-channels.ts";
@@ -211,67 +212,7 @@ export const authenticatedIdentity: IdentityReader = {
   },
 };
 
-/**
- * Which agent a resource belongs to and who administers it, read for every
- * decision that needs it.
- */
-export interface AgentAuthority {
-  /** The agent an identified resource belongs to; null for none. */
-  agentOf(
-    workspaceId: string,
-    resource: { kind: AuthorizationResource["kind"]; id: string },
-  ): Promise<string | null>;
-  /** An admin row of their own, or a live team they are a live member of. */
-  isAdmin(
-    workspaceId: string,
-    agentId: string,
-    userId: string,
-  ): Promise<boolean>;
-  /**
-   * A live member who is a workspace manager, administers the agent, or is a
-   * live member of its live managing team ("inside"). Without it nobody is
-   * inside but managers and the agent's admins.
-   */
-  isInside?(
-    workspaceId: string,
-    agentId: string,
-    userId: string,
-  ): Promise<boolean>;
-  /**
-   * The agent a release was made for; null for none. Without it a start on
-   * a binding or a link that names a release is refused.
-   */
-  agentOfRelease?(
-    workspaceId: string,
-    releaseId: string,
-  ): Promise<string | null>;
-  /**
-   * Whether the person behind a caller may use the agent, read
-   * without a lock. Without it every agent is open: a deployment with no
-   * agent store has no private ones.
-   */
-  usageOf?(
-    workspaceId: string,
-    agentId: string,
-    who: UsageRequester,
-  ): Promise<UsageDecision>;
-}
-
-/** The caller as the usage decision sees them. */
-export type UsageRequester = {
-  /** The person: the user, or a personal key's creator. */
-  userId: string | null;
-  role: WorkspaceRole | null;
-  /** The agent a key is bound to. */
-  keyAgentId: string | null;
-};
-
-/** A usage read that also says who the requester is to the agent. */
-export type AgentUsageReader = (
-  workspaceId: string,
-  agentId: string,
-  who: UsageRequester,
-) => Promise<UsageReading>;
+export type { AgentAuthority, AgentUsageReader, UsageRequester };
 
 // Without a store an agent is only ever named directly, and nobody
 // administers one.
