@@ -1359,35 +1359,41 @@ integration("pending requests and answers on PostgreSQL", () => {
     );
   });
 
-  test("answers racing on one request record one; the rest are REQUEST_EXPIRED", async () => {
+  // Eight answers race on one request, and the first sent is the one
+  // recorded. When it allows, it fills both places an allow keeps its
+  // answerer in; when it denies, it leaves both empty for an allow refused
+  // beside it to fill.
+  async function racingAnswers(allowed: boolean) {
     const { owner, sessionId, worker } = await runningSession();
     const { requestId } = await register(worker, {
       ...permission(),
       remember_offer: [{ tool_name: "Bash", rule_content: "ls:*" }],
     } as RegisterPendingRequest["request"]);
     const other = await register(worker, permission("pwd"), HASH_B);
-    // The first is the only allow kept for the session; no two of the eight
-    // are the same answer.
-    const bodies = Array.from(
-      { length: 8 },
-      (_, index): PostSessionAnswerRequest =>
-        index % 2 === 0
-          ? {
-              request_id: requestId,
-              kind: "permission",
-              decision: "allow",
-              ...(index === 0 ? { remember: "session" } : {}),
-            }
-          : {
-              request_id: requestId,
-              kind: "permission",
-              decision: "deny",
-              reason: `No ${index}`,
-            },
-    );
-    // Each with another key of the owner, from the API and the console by
-    // turns: who answered, and whom an allow is kept for, differ for every
-    // one of them.
+    const allow = (kept: boolean): PostSessionAnswerRequest => ({
+      request_id: requestId,
+      kind: "permission",
+      decision: "allow",
+      ...(kept ? { remember: "session" } : {}),
+    });
+    const deny = (index: number): PostSessionAnswerRequest => ({
+      request_id: requestId,
+      kind: "permission",
+      decision: "deny",
+      reason: `No ${index}`,
+    });
+    // After the first, denials and allows by turns. None of the seven is the
+    // first answer over again: their allows are kept for the session only
+    // where the first is not such an allow.
+    const bodies = [
+      allowed ? allow(true) : deny(0),
+      ...Array.from({ length: 7 }, (_, index) =>
+        index % 2 === 0 ? deny(index + 1) : allow(!allowed),
+      ),
+    ];
+    // Each with another key of the owner, the first from the API and the
+    // seven refused from the console: who answered, from where, and whom an
+    // allow is kept for differ between the recorded answer and every other.
     const key = owner.subject.principal;
     if (key?.kind !== "api_key") throw new Error("the owner is not a key");
     const sent = bodies.map((body, index) => {
@@ -1398,7 +1404,7 @@ integration("pending requests and answers on PostgreSQL", () => {
           ...owner,
           subject: {
             principal,
-            surface: { kind: index % 2 === 0 ? "api" : "web" } as const,
+            surface: { kind: index === 0 ? "api" : "web" } as const,
           },
           actor: {
             principal: { kind: principal.kind, id: principal.id },
@@ -1436,7 +1442,7 @@ integration("pending requests and answers on PostgreSQL", () => {
       "SELECT to_jsonb(created_at) AS at FROM receipts WHERE id = $1",
       [winner.receipt_id],
     );
-    const subject = JSON.parse(JSON.stringify(by.subject));
+    const subject = allowed ? JSON.parse(JSON.stringify(by.subject)) : null;
     const after = await written(sessionId, requestId);
     expect(after.request).toEqual({
       ...before.request,
@@ -1468,7 +1474,8 @@ integration("pending requests and answers on PostgreSQL", () => {
     expect(await written(sessionId, requestId)).toEqual(after);
 
     // The eight left the session what one answer leaves it: the other
-    // request, answered alone, adds as many receipts, keys and events.
+    // request, answered alone, adds as many receipts, keys and events. (No
+    // events either time: the session never announced that it waits.)
     const alone: PostSessionAnswerRequest = {
       request_id: other.requestId,
       kind: "permission",
@@ -1505,7 +1512,13 @@ integration("pending requests and answers on PostgreSQL", () => {
       { sequence: 1, answer: body, input_hash: HASH_A },
       { sequence: 2, answer: alone, input_hash: HASH_B },
     ]);
-  });
+  }
+
+  test("answers racing on one request record one, an allow; the rest are REQUEST_EXPIRED", () =>
+    racingAnswers(true));
+
+  test("answers racing on one request record one, a denial; the rest are REQUEST_EXPIRED", () =>
+    racingAnswers(false));
 
   test("a replaced worker's requests go stale, and only the new attempt's reach it", async () => {
     const { owner, sessionId, partition, worker } = await runningSession();

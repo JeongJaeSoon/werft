@@ -31,7 +31,7 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
  *
  * PGlite runs one transaction at a time, so no two answers overlap here. The
  * answers that do are in pending-requests.integration.test.ts ("answers
- * racing on one request record one; the rest are REQUEST_EXPIRED").
+ * racing on one request record one, ...; the rest are REQUEST_EXPIRED").
  */
 
 const OWNER = testCaller(crypto.randomUUID());
@@ -213,6 +213,13 @@ const questionAnswers = (requestId: string) =>
 
 describe.each([
   ["a permission", PERMISSION, permissionAnswers],
+  // The denial first: it keeps the allow for nobody, so an allow refused
+  // after it has an empty place to leave its answerer in.
+  [
+    "a denied permission",
+    PERMISSION,
+    (requestId: string) => permissionAnswers(requestId).reverse(),
+  ],
   ["a question", QUESTION, questionAnswers],
 ] as const)("a second answer to %s", (_, request, bodies) => {
   test("after the first is REQUEST_EXPIRED, and the first answer stands alone", async () => {
