@@ -1027,6 +1027,70 @@ describe("the approvals and questions it waits on", () => {
       expect(await answerReceiptsOf(requestId)).toEqual([]);
     }
   });
+
+  test("a parked approval answered before the stop keeps its answer: the stop only settles it and fails the answer's receipt, and a later answer writes nothing", async () => {
+    const s = await stage();
+    const requestId = await waitingRequest(s.worker.sessionId, {
+      kind: "permission",
+      parked: true,
+    });
+    expect(await answer(s.worker.sessionId, requestId)).toBe("accepted");
+    // As the database holds them: the whole request row and answer receipt
+    // (timestamps to the microsecond), and what else the session has.
+    const held = async () => {
+      const { rows } = await client.query<Record<string, unknown>>(
+        `SELECT
+           (SELECT to_jsonb(p) FROM pending_requests p WHERE p.request_id = $2) AS request,
+           (SELECT jsonb_agg(to_jsonb(r)) FROM receipts r
+             WHERE r.operation = 'answer' AND r.target_ref->>'request_id' = $2) AS answers,
+           (SELECT count(*)::int FROM receipts) AS receipts,
+           (SELECT count(*)::int FROM idempotency_keys) AS idempotency_keys,
+           (SELECT count(*)::int FROM events WHERE session_id = $1::uuid) AS events`,
+        [s.worker.sessionId, requestId],
+      );
+      const [row] = rows;
+      if (!row) throw new Error("no row");
+      return row;
+    };
+    const answered = await held();
+    const [given] = answered.answers as Record<string, unknown>[];
+
+    const stopped = await stop(s, s.agentAdmin);
+    if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
+
+    const settled = await held();
+    expect(settled.request).toEqual({
+      ...(answered.request as Record<string, unknown>),
+      settled_at: expect.any(String),
+      settled_outcome: "cancelled",
+      settled_reason: "agent_emergency_stopped",
+    });
+    expect(settled.answers).toEqual([
+      {
+        ...given,
+        status: "failed",
+        error: {
+          code: "REQUEST_STALE",
+          message:
+            "the request was cancelled by an emergency stop of its agent",
+        },
+        updated_at: expect.any(String),
+      },
+    ]);
+
+    expect(await answer(s.worker.sessionId, requestId)).toBe(
+      "emergency_stopped",
+    );
+    expect(await held()).toEqual(settled);
+    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
+    const reenabled = await held();
+    expect(await answer(s.worker.sessionId, requestId)).toBe(
+      "emergency_stopped",
+    );
+    expect(await held()).toEqual(reenabled);
+    expect(reenabled.request).toEqual(settled.request);
+    expect(reenabled.answers).toEqual(settled.answers);
+  });
 });
 
 describe("a session with no restore point", () => {

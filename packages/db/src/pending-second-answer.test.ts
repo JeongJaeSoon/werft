@@ -75,6 +75,10 @@ const PERMISSION: RegisterPendingRequest["request"] = {
   tool: "Bash",
   input: { command: "ls" },
 };
+const REMEMBERED_PERMISSION: RegisterPendingRequest["request"] = {
+  ...PERMISSION,
+  remember_offer: [{ tool_name: "Bash", rule_content: "ls:*" }],
+};
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -214,11 +218,26 @@ const questionAnswers = (requestId: string) =>
 describe.each([
   ["a permission", PERMISSION, permissionAnswers],
   // The denial first: it keeps the allow for nobody, so an allow refused
-  // after it has an empty place to leave its answerer in.
+  // after it has an empty place to leave its answerer in. The allow keeps
+  // the rule for the session, so it has that place to fill too.
   [
     "a denied permission",
-    PERMISSION,
-    (requestId: string) => permissionAnswers(requestId).reverse(),
+    REMEMBERED_PERMISSION,
+    (requestId: string) =>
+      [
+        {
+          request_id: requestId,
+          kind: "permission",
+          decision: "deny",
+          reason: "Not now",
+        },
+        {
+          request_id: requestId,
+          kind: "permission",
+          decision: "allow",
+          remember: "session",
+        },
+      ] satisfies PostSessionAnswerRequest[],
   ],
   ["a question", QUESTION, questionAnswers],
 ] as const)("a second answer to %s", (_, request, bodies) => {
