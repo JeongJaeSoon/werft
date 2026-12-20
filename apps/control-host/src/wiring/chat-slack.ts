@@ -75,6 +75,7 @@ export {
   slackCallerOf,
   slackChannelNoticeText,
   slackEventsUrl,
+  slackGreetingText,
   slackLinkAuthorizeUrl,
   slackLinkRedirectUrl,
   slackOriginWording,

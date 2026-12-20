@@ -15,10 +15,9 @@ import type {
 
 /**
  * Whether an introduction the agent's turn decided is posted. `record`: the
- * turn runs and its decision is kept, and nothing goes to Slack; its card,
- * with each task's [Start], comes before this is `on`.
+ * turn runs and its decision is kept, and nothing goes to Slack.
  */
-export const CHANNEL_INTRODUCTION_POSTING: "record" | "on" = "record";
+export const CHANNEL_INTRODUCTION_POSTING: "record" | "on" = "on";
 
 /** How long a queued introduction may wait for its turn before it expires. */
 export const CHANNEL_INTRODUCTION_OPEN_MS = 24 * 60 * 60_000;
@@ -91,8 +90,12 @@ export function channelIntroductionTurnInput(
 /** What queueing an introduction's turn did, as its waker says. */
 export type ChannelIntroductionWoke =
   | { outcome: "queued"; turnId: ConversationTurnId }
-  // The agent, its release, its connection or its team's budget cannot run
-  // a turn now, or a message read was deleted: the next pass tries again.
+  // The team has no budget at all, which only a person sets: no turn is
+  // asked, and the channel is given the fixed greeting.
+  | { outcome: "no_budget" }
+  // The agent, its release, its connection or its team's budget (a limit
+  // that has stopped the agent's work) cannot run a turn now, or a message
+  // read was deleted: the next pass tries again.
   | { outcome: "wait" }
   | { outcome: "moved" }
   | { outcome: "withdrawn" };
@@ -140,6 +143,7 @@ export type ChannelIntroductionPassResult = {
   queued: number;
   closed: number;
   posted: number;
+  greeted: number;
   failed: number;
 };
 
@@ -149,8 +153,9 @@ export type ChannelIntroductionPassResult = {
  * organization in the channel closes it, as does its day passing; one whose
  * members are not known yet waits. Its turn, the agent's own, reads what the
  * channel is and its recent messages and either introduces the agent or says
- * nothing. Each step holds only while the row is as it was read, so passes
- * side by side write one turn of a try.
+ * nothing; a team with no budget at all is given the fixed greeting instead,
+ * with no turn. Each step holds only while the row is as it was read, so
+ * passes side by side write one turn of a try.
  */
 export async function runChannelIntroductionPass(
   deps: ChannelIntroductionPassDeps,
@@ -162,6 +167,7 @@ export async function runChannelIntroductionPass(
     queued: 0,
     closed: 0,
     posted: 0,
+    greeted: 0,
     failed: 0,
   };
   const ids = (intro: DueChannelIntroduction) => ({
@@ -200,6 +206,10 @@ export async function runChannelIntroductionPass(
       });
     } else if (woke.outcome === "withdrawn") {
       result.closed += 1;
+    } else if (woke.outcome === "no_budget" && posting === "on") {
+      const greeted = await deps.store.greetAtomic(intro);
+      if (greeted === "greeted") result.greeted += 1;
+      if (greeted === "withdrawn") result.closed += 1;
     }
   };
 

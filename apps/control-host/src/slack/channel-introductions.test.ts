@@ -47,7 +47,7 @@ const release = () =>
 function wiring(
   options: {
     release?: AgentRelease | null;
-    budget?: "takes" | "stopped";
+    budget?: "takes" | "stopped" | "none";
     issued?: Awaited<ReturnType<ChannelIntroductionTurnIssue>>;
   } = {},
 ) {
@@ -79,6 +79,7 @@ function wiring(
     },
     budgets: {
       async getBudgetLimit() {
+        if (options.budget === "none") return null;
         const stopped = options.budget === "stopped";
         return {
           usage: {
@@ -161,6 +162,19 @@ describe("how the Slack role's pass writes an introduction's turn", () => {
     const { wake, asked } = wiring(options);
     expect(await wake(introOf(), how)).toEqual({ outcome: "wait" });
     expect(asked.enqueue).toEqual([]);
+  });
+
+  test("a team with no budget at all is greeted and no turn is written", async () => {
+    const none = wiring({ budget: "none" });
+    expect(await none.wake(introOf(), how)).toEqual({ outcome: "no_budget" });
+    expect(none.asked.placed).toBe(0);
+    expect(none.asked.issue).toEqual([]);
+    expect(none.asked.enqueue).toEqual([]);
+  });
+
+  test("an agent with no release waits even when its team has no budget", async () => {
+    const { wake } = wiring({ release: null, budget: "none" });
+    expect(await wake(introOf(), how)).toEqual({ outcome: "wait" });
   });
 
   test("no topic is written for an agent that cannot run the turn", async () => {

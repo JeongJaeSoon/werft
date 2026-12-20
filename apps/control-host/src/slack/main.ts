@@ -1045,6 +1045,7 @@ export async function main(
           ...send,
           logger,
           claimMs: 2 * settings.passBudgetMs,
+          openForMs: taskProposalOpenForMs(db, logger),
         })({ limit: settings.batchSize, deadline }),
       logger,
     );

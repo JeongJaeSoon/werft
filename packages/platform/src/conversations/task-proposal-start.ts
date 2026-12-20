@@ -166,7 +166,7 @@ export async function startTaskProposal(
       "startable" | "startAtomic" | "expireOnPress" | "recordSession"
     >;
     links: Pick<SessionLinkStore, "find">;
-    threads: Pick<ThreadSessionRouter, "reserveLink" | "open">;
+    threads: Pick<ThreadSessionRouter, "reserveLink" | "open" | "append">;
     tasks: Pick<ConversationTaskStore, "dropUnopenedLink">;
     authorization: Pick<AuthorizationPolicy, "authorize">;
     /** The handling table's view of the proposal's channel; null for none. */
@@ -370,16 +370,53 @@ export async function startTaskProposal(
   }
   let sessionId =
     link.sessionId === null ? null : parseSessionId(link.sessionId);
+  const caller = callerOf(
+    judged.subject,
+    {
+      workspaceId: proposal.workspaceId,
+      requesterUserId: starter,
+      thread: { installationId: thread.installationId },
+    },
+    requestId,
+  );
+  const origin = messageOrigin(
+    {
+      team_id: thread.teamId,
+      channel_id: thread.channelId,
+      ts: proposal.sourceTs,
+      thread_ts: thread.threadTs === proposal.sourceTs ? null : thread.threadTs,
+      permalink: null,
+    },
+    {
+      topic: { topicId: proposal.topicId, engagement: "proactive" },
+      sources,
+    },
+  );
+  // The thread's session is another task of the same post's: this one goes
+  // into it as a message, keyed by its proposal so a press again adds it once.
+  if (sessionId !== null && proposal.siblingSessionId === sessionId) {
+    try {
+      await deps.threads.append(caller, sessionId, {
+        idempotencyKey: `proposal_start:${proposal.proposalId}`,
+        body: {
+          message: `${message}\n\nDone when: ${proposal.draft.doneWhen}`,
+          mode: "enqueue",
+        },
+        origin,
+      });
+    } catch (error) {
+      if (!(error instanceof SessionServiceError)) throw error;
+      return failed(
+        {
+          message: RETRYABLE_SESSION_CODES.has(error.code)
+            ? "proposalStartUnfinished"
+            : "taskFailed",
+        },
+        error.code,
+      );
+    }
+  }
   if (sessionId === null) {
-    const caller = callerOf(
-      judged.subject,
-      {
-        workspaceId: proposal.workspaceId,
-        requesterUserId: starter,
-        thread: { installationId: thread.installationId },
-      },
-      requestId,
-    );
     const opening: ThreadOpening = {
       message,
       ...(proposal.draft.repository === null
@@ -387,20 +424,7 @@ export async function startTaskProposal(
         : { repositoryId: proposal.draft.repository }),
       shareScope: proposal.shareScope ?? undefined,
       parent: { conversationId: proposal.conversationId },
-      origin: messageOrigin(
-        {
-          team_id: thread.teamId,
-          channel_id: thread.channelId,
-          ts: proposal.sourceTs,
-          thread_ts:
-            thread.threadTs === proposal.sourceTs ? null : thread.threadTs,
-          permalink: null,
-        },
-        {
-          topic: { topicId: proposal.topicId, engagement: "proactive" },
-          sources,
-        },
-      ),
+      origin,
       task: taskTerms(message, proposal.draft),
     };
     let opened: Awaited<ReturnType<typeof openThreadTask>>;
