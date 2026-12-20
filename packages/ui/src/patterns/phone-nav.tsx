@@ -159,7 +159,7 @@ export function PhoneTab({
               count={count}
               countLabel={countLabel}
               tone={countTone}
-              compact={true}
+              compact="tab"
             />
           </span>
         )}

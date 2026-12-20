@@ -983,7 +983,7 @@ describe("rows' relative time", () => {
 });
 
 describe("StatusLabel dot", () => {
-  test("점은 배지 없이 색 점과 글자이고 작업 중은 회전 테다", () => {
+  test("점은 배지 없이 색 점과 글자이고 작업 중은 진행 중 점이다", () => {
     const { container } = render(
       <>
         <StatusLabel
@@ -1000,8 +1000,8 @@ describe("StatusLabel dot", () => {
     expect(waiting?.getAttribute("data-tone")).toBe("attention");
     expect(waiting?.textContent).toBe("작업: 답변 대기 · 12분");
     const ring = running?.querySelector('[aria-hidden="true"]');
-    expect(ring?.getAttribute("data-animated")).toBe("true");
-    expect(ring?.className).toContain("border-r-transparent");
+    expect(ring?.getAttribute("data-status")).toBe("run");
+    expect(ring?.className).not.toContain("border-r-transparent");
   });
 
   test("기본은 지금처럼 배지다", () => {
