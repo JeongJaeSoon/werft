@@ -5,6 +5,8 @@ export const sessionListKo = {
   "sessionList.column.started": "시작 시각",
   "sessionList.column.duration": "소요 시간",
   "sessionList.inProgress": "끝나지 않음",
+  "sessionList.admin.running": "진행 중",
+  "sessionList.admin.turnTimeHint": "끝난 턴의 합, 지금 도는 턴은 빠짐",
   "sessionList.filter.label": "상태로 보기",
   "sessionList.filter.all": "전체",
   "sessionList.filter.empty": "이 상태의 세션이 없습니다.",
@@ -109,6 +111,9 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.column.started": "Started",
   "sessionList.column.duration": "Duration",
   "sessionList.inProgress": "Not finished",
+  "sessionList.admin.running": "In progress",
+  "sessionList.admin.turnTimeHint":
+    "Sum of finished turns; the turn running now is not counted",
   "sessionList.filter.label": "Show by status",
   "sessionList.filter.all": "All",
   "sessionList.filter.empty": "No sessions in this status.",
@@ -216,6 +221,9 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.column.started": "開始",
   "sessionList.column.duration": "所要時間",
   "sessionList.inProgress": "未完了",
+  "sessionList.admin.running": "進行中",
+  "sessionList.admin.turnTimeHint":
+    "終わったターンの合計。今動いているターンは含みません",
   "sessionList.filter.label": "状態で表示",
   "sessionList.filter.all": "すべて",
   "sessionList.filter.empty": "この状態のセッションはありません。",

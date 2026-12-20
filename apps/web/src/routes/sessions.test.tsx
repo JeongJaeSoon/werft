@@ -203,10 +203,6 @@ async function pickRelation(
   await user.selectOptions(relationSelect(), label);
 }
 
-/** A choice's label without its count. */
-const choiceLabel = (choice: HTMLElement) =>
-  choice.querySelector("span")?.textContent;
-
 function summary(id: string, overrides: Partial<SessionSummary> = {}) {
   return {
     id,
@@ -376,6 +372,16 @@ describe("sessions screen without the approval inbox", () => {
     await screen.findByRole("table");
     expect(screen.queryByRole("region", { name: "답변 대기" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^허용/ })).toBeNull();
+  });
+
+  test("the status tabs are the underline variant, not the segmented track", async () => {
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/sessions": () =>
+        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+    });
+    const tabs = await screen.findByRole("tablist", { name: "상태로 보기" });
+    expect(tabs.getAttribute("data-variant")).toBe("line");
   });
 });
 
@@ -900,7 +906,7 @@ describe("sessions list", () => {
     ).toBeGreaterThan(0);
   });
 
-  test("in ja a running row says 進行中 for the status and 未完了 for the duration", async () => {
+  test("in ja a running row says 進行中 for the status and the duration", async () => {
     renderAt(
       "/sessions",
       {
@@ -914,8 +920,7 @@ describe("sessions list", () => {
       name: `セッションを開く: ${SESSION_ID}`,
     });
     const row = link.closest("tr") as HTMLElement;
-    expect(within(row).getAllByText("進行中")).toHaveLength(2);
-    expect(within(row).getAllByText("未完了")).toHaveLength(1);
+    expect(within(row).getAllByText("進行中")).toHaveLength(3);
   });
 
   test("in en the list speaks English", async () => {
@@ -933,10 +938,9 @@ describe("sessions list", () => {
     });
     const row = link.closest("tr") as HTMLElement;
     expect(screen.getByRole("table", { name: "Sessions table" })).toBeTruthy();
-    // The status cell and the phone's line under the title say "In progress"
-    // for running; the duration cell of an unfinished session says another.
-    expect(within(row).getAllByText("In progress")).toHaveLength(2);
-    expect(within(row).getAllByText("Not finished")).toHaveLength(1);
+    // The status cell, the phone's line under the title and the duration
+    // cell all say "In progress" for running.
+    expect(within(row).getAllByText("In progress")).toHaveLength(3);
     expect(screen.getByRole("searchbox", { name: "Find by title or ID" }));
     expect(screen.queryByText(/세션/)).toBeNull();
     expect(
@@ -1077,7 +1081,7 @@ describe("sessions list", () => {
       SESSION_ID.slice(0, 8),
       // The absolute time, then its relative hover text.
       expect.stringMatching(/^10월 11일 17:14./),
-      "끝나지 않음",
+      "진행 중",
       "$0.25",
       "",
     ]);
@@ -1114,6 +1118,37 @@ describe("sessions list", () => {
       "비용 합계 $1.35",
       "",
     ]);
+  });
+
+  test("the time cell adds the finished turns' sum to a running session and shows an idle one's sum or a dash", async () => {
+    const IDLE_ID = crypto.randomUUID();
+    const FRESH_ID = crypto.randomUUID();
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": () =>
+        json(200, {
+          items: [
+            summary(SESSION_ID, { status: "running", turn_time_ms: 780_000 }),
+            summary(IDLE_ID, { status: "idle", turn_time_ms: 300_000 }),
+            summary(FRESH_ID, { status: "idle", turn_time_ms: 0 }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const timeOf = async (id: string) => {
+      const link = await screen.findByRole("link", { name: opener(id) });
+      return within(link.closest("tr") as HTMLElement).getAllByRole("cell")[7];
+    };
+    const running = await timeOf(SESSION_ID);
+    expect(running?.textContent).toBe("13분 · 진행 중");
+    // A narrow cell drops the state's words, the hover keeps what the sum is.
+    expect(running?.querySelector("span[title]")?.getAttribute("title")).toBe(
+      "끝난 턴의 합, 지금 도는 턴은 빠짐",
+    );
+    const idle = await timeOf(IDLE_ID);
+    expect(idle?.textContent).toBe("5분");
+    expect(idle?.querySelector("[title]")).toBeNull();
+    expect((await timeOf(FRESH_ID))?.textContent).toBe("—");
   });
 
   test("a row says its admission, preview, withheld title, archived and hidden agent", async () => {
