@@ -53,7 +53,7 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n 
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32`로 만든 64자 hex |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | object store 접근 키(IRSA 사용 시 생략) |
 
-`PLATFORM_SECRET_KEY`는 저장한 자격 증명을 암호화하며, 없으면 Pod가 뜨지 않는다. IRSA로 S3에 서명하려면 두 AWS 키를 빼고 values에 `secrets.objectStoreKeys: false`와 `serviceAccounts.api.annotations`를 둔다. 모델 key는 Secret에 넣지 않고 설치 뒤 콘솔의 **설정 > 에이전트 연결 > 모델 연결 > 연결 추가**에서 입력한다.
+`PLATFORM_SECRET_KEY`는 저장한 자격 증명을 암호화하며, 없으면 Pod가 뜨지 않는다. IRSA로 S3에 서명하려면 두 AWS 키를 빼고 values에 `secrets.objectStoreKeys: false`와 `serviceAccounts.api.annotations`를 둔다. 모델 key는 Secret에 넣지 않고 설치 뒤 콘솔의 **설정 > 연결·도구 > 모델 프로바이더 > 연결 추가**에서 입력한다.
 
 ```bash
 kubectl create namespace werft
@@ -85,7 +85,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 admin이 **설정 > 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
+이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 admin이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
 
 #### 가용성 설정(선택)
 

@@ -57,8 +57,8 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 
 | 切るもの | コンソール | API | 効果 |
 | --- | --- | --- | --- |
-| 許可アドレス | エージェント接続 › **許可するアドレス** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 次の新しい接続から拒否（長くても 5 秒後）。すでに開いている接続は 30 秒ごとに問い直されて切れる |
-| ワークスペース MCP サーバーの資格 | エージェント接続 › **MCP サーバー** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 保存したトークンを消し、認可サーバーに取り消しを依頼。エージェントの次の呼び出しから拒否 |
+| 許可アドレス | 接続・ツール › **外部接続先** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 次の新しい接続から拒否（長くても 5 秒後）。すでに開いている接続は 30 秒ごとに問い直されて切れる |
+| ワークスペース MCP サーバーの資格 | 接続・ツール › **MCP サーバー** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 保存したトークンを消し、認可サーバーに取り消しを依頼。エージェントの次の呼び出しから拒否 |
 | MCP ツール 1 つ | 同じ画面 | `PUT /v1/workspace/mcp-servers/{id}/tools` | ブロックしたツールは動いているセッションでも次の `tools/call` から拒否（`tool_not_allowed`） |
 | API key | **API キー** または **組織管理キー** 画面の **取り消し** | `DELETE /v1/api-keys/{id}` | そのキーの次のリクエストから拒否。動いていたセッションは止まらないので手順 1・2 が先 |
 | 人 | **メンバー** 画面 | `POST /v1/members/{user_id}/disable` | その人のログイン、個人キー、Slack 連携を一度に取り上げる |
@@ -71,7 +71,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 
 | 記録 | どこで | 残るもの |
 | --- | --- | --- |
-| 拒否された接続 | `GET /v1/sessions/{id}/egress-denials`、許可するアドレスの **拒否されたアドレス** タブ | proxy が拒否した host と port、turn。パスは残らない。ワークスペースの管理者かそのエージェントの管理者がログインセッションで読み、API key は拒否される |
+| 拒否された接続 | `GET /v1/sessions/{id}/egress-denials`、外部接続先の **拒否されたアドレス** タブ | proxy が拒否した host と port、turn。パスは残らない。ワークスペースの管理者かそのエージェントの管理者がログインセッションで読み、API key は拒否される |
 | ツール呼び出し | `GET /v1/sessions/{id}/turns`、`GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | turn ごとのツール名、種類、対象、失敗かどうか。`run` の対象はコマンド名だけ |
 | 許可された接続 | egress proxy ログの `Egress allowed` 行 | 接続が開いたあとの 1 行。host、port、接続したアドレスと `session_id`・`attempt_id`。持ち主を突き止められないと `session_id` はなく `identity_missing` だけが残る |
 | ワークスペースの許可で開いた接続 | `Egress allowed by the workspace` 行 | 許可アドレスで開いた接続にだけ加わる行。host、port、接続したアドレス、scope。`session_id` はないので、同じ接続の `Egress allowed` 行と時刻・host で合わせる |

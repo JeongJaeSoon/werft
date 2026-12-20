@@ -66,8 +66,8 @@ export const agentAdminsKo = {
   "agent.takeovers.since": "{at}부터 대기",
   "agent.takeovers.oldestOnly": "가장 오래 기다린 {shown}개만 보입니다.",
   "agent.takeovers.failed": "인계를 기다리는 세션을 불러오지 못했습니다.",
-  "ownerlessAgents.nav": "관리자 없는 에이전트",
-  "ownerlessAgents.title": "관리자 없는 에이전트",
+  "ownerlessAgents.nav": "관리자 지정 필요",
+  "ownerlessAgents.title": "관리자 지정 필요",
   "ownerlessAgents.description":
     "활성 관리자가 한 명도 없는 에이전트입니다. 관리자가 모두 비활성이거나, 관리자 팀에 활성 구성원이 없거나, 관리자가 아예 없는 경우입니다. 보관된 에이전트는 보이지 않습니다.",
   "ownerlessAgents.empty": "관리자가 없는 에이전트가 없습니다.",
@@ -155,8 +155,8 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "agent.takeovers.oldestOnly": "Showing the {shown} that have waited longest.",
   "agent.takeovers.failed":
     "Could not load the sessions waiting for a takeover.",
-  "ownerlessAgents.nav": "Agents without admins",
-  "ownerlessAgents.title": "Agents without admins",
+  "ownerlessAgents.nav": "Needs an admin",
+  "ownerlessAgents.title": "Needs an admin",
   "ownerlessAgents.description":
     "Agents with no active admin: every admin is disabled, the admin teams have no active member, or there is no admin at all. Archived agents are not shown.",
   "ownerlessAgents.empty": "No agent is without an admin.",
@@ -242,8 +242,8 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "agent.takeovers.since": "{at}から待機中",
   "agent.takeovers.oldestOnly": "待ち時間の長い{shown}件だけを表示しています。",
   "agent.takeovers.failed": "引き継ぎを待つセッションを読み込めませんでした。",
-  "ownerlessAgents.nav": "管理者のいないエージェント",
-  "ownerlessAgents.title": "管理者のいないエージェント",
+  "ownerlessAgents.nav": "管理者未設定",
+  "ownerlessAgents.title": "管理者未設定",
   "ownerlessAgents.description":
     "有効な管理者が一人もいないエージェントです。管理者が全員無効、管理者チームに有効なメンバーがいない、または管理者がまったくいない場合です。アーカイブしたエージェントは表示されません。",
   "ownerlessAgents.empty": "管理者のいないエージェントはありません。",

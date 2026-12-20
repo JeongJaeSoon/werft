@@ -193,13 +193,26 @@ describe("the phone's header line", () => {
     expect(main().className).not.toContain(H1_HIDDEN);
   });
 
-  test("a settings page leads back to More too", async () => {
+  test("a workspace settings page no item names for a member leads back to the list of the settings pages", async () => {
+    renderAt("/settings/workspace/runtime/packages", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    const line = await header();
+    await waitFor(() =>
+      expect(
+        within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+      ).toBe("/more/settings"),
+    );
+    expect(headerTitle(line)).toBe("");
+  });
+
+  test("a person's own settings page leads back to the list of the settings pages, as the workspace's does", async () => {
     renderAt("/settings/preferences", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("언어·테마"));
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
-    ).toBe("/more");
+    ).toBe("/more/settings");
   });
 
   test("a screen under an item names the item's list and leads back to it; its own h1 stays in view", async () => {
@@ -235,6 +248,25 @@ describe("the phone's header line", () => {
     await waitFor(() => expect(headerTitle(line)).toBe("더보기"));
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
   });
+
+  // The admin side's "Workspace settings" row and the settings' "General" share
+  // this address; the line says the page's own word, as its h1 does.
+  for (const [locale, title] of [
+    ["ko", "일반"],
+    ["en", "General"],
+    ["ja", "一般"],
+  ] as const) {
+    test(`the general settings page says "${title}" on the line, in ${locale}`, async () => {
+      renderAt("/settings/workspace", signedIn, locale);
+      const line = await header();
+      await waitFor(() => expect(headerTitle(line)).toBe(title));
+      expect(
+        within(line)
+          .getAllByRole("link")
+          .find((link) => link.getAttribute("href") === "/more/settings"),
+      ).toBeDefined();
+    });
+  }
 
   test("a form under a personal settings page leads back to that page", async () => {
     renderAt("/settings/api-keys/new", signedIn);

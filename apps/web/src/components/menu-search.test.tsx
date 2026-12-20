@@ -67,14 +67,14 @@ const OWNER_FOUND = [
   ["로그인", "워크스페이스"],
   ["실행 설정", "워크스페이스"],
   ["조직 관리 키", "워크스페이스"],
-  ["관리자 없는 에이전트", "워크스페이스"],
+  ["관리자 지정 필요", "워크스페이스"],
   ["감사 기록", "워크스페이스"],
-  ["연동", "에이전트 연결"],
-  ["모델 연결", "에이전트 연결"],
-  ["MCP 서버", "에이전트 연결"],
-  ["허용 주소", "에이전트 연결"],
-  ["스킬 라이브러리", "에이전트 연결"],
-  ["패키지", "실행 환경"],
+  ["앱 연동", "연결·도구"],
+  ["모델 프로바이더", "연결·도구"],
+  ["MCP 서버", "연결·도구"],
+  ["외부 접속 주소", "연결·도구"],
+  ["스킬 라이브러리", "연결·도구"],
+  ["패키지", "연결·도구"],
   ["언어·테마", "개인 설정"],
   ["연동 계정", "개인 설정"],
   ["로그인 세션", "개인 설정"],
@@ -771,13 +771,14 @@ describe("menu search", () => {
     renderAt("/", signedIn);
     await ready();
     const user = await openByRow();
-    await user.type(input() as HTMLInputElement, "에이전트 연결");
+    await user.type(input() as HTMLInputElement, "연결·도구");
     expect(found().map(([label]) => label)).toEqual([
-      "연동",
-      "모델 연결",
+      "앱 연동",
+      "모델 프로바이더",
       "MCP 서버",
-      "허용 주소",
+      "외부 접속 주소",
       "스킬 라이브러리",
+      "패키지",
     ]);
     await user.clear(input() as HTMLInputElement);
     await user.type(input() as HTMLInputElement, "없는 화면");

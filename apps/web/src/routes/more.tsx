@@ -14,6 +14,7 @@ import {
   type NavItem,
   PERSONAL_SETTINGS_GROUP,
   useNavGroups,
+  WORKSPACE_SETTINGS_ITEM,
 } from "../components/app-sidebar.tsx";
 import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useShellLogout } from "./layout.tsx";
@@ -37,6 +38,14 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
 export function MoreScreen() {
   const { t } = useI18n();
   const [, admin] = useNavGroups();
+  // Every member reads the achievement rules, so the phone's list of the
+  // workspace's settings is theirs too, though the sidebar's row is the
+  // managers' alone. Its note names the managers' pages, so a member's row
+  // has none.
+  const manages = admin.items.includes(WORKSPACE_SETTINGS_ITEM);
+  const items = manages
+    ? admin.items
+    : [...admin.items, WORKSPACE_SETTINGS_ITEM];
   return (
     <>
       {/* The phone's header line says the title; the head stays for screen
@@ -49,9 +58,22 @@ export function MoreScreen() {
       <div className="flex flex-col gap-[var(--werft-space-section)]">
         <Section title={t("shell.side.admin")}>
           <PhoneMenu>
-            {admin.items.map((item) => (
+            {items.map((item) => (
               <li key={item.to}>
-                <MenuLink item={item} note={NOTES[item.to]} />
+                <MenuLink
+                  item={item}
+                  note={
+                    item === WORKSPACE_SETTINGS_ITEM && !manages
+                      ? undefined
+                      : NOTES[item.to]
+                  }
+                  // The settings row opens the phone's list of the pages.
+                  to={
+                    item.to === "/settings/workspace"
+                      ? "/more/settings"
+                      : item.to
+                  }
+                />
               </li>
             ))}
           </PhoneMenu>
@@ -76,12 +98,15 @@ export function MoreScreen() {
   );
 }
 
-function MenuLink({
+export function MenuLink({
   item,
   note,
+  to = item.to,
 }: {
   readonly item: NavItem;
   readonly note?: MessageKey | undefined;
+  /** Where the row leads, when not to the item's own page. */
+  readonly to?: NavItem["to"] | "/more/settings";
 }) {
   const { t } = useI18n();
   return (
@@ -92,7 +117,7 @@ function MenuLink({
       description={note ? t(note) : undefined}
       chevron={true}
     >
-      <Link to={item.to}>{t(item.label)}</Link>
+      <Link to={to}>{t(item.label)}</Link>
     </PhoneMenuRow>
   );
 }

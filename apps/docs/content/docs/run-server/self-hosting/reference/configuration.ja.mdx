@@ -51,12 +51,12 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
   run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
 ```
 
-- **Web に移した GitHub webhook の入口アドレス**: API は `GITHUB_WEBHOOK_BASE_URL` を読みません。GitHub がインターネットから届くこの API の https アドレスは、管理者が **設定 > 連携 > GitHub** に保存します(`PUT /v1/github-webhook-settings`)。新しい API が初めて起動したときに `github_webhook_settings` テーブルが空で、API コンテナーにこの env が入っていれば、その値を一度だけ移し、値を含まない警告を出します。移したあと env の行を削除します。残っていると、起動のたびに `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` の警告が出ます。https でない値や query のある値は移さず、その旨を警告します。起動は止まりません。
+- **Web に移した GitHub webhook の入口アドレス**: API は `GITHUB_WEBHOOK_BASE_URL` を読みません。GitHub がインターネットから届くこの API の https アドレスは、管理者が **設定 > 接続・ツール > アプリ連携 > GitHub** に保存します(`PUT /v1/github-webhook-settings`)。新しい API が初めて起動したときに `github_webhook_settings` テーブルが空で、API コンテナーにこの env が入っていれば、その値を一度だけ移し、値を含まない警告を出します。移したあと env の行を削除します。残っていると、起動のたびに `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` の警告が出ます。https でない値や query のある値は移さず、その旨を警告します。起動は止まりません。
 - **GitHub Packages アドレス**: 既定の `GITHUB_PACKAGES_API_URL` はパブリック IP のみ許可し、独自指定 URL はプライベート・`http` を許可しつつメタデータ・link-local とリダイレクトを拒否します。レジストリの host は API が packages route の grant で開くため、proxy に渡すリストはありません。
 
 ## Web で決める実行設定 [#웹에서-정하는-실행-한도]
 
-下の値は env ではなく管理者が **設定 > ワークスペース > 実行設定**（`PATCH /v1/installation-config`）で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env はどの役割も読みません。アップグレード時に migrate が一度だけ移行するのは、イベント再送のまとまり・トレース五つ・Web 入力の Slack 投稿待ち・作業中の返信の判断待ち・新しいパッケージ版の保留の旧 env だけです。それ以外の旧 env は migrate も読まず、値が残っていれば無視したという警告だけを出します。
+下の値は env ではなく管理者が **設定 > ワークスペース > 実行の設定**（`PATCH /v1/installation-config`）で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env はどの役割も読みません。アップグレード時に migrate が一度だけ移行するのは、イベント再送のまとまり・トレース五つ・Web 入力の Slack 投稿待ち・作業中の返信の判断待ち・新しいパッケージ版の保留の旧 env だけです。それ以外の旧 env は migrate も読まず、値が残っていれば無視したという警告だけを出します。
 
 | 設定（キー / 旧 env） | 既定値 | 範囲・単位 | 超過・ブロック時の動作 |
 | --- | --- | --- | --- |

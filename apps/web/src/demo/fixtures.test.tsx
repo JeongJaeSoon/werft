@@ -199,4 +199,15 @@ describe("데모 픽스처", () => {
     expect(within(tabs).getByRole("link", { name: "구성원" })).toBeDefined();
     expect(within(tabs).getByRole("link", { name: "팀" })).toBeDefined();
   });
+
+  test("설정 사이드바에 시안처럼 오래된 세션 정리 줄이 보인다", async () => {
+    const me = answer<unknown>("/v1/auth/me");
+    renderAt("/settings/workspace", { "GET /v1/auth/me": () => json(200, me) });
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    expect(
+      (
+        await within(nav).findByRole("link", { name: "오래된 세션 정리" })
+      ).getAttribute("href"),
+    ).toBe("/settings/workspace/session-cleanups");
+  });
 });

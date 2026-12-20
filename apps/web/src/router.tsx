@@ -64,6 +64,7 @@ import {
 import { LoginSessionsScreen } from "./routes/login-sessions.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
 import { MoreScreen } from "./routes/more.tsx";
+import { MoreSettingsScreen } from "./routes/more-settings.tsx";
 import { NetworkAccessScreen } from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
@@ -293,6 +294,13 @@ const more = createRoute({
   getParentRoute: () => authed,
   path: "/more",
   component: MoreScreen,
+});
+
+// The phone's list of the workspace settings pages.
+const moreSettings = createRoute({
+  getParentRoute: () => authed,
+  path: "/more/settings",
+  component: MoreSettingsScreen,
 });
 
 const linkedAccounts = createRoute({
@@ -625,6 +633,7 @@ const routeTree = root.addChildren([
     dm,
     dmAgent,
     more,
+    moreSettings,
     linkedAccounts,
     slackLink,
     githubLink,

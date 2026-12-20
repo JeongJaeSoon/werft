@@ -69,7 +69,7 @@ export const settingsKo = {
   "settings.error.disabled": "사용 중지된 항목입니다.",
   "settings.error.invalid_entry": "입력이 올바르지 않습니다: {detail}",
 
-  "settings.connections.title": "모델 연결",
+  "settings.connections.title": "모델 프로바이더",
   "settings.connections.description":
     "이 설치의 모든 워크스페이스가 쓰는, 에이전트가 모델을 부르는 주소와 키, 그리고 연결마다 사용할 모델입니다. 콘솔에서 넣은 키는 암호화해 저장하고 끝 네 글자만 보입니다.",
   "settings.connections.add": "연결 추가",
@@ -94,14 +94,14 @@ export const settingsKo = {
   "settings.connections.authKind.bearer": "Bearer 토큰",
   "settings.connections.key": "키 값",
 
-  "settings.connections.nav": "모델 연결",
+  "settings.connections.nav": "모델 프로바이더",
   "settings.mcp.nav": "MCP 서버",
   "settings.mcp.title": "MCP 서버",
 
   "home.setup.connection": "모델 연결 추가하기",
   "home.setup.connectionHint":
-    "설정의 모델 연결에서 엔드포인트와 키를 넣습니다.",
-  "home.setup.toConnections": "모델 연결",
+    "설정의 모델 프로바이더에서 엔드포인트와 키를 넣습니다.",
+  "home.setup.toConnections": "모델 프로바이더",
   "settings.connections.models": "모델",
   "settings.connections.noModels": "모델 없음",
   "settings.models.set": "모델",
@@ -263,7 +263,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.error.disabled": "This entry is disabled.",
   "settings.error.invalid_entry": "The entry is invalid: {detail}",
 
-  "settings.connections.title": "Model connections",
+  "settings.connections.title": "Model providers",
   "settings.connections.description":
     "Where agents reach a model, and with which key, for every workspace on this installation, and the models in use on each. A key entered here is stored encrypted; only its last four characters show.",
   "settings.connections.add": "Add connection",
@@ -289,14 +289,14 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.bearer": "Bearer token",
   "settings.connections.key": "Key",
 
-  "settings.connections.nav": "Model connections",
+  "settings.connections.nav": "Model providers",
   "settings.mcp.nav": "MCP servers",
   "settings.mcp.title": "MCP servers",
 
   "home.setup.connection": "Add a model connection",
   "home.setup.connectionHint":
-    "Enter an endpoint and a key under Model connections in Settings.",
-  "home.setup.toConnections": "Model connections",
+    "Enter an endpoint and a key under Model providers in Settings.",
+  "home.setup.toConnections": "Model providers",
   "settings.connections.models": "Models",
   "settings.connections.noModels": "No models",
   "settings.models.set": "Models",
@@ -459,7 +459,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.error.disabled": "使用停止した項目です。",
   "settings.error.invalid_entry": "入力が正しくありません: {detail}",
 
-  "settings.connections.title": "モデル接続",
+  "settings.connections.title": "モデルプロバイダー",
   "settings.connections.description":
     "このインストールのすべてのワークスペースが使う、エージェントがモデルを呼ぶアドレスとキー、そして接続ごとに使用するモデルです。コンソールで入れたキーは暗号化して保存し、末尾 4 文字だけ表示します。",
   "settings.connections.add": "接続を追加",
@@ -484,14 +484,14 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.bearer": "Bearer トークン",
   "settings.connections.key": "キーの値",
 
-  "settings.connections.nav": "モデル接続",
+  "settings.connections.nav": "モデルプロバイダー",
   "settings.mcp.nav": "MCP サーバー",
   "settings.mcp.title": "MCP サーバー",
 
   "home.setup.connection": "モデル接続を追加する",
   "home.setup.connectionHint":
-    "設定のモデル接続で、エンドポイントとキーを入れます。",
-  "home.setup.toConnections": "モデル接続",
+    "設定のモデルプロバイダーで、エンドポイントとキーを入れます。",
+  "home.setup.toConnections": "モデルプロバイダー",
   "settings.connections.models": "モデル",
   "settings.connections.noModels": "モデルなし",
   "settings.models.set": "モデル",

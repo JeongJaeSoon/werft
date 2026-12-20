@@ -45,6 +45,7 @@
           "usage.people_read",
           "audit_retention.manage",
           "audit_log.read",
+          "session.admin_list",
           "agent.restore",
           "installation.settings.manage"
         ]

@@ -63,7 +63,6 @@ import {
 import { FormError } from "../components/auth-page.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
-import { SettingsLayout } from "../components/settings-nav.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { applyTheme, storedTheme } from "../components/theme.ts";
 import { isWorkPath } from "../components/work-nav.tsx";
@@ -305,7 +304,12 @@ interface PhoneHead {
   readonly title?: string;
   /** The page is an item's own, so its h1 says what the line says. */
   readonly own: boolean;
-  readonly back?: NavItem["to"] | "/more";
+  readonly back?: NavItem["to"] | "/more" | "/more/settings";
+}
+
+/** A settings page, the person's own too, leads back to the phone's list of them. */
+function settingsBack(pathname: string): "/more" | "/more/settings" {
+  return settingsAreaOf(pathname) === undefined ? "/more" : "/more/settings";
 }
 
 /**
@@ -323,9 +327,15 @@ function usePhoneHead(
   if (/^\/more\/?$/.test(pathname)) {
     return { title: t("shell.tab.more"), own: true };
   }
+  if (/^\/more\/settings\/?$/.test(pathname)) {
+    return { title: t("nav.workspaceSettings"), own: true, back: "/more" };
+  }
   const work = groups[0];
+  // The settings come first: the admin side's "Workspace settings" row and the
+  // settings' "General" share an address, and the line says the page's own
+  // word, as its h1 does.
   const here = navItemFor(
-    [...groups, ...settings, PERSONAL_SETTINGS_GROUP],
+    [...settings, PERSONAL_SETTINGS_GROUP, ...groups],
     pathname,
   );
   // The conversations are no row of the nav (the work side draws them), so
@@ -342,7 +352,7 @@ function usePhoneHead(
   if (!here) {
     return isWorkPath(pathname)
       ? { own: false }
-      : { own: false, back: "/more" };
+      : { own: false, back: settingsBack(pathname) };
   }
   const own =
     pathname === here.item.to ||
@@ -354,7 +364,9 @@ function usePhoneHead(
     own && here.item.to === "/agents" ? "agents.title" : here.item.label,
   );
   if (!own) return { title, own, back: here.item.to };
-  return here.group === work ? { title, own } : { title, own, back: "/more" };
+  return here.group === work
+    ? { title, own }
+    : { title, own, back: settingsBack(pathname) };
 }
 
 function ShellPhoneHeader({
@@ -594,7 +606,6 @@ function ShellMain({
   // Read from the screen on show: switching the frame while the next one
   // loads would remount the leaving screen, which reads its queries again.
   const flush = SESSION_PATH.test(pathname);
-  const area = settingsAreaOf(pathname);
   return (
     <Main
       className={cn(
@@ -620,13 +631,7 @@ function ShellMain({
           {children}
         </div>
       ) : (
-        <PageFrame className="flex-1">
-          {area ? (
-            <SettingsLayout area={area}>{children}</SettingsLayout>
-          ) : (
-            children
-          )}
-        </PageFrame>
+        <PageFrame className="flex-1">{children}</PageFrame>
       )}
     </Main>
   );

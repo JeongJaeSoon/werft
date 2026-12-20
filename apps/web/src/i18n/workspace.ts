@@ -60,8 +60,8 @@ export const workspaceKo = {
   "workspace.personalReviewValueOff":
     "개인 계정으로 얻은 결과에 [허락]을 고를 수 있습니다.",
   "workspace.general": "일반",
-  "integrations.nav": "연동",
-  "integrations.title": "연동",
+  "integrations.nav": "앱 연동",
+  "integrations.title": "앱 연동",
   "integrations.tabs": "연동 종류",
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",
@@ -265,8 +265,8 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.personalReviewValueOff":
     "People can choose [Allow] for their personal account results.",
   "workspace.general": "General",
-  "integrations.nav": "Integrations",
-  "integrations.title": "Integrations",
+  "integrations.nav": "App integrations",
+  "integrations.title": "App integrations",
   "integrations.tabs": "Integration types",
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",
@@ -472,8 +472,8 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.personalReviewValueOff":
     "個人アカウントで得た結果に[許可]を選べます。",
   "workspace.general": "一般",
-  "integrations.nav": "連携",
-  "integrations.title": "連携",
+  "integrations.nav": "アプリ連携",
+  "integrations.title": "アプリ連携",
   "integrations.tabs": "連携の種類",
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",
