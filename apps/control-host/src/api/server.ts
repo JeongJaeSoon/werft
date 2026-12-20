@@ -210,6 +210,7 @@ import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
+  createSlackStartChannels,
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
@@ -823,6 +824,13 @@ const sessions = createSessionService({
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
   extensions: extensionDeps,
+  slackChannels: createSlackStartChannels({
+    apps: slackAppStore,
+    secrets: slackSecretStore(),
+    slack: slackBotApi,
+    members: slackChannelMembers,
+    logger,
+  }),
   credentials: credentialBindings,
   callerLimits: createPostgresCallerLimitGate(db, logger),
   launchable: (spec) => launchableKind(spec.runtime.kind),

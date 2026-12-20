@@ -34,6 +34,7 @@ import {
   type SessionDetail,
   type SessionExtension,
   type SessionRuntimeView,
+  type SlackStartChannel,
   type SpecSource,
   startRepositoryOf,
   type TerminateSessionRequest,
@@ -108,6 +109,10 @@ import type {
   SessionPlaceOf,
 } from "./ports/session-place-observer.ts";
 import type {
+  SessionStartChannels,
+  StartPlace,
+} from "./ports/session-start-channels.ts";
+import type {
   AcceptSessionTask,
   AppendMessageResult,
   EventPage,
@@ -116,6 +121,7 @@ import type {
   SessionDetailRecord,
   SessionInputOrigin,
   SessionReader,
+  TurnRecord,
 } from "./ports/session-unit-of-work.ts";
 import {
   agentRefsOf,
@@ -289,6 +295,9 @@ export function createSessionService(deps: {
     repositoryCeiling(workspaceId: string): Promise<RepositoryCeiling | null>;
   };
   extensions?: SessionExtensionsDeps;
+  // Names the Slack channel a session or turn started in, for the caller;
+  // absent, `slack_channel` stays null.
+  slackChannels?: SessionStartChannels;
   // Who a requester refused for an unbound credential is told to ask.
   credentials?: Pick<CredentialBindingStore, "contacts">;
   callerLimits?: CallerLimitGate;
@@ -652,6 +661,63 @@ export function createSessionService(deps: {
     return result as Exclude<R, { outcome: Refusal }>;
   }
 
+  // The Slack channels a read started in, named for the caller: one ask per
+  // place. A key is no member of any channel, whoever made it.
+  async function startChannelsOf(
+    actor: Caller,
+    places: readonly (StartPlace | null | undefined)[],
+  ): Promise<(SlackStartChannel | null)[]> {
+    const namer = deps.slackChannels;
+    if (namer === undefined) return places.map(() => null);
+    const viewerUserId = actor.actor?.apiKeyId
+      ? null
+      : (actor.actor?.userId ?? null);
+    const asked = new Map<string, Promise<SlackStartChannel | null>>();
+    return Promise.all(
+      places.map((place) => {
+        if (!place) return null;
+        const key = `${place.agentId}/${place.channelId}`;
+        let answer = asked.get(key);
+        if (answer === undefined) {
+          answer = namer
+            .named({
+              workspaceId: actor.ownerId,
+              agentId: place.agentId,
+              channelId: place.channelId,
+              viewerUserId,
+            })
+            .catch(() => ({ name: null, is_private: true }));
+          asked.set(key, answer);
+        }
+        return answer;
+      }),
+    );
+  }
+
+  async function startChannelOf(
+    actor: Caller,
+    place: StartPlace | null | undefined,
+  ): Promise<SlackStartChannel | null> {
+    return (await startChannelsOf(actor, [place]))[0] ?? null;
+  }
+
+  async function turnsPageOf(
+    actor: Caller,
+    page: { items: TurnRecord[]; next_cursor: string | null },
+  ): Promise<ListTurnsResponse> {
+    const channels = await startChannelsOf(
+      actor,
+      page.items.map((item) => item.slackPlace),
+    );
+    return {
+      items: page.items.map(({ slackPlace: _place, ...item }, index) => ({
+        ...item,
+        slack_channel: channels[index] ?? null,
+      })),
+      next_cursor: page.next_cursor,
+    };
+  }
+
   async function detailOf(
     actor: Caller,
     sessionId: string,
@@ -672,6 +738,7 @@ export function createSessionService(deps: {
       holds_execution,
       budget_account_refused,
       session_limit_refused,
+      slackPlace,
       ...detail
     } = record;
     const spend = { costUsd: spent_usd, providerTokens: provider_tokens };
@@ -691,6 +758,7 @@ export function createSessionService(deps: {
     const mismatch = detail.attention == null ? catalogMismatch(record) : null;
     return {
       ...detail,
+      slack_channel: await startChannelOf(actor, slackPlace),
       ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
       ...(await renameAccess(authorization, actor, sessionId)),
@@ -1518,15 +1586,20 @@ export function createSessionService(deps: {
       });
       const { viewer, pending } = await viewerFor(authorization, actor);
       const page = await reader.listSessions(actor.ownerId, query, viewer);
+      const channels = await startChannelsOf(
+        actor,
+        page.items.map((item) => item.slackPlace),
+      );
       return {
         ...pendingField(pending),
-        items: page.items.map(({ spec, ...item }) => {
+        items: page.items.map(({ spec, slackPlace, ...item }, index) => {
           const attached = attachedRepositoriesOf(
             item.attached_repository_ids,
             catalog.repositories,
           );
           return {
             ...item,
+            slack_channel: channels[index] ?? null,
             ...(attached === undefined
               ? {}
               : { attached_repositories: attached }),
@@ -1582,7 +1655,7 @@ export function createSessionService(deps: {
       if (!turns) {
         throw NOT_FOUND();
       }
-      return { session, turns };
+      return { session, turns: await turnsPageOf(actor, turns) };
     },
 
     async listTurns(
@@ -1598,7 +1671,7 @@ export function createSessionService(deps: {
       if (!page) {
         throw NOT_FOUND();
       }
-      return page;
+      return turnsPageOf(actor, page);
     },
 
     async getTurn(
@@ -1614,7 +1687,11 @@ export function createSessionService(deps: {
       if (!turn) {
         throw NOT_FOUND();
       }
-      return turn;
+      const { slackPlace, ...detail } = turn;
+      return {
+        ...detail,
+        slack_channel: await startChannelOf(actor, slackPlace),
+      };
     },
 
     async readEvents(

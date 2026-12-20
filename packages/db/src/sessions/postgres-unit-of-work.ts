@@ -58,6 +58,8 @@ import type {
   SessionRecord,
   SessionUnitOfWork,
   SessionViewer,
+  StartPlace,
+  TurnRecord,
   UsageDecision,
 } from "@werft-ai/platform";
 import {
@@ -1366,6 +1368,14 @@ function requesterView(row: {
   };
 }
 
+/** Where a Slack message started something, for naming its channel later. */
+function slackPlaceOf(
+  agentId: string | null | undefined,
+  message: { channel_id: string } | null | undefined,
+): StartPlace | null {
+  return agentId && message ? { agentId, channelId: message.channel_id } : null;
+}
+
 function summarizeTurn(
   {
     turn: row,
@@ -1375,8 +1385,10 @@ function summarizeTurn(
     launchedAt,
   }: TurnRead,
   checkpointRevision: number | null,
-): TurnSummary {
+  agentId: string | null,
+): TurnRecord {
   return {
+    slackPlace: slackPlaceOf(agentId, row.slackMessage),
     turn_id: String(row.sequence),
     session_id: row.sessionId,
     status: turnStatusSchema.parse(publicStatus(row.status, awaitingInput)),
@@ -1509,6 +1521,9 @@ export function createPostgresSessionReader(
         runtimeKind: sql<RuntimeKind | null>`${sessions.runtimeSpec} -> 'runtime' ->> 'kind'`,
         retiredCheckpointRevision: sessions.contextResetCheckpointRevision,
         workspaceId: sessions.workspaceId,
+        agentId: sql<
+          string | null
+        >`(SELECT ar.agent_id FROM agent_releases ar WHERE ar.id = ${sessions.agentReleaseId})`,
         // Any title an event set may be one made from the first turn,
         // even once a person renamed the session since.
         titleDeleted: sql<boolean>`${sources.firstTurnDeletedAt("sessions")} IS NOT NULL`,
@@ -1749,6 +1764,7 @@ export function createPostgresSessionReader(
         channel: knownSurface(row.channel),
         slack_permalink: firstTurnOf(row)?.slackMessage?.permalink ?? null,
         slack_channel: null,
+        slackPlace: slackPlaceOf(release?.id, firstTurnOf(row)?.slackMessage),
         revision: row.revision,
         admission_state: row.admissionState,
         status: publicStatus(row.status, awaitingInput),
@@ -2152,7 +2168,11 @@ export function createPostgresSessionReader(
       );
       return {
         items: page.map((read) =>
-          summarizeTurn(read, revisions.get(read.turn.id) ?? null),
+          summarizeTurn(
+            read,
+            revisions.get(read.turn.id) ?? null,
+            session.agentId,
+          ),
         ),
         next_cursor:
           rows.length > query.limit && last
@@ -2194,7 +2214,7 @@ export function createPostgresSessionReader(
             .limit(1)
         : [];
       return {
-        ...summarizeTurn(read, revisions.get(row.id) ?? null),
+        ...summarizeTurn(read, revisions.get(row.id) ?? null, session.agentId),
         result: parts.result,
         usage: parts.usage,
         attempts: attemptRows.map((attempt) => ({
