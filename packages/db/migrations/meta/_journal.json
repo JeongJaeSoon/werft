@@ -3270,6 +3270,13 @@
       "when": 1797585379560,
       "tag": "0605_agent_waits",
       "breakpoints": true
+    },
+    {
+      "idx": 634,
+      "version": "7",
+      "when": 1797791587679,
+      "tag": "0634_inbound_events",
+      "breakpoints": true
     }
   ]
 }

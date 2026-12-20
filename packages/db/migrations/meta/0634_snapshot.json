@@ -1,6 +1,6 @@
 {
-  "id": "ad790069-8b54-4e02-8a76-8be1bc15e0ee",
-  "prevId": "76a345b7-12c2-4d1a-941f-4839c23b91e4",
+  "id": "9cd5797c-1e5e-41ed-87c2-08a97c04b478",
+  "prevId": "ad790069-8b54-4e02-8a76-8be1bc15e0ee",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -30010,6 +30010,278 @@
         "agent_waits_ended_check": {
           "name": "agent_waits_ended_check",
           "value": "CASE \"agent_waits\".\"state\"\n        WHEN 'ended' THEN \"agent_waits\".\"end_reason\" IS NOT NULL AND \"agent_waits\".\"ended_at\" IS NOT NULL AND \"agent_waits\".\"note\" IS NULL\n        ELSE \"agent_waits\".\"end_reason\" IS NULL AND \"agent_waits\".\"ended_at\" IS NULL\n      END"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.inbound_events": {
+      "name": "inbound_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dedupe_key": {
+          "name": "dedupe_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_kind": {
+          "name": "target_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_id": {
+          "name": "target_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "origin_ref": {
+          "name": "origin_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "facts": {
+          "name": "facts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'received'"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turn_session_id": {
+          "name": "turn_session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turn_sequence": {
+          "name": "turn_sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "conversation_turn_id": {
+          "name": "conversation_turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resend_of": {
+          "name": "resend_of",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "settled_at": {
+          "name": "settled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "inbound_events_dedupe_uniq": {
+          "name": "inbound_events_dedupe_uniq",
+          "columns": [
+            {
+              "expression": "source",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "dedupe_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"target_id\", '00000000-0000-0000-0000-000000000000'::uuid)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "inbound_events_agent_idx": {
+          "name": "inbound_events_agent_idx",
+          "columns": [
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "inbound_events_target_idx": {
+          "name": "inbound_events_target_idx",
+          "columns": [
+            {
+              "expression": "target_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "inbound_events_open_idx": {
+          "name": "inbound_events_open_idx",
+          "columns": [
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"inbound_events\".\"state\" = 'received'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "inbound_events_resend_fk": {
+          "name": "inbound_events_resend_fk",
+          "tableFrom": "inbound_events",
+          "tableTo": "inbound_events",
+          "columnsFrom": ["resend_of"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "inbound_events_source_check": {
+          "name": "inbound_events_source_check",
+          "value": "\"inbound_events\".\"source\" IN ('github_read','slack')"
+        },
+        "inbound_events_kind_check": {
+          "name": "inbound_events_kind_check",
+          "value": "\"inbound_events\".\"kind\" IN ('pr_checks','pr_review','pr_merged','slack_reply')"
+        },
+        "inbound_events_state_check": {
+          "name": "inbound_events_state_check",
+          "value": "\"inbound_events\".\"state\" IN ('received','delivered','dropped','failed')"
+        },
+        "inbound_events_target_check": {
+          "name": "inbound_events_target_check",
+          "value": "\"inbound_events\".\"target_kind\" IN ('wait','none')\n        AND (\"inbound_events\".\"target_kind\" = 'none') = (\"inbound_events\".\"target_id\" IS NULL)"
+        },
+        "inbound_events_ref_check": {
+          "name": "inbound_events_ref_check",
+          "value": "char_length(\"inbound_events\".\"dedupe_key\") BETWEEN 1 AND 256\n        AND (\"inbound_events\".\"origin_ref\" IS NULL OR char_length(\"inbound_events\".\"origin_ref\") BETWEEN 1 AND 256)"
+        },
+        "inbound_events_facts_check": {
+          "name": "inbound_events_facts_check",
+          "value": "jsonb_typeof(\"inbound_events\".\"facts\") = 'object'\n        AND octet_length(\"inbound_events\".\"facts\"::text) <= 8192"
+        },
+        "inbound_events_payload_check": {
+          "name": "inbound_events_payload_check",
+          "value": "\"inbound_events\".\"payload\" IS NULL OR \"inbound_events\".\"state\" IN ('received', 'failed')"
+        },
+        "inbound_events_reason_check": {
+          "name": "inbound_events_reason_check",
+          "value": "CASE \"inbound_events\".\"state\"\n        WHEN 'dropped' THEN \"inbound_events\".\"reason\" IS NOT NULL AND \"inbound_events\".\"reason\" IN ('not_repository_writer','not_a_person','already_a_turn','target_ended','expired','superseded','asker_gone')\n        WHEN 'failed' THEN \"inbound_events\".\"reason\" IS NOT NULL AND char_length(\"inbound_events\".\"reason\") BETWEEN 1 AND 64\n        ELSE \"inbound_events\".\"reason\" IS NULL\n      END"
+        },
+        "inbound_events_turn_check": {
+          "name": "inbound_events_turn_check",
+          "value": "(\"inbound_events\".\"turn_session_id\" IS NULL) = (\"inbound_events\".\"turn_sequence\" IS NULL)\n        AND num_nonnulls(\"inbound_events\".\"turn_session_id\", \"inbound_events\".\"conversation_turn_id\")\n          = CASE WHEN \"inbound_events\".\"state\" = 'delivered' THEN 1 ELSE 0 END"
+        },
+        "inbound_events_settled_check": {
+          "name": "inbound_events_settled_check",
+          "value": "(\"inbound_events\".\"state\" = 'received') = (\"inbound_events\".\"settled_at\" IS NULL)"
         }
       },
       "isRLSEnabled": false

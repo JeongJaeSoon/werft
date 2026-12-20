@@ -99,6 +99,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `agents` | Kollegium | contracts · platform · db · route |  |
 | `conversations` | Wache | contracts · platform · db | 결정·문맥은 대화 기능, 턴 큐·permit·호출 정산은 실행 책임(Kiel) |
 | `surface` | Wache | contracts · platform · db · route | 채널 연결 설정(binding, Slack 앱)은 Kollegium과 맞닿음. Slack 바깥 계약은 contracts의 `surface/slack/`(Kiel도 읽는 `slack-notices.ts`는 `domain/`) |
+| `inbound` | Wache | db | 이벤트 박스의 공용 칸. 바깥에서 에이전트로 온 일과 그 결말을 남기는 표와 store. 낱말은 `waits`의 것을 쓴다 |
 | `routines` | Wache | contracts · platform · db | 정해진 시간 실행(routine). 낱말과 일정 셈(시간대, 서머타임), routine과 회차의 표와 store |
 | `waits` | Wache | contracts · platform · db | 기다리기(에이전트가 "이 일이 생기면 이어서 할게요"를 거는 것). 낱말과 순수 규칙(같은 꼴 세 번, 예산 멈춤, 끝나는 날, 이어 갈 세션 고르기), 기다리기 표와 store(걸기, 거두기, 읽기, 상태 바꾸기). 이벤트 박스(바깥 일이 턴이 되기까지 남는 줄)의 낱말과 같은 것을 가르는 열쇠도 여기 둔다 |
 | `extensions` | Takelage | platform · db · route | `skills` `bundles` `mcp` `builtin`. `builtin`(내장 werft MCP 서버와 그 안내)은 걸침: 제품 표면이고 호출 허가에 Kiel·Musterrolle이 관여 |
