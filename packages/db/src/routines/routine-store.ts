@@ -328,8 +328,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                     AND l.channel_id = r.channel_id
                     AND l.thread_id = r.thread_ts
                     AND l.role = 'primary'
+                    AND l.workspace_id = r.workspace_id
+                    AND l.agent_id = r.agent_id
                     AND l.session_id IS NOT NULL
-                  LIMIT 1), (
+                    AND l.closed_at IS NULL AND l.revoked_at IS NULL
+                  ORDER BY l.created_at DESC LIMIT 1), (
                   SELECT o.session_id FROM routine_runs o
                   WHERE o.routine_id = r.id AND o.session_id IS NOT NULL
                   ORDER BY o.scheduled_at DESC LIMIT 1))`,
