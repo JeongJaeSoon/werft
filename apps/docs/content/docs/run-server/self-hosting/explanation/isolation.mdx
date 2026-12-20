@@ -265,6 +265,8 @@ Kubernetes 설치의 worker는 보안 수준에 따라 다른 runtime에서 돈�
 - **표준**: `worker.runtimeClassName`에 적은 gVisor RuntimeClass에서 돈다. 프로그램과 노드 커널 사이에 사용자 공간 커널이 들어간다. 이 값을 적지 않은 설치는 노드의 기본 runtime으로 돈다.
 - **최고**: `worker.vm.runtimeClassName`에 적은 RuntimeClass(Kata Containers)에서 돈다. Pod마다 VM 하나와 자체 커널이 따른다. 설치에 이 값이 없는데 에이전트가 최고면, 그 세션은 worker를 띄우지 않고 줄에 남아 값이 채워질 때까지 기다린다(한 번만 `Session held: the installation lacks the runtime its agent needs` 경고가 남는다). 이 세션은 기다리는 세션으로 세지 않아 뒤에 선 세션과 turn 끝의 slot 반환을 막지 않는다. 낮은 수준으로 조용히 띄우지 않는다.
 
+보안 수준은 worker에 적용된다. 대화 런타임 Pod는 명령을 돌리는 도구가 없고, 에이전트의 수준과 무관하게 표준 runtime(gVisor)으로 돈다. 최고 수준의 runtime으로는 띄우지 않는다. `worker.runtimeClassName`을 비운 설치에서는 이 Pod도 노드의 기본 runtime으로 돈다.
+
 chart는 RuntimeClass를 만들지 않고 이름만 받는다. 어느 수준도 NetworkPolicy를 대신하지 않으므로 worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다. 설치 값에 적은 이름이 클러스터에 없으면 worker Pod 생성이 거절돼 세션이 시작되지 않으며, 더 낮은 수준으로 조용히 낮춰 띄우지 않는다. scheduler와 `isolationCheck.enabled`(기본 켬)가 켜진 설치는 설치·업그레이드 뒤 격리 확인 Job이 표준 수준의 runtime(값이 비면 노드의 기본 runtime)으로 한 번 돌고, `worker.vm.runtimeClassName`을 채웠으면 그 runtime으로 한 번 더 돈다. 두 값의 준비물과 이름 규칙, EKS 노드 안내는 [Kubernetes 설치의 더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)를 따른다.
 
 ### API server 인증

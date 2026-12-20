@@ -306,7 +306,7 @@ worker:
   runtimeClassName: gvisor
 ```
 
-この値は scheduler だけが受け取り、セッションごとに作る worker Pod に `runtimeClassName` として付けます。api・egress proxy・scheduler などの chart Pod と pre-pull DaemonSet はノードの既定 runtime のままです。起動中の worker は、他の worker 設定を変えたときと同じく新しい設定で作り直されます。gVisor ノードに taint を付けている場合は RuntimeClass の `scheduling` で worker Pod をそのノードへ送り、pre-pull を使うなら `worker.nodeSelector`・`worker.tolerations` も合わせます。クラスターにない名前だと worker Pod の作成が拒否されてセッションが始まらないため、有効にした後でセッションを一つ実行して worker Pod の runtime を確認します。
+scheduler は、セッションごとに作る worker Pod にこの値を `runtimeClassName` として付けます。隔離確認 Job の Pod と、`conversationRuntime.enabled` で有効にした会話ランタイムの Pod も、同じ名前で起動します。会話ランタイムの Pod には最高レベルの名前（`worker.vm.runtimeClassName`）を付けません。api・egress proxy・scheduler などそれ以外の chart Pod と pre-pull DaemonSet はノードの既定 runtime のままです。起動中の worker は、他の worker 設定を変えたときと同じく新しい設定で作り直されます。gVisor ノードに taint を付けている場合は RuntimeClass の `scheduling` で worker Pod をそのノードへ送り、pre-pull を使うなら `worker.nodeSelector`・`worker.tolerations` も合わせます。会話ランタイムの Pod もこの二つの値で配置されるため、そのノードに gVisor（`runsc`）が必要です。クラスターにない名前だと worker Pod と会話ランタイム Pod の作成が拒否され、セッションが始まらず会話の turn も処理されないため、有効にした後でセッションを一つ実行して worker Pod の runtime を確認します。
 
 ```bash
 kubectl get runtimeclass gvisor
