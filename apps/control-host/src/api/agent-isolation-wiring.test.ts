@@ -50,7 +50,7 @@ describe("the security levels the agent service is told are prepared", () => {
         node.expression.text === "createAgentService"
       ) {
         const [options] = node.arguments;
-        const properties =
+        const properties: readonly ts.ObjectLiteralElementLike[] =
           options !== undefined && ts.isObjectLiteralExpression(options)
             ? options.properties
             : [];
