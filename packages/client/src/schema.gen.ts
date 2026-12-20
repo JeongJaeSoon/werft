@@ -8895,6 +8895,8 @@ export interface components {
                 closed_reason: ("completed" | "cancelled" | "failed" | "abandoned") | null;
                 /** @description Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say. */
                 closed_by: ("requester" | "pull_request_event" | "idle_rule" | "operator") | null;
+                /** @description When the task closed: the time `closed_reason` was recorded. Null while it is open, and for a task that closed before the server kept the time; absent on an older server. */
+                closed_at?: string | null;
             } | null;
             /** @description The current attempt's workspace limit classification, recorded by the worker as a system event. Hard is storage enforcement, soft is best effort, unknown is unverified. Absent when no classification was recorded or on older servers; absence means unknown on both axes. This is not usage or an exceedance count. */
             workspace_limit_mode?: {

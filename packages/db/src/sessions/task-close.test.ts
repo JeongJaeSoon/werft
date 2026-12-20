@@ -39,6 +39,7 @@ import {
   readSessionTask as readSessionTaskWith,
   turnClock,
 } from "./task-close.ts";
+import { recordTaskClosedReason } from "./task-fields.ts";
 
 const decideRecoveryAtomic = (
   db: Database,
@@ -655,6 +656,47 @@ describe("the actor a task's close is recorded as", () => {
     expect(await readSessionTask(db, sessionId)).toMatchObject({
       closed_reason: "cancelled",
       closed_by: "requester",
+    });
+  });
+});
+
+describe("the time a task closed", () => {
+  const closedAtOf = async (sessionId: string) =>
+    (await readSessionTask(db, sessionId))?.closed_at;
+
+  test("is written with the first reason, and a second close moves neither", async () => {
+    const sessionId = await taskWithPullRequest("1", "open");
+    const [session] = await db
+      .select({ ownerId: sessions.ownerId })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    expect(await closedAtOf(sessionId)).toBeNull();
+    expect(
+      await createPostgresTaskCloses(db).close({
+        principal: { ownerId: session?.ownerId ?? "" },
+        sessionId,
+        reason: "cancelled",
+      }),
+    ).toBe("closed");
+    const first = await closedAtOf(sessionId);
+    expect(first).toEqual(expect.any(String));
+    await db.execute(sql`SELECT pg_sleep(0.02)`);
+    expect(await recordTaskClosedReason(db, sessionId, "failed")).toBe(false);
+    expect(await closedAtOf(sessionId)).toBe(first);
+    expect(await readSessionTask(db, sessionId)).toMatchObject({
+      closed_reason: "cancelled",
+    });
+  });
+
+  test("is null on a task closed before the time was kept", async () => {
+    const sessionId = await taskWithPullRequest("1", "open");
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed", taskClosedReason: "completed" })
+      .where(eq(sessions.id, sessionId));
+    expect(await readSessionTask(db, sessionId)).toMatchObject({
+      closed_reason: "completed",
+      closed_at: null,
     });
   });
 });
@@ -1817,6 +1859,7 @@ describe("a task's time rules", () => {
         dormant_since: null,
         closed_reason: null,
         closed_by: null,
+        closed_at: null,
       });
     });
 

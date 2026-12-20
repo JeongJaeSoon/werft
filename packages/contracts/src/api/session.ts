@@ -750,6 +750,10 @@ export const sessionTaskSchema = z.object({
     description:
       "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say.",
   }),
+  closed_at: timestampSchema.nullable().optional().meta({
+    description:
+      "When the task closed: the time `closed_reason` was recorded. Null while it is open, and for a task that closed before the server kept the time; absent on an older server.",
+  }),
 });
 export type SessionTask = z.infer<typeof sessionTaskSchema>;
 export type TaskClosedBy = (typeof TASK_CLOSED_BY_VALUES)[number];
