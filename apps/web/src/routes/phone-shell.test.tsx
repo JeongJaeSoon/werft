@@ -162,7 +162,7 @@ describe("the phone's header line", () => {
   test("an admin page has no pen, for a person who cannot write sessions either", async () => {
     renderAt("/agents", readOnly);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
     expect(within(line).queryByRole("button", { name: "새 대화" })).toBeNull();
     expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
   });
