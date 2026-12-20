@@ -30,6 +30,19 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
 {{/*
+Pod template labels that keep a service mesh out of a Pod. The worker
+NetworkPolicy shuts a sidecar off from the mesh control plane and DNS, so an
+injected one never gets its configuration, and a classic sidecar keeps a Job or
+CronJob Pod running after its work ends. The egress proxy stays outside so the
+address it binds a token to is the worker's own. Pod labels win over the
+namespace's injection setting. Not for selectors.
+*/}}
+{{- define "ap.meshExcludedLabels" -}}
+sidecar.istio.io/inject: "false"
+istio.io/dataplane-mode: none
+{{- end -}}
+
+{{/*
 <registry>/<repository>@<digest>, or a failed render: the scheduler's
 kubernetes backend refuses a bare tag, and so does this chart for every image.
 */}}
