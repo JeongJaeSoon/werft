@@ -40,6 +40,7 @@ export * from "./access-control/agent-caller-limits-service.ts";
 export * from "./access-control/audit-log-service.ts";
 export * from "./access-control/ports/audit-log-reader.ts";
 export * from "./access-control/ports/conversation-access.ts";
+export * from "./access-control/agent-reach.ts";
 export * from "./access-control/agent-usage-decision.ts";
 export * from "./access-control/caller-limit.ts";
 export * from "./access-control/agent-usage-service.ts";

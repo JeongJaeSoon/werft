@@ -43,8 +43,14 @@ import {
   RECORDED_ALLOW_ACTIONS,
   scopeOf,
 } from "./action-rules.ts";
+import { type AgentRelation, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approves, approvesEach } from "./approvers.ts";
+import type {
+  AgentAuthority,
+  AgentUsageReader,
+  UsageRequester,
+} from "./ports/agent-usage-store.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
 import { routineRunSeen } from "./routine-run-private-channels.ts";
@@ -206,60 +212,7 @@ export const authenticatedIdentity: IdentityReader = {
   },
 };
 
-/**
- * Which agent a resource belongs to and who administers it, read for every
- * decision that needs it.
- */
-export interface AgentAuthority {
-  /** The agent an identified resource belongs to; null for none. */
-  agentOf(
-    workspaceId: string,
-    resource: { kind: AuthorizationResource["kind"]; id: string },
-  ): Promise<string | null>;
-  /** An admin row of their own, or a live team they are a live member of. */
-  isAdmin(
-    workspaceId: string,
-    agentId: string,
-    userId: string,
-  ): Promise<boolean>;
-  /**
-   * A live member who is a workspace manager, administers the agent, or is a
-   * live member of its live managing team ("inside"). Without it nobody is
-   * inside but managers and the agent's admins.
-   */
-  isInside?(
-    workspaceId: string,
-    agentId: string,
-    userId: string,
-  ): Promise<boolean>;
-  /**
-   * The agent a release was made for; null for none. Without it a start on
-   * a binding or a link that names a release is refused.
-   */
-  agentOfRelease?(
-    workspaceId: string,
-    releaseId: string,
-  ): Promise<string | null>;
-  /**
-   * Whether the person behind a caller may use the agent, read
-   * without a lock. Without it every agent is open: a deployment with no
-   * agent store has no private ones.
-   */
-  usageOf?(
-    workspaceId: string,
-    agentId: string,
-    who: UsageRequester,
-  ): Promise<UsageDecision>;
-}
-
-/** The caller as the usage decision sees them. */
-export type UsageRequester = {
-  /** The person: the user, or a personal key's creator. */
-  userId: string | null;
-  role: WorkspaceRole | null;
-  /** The agent a key is bound to. */
-  keyAgentId: string | null;
-};
+export type { AgentAuthority, AgentUsageReader, UsageRequester };
 
 // Without a store an agent is only ever named directly, and nobody
 // administers one.
@@ -326,17 +279,16 @@ export const POLICY_VERSION = "m17";
 
 export interface AuthorizationPolicy {
   /**
-   * The agent a release belongs to, whether this subject may use it and
-   * whether they are inside it, for a start that must answer as a missing
-   * release when they may not. Null when the release or the subject cannot
-   * be resolved: the caller goes on as for any other release. Records
-   * nothing.
+   * The agent a release belongs to and who this subject is to it, for a
+   * start that must answer as a missing release when they may not start it.
+   * Null when the release or the subject cannot be resolved: the caller goes
+   * on as for any other release. Records nothing.
    */
   usageOfRelease?(
     subject: AuthorizationSubject,
     ownerScope: string,
     releaseId: string,
-  ): Promise<{ agentId: string; usage: UsageDecision; inside: boolean } | null>;
+  ): Promise<{ agentId: string; relation: AgentRelation } | null>;
   /**
    * `record: false` decides without keeping the decision: for what a screen
    * offers, never for an act. `record: "deny"` keeps every outcome but an
@@ -657,7 +609,7 @@ export function createAuthorizationPolicy(
   }
   // A person starts as themselves, a personal key as its creator; an agent
   // key is inside its own agent, the only one its ceiling lets it reach.
-  async function startsInside(
+  async function readInside(
     reading: Extract<IdentityReading, { status: "ok" }>,
     workspaceId: string,
     agentId: string,
@@ -674,6 +626,11 @@ export function createAuthorizationPolicy(
       ? agents.isInside(workspaceId, agentId, starter.userId)
       : agents.isAdmin(workspaceId, agentId, starter.userId);
   }
+
+  // For a reach question where use of the agent is already judged, or is not
+  // judged at all: whoever is not inside it asks as one of its users.
+  const userRelation = (inside: boolean): AgentRelation =>
+    inside ? "inside" : "usage";
 
   // A personal key uses an agent as its creator; an agent's key as that
   // agent; any other key has no person.
@@ -772,7 +729,19 @@ export function createAuthorizationPolicy(
       }
     }
     if (action === "conversation.post") return "ok";
-    return (await startsInside(reading, workspaceId, agentId)) ? "ok" : "role";
+    const reach = decideReach({
+      relation: userRelation(await readInside(reading, workspaceId, agentId)),
+      place:
+        place.kind === "dm"
+          ? "dm"
+          : place.private
+            ? "private_channel"
+            : "public_channel",
+      // A private channel's non-member was refused above.
+      channelMember: true,
+      act: "start",
+    });
+    return reach.allowed ? "ok" : reach.reason;
   }
 
   // For a private channel's sessions: a person who may use the agent and is a
@@ -1100,15 +1069,18 @@ export function createAuthorizationPolicy(
       if (resource.kind === "agent") {
         const agentId = await agentOfResource(resource);
         if (agentId === null) return ["not_found", scopes];
-        if (
-          !WORKSPACE_MANAGERS.includes(reader.role) &&
-          !(await (agents.isInside
+        const inside =
+          WORKSPACE_MANAGERS.includes(reader.role) ||
+          (await (agents.isInside
             ? agents.isInside(resource.owner_scope, agentId, reader.userId)
-            : agents.isAdmin(resource.owner_scope, agentId, reader.userId)))
-        ) {
-          // An agent is its managing team's: outside it, it does not exist.
-          return ["not_found", scopes];
-        }
+            : agents.isAdmin(resource.owner_scope, agentId, reader.userId)));
+        const reach = decideReach({
+          relation: userRelation(inside),
+          place: "web",
+          act: "list_manage",
+        });
+        // An agent is its managing team's: outside it, it does not exist.
+        if (!reach.allowed) return [reach.reason, scopes];
       }
     } else if (roles !== undefined) {
       if (principal.kind !== "user") return ["role", scopes];
@@ -1176,38 +1148,47 @@ export function createAuthorizationPolicy(
     }
     // No agent identity has a ceiling to multiply by yet.
     if (subject.agent !== undefined) return ["agent_ceiling", scopes];
-    // Who may use a private agent, after every refusal that is
-    // the same for a public one, and before the credential check, whose
-    // answer names the agent's admins. A workspace's session that is
-    // visible to the requester is answered here too: the share does not
-    // make the agent theirs.
-    if (
-      action === "session.submit" &&
-      principal.workspace_id !== null &&
-      (resource.release_id !== undefined || resource.id !== null)
-    ) {
-      const agentId = await agentOfResource(resource);
-      if (agentId !== null) {
-        const usage = await usageFor(reading, resource.owner_scope, agentId);
-        if (!usage.allowed) return ["agent_private", scopes];
-      }
-    }
     if (resource.release_id !== undefined && action !== "session.submit") {
       return ["error", []];
     }
-    // A start on web, api and Slack alike: only those inside the agent run it.
-    // An agent key is inside its own agent, the only one the ceiling above lets
-    // it reach. A Slack start on an agent with no release is judged too, so
-    // only those inside learn it has none.
-    if (
+    // Who may use a private agent and who may start one, after every refusal
+    // that is the same for a public one, and before the credential check,
+    // whose answer names the agent's admins. A workspace's session that is
+    // visible to the requester is judged for use too: the share does not make
+    // the agent theirs.
+    const judgesUse =
+      action === "session.submit" &&
+      principal.workspace_id !== null &&
+      (resource.release_id !== undefined || resource.id !== null);
+    // A start on web, api and Slack alike. An agent key is inside its own
+    // agent, the only one the ceiling above lets it reach. A Slack start on an
+    // agent with no release is judged too, so only those who may start it
+    // learn it has none.
+    const starts =
       (resource.release_id !== undefined ||
         (action === "session.submit" && resource.kind === "surface_binding")) &&
-      reading.keyAgentId === undefined
-    ) {
+      reading.keyAgentId === undefined;
+    if (judgesUse || starts) {
       const agentId = await agentOfResource(resource);
-      if (agentId === null) return ["error", []];
-      if (!(await startsInside(reading, resource.owner_scope, agentId))) {
-        return ["role", scopes];
+      if (agentId === null) {
+        if (starts) return ["error", []];
+      } else {
+        const usable =
+          !judgesUse ||
+          (await usageFor(reading, resource.owner_scope, agentId)).allowed;
+        const reach = decideReach({
+          relation: !usable
+            ? "outside"
+            : userRelation(
+                starts &&
+                  (await readInside(reading, resource.owner_scope, agentId)),
+              ),
+          place: surface.channel_kind ?? "web",
+          // A Slack event comes from inside its channel.
+          channelMember: true,
+          act: starts ? "start" : "continue",
+        });
+        if (!reach.allowed) return [reach.reason, scopes];
       }
     }
     // Re-read at every start: a binding revoked since activation stops the
@@ -1361,10 +1342,15 @@ export function createAuthorizationPolicy(
       }
       const agentId = await agents.agentOfRelease(ownerScope, releaseId);
       if (agentId === null) return null;
+      const usage = await usageFor(reading, ownerScope, agentId.toLowerCase());
+      const inside = await readInside(
+        reading,
+        ownerScope,
+        agentId.toLowerCase(),
+      );
       return {
         agentId,
-        usage: await usageFor(reading, ownerScope, agentId.toLowerCase()),
-        inside: await startsInside(reading, ownerScope, agentId.toLowerCase()),
+        relation: usage.allowed ? userRelation(inside) : "outside",
       };
     },
     async authorize(request, options) {
