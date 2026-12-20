@@ -691,6 +691,7 @@ function productNeeds() {
         sdk_pack: "true",
         site: "true",
         product: "true",
+        conformance: "true",
         ui_pack: "true",
         domains:
           '["db","sessions","api","surface","storage","docker","egress","worker"]',
@@ -844,11 +845,14 @@ test("omitted consumers must be skipped and workspace requires a product Docker 
   expect(productVerdict(withoutProduct)).toBe(0);
 });
 
-test("no pull request runs workspace-quota; a main push or manual run with docker planned must pass it", () => {
+test("workspace-quota runs for a release push or a manual run with docker planned", () => {
   const pr = productNeeds();
+  pr.changes.outputs.conformance = "false";
   expect(productVerdict(pr, "all", "pull_request")).not.toBe(0);
+  expect(productVerdict(pr, "all", "push")).not.toBe(0);
   pr["workspace-quota"].result = "skipped";
   expect(productVerdict(pr, "all", "pull_request")).toBe(0);
+  expect(productVerdict(pr, "all", "push")).toBe(0);
   for (const event of ["push", "workflow_dispatch"]) {
     expect(productVerdict(productNeeds(), "all", event)).toBe(0);
     for (const result of ["skipped", "failure", "cancelled"]) {
@@ -1196,10 +1200,9 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     // One job per guide, side by side; the gate carries the required name.
     expect(job?.name).toBe(`${name} (\${{ matrix.guide }})`);
     expect(job?.needs).toEqual(["changes", "main-push-delay"]);
-    expect(job?.if).toMatch(
-      new RegExp(
-        `^!cancelled\\(\\) && github\\.event_name != 'pull_request' && \\(needs\\.changes\\.outputs\\.${flag} == 'true' \\|\\| github\\.event\\.inputs\\.only == '${name}'\\) && `,
-      ),
+    expect(job?.if).toContain("needs.changes.outputs.conformance == 'true'");
+    expect(job?.if).toContain(
+      "(needs.changes.outputs.quickstart == 'true' || github.event.inputs.only == 'quickstart')",
     );
     // A manual run of the job alone always starts it, and fails on a plan
     // that failed or left it nothing to do.
@@ -1231,8 +1234,13 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     workflow.jobs["e2e-gate"]?.steps.find((s) => s.id === "verdict")?.if,
   ).toBe("!cancelled()");
   const e2e = (env: Record<string, string>) =>
-    verdict("e2e-gate", { PLAN: "success", EVENT: "push", ...env });
-  // A push (reused or not), a nightly or release manual run: the gate follows
+    verdict("e2e-gate", {
+      PLAN: "success",
+      EVENT: "push",
+      CONFORMANCE_PLAN: "true",
+      ...env,
+    });
+  // A release push, nightly or manual run: the gate follows
   // the scenario.
   for (const EVENT of ["push", "workflow_dispatch"]) {
     expect(
@@ -1269,7 +1277,12 @@ test("e2e and quickstart start only with work, and the gate holds their results 
   // No pull request runs the scenario: there the gate passes on its skip,
   // whatever the plan, and on nothing else.
   for (const PRODUCT of ["true", "false"]) {
-    const pr = { EVENT: "pull_request", PRODUCT, DOCS_ONLY: "false" };
+    const pr = {
+      EVENT: "pull_request",
+      CONFORMANCE_PLAN: "false",
+      PRODUCT,
+      DOCS_ONLY: "false",
+    };
     expect(e2e({ ...pr, SCENARIO: "skipped" })).toBe(0);
     for (const SCENARIO of ["success", "failure", "cancelled", ""]) {
       expect(e2e({ ...pr, SCENARIO })).not.toBe(0);
@@ -1285,12 +1298,22 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     }),
   ).not.toBe(0);
   const e2eJob = workflow.jobs.e2e;
-  expect(e2eJob?.if).toContain("github.event_name != 'pull_request'");
+  expect(e2eJob?.if).toContain("needs.changes.outputs.conformance == 'true'");
 
   const guides = (env: Record<string, string>) =>
-    verdict("quickstart-gate", { PLAN: "success", EVENT: "push", ...env });
+    verdict("quickstart-gate", {
+      PLAN: "success",
+      EVENT: "push",
+      CONFORMANCE_PLAN: "true",
+      ...env,
+    });
   for (const QUICKSTART of ["true", "false"]) {
-    const pr = { EVENT: "pull_request", QUICKSTART, DOCS_ONLY: "false" };
+    const pr = {
+      EVENT: "pull_request",
+      CONFORMANCE_PLAN: "false",
+      QUICKSTART,
+      DOCS_ONLY: "false",
+    };
     expect(guides({ ...pr, GUIDES: "skipped" })).toBe(0);
     for (const GUIDES of ["success", "failure", "cancelled", ""]) {
       expect(guides({ ...pr, GUIDES })).not.toBe(0);
@@ -1558,7 +1581,7 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     ).name;
   expect(on).toEqual({
     workflow_run: {
-      workflows: [name("ci.yml"), name("images.yml")],
+      workflows: [name("ci.yml"), name("images.yml"), name("k8s-netpol.yml")],
       types: ["completed"],
       branches: ["main"],
     },
@@ -1569,7 +1592,7 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
   // A cancelled push run too: a job may have failed before a newer push
   // cancelled it. main-failure-body.sh exits 3 when none did.
   expect(report?.if).toBe(
-    `github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
+    `(github.event.workflow_run.event == 'push'\n  || (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.name == 'K8s NetworkPolicy'))\n&& contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
   );
   // checks: a job timeout ends `cancelled`, and only its check run's
   // annotation tells; without the scope every lookup fails and counts as one.
@@ -1592,14 +1615,15 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     'main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >body.md',
   );
   expect(step?.run).toContain("upsert-ci-issue.sh ci-main-failure");
+  expect(step?.run).toContain("upsert-ci-issue.sh ci-k8s-netpol-failure");
   // Exit 3 alone means nothing to report; any other failure fails the step.
-  const report3 = (body: number) => {
+  const report3 = (body: number, event = "push") => {
     const dir = mkdtempSync(join(tmpdir(), "main-failure-"));
     try {
       mkdirSync(join(dir, ".github/scripts"), { recursive: true });
       for (const [name, script] of [
         ["main-failure-body.sh", `echo body; exit ${body}`],
-        ["upsert-ci-issue.sh", "echo upserted"],
+        ["upsert-ci-issue.sh", 'echo "$1"'],
       ] as const) {
         writeFileSync(join(dir, ".github/scripts", name), script, {
           mode: 0o755,
@@ -1607,13 +1631,18 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
       }
       const out = Bun.spawnSync(["bash", "-e", "-c", step?.run ?? ""], {
         cwd: dir,
+        env: { ...Bun.env, EVENT: event },
       });
       return { code: out.exitCode, stdout: out.stdout.toString() };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   };
-  expect(report3(0)).toEqual({ code: 0, stdout: "upserted\n" });
+  expect(report3(0)).toEqual({ code: 0, stdout: "ci-main-failure\n" });
+  expect(report3(0, "schedule")).toEqual({
+    code: 0,
+    stdout: "ci-k8s-netpol-failure\n",
+  });
   expect(report3(3)).toEqual({
     code: 0,
     stdout: "Cancelled with no failed job: nothing to report.\n",
@@ -1640,7 +1669,9 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     "pull-requests": "read",
   });
   const dailyStep = daily?.steps.at(-1);
-  expect(dailyStep?.env).toEqual(step?.env);
+  const { EVENT, ...commonEnv } = step?.env ?? {};
+  expect(EVENT).toBe("${{ github.event.workflow_run.event }}");
+  expect(dailyStep?.env).toEqual(commonEnv);
   expect(dailyStep?.run).not.toContain("${{");
   expect(dailyStep?.run).toContain(
     'main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >main.md',
@@ -1919,7 +1950,7 @@ test("every e2e shard runs, and the required e2e check waits for all of them", (
     matrix: { shard: [1, 2, 3] },
   });
   expect(job?.if).toBe(
-    `!cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all') && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)`,
+    `!cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true') && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all') && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)`,
   );
   expect(job?.steps.find((s) => s.id === "scenario")?.run).toBe(
     `tests/e2e/run.sh --shard \${{ matrix.shard }}`,
@@ -1998,16 +2029,33 @@ test("a reused PR run passes the required gates only with its URL", () => {
     ).not.toBe(0);
   }
   // conformance is planned apart from reuse (see the conformance plan test).
-  // No pull request runs the scenario, so reuse never stands in for it: a
-  // reused push with product inputs runs it and must pass it.
+  // A normal push defers e2e even with product inputs; a release push must pass it.
   const final = {
     PLAN: "success",
     EVENT: "push",
     PRODUCT: "true",
     DOCS_ONLY: "false",
+    CONFORMANCE_PLAN: "true",
     REUSED: reused,
   };
   expect(verdict("e2e-gate", { ...final, SCENARIO: "success" })).toBe(0);
+  const deferred = { ...final, CONFORMANCE_PLAN: "false" };
+  expect(verdict("e2e-gate", { ...deferred, SCENARIO: "skipped" })).toBe(0);
+  expect(verdict("e2e-gate", { ...deferred, SCENARIO: "success" })).not.toBe(0);
+  expect(
+    verdict("quickstart-gate", {
+      ...deferred,
+      GUIDES: "skipped",
+      QUICKSTART: "true",
+    }),
+  ).toBe(0);
+  expect(
+    verdict("quickstart-gate", {
+      ...deferred,
+      GUIDES: "failure",
+      QUICKSTART: "true",
+    }),
+  ).not.toBe(0);
   for (const SCENARIO of ["skipped", "failure", "cancelled"]) {
     expect(verdict("e2e-gate", { ...final, SCENARIO })).not.toBe(0);
   }
@@ -2236,11 +2284,7 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
     );
     const report = nightly.jobs["report-failure"];
     expect(report?.needs).toBe(checked);
-    // Whatever the checked job ended as, other than success; a pull request's
-    // red check already says it.
-    expect(report?.if).toBe(
-      `always() && needs.${checked}.result != 'success' && github.event_name != 'pull_request'`,
-    );
+    expect(report?.if).toBe(`always() && needs.${checked}.result != 'success'`);
     expect(nightly.permissions).toEqual({ contents: "read" });
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
     expect(report?.steps.at(-1)?.run).toContain(

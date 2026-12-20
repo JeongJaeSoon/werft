@@ -12,7 +12,7 @@ name: main failure
 # made at once into one issue.
 on:
   workflow_run:
-    workflows: [CI, Images]
+    workflows: [CI, Images, K8s NetworkPolicy]
     types: [completed]
     branches: [main]
 
@@ -27,7 +27,10 @@ jobs:
     # a CI push run still going, and a job that failed before that leaves the
     # run `cancelled`: such a run is read too, and reported only for a job that
     # failed before the cancellation, not for the gates it fails.
-    if: github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)
+    if: >-
+      (github.event.workflow_run.event == 'push'
+        || (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.name == 'K8s NetworkPolicy'))
+      && contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -47,6 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          EVENT: ${{ github.event.workflow_run.event }}
         run: |
           rc=0
           .github/scripts/main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >body.md || rc=$?
@@ -55,8 +59,14 @@ jobs:
             exit 0
           fi
           [ "$rc" = 0 ] || exit "$rc"
-          .github/scripts/upsert-ci-issue.sh ci-main-failure \
-            "CI: a push run on main failed" body.md
+          if [ "$EVENT" = schedule ]; then
+            { echo '<!-- ci-k8s-netpol-failure -->'; sed '1d' body.md; } >netpol.md
+            .github/scripts/upsert-ci-issue.sh ci-k8s-netpol-failure \
+              "CI: K8s NetworkPolicy failed (nightly)" netpol.md
+          else
+            .github/scripts/upsert-ci-issue.sh ci-main-failure \
+              "CI: a push run on main failed" body.md
+          fi
 
   # The daily suite runs (daily-suites.yml): a manual CI run whose actor is
   # github-actions[bot], also when a person re-runs it or starts the scheduler
