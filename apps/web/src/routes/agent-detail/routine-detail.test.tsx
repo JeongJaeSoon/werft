@@ -176,6 +176,63 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     expect(await screen.findByText("아직 회차가 없습니다")).toBeDefined();
   });
 
+  test("more runs are read a page at a time: a second press while the next page is coming asks for it once, and the button goes when none is left", async () => {
+    const line = routine();
+    const first = [run(), run()];
+    const second = [run()];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const cursors: (string | null)[] = [];
+    renderAt(detailAt(line.id), {
+      ...agentServer().routes,
+      ...managerRoutes,
+      [`GET ${routinePath(line.id)}`]: async (request) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        cursors.push(cursor);
+        if (cursor === null) {
+          return json(200, {
+            routine: line,
+            runs: first,
+            next_cursor: "page-2",
+          });
+        }
+        await held;
+        return json(200, { routine: line, runs: second, next_cursor: null });
+      },
+    });
+    const runs = await screen.findByRole("table", { name: "회차 기록" });
+    await bodyRows(runs, 2);
+    const user = await setupUser();
+    const more = screen.getByRole("button", { name: "더 보기" });
+    await user.click(more);
+    await user.click(more);
+    release();
+    await bodyRows(runs, 3);
+    expect(cursors).toEqual([null, "page-2"]);
+    expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
+  });
+
+  test("a reader who cannot read the agent sees why the task is not shown, and none of it", async () => {
+    const line = routine({ instructions: null });
+    renderAt(detailAt(line.id), page(line));
+    await screen.findByRole("heading", { level: 1 });
+    const facts = document.querySelector("dl") as HTMLElement;
+    expect(facts.textContent).toContain(
+      "이 에이전트를 읽을 수 있는 사람만 할 일을 봅니다.",
+    );
+    expect(facts.querySelector(".whitespace-pre-wrap")).toBeNull();
+  });
+
+  test("no token maximum is said as not set", async () => {
+    const line = routine({ run_token_max: null });
+    renderAt(detailAt(line.id), page(line));
+    await screen.findByRole("heading", { level: 1 });
+    const facts = document.querySelector("dl") as HTMLElement;
+    expect(facts.textContent).toContain("정하지 않음");
+  });
+
   test("a state, run or reason a later server adds opens, as unknown, with no switch to press", async () => {
     const line = routine({
       name: "새 상태",
@@ -257,6 +314,21 @@ describe("멈춤, 다시 켜기, 지우기", () => {
     expect(
       api.calls.filter((c) => c.method === "POST").map((c) => c.path),
     ).toEqual([`${routinePath(line.id)}/pause`]);
+  });
+
+  test("a pause that finds it paused already says that", async () => {
+    const line = routine();
+    renderAt(detailAt(line.id), {
+      ...page(line),
+      [`POST ${routinePath(line.id)}/pause`]: () =>
+        json(200, {
+          routine: { ...line, state: "paused", paused_reason: "person" },
+          receipt_id: null,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "멈춤" }));
+    expect(await screen.findByText("이미 멈춰 있었습니다.")).toBeDefined();
   });
 
   test("a paused routine has a turn-on button; pressing it posts, and one already on says that", async () => {
