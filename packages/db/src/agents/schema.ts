@@ -3,6 +3,7 @@ import {
   AGENT_STATUS_VALUES,
   CONVERSATION_ROLLOUT_VALUES,
   MEMORY_ACCESS_VALUES,
+  SECURITY_LEVEL_VALUES,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
@@ -88,6 +89,12 @@ export const agents = pgTable(
      * is immediate. Agents from before the switch kept theirs on.
      */
     packagesEnabled: boolean("packages_enabled").notNull().default(false),
+    /**
+     * `SECURITY_LEVEL_VALUES`: the fence the agent's workers run inside, read
+     * when a worker starts. On the row like `packages_enabled`, so a change
+     * makes no release.
+     */
+    securityLevel: text("security_level").notNull().default("standard"),
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
     dmEnabled: boolean("dm_enabled").notNull().default(true),
     /**
@@ -181,6 +188,10 @@ export const agents = pgTable(
     check(
       "agents_memory_access_check",
       sql`${table.memoryAccess} IN (${sqlLiterals(MEMORY_ACCESS_VALUES)})`,
+    ),
+    check(
+      "agents_security_level_check",
+      sql`${table.securityLevel} IN (${sqlLiterals(SECURITY_LEVEL_VALUES)})`,
     ),
     check(
       "agents_conversation_rollout_check",

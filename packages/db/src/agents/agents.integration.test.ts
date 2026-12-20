@@ -1335,6 +1335,88 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     ]);
   });
 
+  test("security_level: a new agent is standard; a change is the row's, one update_agent receipt names it before and after, and the release stays", async () => {
+    const workspaceId = await workspace();
+    const owner = await person(workspaceId, "admin");
+    const agentsService = createAgentService({
+      authorization: createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+      }),
+      store: createPostgresAgentStore(db),
+      catalog: CATALOG,
+      credentials: createPostgresCredentialBindingStore(db),
+      installedIsolation: () => ({ standard: true, highest: true }),
+      runtimes: TEST_RUNTIMES,
+    });
+    const created = await newAgent(agentsService, owner);
+    expect(created.agent.security_level).toBe("standard");
+    const v1 = created.versions[0];
+    if (!v1) throw new Error("no version 1");
+    const { release } = await agentsService.createRelease(
+      owner,
+      created.agent.id,
+      { version_id: v1.id, connection_id: TEST_CONNECTION_ID },
+    );
+    await agentsService.activateAgent(owner, created.agent.id, {
+      release_id: release.id,
+      expected_revision: -1,
+    });
+    const active = await agentsService.getAgent(owner, created.agent.id);
+
+    const raised = await agentsService.updateAgent(owner, created.agent.id, {
+      security_level: "highest",
+    });
+    expect(raised.agent).toMatchObject({
+      security_level: "highest",
+      active_release_id: active.agent.active_release_id,
+      activation_revision: active.agent.activation_revision,
+    });
+    expect(raised.versions).toEqual(active.versions);
+    const same = await agentsService.updateAgent(owner, created.agent.id, {
+      security_level: "highest",
+    });
+    expect(same.agent.updated_at).toBe(raised.agent.updated_at);
+    await agentsService.updateAgent(owner, created.agent.id, {
+      security_level: "reduced",
+    });
+    const updates = await db
+      .select({ result: receipts.result })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, workspaceId),
+          eq(receipts.operation, "update_agent"),
+        ),
+      )
+      .orderBy(receipts.createdAt);
+    expect(updates.map((row) => row.result)).toEqual([
+      { security_level: "highest", security_level_before: "standard" },
+      { security_level: "reduced", security_level_before: "highest" },
+    ]);
+    expect(
+      (
+        await db
+          .select({ id: agentReleases.id })
+          .from(agentReleases)
+          .where(eq(agentReleases.agentId, created.agent.id))
+      ).map((row) => row.id),
+    ).toEqual([release.id]);
+  });
+
+  test("security_level: the database refuses a level outside the three", async () => {
+    const workspaceId = await workspace();
+    const owner = await person(workspaceId, "admin");
+    const created = await newAgent(service(), owner);
+    expect(
+      await refusal(
+        db
+          .update(agents)
+          .set({ securityLevel: "maximum" })
+          .where(eq(agents.id, created.agent.id)),
+      ),
+    ).toContain("agents_security_level_check");
+  });
+
   test("packages_enabled: a running session of an agent deleted or paused with the switch on is off from its next request; an active one keeps it", async () => {
     const workspaceId = await workspace();
     const owner = await person(workspaceId, "admin");

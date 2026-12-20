@@ -191,6 +191,7 @@ import {
   createWorkerGateway,
   createWorkspaceMcpService,
   derivedSecretKey,
+  installedIsolation,
   messageOf,
   publicUpstreamJudge,
   registryCatalog,
@@ -795,6 +796,7 @@ const agents = createAgentService({
   repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
   keys: createPostgresWorkspaceKeyStore(db),
+  installedIsolation: () => installedIsolation(process.env),
   runtimes: installedRuntimeVersions,
   releaseInstructions: wireReleaseInstructions({
     catalog,

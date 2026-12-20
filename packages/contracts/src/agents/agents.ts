@@ -39,6 +39,7 @@ import { providerKindSchema } from "../shared/provider-kind.ts";
 import { isRecord } from "../shared/record.ts";
 import { forbiddenIssue } from "./card-forbidden.ts";
 import { cardEnvDeclarationSchema } from "./env-variables.ts";
+import { securityLevelSchema } from "./isolation.ts";
 import { releaseInstructionsSchema } from "./release-instructions.ts";
 
 export {
@@ -448,6 +449,14 @@ export const agentSchema = z
      * agent starts off.
      */
     packages_enabled: z.boolean(),
+    /**
+     * How strong a fence the agent's workers run inside: `reduced`,
+     * `standard` (the default for every agent) or `highest`. Changed with
+     * `PATCH /v1/agents/{id}`; it makes no release and takes hold when a
+     * worker next starts, not in one already running. An agent key reading
+     * its own agent sees it too.
+     */
+    security_level: securityLevelSchema,
     /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
     dm_enabled: z.boolean(),
     /**
@@ -1357,6 +1366,14 @@ export const updateAgentRequestSchema = z
     description: agentDescriptionInputSchema.nullable().optional(),
     /** Changes the row only, at once; no release is made. */
     packages_enabled: z.boolean().optional(),
+    /**
+     * Changes the row only, at once; no release is made and the release id
+     * and `activation_revision` stay. It applies from the next worker that
+     * starts. A level the installation has not prepared is refused (400,
+     * `details.reason_code` `isolation_level_unavailable`); asking for the
+     * level the agent already has is never refused.
+     */
+    security_level: securityLevelSchema.optional(),
     card: agentCardRequestSchema.optional(),
     /** Absent: the connection the agent's draft names, else the one it runs on. */
     connection_id: z.string().min(1).max(128).optional(),

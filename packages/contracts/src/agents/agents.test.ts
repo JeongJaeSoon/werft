@@ -545,6 +545,7 @@ describe("agent, version and release", () => {
       activation_revision: -1,
       auto_model_migration: false,
       packages_enabled: false,
+      security_level: "standard",
       dm_enabled: true,
       model_migration_failure: null,
       ownerless: false,
@@ -941,6 +942,47 @@ describe("agent, version and release", () => {
     expect(updateAgentRequestSchema.safeParse({ card }).success).toBe(true);
   });
 
+  test("an update may carry a security level alone, one of the three; the agent always carries one", () => {
+    for (const security_level of ["reduced", "standard", "highest"]) {
+      expect(updateAgentRequestSchema.parse({ security_level })).toEqual({
+        security_level,
+      });
+    }
+    for (const security_level of ["maximum", "HIGHEST", "", null, 1]) {
+      expect(
+        updateAgentRequestSchema.safeParse({ security_level }).success,
+      ).toBe(false);
+    }
+    const agent = {
+      id: AGENT_ID,
+      workspace_id: WORKSPACE_ID,
+      slug: "finance-analyst",
+      name: "재무 분석가",
+      description: null,
+      managing_team_id: TEAM,
+      managing_team_name: "Finance",
+      status: "active",
+      active_release_id: null,
+      activation_revision: -1,
+      auto_model_migration: false,
+      packages_enabled: false,
+      security_level: "highest",
+      dm_enabled: true,
+      model_migration_failure: null,
+      ownerless: false,
+      ownerless_since: null,
+      created_by: null,
+      created_at: AT,
+      updated_at: AT,
+    };
+    expect(agentSchema.parse(agent).security_level).toBe("highest");
+    const { security_level: _level, ...without } = agent;
+    expect(agentSchema.safeParse(without).success).toBe(false);
+    expect(
+      agentSchema.safeParse({ ...agent, security_level: "maximum" }).success,
+    ).toBe(false);
+  });
+
   // Saving without it would answer as if the switch were stored.
   test("an update that names the removed automatic model move switch is refused, whatever else it changes", () => {
     for (const value of [true, false]) {
@@ -1046,6 +1088,7 @@ describe("agent list summary", () => {
     activation_revision: -1,
     auto_model_migration: false,
     packages_enabled: false,
+    security_level: "standard",
     dm_enabled: true,
     model_migration_failure: null,
     ownerless: false,

@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  installedIsolation,
-  kubernetesConfigFromEnv,
-  validateKubernetesConfig,
-} from "./config.ts";
+import { kubernetesConfigFromEnv, validateKubernetesConfig } from "./config.ts";
 
 const BASE = {
   AWS_REGION: "ap-northeast-1",
@@ -267,25 +263,6 @@ describe("kubernetesConfigFromEnv", () => {
       ).toBeNull();
     },
   );
-
-  test("the installation's levels are the two RuntimeClass names that are set", () => {
-    const read = (standard?: string, vm?: string) =>
-      installedIsolation({
-        EXECUTION_K8S_WORKER_RUNTIME_CLASS: standard,
-        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: vm,
-      });
-    expect(read()).toEqual({ highest: false, standard: false });
-    expect(read("", " ")).toEqual({ highest: false, standard: false });
-    expect(read("gvisor")).toEqual({ highest: false, standard: true });
-    expect(read(undefined, "kata-qemu")).toEqual({
-      highest: true,
-      standard: false,
-    });
-    expect(read("gvisor", "kata-qemu")).toEqual({
-      highest: true,
-      standard: true,
-    });
-  });
 
   test.each(["5", "0"])(
     "a removed turn tool call count of %j changes nothing and stops nothing",

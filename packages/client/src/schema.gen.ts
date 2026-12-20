@@ -3335,7 +3335,7 @@ export interface paths {
         head?: never;
         /**
          * Rename or describe an agent, or save its card and connection
-         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, nothing released), the save makes a release of it and activates it (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. A refused release (`failed`, with its `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing.
+         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, nothing released), the save makes a release of it and activates it (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. A refused release (`failed`, with its `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no release, leaves the release id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. A level above `reduced` that this installation has prepared no runtime for is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -8231,6 +8231,8 @@ export interface components {
             name?: string;
             description?: string | null;
             packages_enabled?: boolean;
+            /** @enum {string} */
+            security_level?: "reduced" | "standard" | "highest";
             card?: {
                 role?: string;
                 instructions?: string;
@@ -14000,6 +14002,8 @@ export interface components {
                 /** @constant */
                 auto_model_migration: false;
                 packages_enabled: boolean;
+                /** @enum {string} */
+                security_level: "reduced" | "standard" | "highest";
                 dm_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -14411,6 +14415,8 @@ export interface components {
                 /** @constant */
                 auto_model_migration: false;
                 packages_enabled: boolean;
+                /** @enum {string} */
+                security_level: "reduced" | "standard" | "highest";
                 dm_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -14694,6 +14700,8 @@ export interface components {
                 /** @constant */
                 auto_model_migration: false;
                 packages_enabled: boolean;
+                /** @enum {string} */
+                security_level: "reduced" | "standard" | "highest";
                 dm_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -15408,6 +15416,8 @@ export interface components {
                 /** @constant */
                 auto_model_migration: false;
                 packages_enabled: boolean;
+                /** @enum {string} */
+                security_level: "reduced" | "standard" | "highest";
                 dm_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -15455,6 +15465,8 @@ export interface components {
                 /** @constant */
                 auto_model_migration: false;
                 packages_enabled: boolean;
+                /** @enum {string} */
+                security_level: "reduced" | "standard" | "highest";
                 dm_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -15502,6 +15514,8 @@ export interface components {
                     /** @constant */
                     auto_model_migration: false;
                     packages_enabled: boolean;
+                    /** @enum {string} */
+                    security_level: "reduced" | "standard" | "highest";
                     dm_enabled: boolean;
                     model_migration_failure: {
                         reason: string;
@@ -15552,6 +15566,8 @@ export interface components {
                 /** @constant */
                 auto_model_migration: false;
                 packages_enabled: boolean;
+                /** @enum {string} */
+                security_level: "reduced" | "standard" | "highest";
                 dm_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -42009,6 +42025,7 @@ export interface operations {
                      *           "activation_revision": -1,
                      *           "auto_model_migration": false,
                      *           "packages_enabled": false,
+                     *           "security_level": "standard",
                      *           "dm_enabled": true,
                      *           "model_migration_failure": null,
                      *           "ownerless": false,
@@ -63935,6 +63952,7 @@ export interface operations {
                      *         "activation_revision": -1,
                      *         "auto_model_migration": false,
                      *         "packages_enabled": false,
+                     *         "security_level": "standard",
                      *         "dm_enabled": true,
                      *         "model_migration_failure": null,
                      *         "ownerless": false,
@@ -64788,6 +64806,7 @@ export interface operations {
                      *             "activation_revision": -1,
                      *             "auto_model_migration": false,
                      *             "packages_enabled": false,
+                     *             "security_level": "standard",
                      *             "dm_enabled": true,
                      *             "model_migration_failure": null,
                      *             "ownerless": true,
@@ -64899,6 +64918,7 @@ export interface operations {
                      *         "activation_revision": -1,
                      *         "auto_model_migration": false,
                      *         "packages_enabled": false,
+                     *         "security_level": "standard",
                      *         "dm_enabled": true,
                      *         "model_migration_failure": null,
                      *         "ownerless": false,

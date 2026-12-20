@@ -537,6 +537,28 @@ export function assertRuntimeInstalled(
   }
 }
 
+/** Which levels above `reduced` an installation prepared a runtime for. */
+export type InstalledIsolation = {
+  readonly standard: boolean;
+  readonly highest: boolean;
+};
+
+/**
+ * Which levels the installation prepared, from the two RuntimeClass names
+ * alone, so the api reads them without building a backend. An installation
+ * that sets neither (Docker Compose never does) has neither.
+ */
+export function installedIsolation(
+  environment: Readonly<Record<string, string | undefined>>,
+): InstalledIsolation {
+  const named = (value: string | undefined) =>
+    value !== undefined && value.trim() !== "";
+  return {
+    standard: named(environment.EXECUTION_K8S_WORKER_RUNTIME_CLASS),
+    highest: named(environment.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS),
+  };
+}
+
 /**
  * The provider has no room for the launch's resource right now, because a
  * ceiling it was configured with is reached or it ran out of something a
