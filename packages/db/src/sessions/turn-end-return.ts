@@ -18,10 +18,11 @@ import {
   startedWithNoOneWaiting,
   type WorkerFence,
 } from "@werft-ai/platform";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, not, type SQL, sql } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { DB_NOW_EPOCH_MS, dbNow, parseDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
+import { heldByPlan } from "../scheduler/launch-plans.ts";
 import {
   attempts,
   sessions,
@@ -183,7 +184,12 @@ export async function handsSlotBack(
       queueOwnerKeySchema.parse(`session:${session.id}`),
     source: input.turn.queueSource ?? queueSourceKeySchema.parse("chat"),
   };
-  const inLine = awaitingLaunch(tx, input.budget);
+  // A session held by its launch plan is in line but nothing can be launched
+  // for it: handing the slot back would leave it idle for the held one.
+  const inLine = and(
+    awaitingLaunch(tx, input.budget),
+    not(heldByPlan(sessions.id)),
+  ) as SQL;
   const longWork = { turnSec: seats.longTurnSec };
   const judged = async (): Promise<boolean> => {
     const [someone] = await tx

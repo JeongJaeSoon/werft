@@ -15,6 +15,7 @@ import {
   runScheduler,
   type SchedulerStore,
   type TerminateExecutionResult,
+  writeLaunchPlans,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
@@ -37,6 +38,7 @@ import {
 } from "../schema.ts";
 import { newTurnQueue } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { planLaunchFor } from "../testing/launches.ts";
 
 /** Records the order sessions were launched in; every launch comes up. */
 class RecordingBackend implements ExecutionBackend {
@@ -93,6 +95,7 @@ class RecordingBackend implements ExecutionBackend {
 
 const RESOURCES = { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 64 };
 const NO_LOGS = { error: () => {}, info: () => {}, warn: () => {} };
+const INSTALLED = { standard: true, highest: false };
 
 /**
  * Several owners with several turns each, on a real store: the sessions a
@@ -200,6 +203,8 @@ function scenario(
 
     const backend = new RecordingBackend();
     const pass = async (slotLimit: number) => {
+      // The line is the sessions that have a plan, as the pass will find it.
+      await writeLaunchPlans({ store, installed: INSTALLED, logger: NO_LOGS });
       const facts = await store.inspectDemand({ limit: slotLimit });
       const { launches: planned } = planLaunches({
         seats: slotLimit - facts.activeExecutionCount,
@@ -211,7 +216,7 @@ function scenario(
       await runScheduler({
         backend,
         image: "worker:test",
-        installedIsolation: { standard: true, highest: false },
+        installedIsolation: INSTALLED,
         logger: NO_LOGS,
         resources: RESOURCES,
         slotLimit,
@@ -296,6 +301,7 @@ function lineConditions(
       },
     ]);
     await db.insert(unassignedSessions).values({ sessionId: waits });
+    await planLaunchFor(db, waits);
 
     // Running: three launches that gave their slot back, and the one that
     // holds it now.
@@ -420,6 +426,7 @@ function returnOrder(
 
     const backend = new RecordingBackend();
     const pass = async (slotLimit: number) => {
+      await writeLaunchPlans({ store, installed: INSTALLED, logger: NO_LOGS });
       const facts = await store.inspectDemand({ limit: slotLimit });
       const { launches: planned } = planLaunches({
         seats: slotLimit - facts.activeExecutionCount,
@@ -431,7 +438,7 @@ function returnOrder(
       await runScheduler({
         backend,
         image: "worker:test",
-        installedIsolation: { standard: true, highest: false },
+        installedIsolation: INSTALLED,
         logger: NO_LOGS,
         resources: RESOURCES,
         slotLimit,

@@ -45,7 +45,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
-import { TEST_QUEUE } from "../testing/launches.ts";
+import { planLaunchFor, TEST_QUEUE } from "../testing/launches.ts";
 import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { createPostgresWorkerPendingStore } from "./pending-control.ts";
@@ -250,6 +250,8 @@ function stage({ db, connectForLock }: Opened) {
         slotReservedAt: sql`clock_timestamp() - ${state.heldS ?? 0} * interval '1 second'`,
       })
       .where(eq(workerLaunches.executionId, worker.executionId));
+    // Planned to launch, as it is when it comes back in line.
+    await planLaunchFor(db, worker.sessionId);
     return { ...worker, caller: principal };
   }
 
@@ -258,7 +260,12 @@ function stage({ db, connectForLock }: Opened) {
    * default a second past the wait after which a short session asks a turn
    * to yield.
    */
-  async function inLine(who: string, waitedS = ASK_S) {
+  async function inLine(
+    who: string,
+    waitedS = ASK_S,
+    /** The session's plan: a runtime launches, `null` holds, `"none"` has none. */
+    plan: Parameters<typeof planLaunchFor>[2] | "none" = "standard",
+  ) {
     const { sessionId } = await newPartitionedSession(db, "turn-end");
     await ownedBy(sessionId, who);
     await db
@@ -267,6 +274,7 @@ function stage({ db, connectForLock }: Opened) {
         queueSince: sql`clock_timestamp() - ${waitedS} * interval '1 second'`,
       })
       .where(eq(turns.sessionId, sessionId));
+    if (plan !== "none") await planLaunchFor(db, sessionId, plan);
     return sessionId;
   }
 
@@ -559,6 +567,25 @@ function turnEndReturn(open: () => Promise<Opened>) {
     });
     await s.inLine("agent:c", HOLD_S + 30);
     expect((await s.turnEnd(given, 2)).draining).toBe(true);
+  }, 60_000);
+
+  test("a session its plan holds is no one waiting: the slot is kept for the turn that ended, and given back once a session with a plan, or none yet, waits", async () => {
+    const s = await staged();
+    const a1 = await s.attached("agent:a", { ended: true, heldS: HOLD_S + 1 });
+    await s.attached("agent:a", { ended: false });
+    await s.inLine("agent:b", ASK_S, null);
+    expect((await s.turnEnd(a1, 2)).input?.message).toBe("second input");
+    expect((await s.stateOf(a1)).attempt).toBe("running");
+
+    const a2 = await s.attached("agent:c", { ended: true, heldS: HOLD_S + 1 });
+    await s.attached("agent:c", { ended: false });
+    await s.inLine("agent:d", ASK_S, "none");
+    expect((await s.turnEnd(a2, 4)).draining).toBe(true);
+
+    const a3 = await s.attached("agent:e", { ended: true, heldS: HOLD_S + 1 });
+    await s.attached("agent:e", { ended: false });
+    await s.inLine("agent:f", ASK_S, "standard");
+    expect((await s.turnEnd(a3, 6)).draining).toBe(true);
   }, 60_000);
 
   test("with a slot free for everyone ahead the next turn is handed over", async () => {

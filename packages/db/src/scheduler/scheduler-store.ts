@@ -42,6 +42,7 @@ import {
   max,
   notInArray,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { enqueueWorkerImageReplacedNotices } from "../access-control/index.ts";
@@ -95,6 +96,7 @@ import {
   workerRuntimeOf,
 } from "./execution-row.ts";
 import {
+  hasOpenLaunchPlan,
   launchPlanStore,
   takeOpenLaunchPlan,
   useLaunchPlan,
@@ -222,7 +224,13 @@ export function createPostgresSchedulerStore(
           truncated: false,
         };
       }
-      const eligible = awaitingLaunch(db, await budgetNow());
+      // Only a session with a plan that launches is in the line a launch is
+      // reserved from: one with no plan yet, or held by its plan, takes no
+      // place, so the sessions behind it are not kept waiting.
+      const eligible = and(
+        awaitingLaunch(db, await budgetNow()),
+        hasOpenLaunchPlan(sessions.id),
+      ) as SQL;
       const handedOver = await seatsHandedOver(db);
       const line = {
         limit,

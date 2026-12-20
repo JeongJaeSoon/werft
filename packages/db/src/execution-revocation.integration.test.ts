@@ -45,6 +45,7 @@ import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-wor
 import {
   confirmExecutionGone,
   launchSession,
+  planLaunchFor,
   TEST_QUEUE,
   waitingIds,
 } from "./testing/launches.ts";
@@ -559,6 +560,8 @@ integration("execution Grant revocation on PostgreSQL", () => {
         signaledAt: clock,
       })
       .onConflictDoNothing();
+    // Planned to launch, so the revocation is the only reason it is left out.
+    await planLaunchFor(db, session.session_id);
     const demand = await store().inspectDemand({ limit: 1_000 });
     expect(waitingIds(demand)).not.toContain(session.session_id);
     expect(

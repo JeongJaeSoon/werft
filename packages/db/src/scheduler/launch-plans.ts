@@ -29,7 +29,7 @@ import {
   sessions,
   unassignedSessions,
 } from "../schema.ts";
-import { awaitingLaunch } from "../sessions/index.ts";
+import { awaitingLaunch } from "../sessions/line-facts.ts";
 
 /** A plan not yet used for a launch nor replaced by a newer one. */
 const openPlan = and(

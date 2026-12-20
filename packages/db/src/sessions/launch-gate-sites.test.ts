@@ -12,6 +12,7 @@ import * as schema from "../schema.ts";
 import { sessions, turns, unassignedSessions } from "../schema.ts";
 import {
   launchSession,
+  planLaunchFor,
   type TestLaunch,
   waitingIds,
 } from "../testing/launches.ts";
@@ -94,6 +95,7 @@ async function waiting(columns: SessionColumns = {}): Promise<string> {
     status: "queued",
   });
   await db.insert(unassignedSessions).values({ sessionId: id });
+  await planLaunchFor(db, id);
   return id;
 }
 

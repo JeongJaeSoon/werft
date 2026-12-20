@@ -36,6 +36,7 @@ import {
 } from "../schema.ts";
 import { LINE_ORDER } from "../sessions/line-facts.ts";
 import { gaveSlotBackForRoom } from "../sessions/room-wait.ts";
+import { planLaunchFor } from "../testing/launches.ts";
 import { sessionPinColumns, testClaimCatalog } from "../testing/spec-pins.ts";
 
 /**
@@ -453,10 +454,13 @@ describe("returnSlotAfterRoomWait", () => {
 
   test("the session is marked in line for fifteen minutes from the return, and only its next launch, taken within them, knows it", async () => {
     const { backend, ref, sessionId } = await waitingLaunch();
-    const returnedForRoom = async () =>
-      (await store.inspectDemand({ limit: 100 })).waiting.find(
+    const returnedForRoom = async () => {
+      // The line holds the sessions a pass has planned for.
+      await planLaunchFor(db, sessionId);
+      return (await store.inspectDemand({ limit: 100 })).waiting.find(
         (w) => w.sessionId === sessionId,
       )?.returnedForRoom;
+    };
     const afterRoomReturnOf = async (executionId: string) =>
       (await store.listActiveExecutions("kubernetes")).find(
         (e) => e.executionId === executionId,
@@ -885,6 +889,7 @@ describe("a turn carried back after a yield, whose Pod never places", () => {
     const backend = new PinnedRoomBackend();
     const x = await carrierOfYield();
     backend.pinned.add(x);
+    await planLaunchFor(db, x);
     expect(
       (await store.inspectDemand({ limit: 5 })).waiting.find(
         (w) => w.sessionId === x,
@@ -1048,6 +1053,7 @@ describe("a session whose last launch gave its slot back for room, beside anothe
        WHERE session_id = $1 AND slot_released_at IS NOT NULL`,
       [x],
     );
+    await planLaunchFor(db, x);
     const marked = await store.inspectDemand({ limit: 5 });
     expect(marked.waiting.find((w) => w.sessionId === x)?.returnedForRoom).toBe(
       true,
