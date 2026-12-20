@@ -537,6 +537,33 @@ export function assertRuntimeInstalled(
   }
 }
 
+/** Which levels above `reduced` an installation prepared a runtime for. */
+export type InstalledIsolation = {
+  readonly standard: boolean;
+  readonly highest: boolean;
+};
+
+/**
+ * Which levels the installation prepared, read without building a backend.
+ * Workers on the host's Docker daemon (the backend Compose names) run
+ * standard in the daemon's own runtime and have no VM runtime for highest.
+ * Anywhere else it is the two RuntimeClass names: one left unset is a level
+ * not prepared, and so is an installation that does not name its backend.
+ */
+export function installedIsolation(
+  environment: Readonly<Record<string, string | undefined>>,
+): InstalledIsolation {
+  if (environment.EXECUTION_BACKEND === "local_docker") {
+    return { standard: true, highest: false };
+  }
+  const named = (value: string | undefined) =>
+    value !== undefined && value.trim() !== "";
+  return {
+    standard: named(environment.EXECUTION_K8S_WORKER_RUNTIME_CLASS),
+    highest: named(environment.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS),
+  };
+}
+
 /**
  * The provider has no room for the launch's resource right now, because a
  * ceiling it was configured with is reached or it ran out of something a

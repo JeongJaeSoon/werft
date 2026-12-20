@@ -62,7 +62,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { releaseIn } from "../testing/releases.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseApiKeyStore } from "./keys.ts";
+import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { registerPublicAuthRoutes } from "./routes/access-control/auth.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
@@ -1431,6 +1431,10 @@ integration("installation figures over HTTP on PostgreSQL", () => {
   const workspaceId = crypto.randomUUID();
   const secret = crypto.randomUUID();
   const cookies = {} as Record<WorkspaceRole, string>;
+  // Bearer secrets of a personal key the member made, an agent key and an
+  // operator key.
+  const keySecrets = {} as Record<"personal" | "agent" | "operator", string>;
+  let memberId = "";
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "usage_summary_http" });
@@ -1498,6 +1502,30 @@ integration("installation figures over HTTP on PostgreSQL", () => {
       expect(login.status).toBe(200);
       cookies[role] =
         (login.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
+      if (role === "member") memberId = user.id;
+    }
+    const agentId = crypto.randomUUID();
+    await fixtureAgent(db, {
+      id: agentId,
+      workspaceId,
+      managingTeamId: await fixtureTeam(db, workspaceId),
+      slug: "bot",
+      name: "Bot",
+    });
+    for (const kind of ["personal", "agent", "operator"] as const) {
+      const secret = generateApiKey();
+      keySecrets[kind] = secret;
+      await createApiKey(db, {
+        id: crypto.randomUUID(),
+        // An operator key stands outside every workspace.
+        ownerId: kind === "operator" ? crypto.randomUUID() : workspaceId,
+        keyHash: hashApiKey(secret),
+        scopes: ["sessions:read", "sessions:write"],
+        workspaceId: kind === "operator" ? null : workspaceId,
+        kind,
+        agentId: kind === "agent" ? agentId : null,
+        createdByUserId: kind === "personal" ? memberId : null,
+      });
     }
   }, 60_000);
 
@@ -1610,5 +1638,29 @@ integration("installation figures over HTTP on PostgreSQL", () => {
         `${role} outcomes`,
       ).toBe("me");
     }
+  });
+
+  // The usage screen is the console's: no key reads its own figure, even the
+  // member's personal key, while the member's cookie does.
+  test("every key kind gets 403 web_session_required on scope=me; the member's cookie gets 200", async () => {
+    const path = "/v1/usage/summary?scope=me&since=2026-10-01";
+    for (const [kind, secret] of Object.entries(keySecrets)) {
+      const refused = await app.request(path, {
+        headers: { Authorization: `Bearer ${secret}` },
+      });
+      expect(refused.status, kind).toBe(403);
+      expect(
+        apiErrorResponseSchema.parse(await refused.json()).error,
+        kind,
+      ).toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "web_session_required" },
+      });
+    }
+    const allowed = await get(path, "member");
+    expect(allowed.status).toBe(200);
+    expect(usageSummaryResponseSchema.parse(await allowed.json()).scope).toBe(
+      "me",
+    );
   });
 });

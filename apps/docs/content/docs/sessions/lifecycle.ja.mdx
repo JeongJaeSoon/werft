@@ -200,16 +200,16 @@ curl -sS "$API/v1/sessions/$SID/usage" -H "Authorization: Bearer $KEY" \
 </Tab>
 </Tabs>
 
-期間合計（`GET /v1/usage/summary`）と個人向けセッション設定値（`GET /v1/limits?scope=me`）は HTTP API で取得します。`since` は `YYYY-MM-DD`（UTC 00:00）またはオフセット付き時刻で、`until` を省くと現在までです。`group_by=agent` または `group_by=user` を付けると `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` が返ります（メールは含まず、`scope=me` の本人以外の `name` は `null`、エージェントや作成者なしのセッションは `id: null`）。
+期間合計（`GET /v1/usage/summary`）と個人向けセッション設定値（`GET /v1/limits?scope=me`）は、サインイン済みの Web セッション（[作成](/agents/create#ログイン) の `WEB` ヘッダー）から HTTP API で取得します。API キーは `403` `web_session_required` で拒否されます。`since` は `YYYY-MM-DD`（UTC 00:00）またはオフセット付き時刻で、`until` を省くと現在までです。`group_by=agent` または `group_by=user` を付けると `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` が返ります（メールは含まず、`scope=me` の本人以外の `name` は `null`、エージェントや作成者なしのセッションは `id: null`）。
 
 ```bash
-curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" "${WEB[@]}" \
   | jq '{session_count, cost_usd, cost_complete, groups: [.groups[] | {name, session_count, cost_usd}]}'
 ```
 
-- `scope=me`: 期間内に自分（個人キーは発行者）が開始したセッションの合計。
-- `scope=agent&agent_id=…`: 対象エージェントの全セッション合計。ワークスペースの管理者とそのエージェント管理者のみ閲覧可能（その他メンバー・API キーは `403`、存在しないエージェントは `404`、`group_by` 併用不可）。
-- `scope=installation` と `GET /v1/limits`（SDK `limits.get()` を含む）: ログイン済みワークスペースの管理者専用（API キー・一般メンバーは `403`）。`GET /v1/limits` の `usage.outputs` は `out/` 成果物のサイズ（`used_bytes`、`updated_at`、`complete`）で checkpoint 間の重複を除いて集計され、`usage.storage` や `storage_limit_bytes` とは別管理です。
+- `scope=me`: 期間内に自分が開始したセッションの合計。
+- `scope=agent&agent_id=…`: 対象エージェントの全セッション合計。ワークスペースの管理者とそのエージェント管理者のみ閲覧可能（その他メンバーは `403`、存在しないエージェントは `404`、`group_by` 併用不可）。
+- `scope=installation` と `GET /v1/limits`: ログイン済みワークスペースの管理者専用（一般メンバーは `403`、API キーは `403` `web_session_required`）。`GET /v1/limits` の `usage.outputs` は `out/` 成果物のサイズ（`used_bytes`、`updated_at`、`complete`）で checkpoint 間の重複を除いて集計され、`usage.storage` や `storage_limit_bytes` とは別管理です。
 - `GET /v1/limits?scope=me`: ログイン済みメンバーなら誰でもセッション単位の設定値（`max_turn_seconds`、`session_cost_limit_usd`、`session_token_limit`）のみ取得可能（`usage` なし、API キーは `403`）。
 
 リファレンス: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits)

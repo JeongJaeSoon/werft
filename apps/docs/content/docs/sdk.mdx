@@ -32,7 +32,7 @@ const werft = new Werft({
 
 `apiKey`는 오류 메시지, `inspect`, JSON 출력 어디에도 노출되지 않는다. 타입은 OpenAPI 스펙에서 생성되며 응답 enum은 열린 union이라 서버가 새 값을 추가해도 깨지지 않는다(요청 타입은 닫힘). SDK는 응답 본문을 스키마 검증하지 않으며 검증은 `@werft-ai/client`의 `validate`가 맡는다.
 
-`sessions.list`와 `turns.list`는 `await`하면 첫 페이지를(`page.nextPage()`는 마지막 페이지에서 `null`), `for await`하면 전체 항목을 반환한다. `pause`·`resume`·`terminate`·`close`의 `expected_revision`은 호출자가 직접 넘기며, SDK가 대신 채우거나 `REVISION_CONFLICT`를 자동 재시도하지 않는다. `limits.get`(`GET /v1/limits`)은 로그인한 워크스페이스 admin 전용이라 API key로 부르면 403이 돌아온다.
+`sessions.list`와 `turns.list`는 `await`하면 첫 페이지를(`page.nextPage()`는 마지막 페이지에서 `null`), `for await`하면 전체 항목을 반환한다. `pause`·`resume`·`terminate`·`close`의 `expected_revision`은 호출자가 직접 넘기며, SDK가 대신 채우거나 `REVISION_CONFLICT`를 자동 재시도하지 않는다.
 
 ## 승인용 key 따로 쓰기 [#separate-approval-key]
 
@@ -59,7 +59,7 @@ const approver = werft.withOptions({
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | 세션 제어와 닫기 | [상태와 수명](/sessions/lifecycle), [닫기](/sessions/close) |
 | `sessions.recoveryDecisions.create` | 복구 결정 제출 | [상태와 수명](/sessions/lifecycle) |
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | push 요청과 PR 작업 | [push 요청과 영수증](/approvals/request) |
-| `receipts.get`, `auth.me`, `connections.list`, `limits.get`, `root.get` | 영수증·인증·연결·한도·상태 조회 | [push 요청과 영수증](/approvals/request) |
+| `receipts.get`, `auth.me`, `connections.list`, `root.get` | 영수증·인증·연결·상태 조회 | [push 요청과 영수증](/approvals/request) |
 
 ## 오류 [#errors]
 

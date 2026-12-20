@@ -2746,7 +2746,7 @@ exports[`컴포넌트 갤러리 열린 검색 창 1`] = `
           <circle cx="12" cy="12" r="3">
           </circle>
         </svg>
-        <span data-slot="command-search-label" class="min-w-0 flex-1 truncate">MCP 서버 <span class="ml-1 text-caption text-subtle-foreground">에이전트 연결</span>
+        <span data-slot="command-search-label" class="min-w-0 flex-1 truncate">MCP 서버 <span class="ml-1 text-caption text-subtle-foreground">연결·도구</span>
         </span>
       </div>
       <div role="option" id="_id3_-option-9" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground [&amp;>[data-slot=avatar]]:shrink-0">

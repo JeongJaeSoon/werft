@@ -201,9 +201,21 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 3. For the front TLS reverse proxy, use the console entrance `server` block in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) with upstream `127.0.0.1:3000`. The proxy blocks `/internal`, preserves `Host`, and disables SSE buffering; set its https origin as `CONSOLE_ORIGIN` in step 3. On ALB, any other controller, or a standalone proxy, also block requests whose path contains a backslash (`\`) or `%5C` with `400` (Bun rewrites raw backslashes to `/`, which can turn `/x/..\internal/x` into `/internal/x`).
 
-### 6. Stronger isolation (gVisor, optional) [#6-더-강한-격리gvisor-선택]
+### 6. Stronger isolation (gVisor and Kata, optional) [#6-더-강한-격리gvisor-선택]
 
-By default worker Pods run on the node's default runtime (usually runc). For stronger isolation, run the worker Pods alone on a sandbox runtime such as gVisor. It is off by default.
+A worker Pod's security level is one of Reduced, Standard and Highest. An agent's default is Standard. Each level runs worker Pods on a different runtime, and only the levels the installation has prepared can be used.
+
+| Level (as the screen says it) | Technical name | What the installation prepares |
+| --- | --- | --- |
+| Reduced | The node's default runtime (usually runc). Container isolation and network isolation only | Nothing |
+| Standard | gVisor (`runsc`). A user-space kernel between the programs and the node kernel | `runsc` and the containerd shim on the nodes, and a RuntimeClass. `worker.runtimeClassName` |
+| Highest | A microVM (Kata Containers). One VM and its own kernel per Pod | A node pool that can use KVM, Kata Containers, and a RuntimeClass. `worker.vm.runtimeClassName` |
+
+Standard runs on gVisor when the installation has put a gVisor RuntimeClass in `worker.runtimeClassName`. An installation that has not runs worker Pods on the node's default runtime, as it does today. An installation that already has `worker.runtimeClassName` set behaves the same: the value now means "the runtime of standard-level workers" rather than "the runtime of all workers".
+
+Reduced means no runtime name is set on the Pod, so a worker Pod runs on the node's default runtime. On a cluster whose default runtime has been changed to something other than runc, Reduced is not runc.
+
+The scheduler currently starts every worker at the Standard level. So filling in `worker.vm.runtimeClassName` does not change any worker; the isolation check Job just runs once more, on that runtime.
 
 1. The cluster operator prepares the cluster first. The chart does not create a RuntimeClass; it only takes its name. Install gVisor (`runsc`) and its containerd shim (`containerd-shim-runsc-v1`) on the nodes workers run on, register a `runsc` handler with containerd, and create a RuntimeClass pointing at that handler. A managed gVisor node pool such as GKE Sandbox already has both.
 
@@ -230,13 +242,34 @@ kubectl -n werft get pods -l app.kubernetes.io/component=worker \
   -o custom-columns=NAME:.metadata.name,RUNTIME:.spec.runtimeClassName
 ```
 
+3. For the Highest level, put the RuntimeClass name of that runtime in `worker.vm.runtimeClassName`. The cluster operator prepares the node pool that can use KVM, Kata Containers and its RuntimeClass. The RuntimeClass `scheduling` field sends worker Pods to that node pool. The chart does not create a RuntimeClass; it only takes its name. A name the cluster does not have makes worker Pod creation fail at that level, and no session starts. With the value set, on an installation with the scheduler and `isolationCheck.enabled` (on by default) on, the isolation check Job runs once more under this runtime after every install and upgrade (step 3 of Check below). That Job also starts its Pod under the same name, so a wrong name can leave the Job unfinished and fail the install or upgrade.
+
+```yaml
+worker:
+  vm:
+    runtimeClassName: kata-qemu
+```
+
+Both names follow the same rules.
+
+- Surrounding whitespace is dropped, and a value that is empty or only whitespace, or `null`, counts as unset.
+- The name left must follow the Kubernetes object name rules (lowercase letters, digits, `-` and `.`, at most 253 characters). Uppercase letters or an invisible character such as U+FEFF fail the render. With this rule the chart and the scheduler read one value as the same name.
+- `worker.vm.runtimeClassName` cannot be the same name as `worker.runtimeClassName`. Setting them equal fails the render. One runtime under two levels leaves the Highest level no isolation of its own. To fix it, empty `worker.vm.runtimeClassName` or put another RuntimeClass there.
+- Changing the name of one level recreates only the workers of that level with the new setting; workers of the other level stay as they are.
+
+On EKS, prepare the nodes like this.
+
+- **Standard**: install `runsc` and the containerd shim on the nodes and create a RuntimeClass. The gVisor documentation requires containerd 2.0 or newer. Any instance type works, with or without nested virtualization. It does not work where you cannot install a runtime on the node, such as Fargate.
+- **Highest**: needs nodes that can use KVM: an instance with nested virtualization turned on, or a bare metal (`.metal`) instance. In the AWS EC2 User Guide's list as of 2026-12-19, the instances that can use nested virtualization are M7i, M7i-flex, M8i, M8id, M8i-flex, C7i, C7i-flex, C8i, C8id, C8i-flex, R7i, R7iz, R8i, R8id, R8i-flex, X8i, I7i and I7ie, all of them Intel. Turn nested virtualization on when you launch the instance. The guide says to consider bare metal if performance or latency matters.
+- **Not confirmed**: how to turn on nested virtualization in an EKS node group, how slow Kata Containers is on nested virtualization, and any official case of running Kata Containers on EKS nested-virtualization nodes were not confirmed. Check on a test cluster before you decide the node pool.
+
 Known limits:
 
 - **Performance**: gVisor handles system calls in a user-space kernel. Work that opens and closes many files (git clone and checkout, package installs, builds) and network throughput are slower than on runc, and each sandbox uses a little more memory.
 - **Some syscalls**: Not every Linux system call or `/proc` and `/sys` entry is implemented (for example io_uring, eBPF, kernel modules). Tools that depend on them fail or behave differently. See the syscall compatibility tables in the gVisor documentation.
 - **Tools in the worker**: git, package installs (npm, pip and so on) and ordinary builds usually work, more slowly. The worker image has no browser; a repository task that starts a browser with its own sandbox may need extra flags. Werft does not detect tools that break when this is on and does not warn in the console, so before turning it on, run a session against a real repository on a test cluster.
 - **Network isolation**: gVisor adds a kernel boundary; it does not replace the egress rules. Worker isolation still depends on a CNI that enforces NetworkPolicy.
-- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `runtimeClassName`. A worker turn running on a real `runsc` has not been measured yet, so follow the advice above to run one session after turning it on and check.
+- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `runtimeClassName`. A worker turn running on a real `runsc` has not been measured yet, so follow the advice above to run one session after turning it on and check. A worker turn running on the Highest level's runtime (Kata Containers) has not been measured either.
 
 ### 7. User namespace (optional) [#7-user-namespace선택]
 
@@ -303,13 +336,13 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
-3. Read the worker isolation verdict. With the scheduler on, the hook Job `werft-isolation-check` runs once after every install and upgrade. It starts a Pod carrying the worker labels, with the worker's `worker.nodeSelector`, `worker.tolerations` and `worker.runtimeClassName`, tries only the api's three ports (`3000`, `3100`, `3200`; `3200` is left out with `networkPolicy.worker.allowDirectGateway: true`) and the cluster DNS (TCP 53 at the resolver's address, and a name lookup), and leaves its verdict on the last line of its log. It does not try the internet, the cloud metadata address (`169.254.169.254`) or the database. No verdict stops an install or upgrade, but a Pod that does not finish within 240 seconds (a slow image pull, Pending, a quota) fails the hook, and the release with it. Turn it off with `isolationCheck.enabled: false`.
+3. Read the worker isolation verdict. With the scheduler on, a hook Job runs after every install and upgrade. The standard Job `werft-isolation-check` runs under `worker.runtimeClassName` (the node's default runtime when it is empty), and an installation with `worker.vm.runtimeClassName` set gets the `-vm` Job `werft-isolation-check-vm` as well, which runs once more under that runtime. The two Jobs differ only in the runtime name; the probes and verdicts are the same. Each Job starts a Pod carrying the worker labels, with the worker's `worker.nodeSelector` and `worker.tolerations`, tries only the api's three ports (`3000`, `3100`, `3200`; `3200` is left out with `networkPolicy.worker.allowDirectGateway: true`) and the cluster DNS (TCP 53 at the resolver's address, and a name lookup), and leaves its verdict on the last line of its log. It does not try the internet, the cloud metadata address (`169.254.169.254`) or the database. No verdict stops an install or upgrade, but a Pod that does not finish within 240 seconds (a slow image pull, Pending, a quota) fails the hook, and the release with it. Turn it off with `isolationCheck.enabled: false`.
    - To learn the addresses, this Pod runs unlike a worker. A worker has no cluster resolver (`dnsPolicy: None`), gets no Service environment variables (`enableServiceLinks: false`), and gets the egress proxy's name through `hostAliases`. This Pod takes its addresses from the cluster resolver and the Service variables. So the DNS probe does not test the worker's DNS settings: it tests whether a worker that knows the address could reach the cluster DNS directly, that is, whether the NetworkPolicy blocks that path.
    - When the worker namespace (`worker.namespace`; a new install gets `<release namespace>-workers`) is not the release namespace, the Job runs in the worker namespace, under the worker NetworkPolicy there. The release's Service variables are not there. So a hook Job in the release namespace, `werft-isolation-handoff`, takes the Services' addresses when it runs (the egress proxy and the api's three ports), writes them into the ConfigMap `werft-isolation-handoff` of the worker namespace, and the check Job tries those addresses. The render reads nothing from the cluster, so a first install, an upgrade, `helm template` and GitOps are all judged the same way. If no address was handed over, the verdict is `unproven` and the log points at `kubectl -n werft logs job/werft-isolation-handoff`.
    - An install that has its own NetworkPolicy blocking egress in the release namespace must let the hook Pod (`<fullname>-isolation-handoff`) reach `kubernetes.default` (the API server). If it cannot, the verdict stays `unproven`; the install or upgrade does not fail.
    - An install moved from the release namespace to a worker namespace keeps the Job from before the move in the release namespace. Its Pod does not count as a worker, so it does not hold up a move; you can delete it.
    - The hook adds about 37 seconds to every upgrade, so an upgrade runs longer, and in that time a permission request nobody answers more easily passes its park time (`pending_request_park_after_sec`, 300 seconds by default), and a worker waiting with no input its idle time (`worker_idle_sec`, 120 seconds by default). A parked request resumes when answered; the session of a worker that ended idle goes on in a new worker at its next input.
-   - Read the verdict with the first line below on an install with a worker namespace of its own (a new install), and with the second on one whose workers are in the release namespace.
+   - Read the verdict with the first line below on an install with a worker namespace of its own (a new install), and with the second on one whose workers are in the release namespace. Read the `-vm` Job's verdict with the same command and only the Job name changed to `werft-isolation-check-vm`.
 
 ```bash
 kubectl -n werft-workers logs job/werft-isolation-check

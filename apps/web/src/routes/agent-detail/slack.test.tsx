@@ -1966,7 +1966,7 @@ describe("Slack management", () => {
     });
   }
 
-  test("lists the agent's app as Integrations > Slack does, with reinstall on its row", async () => {
+  test("lists the agent's app as App integrations > Slack does, with reinstall on its row", async () => {
     renderAt(DETAIL, routes(APP, true));
     await screen.findByRole("navigation", { name: "Slack 구역" });
     const section = await screen.findByRole("region", {
@@ -1996,7 +1996,7 @@ describe("Slack management", () => {
     );
   });
 
-  test("names the shared sections as Integrations > Slack does, in its order", async () => {
+  test("names the shared sections as App integrations > Slack does, in its order", async () => {
     renderAt(DETAIL, routes(APP, true));
     await screen.findByRole("region", { name: "자동으로 만든 Slack 앱" });
     const headings = screen

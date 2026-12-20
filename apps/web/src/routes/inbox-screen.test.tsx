@@ -30,6 +30,7 @@ const [FIRST, SECOND, THIRD] = [randomUUID(), randomUUID(), randomUUID()];
 
 const STALE =
   "세션이 그새 다음으로 넘어가 이 요청은 더 이상 유효하지 않습니다.";
+const EXPIRED = "이미 답했거나 만료되었거나 닫힌 요청입니다.";
 
 function permission(
   sessionId: string,
@@ -1219,7 +1220,7 @@ describe("answering", () => {
         },
         [`POST /v1/sessions/${item.session_id}/answers`]: async () => {
           answers += 1;
-          if (answers > 1) return apiError(409, "REQUEST_STALE", "stale");
+          if (answers > 1) return apiError(409, "REQUEST_EXPIRED", "expired");
           await gate;
           recorded = true;
           return json(202, {
@@ -1229,6 +1230,7 @@ describe("answering", () => {
         },
       });
       const panel = await detail();
+      const drawn = panel.querySelector("[data-slot=inbox-request]");
       const send = await open(panel, user);
       // The table is drawn only while a row is listed.
       const tables = () => screen.queryAllByRole("table");
@@ -1244,8 +1246,12 @@ describe("answering", () => {
             panel.querySelector("[data-slot=inbox-request][aria-busy=true]"),
           ).toBeNull(),
         );
+        // Compared as a boolean: a failing toBe would print both DOM trees.
+        expect(panel.querySelector("[data-slot=inbox-request]") === drawn).toBe(
+          true,
+        );
         await send();
-        expect(await within(panel).findByText(STALE)).toBeTruthy();
+        expect(await within(panel).findByText(EXPIRED)).toBeTruthy();
         expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
           2,
         );

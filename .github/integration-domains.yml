@@ -588,6 +588,7 @@ domains:
       - tests/module-load.
       - tests/module-map.
       - tests/no-owner-role.
+      - tests/old-menu-names.
       - tests/package-tests-stay-in-package.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.

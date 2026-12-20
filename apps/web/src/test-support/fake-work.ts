@@ -50,6 +50,7 @@ export function workAgent(
     activation_revision: 1,
     auto_model_migration: false,
     packages_enabled: false,
+    security_level: "standard",
     dm_enabled: true,
     model_migration_failure: null,
     ownerless: false,

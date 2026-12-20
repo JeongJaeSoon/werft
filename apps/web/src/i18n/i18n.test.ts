@@ -18,6 +18,7 @@ import {
   RECEIPT_OPERATION_LABEL,
 } from "@werft-ai/react/components";
 import { OPERATIONS_MESSAGES } from "../../../../packages/react/src/components/operations/messages.ts";
+import { OLD_MENU_NAMES } from "../test-support/old-menu-names.ts";
 import {
   achievementRulesEn,
   achievementRulesJa,
@@ -414,34 +415,6 @@ describe("i18n", () => {
     },
   );
 
-  // The settings menu's names before the rename. A path, link or button that
-  // still says one sends people to a row that is no longer there. "연동 계정"
-  // and "連携アカウント" are the personal list's own row, and the en row is
-  // lowercase "App integrations", so they stay. "허용 주소" is still the tab
-  // inside External addresses, so only the sentences that sent people to it as
-  // a row are old.
-  const OLD_MENU_NAMES = {
-    ko: [
-      /에이전트 연결/,
-      /(?<!앱 )연동 >/,
-      /> 연동(?! 계정)/,
-      /^연동$/,
-      /설정의 허용 주소/,
-    ],
-    en: [
-      /Agent connections/,
-      /\bIntegrations\b/,
-      /\bModel connections\b/,
-      /\bAgents without admins\b/,
-      /under Allowed addresses in settings/,
-    ],
-    ja: [
-      /エージェント接続/,
-      /(?<!アプリ)連携 >/,
-      /> 連携(?!アカウント)/,
-      /設定の「許可するアドレス」/,
-    ],
-  } as const;
   // Old row names that are also plain nouns: a model connection is what a
   // provider holds, and an agent can have no admin. They are old only where
   // they name the row, so the keys below, which use them as nouns, stay.
@@ -492,19 +465,39 @@ describe("i18n", () => {
     }
   });
 
-  // What the catalog wrote before the rename, one per name above, so dropping
-  // a name from the lists turns this red even when no message says it today.
+  // What the catalog wrote before the rename, one per name in OLD_MENU_NAMES
+  // and one per half or row of a name that joins several, so dropping or
+  // narrowing one turns this red even when no message says it today.
   test.each([
     ["ko", "설정 > 에이전트 연결 > MCP 서버"],
     ["ko", "연동 > GitHub로"],
     ["ko", "워크스페이스 설정 > 연동"],
     ["ko", "연동"],
+    ["ko", "워크스페이스 설정 > 모델 연결"],
+    [
+      "ko",
+      "관리자가 설정의 모델 연결에서 그 모델을 다시 켠 뒤 메시지를 보내세요.",
+    ],
+    ["ko", "설정의 연동에서 다시 시작하세요"],
+    ["ko", "설정의 연동으로 가세요"],
     [
       "ko",
       "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 허용 주소에서 바꿉니다.",
     ],
-    ["ko", "모델 연결"],
-    ["ko", "관리자 없는 에이전트"],
+    ["ko", "설정 > 실행 환경 > 패키지"],
+    ["ko", "설정 > 실행 환경"],
+    ["ko", "실행 환경 > 패키지"],
+    ["ko", "본인의 API key는 콘솔의 모델 연결 화면에서 넣는다."],
+    ["ko", "모델 연결 화면으로 가세요"],
+    ["ko", "설정 > 워크스페이스 > 앱 연동 > GitHub에서 등록한다."],
+    ["ko", "설정 > 워크스페이스 > 모델 프로바이더"],
+    ["ko", "설정 > 워크스페이스 > MCP 서버"],
+    ["ko", "설정 > 워크스페이스 > 외부 접속 주소"],
+    ["ko", "설정 > 워크스페이스 > 스킬 라이브러리"],
+    ["ko", "설정 > 워크스페이스 > 패키지"],
+    ["ko", "설정 > 워크스페이스 > 안 쓰는 세션 정리"],
+    ["ko", "워크스페이스 > 안 쓰는 세션 정리에서 끕니다."],
+    ["ko", "워크스페이스 > 안 쓰는 세션 정리 화면에서 끕니다."],
     ["en", "Settings > Agent connections > MCP servers"],
     ["en", "Back to Integrations > GitHub"],
     ["en", "Model connections"],
@@ -513,21 +506,84 @@ describe("i18n", () => {
       "en",
       "The addresses this agent may reach without a credential. Workspace admins change them under Allowed addresses in settings.",
     ],
+    ["en", "Settings > Runtime > Packages: what the worker images can run"],
+    ["en", "Pick the images under Settings > Runtime."],
+    ["en", "Workspace > Runtime > Packages"],
+    ["en", "Settings > Workspace > App integrations > Slack"],
+    ["en", "Settings > Workspace > Model providers"],
+    ["en", "Settings > Workspace > MCP servers"],
+    ["en", "Settings > Workspace > External addresses"],
+    ["en", "Settings > Workspace > Skill library"],
+    ["en", "Settings > Workspace > Packages"],
+    ["en", "Settings > Workspace > Unused session cleanup"],
+    ["en", "Workspace > Unused session cleanup turns it off."],
+    ["en", "Workspace > Packages lists the worker images."],
+    ["en", "Workspace > Packages lists every worker image."],
     ["ja", "設定 > エージェント接続 > MCP サーバー"],
     ["ja", "連携 > GitHub に戻る"],
     ["ja", "ワークスペース設定 > 連携"],
+    ["ja", "ワークスペース設定 > モデル接続"],
+    ["ja", "管理者が設定のモデル接続で、そのモデルをオンにします。"],
+    ["ja", "設定のモデル接続でキーを入れます。"],
+    ["ja", "設定の「連携」からやり直してください"],
+    ["ja", "「連携」を開く"],
     [
       "ja",
       "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「許可するアドレス」で変更します。",
     ],
+    ["ja", "設定 > 実行環境 > パッケージ"],
+    ["ja", "設定 > 実行環境"],
+    ["ja", "実行環境 > パッケージ"],
+    ["ja", "コンソールのモデル接続画面でキーを入れます。"],
+    ["ja", "モデル接続画面"],
+    ["ja", "モデル接続の画面でキーを入れます。"],
+    ["ja", "設定 > ワークスペース > アプリ連携 > GitHub"],
+    ["ja", "設定 > ワークスペース > モデルプロバイダー"],
+    ["ja", "設定 > ワークスペース > MCP サーバー"],
+    ["ja", "設定 > ワークスペース > 外部接続先"],
+    ["ja", "設定 > ワークスペース > スキルライブラリ"],
+    ["ja", "設定 > ワークスペース > パッケージ"],
+    ["ja", "設定 > ワークスペース > 使われていないセッションの整理"],
+    ["ja", "ワークスペース > 使われていないセッションの整理でオフにします。"],
+    [
+      "ja",
+      "ワークスペース > 使われていないセッションの整理 画面でオフにします。",
+    ],
+  ] as const)("the old names catch the %s path %p", (locale, old) => {
+    const caught = OLD_MENU_NAMES[locale].filter((pattern) =>
+      pattern.test(old),
+    );
+    expect(caught).toHaveLength(1);
+  });
+
+  test("the old names skip a sentence about bun workspace members", () => {
+    const sentence = "Workspace > Packages lists every bun workspace member.";
+    expect(
+      OLD_MENU_NAMES.en.filter((pattern) => pattern.test(sentence)),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ["ko", "모델 연결"],
+    ["ko", "관리자 없는 에이전트"],
     ["ja", "モデル接続"],
     ["ja", "管理者のいないエージェント"],
-  ] as const)("the old names catch the %s path %p", (locale, old) => {
-    const caught = [
-      ...OLD_MENU_NAMES[locale],
-      ...OLD_MENU_WORDS[locale],
-    ].filter((pattern) => pattern.test(old));
+  ] as const)("the old words catch the %s word %p", (locale, old) => {
+    const caught = OLD_MENU_WORDS[locale].filter((pattern) =>
+      pattern.test(old),
+    );
     expect(caught).toHaveLength(1);
+  });
+
+  // The button on the home checklist is the providers page's name; as a bare
+  // "모델 연결" it passes the word check above only where a key is allowed.
+  test("the home checklist button to the model providers page reads the page's name", () => {
+    for (const locale of LOCALES) {
+      expect([locale, catalogs[locale]["home.setup.toConnections"]]).toEqual([
+        locale,
+        catalogs[locale]["settings.connections.nav"],
+      ]);
+    }
   });
 
   test("Korean copy spells pause one way, 일시 정지, as the glossary does", () => {

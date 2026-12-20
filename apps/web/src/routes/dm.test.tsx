@@ -50,6 +50,7 @@ function agent(name: string, dm: boolean | null): AgentListItem {
     activation_revision: 1,
     auto_model_migration: false,
     packages_enabled: false,
+    security_level: "standard" as const,
     dm_enabled: dm ?? true,
     model_migration_failure: null,
     ownerless: false,

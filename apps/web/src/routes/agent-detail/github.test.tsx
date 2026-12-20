@@ -620,7 +620,7 @@ describe("에이전트 GitHub 탭", () => {
 
     const nav = screen.getAllByRole("navigation", { name: "GitHub 구역" })[0];
     if (!nav) throw new Error("no section nav");
-    // The workspace's Integrations > GitHub names and order, then what only
+    // The workspace's App integrations > GitHub names and order, then what only
     // an agent has; the danger zone sits under "manage" with the receipts.
     const sections = [
       ["GitHub", "github-overview"],
