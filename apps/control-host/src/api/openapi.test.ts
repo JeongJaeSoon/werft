@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import {
   API_ERROR_CODE_VALUES,
   SESSION_SCOPE_VALUES,
+  scopesForRole,
 } from "@werft-ai/contracts";
 import {
   API_REFERENCE_OUTPUT_PATH,
@@ -882,6 +883,23 @@ describe("OpenAPI document", () => {
     const login = operation("post", "/v1/auth/login").responses["403"];
     expect(login?.description).toContain("every caller must send the header");
     expect(login?.description).not.toContain("Scope:");
+    // A cookie-only operation answers with the credential cause, never a scope.
+    const rename = operation("patch", "/v1/sessions/{id}").responses["403"];
+    expect(rename?.description).toContain(
+      "a signed-in web session is required (`details.reason_code` `web_session_required`)",
+    );
+    expect(rename?.description).not.toContain("Scope:");
+  });
+
+  test("a cookie-only operation's scope is one the admin role's session holds", () => {
+    // The 403 text omits the scope of a cookie-only operation on that premise.
+    const adminScopes: readonly string[] = scopesForRole("admin");
+    for (const route of ROUTES) {
+      const scope = operation(route.method, route.path)["x-scope"];
+      if (scope && route.auth === "session") {
+        expect(adminScopes, route.operationId).toContain(scope);
+      }
+    }
   });
 
   test("413 names the `message` limit only where the body has a `message`", () => {

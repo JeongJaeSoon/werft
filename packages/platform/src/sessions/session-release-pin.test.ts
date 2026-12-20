@@ -349,7 +349,7 @@ function setup(
           role: "member",
           scopes: [...scopesForRole("member")],
         },
-    { kind: options.surface ?? "web" },
+    { kind: options.surface ?? (options.callerKey ? "api" : "web") },
     "r",
     options.callerKey === "personal"
       ? { creatorId: MEMBER, kind: "personal" }
