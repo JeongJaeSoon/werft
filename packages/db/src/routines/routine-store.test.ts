@@ -1042,8 +1042,11 @@ describe("routine store", () => {
       `UPDATE session_links SET session_id = $2,
          closed_at = now(), closed_reason = 'failed'
        WHERE id = $1`,
-      [(await client.query<{ id: string }>("SELECT id FROM open_link")).rows[0]
-        ?.id, closedSessionId],
+      [
+        (await client.query<{ id: string }>("SELECT id FROM open_link")).rows[0]
+          ?.id,
+        closedSessionId,
+      ],
     );
     await client.query(
       `UPDATE open_link SET id = $1, surface_ref = surface_ref || '-2',

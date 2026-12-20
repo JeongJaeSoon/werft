@@ -31,7 +31,7 @@ const UNHEARD_STATUSES_SQL = UNHEARD_TURN_STATUSES.map((s) => `'${s}'`).join(
   ", ",
 );
 
-const ROOTED_METHODS_SQL =[...ROOTED_REQUESTER_METHODS]
+const ROOTED_METHODS_SQL = [...ROOTED_REQUESTER_METHODS]
   .map((method) => `'${method}'`)
   .join(", ");
 
