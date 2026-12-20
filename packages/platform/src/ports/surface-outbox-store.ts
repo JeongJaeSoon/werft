@@ -85,7 +85,8 @@ import type {
  * (`publishNoticeKey`). Ends with the AI line.
  * `agent_admin_dm`: Werft's own line to one admin of an agent in their direct
  * message with the agent (`channelId` is their Slack user id, `threadTs` ""),
- * with a link to the session it is about. No request waits behind it, so it
+ * with a link to the session it is about (`body.session_id`; the row has no
+ * `sessionId`, see there). No request waits behind it, so it
  * goes while that person is still the agent's admin and nothing more. Keyed
  * once per agent, person and run of lowered launches
  * (`isolationLoweredDmKey`).
@@ -290,6 +291,12 @@ export type SurfaceOutboxBody = {
    * one of the agent's admins, which is checked again before it goes.
    */
   approver_as?: "requester" | "agent_admin";
+  /**
+   * On an `agent_admin_dm`: the session it tells of, which its link opens. The
+   * row's own `sessionId` stays null so an image from before the kind, which
+   * closes a row with a session and no link in a thread, leaves it pending.
+   */
+  session_id?: string;
   /**
    * On an `approval_dm` whose person's membership of the request's private
    * channels the cached list could not say: the sender asks Slack before it

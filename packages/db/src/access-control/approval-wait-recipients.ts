@@ -49,25 +49,18 @@ export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
   });
 
 /**
- * SQL: the outbox row `row` is a direct message to a person that is no part
- * of a session's thread, and it may still go: an approval wait's
- * (`approval_dm`), or the line to an agent's admin (`agent_admin_dm`) while
- * that person (the third part of its key) still administers the agent, as a
- * live member with the Slack account it goes to still linked.
+ * SQL: the outbox row `row`, a line to an agent's admin (`agent_admin_dm`),
+ * may still go: that person (the third part of its key) still administers the
+ * agent, as a live member with the Slack account it goes to still linked.
  */
-export const personalDmGoes = (db: Database, row: SQL): SQL => sql`(
-  ${row}.kind = 'approval_dm'
-  OR CASE WHEN ${row}.kind = 'agent_admin_dm' THEN ${approvalWaitRecipientHolds(
-    db,
-    {
-      workspaceId: sql`${row}.workspace_id`,
-      agentId: sql`${row}.agent_id`,
-      userId: sql`split_part(${row}.dedupe_key, ':', 3)::uuid`,
-      slackUserId: sql`${row}.channel_id`,
-      asRequester: sql`false`,
-    },
-  )} ELSE false END
-)`;
+export const agentAdminDmHolds = (db: Database, row: SQL): SQL =>
+  approvalWaitRecipientHolds(db, {
+    workspaceId: sql`${row}.workspace_id`,
+    agentId: sql`${row}.agent_id`,
+    userId: sql`split_part(${row}.dedupe_key, ':', 3)::uuid`,
+    slackUserId: sql`${row}.channel_id`,
+    asRequester: sql`false`,
+  });
 
 /** The language a person reads in, or null when they chose none. */
 export async function userLocale(

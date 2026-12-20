@@ -55,8 +55,8 @@ import {
   sql,
 } from "drizzle-orm";
 import {
+  agentAdminDmHolds,
   approvalDmRecipientHolds,
-  personalDmGoes,
 } from "../access-control/index.ts";
 import {
   pushIntentActorOf,
@@ -309,8 +309,11 @@ const addressed = (
     WHERE ${stopCovers(row)} AND b.emergency_stopped_at IS NOT NULL
   ))
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
-  -- A direct message to a person goes to them, not to a thread.
-  AND (${row}.session_id IS NULL OR ${personalDmGoes(db, row)} OR EXISTS (
+  -- A line to an agent's admin has no session on its row: an image from
+  -- before it closes every row with a session and no link in the thread.
+  AND (${row}.kind <> 'agent_admin_dm' OR ${agentAdminDmHolds(db, row)})
+  -- An approval wait's direct message goes to a person, not to a thread.
+  AND (${row}.session_id IS NULL OR ${row}.kind = 'approval_dm' OR EXISTS (
     SELECT 1 FROM session_links l
     WHERE l.id = ${row}.session_link_id AND ${linkTakes(row)}
   ) OR (${row}.session_link_id IS NULL AND EXISTS (

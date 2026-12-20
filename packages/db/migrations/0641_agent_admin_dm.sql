@@ -12,8 +12,9 @@
 -- leaves an invalid index a second run would keep. The writers of the tables
 -- would queue behind each ALTER while it waits on another session's lock, so
 -- the wait ends, and the migration is run again: every statement may run
--- again. An image before this one claims only the kinds it knows, so it never
--- touches a row of the new kind.
+-- again. A row of the new kind has no session (its session is in its body), so
+-- an image before this one neither claims it, as it knows no such kind, nor
+-- closes it as addressed to no thread: it stays pending.
 SET lock_timeout = '30s';--> statement-breakpoint
 ALTER TABLE "slack_outbox" DROP CONSTRAINT IF EXISTS "slack_outbox_kind_check", ADD CONSTRAINT "slack_outbox_kind_check" CHECK ("slack_outbox"."kind" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction', 'publish_notice', 'agent_admin_dm')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "slack_outbox" VALIDATE CONSTRAINT "slack_outbox_kind_check";--> statement-breakpoint

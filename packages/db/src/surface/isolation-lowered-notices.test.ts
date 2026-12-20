@@ -111,10 +111,11 @@ describe("the line to an agent's admins that a session ran at a lower level", ()
         agentId: world.agentId,
         installationId: world.installationId,
         threadTs: "",
-        sessionId: world.sessionId,
+        sessionId: null,
         sessionLinkId: null,
         status: "pending",
       });
+      expect(row.body).toMatchObject({ session_id: world.sessionId });
       expect(row.body.text).toContain("Highest");
     }
     expect(new Set(rows.map((row) => row.dedupeKey)).size).toBe(2);
@@ -263,6 +264,23 @@ describe("the line to an agent's admins that a session ran at a lower level", ()
       expect(
         await createPostgresSlackOutboxStore(db).closeUnaddressed(),
       ).toMatchObject([{ kind: "agent_admin_dm", channelId: "U0ADMIN" }]);
+    });
+
+    test("an image from before the kind does not close it: its address check holds for the row", async () => {
+      await admin(await member("U0ADMIN"));
+      await announce();
+      // The session clause of that image's address check, as it was: a row
+      // with a session goes only to the thread of a link that takes it.
+      const [row] = (
+        await client.query<{ addressed: boolean }>(
+          `SELECT (o.session_id IS NULL OR o.kind = 'approval_dm' OR EXISTS (
+            SELECT 1 FROM session_links l WHERE l.session_id = o.session_id
+              AND l.installation_id = o.installation_id
+              AND l.channel_id = o.channel_id AND l.thread_id = o.thread_ts
+          )) AS addressed FROM slack_outbox o WHERE o.kind = 'agent_admin_dm'`,
+        )
+      ).rows;
+      expect(row?.addressed).toBe(true);
     });
 
     test("one whose Slack account was unlinked, or who left the workspace, is not sent it either", async () => {

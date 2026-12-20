@@ -112,9 +112,13 @@ export async function enqueueIsolationLoweredDms(
         channelId: admin.slackUserId,
         threadTs: "",
         slackUserId: null,
-        sessionId: input.sessionId,
+        sessionId: null,
         sessionLinkId: null,
-        body: { text: isolationLoweredDmText(locale, agent.name), locale },
+        body: {
+          text: isolationLoweredDmText(locale, agent.name),
+          locale,
+          session_id: input.sessionId,
+        },
         dedupeKey: isolationLoweredDmKey(
           input.agentId,
           admin.userId,

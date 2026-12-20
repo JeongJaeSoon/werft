@@ -476,13 +476,17 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // A model notice links the session, where the fix is made; an approval
     // wait links it too, where the request is answered, and so does an agent
     // admin's line, where the level it ran at is told.
+    const linkedSession =
+      claim.kind === "agent_admin_dm"
+        ? (claim.body.session_id ?? null)
+        : claim.sessionId;
     const modelLink =
       (claim.kind === "model_notice" ||
         claim.kind === "approval_dm" ||
         claim.kind === "agent_admin_dm" ||
         claim.dedupeKey.startsWith(APPROVAL_WAIT_DEDUPE_PREFIX)) &&
-      claim.sessionId !== null
-        ? sessionUrl(deps.consoleOrigin, claim.sessionId)
+      linkedSession !== null
+        ? sessionUrl(deps.consoleOrigin, linkedSession)
         : undefined;
     const body =
       modelLink === undefined
