@@ -205,7 +205,7 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 ### 6. Stronger isolation (gVisor and Kata, optional) [#6-더-강한-격리gvisor-선택]
 
-A worker Pod's security level is one of Reduced, Standard and Highest. An agent's default is Standard. Each level runs worker Pods on a different runtime, and only the levels the installation has prepared can be used.
+A worker Pod's security level is one of Reduced, Standard and Highest. An agent's default is Standard. Each level runs worker Pods on a different runtime, and Standard can be chosen on any installation, and Highest needs a VM runtime on the installation.
 
 | Level (as the screen says it) | Technical name | What the installation prepares |
 | --- | --- | --- |
