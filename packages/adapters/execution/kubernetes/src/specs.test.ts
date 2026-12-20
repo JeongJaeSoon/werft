@@ -242,6 +242,20 @@ describe("worker Pod", () => {
       expect(classOf(both, "highest")).toBe("kata-qemu");
     });
 
+    test("a Pod of every runtime, the highest one too, stays out of a service mesh", () => {
+      for (const runtime of ["default", "standard", "highest"] as const) {
+        const placed = podFor(
+          both,
+          { ...intent, runtime },
+          "secret-name",
+          "fingerprint",
+          PROXY_ADDRESS,
+        ) as PodShape;
+        expect(placed.metadata.labels["sidecar.istio.io/inject"]).toBe("false");
+        expect(placed.metadata.labels["istio.io/dataplane-mode"]).toBe("none");
+      }
+    });
+
     test("a launch without a runtime runs standard", () => {
       expect(classOf(both)).toBe("gvisor");
       expect(classOf(config)).toBeUndefined();
@@ -636,7 +650,7 @@ describe("worker Pod", () => {
     expect(pod.metadata.labels["sidecar.istio.io/inject"]).toBe("false");
     expect(pod.metadata.labels["istio.io/dataplane-mode"]).toBe("none");
     expect(pod.metadata.annotations["werft.isolation"]).toBe(
-      isolationStampFor(config, PROXY_ADDRESS),
+      "2:f8db087b6e473ab1",
     );
   });
 

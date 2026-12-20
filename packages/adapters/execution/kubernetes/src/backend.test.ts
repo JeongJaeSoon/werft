@@ -917,6 +917,45 @@ describe("inspect", () => {
     });
   });
 
+  test("the exit code is the worker container's, not the last container listed", async () => {
+    const { api, backend } = setup();
+    const { intent } = intentFor();
+    await backend.ensureExecution(intent);
+    api.setPhase(NS, podName, "Failed", {
+      containerStatuses: [
+        {
+          name: "worker",
+          state: { terminated: { exitCode: 137, reason: "OOMKilled" } },
+        },
+        {
+          name: "zz-injected",
+          state: { terminated: { exitCode: 0, reason: "Completed" } },
+        },
+      ],
+    });
+    expect(await backend.inspect(intent)).toMatchObject({
+      exitCode: 137,
+      terminationReason: "OOMKilled",
+    });
+  });
+
+  test("no exit code is read from a Pod without a worker container status", async () => {
+    const { api, backend } = setup();
+    const { intent } = intentFor();
+    await backend.ensureExecution(intent);
+    api.setPhase(NS, podName, "Failed", {
+      containerStatuses: [
+        {
+          name: "istio-proxy",
+          state: { terminated: { exitCode: 0, reason: "Completed" } },
+        },
+      ],
+    });
+    const observed = await backend.inspect(intent);
+    expect(observed).not.toHaveProperty("exitCode");
+    expect(observed).not.toHaveProperty("terminationReason");
+  });
+
   test("keeps the last lines, then the last 8 KiB of them", async () => {
     const { api, backend } = setup();
     const { intent } = intentFor();

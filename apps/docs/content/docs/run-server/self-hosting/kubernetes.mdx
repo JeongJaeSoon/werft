@@ -31,16 +31,27 @@ chart는 PostgreSQL, object store, Secret, Git 서버를 만들지 않으며, wo
 
 Istio가 없는 클러스터에서는 할 일이 없다. 아래 label은 아무 일도 하지 않는다. NetworkPolicy를 강제하는 CNI만 있으면 된다.
 
-sidecar 주입이나 ambient가 켜진 클러스터에서는 chart와 scheduler가 아래 Pod에 `sidecar.istio.io/inject: "false"`와 `istio.io/dataplane-mode: none` label을 달아 mesh 밖에 둔다. Pod label은 namespace의 주입 설정보다 앞서므로 namespace를 고칠 필요가 없다.
+sidecar 주입이나 ambient가 켜진 클러스터에서는 chart와 scheduler가 아래 Pod에 `sidecar.istio.io/inject: "false"`와 `istio.io/dataplane-mode: none` label을 달아 mesh 밖에 둔다. 두 값은 Pod label로만 달고 annotation은 쓰지 않는다. Pod label은 namespace의 주입 설정보다 앞서므로 namespace를 고칠 필요가 없다. 두 label이 모두 필요한 까닭은 모드마다 읽는 label이 다르기 때문이다. ambient 모드는 `sidecar.istio.io/inject`를 보지 않으므로, ambient namespace에서는 `inject: "false"`만 단 Pod가 ztunnel로 들어간다.
+
+지원하는 Istio는 1.31 이상(공식 지원 판)이다. `istio.io/dataplane-mode: none`은 Istio 1.22부터 쓸 수 있다. 근거는 2026-12-20 기준 Istio 공식 문서다: [sidecar 주입 label](https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/), [지원 판](https://istio.io/latest/docs/releases/supported-releases/), [ambient에서 Pod 빼기](https://istio.io/latest/docs/ambient/usage/add-workloads/), [dataplane 모드 개요](https://istio.io/latest/docs/overview/dataplane-modes/), [1.22 변경 사항](https://istio.io/latest/news/releases/1.22.x/announcing-1.22/change-notes/).
 
 | Pod | mesh 밖에 두는 까닭 |
 | --- | --- |
-| worker, 대화 런타임 | worker NetworkPolicy가 sidecar를 istiod와 DNS에서 막는다. 주입된 sidecar는 설정을 받지 못해 egress proxy로 가는 연결까지 끊고, 고전 sidecar는 worker가 끝나도 Pod를 Running으로 붙잡는다. |
+| worker | worker NetworkPolicy가 sidecar를 istiod와 DNS에서 막는다. 주입된 sidecar는 설정을 받지 못해 egress proxy로 가는 연결까지 끊고, 고전 sidecar는 worker가 끝나도 Pod를 Running으로 붙잡는다. |
+| 대화 런타임 | 자기 NetworkPolicy(`-conversation-runtime`)가 worker처럼 egress proxy만 허용하고 DNS도 막는다. 그래서 worker와 같은 까닭으로 sidecar가 설정을 받지 못한다. |
 | 격리 점검 Job | worker와 같은 모양으로 점검해야 한다. sidecar가 붙으면 Job이 끝나지 않아 release가 실패한다. |
+| 격리 점검 주소 넘기기 Job(`worker.namespace.name`을 따로 둘 때만) | post-install·post-upgrade hook이다. 고전 sidecar가 붙으면 일이 끝나도 Pod가 끝나지 않아 hook이 deadline에서 실패하고 release도 실패한다. |
 | egress proxy | proxy는 worker의 egress report 토큰을 연결의 출발 주소에 묶는다. sidecar가 붙으면 모든 worker의 출발 주소가 한 주소(REDIRECT 모드 sidecar는 `127.0.0.6`)로 보여 이 보호가 약해진다. |
-| migrate·업그레이드 전 검사·cut-turn-retry-since Job, checkpoint-gc·session-archive·session-purge CronJob, worker 이미지 미리 받기 | 고전 sidecar는 일이 끝나도 Pod를 끝내지 않아 hook이 deadline에서 실패하고 설치·업그레이드도 실패한다. |
+| migrate·업그레이드 전 검사·cut-turn-retry-since Job, checkpoint-gc·session-archive·session-purge CronJob | 고전 sidecar는 일이 끝나도 Pod를 끝내지 않아 hook이 deadline에서 실패하고 설치·업그레이드도 실패한다. |
+| worker 이미지 미리 받기 | hook이 아니라 늘 도는 DaemonSet이다. sidecar의 `istio-init`이 `NET_ADMIN`을 요구해 Pod 보안 표준이 거절할 수 있고, 노드마다 sidecar 자원이 붙는다. |
 
 api, scheduler, reconciler, slack, metrics Pod에는 이 label을 달지 않는다. 이 Pod들은 namespace의 설정을 따른다.
+
+mesh 밖에 둔 Pod 때문에 운영자가 알아야 할 것이 셋 있다.
+
+- **관측**: mesh 밖 Pod(worker, egress proxy, 대화 런타임, hook Job, CronJob, 이미지 미리 받기)는 Istio telemetry(metrics, trace, access log)와 Kiali 그래프에 나타나지 않는다.
+- **전송 암호화**: worker → egress proxy → api 연결은 mesh mTLS가 아니라 평문이다. 모든 Pod 사이의 mTLS가 필요한 정책이면 이 연결은 그 정책 밖이다.
+- **DB와 object store의 mTLS**: mesh 밖 hook Job(migrate, 업그레이드 전 검사)과 CronJob(checkpoint-gc, session-archive, session-purge)은 DB와 object store로 평문을 보낸다. 클러스터 안의 DB나 object store가 mesh 안이고 mTLS가 STRICT이면 이 연결이 거절되어 설치와 업그레이드가 실패한다. 그 서비스에서 해당 포트만 PERMISSIVE로 두는 PeerAuthentication을 만들거나, sidecar 모드라면 그 포트를 inbound 가로채기에서 뺀다(`traffic.sidecar.istio.io/excludeInboundPorts`). DB와 object store가 클러스터 밖(관리형 서비스)이면 해당 없다.
 
 api를 mesh 안에 두면 아래를 확인한다.
 
