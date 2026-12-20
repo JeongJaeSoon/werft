@@ -121,6 +121,13 @@ describe("the isolation-check-targets command", () => {
     expect(ran.err[0]).toStartWith("isolation-check-targets: refused ");
   });
 
+  test("C4b: a zone ID in a target host is refused for the zone ID, not for another reason", async () => {
+    const ran = await run(given(PROXY, "api=::1%lo:8080"));
+    expect(ran.err).toEqual([
+      "isolation-check-targets: refused CLOSED: its host carries a zone ID",
+    ]);
+  });
+
   test("C5: an API server that answers 403 is a line with the code, no body, no credential, exit 0", async () => {
     const ran = await run(given(PROXY, CLOSED), 403);
     expect(ran.exit).toBe(0);

@@ -5033,13 +5033,22 @@ async function checkIsolationCheck(): Promise<string[]> {
       "UNPROVEN a Service address handed over is not <host>:<port>",
     ],
     // What the check judges a shape with is the bun of its own image: without
-    // one, or with one that prints nothing or something else, it accepts no
-    // address.
+    // one, or with one that prints nothing, something else, or ok in any form
+    // but exactly ok with a clean exit, it accepts no address.
     ...(
       [
         ["no bun", binWith("no-bun")],
         ["a bun that prints nothing", binWith("silent-bun", "exit 0")],
         ["a bun that prints another word", binWith("odd-bun", "echo garbage")],
+        ["a bun that prints okay", binWith("okay-bun", "echo okay")],
+        [
+          "a bun that prints ok after a space",
+          binWith("space-bun", "echo ' ok'"),
+        ],
+        [
+          "a bun that prints ok and fails",
+          binWith("failing-bun", "echo ok; exit 1"),
+        ],
       ] as const
     ).map(
       ([name, dir]): IsolationCase => [
