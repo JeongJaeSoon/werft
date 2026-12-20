@@ -344,11 +344,15 @@ function usePhoneHead(
       ? { own: false }
       : { own: false, back: "/more" };
   }
-  const title = t(here.item.label);
   const own =
     pathname === here.item.to ||
     pathname === `${here.item.to}/` ||
     ONE_PAGE_ITEMS.test(pathname);
+  // The agent list's page title is longer than its nav word; the line says
+  // the page's, and only on the list itself.
+  const title = t(
+    own && here.item.to === "/agents" ? "agents.title" : here.item.label,
+  );
   if (!own) return { title, own, back: here.item.to };
   return here.group === work ? { title, own } : { title, own, back: "/more" };
 }

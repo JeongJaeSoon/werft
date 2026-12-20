@@ -62,16 +62,37 @@ describe("the phone's header line", () => {
   test("an admin page: its title on the line, the way back to More, no new conversation, the h1 kept for screen readers", async () => {
     renderAt("/agents", signedIn);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
     const back = within(line).getByRole("link", { name: "뒤로" });
     expect(back.getAttribute("href")).toBe("/more");
     expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
     // Still the page's h1, so a page change has somewhere to put focus.
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     expect(main().className).toContain(H1_HIDDEN);
     expect(main().className).toContain(
       "max-md:[&_[data-slot=page-breadcrumb]]:hidden",
     );
+  });
+
+  test.each([
+    ["en", "Manage agents"],
+    ["ja", "エージェント管理"],
+  ] as const)(
+    "에이전트 목록의 머리 제목은 %s에서도 페이지 제목이다",
+    async (locale, title) => {
+      renderAt("/agents", signedIn, locale);
+      const line = await header();
+      await waitFor(() => expect(headerTitle(line)).toBe(title));
+    },
+  );
+
+  test("에이전트 목록 밖의 머리 제목은 그대로다: 목록 밑 화면은 '에이전트', 다른 항목은 제 이름이다", async () => {
+    renderAt("/agents/new", signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
+    expect(
+      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+    ).toBe("/agents");
   });
 
   test("the agent roster: the agents' title, no way back, and the design's [New conversation] pen for a person who can write sessions", async () => {

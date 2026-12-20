@@ -1296,6 +1296,10 @@ export const listAgentsQuerySchema = paginationQuerySchema.extend({
     description:
       "Keeps the agents no one live administers now (`ownerless` true).",
   }),
+  managing_team_id: z.uuid().optional().meta({
+    description:
+      "Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.",
+  }),
 });
 export const listAgentsResponseSchema = pageSchema(agentListItemSchema).extend(
   // Only with include=summary: the sessions the summaries count.

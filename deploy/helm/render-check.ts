@@ -107,6 +107,9 @@ type Manifest = {
   subjects?: { kind: string; name: string; namespace?: string }[];
 };
 
+// helm template is given no --namespace, so the release is in helm's default.
+const RELEASE_NAMESPACE = "default";
+
 function helmTemplate(
   args: string[],
   source = chart,
@@ -338,7 +341,7 @@ function check(
         rule.to?.[0]?.podSelector?.matchLabels?.[
           "app.kubernetes.io/component"
         ] ?? rule.to?.[0]?.podSelector?.matchLabels?.["k8s-app"],
-      hasNamespace: rule.to?.[0]?.namespaceSelector !== undefined,
+      namespaceSelector: rule.to?.[0]?.namespaceSelector,
       ports: (rule.ports ?? []).map((p) => `${p.protocol}/${p.port}`),
       peers: rule.to?.length ?? 0,
     }));
@@ -346,8 +349,13 @@ function check(
       {
         component: "egress-proxy",
         // The proxy is in the release namespace, so workers of a namespace of
-        // their own name it.
-        hasNamespace: separateWorkers,
+        // their own name that one namespace: `{}` would be every namespace,
+        // and another name a namespace the proxy is not in.
+        namespaceSelector: separateWorkers
+          ? {
+              matchLabels: { "kubernetes.io/metadata.name": RELEASE_NAMESPACE },
+            }
+          : undefined,
         ports: ["TCP/3128", "TCP/3129"],
         peers: 1,
       },
@@ -4908,6 +4916,28 @@ async function checkIsolationCheck(): Promise<string[]> {
       separateScript,
       "UNPROVEN no Service address was handed over",
     ],
+    // Blanks alone are no address: a CLOSED of them loops over nothing.
+    [
+      "handoff CLOSED blanks",
+      { HANDOFF: handoff, PROXY: proxy, CLOSED: " \t\n\t\n" },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN no Service address was handed over",
+    ],
+    [
+      "handoff PROXY blanks",
+      { HANDOFF: handoff, PROXY: " \t\n\t\n", CLOSED: `api=${silent}` },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN no Service address was handed over",
+    ],
+    // What is around an address is dropped, not dialled.
+    [
+      "handoff padded",
+      { HANDOFF: handoff, PROXY: ` ${proxy} `, CLOSED: ` api=${silent} ` },
+      '{"verdict":"isolated","reached":[]}',
+      separateScript,
+    ],
     [
       "handoff reachable",
       { HANDOFF: handoff, PROXY: proxy, CLOSED: `api=${answering}` },
@@ -5741,5 +5771,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler and isolation check alone), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else) and eight runs of its script`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler and isolation check alone), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank and padded handoff values too)`,
 );
