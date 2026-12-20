@@ -5,8 +5,9 @@
 // inside External addresses, so only the sentences that sent people to it as
 // a row are old. The path shapes (`> 모델 연결`, 설정의 모델 연결에서, and the
 // ja pair) hold for every key, allowed or not: the keys i18n.test.ts allows to
-// say the old words use the bare noun, never a path. 설정의 연동 and 「連携」 are the shapes without an arrow;
-// the new rows are "앱 연동" and 「アプリ連携」, which they skip.
+// say the old words use the bare noun, never a path. 설정의 연동 and 「連携」
+// are the shapes without an arrow; the new rows are "앱 연동" and 「アプリ連携」,
+// which they skip.
 // The Runtime group is gone (Packages sits under Connections & tools), a
 // "모델 연결 화면" is the old page however it is reached, and the rows of
 // Connections & tools under Workspace are the old group with new row names.
@@ -27,6 +28,7 @@ export const OLD_MENU_NAMES = {
     /실행 환경 >|> 실행 환경/,
     /모델 연결 화면/,
     /워크스페이스 > (앱 연동|모델 프로바이더|MCP 서버|외부 접속 주소|스킬 라이브러리|패키지)/,
+    /워크스페이스 > 안 쓰는 세션 정리/,
   ],
   en: [
     /Agent connections/,
@@ -35,7 +37,7 @@ export const OLD_MENU_NAMES = {
     /\bAgents without admins\b/,
     /under Allowed addresses in settings/,
     /> Runtime >|Settings > Runtime\b/,
-    /Workspace > (App integrations|Model providers|MCP servers|External addresses|Skill library|Packages)/,
+    /Workspace > (App integrations|Model providers|MCP servers|External addresses|Skill library|Packages(?! lists every bun))/,
     /Workspace > Unused session cleanup/,
   ],
   ja: [
@@ -49,5 +51,6 @@ export const OLD_MENU_NAMES = {
     /実行環境 >|> 実行環境/,
     /モデル接続(の)?画面/,
     /ワークスペース > (アプリ連携|モデルプロバイダー|MCP サーバー|外部接続先|スキルライブラリ|パッケージ)/,
+    /ワークスペース > 使われていないセッションの整理/,
   ],
 } as const;

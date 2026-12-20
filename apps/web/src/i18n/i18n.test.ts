@@ -495,6 +495,9 @@ describe("i18n", () => {
     ["ko", "설정 > 워크스페이스 > 외부 접속 주소"],
     ["ko", "설정 > 워크스페이스 > 스킬 라이브러리"],
     ["ko", "설정 > 워크스페이스 > 패키지"],
+    ["ko", "설정 > 워크스페이스 > 안 쓰는 세션 정리"],
+    ["ko", "워크스페이스 > 안 쓰는 세션 정리에서 끕니다."],
+    ["ko", "워크스페이스 > 안 쓰는 세션 정리 화면에서 끕니다."],
     ["en", "Settings > Agent connections > MCP servers"],
     ["en", "Back to Integrations > GitHub"],
     ["en", "Model connections"],
@@ -513,6 +516,9 @@ describe("i18n", () => {
     ["en", "Settings > Workspace > Skill library"],
     ["en", "Settings > Workspace > Packages"],
     ["en", "Settings > Workspace > Unused session cleanup"],
+    ["en", "Workspace > Unused session cleanup turns it off."],
+    ["en", "Workspace > Packages lists the worker images."],
+    ["en", "Workspace > Packages lists every worker image."],
     ["ja", "設定 > エージェント接続 > MCP サーバー"],
     ["ja", "連携 > GitHub に戻る"],
     ["ja", "ワークスペース設定 > 連携"],
@@ -537,11 +543,24 @@ describe("i18n", () => {
     ["ja", "設定 > ワークスペース > 外部接続先"],
     ["ja", "設定 > ワークスペース > スキルライブラリ"],
     ["ja", "設定 > ワークスペース > パッケージ"],
+    ["ja", "設定 > ワークスペース > 使われていないセッションの整理"],
+    ["ja", "ワークスペース > 使われていないセッションの整理でオフにします。"],
+    [
+      "ja",
+      "ワークスペース > 使われていないセッションの整理 画面でオフにします。",
+    ],
   ] as const)("the old names catch the %s path %p", (locale, old) => {
     const caught = OLD_MENU_NAMES[locale].filter((pattern) =>
       pattern.test(old),
     );
     expect(caught).toHaveLength(1);
+  });
+
+  test("the old names skip a sentence about bun workspace members", () => {
+    const sentence = "Workspace > Packages lists every bun workspace member.";
+    expect(
+      OLD_MENU_NAMES.en.filter((pattern) => pattern.test(sentence)),
+    ).toEqual([]);
   });
 
   test.each([
