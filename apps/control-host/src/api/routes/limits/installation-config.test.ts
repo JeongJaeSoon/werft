@@ -81,6 +81,7 @@ const CONFIG: InstallationConfig = {
   slack_input_hold_sec: unsaved(3600),
   slack_task_reply_wait_sec: unsaved(30),
   packages_min_release_age_days: unsaved(7),
+  budget_time_zone: unsaved("UTC"),
   session_archive: { available: false, reason: "unversioned" },
 };
 
@@ -201,6 +202,9 @@ describe("installation config routes", () => {
     [{ conversation_cells: 1025 }, "conversation_cells"],
     [{ conversation_cells: 8.5 }, "conversation_cells"],
     [{ conversation_cells: "8" }, "conversation_cells"],
+    [{ budget_time_zone: "+09:00" }, "budget_time_zone"],
+    [{ budget_time_zone: "Asia/Nowhere" }, "budget_time_zone"],
+    [{ budget_time_zone: "asia/seoul" }, "budget_time_zone"],
     // The key it was called before is no longer taken: a saved row under it
     // is read, a request naming it is refused.
     [{ conversation_slots: 8 }, ""],

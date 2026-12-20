@@ -34,7 +34,9 @@ export const SESSION_TABLES_ON_PURGE = {
   conversation_judgments: "keep",
   conversation_turn_sessions: "keep",
   conversation_turns: "keep",
-  egress_denials: "purge",
+  // A refusal is a record of what the session tried: it goes with its
+  // workspace's audit retention, not with the session.
+  egress_denials: "keep",
   events: "purge",
   executions: "purge",
   github_workflow_dispatches: "keep",

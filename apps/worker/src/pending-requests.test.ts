@@ -499,7 +499,6 @@ describe("PendingRequestRegistry", () => {
           grant_policy: true,
           platform_tool_trust: true,
           permission_rules: true,
-          user_env: true,
           response_language: true,
           web_fetch_preflight: true,
           answer_surface: true,
@@ -515,6 +514,7 @@ describe("PendingRequestRegistry", () => {
           agent_memory: true,
           boundary_stop: true,
           egress_start_bind: true,
+          egress_trust: true,
           workspace_restore: true,
         });
       }

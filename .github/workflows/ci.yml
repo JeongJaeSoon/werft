@@ -404,8 +404,9 @@ jobs:
       && !cancelled()
       && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
-    # The database fixtures took 20 minutes as one part and run as two; the
-    # slowest part has taken over 16 minutes.
+    # The database fixtures took 20 minutes as one part, and tests/ with the
+    # other apps took over 16; the first runs as two parts now, the second as
+    # four.
     timeout-minutes: 20
     strategy:
       fail-fast: false

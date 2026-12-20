@@ -2,6 +2,7 @@ import { messageTextSchema } from "@werft-ai/contracts";
 import type {
   ConversationThreadMessage,
   ConversationThreadReader,
+  RoutineThreadFinder,
 } from "@werft-ai/platform";
 import type { SlackAudience } from "./slack-audience.ts";
 import {
@@ -60,6 +61,38 @@ export async function readOwnReply(
   }
   const text = unescapeSlackText(post.text);
   return messageTextSchema.safeParse(text).success ? text : null;
+}
+
+/**
+ * Whether a ts is a thread's first message in a channel, asked with the
+ * agent's bot token. A reply's ts is not: a run keyed by it would miss the
+ * thread's session. Any other refusal, or no token, is `unavailable`.
+ */
+export function createSlackRoutineThreadFinder(deps: {
+  slack: SlackThreadApi;
+  botToken(workspaceId: string, agentId: string): Promise<string | null>;
+}): RoutineThreadFinder {
+  return {
+    async find({ workspaceId, agentId, channelId, threadTs }) {
+      const botToken = await deps.botToken(workspaceId, agentId);
+      if (botToken === null) return "unavailable";
+      try {
+        const { messages } = await deps.slack.threadReplies(botToken, {
+          channelId,
+          threadTs,
+          limit: 1,
+        });
+        return messages[0]?.ts === threadTs ? "found" : "not_found";
+      } catch (error) {
+        if (error instanceof SlackApiError && error.code === "thread_not_found")
+          return "not_found";
+        if (error instanceof SlackRateLimitedError && error.retryAfterStated) {
+          return { retryAfterSeconds: error.retryAfterSeconds };
+        }
+        return "unavailable";
+      }
+    },
+  };
 }
 
 /**

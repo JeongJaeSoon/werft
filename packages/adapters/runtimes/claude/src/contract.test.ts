@@ -1053,6 +1053,25 @@ describe("gitEnvironment", () => {
       claudeRuntimeModule.fingerprint(start),
     );
   });
+
+  test("egressTrust reaches both bundles of the run's config and leaves the fingerprint as it is", () => {
+    const egressTrust = {
+      authorities: "/tenant/home/.werft/egress-trust/authorities.pem",
+      bundle: "/tenant/home/.werft/egress-trust/bundle.pem",
+    };
+    const trusting = { ...start, config: { ...start.config, egressTrust } };
+    const config = claudeStartConfig(trusting, deps);
+    expect([config.trustedCaBundle, config.combinedCaBundle]).toEqual([
+      "/tenant/home/.werft/egress-trust/authorities.pem",
+      "/tenant/home/.werft/egress-trust/bundle.pem",
+    ]);
+    expect(claudeStartConfig(start, deps)).not.toHaveProperty(
+      "combinedCaBundle",
+    );
+    expect(claudeRuntimeModule.fingerprint(trusting)).toEqual(
+      claudeRuntimeModule.fingerprint(start),
+    );
+  });
 });
 
 describe("trustedTools", () => {

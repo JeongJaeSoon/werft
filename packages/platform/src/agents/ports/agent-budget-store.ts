@@ -17,10 +17,12 @@ export type AgentBudgetPartUsage = {
   stopped: boolean | null;
 };
 
-/** The agent's account this month (UTC), as the budget ledger keeps it. */
+/** The agent's account this month, as the budget ledger keeps it. */
 export type AgentBudgetUsage = {
-  /** YYYY-MM-DD, the month's first day. */
+  /** YYYY-MM-DD, the month's first day in `timeZone`. */
   periodStart: string;
+  /** The installation's budget time zone that cut this month. */
+  timeZone: string;
   agentStopPercent: number;
   estimatedCallCount: number;
   costUsd: AgentBudgetPartUsage;
