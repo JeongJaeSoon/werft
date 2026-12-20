@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  SESSION_TITLE_MAX_CHARS,
+  SESSION_TITLE_MAX_GRAPHEMES,
+} from "../../auth/limits.ts";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, USER_ID } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
@@ -381,6 +385,61 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       }),
     );
     expect(await screen.findByText("만들고 켰습니다.")).toBeDefined();
+  });
+
+  test("a name past the title rule, or a token maximum past the safe integers, is held back with a line under its field; the largest allowed is sent", async () => {
+    const { api } = renderAt(TAB, {
+      ...agentServer().routes,
+      ...managerRoutes,
+      [`GET ${LIST}`]: () => listed([], 0, 0),
+      [`POST ${PREVIEW}`]: () => json(200, { on_count: 1, runs_within_day: 1 }),
+      [`POST ${LIST}`]: () =>
+        json(201, { routine: routine(), receipt_id: crypto.randomUUID() }),
+    });
+    await screen.findByText("정해진 시간 실행이 없습니다");
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "새 루틴" }));
+    const form = within(await screen.findByRole("dialog"));
+    const posts = () =>
+      api.calls.filter((c) => c.method === "POST" && c.path === LIST);
+    const fill = async (label: string, text: string) => {
+      const field = form.getByLabelText(label);
+      await user.clear(field);
+      await user.click(field);
+      await user.paste(text);
+    };
+    await fill("할 일", "정리해 줘.");
+    await waitFor(() =>
+      expect(form.getAllByRole("option").length).toBeGreaterThan(6),
+    );
+    await user.selectOptions(form.getByLabelText("채널"), BINDING_ID);
+    const start = form.getByRole("button", { name: "시작" });
+
+    const nameLine = `이름은 ${SESSION_TITLE_MAX_GRAPHEMES}자까지입니다.`;
+    // One character past the raw limit, and one grapheme past the title's.
+    for (const name of [
+      "가".repeat(SESSION_TITLE_MAX_CHARS + 1),
+      "가".repeat(SESSION_TITLE_MAX_GRAPHEMES + 1),
+    ]) {
+      await fill("이름", name);
+      await user.click(start);
+      expect(form.getByText(nameLine)).toBeDefined();
+      expect(posts().length).toBe(0);
+    }
+    await fill("이름", "가".repeat(SESSION_TITLE_MAX_GRAPHEMES));
+    const tokensLine = `${Number.MAX_SAFE_INTEGER.toLocaleString("ko")} 이하의 정수를 넣으세요.`;
+    await fill("한 회차 최대 토큰", String(Number.MAX_SAFE_INTEGER + 1));
+    await user.click(start);
+    expect(form.getByText(tokensLine)).toBeDefined();
+    expect(form.queryByText(nameLine)).toBeNull();
+    expect(posts().length).toBe(0);
+    await fill("한 회차 최대 토큰", String(Number.MAX_SAFE_INTEGER));
+    await user.click(start);
+    await waitFor(() => expect(posts().length).toBe(1));
+    expect(posts()[0]?.body).toMatchObject({
+      name: "가".repeat(SESSION_TITLE_MAX_GRAPHEMES),
+      run_token_max: Number.MAX_SAFE_INTEGER,
+    });
   });
 
   test("a refusal to create says the reason the server gave", async () => {

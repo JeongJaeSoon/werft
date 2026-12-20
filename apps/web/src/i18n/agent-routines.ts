@@ -126,6 +126,7 @@ export const agentRoutinesKo = {
     "비워 두면 정하지 않습니다. 넣으면 회차가 이 수를 넘겼을 때 하던 턴을 마치고 멈추고, 스레드에 한 줄 남기면 이어 갑니다.",
   "agent.routines.form.start": "시작",
   "agent.routines.form.needName": "이름을 넣으세요.",
+  "agent.routines.form.nameTooLong": "이름은 {max}자까지입니다.",
   "agent.routines.form.needInstructions": "할 일을 넣으세요.",
   "agent.routines.form.instructionsTooLong": "할 일은 {max}KB까지입니다.",
   "agent.routines.form.needDate": "날짜를 고르세요.",
@@ -135,6 +136,7 @@ export const agentRoutinesKo = {
   "agent.routines.form.badHours": "1 이상의 정수를 넣으세요.",
   "agent.routines.form.needChannel": "채널을 고르세요.",
   "agent.routines.form.badTokenMax": "1 이상의 정수를 넣거나 비워 두세요.",
+  "agent.routines.form.tokenMaxTooBig": "{max} 이하의 정수를 넣으세요.",
 } as const;
 
 export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
@@ -268,6 +270,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "Leave it empty to set none. When a run goes past it, the run finishes its turn and pauses; a line in the thread carries it on.",
   "agent.routines.form.start": "Start",
   "agent.routines.form.needName": "Enter a name.",
+  "agent.routines.form.nameTooLong": "The name is {max} characters at most.",
   "agent.routines.form.needInstructions": "Enter the task.",
   "agent.routines.form.instructionsTooLong":
     "The task can be at most {max} KB.",
@@ -279,6 +282,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.needChannel": "Choose a channel.",
   "agent.routines.form.badTokenMax":
     "Enter a whole number of 1 or more, or leave it empty.",
+  "agent.routines.form.tokenMaxTooBig": "Enter a whole number up to {max}.",
 };
 
 export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
@@ -411,6 +415,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "空欄なら設定しません。入れると、回がこの数を超えたとき実行中のターンを終えて止まり、スレッドに一言書くと続きます。",
   "agent.routines.form.start": "開始",
   "agent.routines.form.needName": "名前を入力してください。",
+  "agent.routines.form.nameTooLong": "名前は{max}文字までです。",
   "agent.routines.form.needInstructions": "タスクを入力してください。",
   "agent.routines.form.instructionsTooLong": "タスクは {max}KB までです。",
   "agent.routines.form.needDate": "日付を選んでください。",
@@ -421,4 +426,5 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.needChannel": "チャンネルを選んでください。",
   "agent.routines.form.badTokenMax":
     "1以上の整数を入力するか、空欄にしてください。",
+  "agent.routines.form.tokenMaxTooBig": "{max}以下の整数を入力してください。",
 };
