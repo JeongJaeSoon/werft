@@ -198,7 +198,7 @@ describe("데모 픽스처", () => {
     renderAt("/members", { "GET /v1/auth/me": () => json(200, me) });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(
-      await within(nav).findByRole("link", { name: "구성원" }),
+      await within(nav).findByRole("link", { name: "구성원·팀" }),
     ).toBeDefined();
     const tabs = await screen.findByRole("navigation", { name: "구성원 보기" });
     expect(within(tabs).getByRole("link", { name: "구성원" })).toBeDefined();

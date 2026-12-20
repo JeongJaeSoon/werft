@@ -99,7 +99,7 @@ const oneSession = {
 };
 
 async function states() {
-  await screen.findByRole("heading", { name: "홈" });
+  await screen.findByRole("heading", { name: "현황" });
   // Home has other lists; the checklist is the region named for it.
   return () =>
     checklistSteps().map((step) => {
@@ -280,7 +280,7 @@ describe("bootstrap checklist", () => {
       "GET /v1/administered-agents": () => json(200, { items: [] }),
       ...noSessions,
     });
-    await screen.findByRole("heading", { name: "홈" });
+    await screen.findByRole("heading", { name: "현황" });
     // The member's own cards load after the session list: home has settled.
     await screen.findAllByText("내 사용량");
     await waitFor(() =>
@@ -310,7 +310,7 @@ describe("bootstrap checklist", () => {
       "GET /v1/sessions": () =>
         json(200, { items: [oneSession], next_cursor: null }),
     });
-    await screen.findByRole("heading", { name: "홈" });
+    await screen.findByRole("heading", { name: "현황" });
     await screen.findByRole("table", { name: "최근 세션" });
     expect(
       api.calls
@@ -1161,7 +1161,7 @@ describe("홈 요약", () => {
           return json(200, body());
         },
       });
-      await screen.findByRole("heading", { name: "홈" });
+      await screen.findByRole("heading", { name: "현황" });
       await waitFor(() => expect(held).toBe(true));
       // Every other read answers at once; give them time to land.
       await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
@@ -1208,7 +1208,7 @@ describe("홈 요약", () => {
         return json(200, { items: [] });
       },
     });
-    await screen.findByRole("heading", { name: "홈" });
+    await screen.findByRole("heading", { name: "현황" });
     await waitFor(() => expect(held).toBe(true));
     const manager = await screen.findByText(/님이 관리하는 에이전트와 내 세션/);
     const requester = screen.getByText(/님이 시작했거나 공유받은 세션/);
@@ -1799,7 +1799,7 @@ describe("홈 요약", () => {
       "GET /v1/agents": () => new Promise<Response>(() => {}),
       ...noSessions,
     });
-    await screen.findByRole("heading", { name: "홈" });
+    await screen.findByRole("heading", { name: "현황" });
     await waitFor(() =>
       expect(api.calls.some((c) => c.path === "/v1/sessions")).toBe(true),
     );
@@ -2229,7 +2229,7 @@ describe("내가 속한 팀", () => {
       "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
-    await screen.findByRole("heading", { name: "홈" });
+    await screen.findByRole("heading", { name: "현황" });
     await waitFor(() =>
       expect(api.calls.some((c) => c.path === "/v1/my-teams")).toBe(true),
     );
@@ -2265,7 +2265,7 @@ describe("내가 관리하는 에이전트", () => {
       ...memberRoutes,
       "GET /v1/administered-agents": () => json(200, { items: [] }),
     });
-    await screen.findByRole("heading", { name: "홈" });
+    await screen.findByRole("heading", { name: "현황" });
     await waitFor(() =>
       expect(api.calls.some((c) => c.path === "/v1/administered-agents")).toBe(
         true,

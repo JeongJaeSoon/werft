@@ -328,7 +328,7 @@ describe("사용량·한도", () => {
     setSystemTime();
   });
 
-  test("owner: 사이드바 '사용량·한도'에서 개요를 열고, '지금' 숫자는 /v1/sessions/counts 그대로다", async () => {
+  test("owner: 사이드바 '사용량'에서 개요를 열고, '지금' 숫자는 /v1/sessions/counts 그대로다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -338,7 +338,7 @@ describe("사용량·한도", () => {
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(
       within(nav)
-        .getByRole("link", { name: "사용량·한도" })
+        .getByRole("link", { name: "사용량" })
         .getAttribute("aria-current"),
     ).toBe("page");
     const counts = await screen.findByRole("link", {

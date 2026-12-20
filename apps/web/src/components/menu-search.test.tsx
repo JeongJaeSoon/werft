@@ -55,12 +55,12 @@ async function openByRow() {
 // personal settings, each settings page with its group's name.
 const OWNER_FOUND = [
   ["수신함", null],
-  ["홈", null],
-  ["에이전트", null],
+  ["현황", null],
+  ["에이전트 관리", null],
   ["세션 관리", null],
-  ["사용량·한도", null],
+  ["사용량", null],
   ["성과", null],
-  ["구성원", null],
+  ["구성원·팀", null],
   ["워크스페이스 설정", null],
   ["일반", "워크스페이스"],
   ["성과 규칙", "워크스페이스"],
@@ -755,9 +755,9 @@ describe("menu search", () => {
     await openByRow();
     expect(found()).toEqual([
       ["수신함", null],
-      ["에이전트", null],
+      ["에이전트 관리", null],
       ["세션 관리", null],
-      ["사용량·한도", null],
+      ["사용량", null],
       ["성과", null],
       ["성과 규칙", "워크스페이스"],
       ["언어·테마", "개인 설정"],
@@ -870,7 +870,7 @@ describe("menu search", () => {
   test("opened with ⌘K, Esc hands focus back to where it was", async () => {
     renderAt("/", signedIn);
     const nav = await ready();
-    const agents = within(nav).getByRole("link", { name: "에이전트" });
+    const agents = within(nav).getByRole("link", { name: "에이전트 관리" });
     agents.focus();
     fireEvent.keyDown(agents, { key: "k", metaKey: true });
     await waitFor(() => expect(document.activeElement).toBe(input()));

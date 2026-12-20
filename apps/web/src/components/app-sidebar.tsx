@@ -31,9 +31,9 @@ import {
   FileText,
   Gauge,
   Globe,
-  House,
   Inbox,
   KeyRound,
+  LayoutDashboard,
   Link as LinkIcon,
   Lock,
   LogOut,
@@ -209,7 +209,9 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   // The address itself still opens for anyone until the first-screen change
   // sends everyone else on to the inbox; the two share this one condition.
   const admin: NavItem[] =
-    useRole() === "admin" ? [{ to: "/", label: "nav.home", icon: House }] : [];
+    useRole() === "admin"
+      ? [{ to: "/", label: "nav.home", icon: LayoutDashboard }]
+      : [];
   admin.push(
     { to: "/agents", label: "nav.agents", icon: Bot },
     { to: "/sessions", label: "nav.sessions", icon: ListIcon },

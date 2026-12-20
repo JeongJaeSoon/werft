@@ -5438,7 +5438,7 @@ describe("새 에이전트: 브라우저 history", () => {
     await user.click(
       within(screen.getByRole("navigation", { name: "주요 메뉴" })).getByRole(
         "link",
-        { name: "에이전트" },
+        { name: "에이전트 관리" },
       ),
     );
     await user.click(
@@ -5543,10 +5543,10 @@ describe("에이전트 머리 경로", () => {
   test("상세는 제목 위에 에이전트 목록으로 가는 링크 하나가 있다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
     const trail = await trailAbove("결제 담당");
-    expect(trail.textContent).toBe("에이전트");
+    expect(trail.textContent).toBe("에이전트 관리");
     expect(
       within(trail)
-        .getByRole("link", { name: "에이전트" })
+        .getByRole("link", { name: "에이전트 관리" })
         .getAttribute("href"),
     ).toBe("/agents");
   });
@@ -5556,7 +5556,7 @@ describe("에이전트 머리 경로", () => {
     const trail = await trailAbove("새 에이전트");
     expect(
       within(trail)
-        .getByRole("link", { name: "에이전트" })
+        .getByRole("link", { name: "에이전트 관리" })
         .getAttribute("href"),
     ).toBe("/agents");
   });

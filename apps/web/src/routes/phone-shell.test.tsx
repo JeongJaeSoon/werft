@@ -88,10 +88,10 @@ describe("the phone's header line", () => {
     },
   );
 
-  test("에이전트 목록 밖의 머리 제목은 그대로다: 목록 밑 화면은 '에이전트', 다른 항목은 제 이름이다", async () => {
+  test("에이전트 목록 밖의 머리 제목은 그대로다: 목록 밑 화면은 '에이전트 관리', 다른 항목은 제 이름이다", async () => {
     renderAt("/agents/new", signedIn);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
     ).toBe("/agents");
@@ -359,7 +359,7 @@ describe("the phone's header line", () => {
   test("a screen under an item names the item's list and leads back to it; its own h1 stays in view", async () => {
     renderAt("/agents/new", signedIn);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
     const back = within(line).getByRole("link", { name: "뒤로" });
     expect(back.getAttribute("href")).toBe("/agents");
     // The list above is not the page shown.
@@ -369,8 +369,8 @@ describe("the phone's header line", () => {
 
   // The members page and the usage page keep their title over every tab.
   for (const [path, title] of [
-    ["/members/teams", "구성원"],
-    ["/operations/usage", "사용량·한도"],
+    ["/members/teams", "구성원·팀"],
+    ["/operations/usage", "사용량"],
   ] as const) {
     test(`${path} is a tab of its item's page: the title on the line, back to More`, async () => {
       renderAt(path, signedIn);

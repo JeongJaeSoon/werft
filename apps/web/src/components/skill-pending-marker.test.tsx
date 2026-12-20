@@ -169,7 +169,7 @@ describe("스킬 업데이트 표시", () => {
       ...repositories(4),
     });
     const rail = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(rail).findByRole("link", { name: "에이전트" });
+    await within(rail).findByRole("link", { name: "에이전트 관리" });
     expect(screen.queryByText(/스킬 업데이트 알림/)).toBe(null);
     expect(
       api.calls.some(

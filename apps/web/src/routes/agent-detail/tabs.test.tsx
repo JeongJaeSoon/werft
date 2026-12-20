@@ -167,7 +167,7 @@ describe("에이전트 상세 탭", () => {
       within(trail)
         .getAllByRole("link")
         .map((link) => [link.textContent, link.getAttribute("href")]),
-    ).toEqual([["에이전트", "/agents"]]);
+    ).toEqual([["에이전트 관리", "/agents"]]);
     // The trail's link is the head's only one: no button back to the list.
     expect(within(header).getAllByRole("link")).toEqual(
       within(trail).getAllByRole("link"),

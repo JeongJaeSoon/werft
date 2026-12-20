@@ -53,7 +53,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 
 ### 3. 허용 주소, MCP, 키 끊기
 
-세션이 쓴 연결과 자격을 거둔다. 아래는 모두 사람의 로그인 세션으로 하며 API key로는 하지 못한다. 허용 주소는 workspace owner와 admin, MCP 서버와 구성원은 admin, key 폐기는 그 종류의 key를 발급할 수 있는 사람이 한다. 콘솔에서는 왼쪽 메뉴 **워크스페이스** 묶음의 **구성원**(`/members`)과 **워크스페이스 설정**(`/settings/workspace`)을 쓰고, 개인 key는 **개인 설정**의 **API 키**(`/settings/api-keys`)에서 폐기한다.
+세션이 쓴 연결과 자격을 거둔다. 아래는 모두 사람의 로그인 세션으로 하며 API key로는 하지 못한다. 허용 주소는 workspace owner와 admin, MCP 서버와 구성원은 admin, key 폐기는 그 종류의 key를 발급할 수 있는 사람이 한다. 콘솔에서는 왼쪽 메뉴 **워크스페이스** 묶음의 **구성원·팀**(`/members`)과 **워크스페이스 설정**(`/settings/workspace`)을 쓰고, 개인 key는 **개인 설정**의 **API 키**(`/settings/api-keys`)에서 폐기한다.
 
 | 끊을 것 | 콘솔 | API | 효과 |
 | --- | --- | --- | --- |

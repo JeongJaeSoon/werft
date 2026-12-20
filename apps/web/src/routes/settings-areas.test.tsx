@@ -115,7 +115,7 @@ describe("settings in the app sidebar", () => {
       );
       await waitFor(() => expect(history.location.pathname).toBe(back));
       const nav = await mainNav();
-      await within(nav).findByRole("link", { name: "에이전트" });
+      await within(nav).findByRole("link", { name: "에이전트 관리" });
       expect(screen.queryByRole("link", { name: "관리로 돌아가기" })).toBe(
         null,
       );
@@ -215,7 +215,7 @@ describe("settings in the app sidebar", () => {
   test("a member's sidebar has no way into the workspace settings", async () => {
     renderAt("/", { "GET /v1/auth/me": () => json(200, memberMe()) });
     const nav = await mainNav();
-    await within(nav).findByRole("link", { name: "에이전트" });
+    await within(nav).findByRole("link", { name: "에이전트 관리" });
     expect(within(nav).queryByRole("link", { name: "워크스페이스 설정" })).toBe(
       null,
     );

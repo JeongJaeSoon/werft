@@ -76,18 +76,18 @@ describe("app shell", () => {
   // settings are the managers'. A member reaches their own settings from the
   // account menu.
   const ADMIN_ROWS = [
-    ["홈", "/"],
-    ["에이전트", "/agents"],
+    ["현황", "/"],
+    ["에이전트 관리", "/agents"],
     ["세션 관리", "/sessions"],
-    ["사용량·한도", "/operations"],
+    ["사용량", "/operations"],
     ["성과", "/achievements"],
-    ["구성원", "/members"],
+    ["구성원·팀", "/members"],
     ["워크스페이스 설정", "/settings/workspace"],
   ];
   const MEMBER_ROWS = [
-    ["에이전트", "/agents"],
+    ["에이전트 관리", "/agents"],
     ["세션 관리", "/sessions"],
-    ["사용량·한도", "/operations"],
+    ["사용량", "/operations"],
     ["성과", "/achievements"],
   ];
   for (const [role, signedInAs, expected] of [
@@ -108,6 +108,16 @@ describe("app shell", () => {
     });
   }
 
+  test("the 현황 row draws the grid icon of the design, not a house", async () => {
+    renderAt("/agents", signedIn);
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    const row = await within(nav).findByRole("link", { name: "현황" });
+    expect(row.getAttribute("href")).toBe("/");
+    const icon = row.querySelector("svg");
+    expect(icon?.getAttribute("class")).toContain("lucide-layout-dashboard");
+    expect(icon?.getAttribute("class")).not.toContain("lucide-house");
+  });
+
   test("an address on the work side shows the work rows alone", async () => {
     renderAt("/dm", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
@@ -127,7 +137,9 @@ describe("app shell", () => {
       await waitFor(() =>
         expect(rows(nav)[0]).toEqual(["일반", "/settings/workspace"]),
       );
-      expect(within(nav).queryByRole("link", { name: "에이전트" })).toBe(null);
+      expect(within(nav).queryByRole("link", { name: "에이전트 관리" })).toBe(
+        null,
+      );
       expect(pressed()).toEqual([
         ["업무", "false"],
         ["관리", "true"],
@@ -136,7 +148,7 @@ describe("app shell", () => {
   }
 
   for (const [role, signedInAs, first, title] of [
-    ["an admin", me(), "/", "홈"],
+    ["an admin", me(), "/", "현황"],
     ["a member", memberMe(), "/agents", "에이전트 관리"],
   ] as const) {
     test(`the switch takes ${role} to each side's first row`, async () => {
@@ -255,7 +267,7 @@ describe("app shell", () => {
   });
 
   for (const [path, title] of [
-    ["/", "홈"],
+    ["/", "현황"],
     ["/sessions", "세션 관리"],
     ["/agents", "에이전트 관리"],
     ["/operations", "사용량·한도"],
@@ -278,8 +290,8 @@ describe("app shell", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(nav).findByRole("link", { name: "에이전트" });
-    expect(within(nav).queryByRole("link", { name: "구성원" })).toBeNull();
+    await within(nav).findByRole("link", { name: "에이전트 관리" });
+    expect(within(nav).queryByRole("link", { name: "구성원·팀" })).toBeNull();
     await screen.findByRole("heading", { level: 1, name: "구성원" });
     expect(trails()).toHaveLength(0);
   });
@@ -389,7 +401,7 @@ describe("app shell", () => {
   // tools tab shows the picked tool under its table, so they sit in the
   // shared frame like settings and forms.
   for (const [path, title] of [
-    ["/", "홈"],
+    ["/", "현황"],
     ["/sessions", "세션 관리"],
     ["/operations/tools", "사용량·한도"],
     ["/settings/api-keys", "API 키"],
@@ -461,11 +473,11 @@ describe("app shell", () => {
       1,
     );
     const back = within(trail as HTMLElement).getByRole("link", {
-      name: "에이전트",
+      name: "에이전트 관리",
     });
     expect(back.getAttribute("href")).toBe("/agents");
     expect(trail?.querySelector("[aria-current]")).toBeNull();
-    expect(trail?.textContent).toBe("에이전트");
+    expect(trail?.textContent).toBe("에이전트 관리");
   });
 
   test("only the current page's sidebar row is marked, and its icon inherits the text colour", async () => {
@@ -476,7 +488,7 @@ describe("app shell", () => {
         [...nav.querySelectorAll("a[aria-current=page]")].map(
           (link) => link.textContent,
         ),
-      ).toEqual(["에이전트"]),
+      ).toEqual(["에이전트 관리"]),
     );
     const current = nav.querySelector("a[aria-current=page]");
     expect((current as HTMLElement).dataset.slot).toBe("app-nav-item");
@@ -580,7 +592,7 @@ describe("app shell", () => {
     });
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "다시 시도" }));
-    expect(await screen.findByRole("heading", { name: "홈" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "현황" })).toBeDefined();
     // Only the reads: a console opening in ko with no saved language also saves ko.
     expect(
       api.calls.filter(
@@ -828,12 +840,12 @@ describe("app shell", () => {
       "관리",
       // The key hint is hidden from screen readers but is the row's text.
       "검색Ctrl K",
-      "홈",
-      "에이전트",
+      "현황",
+      "에이전트 관리",
       "세션 관리",
-      "사용량·한도",
+      "사용량",
       "성과",
-      "구성원",
+      "구성원·팀",
       "워크스페이스 설정",
       "OOwner · 어드민",
     ]);
@@ -867,7 +879,7 @@ describe("app shell", () => {
     expect(document.activeElement === trigger).toBe(true);
 
     await user.click(trigger);
-    await user.click(screen.getByRole("link", { name: "구성원" }));
+    await user.click(screen.getByRole("link", { name: "구성원·팀" }));
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -1034,7 +1046,7 @@ describe("focus after a page change", () => {
     renderAt("/", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     const user = await setupUser();
-    await user.click(within(nav).getByRole("link", { name: "에이전트" }));
+    await user.click(within(nav).getByRole("link", { name: "에이전트 관리" }));
     const title = await screen.findByRole("heading", {
       level: 1,
       name: "에이전트 관리",
@@ -1151,7 +1163,7 @@ describe("focus after a page change", () => {
       await user.type(screen.getByLabelText("이메일"), "owner@example.com");
       await user.type(screen.getByLabelText("비밀번호"), "pw");
       await user.click(screen.getByRole("button", { name: "로그인" }));
-      await screen.findByRole("heading", { level: 1, name: "홈" });
+      await screen.findByRole("heading", { level: 1, name: "현황" });
       on = false;
       await logOut();
       await screen.findByRole("button", { name: "Okta 계정으로 로그인" });
@@ -1206,7 +1218,7 @@ describe("focus after a page change", () => {
     toggle.focus();
     release();
     await going;
-    await screen.findByRole("heading", { level: 1, name: "홈" });
+    await screen.findByRole("heading", { level: 1, name: "현황" });
     await waitFor(() => expect(history.location.pathname).toBe("/"));
     expect(document.activeElement === toggle).toBe(true);
   });
@@ -1216,7 +1228,7 @@ describe("focus after a page change", () => {
     const { api, history } = renderAt("/", {
       "GET /v1/auth/me": () => hold ?? json(200, me()),
     });
-    await screen.findByRole("heading", { level: 1, name: "홈" });
+    await screen.findByRole("heading", { level: 1, name: "현황" });
     // The /login check never answers; the sidebar link replaces it.
     hold = new Promise(() => {});
     const asked = api.calls.length;
@@ -1229,7 +1241,7 @@ describe("focus after a page change", () => {
     hold = null;
     const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
     const user = await setupUser();
-    await user.click(within(nav).getByRole("link", { name: "에이전트" }));
+    await user.click(within(nav).getByRole("link", { name: "에이전트 관리" }));
     const title = await screen.findByRole("heading", {
       level: 1,
       name: "에이전트 관리",
@@ -1255,7 +1267,7 @@ describe("focus after a page change", () => {
 
   test("focus taken while the page changes stays there", async () => {
     const { history } = renderAt("/", signedIn);
-    await screen.findByRole("heading", { level: 1, name: "홈" });
+    await screen.findByRole("heading", { level: 1, name: "현황" });
     const toggle = screen.getByRole("button", { name: "사이드바 접기" });
     const going = history.push("/agents");
     toggle.focus();
@@ -1388,7 +1400,7 @@ describe("who the cache belongs to", () => {
     who = "mate";
     await history.push("/");
     await screen.findByRole("button", { name: /^Mate · / });
-    await screen.findByRole("heading", { name: "홈" });
+    await screen.findByRole("heading", { name: "현황" });
     const waitingReads = api.calls.filter(
       (call) =>
         call.path === "/v1/sessions" && call.search === "?status=needs_input",

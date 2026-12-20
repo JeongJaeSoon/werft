@@ -749,7 +749,7 @@ describe("워크스페이스 설정", () => {
   test("구성원의 사이드바에는 워크스페이스 설정이 없다(개인 설정은 계정 메뉴: layout.test)", async () => {
     renderAt("/", { "GET /v1/auth/me": () => json(200, memberMe()) });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(nav).findByRole("link", { name: "에이전트" });
+    await within(nav).findByRole("link", { name: "에이전트 관리" });
     expect(
       within(nav).queryByRole("link", { name: "워크스페이스 설정" }) === null,
     ).toBe(true);
