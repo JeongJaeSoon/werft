@@ -29,6 +29,7 @@ import {
 import {
   SHUTDOWN_CLOSE_MS,
   SHUTDOWN_DRAIN_MS,
+  SHUTDOWN_FAREWELL_MS,
 } from "../apps/control-host/src/api/shutdown.ts";
 import { PASS_LOOP_ROLES } from "../apps/control-host/src/pass-loop/loop.ts";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
@@ -586,7 +587,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       apiBlock.match(/^ {4}stop_grace_period: (\d+)s$/m)?.[1],
     );
     expect(graceSeconds * 1000).toBeGreaterThan(
-      SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS,
+      SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS,
     );
   });
 

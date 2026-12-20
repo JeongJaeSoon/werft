@@ -56,6 +56,8 @@ scripts/test-ops.sh upgrade release-new.json
 
 When the worker image changes, `upgrade` verifies whether uncollected checkpoints can restore on the new image. Incompatible sessions stop the command with exit code `3` and write affected IDs to `$TEST_OPS_STATE_DIR/upgrade-<timestamp>.sessions`. After notifying users, re-run with the exact ID list: `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` (any mismatch is rejected). If verification cannot finish, `upgrade` fails closed with all sessions holding uncollected checkpoints.
 
+When the api stops with notice (`compose stop`, an upgrade, a Pod replacement), a turn in flight carries on for up to about 65 seconds. For 3 seconds before it stops, the api hands workers a 75-second lease, and a worker lets go 10 seconds before that ends. If the api dies suddenly (SIGKILL, out of memory), the usual lease applies and the limit is 20 seconds.
+
 If `upgrade` stops before the new release comes up, `pending.json` remains in the state directory and blocks `start` and rollbacks to earlier releases. Fix the root cause and re-run `upgrade` with the same target release file. For a plain restart after `compose down` or reboot, use `scripts/test-ops.sh start` instead ([Stop and restart Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)).
 
 ### 4. Write the cut-off turn retry time [#4-끊긴-턴-재시도-시각-적기]

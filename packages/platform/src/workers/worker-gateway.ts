@@ -358,6 +358,11 @@ export type WorkerGatewayOptions = TurnSettingOptions & {
   /** How long a heartbeat extends the lease; DEFAULT_LEASE_TTL_MS if unset. */
   leaseTtlMs?: number;
   /**
+   * True while the api is leaving. Heartbeats and claims answered then carry
+   * RESTART_LEASE_TTL_MS instead, so a worker rides out the restart.
+   */
+  leaving?: () => boolean;
+  /**
    * Past it a session is dispatched nothing new. Read at each claim,
    * exchange, input and finalize, so a saved change applies to the next
    * one; one that cannot read it is a retryable 503.
@@ -394,6 +399,14 @@ export type WorkerGatewayOptions = TurnSettingOptions & {
 };
 
 export const DEFAULT_LEASE_TTL_MS = 30_000;
+/**
+ * The lease an api that is leaving gives. A worker lets go 10 s before the
+ * lease it holds ends (WORKER_LEASE_SAFETY_MARGIN_MS), so the last long beat
+ * carries it 65 s: past the 60 s its event and input retries run, and past a
+ * stop of the api (drain and close, 43 s at most) plus its start. The server
+ * and the worker read the same value from one answer, so the fence holds.
+ */
+export const RESTART_LEASE_TTL_MS = 75_000;
 
 export const workerTokenHash = (token: string): WorkerTokenHash =>
   hashWorkerToken(token) as WorkerTokenHash;
@@ -998,7 +1011,10 @@ export function createWorkerGateway(deps: {
         if (signal?.aborted === true) done();
         else signal?.addEventListener("abort", done, { once: true });
       }));
-  const leaseTtlMs = deps.options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS;
+  const leaseTtlMs = (): number =>
+    deps.options.leaving?.() === true
+      ? RESTART_LEASE_TTL_MS
+      : (deps.options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS);
   const sessionTokenTtlMs =
     deps.options.sessionTokenTtlMs ?? DEFAULT_SESSION_TOKEN_TTL_MS;
   const budgetNow = async (): Promise<SessionBudget> => {
@@ -1840,7 +1856,7 @@ export function createWorkerGateway(deps: {
           bindingsOf: (session) =>
             egressBindingsOf(session, request.capabilities?.werft_mcp === true),
         },
-        leaseTtlMs,
+        leaseTtlMs: leaseTtlMs(),
         now: at,
         ...claimCapabilitiesOf(request.capabilities),
       });

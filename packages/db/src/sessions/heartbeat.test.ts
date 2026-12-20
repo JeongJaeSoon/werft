@@ -717,6 +717,45 @@ describe("one batch of several workers' heartbeats", () => {
   });
 });
 
+// Every order of the two lengths the api hands out, a leaving api's long one
+// and the usual one, up to four beats on one attempt, from a lease that is
+// nearly out each time.
+const NORMAL_TTL_MS = 30_000;
+const LONG_TTL_MS = 75_000;
+
+function ttlOrders(length: number): number[][] {
+  if (length === 0) return [[]];
+  return ttlOrders(length - 1).flatMap((head) => [
+    [...head, NORMAL_TTL_MS],
+    [...head, LONG_TTL_MS],
+  ]);
+}
+
+test("model check: a beat never lowers the lease, whatever lengths the beats come with", async () => {
+  const w = await worker();
+  const orders = [1, 2, 3, 4].flatMap(ttlOrders);
+  expect(orders).toHaveLength(30);
+  for (const order of orders) {
+    await client.query(
+      `UPDATE attempts SET lease_expires_at = clock_timestamp() + interval '1 second' WHERE id = '${w.fence.attemptId}'`,
+    );
+    for (const ttl of order) {
+      const before = (await attemptRow(w.fence.attemptId)).leaseExpiresAt;
+      const asked = Date.now();
+      const answer = await paths.line(beatInput(w, { leaseTtlMs: ttl }));
+      const answered = Date.now();
+      if (answer.outcome !== "ok") throw new Error(answer.outcome);
+      const after = (await attemptRow(w.fence.attemptId)).leaseExpiresAt;
+      expect(answer.leaseExpiresAt.getTime()).toBe(after.getTime());
+      expect(after.getTime()).toBeGreaterThanOrEqual(before.getTime());
+      expect(after.getTime()).toBeGreaterThanOrEqual(asked + ttl - 1);
+      expect(after.getTime()).toBeLessThanOrEqual(
+        Math.max(before.getTime(), answered + ttl),
+      );
+    }
+  }
+});
+
 describe("the heartbeat lane", () => {
   // Which database each batch of beats took a connection from, the batch
   // held until `free` resolves.

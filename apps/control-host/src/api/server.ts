@@ -2064,6 +2064,7 @@ const workers = createWorkerGateway({
       (await installationConfig.get("pending_request_ttl_sec")) * 1000,
     timedPark: installationConfig.timedPark,
     stopWaiting: shutdown.stopWaiting,
+    leaving: () => shutdown.leaving(),
   },
 });
 // Shared by every listener below, so the count is the process's.
