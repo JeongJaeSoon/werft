@@ -204,9 +204,11 @@ describe("useCurrentSection", () => {
       // The frame it asks for has not run yet when the page goes away.
       fireEvent.scroll(window);
       unmount();
-      expect(pair(added.mock.calls).map(([type]) => type).sort()).toEqual(
-        [...TYPES].sort(),
-      );
+      expect(
+        pair(added.mock.calls)
+          .map(([type]) => type)
+          .sort(),
+      ).toEqual([...TYPES].sort());
       expect(pair(removed.mock.calls)).toEqual(
         expect.arrayContaining(pair(added.mock.calls)),
       );
