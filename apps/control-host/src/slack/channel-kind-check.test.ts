@@ -365,7 +365,21 @@ describe("the scheduled channel kind check", () => {
     expect(logged[0]).toMatchObject({ channels: 2, channels_left: 1 });
     await shortRun(one);
     await shortRun(replica());
-    expect(asked).toEqual(["C1", "C2", "C1"]);
+    await shortRun(replica());
+    expect(asked).toEqual(["C1", "C2", "C1", "C2"]);
+  });
+
+  test("a check of the same channel by another agent or in another install does not count as this one's", async () => {
+    asked = [];
+    await client.query(
+      `INSERT INTO slack_channel_kind_checks
+         SELECT $1::uuid, $2::uuid, 'C1', now()
+         UNION ALL SELECT $3::uuid, agent_id, 'C1', now()
+           FROM session_links WHERE channel_id = 'C1'`,
+      [installationId, randomUUID(), randomUUID()],
+    );
+    await shortRun(replica());
+    expect(asked).toEqual(["C1"]);
   });
 
   test("with no channel to look at, a run ends at once", async () => {
