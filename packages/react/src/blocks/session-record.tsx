@@ -1,37 +1,11 @@
 import type { SessionDetail } from "@werft-ai/contracts";
 import { Badge, cn, StatusText, Text } from "@werft-ai/ui";
-import {
-  Check,
-  CircleHelp,
-  Clock,
-  Eye,
-  MessageSquare,
-  Repeat,
-  Shield,
-  TriangleAlert,
-  Wrench,
-} from "lucide-react";
-import { Fragment, useId } from "react";
+import { MessageSquare, Wrench } from "lucide-react";
+import { Fragment, useId, useRef, useState } from "react";
 import type { SessionEventFrame } from "../sessions.ts";
-import {
-  type RecordIcon,
-  type RecordRow,
-  readSessionRecord,
-} from "./session-record.ts";
+import { type RecordRow, readSessionRecord } from "./session-record.ts";
 import type { SessionSteps } from "./session-steps.ts";
 import { useBlockText } from "./text.ts";
-
-const ICONS = {
-  message: MessageSquare,
-  wrench: Wrench,
-  clock: Clock,
-  eye: Eye,
-  shield: Shield,
-  help: CircleHelp,
-  repeat: Repeat,
-  check: Check,
-  alert: TriangleAlert,
-} as const satisfies Record<RecordIcon, unknown>;
 
 export interface SessionRecordProps {
   readonly session: SessionDetail;
@@ -42,10 +16,11 @@ export interface SessionRecordProps {
 }
 
 /**
- * The session's log, newest day first: what happened, then who and when. A
- * system event (a reminder, a watch, a wait for an answer, a routine's start,
- * a failure, the end) wears a kind tag and a state; the rest are the
- * session's people and the agent.
+ * The session's log, newest day first. A system event (a reminder, a watch, a
+ * wait for an answer, a routine's start, a failure, the end) is two lines
+ * with no icon: its kind, state, time and person, then what the agent wrote,
+ * cut to one line until opened. The rest are the session's people and the
+ * agent, each with an icon.
  */
 export function SessionRecord({
   session,
@@ -84,9 +59,13 @@ export function SessionRecord({
               {group.label}
             </h3>
             <ul className="m-0 flex list-none flex-col p-0">
-              {group.rows.map((row) => (
-                <RecordLine key={row.key} row={row} />
-              ))}
+              {group.rows.map((row) =>
+                row.tag === undefined ? (
+                  <PersonLine key={row.key} row={row} />
+                ) : (
+                  <SystemLine key={row.key} row={row} />
+                ),
+              )}
             </ul>
           </Fragment>
         ))
@@ -95,40 +74,93 @@ export function SessionRecord({
   );
 }
 
-function RecordLine({ row }: { readonly row: RecordRow }) {
-  const Icon = ICONS[row.icon];
-  const { status } = row;
+function PersonLine({ row }: { readonly row: RecordRow }) {
+  const Icon = row.kind === "tools" ? Wrench : MessageSquare;
   return (
-    <li className="grid grid-cols-[var(--werft-space-4)_minmax(0,1fr)] gap-x-2 py-1.5 last:pb-0">
+    <li
+      data-kind={row.kind}
+      className="grid grid-cols-[var(--werft-space-4)_minmax(0,1fr)] gap-x-2 py-1.5 last:pb-0"
+    >
       <Icon
-        data-icon={row.icon}
         className="mt-0.75 size-3.5 text-muted-foreground"
         strokeWidth={1.5}
         aria-hidden="true"
       />
-      <div
-        className={cn(
-          "min-w-0 text-control leading-5 [overflow-wrap:anywhere]",
-          row.tag !== undefined && "text-muted-foreground",
-        )}
-      >
-        {row.tag === undefined ? null : (
-          <Badge variant="gray" className="mr-1.5">
-            {row.tag}
-          </Badge>
-        )}
+      <div className="min-w-0 text-control leading-5 [overflow-wrap:anywhere]">
         {row.title}
       </div>
       <div className="col-start-2 text-caption text-subtle-foreground leading-4">
-        {status ? (
-          <StatusText status={status.dot} className="text-muted-foreground">
-            {status.label}
-          </StatusText>
-        ) : null}
-        {row.meta.length > 0
-          ? `${status ? " · " : ""}${row.meta.join(" · ")}`
-          : null}
+        {row.meta.join(" · ")}
       </div>
+    </li>
+  );
+}
+
+/** Whether text of the line is out of sight: wrapped away or cut off. */
+const isCut = (line: HTMLElement) =>
+  line.scrollWidth > line.clientWidth + 1 ||
+  line.scrollHeight > line.clientHeight + 1;
+
+function SystemLine({ row }: { readonly row: RecordRow }) {
+  const whoRef = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  const who = row.by === undefined ? row.meta : [...row.meta, row.by];
+  return (
+    <li data-kind={row.kind} className="py-1.5 last:pb-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        title={row.title}
+        onClick={() => {
+          setCut(whoRef.current !== null && isCut(whoRef.current));
+          setOpen(!open);
+        }}
+        className="flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-[var(--werft-radius-control)] border-0 bg-transparent p-0 text-left text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
+      >
+        <span className="flex min-w-0 items-center gap-1.5 text-caption leading-[18px] tabular-nums">
+          <Badge variant="gray" className="h-[18px] text-2xs">
+            {row.tag}
+          </Badge>
+          {row.status ? (
+            <StatusText
+              status={row.status.dot}
+              className="shrink-0 font-medium text-muted-foreground"
+            >
+              {row.status.label}
+            </StatusText>
+          ) : null}
+          {/* A part that does not fit beside the others goes to a second,
+              hidden line, so the person drops out whole. */}
+          <span
+            ref={whoRef}
+            data-slot="session-record-who"
+            className="line-clamp-1 min-w-0 flex-1 text-subtle-foreground"
+          >
+            {who.map((part) => (
+              <Fragment key={part}>
+                {" "}
+                <span className="whitespace-nowrap">· {part}</span>
+              </Fragment>
+            ))}
+          </span>
+        </span>
+        {row.title ? (
+          <span
+            className={cn(
+              "min-w-0 text-control text-muted-foreground leading-5",
+              open ? "[overflow-wrap:anywhere]" : "truncate",
+            )}
+          >
+            {row.title}
+          </span>
+        ) : null}
+      </button>
+      {open && cut ? (
+        <p className="m-0 mt-1 text-caption text-subtle-foreground leading-4 tabular-nums [overflow-wrap:anywhere]">
+          {who.join(" · ")}
+        </p>
+      ) : null}
     </li>
   );
 }

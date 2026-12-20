@@ -299,7 +299,7 @@ describe("the order and the days", () => {
 describe("what a watch says", () => {
   const set = () => system("wakeup_set", SET, AT("12-18T01:00"));
   const watch = (extra: Partial<ReadSessionRecordInput>) =>
-    rowsOf(read([], extra)).find((row) => row.icon === "eye");
+    rowsOf(read([], extra)).find((row) => row.kind === "watch");
 
   test("one only set is watching, with its next check", () => {
     const row = watch({
@@ -309,6 +309,27 @@ describe("what a watch says", () => {
     expect(row?.status).toEqual({ dot: "run", label: "지켜보는 중" });
     expect(row?.meta).toEqual(["다음 확인 오늘 15:00"]);
     expect(row?.title).toBeUndefined();
+  });
+
+  test("the watch names who asked, apart from the rest of its line", () => {
+    const row = watch({
+      events: [set()],
+      session: session({
+        wakeup: { state: "next", at: SET, asked_by: { display_name: "정서윤" } },
+      }),
+    });
+    expect(row?.by).toBe("정서윤");
+    expect(row?.meta).toEqual(["다음 확인 오늘 15:00"]);
+  });
+
+  test("a watch with no person asked names none", () => {
+    const row = watch({
+      events: [set()],
+      session: session({
+        wakeup: { state: "next", at: SET, asked_by: null },
+      }),
+    });
+    expect(row?.by).toBeUndefined();
   });
 
   test("one that fired ended, on the day it fired", () => {
@@ -345,7 +366,7 @@ describe("what a watch says", () => {
     expect(rest).toEqual([]);
     expect(row).toMatchObject({
       key: "wakeup",
-      icon: "eye",
+      kind: "watch",
       status: { dot: "idle", label: "멈춤" },
       meta: ["오늘 15:00"],
     });
@@ -365,7 +386,7 @@ describe("a reminder", () => {
     );
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      icon: "clock",
+      kind: "reminder",
       tag: "리마인드",
       title: "Deploy window moved to Friday.",
       meta: ["오늘 11:10"],
@@ -416,7 +437,7 @@ describe("a value the server does not send", () => {
   test("a close has neither a time nor a person", () => {
     const [row] = rowsOf(read([], { session: session({ status: "stopped" }) }));
     expect(row).toMatchObject({
-      icon: "check",
+      kind: "ended",
       title: "Weekly report",
       status: { label: "끝남" },
       meta: [],
@@ -470,7 +491,7 @@ describe("whose turn it is", () => {
       ]),
     );
     expect(rows.find((row) => row.key === "t1:message")).toMatchObject({
-      icon: "message",
+      kind: "message",
       title: "세션 시작",
       meta: ["정서윤", "Slack", "오늘 10:00"],
     });
@@ -506,7 +527,7 @@ describe("the requests that wait", () => {
       } as PendingRequest,
     ]);
     expect(row).toMatchObject({
-      icon: "shield",
+      kind: "approval",
       tag: "승인",
       status: { label: "기다리는 중" },
       meta: ["25분째"],
@@ -538,9 +559,9 @@ describe("the requests that wait", () => {
         ],
       },
     ]);
-    expect(rows.map((row) => [row.icon, row.tag, row.title])).toEqual([
-      ["help", "질문", "Which branch?"],
-      ["shield", "승인", "Bash"],
+    expect(rows.map((row) => [row.kind, row.tag, row.title])).toEqual([
+      ["question", "질문", "Which branch?"],
+      ["approval", "승인", "Bash"],
     ]);
   });
 });
@@ -554,7 +575,7 @@ describe("tool calls, replies and failures", () => {
       ]),
     );
     expect(
-      rows.filter((row) => row.icon === "wrench").map((row) => row.title),
+      rows.filter((row) => row.kind === "tools").map((row) => row.title),
     ).toEqual(["도구 호출 2", "도구 호출 4+"]);
   });
 
@@ -573,7 +594,7 @@ describe("tool calls, replies and failures", () => {
         ),
       ]),
     );
-    expect(rows.find((row) => row.icon === "alert")).toMatchObject({
+    expect(rows.find((row) => row.kind === "failed")).toMatchObject({
       tag: "세션",
       title: "하던 턴이 끊겼습니다.",
       status: { dot: "failed", label: "실패" },

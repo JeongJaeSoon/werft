@@ -153,77 +153,103 @@ const SCENE = {
 } satisfies Parameters<typeof render>[0];
 
 const lines = (html: string) => html.split("<li").slice(1);
-const lineOf = (html: string, icon: string) =>
-  lines(html).find((line) => line.includes(`data-icon="${icon}"`)) ?? "";
+const lineOf = (html: string, kind: string) =>
+  lines(html).find((line) => line.includes(`data-kind="${kind}"`)) ?? "";
 
 describe("the log's lines, as the design draws them", () => {
   const html = render({
     ...SCENE,
-    session: { ...SCENE.session, wakeup: { state: "next", at: SET } },
+    session: {
+      ...SCENE.session,
+      wakeup: {
+        state: "next",
+        at: SET,
+        asked_by: { display_name: "정서윤" },
+      },
+    },
   });
 
-  test("each line is a 16px icon column, an 8px gap and a text column", () => {
-    for (const line of lines(html)) {
-      expect(line).toContain(
+  test("a person's or the agent's line is a 16px icon column, an 8px gap and a text column", () => {
+    for (const kind of ["message", "tools"]) {
+      expect(lineOf(html, kind)).toContain(
         "grid grid-cols-[var(--werft-space-4)_minmax(0,1fr)] gap-x-2 py-1.5",
       );
-    }
-  });
-
-  test("each icon is 14px, 1.5 thin and quiet, and hidden from a reader", () => {
-    for (const line of lines(html)) {
-      expect(line).toMatch(
-        /<svg[^>]*stroke-width="1\.5"[^>]*class="[^"]*mt-0\.75 size-3\.5 text-muted-foreground"[^>]*data-icon="\w+" aria-hidden="true"/,
+      expect(lineOf(html, kind)).toMatch(
+        /<svg[^>]*stroke-width="1\.5"[^>]*class="[^"]*mt-0\.75 size-3\.5 text-muted-foreground"[^>]*aria-hidden="true"/,
       );
     }
   });
 
-  test("a system event wears a grey Badge and the quiet words; a person's line does not", () => {
-    const watch = lineOf(html, "eye");
-    const message = lineOf(html, "message");
+  test("a system event is one button with no icon, 6px above and below", () => {
+    for (const kind of [
+      "watch",
+      "reminder",
+      "approval",
+      "question",
+      "routine",
+      "failed",
+      "ended",
+    ]) {
+      const line = lineOf(html, kind);
+      expect(line).toMatch(/^ data-kind="\w+" class="py-1\.5 last:pb-0">/);
+      expect(line).toContain('<button type="button" aria-expanded="false"');
+      expect(line).not.toContain("<svg");
+    }
+  });
+
+  test("its first line is the tag, the state in the quiet colour, then the time and person", () => {
+    const watch = lineOf(html, "watch");
     expect(watch).toMatch(
-      /data-slot="badge"[^>]*class="[^"]*border-\(color:--werft-tone-neutral-border\)[^"]*mr-1\.5"/,
+      /data-slot="badge"[^>]*class="[^"]*border-\(color:--werft-tone-neutral-border\)[^"]*h-\[18px\] text-2xs"/,
+    );
+    expect(watch).toMatch(
+      /data-slot="status-text" data-status="run" class="[^"]*shrink-0 font-medium text-muted-foreground"/,
+    );
+    const who = /data-slot="session-record-who"[^>]*>(.*?)<\/span><\/span>/s
+      .exec(watch)?.[1]
+      ?.replace(/<[^>]*>/g, "");
+    expect(who).toBe(" · 다음 확인 오늘 15:00 · 정서윤");
+  });
+
+  test("a time and person that do not fit beside the state go to a hidden second line", () => {
+    const watch = lineOf(html, "watch");
+    expect(watch).toMatch(
+      /data-slot="session-record-who" class="line-clamp-1 min-w-0 flex-1 text-subtle-foreground"/,
     );
     expect(watch).toContain(
-      "min-w-0 text-control leading-5 [overflow-wrap:anywhere] text-muted-foreground",
-    );
-    expect(message).not.toContain('data-slot="badge"');
-    expect(message).not.toContain(
-      "[overflow-wrap:anywhere] text-muted-foreground",
+      '<span class="whitespace-nowrap">· 정서윤</span>',
     );
   });
 
-  test("the line under is 12px and subtle, its state a dot in the quiet colour", () => {
-    const watch = lineOf(html, "eye");
-    expect(watch).toContain(
-      'class="col-start-2 text-caption text-subtle-foreground leading-4"',
-    );
-    expect(watch).toMatch(
-      /data-slot="status-text" data-status="run" class="[^"]*text-muted-foreground"/,
+  test("what the agent wrote is one cut line of quiet words, its whole text on the button", () => {
+    const question = lineOf(html, "question");
+    expect(question).toContain('title="Which?"');
+    expect(question).toContain(
+      'class="min-w-0 text-control text-muted-foreground leading-5 truncate">Which?</span>',
     );
   });
 
-  test("each kind has its icon and its tag", () => {
-    const kinds = lines(html).map(
+  test("each kind has its tag, and a person's or the agent's none", () => {
+    const tags = lines(html).map(
       (line) =>
-        `${/data-icon="(\w+)"/.exec(line)?.[1]} ${/data-slot="badge"[^>]*>([^<]*)</.exec(line)?.[1] ?? "-"}`,
+        `${/data-kind="(\w+)"/.exec(line)?.[1]} ${/data-slot="badge"[^>]*>([^<]*)</.exec(line)?.[1] ?? "-"}`,
     );
-    expect([...new Set(kinds)].sort()).toEqual([
-      "alert 세션",
-      "check 세션",
-      "clock 리마인드",
-      "eye 지켜보기",
-      "help 질문",
+    expect([...new Set(tags)].sort()).toEqual([
+      "approval 승인",
+      "ended 세션",
+      "failed 세션",
       "message -",
-      "repeat 루틴",
-      "shield 승인",
-      "wrench -",
+      "question 질문",
+      "reminder 리마인드",
+      "routine 루틴",
+      "tools -",
+      "watch 지켜보기",
     ]);
   });
 
   test("a state with no time or person after it ends the line", () => {
-    expect(lineOf(html, "check")).toMatch(/끝남<\/span><\/div><\/li>/);
-    expect(html).not.toMatch(/ · <\/div>/);
+    expect(lineOf(html, "ended")).toMatch(/끝남<\/span><span[^>]*><\/span>/);
+    expect(html).not.toMatch(/ · <\/(div|span)>/);
   });
 });
 

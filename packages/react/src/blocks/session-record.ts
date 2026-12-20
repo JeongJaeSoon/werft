@@ -17,29 +17,32 @@ const DAY_MS = 86_400_000;
 /** A body is one glance: an agent's whole message does not belong in a log. */
 const BODY_MAX = 160;
 
-export type RecordIcon =
+export type RecordKind =
   | "message"
-  | "wrench"
-  | "clock"
-  | "eye"
-  | "shield"
-  | "help"
-  | "repeat"
-  | "check"
-  | "alert";
+  | "tools"
+  | "reminder"
+  | "watch"
+  | "approval"
+  | "question"
+  | "routine"
+  | "ended"
+  | "failed";
 
 export interface RecordRow {
   readonly key: string;
-  readonly icon: RecordIcon;
+  readonly kind: RecordKind;
   /** The kind of a system event; the rows of people and the agent have none. */
   readonly tag?: string | undefined;
+  /** A system event's body is what the agent wrote. */
   readonly title?: string | undefined;
   /** A system event's state, drawn as a dot and its name. */
   readonly status?:
     | { readonly dot: StatusDotStatus; readonly label: string }
     | undefined;
-  /** What the line under the head holds after the status: who, from where, when. */
+  /** Who, from where and when; a system event's state leads this line. */
   readonly meta: readonly string[];
+  /** The person a system event was for, the first to go when its line is full. */
+  readonly by?: string | undefined;
 }
 
 export interface RecordGroup {
@@ -147,14 +150,17 @@ export function readSessionRecord({
         ),
         meta: [date(closing.frame.occurredAt)],
       };
+    const by = current?.asked_by?.display_name;
     if (current?.state === "next")
       return {
         status: state("run", "watching"),
         meta: [t("session.record.nextCheck", { time: time(current.at) })],
+        by,
       };
     return {
       status: state("idle", "paused"),
       meta: compact(current && time(current.at)),
+      by,
     };
   };
   const watch = (
@@ -164,7 +170,7 @@ export function readSessionRecord({
   ) =>
     add(at, {
       key,
-      icon: "eye",
+      kind: "watch",
       tag: t("session.record.kind.watch"),
       ...state,
     });
@@ -176,7 +182,7 @@ export function readSessionRecord({
     if (kind === "routine") {
       add(turn.created_at, {
         key: `${id}:routine`,
-        icon: "repeat",
+        kind: "routine",
         tag: t("session.record.kind.routine"),
         status: state("idle", "started"),
         meta: [time(turn.created_at)],
@@ -184,7 +190,7 @@ export function readSessionRecord({
     } else if (kind !== "agent") {
       add(turn.created_at, {
         key: `${id}:message`,
-        icon: "message",
+        kind: "message",
         title: t(
           step.number === 1 ? "session.record.start" : "session.record.message",
         ),
@@ -199,7 +205,7 @@ export function readSessionRecord({
     if (step.toolCalls > 0) {
       add(last, {
         key: `${id}:tools`,
-        icon: "wrench",
+        kind: "tools",
         title: t(
           step.toolCallsPartial
             ? "session.record.toolCallsAtLeast"
@@ -226,7 +232,7 @@ export function readSessionRecord({
       );
       add(request.created_at, {
         key: request.request_id,
-        icon: permission ? "shield" : "help",
+        kind: permission ? "approval" : "question",
         tag: t(
           permission
             ? "session.record.kind.approval"
@@ -242,7 +248,7 @@ export function readSessionRecord({
     if (turn.status === "completed" && turn.ended_at) {
       add(turn.ended_at, {
         key: `${id}:replied`,
-        icon: "message",
+        kind: "message",
         title: t("session.record.replied"),
         meta: compact(agentName, time(turn.ended_at)),
       });
@@ -251,7 +257,7 @@ export function readSessionRecord({
       const words = cutOffReasonWords(turn.terminal_reason);
       add(last, {
         key: `${id}:failed`,
-        icon: "alert",
+        kind: "failed",
         tag: t("session.record.kind.session"),
         title: words && t(words),
         status: state("failed", "failed"),
@@ -275,7 +281,7 @@ export function readSessionRecord({
         );
       add(frame.occurredAt, {
         key: frame.id,
-        icon: "clock",
+        kind: "reminder",
         tag: t("session.record.kind.reminder"),
         title:
           said?.payload.event === "assistant" && said.payload.data.text
@@ -313,7 +319,7 @@ export function readSessionRecord({
   if (session.task?.closed_reason || session.status === "stopped") {
     add(now, {
       key: "closed",
-      icon: "check",
+      kind: "ended",
       tag: t("session.record.kind.session"),
       title: session.title
         ? session.title
