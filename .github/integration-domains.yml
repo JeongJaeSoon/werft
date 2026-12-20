@@ -49,8 +49,41 @@ domains:
       - infra/compose.core.yml
       - infra/datadog/conf.d/postgres.d/conf.yaml
       - tests/fixtures/golden/db/
-    # ~460s of tests in one job: the longest cell of a PR run.
-    shards: 3
+    # Sized by .github/scripts/shard-weights.ts from median file times of
+    # recent main push runs, so each shard's tests take under six minutes.
+    # ~1500s of tests over five shards, each within 330s.
+    # Files of 15s or more are named; every other file counts as 1s. A stale
+    # weight only unbalances the shards.
+    shards: 5
+    weights:
+      packages/db/src/conversations/conversation-turn-queue.test.ts: 54
+      packages/db/src/limits/budget-month.test.ts: 49
+      packages/db/src/conversations/unasked-turns.test.ts: 39
+      packages/db/src/extensions/skills/skill-repository-versions.test.ts: 33
+      packages/db/src/app-role-audit.test.ts: 32
+      packages/db/src/conversations/judgment-batches.test.ts: 32
+      packages/db/src/timed-park.test.ts: 30
+      packages/db/scripts/restack-migration.test.ts: 28
+      packages/db/src/worker-ownership-lost.test.ts: 27
+      packages/db/src/carried-turn-limit.test.ts: 26
+      packages/db/src/limits/provider-exchanges.test.ts: 26
+      packages/testkit/src/pglite.test.ts: 26
+      packages/db/src/limits/provider-line.test.ts: 22
+      packages/db/src/routines/routine-store.test.ts: 22
+      packages/db/src/conversations/follow-up-wake.test.ts: 19
+      packages/db/src/approval-reminders.test.ts: 18
+      packages/db/src/extensions/skills/skill-repositories.test.ts: 18
+      packages/db/src/conversations/follow-ups.test.ts: 17
+      packages/db/src/allow-check.test.ts: 17
+      packages/db/src/model-cut-notices.test.ts: 17
+      packages/db/src/conversation-calls-unknown-price.test.ts: 16
+      packages/db/src/budget-account-refusal.test.ts: 16
+      packages/db/src/surface/conversation-rollout.test.ts: 16
+      packages/db/src/github/routine-mcp-actor.test.ts: 16
+      packages/db/src/pool.integration.test.ts: 16
+      packages/db/src/migrate.integration.test.ts: 15
+      packages/db/src/conversations/task-proposals.test.ts: 15
+      packages/db/src/limits/conversation-calls.test.ts: 15
     paths:
       - packages/db/
       - packages/testkit/src/postgres.
@@ -65,18 +98,37 @@ domains:
     docker: false
     inputs:
       - tests/fixtures/golden/db/
-    # ~585s of tests in one job, 10 minutes against a 15 minute limit.
-    shards: 2
-    # The files whose median over three CI runs' job logs is 20s or more;
-    # every other file counts as 1s. A stale weight only unbalances the shards.
+    # Sized by .github/scripts/shard-weights.ts from median file times of
+    # recent main push runs, so each shard's tests take under six minutes.
+    # ~1240s of tests over four shards.
+    # Files of 15s or more are named; every other file counts as 1s. A stale
+    # weight only unbalances the shards.
+    shards: 4
     weights:
-      packages/db/src/scheduler/room-wait-slot-return.test.ts: 83
-      packages/db/src/sessions/turn-end-return.integration.test.ts: 65
-      packages/db/src/sessions/emergency-stop.test.ts: 34
-      packages/db/src/scheduler/scheduler-store.test.ts: 30
-      packages/db/src/sessions/task-close.test.ts: 25
-      packages/db/src/session-write-races.integration.test.ts: 25
-      packages/db/src/sessions/input-admission-order.test.ts: 20
+      packages/db/src/scheduler/room-wait-slot-return.test.ts: 63
+      packages/db/src/scheduler/scheduler-store.test.ts: 50
+      packages/db/src/sessions/turn-end-return.integration.test.ts: 49
+      packages/db/src/sessions/seat-handover.integration.test.ts: 45
+      packages/db/src/sessions/cleanup-sweep.test.ts: 36
+      packages/db/src/sessions/emergency-stop.test.ts: 36
+      packages/db/src/sessions/worker-unit-of-work.integration.test.ts: 35
+      packages/db/src/sessions/heartbeat.test.ts: 31
+      packages/db/src/sessions/task-close.test.ts: 30
+      packages/db/src/sessions/release-follow.test.ts: 30
+      packages/db/src/sessions/egress-forward.test.ts: 30
+      packages/db/src/session-write-races.integration.test.ts: 27
+      packages/db/src/sessions/cut-turn-retry.test.ts: 25
+      packages/db/src/sessions/audit-exports.test.ts: 25
+      packages/db/src/sessions/line-waits.test.ts: 24
+      packages/db/src/pending-control-due.test.ts: 21
+      packages/db/src/sessions/input-admission-order.test.ts: 21
+      packages/db/src/sessions/session-forks.test.ts: 20
+      packages/db/src/pending-inbox-count.test.ts: 18
+      packages/db/src/sessions/token-pause.test.ts: 18
+      packages/db/src/sessions/worker-unit-of-work.outside-turn.test.ts: 18
+      packages/db/src/sessions/context-restart.test.ts: 15
+      packages/db/src/sessions/session-event-archives.test.ts: 15
+      packages/db/src/sessions/cleanup-purge.test.ts: 15
     paths:
       - packages/db/src/session
       - packages/db/src/scheduler/
@@ -111,7 +163,27 @@ domains:
       - tests/fixtures/settings/
       - tests/flow-harness.
       - tests/until.
-    shards: 2
+    # Sized by .github/scripts/shard-weights.ts from median file times of
+    # recent main push runs, so each shard's tests take under six minutes.
+    # ~700s of tests over three shards.
+    # Files of 15s or more are named; every other file counts as 1s. A stale
+    # weight only unbalances the shards.
+    shards: 3
+    weights:
+      tests/lease-clock.integration.test.ts: 48
+      apps/control-host/src/api/egress/egress-authorizer.test.ts: 46
+      apps/control-host/src/main.test.ts: 43
+      apps/control-host/src/api/egress/egress-destination-routes.test.ts: 31
+      apps/control-host/src/api/skill-repositories.integration.test.ts: 25
+      apps/control-host/src/api/routes/workers/worker.test.ts: 24
+      apps/control-host/src/api/checkpoints.test.ts: 24
+      apps/control-host/src/api/egress/egress-allow-requests.test.ts: 22
+      apps/control-host/src/cli/cli-usage.test.ts: 21
+      apps/control-host/src/pass-loop/loop.test.ts: 20
+      apps/control-host/src/api/auth.test.ts: 18
+      apps/control-host/src/api/auth-recovery.integration.test.ts: 18
+      apps/control-host/src/api/server.integration.test.ts: 17
+      apps/control-host/src/wiring/bounded-process.test.ts: 17
     reads_tree:
       - apps/control-host/src/api/conversation-runtime.test.ts
       - apps/control-host/src/api/master-key-loader.test.ts
@@ -159,20 +231,23 @@ domains:
       - packages/adapters/runtimes/claude-codec/
       - packages/adapters/runtimes/codec-kit/
       - packages/adapters/runtimes/codecs/
-    shards: 3
-    # The files whose median over ten CI runs' job logs is 20s or more; every
-    # other file counts as 1s. A stale weight only unbalances the shards. The
-    # two slack files swing between runs (115-265s, 142-250s), more than any
-    # weight can even out.
+    # Sized by .github/scripts/shard-weights.ts from median file times of
+    # recent main push runs, so each shard's tests take under six minutes.
+    # ~890s of tests over four shards. The two slack files swing between runs
+    # (115-265s, 142-250s), more than any weight can even out.
+    # Files of 15s or more are named; every other file counts as 1s. A stale
+    # weight only unbalances the shards.
+    shards: 4
     weights:
-      apps/control-host/src/slack/outbox.integration.test.ts: 180
-      apps/control-host/src/slack/session-handler.integration.test.ts: 154
-      apps/web/src/routes/sessions.test.tsx: 37
-      apps/web/src/routes/agent-detail/slack.test.tsx: 36
-      apps/web/src/routes/settings-skill-repositories.test.tsx: 30
-      apps/web/src/routes/agents.test.tsx: 27
-      apps/web/src/routes/teams.test.tsx: 22
-      apps/web/src/routes/agent-detail/github.test.tsx: 21
+      apps/control-host/src/slack/session-handler.integration.test.ts: 244
+      apps/control-host/src/slack/outbox.integration.test.ts: 161
+      apps/web/src/routes/sessions.test.tsx: 33
+      apps/control-host/src/slack/routine-runs.integration.test.ts: 33
+      apps/web/src/routes/agent-detail/slack.test.tsx: 25
+      apps/web/src/routes/execution-limits.test.tsx: 22
+      apps/web/src/routes/agents.test.tsx: 22
+      apps/web/src/routes/settings-skill-repositories.test.tsx: 20
+      apps/web/src/routes/teams.test.tsx: 19
     reads_tree:
       - apps/web/src/routes/workspace-shell-split.test.tsx
       - packages/client/src/boundary.test.ts
@@ -325,17 +400,28 @@ domains:
       - deploy/
       - infra/
       - examples/
+    # Sized by .github/scripts/shard-weights.ts from median file times of
+    # recent main push runs, so each shard's tests take under six minutes.
+    # ~830s of tests over three shards.
+    # Files of 15s or more are named; every other file counts as 1s. A stale
+    # weight only unbalances the shards.
     shards: 3
-    # The files whose median over ten CI runs' job logs is 20s or more; every
-    # other file counts as 1s. A stale weight only unbalances the shards.
     weights:
+      tests/ci-plan.test.ts: 124
+      apps/worker/src/worker-host-outside-turn.test.ts: 48
       tests/ci-services.test.ts: 43
-      packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 31
-      apps/worker/src/worker-host-outside-turn.test.ts: 30
-      packages/adapters/runtimes/claude/src/runtime.integration.test.ts: 27
+      tests/select-observe.test.ts: 34
+      packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 33
+      packages/adapters/runtimes/claude/src/runtime.integration.test.ts: 31
       packages/adapters/runtimes/claude/src/tool-catalog.integration.test.ts: 27
-      apps/worker/src/worker-host.test.ts: 22
-      tests/dev/hot-restart.test.ts: 20
+      apps/worker/src/worker-host.test.ts: 23
+      tests/dev/hot-restart.test.ts: 19
+      packages/adapters/runtimes/claude/src/judged-groups.integration.test.ts: 18
+      packages/adapters/runtimes/claude/src/settings-file-reload.integration.test.ts: 18
+      apps/worker/src/worker-host.integration.test.ts: 16
+      apps/worker/src/object-store.test.ts: 16
+      packages/adapters/runtimes/claude/src/workspace-permissions-accept-edits.integration.test.ts: 15
+      apps/worker/src/workspace-capture.test.ts: 15
     reads_tree:
       - apps/worker/src/conversation/wording.test.ts
       - apps/worker/src/main.test.ts
