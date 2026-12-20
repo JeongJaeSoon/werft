@@ -115,6 +115,16 @@ function lineAt(
 }
 
 /**
+ * A config this install stored earlier, checked again: the Werft that wrote
+ * it may have known other fields. Null when it no longer passes.
+ */
+export function parseStoredWerftConfig(stored: unknown): WerftConfig | null {
+  if ((stored as { version?: unknown } | null)?.version !== 1) return null;
+  const parsed = fields.safeParse(stored);
+  return parsed.success ? { version: 1, ...parsed.data } : null;
+}
+
+/**
  * Reads the bytes of a `.werft/config.yaml`. One wrong known field makes the
  * whole file invalid: `docker: ture` must not quietly become `false`. A field
  * this version does not know is skipped and only its name is kept.
