@@ -75,6 +75,21 @@ describe("requesterOfPlace", () => {
     expect(turnOf("agent", null)).toBeNull();
   });
 
+  test("the agent's own turn after a person's word is that person's; with no such word, no one's", () => {
+    const own = (causeUserId: string | null) =>
+      requesterOfPlace({
+        turnKind: "agent",
+        turnRequester: randomUUID(),
+        turnKeyCreator: null,
+        turnAuth: null,
+        creatorUserId: STARTER,
+        creatorKeyCreator: null,
+        causeUserId,
+      });
+    expect(own(OTHER)).toBe(OTHER);
+    expect(own(null)).toBeNull();
+  });
+
   test("a key's turn whose key is gone has no requester", () => {
     expect(turnOf("api_key", "key-1")).toBeNull();
   });
@@ -161,14 +176,14 @@ describe("approvalPlaceOf", () => {
     ).toEqual(["public_channel", "private_channel", "dm", "console"]);
   });
 
-  test("the agent's own turn in a routine's run is asked where only the agent's admins answer; outside one, where it runs", () => {
+  test("the agent's own turn that carries a routine's run on is asked where only the agent's admins answer; one that carries a person's word on, where the session is", () => {
     for (const session of SESSIONS) {
       const place = approvalPlaceOf({
         ...session,
         creatorApiKeyId: null,
         turnKind: "agent",
         turnAuth: null,
-        inRoutineRun: true,
+        carriesRoutine: true,
       });
       expect(place).toBe("scheduled");
       expect(approverRule(place).notify).toBe("agent_admins");
@@ -190,7 +205,7 @@ describe("approvalPlaceOf", () => {
         creatorApiKeyId: null,
         turnKind: "user",
         turnAuth: null,
-        inRoutineRun: true,
+        carriesRoutine: true,
       }),
     ).toBe("console");
   });

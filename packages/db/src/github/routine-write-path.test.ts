@@ -52,7 +52,7 @@ beforeEach(async () => {
     .where(eq(sessions.id, world.sessionId));
   if (row === undefined) throw new Error("no session");
   ownerId = row.ownerId;
-  for (const sequence of [2, 3]) {
+  for (const sequence of [2, 3, 4]) {
     await db.insert(turns).values({
       sessionId: world.sessionId,
       sequence,
@@ -72,7 +72,10 @@ const startDue = ({ routine }: ClaimedRoutine) => ({
   nextRunAt: (routine.nextRunAt ?? Date.now()) + 86_400_000,
 });
 
-/** A routine of the session's agent, with a run on the session at `turnSequence`. */
+/**
+ * A routine of the session's agent, with a run on the session whose turn, at
+ * `turnSequence`, the routine sent.
+ */
 async function routineRun(turnSequence: number, forAgent = agentId) {
   const store = createPostgresRoutineStore(db);
   const routine = await store.create(
@@ -86,7 +89,8 @@ async function routineRun(turnSequence: number, forAgent = agentId) {
     turnSequence,
     noticeTs: null,
   });
-  return { routineId: routine.id, runId: claim.run.id };
+  const turnId = await askedBy(turnSequence, "routine", routine.id);
+  return { routineId: routine.id, runId: claim.run.id, turnId };
 }
 
 /** The session's turn at `sequence`, asked by `kind`; its row id. */
@@ -103,20 +107,22 @@ async function askedBy(sequence: number, kind: string, id: string) {
 }
 
 const agentAsks = (sequence: number) => askedBy(sequence, "agent", agentId);
-const personAsks = async (sequence: number) =>
-  askedBy(sequence, "user", crypto.randomUUID());
+const personAsks = async (sequence: number, id = crypto.randomUUID()) =>
+  askedBy(sequence, "user", id);
 
 describe("where a request is asked", () => {
-  const placeOf = async (turnRowId: number) => {
+  const requestPlaceOf = async (turnRowId: number) => {
     const place = await turnRowPlace(db, async () => [], turnRowId);
     if (place === null) throw new Error("no place");
-    return place.place;
+    return place;
   };
+  const placeOf = async (turnRowId: number) =>
+    (await requestPlaceOf(turnRowId)).place;
 
-  test("the agent's own turn at or after a routine's run goes to the agent's admins, and no one else", async () => {
+  test("the agent's own turn after a routine's turn goes to the agent's admins, and no one else", async () => {
     await routineRun(2);
-    expect(await placeOf(await agentAsks(2))).toBe("scheduled");
     expect(await placeOf(await agentAsks(3))).toBe("scheduled");
+    expect(await placeOf(await agentAsks(4))).toBe("scheduled");
     const rule = approverRule("scheduled");
     expect(rule).toMatchObject({
       requester: false,
@@ -126,9 +132,27 @@ describe("where a request is asked", () => {
     });
   });
 
-  test("the agent's own turn before the routine's run is asked where it runs", async () => {
+  test("the agent's own turn before the routine's turn is asked where it runs", async () => {
     await routineRun(2);
     expect(await placeOf(await agentAsks(1))).not.toBe("scheduled");
+  });
+
+  test("the agent's own turn after a person's word that followed a routine's run is asked as the person's turn is, and the person answers", async () => {
+    await routineRun(2);
+    const sender = crypto.randomUUID();
+    const person = await requestPlaceOf(await personAsks(3, sender));
+    const own = await requestPlaceOf(await agentAsks(4));
+    expect(own.place).not.toBe("scheduled");
+    expect(own.place).toBe(person.place);
+    expect(own.requesterUserId).toBe(sender);
+    // Not the agent's admins alone: the person's place keeps its requester.
+    expect(approverRule(own.place).requester).toBe(true);
+  });
+
+  test("the agent's own turn after a routine's run that followed a person's word is the routine's again", async () => {
+    await personAsks(1);
+    await routineRun(2);
+    expect(await placeOf(await agentAsks(3))).toBe("scheduled");
   });
 
   test("a person's turn after a routine's run is asked where the person is", async () => {
@@ -195,16 +219,36 @@ describe("what a request_push record names", () => {
     return row.result as Record<string, unknown>;
   }
 
-  test("a push the agent's own turn asked in a routine's run names the routine and its run", async () => {
+  test("a push the agent's own turn asked after a routine's turn names the routine and its run", async () => {
     const { routineId, runId } = await routineRun(2);
     const record = await recordOf(
-      await pushFor(await agentAsks(2), anotherBranch()),
+      await pushFor(await agentAsks(3), anotherBranch()),
     );
     expect(record).toMatchObject({
       verdict: "allow",
       routine_id: routineId,
       routine_run_id: runId,
     });
+  });
+
+  test("a push the routine's own turn asked names the routine and its run", async () => {
+    const { routineId, runId, turnId } = await routineRun(2);
+    const record = await recordOf(await pushFor(turnId, anotherBranch()));
+    expect(record).toMatchObject({
+      routine_id: routineId,
+      routine_run_id: runId,
+    });
+  });
+
+  test("a push the agent's own turn asked after a person's word that followed a routine's run names no routine", async () => {
+    await routineRun(2);
+    await personAsks(3);
+    const record = await recordOf(
+      await pushFor(await agentAsks(4), anotherBranch()),
+    );
+    expect(record).toMatchObject({ verdict: "allow" });
+    expect(record).not.toHaveProperty("routine_id");
+    expect(record).not.toHaveProperty("routine_run_id");
   });
 
   test("a push a person's turn asked in the same session names no routine", async () => {
@@ -233,7 +277,7 @@ describe("what a request_push record names", () => {
 
   test("a refused request names the routine too", async () => {
     const { routineId, runId } = await routineRun(2);
-    const turnId = await agentAsks(2);
+    const turnId = await agentAsks(3);
     const branch = anotherBranch();
     expect((await pushFor(turnId, branch)).outcome).toBe("written");
     // The same target is still open: the second request is refused.

@@ -38,7 +38,7 @@ import {
   githubPolicyOfRow,
   workspaceFeatureCeiling,
 } from "./github-settings.ts";
-import { routineOfTurn } from "./routine-of-turn.ts";
+import { causeOfTurn, routineOfTurn } from "./routine-of-turn.ts";
 
 /**
  * The built-in `github` server of a claimed session. A `release` session gets
@@ -123,9 +123,78 @@ function routineActorOf(
   };
 }
 
+/**
+ * A routine's own turn acts as that routine's installation, for its agent,
+ * whoever opened the session: the turn is judged by who sent it, not by who
+ * started the session. Null when the routine is not of this agent, or gone.
+ */
+async function installationActorOfRoutine(
+  db: Database,
+  routineId: string | null,
+  agentId: string,
+): Promise<ReceiptActor | null> {
+  if (routineId === null) return null;
+  const [routine] = await db
+    .select({ installationId: routines.installationId })
+    .from(routines)
+    .where(
+      and(
+        sql`${routines.id}::text = ${routineId}`,
+        eq(routines.agentId, agentId),
+      ),
+    )
+    .limit(1);
+  return routine === undefined
+    ? null
+    : {
+        principal: { kind: "installation", id: routine.installationId },
+        actor_user_id: null,
+        agent_id: agentId,
+      };
+}
+
+/**
+ * Who the attempt's running turn acts as, judged by the input that caused it
+ * (`causeOfTurn`), not by who started the session. A routine's turn is the
+ * routine's installation, in a person's thread too. Any other turn is the
+ * session creator's; in a session a routine opened, which names no person, a
+ * person's word is that person's and any other input the installation's.
+ */
+async function actorOf(
+  db: Database,
+  session: {
+    createdByUserId: string | null;
+    createdByApiKeyId: string | null;
+    routineInstallationId: string | null;
+    agentId: string;
+  },
+  attemptId: string,
+  sessionId: string,
+): Promise<ReceiptActor | null> {
+  const turnId = await runningTurnId(db, { sessionId, attemptId });
+  const cause =
+    turnId === null
+      ? null
+      : await causeOfTurn(db, {
+          sessionId,
+          turn: { sequence: Number(turnId) },
+        });
+  if (cause?.kind === "routine") {
+    return installationActorOfRoutine(db, cause.id, session.agentId);
+  }
+  return (
+    creatorOf(session, session.agentId) ??
+    routineActorOf(
+      session.routineInstallationId,
+      cause?.kind === "user" ? cause.id : null,
+      session.agentId,
+    )
+  );
+}
+
 export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
   return {
-    async sessionState(sessionId) {
+    async sessionState(sessionId, attemptId) {
       const [session] = await db
         .select({
           ownerId: sessions.ownerId,
@@ -144,12 +213,6 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
             WHERE rr.session_id = ${sessions.id}
               AND r.agent_id = ${agentReleases.agentId}
             LIMIT 1)`,
-          personTurnUserId: sql<string | null>`(
-            SELECT t.requester_id FROM ${turns} t
-            WHERE t.session_id = ${sessions.id}
-              AND t.status = 'running'
-              AND t.requester_kind = 'user'
-            ORDER BY t.sequence DESC LIMIT 1)`,
         })
         .from(sessions)
         .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
@@ -174,13 +237,7 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           db,
           session.agentWorkspaceId ?? session.workspaceId,
         )),
-        actor:
-          creatorOf(session, session.agentId) ??
-          routineActorOf(
-            session.routineInstallationId,
-            session.personTurnUserId,
-            session.agentId,
-          ),
+        actor: await actorOf(db, session, attemptId, sessionId),
       };
     },
 

@@ -1142,7 +1142,12 @@ describe("the built-in github MCP server in a session a routine opened", () => {
   // did, and its turn is the routine's.
   async function routineOpened(
     world: Awaited<ReturnType<typeof seeded>>,
-    asked: { kind: "routine" | "agent" | "user"; id?: string } = {
+    asked: {
+      kind: "routine" | "agent" | "user";
+      id?: string;
+      /** A person started the session (a thread they opened), not the routine. */
+      startedByPerson?: boolean;
+    } = {
       kind: "routine",
     },
   ) {
@@ -1178,7 +1183,10 @@ describe("the built-in github MCP server in a session a routine opened", () => {
     await client.exec("SET session_replication_role = DEFAULT");
     await db
       .update(schema.sessions)
-      .set({ createdByUserId: null, createdByApiKeyId: null })
+      .set({
+        createdByUserId: asked.startedByPerson === true ? world.userId : null,
+        createdByApiKeyId: null,
+      })
       .where(eq(schema.sessions.id, world.claim.session_id));
     await db
       .update(schema.turns)
@@ -1384,15 +1392,51 @@ describe("the built-in github MCP server in a session a routine opened", () => {
     });
   });
 
-  test("the agent's own turn in a routine's session is asked where only the agent's admins answer", async () => {
+  test("a routine's turn in a thread a person opened writes as the routine's installation, not the person, and the records name the routine", async () => {
     const world = await seeded();
-    await routineOpened(world, { kind: "agent" });
-    const [turn] = await db
-      .select({ id: schema.turns.id })
-      .from(schema.turns)
-      .where(eq(schema.turns.sessionId, world.claim.session_id));
-    if (turn === undefined) throw new Error("no turn");
-    const place = await turnRowPlace(db as never, async () => [], turn.id);
+    const { routineId, runId } = await routineOpened(world, {
+      kind: "routine",
+      startedByPerson: true,
+    });
+    const path = realPushPath();
+    const asked = await requestPush(world.token);
+    expect(asked.status).toBe(200);
+    expect(JSON.stringify(asked.body)).toContain("deferred");
+    const [intent] = await db.select().from(schema.pushIntents);
+    expect(intent?.actor).toMatchObject({
+      principal: { kind: "installation" },
+      actor_user_id: null,
+      agent_id: world.agentId,
+    });
+    expect(await path.finishTurn(world.claim.session_id)).toBe("requested");
+    const [record] = await receiptsOf("request_push");
+    expect(record?.result).toMatchObject({
+      verdict: "allow",
+      routine_id: routineId,
+      routine_run_id: runId,
+    });
+    expect(record?.actor).toMatchObject({
+      principal: { kind: "installation" },
+      actor_user_id: null,
+    });
+  });
+
+  test("the agent's own turn after a routine's turn is asked where only the agent's admins answer", async () => {
+    const world = await seeded();
+    await routineOpened(world);
+    const [own] = await db
+      .insert(schema.turns)
+      .values({
+        sessionId: world.claim.session_id,
+        sequence: 2,
+        message: "the agent goes on",
+        status: "queued",
+        requesterKind: "agent",
+        requesterId: world.agentId,
+      })
+      .returning({ id: schema.turns.id });
+    if (own === undefined) throw new Error("no turn");
+    const place = await turnRowPlace(db as never, async () => [], own.id);
     expect(place?.place).toBe("scheduled");
   });
 

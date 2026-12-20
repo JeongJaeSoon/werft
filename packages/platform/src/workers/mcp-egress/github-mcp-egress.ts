@@ -40,7 +40,10 @@ export function githubMcpEgress(deps: {
   return {
     upstreamPath: GITHUB_MCP_UPSTREAM_PATH,
     async judge(fenced) {
-      const state = await deps.store.sessionState(fenced.sessionId);
+      const state = await deps.store.sessionState(
+        fenced.sessionId,
+        fenced.attemptId,
+      );
       if (state === null || state.github === null) {
         return {
           kind: "refused",

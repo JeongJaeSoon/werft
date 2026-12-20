@@ -26,9 +26,10 @@ function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
 /**
  * The place a session's requests are asked in. A routine's run is asked
  * where no one waits on it, wherever it runs, and so is the agent's own turn
- * that carries a routine's run on (`inRoutineRun`). A DM is its person's
- * alone; a channel no binding calls public is private. A Slack session with
- * no conversation is held to its requester, like a DM.
+ * that carries a routine's run on (`carriesRoutine`). The agent's own turn
+ * after a person's word is asked as that person's turn is. A DM is its
+ * person's alone; a channel no binding calls public is private. A Slack
+ * session with no conversation is held to its requester, like a DM.
  */
 export function approvalPlaceOf(row: {
   conversationKind: string | null;
@@ -37,11 +38,14 @@ export function approvalPlaceOf(row: {
   creatorApiKeyId: string | null;
   turnKind: string | null;
   turnAuth: unknown;
-  /** The turn is at or after a run of its agent's routine on its session. */
-  inRoutineRun?: boolean;
+  /**
+   * The last input before the turn that was not the agent's own is a turn
+   * of one of its agent's routines.
+   */
+  carriesRoutine?: boolean;
 }): ApprovalPlace {
   const asking = askingKind(row);
-  if (asking === "routine" || (asking === "agent" && row.inRoutineRun)) {
+  if (asking === "routine" || (asking === "agent" && row.carriesRoutine)) {
     return "scheduled";
   }
   if (row.conversationKind === "dm") return "dm";
@@ -62,9 +66,11 @@ export function approvalPlaceOf(row: {
 /**
  * The person of the turn that asked: its requester (that turn's root for a
  * push follow-up or a turn a wait woke: the person who asked answers), or
- * the creator of the key that asked. A turn a bot or the
- * platform asked for has no requester. Only a turn from before requesters
- * were kept falls back to its actor, then to whoever started the session.
+ * the creator of the key that asked. The agent's own turn is the person's
+ * whose word it carries on, if the last input before it was a person's. A turn
+ * a bot or the platform asked for has no requester. Only a turn from before
+ * requesters were kept falls back to its actor, then to whoever started the
+ * session.
  */
 export function requesterOfPlace(row: {
   turnKind: string | null;
@@ -76,6 +82,8 @@ export function requesterOfPlace(row: {
   turnActor?: string | null;
   creatorUserId: string | null;
   creatorKeyCreator: string | null;
+  /** The person whose word the agent's own turn carries on. */
+  causeUserId?: string | null;
 }): string | null {
   const root = rootOf(row.turnAuth);
   const [kind, id] =
@@ -83,6 +91,7 @@ export function requesterOfPlace(row: {
       ? [root.requester_kind, root.requester_id]
       : [row.turnKind, row.turnRequester];
   if (kind === "user") return typeof id === "string" ? id : null;
+  if (kind === "agent" && root === null) return row.causeUserId ?? null;
   if (kind === "api_key") {
     return (root === null ? row.turnKeyCreator : row.rootKeyCreator) ?? null;
   }

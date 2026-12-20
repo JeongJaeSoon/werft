@@ -33,6 +33,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { parseTurnSequence, UUID } from "../control-shared.ts";
+import { turnCarriesRoutine } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -42,8 +43,6 @@ import {
   memberships,
   memberTeams,
   pendingRequests,
-  routineRuns,
-  routines,
   sessionShares,
   sessionShareTargets,
   sessions,
@@ -718,7 +717,8 @@ type PlaceRow = {
   rootKeyCreator: string | null;
   turnActor: string | null;
   turnAuth: unknown;
-  inRoutineRun: boolean;
+  carriesRoutine: boolean;
+  causeUserId: string | null;
 };
 
 const sessionKey = alias(apiKeys, "session_key");
@@ -750,13 +750,21 @@ function placeQuery(db: Database, where: SQL, turnRowId = false) {
       rootKeyCreator: rootKey.createdByUserId,
       turnAuth: turns.requesterAuth,
       turnActor: turns.actorId,
-      // routine_runs_session_idx keeps this to the session's own runs.
-      inRoutineRun: sql<boolean>`EXISTS (
-        SELECT 1 FROM ${routineRuns} rr
-        JOIN ${routines} r ON r.id = rr.routine_id
-        WHERE rr.session_id = ${turns.sessionId}
-          AND r.agent_id = ${agentReleases.agentId}
-          AND rr.turn_sequence <= ${turns.sequence})`,
+      carriesRoutine: sql<boolean>`${turnCarriesRoutine(
+        sql`${turns.sessionId}`,
+        sql`${turns.sequence}`,
+        sql`${agentReleases.agentId}`,
+      )}`,
+      // The person whose word the agent's own turn carries on, if the last
+      // input before it was a person's.
+      causeUserId: sql<string | null>`(
+        SELECT CASE WHEN last_input.requester_kind = 'user'
+          THEN last_input.requester_id END
+        FROM ${turns} last_input
+        WHERE last_input.session_id = ${turns.sessionId}
+          AND last_input.sequence <= ${turns.sequence}
+          AND last_input.requester_kind IS DISTINCT FROM 'agent'
+        ORDER BY last_input.sequence DESC LIMIT 1)`,
     })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))

@@ -1466,6 +1466,30 @@ describe("tools/call", () => {
     expect(JSON.stringify(answer)).not.toContain("secret detail");
   });
 
+  test("the session state is read for the grant's attempt, so who a call acts as is the running turn's", async () => {
+    const read: unknown[] = [];
+    const handle = createGitHubMcpServer({
+      store: {
+        sessionState: async (sessionId, attemptId) => {
+          read.push([sessionId, attemptId]);
+          return null;
+        },
+        runningTurn: async () => 7,
+        recordToolCall: async () => ({
+          outcome: "recorded",
+          receiptId: "receipt-call",
+        }),
+      },
+      services: () => ({}) as GitHubMcpServices,
+    });
+    await handle(
+      grant,
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      "req-1",
+    );
+    expect(read).toEqual([[SESSION, "att_1"]]);
+  });
+
   test("a fault in the intent store, or in the logger, is still an internal_error answer", async () => {
     const handle = createGitHubMcpServer({
       store: {
