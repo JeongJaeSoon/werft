@@ -37,7 +37,7 @@ const bodyRows = (list: HTMLElement, count: number) =>
   });
 
 describe("에이전트 상세의 정해진 시간 실행 탭", () => {
-  test("lists each routine with its state, kind, schedule in its own zone, where it reports, who made it and its next run, under the prototype's six column names", async () => {
+  test("lists each routine with its state, kind, schedule in its own zone, where it reports and its next run, under the prototype's six column names", async () => {
     renderAt(TAB, {
       ...agentServer().routes,
       ...managerRoutes,
@@ -71,7 +71,6 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       HTMLElement,
       HTMLElement,
     ];
-    await waitFor(() => expect(first.textContent).toContain("만든 사람 Kim"));
     expect(first.textContent).toContain("평일 09:00 (Asia/Seoul)");
     await waitFor(() =>
       expect(first.textContent).toContain("#deploys, 회차마다 새 스레드"),
@@ -91,12 +90,41 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       "매주 월, 금 18:30 (America/New_York)",
     );
     expect(second.textContent).toContain("#deploys의 한 스레드");
-    expect(second.textContent).toContain(
-      "회차가 이어서 돌지 못해 스스로 멈췄습니다.",
-    );
-    expect(second.textContent).toContain("돌지 않음");
-    expect(second.textContent).toContain("만든 사람 Owner");
+    // A row is one line: no maker, no reason for a stop. A paused one has no
+    // next run, said as a dash.
+    for (const row of [first, second]) {
+      expect(row.textContent).not.toContain("만든 사람");
+      expect(row.textContent).not.toContain("멈췄습니다");
+    }
+    const next = within(second).getAllByRole("cell").at(-1) as HTMLElement;
+    expect(next.textContent).toBe("—");
     expect(screen.getByRole("button", { name: "새 루틴" })).toBeDefined();
+  });
+
+  test("on a phone a row keeps its name with the state and schedule under it, and drops the other cells", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      ...managerRoutes,
+      [`GET ${LIST}`]: () => listed([routine()]),
+    });
+    const list = await table();
+    const [row] = (await bodyRows(list, 1)) as [HTMLElement];
+    const [name, ...rest] = within(row).getAllByRole("cell");
+    expect(rest.map((cell) => cell.hasAttribute("data-hide-narrow"))).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(name?.hasAttribute("data-hide-narrow")).toBe(false);
+    expect(name?.textContent).toContain("켜짐");
+    expect(name?.textContent).toContain("평일 09:00 (Asia/Seoul)");
+    expect(
+      within(list)
+        .getAllByRole("columnheader")
+        .map((header) => header.hasAttribute("data-hide-narrow")),
+    ).toEqual([false, true, true, true, true, true]);
   });
 
   test("a row is one link to the routine's page and holds no button, so Enter on it opens the page", async () => {
@@ -239,7 +267,6 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
         text: "멈춤",
         dot: "idle",
       });
-      expect(row?.textContent).not.toContain("멈췄습니다");
     }
   });
 
@@ -520,14 +547,9 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     ).toBeDefined();
   });
 
-  for (const [locale, title, schedule, maker] of [
-    [
-      "en",
-      "Scheduled runs",
-      "Weekdays at 09:00 (Asia/Seoul)",
-      "Created by Kim",
-    ],
-    ["ja", "定期実行", "平日 09:00（Asia/Seoul）", "作成者 Kim"],
+  for (const [locale, title, schedule] of [
+    ["en", "Scheduled runs", "Weekdays at 09:00 (Asia/Seoul)"],
+    ["ja", "定期実行", "平日 09:00（Asia/Seoul）"],
   ] as const) {
     test(`speaks ${locale}`, async () => {
       renderAt(
@@ -540,7 +562,6 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
         locale,
       );
       expect(await screen.findByText(schedule)).toBeDefined();
-      expect(await screen.findByText(maker)).toBeDefined();
       expect(screen.getByRole("tab", { name: title })).toBeDefined();
     });
   }

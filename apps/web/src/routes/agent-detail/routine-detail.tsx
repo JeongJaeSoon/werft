@@ -57,7 +57,7 @@ import {
   routineRefusal,
   routinesKey,
   runsKey,
-  StateCell,
+  StateText,
   type StateView,
   scheduleText,
   useChannelNames,
@@ -78,6 +78,11 @@ const RUN_STATE_UNKNOWN: StateView = {
   label: "agent.routines.run.state.unknown",
   dot: "idle",
 };
+
+const PAUSED_REASON = {
+  person: "agent.routines.paused.person",
+  misses: "agent.routines.paused.misses",
+} as const satisfies Record<NonNullable<Routine["paused_reason"]>, MessageKey>;
 
 const RUN_REASON = {
   previous_run_open: "agent.routines.run.reason.previous_run_open",
@@ -238,6 +243,7 @@ function RoutineView({
         ? ("resume" as const)
         : null;
   const place = placeText(t, channelOf(routine.channel_id), routine);
+  const pausedWhy = labelOf(PAUSED_REASON, routine.paused_reason);
 
   return (
     <Page
@@ -296,7 +302,16 @@ function RoutineView({
           items={[
             {
               label: t("agent.routines.column.state"),
-              value: <StateCell row={routine} />,
+              value: (
+                <RowLines>
+                  <StateText row={routine} />
+                  {routine.state === "paused" && pausedWhy ? (
+                    <Text variant="meta" className="whitespace-normal">
+                      {t(pausedWhy)}
+                    </Text>
+                  ) : null}
+                </RowLines>
+              ),
             },
             {
               label: t("agent.routines.detail.nextRun"),

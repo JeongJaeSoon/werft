@@ -47,11 +47,6 @@ export const routinesKey = (client: ApiClient, agentId: string) =>
 export const runsKey = (client: ApiClient, routineId: string) =>
   scopedKey(client, "routine-runs", routineId);
 
-const PAUSED_REASON = {
-  person: "agent.routines.paused.person",
-  misses: "agent.routines.paused.misses",
-} as const satisfies Record<NonNullable<Routine["paused_reason"]>, MessageKey>;
-
 export interface StateView {
   readonly label: MessageKey;
   readonly dot: StatusDotStatus;
@@ -190,7 +185,6 @@ export function RoutinesTab({
     retry: false,
   });
   const rows = list.data?.items ?? [];
-  const names = usePeopleNames(rows);
   const channelOf = useChannelNames(agentId, manages, rows);
 
   if (isApiError(list.error, "FORBIDDEN")) {
@@ -241,11 +235,7 @@ export function RoutinesTab({
           )}
         />
       ) : (
-        <RoutineTable
-          rows={rows}
-          channelOf={channelOf}
-          makerOf={(row) => makerName(t, names, row)}
-        />
+        <RoutineTable rows={rows} channelOf={channelOf} />
       )}
       {creating ? (
         <RoutineFormDialog
@@ -299,23 +289,27 @@ export function makerName(
         }));
 }
 
-export function StateCell({ row }: { readonly row: Routine }) {
+export function StateText({ row }: { readonly row: Routine }) {
   const { t } = useI18n();
   const state = Object.hasOwn(STATE, row.state)
     ? STATE[row.state]
     : STATE_UNKNOWN;
-  const reason = labelOf(PAUSED_REASON, row.paused_reason);
   return (
-    <RowLines>
-      <StatusText status={state.dot} data-state={row.state}>
-        {t(state.label)}
-      </StatusText>
-      {row.state === "paused" && reason ? (
-        <Text variant="meta" className="whitespace-normal">
-          {t(reason)}
-        </Text>
-      ) : null}
-    </RowLines>
+    <StatusText status={state.dot} data-state={row.state}>
+      {t(state.label)}
+    </StatusText>
+  );
+}
+
+/** What a routine is: one on a schedule, or one that looks around. */
+export function KindBadge({ kind }: { readonly kind: Routine["kind"] }) {
+  const { t } = useI18n();
+  return (
+    <Badge>
+      {t(
+        Object.hasOwn(KIND, kind) ? KIND[kind] : "agent.routines.state.unknown",
+      )}
+    </Badge>
   );
 }
 
@@ -323,18 +317,19 @@ export function StateCell({ row }: { readonly row: Routine }) {
 // the ones scripts/verify/design-compare.mjs reads.
 const HEAD_SLOT = { "data-slot": "table-head" } as const;
 
-// Routine and maker | state | kind | schedule | reports to | next run.
+// Routine | state | kind | schedule | reports to | next run, in the widths the
+// prototype gives them at 1440px.
 const COLUMNS =
-  "minmax(0,1.3fr) minmax(0,1fr) max-content minmax(0,1.4fr) minmax(0,1fr) max-content";
+  "minmax(0,3.4fr) minmax(0,1.04fr) minmax(0,1.27fr) minmax(0,1.4fr) minmax(0,1.6fr) minmax(0,1.42fr)";
+// A phone keeps the name, and the state and schedule under it.
+const NARROW_COLUMNS = "minmax(0,1fr)";
 
 function RoutineTable({
   rows,
   channelOf,
-  makerOf,
 }: {
   readonly rows: readonly Routine[];
   readonly channelOf: (channelId: string) => string;
-  readonly makerOf: (row: Routine) => string;
 }) {
   const { t, locale } = useI18n();
   const column = {
@@ -351,68 +346,77 @@ function RoutineTable({
       columns={COLUMNS}
       align={["start", "start", "start", "start", "start", "start"]}
       narrowAt={640}
-      narrowCards={true}
+      narrowColumns={NARROW_COLUMNS}
       data-slot="table"
     >
       <GridTableHeader>
-        {Object.values(column).map((name) => (
-          <GridTableColumnHeader key={name} {...HEAD_SLOT}>
+        {Object.entries(column).map(([key, name]) => (
+          <GridTableColumnHeader
+            key={key}
+            hideNarrow={key !== "name"}
+            {...HEAD_SLOT}
+          >
             {name}
           </GridTableColumnHeader>
         ))}
       </GridTableHeader>
-      {rows.map((row) => (
-        <GridTableRow key={row.id} data-slot="table-row" data-state={row.state}>
-          <GridTableCell className="min-w-0">
-            <GridTableRowOpener
-              asChild
-              aria-label={t("agent.routines.open", { name: row.name })}
-            >
-              <RouterLink
-                to="/agents/$id/routines/$routineId"
-                params={{ id: row.agent_id, routineId: row.id }}
-              />
-            </GridTableRowOpener>
-            <RowLines>
-              <Text as="span" className="min-w-0 truncate" title={row.name}>
-                {row.name}
+      {rows.map((row) => {
+        const schedule = scheduleText(t, locale, row.schedule, row.time_zone);
+        return (
+          <GridTableRow
+            key={row.id}
+            data-slot="table-row"
+            data-state={row.state}
+          >
+            <GridTableCell className="min-w-0">
+              <GridTableRowOpener
+                asChild
+                aria-label={t("agent.routines.open", { name: row.name })}
+              >
+                <RouterLink
+                  to="/agents/$id/routines/$routineId"
+                  params={{ id: row.agent_id, routineId: row.id }}
+                />
+              </GridTableRowOpener>
+              <RowLines>
+                <Text as="span" className="min-w-0 truncate" title={row.name}>
+                  {row.name}
+                </Text>
+                {/* GridTable's narrowAt={640}, where the other columns drop. */}
+                <span className="hidden min-w-0 items-center gap-2 [@container(max-width:640px)]:flex">
+                  <StateText row={row} />
+                  <Text as="span" variant="meta" className="min-w-0 truncate">
+                    · {schedule}
+                  </Text>
+                </span>
+              </RowLines>
+            </GridTableCell>
+            <GridTableCell hideNarrow>
+              <StateText row={row} />
+            </GridTableCell>
+            <GridTableCell hideNarrow>
+              <KindBadge kind={row.kind} />
+            </GridTableCell>
+            <GridTableCell hideNarrow className="min-w-0">
+              <Text as="span" className="whitespace-normal">
+                {schedule}
               </Text>
-              <Text variant="meta" className="min-w-0 truncate">
-                {t("agent.routines.madeBy", { name: makerOf(row) })}
+            </GridTableCell>
+            <GridTableCell hideNarrow className="min-w-0">
+              <Text as="span" className="whitespace-normal wrap-anywhere">
+                {placeText(t, channelOf(row.channel_id), row)}
               </Text>
-            </RowLines>
-          </GridTableCell>
-          <GridTableCell cardLabel={column.state}>
-            <StateCell row={row} />
-          </GridTableCell>
-          <GridTableCell cardLabel={column.kind}>
-            <Badge>
-              {t(
-                Object.hasOwn(KIND, row.kind)
-                  ? KIND[row.kind]
-                  : "agent.routines.state.unknown",
+            </GridTableCell>
+            <GridTableCell hideNarrow>
+              {row.next_run_at === null ? (
+                <Text variant="meta">{t("agent.routines.next.none")}</Text>
+              ) : (
+                <TableTime value={row.next_run_at} locale={locale} />
               )}
-            </Badge>
-          </GridTableCell>
-          <GridTableCell cardLabel={column.schedule} className="min-w-0">
-            <Text as="span" className="whitespace-normal">
-              {scheduleText(t, locale, row.schedule, row.time_zone)}
-            </Text>
-          </GridTableCell>
-          <GridTableCell cardLabel={column.place} className="min-w-0">
-            <Text as="span" className="whitespace-normal wrap-anywhere">
-              {placeText(t, channelOf(row.channel_id), row)}
-            </Text>
-          </GridTableCell>
-          <GridTableCell cardLabel={column.next}>
-            {row.next_run_at === null ? (
-              <Text variant="meta">{t("agent.routines.next.none")}</Text>
-            ) : (
-              <TableTime value={row.next_run_at} locale={locale} />
-            )}
-          </GridTableCell>
-        </GridTableRow>
-      ))}
+            </GridTableCell>
+          </GridTableRow>
+        );
+      })}
     </GridTable>
   );
 }
