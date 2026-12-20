@@ -96,7 +96,7 @@ On the local dev stack, `scripts/local.sh key` issues keys directly without the 
 scripts/local.sh key <owner> --scopes sessions:read,sessions:write
 ```
 
-The CLI issues operator keys only. A personal key is made by its owner, on the web console's Settings > Workspace > API key screen or with `POST /v1/api-keys` in a signed-in session. There is no `--personal` for issuing someone else's key; passing it is rejected as an unknown option, and so is a workspace ID in `<owner>`. A key from the CLI also expires 90 days after it is issued; add `--expires-in-days <days>` for another length inside the installation's maximum. Issue agent keys via the web console or `POST /v1/api-keys`, with `sessions:read`, `sessions:write`, and `sessions:control` to run sessions.
+The CLI issues operator keys only. A personal key is made by its owner, in the web console under **Personal settings › API keys** (`/settings/api-keys`) or with `POST /v1/api-keys` in a signed-in session. There is no `--personal` for issuing someone else's key; passing it is rejected as an unknown option, and so is a workspace ID in `<owner>`. A key from the CLI also expires 90 days after it is issued; add `--expires-in-days <days>` for another length inside the installation's maximum. Issue agent keys via the web console or `POST /v1/api-keys`, with `sessions:read`, `sessions:write`, and `sessions:control` to run sessions.
 
 ## Next steps
 

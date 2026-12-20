@@ -246,8 +246,9 @@ const CASES: Record<Command, readonly Case[]> = {
   ],
   keys: [
     [[], 1, null],
-    [["--help"], 1, unknownOption("--help")],
-    [["--nope"], 1, unknownOption("--nope")],
+    // Without the runtime's advice to pass it after `--`: keys refuses that too.
+    [["--help"], 1, "Unknown option '--help'."],
+    [["--nope"], 1, "Unknown option '--nope'."],
     [["create", "--scopes"], 1, missingValue("--scopes")],
     [["nope"], 1, null],
   ],

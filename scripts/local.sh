@@ -610,28 +610,10 @@ demo_read() {
 demo_key() {
   [ "$#" -eq 2 ] && [ "$1" = --scopes ] ||
     die "usage: scripts/local.sh demo-key --scopes <scope>[,<scope>...]"
-  demo_owner_cookie | compose exec -T -e DEMO_KEY_SCOPES="$2" fake-git bun -e '
-    const scopes = process.env.DEMO_KEY_SCOPES.split(",").map((s) => s.trim()).filter(Boolean);
-    const cookie = (await Bun.stdin.text()).trim();
-    const res = await fetch("http://api:3000/v1/api-keys", {
-      method: "POST",
-      headers: {
-        cookie,
-        "content-type": "application/json",
-        "idempotency-key": crypto.randomUUID(),
-        "x-requested-with": "werft-web",
-      },
-      body: JSON.stringify({ kind: "personal", scopes }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (res.status !== 201 || typeof body.secret !== "string") {
-      console.error(`the demo owner could not make a key (${res.status} ${body.error?.code ?? ""})`);
-      process.exit(1);
-    }
-    console.error(`key_id ${body.key.id}`);
-    console.error(`expires_at ${body.key.expires_at ?? "never"}`);
-    process.stdout.write(`${body.secret}\n`);
-  '
+  # Its text, as fake-git's image carries no scripts/.
+  local program
+  program=$(<scripts/local-demo-key.ts)
+  demo_owner_cookie | compose exec -T -e DEMO_KEY_SCOPES="$2" fake-git bun -e "$program"
 }
 
 demo_agent() {

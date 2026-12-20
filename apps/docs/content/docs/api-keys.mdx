@@ -96,7 +96,7 @@ curl -sS "$API/v1" -H "Authorization: Bearer $KEY" | jq -c '{status}'
 scripts/local.sh key <owner> --scopes sessions:read,sessions:write
 ```
 
-CLI는 운영자 키만 낸다. 개인 키는 본인이 웹 콘솔의 설정 > 워크스페이스 > API key 화면이나 로그인 세션의 `POST /v1/api-keys`로 만든다. 남의 개인 키를 대신 내는 `--personal`은 없고, 주면 알 수 없는 옵션으로 거절된다. `<owner>` 자리에 워크스페이스 ID를 넣어도 거절된다. CLI로 낸 key도 발급한 때부터 90일 뒤에 만료되며, 다른 길이는 설치의 최대 수명 안에서 `--expires-in-days <days>`로 정한다. 에이전트 키는 웹 콘솔이나 `POST /v1/api-keys`로 발급하며 세션을 돌리려면 `sessions:read`·`sessions:write`·`sessions:control`을 넣는다.
+CLI는 운영자 키만 낸다. 개인 키는 본인이 웹 콘솔의 **개인 설정 › API 키**(`/settings/api-keys`)나 로그인 세션의 `POST /v1/api-keys`로 만든다. 남의 개인 키를 대신 내는 `--personal`은 없고, 주면 알 수 없는 옵션으로 거절된다. `<owner>` 자리에 워크스페이스 ID를 넣어도 거절된다. CLI로 낸 key도 발급한 때부터 90일 뒤에 만료되며, 다른 길이는 설치의 최대 수명 안에서 `--expires-in-days <days>`로 정한다. 에이전트 키는 웹 콘솔이나 `POST /v1/api-keys`로 발급하며 세션을 돌리려면 `sessions:read`·`sessions:write`·`sessions:control`을 넣는다.
 
 ## 다음 단계
 

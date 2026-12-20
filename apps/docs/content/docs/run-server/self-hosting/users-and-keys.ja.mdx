@@ -182,7 +182,7 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
 <a id="4-개인-key" />
 ### 4. 個人 key
 
-`keys create <owner_id>` で作った key は運用者 key です。Webコンソールの workspace の外で、その owner をまとまりとして使います。メンバーが Web で作ったセッションを API でも同じ一覧で見るには、そのメンバー本人が個人 key を作ります。Web コンソールの 設定 > ワークスペース > API key 画面か、ログイン済みセッションの `POST /v1/api-keys`（`kind: "personal"`）で作ります。運用者が他人の個人 key を代わりに発行するコマンドはありません（`keys create --personal` は不明なオプションとして拒否されます）。
+`keys create <owner_id>` で作った key は運用者 key です。Webコンソールの workspace の外で、その owner をまとまりとして使います。メンバーが Web で作ったセッションを API でも同じ一覧で見るには、そのメンバー本人が個人 key を作ります。Web コンソールの **個人設定 › API キー**（`/settings/api-keys`）か、ログイン済みセッションの `POST /v1/api-keys`（`kind: "personal"`）で作ります。運用者が他人の個人 key を代わりに発行するコマンドはありません（`keys create --personal` は不明なオプションとして拒否されます）。
 
 - 個人 key は、key の scope と作成者の現在の役割が許す scope の共通部分だけを持ちます。その人のアカウントか membership が無効になると、次のリクエストから `401` です。
 - API key は scope に関係なく管理操作（メンバー管理、セッションの引き継ぎ、key の発行）を行えません（`403`）。管理操作は人のログインセッションで行います。

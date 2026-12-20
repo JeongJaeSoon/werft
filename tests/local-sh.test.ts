@@ -21,6 +21,7 @@ import { join } from "node:path";
  */
 
 const script = join(import.meta.dir, "..", "scripts/local.sh");
+const demoKeyProgram = join(import.meta.dir, "..", "scripts/local-demo-key.ts");
 
 const rendered = (
   id: string | undefined,
@@ -79,6 +80,7 @@ case "$*" in
   *" exec -T fake-git bun -e "*) echo "__Host-werft_session=stub-cookie" ;;
   *" exec -T -e DEMO_KEY_SCOPES="*" fake-git bun -e "*)
     { echo "cookie=$(cat)"; for a; do case "$a" in DEMO_KEY_SCOPES=*) echo "$a" ;; esac; done; } > "${dir}/demo-key"
+    for a; do last=$a; done; printf '%s' "$last" > "${dir}/demo-key-program"
     echo "csp_stub-secret" ;;
   *" exec -T -e LOCAL_EXECUTION_SETTINGS="*" fake-git bun -e "*)
     { echo "cookie=$(cat)"; for a; do case "$a" in LOCAL_EXECUTION_SETTINGS=*) echo "$a" ;; esac; done; } > "${dir}/settings"
@@ -305,6 +307,10 @@ echo '{"status":"ready"}'
     expect(await readFile(join(dir, "demo-key"), "utf8")).toBe(
       "cookie=__Host-werft_session=stub-cookie\nDEMO_KEY_SCOPES=sessions:read,sessions:write\n",
     );
+    // What runs in fake-git is the file the describe below runs.
+    expect(await readFile(join(dir, "demo-key-program"), "utf8")).toBe(
+      (await readFile(demoKeyProgram, "utf8")).trimEnd(),
+    );
     const docker = (await calls("docker-calls")).join("\n");
     expect(docker).not.toContain("stub-cookie");
     expect(docker).not.toContain("keys.ts");
@@ -312,7 +318,12 @@ echo '{"status":"ready"}'
   });
 
   test("demo-key takes --scopes and nothing else, without calling docker", async () => {
-    for (const args of [["demo-key"], ["demo-key", "--personal", "x"]]) {
+    for (const args of [
+      ["demo-key"],
+      ["demo-key", "--personal", "x"],
+      ["demo-key", "--scopes", "sessions:read", "--personal", "x"],
+      ["demo-key", "--scopes", "sessions:read", "--expires-in-days", "3"],
+    ]) {
       const result = await run(args);
       expect(result.exitCode).not.toBe(0);
       expect(result.stderr).toContain(
@@ -1715,6 +1726,102 @@ esac
 
       expect(exitCode).toBe(2);
       expect(calls).toEqual([]);
+    }
+  });
+});
+
+describe("scripts/local-demo-key.ts", () => {
+  type Seen = {
+    method: string;
+    path: string;
+    headers: Record<string, string>;
+    body: unknown;
+  };
+
+  // The program as local.sh runs it, `bun -e` with its text, against a
+  // stand-in API that answers as told and records what it was sent.
+  async function demoKey(answer: { status: number; body: unknown }) {
+    const seen: Seen[] = [];
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(req) {
+        seen.push({
+          method: req.method,
+          path: new URL(req.url).pathname,
+          headers: Object.fromEntries(req.headers),
+          body: await req.json().catch(() => null),
+        });
+        return Response.json(answer.body, { status: answer.status });
+      },
+    });
+    const cookie = `__Host-werft_session=${randomBytes(12).toString("hex")}`;
+    try {
+      const handle = Bun.spawn(
+        ["bun", "-e", (await readFile(demoKeyProgram, "utf8")).trimEnd()],
+        {
+          stdin: new Blob([`${cookie}\n`]),
+          stdout: "pipe",
+          stderr: "pipe",
+          env: {
+            PATH: process.env.PATH ?? "",
+            DEMO_KEY_API: `http://127.0.0.1:${server.port}`,
+            DEMO_KEY_SCOPES: " sessions:read, sessions:write ,",
+          },
+        },
+      );
+      const [stdout, stderr, exitCode] = await Promise.all([
+        new Response(handle.stdout).text(),
+        new Response(handle.stderr).text(),
+        handle.exited,
+      ]);
+      return { cookie, seen, stdout, stderr, exitCode };
+    } finally {
+      server.stop(true);
+    }
+  }
+
+  test("posts a personal key with the stdin cookie and the web header, and prints the key alone on stdout", async () => {
+    const secret = `csp_${randomBytes(16).toString("hex")}`;
+    const id = crypto.randomUUID();
+    const { cookie, seen, stdout, stderr, exitCode } = await demoKey({
+      status: 201,
+      body: { secret, key: { id, expires_at: "2027-03-20T00:00:00.000Z" } },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(stdout).toBe(`${secret}\n`);
+    expect(stderr).toBe(`key_id ${id}\nexpires_at 2027-03-20T00:00:00.000Z\n`);
+    expect(seen).toHaveLength(1);
+    const [request] = seen;
+    expect(request?.method).toBe("POST");
+    expect(request?.path).toBe("/v1/api-keys");
+    expect(request?.headers.cookie).toBe(cookie);
+    expect(request?.headers["x-requested-with"]).toBe("werft-web");
+    expect(request?.headers["content-type"]).toBe("application/json");
+    expect(request?.headers["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(request?.body).toEqual({
+      kind: "personal",
+      scopes: ["sessions:read", "sessions:write"],
+    });
+  });
+
+  test("any answer but a 201 with a secret is a failure naming the status and code, with nothing on stdout", async () => {
+    const secret = `csp_${randomBytes(16).toString("hex")}`;
+    const key = { id: crypto.randomUUID(), expires_at: null };
+    for (const [answer, said] of [
+      [{ status: 200, body: { secret, key } }, "(200 )"],
+      [{ status: 201, body: { key } }, "(201 )"],
+      [
+        { status: 401, body: { error: { code: "UNAUTHENTICATED" } } },
+        "(401 UNAUTHENTICATED)",
+      ],
+    ] as const) {
+      const { stdout, stderr, exitCode } = await demoKey(answer);
+      expect(exitCode).toBe(1);
+      expect(stdout).toBe("");
+      expect(stderr).toBe(`the demo owner could not make a key ${said}\n`);
+      expect(stderr).not.toContain(secret);
     }
   });
 });

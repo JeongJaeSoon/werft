@@ -182,7 +182,7 @@ A session the host operator revoked with `grants revoke` is restored only by the
 <a id="4-개인-key" />
 ### 4. Personal keys
 
-A key made with `keys create <owner_id>` is an operator key. It groups sessions under that owner outside the web console's workspace. To let a member see the sessions they made on the web in the same list through the API, that member makes their own personal key, on the web console's Settings > Workspace > API key screen or with `POST /v1/api-keys` (`kind: "personal"`) in a signed-in session. No command issues someone else's personal key for them (`keys create --personal` is rejected as an unknown option).
+A key made with `keys create <owner_id>` is an operator key. It groups sessions under that owner outside the web console's workspace. To let a member see the sessions they made on the web in the same list through the API, that member makes their own personal key, in the web console under **Personal settings › API keys** (`/settings/api-keys`) or with `POST /v1/api-keys` (`kind: "personal"`) in a signed-in session. No command issues someone else's personal key for them (`keys create --personal` is rejected as an unknown option).
 
 - A personal key has only the scopes both the key and its maker's current role allow. Once that person's account or membership is disabled, the next request gets `401`.
 - Whatever its scopes, an API key cannot perform management actions (member management, session takeover, key issuance) (`403`). Management actions use a person's sign-in session.

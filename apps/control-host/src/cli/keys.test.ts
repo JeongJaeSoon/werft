@@ -452,7 +452,7 @@ describe("keys CLI arguments", () => {
       ["revoke", USER, "--personal", USER],
     ]) {
       expect(() => parseKeysCommand(argv), argv.join(" ")).toThrow(
-        /^Unknown option '--(personal|workspace)'\.[^\n]*\nUsage[\s\S]*A personal key is made by its owner on the web console/,
+        /^Unknown option '--(personal|workspace)'\.\nUsage[\s\S]*A personal key is made by its owner on the web console/,
       );
     }
   });

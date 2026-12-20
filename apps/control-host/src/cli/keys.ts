@@ -71,6 +71,15 @@ function scopesOption(value: string): SessionScope[] {
   }
 }
 
+// The parser's advice to pass an unknown option after `--` only reaches the
+// usage refusal of an extra argument, so the refusal keeps its first sentence.
+function argsRefusal(error: unknown): string {
+  return messageOf(error).replace(
+    / To specify a positional argument[\s\S]*$/,
+    "",
+  );
+}
+
 export function parseKeysCommand(argv: string[]): KeysCommand {
   const parsed = readArgs(
     argv,
@@ -78,7 +87,7 @@ export function parseKeysCommand(argv: string[]): KeysCommand {
       scopes: { type: "string" },
       "expires-in-days": { type: "string" },
     },
-    (error) => new Error(withUsage(USAGE, messageOf(error))),
+    (error) => new Error(withUsage(USAGE, argsRefusal(error))),
   );
   const [command, target, ...extra] = parsed.positionals;
   const expiresInDays = parsed.values["expires-in-days"];
