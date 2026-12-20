@@ -18,19 +18,31 @@ kind_fullname() {
   printf '%s\n' "${name%-}"
 }
 
-# isolation_verdict <isolated|reachable|unproven>: fails unless the verdict
-# line of the isolation-check hook the last install or upgrade ran, in the
-# workers' namespace, says so.
+# isolation_verdict <isolated|reachable|unproven> [-vm]: fails unless the
+# verdict line of the isolation-check hook the last install or upgrade ran, in
+# the workers' namespace, says so. With -vm, the Job of the highest level.
 isolation_verdict() {
   local log verdict namespace
   namespace="$(kind_worker_namespace)"
-  log="$(kubectl -n "$namespace" logs "job/$(kind_fullname)-isolation-check")"
-  echo "isolation check in ${namespace} (release ${NAMESPACE}):"
+  log="$(kubectl -n "$namespace" logs "job/$(kind_fullname)-isolation-check${2:-}")"
+  echo "isolation-check${2:-} Job in ${namespace} (release ${NAMESPACE}):"
   echo "$log"
   verdict="${log##*$'\n'}"
   [ "$(jq -r .verdict <<<"$verdict")" = "$1" ] ||
-    fail "the isolation check said ${verdict}, not $1"
+    fail "the isolation-check${2:-} Job said ${verdict}, not $1"
   isolation_log="$log"
+}
+
+# isolation_runtime <RuntimeClass> [-vm]: fails unless the Pod of that
+# isolation-check Job names the class.
+isolation_runtime() {
+  local namespace named
+  namespace="$(kind_worker_namespace)"
+  named="$(kubectl -n "$namespace" get pods -l "job-name=$(kind_fullname)-isolation-check${2:-}" \
+    -o jsonpath='{.items[*].spec.runtimeClassName}')"
+  echo "isolation-check${2:-} Pod runtimeClassName: '${named}'"
+  [ "$named" = "$1" ] ||
+    fail "the isolation-check${2:-} Pod names runtimeClassName '${named}', not '$1'"
 }
 
 # handoff_matches: with the workers in a namespace of their own, the

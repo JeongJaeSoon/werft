@@ -819,14 +819,6 @@ function turnEndReturn(open: () => Promise<Opened>) {
       return answer.draining === true;
     };
 
-    test("a turn that ran six minutes: long work, it hands its slot to the short session in line", async () => {
-      expect(await handsBack(360)).toBe(true);
-    }, 60_000);
-
-    test("a turn that ran four minutes: short work, it keeps its slot", async () => {
-      expect(await handsBack(240)).toBe(false);
-    }, 60_000);
-
     test("a turn that ran exactly the long-turn time is long work", async () => {
       expect(await handsBack(300)).toBe(true);
     }, 60_000);

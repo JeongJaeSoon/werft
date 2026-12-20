@@ -61,26 +61,7 @@ worker がシステムプロンプトに追加するのは 2 点のみである�
 
 ## カード修正とバージョン反映
 
-`PATCH /v1/agents/{id}` に `name`・`description` だけを送るとバージョンもリリースも作られず即時反映される (`release.status: unchanged`)。`card` を送ると新バージョンが追加されリリースが作成・即時有効化される (`release.status: applied`、`activation_revision` が増加。以降の手動有効化では新しい `activation_revision` を `expected_revision` に送る)。現行と同じカードなら `unchanged` になる。コンソール詳細設定の **保存** も同じ動作である。
-
-[作成](/agents/create)の `AID` と `WEB` を引き続き使う。
-
-```bash
-curl -sS -X PATCH "$API/v1/agents/$AID" "${WEB[@]}" -d '{
-  "description": "Reads the repository and answers questions",
-  "card": {
-    "model": "claude-sonnet-5",
-    "language": "en",
-    "capabilities": { "mcp": null },
-    "rules": [{ "id": "no-guess", "text": "Never invent a file path.", "source": "user" }]
-  }
-}' | jq -c '.versions[] | {version_no, language: .card.language}'
-```
-
-```text
-{"version_no":1,"language":"follow-user"}
-{"version_no":2,"language":"en"}
-```
+カードはコンソールのエージェント詳細設定でのみ編集する。API キーやスクリプトでは呼べない。名前・説明だけを変えるとバージョンもリリースも作られず即時反映される。カードを変えて **保存** すると新バージョンが追加されリリースが作成・即時有効化され、`activation_revision` が増える。現行と同じカードなら何も変わらない。
 
 ## 次のステップ
 

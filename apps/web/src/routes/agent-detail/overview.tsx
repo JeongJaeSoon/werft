@@ -43,8 +43,7 @@ import { PrivateChannelsPending } from "../../components/private-channels-pendin
 import { releaseLine } from "../../components/release-id.tsx";
 import { withNodes } from "../../components/with-nodes.tsx";
 import { type Locale, useI18n } from "../../i18n/i18n.tsx";
-import { usagePeriod } from "../operations.tsx";
-import { usageSummaryQuery } from "../usage.tsx";
+import { usagePeriod, usageSummaryQuery } from "../usage.tsx";
 import { budgetShareOf, useAgentBudget } from "./budget.tsx";
 import { cardRefs, credentialBindingsQuery } from "./credentials.tsx";
 import { ModelRemovedAlert } from "./model-removed.tsx";

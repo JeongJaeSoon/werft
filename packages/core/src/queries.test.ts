@@ -37,7 +37,6 @@ test("query keys", () => {
     memberSummaries: keys.memberSummaries(["id-2", "id-1"]),
     teamPages: keys.teamPages("ops"),
     agentPages: keys.agentPages("notes"),
-    agentsOnConnection: keys.agentsOnConnection("coding"),
     agentSummaries: keys.agentSummaries(["id-2", "id-1"]),
     agent: keys.agent("id-1"),
     agentAdmins: keys.agentAdmins("id-1"),
@@ -53,11 +52,7 @@ test("query keys", () => {
     sessionCheckpoints: keys.sessionCheckpoints("id-1"),
     sessionEgressDenials: keys.sessionEgressDenials("id-1"),
     sessionGithubWork: keys.sessionGithubWork("id-1"),
-    usageSeries: keys.usageSeries("installation", "2026-07-26", "2026-10-24"),
     waitingSessionsBy: keys.waitingSessionsBy("shared"),
-    usageBreakdown: keys.usageBreakdown("me", "2026-07-26", null, "model"),
-    usagePeople: keys.usagePeople("2026-07-26", null, "id-1"),
-    usageOutcomes: keys.usageOutcomes("me", "2026-07-26", null),
     usageAgentCosts: keys.usageAgentCosts(["id-2", "id-1"]),
   }).toMatchSnapshot();
 });
@@ -107,7 +102,7 @@ test("query options and the request each query makes", async () => {
     (entry): entry is [string, (client: ApiClient, id: string) => object] =>
       typeof entry[1] === "function" && entry[0].endsWith("Query"),
   );
-  expect(factories.length).toBe(44);
+  expect(factories.length).toBe(40);
   const out: Record<string, unknown> = {};
   for (const [name, factory] of factories.sort(([a], [b]) =>
     a.localeCompare(b),
@@ -247,6 +242,26 @@ test("the agent list reads every page, 100 at a time with summaries, and hands b
     { include: "summary", cursor: "c2", limit: 100 },
     { include: "summary", cursor: "c3", limit: 100 },
   ]);
+});
+
+test("the agent list carries private_channels_pending when any page had it, and not otherwise", async () => {
+  const pages: Record<string, object> = {
+    first: { items: [], next_cursor: "c2" },
+    c2: { items: [], next_cursor: null, private_channels_pending: true },
+  };
+  const client = scoped({
+    GET: (_path: string, init: { params: { query: { cursor?: string } } }) =>
+      Promise.resolve({
+        data: pages[init.params.query.cursor ?? "first"],
+        response: new Response(null),
+      }),
+  });
+  const { queryFn } = queries.agentsQuery(client);
+  const pending = await queryFn({} as Parameters<typeof queryFn>[0]);
+  expect(pending.private_channels_pending).toBe(true);
+  pages.c2 = { items: [], next_cursor: null };
+  const settled = await queryFn({} as Parameters<typeof queryFn>[0]);
+  expect(settled).not.toHaveProperty("private_channels_pending");
 });
 
 test("an agent page asks for one page with summaries, the search going with it, and named agents are one read", async () => {

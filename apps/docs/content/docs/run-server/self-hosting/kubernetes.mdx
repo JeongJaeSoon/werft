@@ -136,6 +136,8 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 
 migrate Job이 먼저 schema를 적용한 뒤 api·egress-proxy·reconciler·scheduler·slack이 함께 배포된다.
 
+새 설치는 worker를 `<release namespace>-workers`에 따로 둔다. 예전처럼 release namespace 하나에 두려면 위 명령에 `--set worker.namespace.name=werft`(release namespace 이름)를 더한다. values 파일에 적을 때는 점으로 이은 키가 아니라 `worker:` 아래 `namespace:` 아래 `name: werft`로 중첩해 적는다. 그러면 namespace를 만들지 않고 worker 자원이 release namespace에 생기지만, scheduler Role이 release namespace의 Secret(master key 포함)과 Pod 로그를 읽고, Secret·Pod·PVC를 만들고 지울 수 있게 된다. 그래서 다른 ServiceAccount(IRSA 포함)로 Pod를 띄우고, 본체 Pod를 지우거나 본체 라벨을 단 Pod로 본체 Service의 연결을 받을 수 있다. 위험 목록은 isolation을 본다. 자세한 것은 [worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)를 본다.
+
 2. migrate Job과 각 Deployment의 rollout 완료를 확인한다(`slack.enabled: false`면 반복문에서 `slack`을 빼고, release 이름에 `werft`가 없으면 `<release>-werft-…`로 바꾼다).
 
 ```bash
@@ -203,7 +205,7 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 ### 6. 더 강한 격리(gVisor·Kata, 선택) [#6-더-강한-격리gvisor-선택]
 
-worker Pod의 보안 수준은 낮춤·표준·최고 셋이다. 에이전트의 기본은 표준이다. 수준마다 worker Pod가 뜨는 runtime이 다르고, 설치가 준비한 수준만 쓸 수 있다.
+worker Pod의 보안 수준은 낮춤·표준·최고 셋이다. 에이전트의 기본은 표준이다. 수준마다 worker Pod가 뜨는 runtime이 다르고, 표준은 어느 설치에서나 고를 수 있고, 최고는 설치에 VM 런타임이 있어야 한다.
 
 | 수준(화면의 말) | 기술 이름 | 설치에서 준비하는 것 |
 | --- | --- | --- |

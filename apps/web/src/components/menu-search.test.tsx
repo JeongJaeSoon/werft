@@ -485,7 +485,7 @@ describe("menu search: a server that answers as the real one", () => {
         row.querySelector(".sr-only")?.textContent,
       ];
     };
-    expect(await dotOf(/작업 세션/)).toEqual(["run", ", 작업 중"]);
+    expect(await dotOf(/작업 세션/)).toEqual(["run", ", 진행 중"]);
     expect(await dotOf(/답변 세션/)).toEqual(["wait", ", 답변 대기"]);
     expect(await dotOf(/쉬는 세션/)).toEqual(["idle", ", 쉬는 중"]);
   });

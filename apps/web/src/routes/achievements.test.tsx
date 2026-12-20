@@ -235,6 +235,11 @@ const rowsOf = (name: string) =>
         .map((cell) => cell.textContent),
     );
 
+const tilesOf = () =>
+  [...document.querySelectorAll("[data-slot=stat-card]")].map(
+    (card) => card.textContent,
+  );
+
 describe("성과", () => {
   afterEach(() => {
     setSystemTime();
@@ -258,15 +263,12 @@ describe("성과", () => {
     expect(
       await screen.findByText("확인 대기 3 · 거절 2", undefined),
     ).toBeTruthy();
-    const text = document.body.textContent ?? "";
-    for (const value of [
-      "집계된 성과73",
+    expect(tilesOf()).toEqual([
+      "집계된 성과73확인 대기 3 · 거절 2",
       "세션 비용$412.30세션 214 · 성과 있는 세션 58",
-      "판정 비용$0.16판정 611성과당 비용",
+      "판정 비용$0.16판정 611",
       "성과당 비용$5.65판정 비용 포함 $5.65",
-    ]) {
-      expect(text).toContain(value);
-    }
+    ]);
     // A first cell's text ends in its phone line (shown only under 768px).
     expect(rowsOf("규칙별")).toEqual([
       ["머지된 PR v2구분 개발 · 성과 71", "개발", "71", "0"],
@@ -783,14 +785,12 @@ describe("성과", () => {
 
   test("en: 숫자 칸 설명과 표 머리가 시안 글이다", async () => {
     await renderRecent(FIGURES.recent, {}, "en");
-    const text = document.body.textContent ?? "";
-    for (const value of [
+    expect(tilesOf()).toEqual([
       "Counted achievements73To review 3 · Rejected 2",
       "Session cost$412.30Session 214 · with results 58",
-      "Judging cost$0.16Judgments 611Cost per achievement",
+      "Judging cost$0.16Judgments 611",
       "Cost per achievement$5.65With judging cost $5.65",
-    ])
-      expect(text).toContain(value);
+    ]);
     expect(
       screen.getByText(
         "Admins and the agent's admins review what needs review.",
@@ -830,14 +830,12 @@ describe("성과", () => {
 
   test("ja: 숫자 칸 설명, 기간 글, 표 머리가 시안 글이다", async () => {
     await renderRecent(FIGURES.recent, {}, "ja");
-    const text = document.body.textContent ?? "";
-    for (const value of [
+    expect(tilesOf()).toEqual([
       "集計された成果73確認待ち 3 · 却下 2",
       "セッション費用$412.30セッション 214 · 成果あり 58",
-      "判定費用$0.16判定 611成果あたりの費用",
+      "判定費用$0.16判定 611",
       "成果あたりの費用$5.65判定費用込み $5.65",
-    ])
-      expect(text).toContain(value);
+    ]);
     expect(
       screen.getByText(
         "成果ルールで集計したセッションの成果と費用です。期間はセッションの開始日時で区切ります。",
@@ -855,17 +853,26 @@ describe("성과", () => {
           .querySelectorAll("option"),
       ].map((option) => option.textContent),
     ).toEqual(["過去30日", "過去7日", "今月"]);
+    expect(
+      screen
+        .getByRole("combobox", { name: "エージェント" })
+        .querySelector("option")?.textContent,
+    ).toBe("全エージェント");
+    expect(
+      screen.getByRole("combobox", { name: "区分" }).querySelector("option")
+        ?.textContent,
+    ).toBe("全区分");
     expect(document.querySelector("tbody time")?.textContent).toBe(
       "今日 11:05",
     );
   });
 
   test.each([
-    ["en", "Automatic", "Needs review"],
-    ["ja", "自動認定", "要確認"],
+    ["en", "Automatic", ["Needs review", "Counted", "Rejected"]],
+    ["ja", "自動認定", ["要確認", "集計済み", "却下"]],
   ] as const)(
     "%s: 최근 성과의 판정 태그와 상태 글이 시안 글이다",
-    async (locale, always, needsReview) => {
+    async (locale, always, [needsReview, counted, rejected]) => {
       await renderRecent(FIGURES.recent, {}, locale);
       const recent = screen
         .getAllByRole("region")
@@ -873,12 +880,20 @@ describe("성과", () => {
       const tags = [...recent.querySelectorAll("tbody [data-slot=badge]")].map(
         (tag) => tag.textContent,
       );
-      expect(tags).toContain(always);
-      expect(tags).toContain("Luna");
+      expect(tags).toEqual(["Luna", always, "Luna", always]);
       const states = [
         ...recent.querySelectorAll("tbody [data-slot=status-text]"),
       ].map((status) => status.textContent);
-      expect(states).toContain(needsReview);
+      expect(states).toEqual([
+        needsReview,
+        needsReview,
+        counted,
+        counted,
+        rejected,
+        rejected,
+        counted,
+        counted,
+      ]);
     },
   );
 
@@ -890,9 +905,7 @@ describe("성과", () => {
       "GET /v1/usage/achievements": () => json(200, previewOnly(1)),
     });
     await waitFor(() =>
-      expect(document.body.textContent).toContain(
-        "성과당 비용$12.00판정 비용 포함 $12.00",
-      ),
+      expect(tilesOf().at(-1)).toBe("성과당 비용$12.00판정 비용 포함 $12.00"),
     );
     expect(rowsOf("에이전트별").map((row) => row.at(-1))).toEqual(["$12.00"]);
   });

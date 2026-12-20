@@ -336,7 +336,7 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
     expect((await rowOf(elsewhere.agentId)).level).toBe("standard");
   });
 
-  test("a level the installation has not prepared is refused whole, with its reason; the level an agent already has is never refused", async () => {
+  test("highest where the installation has no runtime for it is refused whole, with its reason; standard and the level an agent already has are never refused", async () => {
     const { workspaceId, admin, service, agentId } = await world({
       standard: true,
       highest: false,
@@ -367,19 +367,31 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
       expect(kept.status).toBe(200);
     }
     expect((await rowOf(bare.agentId)).level).toBe("standard");
-    // Lowering is always possible; going back up to what is not there is not.
+    // Standard is always a choice, so an agent lowered to reduced goes back
+    // to it; only highest, which this installation has none for, is refused.
     const lowered = await patchAs(bare.service, bare.admin, bare.agentId, {
       security_level: "reduced",
     });
     expect(lowered.status).toBe(200);
-    const back = await patchAs(bare.service, bare.admin, bare.agentId, {
-      security_level: "standard",
+    const above = await patchAs(bare.service, bare.admin, bare.agentId, {
+      security_level: "highest",
     });
-    expect(back.status).toBe(400);
-    expect((await errorOf(back)).details?.reason_code).toBe(
+    expect(above.status).toBe(400);
+    expect((await errorOf(above)).details?.reason_code).toBe(
       "isolation_level_unavailable",
     );
     expect((await rowOf(bare.agentId)).level).toBe("reduced");
+    const back = await patchAs(bare.service, bare.admin, bare.agentId, {
+      security_level: "standard",
+    });
+    expect(back.status).toBe(200);
+    expect((await rowOf(bare.agentId)).level).toBe("standard");
+    expect(
+      (await updates(bare.workspaceId)).filter((result) => result !== null),
+    ).toEqual([
+      { security_level: "reduced", security_level_before: "standard" },
+      { security_level: "standard", security_level_before: "reduced" },
+    ]);
   });
 
   test("the store writes the level only under the workspace that owns the agent", async () => {
@@ -410,22 +422,22 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
     expect((await rowOf(other.agentId)).level).toBe("standard");
   });
 
-  test("each level is judged by its own runtime: standard is refused where only highest is prepared, and allowed where only standard is", async () => {
+  test("only highest is judged by its runtime: standard is allowed where only highest is prepared, highest is refused where only standard is", async () => {
     const vmOnly = await world({ standard: false, highest: true });
     const to = (at: typeof vmOnly, security_level: string) =>
       patchAs(at.service, at.admin, at.agentId, { security_level });
     expect((await to(vmOnly, "reduced")).status).toBe(200);
-    const refused = await to(vmOnly, "standard");
-    expect(refused.status).toBe(400);
-    expect((await errorOf(refused)).details?.reason_code).toBe(
-      "isolation_level_unavailable",
-    );
-    expect((await rowOf(vmOnly.agentId)).level).toBe("reduced");
+    expect((await to(vmOnly, "standard")).status).toBe(200);
     expect((await to(vmOnly, "highest")).status).toBe(200);
 
     const runtimeOnly = await world({ standard: true, highest: false });
     expect((await to(runtimeOnly, "reduced")).status).toBe(200);
     expect((await to(runtimeOnly, "standard")).status).toBe(200);
+    const refused = await to(runtimeOnly, "highest");
+    expect(refused.status).toBe(400);
+    expect((await errorOf(refused)).details?.reason_code).toBe(
+      "isolation_level_unavailable",
+    );
     expect((await rowOf(runtimeOnly.agentId)).level).toBe("standard");
   });
 
