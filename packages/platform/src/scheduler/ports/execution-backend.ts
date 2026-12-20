@@ -526,7 +526,9 @@ export class HighestRuntimeUnavailableError extends AppError {
  * Refuses a launch at the highest runtime when `installed` has none: nothing
  * is built, and a launch is never run in a weaker fence than it asks for.
  * Compose installs have no runtime to choose, so only `highest` is refused
- * there; `default` and `standard` both run in the daemon's own.
+ * there. The scheduler plans a standard agent on `default` for them; a launch
+ * that carries `standard` anyway (a row from before plans) runs in the
+ * daemon's own runtime as well.
  */
 export function assertRuntimeInstalled(
   intent: Pick<LaunchIntent, "executionId" | "generation" | "runtime">,
