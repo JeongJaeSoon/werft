@@ -10,6 +10,7 @@ export {
   formatTableDateTime,
   formatTimestamp,
   type TimestampLocale,
+  zonedDay,
 } from "./format-timestamp.ts";
 export { useMediaQuery } from "./use-media-query.ts";
 export { useReducedMotion } from "./use-reduced-motion.ts";
