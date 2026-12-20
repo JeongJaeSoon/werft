@@ -161,7 +161,8 @@ export const slackEn = {
     "No App Configuration Token is registered for the workspace, so no app can be made.",
   "slack.configToken.needs_reentry":
     "The workspace's stored token can no longer be used, so no app can be made.",
-  "slack.configToken.settings": "Register the token in App integrations > Slack",
+  "slack.configToken.settings":
+    "Register the token in App integrations > Slack",
   "slack.configToken.askAdmin": "Ask an admin to register the token.",
   "slack.install": "Install Slack app",
   "slack.reinstall": "Reinstall",
