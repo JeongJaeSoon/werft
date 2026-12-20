@@ -1,8 +1,4 @@
 import { randomUUID } from "node:crypto";
-import {
-  type ExecutionBackend as ExecutionBackendKind,
-  executionBackendSchema,
-} from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   ActiveExecution,
@@ -66,8 +62,6 @@ import {
   afterRoomReturn,
   awaitingLaunch,
   confirmExecutionGone,
-  contextCoverage,
-  contextGap,
   detachedReclaimable,
   detachedSince,
   expireOverdueTerminations,
@@ -82,15 +76,28 @@ import {
   recordQueueSample,
   recordRoomWait,
   recordSchedulerPass,
+  replacementLeavesUnasked,
   returnSlotAfterRoomWait,
   seatHandoverStore,
   seatsHandedOver,
+  sessionUncovered,
   setAsideReclaimable,
   slotOnItsWayBack,
   turnYieldStore,
   type WorkerSources,
   waitedSinceCapacityWait,
 } from "../sessions/index.ts";
+import {
+  backendKindOf,
+  observedStateOf,
+  replaceReasonOf,
+  workerRuntimeOf,
+} from "./execution-row.ts";
+import {
+  launchPlanStore,
+  takeOpenLaunchPlan,
+  useLaunchPlan,
+} from "./launch-plans.ts";
 import { launchFailedCause, quarantineLaunch } from "./launch-quarantine.ts";
 import { acquireSchedulerPassLock, type PassLockClient } from "./pass-lock.ts";
 
@@ -197,6 +204,7 @@ export function createPostgresSchedulerStore(
   return {
     ...turnYieldStore(db),
     ...seatHandoverStore(db),
+    ...launchPlanStore(db, budgetNow),
     acquirePassLock: () => acquireSchedulerPassLock(options.connectForLock),
 
     async inspectDemand({ limit, excluding = [], longWork, personFirst }) {
@@ -282,6 +290,15 @@ export function createPostgresSchedulerStore(
           )
           .limit(1);
         if (open) return null;
+        // The plan is read under the session's lock: one made before the
+        // agent was raised, or for another installation, launches nothing.
+        const plan = input.launchPlan
+          ? await takeOpenLaunchPlan(tx, {
+              sessionId: input.sessionId,
+              installed: input.launchPlan.installed,
+            })
+          : undefined;
+        if (plan === null) return null;
         // Generations are per session and every reservation writes both rows
         // together, so the executions history is the whole of it, but for a
         // forked session's first launch: its row starts at the generation its
@@ -313,7 +330,9 @@ export function createPostgresSchedulerStore(
             Math.max(latest?.generation ?? 0, session.executionGeneration) + 1,
           image: input.image,
           operationId: randomUUID(),
+          queueOwner: input.queue.owner,
           resources: parseExecutionResources(input.resources),
+          runtime: plan?.runtime ?? input.runtime ?? null,
           sessionId: input.sessionId,
         };
         await tx.insert(executions).values({
@@ -337,9 +356,11 @@ export function createPostgresSchedulerStore(
           generation: intent.generation,
           image: intent.image,
           partition: session.partition,
+          planId: plan?.id ?? null,
           queueOwner: input.queue.owner,
           queueSource: input.queue.source,
           resources: intent.resources,
+          runtime: intent.runtime,
           sessionId: intent.sessionId,
           slotReservedAt: input.now,
           ...(input.imageRuntime === undefined
@@ -351,6 +372,7 @@ export function createPostgresSchedulerStore(
                 runtimeProfileScheme: input.imageRuntime.profileDigestScheme,
               }),
         });
+        if (plan) await useLaunchPlan(tx, plan.id, intent.executionId);
         await tx
           .update(sessions)
           .set({
@@ -746,6 +768,7 @@ export function createPostgresSchedulerStore(
     async requestDrain(
       ref: ExecutionRef,
       deadlineMs: number | null,
+      uncoveredWaitMs: number | null = null,
     ): Promise<DrainState | null> {
       return db.transaction(async (tx) => {
         // The launch row first, as a claim takes it, then the session a
@@ -790,24 +813,6 @@ export function createPostgresSchedulerStore(
           .where(eq(sessions.executionId, ref.executionId))
           .limit(1)
           .for("update");
-        const [requested] = await tx
-          .update(workerLaunches)
-          .set({
-            drainRequestedAt: sql`COALESCE(${workerLaunches.drainRequestedAt}, ${DB_NOW})`,
-          })
-          .where(eq(workerLaunches.executionId, ref.executionId))
-          .returning({
-            overdue:
-              deadlineMs === null
-                ? sql<boolean>`false`
-                : sql<boolean>`${workerLaunches.drainRequestedAt} + ${deadlineMs} * interval '1 millisecond' <= ${DB_NOW}`,
-            requestedForMs: sql<number>`floor(extract(epoch from ${DB_NOW} - ${workerLaunches.drainRequestedAt}) * 1000)::float8`,
-          });
-        // A worker waiting in nextInput is told now, not at its next
-        // interval; only the pass that first asks says so.
-        if (session !== undefined && launch.drainRequestedAt === null) {
-          await notifyAfterCommit(tx, "session_events", session.id);
-        }
         const open =
           session === undefined
             ? []
@@ -827,8 +832,32 @@ export function createPostgresSchedulerStore(
         const startingUp =
           session !== undefined &&
           session.restoreAttemptId === launch.claimedAttemptId;
+        const busy = open.length > 0 || startingUp;
+        const asked = launch.drainRequestedAt !== null;
+        const facts = { asked, busy, waitMs: uncoveredWaitMs };
+        const unasked = await replacementLeavesUnasked(tx, ref, session, facts);
+        if (unasked) return unasked;
+        const [requested] = await tx
+          .update(workerLaunches)
+          .set({
+            drainRequestedAt: sql`COALESCE(${workerLaunches.drainRequestedAt}, ${DB_NOW})`,
+          })
+          .where(eq(workerLaunches.executionId, ref.executionId))
+          .returning({
+            overdue:
+              deadlineMs === null
+                ? sql<boolean>`false`
+                : sql<boolean>`${workerLaunches.drainRequestedAt} + ${deadlineMs} * interval '1 millisecond' <= ${DB_NOW}`,
+            requestedForMs: sql<number>`floor(extract(epoch from ${DB_NOW} - ${workerLaunches.drainRequestedAt}) * 1000)::float8`,
+          });
+        // A worker waiting in nextInput is told now, not at its next
+        // interval; only the pass that first asks says so.
+        if (session !== undefined && launch.drainRequestedAt === null) {
+          await notifyAfterCommit(tx, "session_events", session.id);
+        }
         return {
-          busy: open.length > 0 || startingUp,
+          awaitsCheckpoint: false,
+          busy,
           overdue: requested?.overdue === true,
           requestedForMs: requested?.requestedForMs ?? 0,
         };
@@ -935,14 +964,7 @@ export function createPostgresSchedulerStore(
         // Its checkpoint must cover every turn it ran: a worker gone with a
         // turn uncovered leaves its session to an operator, not to its next
         // input.
-        const [row] = await tx
-          .select()
-          .from(sessions)
-          .where(eq(sessions.id, session.id))
-          .limit(1);
-        if (!row || contextGap(row, await contextCoverage(tx, row))) {
-          return "uncovered";
-        }
+        if (await sessionUncovered(tx, session.id)) return "uncovered";
         await tx
           .update(workerLaunches)
           .set({ drainRequestedAt: DB_NOW })
@@ -1023,9 +1045,11 @@ export function createPostgresSchedulerStore(
           observedState: executions.observedState,
           operationId: executions.launchOperationId,
           providerRef: executions.providerRef,
+          queueOwner: workerLaunches.queueOwner,
           replacementCount: workerLaunches.replacementCount,
           replacementReason: workerLaunches.replacementReason,
           resources: workerLaunches.resources,
+          runtime: workerLaunches.runtime,
           sessionId: executions.sessionId,
         })
         .from(workerLaunches)
@@ -1064,6 +1088,7 @@ export function createPostgresSchedulerStore(
           row.replacementReason === null
             ? null
             : replaceReasonOf(row.replacementReason),
+        queueOwner: row.queueOwner,
         replacementCount: row.replacementCount,
         // The CHECK keeps the two null together; a shape the scheduler
         // could not launch fails here rather than at some later create.
@@ -1071,6 +1096,7 @@ export function createPostgresSchedulerStore(
           row.resources === null
             ? null
             : parseExecutionResources(row.resources),
+        runtime: workerRuntimeOf(row.runtime),
         sessionId: row.sessionId,
       }));
     },
@@ -1457,43 +1483,4 @@ export function createPostgresSchedulerStore(
       });
     },
   };
-}
-
-const OBSERVED_STATES = new Set<ExecutionObservation["state"]>([
-  "pending",
-  "running",
-  "suspended",
-  "terminating",
-  "terminated",
-  "unknown",
-]);
-
-const REPLACE_REASONS = new Set<ReplaceReason>([
-  "credential_mismatch",
-  "nonce_expired",
-  "spec_mismatch",
-  "stale_isolation",
-]);
-
-function replaceReasonOf(value: string): ReplaceReason {
-  if (REPLACE_REASONS.has(value as ReplaceReason)) {
-    return value as ReplaceReason;
-  }
-  throw new Error(
-    `worker_launches.replacement_reason holds unknown value ${value}`,
-  );
-}
-
-function backendKindOf(value: string): ExecutionBackendKind {
-  const parsed = executionBackendSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new Error(`worker_launches.backend holds unknown value ${value}`);
-  }
-  return parsed.data;
-}
-
-function observedStateOf(value: string): ExecutionObservation["state"] {
-  return OBSERVED_STATES.has(value as ExecutionObservation["state"])
-    ? (value as ExecutionObservation["state"])
-    : "unknown";
 }

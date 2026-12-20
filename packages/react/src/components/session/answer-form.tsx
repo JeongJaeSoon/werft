@@ -80,7 +80,7 @@ function FormButtons({
   readonly onCancel: () => void;
 }): JSX.Element {
   return (
-    <div className="flex flex-wrap justify-end gap-2">
+    <div className="mt-1 flex flex-wrap justify-end gap-2">
       {/* Not `disabled`, which takes focus off the button just pressed. */}
       <Button
         type="submit"

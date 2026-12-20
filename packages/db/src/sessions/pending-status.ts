@@ -114,6 +114,33 @@ export function actionableOfSession(
 }
 
 /**
+ * The sessions with an actionable request, each once, and whether one asks
+ * for a permission or a question: `actionableOfSession` joined to each
+ * request's own session, for a read over every session to hash these few
+ * rather than probe each session's requests.
+ */
+export function actionableKindsBySession(db: Database) {
+  return db
+    .select({
+      sessionId: pendingRequests.sessionId,
+      permission:
+        sql<boolean>`bool_or(${pendingRequests.kind} = 'permission')`.as(
+          "permission",
+        ),
+      question: sql<boolean>`bool_or(${pendingRequests.kind} = 'question')`.as(
+        "question",
+      ),
+    })
+    .from(pendingRequests)
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
+    .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
+    .where(actionable(STATEMENT_NOW))
+    .groupBy(pendingRequests.sessionId)
+    .as("actionable_kinds");
+}
+
+/**
  * Whether publicStatus reads the outer query's `sessions` row as
  * needs_input: a status it can turn, with a request a person can still
  * answer. The one test the session list's `?status=` and a progress

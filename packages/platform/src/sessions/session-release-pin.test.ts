@@ -52,6 +52,7 @@ import { createSessionService } from "./session-service.ts";
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const MEMBER = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-00000000b0a1";
+const KEY = crypto.randomUUID();
 const RECEIPT = "019a0000-0000-7000-8000-00000000c0a1";
 
 const APP = {
@@ -122,7 +123,13 @@ function setup(
     /** The private channels the policy finds the caller a member of. */
     privateChannels?: { conversationIds: string[]; pending: boolean };
     /** Who started the session, which then names AGENT's; absent, unread. */
-    origin?: string;
+    origin?: string | null;
+    /** The session was started by this API key, whose id is KEY. */
+    originKey?: boolean;
+    /** The caller is this kind of API key, with KEY's id; absent, MEMBER's cookie. */
+    callerKey?: "personal" | "agent" | "operator";
+    /** An operator key may belong to no workspace. */
+    keyWorkspace?: null;
   } = {},
 ) {
   const viewers: (SessionViewer | undefined)[] = [];
@@ -133,6 +140,21 @@ function setup(
   // The actions asked with record: false, kept out of the audit log.
   const unrecorded: string[] = [];
   const policy = createAuthorizationPolicy({
+    // A personal key's row names the person who made it, an agent key's the
+    // agent it is bound to.
+    ...(options.callerKey && {
+      identity: {
+        reread: async (subject) => ({
+          status: "ok" as const,
+          principal: subject.principal,
+          ...(options.callerKey === "personal"
+            ? { keyCreator: { userId: MEMBER, role: "member" as const } }
+            : options.callerKey === "agent"
+              ? { keyAgentId: AGENT }
+              : {}),
+        }),
+      },
+    }),
     // The caller is on the agent's managing team.
     agents: {
       ...noAgentAuthority,
@@ -151,7 +173,7 @@ function setup(
         ...workspaceWideSessions,
         originOf: async () => ({
           creatorUserId: options.origin ?? null,
-          creatorApiKeyId: null,
+          creatorApiKeyId: options.originKey ? KEY : null,
         }),
       },
     }),
@@ -312,15 +334,30 @@ function setup(
     },
   });
   const caller = callerFor(
-    {
-      kind: "user",
-      id: MEMBER,
-      workspace_id: WORKSPACE,
-      role: "member",
-      scopes: [...scopesForRole("member")],
-    },
-    { kind: options.surface ?? "web" },
+    options.callerKey
+      ? {
+          kind: "api_key",
+          id: KEY,
+          owner_id: WORKSPACE,
+          workspace_id: options.keyWorkspace === null ? null : WORKSPACE,
+          scopes: [...scopesForRole("member")],
+        }
+      : {
+          kind: "user",
+          id: MEMBER,
+          workspace_id: WORKSPACE,
+          role: "member",
+          scopes: [...scopesForRole("member")],
+        },
+    { kind: options.surface ?? (options.callerKey ? "api" : "web") },
     "r",
+    options.callerKey === "personal"
+      ? { creatorId: MEMBER, kind: "personal" }
+      : options.callerKey === "agent"
+        ? { creatorId: null, agentId: AGENT, kind: "agent" }
+        : options.callerKey === "operator"
+          ? { creatorId: null, kind: "operator" }
+          : undefined,
   );
   return {
     service,
@@ -481,6 +518,59 @@ describe("a session pinned to an agent release", () => {
       true,
     );
     expect(await renamable({ origin: MEMBER })).toBe(true);
+  });
+
+  // The rename route takes a cookie session only, so no key may rename.
+  const renamableBy = async (
+    options: Parameters<typeof setup>[0],
+  ): Promise<boolean | undefined> => {
+    const s = setup({ session: sessionOn(), ...options });
+    return (await s.service.getSession(s.caller, SESSION)).renamable;
+  };
+
+  test("a detail read with the key that started the session says it is not renamable, whatever kind of key it is", async () => {
+    expect(
+      await renamableBy({
+        origin: MEMBER,
+        originKey: true,
+        callerKey: "personal",
+      }),
+    ).toBe(false);
+    expect(
+      await renamableBy({ origin: null, originKey: true, callerKey: "agent" }),
+    ).toBe(false);
+    // An operator key, which may belong to no workspace, is a key as well.
+    expect(
+      await renamableBy({
+        origin: null,
+        originKey: true,
+        callerKey: "operator",
+      }),
+    ).toBe(false);
+    expect(
+      await renamableBy({
+        origin: null,
+        originKey: true,
+        callerKey: "operator",
+        keyWorkspace: null,
+      }),
+    ).toBe(false);
+    // Nor does that change for a key whose person administers the agent.
+    expect(
+      await renamableBy({
+        origin: MEMBER,
+        originKey: true,
+        callerKey: "personal",
+        agentAdmin: true,
+      }),
+    ).toBe(false);
+  });
+
+  test("a detail read with the personal key of the person who started the session says it is not renamable, while their cookie says it is", async () => {
+    expect(await renamableBy({ origin: MEMBER, callerKey: "personal" })).toBe(
+      false,
+    );
+    expect(await renamableBy({ origin: MEMBER })).toBe(true);
   });
 
   test("limits that cannot be read still answer a replay of an input already taken", async () => {

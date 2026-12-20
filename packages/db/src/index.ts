@@ -150,6 +150,7 @@ export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
 export * from "./extensions/bundles/extension-bundles.ts";
+export * from "./extensions/mcp/account-asks.ts";
 export * from "./extensions/mcp/agent-workspace-mcp.ts";
 export * from "./extensions/mcp/workspace-mcp.ts";
 export { createPostgresSkillGitSourceStore } from "./extensions/skills/skill-git-sources.ts";
@@ -225,10 +226,8 @@ export { createPostgresEgressAllowRequestStore } from "./sessions/egress-allow-r
 export { createPostgresEgressCaStore } from "./sessions/egress-ca.ts";
 export {
   createPostgresEgressDenialRead,
-  EGRESS_DENIALS_PER_ATTEMPT,
   type EgressDenialOutcome,
   type EgressDenialReport,
-  expireEgressDenials,
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export {
@@ -567,9 +566,9 @@ export * from "./sessions/storage-counter-check.ts";
 export * from "./sessions/task-close.ts";
 export * from "./sessions/task-fields.ts";
 export * from "./sessions/telemetry-ingest-store.ts";
-export { expireToolCallAudits } from "./sessions/tool-call-audit.ts";
 export * from "./sessions/tool-calls.ts";
 export { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
+export * from "./sessions/worker-startup-totals.ts";
 export {
   type SessionPlaceChannel,
   type SessionPlaceParticipation,
@@ -578,6 +577,7 @@ export {
 export { notDeleted } from "./soft-delete.ts";
 export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
+export * from "./surface/channel-introduction-turns.ts";
 export * from "./surface/channel-introductions.ts";
 export * from "./surface/channel-scope.ts";
 export * from "./surface/conversation-proposals.ts";
@@ -592,6 +592,7 @@ export * from "./surface/judgment-review.ts";
 export * from "./surface/link-posting.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/mention-turn-retries.ts";
+export * from "./surface/publish-notices.ts";
 export * from "./surface/routine-run-notices.ts";
 export * from "./surface/session-links.ts";
 export * from "./surface/slack-app-close.ts";

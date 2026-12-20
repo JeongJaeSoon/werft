@@ -120,7 +120,7 @@ USER 1000:1000
 
 GitHub Packages（プライベート npm・RubyGems）を使うには、次の二つを設定します。`npm.pkg.github.com`・`rubygems.pkg.github.com` は API が packages route の grant で開くため、proxy に渡すリストはありません。
 
-1. **設定 > ワークスペース > 実行設定** のパッケージのダウンロード先に `pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を 1 行に 1 つずつ追加します（旧 env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` はもう読みません）。GitHub が tarball と `.gem` をこれらホストへ 302 redirect し、proxy は token なしで追跡します。
+1. **設定 > ワークスペース > 実行の設定** のパッケージのダウンロード先に `pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を 1 行に 1 つずつ追加します（旧 env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` はもう読みません）。GitHub が tarball と `.gem` をこれらホストへ 302 redirect し、proxy は token なしで追跡します。
 2. GitHub Enterprise Server を使う場合は `GITHUB_PACKAGES_*_URL` を設定します（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
 
 <a id="확인" />

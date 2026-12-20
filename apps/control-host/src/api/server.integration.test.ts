@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { SessionScope } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   apiKeys,
@@ -26,6 +27,7 @@ import { Pool } from "pg";
 import { testCatalog } from "../testing/catalog.ts";
 import { allowRepositories, releaseIn } from "../testing/releases.ts";
 import { seedSettings, settingsDocument } from "../testing/settings.ts";
+import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
 import { SHUTDOWN_DRAIN_MS } from "./shutdown.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -187,45 +189,21 @@ const REPOSITORIES = `repositories:
       kind: github_app
 `;
 
-/** A personal key of `userId` in workspace `ownerId`, as the CLI issues it. */
+/** A personal key of `userId` in workspace `ownerId`, stored as the key route stores it. */
 const keyUserId = crypto.randomUUID();
 
 async function issueKey(
+  database: NodePgDatabase<typeof schema>,
   ownerId: string,
   scopes: string,
 ): Promise<{ plaintext: string; keyId: string }> {
-  const keyProcess = Bun.spawn(
-    [
-      "bun",
-      "run",
-      "src/cli/keys.ts",
-      "create",
-      "--workspace",
-      ownerId,
-      "--personal",
-      keyUserId,
-      "--scopes",
-      scopes,
-    ],
-    {
-      cwd: `${import.meta.dir}/../..`,
-      env: { ...process.env, DATABASE_URL: databaseUrl },
-      stdout: "pipe",
-      stderr: "pipe",
-    },
-  );
-  const [keyOutput, keyError, keyExit] = await Promise.all([
-    new Response(keyProcess.stdout).text(),
-    new Response(keyProcess.stderr).text(),
-    keyProcess.exited,
-  ]);
-  expect(keyExit, keyError).toBe(0);
-  expect(keyOutput.trim().split("\n")).toHaveLength(1);
-  const plaintext = keyOutput.trim();
-  expect(plaintext).toStartWith("csp_");
-  const keyId = /^key_id (\S+)$/m.exec(keyError)?.[1];
-  expect(keyId, keyError).toBeDefined();
-  return { plaintext, keyId: keyId ?? "" };
+  const issued = await issueApiKey(new DatabaseApiKeyStore(database), {
+    workspaceId: ownerId,
+    personalFor: keyUserId,
+    scopes: scopes.split(",") as SessionScope[],
+  });
+  expect(issued.plaintext).toStartWith("csp_");
+  return { plaintext: issued.plaintext, keyId: issued.keyId };
 }
 
 async function grantsCli(
@@ -413,18 +391,51 @@ integration("API server on PostgreSQL", () => {
     await rm(root, { recursive: true, force: true });
   }, 60_000);
 
+  test("keys create --personal fails as an unknown option and stores no key; an operator key is still issued", async () => {
+    const countKeys = async () =>
+      (await db.select({ id: apiKeys.id }).from(apiKeys)).length;
+    const before = await countKeys();
+    const refused = await keysCli(
+      "create",
+      "--workspace",
+      ownerId,
+      "--personal",
+      keyUserId,
+      "--scopes",
+      "sessions:read",
+    );
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stdout).toBe("");
+    expect(refused.stderr).toStartWith("Unknown option '--workspace'.");
+    expect(refused.stderr).toContain("web console");
+    expect(await countKeys()).toBe(before);
+
+    const operator = await keysCli(
+      "create",
+      `operator-${crypto.randomUUID()}`,
+      "--scopes",
+      "sessions:read",
+    );
+    expect(operator.exitCode, operator.stderr).toBe(0);
+    expect(operator.stdout.trim()).toStartWith("csp_");
+    expect(await countKeys()).toBe(before + 1);
+  }, 30_000);
+
   test(
     "issues scoped keys that store a digest, and serves the catalog and scopes over HTTP",
     async () => {
       const { plaintext } = await issueKey(
+        db,
         ownerId,
         "sessions:read,sessions:write",
       );
       const { plaintext: readOnly, keyId: readOnlyId } = await issueKey(
+        db,
         ownerId,
         "sessions:read",
       );
       const { plaintext: owner } = await issueKey(
+        db,
         ownerId,
         "sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover",
       );
@@ -672,7 +683,7 @@ integration("API server on PostgreSQL", () => {
   test(
     "SIGTERM withdraws readiness at once, answers the request in flight, refuses new connections and exits 0",
     async () => {
-      const { plaintext } = await issueKey(ownerId, "sessions:read");
+      const { plaintext } = await issueKey(db, ownerId, "sessions:read");
       const server = Bun.spawn(["bun", "run", "src/main.ts", "api"], {
         cwd: `${import.meta.dir}/../..`,
         env: {

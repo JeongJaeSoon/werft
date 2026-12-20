@@ -14,6 +14,8 @@ export type ErrorContext = {
   scopeCheckedBy: "api" | "service";
   // "public": no credential; "session": a cookie session only.
   auth: "public" | "session" | "any";
+  // A cookie-only route that no console screen calls yet.
+  screenPending: boolean;
   // "always": every caller sends the CSRF header (login). "cookie": only a
   // cookie-authenticated caller does (every cookie mutation).
   csrf: "always" | "cookie" | "none";
@@ -120,16 +122,19 @@ function forbidden(context: ErrorContext): string {
     );
   } else if (context.csrf === "cookie") {
     causes.push(
-      `CSRF: a cookie-authenticated request lacks \`X-Requested-With: ${CSRF_HEADER_VALUE}\` or is cross-site (\`Sec-Fetch-Site\`, \`Origin\`); API-key requests never need the header`,
+      context.auth === "session"
+        ? `CSRF: the request lacks \`X-Requested-With: ${CSRF_HEADER_VALUE}\` or is cross-site (\`Sec-Fetch-Site\`, \`Origin\`)`
+        : `CSRF: a cookie-authenticated request lacks \`X-Requested-With: ${CSRF_HEADER_VALUE}\` or is cross-site (\`Sec-Fetch-Site\`, \`Origin\`); API-key requests never need the header`,
     );
   }
   if (context.auth === "session") {
     causes.push(
-      "Credential: an API key was sent; this operation takes a cookie session only",
+      "Credential: a signed-in web session is required (`details.reason_code` `web_session_required`)",
       "Permission: where the description names who may call it, the signed-in member is not one of them",
     );
   }
-  if (context.scope) {
+  // No web-session-only operation names a scope its role's session lacks.
+  if (context.scope && context.auth !== "session") {
     causes.push(
       context.scopeCheckedBy === "service"
         ? `Scope: the credential does not hold \`${context.scope}\`, judged once the request is read`
@@ -295,9 +300,9 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   SLACK_INSTALL_CONFLICT:
     "This Slack app is already installed in that Slack team for another workspace.",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an admin to set up Slack in Integrations.",
+    "Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an admin to set up Slack in App integrations.",
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub account linking is not set up: `error.details.reason_code` is `no_author_app` (the workspace has no author GitHub App) or `github_oauth_unset` (the App's client id or client secret, or the console's origin, is missing). Ask an admin to finish user linking in Integrations > GitHub.",
+    "GitHub account linking is not set up: `error.details.reason_code` is `no_author_app` (the workspace has no author GitHub App) or `github_oauth_unset` (the App's client id or client secret, or the console's origin, is missing). Ask an admin to finish user linking in App integrations > GitHub.",
 };
 
 function when(
@@ -331,11 +336,17 @@ export function accessNote(
   context: ErrorContext,
   method: "get" | "post" | "put" | "patch" | "delete",
 ): string {
-  const who = context.scope
-    ? `**Scope:** \`${context.scope}\` (API key or cookie session).`
-    : context.auth === "session"
-      ? "**Auth:** cookie session only; no scope."
-      : "**Auth:** public; no credential.";
+  const cookieOnly = context.screenPending
+    ? "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers"
+    : "console only (cookie session); not for external callers";
+  const who =
+    context.auth === "session"
+      ? context.scope
+        ? `**Auth:** ${cookieOnly}; scope \`${context.scope}\`.`
+        : `**Auth:** ${cookieOnly}; no scope.`
+      : context.scope
+        ? `**Scope:** \`${context.scope}\` (API key or cookie session).`
+        : "**Auth:** public; no credential.";
   if (method === "get") return who;
   return `${who} **Idempotency-Key:** ${context.idempotencyKey ? "required" : "ignored"}.`;
 }

@@ -798,6 +798,33 @@ describe("the forward token held to the address that first asked", () => {
     ]);
   });
 
+  test("a revoking question's refusal is kept however many the attempt already holds, counted on the row a report of it already made", async () => {
+    const { worker, attemptId, answer } = await forwarding();
+    expect(await answer(WORKER)).toBe("allow");
+    await db.insert(egressDenials).values(
+      [
+        "other.example.com",
+        ...Array.from({ length: 50 }, (_, n) => `h${n}.example.com`),
+      ].map((host) => ({
+        id: crypto.randomUUID(),
+        sessionId: worker.sessionId,
+        attemptId,
+        turnId: null,
+        host,
+        port: 443,
+      })),
+    );
+    expect(await answer(THIEF, "other.example.com")).toBe("stale");
+    const kept = await db
+      .select({ host: egressDenials.host, count: egressDenials.count })
+      .from(egressDenials)
+      .where(eq(egressDenials.attemptId, attemptId));
+    expect(kept).toHaveLength(51);
+    expect(kept.filter((row) => row.count !== 1)).toEqual([
+      { host: "other.example.com", count: 2 },
+    ]);
+  });
+
   test("questions from two proxies at once bind one address and revoke once", async () => {
     const { answer, credentials, revocations, moves } = await forwarding();
     const answers = await Promise.all([

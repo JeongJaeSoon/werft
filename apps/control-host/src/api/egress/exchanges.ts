@@ -4,6 +4,7 @@ import {
   WorkerGatewayError,
 } from "@werft-ai/platform";
 import { z } from "zod";
+import { withChargedIds } from "./billing-ref.ts";
 import type { EgressAuthorizerDeps } from "./deps.ts";
 import { countedOf, usageSchema } from "./usage.ts";
 
@@ -24,7 +25,7 @@ const judgmentExchangeCall = {
   reserve: usageSchema,
 };
 const judgmentOp = z.enum(["open", "release", "cut"]);
-export const exchangeRequestSchema = z.union([
+const chargedExchangeSchema = z.union([
   z.discriminatedUnion("op", [
     z.object({ op: z.literal("open"), ...exchangeCall }).strict(),
     z
@@ -35,6 +36,11 @@ export const exchangeRequestSchema = z.union([
   ]),
   z.object({ op: judgmentOp, ...judgmentExchangeCall }).strict(),
 ]);
+/** A request naming who is charged, in id fields or by a grant's ref. */
+export const exchangeRequestSchema = z.preprocess(
+  withChargedIds,
+  chargedExchangeSchema,
+);
 type ExchangeRequest = z.infer<typeof exchangeRequestSchema>;
 export type SessionExchangeRequest = Exclude<
   ExchangeRequest,
