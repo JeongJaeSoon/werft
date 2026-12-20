@@ -4,10 +4,12 @@ import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { SCHEDULER_WAKE_CHANNEL } from "./index.ts";
+import {
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  SCHEDULER_WAKE_CHANNEL,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import { enqueueWithin } from "./sessions/enqueue.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { claimedSession, newPartitionedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";

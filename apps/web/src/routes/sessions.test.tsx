@@ -5701,7 +5701,7 @@ describe("session runtime", () => {
       ),
     ).toBeTruthy();
     expect(
-      screen.queryByText("진행 중인 세션만 메시지를 받습니다."),
+      screen.queryByText("끝나지 않은 세션만 메시지를 받습니다."),
     ).toBeNull();
   });
 
@@ -5709,7 +5709,7 @@ describe("session runtime", () => {
     renderAt(`/sessions/${SESSION_ID}`, pausedRoutes(null));
     expect((await messageField()).disabled).toBe(true);
     expect(
-      screen.getByText("진행 중인 세션만 메시지를 받습니다."),
+      screen.getByText("끝나지 않은 세션만 메시지를 받습니다."),
     ).toBeTruthy();
   });
 
@@ -5736,7 +5736,7 @@ describe("session runtime", () => {
       ).disabled,
     ).toBe(true);
     expect(
-      screen.getByText("진행 중인 세션만 메시지를 받습니다."),
+      screen.getByText("끝나지 않은 세션만 메시지를 받습니다."),
     ).toBeTruthy();
   });
 

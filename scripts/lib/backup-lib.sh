@@ -325,6 +325,133 @@ unbundle_chain() {
   fi
 }
 
+is_commit_id() {
+  [[ "$1" =~ ^[0-9a-f]{40}$ ]]
+}
+
+# `unbundle_light_chain <bare-repository> <commit> <needs> <bundle>...`: what
+# `unbundle_chain` asks of a version 3 checkpoint, whose bundles leave out the
+# history the session's remote has. git cannot fetch such a bundle: its header
+# lists as prerequisites commits the receiver lacks (their folders are in the
+# pack, their files are not), and a fetch fsck-ing links would hunt for those
+# files. So the bundles are opened here, without the remote, in three steps.
+# Each header's prerequisites must be one of <needs> (the manifest's
+# workspace.remoteBase.needs, one per line) or a ref tip of an earlier bundle.
+# Each pack goes through `index-pack --fsck-objects`, never `--strict`, which
+# would look for the files left out on purpose. Last, <needs> become the
+# repository's shallow boundary, and every object the refs reach before they
+# reach <needs> must be there. A bundle missing any one of them fails. Says
+# on stdout which bundle was refused and fails.
+unbundle_light_chain() {
+  local repository="$1" commit="$2" needs="$3"
+  shift 3
+  local count=$# index=0 bundle pack line oid name ended
+  local offered="$needs" refs prerequisites worktree roots="${repository}/light-roots"
+  if [ "$count" -eq 0 ]; then
+    echo "no bundle to verify"
+    return 1
+  fi
+  [ -n "$needs" ] || { echo "a light checkpoint names no remote base"; return 1; }
+  while IFS= read -r oid; do
+    is_commit_id "$oid" || { echo "the remote base lists '$oid', which is no commit id"; return 1; }
+  done <<< "$needs"
+  for bundle in "$@"; do
+    index=$((index + 1))
+    pack="${repository}/light-${index}.pack"
+    refs=""
+    prerequisites=""
+    ended=""
+    # The header is read line by line off the file, which stays open for the
+    # cat that copies the pack after it.
+    {
+      IFS= read -r line || line=""
+      case "$line" in
+        "# v2 git bundle"|"# v3 git bundle") ;;
+        *) echo "bundle $index of $count: not a git bundle"; return 1 ;;
+      esac
+      while IFS= read -r line; do
+        if [ -z "$line" ]; then
+          ended=1
+          break
+        fi
+        case "$line" in
+          @*) ;;
+          -*) line="${line#-}"; prerequisites="${prerequisites}${line%% *}"$'\n' ;;
+          *) refs="${refs}${line}"$'\n' ;;
+        esac
+      done
+      if [ -n "$ended" ]; then
+        cat > "$pack"
+      fi
+    } < "$bundle"
+    if [ -z "$ended" ]; then
+      echo "bundle $index of $count: not a git bundle"
+      return 1
+    fi
+    while IFS= read -r oid; do
+      [ -n "$oid" ] || continue
+      if ! is_commit_id "$oid" || ! grep -qxF -- "$oid" <<< "$offered"; then
+        echo "bundle $index of $count: needs $oid, which neither the remote base nor an earlier bundle offers"
+        return 1
+      fi
+    done <<< "$prerequisites"
+    if [ -z "$refs" ]; then
+      echo "bundle $index of $count: offers no ref"
+      return 1
+    fi
+    if ! git -C "$repository" -c maintenance.auto=false -c gc.auto=0 \
+      index-pack --stdin --fsck-objects < "$pack" >/dev/null 2>&1; then
+      echo "bundle $index of $count: git index-pack refused its pack"
+      return 1
+    fi
+    rm -f "$pack"
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      oid="${line%% *}"
+      name="${line#* }"
+      is_commit_id "$oid" || { echo "bundle $index of $count: its ref '$line' has no object id"; return 1; }
+      case "$name" in refs/*) ;; *) continue ;; esac
+      if ! git -C "$repository" update-ref "refs/chain/$index/${name#refs/}" "$oid" >/dev/null 2>&1; then
+        echo "bundle $index of $count: its pack has no object $oid for $name"
+        return 1
+      fi
+      offered="${offered}"$'\n'"${oid}"
+    done <<< "$refs"
+  done
+  printf '%s\n' "$needs" > "${repository}/shallow"
+  {
+    git -C "$repository" for-each-ref --format='%(objectname)' refs/chain
+    while IFS= read -r oid; do printf '^%s\n' "$oid"; done <<< "$needs"
+  } > "$roots"
+  if ! git -C "$repository" rev-list --objects --quiet --stdin < "$roots" >/dev/null 2>&1; then
+    echo "the bundles lack an object between their refs and the remote base"
+    return 1
+  fi
+  if ! worktree="$(git -C "$repository" rev-parse --verify --quiet "refs/chain/$count/checkpoint/worktree^{commit}")"; then
+    echo "the last bundle has no refs/checkpoint/worktree"
+    return 1
+  fi
+  if [ "$worktree" != "$commit" ]; then
+    echo "the last bundle's refs/checkpoint/worktree is $worktree, not $commit"
+    return 1
+  fi
+}
+
+# `unbundle_checkpoint <bare-repository> <manifest> <bundle>...`: the chain a
+# manifest names, judged the way its version asks: a version 3 manifest (it
+# names a remote base) by `unbundle_light_chain`, any other by `unbundle_chain`.
+unbundle_checkpoint() {
+  local repository="$1" manifest="$2" commit needs
+  shift 2
+  commit="$(jq -r '.workspace.gitCommit' "$manifest")"
+  if jq -e '.workspace.remoteBase != null' "$manifest" >/dev/null; then
+    needs="$(jq -r '.workspace.remoteBase.needs[]' "$manifest")"
+    unbundle_light_chain "$repository" "$commit" "$needs" "$@"
+  else
+    unbundle_chain "$repository" "$commit" "$@"
+  fi
+}
+
 # True when the compose project already owns any container, volume or network.
 # Restore never reuses one: an existing project means existing data. A daemon
 # that cannot be asked is a failure, not an empty project.

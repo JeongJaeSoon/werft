@@ -39,6 +39,7 @@ export {
   createSlackThreadReader,
   createSlackTokenRevoked,
   createSlackWelcome,
+  createSlackWelcomeSweep,
   drainSlackInbox,
   drainSlackOutbox,
   exchangeSlackCode,

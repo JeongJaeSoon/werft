@@ -5,6 +5,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { findPgError } from "../control-shared.ts";
+import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
 import * as schema from "../schema.ts";
 import { storageUsage, turns } from "../schema.ts";
 import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
@@ -12,7 +13,6 @@ import {
   INSTALLATION_STORAGE_SCOPE,
   STORAGE_LIMIT_SETTING,
 } from "./input-limits.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
  * The storage limit is decided at the commit of an acceptance: the charge

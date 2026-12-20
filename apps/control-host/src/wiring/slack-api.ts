@@ -130,6 +130,7 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     apps: appStore,
     outbox: deps.outbox,
     join,
+    guests: null,
     logger: deps.logger,
   });
   return {

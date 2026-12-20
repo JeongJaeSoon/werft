@@ -3,11 +3,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import { parseUserId } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import {
-  enqueueActionNotice,
-  enqueueCallerLimitedNotice,
-  enqueueNoApproverNotice,
-} from "./access-control/action-notices.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -20,6 +15,11 @@ import {
   workspaces,
 } from "./schema.ts";
 import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
+import {
+  enqueueActionNotice,
+  enqueueCallerLimitedNotice,
+  enqueueNoApproverNotice,
+} from "./surface/action-notices.ts";
 import {
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
