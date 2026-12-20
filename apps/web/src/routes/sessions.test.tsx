@@ -1173,7 +1173,8 @@ describe("sessions list", () => {
     const bare = untitled.closest("tr") as HTMLElement;
     // No agent, requester, channel or cost in the summary: what is known,
     // not guesses.
-    expect(within(bare).getByText("에이전트 없음")).toBeTruthy();
+    // The agent cell and its own part of the phone's line.
+    expect(within(bare).getAllByText("에이전트 없음")).toHaveLength(2);
     expect(within(bare).getAllByText("—")).toHaveLength(3);
   });
 
@@ -1236,8 +1237,9 @@ describe("sessions list", () => {
     const row = link.closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells.map((cell) => cell.textContent)).toEqual([
-      // The phone's line under the title: status · agent · requester.
-      "배포 점검작업 중 · Release helper · 김하나",
+      // The phone's line under the title: status · agent · requester, the
+      // dots parts of their own.
+      "배포 점검작업 중·Release helper·김하나",
       "RHRelease helper",
       "작업 상태: 작업 중",
       "김하나",
@@ -1321,16 +1323,16 @@ describe("sessions list", () => {
     ).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]?.textContent).toBe(
-      "미리 본 세션미리보기쉬는 중복구 필요 · Release helper",
+      "미리 본 세션미리보기쉬는 중 복구 필요·Release helper",
     );
     expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
-    expect(cells[2]?.textContent).toBe("작업 상태: 쉬는 중복구 필요");
+    expect(cells[2]?.textContent).toBe("작업 상태: 쉬는 중 복구 필요");
     const withheld = screen
       .getByRole("link", { name: opener("Slack에서 삭제됨") })
       .closest("tr") as HTMLElement;
     const hidden = within(withheld).getAllByRole("cell");
     expect(hidden[0]?.textContent).toBe(
-      "Slack에서 삭제됨작업 중 · 볼 수 없는 에이전트",
+      "Slack에서 삭제됨작업 중·볼 수 없는 에이전트",
     );
     expect(hidden[1]?.textContent).toBe("볼 수 없는 에이전트");
     // No requester: the phone's line leaves it out rather than say "—".
@@ -1338,7 +1340,7 @@ describe("sessions list", () => {
       .getByRole("link", { name: opener("요청자 없음") })
       .closest("tr") as HTMLElement;
     expect(within(bare).getAllByRole("cell")[0]?.textContent).toBe(
-      "요청자 없음작업 중 · 에이전트 없음",
+      "요청자 없음작업 중·에이전트 없음",
     );
   });
 
@@ -1804,11 +1806,11 @@ describe("sessions list", () => {
     });
     const table = await screen.findByRole("table", { name: "세션 표" });
     await waitFor(() =>
-      expect(table.textContent).toContain("작업 상태: 답변 대기12분"),
+      expect(table.textContent).toContain("작업 상태: 답변 대기 12분"),
     );
     // The phone's line under the title carries the wait too.
     const title = within(table).getAllByRole("cell")[0] as HTMLElement;
-    expect(title.textContent).toBe("0f8b6a52답변 대기12분 · 에이전트 없음");
+    expect(title.textContent).toBe("0f8b6a52답변 대기 12분·에이전트 없음");
   });
 
   test("a wait of an hour or more reads in hours, as on home", async () => {
@@ -1846,7 +1848,7 @@ describe("sessions list", () => {
     });
     const table = await screen.findByRole("table", { name: "세션 표" });
     await waitFor(() =>
-      expect(table.textContent).toContain("작업 상태: 답변 대기2시간"),
+      expect(table.textContent).toContain("작업 상태: 답변 대기 2시간"),
     );
   });
 

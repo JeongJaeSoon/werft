@@ -37,7 +37,7 @@ import {
   TableSum,
   TableTime,
 } from "@werft-ai/ui";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
 import { AdminStopButton } from "./session-admin-stop.tsx";
 
@@ -263,21 +263,30 @@ function Row({
     waiting && since ? formatElapsed(since, locale, now) : null,
     session.admin_termination ? t("sessionList.adminStop") : null,
   ].filter((part) => part !== null);
+  // A word apart from the status, in the cell's size, as the design's sub text.
   const detailNodes = detail.map((part) => (
-    <span key={part} className="ml-1.5 text-caption text-muted-foreground">
-      {part}
-    </span>
+    <Fragment key={part}>
+      {" "}
+      <span className="text-subtle-foreground">{part}</span>
+    </Fragment>
   ));
   return (
     <TableRow data-slot="session-admin-row" data-status={session.status}>
       <TableCell
         summary={
-          <>
+          // The design's phone line: its parts 6px apart, "·" a part of its own.
+          <span className="*:mr-1.5 *:last:mr-0">
             <StatusText status={dot}>{status}</StatusText>
             {detailNodes}
-            {` · ${agentName}`}
-            {session.created_by ? ` · ${requester}` : null}
-          </>
+            <span aria-hidden="true">·</span>
+            <span>{agentName}</span>
+            {session.created_by ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{requester}</span>
+              </>
+            ) : null}
+          </span>
         }
       >
         <span className="flex min-w-0 items-center gap-2">
@@ -345,12 +354,7 @@ function Row({
       <TableCell variant="nowrap" className="text-subtle-foreground">
         <TableTime value={session.created_at} locale={locale} />
       </TableCell>
-      <TableCell
-        variant="numeric"
-        className={atWork ? "text-muted-foreground" : undefined}
-      >
-        {duration}
-      </TableCell>
+      <TableCell variant="numeric">{duration}</TableCell>
       <TableCell variant="numeric">
         {session.cost_usd === undefined
           ? messages.unknown

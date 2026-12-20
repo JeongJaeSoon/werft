@@ -11,7 +11,6 @@ import {
 export const sessionsKo = {
   "nav.sessions": "세션 관리",
 
-  "sessions.title": "세션",
   "sessions.intro":
     "내가 만들었거나 나에게 공유된 세션입니다. 세션을 누르면 상태와 이벤트를 봅니다.",
   "sessions.empty": "아직 세션이 없습니다.",
@@ -468,7 +467,6 @@ export const sessionsKo = {
 export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "nav.sessions": "Sessions",
 
-  "sessions.title": "Sessions",
   "sessions.intro":
     "Sessions you started or that are shared with you. Open one to see its status and events.",
   "sessions.empty": "No sessions yet.",
@@ -939,7 +937,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
 export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "nav.sessions": "セッション管理",
 
-  "sessions.title": "セッション",
   "sessions.intro":
     "自分が作成した、または共有されたセッションです。セッションを開くと状態とイベントを確認できます。",
   "sessions.empty": "セッションはまだありません。",

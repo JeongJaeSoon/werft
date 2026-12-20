@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { focusManager } from "@tanstack/react-query";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
-import { json, me, memberMe } from "../test-support/fake-api.ts";
+import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
+import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -115,7 +117,8 @@ describe("the phone's header line", () => {
   for (const [path, title] of [
     ["/dm", "에이전트"],
     ["/dm/agent-1", "대화"],
-    ["/sessions/session-1", "세션"],
+    // No fake for the session, so its read fails and the row's word stands in.
+    ["/sessions/session-1", "세션 관리"],
     ["/inbox", "수신함"],
   ] as const) {
     test(`${path}: a person who cannot write sessions sees the pen off, and a tap says why, not gone`, async () => {
@@ -177,8 +180,83 @@ describe("the phone's header line", () => {
     expect(start.getAttribute("aria-current")).toBeNull();
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
-    ).toBe("/sessions");
+    ).toBe("/my-sessions");
     expect(document.querySelector('[data-slot="phone-tab-bar"]')).toBeNull();
+  });
+
+  test("a session the screen has read: the line says its title, as the design's task screen does", async () => {
+    const summary = workSession("결제 오류 살피기", "idle");
+    renderAt(`/sessions/${summary.id}`, {
+      ...signedIn,
+      [`GET /v1/sessions/${summary.id}`]: () =>
+        json(200, workSessionDetail(summary)),
+    });
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("결제 오류 살피기"));
+    expect(
+      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+    ).toBe("/my-sessions");
+  });
+
+  test("an untitled session the screen has read: the sessions row's word", async () => {
+    const untitled = workSessionDetail({
+      ...workSession("x", "idle"),
+      title: null,
+    });
+    renderAt(`/sessions/${untitled.id}`, {
+      ...signedIn,
+      [`GET /v1/sessions/${untitled.id}`]: () => json(200, untitled),
+    });
+    const line = await header();
+    // The trail shows once the screen has the session.
+    await screen.findByRole("link", { name: "내 세션" });
+    expect(headerTitle(line)).toBe("세션 관리");
+    expect(
+      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+    ).toBe("/my-sessions");
+  });
+
+  test("a session still being read: the sessions row's word", async () => {
+    const reading = workSession("읽는 중인 세션", "idle");
+    renderAt(`/sessions/${reading.id}`, {
+      ...signedIn,
+      [`GET /v1/sessions/${reading.id}`]: () => new Promise<Response>(() => {}),
+    });
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("세션 관리"));
+    expect(screen.queryByRole("link", { name: "내 세션" })).toBeNull();
+  });
+
+  test("a session whose read failed: the sessions row's word", async () => {
+    const failed = workSession("실패한 세션", "idle");
+    renderAt(`/sessions/${failed.id}`, {
+      ...signedIn,
+      [`GET /v1/sessions/${failed.id}`]: () =>
+        apiError(500, "INTERNAL", "boom"),
+    });
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("세션 관리"));
+    expect(screen.queryByText("실패한 세션")).toBeNull();
+  });
+
+  test("a session whose read fails after its title showed: the old title goes too, as the trail does", async () => {
+    const summary = workSession("사라질 세션", "idle");
+    let fail = false;
+    renderAt(`/sessions/${summary.id}`, {
+      ...signedIn,
+      [`GET /v1/sessions/${summary.id}`]: () =>
+        fail
+          ? apiError(404, "NOT_FOUND", "gone")
+          : json(200, workSessionDetail(summary)),
+    });
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("사라질 세션"));
+    fail = true;
+    // A refetch on focus, as the live read does on its own.
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await waitFor(() => expect(headerTitle(line)).toBe("세션 관리"));
+    focusManager.setFocused(undefined);
   });
 
   test("a page no item names for this person still leads back to More", async () => {
