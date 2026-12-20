@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
+import { select } from "../scripts/changed.ts";
 
 type Step = {
   id?: string;
@@ -2411,5 +2412,38 @@ describe("scripts/bun-install.sh", () => {
     expect(result.calls).toEqual([
       "15 install --frozen-lockfile --filter ./apps/web",
     ]);
+  });
+});
+
+describe("scripts/changed.ts select", () => {
+  const pkg = (dir: string, deps: string[] = []) => ({
+    dir,
+    name: `@x/${dir.split("/").pop()}`,
+    deps,
+    scripts: {},
+  });
+  const packages = [
+    pkg("packages/core"),
+    pkg("packages/db", ["@x/core"]),
+    pkg("apps/web", ["@x/db"]),
+    pkg("apps/docs"),
+  ];
+
+  test("a changed package selects the packages that depend on it, through other packages", () => {
+    const picked = select(["packages/core/src/a.ts"], packages);
+    expect([...picked.changed]).toEqual(["packages/core"]);
+    expect([...picked.affected].sort()).toEqual([
+      "apps/web",
+      "packages/core",
+      "packages/db",
+    ]);
+  });
+
+  test("root configuration selects everything, other repository files only the loose flag", () => {
+    expect(select(["bun.lock"], packages).all).toBe(true);
+    expect(select(["tsconfig.base.json"], packages).all).toBe(true);
+    expect(select(["packages/db/package.json"], packages).all).toBe(false);
+    expect(select(["scripts/a.ts"], packages).loose).toBe(true);
+    expect(select(["docs/a.md"], packages).loose).toBe(false);
   });
 });

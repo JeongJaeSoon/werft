@@ -20,29 +20,54 @@ export const HEAVIEST_FIRST = [
   "apps/web",
 ];
 
-const LOCAL_JOBS = 3;
+export const LOCAL_JOBS = 3;
 
 const repoRoot = join(import.meta.dir, "..");
 
+type Manifest = {
+  name?: string;
+  workspaces?: string[];
+  scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+};
+
 function readJson(path: string) {
-  return JSON.parse(readFileSync(path, "utf8")) as {
-    workspaces?: string[];
-    scripts?: Record<string, string>;
-  };
+  return JSON.parse(readFileSync(path, "utf8")) as Manifest;
+}
+
+export type Workspace = {
+  dir: string;
+  name: string;
+  deps: string[];
+  scripts: Record<string, string>;
+};
+
+export function workspaces(root = repoRoot): Workspace[] {
+  const folders = new Set<string>();
+  for (const pattern of readJson(join(root, "package.json")).workspaces ?? [])
+    for (const file of new Bun.Glob(`${pattern}/package.json`).scanSync(root))
+      folders.add(file.slice(0, -"/package.json".length));
+  return [...folders].sort().map((dir) => {
+    const manifest = readJson(join(root, dir, "package.json"));
+    return {
+      dir,
+      name: manifest.name ?? dir,
+      deps: Object.keys({
+        ...manifest.dependencies,
+        ...manifest.devDependencies,
+        ...manifest.peerDependencies,
+      }),
+      scripts: manifest.scripts ?? {},
+    };
+  });
 }
 
 export function typecheckTargets(root = repoRoot): Target[] {
-  const patterns = readJson(join(root, "package.json")).workspaces ?? [];
-  const folders = new Set<string>();
-  for (const pattern of patterns)
-    for (const file of new Bun.Glob(`${pattern}/package.json`).scanSync(root))
-      folders.add(file.slice(0, -"/package.json".length));
-  const found: Target[] = [...folders]
-    .sort()
-    .filter(
-      (dir) => readJson(join(root, dir, "package.json")).scripts?.typecheck,
-    )
-    .map((dir) => ({
+  const found: Target[] = workspaces(root)
+    .filter((workspace) => workspace.scripts.typecheck)
+    .map(({ dir }) => ({
       name: dir,
       cwd: join(root, dir),
       command: ["bun", "run", "typecheck"],
