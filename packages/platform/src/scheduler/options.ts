@@ -5,6 +5,7 @@ import type {
   ExecutionBackend,
   ExecutionRef,
   ExecutionResources,
+  InstalledIsolation,
   WorkerLimits,
 } from "./ports/execution-backend.ts";
 import type { SchedulerStore, WorkspaceTtls } from "./ports/scheduler-store.ts";
@@ -219,6 +220,12 @@ export type SchedulerOptions = {
    * (`selectWorkerImage`), and one no image matches is stopped.
    */
   imageRuntime?: ImageRuntime;
+  /**
+   * The worker runtimes this installation has. Required, so a caller that
+   * leaves it out fails to compile instead of launching every worker in the
+   * standard one: each launch takes the runtime its session's plan names.
+   */
+  installedIsolation: InstalledIsolation;
   /** Older images after `image`, newest first, for sessions sealed on them. */
   olderImages?: readonly { image: string; runtime: ImageRuntime }[];
   /**
@@ -509,6 +516,16 @@ export type SchedulerRunSummary = {
    * failure.
    */
   settingsUnread: boolean;
+  /** Sessions this pass wrote a new launch plan for. */
+  launchPlansWritten: string[];
+  /** Of those, the sessions the plan holds: the installation lacks their runtime. */
+  launchPlansHeld: string[];
+  /**
+   * true when planning threw, or a session's plan could not be written. The
+   * launches went on with the plans already written; the exit code carries
+   * it as a failure.
+   */
+  planFailed: boolean;
   /** Terminate receipts flipped to unknown because the kill took too long. */
   terminationsOverdue: number;
   /**

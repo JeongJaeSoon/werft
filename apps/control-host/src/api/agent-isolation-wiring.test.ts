@@ -10,7 +10,7 @@ import {
 // prepared only through what server.ts hands it; every route test builds its
 // own deps, so none of them notices that hand-over going wrong.
 describe("the security levels the agent service is told are prepared", () => {
-  test("follow the environment: the RuntimeClass names, or the Docker backend Compose names", () => {
+  test("follow the environment: the two RuntimeClass names, whatever the backend", () => {
     const levels = (env: Record<string, string | undefined>) =>
       installedAgentDeps(env).installedIsolation();
     expect(
@@ -27,7 +27,7 @@ describe("the security levels the agent service is told are prepared", () => {
     ).toEqual({ standard: false, highest: true });
     expect(levels({})).toEqual({ standard: false, highest: false });
     expect(levels({ EXECUTION_BACKEND: "local_docker" })).toEqual({
-      standard: true,
+      standard: false,
       highest: false,
     });
     expect(installedAgentDeps({}).runtimes).toBe(installedRuntimeVersions);
@@ -86,7 +86,7 @@ describe("the security levels the agent service is told are prepared", () => {
     ).toEqual([]);
   });
 
-  test("Compose tells its api the Docker backend, so standard is prepared there", () => {
+  test("Compose does not name a backend to its api: it prepared no runtime, so neither level is prepared there", () => {
     const text = readFileSync(
       new URL("../../../../infra/compose.core.yml", import.meta.url),
       "utf8",
@@ -96,6 +96,6 @@ describe("the security levels the agent service is told are prepared", () => {
     const rest = text.slice(start + 1);
     const next = rest.slice(1).search(/\n {2}[a-z][a-z0-9-]*:\n/);
     const api = next < 0 ? rest : rest.slice(0, next + 1);
-    expect(api).toMatch(/^ {6}EXECUTION_BACKEND: local_docker$/m);
+    expect(api).not.toMatch(/^ {6}EXECUTION_BACKEND:/m);
   });
 });

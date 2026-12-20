@@ -14,7 +14,7 @@ byte-identical in the en and ja pages, and no comment may hold a star-slash.*/}
 
 すべてのフィールドとエラーコードは [HTTP API リファレンス](/reference/http-api/auth/getApiRoot)を参照してください。サーバーの `GET /docs` でも同じリファレンスを見られます。
 
-## 始める前に
+## 始める前に [#before-you-start]
 
 すべての例は下の三つの変数を使います。一度だけ設定します。
 
@@ -26,6 +26,12 @@ byte-identical in the en and ja pages, and no comment may hold a star-slash.*/}
 API=https://werft.example.com
 KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+```
+
+コンソールに画面がまだない管理作業に限り、API キーの代わりにログイン Cookie（`WERFT_COOKIE`）を使います。管理者がコンソールにログインして受け取るセッション Cookie で、名前は `__Host-werft_session` です。コンソールにログインしたブラウザーの開発者ツールでこの Cookie の値をコピーし、`__Host-werft_session=<値>` の形で設定します。該当の例は `-H "Cookie: $WERFT_COOKIE"` で送ります。Cookie は API キーと同じ秘密情報として扱い、リポジトリ・ログ・チャットに残さないでください。
+
+```sh
+WERFT_COOKIE=<login-cookie>
 ```
 
 POST リクエストには `Idempotency-Key` ヘッダーも付けます。例では `$(uuidgen)` で新しい値を作ります（[9 節](#9-idempotency-key-で安全に再試行する)）。

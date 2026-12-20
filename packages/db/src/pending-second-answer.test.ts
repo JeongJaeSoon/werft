@@ -16,10 +16,12 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresPendingRequests } from "./index.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresWorkerPendingStore,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import { pendingRequests, receipts } from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";

@@ -17,7 +17,9 @@ import {
   createPostgresPendingRequests,
   createPostgresSchedulerStore,
   createPostgresSessionControl,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -39,8 +41,6 @@ import { CUT_OFF_INPUT_LINE } from "./sessions/cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./sessions/cut-turn-retry-since.ts";
 import { revokeExecutionAtomic } from "./sessions/execution-revocation.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";

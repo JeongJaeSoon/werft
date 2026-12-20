@@ -79,6 +79,12 @@ import {
   type CallerLimitDimension,
   callerLimitedMessage,
 } from "../access-control/index.ts";
+import {
+  hashJudgmentToken,
+  JUDGMENT_TOKEN_PREFIX,
+  type JudgeConnections,
+  type JudgmentEgressStore,
+} from "../achievements/index.ts";
 import type { CommitAttributionLedger } from "../action/ports/commit-attributions.ts";
 import { repoRefOf } from "../action/ports/forge.ts";
 import type {
@@ -154,18 +160,8 @@ import {
   appBotAuthor,
   claimGitOf,
   coAuthorOfLink,
-  hashJudgmentToken,
-  hashTitleToken,
-  JUDGMENT_TOKEN_PREFIX,
-  type JudgeConnections,
-  type JudgmentEgressStore,
   type NeutralizeEvent,
   neutralFieldsOf,
-  type SessionTitler,
-  TITLE_MAX_TOKENS,
-  TITLE_PROVIDER_PATH,
-  TITLE_TOKEN_PREFIX,
-  titleRun,
 } from "../sessions/index.ts";
 import type {
   ApprovalCheckpointCommit,
@@ -177,7 +173,14 @@ import type {
   RepositoryPinStore,
 } from "../sessions/ports/repository-attachments.ts";
 import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
-import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
+import {
+  hashTitleToken,
+  type SessionTitler,
+  TITLE_TOKEN_PREFIX,
+  titleRequestLimits,
+  titleRun,
+} from "../titles/index.ts";
+import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import {
@@ -1436,11 +1439,7 @@ export function createWorkerGateway(deps: {
       session_id: result.sessionId,
       attempt_id: result.attemptId,
       upstream: await judgedUpstream(ahead, run.connection, proxy),
-      request_limits: {
-        path: TITLE_PROVIDER_PATH,
-        model: run.model,
-        max_tokens: TITLE_MAX_TOKENS,
-      },
+      request_limits: titleRequestLimits(run.model),
     };
   }
 

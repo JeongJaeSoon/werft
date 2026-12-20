@@ -944,7 +944,7 @@ describe("menu search", () => {
         onOpenChange={() => {}}
         role="alertdialog"
         title="에이전트를 보관할까요?"
-        consequence="진행 중인 세션은 종료됩니다."
+        consequence="끝나지 않은 세션은 종료됩니다."
         onConfirm={() => {}}
       />,
     );

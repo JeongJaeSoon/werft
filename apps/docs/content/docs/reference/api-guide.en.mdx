@@ -14,7 +14,7 @@ This page shows how to call the Werft `/v1` API with `curl`, one task at a time.
 
 For every field and error code, see the [HTTP API reference](/reference/http-api/auth/getApiRoot). The server also serves the same reference at `GET /docs`.
 
-## Before you start
+## Before you start [#before-you-start]
 
 Every example uses the three variables below. Set them once.
 
@@ -26,6 +26,12 @@ Every example uses the three variables below. Set them once.
 API=https://werft.example.com
 KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+```
+
+Only for admin tasks that have no console screen yet, use a login cookie (`WERFT_COOKIE`) instead of an API key. It is the session cookie an admin gets by signing in to the console, and its name is `__Host-werft_session`. In the browser where you are signed in to the console, copy the cookie's value from the developer tools and set it as `__Host-werft_session=<value>`. Those examples send it as `-H "Cookie: $WERFT_COOKIE"`. Treat the cookie as a secret like an API key: keep it out of repositories, logs, and chat.
+
+```sh
+WERFT_COOKIE=<login-cookie>
 ```
 
 POST requests also carry an `Idempotency-Key` header. The examples make a new one with `$(uuidgen)` ([section 9](#9-retry-safely-with-an-idempotency-key)).

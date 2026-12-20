@@ -406,6 +406,7 @@ integration("a session whose pair left the catalog, end to end", () => {
       runScheduler({
         backend,
         image: "worker:test",
+        installedIsolation: { standard: true, highest: false },
         logger: { error: () => {}, info: () => {}, warn: () => {} },
         resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 64 },
         slotLimit: 1,
@@ -493,6 +494,7 @@ integration("a session whose pair left the catalog, end to end", () => {
       runScheduler({
         backend,
         image: "worker:test",
+        installedIsolation: { standard: true, highest: false },
         logger: { error: () => {}, info: () => {}, warn: () => {} },
         resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 64 },
         slotLimit: 1,

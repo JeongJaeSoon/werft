@@ -10,7 +10,9 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -35,8 +37,6 @@ import {
   TURN_YIELD_RESUMED,
   TURN_YIELDED,
 } from "./boundary-stop.ts";
-import { createPostgresWorkerPendingStore } from "./pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
  * A boundary stop: the platform asks a running turn to stop before its next
