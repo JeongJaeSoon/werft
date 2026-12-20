@@ -5,10 +5,12 @@ import {
 } from "@werft-ai/contracts";
 import {
   type CheckpointManifest,
+  type ObjectRef,
   type UntrackedFile,
   untrackedFiles,
   type WorkspaceArtifact,
 } from "@werft-ai/runtime-core";
+import { chainOf } from "./checkpoint-support.ts";
 import {
   CHECKPOINT_ROOT_PARENT,
   type CheckpointFence,
@@ -19,10 +21,20 @@ import type {
   CheckpointChanges,
   CheckpointFileChangeRecord,
 } from "./ports/checkpoint-verifier.ts";
-import type {
-  WorkspaceDiff,
-  WorkspaceDiffBase,
-} from "./ports/workspace-bundle-verifier.ts";
+import type { WorkspaceDiff } from "./ports/workspace-bundle-verifier.ts";
+
+/**
+ * What the changes are counted from. A parent's commit comes with the
+ * bundles that hold it, which the finalize opens too when the candidate's
+ * chain does not include them.
+ */
+export type ChangesFrom =
+  | {
+      readonly chain: readonly ObjectRef[];
+      readonly commit: string;
+      readonly needs?: readonly string[];
+    }
+  | { readonly upstream: true };
 
 /**
  * What a finalize asks git to count, and, once the bundles are verified,
@@ -31,7 +43,7 @@ import type {
 export type ChangesRequest = {
   readonly baseRevision: number | null;
   readonly baseUntracked: readonly WorkspaceArtifact[];
-  readonly from: WorkspaceDiffBase;
+  readonly from: ChangesFrom;
   diff?: WorkspaceDiff | null;
 };
 
@@ -73,7 +85,13 @@ export async function changesBasis(
       : {
           baseRevision: parent,
           baseUntracked: manifest.workspace.untracked,
-          from: { commit: manifest.workspace.gitCommit },
+          from: {
+            chain: chainOf(manifest.workspace),
+            commit: manifest.workspace.gitCommit,
+            ...(manifest.workspace.remoteBase === undefined
+              ? {}
+              : { needs: manifest.workspace.remoteBase.needs }),
+          },
         };
   } catch {
     return undefined;

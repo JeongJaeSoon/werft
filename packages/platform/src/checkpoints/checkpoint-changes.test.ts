@@ -147,8 +147,19 @@ describe("changesBasis", () => {
   const baseUntracked = [untracked("notes.md", "n")];
   const parentRow = (revision: number): CheckpointPointer =>
     ({ revision }) as CheckpointPointer;
+  const link = (name: string) => ({
+    bytes: 10,
+    key: `k/${name}`,
+    sha256: createHash("sha256").update(name).digest("hex"),
+  });
+  const chain = [link("first"), link("second")];
   const manifest = {
-    workspace: { gitCommit: commit, untracked: baseUntracked },
+    workspace: {
+      baseBundles: chain.slice(0, 1),
+      bundle: chain[1],
+      gitCommit: commit,
+      untracked: baseUntracked,
+    },
   } as unknown as CheckpointManifest;
 
   function store(
@@ -171,7 +182,7 @@ describe("changesBasis", () => {
     };
   }
 
-  test("a revision built on another is counted against that one's commit and untracked files", async () => {
+  test("a revision built on another is counted against that one's commit and untracked files, with its chain", async () => {
     const { asked, store: built } = store(
       { parentRevision: 4, repository: true },
       [parentRow(4)],
@@ -179,9 +190,25 @@ describe("changesBasis", () => {
     expect(await changesBasis(built, fence, async () => manifest)).toEqual({
       baseRevision: 4,
       baseUntracked,
-      from: { commit },
+      from: { chain, commit },
     });
     expect(asked).toEqual([5]);
+  });
+
+  test("a parent that left history to its remote hands on the commits it needs", async () => {
+    const needs = [randomBytes(20).toString("hex")];
+    const light = {
+      workspace: {
+        ...manifest.workspace,
+        remoteBase: { commits: needs, needs },
+      },
+    } as unknown as CheckpointManifest;
+    const { store: built } = store({ parentRevision: 4, repository: true }, [
+      parentRow(4),
+    ]);
+    expect((await changesBasis(built, fence, async () => light))?.from).toEqual(
+      { chain, commit, needs },
+    );
   });
 
   test.each([
