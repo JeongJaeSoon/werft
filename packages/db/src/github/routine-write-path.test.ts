@@ -15,6 +15,7 @@ import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { receipts, sessions, turns } from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { testPolicyApproval } from "../testing/push-approval.ts";
 import {
   type RoutineWorld,
@@ -185,7 +186,7 @@ describe("what a request_push record names", () => {
     pushBranchFor(world.sessionId, crypto.randomUUID().slice(0, 8));
 
   const pushFor = (turnId: number | undefined, branch: string) =>
-    createPostgresPushRequests(db).create({
+    createPostgresPushRequests(db, slackSessionThreadNotices).create({
       ownerId,
       sessionId: world.sessionId,
       actor: actor(),
@@ -292,7 +293,10 @@ describe("what a request_push record names", () => {
 
   test("a refusal the service records names the routine of its turn", async () => {
     const { routineId, runId } = await routineRun(2);
-    const receiptId = await createPostgresPushRequests(db).recordRefusal({
+    const receiptId = await createPostgresPushRequests(
+      db,
+      slackSessionThreadNotices,
+    ).recordRefusal({
       ownerId,
       sessionId: world.sessionId,
       actor: actor(),

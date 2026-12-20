@@ -1272,10 +1272,12 @@ describe("the built-in github MCP server in a session a routine opened", () => {
           .where(eq(schema.turns.sessionId, sessionId));
         if (turn === undefined) throw new Error("no turn");
         await db.transaction((tx) =>
-          settleTurnPushIntents(tx as never, {
-            turnRowId: turn.id,
-            completedRevision: 1,
-          }),
+          // Every intent here is pinned, so no thread is told of an ended one.
+          settleTurnPushIntents(
+            tx as never,
+            { enqueueEndedIntentNotices: async () => {} } as never,
+            { turnRowId: turn.id, completedRevision: 1 },
+          ),
         );
         const job = await intents.claimNext(60_000);
         if (job === null) throw new Error("no pinned intent");
