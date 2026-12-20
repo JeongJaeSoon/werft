@@ -248,6 +248,25 @@ describe("topicTurnContexts", () => {
     expect(assembled.sources.keys).toHaveLength(3);
   });
 
+  test("without instructions no piece gives way: past what a new session may start from, the turn is refused", async () => {
+    // Under the byte cap as written, past a session's bound once escaped.
+    const piece = {
+      ...(answer(1, 1) as Extract<
+        ContextFragment,
+        { kind: "conversation_turn" }
+      >),
+      answer: "\u0001".repeat(9_000),
+    };
+    expect(
+      (
+        await topicTurnContexts(sourceOf([piece]).source).assemble(topic, {
+          instructions: "",
+          current: now,
+        })
+      ).outcome,
+    ).toBe("too_large");
+  });
+
   test("past what a new session may start from, other pieces give way to the instructions, and they alone past it are refused", async () => {
     const piece = (n: number) => ({
       ...(answer(n, n) as Extract<
