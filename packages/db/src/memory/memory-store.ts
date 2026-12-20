@@ -21,14 +21,13 @@ import {
   turnMemoryAccess,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { plainEnvOf, userDisplayName } from "../access-control/index.ts";
+import { userDisplayName } from "../access-control/index.ts";
 import { memoryLevelsOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryMounts, memoryRevisions } from "../schema.ts";
 import {
   markMemoryMounted,
   memorySessionOf,
-  memoryTurnOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -188,15 +187,8 @@ export function createPostgresMemoryStore(
       );
     },
 
-    async turnVariableValues(turn) {
-      const row = await memoryTurnOf(db, turn.sessionId, turn.turn);
-      return Object.values(plainEnvOf(row?.envStart) ?? {});
-    },
-
-    harvest: (turn, files, variableValues, unread) =>
-      db.transaction((tx) =>
-        harvestIn(tx, turn, files, variableValues, unread, merge),
-      ),
+    harvest: (turn, files, unread) =>
+      db.transaction((tx) => harvestIn(tx, turn, files, unread, merge)),
 
     async sessionAgent(sessionId) {
       const row = await memorySessionOf(db, sessionId);
