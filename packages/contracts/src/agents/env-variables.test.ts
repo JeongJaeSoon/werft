@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 
 import { receiptOperationSchema } from "../api/receipt.ts";
-import { sessionAttentionSchema } from "../api/session.ts";
 import { apiErrorCodeSchema, canonicalJson } from "../shared/index.ts";
 import {
   bootstrapClaimRequestSchema,
@@ -225,21 +224,6 @@ describe("codes", () => {
     ]) {
       expect(apiErrorCodeSchema.safeParse(code).success).toBe(false);
     }
-  });
-
-  test("VARIABLE_REFUSED names a cause, never a variable", () => {
-    expect(
-      sessionAttentionSchema.parse({
-        code: "VARIABLE_REFUSED",
-        reason: "not_granted",
-      }),
-    ).toEqual({ code: "VARIABLE_REFUSED", reason: "not_granted" });
-    expect(
-      sessionAttentionSchema.safeParse({
-        code: "VARIABLE_REFUSED",
-        reason: "API_URL",
-      }).success,
-    ).toBe(false);
   });
 
   test("the five receipt operations exist", () => {

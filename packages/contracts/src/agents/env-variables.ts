@@ -91,17 +91,3 @@ export const cardEnvDeclarationSchema = z
     (entries) => new Set(entries.map((e) => e.name)).size === entries.length,
     "env must not repeat a name",
   );
-
-/**
- * Why an older build refused a session's variables (`reject_session_env`
- * receipt, `VARIABLE_REFUSED` attention). Nothing refuses one now; stored rows
- * still read.
- */
-export const ENV_REFUSAL_VALUES = [
-  "unresolved",
-  "not_granted",
-  "reserved_name",
-  "too_large",
-  "runtime_unsupported",
-] as const;
-export const envRefusalSchema = z.enum(ENV_REFUSAL_VALUES);

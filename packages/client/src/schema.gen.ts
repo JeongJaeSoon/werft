@@ -8854,11 +8854,6 @@ export interface components {
                 limit_bytes: number;
             } | {
                 /** @constant */
-                code: "VARIABLE_REFUSED";
-                /** @enum {string} */
-                reason: "unresolved" | "not_granted" | "reserved_name" | "too_large" | "runtime_unsupported";
-            } | {
-                /** @constant */
                 code: "SOURCE_DELETED";
             }) | null;
             /** @description Whether `POST /v1/sessions/{id}/recovery-decisions` would take `start_fresh` on the session now, judged on its state alone, not on whether the caller may decide it. True also for a session with no committed checkpoint whose turn ended `outcome_unknown`: start_fresh runs that turn's input again. Absent from a server older than the field. */

@@ -7576,30 +7576,6 @@
                     "properties": {
                       "code": {
                         "type": "string",
-                        "const": "VARIABLE_REFUSED"
-                      },
-                      "reason": {
-                        "type": "string",
-                        "enum": [
-                          "unresolved",
-                          "not_granted",
-                          "reserved_name",
-                          "too_large",
-                          "runtime_unsupported"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "code",
-                      "reason"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "code": {
-                        "type": "string",
                         "const": "SOURCE_DELETED"
                       }
                     },
