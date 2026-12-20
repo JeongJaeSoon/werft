@@ -30,4 +30,5 @@ export {
 export { earlierInSecond, releaseLabel } from "./release-labels.ts";
 export { releaseMcpOf } from "./release-mcp.ts";
 export { releaseSnapshotOf } from "./release-snapshot.ts";
+export { createPostgresWerftConfigMemory } from "./repository-configs.ts";
 export { unarchivedAgents } from "./unarchived-agents.ts";

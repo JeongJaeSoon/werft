@@ -1,0 +1,226 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import type { WerftConfig } from "@werft-ai/contracts";
+import type { WerftConfigKey, WerftConfigMemory } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq, sql } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import * as schema from "../schema.ts";
+import { repositoryConfigs, workspaces } from "../schema.ts";
+import { createPostgresWerftConfigMemory } from "./repository-configs.ts";
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+let memory: WerftConfigMemory;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema });
+  memory = createPostgresWerftConfigMemory(db as never);
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const at = (second: number) => new Date(Date.UTC(2026, 11, 21, 0, 0, second));
+const config = (docker: boolean): WerftConfig => ({
+  version: 1,
+  tools: {},
+  docker,
+  env: {},
+  setup: [],
+  start: [],
+});
+const unseen = { reason: null, line: null, headCommit: null } as const;
+
+async function workspace(): Promise<WerftConfigKey> {
+  const id = crypto.randomUUID();
+  await db.insert(workspaces).values({ id, slug: id, name: "w" });
+  return { workspaceId: id, repositoryId: "web", branch: "main" };
+}
+
+describe("the memory of a repository branch's config", () => {
+  test("no row is not read yet", async () => {
+    expect(await memory.read(await workspace())).toBeNull();
+  });
+
+  test("a config that passed is stored whole, and read as it was", async () => {
+    const key = await workspace();
+    await memory.record(key, {
+      startedAt: at(1),
+      outcome: "ok",
+      ...unseen,
+      reason: "future_field",
+      headCommit: "c1",
+      good: { kind: "set", commit: "c1", config: config(true), at: at(1) },
+    });
+    expect(await memory.read(key)).toEqual({
+      checkedAt: at(1),
+      outcome: "ok",
+      reason: "future_field",
+      line: null,
+      headCommit: "c1",
+      good: { commit: "c1", config: config(true), at: at(1) },
+    });
+  });
+
+  test("a read that failed keeps the config and the commit, and says what happened", async () => {
+    const key = await workspace();
+    await memory.record(key, {
+      startedAt: at(1),
+      outcome: "ok",
+      ...unseen,
+      headCommit: "c1",
+      good: { kind: "set", commit: "c1", config: config(true), at: at(1) },
+    });
+    await memory.record(key, {
+      startedAt: at(2),
+      outcome: "invalid",
+      reason: "field_shape",
+      line: 3,
+      headCommit: null,
+      good: { kind: "keep" },
+    });
+    expect(await memory.read(key)).toEqual({
+      checkedAt: at(2),
+      outcome: "invalid",
+      reason: "field_shape",
+      line: 3,
+      headCommit: "c1",
+      good: { commit: "c1", config: config(true), at: at(1) },
+    });
+  });
+
+  test("a tree with no file clears the config", async () => {
+    const key = await workspace();
+    await memory.record(key, {
+      startedAt: at(1),
+      outcome: "ok",
+      ...unseen,
+      headCommit: "c1",
+      good: { kind: "set", commit: "c1", config: config(true), at: at(1) },
+    });
+    await memory.record(key, {
+      startedAt: at(2),
+      outcome: "absent",
+      ...unseen,
+      headCommit: "c2",
+      good: { kind: "clear" },
+    });
+    expect(await memory.read(key)).toMatchObject({
+      outcome: "absent",
+      headCommit: "c2",
+      good: null,
+    });
+  });
+
+  test("a read that started earlier does not overwrite one that started later, whichever ends first", async () => {
+    const key = await workspace();
+    const newer = {
+      startedAt: at(20),
+      outcome: "ok" as const,
+      ...unseen,
+      headCommit: "new",
+      good: {
+        kind: "set" as const,
+        commit: "new",
+        config: config(false),
+        at: at(20),
+      },
+    };
+    const older = {
+      startedAt: at(10),
+      outcome: "ok" as const,
+      ...unseen,
+      headCommit: "old",
+      good: {
+        kind: "set" as const,
+        commit: "old",
+        config: config(true),
+        at: at(10),
+      },
+    };
+    await memory.record(key, newer);
+    await memory.record(key, older);
+    expect(await memory.read(key)).toMatchObject({
+      checkedAt: at(20),
+      headCommit: "new",
+      good: { commit: "new", config: config(false) },
+    });
+    // The old one is also kept out when it is the first to arrive.
+    const other = await workspace();
+    await memory.record(other, older);
+    await memory.record(other, newer);
+    expect((await memory.read(other))?.headCommit).toBe("new");
+    // A read that began at the same instant is not newer.
+    await memory.record(other, { ...older, startedAt: at(20) });
+    expect((await memory.read(other))?.headCommit).toBe("new");
+  });
+
+  test("two workspaces and two repositories keep their own rows", async () => {
+    const first = await workspace();
+    const second = await workspace();
+    const sibling = { ...first, repositoryId: "api" };
+    const branch = { ...first, branch: "next" };
+    for (const [key, docker] of [
+      [first, true],
+      [second, false],
+      [sibling, false],
+      [branch, true],
+    ] as const) {
+      await memory.record(key, {
+        startedAt: at(1),
+        outcome: "ok",
+        ...unseen,
+        headCommit: `${key.workspaceId}${key.repositoryId}${key.branch}`,
+        good: {
+          kind: "set",
+          commit: "c",
+          config: config(docker),
+          at: at(1),
+        },
+      });
+    }
+    await memory.record(sibling, {
+      startedAt: at(2),
+      outcome: "absent",
+      ...unseen,
+      good: { kind: "clear" },
+    });
+    expect((await memory.read(first))?.good?.config).toEqual(config(true));
+    expect((await memory.read(second))?.good?.config).toEqual(config(false));
+    expect((await memory.read(branch))?.good?.config).toEqual(config(true));
+    expect((await memory.read(sibling))?.good).toBeNull();
+  });
+
+  test("a commit or a time without its config, or the reverse, is refused by the table", async () => {
+    const key = await workspace();
+    const row = { ...key, checkedAt: at(1), outcome: "ok" };
+    const insert = async (
+      more: Partial<typeof repositoryConfigs.$inferInsert>,
+    ) => {
+      await db.insert(repositoryConfigs).values({ ...row, ...more });
+    };
+    await expect(insert({ goodCommit: "c" })).rejects.toThrow();
+    await expect(
+      insert({ goodConfig: config(true), goodAt: at(1) }),
+    ).rejects.toThrow();
+    await expect(insert({ outcome: "fine" })).rejects.toThrow();
+  });
+
+  test("a workspace's rows go with it", async () => {
+    const key = await workspace();
+    await memory.record(key, {
+      startedAt: at(1),
+      outcome: "absent",
+      ...unseen,
+      good: { kind: "clear" },
+    });
+    await db.delete(workspaces).where(eq(workspaces.id, key.workspaceId));
+    const [left] = (
+      await db.execute(sql`SELECT count(*)::int AS n FROM repository_configs`)
+    ).rows as { n: number }[];
+    expect(left?.n).toBe(0);
+  });
+});
