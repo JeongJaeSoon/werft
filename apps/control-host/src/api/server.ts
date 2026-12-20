@@ -2058,8 +2058,7 @@ const workers = createWorkerGateway({
     checkpointWorkspaceLimitBytes: () =>
       installationConfig.get("checkpoint_workspace_limit_bytes"),
     ...installationConfig.turnSettings(executionSeats),
-    // How long a permission or question takes answers. The worker waits
-    // exactly this long once the request is registered.
+    // The worker waits this long for an answer to a registered request.
     pendingTtlMs: async () =>
       (await installationConfig.get("pending_request_ttl_sec")) * 1000,
     timedPark: installationConfig.timedPark,

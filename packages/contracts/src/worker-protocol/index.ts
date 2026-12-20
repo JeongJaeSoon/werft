@@ -490,10 +490,8 @@ export const leaseRemainingMsSchema = z.number().int().nonnegative();
 
 // The worker's lease clock: how often it beats, and how long before the lease
 // runs out it gives the lease up. The lease the API grants (platform's
-// DEFAULT_LEASE_TTL_MS) outlasts both, which its tests hold: with less, every
-// attempt gives its lease up at or near its first beat.
-// An API that is leaving grants a longer one (RESTART_LEASE_TTL_MS, 75 s), so
-// a worker holds on 65 s from its last beat through the restart.
+// DEFAULT_LEASE_TTL_MS, longer while it is leaving) outlasts both, as its
+// tests hold: with less, every attempt gives its lease up at its first beats.
 // A beat that cannot renew — its session row held by another transaction —
 // costs the next one a whole interval, so the default lease's 20s budget
 // rides out a stall of that budget less one interval: 18s here. A database
