@@ -477,6 +477,63 @@ export type TopicTurnContext =
   | Extract<FittedContext, { outcome: "too_large" }>;
 
 /**
+ * A topic turn's context and its text, the instructions whole. The cap is
+ * widened by their size, so they take no other piece's room. A new session
+ * may start from only so much text: past that the other pieces give way, and
+ * `too_large` is the instructions and the turn's input alone passing it.
+ */
+export function fitTopicContext(input: {
+  instructions: string;
+  current: CurrentPost;
+  fragments: readonly ContextFragment[];
+}): Exclude<TopicTurnContext, { outcome: "unknown_conversation" }> {
+  let capBytes =
+    CONTEXT_CAP_BYTES +
+    (input.instructions === "" ? 0 : pieceBytes(input.instructions));
+  for (;;) {
+    const fitted = fitContext({
+      instructions: input.instructions,
+      current: [input.current],
+      fragments: input.fragments,
+      capBytes,
+    });
+    if (fitted.outcome === "too_large") return fitted;
+    // The turn's own input goes whole: a post's cut is for what others wrote.
+    const text = renderContext({
+      ...fitted,
+      current: fitted.current.map((post) => ({
+        ...post,
+        body: input.current.body,
+      })),
+    });
+    // A new session's first request carries it escaped, beside the engine's
+    // own parts: past half a session's bound it starts from the input alone.
+    const escaped = Buffer.byteLength(JSON.stringify(text));
+    const excess = Math.max(
+      text.length - CONVERSATION_TURN_FRESH_TEXT_MAX,
+      escaped - CONVERSATION_TOPIC_SESSION_MAX_BYTES / 2,
+    );
+    if (excess <= 0) {
+      return { outcome: "assembled", text, sources: fitted.sources };
+    }
+    const cuttable = fitted.fragments.reduce(
+      (sum, piece) => sum + pieceBytes(fragmentText(piece)),
+      0,
+    );
+    // Without instructions the cap alone decides what is cut.
+    if (input.instructions === "" || cuttable === 0) {
+      return {
+        outcome: "too_large",
+        reason: "current_post",
+        bytes: escaped,
+        capBytes: CONVERSATION_TOPIC_SESSION_MAX_BYTES / 2,
+      };
+    }
+    capBytes = Math.max(fitted.bytes - cuttable, fitted.bytes - excess);
+  }
+}
+
+/**
  * What a conversation turn of a topic is assembled from, through the
  * fragment source: the context a new session of the topic starts from, and
  * whether a live session's sources were deleted since it read them.
@@ -489,35 +546,8 @@ export function topicTurnContexts(source: ContextFragmentSource) {
     ): Promise<TopicTurnContext> {
       const conversation = await source.conversationOf(topic);
       if (conversation === null) return { outcome: "unknown_conversation" };
-      const fitted = await assembleCallContext(source, conversation, {
-        instructions: input.instructions,
-        current: [input.current],
-        topicId: topic.topicId,
-      });
-      if (fitted.outcome === "too_large") return fitted;
-      // The turn's own input goes whole: a post's cut is for what others wrote.
-      const text = renderContext({
-        ...fitted,
-        current: fitted.current.map((post) => ({
-          ...post,
-          body: input.current.body,
-        })),
-      });
-      // A new session's first request carries it escaped, beside the engine's
-      // own parts: past half a session's bound it starts from the input alone.
-      const escaped = Buffer.byteLength(JSON.stringify(text));
-      if (
-        text.length > CONVERSATION_TURN_FRESH_TEXT_MAX ||
-        escaped > CONVERSATION_TOPIC_SESSION_MAX_BYTES / 2
-      ) {
-        return {
-          outcome: "too_large",
-          reason: "current_post",
-          bytes: escaped,
-          capBytes: CONVERSATION_TOPIC_SESSION_MAX_BYTES / 2,
-        };
-      }
-      return { outcome: "assembled", text, sources: fitted.sources };
+      const read = await readContext(source, conversation, topic.topicId);
+      return fitTopicContext({ ...input, fragments: read.fragments });
     },
 
     /**

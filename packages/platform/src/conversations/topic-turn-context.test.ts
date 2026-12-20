@@ -217,19 +217,72 @@ describe("topicTurnContexts", () => {
     }
   });
 
-  test("refuses a conversation that is not the agent's, and an input past the cap", async () => {
-    const s = sourceOf([]);
-    const contexts = topicTurnContexts(s.source);
+  test("refuses a conversation that is not the agent's", async () => {
+    const contexts = topicTurnContexts(sourceOf([]).source);
     expect(
       await contexts.assemble(
         { ...topic, conversationId: crypto.randomUUID() as ConversationId },
         { instructions: "", current: now },
       ),
     ).toEqual({ outcome: "unknown_conversation" });
+  });
+
+  test("carries long instructions whole, past the cap, without cutting another piece for them", async () => {
+    const piece = (n: number) => ({
+      ...(answer(n, n) as Extract<
+        ContextFragment,
+        { kind: "conversation_turn" }
+      >),
+      answer: "a".repeat(5_000),
+    });
+    const fragments = [piece(1), piece(2), piece(3)];
+    const instructions = "지".repeat(10 * 1024);
+    expect(new TextEncoder().encode(instructions).length).toBeGreaterThan(
+      CONTEXT_CAP_BYTES,
+    );
+    const assembled = await topicTurnContexts(
+      sourceOf(fragments).source,
+    ).assemble(topic, { instructions, current: now });
+    if (assembled.outcome !== "assembled") throw new Error(assembled.outcome);
+    expect(assembled.text.startsWith(`${instructions}\n`)).toBe(true);
+    expect(assembled.sources.keys).toHaveLength(3);
+  });
+
+  test("past what a new session may start from, other pieces give way to the instructions, and they alone past it are refused", async () => {
+    const piece = (n: number) => ({
+      ...(answer(n, n) as Extract<
+        ContextFragment,
+        { kind: "conversation_turn" }
+      >),
+      answer: "a".repeat(5_000),
+    });
+    const contexts = topicTurnContexts(
+      sourceOf([piece(1), piece(2), piece(3), piece(4)]).source,
+    );
+    const frame = "\n[now] what now?".length;
+    // Room for one answer and no second.
+    const roomForOne = "x".repeat(CONVERSATION_TURN_FRESH_TEXT_MAX - 6_000);
+    const one = await contexts.assemble(topic, {
+      instructions: roomForOne,
+      current: now,
+    });
+    if (one.outcome !== "assembled") throw new Error(one.outcome);
+    expect(one.sources.keys).toEqual([{ inputId: null, place: place("2.4") }]);
+    expect(one.text.startsWith(`${roomForOne}\n`)).toBe(true);
+
+    const fits = "x".repeat(CONVERSATION_TURN_FRESH_TEXT_MAX - frame);
+    const alone = await contexts.assemble(topic, {
+      instructions: fits,
+      current: now,
+    });
+    expect(alone).toMatchObject({
+      outcome: "assembled",
+      text: `${fits}\n[now] what now?`,
+    });
     expect(
       (
         await contexts.assemble(topic, {
-          instructions: "x".repeat(CONTEXT_CAP_BYTES),
+          instructions: `${fits}x`,
           current: now,
         })
       ).outcome,

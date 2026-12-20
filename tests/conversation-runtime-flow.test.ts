@@ -15,6 +15,10 @@ import {
   conversationRuntimeTurnSchema,
   conversationTopicIdSchema,
 } from "@werft-ai/contracts";
+import {
+  createTopicSessionChecks,
+  topicTurnContexts,
+} from "@werft-ai/platform";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import {
   type FakeAnthropicServer,
@@ -913,6 +917,37 @@ describe("a conversation turn's limits, counted by the runner on the pinned engi
       ),
     ).toBe(true);
   }, 90_000);
+
+  test("a turn of an agent with 30 KiB of instructions carries them whole to the provider and completes", async () => {
+    const s = await stack(() => textReply("read"));
+    const instructions = "지".repeat(10 * 1024);
+    const turn = s.turn(crypto.randomUUID(), "what is the status?");
+    const contexts = topicTurnContexts({
+      read: async () => ({ fragments: [], unreadable: 0 }),
+      conversationOf: async () => ({
+        kind: "channel",
+        workspaceId: turn.scope.workspace_id,
+        agentId: turn.scope.agent_id,
+        teamId: "T1",
+        channelId: "C1",
+      }),
+      recordsDeletedAt: async () => null,
+      anyDeleted: async () => false,
+    });
+    const checks = createTopicSessionChecks({
+      contexts,
+      turns: { previousTurn: async () => null },
+      instructions: async () => instructions,
+    });
+
+    const handed = await checks.handOut(turn);
+    expect((await s.runner.run(handed, s.live)).outcome).toBe("completed");
+
+    const [request] = s.provider.requests;
+    expect(userTexts(request as never)[0]).toBe(
+      `${instructions}\n[now] what is the status?`,
+    );
+  }, 60_000);
 
   test("a turn within its limits ends on the model's answer", async () => {
     const s = await stack(
