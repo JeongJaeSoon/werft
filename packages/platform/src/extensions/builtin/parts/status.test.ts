@@ -351,6 +351,12 @@ describe("the status tool", () => {
     expect(answer.skills.setup.path).toBe(
       `/agents/${AGENT}?tab=settings#set-mcp`,
     );
+    expect(answer.mcp_servers.setup.menu).toBe(
+      "Settings > Connections & tools > MCP servers, then Agents > this agent > Settings",
+    );
+    expect(answer.skills.setup.menu).toBe(
+      "Settings > Connections & tools > Skill library, then Agents > this agent > Settings",
+    );
     expect(answer.tools.setup.menu).toBe(
       "Agents > this agent > Settings > Change history",
     );
@@ -404,6 +410,9 @@ describe("the status tool", () => {
     expect(none.github.state).toBe("not_connected");
     expect(none.github.setup.path).toBe(
       "/settings/workspace/integrations/github",
+    );
+    expect(none.github.setup.menu).toBe(
+      "Settings > Connections & tools > App integrations > GitHub",
     );
     for (const github of [
       {

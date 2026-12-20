@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import {
   flowEn,
@@ -418,13 +420,19 @@ describe("i18n", () => {
   // and "連携アカウント" are the personal list's own row, and the en row is
   // lowercase "App integrations", so they stay. "허용 주소" is still the tab
   // inside External addresses, so only the sentences that sent people to it as
-  // a row are old.
+  // a row are old. The path shapes (`> 모델 연결`, 설정의 모델 연결에서, and the
+  // ja pair) hold for every key, allowed or not: the allowed keys below use
+  // the bare noun, never a path. 설정의 연동 and 「連携」 are the shapes without
+  // an arrow; the new rows are "앱 연동" and 「アプリ連携」, which they skip.
   const OLD_MENU_NAMES = {
     ko: [
       /에이전트 연결/,
       /(?<!앱 )연동 >/,
       /> 연동(?! 계정)/,
       /^연동$/,
+      /> 모델 연결/,
+      /설정의 모델 연결에서/,
+      /설정의 연동/,
       /설정의 허용 주소/,
     ],
     en: [
@@ -438,6 +446,9 @@ describe("i18n", () => {
       /エージェント接続/,
       /(?<!アプリ)連携 >/,
       /> 連携(?!アカウント)/,
+      /> モデル接続/,
+      /設定のモデル接続で/,
+      /「連携」/,
       /設定の「許可するアドレス」/,
     ],
   } as const;
@@ -498,12 +509,16 @@ describe("i18n", () => {
     ["ko", "연동 > GitHub로"],
     ["ko", "워크스페이스 설정 > 연동"],
     ["ko", "연동"],
+    ["ko", "워크스페이스 설정 > 모델 연결"],
+    [
+      "ko",
+      "관리자가 설정의 모델 연결에서 그 모델을 다시 켠 뒤 메시지를 보내세요.",
+    ],
+    ["ko", "설정의 연동에서 다시 시작하세요"],
     [
       "ko",
       "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 허용 주소에서 바꿉니다.",
     ],
-    ["ko", "모델 연결"],
-    ["ko", "관리자 없는 에이전트"],
     ["en", "Settings > Agent connections > MCP servers"],
     ["en", "Back to Integrations > GitHub"],
     ["en", "Model connections"],
@@ -515,19 +530,85 @@ describe("i18n", () => {
     ["ja", "設定 > エージェント接続 > MCP サーバー"],
     ["ja", "連携 > GitHub に戻る"],
     ["ja", "ワークスペース設定 > 連携"],
+    ["ja", "ワークスペース設定 > モデル接続"],
+    ["ja", "管理者が設定のモデル接続で、そのモデルをオンにします。"],
+    ["ja", "設定の「連携」からやり直してください"],
     [
       "ja",
       "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「許可するアドレス」で変更します。",
     ],
-    ["ja", "モデル接続"],
-    ["ja", "管理者のいないエージェント"],
   ] as const)("the old names catch the %s path %p", (locale, old) => {
-    const caught = [
-      ...OLD_MENU_NAMES[locale],
-      ...OLD_MENU_WORDS[locale],
-    ].filter((pattern) => pattern.test(old));
+    const caught = OLD_MENU_NAMES[locale].filter((pattern) =>
+      pattern.test(old),
+    );
     expect(caught).toHaveLength(1);
   });
+
+  test.each([
+    ["ko", "모델 연결"],
+    ["ko", "관리자 없는 에이전트"],
+    ["ja", "モデル接続"],
+    ["ja", "管理者のいないエージェント"],
+  ] as const)("the old words catch the %s word %p", (locale, old) => {
+    const caught = OLD_MENU_WORDS[locale].filter((pattern) =>
+      pattern.test(old),
+    );
+    expect(caught).toHaveLength(1);
+  });
+
+  // The button on the home checklist is the providers page's name; as a bare
+  // "모델 연결" it passes the word check above only where a key is allowed.
+  test("the home checklist button to the model providers page reads the page's name", () => {
+    for (const locale of LOCALES) {
+      expect([locale, catalogs[locale]["home.setup.toConnections"]]).toEqual([
+        locale,
+        catalogs[locale]["settings.connections.nav"],
+      ]);
+    }
+  });
+
+  // Outside the catalogs the same names sit in operator logs, CLI usage, API
+  // texts, Slack notices, the status tool, scripts and comments. The words that
+  // are plain nouns (OLD_MENU_WORDS) are not read there; the names and paths
+  // are. apps/docs keeps its own page titles ("Model connections", the
+  // Integrations group) and is not read; tests and snapshots quote old texts.
+  test("no source outside the catalogs names a settings menu by its old name", () => {
+    const root = join(import.meta.dir, "../../../..");
+    const tracked = Bun.spawnSync(
+      ["git", "ls-files", "apps", "packages", "scripts", "deploy", "docs"],
+      { cwd: root },
+    )
+      .stdout.toString()
+      .split("\n")
+      .filter(
+        (path) =>
+          /\.(ts|tsx|sh|md|json|ya?ml)$/.test(path) &&
+          !path.startsWith("apps/docs/") &&
+          !path.startsWith("apps/web/src/i18n/") &&
+          !path.startsWith("packages/react/src/messages/") &&
+          !/(\.test\.|__snapshots__|\.snap$|snapshot\.json$)/.test(path),
+      );
+    for (const path of [
+      "docs/quickstart.md",
+      "scripts/local.sh",
+      "packages/platform/src/surface/model-cut-notice.ts",
+      "apps/control-host/src/api/slack-settings.ts",
+    ]) {
+      expect(tracked).toContain(path);
+    }
+    const stale = tracked.flatMap((path) =>
+      readFileSync(join(root, path), "utf8")
+        .split("\n")
+        .flatMap((line, at) =>
+          LOCALES.some((locale) =>
+            OLD_MENU_NAMES[locale].some((old) => old.test(line)),
+          )
+            ? [`${path}:${at + 1}`]
+            : [],
+        ),
+    );
+    expect(stale).toEqual([]);
+  }, 60_000);
 
   test("Korean copy spells pause one way, 일시 정지, as the glossary does", () => {
     const korean = [

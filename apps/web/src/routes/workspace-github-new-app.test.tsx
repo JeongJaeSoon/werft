@@ -396,9 +396,12 @@ describe("GitHub에서 돌아온 화면", () => {
       await screen.findByText(/만료되었거나 이미 쓰였습니다/),
     ).toBeDefined();
     expect(api.calls.some((call) => call.method === "POST")).toBe(false);
-    expect(
-      screen.getByRole("link", { name: "앱 연동 > GitHub로" }),
-    ).toBeDefined();
+    const back = screen.getByRole("link", { name: "앱 연동 > GitHub로" });
+    expect(back.getAttribute("href")).toBe(
+      "/settings/workspace/integrations/github",
+    );
+    // This page is the callback under it, so the link back is not the current page.
+    expect(back.getAttribute("aria-current")).toBeNull();
   });
 
   test("서버가 state를 거절하면 다시 시작하라고 알리고, 바뀐 App이면 GitHub의 App 링크를 준다", async () => {

@@ -258,7 +258,8 @@ api:
   # When this Ingress is in-house and Slack's events enter on a separate
   # internet-facing entrance routing just /v1/slack/events and
   # /v1/slack/interactions, an owner saves that entrance's https base in
-  # Settings > Integrations > Slack; it is not an environment variable.
+  # Settings > Connections & tools > App integrations > Slack; it is not an
+  # environment variable.
   #   extraEnv:
   #     CONSOLE_ORIGIN: https://werft.example.com
   extraEnv: {}

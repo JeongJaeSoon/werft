@@ -172,9 +172,9 @@ describe("연동 계정", () => {
       error: [
         409,
         "GITHUB_LINK_NOT_CONFIGURED",
-        "어드민이 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+        "어드민이 앱 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
       ],
-      text: "어드민이 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+      text: "어드민이 앱 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
     },
   ];
 
