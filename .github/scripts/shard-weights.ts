@@ -16,7 +16,6 @@ import { join } from "node:path";
 import { shardFiles } from "./integration-jobs.ts";
 
 const WEIGHT_FLOOR = 15;
-const MAX_SHARDS = 10;
 
 /** Seconds per top-level test file of one junit report. */
 export function fileSeconds(xml: string): Map<string, number> {
@@ -91,11 +90,10 @@ export function plan(
     if (s >= WEIGHT_FLOOR) weights[file] = Math.round(s);
   }
   const total = [...seconds.values()].reduce((a, b) => a + b, 0);
-  const limit = Math.min(MAX_SHARDS, seconds.size);
   let best = { shards: 1, worst: Infinity };
   for (
-    let shards = Math.max(1, Math.ceil(total / target));
-    shards <= limit;
+    let shards = Math.max(1, Math.min(seconds.size, Math.ceil(total / target)));
+    shards <= seconds.size;
     shards++
   ) {
     const worst = slowest(seconds, shards, weights);
@@ -105,7 +103,7 @@ export function plan(
   return { ...best, weights, ok: best.worst <= max };
 }
 
-function yaml(domain: string, p: ReturnType<typeof plan>): string {
+export function yaml(domain: string, p: ReturnType<typeof plan>): string {
   const lines = [`${domain}:`, `  shards: ${p.shards}`];
   if (p.shards > 1 && Object.keys(p.weights).length > 0) {
     lines.push("  weights:");
@@ -122,19 +120,46 @@ function sh(args: string[]): string {
   return r.stdout.toString();
 }
 
-function main(argv: string[]): number {
-  const ids: string[] = [];
-  let limit = 5;
-  let target = 300;
-  let max = 360;
+export function parseArgs(argv: string[]) {
+  const args = { ids: [] as string[], limit: 5, target: 300, max: 360 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
-    if (a === "--limit") limit = Number(argv[++i]);
-    else if (a === "--target") target = Number(argv[++i]);
-    else if (a === "--max") max = Number(argv[++i]);
-    else if (/^\d+$/.test(a)) ids.push(a);
+    if (a === "--limit") args.limit = Number(argv[++i]);
+    else if (a === "--target") args.target = Number(argv[++i]);
+    else if (a === "--max") args.max = Number(argv[++i]);
+    else if (/^\d+$/.test(a)) args.ids.push(a);
     else throw new Error(`unknown argument ${a}`);
   }
+  return args;
+}
+
+/** The report for every domain, and whether any of them cannot get under max. */
+export function render(
+  runs: Map<string, Map<string, number>[]>,
+  target: number,
+  max: number,
+): { out: string[]; err: string[]; failed: boolean } {
+  const out: string[] = [];
+  const err: string[] = [];
+  for (const [domain, seconds] of [...domainMedians(runs)].sort()) {
+    const p = plan(seconds, target, max);
+    const total = [...seconds.values()].reduce((a, b) => a + b, 0);
+    out.push(
+      `# ${domain}: ${Math.round(total)}s of tests in ${seconds.size} files, ` +
+        `slowest shard ~${Math.round(p.worst)}s`,
+      yaml(domain, p),
+    );
+    if (!p.ok) {
+      err.push(
+        `${domain}: no split gets under ${max}s (slowest ${Math.round(p.worst)}s)`,
+      );
+    }
+  }
+  return { out, err, failed: err.length > 0 };
+}
+
+function main(argv: string[]): number {
+  const { ids, limit, target, max } = parseArgs(argv);
   if (ids.length === 0) {
     const listed = sh([
       "gh",
@@ -168,20 +193,12 @@ function main(argv: string[]): number {
       console.error(`run ${id}: no junit artifacts, skipped`);
       continue;
     }
-    // A domain's shards are one report of the whole domain; a retry replaces
-    // the same files, so keep only the highest attempt of each shard.
-    const latest = new Map<string, { attempt: number; name: string }>();
-    for (const name of readdirSync(dir)) {
-      const m = /^junit-(.+)-(\d+)-(\d+)$/.exec(name);
-      if (!m) continue;
-      const key = `${m[1]}-${m[2]}`;
-      const attempt = Number(m[3]);
-      if (attempt > (latest.get(key)?.attempt ?? 0))
-        latest.set(key, { attempt, name });
-    }
+    // A domain's shards are one report of the whole domain. A retry reports
+    // the same files again, and the sorted names put the later attempt last.
     const perDomain = new Map<string, Map<string, number>>();
-    for (const [key, { name }] of latest) {
-      const domain = key.replace(/-\d+$/, "");
+    for (const name of readdirSync(dir).sort()) {
+      const domain = /^junit-(.+)-\d+-\d+$/.exec(name)?.[1];
+      if (!domain) continue;
       const merged = perDomain.get(domain) ?? new Map<string, number>();
       const report = fileSeconds(
         readFileSync(join(dir, name, "junit.xml"), "utf8"),
@@ -193,22 +210,9 @@ function main(argv: string[]): number {
       runs.set(domain, [...(runs.get(domain) ?? []), report]);
     }
   }
-  let failed = false;
-  for (const [domain, seconds] of [...domainMedians(runs)].sort()) {
-    const p = plan(seconds, target, max);
-    const total = [...seconds.values()].reduce((a, b) => a + b, 0);
-    console.log(
-      `# ${domain}: ${Math.round(total)}s of tests in ${seconds.size} files, ` +
-        `slowest shard ~${Math.round(p.worst)}s`,
-    );
-    console.log(yaml(domain, p));
-    if (!p.ok) {
-      failed = true;
-      console.error(
-        `${domain}: no split gets under ${max}s (slowest ${Math.round(p.worst)}s)`,
-      );
-    }
-  }
+  const { out, err, failed } = render(runs, target, max);
+  for (const line of out) console.log(line);
+  for (const line of err) console.error(line);
   return failed ? 1 : 0;
 }
 

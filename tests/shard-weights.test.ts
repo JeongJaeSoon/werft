@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { fileSeconds, plan } from "../.github/scripts/shard-weights.ts";
+import {
+  domainMedians,
+  fileSeconds,
+  parseArgs,
+  plan,
+  render,
+  yaml,
+} from "../.github/scripts/shard-weights.ts";
 
 const xml = `<testsuites>
   <testsuite name="a.test.ts" file="a.test.ts" time="12.5" hostname="x">
@@ -31,4 +38,74 @@ test("uses the fewest shards whose slowest stays within the target", () => {
 test("a file longer than the limit cannot be split and is reported", () => {
   const p = plan(new Map([["huge.test.ts", 500]]), 300, 360);
   expect(p.ok).toBe(false);
+});
+
+test("only files at the weight floor get a weight, rounded", () => {
+  const p = plan(
+    new Map([
+      ["at.test.ts", 15.4],
+      ["under.test.ts", 14.9],
+    ]),
+    300,
+    360,
+  );
+  expect(p.weights).toEqual({ "at.test.ts": 15 });
+});
+
+test("never uses more shards than there are files", () => {
+  const seconds = new Map([
+    ["a.test.ts", 200],
+    ["b.test.ts", 50],
+    ["c.test.ts", 50],
+    ["d.test.ts", 50],
+  ]);
+  const p = plan(seconds, 100, 120);
+  expect(p.shards).toBe(4);
+  expect(p.worst).toBe(200);
+  expect(p.ok).toBe(false);
+});
+
+test("domain median takes the middle of an odd count and the mean of an even one", () => {
+  const med = (samples: number[]) =>
+    domainMedians(
+      new Map([["d", samples.map((s) => new Map([["f.test.ts", s]]))]]),
+    )
+      .get("d")
+      ?.get("f.test.ts");
+  expect(med([9, 1, 5])).toBe(5);
+  expect(med([4, 2])).toBe(3);
+});
+
+test("yaml lists weights only for a split domain that has some", () => {
+  const weighted = { "a.test.ts": 40 };
+  const split = yaml("d", { shards: 2, weights: weighted, worst: 1, ok: true });
+  expect(split).toBe("d:\n  shards: 2\n  weights:\n    a.test.ts: 40");
+  const single = yaml("d", {
+    shards: 1,
+    weights: weighted,
+    worst: 1,
+    ok: true,
+  });
+  expect(single).toBe("d:\n  shards: 1");
+  const empty = yaml("d", { shards: 2, weights: {}, worst: 1, ok: true });
+  expect(empty).toBe("d:\n  shards: 2");
+});
+
+test("render fails only when some domain cannot get under the limit", () => {
+  const run = (s: number) => new Map([["d", [new Map([["f.test.ts", s]])]]]);
+  const bad = render(run(500), 300, 360);
+  expect(bad.failed).toBe(true);
+  expect(bad.err).toEqual(["d: no split gets under 360s (slowest 500s)"]);
+  const good = render(run(20), 300, 360);
+  expect(good.failed).toBe(false);
+  expect(good.err).toEqual([]);
+  expect(good.out[0]).toBe("# d: 20s of tests in 1 files, slowest shard ~20s");
+});
+
+test("parseArgs reads options and run ids and rejects anything else", () => {
+  expect(parseArgs([])).toEqual({ ids: [], limit: 5, target: 300, max: 360 });
+  expect(
+    parseArgs(["12", "--limit", "2", "--target", "100", "--max", "150", "34"]),
+  ).toEqual({ ids: ["12", "34"], limit: 2, target: 100, max: 150 });
+  expect(() => parseArgs(["--bogus"])).toThrow("unknown argument --bogus");
 });
