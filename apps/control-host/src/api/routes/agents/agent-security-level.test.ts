@@ -415,6 +415,24 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
     expect((await rowOf(runtimeOnly.agentId)).level).toBe("standard");
   });
 
+  test("an agent keeps a level the installation has since dropped: sending it again with other fields saves them", async () => {
+    const { admin, service, agentId } = await world();
+    expect(
+      (await patchAs(service, admin, agentId, { security_level: "highest" }))
+        .status,
+    ).toBe(200);
+    const dropped = serviceFor({ standard: true, highest: false });
+    const kept = await patchAs(dropped, admin, agentId, {
+      name: "kept",
+      security_level: "highest",
+    });
+    expect(kept.status).toBe(200);
+    expect(await rowOf(agentId)).toMatchObject({
+      level: "highest",
+      name: "kept",
+    });
+  });
+
   test("the level is judged against the row the save locks: a save that read a level since lowered does not raise it back", async () => {
     const { workspaceId, admin, service, agentId } = await world();
     expect(
