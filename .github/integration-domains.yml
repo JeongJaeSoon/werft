@@ -374,6 +374,7 @@ domains:
       - packages/testkit/src/workspace.
       - tests/agent-sdk-compat/
       - tests/baseline-ratchet.
+      - tests/fake-servers
       - tests/shell-early-close.
       - tests/ci-concurrency.
       - tests/ci-images.

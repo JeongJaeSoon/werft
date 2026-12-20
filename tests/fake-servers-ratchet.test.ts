@@ -15,7 +15,9 @@ async function testFilesServing(): Promise<string[]> {
     );
     for (const file of files) {
       const path = relative(root, file).split(sep).join("/");
-      if (path.startsWith("packages/testkit/")) continue;
+      // This file names the call it looks for.
+      if (path.startsWith("packages/testkit/") || file === import.meta.path)
+        continue;
       if ((await readFile(file, "utf8")).includes("Bun.serve("))
         found.push(path);
     }
