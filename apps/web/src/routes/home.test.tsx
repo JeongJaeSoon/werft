@@ -59,12 +59,16 @@ const settingsReads = (connections: readonly SettingsConnection[]) => ({
 
 // An installation with a connection that lists a model and a GitHub App
 // installed nowhere, unless a test says not.
-const renderAt: typeof harness.renderAt = (path, routes) =>
-  harness.renderAt(path, {
-    ...settingsReads([CONNECTION]),
-    [`GET ${GITHUB_SETTINGS}`]: () => json(200, githubSettings()),
-    ...routes,
-  });
+const renderAt: typeof harness.renderAt = (path, routes, ...rest) =>
+  harness.renderAt(
+    path,
+    {
+      ...settingsReads([CONNECTION]),
+      [`GET ${GITHUB_SETTINGS}`]: () => json(200, githubSettings()),
+      ...routes,
+    },
+    ...rest,
+  );
 
 const owner: MemberView = {
   user_id: USER_ID,
@@ -162,8 +166,8 @@ describe("bootstrap checklist", () => {
     const links = stepLinks();
     expect(links.map((link) => link?.slice(0, 2) ?? null)).toEqual([
       null,
-      ["모델 연결", "/settings/workspace/model-connections"],
-      ["모델 연결", "/settings/workspace/model-connections"],
+      ["모델 프로바이더", "/settings/workspace/model-connections"],
+      ["모델 프로바이더", "/settings/workspace/model-connections"],
       ["구성원 목록", "/members"],
       ["에이전트 목록", "/agents"],
       ["에이전트 목록", "/agents"],
@@ -790,6 +794,7 @@ describe("홈 요약", () => {
     expires_at: inDays(3),
     revoked_at: null,
     last_used_at: null,
+    lifetime_applied_at: null,
   };
   /** Each card as title, headline and its label/value rows. */
   const cards = (overview: HTMLElement) =>
@@ -892,6 +897,8 @@ describe("홈 요약", () => {
       | "reinstall"
       | "home_unset"
       | "channel_pending"
+      | "managing_channel_unset"
+      | "managing_channel_invite_needed"
       | null;
     // An action alone, or with how many channels wait for the reader's
     // approval.
@@ -1014,6 +1021,99 @@ describe("홈 요약", () => {
         );
       },
     );
+
+    test("옛 화면이 모르는 새 Slack 조치 값도 홈이 깨지지 않고 일반 문구로 보인다", async () => {
+      // Production only warns on an answer outside the contract; strict mode
+      // would refuse the value before the page ever saw it.
+      renderAt(
+        "/",
+        {
+          ...homeRoutes(),
+          "GET /v1/agents": listed(["some_future_action" as Action]),
+        },
+        "ko",
+        "warn",
+      );
+      const todo = await screen.findByRole("region", { name: "지금 할 일" });
+      expect(todoRows(todo)).toEqual([
+        {
+          title: "Slack 설정 확인 필요",
+          note: "에이전트 0 · 에이전트의 Slack 탭에서 상태를 확인하세요",
+          fix: "/agents/5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c80?tab=slack",
+        },
+      ]);
+      expect(
+        within(todo).getByRole("link", { name: "Slack 탭 열기: 에이전트 0" }),
+      ).toBeTruthy();
+    });
+
+    test("게시된 에이전트의 담당 팀에 관리 채널이 없으면 할 일 행이 담당 팀 화면으로 데려간다", async () => {
+      renderAt("/", {
+        ...homeRoutes(),
+        "GET /v1/agents": listed(["managing_channel_unset"]),
+      });
+      const todo = await screen.findByRole("region", { name: "지금 할 일" });
+      expect(todoRows(todo)).toEqual([
+        {
+          title: "Slack 관리 채널 지정 필요",
+          note: "에이전트 0 · 담당 팀의 관리 채널을 정하면 게시 안내를 올릴 수 있습니다",
+          fix: `/members/teams/${agentServer().detail().agent.managing_team_id}`,
+        },
+      ]);
+      expect(
+        within(todo).getByRole("link", {
+          name: "관리 채널 고르기: 에이전트 0",
+        }).textContent,
+      ).toBe("관리 채널 고르기");
+    });
+
+    test("관리 채널에 앱이 들어가 있지 않으면 할 일 행이 /invite를 그 앱 이름으로 알리고 에이전트의 Slack 탭으로 데려간다", async () => {
+      renderAt("/", {
+        ...homeRoutes(),
+        "GET /v1/agents": listed(["managing_channel_invite_needed"]),
+      });
+      const todo = await screen.findByRole("region", { name: "지금 할 일" });
+      expect(todoRows(todo)).toEqual([
+        {
+          title: "Slack 관리 채널에 앱 초대 필요",
+          note: "에이전트 0 · 관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @에이전트 0을(를) 하면 게시 안내가 올라갑니다",
+          fix: "/agents/5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c80?tab=slack",
+        },
+      ]);
+      expect(
+        within(todo).getByRole("link", {
+          name: "초대 방법 보기: 에이전트 0",
+        }).textContent,
+      ).toBe("초대 방법 보기");
+    });
+
+    test("영어 화면의 /invite에는 이름에 조사를 붙이지 않는다", async () => {
+      renderAt(
+        "/",
+        {
+          ...homeRoutes(),
+          "GET /v1/agents": listed(["managing_channel_invite_needed"]),
+        },
+        "en",
+      );
+      expect(
+        await screen.findByText(/Run \/invite @에이전트 0 there and the/),
+      ).toBeDefined();
+    });
+
+    test("일본어 화면의 /invite에는 이름에 조사를 붙이지 않는다", async () => {
+      renderAt(
+        "/",
+        {
+          ...homeRoutes(),
+          "GET /v1/agents": listed(["managing_channel_invite_needed"]),
+        },
+        "ja",
+      );
+      expect(
+        await screen.findByText(/\/invite @에이전트 0 を実行すると/),
+      ).toBeDefined();
+    });
 
     test("승인을 기다리는 비공개 채널이 있는 에이전트는 채널 승인 대기 행으로 보이고, 승인 전에는 답하지 않는다고 적는다", async () => {
       renderAt("/", {
@@ -1248,7 +1348,7 @@ describe("홈 요약", () => {
     ["내 사용량", summaryRoute("me"), () => summary("me", 3)],
     ["설치 한도 값", "GET /v1/limits", () => limits],
     [
-      "작업 중 세션",
+      "진행 중 세션",
       "GET /v1/sessions?status=running",
       () => ({ items: [], next_cursor: null }),
     ],
@@ -1391,7 +1491,7 @@ describe("홈 요약", () => {
           value: "2",
           rows: [
             ["답변 대기", "1"],
-            ["작업 중", "0"],
+            ["진행 중", "0"],
             ["쉬는 중", "1"],
           ],
         },
@@ -1475,15 +1575,15 @@ describe("홈 요약", () => {
         "에이전트 없음",
         "—",
         expect.stringMatching(/^작업 상태: 답변 대기\d+(분|시간|일)$/),
-        expect.stringMatching(/^\d+월 \d+일 (오전|오후) \d{2}:\d{2}$/),
-        "진행 중",
+        "10월 1일 09:00",
+        "끝나지 않음",
       ],
       [
         oneSession.id.slice(0, 8),
         "에이전트 없음",
         "—",
         "작업 상태: 쉬는 중",
-        expect.stringMatching(/^\d+월 \d+일 (오전|오후) \d{2}:\d{2}$/),
+        "10월 1일 09:00",
         // No finished turn has a run time to show.
         "—",
       ],
@@ -1593,6 +1693,35 @@ describe("홈 요약", () => {
     });
   });
 
+  test("관리자가 최대 수명을 적용한 key는 만료가 멀어도 확인할 항목에 그렇게 보인다", async () => {
+    renderAt("/", {
+      ...homeRoutes(),
+      ...pending(waitingSession.id, new Date().toISOString()),
+      "GET /v1/api-keys": () =>
+        json(200, {
+          items: [
+            {
+              ...expiringKey,
+              expires_at: inDays(30),
+              lifetime_applied_at: new Date().toISOString(),
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const overview = await screen.findByRole("region", { name: "한눈에 보기" });
+    await waitFor(() => {
+      const check = cards(overview)[4];
+      expect(check?.value).toBe("1");
+      expect(check?.rows[2]).toEqual([
+        "결제 담당",
+        expect.stringMatching(
+          /^최대 수명 적용 · (\d{4}\/)?\d{1,2}\/\d{1,2} 만료$/,
+        ),
+      ]);
+    });
+  });
+
   test("성과물을 다 세지 못한 응답이면 전체 사용량의 성과물 저장은 하한으로 보인다", async () => {
     renderAt("/", {
       ...homeRoutes(),
@@ -1645,7 +1774,7 @@ describe("홈 요약", () => {
         value: "1,412,009",
         rows: [
           ["답변 대기", "2"],
-          ["작업 중", "4"],
+          ["진행 중", "4"],
           ["쉬는 중", "1,412,003"],
         ],
       }),
@@ -1660,7 +1789,7 @@ describe("홈 요약", () => {
         value: "1,000+",
         rows: [
           ["답변 대기", "2"],
-          ["작업 중", "4"],
+          ["진행 중", "4"],
           ["쉬는 중", "1,000+"],
         ],
       }),
@@ -1964,7 +2093,7 @@ describe("홈 요약", () => {
         value: "2",
         rows: [
           ["답변 대기", "1"],
-          ["작업 중", "1"],
+          ["진행 중", "1"],
           ["쉬는 중", "0"],
         ],
       }),
@@ -1976,7 +2105,7 @@ describe("홈 요약", () => {
         value: "—",
         rows: [
           ["답변 대기", "1"],
-          ["작업 중", "—"],
+          ["진행 중", "—"],
           ["쉬는 중", "0"],
         ],
       }),
@@ -2063,7 +2192,7 @@ describe("홈 요약", () => {
           value: "3+",
           rows: [
             ["답변 대기", "1"],
-            ["작업 중", "1"],
+            ["진행 중", "1"],
             ["쉬는 중", "1+"],
           ],
         },
@@ -2185,7 +2314,7 @@ describe("홈 요약", () => {
         );
         expect(card()?.value).toBe("—미계측");
         expect(card()?.rows).toEqual([
-          ["작업 중", "—미계측"],
+          ["진행 중", "—미계측"],
           ["최근 7일 세션", "—미계측"],
           ["자격 증명", "—미계측"],
         ]);
@@ -2199,7 +2328,7 @@ describe("홈 요약", () => {
       await Bun.sleep(50);
       expect(card()?.value).toBe("—미계측");
       expect(card()?.rows).toEqual([
-        ["작업 중", "—미계측"],
+        ["진행 중", "—미계측"],
         ["최근 7일 세션", "—미계측"],
         ["자격 증명", "—미계측"],
       ]);
@@ -2228,7 +2357,7 @@ describe("홈 요약", () => {
 });
 
 describe("statusPageQuery", () => {
-  test("작업 중·쉬는 중 목록은 답변 대기 목록과 같은 주기로 다시 읽는다", () => {
+  test("진행 중·쉬는 중 목록은 답변 대기 목록과 같은 주기로 다시 읽는다", () => {
     // The open total adds the three lists; read at different paces it would
     // count a session that moved between them twice or not at all.
     const client = withQueryScope({} as ApiClient, SCOPE);

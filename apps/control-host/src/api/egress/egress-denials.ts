@@ -21,8 +21,11 @@ export const EGRESS_DENIALS_PATH = "/egress-denials";
 
 const MAX_BODY_BYTES = 4096;
 
+// A name's shape, of any length: one longer than DNS allows is refused
+// before it is dialed, and its refusal is still recorded (cut to 253).
+// The request body's own size bounds it.
 export const DNS_NAME =
-  /^(?=.{1,253}$)[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/;
+  /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/;
 
 const reportSchema = z
   .object({
@@ -105,7 +108,7 @@ export function createEgressDenialHandler(deps: {
         ...why,
       });
       // The host only: the report is the proxy's word about a refusal, and
-      // the token is the attempt's. The session, once recorded, is what an
+      // the token is the attempt's. The session, once kept, is what an
       // operator alerted on the refusal counts looks for.
       deps.logger.info("Egress denial reported", {
         host,

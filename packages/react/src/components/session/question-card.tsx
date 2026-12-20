@@ -12,6 +12,7 @@ import {
   Input,
   RadioGroup,
   RadioGroupItem,
+  RequestCard,
   Text,
   Textarea,
   type TimestampLocale,
@@ -28,7 +29,6 @@ import {
 
 import { Busy } from "./busy.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
-import { RequestCard } from "./request-card.tsx";
 
 export type QuestionRequest = Extract<PendingRequest, { kind: "question" }>;
 type Question = QuestionRequest["questions"][number];
@@ -121,6 +121,9 @@ export function QuestionCard({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    // The button is disabled while sending or when the reader may not answer,
+    // but Enter in a field or a script submits the form too.
+    if (pending || disabled) return;
     const answers = request.questions.map((question) =>
       answerOf(question, draftOf(question)),
     );
@@ -176,7 +179,7 @@ export function QuestionCard({
           <Button
             type="submit"
             size="sm"
-            className="self-end"
+            className={cn("self-end", variant === "card" && "mt-1")}
             disabled={pending || disabled}
           >
             <Busy shown={pending} />

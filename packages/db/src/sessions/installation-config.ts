@@ -4,11 +4,10 @@ import { addedRedirectHostOverlaps } from "@werft-ai/platform";
 import { inArray, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import {
-  BUDGET_TIME_ZONE_CHANGE_KEY,
   BUDGET_TIME_ZONE_KEY,
-  budgetTimeZoneChangeIn,
   databaseKnowsTimeZone,
   pendingBudgetTimeZoneChange,
+  recordBudgetTimeZoneChangeIn,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { installationConfig } from "../schema.ts";
@@ -152,14 +151,7 @@ export function createPostgresInstallationConfigStore(
           }
           // Read before the zone is written: the month under way keeps the
           // zone in force now, and the saved one cuts from its next 1st.
-          const change = await budgetTimeZoneChangeIn(tx);
-          await tx
-            .insert(installationConfig)
-            .values({ key: BUDGET_TIME_ZONE_CHANGE_KEY, value: change })
-            .onConflictDoUpdate({
-              target: installationConfig.key,
-              set: { value: change, updatedAt: DB_NOW },
-            });
+          await recordBudgetTimeZoneChangeIn(tx);
         }
         for (const key of changedKeys) {
           await tx

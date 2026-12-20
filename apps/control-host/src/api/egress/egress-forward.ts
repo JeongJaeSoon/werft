@@ -6,6 +6,7 @@ import {
   createPostgresEgressForwardMark,
   createPostgresEgressForwardRead,
   type Database,
+  recordEgressAccess,
   recordEgressDenial,
   SOURCE_ADDRESS_CHANGED,
 } from "@werft-ai/db";
@@ -369,6 +370,8 @@ export function routeEgressReports(
       read: createPostgresEgressForwardRead(db),
       binding: createPostgresEgressForwardBinding(db),
       mark: createPostgresEgressForwardMark(db),
+      recordAccess: (access) =>
+        recordEgressAccess(db, { ...access, route: "forward", routeRef: null }),
       revoked: (move) => logger.warn(...egressTokenRevokedLine(move)),
       credentialRoute: credential.route,
       credentialHosts: credential.hosts,

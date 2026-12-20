@@ -8,7 +8,6 @@ import {
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
 import {
-  BOT_STARTED_REQUESTER_KIND,
   checkpointReasonHoldsWork,
   holdSecondsFor,
   returnsSlotAtTurnEnd,
@@ -16,6 +15,7 @@ import {
   type SeatSettings,
   type SessionBudget,
   slotMayGoBack,
+  startedWithNoOneWaiting,
   type WorkerFence,
 } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -163,7 +163,11 @@ export async function handsSlotBack(
     /** The queued turn the attempt would be handed. */
     turn: Pick<
       typeof turns.$inferSelect,
-      "queueOwner" | "queueSource" | "sentByPerson" | "requesterKind"
+      | "queueOwner"
+      | "queueSource"
+      | "sentByPerson"
+      | "requesterKind"
+      | "requesterAuth"
     >;
     seats: SeatSettings | undefined;
     budget: SessionBudget;
@@ -262,14 +266,13 @@ export async function handsSlotBack(
       owners: line.owners,
       waiting: line.waiting,
       // Long as the line will read the session once it waits there; a turn
-      // a person sent next is short work all the same, and one a bot
-      // started is long work.
+      // a person sent next is short work all the same, and one a bot or a
+      // wait started is long work.
       session: {
         ...mine,
         long:
           !input.turn.sentByPerson &&
-          (seat.mine_long === true ||
-            input.turn.requesterKind === BOT_STARTED_REQUESTER_KIND),
+          (seat.mine_long === true || startedWithNoOneWaiting(input.turn)),
       },
       now: parseDbNow(seat.now_ms),
       // A session with a turn no checkpoint covers would go to an operator,

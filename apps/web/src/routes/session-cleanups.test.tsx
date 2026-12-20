@@ -403,9 +403,7 @@ describe("설정 › 안 쓰는 세션 정리의 권한", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     await screen.findByText("찾을 수 없는 화면입니다");
-    expect(screen.queryByRole("link", { name: "안 쓰는 세션 정리" })).toBe(
-      null,
-    );
+    expect(screen.queryByRole("link", { name: "오래된 세션 정리" })).toBe(null);
     expect(
       api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
     ).toBe(false);
@@ -413,7 +411,7 @@ describe("설정 › 안 쓰는 세션 정리의 권한", () => {
 
   test("관리자에게는 워크스페이스 메뉴에 항목이 있다", async () => {
     renderAt("/settings/workspace", server({}));
-    await screen.findByRole("link", { name: "안 쓰는 세션 정리" });
+    await screen.findByRole("link", { name: "오래된 세션 정리" });
   });
 });
 

@@ -121,6 +121,27 @@ describe("API key queries", () => {
     ).rejects.toThrow();
   });
 
+  test("an operator key on a workspace's id is refused with where a member's key is made, naming no removed option, and nothing is stored", async () => {
+    const workspaceId = crypto.randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: "acme", name: "Acme" });
+    const refused = await createApiKey(db, {
+      id: crypto.randomUUID(),
+      ownerId: workspaceId,
+      keyHash: new Uint8Array(32).fill(9),
+      scopes: ["sessions:read"],
+    }).then(
+      () => null,
+      (error: Error) => error.message,
+    );
+    expect(refused).toBe(
+      `${workspaceId} is a workspace; an operator key cannot be issued inside it, and a member makes their own key on the web console`,
+    );
+    expect(refused).not.toContain("--personal");
+    expect(await db.select({ id: apiKeys.id }).from(apiKeys)).toEqual([]);
+  });
+
   test("does not resolve revoked keys", async () => {
     const digest = new Uint8Array(32).fill(7);
     await db.insert(apiKeys).values({

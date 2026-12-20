@@ -1,5 +1,4 @@
 export const agentAccessKo = {
-  "agent.tabs.access": "접근",
   "agentAccess.activity.mcp": "MCP 설정 저장",
   "agentAccess.activity.summary":
     "서버 {server} · 도구 {tools} · 자격 증명 {refs}",
@@ -9,14 +8,14 @@ export const agentAccessKo = {
   "agentAccess.activity.first": "처음 저장",
   "agentEgress.allowed.title": "허용 주소",
   "agentEgress.allowed.description":
-    "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 허용 주소에서 바꿉니다.",
+    "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 외부 접속 주소에서 바꿉니다.",
   "agentEgress.allowed.empty": "이 에이전트에 허용된 주소가 없습니다.",
   "agentEgress.scope.workspace": "워크스페이스 전체",
   "agentEgress.scope.agent": "이 에이전트만",
   "agentEgress.private": "사설 주소",
   "agentEgress.denied.title": "막힌 주소",
   "agentEgress.denied.description":
-    "허용 주소에 없거나 허용한 메서드·경로 밖이라 이 에이전트의 세션에서 막힌 주소입니다. turn 수는 기록된 막힌 turn 수입니다. 같은 실행 시도에서 같은 주소가 5초 안에 다시 막히면 한 번만 기록되고, 실행 시도 하나는 막힌 주소를 50줄까지만 기록합니다. 주소와 포트, 막힌 까닭, 풀어 본 요청의 메서드만 남고 경로는 남지 않습니다. 감사 기록 보존 기간이 지나면 지워집니다. 필요한 주소는 워크스페이스 관리자에게 허용을 요청할 수 있습니다.",
+    "허용 주소에 없거나 허용한 메서드·경로 밖이라 이 에이전트의 세션에서 막힌 주소입니다. turn 수는 기록된 막힌 turn 수입니다. 같은 실행 시도에서 같은 주소가 5초 안에 다시 막히면 한 번만 기록됩니다. 주소와 포트, 막힌 까닭, 풀어 본 요청의 메서드만 남고 경로는 남지 않습니다. 필요한 주소는 워크스페이스 관리자에게 허용을 요청할 수 있습니다.",
   "agentEgress.denied.empty": "막힌 주소가 없습니다.",
   "agentEgress.denied.summary":
     "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
@@ -49,7 +48,6 @@ export const agentAccessKo = {
 } as const;
 
 export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
-  "agent.tabs.access": "Access",
   "agentAccess.activity.mcp": "MCP settings saved",
   "agentAccess.activity.summary":
     "Server {server} · tools {tools} · credentials {refs}",
@@ -59,14 +57,14 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentAccess.activity.first": "First save",
   "agentEgress.allowed.title": "Allowed addresses",
   "agentEgress.allowed.description":
-    "The addresses this agent may reach without a credential. Workspace admins change them under Allowed addresses in settings.",
+    "The addresses this agent may reach without a credential. Workspace admins change them under External addresses in settings.",
   "agentEgress.allowed.empty": "No address is allowed for this agent.",
   "agentEgress.scope.workspace": "Whole workspace",
   "agentEgress.scope.agent": "This agent only",
   "agentEgress.private": "Private address",
   "agentEgress.denied.title": "Refused addresses",
   "agentEgress.denied.description":
-    "Addresses this agent's sessions were refused because they are not allowed or the request was outside the allowed methods and paths. The turn count is the number of recorded turns. When the same attempt is refused the same address again within 5 seconds, it is recorded once, and one attempt records at most 50 refusals. Only the host and port, why it was refused and the method of a request that was read are kept, never the path, and they go when the audit retention period ends. You can ask the workspace admins to allow an address the agent needs.",
+    "Addresses this agent's sessions were refused because they are not allowed or the request was outside the allowed methods and paths. The turn count is the number of recorded turns. When the same attempt is refused the same address again within 5 seconds, it is recorded once. Only the host and port, why it was refused and the method of a request that was read are kept, never the path. You can ask the workspace admins to allow an address the agent needs.",
   "agentEgress.denied.empty": "No address was refused.",
   "agentEgress.denied.summary":
     "Refused in {count} turns · first {first} · last {last}",
@@ -99,7 +97,6 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
 };
 
 export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
-  "agent.tabs.access": "アクセス",
   "agentAccess.activity.mcp": "MCP設定を保存",
   "agentAccess.activity.summary":
     "サーバー {server} · ツール {tools} · 認証情報 {refs}",
@@ -109,7 +106,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentAccess.activity.first": "初回の保存",
   "agentEgress.allowed.title": "許可するアドレス",
   "agentEgress.allowed.description":
-    "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「許可するアドレス」で変更します。",
+    "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「外部接続先」で変更します。",
   "agentEgress.allowed.empty":
     "このエージェントに許可したアドレスはありません。",
   "agentEgress.scope.workspace": "ワークスペース全体",
@@ -117,7 +114,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.private": "プライベートアドレス",
   "agentEgress.denied.title": "拒否されたアドレス",
   "agentEgress.denied.description":
-    "許可されていない、または許可したメソッド・パスの外にあるため、このエージェントのセッションで拒否されたアドレスです。ターン数は記録されたターンの数です。同じ実行の試行で同じアドレスが 5 秒以内にもう一度拒否された場合、記録は 1 回だけです。1 回の実行の試行で記録されるのは 50 件までです。残るのはホストとポート、拒否の理由、検査したリクエストのメソッドだけでパスは残らず、監査記録の保存期間が過ぎると削除されます。必要なアドレスは、ワークスペースの管理者に許可を申請できます。",
+    "許可されていない、または許可したメソッド・パスの外にあるため、このエージェントのセッションで拒否されたアドレスです。ターン数は記録されたターンの数です。同じ実行の試行で同じアドレスが 5 秒以内にもう一度拒否された場合、記録は 1 回だけです。残るのはホストとポート、拒否の理由、検査したリクエストのメソッドだけでパスは残りません。必要なアドレスは、ワークスペースの管理者に許可を申請できます。",
   "agentEgress.denied.empty": "拒否されたアドレスはありません。",
   "agentEgress.denied.summary":
     "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",

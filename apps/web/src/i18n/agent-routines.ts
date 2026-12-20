@@ -83,12 +83,17 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.failed": "회차가 실패했습니다",
   "agent.routines.run.reason.agent_stopped": "에이전트가 정지되어 있었습니다",
   "agent.routines.run.reason.no_agent_admin": "에이전트에 관리자가 없었습니다",
-  "agent.routines.run.reason.place_unreachable": "채널에 닿지 못했습니다",
+  "agent.routines.run.reason.place_unreachable":
+    "채널이나 스레드에 닿지 못했습니다",
   "agent.routines.run.reason.thread_work_stopped":
     "스레드의 세션이 멈춰 있었습니다",
   "agent.routines.run.reason.budget_refused": "팀 예산이 모자랐습니다",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
+  "agent.routines.run.githubWriteBlocked":
+    "GitHub 쓰기(push, PR, workflow, 리뷰)를 하려다 막혔습니다. 정해진 시간 실행은 아직 GitHub을 읽기만 합니다",
+  "agent.routines.run.pausedForTokens":
+    "토큰을 많이 써서 멈췄습니다. 스레드에 한 줄 남기면 이어 갑니다.",
   "agent.routines.run.openSession": "세션 열기",
   "agent.routines.form.title": "정해진 시간 실행 만들기",
   "agent.routines.form.hint":
@@ -221,12 +226,16 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.agent_stopped": "The agent was stopped",
   "agent.routines.run.reason.no_agent_admin": "The agent had no manager",
   "agent.routines.run.reason.place_unreachable":
-    "The channel could not be reached",
+    "The channel or thread could not be reached",
   "agent.routines.run.reason.thread_work_stopped":
     "The thread's session was stopped",
   "agent.routines.run.reason.budget_refused": "The team budget ran short",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
+  "agent.routines.run.githubWriteBlocked":
+    "A GitHub write (push, pull request, workflow, review) was refused. Scheduled runs only read GitHub for now",
+  "agent.routines.run.pausedForTokens":
+    "Paused because it used a lot of tokens. A line in the thread carries it on.",
   "agent.routines.run.openSession": "Open session",
   "agent.routines.form.title": "Create a scheduled run",
   "agent.routines.form.hint":
@@ -359,12 +368,17 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.agent_stopped": "エージェントが停止していました",
   "agent.routines.run.reason.no_agent_admin":
     "エージェントに管理者がいませんでした",
-  "agent.routines.run.reason.place_unreachable": "チャンネルに届きませんでした",
+  "agent.routines.run.reason.place_unreachable":
+    "チャンネルかスレッドに届きませんでした",
   "agent.routines.run.reason.thread_work_stopped":
     "スレッドのセッションが止まっていました",
   "agent.routines.run.reason.budget_refused": "チーム予算が足りませんでした",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
+  "agent.routines.run.githubWriteBlocked":
+    "GitHub への書き込み (push、PR、ワークフロー、レビュー) が拒否されました。定期実行はまだ GitHub を読むだけです",
+  "agent.routines.run.pausedForTokens":
+    "トークンを多く使ったため止まりました。スレッドに一言書くと続きます。",
   "agent.routines.run.openSession": "セッションを開く",
   "agent.routines.form.title": "定期実行を作成",
   "agent.routines.form.hint":
