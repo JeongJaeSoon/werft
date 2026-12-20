@@ -11,7 +11,7 @@ Skills load only in **task sessions**. Short conversation turns in Slack mention
 
 ## Add and approve skills
 
-Workspace admins bring skills in under **Settings > Agent connections > Skill library**. The library table shows each skill's name, latest version, pending approvals, and workspace attachment.
+Workspace admins bring skills in under **Settings > Connections & tools > Skill library**. The library table shows each skill's name, latest version, pending approvals, and workspace attachment.
 
 1. Add skills using one of two sources:
    - **GitHub repository**: open the **Repositories** tab, click **Add repository**, and enter the repository. There is no cap on skills or plugins per repository; see [Skill repositories](/integrations/github#skill-repositories) for reading, responses, and updates.
@@ -25,12 +25,12 @@ Until approved, the previous version remains current, and unapproved versions ca
 Anyone who manages an agent (workspace admins or the agent's admins) attaches or forbids skills for that agent.
 
 1. For a GitHub repository skill, an admin must first switch the skill on in the repository screen. Uploaded skills attached as required at the workspace level apply to every agent.
-2. On the agent's **Access** tab under **Skills**, click **Attach a skill**.
+2. On the agent's **Settings** tab under **Skills**, click **Attach a skill**.
 3. Pick the skill, version, and mode, then save. A pinned version stays on that version; choosing `follow: true` (in the web UI, "follows the current version") automatically tracks the latest approved version.
 
 | Mode | Behavior |
 | --- | --- |
-| **Required** | Included in every new session of the agent |
+| **Required** | Included in the agent's sessions |
 | **Forbidden** | Excluded from the agent's sessions |
 
 Skill attachments apply per agent, so sessions started from the web, Slack, or the API receive the same skills.
@@ -50,15 +50,17 @@ Default install is toggled via the API using a signed-in workspace admin's web s
 1. To change a skill's default install, send `{"default_install": true}` or `{"default_install": false}` to `PUT /v1/workspace/skills/{name}/default-install`. An unregistered name returns `404`. Read current values from `default_install` on each entry of `GET /v1/workspace/skills`.
 2. To change a workspace MCP server's default install, use `PUT /v1/workspace/mcp-servers/{id}/default-install` the same way. Servers start on by default; turning one off starts new agents with that server off. However, servers requiring OAuth or static token authentication start off for new agents unless the workspace connection is `active`, even if default install is on ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
 
-Defaults can be overridden per agent. On the agent's **Access** tab, click **Remove** under **Skills** or toggle `<server name>` (`Turn on <server name>`) under **Workspace MCP servers**. Later changes to default install do not alter choices on existing agents.
+Defaults can be overridden per agent. On the agent's **Settings** tab, click **Remove** under **Skills** or toggle `<server name>` (`Turn on <server name>`) under **Workspace MCP servers**. Later changes to default install do not alter choices on existing agents.
 
-## Version pinning in sessions
+## Skills in a session [#skills-in-a-session]
 
-When a session starts, it locks the skill versions it will use and lists them under `extensions` in the session API response. Updating or turning off a skill later does not affect running sessions; changes apply only to new sessions.
+When a turn starts, the session settles the skill versions to load from the current attachments and lists them under `extensions` in the session API response. When you change an attachment, approve a new version, or turn a skill off, the running turn finishes with the list it started with, and sessions already started take the new list from their next turn.
+
+If the changed attachments cannot settle a skill list (for example, attachments on two scopes conflict), the session keeps running on its previous list and leaves one notice on the session screen and in the Slack thread that the skills of the new settings cannot be loaded. Once you fix the attachments, the session takes the new list from its next turn.
 
 ## Runtime packages
 
-Skill scripts can use only the Python packages, system packages and commands in the session's worker image. There is no way to install a package from inside a session. See what the image holds under **Settings > Runtime > Packages**.
+Skill scripts can use only the Python packages, system packages and commands in the session's worker image. There is no way to install a package from inside a session. See what the image holds under **Settings > Connections & tools > Packages**.
 
 - A worker announces its image's package list when it takes a session, and the server keeps a list only the first time it sees it. The lists belong to this installation's worker images, so every workspace sees the same lists.
 - Images are told apart by the first 12 characters of their list digest. The image first reported most recently is at the top, marked **latest**; choose another image to see its list. Each list shows when it was first reported.

@@ -4,13 +4,13 @@ import {
   type ApiKeyKind,
   type ApiKeyRecord,
   type ApiKeyRevocation,
-  createApiKey,
+  createApiKeyWithinLifetime,
   type Database,
   findApiKey,
   revokeApiKey,
   touchApiKey,
 } from "@werft-ai/db";
-import { hashToken } from "@werft-ai/platform";
+import { hashToken, UsageError } from "@werft-ai/platform";
 
 export interface ApiKeyStore {
   /** `touchDue`: the key's last use is older than the touch interval. */
@@ -27,12 +27,20 @@ export type NewApiKey = {
   keyHash: Uint8Array;
   scopes: readonly SessionScope[];
   workspaceId?: string;
-  kind?: ApiKeyKind;
+  kind: ApiKeyKind;
   createdByUserId?: string;
+  /** Absent: the expiry a key issued blank gets. */
+  expiresInDays?: number;
 };
 
 export interface ApiKeyWriter {
-  create(input: NewApiKey): Promise<void>;
+  /**
+   * The expiry the key got inside its kind's lifetime (null: none), or the
+   * kind's maximum when the expiry asked for is past it and no key was made.
+   */
+  create(
+    input: NewApiKey,
+  ): Promise<{ expiresAt: Date | null } | { beyondMaxDays: number }>;
   revoke(keyId: string): Promise<ApiKeyRevocation>;
 }
 
@@ -53,8 +61,8 @@ export class DatabaseApiKeyStore implements ApiKeyStore, ApiKeyWriter {
     return touchApiKey(this.db, keyId);
   }
 
-  async create(input: NewApiKey): Promise<void> {
-    await createApiKey(this.db, input);
+  create(input: NewApiKey) {
+    return createApiKeyWithinLifetime(this.db, input);
   }
 
   revoke(keyId: string): Promise<ApiKeyRevocation> {
@@ -62,22 +70,23 @@ export class DatabaseApiKeyStore implements ApiKeyStore, ApiKeyWriter {
   }
 }
 
-// Inside a workspace the CLI issues a member's personal key only: no key
-// acts across a workspace as itself, and an agent's key is issued by a
-// person who administers that agent.
-export type KeyIssue =
+// The CLI issues operator keys only. A personal key is issued for a signed-in
+// member (by the HTTP route; tests may build one here), and an agent's key by
+// a person who administers that agent.
+export type KeyIssue = { expiresInDays?: number } & (
   | { ownerId: string; scopes: readonly SessionScope[] }
   | {
       workspaceId: string;
       scopes: readonly SessionScope[];
       personalFor: string;
-    };
+    }
+);
 
 export async function issueApiKey(
   writer: Pick<ApiKeyWriter, "create">,
   input: KeyIssue,
   generate: () => string = generateApiKey,
-): Promise<{ keyId: string; plaintext: string }> {
+): Promise<{ keyId: string; plaintext: string; expiresAt: Date | null }> {
   const ownerId = "workspaceId" in input ? input.workspaceId : input.ownerId;
   const normalizedOwnerId = ownerId.trim();
   if (!normalizedOwnerId) {
@@ -88,11 +97,14 @@ export async function issueApiKey(
   }
   const plaintext = generate();
   const keyId = randomUUID();
-  await writer.create({
+  const created = await writer.create({
     id: keyId,
     ownerId: normalizedOwnerId,
     keyHash: hashApiKey(plaintext),
     scopes: input.scopes,
+    ...(input.expiresInDays === undefined
+      ? {}
+      : { expiresInDays: input.expiresInDays }),
     ...("workspaceId" in input
       ? {
           workspaceId: normalizedOwnerId,
@@ -101,7 +113,12 @@ export async function issueApiKey(
         }
       : { kind: "operator" as const }),
   });
-  return { keyId, plaintext };
+  if ("beyondMaxDays" in created) {
+    throw new UsageError(
+      `--expires-in-days is at most ${created.beyondMaxDays} for this kind of key`,
+    );
+  }
+  return { keyId, plaintext, expiresAt: created.expiresAt };
 }
 
 // Run as a command, this path must fail: exiting 0 would read as a key issued.

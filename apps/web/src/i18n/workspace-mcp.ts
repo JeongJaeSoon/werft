@@ -76,6 +76,22 @@ export const workspaceMcpKo = {
   "workspaceMcp.tokenReplaced": "{name}의 token을 바꿨습니다.",
   "workspaceMcp.client": "client 설정",
   "workspaceMcp.clientFor": "{name} client 설정",
+  "workspaceMcp.useToken": "token으로 바꾸기",
+  "workspaceMcp.useTokenFor": "{name}을(를) token으로 바꾸기",
+  "workspaceMcp.useTokenBody":
+    "워크스페이스가 OAuth로 붙인 연결을 이 token으로 바꿉니다. 앞 로그인은 지우고 인가 서버에 폐기를 요청합니다. 에이전트는 이 token을 발급한 계정으로 동작합니다.",
+  "workspaceMcp.useOauth": "OAuth로 바꾸기",
+  "workspaceMcp.useOauthFor": "{name}을(를) OAuth로 바꾸기",
+  "workspaceMcp.accepted": "받는 방식",
+  "workspaceMcp.acceptedFor": "{name}이(가) 받는 방식",
+  "workspaceMcp.accepted.title": "{name}이(가) 받는 인증 방식",
+  "workspaceMcp.accepted.body":
+    "이 서버에 연결할 때 쓸 수 있는 방식을 고릅니다. 방식을 빼면 그 방식으로 붙은 연결이 모두 끊깁니다.",
+  "workspaceMcp.accepted.wouldDisconnect":
+    "저장하면 연결 {count}개가 끊깁니다. 끊고 저장하려면 한 번 더 누르세요.",
+  "workspaceMcp.accepted.confirm": "끊고 저장",
+  "workspaceMcp.accepted.saved": "{name}이(가) 받는 방식을 바꿨습니다.",
+  "workspaceMcp.accepted.unchanged": "{name}이(가) 받는 방식은 그대로입니다.",
   "workspaceMcp.clientTitle": "{name}의 OAuth client",
   "workspaceMcp.clientBody":
     "인가 서버에 아래 redirect URI로 client를 등록한 뒤 client id(와 secret)를 넣으세요. 바꾸면 지금 연결은 끊기고 다시 연결해야 합니다.",
@@ -99,7 +115,7 @@ export const workspaceMcpKo = {
     "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다. 워크스페이스 멤버 누구나 봐도 되는 정보에 닿는 계정만 연결하세요.",
   "workspaceMcp.register.url": "서버 URL",
   "workspaceMcp.register.urlHint":
-    "https 주소는 IP 주소가 아닌 호스트 이름이어야 하고, 풀린 주소가 모두 공개 주소여야 합니다. 예외는 운영자가 사설 목록에 둔 호스트 이름뿐이며, 이 호스트는 http와 사설 주소를 쓸 수 있습니다.",
+    "https 주소는 IP 주소가 아닌 호스트 이름이어야 하고, 풀린 주소가 모두 공개 주소여야 합니다. 예외는 사설 주소로만 풀리는 호스트 이름뿐이며, 이 호스트는 http와 사설 주소를 쓸 수 있습니다.",
   "workspaceMcp.register.discover": "탐색",
   "workspaceMcp.register.discovering": "탐색하는 중…",
   "workspaceMcp.register.found": "탐색 결과",
@@ -114,6 +130,8 @@ export const workspaceMcpKo = {
   "workspaceMcp.register.nameHint":
     "도구 이름 앞에 mcp__이름__으로 붙습니다. 소문자, 숫자, -, _로 32자까지 씁니다. github, browser, memory, werft는 쓸 수 없습니다.",
   "workspaceMcp.register.authKind": "인증 방식",
+  "workspaceMcp.register.alsoOauth": "OAuth로도 연결할 수 있게 합니다",
+  "workspaceMcp.register.alsoBearer": "정적 token으로도 연결할 수 있게 합니다",
   "workspaceMcp.register.scope": "요청할 scope",
   "workspaceMcp.register.scopeHint":
     "공백으로 구분합니다. 서버가 알린 것보다 넓힐 수 없습니다. 비우면 기본값을 씁니다.",
@@ -139,16 +157,16 @@ export const workspaceMcpKo = {
   "workspaceMcp.error.url_invalid":
     "URL이 올바르지 않습니다. URL 형식이어야 하고, 계정 정보(user@)나 #이 없어야 하며, https 주소는 IP 주소가 아닌 호스트 이름이어야 합니다.",
   "workspaceMcp.error.address_not_allowed":
-    "이 주소로는 연결할 수 없습니다. 공개 호스트는 풀린 주소가 모두 공개여야 하고(사설·loopback·link-local·metadata는 거절), 운영자가 사설 목록에 둔 호스트는 사설 주소로만 풀려야 합니다.",
+    "이 주소로는 연결할 수 없습니다. 이름은 공개 주소로만 또는 사설 주소로만 풀려야 하고, loopback·link-local·metadata 주소나 이 설치의 구성 요소 주소로 풀리면 거절합니다.",
   "workspaceMcp.error.endpoint_not_allowed":
-    "서버나 인가 서버가 알려 준 주소를 부를 수 없습니다. https가 아니거나(http는 운영자가 사설 목록에 둔 호스트만 됩니다), 계정 정보나 #이 들어 있거나, URL 형식이 아닙니다.",
+    "서버나 인가 서버가 알려 준 주소를 부를 수 없습니다. https가 아니거나(http는 사설 주소로만 풀리는 서버만 됩니다), 계정 정보나 #이 들어 있거나, URL 형식이 아닙니다.",
   // The next two stay one release: an API from before the address check still returns them.
   "workspaceMcp.error.credential_allowlist_unset":
-    "이 설치는 자격을 보낼 호스트 목록(EGRESS_CREDENTIAL_ALLOWLIST)이 없어 서버를 등록할 수 없습니다. 운영자에게 설정을 요청하세요.",
+    "이 설치의 API가 이 콘솔보다 오래되어, 운영자 설정 없이는 서버를 등록할 수 없습니다. 운영자에게 API 업그레이드를 요청하세요.",
   "workspaceMcp.error.host_not_allowed":
-    "이 서버의 host:port가 자격을 보낼 수 있는 목록에 없습니다. 운영자에게 API와 egress proxy의 EGRESS_CREDENTIAL_ALLOWLIST에 넣어 달라고 요청하세요.",
+    "이 설치의 API가 이 콘솔보다 오래되어, 운영자 설정에 없는 host:port의 서버는 등록할 수 없습니다. 운영자에게 API 업그레이드를 요청하세요.",
   "workspaceMcp.error.url_insecure":
-    "https 주소만 등록할 수 있습니다. http는 운영자가 사설 목록에 둔 호스트만 됩니다.",
+    "https 주소만 등록할 수 있습니다. http는 사설 주소로만 풀리는 호스트만 됩니다.",
   "workspaceMcp.error.discovery_failed":
     "서버가 요구하는 인증을 읽지 못했습니다. URL을 확인하세요.",
   "workspaceMcp.error.not_oauth":
@@ -232,7 +250,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.toolRules.save": "도구 권한 저장",
   "workspaceMcp.toolRules.saveFor": "{name} 도구 권한 저장",
   "workspaceMcp.toolRules.saved":
-    "{name}의 도구 권한을 저장했습니다. 막은 도구는 실행 중인 세션에서도 다음 호출부터 거절되고, 허용한 도구는 다음에 시작하는 세션부터 씁니다.",
+    "{name}의 도구 권한을 저장했습니다. 막은 도구는 실행 중인 세션에서도 다음 호출부터 거절되고, 허용한 도구는 이미 시작한 세션에서도 다음 턴부터 씁니다.",
   "workspaceMcp.toolRules.unchanged":
     "{name}의 도구 권한은 바뀐 것이 없습니다.",
   "workspaceMcp.toolRules.dropped":
@@ -247,7 +265,7 @@ export const workspaceMcpKo = {
     "서버의 도구 목록에 없는 도구가 있습니다. 도구를 다시 읽은 뒤 저장하세요.",
   "agentWorkspaceMcp.title": "워크스페이스 MCP 서버",
   "agentWorkspaceMcp.description":
-    "워크스페이스의 서버는 모두 기본으로 켜져 있습니다. 끈 서버는 실행 중인 세션에서도 다음 요청부터 거절되고, 다시 켠 서버와 새로 등록된 서버는 다음에 시작하는 세션부터 씁니다.",
+    "워크스페이스의 서버는 모두 기본으로 켜져 있습니다. 끈 서버는 실행 중인 세션에서도 다음 요청부터 거절되고, 다시 켠 서버와 새로 등록된 서버는 이미 시작한 세션에서도 다음 턴부터 씁니다.",
   "agentWorkspaceMcp.empty":
     "워크스페이스에 등록한 서버가 없습니다. 어드민이 설정 > MCP 서버에서 등록합니다.",
   "agentWorkspaceMcp.toggle": "{name} 켜기",
@@ -255,7 +273,7 @@ export const workspaceMcpKo = {
   "agentWorkspaceMcp.notConnected": "연결 전에는 도구가 보이지 않습니다.",
   "agentWorkspaceMcp.needsReauth": "다시 연결해야 도구가 보입니다.",
   "agentWorkspaceMcp.denyHint":
-    "켠 서버의 도구 하나를 막으려면 릴리스 deny에 mcp__서버__도구를, 서버를 통째로 막으려면 mcp__서버__*를 넣으세요.",
+    "켠 서버의 도구 하나를 막으려면 에이전트 설정의 deny에 mcp__서버__도구를, 서버를 통째로 막으려면 mcp__서버__*를 넣으세요.",
   "agentWorkspaceMcp.saved": "켠 서버를 저장했습니다.",
   "agentWorkspaceMcp.error.server_unknown":
     "워크스페이스에 없는 서버입니다. 새로고침하세요.",
@@ -358,6 +376,23 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.tokenReplaced": "Replaced the token of {name}.",
   "workspaceMcp.client": "Set client",
   "workspaceMcp.clientFor": "Set the client of {name}",
+  "workspaceMcp.useToken": "Switch to a token",
+  "workspaceMcp.useTokenFor": "Switch {name} to a token",
+  "workspaceMcp.useTokenBody":
+    "Replaces the workspace's OAuth sign-in with this token. The sign-in is deleted and the authorization server is asked to revoke it. Agents act as the account the token belongs to.",
+  "workspaceMcp.useOauth": "Switch to OAuth",
+  "workspaceMcp.useOauthFor": "Switch {name} to OAuth",
+  "workspaceMcp.accepted": "Sign-in methods",
+  "workspaceMcp.acceptedFor": "Sign-in methods of {name}",
+  "workspaceMcp.accepted.title": "Sign-in methods {name} takes",
+  "workspaceMcp.accepted.body":
+    "Choose the methods a connection to this server may use. Taking a method out disconnects every connection made with it.",
+  "workspaceMcp.accepted.wouldDisconnect":
+    "Connections this disconnects: {count}. Press once more to disconnect them and save.",
+  "workspaceMcp.accepted.confirm": "Disconnect and save",
+  "workspaceMcp.accepted.saved": "Changed the sign-in methods {name} takes.",
+  "workspaceMcp.accepted.unchanged":
+    "The sign-in methods {name} takes are unchanged.",
   "workspaceMcp.clientTitle": "OAuth client of {name}",
   "workspaceMcp.clientBody":
     "Register a client for the redirect URI below at the authorization server, then enter its id (and secret). Changing it ends the current connection; connect again afterwards.",
@@ -380,7 +415,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Every agent reads and writes with this connection's identity (its account's permissions). Connect only an account whose data every workspace member may see.",
   "workspaceMcp.register.url": "Server URL",
   "workspaceMcp.register.urlHint":
-    "An https address must be a host name, not an IP address, and every address it resolves to must be public. The only exception is a host name the operator put on the private allowlist, which may use http and private addresses.",
+    "An https address must be a host name, not an IP address, and every address it resolves to must be public. The only exception is a host name that resolves to private addresses alone, which may use http and private addresses.",
   "workspaceMcp.register.discover": "Discover",
   "workspaceMcp.register.discovering": "Discovering…",
   "workspaceMcp.register.found": "What the server asks for",
@@ -395,6 +430,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.register.nameHint":
     "Tool names get mcp__name__ in front. Up to 32 lowercase letters, digits, - and _; github, browser, memory and werft are taken.",
   "workspaceMcp.register.authKind": "Authentication",
+  "workspaceMcp.register.alsoOauth": "Also take OAuth sign-ins",
+  "workspaceMcp.register.alsoBearer": "Also take static tokens",
   "workspaceMcp.register.scope": "Scope to ask for",
   "workspaceMcp.register.scopeHint":
     "Space-separated, no wider than the server offers. Leave empty for its default.",
@@ -420,16 +457,16 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.error.url_invalid":
     "That is not a valid URL. It must be a URL with no credentials (user@) and no #, and an https address must use a host name, not an IP address.",
   "workspaceMcp.error.address_not_allowed":
-    "That address cannot be reached: a public host must resolve only to public addresses (private, loopback, link-local and metadata are refused), and a host the operator put on the private allowlist must resolve only to private addresses.",
+    "That address cannot be reached. Its name must resolve to public addresses alone or to private addresses alone, and is refused when it resolves to a loopback, link-local or metadata address or to one of this installation's components.",
   "workspaceMcp.error.endpoint_not_allowed":
-    "The address the server or its authorization server gave cannot be called: it is not https (http works only for a host the operator put on the private allowlist), it carries credentials or a #, or it is not a URL.",
+    "The address the server or its authorization server gave cannot be called: it is not https (http works only for a server that resolves to private addresses alone), it carries credentials or a #, or it is not a URL.",
   // The next two stay one release: an API from before the address check still returns them.
   "workspaceMcp.error.credential_allowlist_unset":
-    "This installation has no list of hosts credentials may go to (EGRESS_CREDENTIAL_ALLOWLIST), so no server can be registered. Ask the operator to set it.",
+    "This installation's API is older than this console, so no server can be registered without an operator setting. Ask the operator to upgrade the API.",
   "workspaceMcp.error.host_not_allowed":
-    "This server's host:port is not on the list of hosts credentials may go to. Ask the operator to add it to EGRESS_CREDENTIAL_ALLOWLIST for the API and the egress proxy.",
+    "This installation's API is older than this console, so a server whose host:port is not in an operator setting cannot be registered. Ask the operator to upgrade the API.",
   "workspaceMcp.error.url_insecure":
-    "Only https addresses can be registered; http only for a host the operator put on the private allowlist.",
+    "Only https addresses can be registered; http only for a host that resolves to private addresses alone.",
   "workspaceMcp.error.discovery_failed":
     "Could not read what the server asks for. Check the URL.",
   "workspaceMcp.error.not_oauth":
@@ -514,7 +551,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolRules.save": "Save tool access",
   "workspaceMcp.toolRules.saveFor": "Save tool access of {name}",
   "workspaceMcp.toolRules.saved":
-    "Saved the tool access of {name}. A blocked tool is refused from its next call, even in a running session; an allowed tool reaches sessions that start after this.",
+    "Saved the tool access of {name}. A blocked tool is refused from its next call, even in a running session; an allowed tool reaches sessions already started from their next turn.",
   "workspaceMcp.toolRules.unchanged":
     "Nothing changed in the tool access of {name}.",
   "workspaceMcp.toolRules.dropped":
@@ -529,7 +566,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "A tool is not in the server's tool list. Read the tools again, then save.",
   "agentWorkspaceMcp.title": "Workspace MCP servers",
   "agentWorkspaceMcp.description":
-    "Every server of the workspace is on by default. One turned off is refused even to a running session at its next request; one turned on again, or newly registered, is there from the next session that starts.",
+    "Every server of the workspace is on by default. One turned off is refused even to a running session at its next request; one turned on again, or newly registered, is there in sessions already started from their next turn.",
   "agentWorkspaceMcp.empty":
     "The workspace has no servers. An admin registers them under Settings > MCP servers.",
   "agentWorkspaceMcp.toggle": "Turn on {name}",
@@ -538,7 +575,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.needsReauth":
     "Its tools are shown again once reconnected.",
   "agentWorkspaceMcp.denyHint":
-    "To block one tool of a server, put mcp__server__tool in the release's deny; to block the whole server, mcp__server__*.",
+    "To block one tool of a server, put mcp__server__tool in the agent settings' deny; to block the whole server, mcp__server__*.",
   "agentWorkspaceMcp.saved": "Saved the servers that are on.",
   "agentWorkspaceMcp.error.server_unknown":
     "That server is not the workspace's. Reload.",
@@ -565,13 +602,13 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
 
 export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "settings.mcp.pageDescription":
-    "エージェントが呼ぶリモート MCP サーバーです。アドミンが登録して認証します。",
+    "エージェントが呼ぶリモート MCP サーバーです。管理者が登録して認証します。",
   "workspaceMcp.title": "ワークスペースのサーバー",
   "workspaceMcp.description":
-    "アドミンが登録して認証したサーバーです。すべてのエージェントが既定でこの接続ひとつで呼び、token はエージェントに見えません。",
+    "管理者が登録して認証したサーバーです。すべてのエージェントが既定でこの接続ひとつで呼び、token はエージェントに見えません。",
   "workspaceMcp.add": "サーバーを登録",
   "workspaceMcp.empty": "登録したサーバーはありません。",
-  "workspaceMcp.readOnly": "表示のみできます。登録と接続はアドミンが行います。",
+  "workspaceMcp.readOnly": "表示のみできます。登録と接続は管理者が行います。",
   "workspaceMcp.auth.oauth": "OAuth",
   "workspaceMcp.auth.bearer": "静的 token",
   "workspaceMcp.auth.none": "認証なし",
@@ -641,6 +678,23 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.tokenReplaced": "{name} の token を変更しました。",
   "workspaceMcp.client": "client を設定",
   "workspaceMcp.clientFor": "{name} の client を設定",
+  "workspaceMcp.useToken": "token に切り替え",
+  "workspaceMcp.useTokenFor": "{name} を token に切り替え",
+  "workspaceMcp.useTokenBody":
+    "ワークスペースの OAuth ログインをこの token に置き換えます。ログインは削除し、認可サーバーに失効を依頼します。エージェントはこの token を発行したアカウントとして動作します。",
+  "workspaceMcp.useOauth": "OAuth に切り替え",
+  "workspaceMcp.useOauthFor": "{name} を OAuth に切り替え",
+  "workspaceMcp.accepted": "受け付ける方式",
+  "workspaceMcp.acceptedFor": "{name} が受け付ける方式",
+  "workspaceMcp.accepted.title": "{name} が受け付ける認証方式",
+  "workspaceMcp.accepted.body":
+    "このサーバーへの接続に使える方式を選びます。方式を外すと、その方式で接続したものはすべて切断されます。",
+  "workspaceMcp.accepted.wouldDisconnect":
+    "保存すると {count} 件の接続が切断されます。切断して保存するには、もう一度押してください。",
+  "workspaceMcp.accepted.confirm": "切断して保存",
+  "workspaceMcp.accepted.saved": "{name} が受け付ける方式を変更しました。",
+  "workspaceMcp.accepted.unchanged":
+    "{name} が受け付ける方式は変わっていません。",
   "workspaceMcp.clientTitle": "{name} の OAuth client",
   "workspaceMcp.clientBody":
     "認可サーバーに下の redirect URI で client を登録し、client id（と secret）を入れてください。変更すると今の接続は切れ、再接続が必要です。",
@@ -664,7 +718,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "この接続の身元（アカウントの権限）で、すべてのエージェントが読み書きします。ワークスペースのメンバー全員が見てよい情報に届くアカウントだけを接続してください。",
   "workspaceMcp.register.url": "サーバー URL",
   "workspaceMcp.register.urlHint":
-    "https のアドレスは IP アドレスではなくホスト名で、解決されるアドレスがすべて公開アドレスである必要があります。例外は運用者がプライベート許可リストに入れたホスト名だけで、このホストは http とプライベートアドレスを使えます。",
+    "https のアドレスは IP アドレスではなくホスト名で、解決されるアドレスがすべて公開アドレスである必要があります。例外はプライベートアドレスにだけ解決されるホスト名だけで、このホストは http とプライベートアドレスを使えます。",
   "workspaceMcp.register.discover": "探索",
   "workspaceMcp.register.discovering": "探索しています…",
   "workspaceMcp.register.found": "探索結果",
@@ -680,6 +734,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.register.nameHint":
     "ツール名の前に mcp__名前__ が付きます。小文字・数字・-・_ で 32 文字まで。github、browser、memory、werft は使えません。",
   "workspaceMcp.register.authKind": "認証方式",
+  "workspaceMcp.register.alsoOauth": "OAuth でも接続できるようにする",
+  "workspaceMcp.register.alsoBearer": "静的 token でも接続できるようにする",
   "workspaceMcp.register.scope": "要求する scope",
   "workspaceMcp.register.scopeHint":
     "空白区切りです。サーバーが示したものより広げられません。空ならデフォルトを使います。",
@@ -705,16 +761,16 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.error.url_invalid":
     "URL が正しくありません。URL の形式で、認証情報（user@）や # を含まず、https のアドレスは IP アドレスではなくホスト名である必要があります。",
   "workspaceMcp.error.address_not_allowed":
-    "このアドレスには接続できません。公開ホストは解決されたアドレスがすべて公開である必要があり（プライベート・loopback・link-local・metadata は拒否）、運用者がプライベート許可リストに入れたホストはプライベートアドレスにだけ解決される必要があります。",
+    "このアドレスには接続できません。名前は公開アドレスだけ、またはプライベートアドレスだけに解決される必要があり、loopback・link-local・metadata のアドレスやこのインストールのコンポーネントのアドレスに解決されると拒否します。",
   "workspaceMcp.error.endpoint_not_allowed":
-    "サーバーか認可サーバーが示したアドレスを呼び出せません。https ではない（http は運用者がプライベート許可リストに入れたホストに限られます）、認証情報や # を含む、または URL ではありません。",
+    "サーバーか認可サーバーが示したアドレスを呼び出せません。https ではない（http はプライベートアドレスにだけ解決されるサーバーに限られます）、認証情報や # を含む、または URL ではありません。",
   // The next two stay one release: an API from before the address check still returns them.
   "workspaceMcp.error.credential_allowlist_unset":
-    "このインストールには資格情報を送れるホストのリスト（EGRESS_CREDENTIAL_ALLOWLIST）がないため、サーバーを登録できません。運用者に設定を依頼してください。",
+    "このインストールの API がこのコンソールより古いため、運用者の設定なしではサーバーを登録できません。運用者に API のアップグレードを依頼してください。",
   "workspaceMcp.error.host_not_allowed":
-    "このサーバーの host:port が資格情報を送れるリストにありません。運用者に API と egress proxy の EGRESS_CREDENTIAL_ALLOWLIST への追加を依頼してください。",
+    "このインストールの API がこのコンソールより古いため、運用者の設定にない host:port のサーバーは登録できません。運用者に API のアップグレードを依頼してください。",
   "workspaceMcp.error.url_insecure":
-    "登録できるのは https のアドレスだけです。http は運用者がプライベート許可リストに入れたホストに限られます。",
+    "登録できるのは https のアドレスだけです。http はプライベートアドレスにだけ解決されるホストに限られます。",
   "workspaceMcp.error.discovery_failed":
     "サーバーが求める認証を読み取れませんでした。URL を確認してください。",
   "workspaceMcp.error.not_oauth":
@@ -800,7 +856,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolRules.save": "ツールの権限を保存",
   "workspaceMcp.toolRules.saveFor": "{name} のツールの権限を保存",
   "workspaceMcp.toolRules.saved":
-    "{name} のツールの権限を保存しました。ブロックしたツールは実行中のセッションでも次の呼び出しから拒否され、許可したツールは次に始まるセッションから使えます。",
+    "{name} のツールの権限を保存しました。ブロックしたツールは実行中のセッションでも次の呼び出しから拒否され、許可したツールは開始済みのセッションでも次のターンから使えます。",
   "workspaceMcp.toolRules.unchanged":
     "{name} のツールの権限に変更はありません。",
   "workspaceMcp.toolRules.dropped":
@@ -815,15 +871,15 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "サーバーのツール一覧にないツールがあります。ツールを再読み込みしてから保存してください。",
   "agentWorkspaceMcp.title": "ワークスペースの MCP サーバー",
   "agentWorkspaceMcp.description":
-    "ワークスペースのサーバーは既定ですべてオンです。オフにしたサーバーは実行中のセッションでも次のリクエストから拒否され、もう一度オンにしたサーバーと新しく登録されたサーバーは次に始まるセッションから使えます。",
+    "ワークスペースのサーバーは既定ですべてオンです。オフにしたサーバーは実行中のセッションでも次のリクエストから拒否され、もう一度オンにしたサーバーと新しく登録されたサーバーは開始済みのセッションでも次のターンから使えます。",
   "agentWorkspaceMcp.empty":
-    "ワークスペースに登録したサーバーはありません。アドミンが設定 > MCP サーバーで登録します。",
+    "ワークスペースに登録したサーバーはありません。管理者が設定 > MCP サーバーで登録します。",
   "agentWorkspaceMcp.toggle": "{name} をオン",
   "agentWorkspaceMcp.actingAs": "{name} の外部アカウントで動作",
   "agentWorkspaceMcp.notConnected": "接続するまでツールは表示されません。",
   "agentWorkspaceMcp.needsReauth": "再接続するとツールが表示されます。",
   "agentWorkspaceMcp.denyHint":
-    "オンにしたサーバーのツールをひとつ止めるにはリリースの deny に mcp__サーバー__ツール を、サーバーごと止めるには mcp__サーバー__* を入れてください。",
+    "オンにしたサーバーのツールをひとつ止めるにはエージェントの設定の deny に mcp__サーバー__ツール を、サーバーごと止めるには mcp__サーバー__* を入れてください。",
   "agentWorkspaceMcp.saved": "オンにしたサーバーを保存しました。",
   "agentWorkspaceMcp.error.server_unknown":
     "ワークスペースにないサーバーです。再読み込みしてください。",

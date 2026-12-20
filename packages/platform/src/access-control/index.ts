@@ -11,6 +11,7 @@ export {
 } from "./console-session.ts";
 export { sentIfMatchOf } from "./if-match.ts";
 export {
+  AGENT_ADMIN_ACTIONS,
   type AgentAuthority,
   type AuthorizationPolicy,
   type Caller,
@@ -26,11 +27,14 @@ export {
   refusedUnlessUndecided,
   requireAllowed,
   requirePermitted,
+  requireSessionRead,
   wouldAllow,
 } from "./require-permitted.ts";
 export {
   ACTOR_INACTIVE,
+  ADMIN_TERMINATED,
   AuthorizationUndecidedError,
+  EXECUTION_REVOKED,
   MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   OUTRANKED,

@@ -25,7 +25,7 @@ Outside this repository, install with [`npm install @werft-ai/sdk`](/getting-sta
 
 1. From the repo root, run `bun install --frozen-lockfile` and start the fake-model stack with `scripts/local.sh up --fake-model` ([Run a development server](/run-server/dev-server); `GATE-SPEC` messages are for the fake model only).
 2. Sign in to the web console as admin and issue personal keys under **Personal settings › API keys**.
-3. For `sdk-events` and `sdk-push`, create an agent with the `fake-messages` connection and `sample-app` repository, activate its release, and issue an agent key with `sessions:read`, `sessions:write`, and `sessions:control` (`sdk-push` also uses a personal key with `sessions:approve` to open the PR).
+3. For `sdk-events` and `sdk-push`, create an agent with the `fake-messages` connection and `sample-app` repository, use its saved settings, and issue an agent key with `sessions:read`, `sessions:write`, and `sessions:control` (`sdk-push` also uses a personal key with `sessions:approve` to open the PR).
 4. Set `WERFT_BASE_URL` and `WERFT_API_KEY` (never paste keys into source or output) and run a sample:
 
 ```sh
@@ -42,7 +42,7 @@ Samples exit `1` on failure and print code, message, and request ID to stderr (s
 | --- | --- |
 | `new Werft(options)` (`baseUrl`, `apiKey`, `maxRetries`, `timeoutMs`, `defaultHeaders`, `fetch`) | discovery, reliability |
 | `withOptions` | discovery, reliability, push |
-| `root.get`, `auth.me`, `limits.get` | discovery |
+| `root.get`, `auth.me`, `connections.list` | discovery |
 | `SDK_VERSION`, `API_SPEC_VERSION`, `SUPPORTED_SSE_SCHEMA_VERSIONS` | discovery |
 | `sessions.create` (`agent_release_id`, `title`) | All session samples |
 | `sessions.get`, `sessions.list` (`q`, `relation`, `status`, `limit`, `nextPage`, `for await`) | inventory, all session samples |
@@ -60,4 +60,4 @@ Samples exit `1` on failure and print code, message, and request ID to stderr (s
 | `WerftError`, `ConnectionError`, `TimeoutError`, `AbortedError`, `idempotencyKey`, `attempts` | reliability |
 | `TurnBlockedError` | control |
 
-Public types (`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`) are used directly in the samples. No sample calls `sessions.requests.answer`, `answerPending`, or `waitForTurn`'s `onAnswer`, because workspace keys return `403 FORBIDDEN` (`reason_code: role`); signed-in humans answer in the web console or Slack.
+Public types (`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`) are used directly in the samples. No sample calls `sessions.requests.answer`, `answerPending`, or `waitForTurn`'s `onAnswer`, because workspace keys return `403 FORBIDDEN` (`reason_code: web_session_required`); signed-in humans answer in the web console or Slack.

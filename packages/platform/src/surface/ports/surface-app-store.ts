@@ -112,8 +112,12 @@ export type FinishDeleteResult =
       outcome: "deleted";
       app: SurfaceAppRecord;
       closed: SurfaceAppClosed;
-      /** The bot token the app held; null when it was never installed. */
+      /**
+       * The bot token the app held; null when it was never installed, or
+       * when it did not open under this key (`botTokenUnreadable`).
+       */
       botToken: string | null;
+      botTokenUnreadable: boolean;
       receiptId: string;
     };
 
@@ -300,6 +304,12 @@ export interface SurfaceAppStore {
     workspaceId: string,
     agentId: string,
   ): Promise<SurfaceAppAgent | null>;
+  /**
+   * One `created` agent app of the workspace whose bot is installed (has a
+   * bot token and an active identity), for what no agent owns: the oldest;
+   * null when no agent's app is installed.
+   */
+  findInstalledAgentApp(workspaceId: string): Promise<SurfaceAppRecord | null>;
   /** The agent's live app (creating, created or deleting), if any. */
   findForAgent(
     workspaceId: string,
@@ -328,7 +338,8 @@ export interface SurfaceAppStore {
    * In one transaction: marks the app deleted, drops its secrets, closes
    * what it holds (installs, identities, bindings, unsent outbox rows, the
    * judgment buffer) and writes its `delete_slack_app` receipt. The bot
-   * token is read before it goes, for the revoke after commit.
+   * token is read before it goes, for the revoke after commit; one that
+   * does not open is dropped all the same, and the receipt says so.
    */
   finishDelete(input: {
     workspaceId: string;
@@ -352,6 +363,7 @@ export type SurfaceAppLookup = Pick<
   | "find"
   | "findAgentApp"
   | "findForAgent"
+  | "findInstalledAgentApp"
   | "manifestAgent"
   | "getSettings"
   | "lastTokenUser"

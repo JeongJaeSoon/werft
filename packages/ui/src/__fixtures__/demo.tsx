@@ -19,7 +19,9 @@ if (root) {
   createRoot(root).render(
     <Gallery
       openDialog={
-        dialog === "confirm" || dialog === "destructive" ? dialog : undefined
+        dialog === "confirm" || dialog === "destructive" || dialog === "command"
+          ? dialog
+          : undefined
       }
     />,
   );

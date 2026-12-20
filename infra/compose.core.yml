@@ -9,7 +9,9 @@
 # over the API's second listener, which only the proxy is given.
 # The same value on both sides. The default serves the local stack only:
 # anything that can present it gets the catalog's provider and repository
-# credentials back, so set your own in ../.env anywhere else.
+# credentials back, so set your own in ../.env anywhere else. The API
+# refuses to start on it, and on the default POSTGRES_APP_PASSWORD below,
+# unless INSTALLATION_PROFILE is test; scripts/local.sh passes values of its own.
 x-egress-authorizer-token: &egress-authorizer-token ${EGRESS_AUTHORIZER_TOKEN:-local-egress-authorizer-token-0123456789}
 
 # Docker's json-file default never rotates; a long-lived stack fills the
@@ -153,6 +155,16 @@ services:
       SETTINGS_DOCUMENT: ${SETTINGS_DOCUMENT-}
       # Read by no role any more. A value set the old way is carried into
       # the console once, while that key has nothing saved; blank is unset.
+      TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}
+      TRACE_CONTENT_MAX_BYTES: ${TRACE_CONTENT_MAX_BYTES:-}
+      TRACE_INGEST_MAX_REQUEST_BYTES: ${TRACE_INGEST_MAX_REQUEST_BYTES:-}
+      TRACE_INGEST_MAX_BYTES_PER_MIN: ${TRACE_INGEST_MAX_BYTES_PER_MIN:-}
+      TRACE_MAX_BYTES_PER_TRACE: ${TRACE_MAX_BYTES_PER_TRACE:-}
+      SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-}
+      SLACK_ROLE_TASK_REPLY_WAIT_SEC: ${SLACK_ROLE_TASK_REPLY_WAIT_SEC:-}
+      PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-}
+      # Carried no more, nor read by any role: the console holds them.
+      # Passed one release more so migrate names a set one as ignored.
       PENDING_REQUEST_TTL_SEC: ${PENDING_REQUEST_TTL_SEC:-}
       STORAGE_LIMIT_BYTES: ${STORAGE_LIMIT_BYTES:-}
       SESSION_COST_LIMIT_USD: ${SESSION_COST_LIMIT_USD:-}
@@ -164,22 +176,13 @@ services:
       SESSION_ARCHIVE_DRY_RUN: ${SESSION_ARCHIVE_DRY_RUN:-}
       EXECUTION_WORKSPACE_STOPPED_TTL_SEC: ${EXECUTION_WORKSPACE_STOPPED_TTL_SEC:-}
       EXECUTION_WORKSPACE_PAUSED_TTL_SEC: ${EXECUTION_WORKSPACE_PAUSED_TTL_SEC:-}
-      TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}
-      TRACE_CONTENT_MAX_BYTES: ${TRACE_CONTENT_MAX_BYTES:-}
-      TRACE_INGEST_MAX_REQUEST_BYTES: ${TRACE_INGEST_MAX_REQUEST_BYTES:-}
-      TRACE_INGEST_MAX_BYTES_PER_MIN: ${TRACE_INGEST_MAX_BYTES_PER_MIN:-}
-      TRACE_MAX_BYTES_PER_TRACE: ${TRACE_MAX_BYTES_PER_TRACE:-}
-      SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-}
-      SLACK_ROLE_TASK_REPLY_WAIT_SEC: ${SLACK_ROLE_TASK_REPLY_WAIT_SEC:-}
-      PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-}
-      # Carried no more, nor read by any role: the console holds them.
-      # Passed one release more so migrate names a set one as ignored.
       WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-}
       EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: ${EXECUTION_WORKSPACE_GC_MIN_AGE_SEC:-}
       CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-}
       SLACK_ROLE_CLOSE_LINKS: ${SLACK_ROLE_CLOSE_LINKS:-}
-      # Carried once into every workspace's allowed addresses. The proxy
-      # still reads it below in this release.
+      # Carried once into every workspace's allowed addresses; no service
+      # reads it otherwise. Passed one release more so migrate carries it
+      # for an installation that skipped the release that did.
       EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
       # Carried no more, nor read by the proxy: the console's packages
       # redirect hosts are the list. Passed one release more so migrate
@@ -211,17 +214,20 @@ services:
     image: ${EGRESS_PROXY_IMAGE:-werft-egress-proxy:dev}
     logging: *logging
     environment:
-      # Nothing public: a worker's one public destination is its provider,
-      # which it reaches through the credential route below.
-      EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
-      # The worker gateway alone: the API's /internal listener. api:3200 is
-      # the compose-run API (`apps` profile); host.docker.internal stays for
-      # an API started on the host with `bun run --cwd apps/control-host start`.
-      EGRESS_PRIVATE_ALLOWLIST: ${EGRESS_PRIVATE_ALLOWLIST:-api:3200,host.docker.internal:3200}
-      # The same address the scheduler hands workers. What a worker sends
-      # there (heartbeat, polls, the end of a turn) stands in a line of its
-      # own, ahead of every tunnel and download the forward proxy carries.
+      # The same address the scheduler hands workers, and the one
+      # destination a worker reaches without the API allowing it: the API's
+      # /internal listener. api:3200 is the compose-run API (`apps`
+      # profile); for an API started on the host with
+      # `bun run --cwd apps/control-host start`, set
+      # WORKER_GATEWAY_URL=http://host.docker.internal:3200. What a worker
+      # sends there (heartbeat, polls, the end of a turn) stands in a line
+      # of its own, ahead of every tunnel and download the proxy carries.
+      # Past it only the API's trace ingest opens without asking, the same
+      # value the api hands workers: as the installation's own address no
+      # workspace row opens it. Every other address is a workspace's allowed
+      # address, asked of the API.
       WORKER_GATEWAY_URL: *worker-gateway-url
+      TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}
       EGRESS_PROXY_PORT: *egress-forward-port
       # The credential routes: workers send their provider and git
       # calls here with an attempt-scoped token, and the proxy puts the
@@ -230,22 +236,6 @@ services:
       # http://host.docker.internal:3100.
       EGRESS_CREDENTIAL_PORT: *egress-credential-port
       EGRESS_AUTHORIZER_URL: *proxy-authorizer-url
-      # Upstreams only the credential routes reach, never a worker directly
-      # the provider, the repository and the object store, which
-      # the object store route sends the API-signed request to.
-      # On the forward proxy each would be a way round its route: the
-      # provider with a key of the worker's own, outside cost accounting;
-      # the git host without a token; test-ops LocalStack accepts any signature,
-      # while local SeaweedFS still needs the route's session authorization.
-      # fake-messages:4010 and fake-mcp:4020 are
-      # the fake-model settings' Messages API and remote MCP server.
-      # The four package hosts are the packages route's public registries
-      # (npm, RubyGems, the Go module proxy and its checksum database, PyPI
-      # and its files); dropping one closes that registry for every session.
-      EGRESS_CREDENTIAL_ALLOWLIST: ${EGRESS_CREDENTIAL_ALLOWLIST:-api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443}
-      # Private upstreams belong to the installation: the local layer names
-      # its own, test-ops on LocalStack requires one.
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: ${EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-}
       EGRESS_AUTHORIZER_TOKEN: *egress-authorizer-token
       LOG_LEVEL: ${LOG_LEVEL:-info}
     extra_hosts:
@@ -372,10 +362,10 @@ services:
       # env file must not get migrated by starting the local stack. An
       # external database is run against by the apps outside compose.
       DATABASE_URL: *app-database-url
-      # The proxy's lists, read only to warn when the trace collector's host
-      # is on one. Same defaults as the egress-proxy service.
-      EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
-      EGRESS_PRIVATE_ALLOWLIST: ${EGRESS_PRIVATE_ALLOWLIST:-api:3200,host.docker.internal:3200}
+      # Read no more by the egress proxy: the API carries what it names,
+      # once, into every workspace's allowed addresses as private ones when
+      # it starts. Passed one release more for that.
+      EGRESS_PRIVATE_ALLOWLIST: ${EGRESS_PRIVATE_ALLOWLIST:-}
       # /v1 takes API keys only; readiness fails on any other value. Issue one
       # with `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
       # --scopes sessions:read,sessions:write`.
@@ -392,13 +382,19 @@ services:
       # workers reach the credential routes at is refused.
       EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url
       EXECUTION_EGRESS_CREDENTIAL_PORT: *egress-credential-port
+      # The scheduler's backend here. The API reads it for which security
+      # levels an agent may be set to: standard runs in the Docker daemon's
+      # own runtime, and there is no VM runtime for highest. Without it the
+      # API finds neither prepared. Not a value to set.
+      EXECUTION_BACKEND: local_docker
       # Read by this release's API no more: migrate carries it into the
       # console once. Kept for the release before, which a rollback starts.
       PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}
-      # The egress proxy's credential lists, the same defaults: the console
-      # warns when a connection's endpoint is on neither. Only a warning;
-      # the proxy is what refuses.
-      EGRESS_CREDENTIAL_ALLOWLIST: ${EGRESS_CREDENTIAL_ALLOWLIST:-api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443}
+      # Read by this release's API only as it starts, to keep a connection,
+      # repository or MCP server from before its network was written down
+      # as private when its host:port is named here; it opens nothing. The
+      # local stack's fake servers are kept so. The next release reads it no
+      # more.
       EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: ${EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-fake-git:3000,fake-messages:4010,fake-mcp:4020,localstack:4566}
       # Hosts a model connection registered as on the internal network is
       # never sent to, beside the ones the API finds by itself (its own
@@ -436,9 +432,6 @@ services:
       # them, as an image from before does not, the API registers and
       # grants nothing private. Not a value to set.
       INSTALLATION_INSPECTED_SERVICES: *inspected-services
-      # Read by the API alone: every lease it grants carries its deadline
-      # into the database, and the reconciler refuses to start with its own.
-      HEARTBEAT_TTL_SEC: ${HEARTBEAT_TTL_SEC:-30}
       # The judgment buffer's disk, as the reconciler below reads it too.
       JUDGMENT_BUFFER_DISK_MB: ${JUDGMENT_BUFFER_DISK_MB:-1024}
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -650,7 +643,7 @@ services:
       DATABASE_URL: *app-database-url
       DOCKER_HOST: unix:///var/run/docker.sock
       # Workers reach the API only through the proxy; `api` resolves on the
-      # default network the proxy also sits on (EGRESS_PRIVATE_ALLOWLIST).
+      # default network the proxy also sits on (its own WORKER_GATEWAY_URL).
       WORKER_GATEWAY_URL: *worker-gateway-url
       WORKER_IMAGE: ${WORKER_IMAGE:-werft-worker:dev}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
@@ -715,8 +708,8 @@ services:
   #
   # No Docker socket: the reconciler only records intent in the database
   # (a fenced epoch, `desired_state = terminated`); the scheduler does the
-  # removal and confirms it. No env_file either: HEARTBEAT_TTL_SEC belongs to
-  # the API, and the reconciler refuses to start if it is set.
+  # removal and confirms it. No env_file either: that file holds the API's
+  # settings.
   #
   # The checkpoint object store, as the api reads it: a pass copies the
   # checkpoint of a session being forked to the new session's place and holds

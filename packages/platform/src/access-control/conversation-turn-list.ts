@@ -75,13 +75,18 @@ export interface ConversationTurnListStore {
     inputs: Map<ConversationInputId, string>;
     answer: string | null;
   }>;
+  /** The places in repositories the turn read, first read first. */
+  repositoryReads(
+    turnId: ConversationTurnId,
+  ): Promise<NonNullable<ReadConversationTurnResponse["repository_reads"]>>;
 }
 
 /**
  * Who reads an agent's conversation turns: owners, admins and the agent's
  * admins, every place's alike, a DM's and a private channel's too (the owner's
  * call), as metadata, the tools a turn used included. What was said (people's
- * messages, the answer, the agent's reason) is the conversation's: a DM's its
+ * messages, the answer, the agent's reason) and the places it read in
+ * repositories are the conversation's: a DM's its
  * person's alone, a private channel's its members' now, as conversation.view
  * judges; a refusal there withholds the text and reads none of it.
  */
@@ -209,6 +214,7 @@ export function createConversationTurnListService(deps: {
             : [],
           answer: replied ? { body: null, body_state: "withheld" } : null,
           proposal,
+          repository_reads: null,
         };
       }
       const texts = await store.texts({
@@ -260,6 +266,7 @@ export function createConversationTurnListService(deps: {
             }
           : null,
         proposal,
+        repository_reads: await store.repositoryReads(row.item.id),
       };
     },
   };

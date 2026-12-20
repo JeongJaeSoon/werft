@@ -38,7 +38,7 @@ import {
   testCatalog,
 } from "../../../testing/catalog.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
-import { bearerFor } from "../../test-support/bearer.ts";
+import { bearerFor, keyBearerFor } from "../../test-support/bearer.ts";
 import { refuseDeletedAgents, registerAgentRoutes } from "./agents.ts";
 
 const createApiApp = recordRouteErrors("routes/agents/agents.test.ts");
@@ -74,6 +74,7 @@ const detail: AgentRecord = {
     activation_revision: -1,
     auto_model_migration: false,
     packages_enabled: false,
+    security_level: "standard" as const,
     dm_enabled: true,
     model_migration_failure: null,
     ownerless: false,
@@ -205,6 +206,7 @@ type Routed = Omit<
   AgentService,
   | "resolveRelease"
   | "activeReleaseOf"
+  | "activeReleaseOfAgent"
   | "notRunnableReason"
   | "rolloutRelease"
   | "migrateModel"
@@ -304,8 +306,25 @@ async function codeOf(response: Response) {
 }
 
 const oversized = JSON.stringify({ name: "x".repeat(65 * 1024) });
-const keyOnly = () =>
-  app(store(), { authorization: createAuthorizationPolicy(), person: false });
+// Whatever the test sends, the caller is an API key, which the /v1
+// middleware turns away from a person's routes.
+const keyOnly = () => {
+  const api = app(store(), {
+    authorization: createAuthorizationPolicy(),
+    person: false,
+  });
+  const request = api.request.bind(api);
+  api.request = (input, init, ...rest) =>
+    request(
+      input,
+      {
+        ...init,
+        headers: { ...init?.headers, Authorization: keyBearerFor("owner-a") },
+      },
+      ...rest,
+    );
+  return api;
+};
 
 describe("GET /v1/agents", () => {
   test("lists the workspace's agents", async () => {
@@ -454,6 +473,7 @@ describe("GET /v1/agents", () => {
         expiresAt: null,
         revokedAt: null,
         lastUsedAt: null,
+        lifetimeAppliedAt: null,
       }),
     });
     const service = (kind: "agent" | "personal") =>
@@ -510,6 +530,118 @@ describe("GET /v1/agents", () => {
       });
     }
     expect(asked).toHaveLength(1);
+  });
+
+  test("an agent key reads its own agent's security level", async () => {
+    const raised: AgentRecord = {
+      ...detail,
+      agent: { ...detail.agent, security_level: "highest" },
+    };
+    const service = createAgentService({
+      authorization: allowing,
+      store: store({
+        list: async () => ({ items: [raised.agent], next_cursor: null }),
+        get: async () => raised,
+      }),
+      catalog: testCatalog(),
+      credentials: { unboundRefs: async () => [] },
+      keys: {
+        find: async (workspaceId: string, keyId: string) => ({
+          id: keyId,
+          workspaceId,
+          kind: "agent" as const,
+          name: null,
+          agentId: AGENT,
+          createdByUserId: null,
+          createdByDisplayName: null,
+          scopes: [],
+          createdAt: new Date(AT),
+          expiresAt: null,
+          revokedAt: null,
+          lastUsedAt: null,
+          lifetimeAppliedAt: null,
+        }),
+      },
+      runtimes: TEST_RUNTIMES,
+    });
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: "key-1",
+        owner_id: "ws-1",
+        workspace_id: "ws-1",
+        scopes: ["sessions:write"],
+      },
+      { kind: "api" },
+      "request-1",
+      { creatorId: null },
+    );
+    const page = await service.listAgents(key, { limit: 50 });
+    expect(page.items.map((agent) => agent.security_level)).toEqual([
+      "highest",
+    ]);
+  });
+
+  test("an agent key reads when and why its agent was emergency-stopped but not who; a person reads who", async () => {
+    const stop = {
+      stopped_at: AT,
+      stopped_by: { user_id: OWNER_USER, name: "the admin" },
+      reason: "a leak",
+    };
+    const stopped: AgentRecord = {
+      ...detail,
+      agent: { ...detail.agent, status: "paused", emergency_stop: stop },
+    };
+    const stoppedStore = store({
+      list: async () => ({ items: [stopped.agent], next_cursor: null }),
+      get: async () => stopped,
+    });
+    const service = createAgentService({
+      authorization: allowing,
+      store: stoppedStore,
+      catalog: testCatalog(),
+      credentials: { unboundRefs: async () => [] },
+      keys: {
+        find: async (workspaceId: string, keyId: string) => ({
+          id: keyId,
+          workspaceId,
+          kind: "agent" as const,
+          name: null,
+          agentId: AGENT,
+          createdByUserId: null,
+          createdByDisplayName: null,
+          scopes: [],
+          createdAt: new Date(AT),
+          expiresAt: null,
+          revokedAt: null,
+          lastUsedAt: null,
+          lifetimeAppliedAt: null,
+        }),
+      },
+      runtimes: TEST_RUNTIMES,
+    });
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: "key-1",
+        owner_id: "ws-1",
+        workspace_id: "ws-1",
+        scopes: ["sessions:write"],
+      },
+      { kind: "api" },
+      "request-1",
+      { creatorId: null },
+    );
+    const byKey = await service.listAgents(key, { limit: 50 });
+    expect(byKey.items.map((agent) => agent.emergency_stop)).toEqual([
+      { ...stop, stopped_by: null },
+    ]);
+    const byPerson = await send(app(stoppedStore), "GET", "/v1/agents");
+    expect(
+      listAgentsResponseSchema
+        .parse(await byPerson.json())
+        .items.map((agent) => agent.emergency_stop),
+    ).toEqual([stop]);
   });
 
   test("requires authentication and maps an outage to 503", async () => {

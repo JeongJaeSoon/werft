@@ -133,7 +133,7 @@ const appsKey = (
 const dateOf = (iso: string, locale: TimestampLocale) =>
   formatTimestamp(iso, locale).replace(/,? \d{2}:\d{2}$/, "");
 
-/** Integrations > GitHub: the Apps agents reach GitHub with and where they are installed. */
+/** App integrations > GitHub: the Apps agents reach GitHub with and where they are installed. */
 function WorkspaceGitHubScreen() {
   const { t } = useI18n();
   const [outcome, setOutcome] = useState<Outcome | null>(null);

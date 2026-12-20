@@ -11,8 +11,6 @@ export type PrivateUpstreamGate = {
    * told, and then (or when it names none) no private grant is given.
    */
   deny: () => Promise<readonly string[] | null>;
-  /** Whether the operator's private allowlist names the URL's host:port. */
-  operatorListed: (url: string) => boolean;
 };
 
 /**
@@ -144,10 +142,9 @@ export const PRIVATE_UPSTREAM_REFUSALS: Record<PrivateUpstreamRefusal, string> =
 /**
  * The upstream as its grant carries it. A connection registered as private
  * gets the `private` mark and the installation's own hosts to deny, for a
- * proxy that said it reads the mark. A proxy that did not keeps to its own
- * lists, which is right only for a host the operator listed there; any
- * other is refused here, since that proxy would drop the mark and its rules
- * with it. Every other connection goes as it is.
+ * proxy that said it reads the mark. A proxy that did not is refused here:
+ * it would drop the mark and its rules with it. Every other connection goes
+ * as it is.
  */
 export async function registeredUpstream(
   upstream: EgressUpstream,
@@ -156,11 +153,7 @@ export async function registeredUpstream(
   gate: PrivateUpstreamGate | undefined,
 ): Promise<EgressUpstream | PrivateUpstreamRefusal> {
   if (network !== "private" || gate === undefined) return upstream;
-  if (!proxyReadsMark) {
-    return gate.operatorListed(upstream.url)
-      ? upstream
-      : "egress_proxy_outdated";
-  }
+  if (!proxyReadsMark) return "egress_proxy_outdated";
   const deny = await gate.deny();
   if (deny === null || deny.length === 0) return "private_deny_unavailable";
   return { ...upstream, allow: "private", deny: [...deny] };
@@ -242,7 +235,7 @@ export function createUpstreamMarking(deps: UpstreamMarkingDeps) {
     proxy: ProxyReads,
     session?: UpstreamSession,
   ): Promise<EgressUpstream> {
-    const asked = judging(upstream.url, network)
+    const asked = judging(network)
       ? publicDenyAsked(proxy.publicDeny, deps.privateUpstream)
       : undefined;
     const judged = await judgedPublic(upstream.url, network, session);
@@ -272,20 +265,9 @@ export function createUpstreamMarking(deps: UpstreamMarkingDeps) {
     );
   }
   // A row from before the network column, or from the settings file, is
-  // public unless the operator's private list alone names its host: that
-  // one keeps to the private rules it always had.
-  function judging(
-    url: string,
-    network: ConnectionNetwork | undefined,
-  ): boolean {
-    if (deps.publicUpstream === undefined || network === "private") {
-      return false;
-    }
-    return (
-      network !== undefined ||
-      (deps.privateUpstream !== undefined &&
-        !deps.privateUpstream.operatorListed(url))
-    );
+  // judged public: no operator's list keeps it private any more.
+  function judging(network: ConnectionNetwork | undefined): boolean {
+    return deps.publicUpstream !== undefined && network !== "private";
   }
   // True when it was judged public.
   async function judgedPublic(
@@ -294,7 +276,7 @@ export function createUpstreamMarking(deps: UpstreamMarkingDeps) {
     session: UpstreamSession | undefined,
   ): Promise<boolean> {
     const gate = deps.publicUpstream;
-    if (gate === undefined || !judging(url, network)) return false;
+    if (gate === undefined || !judging(network)) return false;
     const judged = await gate.judge(url);
     if (judged === "public") return true;
     if (judged === "address_not_allowed") {

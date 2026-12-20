@@ -19,7 +19,11 @@ import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   type ConnectionFailureKind,
   connectionFailureKind,
+  currentLineRank,
+  type LineRank,
   RequestDeadlineExceededError,
+  runWithLineRank,
+  runWithRequestSignal,
 } from "@werft-ai/db/pool";
 import {
   createLogger,
@@ -40,6 +44,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import type { Context, Handler, MiddlewareHandler } from "hono";
+import { routePath } from "hono/route";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
 import type { SlackEventResponses } from "./api-metrics.ts";
@@ -51,7 +56,9 @@ import {
   readBodyWithin,
   requestDeadline,
 } from "./deadline.ts";
+import { keyMayCall } from "./key-routes.ts";
 import type { ApiKeyStore } from "./keys.ts";
+import { INTERNAL_ROUTE_RANKS, V1_ROUTE_RANKS } from "./line-ranks.ts";
 import {
   type ApiOperationId,
   apiRouteConfig,
@@ -116,6 +123,12 @@ export const BODY_IDLE_TIMEOUT_SECONDS = 20;
 
 export type ApiRouter = OpenAPIHono<ApiEnvironment>;
 
+// The pool's line takes what the rest of the request does in this rank.
+const rankedAs =
+  (rank: LineRank): MiddlewareHandler<ApiEnvironment> =>
+  (_context, next) =>
+    runWithLineRank(rank, next);
+
 function registerOpenApiRoute(
   router: ApiRouter,
   operationId: ApiOperationId,
@@ -126,9 +139,12 @@ function registerOpenApiRoute(
   } = {},
 ): void {
   const route = apiRouteConfig(operationId, options.basePath);
-  const registered = options.middleware
-    ? { ...route, middleware: options.middleware }
-    : route;
+  const rank = V1_ROUTE_RANKS[operationId];
+  const middleware = [
+    ...(rank === undefined ? [] : [rankedAs(rank)]),
+    ...(options.middleware ? [options.middleware] : []),
+  ];
+  const registered = middleware.length > 0 ? { ...route, middleware } : route;
   // The config is found by operation id at runtime, so there is no per-route
   // type for OpenAPIHono to check the handler against.
   router.openapi(registered as never, handler as never);
@@ -219,7 +235,8 @@ export class ApiHttpError extends AppError {
   }
 }
 
-// A lost connection (isConnectionFailure), insufficient resources (53xxx:
+// A lost connection or a pool line that stopped moving (isConnectionFailure;
+// a line that moves is waited out, never answered), insufficient resources (53xxx:
 // too many connections, disk full), operator intervention (57xxx: admin
 // shutdown, and 57014 for a statement_timeout cancel), a transaction rolled
 // back for losing to a concurrent one (40001 serialization, 40P01 deadlock,
@@ -493,7 +510,10 @@ export const ingestThenStopClock = ingestThenStopClockWithin(
   REQUEST_BODY_MAX_BYTES,
 );
 
-/** Request id, trace span and completion log, on every listener's app. */
+/**
+ * Request id, trace span, completion log and the client's hang-up signal
+ * for the pool's line, on every listener's app.
+ */
 function useRequestLog(
   app: ApiRouter,
   logger: StructuredLogger,
@@ -508,7 +528,7 @@ function useRequestLog(
     await logger.withContext({ request_id: requestId }, () =>
       tracing.traceApiRequest(context, requestId, async () => {
         try {
-          await next();
+          await runWithRequestSignal(context.req.raw.signal, next);
         } finally {
           const status = context.res.status;
           // Worker routes are too frequent to log every call; their 5xx are
@@ -547,7 +567,8 @@ export function storageFailureFields(
 ): Record<string, string | number | null> | null {
   const failure = storageFailure(error);
   if (failure === null) return null;
-  return { ...failure, ...pressure?.() };
+  // The rank the request waits in the pool's line with.
+  return { ...failure, line_rank: currentLineRank(), ...pressure?.() };
 }
 
 function useErrorHandlers(
@@ -578,6 +599,15 @@ function useErrorHandlers(
       if (!(error instanceof ApiHttpError)) {
         const storage = storageFailureFields(error, pressure);
         if (storage !== null) logStorageFailure(context, storage);
+      } else if (error.cause instanceof Error) {
+        // An answer that leaves its cause out (a worker call's 503) keeps it
+        // here, masked as every logged error is.
+        logger.warn("API request answered without its cause", {
+          error: error.cause,
+          code: error.code,
+          method: context.req.method,
+          path: context.req.path,
+        });
       }
       if (answer.retryAfterSeconds !== undefined) {
         context.header("Retry-After", String(answer.retryAfterSeconds));
@@ -655,6 +685,14 @@ function mountInternalRoutes(
     }
     await next();
   });
+  internal.use("*", (context, next) =>
+    runWithLineRank(
+      INTERNAL_ROUTE_RANKS.get(
+        `${context.req.method} ${routePath(context, -1)}`,
+      ) ?? "other",
+      next,
+    ),
+  );
   internal.use("*", ingestThenStopClock);
   register(internal);
   app.route("/internal", internal);
@@ -748,6 +786,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
         : { deadlineMs: options.requestDeadlineMs }),
     }),
   );
+  // Who sends it is not known until the key lookup has run; that lookup and
+  // anything public waits as a person's.
+  app.use("/v1/*", rankedAs("person"));
   registerOpenApiRoute(app, "getOpenApiDocument", (context) =>
     context.json(buildOpenApiDocument()),
   );
@@ -772,6 +813,48 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
           : "Authentication is required",
       );
     }
+    const caller = callerFor(
+      authenticated.principal,
+      { kind: authenticated.webSession ? "web" : "api" },
+      context.get("requestId"),
+      authenticated.storedKey,
+      authenticated.webSession?.sessionId as WebSessionId | undefined,
+    );
+    if (
+      authenticated.storedKey !== undefined &&
+      !keyMayCall(
+        authenticated.storedKey.kind,
+        context.req.method,
+        context.req.path,
+      )
+    ) {
+      logger.warn("API request refused: route not open to API keys", {
+        method: context.req.method,
+        path: context.req.path,
+        key_kind: authenticated.storedKey.kind,
+      });
+      // A role action, which the policy refuses to every key and records.
+      await options.authorization
+        ?.authorize({
+          subject: caller.subject,
+          action: "workspace.manage",
+          resource: {
+            kind: "workspace",
+            id: caller.ownerId,
+            owner_scope: caller.ownerId,
+          },
+          request_id: caller.requestId,
+        })
+        .catch(() => undefined);
+      return errorResponse(
+        context,
+        403,
+        "FORBIDDEN",
+        "This route takes a signed-in person, not an API key",
+        false,
+        { reason_code: "web_session_required" },
+      );
+    }
     const violation = csrfViolation(context, authenticated.principal);
     if (violation) {
       logger.warn("API request refused by CSRF check", {
@@ -785,13 +868,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       context.req.method,
       context.req.path,
       authenticated.principal,
-    );
-    const caller = callerFor(
-      authenticated.principal,
-      { kind: authenticated.webSession ? "web" : "api" },
-      context.get("requestId"),
-      authenticated.storedKey,
-      authenticated.webSession?.sessionId as WebSessionId | undefined,
     );
     if (missing) {
       logger.warn("API request refused for a missing scope", {
@@ -842,7 +918,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       }
       setHandlerClock(context);
     }
-    await next();
+    // An agent's key: no person is waiting on the answer.
+    await (authenticated.storedKey?.kind === "agent"
+      ? runWithLineRank("other", next)
+      : next());
   });
 
   const rootHandler = (context: Context<ApiEnvironment>) =>

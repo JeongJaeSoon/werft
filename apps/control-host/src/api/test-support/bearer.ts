@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { SESSION_SCOPE_VALUES } from "@werft-ai/contracts";
+import {
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
+  SESSION_SCOPE_VALUES,
+  WEB_SESSION_COOKIE_NAME,
+} from "@werft-ai/contracts";
 import { type ApiKeyRecord, apiKeys, type Database } from "@werft-ai/db";
+import type { IdentityStore, ResolvedWebSession } from "@werft-ai/platform";
+import { generateWebSessionToken, hashWebSessionToken } from "../auth.ts";
+import { keyMayCall } from "../key-routes.ts";
 import {
   type ApiKeyStore,
   DatabaseApiKeyStore,
@@ -10,6 +18,8 @@ import {
 
 const keys = new Map<string, ApiKeyRecord>();
 const tokens = new Map<string, string>();
+const keyTokens = new Map<string, string>();
+const ownersOf = new Map<string, string>();
 
 const hex = (keyHash: Uint8Array) => Buffer.from(keyHash).toString("hex");
 
@@ -20,10 +30,28 @@ const hex = (keyHash: Uint8Array) => Buffer.from(keyHash).toString("hex");
  * `storedKeys` resolves it to a stored row.
  */
 export function bearerFor(ownerId: string): string {
-  let token = tokens.get(ownerId);
+  return mintKey(tokens, ownerId, true);
+}
+
+/**
+ * The same key as `bearerFor`'s, for a test that means an API key on a route
+ * only a person may call: `asPerson` leaves it a key, so the /v1 middleware
+ * refuses it.
+ */
+export function keyBearerFor(ownerId: string): string {
+  return mintKey(keyTokens, ownerId, false);
+}
+
+function mintKey(
+  table: Map<string, string>,
+  ownerId: string,
+  standsForPerson: boolean,
+): string {
+  let token = table.get(ownerId);
   if (token === undefined) {
     token = generateApiKey();
-    tokens.set(ownerId, token);
+    table.set(ownerId, token);
+    if (standsForPerson) ownersOf.set(token, ownerId);
     keys.set(hex(hashApiKey(token)), {
       id: ownerId,
       ownerId,
@@ -35,6 +63,89 @@ export function bearerFor(ownerId: string): string {
     });
   }
   return `Bearer ${token}`;
+}
+
+const people = new Map<string, ResolvedWebSession>();
+const cookies = new Map<string, string>();
+
+function cookieOf(ownerId: string): string {
+  let cookie = cookies.get(ownerId);
+  if (cookie === undefined) {
+    const token = generateWebSessionToken();
+    cookie = `${WEB_SESSION_COOKIE_NAME}=${token}`;
+    cookies.set(ownerId, cookie);
+    // The person carries the owner's id, as the key above does.
+    people.set(hex(hashWebSessionToken(token)), {
+      sessionId: randomUUID(),
+      userId: ownerId,
+      email: "admin@example.com",
+      displayName: "admin",
+      locale: null,
+      workspaceId: ownerId,
+      role: "admin",
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+  }
+  return cookie;
+}
+
+/**
+ * `identity` that also knows the people `asPerson` signs in. An identity the
+ * test brought answers for every other cookie.
+ */
+export function withTestPeople(identity?: IdentityStore): IdentityStore {
+  return new Proxy((identity ?? {}) as IdentityStore, {
+    get(target, property) {
+      if (property === "resolveWebSession") {
+        return async (tokenHash: Uint8Array) =>
+          people.get(hex(tokenHash)) ??
+          (await target.resolveWebSession?.(tokenHash)) ??
+          null;
+      }
+      if (property === "renewWebSession") {
+        return async (sessionId: string, ...rest: [number, number]) =>
+          [...people.values()].some((person) => person.sessionId === sessionId)
+            ? null
+            : ((await target.renewWebSession?.(sessionId, ...rest)) ?? null);
+      }
+      const value = Reflect.get(target, property);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+/**
+ * A route no key may call is a signed-in person's. A request that names the
+ * key of `bearerFor` for one is sent as that owner's admin instead, so route
+ * tests keep driving a handler with its services faked while the key
+ * allowlist is tested on its own (key-routes.test.ts).
+ */
+export function asPerson(
+  input: Request | string | URL,
+  init?: RequestInit,
+): [Request | string | URL, RequestInit | undefined] {
+  const headers = new Headers(
+    init?.headers ?? (input instanceof Request ? input.headers : undefined),
+  );
+  const token = /^Bearer (\S+)$/.exec(headers.get("Authorization") ?? "")?.[1];
+  const ownerId = token === undefined ? undefined : ownersOf.get(token);
+  if (ownerId === undefined) return [input, init];
+  const method = (
+    init?.method ?? (input instanceof Request ? input.method : "GET")
+  ).toUpperCase();
+  const path = new URL(
+    input instanceof Request ? input.url : String(input),
+    "http://localhost",
+  ).pathname;
+  if (keyMayCall("operator", method, path)) return [input, init];
+  headers.delete("Authorization");
+  // Beside any cookie the test sends, such as a sign-in flow's.
+  headers.set(
+    "Cookie",
+    [headers.get("Cookie"), cookieOf(ownerId)].filter(Boolean).join("; "),
+  );
+  headers.set(CSRF_HEADER_NAME, CSRF_HEADER_VALUE);
+  return [input, { ...init, headers }];
 }
 
 export const testKeyStore: ApiKeyStore = {

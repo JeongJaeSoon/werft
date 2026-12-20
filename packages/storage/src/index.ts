@@ -34,6 +34,7 @@ export {
   createObjectRouteSigner,
   type ObjectRouteSigner,
   objectRouteHost,
+  UPSTREAM_UNREACHED_HEADER,
 } from "./object-route.ts";
 export {
   BodyLimitError,

@@ -15,8 +15,14 @@ const SERVICE = "s".repeat(40);
 const URL_OF = `http://authorizer.internal${EGRESS_DENIALS_PATH}`;
 
 function setup(record = async () => ({ outcome: "recorded" })) {
-  const calls: Array<{ tokenHash: Uint8Array; host: string; port: number }> =
-    [];
+  const calls: Array<{
+    tokenHash: Uint8Array;
+    host: string;
+    port: number;
+    reason?: string | undefined;
+    method?: string | undefined;
+    hint?: string | undefined;
+  }> = [];
   const lines: string[] = [];
   const handler = createEgressDenialHandler({
     record: async (report) => {
@@ -130,6 +136,83 @@ describe("egress denial reports", () => {
     expect(calls).toEqual([]);
   });
 
+  test("a name longer than DNS allows is recorded, not refused: the store keeps it cut", async () => {
+    const { calls, handler } = setup();
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    expect(long.length).toBeGreaterThan(253);
+    const token = `wed_${crypto.randomUUID()}`;
+    const response = await handler(post({ token, host: long, port: 443 }));
+    expect(response.status).toBe(204);
+    expect(calls).toEqual([
+      { tokenHash: hashToken(token), host: long, port: 443 },
+    ]);
+  });
+
+  test("a refusal of a request the proxy read is recorded with its reason, its method and its hint", async () => {
+    const { calls, handler, lines } = setup();
+    const told = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
+    const why = { reason: "method", method: "POST", hint: "git_fetch" };
+    const response = await handler(
+      post({ token: told, host: "git.example.com", port: 443, ...why }),
+    );
+    expect(response.status).toBe(204);
+    expect(calls).toEqual([
+      {
+        tokenHash: hashToken(told),
+        host: "git.example.com",
+        port: 443,
+        reason: "method",
+        method: "POST",
+        hint: "git_fetch",
+      },
+    ]);
+    const line = lines.find((one) => one.includes("Egress denial reported"));
+    expect(JSON.parse(line ?? "{}").fields).toEqual({
+      host: "git.example.com",
+      port: 443,
+      reason: "method",
+      method: "POST",
+      hint: "git_fetch",
+      outcome: "recorded",
+    });
+    for (const reason of [
+      "blocked",
+      "path",
+      "traversal",
+      "rule_error",
+      "websocket",
+      "tls_handshake_failed",
+    ]) {
+      const one = await handler(
+        post({ token: told, host: "git.example.com", port: 443, reason }),
+      );
+      expect([reason, one.status]).toEqual([reason, 204]);
+    }
+  });
+
+  test("a reason, a method or a hint off its list is refused, and so is anything said of the path", async () => {
+    const { calls, handler } = setup();
+    const told = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
+    const report = { token: told, host: "git.example.com", port: 443 };
+    for (const off of [
+      // Off the lists is told by leaving the reason out.
+      { reason: "not_listed" },
+      // A cut host is no reason: the store marks it in a column of its own.
+      { reason: "host_truncated" },
+      { reason: "because" },
+      { reason: "method", method: "M-SEARCH" },
+      { reason: "method", method: "A".repeat(33) },
+      { reason: "method", method: "" },
+      { reason: "method", hint: "git_push" },
+      { reason: "path", path: "/acme/tools.git/git-upload-pack" },
+      { reason: "path", query: "token=1" },
+    ]) {
+      const response = await handler(post({ ...report, ...off }));
+      expect([off, response.status]).toEqual([off, 400]);
+    }
+    expect(calls).toEqual([]);
+  });
+
   test("a store that fails answers 503", async () => {
     const { handler } = setup(async () => {
       throw new Error("down");
@@ -138,6 +221,40 @@ describe("egress denial reports", () => {
       post({ token: "wed_marker", host: "example.com", port: 443 }),
     );
     expect(response.status).toBe(503);
+  });
+
+  test("a kept refusal's line names its session, for the operator a refusal alert sends looking, on its own row or counted on one; one not kept names none", async () => {
+    const sessionId = crypto.randomUUID();
+    const answers = [
+      { outcome: "recorded", sessionId },
+      { outcome: "counted", sessionId },
+      { outcome: "stale" },
+    ];
+    const reported = [];
+    for (const answer of answers) {
+      const { handler, lines } = setup(
+        async () => answer as { outcome: string },
+      );
+      const response = await handler(
+        post({ token: "t", host: "example.com", port: 443 }),
+      );
+      expect(response.status).toBe(204);
+      reported.push(
+        lines
+          .map((line) => JSON.parse(line))
+          .find((line) => line.message === "Egress denial reported"),
+      );
+    }
+    expect(reported.map((line) => line?.session_id)).toEqual([
+      sessionId,
+      sessionId,
+      undefined,
+    ]);
+    expect(reported.map((line) => line?.fields.outcome)).toEqual([
+      "recorded",
+      "counted",
+      "stale",
+    ]);
   });
 
   test("the denial path is taken off the authorizer's listener, nothing else", async () => {

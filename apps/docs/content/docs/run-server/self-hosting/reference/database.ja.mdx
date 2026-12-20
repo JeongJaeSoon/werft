@@ -21,7 +21,7 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 
 | 対象 | 権限 |
 |---|---|
-| `public` の表 | `SELECT`, `INSERT`, `UPDATE`, `DELETE`。監査の表三つ（`receipts`、`authz_decisions`、`tool_call_audits`）には `DELETE` がなく、`receipts` の `UPDATE` は結果を記録する列（`status`、`result`、`error`、`updated_at`）だけです |
+| `public` の表 | `SELECT`, `INSERT`, `UPDATE`, `DELETE`。監査の表四つ（`receipts`、`authz_decisions`、`authz_decision_repeats`、`tool_call_audits`）には `DELETE` がなく、`receipts` の `UPDATE` は結果を記録する列（`status`、`result`、`error`、`updated_at`）だけです |
 | `public` のsequence | `USAGE`, `SELECT`, `UPDATE` |
 | `public` の関数 | `EXECUTE` |
 | `drizzle.__drizzle_migrations` | `SELECT` |
@@ -29,20 +29,34 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 
 あとのmigrationが作る表とsequenceにも同じ権限が付きます。`public` schemaに誰でもオブジェクトを作れたDB（PostgreSQL 15より前に作ったDB）では、その権限を `PUBLIC` から取り消します。このroleでは、サーバーのファイルの読み取り（`pg_read_file`、`COPY` のファイル・プログラム）、roleの作成、表の作成・変更・削除、`TRUNCATE` が拒否されます。
 
-監査の行はこのroleでは削除できません。`receipts` の行を削除する経路はありません。`authz_decisions` と `tool_call_audits` は、保存期間を過ぎた行だけを、migrationが作る関数（`authz_decisions_expire`、`tool_call_audits_expire`）が削除します。reconcilerがその関数を呼びます。関数はワークスペースの監査記録の保存期間（`audit_retention_days`、既定は90日）に従いますが、30日以内の行は削除しません。この30日は関数の中にあり、アプリは下げられません。そのため、アプリを通ってDBに届いたSQLも30日以内の監査の行は削除できません。30日より古い行は、ワークスペースの保存期間を下げたSQLがその関数で削除できます。アップグレードの途中、前のreleaseのcontrol-hostが動いている間は、二つの表の `DELETE` が残ります。そのreleaseは行を直接削除するからです。新しいreleaseのmigrateが関数を作ったあとから取り消します。
-
-egress proxyがブロックした宛先（`egress_denials`）は監査の表ではなく、このroleで削除できますが、実行の試行が終わっても削除せず、同じ保存期間（`audit_retention_days`、30日の下限を含む）を過ぎた行だけをreconcilerが削除します。
+監査の行はこのroleでは削除できず、ワークスペースの監査記録の保存期間（`audit_retention_days`）を過ぎても削除する経路はありません。保存期間は監査ログの画面に表示する期間です。`receipts`、`authz_decisions`、`tool_call_audits`、egress proxyがブロックした宛先（`egress_denials`）が対象です。1 時間の枠に繰り返された読み取りの許可の回数を持つ `authz_decision_repeats` の行も削除する経路がなく、変更できるのは回数を増やし、最後の時刻を後ろへ動かすことだけです。それ以外の `UPDATE` は表のtriggerが拒否します。セッションのワーカーを起動するか保留するかと、その runtime を記録する `launch_plans` の行も削除する経路がなく、変更できるのは、使われた launch を記録する `worker_launch_id` と、新しい計画に置き換えられた時刻を記録する `superseded_at` だけで、どちらも一度しか書けません。前のreleaseの関数 `authz_decisions_expire`、`tool_call_audits_expire` は名前だけ残り、行を削除しません。アップグレードの途中、前のreleaseのcontrol-hostが動いている間は、そのreleaseが直接削除していた表の `DELETE` が残ります。新しいreleaseのmigrateが行を残すように変えたあとから取り消します。
 
 パスワードは `POSTGRES_APP_PASSWORD` です。`POSTGRES_PASSWORD` と同じ値はmigrateが拒否します。アプリがその値を知っていればsuperuserで接続できるからです。migrateは動くたびにroleのパスワードをこの値に合わせ、SQLにはパスワードではなくSCRAM-SHA-256のverifierだけを載せます。roleに保存された設定（`ALTER ROLE … SET`。roleは自分の設定を自分で保存できます）と接続数の上限も、そのたびに既定値に戻します。
 
 `werft_app` がほかのroleのメンバーであれば（たとえば `pg_read_server_files`）、migrateはそのroleの名前を示して止まります。そのmembershipを取り消してから、もう一度起動します。バックアップは権限を含みません（`pg_dump --no-privileges`）。リストアが最後に動かすmigrateがroleと権限を作り直します。
 
-**Kubernetes（チャート）。** チャートはmigrate Jobとアプリに同じSecretキー `DATABASE_URL` を渡すので、一つのroleがmigrateもアプリの接続も受け持ちます。推奨する構成は次のとおりです。
+**Kubernetes（チャート）。** SecretにはDBのURLが二つあります。`DATABASE_URL` は表の所有者のroleのURLで、migrate Jobとアップグレード前の検査だけが使います。`APP_DATABASE_URL` は `werft_app` のURLで、そのほかのすべてのworkload（api・scheduler・reconciler・slack・metrics、CronJob、途切れたturnをもう一度動かすhook）が自分の `DATABASE_URL` として受け取ります。migrate Jobはmigrationを適用したあと、毎回 `werft_app` に上の表の権限を与えます。そのため、Composeと同じく、アプリは表を変更・削除できず、監査の行も削除できません。Secretに `APP_DATABASE_URL` がなければ、migrate Jobは `APP_DATABASE_URL is required` で失敗し、インストールやアップグレードが止まります。アップグレードの場合は、前のreleaseがそのまま動き続けます。
 
 1. `DATABASE_URL` のroleは、superuserではない専用のroleにし（`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`）、このインストールのDBだけを所有させます。superuserのアカウントはDBAだけが使い、Secretには入れません。
-2. そのroleに `pg_read_server_files` を与えません。インストールの外のDB（マネージドDBなど）では[DBサーバーのアドレスを読む関数](#db-서버의-주소를-읽는-함수)は呼ばれないので、与える理由がありません。関数が呼ばれる配置では、その節の二つ目の方法（DBAが関数の所有者をsuperuserに変える）を使います。一つ目の方法では、アプリが接続するroleがサーバーのファイルを読めるようになります。
+2. そのroleに `pg_read_server_files` を与えません。インストールの外のDB（マネージドDBなど）では[DBサーバーのアドレスを読む関数](#db-서버의-주소를-읽는-함수)は呼ばれないので、与える理由がありません。関数が呼ばれる配置では、その節の二つ目の方法（DBAが関数の所有者をsuperuserに変える）を使います。一つ目の方法では、表の所有者のroleがサーバーのファイルを読めるようになります。
+3. そのroleはroleを作れないので、インストールの前に（動いているインストールでは、`APP_DATABASE_URL` を初めて入れるアップグレードの前に）DBAが `werft_app` を一度作ります。ログインのほかに属性を与えず、ほかのroleのメンバーにせず、roleの設定（`ALTER ROLE werft_app SET …`）も置きません。
 
-この構成では、アプリが接続するroleは表の所有者なので、表を変更したり削除したりできます。監査の表の `DELETE` と、`receipts` のすべての列の `UPDATE` も残ります（表の所有者からは取り消せません）。保存期間を過ぎた行の削除は、Composeと同じ関数で行います。サーバーのファイルの読み取りとroleの作成は拒否されます。
+```sql
+CREATE ROLE werft_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '<app-password>';
+```
+
+4. Secretの `APP_DATABASE_URL` に `postgresql://werft_app:<app-password>@<host>:5432/<db>` を入れます。hostとDBは `DATABASE_URL` と同じです。パスワードには英数字と `.` `_` `~` `-` だけを使い（`openssl rand -hex 16`）、`DATABASE_URL` のパスワードとは別の値にします。同じ値はmigrateが拒否します。パスワードを変えるときは、DBAが `ALTER ROLE werft_app PASSWORD …` で変え、この値を合わせます。
+
+`DATABASE_URL` のroleがsuperuserでなければ、migrateは `werft_app` を作ることも変えることもせず、権限だけを与えます。その前にroleを調べ、次のいずれかなら原因の名前を示して止まります（設定は名前だけを示し、値は書きません）。DBAが直したあと、もう一度アップグレードします。
+
+- `werft_app` がない。
+- `SUPERUSER`、`CREATEROLE`、`CREATEDB`、`REPLICATION`、`BYPASSRLS` のいずれかを持っている。`ALTER ROLE werft_app NO<属性>` で外します。
+- ほかのroleのメンバーである。そのmembershipを取り消します。
+- 設定を保存している。アプリが乗っ取られると、自分のroleに設定を保存し、その後のすべてのアプリの接続に残せます。`ALTER ROLE werft_app RESET ALL` と、DBごとに保存したものは `ALTER ROLE werft_app IN DATABASE <db> RESET ALL` で消します。
+
+`DATABASE_URL` のroleがsuperuserであれば（ローカルの試験クラスター）、migrateはComposeと同じく `werft_app` を作るか合わせ、パスワードは `APP_DATABASE_URL` のものにします。
+
+migrateは権限を与えた最後に、`werft_app` が実際に持つ権限をサーバーに問い合わせます。上の表にないものが1つでもあれば、オブジェクトと権限の名前、DBAが実行する `REVOKE` 文を示して止まります（権限は何も変わりません）。表にないものとは、`public`・`drizzle` スキーマの通常表・パーティション表の `TRUNCATE`・`TRIGGER`・`REFERENCES`（1つの列に与えた `REFERENCES` を含む）、監査表の `DELETE`、`drizzle` の表への書き込み（1つの列に与えた `INSERT`・`UPDATE` を含む）、`public`・`drizzle` スキーマとDBの `CREATE`、`werft_app` が所有するオブジェクトです。ほかのスキーマ、viewとforeign table、large objectの権限は見ません。migrateが取り消すのは、自分が `public` の表・sequenceと `public` スキーマに与えた権限なので、手で与えられた権限のうち、ほかのroleが与えたものと `drizzle`・DB側のものはDBAが取り消します。ほかのroleが与えた権限は、そのroleに `SET ROLE` してから `REVOKE` しないと取り消せず（そのroleが1つの列にだけ与えた権限は列名を書いて取り消します）、メッセージがその順序まで示します。その権限を `werft_app` ではなく `PUBLIC` が持っているときは、メッセージの文では取り消せないので `REVOKE … FROM PUBLIC` で取り消します。所有しているオブジェクトは `REASSIGN OWNED BY werft_app TO <表の所有role>` で渡します。
 
 <a id="역할별-연결-수" />
 ## 役割ごとの接続数
@@ -77,13 +91,15 @@ createEnforcedPoolが接続時に適用します。DATABASE_URLに同名のquery
 
 | 設定 | api・job | migrate | 意味 |
 |---|---|---|---|
-| 接続待ち（`connectionTimeoutMillis`） | 5秒 | 5秒 | プールに空きがなければこの時間で失敗します。apiは503を返します |
+| 接続を開く（`connectionTimeoutMillis`） | 5秒 | 5秒 | 新しい接続をこの時間内に開けなければ失敗します。apiは503を返します |
 | `statement_timeout` | 10秒 | 300秒 | サーバーがSQLを取り消します。ロック待ちも含みます |
 | 応答読み取り（`query_timeout`） | 20秒 | 330秒 | 応答しないソケットをクライアントが破棄します |
 | `idle_in_transaction_session_timeout` | 30秒 | 30秒 | transactionを開いたまま30秒SQLを送らない接続を切り、保持ロックも解放します |
 | `application_name` | `werft:<role>` | `werft:migrate` | pg_stat_activityとログで役割を区別します。DATABASE_URLにapplication_nameがあればその値を使います |
 
-アドレス通知用のプール（apiの `werft:api-addresses`、scheduler・reconciler・slackのloopの `werft:<role>-addresses`）は小さなSQLだけを送るため、最初の3つの値が短くなります。接続待ち2秒、`statement_timeout` 2秒、応答読み取り3秒です。残りの2つの設定は表と同じです。
+プールの接続がすべて使われている間に来たリクエストは、プールの前の列に並び、順番を待ちます。列は、すでに動いている作業を終わらせるリクエスト（`finishing`）、人が待っているリクエスト（`person`）、その他（`other`）の順に通し、同じ等級の中では来た順に通します。`other` のリクエストが5秒を超えて待つと `person` の等級に上がり、その等級の中では最初に来た時刻の順に並びます。前のリクエストが接続を返して列が進んでいる間は、列が長くても失敗しません。列が5秒間まったく進まなければ、DBが応答していないとみなし、列に並んだリクエストをすべて失敗にします。apiは503を返し、警告 `Storage unavailable during API request` の `cause` に `line_stalled` を、`line_rank` にそのリクエストの等級を記録します。apiのリクエストは列の中でもリクエスト期限の30秒を超えません。apiの停止中も同じ規則で、停止の最後にプールを閉じるとき、列に残ったリクエストは5秒を待たずにすぐ同じ503で終わります。5秒を変える設定はありません。
+
+アドレス通知用のプール（apiの `werft:api-addresses`、scheduler・reconciler・slackのloopの `werft:<role>-addresses`）は小さなSQLだけを送るため、最初の3つの値が短くなります。接続を開く2秒、`statement_timeout` 2秒、応答読み取り3秒です。残りの2つの設定は表と同じです。
 
 apiのheartbeatプール（`werft:api-heartbeat`）は、表のapiの値に加えて接続ごとに `lock_timeout` 2秒を設定します。heartbeatの更新は1文なので、別のトランザクションがセッション行を2秒を超えて保持していると、そのheartbeatは503で終わり、workerは次のheartbeatを送ります。
 

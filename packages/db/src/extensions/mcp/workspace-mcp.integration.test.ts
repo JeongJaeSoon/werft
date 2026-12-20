@@ -8,6 +8,7 @@ import {
   type OutboundResponse,
   type Principal,
   SecretKey,
+  WORKSPACE_MCP_WORKSPACE as WORKSPACE_SUBJECT,
   type WorkspaceMcpOAuthPin,
   type WorkspaceMcpStore,
 } from "@werft-ai/platform";
@@ -356,7 +357,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       displayName: "Admin Kim",
     });
     expect(record.bearerLast4).toBe("real");
-    expect(await store.credentialOf(ws, record.id)).toEqual({
+    expect(await store.credentialOf(ws, record.id, WORKSPACE_SUBJECT)).toEqual({
       kind: "bearer",
       token: FAKE_BEARER,
     });
@@ -381,7 +382,9 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect(record.connection.connectedAt).not.toBeNull();
     expect(record.bearerLast4).toBeNull();
     expect(await purposesOf(ws)).toEqual([]);
-    expect(await store.credentialOf(ws, record.id)).toEqual({ kind: "none" });
+    expect(await store.credentialOf(ws, record.id, WORKSPACE_SUBJECT)).toEqual({
+      kind: "none",
+    });
     const asked = {
       ...asUser(ws, admin),
       workspaceId: ws,
@@ -533,7 +536,9 @@ integration("workspace MCP servers on PostgreSQL", () => {
     });
     expect(result.outcome).toBe("unsupported_kind");
     expect((await store.get(ws, record.id))?.connection).toEqual(before);
-    expect(await store.credentialOf(ws, record.id)).toBeNull();
+    expect(
+      await store.credentialOf(ws, record.id, WORKSPACE_SUBJECT),
+    ).toBeNull();
     expect((await receiptsOf(ws)).map((row) => row.operation)).toEqual([
       "create_workspace_mcp_server",
     ]);
@@ -557,9 +562,9 @@ integration("workspace MCP servers on PostgreSQL", () => {
           .set({ authKind: kind as never, oauth: null })
           .where(eq(workspaceMcpServers.id, record.id));
         expect(await purposesOf(ws)).toEqual(left);
-        expect(await store.credentialOf(ws, record.id)).toEqual(
-          kind === "none" ? { kind: "none" } : null,
-        );
+        expect(
+          await store.credentialOf(ws, record.id, WORKSPACE_SUBJECT),
+        ).toEqual(kind === "none" ? { kind: "none" } : null);
       }
     }
   });
@@ -675,7 +680,9 @@ integration("workspace MCP servers on PostgreSQL", () => {
     });
     expect(await store.readFlow(ws, server.id)).toBeNull();
     expect((await complete(admin)).outcome).toBe("flow_gone");
-    expect(await store.credentialOf(ws, server.id)).toMatchObject({
+    expect(
+      await store.credentialOf(ws, server.id, WORKSPACE_SUBJECT),
+    ).toMatchObject({
       kind: "oauth",
       accessToken: FAKE_ACCESS,
       hasRefreshToken: true,
@@ -1474,44 +1481,65 @@ integration("workspace MCP servers on PostgreSQL", () => {
     const { ws, admin } = await team();
     const server = await connectedOAuth(ws, admin);
     const seen: (string | null)[] = [];
-    const refreshed = await store.refresh(ws, server.id, async (input) => {
-      seen.push(input.refreshToken, input.clientSecret);
-      return {
-        kind: "store",
-        tokens: {
-          accessToken: "example-access-2",
-          refreshToken: null,
-          expiresAt: new Date(Date.now() + HOUR),
-          scope: "read:issues",
-        },
-        grantedScope: "read:issues",
-      };
-    });
+    const refreshed = await store.refresh(
+      ws,
+      server.id,
+      WORKSPACE_SUBJECT,
+      async (input) => {
+        seen.push(input.refreshToken, input.clientSecret);
+        return {
+          kind: "store",
+          tokens: {
+            accessToken: "example-access-2",
+            refreshToken: null,
+            expiresAt: new Date(Date.now() + HOUR),
+            scope: "read:issues",
+          },
+          grantedScope: "read:issues",
+        };
+      },
+    );
     expect(seen).toEqual([FAKE_REFRESH, FAKE_CLIENT_VALUE]);
     expect(refreshed?.connection.state).toBe("active");
-    expect(await store.credentialOf(ws, server.id)).toMatchObject({
+    expect(
+      await store.credentialOf(ws, server.id, WORKSPACE_SUBJECT),
+    ).toMatchObject({
       accessToken: "example-access-2",
       hasRefreshToken: true,
     });
-    const backedOff = await store.refresh(ws, server.id, async () => ({
-      kind: "backoff",
-    }));
+    const backedOff = await store.refresh(
+      ws,
+      server.id,
+      WORKSPACE_SUBJECT,
+      async () => ({
+        kind: "backoff",
+      }),
+    );
     expect(backedOff?.connection.refreshFailedAt).toBeInstanceOf(Date);
-    const reauth = await store.refresh(ws, server.id, async () => ({
-      kind: "reauth",
-      reason: "invalid_client",
-      dropClient: true,
-    }));
+    const reauth = await store.refresh(
+      ws,
+      server.id,
+      WORKSPACE_SUBJECT,
+      async () => ({
+        kind: "reauth",
+        reason: "invalid_client",
+        dropClient: true,
+      }),
+    );
     expect(reauth?.connection).toMatchObject({
       state: "needs_reauth",
       reauthReason: "invalid_client",
       refreshFailedAt: null,
     });
     expect(reauth?.oauth?.client).toBeNull();
-    expect(await store.credentialOf(ws, server.id)).toBeNull();
+    expect(
+      await store.credentialOf(ws, server.id, WORKSPACE_SUBJECT),
+    ).toBeNull();
     expect(await purposesOf(ws)).toEqual([]);
     expect(
-      await store.refresh(ws, server.id, async () => ({ kind: "keep" })),
+      await store.refresh(ws, server.id, WORKSPACE_SUBJECT, async () => ({
+        kind: "keep",
+      })),
     ).toBeNull();
   });
 
@@ -1550,7 +1578,9 @@ integration("workspace MCP servers on PostgreSQL", () => {
       workspaceId: ws,
       serverId: bearer.id,
     });
-    expect(await store.credentialOf(ws, bearer.id)).toBeNull();
+    expect(
+      await store.credentialOf(ws, bearer.id, WORKSPACE_SUBJECT),
+    ).toBeNull();
     expect((await store.get(ws, bearer.id))?.bearerLast4).toBeNull();
     expect(
       (await receiptsOf(ws)).filter(
@@ -1652,7 +1682,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
         state: "none",
         connectedBy: null,
       });
-      expect(await store.credentialOf(ws, id)).toBeNull();
+      expect(await store.credentialOf(ws, id, WORKSPACE_SUBJECT)).toBeNull();
     }
     expect((await store.get(ws, ownerServer.id))?.connection).toMatchObject({
       state: "active",
@@ -1660,9 +1690,13 @@ integration("workspace MCP servers on PostgreSQL", () => {
     });
     // No one connected it: it stays as it was.
     expect((await store.get(ws, open.id))?.connection.state).toBe("active");
-    expect(await store.credentialOf(ws, open.id)).toEqual({ kind: "none" });
+    expect(await store.credentialOf(ws, open.id, WORKSPACE_SUBJECT)).toEqual({
+      kind: "none",
+    });
     expect(await store.readFlow(ws, ownerServer.id)).toBeNull();
-    expect(await store.credentialOf(ws, ownerServer.id)).toMatchObject({
+    expect(
+      await store.credentialOf(ws, ownerServer.id, WORKSPACE_SUBJECT),
+    ).toMatchObject({
       kind: "oauth",
       hasRefreshToken: true,
     });

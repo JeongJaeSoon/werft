@@ -18,6 +18,52 @@ kind_fullname() {
   printf '%s\n' "${name%-}"
 }
 
+# isolation_verdict <isolated|reachable|unproven> [-vm]: fails unless the
+# verdict line of the isolation-check hook the last install or upgrade ran, in
+# the workers' namespace, says so. With -vm, the Job of the highest level.
+isolation_verdict() {
+  local log verdict namespace
+  namespace="$(kind_worker_namespace)"
+  log="$(kubectl -n "$namespace" logs "job/$(kind_fullname)-isolation-check${2:-}")"
+  echo "isolation-check${2:-} Job in ${namespace} (release ${NAMESPACE}):"
+  echo "$log"
+  verdict="${log##*$'\n'}"
+  [ "$(jq -r .verdict <<<"$verdict")" = "$1" ] ||
+    fail "the isolation-check${2:-} Job said ${verdict}, not $1"
+  isolation_log="$log"
+}
+
+# isolation_runtime <RuntimeClass> [-vm]: fails unless the Pod of that
+# isolation-check Job names the class.
+isolation_runtime() {
+  local namespace named
+  namespace="$(kind_worker_namespace)"
+  named="$(kubectl -n "$namespace" get pods -l "job-name=$(kind_fullname)-isolation-check${2:-}" \
+    -o jsonpath='{.items[*].spec.runtimeClassName}')"
+  echo "isolation-check${2:-} Pod runtimeClassName: '${named}'"
+  [ "$named" = "$1" ] ||
+    fail "the isolation-check${2:-} Pod names runtimeClassName '${named}', not '$1'"
+}
+
+# handoff_matches: with the workers in a namespace of their own, the
+# isolation-check-targets hook handed over the ClusterIPs the cluster gave the
+# egress proxy and the api, not any other address.
+handoff_matches() {
+  local namespace proxy api handed
+  namespace="$(kind_worker_namespace)"
+  [ "$namespace" != "$NAMESPACE" ] || return 0
+  proxy="$(k get svc "$(kind_fullname)-egress-proxy" -o jsonpath='{.spec.clusterIP}'):3128"
+  api="api=$(k get svc "$(kind_fullname)-api" -o jsonpath='{.spec.clusterIP}'):3000"
+  handed="$(kubectl -n "$namespace" get configmap "$(kind_fullname)-isolation-handoff" -o jsonpath='{.data.PROXY}')"
+  [ "$handed" = "$proxy" ] ||
+    fail "the isolation check was handed ${handed}, the egress proxy is at ${proxy}"
+  handed="$(kubectl -n "$namespace" get configmap "$(kind_fullname)-isolation-handoff" -o jsonpath='{.data.CLOSED}')"
+  case "$handed" in
+    "$api "*) ;;
+    *) fail "the isolation check was handed ${handed}, the api is at ${api}" ;;
+  esac
+}
+
 # Sets created=1 when no kind cluster named CLUSTER_NAME exists, and refuses
 # one that does unless REUSE_CLUSTER=1. A kind or docker error must not read
 # as "no cluster": the teardown would then delete a cluster this run did not
@@ -39,13 +85,19 @@ kind_claim_cluster() {
   fi
 }
 
-# probe_pod <name> <labels> <sleep seconds>: a busybox Pod (PROBE_IMAGE) with
-# those labels, Ready. Callers dial addresses, not names: the probes
-# themselves must not need DNS.
+# The namespace the deployed scheduler launches workers in.
+kind_worker_namespace() {
+  k get "deploy/$(kind_fullname)-scheduler" \
+    -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="EXECUTION_K8S_NAMESPACE")].value}'
+}
+
+# probe_pod <name> <labels> <sleep seconds> [namespace]: a busybox Pod
+# (PROBE_IMAGE) with those labels, Ready, in NAMESPACE unless named. Callers
+# dial addresses, not names: the probes themselves must not need DNS.
 probe_pod() {
-  local name="$1" labels="$2" sleep="$3"
-  k delete pod "$name" --ignore-not-found --wait >/dev/null
-  k apply -f - >/dev/null <<EOF
+  local name="$1" labels="$2" sleep="$3" namespace="${4:-$NAMESPACE}"
+  kubectl -n "$namespace" delete pod "$name" --ignore-not-found --wait >/dev/null
+  kubectl -n "$namespace" apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
@@ -55,7 +107,8 @@ spec:
   automountServiceAccountToken: false
   terminationGracePeriodSeconds: 0
   restartPolicy: Never
-  securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534}
+  # Admitted under Pod Security restricted, which smoke.sh enforces.
+  securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, seccompProfile: {type: RuntimeDefault}}
   containers:
     - name: probe
       image: ${PROBE_IMAGE}
@@ -65,5 +118,5 @@ spec:
         readOnlyRootFilesystem: true
         capabilities: {drop: [ALL]}
 EOF
-  k wait --for=condition=Ready "pod/${name}" --timeout=120s >/dev/null
+  kubectl -n "$namespace" wait --for=condition=Ready "pod/${name}" --timeout=120s >/dev/null
 }

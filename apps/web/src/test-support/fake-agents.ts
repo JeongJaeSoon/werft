@@ -78,9 +78,12 @@ export function agentServer({
   releaseRepository = null,
   ownerlessSince,
   card = CARD,
+  emergencyStop = null,
 }: {
   /** Set: no one administers the agent; null when no pass has marked it yet. */
   ownerlessSince?: string | null;
+  /** Set: the agent starts emergency-stopped (and paused). */
+  emergencyStop?: AgentDetail["agent"]["emergency_stop"];
   /** The first version's card. */
   card?: AgentCard;
   description?: string | null;
@@ -103,6 +106,7 @@ export function agentServer({
   let draftConnection = "anthropic-main";
   // Null: the draft waits to be activated; set: its release was refused.
   let draftFailure: string | null = "release_refused";
+  let stop = emergencyStop;
 
   function saveRelease(
     body: { connection_id: string; activate?: boolean },
@@ -124,6 +128,21 @@ export function agentServer({
       return {
         status: "failed" as const,
         reason: refusal,
+        release_id: null,
+        version_id: versionId,
+      };
+    }
+    // Asking for what the agent already runs changes nothing, and any kept
+    // save is dropped: a discard sends exactly the running card.
+    const running = releases.find((r) => r.id === active);
+    if (
+      running?.version_id === versionId &&
+      running.connection_id === body.connection_id
+    ) {
+      draftId = null;
+      return {
+        status: "unchanged" as const,
+        reason: null,
         release_id: null,
         version_id: versionId,
       };
@@ -197,11 +216,13 @@ export function agentServer({
         description,
         managing_team_id: team.id,
         managing_team_name: team.name,
-        status: "active",
+        status: stop ? "paused" : "active",
+        emergency_stop: stop ?? null,
         active_release_id: active,
         activation_revision: revision,
         auto_model_migration: false,
         packages_enabled: packagesEnabled,
+        security_level: "standard",
         dm_enabled: dmEnabled,
         model_migration_failure: null,
         ownerless: ownerlessSince !== undefined,
@@ -245,6 +266,7 @@ export function agentServer({
             role: "lead",
             added_by: USER_ID,
             added_at: "2026-10-01T00:00:00.000Z",
+            disabled_at: null,
           },
         ],
       }),
@@ -304,6 +326,28 @@ export function agentServer({
       });
     },
     [`GET ${path}`]: () => json(200, detail()),
+    [`POST ${path}/emergency-stop`]: async (request: Request) => {
+      const { reason } = (await request.json()) as { reason: string };
+      if (stop) return apiError(409, "REVISION_CONFLICT", "Stopped already");
+      stop = {
+        stopped_at: "2026-12-16T05:20:00.000Z",
+        stopped_by: { user_id: USER_ID, name: "Owner" },
+        reason,
+      };
+      return json(200, {
+        agent_id: AGENT_ID,
+        stopped: { sessions: 2, turns: 1, posts: 0 },
+        receipt_id: RECEIPT_ID,
+      });
+    },
+    [`POST ${path}/reenable`]: () => {
+      const was = stop;
+      stop = null;
+      return json(200, {
+        agent_id: AGENT_ID,
+        receipt_id: was ? RECEIPT_ID : null,
+      });
+    },
     [`PUT ${path}/dm/settings`]: async (request: Request) => {
       const body = (await request.json()) as { dm_enabled: boolean };
       dmEnabled = body.dm_enabled;

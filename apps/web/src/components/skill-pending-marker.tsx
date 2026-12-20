@@ -4,58 +4,32 @@ import {
   useSkillUpdateCount,
 } from "../routes/skills-data.ts";
 
-export function NavCount({
-  count,
-  dot,
-  label,
-}: {
+/** What waits on the reader: one count, and words naming each part of it. */
+export interface Attention {
   readonly count: number;
-  readonly dot: string;
   readonly label: string;
-}) {
-  return (
-    <>
-      <span
-        data-slot="nav-count"
-        aria-hidden="true"
-        title={label}
-        className="flex items-center gap-1.5 text-caption text-muted-foreground tabular-nums"
-      >
-        <span className={`size-1.5 rounded-full ${dot}`} />
-        {count}
-      </span>
-      <span className="sr-only"> {label}</span>
-    </>
-  );
+}
+
+/** The parts added up; the words of the parts with something in them. */
+export function attentionOf(parts: readonly Attention[]): Attention {
+  const some = parts.filter((part) => part.count > 0);
+  return {
+    count: some.reduce((sum, part) => sum + part.count, 0),
+    label: some.map((part) => part.label).join(" "),
+  };
 }
 
 /**
- * Beside a menu item, for the workspace managers only (only they ask): skill
- * versions waiting for review, and apart from them, repository skills to
- * look at (an update's notice, a held-back update, no version). Each has its
- * own dot and words.
+ * For the workspace managers only (only they ask): skill versions waiting for
+ * review, and repository skills to look at (an update's notice, a held-back
+ * update, no version).
  */
-export function SkillPendingMarker() {
+export function useSkillAttention(): Attention {
   const { t } = useI18n();
   const pending = usePendingSkillCount();
   const updates = useSkillUpdateCount();
-  if (pending === 0 && updates === 0) return null;
-  return (
-    <span className="ml-auto flex items-center gap-2">
-      {pending > 0 ? (
-        <NavCount
-          count={pending}
-          dot="bg-(--werft-color-accent)"
-          label={t("skills.pendingMarker", { count: pending })}
-        />
-      ) : null}
-      {updates > 0 ? (
-        <NavCount
-          count={updates}
-          dot="bg-(--werft-color-status-dot-wait)"
-          label={t("skills.updateMarker", { count: updates })}
-        />
-      ) : null}
-    </span>
-  );
+  return attentionOf([
+    { count: pending, label: t("skills.pendingMarker", { count: pending }) },
+    { count: updates, label: t("skills.updateMarker", { count: updates }) },
+  ]);
 }

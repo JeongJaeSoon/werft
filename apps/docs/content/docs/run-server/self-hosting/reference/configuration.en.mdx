@@ -25,7 +25,6 @@ Unset variables use their defaults; invalid or empty values never fall back to d
 
 | Variable | Default | Range / unit | Description |
 | --- | --- | --- | --- |
-| `HEARTBEAT_TTL_SEC` | `30` | `13`–`86400`s | Worker lease expiry (API only; reconciler refuses it) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` | Log level for API, scheduler, reconciler, egress-proxy, and worker |
 | `WEB_DIST_DIR` | None (image `/app/apps/web/dist`) | Absolute path containing `index.html` | Same-origin web console static bundle directory |
 | `AUTH_MODE` | `api-key` | `api-key` | `/v1` authentication mode (any other value returns `/readyz` `503`) |
@@ -52,12 +51,12 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
   run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
 ```
 
-- **GitHub webhook entrance address moved to the web**: the API no longer reads `GITHUB_WEBHOOK_BASE_URL`. An admin saves the https address of this API that GitHub reaches from the internet under **Settings > Integrations > GitHub** (`PUT /v1/github-webhook-settings`). When a new API first starts with the `github_webhook_settings` table empty and this env set in the API container, it carries the value in once and logs a warning without the value. After that, delete the line from your env: while it stays, every start logs `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL`. A value that is not https or has a query is not carried in and a warning says so; the start does not stop.
-- **GitHub Packages endpoints**: the default `GITHUB_PACKAGES_API_URL` requires public IPs, whereas custom URLs allow private/`http` targets while still rejecting metadata/link-local addresses and redirects. Registry hosts must also appear in `EGRESS_CREDENTIAL_ALLOWLIST` (or `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` if private).
+- **GitHub webhook entrance address moved to the web**: the API no longer reads `GITHUB_WEBHOOK_BASE_URL`. An admin saves the https address of this API that GitHub reaches from the internet under **Settings > Connections & tools > App integrations > GitHub** (`PUT /v1/github-webhook-settings`). When a new API first starts with the `github_webhook_settings` table empty and this env set in the API container, it carries the value in once and logs a warning without the value. After that, delete the line from your env: while it stays, every start logs `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL`. A value that is not https or has a query is not carried in and a warning says so; the start does not stop.
+- **GitHub Packages endpoints**: the default `GITHUB_PACKAGES_API_URL` requires public IPs, whereas custom URLs allow private/`http` targets while still rejecting metadata/link-local addresses and redirects. The API opens registry hosts by the packages route grant, so there is no list to hand the proxy.
 
 ## Execution settings in the web console [#웹에서-정하는-실행-한도]
 
-Admins configure these under **Settings > Workspace > Execution settings** (`PATCH /v1/installation-config`). Values apply installation-wide: immediately on the serving API, within `10`s on other replicas and loop roles, and on the next run for maintenance jobs. No role reads the legacy env names in parentheses. Migrate carries some of them once on upgrade, but not the legacy env of Idle worker, the two dry run switches, Slack thread links of closed sessions, or New workspace protection, which migrate no longer reads either.
+Admins configure these under **Settings > Workspace > Execution settings** (`PATCH /v1/installation-config`). Values apply installation-wide: immediately on the serving API, within `10`s on other replicas and loop roles, and on the next run for maintenance jobs. No role reads the legacy env names in parentheses. On upgrade, migrate carries in once only the legacy env of the event replay batch, the five trace settings, the Slack post wait for web input, the judgment wait for replies during work, and the new package version hold. It no longer reads the other legacy env either, and a value left set only makes it log that it was ignored.
 
 | Setting (key / legacy env) | Default | Range / unit | When exceeded or blocked |
 | --- | --- | --- | --- |
@@ -130,26 +129,23 @@ Settings read by the scheduler when creating worker containers. User, HOME/works
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | Once the buffered bodies add up past this many MiB, the oldest are deleted (same on API & reconciler, min `1`) |
 
 - **Worker image selection (`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`)**: configure either `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME` (plus optional `WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`) or JSON array `WORKER_IMAGES` (at most `2` non-retracted per engine, strictly descending `released_at`; cannot be combined with single-image vars). Retract vulnerable images via `"retracted": true` rather than deleting them so active workers drain with a deadline and unrecoverable sessions stop with `RESTORE_FAILED` (`runtime_retired`) or `NO_WORKER_IMAGE`. A runtime mismatch rejects claims with `LAUNCH_FAILED` (`worker_image_mismatch`).
-- **Rejected, fixed, and DB settings**: `EXECUTION_DOCKER_NETWORK` and `EXECUTION_DOCKER_NETWORK_ALLOWLIST` abort startup if set. Compose Postgres uses `POSTGRES_USER` (`postgres`), `POSTGRES_PASSWORD` (`dev`), `POSTGRES_DB` (`sessions`), and `POSTGRES_APP_PASSWORD` (`dev-app`) for app role `werft_app` ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Worker stop grace (`WORKER_STOP_GRACE_SEC`, `120`s), `WORKER_CLAUDE_CONFIG_DIR` (`$HOME/.claude`), and internal timeouts (heartbeat `2`s, drain `100`s, startup `3600`s) are fixed in code; removed env vars emit `Ignored removed settings` warnings.
+- **Rejected, fixed, and DB settings**: `EXECUTION_DOCKER_NETWORK` and `EXECUTION_DOCKER_NETWORK_ALLOWLIST` abort startup if set. Compose Postgres uses `POSTGRES_USER` (`postgres`), `POSTGRES_PASSWORD` (`dev`), `POSTGRES_DB` (`sessions`), and `POSTGRES_APP_PASSWORD` (`dev-app` when started with `docker compose` directly) for app role `werft_app`. When neither the shell nor `.env` gives this value or `EGRESS_AUTHORIZER_TOKEN`, or gives it empty, `scripts/local.sh` makes a random one per project, keeps it in the state directory (`AGENT_PLATFORM_STATE_DIR`, default `~/.local/state/werft`) as `<project>.POSTGRES_APP_PASSWORD` and `<project>.EGRESS_AUTHORIZER_TOKEN`, and reuses it on later runs. The api refuses to start on that app password default (except with `INSTALLATION_PROFILE=test`) ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Worker stop grace (`WORKER_STOP_GRACE_SEC`, `120`s), `WORKER_CLAUDE_CONFIG_DIR` (`$HOME/.claude`), and internal timeouts (heartbeat `2`s, worker lease `30`s, drain `100`s, startup `3600`s) are fixed in code; removed env vars emit `Ignored removed settings` warnings.
 - **Judgment buffer**: above half of `JUDGMENT_BUFFER_DISK_MB`, the API immediately runs channel catch-up; above all of it, the reconciler drops oldest unjudged messages (`octet_length(body)` sum).
 
 ### Egress proxy and installation host protection [#egress-proxy와-설치-주소-보호]
 
-List variables **replace** defaults completely rather than appending. Keep `EGRESS_CREDENTIAL_ALLOWLIST` identical on API and proxy; Compose aligns ports and URLs via `x-egress-ports` in `infra/compose.core.yml`.
+List variables **replace** defaults completely rather than appending. The API opens credential routes by the connection, repository, object store and MCP server settings, so there is no list to hand the proxy. Compose aligns ports and URLs via `x-egress-ports` in `infra/compose.core.yml`.
 
 | Variable | Default | Helm values | Description |
 | --- | --- | --- | --- |
 | `EGRESS_PROXY_HOST` | `0.0.0.0` | None | Proxy listener bind address |
 | `EGRESS_PROXY_PORT` | `3128` | None | Forward proxy port |
 | `EGRESS_CREDENTIAL_PORT` | `3129` | None | Credential route port |
-| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | Auto-generated | Priority worker control-API URL |
+| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | Auto-generated | Priority worker control-API URL. A destination the proxy opens without asking the API (besides it only `TRACE_INGEST_URL`; the proxy refuses to start without it) |
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | Derived from memory | `egressProxy.extraEnv` | Object store upload buffer (MiB; warns `< 512`) |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | Derived from memory | `egressProxy.extraEnv` | Model call buffer (MiB; warns `< 32`) |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | Derived from memory | `egressProxy.extraEnv` | Other credential route buffer (MiB; warns `< 32`) |
-| `EGRESS_ALLOWLIST` | Empty list | `config.egress.allowlist` | Forward public `host:port` list (remove after migration) |
-| `EGRESS_PRIVATE_ALLOWLIST` | Compose `api:3200,host.docker.internal:3200` | `config.egress.privateAllowlist` | Forward private destinations (no link-local/reserved) |
-| `EGRESS_CREDENTIAL_ALLOWLIST` | Major providers and registries (required in test-ops) | `config.egress.credentialAllowlist` | Credential public `host:port` list |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Chart empty (local test hosts in Compose) | `config.egress.credentialPrivateAllowlist` | Credential private `host:port` list |
+| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Chart empty (local fake servers in Compose) | `config.egress.credentialPrivateAllowlist` (api only) | Read by the API at start in this release only: connections, repositories and MCP servers at a listed `host:port` whose network is empty are kept as private. It opens nothing and the proxy does not read it. Remove it once they are kept |
 | `EGRESS_PRIVATE_DENY_HOSTS` | Empty list | `config.egress.privateDenyHosts` | Hosts/IPs always blocked for private connections (no ports) |
 | `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | Empty list | `config.egress.packagesRedirectAllowlist` | Unused (remove; use execution setting `packages_redirect_hosts`) |
 | `INTERNAL_API_PORT` | `3200` | None | `/internal` listener port for workers and conversation runtime |
@@ -194,7 +190,9 @@ Overdue passes receive SIGTERM followed `10`s later by SIGKILL; reaching the con
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | None | Comma-separated imagePullSecrets names |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | None | JSON object nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | None | JSON array tolerations |
-| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | None | Worker Pod `runtimeClassName` (values `worker.runtimeClassName`, [stronger isolation](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
+| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | None | `runtimeClassName` of standard-level worker Pods (values `worker.runtimeClassName`, [stronger isolation](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
+| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | None | `runtimeClassName` of highest-level worker Pods (values `worker.vm.runtimeClassName`). When empty, no worker of that level is started, and a lower level never runs in its place |
+| `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | Strictly `true` or `false`; `true` sets `hostUsers: false` on worker Pods (values `worker.userNamespace`, [user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | Worker ephemeral-storage requests and limits (MiB) |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | Strictly `true` or `false`; operator declaration that storage enforces the requested size ([Storage](/run-server/self-hosting/reference/storage)) |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `false` | When `true`, warns at startup for nodes fitting `< 2` workers ([Capacity](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택)) |
@@ -207,18 +205,22 @@ Key env mappings generated by the Helm chart ([Kubernetes install](/run-server/s
 
 | env | Helm values | Notes |
 | --- | --- | --- |
-| `EXECUTION_BACKEND` | None | Always `kubernetes` |
+| `EXECUTION_BACKEND` | None | Always `kubernetes`. Named in `api.extraEnv`, `scheduler.extraEnv`, or `config.limits`, the render is refused |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | Omitted when empty |
-| `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | Also applied to control-plane Pods |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | When empty, `<release namespace>-workers` for a new installation and the release namespace for one from before this setting. Set to the release namespace's own name to keep everything in one namespace (`worker.namespace.create` is then unused, and the scheduler Role can read the release namespace's Secrets and Pod logs and create and delete its Secrets, Pods and PVCs; the risk list is in the isolation section) ([Worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)) |
+| `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | Also applied to control-plane Pods. A Secret of the same name must also exist in the worker namespace |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` / `TOLERATIONS` | `worker.nodeSelector` / `worker.tolerations` | Serialized as JSON |
 | `WORKER_IMAGE` / `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | Digest required |
 | `EXECUTION_INSTALLATION_ID` | `installationId` | Also used as NetworkPolicy label |
 | `EXECUTION_WORKSPACE_QUOTA_MB` / `ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb` / `enforcedByStorage` | PVC request and enforcement declaration |
 | `WORKER_CPUS` / `WORKER_MEMORY_MB` | `worker.cpus` / `worker.memoryMb` | Worker CPU and memory |
+| `EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB` | `worker.memoryRequestMb` | Unset when empty (request = `worker.memoryMb`). From 1 to `worker.memoryMb` ([Lowering the memory request, and priority](/run-server/self-hosting/capacity#메모리-request-낮추기와-우선순위선택)) |
+| `EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON` / `EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND` | `worker.priorityClasses.enabled` | Default `false`. When on, the names of the two PriorityClasses the chart creates. Both set or both empty |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | Default `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | Default `false`; adds read-only Node ClusterRole |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv` (`slack.extraEnv` overrides) | Shared catalog setting for api and slack |
 | Carried legacy execution envs | `config.limits`, `*.extraEnv`, `slack.inputHoldSec` | Carried once by migrate Job (quote large `TRACE_*` numbers) |
+| Legacy envs nothing reads: `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `MAX_TURN_SECONDS`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC` | `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays`·`dryRun` | A leftover value only makes migrate Job log that it was ignored. Remove it and set the value in the console's Execution settings |
 | Legacy envs nothing reads: `WORKER_IDLE_TIMEOUT_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` | `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `reconciler.extraEnv`, `slack.extraEnv` | A leftover value only makes migrate Job log that it was ignored. Remove it and set the value in the console's Execution settings |
 
 ## Probes [#probe]
@@ -252,8 +254,9 @@ Key env mappings generated by the Helm chart ([Kubernetes install](/run-server/s
 
 | Key | Readers | Notes |
 | --- | --- | --- |
-| `DATABASE_URL` | api, scheduler, reconciler, slack, migrate, GC, metrics, upgrade-check, archive | Required |
-| `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | Shared secret (`>= 32` chars) |
+| `DATABASE_URL` | migrate, upgrade-check | Required. The role that owns the tables |
+| `APP_DATABASE_URL` | api, scheduler, reconciler, slack, GC, metrics, archive, purge, cut-turn hook (each as its `DATABASE_URL`), migrate (the password) | Required. Role `werft_app` ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
+| `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | Shared secret (`>= 32` chars). The api refuses to start on the compose file's local-stack default (except with `INSTALLATION_PROFILE=test`) |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive | Only when `secrets.objectStoreKeys: true` (`false` uses IRSA) |
 | `PLATFORM_SECRET_KEY` / `PLATFORM_SECRET_KEY_FILE` | api, slack | Required `64`-char hex master key (must match if both set) |
 
@@ -263,7 +266,6 @@ Key env mappings generated by the Helm chart ([Kubernetes install](/run-server/s
 | `secrets.objectStoreKeys: false`, `serviceAccounts.api.annotations` | IRSA instead of static AWS keys (static keys win if both present) |
 | `secrets.externalSecret` | Sync Secrets Manager secret via External Secrets Operator |
 | `ingress` / `ingress.console.enabled` | `internal` ALB, `/readyz` healthcheck, `300`s SSE idle timeout |
-| `config.egress.credentialAllowlist` | Replaces defaults (list GitHub, S3, providers, and registries) |
 | `worker.storageClass`, `worker.nodeSelector`, `worker.tolerations` | Worker node group and PVC StorageClass (`gp3`) |
 | `networkPolicy.enabled` | Requires VPC CNI network policy agent |
 
@@ -315,11 +317,11 @@ Minimal trace export setup:
 OTEL_TRACES_EXPORTER=otlp
 OTEL_EXPORTER_OTLP_ENDPOINT=https://otel-collector.example.com:4318
 TRACE_INGEST_URL=http://api:4319
-EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 ```
 
-- **Network path**: workers send spans to API ingest (`TRACE_INGEST_PORT`), never straight to the collector (adding the collector host to allowed addresses fails with `400 trace_collector_host`). The slack container connects directly to the collector; open its port if NetworkPolicy restricts egress to `443`.
+- **Network path**: workers send spans to API ingest (`TRACE_INGEST_PORT`), never straight to the collector (adding the collector host to allowed addresses fails with `400 trace_collector_host`). The egress proxy opens the host and port of `TRACE_INGEST_URL` without asking the API; Compose and the chart (`api.extraEnv`) pass it the same value. The slack container connects directly to the collector; open its port if NetworkPolicy restricts egress to `443`.
 - **Spans and sizing**: `/v1/**` requests emit `{METHOD} {route_template}` root spans, turns emit `werft.turn` (with `werft.turn.queue_wait_ms`), and slack emits `werft.slack_event` and `werft.slack_delivery`. Configure the collector's max trace size above `TRACE_MAX_BYTES_PER_TRACE`.
+- **Database query spans**: each query inside an API request emits a CLIENT span such as `SELECT` or `INSERT` (`BEGIN` and `COMMIT` only when they fail). `db.query.text` carries the SQL with `$1` placeholders, never values, cut at 256 characters. Constants written in the SQL text are masked as `?` only when quoted; numeric constants are not masked. Query-heavy routes (`GET /v1/sessions/{id}`, `GET /v1/sessions/{id}/pending-requests`, `POST /v1/sessions`, worker `append-events` and `finalize`) put `werft.db.query_count` and `werft.db.duration_ms` (query count and total ms) on the request span instead, and only a failed query emits its own span with `error.type`.
 
 ## Session title generation [#세션-제목-생성]
 
@@ -349,5 +351,5 @@ Conversation runtime (`apps/worker/src/conversation/main.ts`) is a single proces
 Model connections and repositories live in PostgreSQL and can be managed in bulk via a settings document (`{"version": 1, "connections": {…}, "repositories": {…}}`). Import is additive (`add`, `unchanged`, `inactive`, `needs_value`) and aborts on conflicts (`409 REVISION_CONFLICT`) or invalid schema (`400 BAD_REQUEST`).
 
 - **Compose / Kubernetes CLI**: `bun run settings export > settings.json`, `bun run settings import --document - --dry-run < settings.json` (`bun run settings:k8s …` on Kubernetes).
-- **API**: `GET /v1/installation/settings/export` and `POST /v1/installation/settings/import?dry_run=true` (admin web session only; API keys get `403`).
+- **API**: `GET /v1/installation/settings/export` and `POST /v1/installation/settings/import?dry_run=true` (admin web session only; API keys get `403`). A repository the import adds gets its network (private or public) from what its git host resolves to now. At loopback or one of the installation's own addresses it is `400 address_not_allowed`, and a name that does not resolve is `503`; nothing is written.
 - **Removed legacy settings**: `PLATFORM_CONFIG_DIR`, `PLATFORM_LEGACY_CONFIG_DIR`, `SESSION_CATALOG_JSON`, `SLACK_API_URL`, `SLACK_EVENTS_PUBLIC_URL`, and document `mcp_servers`/`profiles` are no longer used (configure the Slack events URL and workspace MCP servers in the console). Do not roll back a DB containing `auth_kind: "github_app_explicit"` rows to builds that do not understand it.

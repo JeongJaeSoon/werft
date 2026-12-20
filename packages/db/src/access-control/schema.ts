@@ -14,6 +14,8 @@ import {
   LINKED_ACCOUNT_PROVIDER_VALUES,
   LINKED_ACCOUNT_REVOKED_REASON_VALUES,
   LINKED_ACCOUNT_STATUS_VALUES,
+  NEW_SESSION_SHARE_SCOPE_VALUES,
+  type NewSessionShareScope,
   TEAM_MEMBER_ROLE_VALUES,
   USER_LOCALE_VALUES,
   type UserLocale,
@@ -111,6 +113,12 @@ export const memberships = pgTable(
       .notNull()
       .defaultNow(),
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    // Who sees the next session the person opens in the console, as they
+    // last chose it there; null until they first choose, read as workspace.
+    // Kept through leaving and rejoining the workspace.
+    newSessionShareScope: text(
+      "new_session_share_scope",
+    ).$type<NewSessionShareScope>(),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.userId] }),
@@ -119,6 +127,10 @@ export const memberships = pgTable(
     check(
       "memberships_role_check",
       sql`${table.role} IN (${sqlLiterals(WORKSPACE_ROLE_VALUES)})`,
+    ),
+    check(
+      "memberships_new_session_share_scope_check",
+      sql`${table.newSessionShareScope} IN (${sqlLiterals(NEW_SESSION_SHARE_SCOPE_VALUES)})`,
     ),
   ],
 );
@@ -385,9 +397,24 @@ export const loginSettings = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /**
+     * The most days a sign-in and each kind of API key may live; null is no
+     * maximum. The defaults mirror contracts'
+     * CREDENTIAL_LIFETIME_DEFAULT_DAYS.
+     */
+    webSessionMaxDays: integer("web_session_max_days").default(90),
+    personalKeyMaxDays: integer("personal_key_max_days").default(365),
+    agentKeyMaxDays: integer("agent_key_max_days").default(365),
+    operatorKeyMaxDays: integer("operator_key_max_days").default(365),
+    orgAdminKeyMaxDays: integer("org_admin_key_max_days").notNull().default(90),
   },
   (table) => [
     check("login_settings_single_row_check", sql`${table.id}`),
+    // A null column passes: a check fails only on false.
+    check(
+      "login_settings_lifetime_days_check",
+      sql`${table.webSessionMaxDays} BETWEEN 1 AND 365 AND ${table.personalKeyMaxDays} BETWEEN 1 AND 365 AND ${table.agentKeyMaxDays} BETWEEN 1 AND 365 AND ${table.operatorKeyMaxDays} BETWEEN 1 AND 365 AND ${table.orgAdminKeyMaxDays} BETWEEN 1 AND 365`,
+    ),
     check(
       "login_settings_password_login_check",
       sql`${table.passwordLogin} IN ('on', 'emergency_only')`,
@@ -695,12 +722,21 @@ export const authzDecisions = pgTable(
     ruleId: uuid("rule_id"),
     rulePosition: integer("rule_position"),
     teamSnapshot: jsonb("team_snapshot"),
+    // An allow nothing but the record itself asks to keep (a read, a
+    // session write): on record like every decision, and left out of the
+    // audit list unless it is asked for. False on rows from before it.
+    ordinaryAllow: boolean("ordinary_allow").notNull().default(false),
   },
   (table) => [
     index("authz_decisions_request_idx").on(table.requestId),
     index("authz_decisions_at_idx").on(table.at),
     // The owner's audit list reads one workspace's rows newest first.
     index("authz_decisions_owner_at_idx").on(table.ownerId, table.at),
+    // The list as it reads by default, past the ordinary allows that
+    // outnumber its rows.
+    index("authz_decisions_listed_idx")
+      .on(table.ownerId, table.at)
+      .where(sql`NOT ${table.ordinaryAllow}`),
     check(
       "authz_decisions_outcome_check",
       sql`${table.outcome} IN (${sqlLiterals(AUTHORIZATION_OUTCOME_VALUES)})`,
@@ -709,6 +745,32 @@ export const authzDecisions = pgTable(
       "authz_decisions_principal_check",
       sql`(${table.principalKind} IS NULL) = (${table.principalId} IS NULL)`,
     ),
+  ],
+);
+
+// How often an ordinary allow of a read came within one hour, beside the one
+// authz_decisions row that hour keeps of it (a row no write may change). No
+// foreign key, as on that table. A row only counts up: its migration's
+// trigger refuses every other update, and the apps' role may not delete one.
+export const authzDecisionRepeats = pgTable(
+  "authz_decision_repeats",
+  {
+    decisionId: uuid("decision_id").primaryKey(),
+    // sha256 of the decision row less its id and its request's: what makes
+    // a read the same one come again.
+    readKey: bytea("read_key").notNull(),
+    // The hour, UTC, whose reads the row counts.
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    // The reads of that hour, the first (the decision row's) among them.
+    count: integer().notNull().default(1),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("authz_decision_repeats_window_key").on(
+      table.readKey,
+      table.windowStart,
+    ),
+    check("authz_decision_repeats_count_check", sql`${table.count} >= 1`),
   ],
 );
 
@@ -736,6 +798,13 @@ export const apiKeys = pgTable(
     agentId: uuid("agent_id"),
     // Unindexed so the throttled touch stays a HOT update (touchApiKey).
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    /**
+     * When an admin applied the kind's lifetime to this key, which had no
+     * expiry, and gave it one. Its owner is told from this.
+     */
+    lifetimeAppliedAt: timestamp("lifetime_applied_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     foreignKey({
@@ -838,9 +907,18 @@ export const memberTeams = pgTable(
      * not hide their workspace sessions, until an agent moves to a real team.
      */
     holdsUnassigned: boolean("holds_unassigned").notNull().default(false),
+    /**
+     * The Slack channel where the announcements of the agents this team
+     * manages go (a `C…` or `G…` id); null until a person names one.
+     */
+    managingSlackChannelId: text("managing_slack_channel_id"),
   },
   (table) => [
     unique("member_teams_workspace_id_key").on(table.workspaceId, table.id),
+    check(
+      "member_teams_managing_slack_channel_check",
+      sql`${table.managingSlackChannelId} IS NULL OR ${table.managingSlackChannelId} ~ '^[CG][A-Z0-9]{1,63}$'`,
+    ),
     uniqueIndex("member_teams_live_name_uniq")
       .on(table.workspaceId, table.name)
       .where(sql`${table.archivedAt} IS NULL`),

@@ -7,6 +7,7 @@ import {
   TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_STALLED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKER_OWNERSHIP_LOST_REASON,
@@ -46,6 +47,7 @@ const TURN_REASON_CODES: readonly string[] = [
   TURN_WORKER_OWNERSHIP_LOST_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   ...BEFORE_INPUT_TURN_REASONS,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_SLOT_YIELDED_REASON,
@@ -70,6 +72,7 @@ const TURN_REASON_CODES: readonly string[] = [
   "workspace_quota_interrupt_unanswered",
   "tool_call_limit_interrupt_unanswered",
   "turn_stalled_interrupt_unanswered",
+  "storage_unavailable_interrupt_unanswered",
   // The Claude Agent SDK's.
   "unknown",
   "error_during_execution",
@@ -179,8 +182,12 @@ export const SESSION_SKELETON = {
   input_announced: "keep",
   execution_revoked_at: "keep",
   // Set with its time (sessions_execution_revoked_check), and always an
-  // operator's own words.
+  // operator's or an admin's own words.
   execution_revoked_reason: { emptied: "''", unless: [] },
+  execution_revoked_by: "keep",
+  // An admin's words with the time of their stop; a purged session is closed,
+  // so nothing is left for it to refuse.
+  admin_stop: NULLED,
   source_deleted_at: "keep",
   restore_attempt_id: "keep",
   restore_failure_count: "keep",

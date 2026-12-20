@@ -232,6 +232,7 @@ export function againstIndexList(
 const SEEN = [
   "ANTHROPIC_AUTH_TOKEN",
   "ANTHROPIC_BASE_URL",
+  "APP_DATABASE_URL",
   "AUTH_MODE",
   "AWS_ACCESS_KEY_ID",
   "AWS_ENDPOINT_URL",
@@ -296,6 +297,7 @@ const SEEN = [
   "EXECUTION_INSTALLATION_ID",
   "EXECUTION_K8S_IMAGE_PULL_SECRETS",
   "EXECUTION_K8S_NAMESPACE",
+  "EXECUTION_K8S_PREVIOUS_NAMESPACE",
   "EXECUTION_K8S_STORAGE_CLASS",
   "EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB",
   "EXECUTION_K8S_WORKER_NODE_SELECTOR",
@@ -309,11 +311,9 @@ const SEEN = [
   "EXECUTION_VOLUME_NAME_PREFIX",
   "EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE",
   "EXECUTION_WORKSPACE_MIGRATION_IMAGE",
-  "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
   "EXECUTION_WORKSPACE_QUOTA",
   "EXECUTION_WORKSPACE_QUOTA_INODES",
   "EXECUTION_WORKSPACE_QUOTA_MB",
-  "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
   "GITHUB_PACKAGES_API_URL",
   "GITHUB_PACKAGES_NPM_URL",
   "GITHUB_PACKAGES_RUBYGEMS_URL",
@@ -337,7 +337,6 @@ const SEEN = [
   "KUBERNETES_SERVICE_HOST",
   "KUBERNETES_SERVICE_PORT",
   "LOG_LEVEL",
-  "MAX_TURN_SECONDS",
   "METRICS_PORT",
   "MOCK_GITHUB_API_URL",
   "MOCK_SLACK_API_URL",
@@ -356,12 +355,10 @@ const SEEN = [
   "OTEL_TRACES_SAMPLER_ARG",
   "PACKAGES_MIN_RELEASE_AGE_DAYS",
   "PATH",
-  "PENDING_REQUEST_TTL_SEC",
   "PLATFORM_SECRET_KEY",
   "PLATFORM_SECRET_KEY_FILE",
   "PORT",
   "POSTGRES_APP_PASSWORD",
-  "PROVIDER_MAX_RETRIES",
   "QUEUE_DATABASE_URL",
   "RECONCILER_BATCH_SIZE",
   "RECONCILER_HEALTH_STALE_SEC",
@@ -375,11 +372,8 @@ const SEEN = [
   "SCHEDULER_NODE_CAPACITY_CHECK",
   "SCHEDULER_PASS_TIMEOUT_SEC",
   "SCHEDULER_QUOTA_PREFLIGHT_MARKER",
-  "SESSION_ARCHIVE_AFTER_DAYS",
   "SESSION_ARCHIVE_DRY_RUN",
-  "SESSION_COST_LIMIT_USD",
   "SESSION_TITLE_EGRESS_URL",
-  "SESSION_TOKEN_LIMIT",
   "SLACK_API_URL",
   "SLACK_BOT_TOKEN",
   "SLACK_EVENTS_PUBLIC_URL",
@@ -396,7 +390,6 @@ const SEEN = [
   "SLACK_ROLE_PASS_TIMEOUT_SEC",
   "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
   "SSE_REPLAY_MAX_BYTES",
-  "STORAGE_LIMIT_BYTES",
   "TOKEN",
   "TRACE_CONTENT_MAX_BYTES",
   "TRACE_CONTENT_MODE",
@@ -486,10 +479,34 @@ const UNSEEN: Readonly<Record<string, string>> = {
   SSE_MAX_STREAMS_PER_OWNER: REMOVED,
 };
 
+const TOOL_TRUST =
+  "a variable of the tools a session runs, written into the engine's environment and never read: it points them at the worker's bundle of the system roots and the egress authorities. Its value is a path the worker writes, and no operator sets it";
+
+const SERVICE_ADDRESSES =
+  "a fact of the host, not a behavior switch: the Service addresses the kubelet fills in as variables when the chart's isolation-check-targets hook Pod starts, which the chart hands to that Pod's command by these names so the command can pass them to the isolation check. No operator sets it, and no setting can hold it, since the address is not known before the Pod starts";
+
 /** Each name added since, with why it cannot be a setting or a code constant. */
 const ADDED: Readonly<Record<string, string>> = {
+  CURL_CA_BUNDLE: TOOL_TRUST,
+  EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB:
+    "an installation setting, not a behavior switch: the chart's `worker.memoryRequestMb` value reaches the scheduler Pod through it, by the path WORKER_MEMORY_MB takes, because how much of a node a worker Pod reserves is the cluster operator's install-time sizing and is read before any setting is. Only the chart sets it",
+  EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND:
+    "an installation setting, not a behavior switch: the name of the PriorityClass the chart's `worker.priorityClasses` creates reaches the scheduler Pod through it, by the path EXECUTION_K8S_WORKER_RUNTIME_CLASS takes, because a cluster-scoped object is the cluster operator's install-time choice and is read before any setting is. Only the chart sets it",
+  EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON:
+    "an installation setting, not a behavior switch: the name of the PriorityClass the chart's `worker.priorityClasses` creates reaches the scheduler Pod through it, by the path EXECUTION_K8S_WORKER_RUNTIME_CLASS takes, because a cluster-scoped object is the cluster operator's install-time choice and is read before any setting is. Only the chart sets it",
+  EXECUTION_K8S_WORKER_USER_NAMESPACE:
+    "an installation setting, not a behavior switch: the chart's `worker.userNamespace` value reaches the scheduler Pod through it, by the path EXECUTION_K8S_WORKER_RUNTIME_CLASS takes, because how a worker Pod is shaped on the cluster is the cluster operator's install-time choice and is read before any setting is. Only the chart sets it",
+  EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS:
+    "an installation setting, not a behavior switch: the chart's `worker.vm.runtimeClassName` value reaches the scheduler Pod and the api Pod through it, by the path EXECUTION_K8S_WORKER_RUNTIME_CLASS takes, because the RuntimeClass of the highest worker level is the cluster operator's install-time choice, made before any setting is read, and the api only asks whether it is named. Only the chart sets it",
   GIT_HTTP_PROXY_AUTHMETHOD:
     "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress report token to the proxy with its first request. Its value is a code constant, and no operator sets it",
+  GIT_SSL_CAINFO: TOOL_TRUST,
+  PGPASSWORD:
+    "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",
+  REQUESTS_CA_BUNDLE: TOOL_TRUST,
+  SSL_CERT_FILE: TOOL_TRUST,
+  WERFT_HANDOFF_CLOSED: SERVICE_ADDRESSES,
+  WERFT_HANDOFF_PROXY: SERVICE_ADDRESSES,
 };
 
 /**
@@ -505,7 +522,6 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "apps/control-host/src/api/installation/installation-hosts.ts": 2,
   "apps/control-host/src/api/readiness.ts": 1,
   "apps/control-host/src/api/slack-config.ts": 2,
-  "apps/control-host/src/api/tracing-startup.ts": 1,
   "apps/control-host/src/scheduler/config.ts": 1,
   "apps/control-host/src/scheduler/main.ts": 1,
   "apps/control-host/src/wiring/installation-config.ts": 1,
@@ -541,8 +557,8 @@ const NOT_NAMES_PASSED: Readonly<
   },
   "apps/control-host/src/api/server.ts": {
     componentHosts: 1,
+    counters: 1,
     reportingHosts: 1,
-    slackEventResponses: 1,
   },
   "apps/control-host/src/api/slack-config.ts": { set: 1 },
   "apps/control-host/src/cli/demo-data.ts": { await: 1 },

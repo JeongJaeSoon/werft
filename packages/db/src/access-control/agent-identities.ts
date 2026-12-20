@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
-import type { WorkspaceRole } from "@werft-ai/contracts";
+import type {
+  SlackEventAgent,
+  SlackEventKey,
+  WorkspaceRole,
+} from "@werft-ai/contracts";
 import type {
   AgentIdentityRecord,
   AgentIdentityStore,
   LinkAgentIdentityResult,
   Principal,
   RevokeAgentIdentityResult,
-  SlackEventAgent,
-  SlackEventKey,
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";

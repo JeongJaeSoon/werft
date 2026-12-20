@@ -28,7 +28,6 @@ import {
 } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
 import { servedTitle, turnsOpening } from "../conversations/index.ts";
-import { lateReportJoin } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   achievementCategories,
@@ -55,6 +54,8 @@ import {
 } from "../schema.ts";
 import {
   executionQueueFlow,
+  INSTALLATION_STORAGE_SCOPE,
+  installationSessionCounts,
   lineCounts,
   sessionCleanedUp,
   toolCallDays,
@@ -62,16 +63,21 @@ import {
   toolCallPage,
   toolCallTotals,
   toolDescriptionsOf,
+  withModelLine,
 } from "../sessions/index.ts";
-import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { mentionsWaitingLate } from "../surface/ports/mentions-waiting.ts";
 import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
+import { agentCostsOf } from "./agent-costs.ts";
+import { readProviderLineAgentWaits } from "./metrics-reader.ts";
 import {
   type RecentAchievementRow,
   recentAchievement,
 } from "./recent-achievements.ts";
+import { seriesBuckets } from "./series-buckets.ts";
+import { talkCost, talkFrom, talkIncomplete } from "./talk-cost.ts";
+import { callNarrowed, startedBy, talkedBy } from "./usage-filter.ts";
 
 // An open period ends at the read, and never before it starts.
 const untilOf = (period: { since: Date; until?: Date }) =>
@@ -110,41 +116,6 @@ const ran = and(
   ),
 );
 
-function startedBy(filter: UsageTotalsFilter): SQL | undefined {
-  switch (filter.kind) {
-    case "installation":
-      return undefined;
-    case "user":
-      return and(
-        eq(sessions.ownerId, filter.ownerId),
-        eq(sessions.createdByUserId, filter.userId),
-      );
-    case "api_key":
-      return and(
-        eq(sessions.ownerId, filter.ownerId),
-        eq(sessions.createdByApiKeyId, filter.apiKeyId),
-      );
-    case "agent":
-      return and(
-        eq(sessions.ownerId, filter.ownerId),
-        sql`EXISTS (SELECT 1 FROM ${agentReleases} WHERE ${agentReleases.id} = ${sessions.agentReleaseId} AND ${agentReleases.agentId} = ${filter.agentId})`,
-      );
-  }
-}
-
-// The conversation calls a read counts beside its sessions: by the person
-// they were asked for. A call keeps no API key, so a key's own read has none.
-function talkedBy(filter: UsageSummaryFilter): SQL {
-  switch (filter.kind) {
-    case "installation":
-      return sql`TRUE`;
-    case "user":
-      return sql`${conversationCalls.workspaceId} = ${filter.ownerId} AND ${conversationCalls.requesterUserId} = ${filter.userId}`;
-    case "api_key":
-      return sql`FALSE`;
-  }
-}
-
 // The provider calls of one session, or of the sessions created in a period.
 function callsOf(
   of:
@@ -157,18 +128,6 @@ function callsOf(
     WHERE ${sessions.createdAt} >= ${since} AND ${sessions.createdAt} < ${until}
       AND ${startedBy(of.filter) ?? sql`TRUE`})`;
 }
-
-// A call's cost is what settled it (conversation_calls_settled_check) or,
-// for one an operator resolved, the late report its adjustment recorded:
-// the resolve's charge plus that adjustment, as the budget account spent
-// it. A reserved, in-flight, timed-out or resolved call with no such report
-// keeps the figure incomplete, as an open or unreported turn keeps a
-// session's. A released one never ran and is read nowhere (talkInPeriod),
-// so an agent with only those has no row.
-const lateReport = lateReportJoin(sql`${conversationCalls.id}`);
-const talkFrom = sql`${conversationCalls} ${lateReport.join}`;
-const talkCost = sql`coalesce(${conversationCalls.costUsd}, ${lateReport.costUsd})`;
-const talkIncomplete = sql`${conversationCalls.state} IN ('reserved', 'in_flight', 'timed_out', 'resolved') AND NOT ${lateReport.reported}`;
 
 // Each split of a conversation's cost is one FILTER list over the calls.
 const TALK_BY_CLASS = [
@@ -847,7 +806,11 @@ function counted(condition: SQL | undefined) {
 
 export function createPostgresUsageReader(db: Database): UsageReader {
   return {
-    executionQueueFlow: (windowSec) => executionQueueFlow(db, windowSec),
+    async executionQueueFlow(windowSec, budget) {
+      const flow = await executionQueueFlow(db, windowSec, budget);
+      const model = await readProviderLineAgentWaits(db);
+      return { ...flow, agents: withModelLine(flow.agents, model) };
+    },
     async installationUsage(budget) {
       const [row] = await db
         .select({
@@ -895,6 +858,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
             sql<Date | null>`(SELECT max(${sessionEventArchives.createdAt}) FROM ${sessionEventArchives})`.mapWith(
               (value) => new Date(value),
             ),
+          ...installationSessionCounts(db),
         })
         .from(sql`(SELECT 1) AS one`)
         .leftJoin(
@@ -902,7 +866,15 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           eq(storageUsage.scope, INSTALLATION_STORAGE_SCOPE),
         );
       if (!row) throw new Error("installation usage read returned no row");
-      return row;
+      const { sessionsLive, sessionsCounted, sessionsSampled, ...rest } = row;
+      return {
+        ...rest,
+        sessions: {
+          ...sessionsLive,
+          counted: sessionsCounted,
+          sampled: sessionsSampled,
+        },
+      };
     },
 
     async agentExists(ownerId, agentId) {
@@ -918,6 +890,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         );
       return row !== undefined;
     },
+
+    agentCosts: (ownerId, agentIds, since) =>
+      agentCostsOf(db, ownerId, agentIds, since),
 
     async sessionUsage(ownerId, sessionId) {
       const [row] = await db
@@ -1196,17 +1171,18 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       };
     },
 
-    async usageSeries(filter, period) {
+    async usageSeries(filter, period, unit) {
       const { since, until } = periodBounds(period);
       const inPeriod = sql`${sessions.createdAt} >= ${since}
             AND ${sessions.createdAt} < ${until}
             AND ${startedBy(filter) ?? sql`TRUE`}`;
-      const day = sql`(${sessions.createdAt} AT TIME ZONE 'UTC')::date`;
-      // The summary's figures per UTC day of created_at. Sessions and their
-      // turns are each grouped by day, never by session, so a long period is
-      // two hash aggregates. Run time is summed exactly (numeric) per day and
-      // floored on the running total, so the days add up to the summary's
-      // one floor over the whole period.
+      const span = seriesBuckets(unit, since, until);
+      const day = span.key(sessions.createdAt);
+      // The summary's figures per bucket of created_at. Sessions and their
+      // turns are each grouped by bucket, never by session, so a long period
+      // is two hash aggregates. Run time is summed exactly (numeric) per
+      // bucket and floored on the running total, so the buckets add up to
+      // the summary's one floor over the whole period.
       const query = sql`
         WITH per_day AS (
           SELECT ${day} AS day,
@@ -1218,7 +1194,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           GROUP BY 1
         ),
         talk_day AS (
-          SELECT (${conversationCalls.createdAt} AT TIME ZONE 'UTC')::date AS day,
+          SELECT ${span.key(conversationCalls.createdAt)} AS day,
                  sum(${talkCost}) AS cost_usd,
                  count(*) FILTER (WHERE ${talkIncomplete}) AS incomplete
           FROM ${talkFrom}
@@ -1234,18 +1210,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           WHERE ${inPeriod}
           GROUP BY 1
         ),
-        bounds AS (
-          SELECT (${since} AT TIME ZONE 'UTC')::date AS first,
-                 ((${until} AT TIME ZONE 'UTC') - interval '1 microsecond')::date AS last
-        ),
-        days AS (
-          -- date + integer: a generate_series over dates steps timestamptz
-          -- in the session's time zone, and a DST jump at midnight skips a day.
-          SELECT bounds.first + n AS day
-          FROM bounds, generate_series(0, bounds.last - bounds.first) n
-        ),
+        days AS (${span.slots}),
         buckets AS (
-          SELECT days.day,
+          SELECT days.start AS day, days.date, days.since, days.until, days.days,
                  coalesce(per_day.session_count, 0) AS session_count,
                  coalesce(per_day.cost_usd, 0) AS cost_usd,
                  coalesce(per_day.provider_tokens, 0) AS provider_tokens,
@@ -1254,13 +1221,13 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                  coalesce(talk_day.cost_usd, 0) AS talk_cost_usd,
                  coalesce(talk_day.incomplete, 0) AS talk_incomplete
           FROM days
-          LEFT JOIN per_day ON per_day.day = days.day
-          LEFT JOIN turn_day ON turn_day.day = days.day
-          LEFT JOIN talk_day ON talk_day.day = days.day
+          LEFT JOIN per_day ON per_day.day = days.start
+          LEFT JOIN turn_day ON turn_day.day = days.start
+          LEFT JOIN talk_day ON talk_day.day = days.start
         )
         SELECT now() AS read_at,
                ${until} AS until,
-               to_char(day, 'YYYY-MM-DD') AS date,
+               date, since, until AS bucket_until, days::int AS days,
                session_count::int AS session_count,
                cost_usd::text AS cost_usd,
                provider_tokens::bigint AS provider_tokens,
@@ -1272,10 +1239,14 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         FROM buckets
         WINDOW running AS (ORDER BY day ROWS UNBOUNDED PRECEDING)
         ORDER BY day`;
+      type At = Date | string;
       const rows = await executeWithoutJit<{
-        read_at: Date | string;
-        until: Date | string;
+        read_at: At;
+        until: At;
         date: string;
+        since: At;
+        bucket_until: At;
+        days: number;
         session_count: number;
         cost_usd: string;
         provider_tokens: number | string;
@@ -1285,12 +1256,15 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         talk_incomplete: number;
       }>(db, query);
       const [first] = rows;
-      if (!first) throw new Error("usage series read returned no day");
+      if (!first) throw new Error("usage series read returned no bucket");
       return {
         readAt: new Date(first.read_at),
         until: new Date(first.until),
         buckets: rows.map((row) => ({
           date: row.date,
+          since: new Date(row.since),
+          until: new Date(row.bucket_until),
+          days: row.days,
           sessionCount: row.session_count,
           costUsd: row.cost_usd,
           providerTokens: Number(row.provider_tokens),
@@ -1397,9 +1371,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           WHERE ${conversationCalls.createdAt} >= ${since}
             AND ${conversationCalls.createdAt} < ${until}
             AND ${conversationCalls.state} <> 'released'
-            AND ${conversationCalls.workspaceId} = ${reach.ownerId}
+            AND ${callNarrowed(reach)}
             AND ${rootKindIn(INITIATOR_ROOT_KINDS.person)}
-            ${reach.agentId === undefined ? sql`` : sql`AND ${conversationCalls.agentId} = ${reach.agentId}`}
           GROUP BY GROUPING SETS
             ((${conversationCalls.requesterUserId}, ${users.displayName}), ())
           ORDER BY total DESC, sum(${talkCost}) DESC NULLS LAST,

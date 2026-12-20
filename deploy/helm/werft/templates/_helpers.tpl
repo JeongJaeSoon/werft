@@ -6,6 +6,15 @@
 {{- end -}}
 {{- end -}}
 
+{{/*
+A worker PriorityClass, `kind` person or background. Cluster-scoped: named
+for the namespace and fullname both, hashed apart as the node reader is.
+*/}}
+{{- define "ap.workerPriorityClass" -}}
+{{- $fullname := include "ap.fullname" .root -}}
+{{- printf "%s-worker-%s-%s" $fullname .kind (printf "%s/%s" .root.Release.Namespace $fullname | sha256sum | trunc 10) -}}
+{{- end -}}
+
 {{/* Labels every resource carries; `component` names the workload. */}}
 {{- define "ap.labels" -}}
 {{ include "ap.selectorLabels" . }}
@@ -81,6 +90,173 @@ the whole block helps, so each message's advice is enough on its own.
 {{- $id -}}
 {{- end -}}
 
+{{/*
+Where worker Pods, their start-value Secrets and workspace PVCs go, as JSON:
+{"current": <namespace>, "previous": <namespace or "">}. The scheduler as
+deployed carries the answer (EXECUTION_K8S_NAMESPACE), so an upgrade keeps
+it; one deployed without it ran its workers in the release namespace.
+With no scheduler deployed, a new install (lookup answers, and the release
+namespace holds no worker or workspace of this installation; a first install
+that failed and is run again counts) gets a namespace of its own. Under
+`helm template`, a client dry run or a GitOps tool that renders so, lookup
+reads nothing, and an existing install there must not move by itself.
+"previous" is the namespace the deployed
+scheduler used, kept while it still holds this installation's workers or
+workspaces, so the sessions running there end there.
+*/}}
+{{- define "ap.workerNamespaces" -}}
+{{- $release := .Release.Namespace }}
+{{- $deployed := "" }}
+{{- $deployedPrevious := "" }}
+{{- $found := lookup "apps/v1" "Deployment" $release (printf "%s-scheduler" (include "ap.fullname" .)) }}
+{{- if $found }}
+{{- $deployed = $release }}
+{{- range $found.spec.template.spec.containers }}
+{{- if eq .name "scheduler" }}
+{{- range .env }}
+{{- if eq .name "EXECUTION_K8S_NAMESPACE" }}{{ $deployed = .value | default $release }}{{ end }}
+{{- if eq .name "EXECUTION_K8S_PREVIOUS_NAMESPACE" }}{{ $deployedPrevious = .value | default "" }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $current := .Values.worker.namespace.name | default "" }}
+{{- if not $current }}
+{{- $current = $release }}
+{{- if $deployed }}
+{{- $current = $deployed }}
+{{- else if lookup "v1" "ServiceAccount" $release "default" }}
+{{- if not (include "ap.holdsWorkers" (dict "root" . "namespace" $release)) }}
+{{- $current = printf "%s-workers" $release | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $current) }}
+{{- fail (printf "worker.namespace.name must be a namespace name (got %q)" $current) }}
+{{- end }}
+{{- $held := "" }}
+{{- if and $deployedPrevious (ne $deployedPrevious $current) }}
+{{- $held = include "ap.holdsWorkers" (dict "root" . "namespace" $deployedPrevious) }}
+{{- end }}
+{{- $previous := "" }}
+{{- if and $deployed (ne $deployed $current) }}
+{{- if $held }}
+{{- fail (printf "worker.namespace.name: workers are still moving out of %s into %s; a move to %s waits until none is left there (the Kubernetes upgrade page of the docs site)" $deployedPrevious $deployed $current) }}
+{{- end }}
+{{- $previous = $deployed }}
+{{- else if $held }}
+{{- $previous = $deployedPrevious }}
+{{- end }}
+{{- dict "current" $current "previous" $previous | toJson }}
+{{- end -}}
+
+{{/*
+The pod-security.kubernetes.io/* labels of the worker namespace the chart
+makes, as JSON {"labels": {...}, "read": <the release namespace was read>}:
+the release namespace's, under which the workers ran before they had a
+namespace of their own, then worker.namespace.podSecurity over them.
+*/}}
+{{- define "ap.workerPodSecurity" -}}
+{{- $prefix := "pod-security.kubernetes.io/" }}
+{{- $release := lookup "v1" "Namespace" "" .Release.Namespace }}
+{{- $labels := dict }}
+{{- range $key, $value := dig "metadata" "labels" dict $release }}
+{{- if hasPrefix $prefix $key }}{{ $_ := set $labels $key $value }}{{ end }}
+{{- end }}
+{{- range $key, $value := .Values.worker.namespace.podSecurity }}
+{{- $_ := set $labels (printf "%s%s" $prefix $key) (toString $value) }}
+{{- end }}
+{{- dict "labels" $labels "read" (not (empty $release)) | toJson }}
+{{- end -}}
+
+{{- define "ap.workerPodSecurityUnread" -}}
+The release namespace was not read, so no pod-security.kubernetes.io label of it is on the worker namespace {{ (include "ap.workerNamespaces" . | fromJson).current }}: label that namespace as the release namespace is, or set worker.namespace.podSecurity.
+{{- end -}}
+
+{{/* A peer's namespaceSelector for .to, seen from .from; none within one namespace. */}}
+{{- define "ap.namespaceSelector" -}}
+{{- if ne .from .to -}}
+namespaceSelector:
+  matchLabels:
+    kubernetes.io/metadata.name: {{ .to }}
+{{- end -}}
+{{- end -}}
+
+{{/* NetworkPolicy peers for the worker Pods, in each worker namespace (ap.workerNamespaces). */}}
+{{- define "ap.workerPeers" -}}
+{{- range $namespace := compact (list $.workers.current $.workers.previous) }}
+- podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: werft
+      app.kubernetes.io/component: worker
+      werft.installation: {{ $.installation | quote }}
+  {{- with include "ap.namespaceSelector" (dict "from" $.release "to" $namespace) }}{{ . | nindent 2 }}{{ end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Non-empty while .namespace holds a worker Pod or a workspace PVC of this
+installation. A Pod counts only if a launch made it: the isolation check's
+Pod has the worker labels too, and stays behind in a namespace workers left.
+*/}}
+{{- define "ap.holdsWorkers" -}}
+{{- $installation := include "ap.installationId" .root }}
+{{- $namespace := .namespace }}
+{{- range $kind := list "Pod" "PersistentVolumeClaim" }}
+{{- $component := ternary "worker" "workspace" (eq $kind "Pod") }}
+{{- range (lookup "v1" $kind $namespace "").items }}
+{{- $labels := .metadata.labels | default dict }}
+{{- $launched := or (ne $kind "Pod") (hasKey $labels "werft.session-execution-id") }}
+{{- if and $launched (eq (get $labels "app.kubernetes.io/part-of") "werft") (eq (get $labels "app.kubernetes.io/component") $component) (eq (get $labels "werft.installation") $installation) }}held{{ end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Where the isolation check runs and what it dials, as JSON: {"namespace",
+"proxy": <host>:<port>, "closed": [<what>=<host>:<port>, ...], "handoff"}.
+The hosts are the kubelet's Service variables, filled when a Pod starts. In a
+worker namespace of its own the kubelet gives that Pod none of the release's
+Services, so "handoff" is true: the isolation-check-targets hook, a Pod in the
+release namespace, is given these same variables and hands the addresses over
+in a ConfigMap of that namespace, which the check reads. Nothing is read from
+the cluster at render, so an install, an upgrade, helm template and a GitOps
+render all take one way.
+*/}}
+{{- define "ap.isolationCheckTargets" -}}
+{{- $release := .Release.Namespace }}
+{{- $namespace := (include "ap.workerNamespaces" . | fromJson).current }}
+{{- $api := include "ap.apiHost" . }}
+{{- $targets := list (list "proxy" (include "ap.proxyHost" .) 3128) (list "api" $api 3000) (list "authorizer" (printf "%s-authorizer" $api) 3100) }}
+{{- if not .Values.networkPolicy.worker.allowDirectGateway }}
+{{- $targets = append $targets (list "internal" (include "ap.apiInternalHost" .) 3200) }}
+{{- end }}
+{{- $proxy := "" }}
+{{- $closed := list }}
+{{- range $targets }}
+{{- $service := index . 1 }}
+{{- $host := printf "$(%s_SERVICE_HOST)" ($service | upper | replace "-" "_") }}
+{{- $address := printf "%s:%v" $host (index . 2) }}
+{{- if eq (index . 0) "proxy" }}
+{{- $proxy = $address }}
+{{- else }}
+{{- $closed = append $closed (printf "%s=%s" (index . 0) $address) }}
+{{- end }}
+{{- end }}
+{{- dict "namespace" $namespace "proxy" $proxy "closed" $closed "handoff" (ne $namespace $release) | toJson }}
+{{- end -}}
+
+{{/*
+The ConfigMap the isolation-check-targets hook fills, and the hook's own
+resources, all by this name. The suffix is 18 characters, under the 21 of
+cut-turn-retry-since, the longest hook name, so no fullname that installs today
+stops installing: a Job's name, with the label the Job controller puts on its
+Pods, must not pass 63 bytes.
+*/}}
+{{- define "ap.isolationCheckTargetsName" -}}
+{{- printf "%s-isolation-handoff" (include "ap.fullname" .) -}}
+{{- end -}}
+
 {{- define "ap.podSecurityContext" -}}
 runAsNonRoot: true
 runAsUser: 1000
@@ -109,12 +285,79 @@ imagePullSecrets:
 {{- end }}
 {{- end -}}
 
+{{/*
+"true" when worker.userNamespace is on, nothing when off, a failed render for
+anything but a boolean: a template `if` reads the text "false" or "no" as on,
+the opposite of what its writer meant. The scheduler and the isolation check
+both ask here, so they cannot disagree.
+*/}}
+{{- define "ap.workerUserNamespace" -}}
+{{- $value := .Values.worker.userNamespace -}}
+{{- if not (kindIs "bool" $value) -}}
+{{- fail (printf "worker.userNamespace must be true or false (got %q)" (toString $value)) -}}
+{{- end -}}
+{{- if $value -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+The RuntimeClass names of the standard and the highest worker level, as the
+scheduler reads them: surrounding whitespace is dropped, and a value that is
+blank after that is unset. A name left after that must be a Kubernetes object
+name, the scheduler's own test: Go's trim keeps some characters JavaScript's
+drops (U+FEFF), so without it the two would read one value as two names. Both
+levels under one name is refused, since the installation would then have no
+second fence.
+*/}}
+{{- define "ap.workerRuntimeClasses" -}}
+{{- $standard := default "" .Values.worker.runtimeClassName | toString | trim -}}
+{{- $vmValues := default (dict) .Values.worker.vm -}}
+{{- if not (kindIs "map" $vmValues) -}}
+{{- fail (printf "worker.vm is a map, not %q: name the highest level's RuntimeClass as worker.vm.runtimeClassName" (toString $vmValues)) -}}
+{{- end -}}
+{{- $vm := default "" $vmValues.runtimeClassName | toString | trim -}}
+{{- range $key, $name := dict "worker.runtimeClassName" $standard "worker.vm.runtimeClassName" $vm -}}
+{{- if and $name (or (gt (len $name) 253) (not (regexMatch `^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$` $name))) -}}
+{{- fail (printf "%s %q is not a Kubernetes object name: name a RuntimeClass of the cluster (lowercase letters, digits, '-' and '.', at most 253 characters), or leave it empty" $key $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $vm (eq $vm $standard) -}}
+{{- fail (printf "worker.vm.runtimeClassName must differ from worker.runtimeClassName (both are %q): leave worker.vm.runtimeClassName empty, or name another RuntimeClass there" $vm) -}}
+{{- end -}}
+{{- dict "standard" $standard "vm" $vm | toJson -}}
+{{- end -}}
+
+{{/*
+The RuntimeClass names of the standard and the highest worker level, as env
+entries: the scheduler names them on the worker Pods it makes, and the api
+reads which of the two the installation has. An unset value adds no entry.
+*/}}
+{{- define "ap.workerRuntimeClassEnv" -}}
+{{- $names := include "ap.workerRuntimeClasses" . | fromJson }}
+{{- with $names.standard }}
+- name: EXECUTION_K8S_WORKER_RUNTIME_CLASS
+  value: {{ . | quote }}
+{{- end }}
+{{- with $names.vm }}
+- name: EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS
+  value: {{ . | quote }}
+{{- end }}
+{{- end -}}
+
 {{- define "ap.secretEnv" -}}
 - name: {{ .key | quote }}
   valueFrom:
     secretKeyRef:
       name: {{ .root.Values.secrets.name }}
       key: {{ .key | quote }}
+{{- end -}}
+
+{{/* The apps' connection: role werft_app, which may read and write rows and nothing more. The Secret's DATABASE_URL, the tables' owner, is for migrate and the upgrade check alone. */}}
+{{- define "ap.appDatabaseEnv" -}}
+- name: DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secrets.name }}
+      key: APP_DATABASE_URL
 {{- end -}}
 
 {{/* The checkpoint object store settings the api and its object store jobs share. */}}
@@ -157,9 +400,9 @@ imagePullSecrets:
 The settings the console keeps (INSTALLATION_CONFIG in packages/contracts),
 by the env names earlier releases read. No role reads them now: the migrate
 Job carries one an earlier release set in, once, while it has nothing saved.
-Those the contract gives a removedEnv (the worker idle time, the GC age and
-the three switches) it carries no more, only names as ignored, for one
-release more.
+Those the contract gives a removedEnv (the eleven carried first, the worker
+idle time, the GC age and the three switches) it carries no more, only names
+as ignored, for one release more.
 */}}
 {{- define "ap.carriedSettingNames" -}}
 PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC EXECUTION_WORKSPACE_GC_MIN_AGE_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS SSE_REPLAY_MAX_BYTES TRACE_CONTENT_MODE TRACE_CONTENT_MAX_BYTES TRACE_INGEST_MAX_REQUEST_BYTES TRACE_INGEST_MAX_BYTES_PER_MIN TRACE_MAX_BYTES_PER_TRACE SLACK_ROLE_INPUT_HOLD_SEC SLACK_ROLE_TASK_REPLY_WAIT_SEC PACKAGES_MIN_RELEASE_AGE_DAYS
@@ -311,6 +554,27 @@ SDK reads its own (AWS_ENDPOINT_URL_S3, AWS_ROLE_ARN, AWS_PROFILE, ...).
 {{- fail (printf "%s must not be set through extraEnv or config.limits; set %s" $name (get $keys $name)) -}}
 {{- else if or (hasPrefix "AWS_" $name) (hasPrefix "CHECKPOINT_OBJECT_" $name) -}}
 {{- fail (printf "%s must not be set through extraEnv or config.limits; the api, its object store jobs and the scheduler share one AWS environment, set only from config.aws, config.checkpoints and secrets.objectStoreKeys" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Fails when api.extraEnv, scheduler.extraEnv or config.limits names a variable
+the api judges the installation's isolation levels by. The chart hands the api
+the scheduler's own RuntimeClass names and no backend; one set for either role
+alone (the scheduler's extraEnv comes last in its env, so it wins) would have
+the api offer a level no worker runs under.
+*/}}
+{{- define "ap.isolationEnvReserved" -}}
+{{- $names := concat (keys .Values.config.limits) (keys .Values.api.extraEnv) (keys .Values.scheduler.extraEnv) -}}
+{{- $keys := dict
+  "EXECUTION_BACKEND" "leave it out: the chart's workers run on Kubernetes alone, and the levels the api offers follow worker.runtimeClassName and worker.vm.runtimeClassName"
+  "EXECUTION_K8S_WORKER_RUNTIME_CLASS" "set worker.runtimeClassName"
+  "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS" "set worker.vm.runtimeClassName"
+-}}
+{{- range $name := sortAlpha $names -}}
+{{- if hasKey $keys $name -}}
+{{- fail (printf "%s must not be set through api.extraEnv, scheduler.extraEnv or config.limits; %s" $name (get $keys $name)) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -621,7 +885,6 @@ is not retracted.
 {{- end -}}
 {{- $url -}}
 {{- end -}}
-{{- define "ap.privateAllowlist" -}}{{ .Values.config.egress.privateAllowlist | default (printf "%s:3200" (include "ap.apiInternalHost" .)) }}{{- end -}}
 {{- define "ap.proxyHost" -}}{{ include "ap.fullname" . }}-egress-proxy{{- end -}}
 {{- /* Headless, every proxy Pod. Not "<proxyHost>-pods": with a 50-character fullname that passes a Service name's 63. */}}
 {{- define "ap.proxyPodsHost" -}}{{ include "ap.fullname" . }}-proxy-pods{{- end -}}
@@ -710,5 +973,42 @@ to:
 {{- end }}
 {{- if le $next 65535 }}
 - {protocol: TCP, port: {{ $next }}, endPort: 65535}
+{{- end }}
+{{- end -}}
+
+{{- define "ap.positiveInt" -}}
+{{- if not (and (or (kindIs "float64" .value) (kindIs "int64" .value) (kindIs "int" .value)) (eq (float64 .value) (floor .value)) (ge (float64 .value) 1.0)) -}}
+{{- fail (printf "%s must be a positive integer (got %v)" .name .value) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* A component's Pods over zones, then nodes; ScheduleAnyway never leaves one unscheduled. */ -}}
+{{- define "ap.topologySpread" -}}
+{{- range list "topology.kubernetes.io/zone" "kubernetes.io/hostname" }}
+- maxSkew: 1
+  topologyKey: {{ . }}
+  whenUnsatisfiable: ScheduleAnyway
+  labelSelector:
+    matchLabels:
+      {{- include "ap.selectorLabels" (dict "root" $.root "component" $.component) | nindent 6 }}
+{{- end }}
+{{- end -}}
+
+{{- /* Off renders nothing. */ -}}
+{{- define "ap.podDisruptionBudget" -}}
+{{- if .values.enabled }}
+{{- include "ap.positiveInt" (dict "name" (printf "%s.podDisruptionBudget.maxUnavailable" .label) "value" .values.maxUnavailable) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "ap.labels" (dict "root" .root "component" .component) | nindent 4 }}
+spec:
+  maxUnavailable: {{ int .values.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "ap.selectorLabels" (dict "root" .root "component" .component) | nindent 6 }}
 {{- end }}
 {{- end -}}

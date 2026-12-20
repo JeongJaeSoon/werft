@@ -1,40 +1,53 @@
 ---
 title: "HTTP API 가이드"
-description: curl만으로 인증, 세션 생성, 승인·질문, 메시지, SSE, 제어, 복구, 사용량, push, 산출물 내려받기까지 검증합니다.
+description: curl로 세션을 만들고, 답하고, 지켜보고, 멈추고, 결과를 받는 방법을 일 단위로 안내합니다.
 ---
 
 {/*
-Every ```bash block below runs, in order, in one `bash -euo pipefail`, in CI
-(the `quickstart` job, tests/e2e/quickstart.sh) on a fresh clone. Keep commands
-that are illustrative rather than executable in `sh`, `json`, or `text` blocks.*/}
+Every ```bash block on this page runs, in order, in one `bash -euo pipefail`,
+in CI (the `quickstart` job, tests/e2e/quickstart.sh), the hidden ones in the
+comments below included: they start the local stack, wait and check. Keep
+illustrative commands in `sh`, `json`, or `text` blocks. Code blocks must stay
+byte-identical in the en and ja pages, and no comment may hold a star-slash.*/}
 
-이 문서에서는 SDK·HTTP API 개발자가 `curl`만으로 Werft `/v1` API의 인증부터 세션 생성, 승인, 스트리밍, 제어·복구, 사용량, push, `out/` 산출물 내려받기까지 전체 흐름을 순서대로 검증하는 방법을 안내한다.
+이 쪽은 Werft `/v1` API를 `curl`로 부르는 방법을 일 단위로 모았다. 절마다 한 가지 일과 그 일에 필요한 요청 한두 개를 보여 준다.
 
-스키마 정본은 `docs/openapi.json`이며 배포 서버의 인증 없는 `GET /docs`(`src="/docs/scalar.js"`)와 이 사이트의 [HTTP API 레퍼런스](/reference/http-api/auth/getApiRoot)에서 볼 수 있다. 아래 `bash` 블록은 로컬 기본 주소 `http://127.0.0.1:3000`과 fake 모델로 그대로 실행된다(운영에서는 `API`만 변경).
+필드와 오류 코드를 모두 보려면 [HTTP API 레퍼런스](/reference/http-api/auth/getApiRoot)를 본다. 서버의 `GET /docs`에서도 같은 레퍼런스를 볼 수 있다.
 
-## 1. API key로 인증하고 scope 확인하기
+## 시작하기 전에
 
-OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
+모든 예시는 아래 세 변수를 쓴다. 한 번만 정해 두면 된다.
 
-로컬 스택을 `--fake-model`([개발용 서버 실행](/run-server/dev-server))로 띄우고 `sessions:read`·`sessions:write`·`sessions:approve`·`sessions:control`·`sessions:recover` scope 키(`KEY`)와 `release-notes` 활성 release(`WERFT_AGENT_RELEASE_ID`), push 영수증 조회용 두 번째 키(`APPROVER_KEY`)를 준비한다. 권한 요청·질문은 API 키로 답할 수 없어(`403 FORBIDDEN`, `reason_code: role`) 데모 owner의 웹 로그인 쿠키(`ANSWER`, GET 외 요청은 `X-Requested-With: werft-web` 필수)를 사용한다. 운영에서는 `scripts/local.sh` 줄을 빼고 본인 키와 에이전트 변경 이력 탭의 활성 release ID를 넣는다.
+- `API`: Werft 서버 주소.
+- `KEY`: 콘솔의 **API 키** 화면에서 만든 키.
+- `H`: 모든 요청에 붙는 인증·형식 헤더.
 
+```sh
+API=https://werft.example.com
+KEY=<api-key>
+H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+```
+
+POST 요청에는 `Idempotency-Key` 헤더도 붙인다. 예시는 `$(uuidgen)`으로 새 값을 만든다([9절](#9-idempotency-key로-안전하게-재시도하기)).
+
+{/*
 ```bash
 scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
-export WERFT_AGENT_RELEASE_ID=$(scripts/local.sh demo-release release-notes)
+AGENT=$(scripts/local.sh demo-agent release-notes)
 # The receipt of a push request is read with a second key, not the key that opened the session.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
-AUTH=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+AUTH=("${H[@]}")
 APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
-# A key cannot answer a permission request or a question. The person who opened the session (the demo owner) answers with the cookie of a web login.
+# A key cannot answer a permission request or a question; the demo owner answers with a web login cookie.
 OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
   -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
-  sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
+  sed -n 's#^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*#\1#p')
 test -n "$OWNER_COOKIE"
-ANSWER=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
-
+WEB=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
 DOCS_STATUS=$(curl -sS -o /tmp/werft-api-docs.html -w '%{http_code}' "$API/docs")
 SCALAR_STATUS=$(curl -sS -o /tmp/werft-scalar.js -w '%{http_code}' "$API/docs/scalar.js")
 printf 'GET /docs %s, GET /docs/scalar.js %s\n' "$DOCS_STATUS" "$SCALAR_STATUS"
@@ -42,10 +55,9 @@ test "$DOCS_STATUS" = 200
 test "$SCALAR_STATUS" = 200
 grep -q 'src="/docs/scalar.js"' /tmp/werft-api-docs.html
 test -s /tmp/werft-scalar.js
-
 wait_for() {
   local -a as=("${AUTH[@]}")
-  [ "${4:-}" = answerer ] && as=("${ANSWER[@]}")
+  [ "${4:-}" = answerer ] && as=("${WEB[@]}")
   for _ in $(seq 1 180); do
     [ "$(curl -sS "$API$1" "${as[@]}" | jq -r "$2")" = "$3" ] && return 0
     sleep 1
@@ -67,58 +79,117 @@ wait_for_pending() {
 revision() {
   curl -sS "$API/v1/sessions/$SID" "${AUTH[@]}" | jq .revision
 }
-
 curl -sS "$API/v1" "${AUTH[@]}" | jq -e '.owner_id != null'
 ```
+*/}
 
-`GET /v1`은 `owner_id`를 담은 `200`을 돌려준다. 키가 없거나 다르면 `401 UNAUTHORIZED`, scope 부족은 `403 FORBIDDEN`이다.
+## 1. API key로 인증하고 scope 확인하기
 
-## 2. 세션 만들기: release·repository 선택
+OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
 
-OpenAPI: [`createSession`](/reference/http-api/sessions/createSession), [`getSession`](/reference/http-api/sessions/getSession)
-
-`agent_release_id`와 첫 `message`는 필수이며([만들기](/agents/create)), `model`(상세의 `runtime.model`에 반영)과 `repository_id`는 선택이다. `repository_id`를 생략하면 GitHub 설정이 있는 에이전트는 빈 작업 디렉터리(`repository_id: null`, push 시 `409 PUSH_SOURCE_MISSING`, 저장소 `CLAUDE.md` 미읽음)로 시작한다([세션 시작](/sessions/start)).
-
-```json
-{ "agent_release_id": "sha256:…", "message": "회의 메모를 세 줄로 요약해 줘." }
-```
+다른 요청을 보내기 전에 키가 맞는지 먼저 확인한다.
 
 ```bash
-CREATE_BODY=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
-  '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$message}')
-CREATE_KEY=$(uuidgen)
+curl -sS "$API/v1" "${H[@]}"
+```
+
+- 맞으면 `200`과 `owner_id`가 온다.
+- 키가 없거나 틀리면 `401 UNAUTHORIZED`.
+- 키에 필요한 scope가 없으면 `403 FORBIDDEN`.
+
+이 쪽의 일에 필요한 scope는 다음과 같다. 키를 만들 때 쓸 것만 고른다.
+
+| scope | 하는 일 |
+| --- | --- |
+| `sessions:read` | 세션·턴·이벤트·사용량·산출물 읽기 |
+| `sessions:write` | 세션 만들기, 메시지 보내기, push 요청 |
+| `sessions:approve` | 권한 요청·질문에 답하기(로그인한 사람만, [3절](#3-pending-requests의-승인질문에-답하기)) |
+| `sessions:control` | interrupt, pause, resume, terminate, close |
+| `sessions:recover` | 복구 결정 |
+
+## 2. 세션 만들기
+
+OpenAPI: [`listUsableAgents`](/reference/http-api/agents/listUsableAgents), [`createSession`](/reference/http-api/sessions/createSession)
+
+에이전트에게 일을 맡기려면 세션을 만든다. 첫 메시지가 첫 턴이 된다.
+
+먼저 이 키로 시작할 수 있는 에이전트와 그 id를 본다.
+
+```bash
+curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, id}'
+```
+
+받은 `id`를 `agent_id`에 넣어 세션을 만든다. 세션은 언제나 그 에이전트의 지금 설정, 곧 마지막으로 저장한 설정으로 돈다.
+
+```sh
+curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"agent_id":"<agent-id>","message":"Summarize the meeting notes in three lines."}'
+```
+
+{/*
+```bash
+CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".kube/api-guide.txt","content":"guide\n"}}],"final":"wrote .kube/api-guide.txt"}' \
+  '{agent_id:$agent, repository_id:"sample-app", message:$message}')
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
-  -H "Idempotency-Key: $CREATE_KEY" --data "$CREATE_BODY")
-echo "$created" | jq .
+  -H "Idempotency-Key: $(uuidgen)" --data "$CREATE_BODY")
 echo "$created" | jq -e '.status == "queued" and .turn_id == "1"'
 SID=$(echo "$created" | jq -r .session_id)
 ```
+*/}
 
-응답은 `201`이며 `session_id`, `turn_id: "1"`, `receipt_id`, `receipt_status: "accepted"`, `status: "queued"`를 돌려준다.
+- 응답은 `201`이다. `session_id`, `turn_id: "1"`, `receipt_id`, `status: "queued"`가 온다.
+- `repository_id`를 넣으면 그 저장소에서 일한다. 빼면 GitHub 설정이 있는 에이전트는 저장소 없이 시작한다([세션 시작](/sessions/start)).
+- `model`을 넣으면 에이전트 카드의 모델 대신 그 모델을 쓴다.
+- 일할 자리가 비지 않으면 거절하지 않고 `queued`로 기다린다.
+- 다른 워크스페이스의 에이전트, 쓸 수 없는 비공개 에이전트, 아직 게시하지 않은 에이전트는 없는 에이전트와 같이 `404 NOT_FOUND`다.
+- 예전의 `agent_release_id`도 한 릴리스 동안 받는다. 이 필드로 만든 세션의 `201` 응답에는 `Deprecation: true` 헤더가 붙고 다음 릴리스에서 빠지므로 `agent_id`로 옮긴다. 두 필드를 함께 보내거나 둘 다 빼면 `400 BAD_REQUEST`다. 미리보기(`preview: true`)만은 시험할 release를 `agent_release_id`로 정한다.
+
+흔한 오류:
+
+- `400`: 본문이 틀렸거나 `Idempotency-Key`가 없다.
+- `404`: 에이전트를 찾을 수 없다.
+- `409 IDEMPOTENCY_CONFLICT`: 같은 키로 다른 본문을 보냈다.
+- `422 UNSUPPORTED_CAPABILITY`: 모델이나 저장소를 이 서버가 쓸 수 없다.
 
 ### 세션 제목
 
-선택 `title`은 공백·줄바꿈을 공백 하나로 줄이고 앞뒤를 잘라 저장하며 비거나 80자(grapheme cluster)를 넘으면 `400`이다. 생략하면 첫 `message`에서 결정론적으로 만든다(80자 초과 시 앞 79자 + `…`, 공백뿐이면 `null`). 이름 변경은 `PATCH /v1/sessions/{id}`(`updateSession`, `Idempotency-Key` 불필요, `revision` 미증가, 실제 변경 시 `data.data.title`을 실은 SSE `status` 이벤트 발행)로 하며 생성자·에이전트 관리자·admin만 가능하다(키는 `sessions:write`+`sessions:read` 필요, 읽기 전용 공유자는 `403`/`reason_code: role`, 비공개는 `404`).
+제목을 주지 않으면 첫 메시지로 만든다. 나중에 바꾸려면 콘솔의 세션 화면 **상세** 탭에서 **이름 바꾸기**를 쓴다. API 키로는 바꿀 수 없다.
 
-```bash
-curl -sS -X PATCH "$API/v1/sessions/$SID" "${AUTH[@]}" \
-  --data '{"title":"권한 요청 예시 세션"}' | jq '{id, title, revision}'
-```
-
-흔한 오류: `422 UNSUPPORTED_CAPABILITY`(잘못된 모델·저장소), `409 RELEASE_SPEC_UNAVAILABLE`(연결 꺼짐·모델 제거), `400`(`repository_id: null`), `429 RATE_LIMITED`, `413 STORAGE_LIMIT_EXCEEDED`, `409 IDEMPOTENCY_CONFLICT`. 실행 슬롯이 비지 않으면 거절 대신 `queued`로 대기하고, 세션 예산 초과는 `attention: BUDGET_EXCEEDED`와 `/usage`의 `budget_exceeded: true`로 표시된다.
+- 제목은 80자까지다. 비거나 더 길면 `400`이다.
+- 세션을 만든 사람, 에이전트 관리자, admin만 바꿀 수 있다.
 
 ## 3. pending-requests의 승인·질문에 답하기
 
-OpenAPI: [`listPendingRequests`](/reference/http-api/pending-requests/listPendingRequests), [`answerPendingRequest`](/reference/http-api/pending-requests/answerPendingRequest), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
+OpenAPI: [`listPendingRequests`](/reference/http-api/pending-requests/listPendingRequests), [`answerPendingRequest`](/reference/http-api/pending-requests/answerPendingRequest)
 
-`GET /v1/sessions/{id}/pending-requests`에서 `request_id`를 읽고, 권한 요청은 `action`(`allow`·`deny`), 질문은 `selected_option_ids` 또는 `free_text`로 답한다.
+에이전트가 도구를 쓰려고 허락을 구하거나 질문하면, 답할 때까지 턴이 멈춘다. 열린 요청을 읽고 답해 턴을 이어 가게 한다.
 
+{/*
 ```bash
 wait_for_pending permission
-echo "$pending" | jq -e '.items[0].kind == "permission"'
-PERMISSION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
+```
+*/}
 
-permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${ANSWER[@]}" \
+```bash
+curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}"
+```
+
+답은 API 키로 보낼 수 없다. 키로 보내면 `403 FORBIDDEN`이다. 콘솔이나 Slack에서 답하거나, 로그인한 사람의 쿠키로 보낸다.
+
+- 쿠키로 보낼 때는 `X-Requested-With: werft-web` 헤더를 붙인다.
+- 권한 요청에는 `action`(`allow` 또는 `deny`)으로 답한다.
+- 질문에는 `answers`에 질문마다 `selected_option_ids`나 `free_text`를 넣는다.
+
+```sh
+WEB=(-H "Cookie: <login-cookie>" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
+curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"request_id":"<request_id>","kind":"permission","action":"allow"}'
+```
+
+{/*
+```bash
+PERMISSION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
+permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg request_id "$PERMISSION_REQUEST_ID" \
     '{request_id:$request_id, kind:"permission", action:"allow"}')")
@@ -127,19 +198,16 @@ echo "$permission_answer" | jq -e '.approval.surface == "web" and (.approval.dec
 wait_for "/v1/sessions/$SID/turns/1" .status completed
 wait_for "/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" .status succeeded answerer
 curl -sS "$API/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" \
-  "${ANSWER[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
-
+  "${WEB[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
 question_message=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-question","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}' \
   '{message:$message}')
 curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data "$question_message" | jq -e '.turn_id == "2"'
 wait_for_pending question
-echo "$pending" | jq -e '.items[0].kind == "question"'
 QUESTION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
 QUESTION_ID=$(echo "$pending" | jq -r '.items[0].questions[0].question_id')
 OPTION_ID=$(echo "$pending" | jq -r '.items[0].questions[0].options[0].option_id')
-
-question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${ANSWER[@]}" \
+question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg request_id "$QUESTION_REQUEST_ID" --arg question_id "$QUESTION_ID" --arg option_id "$OPTION_ID" \
     '{request_id:$request_id, kind:"question", answers:[{question_id:$question_id, selected_option_ids:[$option_id]}]}')")
@@ -147,15 +215,23 @@ echo "$question_answer" | jq -e '.receipt_status == "accepted"'
 wait_for "/v1/sessions/$SID/turns/2" .status completed
 wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status succeeded answerer
 ```
+*/}
 
-답변은 `202` receipt(`approval`: `answered_by`, `surface`: `web`·`api`·`slack`, `decision_id`)를 돌려주며 worker가 소비하면 receipt가 `succeeded`가 된다(턴이 먼저 `completed`가 될 수 있으므로 receipt를 끝까지 폴링). `allow`에 `reason`을 붙이면 `400`(`note_not_accepted`)이다. 승인 대기 checkpoint 저장 실패 시 SSE `system` 이벤트(`subtype: "approval_checkpoint_failed"`, `request_id`, `reason`: `capture_failed`·`capture_timed_out`·`verification_failed`)가 발행되며, 뒤 checkpoint 없이 worker가 멈추면 `outcome_unknown`이 된다. 오류: `409 REQUEST_EXPIRED`, `404 NOT_FOUND`, `403 FORBIDDEN`.
+- 응답은 `202`와 receipt다. 에이전트가 답을 받으면 receipt가 `succeeded`가 된다.
+- `409 REQUEST_EXPIRED`: 이미 답했거나 시간이 지나 닫힌 요청이다.
 
 ## 4. 메시지 보내기와 turn 상태 보기
 
 OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage), [`getSessionTurn`](/reference/http-api/messages-and-turns/getSessionTurn)
 
-메시지를 보내 `turn_id`를 받고, 턴 `status`가 종료 상태(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)인지로 끝을 판정한다.
+이어서 일을 시키려면 메시지를 보낸다. 메시지 하나가 턴 하나가 된다.
 
+```sh
+curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"message":"Turn the summary into a table."}'
+```
+
+{/*
 ```bash
 message=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
@@ -163,45 +239,73 @@ message=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
 TURN_ID=$(echo "$message" | jq -r .turn_id)
 echo "$message" | jq -e '.receipt_status == "accepted" and .turn_id == "3"'
 wait_for "/v1/sessions/$SID/turns/$TURN_ID" .status completed
-curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${AUTH[@]}" \
-  | jq -e '.status == "completed"'
+```
+*/}
+
+응답의 `turn_id`로 턴 상태를 읽는다.
+
+```bash
+curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}"
 ```
 
-`completed`는 엔진 정상 종료만 뜻하므로 작업 완료는 [5절](#5-sse로-진행-보기와-last-event-id-재연결)의 `assistant`·`tool_use`·`tool_result` 이벤트(`data.turn_id` 필터)로 확인한다. 오류: `409 SESSION_PAUSED`, `409 RECOVERY_REQUIRED`, `413 STORAGE_LIMIT_EXCEEDED`(쌓인 메시지 수로는 거절하지 않음).
+- `status`가 `completed`, `failed`, `interrupted`, `cancelled`, `outcome_unknown` 중 하나면 턴이 끝났다.
+- `completed`는 엔진이 정상으로 끝났다는 뜻일 뿐이다. 일을 다 했는지는 [5절](#5-sse로-진행-보기와-last-event-id-재연결)의 이벤트로 본다.
 
-긴 세션과 배경 작업에서 알아둘 이벤트와 상태는 다음과 같다.
+흔한 오류:
 
-- **transcript 크기 경고·도달**: 누적 크기가 최대치의 80% 이상이면 `attention: { code: "TRANSCRIPT_LIMIT", reason: "transcript_near_limit", transcript_bytes, limit_bytes }`와 SSE `system`(`subtype: "transcript_near_limit"`, `warn_bytes`, `checkpoint_revision`)이 온다. 최대치를 넘으면 `durability.checkpoint_pending_reason`·`attention.reason`이 `transcript_too_large`(단일 part 초과는 `transcript_part_too_large`)가 되고 SSE `system`(`subtype: "transcript_limit_reached"`, `reason`, `limit_bytes`)이 발행되며, 새 메시지와 `close`는 `409 CHECKPOINT_UNAVAILABLE`다(새 세션 시작 또는 `terminate` + recovery `close`/`start_fresh`).
-- **배경 작업과 idle 종료**: 턴 종료 시 배경 작업이 살아 있으면 `durability.checkpoint_pending_reason: "background_writer"`가 되고 종료 뒤 자동 checkpoint가 찍힌다(이후 엔진 출력은 `data.after_turn: true`). idle 만료 시 30분 대기(종료 신호 시 즉시) 후 멈추고 최대 1분 엔진 답을 기다려 checkpoint를 저장하며 SSE `system`(`subtype: "background_tasks_stopped"`, `commands`)이 온다. idle checkpoint 실패 시 worker는 내려가지 않고 붙어 있다가 다음 idle에 재시도하고, 일시 오류 `publish_failed`는 최대 2분 재시도한다.
-- **복원 누락·슬롯 양보·장시간 턴**: `.gitignore` 누락 경로는 SSE `system`(`subtype: "workspace_paths_not_restored"`, `restored_revision`, 최대 20개 128자 이하 안전 이름 `paths`, 전체 `count`)으로 알린다. 슬롯 양보는 `interrupted`(`slot_yielded`, `turn_yielded`의 `continued_by`, 재개 시 `turn_yield_resumed`의 `yielded_turn`), `MAX_TURN_SECONDS` 초과는 `interrupted`(`ran_long`, `turn_ran_long`의 `continued_by`)으로 이어지며, 실행되지 않은 도구 호출의 `tool_result`에는 `data.tool_result.not_run: true`(`is_error: true`)가 붙는다.
+- `409 SESSION_PAUSED`: 세션이 멈춰 있다. 먼저 `resume`한다.
+- `409 RECOVERY_REQUIRED`: 먼저 복구 결정을 내린다([7절](#7-outcome_unknownrecovery_required-복구-결정)).
+- `409 SESSION_CLOSED`: 닫힌 세션이다.
 
 ## 5. SSE로 진행 보기와 Last-Event-ID 재연결
 
 OpenAPI: [`streamSessionEvents`](/reference/http-api/events/streamSessionEvents)
 
-첫 연결의 마지막 `id`를 저장해 재연결 시 `Last-Event-ID` 헤더로 보낸다(15초 keepalive 때문에 예시만 `--max-time`으로 종료).
+에이전트가 무엇을 하는지 실시간으로 보려면 이벤트 스트림을 연다.
 
+```sh
+curl -sSN "$API/v1/sessions/$SID/events" -H "Authorization: Bearer $KEY"
+```
+
+{/*
 ```bash
 FIRST_CODE=$(curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" \
   -H "Authorization: Bearer $KEY" -o /tmp/api-guide-events.txt -w '%{http_code}' || true)
 test "$FIRST_CODE" = 200
 LAST_EVENT_ID=$(awk '/^id: / { id=$2 } END { sub(/\r$/, "", id); print id }' /tmp/api-guide-events.txt)
 test -n "$LAST_EVENT_ID"
-
 RECONNECT_CODE=$(curl -sSN --max-time 2 "$API/v1/sessions/$SID/events" \
   -H "Authorization: Bearer $KEY" -H "Last-Event-ID: $LAST_EVENT_ID" \
   -o /tmp/api-guide-reconnected-events.txt -w '%{http_code}' || true)
 test "$RECONNECT_CODE" = 200
 ```
+*/}
 
-`200 text/event-stream`으로 `id`·`event`·`data` 프레임을 돌려준다. 오류: `410 CURSOR_EXPIRED`(HTTP로 상태 재조회 후 새 스트림), `429`(동시 스트림 축소).
+- 프레임마다 `id`, `event`, `data`가 온다. 주요 `event`는 `assistant`, `tool_use`, `tool_result`, `question`, `status`다.
+- 연결이 끊기면 마지막으로 받은 `id`를 `Last-Event-ID` 헤더에 넣어 다시 연다. 그 뒤 이벤트부터 이어서 온다.
+- `410 CURSOR_EXPIRED`: 그 `id`부터는 이어 줄 수 없다. 세션을 다시 읽고 새 스트림을 연다.
 
 ## 6. interrupt, pause/resume, terminate와 receipt 확인
 
 OpenAPI: [`interruptSession`](/reference/http-api/session-control/interruptSession), [`pauseSession`](/reference/http-api/session-control/pauseSession), [`resumeSession`](/reference/http-api/session-control/resumeSession), [`terminateSession`](/reference/http-api/session-control/terminateSession), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
 
-`interrupt`는 실행 중 `target_turn_id`를, `pause`·`resume`·`terminate`는 현재 `revision`을 `expected_revision`으로 보낸다. 모든 비동기 제어는 `202` receipt가 종료 상태가 될 때까지 확인한다.
+잘못 가는 턴을 끊거나 세션을 잠시 멈출 때 쓴다.
 
+| 요청 | 하는 일 | 본문 |
+| --- | --- | --- |
+| `interrupt` | 돌고 있는 턴 하나를 끊는다 | `target_turn_id` |
+| `pause` | 세션을 멈춘다. 메시지는 받지 않는다 | `expected_revision` |
+| `resume` | 멈춘 세션을 다시 돌린다 | `expected_revision` |
+| `terminate` | 실행을 바로 내린다 | `expected_revision` |
+
+`expected_revision`에는 `GET /v1/sessions/{id}`의 `revision`을 넣는다.
+
+```sh
+curl -sS "$API/v1/sessions/$SID/pause" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"expected_revision":12}'
+```
+
+{/*
 ```bash
 slow=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
@@ -214,19 +318,16 @@ wait_for "/v1/sessions/$SID/turns/$SLOW_TURN" .status interrupted
 wait_for "/v1/receipts/$(echo "$interrupt" | jq -r .receipt_id)" .status succeeded
 curl -sS "$API/v1/receipts/$(echo "$interrupt" | jq -r .receipt_id)" "${AUTH[@]}" \
   | jq -e '.result.terminal == "interrupted" and .result.no_op == false'
-
 pause=$(curl -sS "$API/v1/sessions/$SID/pause" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision, reason:"api guide"}')")
 wait_for "/v1/receipts/$(echo "$pause" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state paused
-
 resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
 wait_for "/v1/receipts/$(echo "$resume" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state active
-
 doomed=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-terminate","steps":[],"final":"never","finalDelayMs":300000}' '{message:$message}')")
@@ -238,35 +339,46 @@ terminate=$(curl -sS "$API/v1/sessions/$SID/terminate" "${AUTH[@]}" \
 echo "$terminate" | jq -e '.receipt_status == "accepted" and .external_effects_reverted == false'
 wait_for "/v1/receipts/$(echo "$terminate" | jq -r .receipt_id)" .status succeeded
 ```
+*/}
 
-오류: `409 TURN_NOT_STARTED`(아직 `queued`), `409 REVISION_CONFLICT`(세션 재조회 후 재시도), `409 RECOVERY_REQUIRED`.
+제어 요청은 모두 `202`와 `receipt_id`를 돌려준다. 실제로 끝났는지는 receipt를 읽어 확인한다.
+
+```sh
+curl -sS "$API/v1/receipts/<receipt_id>" "${H[@]}"
+```
+
+- `status`가 `succeeded`나 `failed`가 될 때까지 다시 읽는다.
+- `409 REVISION_CONFLICT`: 그 사이 세션이 바뀌었다. 세션을 다시 읽고 새 `revision`으로 보낸다.
+- `409 TURN_NOT_STARTED`: 끊으려는 턴이 아직 `queued`다.
+- `terminate`는 도구가 이미 바깥에 한 일을 되돌리지 않는다(`external_effects_reverted: false`).
 
 ### 세션 끝내기: close·terminate·recovery close
 
 OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession), [`terminateSession`](/reference/http-api/session-control/terminateSession), [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery)
 
+세션을 끝내는 길은 셋이다. 보통은 `close`를 쓴다.
+
 | 항목 | `close` | `terminate` | `recovery close` |
 | --- | --- | --- | --- |
 | 경로 | `POST …/close` | `POST …/terminate` | `POST …/recovery-decisions` (`decision: "close"`) |
-| 쓰는 때 | 할 일을 마친 세션을 닫는다 | 폭주하거나 멈춰야 하는 실행을 당장 내린다 | 복구할 수 없는 세션을 운영자가 끝낸다 |
+| 쓰는 때 | 일을 마친 세션을 닫는다 | 멈춰야 하는 실행을 당장 내린다 | 복구할 수 없는 세션을 끝낸다 |
 | scope | `sessions:control` | `sessions:control` | `sessions:recover` |
-| 대상 상태 | `active`, `paused`, 재개 가능 `stopped` | `closed` 제외 전부 | `recovery_required`, `stopping`, 재개 불가 `stopped` |
-| 실행 중 턴 | 끝까지 돌고 checkpoint 확정 | 즉시 종료(`outcome_unknown` 가능) | 이미 멈춘 세션 대상 |
-| 대기 입력 | 닫힐 때 취소(`SESSION_CLOSED`) | 즉시 취소(`SESSION_STOPPED` / `SESSION_CLOSED`) | 즉시 취소(`SESSION_CLOSED`) |
-| 결과 상태 | `closing` → `closed` | `stopping` → `stopped` (`recovery_required`는 `closed`) | `closed` |
-| receipt | `close` (`resulting_admission_state`, `checkpoint_revision`, `cancelled_turn_count`) | `terminate` (`execution_gone`, `checkpoint_revision`, `unconfirmed_turn_id`, `external_effects_reverted`) | `recovery_decision` (`resulting_admission_state`, `checkpoint_revision`, `resumable`) |
-| 이벤트 | `status` `closing`·`closed`, `session_closed`(`closed_by: "close"`) | `status` `stopping`·`stopped` (`recovery_required`는 `session_closed`, `closed_by: "terminate"`) | `system` `recovery_decision`(`decision: "close"`) |
+| 돌던 턴 | 끝까지 돌고 저장된다 | 바로 끝난다(`outcome_unknown`이 될 수 있다) | 이미 멈춘 세션에 쓴다 |
+| 결과 상태 | `closing` → `closed` | `stopping` → `stopped` | `closed` |
 
-`terminate`에 `expected_admission_state`를 함께 보내면 검사 순서(멱등성 `IDEMPOTENCY_CONFLICT` → `SESSION_CLOSED` → `expected_revision` → `expected_admission_state`)에 따라 불일치 시 `409 REVISION_CONFLICT`로 거절된다. `close` drain이 60초를 넘으면 `attention: CLOSE_BLOCKED`(`long_turn`, `pending_request`, `mirror_error`, `checkpoint_unavailable`, `execution_pending`)가 뜨며, drain 실패 시 `active`로 돌아가고 `terminate`가 덮어쓰면 `CONTROL_SUPERSEDED`다. 자기 턴 안에서 세션을 닫는 에이전트는 receipt를 기다리지 않으며, push는 `close`가 `succeeded`가 된 뒤 요청한다.
+```sh
+curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"expected_revision":12,"reason":"work is done"}'
+```
 
+{/*
 ```bash
 close_session=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-close","steps":[],"final":"work is done"}' \
-    '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$message}')")
+  --data "$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-close","steps":[],"final":"work is done"}' \
+    '{agent_id:$agent, repository_id:"sample-app", message:$message}')")
 CSID=$(echo "$close_session" | jq -r .session_id)
 wait_for "/v1/sessions/$CSID/turns/1" .status completed
-
 CLOSE_KEY=$(uuidgen)
 CLOSE_BODY=$(jq -nc --argjson revision "$(curl -sS "$API/v1/sessions/$CSID" "${AUTH[@]}" | jq .revision)" \
   '{expected_revision:$revision, reason:"work is done"}')
@@ -277,8 +389,6 @@ wait_for "/v1/receipts/$CLOSE_RECEIPT" .status succeeded
 wait_for "/v1/sessions/$CSID" .admission_state closed
 curl -sS "$API/v1/receipts/$CLOSE_RECEIPT" "${AUTH[@]}" \
   | jq -e '.operation == "close" and .result.resulting_admission_state == "closed" and .result.checkpoint_revision != null'
-
-# The same key and body answer the same receipt.
 curl -sS "$API/v1/sessions/$CSID/close" "${AUTH[@]}" \
   -H "Idempotency-Key: $CLOSE_KEY" --data "$CLOSE_BODY" \
   | jq -e --arg receipt "$CLOSE_RECEIPT" '.receipt_id == $receipt'
@@ -288,20 +398,36 @@ CLOSED_STATUS=$(curl -sS -o /tmp/werft-closed.json -w '%{http_code}' \
 test "$CLOSED_STATUS" = 409
 jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 ```
+*/}
 
-오류: `409 SESSION_CLOSED`, `409 SESSION_CLOSING`, `409 CHECKPOINT_UNAVAILABLE`, `409 RECOVERY_REQUIRED`, `409 SESSION_PAUSED`, `409 SESSION_STOPPED`.
+- 닫힌 세션은 다시 열 수 없다. 그 뒤 메시지와 제어는 `409 SESSION_CLOSED`다.
+- 답을 기다리는 권한 요청이나 질문이 있으면 `close`는 답이 올 때까지 기다린다.
+- 결과를 push하려면 `close`의 receipt가 `succeeded`가 된 뒤에 요청한다([10절](#10-세션-결과의-push-요청)).
 
 ## 7. outcome_unknown·RECOVERY_REQUIRED 복구 결정
 
-OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession), [`getSessionTurn`](/reference/http-api/messages-and-turns/getSessionTurn)
+OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession)
 
-`admission_state: recovery_required`와 대상 턴의 `outcome_unknown`을 확인한 뒤 증거에 맞춰 `abandon`, `confirm_completed`(`evidence_ref` 필수), `close`([6절 표](#세션-끝내기-closeterminaterecovery-close)), `start_fresh`, `retry_restore` 중 하나를 제출한다.
+턴이 도중에 끊겨 바깥에 무슨 일을 했는지 알 수 없으면, 세션은 `admission_state: recovery_required`가 되고 그 턴은 `outcome_unknown`이 된다. 사람이 확인한 뒤 어떻게 이어 갈지 정해 준다.
 
+| `decision` | 쓰는 때 |
+| --- | --- |
+| `abandon` | 그 턴을 버리고 이어 간다 |
+| `confirm_completed` | 그 턴이 끝까지 했다고 확인했다(`evidence_ref` 필요) |
+| `start_fresh` | 앞 문맥을 버리고 새로 시작한다 |
+| `retry_restore` | 저장본을 다시 불러온다 |
+| `close` | 세션을 끝낸다 |
+
+```sh
+curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"decision":"abandon","target_turn_id":"6","expected_revision":15,"reason":"no external effect"}'
+```
+
+{/*
 ```bash
 wait_for "/v1/sessions/$SID" .admission_state recovery_required
 curl -sS "$API/v1/sessions/$SID/turns/$DOOMED_TURN" "${AUTH[@]}" \
   | jq -e '.status == "outcome_unknown"'
-
 decision=$(curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg turn "$DOOMED_TURN" --argjson revision "$(revision)" \
@@ -309,42 +435,57 @@ decision=$(curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${AUTH[@]}" \
 wait_for "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" .status succeeded
 curl -sS "$API/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" "${AUTH[@]}" \
   | jq -e '.result.resumable == true'
-
 recovery_resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
 wait_for "/v1/receipts/$(echo "$recovery_resume" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state active
 ```
+*/}
 
-receipt의 `result.resumable`이 `true`면 `resume`으로 이어 갈 수 있다. 오류: `409 RECOVERY_REQUIRED`, `409 CHECKPOINT_UNAVAILABLE`.
+receipt의 `result.resumable`이 `true`면 `resume`으로 세션을 다시 돌린다.
 
 ## 8. 사용량·비용·예산 조회
 
-OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`getInstallationLimits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
+OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary)
 
-세션별 `/usage`, 기간 합계 `/v1/usage/summary`(`scope=me`, `scope=agent&agent_id=…`, `scope=installation`), 사람별 대화 비용 `GET /v1/usage/people`(admin 전체 또는 `agent_id`, 에이전트 관리자는 본인 `agent_id`만, 메타데이터만 반환하며 `resolved` 미보고 호출은 0과 `cost_complete: false` 후 추후 보고 시 조정), 설치 설정 `/v1/limits`(로그인한 workspace admin 전용, API 키 `403`, `usage.outputs.used_bytes`·`outputs.complete`·`session_token_limit` 포함; `GET /v1/limits?scope=me`는 로그인 구성원용 세션 값)를 읽는다.
+세션 하나나 기간 전체에 비용이 얼마나 들었는지 본다.
+
+비용 추이 `GET /v1/usage/series`의 `bucket`은 `hour`·`day`·`week`·`auto`이고 생략하면 `day`다. `auto`는 기간이 하루 이하면 `hour`, 31일 이하면 `day`, 그보다 길면 `week`로 묶으며, `hour`는 31일 이하 기간에만 쓸 수 있다(더 길면 `400 BAD_REQUEST`).
 
 ```bash
-usage=$(curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}")
-echo "$usage" | jq .
-echo "$usage" | jq -e '.period == "session_lifetime" and .cost.kind == "estimated"'
-
-summary=$(curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}")
-echo "$summary" | jq .
-echo "$summary" | jq -e '.scope == "me" and .basis.sessions == "created_in_period"'
-
-curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -qx 403
+curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}"
 ```
 
-세션 응답은 `cost.amount_usd`, `complete`, `token_count`, `token_limit`, `budget_exceeded`, 단가 미등록 건수 `unknown_price`(`call_count`, `token_count`; 과금 연결은 이후 모델 호출 거절)를 돌려준다. 과금 없는 연결(`billing: none`)은 `cost.kind: "unmetered"`, `cost_limit_usd: null`이며 토큰 설정은 유지된다([모델 연결](/run-server/self-hosting/model-connections)). 합계 응답은 UTC `period`, `cost_usd`, `cost_complete`, `run_seconds`를 준다. 오류: `404 NOT_FOUND`, `403 FORBIDDEN`, `400`, `503`.
+{/*
+```bash
+curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}" \
+  | jq -e '.period == "session_lifetime" and .cost.kind == "estimated"'
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}" \
+  | jq -e '.scope == "me" and .basis.sessions == "created_in_period"'
+curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" | grep -qx 403
+curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -qx 403
+```
+*/}
+
+- 세션: `cost.amount_usd`, `token_count`, 예산을 넘었는지(`budget_exceeded`)가 온다. API 키로 읽는다.
+- 기간 합계: 로그인 쿠키(`WEB`)로만 읽는다. API 키는 `403` `web_session_required`다. `scope`는 `me`, `agent`(`agent_id` 함께), `installation` 중 하나다. `cost_usd`와 `run_seconds`가 온다.
+- 과금하지 않는 모델 연결은 `cost.kind: "unmetered"`다([모델 연결](/run-server/self-hosting/model-connections)).
 
 ## 9. Idempotency-Key로 안전하게 재시도하기
 
-OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
+OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage)
 
-응답 유실이나 타임아웃 시 같은 `Idempotency-Key`와 같은 본문으로 재시도하면 중복 실행 없이 원래 응답을 돌려받는다.
+응답을 못 받았을 때 같은 일이 두 번 일어나지 않게 한다. 같은 키와 같은 본문으로 다시 보내면 처음 응답이 그대로 온다.
 
+```sh
+RETRY_KEY=$(uuidgen)
+curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $RETRY_KEY" \
+  -d '{"message":"Turn the summary into a table."}'
+```
+
+{/*
 ```bash
 RETRY_KEY=$(uuidgen)
 RETRY_BODY=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-idempotency","steps":[],"final":"once"}' '{message:$message}')
@@ -356,45 +497,67 @@ test "$first" = "$second"
 RETRY_TURN=$(echo "$first" | jq -r .turn_id)
 wait_for "/v1/sessions/$SID/turns/$RETRY_TURN" .status completed
 ```
+*/}
 
-같은 키에 다른 본문을 보내면 `409 IDEMPOTENCY_CONFLICT`다. `429`와 `503 BACKEND_UNAVAILABLE`(30초 처리 시한 초과·DB 장애)에는 `Retry-After` 초 헤더가 붙으므로 대기 후 같은 키·본문으로 재시도한다.
+- 같은 키에 다른 본문을 보내면 `409 IDEMPOTENCY_CONFLICT`다. 새 일에는 새 키를 쓴다.
+- `429`와 `503`에는 `Retry-After` 헤더가 붙는다. 그 초만큼 기다린 뒤 같은 키와 본문으로 다시 보낸다.
 
 ## 10. 세션 결과의 push 요청
 
-OpenAPI: [`createPushRequest`](/reference/http-api/push-requests/createPushRequest), [`listPushRequests`](/reference/http-api/push-requests/listPushRequests), [`getPushRequest`](/reference/http-api/push-requests/getPushRequest), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
+OpenAPI: [`createPushRequest`](/reference/http-api/push-requests/createPushRequest), [`getPushRequest`](/reference/http-api/push-requests/getPushRequest)
 
-세션 커밋을 `agent/<session-id>` 브랜치로 내보낸다(사람 승인 단계 없이 첨부 저장소 정책이 `allow`면 즉시 승인, `deny`면 `403 FORBIDDEN`/`repository_not_allowed`). 빈 본문 `{}`은 최신 checkpoint를 고정하며, 특정 revision을 고정하려면 `checkpoint_revision`을 함께 보낸다. 같은 저장소·브랜치에 열린 요청(`requested`·`approved`·`pushing`, 또는 PR `due`·`opening`)은 하나뿐이다.
+세션이 만든 커밋을 GitHub 저장소의 `agent/<session-id>` 브랜치로 내보낸다.
 
+```sh
+curl -sS "$API/v1/sessions/$SID/push-requests" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" -d '{}'
+```
+
+{/*
 ```bash
 push_request=$(curl -sS "$API/v1/sessions/$SID/push-requests" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data '{}')
 echo "$push_request" | jq -e --arg branch "agent/$SID" \
   '.state == "approved" and .resolved_by.kind == "policy" and .target_branch == $branch and (.git_commit | test("^[0-9a-f]{40}$"))'
 PUSH_ID=$(echo "$push_request" | jq -r .id)
-PUSH_COMMIT=$(echo "$push_request" | jq -r .git_commit)
 curl -sS "$API/v1/receipts/$(echo "$push_request" | jq -r .resolution_receipt_id)" "${APPROVE[@]}" \
   | jq -e '.operation == "resolve_push" and .result.verdict == "allow"'
-
 for _ in $(seq 1 30); do
   pushed=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" "${AUTH[@]}")
   echo "$pushed" | jq -e '.state == "pushed" or .state == "failed"' >/dev/null && break
   sleep 1
 done
 curl -sS "$API/v1/receipts/$(echo "$pushed" | jq -r .push_receipt_id)" "${APPROVE[@]}" \
-  | jq '{operation, status, refusal: .result.refusal, remote_ref: .result.remote_ref, git_commit: .result.git_commit, approved_by: .result.approved_by}'
+  | jq '{operation, status, refusal: .result.refusal, remote_ref: .result.remote_ref, git_commit: .result.git_commit}'
 ```
+*/}
 
-요청·정책 판정·push마다 receipt(`request_push`·`resolve_push`·`push`)가 남고, 거절 시 `error.details.receipt_id`와 사유([push가 거절되는 경우](/integrations/github#push가-거절되는-경우))가 반환된다. 오류: `409 PUSH_SOURCE_MISSING`, `409 PUSH_REQUEST_OPEN`, `409 CHECKPOINT_MOVED`, `403 FORBIDDEN`, `401`(worker 자격).
+- 빈 본문 `{}`은 가장 최근 저장본을 내보낸다.
+- 에이전트의 push 정책이 `allow`면 바로 승인된다. `deny`면 `403 FORBIDDEN`이다.
+- 응답의 `id`로 `GET …/push-requests/{id}`를 읽어 `state`가 `pushed`나 `failed`가 됐는지 본다.
+- `409 PUSH_REQUEST_OPEN`: 같은 브랜치로 가는 요청이 이미 열려 있다.
+- `409 PUSH_SOURCE_MISSING`: 세션에 저장소가 없다.
+
+거절 이유는 [push가 거절되는 경우](/integrations/github#push가-거절되는-경우)를 본다.
 
 ## 11. 세션 성과물 목록과 내려받기
 
 OpenAPI: [`listSessionOutputs`](/reference/http-api/sessions/listSessionOutputs), [`downloadSessionOutput`](/reference/http-api/sessions/downloadSessionOutput)
 
-최신 커밋된 checkpoint가 기록한 `out/` 파일 목록을 읽고(scope `sessions:read`), `path` 전체를 한 segment로 percent-encode(`out%2Freport.md`)해 내려받는다.
+에이전트가 `out/`에 남긴 파일을 받는다.
 
 ```bash
+curl -sS "$API/v1/sessions/$SID/outputs" "${H[@]}"
+```
+
+목록의 `path`를 통째로 URL 인코딩해(`out/report.md` → `out%2Freport.md`) 내려받는다.
+
+```sh
+curl -sS -o report.md "$API/v1/sessions/$SID/outputs/out%2Freport.md" "${H[@]}"
+```
+
+{/*
+```bash
 outputs=$(curl -sS "$API/v1/sessions/$SID/outputs" "${AUTH[@]}")
-echo "$outputs" | jq .
 echo "$outputs" | jq -e --arg sid "$SID" '.session_id == $sid and (.items | type == "array")'
 OUT_PATH=$(echo "$outputs" | jq -r '[.items[] | select(.omitted == null)][0].path // empty')
 if [ -n "$OUT_PATH" ]; then
@@ -403,16 +566,11 @@ if [ -n "$OUT_PATH" ]; then
   test "$(shasum -a 256 /tmp/werft-output | cut -d' ' -f1)" = \
     "$(echo "$outputs" | jq -r --arg path "$OUT_PATH" '.items[] | select(.path == $path) | .sha256')"
 fi
-```
-
-목록은 `checkpoint_revision`과 `items`(`path`, `bytes`, `sha256`, 최대 크기 초과 파일은 `omitted: "too_large"`·`sha256: null`)를 준다. 내려받기는 `application/octet-stream`, `Content-Disposition: attachment`(`filename*`), `X-Content-Type-Options: nosniff`로 전송되며 해시가 다르면 중간에 끊긴다. 오류: `404 NOT_FOUND`, `409 CHECKPOINT_UNAVAILABLE`. 전송이 끊기면 처음부터 다시 받고, audit log 내보내기는 끝 줄 `{"kind":"end","rows":N}`이 없으면 마지막 행의 `cursor`로 이어 받는다.
-
-## 12. 로컬 예시 정리
-
-로컬 compose 스택과 데이터 볼륨을 삭제한다(운영 배포에서는 실행 금지; 시작 전 포트 점검은 [개발용 서버 실행](/run-server/dev-server#준비물) 참고).
-
-```bash
 scripts/local.sh down
 ```
+*/}
 
-정상 종료 시 `local.sh: deleted`가 출력된다.
+- 목록의 항목마다 `path`, `bytes`, `sha256`이 온다. 너무 커서 빠진 파일은 `omitted: "too_large"`다.
+- 받은 파일의 `sha256`이 목록과 같은지 비교하면 온전히 받았는지 알 수 있다.
+- 받다가 끊기면 처음부터 다시 받는다.
+- `409 CHECKPOINT_UNAVAILABLE`: 읽을 저장본이 없다.

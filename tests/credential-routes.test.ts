@@ -31,11 +31,7 @@ import {
   startFakeAnthropicServer,
   textReply,
 } from "@werft-ai/testkit/fake-anthropic";
-import {
-  type FakeMcp,
-  sha256Hex,
-  startFakeMcp,
-} from "@werft-ai/testkit/fake-mcp";
+import { type FakeMcp, startFakeMcp } from "@werft-ai/testkit/fake-mcp";
 import {
   createServedRepository,
   type GitHttpServer,
@@ -48,16 +44,13 @@ import {
 } from "@werft-ai/testkit/workspace";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { GRANT_BILLING_REF } from "../apps/control-host/src/api/egress/billing-ref.ts";
 import {
   AUTHORIZE_DEADLINE_MS,
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,
   EGRESS_FEATURES_HEADER,
 } from "../apps/control-host/src/api/egress/egress-authorizer.ts";
-import {
-  workspaceMcpHostsFromEnv,
-  workspaceMcpListed,
-} from "../apps/control-host/src/api/routes/extensions/mcp/workspace-mcp.ts";
 import {
   releaseOnConnection,
   TEST_OWNER,
@@ -107,6 +100,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   proxy?.stop();
+  for (const relay of relays.splice(0)) relay.stop(true);
+  relayed = [];
   authorizer?.stop(true);
   messages?.stop();
   await repository?.stop();
@@ -134,7 +129,64 @@ type Topology = {
   repositoryUrl: string;
 };
 
-async function topology(): Promise<Topology> {
+type Relayed = { path: string; sent: unknown; answered: unknown };
+const relays: Array<ReturnType<typeof Bun.serve>> = [];
+// What the proxy and the authorizer said to each other through a relay.
+let relayed: Relayed[] = [];
+
+/**
+ * A listener between the proxy and the authorizer at `port`. With the
+ * features dropped the authorizer hears the proxy as one from before every
+ * feature, and the proxy is answered as by an API from before them.
+ */
+function relayTo(port: number, features: "kept" | "dropped"): number {
+  const relay = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const { pathname } = new URL(request.url);
+      const headers = new Headers(request.headers);
+      headers.delete("host");
+      if (features === "dropped") headers.delete(EGRESS_FEATURES_HEADER);
+      const sent = await request.text();
+      const response = await fetch(`http://127.0.0.1:${port}${pathname}`, {
+        method: request.method,
+        headers,
+        body: sent,
+      });
+      const answered = await response.text();
+      const read = (text: string): unknown => {
+        try {
+          return JSON.parse(text);
+        } catch {
+          return text;
+        }
+      };
+      relayed.push({
+        path: pathname,
+        sent: read(sent),
+        answered: read(answered),
+      });
+      return new Response(answered, {
+        status: response.status,
+        headers: response.headers,
+      });
+    },
+  });
+  relays.push(relay);
+  return relay.port ?? 0;
+}
+
+async function topology(
+  /** Between the proxy and the authorizer; absent, they speak directly. */
+  relayFeatures?: "kept" | "dropped",
+  /**
+   * The API's pods: all as this release ships, all granting refs as the
+   * release that turns GRANT_BILLING_REF on, or that release granting while
+   * one as shipped hears every report and ledger call, as in its rollout.
+   */
+  pods: "shipped" | "granting" | "granting, heard by shipped" = "shipped",
+): Promise<Topology> {
   if (client === undefined) throw new Error("no database");
   const db = drizzle(client, { schema });
   const providerValue = `catalog-provider-${crypto.randomUUID()}`;
@@ -207,10 +259,9 @@ async function topology(): Promise<Topology> {
       leaseTtlMs: 60_000,
     },
   });
-  authorizer = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: createEgressAuthorizer({
+  const podOf = (grantBillingRef: boolean) =>
+    createEgressAuthorizer({
+      grantBillingRef,
       gateway,
       // As server.ts wires it: a billed call waits for its open.
       exchanges: providerExchangesOf({
@@ -225,15 +276,31 @@ async function topology(): Promise<Topology> {
       }),
       logger: createLogger({ sinks: [] }),
       token: AUTHORIZER_BEARER,
-    }),
+    });
+  const shipped = podOf(GRANT_BILLING_REF);
+  const granting = podOf(true);
+  authorizer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request) =>
+      pods === "shipped"
+        ? shipped(request)
+        : pods === "granting" ||
+            new URL(request.url).pathname === EGRESS_AUTHORIZER_PATH
+          ? granting(request)
+          : shipped(request),
   });
   const upstreams = [
     { host: "127.0.0.1", port: Number(new URL(messages.url).port) },
     { host: REPOSITORY_HOST, port: repository.port },
   ];
+  const authorizerPort =
+    relayFeatures === undefined
+      ? authorizer.port
+      : relayTo(authorizer.port ?? 0, relayFeatures);
   proxy = startCredentialProxy({
     authorizer: {
-      url: `http://127.0.0.1:${authorizer.port}`,
+      url: `http://127.0.0.1:${authorizerPort}`,
       token: AUTHORIZER_BEARER,
     },
     hostname: "127.0.0.1",
@@ -563,6 +630,115 @@ describe("credential routes end to end", () => {
       metered: costUsd,
     });
   }, 60_000);
+
+  /** An engine turn's billed calls as the relay saw them asked, opened and reported. */
+  async function billedTurn(
+    features: "kept" | "dropped",
+    pods?: Parameters<typeof topology>[1],
+  ) {
+    const { claim, credentialUrl } = await topology(features, pods);
+    if (messages === undefined) throw new Error("no Messages server");
+    await engineTurn(claim, credentialUrl);
+    const calls = messages.requests.filter((request) =>
+      request.path.startsWith("/v1/messages?"),
+    ).length;
+    const cost = await meteredCost(claim.session_id, calls);
+    const on = (path: string) =>
+      relayed
+        .filter((said) => said.path === path)
+        .map((said) => said as { sent: Record<string, unknown> } & Relayed);
+    return {
+      claim,
+      calls,
+      cost,
+      grants: on("/authorize")
+        .filter((said) => said.sent.purpose === "provider")
+        .map((said) => said.answered as Record<string, unknown>),
+      opens: on("/exchanges")
+        .filter((said) => said.sent.op === "open")
+        .map((said) => said.sent),
+      reports: on("/usage").map((said) => said.sent),
+    };
+  }
+
+  test.each([
+    ["a proxy the API hears no billing-ref from", "dropped"],
+    ["as this release ships, a proxy that says billing-ref", "kept"],
+  ] as const)(
+    "%s is granted and heard in the id fields, and the session's cost is what it metered",
+    async (_, features) => {
+      const { claim, calls, cost, grants, opens, reports } =
+        await billedTurn(features);
+      expect(calls).toBeGreaterThan(0);
+      expect(cost.metered).toBeGreaterThan(0);
+      expect(cost.session).toBe(cost.metered);
+      const charged = {
+        session_id: claim.session_id,
+        attempt_id: claim.attempt_id,
+      };
+      expect(grants.length).toBeGreaterThan(0);
+      for (const said of [...grants, ...opens, ...reports]) {
+        expect(said).toMatchObject(charged);
+        expect(said).not.toHaveProperty("billing_ref");
+      }
+      expect(opens).toHaveLength(calls);
+      expect(reports).toHaveLength(calls);
+    },
+    60_000,
+  );
+
+  test.each([
+    ["by an API that grants refs", "granting"],
+    [
+      "by a pod that grants refs, with its reports and ledger calls heard by a pod as this release ships",
+      "granting, heard by shipped",
+    ],
+  ] as const)(
+    "a proxy that says billing-ref, granted %s, is granted a ref and hands it back, with no id field either way, and the session's cost is what it metered",
+    async (_, pods) => {
+      const { claim, calls, cost, grants, opens, reports } = await billedTurn(
+        "kept",
+        pods,
+      );
+      expect(calls).toBeGreaterThan(0);
+      expect(cost.metered).toBeGreaterThan(0);
+      expect(cost.session).toBe(cost.metered);
+      expect(grants.length).toBeGreaterThan(0);
+      const [{ billing_ref: ref } = { billing_ref: undefined }] = grants;
+      expect(ref).toEqual(expect.stringMatching(/^[A-Za-z0-9_-]{1,1024}$/));
+      for (const grant of grants) {
+        expect(grant).toMatchObject({
+          billing_ref: ref,
+          log_fields: {
+            session_id: claim.session_id,
+            attempt_id: claim.attempt_id,
+          },
+          ledger: true,
+        });
+      }
+      expect(opens.map((open) => Object.keys(open).sort())).toEqual(
+        Array.from({ length: calls }, () => [
+          "billing_ref",
+          "exchange_id",
+          "op",
+          "reserve",
+        ]),
+      );
+      expect(reports.map((report) => Object.keys(report).sort())).toEqual(
+        Array.from({ length: calls }, () => [
+          "billing_ref",
+          "exchange_id",
+          "usage",
+        ]),
+      );
+      for (const said of [...grants, ...opens, ...reports]) {
+        expect(said.billing_ref).toBe(ref as string);
+        expect(said).not.toHaveProperty("session_id");
+        expect(said).not.toHaveProperty("attempt_id");
+      }
+    },
+    60_000,
+  );
 
   test("an engine turn is counted once: the session's cost is what the proxy metered, and finalize adds nothing", async () => {
     const { claim, gateway, credentialUrl } = await topology();
@@ -1082,22 +1258,20 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
   });
 
   /**
-   * One session with two workspace servers on: `inside`, the fake on the
-   * operator's private list, and `outside`, an https name on neither list
-   * that resolves to a private address. Between the proxy and the authorizer,
-   * `features` can play a proxy from before the mark (`none`);
-   * `grants` keeps what the authorizer granted.
+   * One session with two workspace servers on: `inside`, the fake registered
+   * as private, and `outside`, an https name from before the network column
+   * that resolves to a private address. The proxy keeps no list, as the
+   * released one does. Between the proxy and the authorizer, `features` can
+   * play a proxy from before the mark (`none`); `grants` keeps what the
+   * authorizer granted.
    */
-  // `deny`: the API tells the installation's own hosts, and grants a public
-  // server with them to a proxy that reads them.
+  // `deny`: the installation's own hosts the API tells, and grants a server
+  // with to a proxy that reads them.
   async function workspaceTopology(gates: { deny?: readonly string[] } = {}) {
     if (client === undefined) throw new Error("no database");
     const db = drizzle(client, { schema });
     mcp = await startFakeMcp({ bearer: "catalog-bearer", marker: "unused" });
     const insideUrl = `http://127.0.0.1:${mcp.port}/static/mcp`;
-    const hosts = workspaceMcpHostsFromEnv({
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: `127.0.0.1:${mcp.port}`,
-    });
     const endpoint = "https://api.anthropic.invalid";
     const releaseId = await releaseOnConnection(db, {
       model: "claude-sonnet-4-5",
@@ -1122,11 +1296,11 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
       displayName: "admin",
     });
     const servers = {
-      inside: insideUrl,
-      outside: `https://${OUTSIDE_HOST}/mcp`,
+      inside: { url: insideUrl, network: "private" as const },
+      outside: { url: `https://${OUTSIDE_HOST}/mcp`, network: null },
     };
     const ids: Record<string, string> = {};
-    for (const [name, url] of Object.entries(servers)) {
+    for (const [name, { url, network }] of Object.entries(servers)) {
       const id = crypto.randomUUID();
       ids[name] = id;
       await db.insert(schema.workspaceMcpServers).values({
@@ -1134,6 +1308,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
         workspaceId: TEST_OWNER,
         name,
         url,
+        network,
         authKind: "bearer",
         toolDefault: "allow_all",
         tools: [{ name: "whoami", description: null }],
@@ -1180,17 +1355,8 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
       workspaceMcp: {
         store: createPostgresWorkspaceMcpEgressStore(db),
         credentialFor: async () => ({ kind: "bearer", token: SERVER_TOKEN }),
-        operatorListed: (url) => workspaceMcpListed(hosts, url),
       },
-      ...(gates.deny === undefined
-        ? {}
-        : {
-            privateUpstream: {
-              deny: async () => gates.deny ?? null,
-              operatorListed: (url: string) =>
-                workspaceMcpListed(hosts, url) === "private",
-            },
-          }),
+      privateUpstream: { deny: async () => gates.deny ?? ["api", "postgres"] },
     });
     const answer = createEgressAuthorizer({
       gateway,
@@ -1243,10 +1409,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
       },
       hostname: "127.0.0.1",
       logger: silentProxy,
-      policy: {
-        allow: [],
-        allowPrivate: [{ host: "127.0.0.1", port: mcp.port }],
-      },
+      policy: { allow: [], allowPrivate: [] },
       port: 0,
       // The registered name now answers a private address: rebinding.
       resolve: async (host) => {
@@ -1328,24 +1491,28 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     };
   }
 
-  test("a server on the operator's private list is reached with its credential, unmarked, by either proxy", async () => {
-    const { relay, call, workerToken } = await workspaceTopology();
-    for (const features of ["as sent", "none"] as const) {
-      relay.features = features;
-      const response = await call("inside");
-      expect(response.status).toBe(200);
-      await response.body?.cancel();
-    }
+  test("a server registered as private is granted with the private mark and held to the private rules by a proxy with no list; one from before the mark is refused it", async () => {
+    const { relay, call, refusals } = await workspaceTopology();
+    const marked = await call("inside");
+    expect(marked.status).toBe(403);
+    // The authorizer's own host is the installation's: the mark opens only
+    // what is none of it.
+    expect(await marked.text()).toContain(
+      "a registered private upstream may not be this address",
+    );
     expect(relay.grants.map((grant) => grant.upstream.allow)).toEqual([
-      undefined,
-      undefined,
+      "private",
     ]);
-    const seen = mcp?.workspaceCalls().static.authorization_sha256;
-    expect(seen).toEqual([sha256Hex(SERVER_TOKEN)]);
-    expect(seen).not.toContain(sha256Hex(workerToken));
+    relay.features = "none";
+    const before = await call("inside");
+    expect(before.status).toBe(403);
+    await before.body?.cancel();
+    expect(relay.grants).toHaveLength(1);
+    expect(await refusals()).toEqual(["egress_proxy_outdated"]);
+    expect(mcp?.workspaceCalls().static.authorization_sha256).toEqual([]);
   }, 30_000);
 
-  test("a proxy from before the mark is refused a server on neither list, with egress_proxy_outdated", async () => {
+  test("a proxy from before the mark is refused a server from before the network column, with egress_proxy_outdated", async () => {
     const { relay, call, refusals } = await workspaceTopology();
     relay.features = "none";
     const response = await call("outside");
@@ -1405,11 +1572,12 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     expect(relay.grants[1]?.upstream).not.toHaveProperty("deny");
   }, 30_000);
 
-  test("a server deleted is refused on the next request after the commit", async () => {
-    const { db, ids, adminId, call, refusals } = await workspaceTopology();
+  test("a server deleted is granted no more on the next request after the commit", async () => {
+    const { db, ids, adminId, relay, call, refusals } =
+      await workspaceTopology();
     const first = await call("inside");
-    expect(first.status).toBe(200);
     await first.body?.cancel();
+    expect(relay.grants).toHaveLength(1);
     await db
       .update(schema.workspaceMcpServers)
       .set({ deletedAt: new Date(), deletedBy: adminId })
@@ -1417,6 +1585,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     const after = await call("inside");
     expect(after.status).toBe(403);
     await after.body?.cancel();
+    expect(relay.grants).toHaveLength(1);
     expect(await refusals()).toEqual(["workspace_server_unavailable"]);
   }, 30_000);
 });

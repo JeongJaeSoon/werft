@@ -9,7 +9,7 @@ Werft never gives repository credentials to workers. Workers clone through the A
 
 ## Connect a GitHub App and workspace settings
 
-Workspace admins manage Apps, installations, and capability ceilings under **Settings > Workspace > Integrations > GitHub**.
+Workspace admins manage Apps, installations, and capability ceilings under **Settings > Connections & tools > App integrations > GitHub**.
 
 1. **Add an App**: Click **Create GitHub App** to create a new App, or connect an existing App with its App ID and private key (PEM). You can register multiple authoring Apps and review-approval Apps; rotate keys from the row's ⋯ menu (**Register new key**).
 2. **Install on an organization or account**: Click **Add organization** to install the App. For an existing App, set its **Setup URL** in GitHub App settings to `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`.
@@ -47,7 +47,7 @@ If installation token issuance fails for clone, push, or PR, the repository rout
 | `404` | Whether the target repository is included in that App installation |
 | `422` | Repository name format |
 
-Allow outbound traffic from the API container to `api.github.com:443` and from the egress proxy to `github.com:443` (`EGRESS_CREDENTIAL_ALLOWLIST`). Do not add `github.com` to the forward list (`EGRESS_ALLOWLIST`).
+Allow outbound traffic from the API container to `api.github.com:443` and from the egress proxy to `github.com:443`. Do not add `github.com` to the workspace's [allowed addresses](/agents/network-access).
 
 ### GitHub Enterprise Server
 
@@ -73,7 +73,7 @@ Console Apps target `github.com` only. For GHES repositories, import them in the
 }
 ```
 
-Allow outbound traffic from the API to `<ghes-host>:443` and add `<ghes-host>:443` to `EGRESS_CREDENTIAL_ALLOWLIST` (or `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` for private hosts). Changing `app_id`, `installation_id`, or `api_base` marks existing sessions on that repository as `CATALOG_MISMATCH`.
+Allow outbound traffic from the API and the egress proxy to `<ghes-host>:443`. The proxy puts the credential on that host by the repository row. For a GHES on a private address, through this release, put `<ghes-host>:443` in the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and the API keeps that repository as private at its next start. Changing `app_id`, `installation_id`, or `api_base` marks existing sessions on that repository as `CATALOG_MISMATCH`.
 
 ## What the user does
 
@@ -183,12 +183,23 @@ Sessions for agents with GitHub configured start without a repository and attach
 - Each attachment writes an `attach_repository` [receipt](/approvals/request#receipts). Transient connection errors (502/503) are safe to retry; `repository_not_allowed` and `allowed_in_newer_release` require configuration changes or a new session.
 - When a session restores on another worker, remotes re-attach at the originally fetched commit. If that commit no longer exists upstream, a `repository_restore_failed` event is recorded and the repository becomes `failed` (`restore_failed`).
 
+## Repositories read before a proposal
+
+Before an agent proposes work from channel posts it noticed itself, it reads the repositories allowed on its **GitHub** tab with a read-only token: the repository list, folders and files on the default branch, pull requests, and CI status, to write the plan it proposes. There is no separate switch. Take a repository off the allowed list, or turn the agent's GitHub off, and the next read is refused.
+
+- Only the agent's own turns in an internal channel it is bound to read. A turn a person called, a DM, a scheduled run, a channel shared with another organization, or a channel Slack would not say is unshared reads nothing. In an internal channel, private repositories are read too.
+- Repositories outside the workspace settings are not read. CI status is read only while **Edit workflow files and view CI results** is on for both the workspace and the agent.
+- Paths that look like env files, keys or certificates are not read, and secret-shaped lines in what is read are masked.
+- The server keeps only where it read (repository, kind, path or pull request number, commit), never what it read. The content stays in the conversation runtime and is gone once the topic has been quiet for 10 minutes. The places go when the turn is deleted.
+- Open a turn on the agent's **Conversations** tab to see them under **Repository places read**. Like the turn's text, a DM's are its person's alone and a private channel's its members' now. API keys cannot read them.
+- Operators see reads and refusal reasons per tool in the metric `werft_conversation_repository_reads_total` (labels `tool`, `outcome`; see [metrics](/run-server/self-hosting/reference/metrics)).
+
 <a id="내-github-계정-연결" />
 ## Link your GitHub account
 
 Commits are always authored by the GitHub App bot (`<App slug>[bot]`). Linking your GitHub account adds a `Co-authored-by:` trailer to commits from turns you request.
 
-1. A workspace admin selects the authoring App under **Settings > Workspace > Integrations > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
+1. A workspace admin selects the authoring App under **Settings > Connections & tools > App integrations > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
 2. Open **Personal settings > Linked accounts**, click **Connect** on the GitHub row, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
 3. Once linked, the row shows the trailer (`Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`).
 
@@ -199,11 +210,11 @@ Each GitHub account links to one member only. Every commit also includes an `Age
 
 Workspace admins can import skills from `github.com` repositories, approve versions, and assign them to agents. Public repositories require at least one active authoring App installation on any account or org; private repositories require the authoring App installed on that repository. Skill repository APIs require a web sign-in session (`403` `web_session_required` for API keys).
 
-1. **Add repository**: Open **Settings > Agent connections > Skill library > Repositories**, click **Add repository**, and enter `owner/name` or URL plus an optional ref (defaults to the current default branch). Werft reads `.claude-plugin/marketplace.json` if present, or discovers directories containing `SKILL.md`. Skills are named `<source-name>:<SKILL.md name>`.
+1. **Add repository**: Open **Settings > Connections & tools > Skill library > Repositories**, click **Add repository**, and enter `owner/name` or URL plus an optional ref (defaults to the current default branch). Werft reads `.claude-plugin/marketplace.json` if present, or discovers directories containing `SKILL.md`. Skills are named `<source-name>:<SKILL.md name>`.
 2. **Enable and approve**: Toggling a skill on runs automated checks (file types, hidden Unicode, secrets, external hosts, licenses) and queues the version under **Pending approval**. An admin reviews diffs and warnings and approves it to become the current version.
-3. **Assign to agents**: Under an agent's **Access > Skills**, assign skills as **Required** or **Blocked**. Pass `follow: true` via API to track the current approved version on new sessions. Running sessions keep the version pinned at start.
+3. **Assign to agents**: Under an agent's **Access > Skills**, assign skills as **Required** or **Blocked**. Pass `follow: true` via API to track the current approved version. Sessions already started take a changed version from their next turn ([Skills in a session](/agents/skills#skills-in-a-session)).
 4. **Updates**: Repositories following a branch or tag check roughly once a day, or immediately via **Check now**. Rate-limited syncs wait as `github_waiting` and retry after reset.
-5. **Disable or remove**: Toggling a skill off or clicking **Remove repository** excludes it from new sessions without affecting running sessions.
+5. **Disable or remove**: Toggling a skill off or clicking **Remove repository** excludes it from new sessions, and running sessions drop it from their next turn.
 
 If a private repository loses App installation access, its sync becomes `access_lost` while approved versions remain usable. If a public repository later falls under an App installation, sync becomes `access_changed` until an admin clicks **Read via App installation**.
 
@@ -225,7 +236,7 @@ Reference: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspa
 
 Configure a push webhook to detect updates in App-installed skill repositories within seconds.
 
-1. Save the public `https` API origin under **Settings > Integrations > GitHub → Webhook entrance URL** (`PUT /v1/github-webhook-settings`). The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
+1. Save the public `https` API origin under **Settings > Connections & tools > App integrations > GitHub → Webhook entrance URL** (`PUT /v1/github-webhook-settings`). The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
 2. Saving updates the GitHub webhook URL on every authoring App that has a stored webhook secret. Retry any failed App with **Retry** (`POST /v1/github-webhook-settings/retry`).
 3. For key-imported Apps, enable Active, Webhook URL, Secret, and Push events on GitHub (General → Webhook), then save the same secret with `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret`.
 

@@ -5,10 +5,12 @@ import type {
   RepositoryAttachOrder,
   RepositoryAttachResult,
   WorkerScope,
+  WorkerStartKind,
 } from "@werft-ai/contracts";
 import { REPOSITORY_PINS_MAX } from "@werft-ai/contracts";
 import {
   type AgentRun,
+  type RuntimeStartConfig,
   runtimeRequirementsOf,
   unmetFeatures,
   unsupportedFeaturesReason,
@@ -65,6 +67,9 @@ export class WorkerStartup {
    * read-write turns changed and could not tell, as the mount answered them.
    */
   earlierDropped: MemoryDropped | undefined;
+  // What the startup report says, on the monotonic clock.
+  private startKind: WorkerStartKind | undefined;
+  private workspaceDone: { at: number; ms: number } | undefined;
 
   constructor(private readonly deps: WorkerStartupDeps) {}
 
@@ -129,6 +134,21 @@ export class WorkerStartup {
           ),
       );
     }
+  }
+
+  /**
+   * What the engine is handed from the claim besides its plan: the git
+   * settings and the authorities its tools trust, the latter written first.
+   */
+  async engineEnvironment(
+    claim: BootstrapClaimResponse,
+  ): Promise<Pick<RuntimeStartConfig, "gitEnvironment" | "egressTrust">> {
+    const gitEnvironment = this.deps.options.gitEnvironment?.(claim);
+    const egressTrust = await this.deps.options.egressTrust?.(claim);
+    return {
+      ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
+      ...(egressTrust === undefined ? {} : { egressTrust }),
+    };
   }
 
   /**
@@ -272,6 +292,16 @@ export class WorkerStartup {
   async startUp(
     claim: BootstrapClaimResponse,
   ): Promise<RuntimeResumePlan | undefined> {
+    const began = performance.now();
+    const plan = await this.prepareWorkspace(claim);
+    const at = performance.now();
+    this.workspaceDone = { at, ms: at - began };
+    return plan;
+  }
+
+  private async prepareWorkspace(
+    claim: BootstrapClaimResponse,
+  ): Promise<RuntimeResumePlan | undefined> {
     const repository = claim.workspace.repository;
     // A restarted session whose volume is gone: nothing is cloned, and the
     // checkpoint's workspace is brought back in the preparer's place.
@@ -292,6 +322,8 @@ export class WorkerStartup {
         }),
     );
     if (prepared === undefined || this.deps.stopping !== undefined) return;
+    // A refusal throws above, so every action here is a start kind.
+    if (prepared !== "refuse") this.startKind = prepared;
     this.deps.logger.info("worker.workspace.prepared", {
       action: prepared,
       repository_id: repository?.id ?? null,
@@ -460,6 +492,7 @@ export class WorkerStartup {
     if (unmet.length > 0) {
       throw new Error(unsupportedFeaturesReason(claim.runtime, unmet));
     }
+    this.reportStartup();
     this.unrestoredLine = leftOutInputLine(claim.runtime_config);
     if (claim.restore === null) return true;
     const restored =
@@ -498,5 +531,29 @@ export class WorkerStartup {
       });
     }
     return true;
+  }
+
+  /**
+   * Once, as the engine first answered: how the workspace was found and how
+   * long each phase took. Sent without waiting and never retried; a gateway
+   * that does not take it (an older one answers 404) only loses the figure.
+   */
+  private reportStartup(): void {
+    const kind = this.startKind;
+    const done = this.workspaceDone;
+    const gateway = this.deps.options.gateway;
+    if (kind === undefined || done === undefined || !gateway.startup) return;
+    gateway
+      .startup({
+        ...this.deps.scope,
+        start_kind: kind,
+        workspace_ms: Math.round(done.ms),
+        engine_ms: Math.round(performance.now() - done.at),
+      })
+      .catch((error: unknown) => {
+        this.deps.logger.warn("worker.startup.not_reported", {
+          reason: describe(error),
+        });
+      });
   }
 }

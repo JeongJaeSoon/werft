@@ -13,6 +13,7 @@ import type {
   AgentDetail,
   AuthMeResponse,
   CountAgentsResponse,
+  CountSessionsResponse,
   ListAdministeredAgentsResponse,
   ListAgentsResponse,
   ListAnswerablePendingRequestsResponse,
@@ -24,6 +25,7 @@ import type {
   ListMyTeamsResponse,
   ListPendingRequestsResponse,
   ListPushRequestsResponse,
+  ListSessionCheckpointsResponse,
   ListSessionEgressDenialsResponse,
   ListSessionOutcomesResponse,
   ListSessionsResponse,
@@ -36,10 +38,12 @@ import type {
   SessionShareView,
   SessionUsageResponse,
   TeamDetail,
+  UsageAgentCostsResponse,
   UsageBreakdownBy,
   UsageBreakdownResponse,
   UsageOutcomesResponse,
   UsagePeopleResponse,
+  UsageSeriesQuery,
   UsageSeriesResponse,
   UsageSummaryScope,
 } from "@werft-ai/contracts";
@@ -198,7 +202,12 @@ export function queryKeysOf(client: ApiClient) {
     agents: [s, "agents"] as const,
     // Object segments under "agents", so they never read as an agent id and
     // every agent change refreshes them too.
-    agentPages: (q: string | undefined, limit?: number, ownerless?: boolean) =>
+    agentPages: (
+      q: string | undefined,
+      limit?: number,
+      ownerless?: boolean,
+      teamId?: string,
+    ) =>
       [
         s,
         "agents",
@@ -206,6 +215,7 @@ export function queryKeysOf(client: ApiClient) {
           pages: q ?? null,
           ...(limit ? { limit } : {}),
           ...(ownerless ? { ownerless } : {}),
+          ...(teamId ? { teamId } : {}),
         },
       ] as const,
     agentsOnConnection: (connectionId: string) =>
@@ -227,10 +237,18 @@ export function queryKeysOf(client: ApiClient) {
     connections: [s, "connections"] as const,
     team: (id: string) => [s, "teams", id] as const,
     sessions: [s, "sessions"] as const,
+    // The last console frame about each session; no read fills them. Not
+    // under "sessions", so no session list filter or read reaches them.
+    consoleFrames: [s, "console-frames"] as const,
+    consoleFrame: (sessionId: string) =>
+      [s, "console-frames", sessionId] as const,
     // An object segment, so it never reads as a session id.
     waitingSessions: [s, "sessions", { status: "needs_input" }] as const,
     waitingSessionsBy: (relation: SessionRelation) =>
       [s, "sessions", { status: "needs_input", relation }] as const,
+    startedSessions: (status: StartedSessionStatus | null) =>
+      [s, "sessions", { list: "started", status }] as const,
+    startedSessionCounts: [s, "sessions", { counts: "started" }] as const,
     // Every agent's list matches agentSessionLists, so a session change
     // refreshes them all without knowing which agent it belongs to.
     agentSessionLists: [s, "sessions", { list: "agent" }] as const,
@@ -256,6 +274,8 @@ export function queryKeysOf(client: ApiClient) {
       [s, "sessions", id, "pending-requests"] as const,
     answerablePendingRequests: [s, "pending-requests"] as const,
     sessionTurns: (id: string) => [s, "sessions", id, "turns"] as const,
+    sessionCheckpoints: (id: string) =>
+      [s, "sessions", id, "checkpoints"] as const,
     sessionEgressDenials: (id: string) =>
       [s, "sessions", id, "egress-denials"] as const,
     /** A session's push requests and intents, as the web's GitHub work list. */
@@ -265,7 +285,11 @@ export function queryKeysOf(client: ApiClient) {
       scope: UsageSummaryScope,
       since: string,
       until: string | null,
-    ) => [s, "usage-series", scope, since, until] as const,
+      bucket?: UsageSeriesQuery["bucket"],
+    ) =>
+      bucket === undefined
+        ? ([s, "usage-series", scope, since, until] as const)
+        : ([s, "usage-series", scope, since, until, bucket] as const),
     usageBreakdown: (
       scope: UsageSummaryScope,
       since: string,
@@ -282,6 +306,8 @@ export function queryKeysOf(client: ApiClient) {
       until: string | null,
       agentId: string | null,
     ) => [s, "usage-people", since, until, agentId] as const,
+    usageAgentCosts: (ids: readonly string[]) =>
+      [s, "usage-agent-costs", [...ids].sort()] as const,
   };
 }
 
@@ -525,9 +551,11 @@ export function agentPagesQuery(
   limit?: number,
   /** Only the agents no one administers now. */
   ownerless?: boolean,
+  /** Only the agents this team manages. */
+  teamId?: string,
 ) {
   return infiniteQueryOptions({
-    queryKey: queryKeysOf(client).agentPages(q, limit, ownerless),
+    queryKey: queryKeysOf(client).agentPages(q, limit, ownerless, teamId),
     queryFn: ({ pageParam }) =>
       unwrap(
         client.GET("/v1/agents", {
@@ -537,6 +565,7 @@ export function agentPagesQuery(
               ...(q ? { q } : {}),
               ...(limit ? { limit } : {}),
               ...(ownerless ? { ownerless: "true" as const } : {}),
+              ...(teamId ? { managing_team_id: teamId } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
             },
           },
@@ -765,6 +794,36 @@ export function apiKeysQuery(client: ApiClient) {
   });
 }
 
+/**
+ * Matches every read under "sessions" (each list, tab and page chain, and
+ * each session's detail), for a caller that picks the lists out by the data
+ * they hold.
+ */
+export function sessionListsFilter(client: ApiClient) {
+  return { queryKey: queryKeysOf(client).sessions } as const;
+}
+
+/**
+ * The status a session list's key filters on (`waitingSessions`: needs_input;
+ * the home screen's `[…, "sessions", "home", "running"]`: running).
+ */
+export function sessionListStatusOf(query: {
+  queryKey: readonly unknown[];
+}): string | undefined {
+  const [, segment, home, homeStatus] = query.queryKey;
+  if (
+    segment === "sessions" &&
+    home === "home" &&
+    typeof homeStatus === "string"
+  )
+    return homeStatus;
+  for (const part of query.queryKey) {
+    const status = (part as { status?: unknown } | null)?.status;
+    if (typeof status === "string") return status;
+  }
+  return undefined;
+}
+
 export function sessionsQuery(client: ApiClient) {
   return infiniteQueryOptions({
     queryKey: queryKeysOf(client).sessions,
@@ -811,6 +870,54 @@ export function waitingSessionsByQuery(
       ) as Promise<ListSessionsResponse>,
     refetchInterval: refetchWhilePending(),
     retry: false,
+  });
+}
+
+/** The statuses the sidebar reads the caller's own sessions by. */
+export type StartedSessionStatus = "needs_input" | "running";
+
+/** How many of the caller's sessions the sidebar lists at most. */
+export const SIDEBAR_SESSION_ROWS = 6;
+
+/**
+ * The first few sessions the caller started, newest first: those of
+ * `status`, or of any status. The sidebar puts the lists together.
+ */
+export function startedSessionsQuery(
+  client: ApiClient,
+  status: StartedSessionStatus | null,
+) {
+  return queryOptions({
+    queryKey: queryKeysOf(client).startedSessions(status),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions", {
+          params: {
+            query: {
+              relation: "started",
+              limit: SIDEBAR_SESSION_ROWS,
+              ...(status ? { status } : {}),
+            },
+          },
+        }),
+      ) as Promise<ListSessionsResponse>,
+    retry: false,
+    refetchInterval: refetchWhilePending(30_000),
+  });
+}
+
+/** How many sessions the caller started, by status and in all. */
+export function startedSessionCountsQuery(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeysOf(client).startedSessionCounts,
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions/counts", {
+          params: { query: { relation: "started" } },
+        }),
+      ) as Promise<CountSessionsResponse>,
+    retry: false,
+    refetchInterval: refetchWhilePending(30_000),
   });
 }
 
@@ -875,6 +982,30 @@ export function sessionTurnsQuery(client: ApiClient, id: string) {
       );
       return { items, next_cursor: null };
     },
+    retry: false,
+  });
+}
+
+/** The checkpoints one page at a time, newest first. */
+export const CHECKPOINTS_PAGE_SIZE = 10;
+
+export function sessionCheckpointsQuery(client: ApiClient, id: string) {
+  return infiniteQueryOptions({
+    queryKey: queryKeysOf(client).sessionCheckpoints(id),
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/sessions/{id}/checkpoints", {
+          params: {
+            path: { id },
+            query: {
+              limit: CHECKPOINTS_PAGE_SIZE,
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        }),
+      ) as Promise<ListSessionCheckpointsResponse>,
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
     retry: false,
   });
 }
@@ -998,14 +1129,21 @@ export function usageSeriesQuery(
   scope: UsageSummaryScope,
   since: string,
   until: string | null = null,
+  /** Left out, the API reads days. */
+  bucket?: UsageSeriesQuery["bucket"],
 ) {
   return queryOptions({
-    queryKey: queryKeysOf(client).usageSeries(scope, since, until),
+    queryKey: queryKeysOf(client).usageSeries(scope, since, until, bucket),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/series", {
           params: {
-            query: { scope, since, ...(until === null ? {} : { until }) },
+            query: {
+              scope,
+              since,
+              ...(until === null ? {} : { until }),
+              ...(bucket === undefined ? {} : { bucket }),
+            },
           },
         }),
       ) as Promise<UsageSeriesResponse>,
@@ -1080,6 +1218,27 @@ export function usagePeopleQuery(
 }
 
 /**
+ * What each named agent cost over the last 30 days, up to a page of ids; an
+ * agent the caller may not read the usage of is left out.
+ */
+export function usageAgentCostsQuery(
+  client: ApiClient,
+  ids: readonly string[],
+) {
+  const sorted = [...ids].sort();
+  return queryOptions({
+    queryKey: queryKeysOf(client).usageAgentCosts(sorted),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/agent-costs", {
+          params: { query: { ids: sorted.join(",") } },
+        }),
+      ) as Promise<UsageAgentCostsResponse>,
+    retry: false,
+  });
+}
+
+/**
  * The open requests the caller may answer across the workspace, sessions
  * not shared with them included.
  */
@@ -1107,4 +1266,33 @@ export function pendingRequestsQuery(client: ApiClient, id: string) {
     retry: false,
     refetchInterval: LIVE_REFETCH_MS,
   });
+}
+
+/**
+ * The lists an answer to one of the session's requests takes it out of: the
+ * session's own, the workspace's answerable ones, and the waiting sessions
+ * the badge counts.
+ */
+export function answerListKeys(client: ApiClient, sessionId: string) {
+  const keys = queryKeysOf(client);
+  return {
+    pending: keys.pendingRequests(sessionId),
+    answerable: keys.answerablePendingRequests,
+    waiting: keys.waitingSessions,
+  } as const;
+}
+
+/** Where the console keeps its last frame about each session. */
+export function consoleFramesKey(client: ApiClient) {
+  return queryKeysOf(client).consoleFrames;
+}
+
+/** Where the console keeps its last frame about a session. */
+export function consoleFrameKey(client: ApiClient, sessionId: string) {
+  return queryKeysOf(client).consoleFrame(sessionId);
+}
+
+/** Matches the console's last frame about a session, and nothing else. */
+export function consoleFrameFilter(client: ApiClient, sessionId: string) {
+  return { queryKey: consoleFrameKey(client, sessionId), exact: true } as const;
 }

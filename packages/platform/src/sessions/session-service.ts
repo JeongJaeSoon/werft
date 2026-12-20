@@ -43,14 +43,17 @@ import {
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
+  ADMIN_TERMINATED,
   type AuthorizationPolicy,
   agentPrivateError,
   type Caller,
   callerLimitedMessage,
+  EXECUTION_REVOKED,
   isAgentPrivate,
   NOT_FOUND,
   refusedUnlessUndecided,
   requirePermitted,
+  requireSessionRead,
   SessionServiceError,
   WORKSPACE_RECLAIMING,
   wouldAllow,
@@ -70,8 +73,8 @@ import {
 } from "../catalog/index.ts";
 import {
   type ExtensionRefusal,
-  resolveSessionExtensions,
   type SessionExtensionsDeps,
+  sessionExtensionsOf,
 } from "../extensions/index.ts";
 import {
   budgetExceeded,
@@ -91,6 +94,8 @@ import { budgetAccountAttention } from "./budget-account-attention.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
 import { readInputLimits } from "./input-limits.ts";
+import { type AgentReleaseLookup, namedRelease } from "./named-release.ts";
+import { notRunnable, workspaceStoppedError } from "./not-runnable.ts";
 import { PLAIN_ORIGIN_WORDS } from "./plain-origin-words.ts";
 import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
 import type {
@@ -120,7 +125,9 @@ import {
   targetsHidden,
 } from "./receipt-agent-refs.ts";
 import { forkExtensionsChanged, forkNotCopied } from "./session-forks.ts";
+import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
+import { startShareOf } from "./session-share-service.ts";
 import { deriveSessionTitle } from "./session-title.ts";
 import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
 import { startRepositoryRefusal } from "./start-repositories.ts";
@@ -224,12 +231,6 @@ const CLOSE_REJECTIONS: Record<
   closed: ["SESSION_CLOSED", "Session is closed"],
 };
 
-const NOT_RUNNABLE_MESSAGES = {
-  agent_inactive: "This agent is paused or archived and starts no new session",
-  release_unapproved:
-    "This release was never approved; activate it before starting a session on it",
-} as const;
-
 const storageExhausted = (): SessionServiceError =>
   new SessionServiceError(
     "STORAGE_LIMIT_EXCEEDED",
@@ -256,7 +257,7 @@ export function createSessionService(deps: {
   reader: SessionReader;
   catalog: SessionCatalogView;
   // Resolves a release a session pins; absent, no session may name one.
-  releases?: {
+  releases?: AgentReleaseLookup & {
     resolveRelease(
       workspaceId: string,
       releaseId: string,
@@ -410,20 +411,15 @@ export function createSessionService(deps: {
     );
   }
 
-  // 403 as for a revocation: only turning the channel on again changes it.
-  function sessionEmergencyStopped(): never {
+  // 403 as for a revocation: only turning the channel on again changes it,
+  // or, for a stop of the whole workspace, turning the workspace on.
+  function sessionEmergencyStopped(
+    result: { workspaceStopped?: true; receiptId?: string } = {},
+  ): never {
+    if (result.workspaceStopped) throw workspaceStoppedError(result.receiptId);
     throw new SessionServiceError(
       "FORBIDDEN",
       originWords("emergency_stopped"),
-    );
-  }
-
-  // 403 rather than a state conflict: no retry or later request by the
-  // owner changes the answer, only the operator's restore does.
-  function executionRevoked(): never {
-    throw new SessionServiceError(
-      "FORBIDDEN",
-      "An operator revoked this session's execution authority; it cannot run again until the operator restores it",
     );
   }
 
@@ -482,26 +478,22 @@ export function createSessionService(deps: {
     if ((actor.subject.principal?.workspace_id ?? null) === null) {
       throw NOT_FOUND();
     }
+    const named = await namedRelease(deps.releases, actor.ownerId, body);
+    if (named == null) throw NOT_FOUND();
     const seen = await authorization.usageOfRelease?.(
       actor.subject,
       actor.ownerId,
-      body.agent_release_id,
+      named,
     );
     if (seen && (!seen.usage.allowed || !seen.inside)) {
-      return {
-        hidden: true,
-        agentId: seen.agentId,
-        releaseId: body.agent_release_id,
-      };
+      return { hidden: true, agentId: seen.agentId, releaseId: named };
     }
     // The release sent names the agent; only a preview runs it as named.
     const id =
-      body.preview === true
-        ? body.agent_release_id
-        : ((await deps.releases.activeReleaseOf(
-            actor.ownerId,
-            body.agent_release_id,
-          )) ?? body.agent_release_id);
+      body.preview === true || body.agent_id !== undefined
+        ? named
+        : ((await deps.releases.activeReleaseOf(actor.ownerId, named)) ??
+          named);
     const release = await deps.releases.resolveRelease(actor.ownerId, id);
     return { hidden: false, release };
   }
@@ -526,22 +518,6 @@ export function createSessionService(deps: {
       "Only a person who manages this agent, signed in to the console, feeds its preview session",
       undefined,
       { reason_code: "role" },
-    );
-  }
-
-  function notRunnable(
-    reason: "agent_inactive" | "release_unapproved",
-    release: { id: string; agent_id: string },
-  ) {
-    return new SessionServiceError(
-      "AGENT_NOT_RUNNABLE",
-      NOT_RUNNABLE_MESSAGES[reason],
-      undefined,
-      {
-        reason_code: reason,
-        agent_id: release.agent_id,
-        release_id: release.id,
-      },
     );
   }
 
@@ -630,7 +606,8 @@ export function createSessionService(deps: {
     // A claim settles within the pass that took it unless the daemon did not
     // answer; then the next pass settles it.
     workspace_reclaiming: WORKSPACE_RECLAIMING,
-    execution_revoked: executionRevoked,
+    execution_revoked: EXECUTION_REVOKED,
+    admin_terminated: ADMIN_TERMINATED,
     not_restore_failed: (result: { admissionState: AdmissionState }) =>
       new SessionServiceError(
         "REQUEST_STALE",
@@ -679,11 +656,8 @@ export function createSessionService(deps: {
     actor: Caller,
     sessionId: string,
   ): Promise<SessionDetail> {
-    const record = await reader.getSession(
-      actor.ownerId,
-      sessionId,
-      viewerOf(actor),
-    );
+    const { viewer, pending } = await viewerFor(authorization, actor);
+    const record = await reader.getSession(actor.ownerId, sessionId, viewer);
     if (!record) {
       throw NOT_FOUND();
     }
@@ -717,7 +691,9 @@ export function createSessionService(deps: {
     const mismatch = detail.attention == null ? catalogMismatch(record) : null;
     return {
       ...detail,
+      ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
+      ...(await renameAccess(authorization, actor, sessionId)),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:
         detail.attention ??
@@ -984,24 +960,15 @@ export function createSessionService(deps: {
       let extensionPlugins: { name: string; plugin_name: string }[] = [];
       let extensionRefusal: SessionServiceError | null = null;
       if (deps.extensions && runtime !== undefined) {
-        const resolved = await resolveSessionExtensions(deps.extensions, {
+        const resolved = await sessionExtensionsOf(deps.extensions, {
           workspaceId: actor.ownerId,
           agentId: release.agent_id,
           runtimeKind: runtime.kind,
           tools: release.effective_tools.tools,
         });
         if (resolved.ok) {
-          extensions = resolved.extensions.map((e) => ({
-            bundle_id: e.bundleId,
-            name: e.name,
-            digest: e.digest,
-            scope: e.scope,
-          }));
-          extensionPlugins = resolved.extensions.flatMap((e) =>
-            e.pluginName === undefined
-              ? []
-              : [{ name: e.name, plugin_name: e.pluginName }],
-          );
+          extensions = resolved.extensions;
+          extensionPlugins = resolved.plugins;
         } else {
           extensionRefusal = extensionRefusalError(resolved.refusal);
         }
@@ -1088,9 +1055,7 @@ export function createSessionService(deps: {
         ...(notRunnableReason === null ? {} : { notRunnableReason }),
         ...(preview
           ? { preview: true as const, shareScope: "private" as const }
-          : input.shareScope === undefined
-            ? {}
-            : { shareScope: input.shareScope }),
+          : startShareOf(input, signedInPerson(actor))),
         ...(input.parentConversationId === undefined
           ? {}
           : { parentConversationId: input.parentConversationId }),
@@ -1354,6 +1319,9 @@ export function createSessionService(deps: {
           ? {}
           : { expectedAdmissionState: input.body.expected_admission_state }),
         reason: input.body.reason ?? input.justification ?? null,
+        ...(input.justification === undefined
+          ? {}
+          : { adminReason: input.justification }),
         now: now(),
       });
       return {
@@ -1653,11 +1621,9 @@ export function createSessionService(deps: {
       actor: Caller,
       sessionId: string,
       query: ReadEventsQuery,
+      again = false,
     ): Promise<EventPage> {
-      await requirePermitted(authorization, actor, "session.read", {
-        kind: "session",
-        id: sessionId,
-      });
+      await requireSessionRead(authorization, actor, sessionId, again);
       const page = await reader.readEvents(actor.ownerId, sessionId, query);
       if (!page) {
         throw NOT_FOUND();

@@ -5,6 +5,7 @@ import {
   type SlackAppSettings,
 } from "@werft-ai/contracts";
 import {
+  SecretDecryptError,
   type SecretKey,
   type SecretOwner,
   type SecretSlot,
@@ -959,6 +960,35 @@ export function createPostgresSlackAppStore(
       return row ? recordOf(db, row) : null;
     },
 
+    async findInstalledAgentApp(workspaceId) {
+      if (!UUID.test(workspaceId)) return null;
+      const [row] = await db
+        .select()
+        .from(slackApps)
+        .where(
+          and(
+            eq(slackApps.workspaceId, workspaceId.toLowerCase()),
+            eq(slackApps.kind, "agent"),
+            eq(slackApps.state, "created"),
+            isNotNull(slackApps.botTokenRef),
+            sql`exists (${db
+              .select({ one: sql`1` })
+              .from(agentIdentities)
+              .where(
+                and(
+                  eq(agentIdentities.workspaceId, slackApps.workspaceId),
+                  eq(agentIdentities.agentId, slackApps.agentId),
+                  eq(agentIdentities.provider, "slack_bot"),
+                  eq(agentIdentities.status, "active"),
+                ),
+              )})`,
+          ),
+        )
+        .orderBy(asc(slackApps.createdAt), asc(slackApps.id))
+        .limit(1);
+      return row ? recordOf(db, row) : null;
+    },
+
     async listMade(workspaceId) {
       if (!UUID.test(workspaceId)) return [];
       const rows = await db
@@ -1176,12 +1206,21 @@ export function createPostgresSlackAppStore(
           agentId: row.agentId,
           closedBy,
         });
-        // Read before it goes: the revoke after commit needs it.
-        const botToken = await readSecretInTx(
-          tx,
-          key,
-          secretSlot(row, "slack_bot_token"),
-        );
+        // Read before it goes: the revoke after commit needs it. One sealed
+        // under another key is dropped all the same, or the app would stay
+        // `deleting` with no way out; the receipt and the answer say so.
+        let botToken: string | null = null;
+        let botTokenUnreadable = false;
+        try {
+          botToken = await readSecretInTx(
+            tx,
+            key,
+            secretSlot(row, "slack_bot_token"),
+          );
+        } catch (error) {
+          if (!(error instanceof SecretDecryptError)) throw error;
+          botTokenUnreadable = true;
+        }
         for (const purpose of SLACK_APP_SECRET_PURPOSE_VALUES) {
           await deleteSecretInTx(tx, secretSlot(row, purpose));
         }
@@ -1220,6 +1259,7 @@ export function createPostgresSlackAppStore(
             kind: row.kind,
             agent_id: row.agentId,
             closed,
+            bot_token_unreadable: botTokenUnreadable,
             slack_cleanup: null,
           },
           ...(closedBy === null
@@ -1237,6 +1277,7 @@ export function createPostgresSlackAppStore(
           app: await recordOf(tx, updated),
           closed,
           botToken,
+          botTokenUnreadable,
           receiptId,
         };
       });

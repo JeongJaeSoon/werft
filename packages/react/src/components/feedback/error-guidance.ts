@@ -78,7 +78,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   CREDENTIAL_UNBOUND:
     "연결 설정이 바뀌어 시작하지 못했습니다 — 에이전트 관리자에게 문의하세요.",
   AGENT_NOT_RUNNABLE:
-    "이 에이전트는 지금 새 세션을 시작할 수 없습니다(일시 정지·보관됐거나, release가 승인되지 않았습니다) — 에이전트 관리자나 워크스페이스 관리자에게 문의하세요.",
+    "이 에이전트는 지금 새 세션을 시작할 수 없습니다(일시 정지·보관됐거나, 설정이 승인되지 않았습니다) — 에이전트 관리자나 워크스페이스 관리자에게 문의하세요.",
   CREDENTIAL_REF_IN_USE:
     "이 자격 이름은 이미 다른 곳(에이전트 또는 Slack 앱 연결)에 묶여 있어 쓸 수 없습니다 — 다른 이름을 고르세요.",
   SELF_PROTECTED:
@@ -88,7 +88,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   ACCOUNT_DISABLED:
     "계정이 정지된 사람입니다 — 계정 정지를 먼저 풀어야 역할을 바꾸거나 다시 활성화할 수 있습니다.",
   RELEASE_SPEC_UNAVAILABLE:
-    "릴리스의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠졌습니다. 쓸 수 있는 연결과 모델로 다시 릴리스한 뒤 그 release를 활성화하세요.",
+    "지금 설정의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠졌습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장한 뒤 그 설정을 쓰세요.",
   ALREADY_EXISTS: "같은 이름이 이미 있습니다 — 다른 slug를 고르세요.",
   CATALOG_MISMATCH:
     "이 세션의 연결·모델·저장소가 더 이상 카탈로그에 없어 입력이 처리되지 않았습니다 — 운영자가 카탈로그를 되돌린 뒤 다시 보내세요.",
@@ -151,11 +151,11 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   SLACK_APP_GONE:
     "Slack에 이 앱이 없습니다 — Slack 탭에서 앱을 삭제하고 다시 설치하세요.",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 연동 > Slack 설정을 요청하세요.",
+    "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 앱 연동 > Slack 설정을 요청하세요.",
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 연동 > GitHub의 사용자 연결 설정을 요청하세요.",
+    "GitHub 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 앱 연동 > GitHub의 사용자 연결 설정을 요청하세요.",
   AGENT_NOT_ACTIVE:
-    "활성 release가 없는 에이전트입니다 — release를 활성화한 뒤 다시 시도하세요.",
+    "지금 설정이 없는 에이전트입니다 — 변경 이력에서 설정을 쓴 뒤 다시 시도하세요.",
   SLACK_INSTALL_STATE_INVALID:
     "설치 링크가 만료됐거나 이미 썼습니다 — 설치를 처음부터 다시 시작하세요.",
   SLACK_INSTALL_DENIED:
@@ -238,7 +238,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   CREDENTIAL_UNBOUND:
     "The connection settings changed, so it couldn't start — contact the agent's administrator.",
   AGENT_NOT_RUNNABLE:
-    "This agent can't start new sessions right now (paused, archived, or its release was never approved) — contact the agent's administrator or a workspace admin.",
+    "This agent can't start new sessions right now (paused, archived, or its settings were never approved) — contact the agent's administrator or a workspace admin.",
   CREDENTIAL_REF_IN_USE:
     "This credential name is already bound elsewhere (an agent or a Slack app connection) — pick another name.",
   SELF_PROTECTED:
@@ -248,7 +248,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   ACCOUNT_DISABLED:
     "This person's account is suspended — lift the suspension before changing their role or reactivating them.",
   RELEASE_SPEC_UNAVAILABLE:
-    "The release's model connection was disabled or its model left the connection. Release again on a usable connection and model, then activate that release.",
+    "The current settings' model connection was disabled or its model left the connection. Save a usable connection and model in Settings, then use those settings.",
   ALREADY_EXISTS: "That name is already taken — pick another slug.",
   CATALOG_MISMATCH:
     "This session's connection, model or repository is no longer in the catalog, so the input wasn't processed — send it again after an operator restores the catalog.",
@@ -312,11 +312,11 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   SLACK_APP_GONE:
     "Slack no longer has this app — delete it on the Slack tab and install again.",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack account linking isn't available yet — ask a workspace admin to set up Slack in Integrations.",
+    "Slack account linking isn't available yet — ask a workspace admin to set up Slack in App integrations.",
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub account linking isn't available yet — ask a workspace admin to set up user linking in Integrations > GitHub.",
+    "GitHub account linking isn't available yet — ask a workspace admin to set up user linking in App integrations > GitHub.",
   AGENT_NOT_ACTIVE:
-    "This agent has no active release — activate a release, then try again.",
+    "This agent has no current settings — use settings from the change history, then try again.",
   SLACK_INSTALL_STATE_INVALID:
     "The install link has expired or was already used — start the install again.",
   SLACK_INSTALL_DENIED:
@@ -335,9 +335,9 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   BAD_REQUEST: "入力内容を確認して、もう一度送ってください。",
   UNAUTHORIZED:
     "ログインの有効期限が切れました — もう一度ログインしてください。",
-  FORBIDDEN: "権限がありません — アドミンに依頼してください。",
+  FORBIDDEN: "権限がありません — 管理者に依頼してください。",
   BOOTSTRAP_DONE:
-    "アドミンはすでに作成されています — ログイン画面に進んでください。",
+    "管理者はすでに作成されています — ログイン画面に進んでください。",
   NOT_FOUND: "対象が見つかりません — 一覧から開き直してください。",
   PAYLOAD_TOO_LARGE:
     "入力内容が長すぎます。短くしてからもう一度お試しください。",
@@ -393,18 +393,18 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   WORKER_OWNERSHIP_LOST:
     "作業が途中で途切れました — 最後の保存地点より後に行ったことを確認してから、新しいメッセージで続けてください。",
   LOGIN_LINK_REQUIRED:
-    "このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で接続できません。そのアカウントで使っていた方法でログインするか、アドミンに依頼してください。",
+    "このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で接続できません。そのアカウントで使っていた方法でログインするか、管理者に依頼してください。",
   TAKEOVER_REQUIRED:
-    "依頼者が離れたため、アドミンが引き継ぐまで止まります — ワークスペースのアドミンに引き継ぎを依頼してください。",
+    "依頼者が離れたため、管理者が引き継ぐまで止まります — ワークスペースの管理者に引き継ぎを依頼してください。",
   SOURCE_DELETED:
     "このセッションが参照した Slack のメッセージが削除されたため、セッションは止まりました。メッセージの送信や再開はできず、閉じることだけができます。",
   MEMORY_REVISION_CURRENT:
     "現在の版は消去できません — 現在の版ではない古い版の内容だけを消去できます。",
   INVITE_EXPIRED:
-    "招待は取り消された、新しい招待に置き換わった、または期限切れです — アドミンに新しい招待を依頼してください。",
+    "招待は取り消された、新しい招待に置き換わった、または期限切れです — 管理者に新しい招待を依頼してください。",
   INVITE_USED: "すでに使われた招待です — ログイン画面に進んでください。",
   LAST_ADMIN:
-    "ワークスペースにはアドミンが 1 人以上必要です — 先に他の人をアドミンにしてください。",
+    "ワークスペースには管理者が 1 人以上必要です — 先に他の人を管理者にしてください。",
   LAST_AGENT_ADMIN:
     "この変更では管理者のいないエージェントが生じます — 担当チームに有効なメンバーを残すか、先に追加してください。",
   ADMIN_SUBJECT_INACTIVE:
@@ -416,26 +416,26 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   CREDENTIAL_UNBOUND:
     "接続設定が変わったため開始できませんでした — エージェントの管理者に問い合わせてください。",
   AGENT_NOT_RUNNABLE:
-    "このエージェントは現在新しいセッションを開始できません(一時停止・アーカイブ済み、または release が未承認) — エージェントの管理者かワークスペースの管理者に問い合わせてください。",
+    "このエージェントは現在新しいセッションを開始できません(一時停止・アーカイブ済み、または設定が未承認) — エージェントの管理者かワークスペースの管理者に問い合わせてください。",
   CREDENTIAL_REF_IN_USE:
     "この認証情報の名前はすでに別の場所(エージェントまたは Slack アプリの接続)に紐づいていて使えません — 別の名前を選んでください。",
   SELF_PROTECTED:
-    "自分のロールやアクセスは自分で変更できません — 他のアドミンに依頼してください。",
+    "自分のロールやアクセスは自分で変更できません — 他の管理者に依頼してください。",
   MEMBER_DISABLED:
     "無効化されたメンバーのロールは変更できません — 先に有効化し直してください。",
   ACCOUNT_DISABLED:
     "アカウントが停止されている人です — 先にアカウント停止を解除しないと、ロールの変更や再有効化はできません。",
   RELEASE_SPEC_UNAVAILABLE:
-    "リリースのモデル接続が無効になったか、そのモデルが接続から外れました。使える接続とモデルでリリースし直し、その release を有効化してください。",
+    "現在の設定のモデル接続が無効になったか、そのモデルが接続から外れました。「詳細設定」で使える接続とモデルを選んで保存し、その設定を使ってください。",
   ALREADY_EXISTS: "同じ名前がすでにあります — 別の slug を選んでください。",
   CATALOG_MISMATCH:
     "このセッションの接続・モデル・リポジトリがカタログになくなったため、入力は処理されませんでした — 運用者がカタログを戻してから、もう一度送ってください。",
   SLACK_NOT_INSTALLED:
-    "Slack はまだインストールされていません — アドミンに Slack のインストールを依頼してください。",
+    "Slack はまだインストールされていません — 管理者に Slack のインストールを依頼してください。",
   LINK_TEAM_MISMATCH:
     "連携している Slack ワークスペースではありません — 案内されたワークスペースのアカウントでもう一度お試しください。",
   LINK_TAKEN:
-    "この Slack アカウントは別のユーザーに連携されています — アドミンに問い合わせてください。",
+    "この Slack アカウントは別のユーザーに連携されています — 管理者に問い合わせてください。",
   LINK_EXISTS:
     "すでに連携している Slack アカウントがあります — 解除してから連携し直してください。",
   AGENT_IDENTITY_TAKEN:
@@ -479,25 +479,25 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "MCP の設定が 1 つのセッションが持てる大きさを超えます — 使っていないサーバーを削除してからやり直してください。",
   ENDPOINT_RETIRED: "この機能はもう使えません — 画面を再読み込みしてください。",
   DECISION_MODEL_REQUIRED:
-    "判定モデルがないため成果ルールを変更できません — ワークスペースのアドミンが成果ルール画面で判定モデルを設定してください。",
+    "判定モデルがないため成果ルールを変更できません — ワークスペースの管理者が成果ルール画面で判定モデルを設定してください。",
   VARIABLE_UNRESOLVED:
-    "このエージェントが使う変数を今は渡せません — ワークスペースのアドミンに連絡してください。",
+    "このエージェントが使う変数を今は渡せません — ワークスペースの管理者に連絡してください。",
   VERSION_MISMATCH:
     "先に他の人が変更しました — 再読み込みして最新の内容を確認し、もう一度保存してください。",
   PRECONDITION_REQUIRED:
     "保存するには読み込んだバージョンが必要です — 再読み込みしてやり直してください。",
   CONFIG_TOKEN_INVALID:
-    "Slack App Configuration Token を使えません — アドミンが新しい token を貼り付けてください。",
+    "Slack App Configuration Token を使えません — 管理者が新しい token を貼り付けてください。",
   SLACK_APP_CREATING:
     "Slack アプリを作成中です。しばらくしてから、もう一度お試しください。",
   SLACK_APP_GONE:
     "Slack にこのアプリがありません — Slack タブでアプリを削除し、もう一度インストールしてください。",
   SLACK_LINK_NOT_CONFIGURED:
-    "Slack アカウントの連携はまだ使えません — ワークスペースのアドミンに 連携 > Slack の設定を依頼してください。",
+    "Slack アカウントの連携はまだ使えません — ワークスペースの管理者に アプリ連携 > Slack の設定を依頼してください。",
   GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub アカウントの連携はまだ使えません — ワークスペースのアドミンに 連携 > GitHub のユーザー連携の設定を依頼してください。",
+    "GitHub アカウントの連携はまだ使えません — ワークスペースの管理者に アプリ連携 > GitHub のユーザー連携の設定を依頼してください。",
   AGENT_NOT_ACTIVE:
-    "有効な release がないエージェントです — release を有効化してからもう一度お試しください。",
+    "現在の設定がないエージェントです — 変更履歴で設定を使ってからもう一度お試しください。",
   SLACK_INSTALL_STATE_INVALID:
     "インストールのリンクは期限切れか、すでに使われています — インストールを最初からやり直してください。",
   SLACK_INSTALL_DENIED:

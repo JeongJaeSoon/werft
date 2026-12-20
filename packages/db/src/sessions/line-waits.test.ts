@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { queueOwnerKeySchema } from "@werft-ai/contracts/queue-keys";
-import type { SeatSettings, SessionBudget } from "@werft-ai/platform";
+import {
+  planLaunches,
+  SEAT_RULES,
+  type SeatSettings,
+  type SessionBudget,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresSessionReader } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -13,6 +20,8 @@ import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 import { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 import { linePlace, lineWaits } from "./line-waits.ts";
+import { turnPersonFlags } from "./queue-keys.ts";
+import { seatHandoverStore } from "./slot-room.ts";
 
 const ANY_SPEND: SessionBudget = {
   costUsd: Number.POSITIVE_INFINITY,
@@ -453,6 +462,30 @@ describe("a turn another app's bot started", () => {
     expect(await placeOf(bot)).toBe(1);
   });
 
+  test("a turn a wait woke waits as long work, behind a person's turn that came after it", async () => {
+    const woken = await queuedBy("agent", "agent:a", 400);
+    await db
+      .update(turns)
+      .set({
+        requesterAuth: {
+          method: "wait",
+          wait_id: randomUUID(),
+          root: {
+            requester_kind: "user",
+            requester_id: randomUUID(),
+            requester_auth: null,
+            via: [],
+          },
+        },
+      })
+      .where(eq(turns.sessionId, woken.sessionId));
+    const person = await queuedBy("user", "user:p1", 1, true);
+
+    expect(await longOf(woken)).toBe(true);
+    expect(await placeOf(person)).toBe(1);
+    expect(await placeOf(woken)).toBe(2);
+  });
+
   test("only a bot's requester kind makes a session that never ran long work", async () => {
     const bot = await queuedBy("slack_bot", "agent:a", 60);
     expect(await longOf(bot)).toBe(true);
@@ -460,5 +493,384 @@ describe("a turn another app's bot started", () => {
       const other = await queuedBy(kind, "agent:b", 60);
       expect(await longOf(other)).toBe(false);
     }
+  });
+});
+
+describe("whether a person waits on a session in line", () => {
+  const OPENS_S = SEAT_RULES.personSeatOpensAfterMs / 1_000;
+
+  type Requester = {
+    kind: string | null;
+    method?: string;
+    carried?: boolean;
+    handedOn?: boolean;
+  };
+
+  /** The turn as the store writes it for its requester (`turnPersonFlags`). */
+  const asWritten = (requester: Requester) => {
+    const requesterAuth =
+      requester.method === undefined
+        ? null
+        : {
+            method: requester.method,
+            ...(requester.carried
+              ? { carried_from: { turn: "1", reason: "boundary_stop" } }
+              : {}),
+          };
+    return {
+      requesterKind: requester.kind,
+      requesterAuth,
+      ...turnPersonFlags({
+        requesterKind: requester.kind,
+        requesterAuth,
+        handedOn: requester.handedOn ?? false,
+      }),
+    };
+  };
+
+  /** A session whose first input, queued for `owner`, came from `requester`. */
+  async function queuedFrom(requester: Requester, owner = "user:p1", ago = 60) {
+    const session = await waiting(owner, ago);
+    await db
+      .update(turns)
+      .set(asWritten(requester))
+      .where(eq(turns.sessionId, session.sessionId));
+    return session;
+  }
+
+  const lineRead = (limit = 10, personFirst?: number) =>
+    readLineFacts(db, {
+      limit,
+      excluding: [],
+      eligible: awaitingLaunch(db, ANY_SPEND),
+      ...(personFirst === undefined ? {} : { personFirst }),
+    });
+
+  const idsRead = async (limit: number, personFirst?: number) =>
+    new Set(
+      (await lineRead(limit, personFirst)).waiting.map(
+        (w): string => w.sessionId,
+      ),
+    );
+
+  // A person's seat to fill: with none, no session is marked.
+  const entryOf = async (session: { sessionId: string }) =>
+    (await lineRead(10, 1)).waiting.find(
+      (w) => w.sessionId === session.sessionId,
+    );
+
+  const awaitedByPerson = async (session: { sessionId: string }) =>
+    (await entryOf(session))?.awaitedByPerson === true;
+
+  test("a person waits on a turn they sent on the web, on their own key or on Slack", async () => {
+    for (const method of ["web_session", "personal_key", "slack_link"]) {
+      const sent = await queuedFrom({ kind: "user", method });
+      expect(await awaitedByPerson(sent)).toBe(true);
+    }
+  });
+
+  test("no person waits on a key's, a bot's, a routine's or the agent's own turn, nor on a person's turn carried on after a stop", async () => {
+    const none: Requester[] = [
+      { kind: "api_key", method: "api_key" },
+      { kind: "slack_bot" },
+      { kind: "routine" },
+      { kind: "agent" },
+      { kind: "user", method: "web_session", carried: true },
+    ];
+    for (const requester of none) {
+      // In a person's own line, so the owner key alone would mark it.
+      const session = await queuedFrom(requester, "user:p1");
+      expect(await entryOf(session)).toBeDefined();
+      expect(await awaitedByPerson(session)).toBe(false);
+    }
+  });
+
+  test("a person waits on a turn their own mention or DM handed on to the session", async () => {
+    const handedOn = await queuedFrom(
+      { kind: "user", method: "slack_link", handedOn: true },
+      "agent:a",
+    );
+    const [turn] = await db
+      .select({ sent: turns.sentByPerson, from: turns.fromPersonMessage })
+      .from(turns)
+      .where(eq(turns.sessionId, handedOn.sessionId));
+    expect(turn).toEqual({ sent: false, from: true });
+
+    expect(await awaitedByPerson(handedOn)).toBe(true);
+  });
+
+  test("a person waits on a turn back from their answer to a parked request, though it carries the parked turn on", async () => {
+    const answered = await queuedFrom({
+      kind: "user",
+      method: "web_session",
+      carried: true,
+    });
+    await db
+      .update(turns)
+      .set({ sentByPerson: true })
+      .where(eq(turns.sessionId, answered.sessionId));
+
+    expect(await awaitedByPerson(answered)).toBe(true);
+  });
+
+  test("a person's turn queued behind a routine's still has a person waiting on the session", async () => {
+    const session = await queuedFrom({ kind: "routine" }, "agent:a");
+    await db.insert(turns).values({
+      sessionId: session.sessionId,
+      sequence: 2,
+      message: "mine",
+      status: "queued",
+      ...asWritten({ kind: "user", method: "web_session" }),
+    });
+
+    expect(await awaitedByPerson(session)).toBe(true);
+  });
+
+  test("a person's turn that already ran waits on nothing: only a routine's turn is queued", async () => {
+    const session = await queuedFrom(
+      { kind: "user", method: "web_session" },
+      "agent:a",
+    );
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.sessionId, session.sessionId));
+    await db.insert(turns).values({
+      sessionId: session.sessionId,
+      sequence: 2,
+      message: "scheduled",
+      status: "queued",
+      ...asWritten({ kind: "routine" }),
+    });
+
+    expect(await entryOf(session)).toBeDefined();
+    expect(await awaitedByPerson(session)).toBe(false);
+  });
+
+  test("a session that holds a slot is not in line: its person's next turn goes to its worker", async () => {
+    const held = await queuedFrom({ kind: "user", method: "web_session" });
+    await launchSession(db, { sessionId: held.sessionId });
+
+    expect(await entryOf(held)).toBeUndefined();
+  });
+
+  test("a person is in line only while a session in line has a queued turn they wait on", async () => {
+    const inLine = () => seatHandoverStore(db).personInLine();
+    expect(await inLine()).toBe(false);
+    await queuedFrom({ kind: "routine" }, "agent:a");
+    await queuedFrom({ kind: "api_key", method: "api_key" }, "key:k1");
+    expect(await inLine()).toBe(false);
+
+    const sent = await queuedFrom({ kind: "user", method: "web_session" });
+    expect(await inLine()).toBe(true);
+    await launchSession(db, { sessionId: sent.sessionId });
+    expect(await inLine()).toBe(false);
+
+    await queuedFrom(
+      { kind: "user", method: "slack_link", handedOn: true },
+      "agent:b",
+    );
+    expect(await inLine()).toBe(true);
+  });
+
+  test("the sessions a person waits on are read past an owner's source's limit for the first seats, and only when asked", async () => {
+    // One person's line: three of their turns carried on after a stop stand
+    // ahead of their new message.
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const oldest = await queuedFrom(carried, "user:p1", 300);
+    await queuedFrom(carried, "user:p1", 200);
+    await queuedFrom(carried, "user:p1", 100);
+    const sent = await queuedFrom(
+      { kind: "user", method: "web_session" },
+      "user:p1",
+      10,
+    );
+    const ids = (line: Awaited<ReturnType<typeof lineRead>>) =>
+      line.waiting.map((w): string => w.sessionId);
+
+    const asked = await lineRead(1, 1);
+    expect(ids(asked)).toEqual([oldest.sessionId, sent.sessionId]);
+    expect(asked.truncated).toBe(true);
+
+    const plain = await lineRead(1);
+    expect(ids(plain)).toEqual([oldest.sessionId]);
+    expect(plain.truncated).toBe(true);
+  });
+
+  test("a session a person waits on read just past the limit still tells there is more in line behind it", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const oldest = await queuedFrom(carried, "user:p1", 300);
+    const sent = await queuedFrom(
+      { kind: "user", method: "web_session" },
+      "user:p1",
+      200,
+    );
+    await queuedFrom(carried, "user:p1", 100);
+
+    const asked = await lineRead(1, 1);
+
+    expect(asked.waiting.map((w): string => w.sessionId)).toEqual([
+      oldest.sessionId,
+      sent.sessionId,
+    ]);
+    expect(asked.truncated).toBe(true);
+  });
+
+  test("a session no person waits on, in line under five minutes, is not read past the limit for a person's seat, though it stands first among them", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const sent = await queuedFrom(
+      { kind: "user", method: "web_session" },
+      "user:p1",
+      300,
+    );
+    await queuedFrom(carried, "user:p1", 200);
+    await queuedFrom(carried, "user:p1", 100);
+
+    const asked = await lineRead(1, 1);
+
+    expect(asked.waiting.map((w): string => w.sessionId)).toEqual([
+      sent.sessionId,
+    ]);
+    expect(asked.truncated).toBe(true);
+  });
+
+  test("a person's seat reads the session a person waits on that stands first in line, not the last", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const person = { kind: "user", method: "web_session" };
+    const oldest = await queuedFrom(carried, "user:p1", 400);
+    const first = await queuedFrom(person, "user:p1", 300);
+    await queuedFrom(person, "user:p1", 200);
+
+    const asked = await lineRead(1, 1);
+
+    expect(asked.waiting.map((w): string => w.sessionId)).toEqual([
+      oldest.sessionId,
+      first.sessionId,
+    ]);
+  });
+
+  test("a session a person waits on that just gave its slot back for room takes no place a person's seat is read for", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const person = { kind: "user", method: "web_session" };
+    const oldest = await queuedFrom(carried, "user:p1", 900);
+    const roomless = await queuedFrom(person, "user:p1", 600);
+    const launch = await gaveSlotBack(roomless.sessionId);
+    await db
+      .update(workerLaunches)
+      .set({
+        claimedAttemptId: null,
+        capacityWaitMessage: "no room on the node",
+        capacityWaitSince: null,
+        slotReleasedAt: sql`clock_timestamp() - interval '300 seconds'`,
+      })
+      .where(eq(workerLaunches.executionId, launch.executionId));
+    const usable = await queuedFrom(person, "user:p1", 200);
+
+    const asked = await lineRead(1, 1);
+
+    expect(
+      asked.waiting.map((w): [string, boolean | undefined] => [
+        w.sessionId,
+        w.returnedForRoom,
+      ]),
+    ).toEqual([
+      [oldest.sessionId, false],
+      [usable.sessionId, false],
+    ]);
+  });
+
+  test("a session nobody waits on that stood in line five minutes is read past the limit for a person's seat, behind the newer work it waits behind", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const newest = await queuedFrom(carried, "user:p1", 100);
+    await queuedFrom(carried, "user:p1", 50);
+    // Long work, so behind both; in line past the time a person's seat opens.
+    const old = await queuedFrom(
+      { kind: "slack_bot" },
+      "user:p1",
+      OPENS_S + 60,
+    );
+    await queuedFrom({ kind: "slack_bot" }, "user:p1", OPENS_S - 60);
+
+    expect(await idsRead(1, 1)).toEqual(
+      new Set([newest.sessionId, old.sessionId]),
+    );
+    expect(await idsRead(1)).toEqual(new Set([newest.sessionId]));
+  });
+
+  test("the sessions a person's seat goes to are read as deep as the seats: the one behind a session that took an entrusted seat is there for the person's", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const person = { kind: "user", method: "web_session" };
+    const first = await queuedFrom(person, "user:p1", 250);
+    const unmarked = await queuedFrom(carried, "user:p1", 200);
+    await queuedFrom(carried, "user:p1", 150);
+    const second = await queuedFrom(person, "user:p1", 50);
+
+    const asked = await lineRead(2, 1);
+
+    expect(new Set(asked.waiting.map((w): string => w.sessionId))).toEqual(
+      new Set([first.sessionId, unmarked.sessionId, second.sessionId]),
+    );
+    const { launches } = planLaunches({
+      seats: 2,
+      slotLimit: 2,
+      owners: asked.owners,
+      waiting: asked.waiting,
+      entrusted: 1,
+      personFirst: 1,
+    });
+    expect(launches.map((l): string => l.sessionId)).toEqual([
+      first.sessionId,
+      second.sessionId,
+    ]);
+  });
+
+  test("sessions long in line take none of the places read for the ones a person waits on", async () => {
+    const key = { kind: "api_key", method: "api_key" };
+    const oldest = await queuedFrom(key, "agent:a", OPENS_S + 300);
+    await queuedFrom(key, "agent:a", OPENS_S + 200);
+    await queuedFrom(key, "agent:a", OPENS_S + 100);
+    const sent = await queuedFrom(
+      { kind: "user", method: "slack_link", handedOn: true },
+      "agent:a",
+      30,
+    );
+
+    expect(await idsRead(1, 1)).toEqual(
+      new Set([oldest.sessionId, sent.sessionId]),
+    );
+  });
+
+  test("with no person's seat the line does not look for a person in each session's queued turns", async () => {
+    const dialect = new PgDialect();
+    const seen: string[] = [];
+    const watched = new Proxy(db, {
+      get(target, property, receiver) {
+        if (property !== "execute") {
+          return Reflect.get(target, property, receiver);
+        }
+        return (query: SQL) => {
+          seen.push(dialect.sqlToQuery(query).sql);
+          return target.execute(query);
+        };
+      },
+    });
+    const queryOf = async (personFirst: number) => {
+      seen.length = 0;
+      await readLineFacts(watched, {
+        limit: 10,
+        excluding: [],
+        eligible: awaitingLaunch(db, ANY_SPEND),
+        personFirst,
+      });
+      return seen.join("\n");
+    };
+
+    const plain = await queryOf(0);
+    const asked = await queryOf(1);
+
+    expect(plain).not.toContain("from_person_message");
+    expect(plain).not.toContain("source_key, ((person_waits");
+    expect(asked).toContain("from_person_message");
+    expect(asked).toContain("source_key, ((person_waits");
   });
 });

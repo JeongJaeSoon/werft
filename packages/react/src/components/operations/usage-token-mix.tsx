@@ -1,16 +1,11 @@
 import type { UsageBreakdownResponse } from "@werft-ai/contracts";
-import {
-  Card,
-  GridTable,
-  GridTableCell,
-  GridTableRow,
-  Meter,
-  Section,
-} from "@werft-ai/ui";
+import { GridTable, GridTableCell, GridTableRow } from "@werft-ai/ui";
 import type { JSX } from "react";
 
 import type { UsageTokenMixMessages } from "./messages.ts";
-import { Box, Value } from "./placeholders.tsx";
+import { Value } from "./placeholders.tsx";
+import { UsageCard } from "./usage-card.tsx";
+import { UsageMeter } from "./usage-meter.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 const KINDS = [
@@ -42,7 +37,8 @@ export function UsageTokenMix({
   // An API from before the field answers without it.
   const unknownTokens = totals?.unknown_price?.token_count ?? 0;
   return (
-    <Section
+    <UsageCard
+      card="tokenMix"
       title={messages.title}
       description={
         totals ? (
@@ -70,44 +66,36 @@ export function UsageTokenMix({
         )
       }
     >
-      <Card flush>
-        <GridTable
-          aria-label={messages.title}
-          columns="112px minmax(0,1fr) 80px 72px"
-          align={["start", "start", "end", "end"]}
-        >
-          {KINDS.map(([kind, column]) => {
-            const label = messages[kind];
-            const n = totals?.[column] ?? 0;
-            return (
-              <GridTableRow key={column}>
-                <GridTableCell>{label}</GridTableCell>
-                <GridTableCell>
-                  {loading ? (
-                    <Box height="0.25rem" />
-                  ) : (
-                    <Meter
-                      size="inline"
-                      value={n}
-                      max={total || 1}
-                      label={messages.share(label)}
-                      className="w-full"
-                    />
-                  )}
-                </GridTableCell>
-                <GridTableCell className="tabular-nums">
-                  <Value loading={loading}>{format.tokens(n)}</Value>
-                </GridTableCell>
-                <GridTableCell className="text-subtle-foreground tabular-nums">
-                  <Value loading={loading} width="2rem">
-                    {`${total ? Math.round((100 * n) / total) : 0}%`}
-                  </Value>
-                </GridTableCell>
-              </GridTableRow>
-            );
-          })}
-        </GridTable>
-      </Card>
-    </Section>
+      <GridTable
+        aria-label={messages.title}
+        columns="112px minmax(0,1fr) 80px 72px"
+        align={["start", "start", "end", "end"]}
+      >
+        {KINDS.map(([kind, column]) => {
+          const label = messages[kind];
+          const n = totals?.[column] ?? 0;
+          return (
+            <GridTableRow key={column}>
+              <GridTableCell>{label}</GridTableCell>
+              <GridTableCell>
+                <UsageMeter
+                  value={loading ? undefined : n}
+                  max={total || 1}
+                  label={messages.share(label)}
+                />
+              </GridTableCell>
+              <GridTableCell className="tabular-nums">
+                <Value loading={loading}>{format.tokens(n)}</Value>
+              </GridTableCell>
+              <GridTableCell className="text-subtle-foreground tabular-nums">
+                <Value loading={loading} width="2rem">
+                  {`${total ? Math.round((100 * n) / total) : 0}%`}
+                </Value>
+              </GridTableCell>
+            </GridTableRow>
+          );
+        })}
+      </GridTable>
+    </UsageCard>
   );
 }

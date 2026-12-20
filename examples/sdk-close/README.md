@@ -4,7 +4,7 @@
 
 ## key와 실행
 
-개인 key를 `sessions:read`, `sessions:write`, `sessions:control`로 발급한다. `sessions:approve`는 필요 없다. `WERFT_AGENT_RELEASE_ID`(필수)로 세션을 만들 에이전트 릴리스를 정한다.
+개인 key를 `sessions:read`, `sessions:write`, `sessions:control`로 발급한다. `sessions:approve`는 필요 없다. `WERFT_AGENT_ID`(필수)로 세션을 만들 에이전트를 정한다. 세션은 그 에이전트의 지금 설정으로 시작한다.
 
 ```sh
 bun examples/sdk-close/src/close-drain.ts

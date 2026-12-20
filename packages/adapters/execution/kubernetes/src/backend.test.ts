@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  HighestRuntimeUnavailableError,
   hashWorkerToken,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
@@ -18,7 +19,9 @@ import { KubernetesApiError } from "./client.ts";
 import {
   ANNOTATIONS,
   isolationStampFor,
+  LABELS,
   podNameFor,
+  selectorFor,
   workspaceClaimNameFor,
 } from "./specs.ts";
 import { FakeKubernetes } from "./testing/fake-client.ts";
@@ -426,6 +429,134 @@ describe("worker limits pinned to the launch", () => {
     const backend = withLimits(api, limits);
     await backend.ensureExecution(intent);
     expect((await backend.inspect(intent)).workerLimits).toEqual(pinned);
+  });
+});
+
+describe("the runtime a launch runs in", () => {
+  const names = { runtimeClassName: "gvisor", vmRuntimeClassName: "kata-qemu" };
+  const hostFor = (
+    api: FakeKubernetes,
+    config: Partial<typeof names> = names,
+  ) =>
+    new KubernetesBackend(
+      { ...testConfig(NS, INSTALLATION), ...config },
+      api.asClient(),
+      testResolver,
+    );
+  const runtimeClassOf = (api: FakeKubernetes) =>
+    (
+      api.objects.get(`${NS}/pods/${podName}`)?.spec as
+        | { runtimeClassName?: string }
+        | undefined
+    )?.runtimeClassName;
+
+  test.each([
+    ["default", undefined],
+    ["standard", "gvisor"],
+    ["highest", "kata-qemu"],
+  ] as const)("a %s launch is created under %s", async (runtime, className) => {
+    const api = new FakeKubernetes();
+    await hostFor(api).ensureExecution(intentFor({ runtime }).intent);
+    expect(runtimeClassOf(api)).toBe(className);
+  });
+
+  test("a launch of the highest runtime, with no highest name, builds nothing and spends no nonce", async () => {
+    const api = new FakeKubernetes();
+    const { intent, issued } = intentFor({ runtime: "highest" });
+    const host = hostFor(api, { runtimeClassName: "gvisor" });
+    await expect(host.ensureExecution(intent)).rejects.toBeInstanceOf(
+      HighestRuntimeUnavailableError,
+    );
+    expect(issued).toHaveLength(0);
+    expect(api.calls.filter((call) => call.verb === "create")).toEqual([]);
+    await expect(host.assertReplaceable(intent)).rejects.toBeInstanceOf(
+      HighestRuntimeUnavailableError,
+    );
+  });
+
+  test("a Pod is current for the runtime it was launched for, however the host reads it", async () => {
+    const api = new FakeKubernetes();
+    const host = hostFor(api);
+    const { intent } = intentFor({ runtime: "highest" });
+    await host.ensureExecution(intent);
+    api.setPhase(NS, podName, "Running");
+    expect((await host.inspect(intent)).stale).toBeUndefined();
+    expect((await host.listManaged()).map((m) => m.current)).toEqual([true]);
+    expect((await host.ensureExecution(intent)).created).toBe(false);
+  });
+
+  test("a Pod launched in another runtime than the launch asks for is replaced, not adopted, even under the same RuntimeClass name", async () => {
+    const api = new FakeKubernetes();
+    const same = { runtimeClassName: "gvisor", vmRuntimeClassName: "gvisor" };
+    const host = hostFor(api, same);
+    const standard = intentFor({ runtime: "standard" }).intent;
+    const first = await host.ensureExecution(standard);
+    api.setPhase(NS, podName, "Running");
+    const again = await host.ensureExecution({
+      ...standard,
+      runtime: "highest",
+    });
+    expect(again.created).toBe(true);
+    expect(again.providerRef).not.toBe(first.providerRef);
+  });
+
+  test("a running Pod reads as stale when the name of its runtime changes, and when the highest name is taken away", async () => {
+    const api = new FakeKubernetes();
+    const { intent } = intentFor({ runtime: "highest" });
+    await hostFor(api).ensureExecution(intent);
+    api.setPhase(NS, podName, "Running");
+    expect(
+      (
+        await hostFor(api, {
+          ...names,
+          vmRuntimeClassName: "kata-clh",
+        }).inspect(intent)
+      ).stale,
+    ).toBe(true);
+    const without = hostFor(api, { runtimeClassName: "gvisor" });
+    expect((await without.inspect(intent)).stale).toBe(true);
+    // Replacing it would put the worker in a weaker fence: refused, and the
+    // running Pod is left where it is.
+    await expect(without.ensureExecution(intent)).rejects.toBeInstanceOf(
+      HighestRuntimeUnavailableError,
+    );
+    expect(api.calls.filter((call) => call.verb === "delete")).toEqual([]);
+  });
+
+  test("the name of the standard runtime moving does not touch a Pod of the highest, nor the highest's a standard one", async () => {
+    const api = new FakeKubernetes();
+    await hostFor(api).ensureExecution(
+      intentFor({ runtime: "highest" }).intent,
+    );
+    api.setPhase(NS, podName, "Running");
+    const moved = hostFor(api, { ...names, runtimeClassName: "gvisor-2" });
+    expect((await moved.inspect(intentFor().intent)).stale).toBeUndefined();
+
+    const other = new FakeKubernetes();
+    await hostFor(other).ensureExecution(
+      intentFor({ runtime: "standard" }).intent,
+    );
+    other.setPhase(NS, podName, "Running");
+    const vmMoved = hostFor(other, {
+      ...names,
+      vmRuntimeClassName: "kata-clh",
+    });
+    expect((await vmMoved.inspect(intentFor().intent)).stale).toBeUndefined();
+  });
+
+  test("a Pod from before the runtime was recorded is judged as a standard one", async () => {
+    const api = new FakeKubernetes();
+    const host = hostFor(api);
+    const { intent } = intentFor();
+    await host.ensureExecution(intent);
+    api.setPhase(NS, podName, "Running");
+    const annotations = api.objects.get(`${NS}/pods/${podName}`)?.metadata
+      .annotations as Record<string, string> | undefined;
+    if (annotations === undefined) throw new Error("no pod");
+    delete annotations[ANNOTATIONS.runtime];
+    expect((await host.inspect(intent)).stale).toBeUndefined();
+    expect((await host.listManaged()).map((m) => m.current)).toEqual([true]);
+    expect((await host.ensureExecution(intent)).created).toBe(false);
   });
 });
 
@@ -964,6 +1095,13 @@ describe("workspaces", () => {
     expect(mounted.sort()).toEqual([other, own, other].sort());
   });
 
+  test("a removal names no namespace but this one or the previous one", async () => {
+    const { backend } = setup();
+    expect(await backend.removeWorkspace("elsewhere/werft-ws-x")).toEqual({
+      outcome: "not_ours",
+    });
+  });
+
   test("a claim made just now is listed with its date; the scheduler judges its age", async () => {
     const api = new FakeKubernetes();
     const backend = new KubernetesBackend(
@@ -979,5 +1117,123 @@ describe("workspaces", () => {
     expect(listed[0]?.createdAt.getTime()).toBeGreaterThanOrEqual(
       before - 1_000,
     );
+  });
+});
+
+describe("moved to another namespace", () => {
+  const OLD = "werft";
+
+  /** A session launched before the move, its worker running in OLD. */
+  async function moved() {
+    const api = new FakeKubernetes();
+    const before = new KubernetesBackend(
+      testConfig(OLD, INSTALLATION),
+      api.asClient(),
+      testResolver,
+    );
+    const old = intentFor();
+    await before.ensureExecution(old.intent);
+    api.setPhase(OLD, podName, "Running");
+    const backend = new KubernetesBackend(
+      { ...testConfig(NS, INSTALLATION), previousNamespace: OLD },
+      api.asClient(),
+      testResolver,
+    );
+    return { api, backend, old: old.intent };
+  }
+  const claimOf = (sessionId: string) =>
+    workspaceClaimNameFor(sessionId, CLAIM_NAMING);
+  const names = async (
+    api: FakeKubernetes,
+    namespace: string,
+    kind: "pods" | "persistentvolumeclaims",
+  ) => (await api.list(namespace, kind)).map((o) => o.metadata.name).sort();
+
+  test("the running worker in the previous namespace is still seen and stopped", async () => {
+    const { api, backend, old } = await moved();
+    expect(await backend.listManaged()).toMatchObject([
+      { executionId: old.executionId, state: "running" },
+    ]);
+    expect(await backend.inspect(old)).toMatchObject({
+      found: true,
+      state: "running",
+    });
+    expect((await backend.terminate(old)).outcome).toBe("terminated");
+    expect(await api.list(OLD, "pods")).toEqual([]);
+    expect(await api.list(OLD, "secrets")).toEqual([]);
+  });
+
+  test("a session whose workspace is there launches there; a new one launches here", async () => {
+    const { api, backend, old } = await moved();
+    await backend.terminate(old);
+    const next = { ...old, generation: 2 };
+    expect((await backend.ensureExecution(next)).created).toBe(true);
+    expect(await names(api, OLD, "pods")).toEqual([
+      podNameFor(next, INSTALLATION),
+    ]);
+    const fresh = intentFor({
+      executionId: "exec-new",
+      sessionId: crypto.randomUUID(),
+    }).intent;
+    await backend.ensureExecution(fresh);
+    expect(await names(api, NS, "pods")).toEqual([
+      podNameFor(fresh, INSTALLATION),
+    ]);
+    expect(await names(api, NS, "persistentvolumeclaims")).toEqual([
+      claimOf(fresh.sessionId),
+    ]);
+    expect(await names(api, OLD, "persistentvolumeclaims")).toEqual([
+      claimOf(old.sessionId),
+    ]);
+  });
+
+  test("a workspace there is listed under its namespace and removed there", async () => {
+    const { api, backend, old } = await moved();
+    const id = `${OLD}/${claimOf(old.sessionId)}`;
+    expect((await backend.listWorkspaces()).map((w) => w.id)).toEqual([id]);
+    expect(await backend.removeWorkspace(id)).toEqual({ outcome: "in_use" });
+    await backend.terminate(old);
+    expect(await backend.removeWorkspace(id)).toEqual({ outcome: "removed" });
+    expect(await api.list(OLD, "persistentvolumeclaims")).toEqual([]);
+  });
+
+  test("the previous namespace is read while a workspace is left there, and not once it is empty", async () => {
+    const { api, backend, old } = await moved();
+    await backend.terminate(old);
+    await backend.listManaged();
+    // A stray made there now is not seen while a workspace keeps it read...
+    const stray = (generation: number) =>
+      api.create(OLD, "pods", {
+        metadata: {
+          labels: selectorFor("worker", INSTALLATION, {
+            [LABELS.executionId]: "exec-stray",
+            [LABELS.generation]: String(generation),
+          }),
+          name: `stray-${generation}`,
+        },
+      });
+    await stray(1);
+    expect((await backend.listManaged()).length).toBe(1);
+    await api.delete(OLD, "pods", "stray-1", {
+      uid: (await api.get(OLD, "pods", "stray-1"))?.metadata.uid as string,
+    });
+    // ...and once the workspace goes too, the namespace is let go.
+    await backend.removeWorkspace(`${OLD}/${claimOf(old.sessionId)}`);
+    expect(await backend.listManaged()).toEqual([]);
+    await stray(2);
+    expect(await backend.listManaged()).toEqual([]);
+    expect(await backend.listWorkspaces()).toEqual([]);
+  });
+
+  test("without a previous namespace, nothing there is seen", async () => {
+    const { api, old } = await moved();
+    const backend = new KubernetesBackend(
+      testConfig(NS, INSTALLATION),
+      api.asClient(),
+      testResolver,
+    );
+    expect(await backend.listManaged()).toEqual([]);
+    expect((await backend.inspect(old)).found).toBe(false);
+    expect(await backend.listWorkspaces()).toEqual([]);
   });
 });

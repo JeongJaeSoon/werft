@@ -1,14 +1,17 @@
 import {
+  BUDGET_ACCOUNT_NOTICE,
   costUsdSchema,
   DEFAULT_USER_LOCALE,
   eventText,
   eventToolCall,
+  inBudgetTimeZone,
   isLostWorkerTurnReason,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   slackMirrorCorrelationIdSchema,
   slackNoticeText,
   TURN_STALLED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -224,9 +227,11 @@ function budgetRefusalText(
         message: "budgetReserve",
         cost: Number(reserve.data),
       })
-    : SLACK_NOTICE_MESSAGES[locale][
-        refusal.owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
-      ];
+    : inBudgetTimeZone(
+        SLACK_NOTICE_MESSAGES[locale][BUDGET_ACCOUNT_NOTICE[refusal.owner]],
+        refusal.timeZone,
+        refusal.liftsOn,
+      );
 }
 
 export function slackPromptDedupeKey(
@@ -617,9 +622,12 @@ export async function enqueueSlackTurnAnswers(deps: {
     const link_url = sessionUrl(deps.consoleOrigin, turn.sessionId);
     const locale = turn.locale ?? DEFAULT_USER_LOCALE;
     // How the turn ended decides its notice: one its worker's going away
-    // ended says so, whatever was refused before the worker went.
+    // ended says so, whatever was refused before the worker went, and so
+    // does one its worker ended for a store it could not reach.
     const ownershipLost =
-      turn.state === "failed" && isLostWorkerTurnReason(turn.terminalReason);
+      turn.state === "failed" &&
+      (isLostWorkerTurnReason(turn.terminalReason) ||
+        turn.terminalReason === TURN_STORAGE_UNAVAILABLE_REASON);
     // A turn of unknown outcome with no save point before it offers to run
     // it again in a new context.
     const startFresh = !ownershipLost && turn.startFreshOffered === true;

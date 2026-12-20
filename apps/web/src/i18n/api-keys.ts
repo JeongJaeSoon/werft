@@ -14,7 +14,7 @@ export const apiKeysKo = {
   "apiKeys.guide.agent.issuerLeaves":
     "발급한 사람이 떠나도 계속 유효합니다. 필요 없어지면 직접 폐기하세요.",
   "apiKeys.guide.agent.sessions":
-    "고른 에이전트의 세션에만 닿습니다. 세션을 시작할 때도 그 에이전트의 릴리스를 지정해야 합니다.",
+    "고른 에이전트의 세션에만 닿습니다. 세션을 시작할 때도 그 에이전트의 설정을 지정해야 합니다.",
   "apiKeys.guide.agent.startSession":
     "세션을 만들려면 '세션 만들기'와 '세션 보기' 권한을 넣으세요. 이 키로 GET /v1/agents를 부르면 그 에이전트의 active_release_id가 나오고, 그 값을 POST /v1/sessions의 agent_release_id로 보냅니다.",
   "apiKeys.guide.agent.approve":
@@ -72,9 +72,10 @@ export const apiKeysKo = {
   "apiKeys.scopeHint.recover":
     "복구가 필요한 세션을 어떻게 이을지 정합니다: 턴 버리기·완료 확정·닫기·새로 시작·복원 재시도.",
   "apiKeys.expires": "만료일(필수 아님)",
-  "apiKeys.expiresHint": "비워 두면 폐기할 때까지 유효합니다.",
+  "apiKeys.expiresHint":
+    "비워 두면 90일 뒤에 만료됩니다. 가장 길게는 관리자가 정한 최대 수명(기본 365일)까지입니다.",
   "apiKeys.agentExpiresHint":
-    "기본은 90일 뒤입니다. 비워 두면 폐기할 때까지 유효합니다.",
+    "기본은 90일 뒤이고, 비워 두어도 90일 뒤에 만료됩니다. 가장 길게는 관리자가 정한 최대 수명(기본 365일)까지입니다.",
   "apiKeys.secretTitle": "새 키",
   "apiKeys.createdTitle": "키를 만들었습니다",
   "apiKeys.secretOnce":
@@ -94,6 +95,8 @@ export const apiKeysKo = {
   "apiKeys.expiresSoon": "곧 만료 · {at}",
   "apiKeys.expiredAt": "만료됨 · {at}",
   "apiKeys.noExpiry": "만료 없음",
+  "apiKeys.lifetimeApplied": "관리자가 최대 수명을 적용함 · {at} 만료",
+  "apiKeys.beyondLifetime": "최대 수명 밖",
   "apiKeys.approveYes": "승인 가능",
   "apiKeys.approveNo": "승인 불가",
   "apiKeys.revokedAt": "폐기됨 {at}",
@@ -124,7 +127,7 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.guide.agent.issuerLeaves":
     "Stays valid after its issuer leaves; revoke it yourself when it is no longer needed.",
   "apiKeys.guide.agent.sessions":
-    "Reaches only the chosen agent's sessions, and starts sessions only on that agent's releases.",
+    "Reaches only the chosen agent's sessions, and starts sessions only on that agent's settings.",
   "apiKeys.guide.agent.startSession":
     "To start sessions, include Create sessions and View sessions. GET /v1/agents with this key returns the agent's active_release_id; send it as agent_release_id to POST /v1/sessions.",
   "apiKeys.guide.agent.approve":
@@ -184,9 +187,10 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.scopeHint.recover":
     "Decide how a session that needs recovery goes on: abandon a turn, confirm it completed, close, start fresh or retry the restore.",
   "apiKeys.expires": "Expires on (not required)",
-  "apiKeys.expiresHint": "Leave empty to keep the key until you revoke it.",
+  "apiKeys.expiresHint":
+    "Leave empty and the key expires in 90 days. The longest it can live is the maximum your admin set (365 days by default).",
   "apiKeys.agentExpiresHint":
-    "Defaults to 90 days from today. Leave empty to keep the key until you revoke it.",
+    "Defaults to 90 days from today, and an empty date means the same. The longest it can live is the maximum your admin set (365 days by default).",
   "apiKeys.secretTitle": "New key",
   "apiKeys.createdTitle": "Key created",
   "apiKeys.secretOnce":
@@ -206,6 +210,9 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.expiresSoon": "Expires soon · {at}",
   "apiKeys.expiredAt": "Expired · {at}",
   "apiKeys.noExpiry": "No expiry",
+  "apiKeys.lifetimeApplied":
+    "An admin applied the maximum lifetime · expires {at}",
+  "apiKeys.beyondLifetime": "Beyond maximum lifetime",
   "apiKeys.approveYes": "Can approve",
   "apiKeys.approveNo": "Cannot approve",
   "apiKeys.revokedAt": "Revoked {at}",
@@ -236,7 +243,7 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.guide.agent.issuerLeaves":
     "発行者が離れても有効なままです。不要になったら自分で取り消してください。",
   "apiKeys.guide.agent.sessions":
-    "選択したエージェントのセッションにのみアクセスできます。セッションを開始するときも、そのエージェントのリリースを指定する必要があります。",
+    "選択したエージェントのセッションにのみアクセスできます。セッションを開始するときも、そのエージェントの設定を指定する必要があります。",
   "apiKeys.guide.agent.startSession":
     "セッションを作成するには「セッションの作成」と「セッションの閲覧」を含めてください。このキーで GET /v1/agents を呼ぶとエージェントの active_release_id が返るので、その値を POST /v1/sessions の agent_release_id として送ります。",
   "apiKeys.guide.agent.approve":
@@ -295,9 +302,10 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.scopeHint.recover":
     "復旧が必要なセッションの続け方を決めます。ターンの破棄、完了の確認、クローズ、新規開始、復元の再試行ができます。",
   "apiKeys.expires": "有効期限（任意）",
-  "apiKeys.expiresHint": "空欄にすると、取り消すまでキーは有効なままです。",
+  "apiKeys.expiresHint":
+    "空欄にすると 90 日後に期限切れになります。最長でも管理者が決めた最大有効期間（既定は 365 日）までです。",
   "apiKeys.agentExpiresHint":
-    "既定は今日から 90 日後です。空欄にすると、取り消すまでキーは有効なままです。",
+    "既定は今日から 90 日後で、空欄にしても同じです。最長でも管理者が決めた最大有効期間（既定は 365 日）までです。",
   "apiKeys.secretTitle": "新しいキー",
   "apiKeys.createdTitle": "キーを作成しました",
   "apiKeys.secretOnce":
@@ -317,6 +325,8 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.expiresSoon": "まもなく期限切れ · {at}",
   "apiKeys.expiredAt": "期限切れ · {at}",
   "apiKeys.noExpiry": "有効期限なし",
+  "apiKeys.lifetimeApplied": "管理者が最大有効期間を適用 · {at}に期限切れ",
+  "apiKeys.beyondLifetime": "最大有効期間の外",
   "apiKeys.approveYes": "承認可",
   "apiKeys.approveNo": "承認不可",
   "apiKeys.revokedAt": "{at}に取り消し",

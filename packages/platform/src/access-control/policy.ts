@@ -25,6 +25,7 @@ import {
 } from "@werft-ai/contracts";
 import type {
   PrivateChannelPlace,
+  RequestPlace,
   SessionOrigin,
   SessionShareStore,
   SessionViewer,
@@ -43,9 +44,10 @@ import {
   scopeOf,
 } from "./action-rules.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
-import { approves } from "./approvers.ts";
+import { approves, approvesEach } from "./approvers.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
+import { routineRunSeen } from "./routine-run-private-channels.ts";
 import { AuthorizationUndecidedError } from "./service-errors.ts";
 
 export type RecordedActor = {
@@ -173,6 +175,11 @@ export type IdentityReading =
        * routine's run: the one agent it reaches, with no person behind it.
        */
       keyAgentId?: string;
+      /**
+       * Set for a routine's run alone: the channel its routine posts in, as
+       * the routine's row has it now.
+       */
+      routineChannelId?: string;
     }
   | {
       status: Extract<
@@ -366,6 +373,18 @@ export interface AuthorizationPolicy {
     pending: boolean;
     pendingConversationIds?: string[];
   }>;
+  /**
+   * For each open request asked at `places` (in the owner's sessions the
+   * cleanup did not hide), whether this subject may answer it: what
+   * session.approve with its pending_request_id decides, the subject read
+   * once for all of them. Records nothing. Null on Slack, whose ceilings are
+   * judged a session at a time.
+   */
+  answerableAmong?(
+    subject: AuthorizationSubject,
+    ownerScope: string,
+    places: readonly RequestPlace[],
+  ): Promise<boolean[] | null>;
 }
 
 export {
@@ -436,7 +455,8 @@ function claimedActorMatches(
   return subject.actor_user_id === expected;
 }
 
-// A reason is given to be kept: every decision that carries one is.
+// False for an ordinary allow, kept all the same and marked as one. A reason
+// is given to be kept: every decision that carries one is no ordinary allow.
 export function mustRecord(
   request: AuthorizationRequest,
   decision: AuthorizationDecision,
@@ -789,7 +809,13 @@ export function createAuthorizationPolicy(
     if (places.length === 0 || principal.kind === "api_key") return none;
     const same = (a: string | undefined, b: string) =>
       a !== undefined && a.toLowerCase() === b.toLowerCase();
-    if (principal.kind !== "user") return none;
+    if (principal.kind !== "user") {
+      const { routineChannelId, keyAgentId } = reading;
+      return {
+        ...none,
+        seen: routineRunSeen(routineChannelId, keyAgentId, places, mode),
+      };
+    }
     const members = deps.channelMembers;
     // The signed payload stands in for the member check only; the agent
     // access is checked all the same.
@@ -1266,6 +1292,71 @@ export function createAuthorizationPolicy(
       }
     },
 
+    async answerableAmong(subject, ownerScope, places) {
+      if (subject.surface.kind === "slack") return null;
+      const none = places.map(() => false);
+      // What decide refuses before it reaches the session, alike for each.
+      if (subject.principal === null || subject.agent !== undefined) {
+        return none;
+      }
+      try {
+        const reading = await identity.reread({
+          ...subject,
+          principal: subject.principal,
+        });
+        const scope = scopeOf("session.approve");
+        if (
+          reading.status !== "ok" ||
+          !claimedActorMatches(subject, reading) ||
+          ownerScope !== ownerScopeOf(reading.principal) ||
+          scope === undefined ||
+          !authorityScopes(reading).includes(scope)
+        ) {
+          return none;
+        }
+        const { principal } = reading;
+        // As mayApprove: an operator from before workspaces answers, within
+        // its key's agent if it has one; no other key ever does.
+        if (principal.workspace_id === null) {
+          const keyAgent = reading.keyAgentId?.toLowerCase();
+          return places.map(
+            (at) =>
+              keyAgent === undefined || at.agentId?.toLowerCase() === keyAgent,
+          );
+        }
+        if (principal.kind !== "user") return none;
+        return await approvesEach(
+          places,
+          {
+            userId: principal.id,
+            role: principal.role,
+            isAgentAdmin: (agentId) =>
+              agents.isAdmin(ownerScope, agentId, principal.id),
+          },
+          deps.channelMembers,
+          (error) => {
+            // One request's failure refuses that one, as its own decision
+            // would.
+            if (deps.storageUnavailable?.(error)) throw error;
+            deps.logger?.warn("Authorization could not decide; refusing", {
+              action: "session.approve",
+              error_name: errorName(error),
+            });
+            return false;
+          },
+        );
+      } catch (error) {
+        if (deps.storageUnavailable?.(error)) {
+          throw new AuthorizationUndecidedError(error);
+        }
+        deps.logger?.warn("Authorization could not decide; refusing", {
+          action: "session.approve",
+          error_name: errorName(error),
+        });
+        return none;
+      }
+    },
+
     async usageOfRelease(subject, ownerScope, releaseId) {
       if (
         subject.principal === null ||
@@ -1346,13 +1437,13 @@ export function createAuthorizationPolicy(
         !decisions ||
         options?.record === false ||
         (options?.record === "deny" && decision.outcome === "allow") ||
-        !parsed.success ||
-        !mustRecord(parsed.data, decision)
+        !parsed.success
       ) {
         return decision;
       }
+      const ordinary = !mustRecord(parsed.data, decision);
       try {
-        await decisions.record({ request: parsed.data, decision });
+        await decisions.record({ request: parsed.data, decision, ordinary });
         return decision;
       } catch (error) {
         deps.logger?.warn("Authorization decision could not be recorded", {

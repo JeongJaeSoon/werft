@@ -18,7 +18,7 @@ description: 에이전트의 저장소 지시 파일(AGENTS.md·CLAUDE.md), 응�
 1. 저장소 루트에 `AGENTS.md` 또는 `CLAUDE.md`를 작성해 커밋한다.
 2. 새 세션은 시작할 때 커밋된 파일 전체를 읽는다(release가 `project_settings.claude_md: true`로 고정). 256 KiB를 넘으면 앞부분만 넘기지 않고 세션을 시작하지 않는다. 체크포인트에서 복원된 세션도 복원 시점의 세션 브랜치 끝 커밋에서 지침 파일을 다시 읽어 적용하며, 가져오지 못하면 체크포인트 지침으로 이어 간다.
 3. Slack 채널 대화 판단(끼어들지 판정)은 저장소를 직접 읽지 않고 release 생성 시점에 저장한 앞 4 KB만 쓰므로, 판단에 반영하려면 새 release를 만든다.
-4. 파일은 실행마다 모델에 들어가므로 길수록 실행마다 비용이 늘고 성능에 영향이 있다. release를 만들 때 읽은 파일이 40,000자(JavaScript 문자열 길이, Claude Code가 `CLAUDE.md`를 세는 방식)를 넘으면 릴리스 목록에 경고만 보이고, release와 세션은 막지 않는다.
+4. 파일은 실행마다 모델에 들어가므로 길수록 실행마다 비용이 늘고 성능에 영향이 있다. 설정을 저장할 때 읽은 파일이 40,000자(JavaScript 문자열 길이, Claude Code가 `CLAUDE.md`를 세는 방식)를 넘으면 변경 이력에 경고만 보이고, 그 설정과 세션은 막지 않는다.
 
 같은 저장소를 쓰는 에이전트는 같은 지침 파일을 공유하며, 저장소가 없는 세션과 에이전트에는 저장소 지침이 없다.
 
@@ -44,8 +44,8 @@ description: 에이전트의 저장소 지시 파일(AGENTS.md·CLAUDE.md), 응�
 | `rules` | | `{id, text, source}` 목록 (`source`: `user`·`correction`, 모델 미전달) |
 
 - **이름·설명**: `name`(1~120자)·`description`(0~2,000자)은 카드가 아닌 에이전트 필드로 `POST /v1/agents`·`PATCH /v1/agents/{id}`에 보낸다.
-- **응답 언어**: 생략 시 `follow-user`(사용자 언어 따름). `ko`·`en`·`ja`는 Claude Agent SDK `settings.language`로 전달되어(시스템 프롬프트 미포함) 새 release부터 해당 언어로 고정한다.
-- **도구·MCP**: release가 런타임 내장 도구 전부를 고정한다([권한](/agents/permissions)). MCP 서버와 도구 권한은 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)에서 관리하고 접근 탭에서 끈다.
+- **응답 언어**: 생략 시 `follow-user`(사용자 언어 따름). `ko`·`en`·`ja`는 Claude Agent SDK `settings.language`로 전달되어(시스템 프롬프트 미포함) 그 설정을 쓰면 새 세션은 바로, 진행 중인 세션은 다음 턴부터 해당 언어로 고정한다.
+- **도구·MCP**: release가 런타임 내장 도구 전부를 고정한다([권한](/agents/permissions)). MCP 서버와 도구 권한은 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)에서 관리하고 에이전트 **설정** 탭에서 끈다.
 - **호환 키**: `role`, `instructions`, `agent_instructions`(미저장), `capabilities.tools`, `tool_policy.default`, `tool_policy.per_tool` 내장 도구, 비었거나 내장 도구만 든 `capabilities.forbidden`은 무시된다. `capabilities.forbidden`에 MCP 도구가 있으면 `400`이다.
 
 ## 모델이 읽는 시스템 프롬프트

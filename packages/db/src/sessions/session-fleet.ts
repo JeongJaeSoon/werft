@@ -9,13 +9,13 @@ import { and, desc, eq, inArray, not, or, sql } from "drizzle-orm";
 import {
   sessionRelationIs,
   sessionVisibleTo,
-} from "../access-control/session-shares.ts";
+} from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
-import { answerableRefs } from "./pending-requests.ts";
+import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 type FleetSources = Pick<
@@ -87,6 +87,8 @@ const IN_COST_WINDOW = sql`${sessions.createdAt} >= date_trunc('day', now(), 'UT
 const COST_SUM = sql<string>`coalesce(sum(${sessions.costUsd}), 0)::text`;
 // Built on call: agents/index.ts is still loading when a cycle reaches here.
 const agentOfSession = () => agentIdOfRelease(sessions.agentReleaseId);
+const ofAgentsIf = (agentIds: readonly string[] | undefined) =>
+  agentIds === undefined ? undefined : inArray(agentOfSession(), [...agentIds]);
 
 export function createPostgresSessionFleet(
   db: Database,
@@ -100,12 +102,24 @@ export function createPostgresSessionFleet(
         sources,
         and(
           sessionFilter(db, sources, ownerId, query, viewer),
-          agentIds === undefined
-            ? undefined
-            : inArray(agentOfSession(), [...agentIds]),
+          ofAgentsIf(agentIds),
         ),
         limit,
       );
+    },
+
+    async openPlaces(ownerId, query, viewer, agentIds) {
+      if (agentIds?.length === 0) return [];
+      const open = await openPlaces(
+        db,
+        sources,
+        ownerId,
+        and(
+          sessionFilter(db, sources, ownerId, query, viewer),
+          ofAgentsIf(agentIds),
+        ),
+      );
+      return open.map((ref) => ({ ...ref, agentId: ref.place.agentId }));
     },
 
     async costOf(ownerId, query, viewer) {
@@ -129,7 +143,12 @@ export function createPostgresSessionFleet(
         sessionFilter(db, sources, ownerId, {}, viewer),
         ofAgents,
       );
-      const [costs, tasks] = await Promise.all([
+      const [totals, costs, tasks] = await Promise.all([
+        db
+          .select({ agentId: agent, count: sql<number>`count(*)::int` })
+          .from(sessions)
+          .where(seen)
+          .groupBy(sql`1`),
         db
           .select({ agentId: agent, cost: COST_SUM })
           .from(sessions)
@@ -161,6 +180,8 @@ export function createPostgresSessionFleet(
               currentTask: task
                 ? { session_id: task.id, title: task.title }
                 : null,
+              sessionCount:
+                totals.find((row) => row.agentId === id)?.count ?? 0,
             },
           ];
         }),

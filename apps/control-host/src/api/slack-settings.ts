@@ -149,18 +149,18 @@ export async function importSlackEventsPublicUrl(
   const value = parseEventsPublicUrl(raw.trim());
   if (value === null) {
     return [
-      "SLACK_EVENTS_PUBLIC_URL was not carried in: it is not an https URL without a query. Set the events address in Settings > Integrations > Slack, then remove it",
+      "SLACK_EVENTS_PUBLIC_URL was not carried in: it is not an https URL without a query. Set the events address in Settings > Connections & tools > App integrations > Slack, then remove it",
     ];
   }
   return (await store.importEventsPublicUrl(value))
     ? [
-        "SLACK_EVENTS_PUBLIC_URL was carried into Settings > Integrations > Slack and is no longer read; remove it",
+        "SLACK_EVENTS_PUBLIC_URL was carried into Settings > Connections & tools > App integrations > Slack and is no longer read; remove it",
       ]
     : ["Ignored removed settings: SLACK_EVENTS_PUBLIC_URL"];
 }
 
 const EVENTS_UNSET =
-  "Slack apps get no event subscription (CONSOLE_ORIGIN unset or not https, and no events address saved in Settings > Integrations > Slack): installs finish with events_url_unset";
+  "Slack apps get no event subscription (CONSOLE_ORIGIN unset or not https, and no events address saved in Settings > Connections & tools > App integrations > Slack): installs finish with events_url_unset";
 
 /**
  * The store every reader uses: a read first finishes the carry-over, so no

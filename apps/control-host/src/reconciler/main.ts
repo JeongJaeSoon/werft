@@ -8,12 +8,9 @@ import {
   createPostgresTaskProposalStore,
   type Database,
   deleteExpiredWebSessions,
-  expireAuthzDecisions,
-  expireEgressDenials,
   expireOverdueInterrupts,
   expireOverdueTerminations,
   expireParkedGroups,
-  expireToolCallAudits,
   parkDueRequests,
   projectToolCalls,
   pruneChannelSummaryHistory,
@@ -231,10 +228,6 @@ export function reconcileOnce(
 ): Promise<ReconcilerRun> {
   const diskBytes = judgmentBufferDiskBytesFromEnv(environment);
   return runReconciler({
-    environment:
-      environment.HEARTBEAT_TTL_SEC === undefined
-        ? {}
-        : { HEARTBEAT_TTL_SEC: environment.HEARTBEAT_TTL_SEC },
     dryRun,
     logger,
     reconcileLeases: (options) => reconcileExpiredLeases(db, options),
@@ -259,9 +252,6 @@ export function reconcileOnce(
     expireParked: (options) => expireParkedGroups(db, options),
     remindParked: (options) => remindParkedGroups(db, options),
     announceInputReturns: (options) => announceLapsedInputWaits(db, options),
-    expireDecisions: (options) => expireAuthzDecisions(db, options),
-    expireToolAudits: (options) => expireToolCallAudits(db, options),
-    expireEgressDenials: (options) => expireEgressDenials(db, options),
     deleteExpiredWebSessions: (options) =>
       deleteExpiredWebSessions(db, options),
     purgeExpiredEnvStart: (options) => purgeExpiredEnvStart(db, options),
