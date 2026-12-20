@@ -504,7 +504,10 @@ export function GitHubNewAppCallback() {
             </Link>
           ) : null}
           <Button asChild variant="outline">
-            <RouterLink to="/settings/workspace/integrations/github">
+            <RouterLink
+              to="/settings/workspace/integrations/github"
+              activeOptions={{ exact: true }}
+            >
               {t("github.newApp.back")}
             </RouterLink>
           </Button>

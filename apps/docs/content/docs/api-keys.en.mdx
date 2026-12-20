@@ -20,13 +20,13 @@ A personal key acts as its issuer and stops with `401` if that user is deactivat
 
 | Scope | Allowed operations |
 | --- | --- |
-| `sessions:read` | Read sessions, turns, events, usage, receipts |
+| `sessions:read` | Read sessions, turns, events, session usage, receipts |
 | `sessions:write` | Create sessions, send messages, request pushes |
 | `sessions:control` | `interrupt`, `pause`, `resume`, `close`, `terminate` |
 | `sessions:approve` | Open/comment on PRs (workspace keys cannot answer requests) |
 | `sessions:recover` | Recovery decisions (not included in `write` or `control`) |
 
-A request missing a required scope fails with `403 FORBIDDEN` before the body is read. Both personal and agent keys can include `sessions:approve`, yet workspace keys cannot answer permission requests or questions (`403 FORBIDDEN`, `reason_code: role`). Only a signed-in person (web console or Slack) answers them, except the dev server operator key (`scripts/local.sh key`). Pull requests can be opened by a key with `sessions:write` (the session creator) or a separate key with `sessions:read` and `sessions:approve` inside the session's share scope ([Permissions](/agents/permissions), [A separate key for approvals](/sdk#separate-approval-key)).
+A request missing a required scope fails with `403 FORBIDDEN` before the body is read. Both personal and agent keys can include `sessions:approve`, yet workspace keys cannot answer permission requests or questions (`403 FORBIDDEN`, `reason_code: web_session_required`). Only a signed-in person (web console or Slack) answers them, except the dev server operator key (`scripts/local.sh key`). Pull requests can be opened by a key with `sessions:write` (the session creator) or a separate key with `sessions:read` and `sessions:approve` inside the session's share scope ([Permissions](/agents/permissions), [A separate key for approvals](/sdk#separate-approval-key)).
 
 Optional `name` takes 1–64 trimmed characters (otherwise `null`). A key gets its expiry when it is issued: omit `expires_at` and it expires 90 days from now, and a later date is accepted up to the installation's maximum for that kind of key, 365 days unless an admin changed it. A date past the maximum returns `400 BAD_REQUEST` with `details.reason_code: expires_beyond_max` and the maximum in `details.max_days`. The **New agent key** screen prefills 90 days out, and clearing the date gives the same 90 days. A key issued without `expires_at` stays valid until revoked only where an admin set that kind to no maximum ([Maximum lifetime of sign-ins and API keys](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)). A changed maximum applies to keys issued afterwards; a key that exists keeps the expiry it has. A key with no expiry gets one 30 days out only when an admin applies the maximum lifetime to existing keys. **Organization admin keys** (for Terraform, CI, SCIM) are not available yet—admins see **Coming soon**—and will require an expiry date once available.
 
@@ -94,10 +94,9 @@ On the local dev stack, `scripts/local.sh key` issues keys directly without the 
 
 ```sh
 scripts/local.sh key <owner> --scopes sessions:read,sessions:write
-scripts/local.sh key --workspace <workspace-id> --personal <user-id> --scopes sessions:read,sessions:write
 ```
 
-`--workspace` must be paired with `--personal`; passing `--workspace` alone or putting a workspace ID in `<owner>` is rejected. A key from the CLI also expires 90 days after it is issued; add `--expires-in-days <days>` for another length inside the installation's maximum. Issue agent keys via the web console or `POST /v1/api-keys`, with `sessions:read`, `sessions:write`, and `sessions:control` to run sessions.
+The CLI issues operator keys only. A personal key is made by its owner, in the web console under **Personal settings › API keys** (`/settings/api-keys`) or with `POST /v1/api-keys` in a signed-in session. There is no `--personal` for issuing someone else's key; passing it is rejected as an unknown option, and so is a workspace ID in `<owner>`. A key from the CLI also expires 90 days after it is issued; add `--expires-in-days <days>` for another length inside the installation's maximum. Issue agent keys via the web console or `POST /v1/api-keys`, with `sessions:read`, `sessions:write`, and `sessions:control` to run sessions.
 
 ## Next steps
 

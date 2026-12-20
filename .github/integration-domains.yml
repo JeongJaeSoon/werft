@@ -343,6 +343,7 @@ domains:
       - packages/platform/src/extensions/builtin/parts/docs.test.ts
       - packages/ui/src/package.test.ts
       - tests/ci-images.test.ts
+      - tests/ci-static-checks.test.ts
       - tests/e2e/real-model.test.ts
       - tests/e2e/shared-network.test.ts
       - tests/local-sh.test.ts
@@ -569,6 +570,7 @@ domains:
       - tests/codex-purge-setting.
       - tests/comment-tags.
       - tests/commit-notice-roles.
+      - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.
       - tests/docs-links.
       - tests/docs-meta-pairs.
@@ -587,6 +589,7 @@ domains:
       - tests/module-load.
       - tests/module-map.
       - tests/no-owner-role.
+      - tests/old-menu-names.
       - tests/package-tests-stay-in-package.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.

@@ -111,6 +111,11 @@ export type SurfaceBindingRecord = {
   membership: SurfaceMembership | null;
   muted: boolean;
   /**
+   * Whether Slack last said another organization shares the channel. Absent
+   * where a store does not read it.
+   */
+  externalShared?: boolean;
+  /**
    * When Slack last said whether another organization shares the channel;
    * null until it was asked. Absent where a store does not read it.
    */

@@ -19,7 +19,7 @@ PostgreSQL 16을 사용한다. 연결 포화·느린 문장·잠금 조사는 [D
 
 | 대상 | 권한 |
 |---|---|
-| `public`의 표 | `SELECT`, `INSERT`, `UPDATE`, `DELETE`. 감사 표 셋(`receipts`, `authz_decisions`, `tool_call_audits`)에는 `DELETE`가 없고, `receipts`의 `UPDATE`는 처리 결과를 적는 열(`status`, `result`, `error`, `updated_at`)에만 있다 |
+| `public`의 표 | `SELECT`, `INSERT`, `UPDATE`, `DELETE`. 감사 표 넷(`receipts`, `authz_decisions`, `authz_decision_repeats`, `tool_call_audits`)에는 `DELETE`가 없고, `receipts`의 `UPDATE`는 처리 결과를 적는 열(`status`, `result`, `error`, `updated_at`)에만 있다 |
 | `public`의 sequence | `USAGE`, `SELECT`, `UPDATE` |
 | `public`의 함수 | `EXECUTE` |
 | `drizzle.__drizzle_migrations` | `SELECT` |
@@ -27,7 +27,7 @@ PostgreSQL 16을 사용한다. 연결 포화·느린 문장·잠금 조사는 [D
 
 뒤의 migration이 만드는 표와 sequence에도 같은 권한이 붙는다. `public` schema에 누구나 객체를 만들 수 있던 DB(PostgreSQL 15 전에 만든 DB)에서는 그 권한을 `PUBLIC`에게서 거둔다. 이 role로는 서버 파일 읽기(`pg_read_file`, `COPY`의 파일·프로그램), role 만들기, 표를 만들고 바꾸고 지우기, `TRUNCATE`가 거절된다.
 
-감사 행은 이 role로 지울 수 없고, 워크스페이스의 감사 기록 보존 기간(`audit_retention_days`)이 지나도 지우는 길이 없다. 보존 기간은 감사 기록 화면에 보이는 기간이다. `receipts`, `authz_decisions`, `tool_call_audits`, egress proxy가 막은 주소(`egress_denials`)가 그렇다. 앞선 release의 함수 `authz_decisions_expire`, `tool_call_audits_expire`는 이름만 남아 아무 행도 지우지 않는다. 업그레이드 도중 앞선 release의 control-host가 도는 동안에는 그 release가 직접 지우던 표의 `DELETE`가 남는다. 새 release의 migrate가 행을 남기도록 바꾼 뒤부터 거둔다.
+감사 행은 이 role로 지울 수 없고, 워크스페이스의 감사 기록 보존 기간(`audit_retention_days`)이 지나도 지우는 길이 없다. 보존 기간은 감사 기록 화면에 보이는 기간이다. `receipts`, `authz_decisions`, `tool_call_audits`, egress proxy가 막은 주소(`egress_denials`)가 그렇다. 한 시간 창에 되풀이된 읽기 허용의 횟수를 담는 `authz_decision_repeats`의 행도 지우는 길이 없고, 고칠 수 있는 것은 횟수를 올리고 마지막 시각을 뒤로 옮기는 것뿐이다. 그 밖의 `UPDATE`는 표의 trigger가 거절한다. 세션에 작업자를 띄울지 멈출지 정한 줄(`launch_plans`)도 지우는 길이 없다. 고칠 수 있는 열은 쓰인 launch를 적는 `worker_launch_id`와 새 계획이 대신한 때를 적는 `superseded_at`뿐이고, 둘 다 한 번만 쓸 수 있다. 앞선 release의 함수 `authz_decisions_expire`, `tool_call_audits_expire`는 이름만 남아 아무 행도 지우지 않는다. 업그레이드 도중 앞선 release의 control-host가 도는 동안에는 그 release가 직접 지우던 표의 `DELETE`가 남는다. 새 release의 migrate가 행을 남기도록 바꾼 뒤부터 거둔다.
 
 비밀번호는 `POSTGRES_APP_PASSWORD`다. `POSTGRES_PASSWORD`와 같으면 migrate가 거절한다. 앱이 그 값을 알면 superuser로 붙을 수 있기 때문이다. migrate는 돌 때마다 role의 비밀번호를 이 값에 맞추고, SQL에는 비밀번호가 아니라 SCRAM-SHA-256 verifier만 싣는다. role에 저장된 설정(`ALTER ROLE … SET`. role은 자기 설정을 스스로 저장할 수 있다)과 연결 수 제한도 그때마다 기본값으로 되돌린다.
 

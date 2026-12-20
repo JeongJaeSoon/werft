@@ -1,4 +1,6 @@
 import type {
+  LookAroundSource,
+  RoutineKind,
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
@@ -36,6 +38,9 @@ export type RoutineRecord = {
   threadTs: string | null;
   /** Tokens one run may use before its session pauses; null: no such pause. */
   runTokenMax: number | null;
+  kind: RoutineKind;
+  /** The places a `look_around` routine watches, one or more; null otherwise. */
+  sources: LookAroundSource[] | null;
   state: RoutineState;
   pausedReason: RoutinePausedReason | null;
   /** Null once no run is left, as after a one-time routine's run. */
@@ -59,6 +64,8 @@ export type RoutineCreateInput = Pick<
   | "channelId"
   | "threadTs"
   | "runTokenMax"
+  | "kind"
+  | "sources"
   | "nextRunAt"
 >;
 
@@ -88,6 +95,8 @@ export type RoutineRunRecord = {
    */
   sessionTokensAtEnd: number | null;
   endedAt: number | null;
+  /** When the run's agent first tried a GitHub write a routine cannot make. */
+  githubWriteBlockedAt: number | null;
 };
 
 /** A run as the console reads it. */
@@ -199,8 +208,8 @@ export interface RoutineStore {
   create(input: RoutineCreateInput): Promise<RoutineRecord>;
   find(workspaceId: string, routineId: string): Promise<RoutineRecord | null>;
   /**
-   * The `on` routines whose next run time has come, earliest first, `limit`
-   * at most. Nothing is held: `claim` reads each again.
+   * The `on` task routines whose next run time has come, earliest first,
+   * `limit` at most. Nothing is held: `claim` reads each again.
    */
   due(limit: number): Promise<RoutineRecord[]>;
   /**

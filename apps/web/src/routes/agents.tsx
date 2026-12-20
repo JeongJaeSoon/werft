@@ -7,9 +7,9 @@ import type {
   AgentListItem,
   CountAgentsResponse,
 } from "@werft-ai/contracts";
-import { privateChannelsPending } from "@werft-ai/core";
+import { privateChannelsPending, usageAgentCostsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { ListToolbar } from "@werft-ai/react/components";
+import { ListToolbar, OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
@@ -18,23 +18,30 @@ import {
   buttonVariants,
   cn,
   EmptyState,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
+  NativeSelect,
+  NativeSelectOption,
   Page,
-  RowLines,
   SegmentedControl,
   SegmentedControlItem,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableSum,
   Text,
 } from "@werft-ai/ui";
+import { Plus } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import {
   administeredAgentsQuery,
   agentCountsQuery,
   agentPagesQuery,
   agentSummariesQuery,
+  teamsQuery,
 } from "../api/queries.ts";
 import { permissionReason, useHasPermission, useRole } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
@@ -42,11 +49,13 @@ import {
   ADMINISTERED_LIST_LIMIT,
   AdministeredAgents,
 } from "../components/agent-admins.tsx";
+import { AgentTile } from "../components/agent-avatar.tsx";
 import {
-  AgentChannels,
-  AgentEngine,
-  AgentRunning,
-  AgentSlug,
+  AgentModel,
+  AgentNow,
+  AgentRelease,
+  agentNowText,
+  Dash,
   SlackActionMark,
 } from "../components/agent-columns.tsx";
 import { OwnerlessBadge } from "../components/agent-ownerless.tsx";
@@ -66,7 +75,7 @@ import {
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NewAgentFlow } from "../components/new-agent-flow.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
-import { OPENS_ROW, TABLE_ROW_LINK } from "../components/row-link.ts";
+import { TABLE_ROW_LINK } from "../components/row-link.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -117,10 +126,11 @@ export function AgentsScreen() {
       actions={
         failed ? undefined : (
           <ReasonButton
-            className={buttonVariants()}
+            className={cn(buttonVariants(), "gap-1.5")}
             reason={reason}
             onClick={() => void navigate({ to: "/agents/new" })}
           >
+            <Plus aria-hidden="true" className="size-4" />
             {t("agents.new")}
           </ReasonButton>
         )
@@ -131,7 +141,7 @@ export function AgentsScreen() {
       ) : counts.error ? (
         isApiError(counts.error, "FORBIDDEN") ? (
           <>
-            <p className="web-page__intro">{t("agents.listWithheld")}</p>
+            <Text variant="sub">{t("agents.listWithheld")}</Text>
             <AdministeredAgents showEmpty />
           </>
         ) : (
@@ -168,9 +178,18 @@ function AgentList({
   );
   const [query, setQuery] = useState("");
   const q = useSearchTerm(query);
+  // "" for every team.
+  const [teamId, setTeamId] = useState("");
+  const teams = useQuery(teamsQuery(client));
   const paged = scope !== "administered";
   const pages = useInfiniteQuery({
-    ...agentPagesQuery(client, q, AGENTS_PAGE_SIZE, scope === "ownerless"),
+    ...agentPagesQuery(
+      client,
+      q,
+      AGENTS_PAGE_SIZE,
+      scope === "ownerless",
+      teamId || undefined,
+    ),
     enabled: paged,
   });
   // A new tab or search opens on the first page.
@@ -178,8 +197,8 @@ function AgentList({
     if (page > 1) onPageChange(1, { replace: true });
   };
   const administered = useQuery(administeredAgentsQuery(client));
-  // The administered list carries no summaries; the engine, channels and
-  // running count come from the list API by id, as the "all" tab reads them.
+  // The administered list carries no summaries; the sessions, model and
+  // release come from the list API by id, as the "all" tab reads them.
   const ids = administered.data?.items.map((agent) => agent.id) ?? [];
   const summaries = useQuery({
     ...agentSummariesQuery(client, ids),
@@ -197,6 +216,7 @@ function AgentList({
   // the field it emptied.
   const clear = () => {
     setQuery("");
+    setTeamId("");
     toFirstPage();
     search.current?.focus();
   };
@@ -204,19 +224,24 @@ function AgentList({
     list: pages,
     page,
     pageSize: AGENTS_PAGE_SIZE,
-    // The counts know no search.
-    total: q
-      ? undefined
-      : scope === "ownerless"
-        ? counts.ownerless
-        : counts.all,
+    // The counts know no search and no team.
+    total:
+      q || teamId
+        ? undefined
+        : scope === "ownerless"
+          ? counts.ownerless
+          : counts.all,
     stale: !paged,
     onPageChange,
   });
   const minePage = useClientPage({
     items: paged
       ? undefined
-      : mine?.filter((agent) => matchesAgentQuery(agent, query)),
+      : mine?.filter(
+          (agent) =>
+            matchesAgentQuery(agent, query) &&
+            (teamId === "" || agent.managing_team_id === teamId),
+        ),
     page,
     pageSize: AGENTS_PAGE_SIZE,
     onPageChange,
@@ -224,6 +249,7 @@ function AgentList({
   const listed = paged ? listedPage : minePage;
   const read = paged ? pages.data !== undefined : mine !== undefined;
   const shown = read ? (listed.total ?? listed.items.length) : undefined;
+  const teamOnly = query.trim() === "" && teamId !== "";
   const pickScope = (next: typeof scope) => {
     setScope(next);
     toFirstPage();
@@ -283,7 +309,32 @@ function AgentList({
             ) : null}
           </SegmentedControl>
         }
+        filters={
+          teams.data && teams.data.items.length > 0 ? (
+            <NativeSelect
+              aria-label={t("agents.team.label")}
+              className="px-2.5 pr-7"
+              value={teamId}
+              onChange={(event) => {
+                setTeamId(event.target.value);
+                toFirstPage();
+              }}
+            >
+              <NativeSelectOption value="">
+                {t("agents.team.all")}
+              </NativeSelectOption>
+              {teams.data.items.map((team) => (
+                <NativeSelectOption key={team.id} value={team.id}>
+                  {team.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          ) : undefined
+        }
+        searchFirst={true}
+        endClassName="max-sm:flex-col max-sm:items-start"
         search={{
+          wrapperClassName: "max-sm:w-full sm:w-60",
           ref: search,
           type: "search",
           "aria-label": t("agents.search"),
@@ -299,7 +350,7 @@ function AgentList({
       {/* Outside the lists, so switching category or state keeps the same
           live region and a screen reader hears each new count. */}
       <output className="sr-only">
-        {query.trim() === "" || shown === undefined
+        {(query.trim() === "" && teamId === "") || shown === undefined
           ? ""
           : t("agents.shown", { count: shown })}
       </output>
@@ -323,7 +374,11 @@ function AgentList({
             data-busy={listed.busy}
             className="flex flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
           >
-            <AgentsIn agents={listed.items} onClear={clear} />
+            <AgentsIn
+              agents={listed.items}
+              teamOnly={teamOnly}
+              onClear={clear}
+            />
             <CursorListFailure list={pages} page={listed} />
             <ListPagination list={listed} />
           </div>
@@ -336,7 +391,7 @@ function AgentList({
           onRetry={() => void administered.refetch()}
         />
       ) : summaries.error ? (
-        // A dash would claim no engine or channel; say the read failed.
+        // A dash would claim no model or release; say the read failed.
         <LoadFailure
           error={summaries.error}
           onRetry={() => void summaries.refetch()}
@@ -353,7 +408,11 @@ function AgentList({
             </Text>
           ) : null}
           <div className="flex flex-col gap-4">
-            <AgentsIn agents={listed.items} onClear={clear} />
+            <AgentsIn
+              agents={listed.items}
+              teamOnly={teamOnly}
+              onClear={clear}
+            />
             <ListPagination list={listed} />
           </div>
         </div>
@@ -406,15 +465,27 @@ function matchesAgentQuery(agent: Agent, query: string) {
 
 function AgentsIn({
   agents,
+  teamOnly,
   onClear,
 }: {
   /** The list after the search. */
   readonly agents: readonly AgentListItem[];
+  /** Narrowed by a team and no search term. */
+  readonly teamOnly: boolean;
   readonly onClear: () => void;
 }) {
   const { t } = useI18n();
   if (agents.length === 0) {
-    return (
+    return teamOnly ? (
+      <EmptyState
+        title={t("agents.team.empty")}
+        action={
+          <Button type="button" variant="outline" size="sm" onClick={onClear}>
+            {t("agents.team.showAll")}
+          </Button>
+        }
+      />
+    ) : (
       <EmptyState
         title={t("agents.noMatch")}
         description={t("agents.noMatchHint")}
@@ -429,80 +500,167 @@ function AgentsIn({
   return <AgentTable agents={agents} />;
 }
 
-function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
-  const { t } = useI18n();
-  const column = {
-    engine: t("agents.column.engine"),
-    state: t("agents.column.state"),
-    channels: t("agents.column.channels"),
-    running: t("agents.column.running"),
-  };
-  return (
-    <GridTable
-      aria-label={t("agents.title")}
-      columns={COLUMNS}
-      align={ALIGN}
-      narrowAt={640}
-      narrowCards={true}
-      framed={true}
-    >
-      <GridTableHeader>
-        <GridTableColumnHeader>{t("agents.column.name")}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.engine}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.state}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.channels}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.running}</GridTableColumnHeader>
-      </GridTableHeader>
-      {agents.map((agent) => (
-        <GridTableRow
-          key={agent.id}
-          inactive={listedAgentState(agent) === "archived"}
-          className={OPENS_ROW}
-        >
-          <GridTableCell>
-            <RowLines>
-              <span className="flex min-w-0 items-center gap-2">
-                <Link
-                  to="/agents/$id"
-                  params={{ id: agent.id }}
-                  title={agent.name}
-                  className={cn(
-                    "min-w-0 truncate font-medium text-link underline-offset-2 hover:underline",
-                    TABLE_ROW_LINK,
-                  )}
-                >
-                  {agent.name}
-                </Link>
-                <SlackActionMark agent={agent} />
-              </span>
-              <AgentSlug slug={agent.slug} />
-            </RowLines>
-          </GridTableCell>
-          <GridTableCell cardLabel={column.engine}>
-            <AgentEngine agent={agent} />
-          </GridTableCell>
-          <GridTableCell cardLabel={column.state} className="gap-2">
-            <AgentStateText agent={agent} />
-            <OwnerlessBadge agent={agent} />
-          </GridTableCell>
-          <GridTableCell cardLabel={column.channels} className="gap-2">
-            <AgentChannels agent={agent} />
-          </GridTableCell>
-          <GridTableCell cardLabel={column.running} className="tabular-nums">
-            <AgentRunning agent={agent} />
-          </GridTableCell>
-        </GridTableRow>
-      ))}
-    </GridTable>
-  );
+/** The phone line's separator: a 6px gap on each side, as the design draws it. */
+function SummaryDot() {
+  return <span className="mx-1.5">·</span>;
 }
 
-// Name | engine | state | channels | running sessions; at 640px of table width
-// or less, one card per agent. Engine, state, channels and the running count
-// are as wide as their content and the name takes the rest; the running
-// count sits at the end like numbers.
-const COLUMNS = "minmax(0,1fr) max-content max-content max-content max-content";
-const ALIGN = ["start", "start", "start", "start", "end"] as const;
+/**
+ * The page's agents, their 30-day cost last and its sum under it. A cost the
+ * caller may not read is a dash, and the sum adds only the costs shown.
+ */
+function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const costs = useQuery(
+    usageAgentCostsQuery(
+      client,
+      agents.map((agent) => agent.id),
+    ),
+  );
+  const micros = new Map(
+    costs.data?.items.map((item) => [item.agent_id, item.cost_micros]),
+  );
+  // Whole micros are added, and turned into dollars only to be shown.
+  const usd = (amount: number) =>
+    OPERATIONS_MESSAGES[locale].format.usd(amount / 1_000_000);
+  // A failed read is not a refusal: an older api has no such route.
+  const withheld = (
+    <Dash
+      label={t(
+        costs.isError ? "agents.cards.unavailable" : "agents.costWithheld",
+      )}
+    />
+  );
+  const costOf = (id: string) => {
+    if (costs.isPending) return null;
+    const amount = micros.get(id);
+    if (amount === undefined) return withheld;
+    // The design shows a dash for no spend; a screen reader hears the amount.
+    return amount === 0 ? <Dash label={usd(0)} /> : usd(amount);
+  };
+  const shown = agents.flatMap((agent) => micros.get(agent.id) ?? []);
+  return (
+    <TableContainer label={t("agents.title")}>
+      <Table stackOnPhone={true}>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={2}>
+              {t("agents.column.name")}
+            </TableHead>
+            <TableHead scope="col" ratio={3}>
+              {t("agents.column.description")}
+            </TableHead>
+            <TableHead scope="col" variant="nowrap" ratio={0.6}>
+              {t("agents.column.state")}
+            </TableHead>
+            <TableHead scope="col" variant="nowrap">
+              {t("agents.column.now")}
+            </TableHead>
+            <TableHead scope="col" ratio={0.8}>
+              {t("agents.column.team")}
+            </TableHead>
+            <TableHead scope="col" variant="nowrap" ratio={0.8}>
+              {t("agents.column.model")}
+            </TableHead>
+            <TableHead scope="col" variant="nowrap" ratio={0.8}>
+              {t("agents.column.release")}
+            </TableHead>
+            <TableHead scope="col" variant="numeric">
+              {t("agents.column.cost")}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {agents.map((agent) => {
+            const description =
+              agent.description ?? agent.summary?.version.role;
+            const now = agentNowText(t, agent);
+            return (
+              <TableRow
+                key={agent.id}
+                inactive={listedAgentState(agent) === "archived"}
+                className="relative cursor-pointer"
+              >
+                <TableCell
+                  summary={
+                    <>
+                      <AgentStateText agent={agent} />
+                      <SummaryDot />
+                      <span>{agent.managing_team_name}</span>
+                      {now === null ? null : (
+                        <>
+                          <SummaryDot />
+                          <span>{now}</span>
+                        </>
+                      )}
+                    </>
+                  }
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <AgentTile name={agent.name} />
+                    <Link
+                      to="/agents/$id"
+                      params={{ id: agent.id }}
+                      title={agent.name}
+                      className={cn(
+                        "min-w-0 truncate font-medium text-foreground underline-offset-2 hover:underline",
+                        TABLE_ROW_LINK,
+                      )}
+                    >
+                      {agent.name}
+                    </Link>
+                    <SlackActionMark agent={agent} />
+                  </span>
+                </TableCell>
+                <TableCell className="text-subtle-foreground">
+                  {description || <Dash />}
+                </TableCell>
+                <TableCell variant="nowrap">
+                  <span className="inline-flex items-center gap-2">
+                    <AgentStateText agent={agent} />
+                    <OwnerlessBadge agent={agent} />
+                  </span>
+                </TableCell>
+                <TableCell variant="nowrap" className="tabular-nums">
+                  <AgentNow agent={agent} />
+                </TableCell>
+                <TableCell>{agent.managing_team_name}</TableCell>
+                <TableCell variant="nowrap">
+                  <AgentModel agent={agent} />
+                </TableCell>
+                <TableCell variant="nowrap" className="text-subtle-foreground">
+                  <AgentRelease agent={agent} />
+                </TableCell>
+                <TableCell variant="numeric">{costOf(agent.id)}</TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+        <TableFooter className="max-md:group-data-[stack]/table:[&>tr>td]:min-h-(--werft-row-head-min-height)">
+          <TableRow>
+            <TableCell>{t("agents.count", { count: agents.length })}</TableCell>
+            <TableCell />
+            <TableCell />
+            <TableCell />
+            <TableCell />
+            <TableCell />
+            <TableCell variant="numeric">{t("agents.costSum")}</TableCell>
+            <TableCell variant="numeric" keepOnPhone={true}>
+              {costs.isPending ? null : (
+                <TableSum label={t("agents.costSum")}>
+                  {shown.length === 0
+                    ? withheld
+                    : usd(shown.reduce((sum, amount) => sum + amount, 0))}
+                </TableSum>
+              )}
+            </TableCell>
+          </TableRow>
+        </TableFooter>
+      </Table>
+    </TableContainer>
+  );
+}
 
 /**
  * A blank card, made in steps.

@@ -17,6 +17,7 @@ import {
   type Caller,
   NOT_FOUND,
   requirePermitted,
+  requireSessionRead,
 } from "../access-control/index.ts";
 import { claimCatalogOf, placementRefusal } from "../catalog/index.ts";
 import {
@@ -337,11 +338,9 @@ export function sessionReads(
       actor: Caller,
       sessionId: string,
       query: ReadEventsQuery,
+      again = false,
     ): Promise<EventPage> {
-      await requirePermitted(authorization, actor, "session.read", {
-        kind: "session",
-        id: sessionId,
-      });
+      await requireSessionRead(authorization, actor, sessionId, again);
       const page = await reader.readEvents(actor.ownerId, sessionId, query);
       if (!page) {
         throw NOT_FOUND();

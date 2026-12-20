@@ -17,6 +17,7 @@ import {
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
+  authzDecisionRepeats,
   authzDecisions,
   receipts,
   sessions,
@@ -178,6 +179,11 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
             filter.outcome
               ? eq(authzDecisions.outcome, filter.outcome)
               : undefined,
+            // As the partial index spells it, so the default list reads
+            // past the ordinary allows without visiting them.
+            filter.include_ordinary_allows === "true"
+              ? undefined
+              : sql`NOT ${authzDecisions.ordinaryAllow}`,
           ),
     receipts:
       filter.kind === "decision"
@@ -251,8 +257,16 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 surface: sql<
                   string | null
                 >`${authzDecisions.surface} ->> 'kind'`,
+                count: authzDecisionRepeats.count,
+                lastAt: atText(authzDecisionRepeats.lastAt),
               })
               .from(authzDecisions)
+              // The count of a read is kept beside its row, which takes no
+              // update; every other decision has none.
+              .leftJoin(
+                authzDecisionRepeats,
+                eq(authzDecisionRepeats.decisionId, authzDecisions.id),
+              )
               .where(
                 and(
                   where.decisions,
@@ -322,6 +336,9 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             reason_code: row.reasonCode,
             surface: row.surface,
             mcp: null,
+            ...(row.count !== null && {
+              counted: { count: row.count, last_at: row.lastAt },
+            }),
           }),
         ),
         ...receiptRows.map((row): AuditEvent => {

@@ -2,7 +2,9 @@ import {
   AGENT_DESCRIPTION_MAX_LENGTH,
   AGENT_STATUS_VALUES,
   CONVERSATION_ROLLOUT_VALUES,
+  DEFAULT_SECURITY_LEVEL,
   MEMORY_ACCESS_VALUES,
+  SECURITY_LEVEL_VALUES,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
@@ -62,6 +64,19 @@ export const agents = pgTable(
       .$type<"off" | "shadow" | "on">()
       .notNull()
       .default("off"),
+    /**
+     * A new agent's switch, until a person chooses it: `off` waiting for the
+     * first channel a person invites it to, then `shadow` for a day from when
+     * that channel could be heard (`conversationShadowSince`: the invite, or
+     * a private channel's approval), then `on`. Agents from before the
+     * day were written false. A person's choice clears both.
+     */
+    conversationShadowAwaitsInvite: boolean("conversation_shadow_awaits_invite")
+      .notNull()
+      .default(true),
+    conversationShadowSince: timestamp("conversation_shadow_since", {
+      withTimezone: true,
+    }),
     /** Slack bot users whose direct mention the agent answers; empty for none. */
     slackAllowedBotUserIds: text("slack_allowed_bot_user_ids")
       .array()
@@ -75,6 +90,14 @@ export const agents = pgTable(
      * is immediate. Agents from before the switch kept theirs on.
      */
     packagesEnabled: boolean("packages_enabled").notNull().default(false),
+    /**
+     * `SECURITY_LEVEL_VALUES`: the fence the agent's workers run inside, read
+     * when a worker starts. On the row like `packages_enabled`, so a change
+     * makes no release.
+     */
+    securityLevel: text("security_level")
+      .notNull()
+      .default(DEFAULT_SECURITY_LEVEL),
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
     dmEnabled: boolean("dm_enabled").notNull().default(true),
     /**
@@ -168,6 +191,10 @@ export const agents = pgTable(
     check(
       "agents_memory_access_check",
       sql`${table.memoryAccess} IN (${sqlLiterals(MEMORY_ACCESS_VALUES)})`,
+    ),
+    check(
+      "agents_security_level_check",
+      sql`${table.securityLevel} IN (${sqlLiterals(SECURITY_LEVEL_VALUES)})`,
     ),
     check(
       "agents_conversation_rollout_check",

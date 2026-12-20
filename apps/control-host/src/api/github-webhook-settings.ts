@@ -230,18 +230,18 @@ export async function importGitHubWebhookBaseUrl(
   const value = parseEventsPublicUrl(raw.trim());
   if (value === null) {
     return [
-      "GITHUB_WEBHOOK_BASE_URL was not carried in: it is not an https URL without a query. Set the webhook address in Settings > Integrations > GitHub, then remove it",
+      "GITHUB_WEBHOOK_BASE_URL was not carried in: it is not an https URL without a query. Set the webhook address in Settings > Connections & tools > App integrations > GitHub, then remove it",
     ];
   }
   return (await store.importPublicUrl(value))
     ? [
-        "GITHUB_WEBHOOK_BASE_URL was carried into Settings > Integrations > GitHub and is no longer read; remove it",
+        "GITHUB_WEBHOOK_BASE_URL was carried into Settings > Connections & tools > App integrations > GitHub and is no longer read; remove it",
       ]
     : ["Ignored removed settings: GITHUB_WEBHOOK_BASE_URL"];
 }
 
 const WEBHOOK_UNSET =
-  "GitHub skills sync without push webhooks (no webhook address saved in Settings > Integrations > GitHub)";
+  "GitHub skills sync without push webhooks (no webhook address saved in Settings > Connections & tools > App integrations > GitHub)";
 
 /**
  * The store every reader uses: a read first finishes the carry-over, so no

@@ -66,6 +66,8 @@ function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     channelId: "C0OPS",
     threadTs: null,
     runTokenMax: null,
+    kind: "task",
+    sources: null,
     state: "on",
     pausedReason: null,
     nextRunAt: DUE,
@@ -585,6 +587,7 @@ function stage(
             sessionTokensAtStart: null,
             sessionTokensAtEnd: null,
             endedAt: decision.start === null ? world.nowMs : null,
+            githubWriteBlockedAt: null,
           };
           world.runs.push(run);
         }
@@ -1728,6 +1731,7 @@ describe("runRoutinePass", () => {
         sessionTokensAtStart: 0,
         sessionTokensAtEnd: null,
         endedAt: null,
+        githubWriteBlockedAt: null,
       });
     }
     world.routine.nextRunAt = DUE + DAY;

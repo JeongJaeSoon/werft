@@ -1048,6 +1048,9 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
           ctx.workerLimits === null
             ? options.resources
             : { ...options.resources, workerLimits: ctx.workerLimits },
+        // Who picks the runtime comes with the choice of an agent's level;
+        // until then every launch runs in the standard one.
+        runtime: "standard",
         sessionId,
         queue: { owner, source },
         slotLimit: options.slotLimit,

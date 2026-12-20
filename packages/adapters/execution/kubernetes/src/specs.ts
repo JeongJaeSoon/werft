@@ -1,12 +1,15 @@
 import { posix } from "node:path";
+import { type WorkerRuntime, workerRuntimeSchema } from "@werft-ai/contracts";
 import { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 import {
+  assertRuntimeInstalled,
   type ExecutionRef,
   hashWorkerToken,
   isolationNetworkOf,
   isolationStampOf,
   type LaunchIntent,
   launchNonceFingerprint,
+  launchRuntimeOf,
   WORKER_LIMITS_PINNED,
   type WorkerLimits,
   workerEnvironmentHead,
@@ -52,6 +55,11 @@ export const ANNOTATIONS = {
   /** The intent's `launchSpec`; absent when the launch stored none. */
   launchSpec: "werft.launch-spec",
   operationId: "werft.operation-id",
+  /**
+   * The runtime the Pod was launched for: `default`, `standard` or `highest`.
+   * Absent on a Pod from before it, which ran standard.
+   */
+  runtime: "werft.runtime",
   /** On the workspace PVC: the size it was created with. */
   workspaceSize: "werft.workspace-size",
 } as const;
@@ -116,20 +124,59 @@ export const WORKER_NAMESERVER = "127.0.0.1";
  * every older Pod without a route, so they read as stale and are replaced.
  * The turn time and provider retries are pinned to the launch the same way;
  * the marker in their place keeps a Pod from before they existed, whose
- * worker reports no turn cost, from matching.
+ * worker reports no turn cost, from matching. The RuntimeClass name of the
+ * launch's runtime is in it, so a Pod that runs in another runtime than its
+ * launch asks for reads as stale.
  */
 export function isolationStampFor(
   config: KubernetesBackendConfig,
   proxyAddress: string,
+  runtime: WorkerRuntime = "standard",
 ): string {
-  return stampOf(config, proxyAddress, WORKER_LIMITS_PINNED);
+  return stampOf(config, proxyAddress, WORKER_LIMITS_PINNED, runtime);
+}
+
+/**
+ * The RuntimeClass a launch's runtime names on this installation: none for
+ * `default`, the standard name for `standard` (none when the installation
+ * names none), the vm name for `highest`, none when it has none.
+ */
+export function runtimeClassNameOf(
+  config: Pick<
+    KubernetesBackendConfig,
+    "runtimeClassName" | "vmRuntimeClassName"
+  >,
+  runtime: WorkerRuntime,
+): string | null {
+  switch (runtime) {
+    case "default":
+      return null;
+    case "standard":
+      return config.runtimeClassName;
+    case "highest":
+      return config.vmRuntimeClassName;
+    default: {
+      const unknownRuntime: never = runtime;
+      throw new Error(`unknown worker runtime: ${String(unknownRuntime)}`);
+    }
+  }
+}
+
+/** The runtime a Pod was launched for; a Pod from before it ran standard. */
+export function podRuntimeOf(pod: Pod): WorkerRuntime {
+  const parsed = workerRuntimeSchema.safeParse(
+    pod.metadata.annotations?.[ANNOTATIONS.runtime],
+  );
+  return parsed.success ? parsed.data : "standard";
 }
 
 function stampOf(
   config: KubernetesBackendConfig,
   proxyAddress: string,
   limits: unknown,
+  runtime: WorkerRuntime,
 ): string {
+  const runtimeClassName = runtimeClassNameOf(config, runtime);
   return isolationStampOf(ISOLATION_CONTRACT, [
     config.egressProxyUrl,
     proxyAddress,
@@ -150,7 +197,7 @@ function stampOf(
     config.ephemeralStorageBytes,
     // Only when set, so turning it on replaces running Pods while an
     // install without it keeps the stamps its Pods already carry.
-    ...(config.runtimeClassName === null ? [] : [config.runtimeClassName]),
+    ...(runtimeClassName === null ? [] : [runtimeClassName]),
     // Likewise: a Pod made without a user namespace is not what the
     // setting promises, so turning it on replaces running Pods.
     ...(config.userNamespace === true ? ["hostUsers=false"] : []),
@@ -220,6 +267,18 @@ export function cpuQuantity(cpus: number): string {
 }
 
 /**
+ * The memory a worker Pod requests of `memoryBytes`, what a node counts
+ * toward the workers it holds: the configured request, never above the
+ * memory itself (a Pod requesting more than its limit is invalid).
+ */
+export function memoryRequestOf(
+  config: Pick<KubernetesBackendConfig, "memoryRequestBytes">,
+  memoryBytes: number,
+): number {
+  return Math.min(config.memoryRequestBytes ?? memoryBytes, memoryBytes);
+}
+
+/**
  * The worker Pod. The nonce is not in here: the env entry for it names the
  * Secret that holds it, created right after the Pod and owned by it.
  *
@@ -239,6 +298,13 @@ export function podFor(
   pvcCapacityBytes?: number,
 ): Record<string, unknown> {
   const { cpus, memoryBytes, pidsLimit } = intent.resources;
+  const runtime = launchRuntimeOf(intent);
+  const runtimeClassName = runtimeClassNameOf(config, runtime);
+  // Standard without a name runs on the node's own runtime; highest without
+  // one is no Pod at all.
+  assertRuntimeInstalled(intent, {
+    highest: config.vmRuntimeClassName !== null,
+  });
   if (!Number.isSafeInteger(memoryBytes) || memoryBytes < 1) {
     throw new Error(`memoryBytes ${memoryBytes} is not a positive limit`);
   }
@@ -250,6 +316,13 @@ export function podFor(
     "ephemeral-storage": String(config.ephemeralStorageBytes),
     memory: String(memoryBytes),
   };
+  const requests =
+    config.memoryRequestBytes === undefined
+      ? resources
+      : {
+          ...resources,
+          memory: String(memoryRequestOf(config, memoryBytes)),
+        };
   const [uid, gid = uid] = config.user.split(":").map(Number);
   const tmpfs = { medium: "Memory", sizeLimit: String(config.tmpfsSizeBytes) };
   return {
@@ -258,7 +331,11 @@ export function podFor(
     metadata: {
       annotations: {
         [ANNOTATIONS.bootstrapFingerprint]: bootstrapFingerprint,
-        [ANNOTATIONS.isolation]: isolationStampFor(config, proxyAddress),
+        [ANNOTATIONS.isolation]: isolationStampFor(
+          config,
+          proxyAddress,
+          runtime,
+        ),
         [ANNOTATIONS.isolationNetwork]: isolationNetworkOf(
           config,
           proxyAddress,
@@ -267,6 +344,7 @@ export function podFor(
           ? {}
           : { [ANNOTATIONS.launchSpec]: intent.launchSpec }),
         [ANNOTATIONS.operationId]: intent.operationId,
+        [ANNOTATIONS.runtime]: runtime,
         ...KEEP_NODE_ANNOTATIONS,
       },
       labels: {
@@ -310,8 +388,9 @@ export function podFor(
           imagePullPolicy: "IfNotPresent",
           name: CONTAINER_NAME,
           // Requests equal to limits: Guaranteed QoS, so a busy node evicts
-          // other Pods' burst before a worker's turn.
-          resources: { limits: resources, requests: resources },
+          // other Pods' burst before a worker's turn. A smaller memory
+          // request trades that for more workers on a node.
+          resources: { limits: resources, requests },
           securityContext: {
             allowPrivilegeEscalation: false,
             capabilities: { drop: ["ALL"] },
@@ -346,10 +425,16 @@ export function podFor(
       ...(Object.keys(config.nodeSelector).length === 0
         ? {}
         : { nodeSelector: config.nodeSelector }),
-      restartPolicy: "Never",
-      ...(config.runtimeClassName === null
+      ...(config.priorityClasses === undefined
         ? {}
-        : { runtimeClassName: config.runtimeClassName }),
+        : {
+            priorityClassName:
+              intent.forPerson === false
+                ? config.priorityClasses.background
+                : config.priorityClasses.person,
+          }),
+      restartPolicy: "Never",
+      ...(runtimeClassName === null ? {} : { runtimeClassName }),
       securityContext: {
         fsGroup: gid,
         runAsGroup: gid,
