@@ -12,6 +12,8 @@ import type {
   WelcomeOutcome,
 } from "@werft-ai/platform";
 import { messageOf } from "@werft-ai/platform";
+import type { ChannelGuests } from "./slack-channel-guests.ts";
+import type { SlackChannelRef } from "./slack-channel-members.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type { SlackInstallFinalize } from "./slack-install-service.ts";
 
@@ -70,7 +72,9 @@ const WAITING_ON_SLACK = new Set<SlackWelcomeOutcome["status"]>([
 
 /**
  * The welcome: each home channel of the agent hears once. Joining a public home
- * comes first; a private one waits for the invite.
+ * comes first; a private one waits for the invite. A channel with a guest or
+ * someone of another organization hears nothing, and neither does one that
+ * cannot be told yet; the sweep asks again.
  */
 export function createSlackWelcome(deps: {
   agents: Pick<AgentStore, "get" | "releaseSuperseded">;
@@ -79,6 +83,11 @@ export function createSlackWelcome(deps: {
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   /** Null without a bot token source: membership is only what was stored. */
   join: ChannelJoinable | null;
+  /**
+   * Null where the channel's members are not read (the API and the event
+   * handlers): a welcome that is due there waits for the worker's sweep.
+   */
+  guests: ((channel: SlackChannelRef) => Promise<ChannelGuests>) | null;
   logger: SlackInboxLogger;
 }) {
   async function homeOf(workspaceId: string, agentId: string) {
@@ -154,6 +163,15 @@ export function createSlackWelcome(deps: {
     }
     const app = await deps.apps.findForAgent(workspaceId, agentId);
     if (app === null) return { status: "not_installed" };
+    if (deps.guests === null) return { status: "deferred", channelId };
+    const guests = await deps.guests({
+      workspaceId,
+      agentId,
+      installationId: home.installationId,
+      channelId,
+    });
+    if (guests === "present") return { status: "guests_present", channelId };
+    if (guests === "unknown") return { status: "guests_unknown", channelId };
     const status = await deps.outbox.enqueue(
       deploymentWelcome({
         workspaceId,

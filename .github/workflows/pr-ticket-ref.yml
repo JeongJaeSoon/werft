@@ -1,0 +1,34 @@
+name: PR ticket ref
+
+# A separate workflow, not a job in ci.yml: it reads only the PR body, and an
+# edit of the body must re-run it without re-planning the whole suite.
+# The job name below is the check name; keep it unique.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-ticket-ref-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-ticket-ref:
+    name: pr-ticket-ref
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+        with:
+          restore-cache: "false"
+      - env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          PR_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
+        run: bun .github/scripts/pr-ticket-ref.ts
