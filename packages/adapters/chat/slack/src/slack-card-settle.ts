@@ -6,6 +6,10 @@ import type {
 } from "@werft-ai/platform";
 import { messageOf } from "@werft-ai/platform";
 import {
+  type SlackIntroductionItem,
+  slackChannelIntroductionMessage,
+} from "./slack-channel-introduction.ts";
+import {
   SlackApiError,
   type SlackBotApi,
   SlackRateLimitedError,
@@ -107,6 +111,44 @@ async function drawChoice(
       };
     }
     return "keep";
+  }
+  // An introduction's post is one card of up to three tasks, each drawn as
+  // its own proposal stands, so it is redrawn whole whenever one moves: the
+  // rendered mark names every task's state, and a post whose tasks are all
+  // open is left as it was posted.
+  if (prefix === "channel_introduction") {
+    const offered = claim.body.proposals ?? [];
+    const states = new Map(
+      (await store.introduction(claim)).map((item) => [item.proposalId, item]),
+    );
+    const items = offered.map(
+      ({ proposal_id, title, goal }): SlackIntroductionItem => {
+        const item = states.get(proposal_id);
+        const base = { proposalId: proposal_id, title, goal };
+        if (item?.state === "expired") return { ...base, state: "expired" };
+        if (item?.state === "started" && item.sessionId !== null) {
+          return {
+            ...base,
+            state: "started",
+            starterSlackUserId: item.starterSlackUserId,
+            linkUrl: sessionUrl(consoleOrigin, item.sessionId) ?? null,
+          };
+        }
+        return { ...base, state: "open" };
+      },
+    );
+    if (items.every((item) => item.state === "open")) return "keep";
+    return {
+      rendered: `items:${items.map((item) => item.state).join(",")}`,
+      ...slackChannelIntroductionMessage({
+        locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
+        text: claim.body.text,
+        items,
+        ...(claim.body.notice === undefined
+          ? {}
+          : { notice: claim.body.notice }),
+      }),
+    };
   }
   if (prefix !== "prompt" && prefix !== "push") {
     if (await store.turnWaits(claim)) return open;

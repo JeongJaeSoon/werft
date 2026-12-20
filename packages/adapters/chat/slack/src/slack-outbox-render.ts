@@ -11,6 +11,7 @@ import {
   surfaceOutboxLook,
 } from "@werft-ai/platform";
 import { slackAiLabelBlock, slackAiLabelMrkdwn } from "./slack-ai-label.ts";
+import { slackPostedIntroductionBlocks } from "./slack-channel-introduction.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
 import {
   escapeSlackControls,
@@ -327,6 +328,21 @@ export function slackOutboxPresentation(
       proposalId: claim.body.proposal_id,
       text: claim.body.text,
     });
+    return {
+      kind: "blocks",
+      blocks: withSlackAiLabel(blocks, locale, label),
+      fallback: false,
+    };
+  }
+  // An introduction's tasks, each with its [Start], never go as text alone.
+  if (
+    claim.kind === "channel_introduction" &&
+    claim.body.proposals !== undefined
+  ) {
+    const blocks = slackPostedIntroductionBlocks(
+      claim.body,
+      locale ?? DEFAULT_USER_LOCALE,
+    );
     return {
       kind: "blocks",
       blocks: withSlackAiLabel(blocks, locale, label),

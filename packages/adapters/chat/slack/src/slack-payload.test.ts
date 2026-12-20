@@ -29,6 +29,7 @@ import { asWerftNotice } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { slackMcpAskCard } from "./slack-account-ask.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
+import { slackChannelIntroductionMessage } from "./slack-channel-introduction.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
 import {
@@ -64,7 +65,7 @@ import {
   writeSlackThreadStatuses,
 } from "./slack-session-status.ts";
 import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
-import { deploymentWelcome } from "./slack-welcome.ts";
+import { deploymentWelcome, slackGreetingText } from "./slack-welcome.ts";
 
 const FIXTURES = join(import.meta.dir, "__fixtures__", "slack-payload");
 
@@ -405,6 +406,54 @@ describe("Slack payload fixtures: cards", () => {
         proposalId: SESSION,
         text: "x".repeat(3001),
       }).text.length,
+    });
+  });
+
+  test("a channel introduction's post: three tasks open, one started, one expired, in every language", () => {
+    const items = [0, 1, 2].map((index) => ({
+      proposalId: `019a0000-0000-7000-8000-0000000000b${index}`,
+      title: [
+        "Triage failing deploys",
+        "Summarize the week",
+        "Tidy the runbook",
+      ][index] as string,
+      goal: [
+        "Find why deploys fail and write up the cause",
+        "Sum up what the channel did this week",
+        "Bring the runbook up to date",
+      ][index] as string,
+    }));
+    const states = {
+      open: ["open", "open", "open"],
+      started: ["open", "started", "open"],
+      expired: ["started", "expired", "expired"],
+    } as const;
+    expectFixture("channel-introduction", {
+      introduction: Object.fromEntries(
+        LOCALES.flatMap((locale) =>
+          Object.entries(states).map(([name, list]) => [
+            `${locale}-${name}`,
+            slackChannelIntroductionMessage({
+              locale,
+              text: "Hi, I watch this team's deploys and can pick up the work around them.",
+              notice: "The agent reads this channel.",
+              items: items.map((item, index) =>
+                list[index] === "started"
+                  ? {
+                      ...item,
+                      state: "started" as const,
+                      starterSlackUserId: "U0STARTER",
+                      linkUrl: "https://console.example/sessions/s-1",
+                    }
+                  : { ...item, state: list[index] as "open" | "expired" },
+              ),
+            }),
+          ]),
+        ),
+      ),
+      greeting: Object.fromEntries(
+        LOCALES.map((locale) => [locale, slackGreetingText("Deploy", locale)]),
+      ),
     });
   });
 
