@@ -323,6 +323,31 @@ const usageRoutes = {
   },
 };
 
+/** The 30 days to the next UTC midnight after NOW. */
+const PERIOD = [
+  "2026-09-25T00:00:00.000Z",
+  "2026-10-25T00:00:00.000Z",
+] as const;
+
+const sortKeys = (keys: readonly unknown[][]) =>
+  [...keys].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+
+/**
+ * The cached keys that start with one of these names, without the actor and
+ * workspace in front: layout.test.tsx holds those.
+ */
+const cachedKeys = (
+  services: ReturnType<typeof renderAt>["services"],
+  ...names: string[]
+) =>
+  sortKeys(
+    services.queryClient
+      .getQueryCache()
+      .getAll()
+      .map((query) => query.queryKey.slice(1))
+      .filter((key) => names.includes(String(key[0]))),
+  );
+
 describe("사용량·한도", () => {
   afterEach(() => {
     setSystemTime();
@@ -1365,6 +1390,131 @@ describe("사용량·한도", () => {
         .map((call) => new URLSearchParams(call.search).get("by"))
         .sort(),
     ).toEqual(["agent", "model"]);
+  });
+
+  test("쿼리 키: 사용량 탭은 series·breakdown·outcomes·people·summary를 이 꼴로 캐시한다", async () => {
+    setSystemTime(NOW);
+    const { services } = renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    await screen.findByRole("table", { name: "모델별" });
+    expect(
+      cachedKeys(
+        services,
+        "usage-series",
+        "usage-breakdown",
+        "usage-outcomes",
+        "usage-people",
+        "usage-summary",
+      ),
+    ).toEqual(
+      sortKeys([
+        ["usage-series", "installation", ...PERIOD],
+        ["usage-series", "installation", ...PERIOD, "auto"],
+        ["usage-breakdown", "installation", ...PERIOD, "model"],
+        ["usage-breakdown", "installation", ...PERIOD, "agent"],
+        ["usage-outcomes", "installation", ...PERIOD],
+        ["usage-people", ...PERIOD, null],
+        ["usage-summary", "installation", ...PERIOD, undefined],
+      ]),
+    );
+  });
+
+  test("쿼리 키: 도구 활동 탭은 usage-tools와 usage-tool-calls를 이 꼴로 캐시한다", async () => {
+    setSystemTime(NOW);
+    const { services } = renderAt("/operations/tools", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...usageRoutes,
+    });
+    await screen.findByRole("region", { name: "선택한 도구 Bash" });
+    // Before a tool is picked, the calls query holds an empty name: leave it
+    // out and look for the keys that carry the picked one.
+    const calls = ["usage-tool-calls", "Bash", "installation", ...PERIOD];
+    await waitFor(() =>
+      expect(cachedKeys(services, "usage-tool-calls")).toContainEqual([
+        ...calls,
+        null,
+        "recent",
+      ]),
+    );
+    expect(cachedKeys(services, "usage-tools")).toEqual([
+      ["usage-tools", "installation", ...PERIOD, null],
+    ]);
+  });
+
+  test("쿼리 키: 도구 활동 탭의 agent_id는 두 키 모두에 들어간다", async () => {
+    setSystemTime(NOW);
+    const agent = "33333333-3333-4333-8333-333333333333";
+    const { services } = renderAt(`/operations/tools?agent_id=${agent}`, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+    });
+    await screen.findByRole("region", { name: "선택한 도구 Bash" });
+    await waitFor(() =>
+      expect(cachedKeys(services, "usage-tool-calls")).toContainEqual([
+        "usage-tool-calls",
+        "Bash",
+        "me",
+        ...PERIOD,
+        agent,
+        "recent",
+      ]),
+    );
+    expect(cachedKeys(services, "usage-tools")).toEqual([
+      ["usage-tools", "me", ...PERIOD, agent],
+    ]);
+  });
+
+  test("쿼리 키: 개요는 세션 수·실행 대기열·도구·일자별·에이전트별을 이 꼴로 캐시한다", async () => {
+    setSystemTime(NOW);
+    const { services } = renderAt("/operations", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await waitFor(() =>
+      expect(
+        cachedKeys(
+          services,
+          "session-counts",
+          "execution-queue",
+          "usage-series",
+          "usage-tools",
+          "usage-breakdown",
+        ),
+      ).toHaveLength(5),
+    );
+    expect(
+      cachedKeys(
+        services,
+        "session-counts",
+        "execution-queue",
+        "usage-series",
+        "usage-tools",
+        "usage-breakdown",
+      ),
+    ).toEqual(
+      sortKeys([
+        ["session-counts"],
+        ["execution-queue"],
+        ["usage-series", "installation", ...PERIOD],
+        ["usage-tools", "installation", ...PERIOD, null],
+        ["usage-breakdown", "installation", ...PERIOD, "agent"],
+      ]),
+    );
+  });
+
+  test("쿼리 키: member의 한도 탭은 limits와 me를 키에 넣는다", async () => {
+    setSystemTime(NOW);
+    const { services } = renderAt("/operations/limits", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/limits?scope=me": () => json(200, MEMBER_LIMITS),
+    });
+    await screen.findByRole("table", { name: "한도" });
+    expect(cachedKeys(services, "limits")).toContainEqual(["limits", "me"]);
   });
 
   test("사용량 탭: 모든 칸이 제목을 안에 둔 카드이고, 보기 단추는 비용·도구·예산 카드에만 있어 이 화면에는 없으며, 그래프만 카드 셋은 숨긴 표를 둔다", async () => {

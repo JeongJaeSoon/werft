@@ -18,6 +18,7 @@ import type {
   UsageBreakdownResponse,
   UsageOutcomesResponse,
   UsagePeopleResponse,
+  UsageSeriesQuery,
   UsageSeriesResponse,
   UsageSummaryScope,
   UsageToolCallsResponse,
@@ -27,10 +28,6 @@ import {
   privateChannelsPending,
   refetchWhilePending,
   scopedKey,
-  usageBreakdownQuery,
-  usageOutcomesQuery,
-  usagePeopleQuery,
-  usageSeriesQuery,
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -91,9 +88,9 @@ import {
 } from "./operations-search.ts";
 import { builtinToolNote } from "./operations-tool-notes.ts";
 import { SESSION_FILTERS } from "./sessions.tsx";
+import { usagePeriod } from "./usage.tsx";
 import { UsageAdminZeroed } from "./usage-admin-zeroed.tsx";
 
-const DAY_MS = 86_400_000;
 const USAGE_STALE_MS = 60_000;
 const TOP_AGENTS = 3;
 const USAGE_TRENDS: readonly UsageTrendKind[] = [
@@ -101,22 +98,6 @@ const USAGE_TRENDS: readonly UsageTrendKind[] = [
   "runTime",
   "tokens",
 ];
-
-// Cut at the next UTC midnight so the query key stays the same all day.
-export function usagePeriod(
-  days: number,
-  now = new Date(),
-): { readonly since: string; readonly until: string } {
-  const until = Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate() + 1,
-  );
-  return {
-    since: new Date(until - days * DAY_MS).toISOString(),
-    until: new Date(until).toISOString(),
-  };
-}
 
 function useUsageFilters() {
   // Every tab with filters validates its search as OperationsSearch at least.
@@ -136,6 +117,91 @@ function useUsageFilters() {
     setDays: (next: UsagePeriod) =>
       void navigate({ to: ".", search: (prev) => ({ ...prev, days: next }) }),
   };
+}
+
+/**
+ * Day buckets of a period. A fixed `until` lets a screen read 90 days once
+ * and cut the 7- and 30-day views from the same answer.
+ */
+function usageSeriesQuery(
+  client: ApiClient,
+  scope: UsageSummaryScope,
+  since: string,
+  until: string,
+  /** Left out, the API reads days. */
+  bucket?: UsageSeriesQuery["bucket"],
+) {
+  return queryOptions({
+    queryKey:
+      bucket === undefined
+        ? scopedKey(client, "usage-series", scope, since, until)
+        : scopedKey(client, "usage-series", scope, since, until, bucket),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/series", {
+          params: {
+            query: {
+              scope,
+              since,
+              until,
+              ...(bucket === undefined ? {} : { bucket }),
+            },
+          },
+        }),
+      ) as Promise<UsageSeriesResponse>,
+    retry: false,
+  });
+}
+
+function usageBreakdownQuery(
+  client: ApiClient,
+  scope: UsageSummaryScope,
+  since: string,
+  by: UsageBreakdownBy,
+  until: string,
+) {
+  return queryOptions({
+    queryKey: scopedKey(client, "usage-breakdown", scope, since, until, by),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/breakdown", {
+          params: { query: { scope, since, by, until } },
+        }),
+      ) as Promise<UsageBreakdownResponse>,
+    retry: false,
+  });
+}
+
+/** The period's session cost against the outcomes those sessions reached. */
+function usageOutcomesQuery(
+  client: ApiClient,
+  scope: UsageSummaryScope,
+  since: string,
+  until: string,
+) {
+  return queryOptions({
+    queryKey: scopedKey(client, "usage-outcomes", scope, since, until),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/outcomes", {
+          params: { query: { scope, since, until } },
+        }),
+      ) as Promise<UsageOutcomesResponse>,
+    retry: false,
+  });
+}
+
+function usagePeopleQuery(client: ApiClient, since: string, until: string) {
+  return queryOptions({
+    queryKey: scopedKey(client, "usage-people", since, until, null),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/people", {
+          params: { query: { since, until } },
+        }),
+      ) as Promise<UsagePeopleResponse>,
+    retry: false,
+  });
 }
 
 function usageToolsQuery(
