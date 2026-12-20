@@ -13,10 +13,12 @@ import {
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresPendingRequests } from "./index.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresWorkerPendingStore,
+} from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { waitsOn } from "./testing/lock-wait.ts";
 import { claimedSession } from "./testing/sessions.ts";
