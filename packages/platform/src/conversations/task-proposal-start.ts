@@ -379,19 +379,13 @@ export async function startTaskProposal(
     },
     requestId,
   );
-  const origin = messageOrigin(
-    {
-      team_id: thread.teamId,
-      channel_id: thread.channelId,
-      ts: proposal.sourceTs,
-      thread_ts: thread.threadTs === proposal.sourceTs ? null : thread.threadTs,
-      permalink: null,
-    },
-    {
-      topic: { topicId: proposal.topicId, engagement: "proactive" },
-      sources,
-    },
-  );
+  const source = {
+    team_id: thread.teamId,
+    channel_id: thread.channelId,
+    ts: proposal.sourceTs,
+    thread_ts: thread.threadTs === proposal.sourceTs ? null : thread.threadTs,
+    permalink: null,
+  };
   // The thread's session is another task of the same post's: this one goes
   // into it as a message, keyed by its proposal so a press again adds it once.
   if (sessionId !== null && proposal.siblingSessionId === sessionId) {
@@ -402,7 +396,9 @@ export async function startTaskProposal(
           message: `${message}\n\nDone when: ${proposal.draft.doneWhen}`,
           mode: "enqueue",
         },
-        origin,
+        // No topic: the post is already the first task's input, and one
+        // message is taken by one turn.
+        origin: messageOrigin(source, { sources }),
       });
     } catch (error) {
       if (!(error instanceof SessionServiceError)) throw error;
@@ -424,7 +420,10 @@ export async function startTaskProposal(
         : { repositoryId: proposal.draft.repository }),
       shareScope: proposal.shareScope ?? undefined,
       parent: { conversationId: proposal.conversationId },
-      origin,
+      origin: messageOrigin(source, {
+        topic: { topicId: proposal.topicId, engagement: "proactive" },
+        sources,
+      }),
       task: taskTerms(message, proposal.draft),
     };
     let opened: Awaited<ReturnType<typeof openThreadTask>>;

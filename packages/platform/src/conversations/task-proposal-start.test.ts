@@ -553,6 +553,9 @@ describe("a press of a proposal's [Start]", () => {
           mode: "enqueue",
         },
       });
+      // The first task's turn holds the post; taking it again is refused.
+      expect(appended[0]).toHaveProperty("origin.intake.sources");
+      expect(appended[0]).not.toHaveProperty("origin.intake.topic");
       expect(recorded).toEqual([made]);
       expect(closed).toEqual([proposal.turnId]);
     });
