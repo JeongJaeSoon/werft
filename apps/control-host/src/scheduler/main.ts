@@ -107,7 +107,7 @@ export async function main(
         ...(config.imageRuntime === undefined
           ? {}
           : { imageRuntime: config.imageRuntime }),
-        installedIsolation: installedIsolationOf(environment, config.execution),
+        installedIsolation: installedIsolationOf(config.execution, environment),
         olderImages: config.olderImages,
         retractedImages: config.retractedImages,
         engineOfKind: (kind) =>

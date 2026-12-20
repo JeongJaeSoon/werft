@@ -244,8 +244,8 @@ export function stopDeadlineMsOf(execution: SchedulerExecution): number {
  * would read an installation that does name its backend as one that does not.
  */
 export function installedIsolationOf(
-  environment: SchedulerEnvironment,
   execution: SchedulerExecution,
+  environment: SchedulerEnvironment,
 ): InstalledIsolation {
   return installedIsolation({
     ...environment,

@@ -381,8 +381,8 @@ describe("schedulerConfigFromEnv", () => {
   test("the levels the installation prepared follow the backend the scheduler runs, also when EXECUTION_BACKEND is left unset", () => {
     const installed = (environment: SchedulerEnvironment) =>
       installedIsolationOf(
-        environment,
         schedulerConfigFromEnv(environment).execution,
+        environment,
       );
     // Compose names the backend for the api alone; the scheduler runs Docker
     // by default and its workers run standard in the daemon's own runtime.
