@@ -148,7 +148,7 @@ export interface InstallationLimitsMessages {
 
 export interface TeamBudgetsMessages {
   readonly title: string;
-  /** This month and how far into it, UTC: "12월 · 16일째". */
+  /** This month and how far into it, in the budget zone: "12월 · 16일째". */
   readonly monthDay: (month: number, day: number) => string;
   readonly team: string;
   readonly budget: string;
@@ -158,7 +158,7 @@ export interface TeamBudgetsMessages {
   readonly usedMeter: (team: string) => string;
   readonly pace: string;
   readonly out: string;
-  /** A day of this month, UTC: "12월 20일". */
+  /** A day of this month: "12월 20일". */
   readonly day: (month: number, day: number) => string;
   readonly notThisMonth: string;
   readonly spentAll: string;
@@ -170,7 +170,7 @@ export interface TeamBudgetsMessages {
   readonly noBudgetOut: string;
   /** A token amount in the place of a dollar one, for a token-only budget. */
   readonly tokens: (amount: string) => string;
-  readonly note: (stopPercent: number) => string;
+  readonly note: (stopPercent: number, zone: string) => string;
   readonly empty: string;
   readonly loading: string;
 }
@@ -844,8 +844,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         noBudget: "예산 없음",
         noBudgetOut: "에이전트 스스로 하는 작업은 실행 안 됨",
         tokens: (amount) => `${amount} 토큰`,
-        note: (stopPercent) =>
-          `팀 예산은 사람이나 API 키가 시키지 않고 에이전트가 스스로 연 작업에 매깁니다. 비용이나 토큰이 예산의 ${stopPercent}%에 닿으면 그 작업이 멈추고, 다음 달 1일(UTC)이나 관리자가 예산을 올리면 다시 시작합니다.`,
+        note: (stopPercent, zone) =>
+          `팀 예산은 사람이나 API 키가 시키지 않고 에이전트가 스스로 연 작업에 매깁니다. 비용이나 토큰이 예산의 ${stopPercent}%에 닿으면 그 작업이 멈추고, 다음 달 1일(${zone})이나 관리자가 예산을 올리면 다시 시작합니다.`,
         empty: "팀이 없습니다.",
         loading: "팀 예산을 읽는 중",
       },
@@ -1203,8 +1203,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         noBudget: "予算なし",
         noBudgetOut: "エージェントが自ら行う作業は実行されない",
         tokens: (amount) => `${amount} トークン`,
-        note: (stopPercent) =>
-          `チーム予算は、人や API キーの指示ではなくエージェントが自ら開いた作業にかかります。コストかトークンが予算の${stopPercent}%に達すると、その作業は止まり、翌月1日(UTC)か、管理者が予算を上げると再開します。`,
+        note: (stopPercent, zone) =>
+          `チーム予算は、人や API キーの指示ではなくエージェントが自ら開いた作業にかかります。コストかトークンが予算の${stopPercent}%に達すると、その作業は止まり、翌月1日(${zone})か、管理者が予算を上げると再開します。`,
         empty: "チームがありません。",
         loading: "チーム予算を読み込み中",
       },
@@ -1566,8 +1566,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         noBudget: "No budget",
         noBudgetOut: "Agents' own work does not run",
         tokens: (amount) => `${amount} tokens`,
-        note: (stopPercent) =>
-          `A team budget is charged for work an agent opens on its own, not for work a person or an API key asks for. When cost or tokens reach ${stopPercent}% of the budget, that work stops until the 1st of next month (UTC), or until an admin raises the budget.`,
+        note: (stopPercent, zone) =>
+          `A team budget is charged for work an agent opens on its own, not for work a person or an API key asks for. When cost or tokens reach ${stopPercent}% of the budget, that work stops until the 1st of next month (${zone}), or until an admin raises the budget.`,
         empty: "No teams.",
         loading: "Loading team budgets",
       },

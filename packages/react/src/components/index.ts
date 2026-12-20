@@ -97,12 +97,8 @@ export {
   type SlotUseProps,
 } from "./operations/slot-use.tsx";
 export {
-  type TeamBudget,
-  type TeamBudgetFigures,
-  type TeamBudgetOut,
   TeamBudgets,
   type TeamBudgetsProps,
-  teamBudgetFigures,
 } from "./operations/team-budgets.tsx";
 export { ToolCalls, type ToolCallsProps } from "./operations/tool-calls.tsx";
 export {

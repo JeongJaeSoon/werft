@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import type { ApiClient } from "@werft-ai/client";
 import {
   setupDom,
@@ -1384,6 +1384,21 @@ describe("TeamBudgets", () => {
       />,
     );
     expect(getByText("12월 · 31일째")).toBeTruthy();
+  });
+
+  test("'오늘'과 안내 문장의 달 경계는 예산 시간대를 따른다", () => {
+    setSystemTime(new Date("2026-12-10T20:00:00Z"));
+    const budget = teamBudget("플랫폼 팀", 250, 205);
+    const { getByText } = withPlatform(
+      <TeamBudgets
+        budgets={[
+          { ...budget, usage: { ...budget.usage, time_zone: "Asia/Tokyo" } },
+        ]}
+      />,
+    );
+    expect(getByText("12월 · 11일째")).toBeTruthy();
+    expect(document.body.textContent).toContain("다음 달 1일(Asia/Tokyo)");
+    setSystemTime();
   });
 
   test("읽는 동안 막대 없이 한 번만 알리고, 팀이 없으면 그렇다고 쓰며, 실패는 받은 오류만 보인다", () => {

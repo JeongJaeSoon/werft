@@ -36,7 +36,7 @@ export interface BudgetMonth {
   readonly elapsed: number;
 }
 
-/** The UTC month a budget period starts and how far `today` is into it. */
+/** The month a budget period starts and how far `today` is into it. */
 export function budgetMonth(periodStart: string, today: string): BudgetMonth {
   const start = Date.parse(periodStart);
   const first = new Date(start);
@@ -71,7 +71,7 @@ export interface TeamBudgetFigures {
 
 /**
  * A team's budget this month and the day it runs out if the month goes on as
- * it went so far. `today` is a UTC date, YYYY-MM-DD.
+ * it went so far. `today` is a date in the budget's zone, YYYY-MM-DD.
  */
 export function teamBudgetFigures(
   budget: TeamBudget,
@@ -120,7 +120,7 @@ export function teamBudgetFigures(
 export interface TeamBudgetsProps {
   /** Every team's budget, all pages; undefined while they are read. */
   readonly budgets: readonly TeamBudget[] | undefined;
-  /** Today, UTC, YYYY-MM-DD; the viewer's clock by default. */
+  /** Today in the budget's zone, YYYY-MM-DD; the viewer's clock by default. */
   readonly today?: string | undefined;
   /** The team's name as a link to where its budget is changed. */
   readonly teamLink?: ((teamId: string, name: string) => ReactNode) | undefined;
@@ -132,13 +132,19 @@ export interface TeamBudgetsProps {
 /** Each team's monthly budget: spent, left, and when it runs out. */
 export function TeamBudgets({
   budgets,
-  today = new Date().toISOString().slice(0, 10),
+  today: givenToday,
   teamLink,
   error,
   messages: override,
 }: TeamBudgetsProps): JSX.Element {
   const { messages, format } = useOperationsMessages("teamBudgets", override);
   const loading = budgets === undefined;
+  // One zone cuts every team's month.
+  const zone = budgets?.[0]?.usage.time_zone ?? "UTC";
+  // en-CA writes a date as YYYY-MM-DD.
+  const today =
+    givenToday ??
+    new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date());
   const [, todayMonth = 1, todayDay = 1] = today.split("-").map(Number);
   // The rows' month, not the clock's: a tab left open into the next month
   // still shows the month its figures are for.
@@ -330,7 +336,7 @@ export function TeamBudgets({
       )}
       {stopPercent === undefined ? null : (
         <p className="mt-2 mb-0 text-caption text-subtle-foreground">
-          {messages.note(stopPercent)}
+          {messages.note(stopPercent, zone)}
         </p>
       )}
       <output className="sr-only">{loading ? messages.loading : ""}</output>
