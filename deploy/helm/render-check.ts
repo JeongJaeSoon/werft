@@ -5720,7 +5720,7 @@ function checkMeshExclusion(): string[] {
       for (const [key, want] of Object.entries(MESH_OPT_OUT)) {
         if (labels[key] !== want) {
           fail(
-            `${name} has ${key}=${JSON.stringify(labels[key])}, not ${want}`,
+            `${name} has ${key}=${JSON.stringify(labels[key])}, not ${JSON.stringify(want)}`,
           );
         }
       }
