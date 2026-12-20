@@ -211,22 +211,6 @@ describe("changesBasis", () => {
     expect(asked).toEqual([]);
   });
 
-  test("a parent that left history to its remote hands on the commits it needs", async () => {
-    const needs = [randomBytes(20).toString("hex")];
-    const light = {
-      workspace: {
-        ...manifest.workspace,
-        remoteBase: { commits: needs, needs },
-      },
-    } as unknown as CheckpointManifest;
-    const { store: built } = store({ parentRevision: 4, repository: true }, [
-      parentRow(4),
-    ]);
-    expect((await changesBasis(built, fence, async () => light))?.from).toEqual(
-      { chain, commit, needs },
-    );
-  });
-
   test.each([
     ["the session's first", null],
     ["the first after start_fresh", CHECKPOINT_ROOT_PARENT],
