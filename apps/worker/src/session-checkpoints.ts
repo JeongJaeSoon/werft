@@ -673,10 +673,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         staged,
       });
       spool = tree.kept ?? spool;
-      if (tree.stashesSkipped.length > 0)
-        this.#options.logger.warn("worker.checkpoint.stash_not_restored", {
-          count: tree.stashesSkipped.length,
-        });
       // Each part streamed from its spool file, which goes once the last
       // file that names it is written: a restore holds at most one more copy
       // of the untracked bytes than the workspace does.
@@ -1439,11 +1435,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       await rm(spool, { force: true, recursive: true });
     }
     const { capture } = captured;
-    if (capture.stashLeftOut !== undefined)
-      this.#captureLogger(context).warn(
-        "worker.checkpoint.stash_left_out",
-        capture.stashLeftOut,
-      );
     // A snapshot of uncommitted tracked files is the platform's own commit:
     // it is not judged, it is named so request_push can say what to do. The
     // commits under it are judged once the agent commits and the turn's
