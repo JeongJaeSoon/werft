@@ -94,6 +94,7 @@ spec:
     metadata:
       labels:
         {{- include "ap.labels" (dict "root" . "component" $component) | nindent 8 }}
+        {{- include "ap.meshExcludedLabels" . | nindent 8 }}
     spec:
       restartPolicy: Never
       serviceAccountName: {{ $name }}

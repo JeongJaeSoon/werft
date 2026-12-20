@@ -7,13 +7,14 @@ import {
   test,
 } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
   agentVersions,
+  apiKeys,
   events,
   sessions,
   users,
@@ -490,6 +491,29 @@ describe("projectToolCalls", () => {
       { scope_key: `user:${ME}:${OWNER}`, agent_key: AGENT, name: "Bash" },
       { scope_key: `user:${OTHER}:${OWNER}`, agent_key: "", name: "Read" },
     ]);
+  });
+
+  test("a session a key started adds no row under a key scope", async () => {
+    const keyId = crypto.randomUUID();
+    await db.insert(apiKeys).values({
+      id: keyId,
+      keyHash: Buffer.from(crypto.randomUUID()),
+      ownerId: OWNER,
+      kind: "operator",
+      scopes: ["sessions:read"],
+    });
+    const byKey = await session();
+    await db
+      .update(sessions)
+      .set({ createdByApiKeyId: keyId })
+      .where(eq(sessions.id, byKey));
+    await use(byKey, "tu-1", "Bash");
+    await project();
+    const keys = rowsOf<{ scope_key: string }>(
+      await db.execute(sql`SELECT DISTINCT scope_key FROM tool_call_days`),
+    ).map((row) => row.scope_key);
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.filter((key) => key.startsWith("api_key:"))).toEqual([]);
   });
 
   test("stops when its budget runs out and carries on next pass", async () => {

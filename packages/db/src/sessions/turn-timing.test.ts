@@ -10,13 +10,15 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSessionReader } from "../index.ts";
+import {
+  createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import { turns, workerLaunches } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { turnTimingOf } from "./turn-timing.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000002d");

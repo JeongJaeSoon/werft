@@ -182,7 +182,7 @@ type DecisionsBody = {
 
 /**
  * Each question answered with its first choice, certain, in the shape of
- * packages/platform/src/sessions/achievements/decisions-api.fixture.ts.
+ * packages/platform/src/achievements/decisions-api.fixture.ts.
  */
 function decisionsAnswer(body: DecisionsBody) {
   const { input_tokens, output_tokens } = FAKE_DECISIONS_USAGE;

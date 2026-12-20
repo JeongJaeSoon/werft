@@ -33,7 +33,7 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 
 집계 job과 판정 job이 통과로 보는 것은 둘뿐이다. 계획된 job이 성공했거나, 계획에 없어서 생략됐다. 계획된 job이 skipped나 cancelled로 끝나면 실패다.
 
-- 문서만 바꾼 PR은 시험과 제품 job을 계획하지 않는다. 사이트 내용을 바꿨으면 `docs`와 `pages`가 돈다.
+- 문서만 바꾼 PR은 시험과 제품 job을 계획하지 않는다. 루트 `CHANGELOG.md`는 PR에서만 문서로 센다(main push는 새 릴리스 heading이 릴리스를 시작하므로 전체 계획이다). 사이트 내용을 바꿨으면 `docs`와 `pages`가 돈다.
 - main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르면, 기록이 없으면 재사용하지 않고 전부 돈다(stacked PR의 run은 base에 병합한 트리를 시험했으므로 보통 트리가 달라 여기에 든다; 스크립트는 stacked 여부를 따로 보지 않고 트리만 본다). 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`은 하나씩 본다. 같은 트리의 PR run에서 통과한 독립 job은 통합 묶음을 재실행하더라도 재사용한다. `e2e (scenario)`, 가이드, `workspace-quota`는 야간·릴리스·수동 실행에서 확인한다. e2e나 가이드가 실패하면 그 판정(`e2e`, `quickstart`)이 빨강이 되고, 그 판정을 읽는 `integration`과 run도 빨강이 된다. `workspace-quota`가 실패하면 `check`와 run이 빨강이 된다(`check`는 e2e·가이드 판정을 기다리지 않는다). 어느 쪽이든 `main-failure.yml`이 이슈를 연다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
 - 각 `is_*_path` 목록은 `tests/ci-plan.test.ts`가 지킨다. job의 파일과 그 step이 적은 경로에서 import, 상대 경로 문자열, 셸 스크립트가 적은 경로를 따라가서 닿은 경로가 목록에 없으면 실패한다.
 - 어느 목록도 분류하지 않은 경로(새 최상위 디렉터리, 루트의 문서 아닌 파일), 모든 workflow, 모든 `package.json`을 바꾼 PR은 네 job을 다 돌린다.
@@ -48,7 +48,7 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `changes` | 바뀐 경로로 이 run의 계획을 낸다. PR은 checkout한 merge의 두 번째 부모가 PR head이면 첫 부모(그때의 main)와 diff하고, 아니면 전체 검증을 한다. 읽을 수 없는 base는 PR을 실패시킨다 | 항상 | 1분 / 3분 |
 | `check (static)` | `bun run typecheck`, `bun run lint`, 제3자 고지 파일이 lockfile과 맞는다, 가져온 UI의 이름이 제 폴더 밖에 없다 | 모든 PR. 재사용하지 않은 main push | 6분 / 9분 |
 | `baseline-ratchet` | `tests/architecture.baseline.ts`의 목록이 PR이 병합될 main보다 커지지 않았다. `lineCap`에 있는 파일은 min(적힌 값, 그 main에서 잰 줄 수)를 넘지 않았다. 파일이 줄어도 `lineCap`은 고치지 않아도 된다. 커졌으면 PR에 `baseline-grows` label이 있어야 지나간다. label은 돌 때 읽으므로, label을 붙인 뒤 `gh run rerun <run id> --failed`로 이 job과 `check`만 다시 돌린다 | 모든 PR. PR이 아닌 run에서는 돌지 않고, `check`는 PR에서 이 job의 성공만, 그 밖에서는 생략만 받는다 | 1분 / 3분 |
-| `docs-checks (<n>/3)` | `tests/`의 저장소 정책·문서 시험과, `tests/` 밖에서 문서 쪽을 읽는 단위 시험. 정렬한 파일 목록을 세 job에 차례로 나눠 돌린다(`unit-part.ts docs`). `check`는 세 job을 한 결과로 읽으므로 하나만 실패해도 실패한다 | 문서만 바꾼 PR과 push. 코드와 `apps/docs/content`의 문서 페이지를 함께 바꾼 PR은 정책 시험(`tests/`)을 빼고 페이지를 읽는 단위 시험 셋만(`unit-part.ts docs <n> --pages`). 이 PR의 integration domain과 묶음이 그 시험을 고르지 못하는 경우가 있어서다. `ci-plan.sh`가 내는 `docs_pages`로 정하고, main push는 모든 domain이 돌아 따로 더하지 않는다 | 4분 / 12분 |
+| `docs-checks (<n>/3)` | `tests/`의 저장소 정책·문서 시험과, `tests/` 밖에서 문서 쪽을 읽는 단위 시험과, `CHANGELOG.md`를 읽는 `packages/db/src/migration-safety.test.ts`(`--pages`에는 없다). 정렬한 파일 목록을 세 job에 차례로 나눠 돌린다(`unit-part.ts docs`). `check`는 세 job을 한 결과로 읽으므로 하나만 실패해도 실패한다 | 문서만 바꾼 PR과 push. 코드와 `apps/docs/content`의 문서 페이지를 함께 바꾼 PR은 정책 시험(`tests/`)을 빼고 페이지를 읽는 단위 시험 셋만(`unit-part.ts docs <n> --pages`). 이 PR의 integration domain과 묶음이 그 시험을 고르지 못하는 경우가 있어서다. `ci-plan.sh`가 내는 `docs_pages`로 정하고, main push는 모든 domain이 돌아 따로 더하지 않는다 | 4분 / 12분 |
 | `check (<묶음>)` | `surface` domain이 맡지 않는 시험을 아홉 묶음으로(`unit: packages`, `unit: db`, `unit: db sessions, conversations, scheduler`, `unit: worker, web`, `unit: control Slack`, `unit: control API`, `unit: other apps`, `unit: slow tests`, `unit: tests`). 묶음은 바뀐 경로가 닿는 domain의 시험 파일이 든 것만 돈다. 이 선택은 integration domain을 고르는 `integration-jobs.ts select`를 그대로 쓴다. web 경로만 바뀌면 `db`·`sessions` domain에 닿지 않아 두 db 묶음은 돌지 않는다. 바뀐 경로를 읽지 못하면 모든 묶음이 돈다. main push는 묶음을 고르지 않고 다 돈다. 패키지 시험이 import 없이 `apps/`나 저장소 루트를 훑으면 이 선택이 못 보므로 그런 시험은 `tests/`에 둔다 | web console만 바꾼 PR과 push, `only: check`로 손으로 돌린 run(묶음을 고르지 않고 다 돈다) | 11분 / 20분 |
 | `integration (<domain>)` | [integration의 구성원](#integration의-구성원)과 같은 job이다. `check`도 읽는다 | 아래 | 아래 |
 | `docs` | 문서 사이트가 빌드되고 self-hosting URL 규칙을 지킨다 | PR에서만. 사이트가 빌드에 쓰는 경로(`ci-plan.sh`의 `is_site_path`)나 사이트 내용을 바꿨을 때 | 3분 / 10분 |
@@ -86,7 +86,7 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 - domain은 자기 `paths`나 `inputs` 아래의 경로가 바뀌면 돈다. `shared` 아래의 경로가 바뀌면 모든 domain이 돈다.
 - `inputs`와 `shared`는 그 domain의 시험 파일이 닿는 곳을 workspace 패키지 단위로 적는다. `tests/ci-plan.test.ts`가 시험 파일과 `bunfig.toml`의 preload에서 시작해 따라간다. 따라가는 것은 import, 상대 경로 문자열, 저장소 root 기준 경로 문자열, 그리고 저장소를 `/app`에 마운트한 컨테이너가 import하거나 실행하는 `/app/<경로>`다. 닿은 경로가 그 domain을 고르지 않으면 실패한다. preload가 모든 시험 프로세스에 `@werft-ai/ui`를 싣기 때문에 `packages/ui/`는 `shared`에 있다.
 - `workspace-quota`가 돌리는 시험 파일 두 개는 바뀌면 제품 입력으로 본다. 그 시험의 quota 갈래는 이 job에서만 돈다.
-- 다음 경로가 바뀌면 모든 integration domain이 돈다: `.github/` 아래, lockfile, `scripts/bun-install.sh`, `package.json`, 루트의 문서 아닌 파일, `packages/contracts/`, `packages/db/migrations/`, 어느 목록도 분류하지 않은 디렉터리.
+- 다음 경로가 바뀌면 모든 integration domain이 돈다: `.github/` 아래, lockfile, `scripts/bun-install.sh`, `package.json`, 루트의 문서 아닌 파일, `packages/contracts/`, `packages/db/migrations/`, 어느 목록도 분류하지 않은 디렉터리. 루트 `CHANGELOG.md`와 문서만 바꾼 PR은 예외로, domain이 돌지 않는다.
 - `policy`는 저장소의 소스와 문서를 경로로 읽는 정책 시험, 생성물 일치(`docs/openapi.json`, `packages/client/src/schema.gen.ts`, `packages/core/src/schemas/responses.gen.ts`), 번들 예산 시험을 맡는다. 서비스 없이 돌고, 문서가 아닌 변경이면 늘 돈다. web console만 바꾼 변경에서는 `check (<묶음>)`이 이 시험들을 돈다.
 - `worker`는 workflow·스크립트를 읽는 도구 시험을 맡아서, 지금은 문서가 아닌 변경이면 늘 돈다.
 
@@ -104,7 +104,7 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 ## 필수가 아닌 gate
 
-PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak login, K8s replicas·upgrade·NetworkPolicy)는 PR에서도, main push마다도 돌지 않는다. 매일 한 번 main head에서, 그리고 수동 dispatch로만 돈다. 그래서 그날 병합된 commit은 따로 돌지 않고 하루 한 번에 묶여 본다. 아래 표 밖의 Worker compatibility와 Install rehearsal은 경로가 닿는 PR에서도 돈다. 실패가 남는 곳은 gate마다 다르다. 이슈를 여는 gate는 label로 같은 신호를 열린 이슈 하나에 모은다. 빠진 push run만 commit마다 이슈를 하나씩 연다. 이슈를 내는 길은 둘이다. NetworkPolicy는 `main-failure.yml`이 야간 run의 실패를 읽어 열고, 나머지 넷은 자기 workflow의 report job이 연다.
+PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak login, K8s replicas·upgrade·NetworkPolicy)는 PR에서도, main push마다도 돌지 않는다. 매일 한 번 main head에서, 그리고 수동 dispatch로만 돈다. 그래서 그날 병합된 commit은 따로 돌지 않고 하루 한 번에 묶여 본다. 아래 표 밖의 Worker compatibility와 Install rehearsal은 경로가 닿는 PR에서도 돈다. 표의 `package-retention.yml`은 경로가 닿는 PR에서, `pr-ticket-ref.yml`은 모든 PR에서 돈다. 실패가 남는 곳은 gate마다 다르다. 이슈를 여는 gate는 label로 같은 신호를 열린 이슈 하나에 모은다. 빠진 push run만 commit마다 이슈를 하나씩 연다. 이슈를 내는 길은 둘이다. NetworkPolicy는 `main-failure.yml`이 야간 run의 실패를 읽어 열고, 나머지 넷은 자기 workflow의 report job이 연다.
 
 이렇게 옮긴 대가는 셋이다.
 
@@ -123,6 +123,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `install-rehearsal.yml` | 게시된 릴리스를 바깥 운영자처럼(로그인과 token 없이) compose와 kind에 설치하면 `/readyz`가 200을 낸다 | workflow 자신, `rehearsal-release.sh` | 없음. 수동(릴리스 tag를 줄 수 있다) | 빨간 run뿐 |
 | `litellm-price-drift.yml` | 모델 가격표가 LiteLLM의 가격에서 벗어나지 않았다. 적어 둔 의도한 차이는 허용한다 | 가격표와 비교 스크립트 | 월요일 00:17 | 이슈 `litellm-price-drift` |
 | `package-retention.yml` | 패키지 보존 규칙의 시험과 dry run | 스크립트, 그 시험, workflow 자신 | 일요일 20:41 | 빨간 run뿐 |
+| `pr-ticket-ref.yml` | PR 본문에 `Fixes`, `Part of`, `Refs` 가운데 하나와 `94S-<번호>`가 줄 어디엔가 있다(대소문자 무시, 코드 블록 안도 센다). 없으면 무엇을 적을지 알리고 실패한다. 작성자가 GitHub bot(`user.type`이 `Bot`이거나 login이 `[bot]`으로 끝남, 예: dependabot)이면 "bot PR이라 티켓 검사 생략"을 찍고 통과한다. 사람과 worker PR은 예외가 없다. 필수 check는 아니다 | 모든 PR, 본문을 고칠 때도. 판정 시험은 `pr-ticket-ref-test.yml`이 스크립트와 시험이 바뀐 PR에서 돌린다 | - | 빨간 run뿐 |
 | `images.yml`의 야간 run | checkout의 Dockerfile로 두 아키텍처의 이미지를 빌드해 취약점을 다시 본다(게시하지 않는다). npm 감사도 한다 | - | 매일 03:17 | 이슈 `ci-supply-chain` |
 | `images.yml`의 릴리스 경로(`release-gate`, `worker-compat-release`) | 릴리스할 commit에서 `ci.yml`의 push run이 green이고, 세 엔진의 conformance가 통과했고, 그 commit의 push·수동 run에서 `e2e (scenario)` 세 shard, `quickstart` 두 가이드, `workspace-quota`가 시험 step까지 통과했고(`release-auto.sh suites`), main의 게시 chain이 chart 게시까지 갔고, core 번들 entry가 총량(`packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`, 재는 쪽은 `.github/scripts/bundle-size.ts`) 안이고, 이전 worker와 호환된다. 릴리스가 필요한 main push는 이 근거를 남기려고 PR run을 재사용하지 않고 직접 돈다 | - | 릴리스가 필요한 main push. 손으로 민 `v*` 태그(`tag-conformance`) | 릴리스가 멈춘다 |
 | `daily-suites.yml` | main head에서 conformance, `e2e (scenario)`, `quickstart` 두 가이드, `workspace-quota`가 통과한다. 근거가 없는 suite마다 `ci.yml`을 `only=<suite>`(`allow_parallel`)로 수동 실행한다. 그 commit의 push·수동 run이 이미 통과했으면 그 suite는 다시 돌리지 않는다(릴리스와 같은 확인) | - | 매일 21:53 | 이슈 `ci-conformance-daily-failure`, 제목 "CI: a daily suite failed on main"(빨간 run은 `main-failure.yml`이 실패한 suite를 한 줄씩 적어 열고, dispatch job이 성공하지 못한 날은 이 workflow가 연다) |
@@ -211,7 +212,8 @@ bun run check:fast
 
 - 새 gate가 아니다. CI는 같은 시험을 그대로 돌린다.
 - 번들 크기 시험은 이 변경이 들어갈 main(PR run은 합친 ref의 첫 부모, 로컬은 `origin/main`과의 merge-base)을 임시 폴더에 내려 `bun install --frozen-lockfile` 뒤 같은 명령으로 빌드하고, entry마다 gzip 바이트가 512 B를 넘게 늘면 실패한다. 줄어들면 통과한다. 두 빌드가 같은 Bun이라 Bun 판은 차이에 들지 않는다. CI에서 base를 못 얻으면 실패한다. 로컬에 `origin/main`이 없으면 "NOT CHECKED"를 찍고 넘어간다. 총량은 릴리스 gate가 `bun .github/scripts/bundle-size.ts`로 막는다. 릴리스 commit의 entry가 `packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`(`.` 4032, `./schemas` 111360, `./forms` 108032, Bun 1.4.5로 잰 gzip 바이트)를 넘으면 릴리스가 멈춘다.
-- 타입을 바꿨으면 `bun run typecheck`도 돌린다(CI에서 약 5분. tsc를 CPU 수만큼씩만 동시에 돌려 러너 메모리 안에서 끝난다). 묶음에는 넣지 않았다.
+- 타입을 바꿨으면 `bun run typecheck`도 돌린다(CI에서 약 5분. tsc를 CPU 수만큼씩만 동시에 돌려 러너 메모리 안에서 끝난다). 묶음에는 넣지 않았다. CI 밖에서는 동시에 3개만 돌린다(`CI` 변수가 있으면 CPU 수, `--jobs`로 덮어쓴다).
+- 로컬은 `bun run typecheck:changed`와 `bun run test:changed`, 전체는 CI다. origin/main과의 merge-base 대비 바뀐 패키지만 돈다. typecheck는 그 패키지에 의존하는 패키지와 `root`·`tests`까지, test는 바뀐 패키지(와 `tests/`, `examples/`)만 돌고 `*.integration.test.ts`는 CI에 맡긴다. 루트의 `tsconfig*.json`, 루트 `package.json`, `bun.lock`이 바뀌면 전체로 돈다(패키지 안의 `tsconfig.json`은 그 패키지만 고른다). `scripts/`나 `.github/scripts/`만 바뀌면 typecheck는 `root`·`tests`를 돌지만 test는 아무것도 부르지 않는다. origin/main이 없으면 `git fetch origin main`을 안내하고 2로 끝난다.
 - `bun run lint`는 진단을 20개까지만 보인다. warning이 그보다 많아서, 실패해도 error의 위치가 "Diagnostics not shown"에 묻힌다. 묶음은 error만 보이게 돌린다.
 - 로컬의 typecheck, lint, 시험 전체는 `bun run check`다.
 

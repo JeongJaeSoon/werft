@@ -1,4 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { RequestDeadlineExceededError } from "@werft-ai/db/pool";
+import {
+  createLogger,
+  MemoryLogSink,
+  noopTracer,
+} from "@werft-ai/observability";
 import {
   type ConversationRuntimeTurns,
   type WorkerGateway,
@@ -6,7 +12,6 @@ import {
 } from "@werft-ai/platform";
 import { envRuntimeTokenOf } from "../../../testing/runtime-tokens.ts";
 import { createApiApp } from "../../app.ts";
-import { RequestTracing } from "../../request-tracing.ts";
 import { registerInternalApiRoutes } from "./internal.ts";
 
 const RUNTIME_BEARER = ["runtime", "bearer", "0123456789abcdef"].join("-");
@@ -38,7 +43,8 @@ const app = createApiApp({
   registerInternalRoutes: (router) =>
     registerInternalApiRoutes(router, {
       workers: gateway,
-      tracing: new RequestTracing(),
+      tracer: noopTracer,
+      logger: createLogger({ sinks: [] }),
       conversationRuntime: {
         turns,
         readTools: {
@@ -91,4 +97,57 @@ describe("every /internal route needs its own bearer", () => {
       expect(allowed).toContain(response.status);
     },
   );
+});
+
+describe("the listener's logger and storage pressure reach the worker routes", () => {
+  test("a poll its caller left while it waited is noted with the pool's counts", async () => {
+    const sink = new MemoryLogSink();
+    const fake = {
+      quietPendingControl: async () => {
+        throw new RequestDeadlineExceededError();
+      },
+    } as unknown as WorkerGateway;
+    const wired = createApiApp({
+      registerInternalRoutes: (router) =>
+        registerInternalApiRoutes(router, {
+          workers: fake,
+          tracer: noopTracer,
+          logger: createLogger({ sinks: [sink] }),
+          storagePressure: () => ({
+            pool_waiting: 33,
+            pool_total: 8,
+            pool_idle: 0,
+            heartbeat_waiting: 0,
+          }),
+        }),
+    });
+    const caller = new AbortController();
+    caller.abort();
+    const response = await wired.request("/internal/worker/pending-control", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${crypto.randomUUID()}`,
+      },
+      body: JSON.stringify({
+        session_id: crypto.randomUUID(),
+        turn_id: "1",
+        attempt_id: "att_1",
+        lease_epoch: 1,
+        execution_generation: 1,
+        auth_revision: 0,
+        answers_after: 0,
+      }),
+      signal: caller.signal,
+    });
+    expect(response.status).toBe(200);
+    const left = sink.records.filter(
+      (record) => record.message === "Worker call left by its caller",
+    );
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatchObject({
+      level: "info",
+      fields: { pool_waiting: 33, pool_total: 8 },
+    });
+  });
 });

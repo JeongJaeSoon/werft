@@ -45,6 +45,7 @@ export const baselines = [
     exports: ["rawUiValuesAllowlist"],
   },
   { file: "tests/web-ui-allowlist.ts", exports: ["webUiAllowlist"] },
+  { file: "tests/fake-servers.baseline.ts", exports: ["fakeServerFiles"] },
 ] as const;
 
 export type Sizes = Record<string, number>;

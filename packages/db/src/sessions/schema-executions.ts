@@ -901,7 +901,7 @@ export const workspaceEgressDestinations = pgTable(
     host: text().notNull(),
     port: integer().notNull(),
     network: text().$type<"public" | "private">().notNull(),
-    /** env_import: migrate carried it from the installation's EGRESS_ALLOWLIST. */
+    /** env_import: an earlier release carried it from the installation's old allow lists. */
     source: text()
       .$type<"console" | "env_import">()
       .notNull()

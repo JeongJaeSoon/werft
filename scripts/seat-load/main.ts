@@ -33,9 +33,12 @@ import {
   apiErrorRow,
   buildRun,
   checksOf,
+  fakeDelaySec,
   type LaunchRow,
+  lineWaits,
   type OutcomeRow,
   type Planned,
+  plannedTurn,
   RequestError,
   type RequestRow,
   type RunInput,
@@ -435,7 +438,7 @@ function nextTurn(o: Opening): string {
     scenario.req_gap_sec,
     o.model,
   );
-  planned.set(turn.id, { tag: o.tag, seconds });
+  planned.set(turn.id, plannedTurn(o, seconds, turn, ask));
   if (!o.continuous)
     sentTurns.push({ spec: turn.id, tag: o.tag, sentMs: Date.now() });
   return turn.text;
@@ -766,6 +769,8 @@ const shortByTag = Object.fromEntries(
     ];
   }),
 );
+// `model.line_wait` (see lineWaits) is each agent's later model calls' wait in
+// the provider's line, from the requests the fake let through.
 const bucket = scenario.provider
   ? await fetch(`${messagesUrl}/bucket`)
       .then((r) => (r.ok ? r.json() : null))
@@ -790,6 +795,11 @@ const company =
               bucket,
               refused_requests: refusedRequests(refusals, started, planned),
               admitted_requests: admittedRequests(admissions, started, planned),
+              line_wait: lineWaits(admissions, planned, {
+                delaySec: fakeDelaySec(process.env.FAKE_MESSAGES_LATENCY),
+                startedMs: started,
+                window,
+              }),
             }
           : null,
       };
