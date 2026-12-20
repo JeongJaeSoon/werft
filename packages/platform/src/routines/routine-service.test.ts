@@ -173,6 +173,7 @@ function world(
   const memberAsks: string[] = [];
   const created: RoutineRecord[] = [];
   const moves: string[] = [];
+  const checks: boolean[] = [];
   const runs: RoutineRunRead[] = [];
   const unused = () => {
     throw new Error("not used by the console");
@@ -212,6 +213,7 @@ function world(
     },
     moveAudited: async (_workspaceId, id, move, audit) => {
       moves.push(`${id} ${move.to}`);
+      if (move.to === "on") checks.push(move.makerChecked);
       const found = routines.find((r) => r.id === id);
       if (found === undefined) return null;
       return {
@@ -272,7 +274,16 @@ function world(
     },
     now: () => NOW,
   });
-  return { service, asked, created, moves, runs, threadAsks, memberAsks };
+  return {
+    service,
+    asked,
+    created,
+    moves,
+    checks,
+    runs,
+    threadAsks,
+    memberAsks,
+  };
 }
 
 const outcome = async (work: Promise<unknown>): Promise<string> => {
@@ -1149,6 +1160,25 @@ describe("stopping, turning on again and deleting", () => {
       );
       expect(at.moves).toEqual(answer === "ok" ? [`${made.id} on`] : []);
       expect(at.memberAsks).toHaveLength(asks);
+    },
+  );
+
+  test.each([
+    ["no binding is live in its channel", "C-gone", false],
+    ["its channel is now bound to another agent", "C2", false],
+    ["a binding of its agent is live in its channel", "C1", true],
+  ])(
+    "a manager turning it on again when %s counts its maker as asked: %s",
+    async (_what, channelId, checked) => {
+      const made = routine({
+        channelId,
+        state: "paused",
+        pausedReason: "person",
+        makerChecked: false,
+      });
+      const at = world([manageAgent(MANAGER), readAgent(MANAGER)], [made]);
+      await at.service.resume(person(MANAGER), made.id);
+      expect(at.checks).toEqual([checked]);
     },
   );
 

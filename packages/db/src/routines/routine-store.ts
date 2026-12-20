@@ -169,11 +169,11 @@ function runOf(row: RunRow): RoutineRunRecord {
 
 const pausedSet = (reason: RoutinePausedReason) =>
   sql`paused_reason = ${reason}`;
-const resumedSet = (nextRunAt: number | null) =>
+const resumedSet = (nextRunAt: number | null, makerChecked: boolean) =>
   sql`paused_reason = NULL,
     next_run_at = ${instant(nextRunAt)}::timestamptz,
     consecutive_misses = 0,
-    maker_checked = true`;
+    maker_checked = maker_checked OR ${makerChecked}`;
 const deletedSet = sql`paused_reason = NULL, deleted_at = now()`;
 
 async function moveRoutine(
@@ -444,8 +444,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
     pause: (routineId, reason) =>
       moveRoutine(db, routineId, "paused", pausedSet(reason)),
 
-    resume: (routineId, nextRunAt) =>
-      moveRoutine(db, routineId, "on", resumedSet(nextRunAt)),
+    resume: (routineId, nextRunAt, makerChecked) =>
+      moveRoutine(db, routineId, "on", resumedSet(nextRunAt, makerChecked)),
 
     remove: (routineId) => moveRoutine(db, routineId, "deleted", deletedSet),
 
@@ -672,7 +672,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           move.to === "paused"
             ? pausedSet("person")
             : move.to === "on"
-              ? resumedSet(move.nextRunAt)
+              ? resumedSet(move.nextRunAt, move.makerChecked)
               : deletedSet,
         );
         const receiptId = await writeSucceededReceipt(tx, audit.principal, {

@@ -490,8 +490,10 @@ export function createRoutineService(deps: {
    * routine.manage on its agent, or its maker who may start it now. Either
    * way a private channel's routine is turned on only from inside the channel.
    */
-  const requireToResume = (caller: Caller, routine: RoutineRecord) =>
-    unlessUnseen(caller, routine.agentId, async () => {
+  /** Whether the routine's channel was asked about, which a live binding does. */
+  const requireToResume = async (caller: Caller, routine: RoutineRecord) => {
+    let asked = false;
+    await unlessUnseen(caller, routine.agentId, async () => {
       const found = await bindings.findLiveSlackChannel(
         routine.installationId,
         routine.channelId,
@@ -516,7 +518,10 @@ export function createRoutineService(deps: {
         });
       }
       if (live !== null) await requireInPrivateChannel(caller, live);
+      asked = live !== null;
     });
+    return asked;
+  };
 
   const audit = (caller: Caller) => ({
     principal: caller,
@@ -726,12 +731,16 @@ export function createRoutineService(deps: {
       routineId: string,
     ): Promise<RoutineReceiptResponse> {
       const routine = await liveRoutine(caller, routineId);
-      await requireToResume(caller, routine);
+      const makerChecked = await requireToResume(caller, routine);
       const next = nextRunAt(routine.schedule, routine.timeZone, now());
       if (next === null) {
         throw badRequest("no_run_left", "The schedule's one run is past");
       }
-      return moved(caller, routine, { to: "on", nextRunAt: next });
+      return moved(caller, routine, {
+        to: "on",
+        nextRunAt: next,
+        makerChecked,
+      });
     },
 
     async remove(
@@ -754,7 +763,9 @@ export function createRoutineService(deps: {
   async function moved(
     caller: Caller,
     routine: RoutineRecord,
-    move: { to: "paused" } | { to: "on"; nextRunAt: number | null },
+    move:
+      | { to: "paused" }
+      | { to: "on"; nextRunAt: number | null; makerChecked: boolean },
   ): Promise<RoutineReceiptResponse> {
     const result = await store.moveAudited(
       caller.ownerId,

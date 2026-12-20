@@ -248,8 +248,15 @@ export interface RoutineStore {
   joinedSession(sessionId: string): Promise<RoutineJoinedSession | null>;
   /** `on` to `paused`. */
   pause(routineId: string, reason: RoutinePausedReason): Promise<RoutineRecord>;
-  /** `paused` to `on` from `nextRunAt`, with no misses in a row. */
-  resume(routineId: string, nextRunAt: number | null): Promise<RoutineRecord>;
+  /**
+   * `paused` to `on` from `nextRunAt`, with no misses in a row. The maker
+   * counts as asked for only when `makerChecked`; otherwise the flag stays.
+   */
+  resume(
+    routineId: string,
+    nextRunAt: number | null,
+    makerChecked: boolean,
+  ): Promise<RoutineRecord>;
   /** `on` or `paused` to `deleted`. */
   remove(routineId: string): Promise<RoutineRecord>;
   /** Notes the session an `open` run put its turn in. */
@@ -303,7 +310,7 @@ export interface RoutineStore {
     routineId: string,
     move:
       | { to: "paused" }
-      | { to: "on"; nextRunAt: number | null }
+      | { to: "on"; nextRunAt: number | null; makerChecked: boolean }
       | { to: "deleted" },
     audit: RoutineAudit,
   ): Promise<RoutineMoveResult | null>;

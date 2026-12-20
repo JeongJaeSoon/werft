@@ -399,7 +399,7 @@ describe("routine store", () => {
     );
     const paused = await store.pause(routine.id, "misses");
     const next = Date.now() + DAY;
-    const resumed = await store.resume(routine.id, next);
+    const resumed = await store.resume(routine.id, next, true);
     const pausedAgain = await store.pause(routine.id, "person");
     const deletedFromPaused = await store.remove(routine.id);
     const deletedFromOn = await store.remove((await created()).id);
@@ -428,9 +428,9 @@ describe("routine store", () => {
     await store.remove(deleted.id);
     const before = await client.query("SELECT * FROM routines ORDER BY id");
     expect([
-      await outcome(store.resume(on.id, null)),
+      await outcome(store.resume(on.id, null, true)),
       await outcome(store.pause(paused.id, "misses")),
-      await outcome(store.resume(deleted.id, null)),
+      await outcome(store.resume(deleted.id, null, true)),
       await outcome(store.pause(deleted.id, "person")),
       await outcome(store.remove(deleted.id)),
       await outcome(store.pause(crypto.randomUUID(), "person")),
@@ -566,7 +566,13 @@ describe("routine store", () => {
     const id = await unasked();
     await store.pause(id, "person");
     expect(await makerChecked(id)).toBe(false);
-    await store.resume(id, Date.now() + DAY);
+    await store.resume(id, Date.now() + DAY, false);
+    expect(await makerChecked(id)).toBe(false);
+    await store.pause(id, "person");
+    await store.resume(id, Date.now() + DAY, true);
+    expect(await makerChecked(id)).toBe(true);
+    await store.pause(id, "person");
+    await store.resume(id, Date.now() + DAY, false);
     expect(await makerChecked(id)).toBe(true);
   });
 
@@ -956,7 +962,7 @@ describe("routine store", () => {
       await store.moveAudited(
         world.workspaceId,
         routine.id,
-        { to: "on", nextRunAt: 1_900_000_000_000 },
+        { to: "on", nextRunAt: 1_900_000_000_000, makerChecked: true },
         audit(),
       ),
       await store.moveAudited(
@@ -1018,7 +1024,7 @@ describe("routine store", () => {
         store.moveAudited(
           world.workspaceId,
           routine.id,
-          { to: "on", nextRunAt: null },
+          { to: "on", nextRunAt: null, makerChecked: true },
           audit(),
         ),
       ),
