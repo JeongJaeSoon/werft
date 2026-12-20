@@ -75,9 +75,8 @@ export function select(files: string[], packages: Workspace[]): Selection {
 
 // Committed, staged and unstaged changes since the merge base, plus new files.
 export function changedFiles(run: (...args: string[]) => string[]): string[] {
-  const base = run("merge-base", "origin/main", "HEAD")[0];
   return [
-    ...run("diff", "--name-only", base ?? "origin/main"),
+    ...run("diff", "--name-only", ...run("merge-base", "origin/main", "HEAD")),
     ...run("ls-files", "--others", "--exclude-standard"),
   ];
 }
@@ -166,7 +165,9 @@ async function main(mode: string | undefined) {
     files,
     workspaces(root),
     typecheckTargets(root),
-    discover(root, ["tests", "packages", "apps", "examples"]),
+    mode === "test"
+      ? discover(root, ["tests", "packages", "apps", "examples"])
+      : [],
   );
   if (picked.run === "stop") {
     console.log(picked.message);

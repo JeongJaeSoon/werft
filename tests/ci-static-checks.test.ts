@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -2640,5 +2641,33 @@ describe("scripts/changed.ts as a command", () => {
     const result = changed("nope");
     expect(result.exitCode).toBe(2);
     expect(result.stderr.toString()).toContain("usage:");
+  });
+
+  test("without origin/main it asks for a fetch and exits 2", () => {
+    // The script finds its repository from its own location, so run a copy
+    // inside a throwaway repository that has no remote.
+    const dir = mkdtempSync(join(tmpdir(), "changed-no-origin-"));
+    try {
+      const repo = join(import.meta.dir, "..");
+      for (const file of [
+        "scripts/changed.ts",
+        "scripts/typecheck.ts",
+        ".github/scripts/test-files.ts",
+      ]) {
+        mkdirSync(join(dir, file, ".."), { recursive: true });
+        copyFileSync(join(repo, file), join(dir, file));
+      }
+      expect(Bun.spawnSync(["git", "init", "-q"], { cwd: dir }).exitCode).toBe(
+        0,
+      );
+      const result = Bun.spawnSync(
+        [process.execPath, "scripts/changed.ts", "typecheck"],
+        { cwd: dir },
+      );
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr.toString()).toContain("git fetch origin main");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
