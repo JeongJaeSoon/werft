@@ -54,8 +54,9 @@ const digestOf = (text: string) =>
  * topic's last turn was handed out: a session that read a repository since
  * taken from the agent is not gone on in. Nor is one started from other
  * instructions than the agent has now, which is how an edit reaches an open
- * topic from its next turn. Whatever cannot be told is `drop`. A runtime that holds no session of the
- * topic starts anew either way, so this errs only towards a new session.
+ * topic from its next turn. Whatever cannot be told is `drop`. A runtime
+ * that holds no session of the topic starts anew either way, so this errs
+ * only towards a new session.
  */
 export function createTopicSessionChecks(deps: {
   contexts: Pick<

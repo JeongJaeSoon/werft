@@ -48,7 +48,7 @@ description: 에이전트의 저장소 지시 파일(AGENTS.md·CLAUDE.md), 응�
 - **응답 언어**: 생략 시 `follow-user`(사용자 언어 따름). `ko`·`en`·`ja`는 Claude Agent SDK `settings.language`로 전달되어(시스템 프롬프트 미포함) 그 설정을 쓰면 새 세션은 바로, 진행 중인 세션은 다음 턴부터 해당 언어로 고정한다.
 - **도구·MCP**: release가 런타임 내장 도구 전부를 고정한다([권한](/agents/permissions)). MCP 서버와 도구 권한은 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)에서 관리하고 에이전트 **설정** 탭에서 끈다.
 - **에이전트 지침**: `agents_md`에는 `CLAUDE.md`와 같은 꼴로 에이전트가 누구인지, 역할과 말투, 맡는 일과 하지 말 일을 적는다. 빌드·시험·코딩 규칙은 저장소 `AGENTS.md`에 둔다. 크기 기준은 저장소 지침 파일과 같다. UTF-8 256 KiB를 넘으면 `400`으로 거절하고, 40,000자(JavaScript 문자열 길이)를 넘으면 저장하되 응답에 `warnings: ["agents_md_long"]`를 싣는다. 요청 본문은 워크스페이스 admin의 콘솔 세션이면 320 KiB까지, 그 밖(API 키, member)에는 64 KiB까지 받고 넘으면 `413`이다. 지침만 바꿔도 새 version·release가 된다. 전달되는 곳은 아래 둘이며, 작업 세션에는 아직 전달되지 않는다.
-  - **대화 답변**(짧은 대화 턴): 지금 활성인 release의 지침을 자르지 않고 읽는다. 지침이 바뀌면(활성화·되돌리기 포함) 다음 턴부터 적용하고, 그때는 진행 중이던 대화 세션을 잇지 않고 새로 연다. 32,000자를 넘거나 JSON 문자열로 49,152바이트(한글이면 약 1만 6천 자)를 넘으면 실을 수 없다. 이때 저장 응답의 `warnings`에 `agents_md_past_conversation_turn`이 함께 오며, 답변은 지침과 앞선 대화 맥락 없이 받은 글만 보고 쓴다.
+  - **대화 답변**(짧은 대화 턴): 지금 활성인 release의 지침을 자르지 않고 읽는다. 지침이 바뀌면(활성화·되돌리기 포함) 다음 턴부터 적용하고, 그때는 진행 중이던 대화 세션을 잇지 않고 새로 연다. 지침과 그 턴에 받은 글을 합쳐 32,000자를 넘거나 JSON 문자열로 49,152바이트(한글이면 약 1만 6천 자)를 넘으면 지침을 실을 수 없고, 답변은 지침과 앞선 대화 맥락 없이 받은 글만 보고 쓴다. 지침만으로 이 크기를 넘으면 저장 응답의 `warnings`에 `agents_md_past_conversation_turn`이 함께 온다.
   - **대화 판단**: UTF-8 앞 4,096바이트까지 읽고, 남는 자리에 저장소 지침을 읽는다.
 - **호환 키**: `role`, `instructions`, `agent_instructions`(미저장), `capabilities.tools`, `tool_policy.default`, `tool_policy.per_tool` 내장 도구, 비었거나 내장 도구만 든 `capabilities.forbidden`은 무시된다. `capabilities.forbidden`에 MCP 도구가 있으면 `400`이다.
 

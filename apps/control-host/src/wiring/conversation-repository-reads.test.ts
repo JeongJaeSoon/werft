@@ -11,7 +11,12 @@ import {
   GITHUB_FEATURES_NONE,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
-import { agentReleases, agentVersions, type Database } from "@werft-ai/db";
+import {
+  activeAgentsMd,
+  agentReleases,
+  agentVersions,
+  type Database,
+} from "@werft-ai/db";
 import {
   activateRelease,
   makeFixtureRelease,
@@ -383,6 +388,7 @@ describe("the instructions a topic's turn starts from", () => {
 
     await activateRelease(db, first);
     expect(await turn()).toEqual(["drop", "Answer in Korean."]);
+    expect(await activeAgentsMd(db, crypto.randomUUID(), agentId)).toBe("");
     await client.close();
   }, 60_000);
 });

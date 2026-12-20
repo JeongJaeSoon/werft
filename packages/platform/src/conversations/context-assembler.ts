@@ -482,7 +482,7 @@ export type TopicTurnContext =
  * may start from only so much text: past that the other pieces give way, and
  * `too_large` is the instructions and the turn's input alone passing it.
  */
-export function fitTopicContext(input: {
+function fitTopicContext(input: {
   instructions: string;
   current: CurrentPost;
   fragments: readonly ContextFragment[];
