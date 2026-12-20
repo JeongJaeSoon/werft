@@ -191,7 +191,6 @@ import {
   createWorkerGateway,
   createWorkspaceMcpService,
   derivedSecretKey,
-  installedIsolation,
   messageOf,
   publicUpstreamJudge,
   registryCatalog,
@@ -272,9 +271,9 @@ import {
 } from "./app.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
+  installedAgentDeps,
   installedGatewayRuntimes,
   installedRuntimeKinds,
-  installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
   restorableRuntimesFromEnv,
@@ -796,8 +795,7 @@ const agents = createAgentService({
   repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
   keys: createPostgresWorkspaceKeyStore(db),
-  installedIsolation: () => installedIsolation(process.env),
-  runtimes: installedRuntimeVersions,
+  ...installedAgentDeps,
   releaseInstructions: wireReleaseInstructions({
     catalog,
     gate: () => github,
