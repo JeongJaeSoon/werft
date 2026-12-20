@@ -559,6 +559,27 @@ SDK reads its own (AWS_ENDPOINT_URL_S3, AWS_ROLE_ARN, AWS_PROFILE, ...).
 {{- end -}}
 
 {{/*
+Fails when api.extraEnv, scheduler.extraEnv or config.limits names a variable
+the api judges the installation's isolation levels by. The chart hands the api
+the scheduler's own RuntimeClass names and no backend; one set for either role
+alone (the scheduler's extraEnv comes last in its env, so it wins) would have
+the api offer a level no worker runs under.
+*/}}
+{{- define "ap.isolationEnvReserved" -}}
+{{- $names := concat (keys .Values.config.limits) (keys .Values.api.extraEnv) (keys .Values.scheduler.extraEnv) -}}
+{{- $keys := dict
+  "EXECUTION_BACKEND" "leave it out: the chart's workers run on Kubernetes alone, and the levels the api offers follow worker.runtimeClassName and worker.vm.runtimeClassName"
+  "EXECUTION_K8S_WORKER_RUNTIME_CLASS" "set worker.runtimeClassName"
+  "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS" "set worker.vm.runtimeClassName"
+-}}
+{{- range $name := sortAlpha $names -}}
+{{- if hasKey $keys $name -}}
+{{- fail (printf "%s must not be set through api.extraEnv, scheduler.extraEnv or config.limits; %s" $name (get $keys $name)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Fails on the values that handed the api model and MCP keys by environment or
 Secrets Manager, or a bootstrap token: the api reads them nowhere now, and a
 silent render would leave a connection without its key, or an operator

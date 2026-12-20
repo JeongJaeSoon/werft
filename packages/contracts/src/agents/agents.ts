@@ -39,6 +39,7 @@ import { providerKindSchema } from "../shared/provider-kind.ts";
 import { isRecord } from "../shared/record.ts";
 import { forbiddenIssue } from "./card-forbidden.ts";
 import { cardEnvDeclarationSchema } from "./env-variables.ts";
+import { securityLevelSchema } from "./isolation.ts";
 import { releaseInstructionsSchema } from "./release-instructions.ts";
 
 export {
@@ -448,6 +449,8 @@ export const agentSchema = z
      * agent starts off.
      */
     packages_enabled: z.boolean(),
+    /** The fence the agent's workers run inside; PATCH changes it, no release is made. */
+    security_level: securityLevelSchema,
     /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
     dm_enabled: z.boolean(),
     /**
@@ -1377,6 +1380,8 @@ export const updateAgentRequestSchema = z
     description: agentDescriptionInputSchema.nullable().optional(),
     /** Changes the row only, at once; no release is made. */
     packages_enabled: z.boolean().optional(),
+    /** Row only, no release. An unprepared level is refused (`isolation_level_unavailable`) unless it is the agent's own. */
+    security_level: securityLevelSchema.optional(),
     card: agentCardRequestSchema.optional(),
     /** Absent: the connection the agent's draft names, else the one it runs on. */
     connection_id: z.string().min(1).max(128).optional(),
@@ -1451,23 +1456,7 @@ export type AgentListItem = z.infer<typeof agentListItemSchema>;
 export type AgentVersion = z.infer<typeof agentVersionSchema>;
 export type EffectiveTools = z.infer<typeof effectiveToolsSchema>;
 export type AgentRelease = z.infer<typeof agentReleaseSchema>;
-
-// The model a release's sessions run unless they name another: its card's.
-export function releaseModel(
-  release: Pick<AgentRelease, "runtime_config_snapshot"> | null,
-): string | undefined {
-  const model = release?.runtime_config_snapshot.model;
-  return typeof model === "string" ? model : undefined;
-}
-
-// The model a release's conversation judgments call: its card's judgment
-// model, else its card's.
-export function releaseJudgmentModel(
-  release: Pick<AgentRelease, "runtime_config_snapshot"> | null,
-): string | undefined {
-  const model = release?.runtime_config_snapshot.judgment_model;
-  return typeof model === "string" ? model : releaseModel(release);
-}
+export { releaseJudgmentModel, releaseModel } from "./release-model.ts";
 export type CreateAgentRequest = z.infer<typeof createAgentRequestSchema>;
 export type UpdateAgentRequest = z.infer<typeof updateAgentRequestSchema>;
 export type AgentDetail = z.infer<typeof agentDetailSchema>;

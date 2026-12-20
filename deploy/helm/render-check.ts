@@ -1506,6 +1506,32 @@ const CODEX_LISTED = listedWorker({
   runtime: { engine: "codex", sdkVersion: "1", cliVersion: "1" },
   releasedAt: "2026-11-12T00:00:00Z",
 });
+// The names the api judges the isolation levels by, each with the way out the
+// chart's refusal names (a RegExp source). The way out is read from the
+// helper's own list, so the two texts cannot drift; a name the helper no
+// longer lists fails here.
+const reservedHelper = readFileSync(
+  join(dir, "werft/templates/_helpers.tpl"),
+  "utf8",
+);
+const ISOLATION_ENV = [
+  "EXECUTION_BACKEND",
+  "EXECUTION_K8S_WORKER_RUNTIME_CLASS",
+  "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
+].map((name): [string, string] => {
+  const fix = reservedHelper.match(
+    new RegExp(`^\\s*"${name}" "([^"]+)"$`, "m"),
+  );
+  if (fix?.[1] === undefined) {
+    throw new Error(`render-check: _helpers.tpl lists no way out for ${name}`);
+  }
+  return [name, fix[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")];
+});
+const ISOLATION_ENV_PLACES = [
+  "api.extraEnv",
+  "scheduler.extraEnv",
+  "config.limits",
+] as const;
 const MUST_FAIL: [string, string[], RegExp][] = [
   ["default values (no digests)", [], /digest must be sha256/],
   [
@@ -1861,6 +1887,22 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ["-f", ciDigests, "--set", set],
     /must not be set through extraEnv or config\.limits/,
   ]),
+  // The api judges the isolation levels by these; one set for it or for the
+  // scheduler alone would have it offer a level no worker runs under. An
+  // empty one counts: the scheduler's extraEnv comes last and would blank
+  // the name the api still holds.
+  ...ISOLATION_ENV.flatMap(([name, fix]) =>
+    ISOLATION_ENV_PLACES.flatMap((place) =>
+      ["x", ""].map((value): [string, string[], RegExp] => [
+        `${name}=${value} through ${place}`,
+        ["-f", ciDigests, "--set", `${place}.${name}=${value}`],
+        new RegExp(
+          `: ${name} must not be set through api\\.extraEnv, scheduler\\.extraEnv or config\\.limits; ${fix}$`,
+          "m",
+        ),
+      ]),
+    ),
+  ),
   // Values an earlier chart read: kept, they would leave a key undelivered
   // without a word.
   [
@@ -4154,6 +4196,34 @@ for (const [label, args, message] of MUST_FAIL) {
     errors.push(`${label}: expected the render to fail with ${message}`);
   }
 }
+// The refusal is of those names whole: a name that only holds one of them is
+// the operator's own, and reaches the role it was set for.
+// Each one on its own render, so a failure names the name; the ones with an
+// extra in the middle (an X_ after any one underscore) are where a wildcard
+// between the name's ends would refuse the operator's own.
+const NEAR_ISOLATION_ENV = ISOLATION_ENV.flatMap(([name]) => [
+  `X_${name}`,
+  `${name}_X`,
+  `X_${name}_X`,
+  ...[...name.matchAll(/_/g)].map(
+    ({ index }) => `${name.slice(0, index + 1)}X_${name.slice(index + 1)}`,
+  ),
+]);
+for (const place of ISOLATION_ENV_PLACES) {
+  for (const other of NEAR_ISOLATION_ENV) {
+    const { ok, out } = helmTemplate([
+      "-f",
+      ciDigests,
+      "--set",
+      `${place}.${other}=x`,
+    ]);
+    if (!ok || !out.includes(`- name: "${other}"\n`)) {
+      errors.push(
+        `${other} through ${place}: expected the render to carry it, got ${ok ? "a render without it" : out}`,
+      );
+    }
+  }
+}
 
 // The worker idle time reaches migrate, to be named as ignored, as the
 // scheduler read it: its extraEnv, then config.limits, then
@@ -4602,6 +4672,33 @@ function checkWorkerRuntimeClass(): string[] {
   ) {
     fail(
       `the highest class reaches ${JSON.stringify(vmCarriers)}, not the api, the scheduler and the two isolation checks alone`,
+    );
+  }
+  // The api offers the levels the scheduler's workers run under: the same
+  // two names, and no backend of its own (absent, it reads the names alone).
+  const envOf = (deployment: string) => {
+    const holder = vmManifests.find(
+      (m) => m.kind === "Deployment" && m.metadata.name === deployment,
+    );
+    return Object.fromEntries(
+      (holder ? (podSpecOf(holder).containers[0].env as EnvVar[]) : []).map(
+        (e) => [e.name, e.value],
+      ),
+    );
+  };
+  const [apiEnv, schedulerEnv] = ["ap-werft-api", "ap-werft-scheduler"].map(
+    envOf,
+  );
+  for (const name of [NAME, VM]) {
+    if (apiEnv[name] === undefined || apiEnv[name] !== schedulerEnv[name]) {
+      fail(
+        `the api is told ${name}=${apiEnv[name]}, the scheduler ${schedulerEnv[name]}`,
+      );
+    }
+  }
+  if ("EXECUTION_BACKEND" in apiEnv) {
+    fail(
+      `the api is told EXECUTION_BACKEND=${apiEnv.EXECUTION_BACKEND}, where the chart names it no backend`,
     );
   }
   const checks = vmManifests.filter(

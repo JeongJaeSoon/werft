@@ -77,6 +77,13 @@ On startup, the worker process calls `prctl(PR_SET_DUMPABLE, 0)` to mark itself 
 
 The engine is not non-dumpable, so what keeps tool commands from reading its memory (model token included) is the host kernel's `kernel.yama.ptrace_scope`. Keep it at 1 or higher. When it is 0 or Yama is absent, the Docker backend scheduler logs a warning on startup.
 
+<a id="에이전트의-보안-수준" />
+### An agent's security level
+
+Each agent has a security level for the fence its workers run inside: `reduced`, `standard` or `highest`. New agents and agents that were already there both default to `standard`. It is changed with `security_level` on `PATCH /v1/agents/{id}` (agent admins and workspace admins only; an agent key is refused). No release is made, so the release id and `activation_revision` stay as they are. Reading an agent always carries the value, and an agent key reading its own agent sees it too. A change writes an `update_agent` receipt with `security_level` and `security_level_before`; sending the value already stored writes none. For now the value is only stored and nothing reads it when a worker starts, so changing it does not change a worker's fence.
+
+A request for a level the installation has not prepared is refused with `400` and `details.reason_code` `isolation_level_unavailable`. On Kubernetes, `standard` exists only where `worker.runtimeClassName` is set and `highest` only where `worker.vm.runtimeClassName` is set (the api reads them as `EXECUTION_K8S_WORKER_RUNTIME_CLASS` and `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`). On Docker Compose, workers run in the Docker daemon's default runtime, so `standard` always exists, and there is no VM runtime, so `highest` does not (the Compose file passes the api `EXECUTION_BACKEND=local_docker`). On Kubernetes (the Helm chart) you cannot set this value directly: the chart refuses to render when `api.extraEnv`, `scheduler.extraEnv`, or `config.limits` names `EXECUTION_BACKEND`, `EXECUTION_K8S_WORKER_RUNTIME_CLASS`, or `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`. Set the levels with `worker.runtimeClassName` and `worker.vm.runtimeClassName`. Sending the level an agent already has is never refused, so on a Kubernetes installation with neither set an agent on the default `standard` still saves its other fields. On such an installation an agent lowered to `reduced` cannot be set back to `standard`. On Docker Compose an agent can move between `reduced` and `standard`.
+
 <a id="단일-서버-설치의-한계" />
 ### Limit of a single-server install
 

@@ -74,6 +74,7 @@ const detail: AgentRecord = {
     activation_revision: -1,
     auto_model_migration: false,
     packages_enabled: false,
+    security_level: "standard" as const,
     dm_enabled: true,
     model_migration_failure: null,
     ownerless: false,
@@ -529,6 +530,56 @@ describe("GET /v1/agents", () => {
       });
     }
     expect(asked).toHaveLength(1);
+  });
+
+  test("an agent key reads its own agent's security level", async () => {
+    const raised: AgentRecord = {
+      ...detail,
+      agent: { ...detail.agent, security_level: "highest" },
+    };
+    const service = createAgentService({
+      authorization: allowing,
+      store: store({
+        list: async () => ({ items: [raised.agent], next_cursor: null }),
+        get: async () => raised,
+      }),
+      catalog: testCatalog(),
+      credentials: { unboundRefs: async () => [] },
+      keys: {
+        find: async (workspaceId: string, keyId: string) => ({
+          id: keyId,
+          workspaceId,
+          kind: "agent" as const,
+          name: null,
+          agentId: AGENT,
+          createdByUserId: null,
+          createdByDisplayName: null,
+          scopes: [],
+          createdAt: new Date(AT),
+          expiresAt: null,
+          revokedAt: null,
+          lastUsedAt: null,
+          lifetimeAppliedAt: null,
+        }),
+      },
+      runtimes: TEST_RUNTIMES,
+    });
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: "key-1",
+        owner_id: "ws-1",
+        workspace_id: "ws-1",
+        scopes: ["sessions:write"],
+      },
+      { kind: "api" },
+      "request-1",
+      { creatorId: null },
+    );
+    const page = await service.listAgents(key, { limit: 50 });
+    expect(page.items.map((agent) => agent.security_level)).toEqual([
+      "highest",
+    ]);
   });
 
   test("an agent key reads when and why its agent was emergency-stopped but not who; a person reads who", async () => {

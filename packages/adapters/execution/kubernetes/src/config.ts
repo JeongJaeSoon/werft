@@ -241,22 +241,6 @@ export function kubernetesConfigFromEnv(
   });
 }
 
-/**
- * Which runtimes the installation prepared, from the two RuntimeClass names
- * alone, so the api reads them without building a backend. An installation
- * that sets neither (Docker Compose never does) has neither.
- */
-export function installedIsolation(environment: KubernetesBackendEnvironment): {
-  standard: boolean;
-  highest: boolean;
-} {
-  return {
-    standard: nonEmpty(environment.EXECUTION_K8S_WORKER_RUNTIME_CLASS) !== null,
-    highest:
-      nonEmpty(environment.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS) !== null,
-  };
-}
-
 /** The invariants every worker Pod relies on, checked once. */
 export function validateKubernetesConfig(
   config: KubernetesBackendConfig,

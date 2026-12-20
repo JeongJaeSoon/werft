@@ -1719,6 +1719,7 @@ describe("팀 화면", () => {
               activation_revision: 0,
               auto_model_migration: false,
               packages_enabled: false,
+              security_level: "standard" as const,
               dm_enabled: true,
               model_migration_failure: null,
               ownerless: false,

@@ -168,6 +168,7 @@ export function agentOf(
     activation_revision: row.activationRevision,
     auto_model_migration: false,
     packages_enabled: row.packagesEnabled,
+    security_level: row.securityLevel as Agent["security_level"],
     dm_enabled: row.dmEnabled,
     model_migration_failure: null,
     ownerless,
@@ -450,6 +451,7 @@ export async function lockAgent(
       draftVersionId: agents.draftVersionId,
       draftConnectionId: agents.draftConnectionId,
       packagesEnabled: agents.packagesEnabled,
+      securityLevel: agents.securityLevel,
     })
     .from(agents)
     .where(
@@ -852,6 +854,11 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         ) {
           return { outcome: "stale" };
         }
+        if (input.securityLevel !== undefined) {
+          input.checkSecurityLevel?.(
+            agent.securityLevel as Agent["security_level"],
+          );
+        }
         let changed = false;
         let saved: SavedBehavior | null = null;
         if (input.name !== undefined) {
@@ -895,6 +902,23 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           if (flipped.length > 0) {
             changed = true;
             packages = input.packagesEnabled;
+          }
+        }
+        let level: string | null = null;
+        if (input.securityLevel !== undefined) {
+          const moved = await tx
+            .update(agents)
+            .set({ securityLevel: input.securityLevel, updatedAt: DB_NOW })
+            .where(
+              and(
+                eq(agents.id, agent.id),
+                sql`${agents.securityLevel} IS DISTINCT FROM ${input.securityLevel}`,
+              ),
+            )
+            .returning({ id: agents.id });
+          if (moved.length > 0) {
+            changed = true;
+            level = input.securityLevel;
           }
         }
         if (input.card !== undefined) {
@@ -979,12 +1003,22 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             operation: "update_agent",
             workspaceId: input.workspaceId,
             agentId: agent.id,
-            ...(packages === null
+            ...(packages === null && level === null
               ? {}
               : {
                   result: {
-                    packages_enabled: packages,
-                    packages_enabled_before: agent.packagesEnabled,
+                    ...(packages === null
+                      ? {}
+                      : {
+                          packages_enabled: packages,
+                          packages_enabled_before: agent.packagesEnabled,
+                        }),
+                    ...(level === null
+                      ? {}
+                      : {
+                          security_level: level,
+                          security_level_before: agent.securityLevel,
+                        }),
                   },
                 }),
           });

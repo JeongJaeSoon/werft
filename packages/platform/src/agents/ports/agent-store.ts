@@ -8,6 +8,7 @@ import type {
   AgentVersion,
   CountAgentsResponse,
   ListAgentsQuery,
+  SecurityLevel,
   UnreadableRelease,
   WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -235,6 +236,13 @@ export interface AgentStore {
       /** `null` clears it. */
       description?: string | null;
       packagesEnabled?: boolean;
+      /** Row only, like `packagesEnabled`: no release, no revision. */
+      securityLevel?: SecurityLevel;
+      /**
+       * With `securityLevel`: called with the level of the locked row before
+       * any write, and throws to refuse the whole save.
+       */
+      checkSecurityLevel?: (current: SecurityLevel) => void;
       card?: { card: AgentCard; contentSha256: string };
       /**
        * Makes the save a change of behavior (needs `card`): it takes a

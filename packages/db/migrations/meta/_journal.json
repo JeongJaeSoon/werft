@@ -3347,6 +3347,13 @@
       "when": 1797712583020,
       "tag": "0622_worker_launch_runtime",
       "breakpoints": true
+    },
+    {
+      "idx": 623,
+      "version": "7",
+      "when": 1797728515941,
+      "tag": "0623_agent_security_level",
+      "breakpoints": true
     }
   ]
 }

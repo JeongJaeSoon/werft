@@ -72,6 +72,12 @@ worker 프로세스는 시작 즉시 `prctl(PR_SET_DUMPABLE, 0)`으로 자신을
 
 engine은 non-dumpable이 아니어서, 도구 명령이 engine 메모리(모델 token 포함)를 읽지 못하게 막는 것은 호스트 커널의 `kernel.yama.ptrace_scope`다. 1 이상으로 둘 것을 권장한다. 0이거나 Yama가 없으면 Docker backend scheduler가 시작할 때 로그에 warn을 남긴다.
 
+### 에이전트의 보안 수준
+
+에이전트마다 worker가 도는 울타리의 세기를 `reduced`, `standard`, `highest` 중에서 정한다. 새 에이전트도 이미 있던 에이전트도 기본은 `standard`다. `PATCH /v1/agents/{id}`의 `security_level`로 바꾸고(에이전트 관리자와 워크스페이스 관리자만, 에이전트 키는 거절), release를 만들지 않으므로 release id와 `activation_revision`은 그대로다. 에이전트를 읽으면 늘 이 값이 실리고, 에이전트 키가 자기 에이전트를 읽을 때도 보인다. 바꾼 값은 `update_agent` receipt에 `security_level`과 `security_level_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. 지금은 값을 저장할 뿐 worker를 띄울 때 읽지 않아서, 값을 바꿔도 worker의 울타리는 달라지지 않는다.
+
+설치가 준비하지 않은 수준으로 바꾸는 요청은 `400`과 `details.reason_code` `isolation_level_unavailable`로 거절한다. Kubernetes 설치에서 `standard`는 `worker.runtimeClassName`을, `highest`는 `worker.vm.runtimeClassName`을 채운 설치에만 있다(api가 `EXECUTION_K8S_WORKER_RUNTIME_CLASS`와 `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`로 읽는다). Docker Compose 설치에서는 worker가 Docker 데몬의 기본 런타임으로 돌므로 `standard`가 늘 있고, VM 런타임이 없어 `highest`는 없다(Compose 파일이 api에 `EXECUTION_BACKEND=local_docker`를 넘긴다). Kubernetes(Helm chart) 설치에서는 이 값을 직접 넣을 수 없다. `api.extraEnv`, `scheduler.extraEnv`, `config.limits` 어디에든 `EXECUTION_BACKEND`, `EXECUTION_K8S_WORKER_RUNTIME_CLASS`, `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`를 적으면 chart가 렌더를 거절한다. 수준은 `worker.runtimeClassName`과 `worker.vm.runtimeClassName`으로 정한다. 에이전트가 이미 가진 수준을 다시 보내는 요청은 거절하지 않으므로, 두 값이 모두 빈 Kubernetes 설치에서도 기본값 `standard`인 에이전트의 다른 칸은 그대로 저장된다. 그런 설치에서 `reduced`로 낮춘 에이전트는 `standard`로 되돌릴 수 없다. Compose 설치에서는 `reduced`와 `standard` 사이를 오갈 수 있다.
+
 ### 단일 서버 설치의 한계
 
 Compose로 띄운 단일 서버 설치에서 scheduler는 root로 돌며 호스트의 Docker socket을 마운트한다. Docker socket을 쥔 프로세스는 daemon 호스트의 root와 같으므로, scheduler가 뚫리면 호스트 root를 내주는 것과 같다. socket의 그룹 id는 daemon마다 달라 scheduler를 일반 사용자로 낮춰도 이 경계는 좁혀지지 않는다. worker 컨테이너에는 Docker socket이 없어서, worker가 뚫려도 이 길로는 호스트에 닿지 못한다. 호스트 단독으로는 격리 경계가 이 정도뿐이라는 점이 단일 서버 설치의 한계다. 여러 조직이 같이 쓰거나 호스트에서 다른 일이 함께 도는 등 더 강한 격리가 필요한 설치는 Kubernetes backend를 쓴다.
