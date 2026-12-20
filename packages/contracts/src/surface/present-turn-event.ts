@@ -9,6 +9,7 @@ import {
   eventToolCall,
   eventToolResult,
   eventTurnEnd,
+  stashLeftOutOf,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
   unrestoredPathsOf,
@@ -73,6 +74,7 @@ export type TurnEventMessageKey =
   | "session.event.workspacePathsNotRestored"
   | "session.event.workspacePathsNotRestoredUnnamed"
   | "session.event.workspacePathsNotRestoredUnnamed.one"
+  | "session.event.workspaceStashNotRestored"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
@@ -492,6 +494,20 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
               count: String(unrestored.count),
             },
           ),
+        ],
+      };
+    }
+    const stash = stashLeftOutOf(data);
+    if (stash !== null) {
+      return {
+        label,
+        summary: [
+          message("session.event.workspaceStashNotRestored", {
+            count: String(stash.ignored + stash.overLimit + stash.skipped),
+            ignored: String(stash.ignored),
+            overLimit: String(stash.overLimit),
+            skipped: String(stash.skipped),
+          }),
         ],
       };
     }

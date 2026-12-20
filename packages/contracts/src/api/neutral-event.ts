@@ -68,6 +68,44 @@ export function unrestoredPathsOf(
   return { paths, count };
 }
 
+export const WORKSPACE_STASH_NOT_RESTORED_SUBTYPE =
+  "workspace_stash_not_restored";
+
+/** Why stash entries a checkpoint did not carry are not in the workspace. */
+export type StashLeftOut = {
+  /** Held files .gitignore leaves out, so the checkpoint never took them. */
+  ignored: number;
+  /** Left out to keep the checkpoint under its size limit. */
+  overLimit: number;
+  /** Carried, but git would not put them back. */
+  skipped: number;
+};
+
+/**
+ * What a `workspace_stash_not_restored` event says: how many stash entries
+ * were left out for each reason. Null for anything else, or when none were.
+ */
+export function stashLeftOutOf(data: unknown): StashLeftOut | null {
+  const record = asRecord(data);
+  if (
+    record === null ||
+    record.type !== "system" ||
+    record.subtype !== WORKSPACE_STASH_NOT_RESTORED_SUBTYPE
+  ) {
+    return null;
+  }
+  const count = (value: unknown) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value > 0
+      ? value
+      : 0;
+  const left = {
+    ignored: count(record.ignored),
+    overLimit: count(record.over_limit),
+    skipped: count(record.skipped),
+  };
+  return left.ignored + left.overLimit + left.skipped === 0 ? null : left;
+}
+
 /**
  * The command names of a `background_tasks_stopped` event, or null for
  * anything else. The event arrives from a worker, so only names of that shape

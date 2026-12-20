@@ -667,6 +667,37 @@ describe("chatItems for paths a restore left out when none may be shown", () => 
   });
 });
 
+describe("chatItems for stash entries a restore did not bring back", () => {
+  test("is one notice line with the count of each reason", () => {
+    expect(
+      chatItems(
+        [
+          frame("7", "1", "1", {
+            event: "system",
+            data: {
+              type: "system",
+              subtype: "workspace_stash_not_restored",
+              restored_revision: 2,
+              ignored: 1,
+              over_limit: 2,
+              skipped: 0,
+            },
+          }),
+        ],
+        [],
+        (part) =>
+          `${part.key}(${part.params?.count}|${part.params?.ignored}|${part.params?.overLimit}|${part.params?.skipped})`,
+      ),
+    ).toMatchObject([
+      {
+        kind: "notice",
+        id: "7",
+        text: "session.event.workspaceStashNotRestored(3|1|2|0)",
+      },
+    ]);
+  });
+});
+
 describe("chatItems for a restore that went back to an earlier checkpoint", () => {
   const fallback = (id: string, data: Record<string, unknown>) =>
     frame(id, "1", "1", {

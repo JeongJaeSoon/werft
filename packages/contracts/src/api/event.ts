@@ -98,6 +98,8 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "background_tasks_stopped",
   // Paths a restored checkpoint left out (unrestoredPathsOf).
   "workspace_paths_not_restored",
+  // Stash entries a restored checkpoint did not carry (stashLeftOutOf).
+  "workspace_stash_not_restored",
   // A task its time rules set aside, open, by the rule that came due.
   "task_dormant",
   // A turn stopped before a tool to give its slot to another owner's

@@ -3,6 +3,7 @@ import {
   eventEngineEvent,
   eventToolResult,
   SEAT_HANDOVER_REASON,
+  stashLeftOutOf,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
   UNRESTORED_PATH_PATTERN,
@@ -50,6 +51,32 @@ describe("unrestoredPathsOf", () => {
         count: MARKUP_NAMES.length + 1,
       }),
     ).toEqual({ paths: ["dist/"], count: MARKUP_NAMES.length + 1 });
+  });
+});
+
+describe("stashLeftOutOf", () => {
+  const event = (fields: Record<string, unknown>) => ({
+    type: "system",
+    subtype: "workspace_stash_not_restored",
+    ...fields,
+  });
+
+  test("reads the count of each reason", () => {
+    expect(
+      stashLeftOutOf(event({ ignored: 1, over_limit: 2, skipped: 3 })),
+    ).toEqual({ ignored: 1, overLimit: 2, skipped: 3 });
+  });
+
+  test("reads a malformed count as none, and none at all as null", () => {
+    expect(stashLeftOutOf(event({ ignored: 2, over_limit: -1 }))).toEqual({
+      ignored: 2,
+      overLimit: 0,
+      skipped: 0,
+    });
+    expect(stashLeftOutOf(event({ ignored: "2", over_limit: 0 }))).toBeNull();
+    expect(
+      stashLeftOutOf({ type: "system", subtype: "other", ignored: 1 }),
+    ).toBeNull();
   });
 });
 

@@ -1698,10 +1698,20 @@ export const unrestoredPathsSchema = z
     count: z.number().int().positive(),
   })
   .strict();
+// `stash_left_out`: how many stash entries the restored checkpoint did not
+// carry, by reason; never sent when there were none.
+export const stashLeftOutSchema = z
+  .object({
+    ignored: z.number().int().nonnegative(),
+    over_limit: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+  })
+  .strict();
 export const workerReadyRequestSchema = workerScopeSchema
   .extend({
     restored_revision: revisionSchema.nullable(),
     unrestored_paths: unrestoredPathsSchema.optional(),
+    stash_left_out: stashLeftOutSchema.optional(),
   })
   .strict();
 export const workerReadyResponseSchema = z.object({ activated: z.boolean() });
