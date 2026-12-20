@@ -19,9 +19,12 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary-hover",
+        // A filled button keeps the 1px border an outlined one has, in its own
+        // fill, so every variant is as wide as the next with the same label.
+        default:
+          "border border-primary bg-primary text-primary-foreground hover:bg-primary-hover",
         destructive:
-          "bg-destructive-solid text-destructive-foreground hover:brightness-92",
+          "border border-destructive-solid bg-destructive-solid text-destructive-foreground hover:brightness-92",
         outline:
           "border border-border bg-card hover:bg-hover hover:text-accent-foreground",
         secondary:

@@ -9,6 +9,7 @@ import {
   RECEIPT_ID,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
+import { expectPaneGap, expectStackGap } from "../../test-support/stack-gap.ts";
 
 const { renderAt, waitFor, within } = await appHarness();
 
@@ -25,6 +26,8 @@ describe("에이전트 삭제", () => {
     const page = within(container);
     const user = await setupUser();
     const zone = await page.findByRole("region", { name: "위험 구역" });
+    expectStackGap(zone, "var(--werft-space-8)");
+    expectPaneGap(zone);
     const row = within(zone).getByRole("button", { name: "에이전트 삭제" });
     await user.click(row);
     const deleted = () => api.calls.filter((call) => call.method === "DELETE");
@@ -61,7 +64,11 @@ describe("에이전트 삭제", () => {
       expect(within(document.body).queryByRole("dialog") === null).toBe(true),
     );
     expect(history.location.pathname).toBe(`/agents/${AGENT_ID}`);
-    expect(page.getByRole("alert").textContent).not.toBe("");
+    expect(
+      page
+        .getAllByRole("alert")
+        .some((alert) => alert.textContent?.includes("에이전트 관리")),
+    ).toBe(true);
   });
 
   test("이 에이전트를 관리하지 않는 구성원에게는 보이지 않는다", async () => {

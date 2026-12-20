@@ -668,6 +668,24 @@ describe("ApprovalInbox", () => {
     expect(view.posted).toHaveLength(1);
   });
 
+  test("답이 가는 동안 질문 폼이 다시 제출돼도 한 번만 보낸다", async () => {
+    const user = await setupUser();
+    const view = renderInbox({ open: [QUESTION], hold: true });
+    await user.click(await view.findByRole("radio", { name: "dev" }));
+    const send = view.getByRole("button", { name: "Send answer" });
+    await user.click(send);
+    await waitFor(() => expect(view.posted).toHaveLength(1));
+    // The button is off while the answer is on its way, but a form can still
+    // be submitted by other means.
+    await waitFor(() =>
+      expect((send as HTMLButtonElement).disabled).toBe(true),
+    );
+    await act(async () => {
+      send.closest("form")?.requestSubmit();
+    });
+    expect(view.posted).toHaveLength(1);
+  });
+
   test("요약 배치에서 제목이 없는 세션은 짧은 ID로 부른다", async () => {
     const view = renderInbox({
       open: [permission("req_1", "Bash")],

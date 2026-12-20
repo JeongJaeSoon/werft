@@ -501,7 +501,7 @@ describe("cost notices send people to a workspace admin", () => {
       "under Execution settings",
     );
     expect(SLACK_NOTICE_MESSAGES.ja.sessionLimitSpend).toContain(
-      "ワークスペースのアドミンが「実行の設定」で",
+      "ワークスペースの管理者が「実行の設定」で",
     );
   });
 
@@ -512,7 +512,7 @@ describe("cost notices send people to a workspace admin", () => {
       );
       expect(SLACK_NOTICE_MESSAGES.en[key]).toContain("ask a workspace admin");
       expect(SLACK_NOTICE_MESSAGES.ja[key]).toContain(
-        "ワークスペースのアドミンに問い合わせてください",
+        "ワークスペースの管理者に問い合わせてください",
       );
     }
   });

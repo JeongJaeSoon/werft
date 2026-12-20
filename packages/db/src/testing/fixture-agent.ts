@@ -4,12 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { getTableColumns, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import {
-  agentAdmins,
-  agentAdminTeams,
-  agents,
-  memberTeams,
-} from "../schema.ts";
+import { agentAdmins, agentAdminTeams, agents } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 export type FixtureAdmin = { userId: string } | { teamId: string };
@@ -53,11 +48,13 @@ export async function fixtureAgent(
     let teamId = admin?.teamId;
     if (!teamId) {
       teamId = randomUUID();
-      await tx.insert(memberTeams).values({
-        id: teamId,
-        workspaceId: row.workspaceId,
-        name: `admins-${row.id}`,
-      });
+      // Named columns, not a drizzle insert: that names every column of
+      // today's schema, and a test on a database migrated only part way has
+      // not got the newest ones.
+      await tx.execute(
+        sql`INSERT INTO member_teams (id, workspace_id, name)
+            VALUES (${teamId}, ${row.workspaceId}, ${`admins-${row.id}`})`,
+      );
     }
     await tx
       .insert(agentAdminTeams)

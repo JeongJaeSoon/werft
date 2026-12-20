@@ -100,6 +100,7 @@ export const budgetRefusalOfTurn = sql<NonNullable<
       'owner', r.payload->>'budget_owner',
       'reserveCost', r.payload->>'reserve_cost_usd',
       'timeZone', r.payload->>'budget_time_zone',
+      'liftsOn', r.payload->>'budget_lifts_on',
       'first', NOT EXISTS (
         SELECT 1 FROM events p
         WHERE p.session_id = r.session_id
@@ -129,6 +130,21 @@ export const budgetRefusalOfTurn = sql<NonNullable<
     LIMIT 1)
   END
 )`;
+
+/**
+ * Whether a budget refused a call of the turn: an account's refusal or one
+ * of the session's own limits, each kept as an `error` event BUDGET_EXCEEDED
+ * on it. The engine reads the proxy's 403 as an authentication failure, so
+ * this, not the engine's word, says the budget ended the turn.
+ */
+export function budgetRefusedOnTurn(sessionId: SQL, turnRowId: SQL): SQL {
+  return sql`EXISTS (
+    SELECT 1 FROM events e
+    WHERE e.session_id = ${sessionId} AND e.turn_id = ${turnRowId}
+      AND e.type = 'error'
+      AND e.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
+      AND (e.payload ? 'budget_owner' OR e.payload ? 'session_limit'))`;
+}
 
 // The session's own limit recordSessionLimitRefusal kept on a failed turn
 // (one per turn), by the turn's attempt as budgetRefusalOfTurn reads its own.

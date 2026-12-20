@@ -43,7 +43,11 @@ export const SESSION_TABLES_ON_PURGE = {
   executions: "purge",
   github_workflow_dispatches: "keep",
   // Operator notice: its session ids are a JSON array, not a key.
+  // What was decided for the session, with the launch it was used for named
+  // by id alone: the launch row goes with the purge, the plan stays.
+  launch_plans: "keep",
   lost_checkpoint_notices: "keep",
+  mcp_account_asks: "purge",
   memory_candidates: "keep",
   memory_documents: "keep",
   memory_dropped_paths: "keep",
@@ -89,6 +93,8 @@ export const SESSION_TABLES_ON_PURGE = {
   // A conversation record that goes with its conversation turn, not the session.
   task_proposals: "keep",
   task_thread_mirrors: "purge",
+  // The thread a personal session was attached to, no text, like its links.
+  thread_personal_sessions: "keep",
   tool_call_audits: "keep",
   // Its delete trigger counts the calls left: a delete would lower the count.
   tool_calls: "keep",

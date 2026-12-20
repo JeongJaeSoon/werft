@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { AGENT_IDS_MAX } from "../agents/agents.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
@@ -1068,6 +1069,40 @@ export const usageBreakdownResponseSchema = z
   })
   .strict();
 
+/** GET /v1/usage/agent-costs: comma-separated agent ids, a page of the agent list at most. */
+export const usageAgentCostsQuerySchema = z.object({
+  ids: z
+    .string()
+    .min(1)
+    .max(AGENT_IDS_MAX * 37)
+    .transform((value) => value.split(","))
+    .pipe(z.array(agentIdSchema).min(1).max(AGENT_IDS_MAX)),
+});
+
+/**
+ * Each agent's spend since `since` (00:00 UTC FLEET_COST_DAYS back) in
+ * millionths of a dollar: its sessions created since then and its
+ * conversation calls made since then. An agent whose usage the caller may
+ * not read, or of no agent in the workspace, has no item.
+ */
+export const usageAgentCostsResponseSchema = z
+  .object({
+    since: timestampSchema,
+    items: z.array(
+      z
+        .object({
+          agent_id: agentIdSchema,
+          cost_micros: z.number().int().nonnegative(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export type UsageAgentCostsQuery = z.infer<typeof usageAgentCostsQuerySchema>;
+export type UsageAgentCostsResponse = z.infer<
+  typeof usageAgentCostsResponseSchema
+>;
 export type UsageSummaryScope = (typeof USAGE_SUMMARY_SCOPE_VALUES)[number];
 export type UsageBreakdownBy = (typeof USAGE_BREAKDOWN_BY_VALUES)[number];
 export type UsageBreakdownQuery = z.infer<typeof usageBreakdownQuerySchema>;

@@ -6,8 +6,12 @@
 // the database handle, so where it is built changes nothing observable.
 import {
   createPostgresAgentStore,
+  createPostgresChannelIntroductionStore,
   createPostgresLinkedAccountStore,
+  createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
+  createPostgresSlackPeopleKindStore,
+  createPostgresSlackSourceMarkStore,
   createPostgresTaskProposalStore,
   type Database,
 } from "@werft-ai/db";
@@ -20,6 +24,7 @@ import {
   type AgentIdentityStore,
   type ChannelMemberStore,
   type ConversationThreadReader,
+  createSurfaceBindingService,
   createTaskProposalListService,
   type RoutineThreadFinder,
   type SecretStore,
@@ -337,6 +342,7 @@ export interface SlackServicesStageDeps {
   inbox: Param<typeof createSlackEventsService>["inbox"];
   sourceMarks: Param<typeof createSlackEventsService>["sourceMarks"];
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
+  people: Param<typeof createSlackEventsService>["people"];
   eventsGate: Param<typeof createSlackEventsService>["gate"];
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
@@ -350,6 +356,34 @@ export interface SlackServicesStageDeps {
     Param<typeof createSlackAppService>["activeReleaseWarning"]
   >;
   logger: StructuredLogger;
+}
+
+/** The events service's stores that only close over `db`. */
+export function slackEventsStores(
+  db: Database,
+): Pick<
+  SlackServicesStageDeps,
+  "inbox" | "sourceMarks" | "mirrorEchoes" | "people"
+> {
+  return {
+    inbox: createPostgresSlackInboundEventStore(db),
+    sourceMarks: createPostgresSlackSourceMarkStore(db),
+    mirrorEchoes: createPostgresSlackOutboxStore(db),
+    people: createPostgresSlackPeopleKindStore(db),
+  };
+}
+
+/** The binding service, with the introductions store that only closes over `db`. */
+export function wireSlackBindings(
+  db: Database,
+  logger: StructuredLogger,
+  deps: Param<typeof createSurfaceBindingService>,
+) {
+  return createSurfaceBindingService({
+    ...deps,
+    introductions: createPostgresChannelIntroductionStore(db),
+    logger,
+  });
 }
 
 export interface SlackServicesStage {
@@ -424,6 +458,7 @@ export function wireSlackServices(
     inbox: inboxWithRequestTrace(deps.inbox),
     sourceMarks: deps.sourceMarks,
     mirrorEchoes: deps.mirrorEchoes,
+    people: deps.people,
     apps: appStore,
     identities: deps.identities,
     installs: deps.installs,
