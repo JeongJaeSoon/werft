@@ -108,6 +108,8 @@ describe("m1ReleaseOf", () => {
     );
     // Cut short of a whole character: the room it left stays empty.
     expect(judged("가".repeat(2_000))).toBe("가".repeat(1365));
+    const short = "a".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES - 3);
+    expect(judged(`${short}😀 and more`)).toBe(short);
     expect(judged("a".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES - 2))).toBe(
       "a".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES - 2),
     );
