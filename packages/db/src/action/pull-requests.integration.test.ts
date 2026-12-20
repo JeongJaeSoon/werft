@@ -14,6 +14,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresPushRequests } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   pullRequests,
@@ -24,7 +25,6 @@ import {
 import { createPostgresSessionOutcomes } from "../sessions/session-outcomes.ts";
 import { testPolicyApproval } from "../testing/push-approval.ts";
 import { createPostgresPullRequests } from "./pull-requests.ts";
-import { createPostgresPushRequests } from "./push-requests.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

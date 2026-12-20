@@ -269,6 +269,7 @@ function isolationCheckInRelease(fullname = "ap-werft") {
       PROXY: variableAddresses(fullname).PROXY,
       PROXY_WAIT_SECONDS: "45",
       CLOSED: variableAddresses(fullname).CLOSED,
+      CONTROL: "192.0.2.1:9",
       RESOLV_CONF: "/etc/resolv.conf",
     };
     const script: string =
@@ -325,6 +326,7 @@ function isolationCheckHandedOver(namespace: string, fullname = "ap-werft") {
       { name: "PROXY_WAIT_SECONDS", value: "45" },
       { name: "CLOSED", valueFrom: configMapRef("CLOSED") },
       { name: "HANDOFF", value: `${RELEASE}/job/${targets}` },
+      { name: "CONTROL", value: "192.0.2.1:9" },
       { name: "RESOLV_CONF", value: "/etc/resolv.conf" },
     ];
     // R1, R2
