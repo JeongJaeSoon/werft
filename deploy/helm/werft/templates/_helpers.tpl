@@ -299,6 +299,50 @@ both ask here, so they cannot disagree.
 {{- if $value -}}true{{- end -}}
 {{- end -}}
 
+{{/*
+The RuntimeClass names of the standard and the highest worker level, as the
+scheduler reads them: surrounding whitespace is dropped, and a value that is
+blank after that is unset. A name left after that must be a Kubernetes object
+name, the scheduler's own test: Go's trim keeps some characters JavaScript's
+drops (U+FEFF), so without it the two would read one value as two names. Both
+levels under one name is refused, since the installation would then have no
+second fence.
+*/}}
+{{- define "ap.workerRuntimeClasses" -}}
+{{- $standard := default "" .Values.worker.runtimeClassName | toString | trim -}}
+{{- $vmValues := default (dict) .Values.worker.vm -}}
+{{- if not (kindIs "map" $vmValues) -}}
+{{- fail (printf "worker.vm is a map, not %q: name the highest level's RuntimeClass as worker.vm.runtimeClassName" (toString $vmValues)) -}}
+{{- end -}}
+{{- $vm := default "" $vmValues.runtimeClassName | toString | trim -}}
+{{- range $key, $name := dict "worker.runtimeClassName" $standard "worker.vm.runtimeClassName" $vm -}}
+{{- if and $name (or (gt (len $name) 253) (not (regexMatch `^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$` $name))) -}}
+{{- fail (printf "%s %q is not a Kubernetes object name: name a RuntimeClass of the cluster (lowercase letters, digits, '-' and '.', at most 253 characters), or leave it empty" $key $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $vm (eq $vm $standard) -}}
+{{- fail (printf "worker.vm.runtimeClassName must differ from worker.runtimeClassName (both are %q): leave worker.vm.runtimeClassName empty, or name another RuntimeClass there" $vm) -}}
+{{- end -}}
+{{- dict "standard" $standard "vm" $vm | toJson -}}
+{{- end -}}
+
+{{/*
+The RuntimeClass names of the standard and the highest worker level, as env
+entries: the scheduler names them on the worker Pods it makes, and the api
+reads which of the two the installation has. An unset value adds no entry.
+*/}}
+{{- define "ap.workerRuntimeClassEnv" -}}
+{{- $names := include "ap.workerRuntimeClasses" . | fromJson }}
+{{- with $names.standard }}
+- name: EXECUTION_K8S_WORKER_RUNTIME_CLASS
+  value: {{ . | quote }}
+{{- end }}
+{{- with $names.vm }}
+- name: EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS
+  value: {{ . | quote }}
+{{- end }}
+{{- end -}}
+
 {{- define "ap.secretEnv" -}}
 - name: {{ .key | quote }}
   valueFrom:
@@ -510,6 +554,27 @@ SDK reads its own (AWS_ENDPOINT_URL_S3, AWS_ROLE_ARN, AWS_PROFILE, ...).
 {{- fail (printf "%s must not be set through extraEnv or config.limits; set %s" $name (get $keys $name)) -}}
 {{- else if or (hasPrefix "AWS_" $name) (hasPrefix "CHECKPOINT_OBJECT_" $name) -}}
 {{- fail (printf "%s must not be set through extraEnv or config.limits; the api, its object store jobs and the scheduler share one AWS environment, set only from config.aws, config.checkpoints and secrets.objectStoreKeys" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Fails when api.extraEnv, scheduler.extraEnv or config.limits names a variable
+the api judges the installation's isolation levels by. The chart hands the api
+the scheduler's own RuntimeClass names and no backend; one set for either role
+alone (the scheduler's extraEnv comes last in its env, so it wins) would have
+the api offer a level no worker runs under.
+*/}}
+{{- define "ap.isolationEnvReserved" -}}
+{{- $names := concat (keys .Values.config.limits) (keys .Values.api.extraEnv) (keys .Values.scheduler.extraEnv) -}}
+{{- $keys := dict
+  "EXECUTION_BACKEND" "leave it out: the chart's workers run on Kubernetes alone, and the levels the api offers follow worker.runtimeClassName and worker.vm.runtimeClassName"
+  "EXECUTION_K8S_WORKER_RUNTIME_CLASS" "set worker.runtimeClassName"
+  "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS" "set worker.vm.runtimeClassName"
+-}}
+{{- range $name := sortAlpha $names -}}
+{{- if hasKey $keys $name -}}
+{{- fail (printf "%s must not be set through api.extraEnv, scheduler.extraEnv or config.limits; %s" $name (get $keys $name)) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

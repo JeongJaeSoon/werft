@@ -64,6 +64,7 @@ import {
   useSessionTurns,
   useSessionUsage,
 } from "../sessions.ts";
+import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
 import {
   ContinueTurn,
   PendingAnswers,
@@ -463,7 +464,6 @@ export function SessionDetail({
         />
       )}
       <BudgetExceeded usage={usage.data} attention={detail.attention} />
-      <CheckpointHeld session={detail} />
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
       <div className="sticky bottom-0 bg-surface pb-4">
@@ -569,6 +569,16 @@ export function SessionDetail({
             {t("sessions.loadingMore")}
           </Text>
         )}
+        {/* The size-limit notice stands here only, above the checkpoints it
+            is about. */}
+        <CheckpointTimeline
+          key={detail.id}
+          session={detail}
+          turns={turns.data?.items}
+          renderError={renderError}
+          now={now}
+          held={<CheckpointHeld session={detail} />}
+        />
       </TabsContent>
       <TabsContent
         {...tabPanel("info")}

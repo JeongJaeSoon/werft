@@ -25,12 +25,10 @@ export type SettingRowProps = Omit<ComponentProps<"li">, "title"> & {
   readonly control?: ReactNode | undefined;
   /** Buttons. They keep their own names. */
   readonly actions?: ReactNode | undefined;
-  /** `danger`: a red title, for a row in a DangerZone. */
-  readonly tone?: "default" | "danger" | undefined;
 };
 
 const TITLE = "m-0 font-medium text-control leading-5";
-const DESCRIPTION = "m-0 text-control text-subtle-foreground leading-5";
+const DESCRIPTION = "m-0 text-control text-muted-foreground leading-5";
 
 // A control keeps an id its caller gave it, so the title must point there
 // instead of at the Field's generated one.
@@ -55,13 +53,12 @@ export function SettingRow({
   status,
   control,
   actions,
-  tone = "default",
   className,
   ...props
 }: SettingRowProps): JSX.Element {
   const labelled = control !== undefined && control !== null;
   const below = Boolean(description) || (meta !== undefined && meta !== null);
-  const titleClass = cn(TITLE, tone === "danger" && "text-destructive");
+  const titleClass = TITLE;
   const body = (
     <>
       <span className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2 self-center leading-5">

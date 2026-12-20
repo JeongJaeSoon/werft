@@ -39,6 +39,7 @@ import type {
   WorkspaceRemovalResult,
 } from "./ports/execution-backend.ts";
 import {
+  assertRuntimeInstalled,
   ExecutionRoomError,
   LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
@@ -137,6 +138,8 @@ class MemoryStore implements SchedulerStore {
   readonly heldReasons = new Map<string, HoldIncompatibleInput["reason"]>();
   /** The runtime each reservation assumed, by session. */
   readonly reservedRuntimes = new Map<string, ImageRuntime | undefined>();
+  /** The worker runtime every new reservation is made at, as an agent's level will choose it. */
+  reserveAt: "highest" | undefined;
 
   async pointerRuntimeOf(sessionId: string) {
     return {
@@ -154,6 +157,15 @@ class MemoryStore implements SchedulerStore {
 
   async workerImageRefusals() {
     return [...this.refusals];
+  }
+
+  // No pass plans yet: the scheduler launches with the runtime it is given.
+  async sessionsToPlan() {
+    return [];
+  }
+
+  async recordLaunchPlan() {
+    return "skipped" as const;
   }
 
   async holdIncompatibleBeforeLaunch(input: HoldIncompatibleInput) {
@@ -320,6 +332,7 @@ class MemoryStore implements SchedulerStore {
     if (this.live().some((e) => e.sessionId === input.sessionId)) return null;
     if (this.live().length >= input.slotLimit) return null;
     this.reservedRuntimes.set(input.sessionId, input.imageRuntime);
+    const runtime = this.reserveAt ?? input.runtime;
     const generation =
       Math.max(
         0,
@@ -332,6 +345,7 @@ class MemoryStore implements SchedulerStore {
       generation,
       image: input.image,
       resources: input.resources,
+      ...(runtime === undefined ? {} : { runtime }),
       sessionId: input.sessionId,
     });
     if (seeded.operationId === null) {
@@ -1110,6 +1124,8 @@ class FakeBackend implements ExecutionBackend {
   readonly resolveCalls: string[] = [];
   failResolveImage = false;
   failEnsureFor = new Set<string>();
+  /** Whether the installation names a highest runtime, as the real backends read it. */
+  highestInstalled = true;
   /** Session ids whose container dies right after start (bad image). */
   exitOnStartFor = new Set<string>();
   /** Session ids whose create is taken but whose start the daemon cannot show. */
@@ -1216,6 +1232,7 @@ class FakeBackend implements ExecutionBackend {
     if (this.failEnsureFor.has(intent.sessionId)) {
       throw new Error("docker unavailable");
     }
+    assertRuntimeInstalled(intent, { highest: this.highestInstalled });
     const existing = this.containers.get(nameOf(intent));
     if (existing) {
       if (existing.operationId !== intent.operationId) {
@@ -8344,13 +8361,144 @@ describe("launch spec", () => {
       expect(intent.image).toBe("sha256:first");
       expect(intent.resources).toEqual(RESOURCES);
       expect(intent.launchSpec).toBe(
-        launchSpecFingerprint("sha256:first", RESOURCES),
+        launchSpecFingerprint("sha256:first", RESOURCES, "standard"),
       );
     }
     for (const row of store.executions.values()) {
       expect(row.image).toBe("sha256:first");
       expect(row.resources).toEqual(RESOURCES);
     }
+  });
+
+  test("every launch is reserved to run standard, which its build carries and its spec names", async () => {
+    const { backend, run, store } = harness();
+    backend.imageIds.set("worker:test", "sha256:first");
+    store.addUnassigned(2);
+
+    await run();
+
+    expect(backend.ensureCalls).toHaveLength(2);
+    for (const intent of backend.ensureCalls) {
+      expect(intent.runtime).toBe("standard");
+    }
+    for (const row of store.executions.values()) {
+      expect(row.runtime).toBe("standard");
+    }
+  });
+
+  test("a launch reserved before the runtime was kept runs standard and keeps the spec its resource is labelled with", async () => {
+    const { backend, run, store } = harness();
+    store.addUnassigned(1);
+    await run();
+    const [row] = [...store.executions.values()];
+    if (!row?.image || !row.resources) throw new Error("no stored spec");
+    // The same launch as a row from before the column existed.
+    delete row.runtime;
+    backend.ensureCalls.length = 0;
+    const [name] = [...backend.containers.keys()];
+    if (name === undefined) throw new Error("no container");
+    backend.containers.delete(name);
+
+    await run();
+
+    const [intent] = backend.ensureCalls;
+    expect(intent?.runtime).toBe("standard");
+    expect(intent?.launchSpec).toBe(
+      launchSpecFingerprint(row.image, row.resources),
+    );
+  });
+
+  test("a launch rebuilt later asks for the runtime its row holds, and its spec names it", async () => {
+    const { backend, run, store } = harness();
+    store.addUnassigned(1);
+    await run();
+    const [row] = [...store.executions.values()];
+    if (!row?.image || !row.resources) throw new Error("no stored spec");
+    row.runtime = "highest";
+    backend.ensureCalls.length = 0;
+    const [name] = [...backend.containers.keys()];
+    if (name === undefined) throw new Error("no container");
+    backend.containers.delete(name);
+
+    await run();
+
+    const [intent] = backend.ensureCalls;
+    expect(intent?.runtime).toBe("highest");
+    expect(intent?.launchSpec).toBe(
+      launchSpecFingerprint(row.image, row.resources, "highest"),
+    );
+  });
+
+  describe("a launch at the highest level on an installation with no highest runtime", () => {
+    test("a launch rebuilt is not built as standard, and is a failed launch that waits out its backoff", async () => {
+      const { backend, run, store } = harness();
+      store.addUnassigned(1);
+      await run();
+      const [row] = [...store.executions.values()];
+      const [name] = [...backend.containers.keys()];
+      if (!row || name === undefined) throw new Error("no launch");
+      row.runtime = "highest";
+      backend.containers.delete(name);
+      backend.ensureCalls.length = 0;
+      backend.highestInstalled = false;
+
+      const refused = await run();
+
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+      ]);
+      expect(backend.containers.size).toBe(0);
+      expect(refused.failedLaunches).toHaveLength(1);
+      expect(store.launchFailures).toHaveLength(1);
+      expect(store.launchFailures[0]?.error).toContain("highest_unavailable");
+      expect(row.launchFailureCount).toBe(1);
+      expect(row.runtime).toBe("highest");
+
+      // Installed later, the same launch is built, still at the highest level.
+      backend.highestInstalled = true;
+      store.elapse(30_000);
+      await run();
+      expect(backend.containers.size).toBe(1);
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+        "highest",
+      ]);
+    });
+
+    test("a launch reserved at the highest level is not built as standard, and is a failed launch", async () => {
+      const { backend, run, store } = harness();
+      store.reserveAt = "highest";
+      store.addUnassigned(1);
+      backend.highestInstalled = false;
+
+      const refused = await run();
+
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+      ]);
+      expect(backend.containers.size).toBe(0);
+      expect(refused.failedLaunches).toHaveLength(1);
+      expect(refused.launched).toHaveLength(0);
+      expect(store.launchFailures).toHaveLength(1);
+      expect(store.launchFailures[0]?.error).toContain("highest_unavailable");
+    });
+
+    test("a launch committed and not yet built is not built as standard, and is a failed launch", async () => {
+      const { backend, run, store } = harness();
+      const row = store.seedActive({ runtime: "highest" });
+      backend.highestInstalled = false;
+
+      const refused = await run();
+
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+      ]);
+      expect(backend.containers.size).toBe(0);
+      expect(refused.failedLaunches).toHaveLength(1);
+      expect(store.launchFailures).toHaveLength(1);
+      expect(store.launchFailures[0]?.error).toContain("highest_unavailable");
+      expect(row.launchFailureCount).toBe(1);
+    });
   });
 
   test("a pass with nobody to admit does not ask for the image", async () => {
@@ -8442,7 +8590,7 @@ describe("launch spec", () => {
     expect(store.confirmedGone).toEqual([]);
     const replacement = [...backend.containers.values()][0];
     expect(replacement?.launchSpec).toBe(
-      launchSpecFingerprint(row.image, row.resources),
+      launchSpecFingerprint(row.image, row.resources, "standard"),
     );
     expect(
       records.some(

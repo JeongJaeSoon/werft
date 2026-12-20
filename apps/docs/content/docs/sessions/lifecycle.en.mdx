@@ -200,16 +200,16 @@ Reference: [`GET /v1/sessions/{id}/usage`](/reference/http-api/sessions/getSessi
 </Tab>
 </Tabs>
 
-Period summaries (`GET /v1/usage/summary`) and personal session budgets (`GET /v1/limits?scope=me`) are HTTP-only. Pass `since` as `YYYY-MM-DD` (00:00 UTC) or a timestamp with offset; omit `until` for now. Add `group_by=agent` or `group_by=user` for `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` (no email; non-caller `name` is `null` under `scope=me`; agentless/userless sessions use `id: null`).
+Period summaries (`GET /v1/usage/summary`) and personal session budgets (`GET /v1/limits?scope=me`) are HTTP-only, called from a signed-in web session (`WEB` headers from [Create](/agents/create#log-in)); API keys are refused with `403` `web_session_required`. Pass `since` as `YYYY-MM-DD` (00:00 UTC) or a timestamp with offset; omit `until` for now. Add `group_by=agent` or `group_by=user` for `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` (no email; non-caller `name` is `null` under `scope=me`; agentless/userless sessions use `id: null`).
 
 ```bash
-curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" "${WEB[@]}" \
   | jq '{session_count, cost_usd, cost_complete, groups: [.groups[] | {name, session_count, cost_usd}]}'
 ```
 
-- `scope=me`: Sessions created in the period by you (or the personal key's issuer).
-- `scope=agent&agent_id=…`: All sessions for that agent; workspace admins and that agent's admins only (`403` for other members or API keys, `404` for missing/other-workspace agents; cannot combine with `group_by`).
-- `scope=installation` and `GET /v1/limits` (including SDK `limits.get()`): Signed-in workspace admins only (`403` for API keys and members). `GET /v1/limits` reports `usage.outputs` (`used_bytes`, `updated_at`, `complete`) for `out/` artifacts in object storage, deduplicated across checkpoints and tracked separately from `usage.storage` and `storage_limit_bytes`.
+- `scope=me`: Sessions created in the period by you.
+- `scope=agent&agent_id=…`: All sessions for that agent; workspace admins and that agent's admins only (`403` for other members, `404` for missing/other-workspace agents; cannot combine with `group_by`).
+- `scope=installation` and `GET /v1/limits`: Signed-in workspace admins only (`403` for members, `403` `web_session_required` for API keys). `GET /v1/limits` reports `usage.outputs` (`used_bytes`, `updated_at`, `complete`) for `out/` artifacts in object storage, deduplicated across checkpoints and tracked separately from `usage.storage` and `storage_limit_bytes`.
 - `GET /v1/limits?scope=me`: Any signed-in member reads per-session thresholds (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`) without `usage` (`403` for API keys).
 
 Reference: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
@@ -219,7 +219,7 @@ Reference: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/get
 From the top, the web console's session screen has the way back to **My sessions**, the title with its status dot, and the progress line (steps, tool calls, time taken, total cost). The conversation and its input sit in the middle, and the session info panel beside them. The panel has three tabs.
 
 - **Outputs**: achievements, pull requests and reviews, `out/` files, and GitHub work. This tab opens first.
-- **Activity**: one row per turn (instruction, state, time taken). Under an ended turn's row, without unfolding anything, are its context tokens, whether it summarized the earlier part, and where its time went (queued, startup, model, tools, approval wait, finishing); why a turn was cut off or blocked also always shows there.
+- **Activity**: one row per turn (instruction, state, time taken). Under an ended turn's row, without unfolding anything, are its context tokens, whether it summarized the earlier part, and where its time went (queued, startup, model, tools, approval wait, finishing); why a turn was cut off or blocked also always shows there. Checkpoints: where the workspace was saved, newest first as a timeline, ten more at a time; where a new attempt begins the timeline reads "Continues from #n" or "Fresh start", and a session without a repository does not count changed files.
 - **Details**: the title with its rename, the session ID, the agent and its release, the requester, where it started, the first message, when it started, the share scope, the cost with its token count and how it was estimated, and the context used. Below the values, the **Open in Admin** link, shown to workspace admins only, opens the admin session list. The commands such as **Pause**, **Resume**, and **Terminate session** are at the bottom.
 
 On a wide screen the panel stays open beside the conversation; on a narrow one, open it with **Open side panel** in the header. Add `?tab=activity` or `?tab=info` to the address to open that tab.

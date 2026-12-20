@@ -1,6 +1,8 @@
-import { cn, Text } from "@werft-ai/ui";
 import type { LucideIcon } from "lucide-react";
 import type { ComponentProps, JSX, ReactNode } from "react";
+
+import { cn } from "../foundations/cn.ts";
+import { Text } from "../primitives/text.tsx";
 
 export interface RequestCardProps
   extends Omit<ComponentProps<"article">, "title"> {
@@ -29,8 +31,7 @@ export interface RequestCardProps
 
 /**
  * The frame every request waiting for an answer shares, a question or a
- * permission: the chat column's full width, slim padding, one border and
- * corner, and a head line of icon, title and expiry.
+ * permission: the chat column's width up to 680px, one border and corner, and a head line of icon, title and expiry.
  */
 export function RequestCard({
   titleId,
@@ -55,7 +56,7 @@ export function RequestCard({
       className={cn(
         "flex min-w-0 flex-col gap-2 text-control",
         variant === "card" &&
-          "w-full rounded-card border border-[var(--werft-tone-attention-border)] bg-[var(--werft-tone-attention-bg)] px-4 py-3",
+          "w-[min(680px,100%)] rounded-card border border-[var(--werft-tone-attention-border)] bg-[var(--werft-tone-attention-bg)] p-4",
         className,
       )}
       {...props}

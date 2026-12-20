@@ -481,10 +481,18 @@ export type TableRowProps = ComponentProps<"tr"> & {
    * without hue, buttons untouched. Say "inactive" in the row's text too.
    */
   readonly inactive?: boolean | undefined;
+  /**
+   * The row whose detail is open beside the table: the pointer's ground and
+   * rounded ends, kept. Drawn only where DetailLayout shows its panel as a
+   * column (its container is 70rem wide): below that the detail is a sheet that
+   * hides what it was opened from, so no row is marked.
+   */
+  readonly selected?: boolean | undefined;
 };
 
 export function TableRow({
   inactive = false,
+  selected = false,
   className,
   ...props
 }: TableRowProps): JSX.Element {
@@ -492,8 +500,11 @@ export function TableRow({
     <tr
       data-slot="table-row"
       data-inactive={inactive || undefined}
+      data-selected={selected || undefined}
       className={cn(
         "max-md:group-data-[stack]/table:flex max-md:group-data-[stack]/table:items-center max-md:group-data-[stack]/table:gap-3 max-md:group-data-[stack]/table:border-b max-md:group-data-[stack]/table:py-3",
+        selected &&
+          "@min-[70rem]:[&>td]:bg-hover @min-[70rem]:[&>td:first-child]:rounded-l-control @min-[70rem]:[&>td:last-child]:rounded-r-control",
         className,
       )}
       {...props}

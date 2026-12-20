@@ -46,7 +46,8 @@ export const AUDIT_RETENTION_MAX_DAYS = 3650;
 
 // GitHub-style settings: one column of sections, each a title over a rule,
 // labels above their fields and help under them.
-export const SECTIONS = "flex flex-col gap-[var(--werft-space-section)]";
+export const SECTIONS =
+  "flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)] md:gap-[var(--werft-space-settings-section)] md:[--werft-stack-gap:var(--werft-space-settings-section)]";
 const ICON = "size-3.5 shrink-0";
 export const SETTINGS_CARD = "flex flex-col gap-4";
 

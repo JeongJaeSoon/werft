@@ -135,6 +135,118 @@ esac`,
   expect(run("netpol.sh").code).toBe(7);
 });
 
+/**
+ * lib.sh's isolation checks of the `-vm` Job, over a kubectl that answers `log`
+ * and `runtime`: the scheduler is read in the release namespace, the Job and
+ * its Pods in the workers', each by its whole command.
+ */
+function highestLevel(log: string, runtime: string) {
+  fake(
+    "bin/kubectl",
+    `case "$*" in
+  "-n werft get deploy/werft-scheduler -o jsonpath="*) echo workers ;;
+  "-n workers logs job/werft-isolation-check-vm") printf '%s\\n' '${log}' ;;
+  "-n workers get pods -l job-name=werft-isolation-check-vm -o jsonpath={.items[*].spec.runtimeClassName}") printf '%s' '${runtime}' ;;
+  *) echo 'wrong kubectl call: ' "$*" >&2; exit 5 ;;
+esac`,
+  );
+  const result = Bun.spawnSync(
+    [
+      "bash",
+      "-c",
+      'set -euo pipefail; . "$1"; NAMESPACE=werft RELEASE=werft; kind_suite t; step highest-level; isolation_verdict isolated -vm; isolation_runtime werft-vm-standin -vm',
+      "bash",
+      join(kindDir, "lib.sh"),
+    ],
+    { env: { PATH: `${join(dir, "bin")}:${Bun.env.PATH}` } },
+  );
+  return {
+    code: result.exitCode,
+    out: result.stdout.toString(),
+    err: result.stderr.toString(),
+  };
+}
+
+const isolatedLog =
+  'ok       egress proxy answers\n{"verdict":"isolated","reached":[]}';
+
+test("the highest level's isolation check passes for an isolated verdict under the stand-in class", () => {
+  const { code, err } = highestLevel(isolatedLog, "werft-vm-standin");
+  expect(err).toBe("");
+  expect(code).toBe(0);
+});
+
+test("the highest level's isolation check fails for a verdict other than isolated", () => {
+  for (const verdict of ["unproven", "reachable"]) {
+    const { code, err } = highestLevel(
+      `{"verdict":"${verdict}","reached":[]}`,
+      "werft-vm-standin",
+    );
+    expect(err).toContain(
+      `FAIL highest-level: the isolation-check-vm Job said {"verdict":"${verdict}","reached":[]}, not isolated`,
+    );
+    expect(code).toBe(1);
+  }
+});
+
+test("the highest level's isolation check fails when its Pod names another RuntimeClass", () => {
+  for (const named of ["", "gvisor", "werft-vm-standin gvisor"]) {
+    const { code, err } = highestLevel(isolatedLog, named);
+    expect(err).toContain(
+      `FAIL highest-level: the isolation-check-vm Pod names runtimeClassName '${named}', not 'werft-vm-standin'`,
+    );
+    expect(code).toBe(1);
+  }
+});
+
+test("smoke.sh's last step runs the highest level's checks under the stand-in class", () => {
+  const script = readFileSync(join(kindDir, "smoke.sh"), "utf8");
+  const step = script.slice(script.indexOf("step highest-level"));
+  expect(step).toContain("vm_class=werft-vm-standin");
+  expect(step).toMatch(
+    /kind: RuntimeClass\nmetadata:\n {2}name: \$\{vm_class\}\nhandler: runc\n/,
+  );
+  expect(step).toMatch(
+    /helm upgrade "\$RELEASE" "\$root\/deploy\/helm\/werft" \\\n\s+--namespace "\$NAMESPACE" --reuse-values --set "worker\.vm\.runtimeClassName=\$\{vm_class\}"/,
+  );
+  expect(step).toContain('[ "$(helm_status)" = deployed ]');
+  expect(step).toContain("isolation_verdict isolated -vm");
+  expect(step).toContain('isolation_runtime "$vm_class" -vm');
+  expect(step.indexOf("isolation_verdict")).toBeLessThan(
+    step.indexOf("isolation_runtime"),
+  );
+});
+
+test("runtimes.sh compares each gVisor bundle with a pinned sha512 and stops before it unpacks a bundle that differs", () => {
+  // The script needs a cluster: its pin is read as text.
+  const script = readFileSync(join(kindDir, "runtimes.sh"), "utf8");
+
+  for (const [arch, name] of [
+    ["x86_64", "X86_64"],
+    ["aarch64", "AARCH64"],
+  ] as const) {
+    expect(script).toMatch(
+      new RegExp(`^GVISOR_SHA512_${name}="[0-9a-f]{128}"$`, "m"),
+    );
+    // Each architecture is compared with its own bundle's sha512.
+    expect(script).toContain(`${arch}) want="$GVISOR_SHA512_${name}" ;;`);
+  }
+
+  const compare = script.match(
+    /if \[ "\$got" != "\$want" \]; then\n([\s\S]*?)\n\s*fi\n/,
+  );
+  // A mismatch is an error and ends the script: a message alone installs it.
+  expect(compare?.[1]).toContain(">&2");
+  expect(compare?.[1]).toMatch(/^\s*exit 1$/m);
+
+  const hashed = script.indexOf("shasum -a 512");
+  const compared = script.indexOf('if [ "$got" != "$want" ]');
+  const unpacked = script.indexOf("tar --zstd -xf");
+  expect(hashed).toBeGreaterThan(-1);
+  expect(compared).toBeGreaterThan(hashed);
+  expect(unpacked).toBeGreaterThan(compared);
+});
+
 test("the fake model's ConfigMap and the kind jobs' paths hold every testkit file its server loads", () => {
   // up.sh mounts these files alone: one it misses fails the server's start,
   // and the install waits it out.
