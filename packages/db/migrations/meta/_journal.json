@@ -3375,6 +3375,13 @@
       "when": 1797803542560,
       "tag": "0650_api_connection_two_levels",
       "breakpoints": true
+    },
+    {
+      "idx": 656,
+      "version": "7",
+      "when": 1797808834872,
+      "tag": "0656_mcp_connection_layers",
+      "breakpoints": true
     }
   ]
 }
