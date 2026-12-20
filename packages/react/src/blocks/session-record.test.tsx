@@ -178,6 +178,8 @@ describe("the log's lines, as the design draws them", () => {
         /<svg[^>]*stroke-width="1\.5"[^>]*class="[^"]*mt-0\.75 size-3\.5 text-muted-foreground"[^>]*aria-hidden="true"/,
       );
     }
+    expect(lineOf(html, "message")).toContain("lucide-message-square");
+    expect(lineOf(html, "tools")).toContain("lucide-wrench");
   });
 
   test("a system event is one button with no icon, 6px above and below", () => {
@@ -227,6 +229,10 @@ describe("the log's lines, as the design draws them", () => {
     expect(question).toContain(
       'class="min-w-0 text-control text-muted-foreground leading-5 truncate">Which?</span>',
     );
+  });
+
+  test("an event with nothing written has no second line", () => {
+    expect(lineOf(html, "routine")).toContain("</span></span></button>");
   });
 
   test("each kind has its tag, and a person's or the agent's none", () => {

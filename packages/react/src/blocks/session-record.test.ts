@@ -360,7 +360,13 @@ describe("what a watch says", () => {
 
   test("a wakeup the window has no set for stands once, on top", () => {
     const record = read([], {
-      session: session({ wakeup: { state: "paused", at: SET } }),
+      session: session({
+        wakeup: {
+          state: "paused",
+          at: SET,
+          asked_by: { display_name: "정서윤" },
+        },
+      }),
     });
     const [row, ...rest] = rowsOf(record);
     expect(rest).toEqual([]);
@@ -369,6 +375,7 @@ describe("what a watch says", () => {
       kind: "watch",
       status: { dot: "idle", label: "멈춤" },
       meta: ["오늘 15:00"],
+      by: "정서윤",
     });
   });
 });

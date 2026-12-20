@@ -24,7 +24,7 @@ const session = {
   agent: { id: "ag1", name: "Werft" },
 } as unknown as SessionDetail;
 
-function draw() {
+function draw(shown: SessionDetail = session) {
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
       <WerftProvider
@@ -33,7 +33,7 @@ function draw() {
         renderLink={({ children }) => <a href="/">{children}</a>}
       >
         <SessionRecord
-          session={session}
+          session={shown}
           steps={{ steps: [], focus: null, current: false }}
           events={[]}
           now={Date.parse("2026-12-20T03:00:00.000Z")}
@@ -72,6 +72,15 @@ describe("opening a system line", () => {
     expect(button.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  test("shows the whole text while open, one cut line otherwise", () => {
+    const { button } = draw({ ...session, status: "stopped", wakeup: null });
+    const words = () => button.lastElementChild;
+    expect(words()?.textContent).toBe("Weekly report");
+    expect(words()?.classList.contains("truncate")).toBe(true);
+    fireEvent.click(button);
+    expect(words()?.classList.contains("truncate")).toBe(false);
   });
 
   test("shows the time and person under the words when the line dropped them", () => {
