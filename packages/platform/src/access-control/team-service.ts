@@ -4,6 +4,8 @@ import type {
   GetTeamResponse,
   ListMyTeamsQuery,
   ListMyTeamsResponse,
+  ListTeamBudgetsQuery,
+  ListTeamBudgetsResponse,
   ListTeamsQuery,
   ListTeamsResponse,
   PutTeamBudgetLimitRequest,
@@ -438,6 +440,29 @@ export function createTeamService(deps: {
         limit: budgetLimitView(read.limit),
         revision: read.revision,
         usage: budgetUsageView(read.usage),
+      };
+    },
+
+    async listTeamBudgets(
+      caller: Caller,
+      query: ListTeamBudgetsQuery,
+    ): Promise<ListTeamBudgetsResponse> {
+      await manager(caller);
+      const page = await store.listBudgets(caller.ownerId, query);
+      return {
+        items: page.items.map((team) => ({
+          team_id: team.id,
+          name: team.name,
+          limit: budgetLimitView(team.limit),
+          revision: team.revision,
+          usage: budgetUsageView(team.usage),
+          days: team.days.map((day) => ({
+            date: day.date,
+            cost_usd: day.costUsd,
+            tokens: day.tokens,
+          })),
+        })),
+        next_cursor: page.nextCursor,
       };
     },
 

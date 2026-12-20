@@ -124,6 +124,18 @@ export type TeamBudgetLimitRead = {
   revision: string | null;
 };
 
+/** What the team's account was charged on one day of the month. */
+export type TeamBudgetDay = { date: string; costUsd: number; tokens: number };
+
+/** A live team's budget as getBudgetLimit reads it, and its days. */
+export type TeamBudget = TeamBudgetLimitRead & {
+  id: string;
+  name: string;
+  usage: TeamBudgetUsage;
+  /** Oldest first, days with no charge left out. */
+  days: TeamBudgetDay[];
+};
+
 /**
  * `unchanged`: the limit already was this; no receipt. `revision_conflict`:
  * the revision now is not the expected one; nothing is written.
@@ -179,6 +191,14 @@ export interface TeamStore {
     workspaceId: string,
     teamId: string,
   ): Promise<(TeamBudgetLimitRead & { usage: TeamBudgetUsage }) | null>;
+  /**
+   * One page by name, then id, of the live teams' budgets; a malformed
+   * cursor throws InvalidCursorError.
+   */
+  listBudgets(
+    workspaceId: string,
+    query: PaginationQuery,
+  ): Promise<TeamPage<TeamBudget>>;
   /**
    * Neither part set takes the team's limit off. With `expectedRevision`
    * (null: no row was read), only that revision is replaced.
