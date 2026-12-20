@@ -496,6 +496,37 @@ describe("Table 칸", () => {
     expect(inactive?.getAttribute("data-inactive")).toBe("true");
     expect(active?.hasAttribute("data-inactive")).toBe(false);
   });
+
+  test("selected 행만 바탕과 둥근 끝을 갖고, 패널이 칸이 되는 70rem부터만 그린다", () => {
+    const { container } = render(
+      <table>
+        <tbody>
+          <TableRow selected>
+            <TableCell>김하나</TableCell>
+          </TableRow>
+          <TableRow>
+            <TableCell>이두리</TableCell>
+          </TableRow>
+        </tbody>
+      </table>,
+    );
+    const [picked, other] = container.querySelectorAll("tr");
+    expect(picked?.getAttribute("data-selected")).toBe("true");
+    expect(other?.hasAttribute("data-selected")).toBe(false);
+    const classes = picked?.className.split(/\s+/) ?? [];
+    expect(classes).toContain("@min-[70rem]:[&>td]:bg-hover");
+    expect(classes).toContain(
+      "@min-[70rem]:[&>td:first-child]:rounded-l-control",
+    );
+    expect(classes).toContain(
+      "@min-[70rem]:[&>td:last-child]:rounded-r-control",
+    );
+    // 시트로 열리는 폭(md~70rem)과 폰에서는 어떤 바탕도 그리지 않는다.
+    expect(
+      classes.filter((name) => /bg-hover|rounded-[lr]-/.test(name)),
+    ).toEqual(classes.filter((name) => name.startsWith("@min-[70rem]:")));
+    expect(other?.className).not.toMatch(/bg-hover|rounded-[lr]-/);
+  });
 });
 
 describe("Table 합계 줄", () => {

@@ -113,6 +113,7 @@ import {
   LOCALES,
   translate,
 } from "./i18n.tsx";
+import { inboxEn, inboxJa, inboxKo } from "./inbox.ts";
 import { ja, slackJa } from "./ja.ts";
 import { ko, slackKo } from "./ko.ts";
 import { linkedEn, linkedJa, linkedKo } from "./linked.ts";
@@ -655,6 +656,7 @@ describe("i18n", () => {
         authKo,
         homeKo,
         homeTimelineKo,
+        inboxKo,
         membersKo,
         teamsKo,
         teamBudgetKo,
@@ -719,6 +721,7 @@ describe("i18n", () => {
         authJa,
         homeJa,
         homeTimelineJa,
+        inboxJa,
         membersJa,
         teamsJa,
         teamBudgetJa,
@@ -783,6 +786,7 @@ describe("i18n", () => {
         authEn,
         homeEn,
         homeTimelineEn,
+        inboxEn,
         membersEn,
         teamsEn,
         teamBudgetEn,
