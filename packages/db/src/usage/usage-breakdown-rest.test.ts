@@ -384,10 +384,10 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
       for (const column of ["call_count", "token_count"] as const) {
         expect(
           top.rows.reduce(
-            (sum, found) => sum + found.unknown_price[column],
+            (sum, found) => sum + (found.unknown_price?.[column] ?? 0),
             0,
-          ) + (top.rest?.unknown_price[column] ?? 0),
-        ).toBe(top.totals.unknown_price[column]);
+          ) + (top.rest?.unknown_price?.[column] ?? 0),
+        ).toBe(top.totals.unknown_price?.[column] ?? -1);
       }
     },
   );
