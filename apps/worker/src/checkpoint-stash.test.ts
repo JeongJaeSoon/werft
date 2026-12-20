@@ -17,7 +17,11 @@ import {
   restoreCheckpointTree,
   stageCheckpointBundle,
 } from "./checkpoint-restore.ts";
-import { CHECKPOINT_STASH_WRITE } from "./checkpoint-stash.ts";
+import {
+  CHECKPOINT_STASH_WRITE,
+  readStashes,
+  restoreStashes,
+} from "./checkpoint-stash.ts";
 import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
@@ -266,9 +270,8 @@ describe("a checkpoint with git stash entries", () => {
     const root = await restored(light);
 
     expect(light.stashLeftOut).toEqual({ ignored: 1, overLimit: 0 });
-    expect(await heads(light.bundle.path)).not.toContain(
-      await git(work, "rev-parse", "stash@{1}"),
-    );
+    const leftOut = (await git(work, "rev-parse", "stash@{1}")).trim();
+    expect(await heads(light.bundle.path)).not.toContain(leftOut);
     expect((await stashState(root)).list).toBe(
       "stash@{0}: On main: kept too\nstash@{1}: On main: kept, with an untracked file\n",
     );
@@ -287,5 +290,50 @@ describe("a checkpoint with git stash entries", () => {
     expect(light.stashLeftOut).toEqual({ ignored: 0, overLimit: 1 });
     expect(await heads(light.bundle.path)).not.toContain("stash");
     expect((await stashState(root)).list).toBe("");
+  });
+
+  test("leaves out an entry whose paths cannot be asked about", async () => {
+    const asked: string[][] = [];
+    const left = await readStashes(async (args) => {
+      asked.push(args);
+      return args[0] === "stash"
+        ? { code: 0, stdout: "aaaa\n" }
+        : { code: 0, stdout: "f\ufffd\0" };
+    });
+
+    expect(left).toEqual({ commits: [], ignored: 1 });
+    expect(asked.some(([name]) => name === "check-ignore")).toBe(false);
+  });
+
+  test("puts back the entries git will store and reports the ones it will not", async () => {
+    await write("a.txt", "a, stashed\n");
+    await stash("-m", "kept");
+    const entry = (await git(work, "rev-parse", "refs/stash")).trim();
+    const plain = (await git(work, "rev-parse", "HEAD")).trim();
+    const elsewhere = join(scratch, "elsewhere");
+    await mkdir(elsewhere);
+    await git(elsewhere, "init", "--quiet", "--initial-branch=main");
+    await git(elsewhere, "fetch", "--quiet", work, "main", "refs/stash");
+    const runIn = (env: Record<string, string>) => async (args: string[]) => {
+      const child = Bun.spawn(["git", ...args], {
+        cwd: elsewhere,
+        env: { ...process.env, ...env },
+        stderr: "pipe",
+        stdout: "pipe",
+      });
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      return { code, stderr, stdout };
+    };
+
+    const skipped = await restoreStashes([plain, entry], runIn);
+
+    expect(skipped).toEqual([plain]);
+    expect(await git(elsewhere, "stash", "list")).toBe(
+      "stash@{0}: On main: kept\n",
+    );
   });
 });
