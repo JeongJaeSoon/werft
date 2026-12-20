@@ -9,9 +9,9 @@ import {
 
 const client = new Werft();
 const signal = AbortSignal.timeout(5 * 60_000);
-const agent_release_id = process.env.WERFT_AGENT_RELEASE_ID ?? "";
-if (!agent_release_id) {
-  throw new Error("set WERFT_AGENT_RELEASE_ID to the agent release to run");
+const agent_id = process.env.WERFT_AGENT_ID ?? "";
+if (!agent_id) {
+  throw new Error("set WERFT_AGENT_ID to the agent to run");
 }
 const COUNT = 3;
 // A word no other session's title has, so the search sees only this run.
@@ -26,7 +26,7 @@ async function run(): Promise<void> {
     Array.from({ length: COUNT }, (_, i) =>
       client.sessions.create(
         {
-          agent_release_id,
+          agent_id,
           title: `${marker} #${i + 1}`,
           message: `GATE-SPEC {"id":"${marker}-${i + 1}","steps":[],"final":"inventory item ${i + 1}"}`,
         },

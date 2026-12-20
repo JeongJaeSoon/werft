@@ -6,8 +6,44 @@ import {
   turnIdSchema,
 } from "../shared/ids.ts";
 
-// A destination the egress proxy refused a session's engine: host and port
-// only, once per turn and destination.
+// A destination the egress proxy refused a session's engine: host and port,
+// once per turn and destination, with why and by which method where the
+// proxy read the request. Never a path.
+
+/**
+ * Why a request was refused. `not_listed`: no allowed address covers it.
+ * The rest are of an address that is allowed, with entries naming methods or
+ * paths: `method` and `path` (no allow covers it), `blocked` (a block
+ * does), `traversal` (its path could be read another way), `rule_error` (an
+ * entry's rule could not be read), `websocket` (it asked to leave HTTP,
+ * which is not carried where requests are read), `tls_handshake_failed` (the
+ * tool did not finish TLS with the installation's certificate, as one that
+ * does not trust it would not).
+ */
+export const EGRESS_DENIAL_REASONS = [
+  "not_listed",
+  "blocked",
+  "method",
+  "path",
+  "traversal",
+  "rule_error",
+  "websocket",
+  "tls_handshake_failed",
+] as const;
+export const egressDenialReasonSchema = z.enum(EGRESS_DENIAL_REASONS);
+export type EgressDenialReason = z.infer<typeof egressDenialReasonSchema>;
+
+/**
+ * What a refused request's path said that an admin can act on, kept in the
+ * path's place. `git_fetch`: a POST to a path ending in `/git-upload-pack`,
+ * which a git clone or fetch sends.
+ */
+export const EGRESS_DENIAL_HINTS = ["git_fetch"] as const;
+export const egressDenialHintSchema = z.enum(EGRESS_DENIAL_HINTS);
+export type EgressDenialHint = z.infer<typeof egressDenialHintSchema>;
+
+/** A refused request's method as it is kept: letters, as the proxy read it. */
+export const egressDenialMethodSchema = z.string().regex(/^[A-Za-z]{1,32}$/);
 
 export const sessionEgressDenialSchema = z.object({
   /** Null for a refusal outside a turn. */
@@ -15,6 +51,11 @@ export const sessionEgressDenialSchema = z.object({
   host: z.string().min(1).max(253),
   port: z.number().int().min(1).max(65535),
   created_at: timestampSchema,
+  /** The first refusal of the turn and destination. An api from before it leaves all three out. */
+  reason: egressDenialReasonSchema.optional(),
+  /** The method refused, where the proxy read the request. */
+  method: egressDenialMethodSchema.optional(),
+  hint: egressDenialHintSchema.optional(),
 });
 
 export const listSessionEgressDenialsQuerySchema = paginationQuerySchema;
@@ -41,6 +82,14 @@ export const egressDenialSummarySchema = z.object({
    * refusal for that long and does not ask the API.
    */
   denied_turns: z.number().int().min(1),
+  /**
+   * Each reason, method and hint among the line's refusals, once, in the
+   * order of their lists (methods by name). An api from before them leaves
+   * all three out.
+   */
+  reasons: z.array(egressDenialReasonSchema).optional(),
+  methods: z.array(egressDenialMethodSchema).optional(),
+  hints: z.array(egressDenialHintSchema).optional(),
 });
 
 export const listEgressDenialSummariesQuerySchema = paginationQuerySchema;

@@ -5,6 +5,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, RECEIPT_ID } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
+import { expectStackGap } from "../../test-support/stack-gap.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the screen pulls in @werft-ai/ui, which must load
@@ -556,14 +557,14 @@ describe("에이전트 GitHub 탭", () => {
     // A ceiling reason links to where it is lifted; the host one does not.
     expect(
       within(rowOf("workflow 파일 수정과 CI 결과 보기"))
-        .getByRole("link", { name: "연동 > GitHub" })
+        .getByRole("link", { name: "앱 연동 > GitHub" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
     expect(
       within(rowOf("workflow 직접 실행 (실행·재실행·취소)")).queryByRole(
         "link",
         {
-          name: "연동 > GitHub",
+          name: "앱 연동 > GitHub",
         },
       ),
     ).toBeNull();
@@ -604,7 +605,7 @@ describe("에이전트 GitHub 탭", () => {
     ).toBeTruthy();
     expect(
       within(review)
-        .getByRole("link", { name: "연동 > GitHub" })
+        .getByRole("link", { name: "앱 연동 > GitHub" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
     // A warning, not a lock: GitHub decides per repository.
@@ -620,7 +621,7 @@ describe("에이전트 GitHub 탭", () => {
 
     const nav = screen.getAllByRole("navigation", { name: "GitHub 구역" })[0];
     if (!nav) throw new Error("no section nav");
-    // The workspace's Integrations > GitHub names and order, then what only
+    // The workspace's App integrations > GitHub names and order, then what only
     // an agent has; the danger zone sits under "manage" with the receipts.
     const sections = [
       ["GitHub", "github-overview"],
@@ -706,6 +707,7 @@ describe("에이전트 GitHub 탭", () => {
     const danger = screen
       .getByRole("heading", { name: "위험 구역" })
       .closest("section") as HTMLElement;
+    expectStackGap(danger, "var(--werft-space-section)");
     expect(
       within(danger).getByRole("button", { name: "GitHub 사용 끄기" }),
     ).toBeTruthy();
@@ -859,7 +861,12 @@ describe("에이전트 GitHub 탭", () => {
     });
     const bar = region.parentElement as HTMLElement;
     expect(bar.className.split(" ")).toEqual(
-      expect.arrayContaining(["sticky", "bottom-0", "bg-background"]),
+      // On a phone it stands on the tab line, not under it.
+      expect.arrayContaining([
+        "sticky",
+        "bottom-(--werft-shell-foot)",
+        "bg-background",
+      ]),
     );
     // Below every section, the push section included, so it is in view there.
     expect(
@@ -1052,9 +1059,7 @@ describe("에이전트 GitHub 탭", () => {
     }) as HTMLButtonElement;
     expect(save.disabled).toBe(false);
     await user.click(save);
-    await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 버전은 만들지 않았습니다.",
-    );
+    await screen.findByText("GitHub 설정을 저장했습니다.");
     expect(sent).toEqual([
       {
         expected_revision: null,
@@ -1099,9 +1104,7 @@ describe("에이전트 GitHub 탭", () => {
     await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
     await user.selectOptions(screen.getByLabelText("첨부 저장소 push"), "deny");
     await user.click(await screen.findByRole("button", { name: "저장" }));
-    await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 버전은 만들지 않았습니다.",
-    );
+    await screen.findByText("GitHub 설정을 저장했습니다.");
     expect(sent).toEqual([
       {
         expected_revision: null,
@@ -1230,9 +1233,7 @@ describe("에이전트 GitHub 탭", () => {
     await user.click(switchNamed(WORKFLOWS));
     await user.click(await screen.findByRole("button", { name: "저장" }));
 
-    await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 버전은 만들지 않았습니다.",
-    );
+    await screen.findByText("GitHub 설정을 저장했습니다.");
     expect(sent).toEqual([
       {
         expected_revision: 3,
@@ -1288,9 +1289,7 @@ describe("에이전트 GitHub 탭", () => {
     await user.selectOptions(select, "allow");
     await screen.findByText(/첨부 저장소는 사람 승인 없이 붙으므로/);
     await user.click(await screen.findByRole("button", { name: "저장" }));
-    await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 버전은 만들지 않았습니다.",
-    );
+    await screen.findByText("GitHub 설정을 저장했습니다.");
     expect(sent).toEqual([
       {
         expected_revision: 3,
@@ -2017,9 +2016,7 @@ describe("에이전트 GitHub 탭", () => {
     expect(save.disabled).toBe(false);
 
     await user.click(screen.getByRole("button", { name: "저장" }));
-    await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 버전은 만들지 않았습니다.",
-    );
+    await screen.findByText("GitHub 설정을 저장했습니다.");
     expect(sent).toEqual([
       {
         expected_revision: null,

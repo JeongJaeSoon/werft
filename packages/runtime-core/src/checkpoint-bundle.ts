@@ -2,6 +2,12 @@
 export const CHECKPOINT_HEAD_REF = "refs/checkpoint/head";
 export const CHECKPOINT_WORKTREE_REF = "refs/checkpoint/worktree";
 /**
+ * A commit on HEAD's commit holding the tree of the workspace's index, so a
+ * restore puts back what was staged and not only what was on disk. Carried
+ * only when the index differs from HEAD, and only in a version 3 bundle.
+ */
+export const CHECKPOINT_INDEX_REF = "refs/checkpoint/index";
+/**
  * Where a bundle built on an earlier one carries HEAD's branch when the
  * earlier one already has its commit: under `refs/heads/` git keeps
  * commits only, and the branch then needs a tag (`refs/checkpoint/branch/
@@ -80,6 +86,8 @@ export type CheckpointBundleRefs = {
   /** `refs/heads/<name>` HEAD was on, or null for a detached HEAD. */
   branch: string | null;
   head: string;
+  /** The staged tree's commit, or null when the index matched HEAD. */
+  index: string | null;
   instructions: string | null;
   /** Local branches kept for push requests, by short name, sorted. */
   sources: Array<{ name: string; commit: string }>;
@@ -99,10 +107,14 @@ export type CheckpointBundleRefs = {
  * present, the worktree's
  * the manifest's `gitCommit`, and the branch at HEAD's commit.
  * `scripts/lib/backup-lib.sh` `unbundle_chain` checks the worktree part.
+ * `indexParents` are the parents of the commit the index ref names, as the
+ * caller read them: an index ref is refused unless its one parent is HEAD's
+ * commit, and so whenever a caller read none.
  */
 export function checkpointBundleRefs(
   refs: ReadonlyArray<readonly [name: string, commit: string | null]>,
   gitCommit: string,
+  indexParents?: readonly string[],
 ):
   | { status: "valid"; refs: CheckpointBundleRefs }
   | { status: "invalid"; reason: string } {
@@ -134,6 +146,7 @@ export function checkpointBundleRefs(
       !sourceRefs.includes(name) &&
       name !== CHECKPOINT_HEAD_REF &&
       name !== CHECKPOINT_WORKTREE_REF &&
+      name !== CHECKPOINT_INDEX_REF &&
       name !== CHECKPOINT_INSTRUCTIONS_REF,
   );
   if (unknown.length > 0 || branches.length > 1 || upstreams.length > 1) {
@@ -175,6 +188,15 @@ export function checkpointBundleRefs(
       `Checkpoint bundle pins worktree ${worktree}, not the manifest's ${gitCommit}`,
     );
   }
+  const index = commits.get(CHECKPOINT_INDEX_REF) ?? null;
+  if (
+    index !== null &&
+    (indexParents?.length !== 1 || indexParents[0] !== head)
+  ) {
+    return invalid(
+      `Checkpoint bundle's ${CHECKPOINT_INDEX_REF} does not build on HEAD's commit`,
+    );
+  }
   const carried = branches[0];
   const branch =
     carried?.startsWith(CHECKPOINT_BRANCH_PREFIX) === true
@@ -212,6 +234,7 @@ export function checkpointBundleRefs(
     refs: {
       branch,
       head,
+      index,
       instructions: commits.get(CHECKPOINT_INSTRUCTIONS_REF) ?? null,
       sources: sourceRefs
         .map((name) => ({

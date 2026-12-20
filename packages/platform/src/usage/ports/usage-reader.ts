@@ -435,6 +435,16 @@ export type UsageToolCallsFilter = UsageToolsFilter & {
 export interface UsageReader extends LimitsReader {
   /** Whether the workspace has this agent, archived or not. */
   agentExists(ownerId: string, agentId: string): Promise<boolean>;
+  /**
+   * Of the named agents, those of the workspace and not deleted, each with
+   * what its sessions created at or after `since` and its conversation calls
+   * made since then cost, in millionths of a dollar (0 with none).
+   */
+  agentCosts(
+    ownerId: string,
+    agentIds: readonly string[],
+    since: Date,
+  ): Promise<ReadonlyMap<string, number>>;
   /** null when the session is not visible to the owner. */
   sessionUsage(
     ownerId: string,

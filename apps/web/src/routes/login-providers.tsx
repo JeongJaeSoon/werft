@@ -37,7 +37,6 @@ import {
   NativeSelectOption,
   Page,
   PageBreadcrumb,
-  PageBreadcrumbCurrent,
   PageBreadcrumbLink,
   RelativeTime,
   SettingRow,
@@ -64,11 +63,13 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import {
+  CredentialLifetimeSettings,
   loginSettingsKey,
   loginSettingsQuery,
   PasswordLoginSettings,
 } from "./login-settings.tsx";
 import { FormDialog, SecretInput } from "./settings-entries.tsx";
+import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
 const LIST = "/settings/workspace/login";
@@ -208,7 +209,7 @@ export function LoginProvidersScreen() {
         ) : undefined
       }
     >
-      <div className="flex flex-col gap-[var(--werft-space-block)]">
+      <div className={SECTIONS}>
         {list.data?.console_origin_configured === false ? (
           <Alert variant="amber" role="status">
             <AlertDescription>{t("loginProviders.noOrigin")}</AlertDescription>
@@ -274,6 +275,8 @@ export function LoginProvidersScreen() {
             ))}
           </GridTable>
         )}
+        {/* Ahead of the password section, whose danger zone ends the page. */}
+        <CredentialLifetimeSettings />
         <PasswordLoginSettings />
       </div>
       <AddProvider open={adding} onOpenChange={setAdding} opener={opener} />
@@ -380,7 +383,6 @@ export function LoginProviderScreen() {
           {t("loginProviders.title")}
         </Link>
       </PageBreadcrumbLink>
-      <PageBreadcrumbCurrent>{title}</PageBreadcrumbCurrent>
     </PageBreadcrumb>
   );
 
@@ -628,7 +630,7 @@ function ProviderSettings({
     access.data.settings.enabled_providers <= 1;
 
   return (
-    <div className="flex flex-col gap-[var(--werft-space-block)]">
+    <div className={SECTIONS}>
       <OutcomeLine outcome={outcome} live />
       <SettingsSection
         title={t("loginProviders.section.general")}
@@ -963,11 +965,7 @@ function ProviderSettings({
           </>
         }
       />
-      {/* Sections here sit a block apart; the danger zone sits a section apart. */}
-      <DangerZone
-        title={t("workspace.danger")}
-        className="mt-[calc(var(--werft-space-section)-var(--werft-space-block))]"
-      >
+      <DangerZone title={t("workspace.danger")}>
         <DangerZoneRow
           title={t("loginProviders.disableRow")}
           description={t("loginProviders.disableDescription")}

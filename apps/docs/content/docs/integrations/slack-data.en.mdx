@@ -13,7 +13,7 @@ Werft does not train any AI model on messages it reads in Slack. Agents call mod
 
 - **Requests to the agent**: Messages mentioning the agent, DMs to an agent with **One-to-one conversations** on, and replies in threads tied to an agent session become work requests (session input).
 - **Channel messages without a mention**: When **Respond only when mentioned** is off (while the conversation switch is `off` or `shadow`), unmentioned top-level messages in enabled channels also become work requests.
-- **Messages held in the judgment buffer**: Held only while a workspace admin or operator has raised the conversation switch. Includes non-request messages without a mention and non-work thread replies in `free` channels, plus non-work replies in threads the agent recently joined. Once raised, the agent posts one notice in each `free` channel where it can post (and once more if a new notice version asks to notify again).
+- **Messages held in the judgment buffer**: Held only while the conversation switch is raised: by a workspace admin or operator, or by a new agent starting its day of listening in the first channel a person invites it to ([A new agent's first day](/integrations/slack-use#turn-it-on-and-off)). Includes non-request messages without a mention and non-work thread replies in `free` channels, plus non-work replies in threads the agent recently joined. Once raised, the agent posts one notice in each `free` channel where it can post (and once more if a new notice version asks to notify again).
 
 ## What is stored and when it is deleted
 

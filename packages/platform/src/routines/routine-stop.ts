@@ -30,13 +30,18 @@ export function countsTowardStop(reason: RoutineSkipReason): boolean {
   }
 }
 
-/** The streak after one more result, and whether the routine stops now. */
+/**
+ * The streak after one more result, and whether the routine stops now: only
+ * a result that counts stops it, so a routine whose streak already reached
+ * the stop stays on through a server that was down.
+ */
 export function nextFailStreak(
   streak: number,
   result: RoutineRunResult,
 ): { streak: number; stop: boolean } {
-  const next =
-    result === "succeeded" ? 0 : countsTowardStop(result) ? streak + 1 : streak;
+  if (result === "succeeded") return { streak: 0, stop: false };
+  if (!countsTowardStop(result)) return { streak, stop: false };
+  const next = streak + 1;
   return { streak: next, stop: next >= ROUTINE_STOP_AFTER };
 }
 

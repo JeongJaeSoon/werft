@@ -760,7 +760,7 @@ function placeQuery(db: Database, where: SQL, turnRowId = false) {
     )
     .leftJoin(
       rootKey,
-      sql`${turns.requesterAuth}->>'method' = 'push_decision'
+      sql`${turns.requesterAuth}->>'method' IN ('push_decision', 'wait')
         AND ${turns.requesterAuth}->'root'->>'requester_kind' = 'api_key'
         AND ${rootKey.id}::text = ${turns.requesterAuth}->'root'->>'requester_id'`,
     )

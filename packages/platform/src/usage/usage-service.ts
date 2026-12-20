@@ -1,10 +1,13 @@
 import {
+  FLEET_COST_DAYS,
   type SessionUsageResponse,
   USAGE_RECENT_ACHIEVEMENTS_LIMIT,
   USAGE_SERIES_TOP_DEFAULT,
   USAGE_TOOLS_LIMIT,
   type UsageAchievementsQuery,
   type UsageAchievementsResponse,
+  type UsageAgentCostsQuery,
+  type UsageAgentCostsResponse,
   type UsageBreakdownQuery,
   type UsageBreakdownResponse,
   type UsageOutcomesQuery,
@@ -26,6 +29,7 @@ import {
   type Caller,
   requirePermitted,
   SessionServiceError,
+  wouldAllow,
 } from "../access-control/index.ts";
 import {
   budgetExceeded,
@@ -119,46 +123,6 @@ function breakdownRowCost(figures: UsageBreakdownFiguresRecord): string | null {
 }
 
 /**
- * The query's `team_id` and `agent_id` as a narrowing of the caller's
- * workspace. It keeps only a part of what the scope already reads, so it
- * asks for no standing of its own. With scope=agent `agent_id` is the scope.
- */
-function narrowOf(
-  actor: Caller,
-  query: {
-    scope?: string;
-    team_id?: string | undefined;
-    agent_id?: string | undefined;
-  },
-): UsageNarrow | undefined {
-  const agentId = query.scope === "agent" ? undefined : query.agent_id;
-  if (query.team_id === undefined && agentId === undefined) return undefined;
-  return {
-    ownerId: actor.ownerId,
-    ...(query.team_id === undefined ? {} : { teamId: query.team_id }),
-    ...(agentId === undefined ? {} : { agentId }),
-  };
-}
-
-function narrowed<F extends UsageTotalsFilter>(
-  filter: F,
-  narrow: UsageNarrow | undefined,
-): F {
-  return narrow === undefined ? filter : { ...filter, narrow };
-}
-
-const DAY_MS = 86_400_000;
-
-// auto: hours up to a day, days up to 31 days, weeks past that. Without an
-// until the period runs to now, as the reader reads it.
-function seriesUnit(query: UsageSeriesQuery): UsageSeriesUnit {
-  if (query.bucket !== "auto") return query.bucket;
-  const ms = (query.until ?? new Date()).getTime() - query.since.getTime();
-  if (ms <= DAY_MS) return "hour";
-  return ms <= 31 * DAY_MS ? "day" : "week";
-}
-
-/**
  * Amounts as the database prints them, added exactly: as floats, a hundred
  * rows' micro-dollars would drift. The sum keeps the widest scale given.
  */
@@ -228,6 +192,46 @@ function breakdownRest(
         }
       : {}),
   };
+}
+
+/**
+ * The query's `team_id` and `agent_id` as a narrowing of the caller's
+ * workspace. It keeps only a part of what the scope already reads, so it
+ * asks for no standing of its own. With scope=agent `agent_id` is the scope.
+ */
+function narrowOf(
+  actor: Caller,
+  query: {
+    scope?: string;
+    team_id?: string | undefined;
+    agent_id?: string | undefined;
+  },
+): UsageNarrow | undefined {
+  const agentId = query.scope === "agent" ? undefined : query.agent_id;
+  if (query.team_id === undefined && agentId === undefined) return undefined;
+  return {
+    ownerId: actor.ownerId,
+    ...(query.team_id === undefined ? {} : { teamId: query.team_id }),
+    ...(agentId === undefined ? {} : { agentId }),
+  };
+}
+
+function narrowed<F extends UsageTotalsFilter>(
+  filter: F,
+  narrow: UsageNarrow | undefined,
+): F {
+  return narrow === undefined ? filter : { ...filter, narrow };
+}
+
+const DAY_MS = 86_400_000;
+
+// auto: hours up to a day, days up to 31 days, weeks past that. Without an
+// until the period runs to now, as the reader reads it.
+function seriesUnit(query: UsageSeriesQuery): UsageSeriesUnit {
+  if (query.bucket !== "auto") return query.bucket;
+  const ms = (query.until ?? new Date()).getTime() - query.since.getTime();
+  if (ms <= DAY_MS) return "hour";
+  return ms <= 31 * DAY_MS ? "day" : "week";
 }
 
 const toolFigures = (row: Omit<UsageToolRecord, "name" | "description">) => ({
@@ -678,6 +682,44 @@ export function createUsageService(deps: {
                 ...conversationOf(rest.conversation),
               },
             }),
+      };
+    },
+
+    // A page of agents mixes those whose usage the caller reads with those it
+    // does not, so the others are left out rather than refused, and an agent
+    // of no workspace of the caller's is left out the same way.
+    async getUsageAgentCosts(
+      actor: Caller,
+      query: UsageAgentCostsQuery,
+    ): Promise<UsageAgentCostsResponse> {
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const since = new Date(today.getTime() - FLEET_COST_DAYS * DAY_MS);
+      const ids = [...new Set(query.ids.map((id) => id.toLowerCase()))];
+      const costs = await reader.agentCosts(actor.ownerId, ids, since);
+      const everyAgent = await wouldAllow(
+        authorization,
+        actor,
+        "usage.installation_read",
+        { kind: "workspace", id: actor.ownerId },
+      );
+      const readable = await Promise.all(
+        [...costs.keys()].map(
+          async (id) =>
+            everyAgent ||
+            (await wouldAllow(authorization, actor, "usage.agent_read", {
+              kind: "agent",
+              id,
+            })),
+        ),
+      );
+      return {
+        since: since.toISOString(),
+        items: [...costs].flatMap(([agentId, micros], index) =>
+          readable[index]
+            ? [{ agent_id: agentId, cost_micros: saturated(micros) }]
+            : [],
+        ),
       };
     },
 

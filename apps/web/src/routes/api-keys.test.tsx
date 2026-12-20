@@ -52,6 +52,7 @@ function agent(id: string, name: string): Agent {
     activation_revision: -1,
     auto_model_migration: false,
     packages_enabled: false,
+    security_level: "standard" as const,
     dm_enabled: true,
     model_migration_failure: null,
     ownerless: false,
@@ -78,6 +79,7 @@ function key(overrides: Partial<ApiKeyView> = {}): ApiKeyView {
     expires_at: null,
     revoked_at: null,
     last_used_at: null,
+    lifetime_applied_at: null,
     ...overrides,
   };
 }
@@ -327,16 +329,16 @@ describe("API key", () => {
   test("조직 관리 key는 워크스페이스 설정 아래에서 준비 중이라고만 하고 만들 길이 없다", async () => {
     const { history } = renderAt(PERSONAL, { ...ownerOk, ...keysServer() });
     // My own keys sit in personal settings; the admin key is not there.
-    const personal = await screen.findByRole("navigation", {
+    const settings = await screen.findByRole("navigation", {
+      name: "주요 메뉴",
+    });
+    const personal = await within(settings).findByRole("group", {
       name: "개인 설정",
     });
     expect(
       within(personal).queryByRole("link", { name: "조직 관리 키" }) === null,
     ).toBe(true);
     history.push("/settings/workspace/achievement-rules");
-    const settings = await screen.findByRole("navigation", {
-      name: "워크스페이스 설정",
-    });
     const user = await setupUser();
     await user.click(
       within(
@@ -546,9 +548,8 @@ describe("API key", () => {
     // A crumb above the title, not a button in the head's actions.
     const trail = screen.getByRole("navigation", { name: "위치" });
     const back = within(trail).getByRole("link", { name: "에이전트 키" });
-    expect(trail.querySelector("[aria-current=page]")?.textContent).toBe(
-      "새 에이전트 키",
-    );
+    // The title names the page; the crumb only leads up from it.
+    expect(trail.textContent).toBe("에이전트 키");
     const user = await setupUser();
     await user.click(back);
     expect(
@@ -1066,6 +1067,182 @@ describe("API key", () => {
         console[name] = originals[index] as (typeof console)[typeof name];
       });
     }
+  });
+});
+
+describe("최대 수명과 key 목록", () => {
+  const LIFETIMES = {
+    lifetimes: {
+      web_session_max_days: 90,
+      personal_key_max_days: 365,
+      agent_key_max_days: 365,
+      operator_key_max_days: 365,
+      org_admin_key_max_days: 90,
+    },
+  };
+  const personal = (overrides: Partial<ApiKeyView>) =>
+    key({ kind: "personal", agent_id: null, ...overrides });
+  // Answered to anyone: the page alone keeps a member from reading it.
+  const lifetimesServer = {
+    "GET /v1/credential-lifetimes": () => json(200, LIFETIMES),
+  };
+  const pills = () =>
+    [...document.querySelectorAll("[data-beyond-lifetime]")].map(
+      (pill) =>
+        pill.closest("li")?.querySelector("[data-unnamed]")?.textContent,
+    );
+
+  const fromNow = (days: number) =>
+    new Date(Date.now() + days * DAY).toISOString();
+  // Against a 365-day personal maximum.
+  const items = () => [
+    personal({ id: crypto.randomUUID(), name: "never ends" }),
+    personal({
+      id: crypto.randomUUID(),
+      name: "two years",
+      expires_at: fromNow(730),
+    }),
+    personal({
+      id: crypto.randomUUID(),
+      name: "inside",
+      expires_at: fromNow(300),
+    }),
+    // Issued long before the maximum; the admin's apply brought it inside.
+    personal({
+      id: crypto.randomUUID(),
+      name: "old, applied",
+      created_at: "2024-01-01T00:00:00.000Z",
+      expires_at: fromNow(30),
+      lifetime_applied_at: fromNow(0),
+    }),
+  ];
+  const readsLifetimes = (calls: { path: string }[]) =>
+    calls.some((c) => c.path === "/v1/credential-lifetimes");
+
+  test("admin에게는 최대 수명 밖의 key에만 그 알약이 붙는다", async () => {
+    const { api } = renderAt(PERSONAL, {
+      ...ownerOk,
+      ...keysServer(items()),
+      ...lifetimesServer,
+    });
+    await screen.findByText("inside");
+    await waitFor(() => expect(pills()).toEqual(["never ends", "two years"]));
+    expect(screen.getAllByText("최대 수명 밖")).toHaveLength(2);
+    expect(readsLifetimes(api.calls)).toBe(true);
+  });
+
+  const beyondNames = () =>
+    [...document.querySelectorAll("[data-beyond-lifetime]")].map(
+      (pill) =>
+        pill.closest("li")?.querySelector("[data-unnamed]")?.textContent ?? "",
+    );
+
+  test("최대 수명 정확히는 안, 하루 더 먼 key만 최대 수명 밖이다", async () => {
+    renderAt(PERSONAL, {
+      ...ownerOk,
+      ...keysServer([
+        personal({
+          id: crypto.randomUUID(),
+          name: "day before",
+          expires_at: fromNow(364),
+        }),
+        personal({
+          id: crypto.randomUUID(),
+          name: "exactly",
+          expires_at: fromNow(365),
+        }),
+        personal({
+          id: crypto.randomUUID(),
+          name: "day after",
+          expires_at: fromNow(366),
+        }),
+      ]),
+      ...lifetimesServer,
+    });
+    await screen.findByText("exactly");
+    await waitFor(() => expect(pills()).toEqual(["day after"]));
+  });
+
+  test("personal key는 개인 키의 최대 수명으로 본다", async () => {
+    renderAt(PERSONAL, {
+      ...ownerOk,
+      ...keysServer([
+        personal({
+          id: crypto.randomUUID(),
+          name: "hundred days",
+          expires_at: fromNow(100),
+        }),
+      ]),
+      "GET /v1/credential-lifetimes": () =>
+        json(200, {
+          lifetimes: {
+            ...LIFETIMES.lifetimes,
+            personal_key_max_days: 30,
+            agent_key_max_days: 365,
+          },
+        }),
+    });
+    await screen.findByText("hundred days");
+    await waitFor(() => expect(pills()).toEqual(["hundred days"]));
+  });
+
+  test("agent key는 개인 키가 아니라 에이전트 키의 최대 수명으로 본다", async () => {
+    renderAt(AGENTS, {
+      ...ownerOk,
+      ...keysServer([
+        key({
+          id: crypto.randomUUID(),
+          name: "hundred days",
+          expires_at: fromNow(100),
+        }),
+        key({
+          id: crypto.randomUUID(),
+          name: "four hundred days",
+          expires_at: fromNow(400),
+        }),
+      ]),
+      "GET /v1/credential-lifetimes": () =>
+        json(200, {
+          lifetimes: {
+            ...LIFETIMES.lifetimes,
+            personal_key_max_days: 30,
+            agent_key_max_days: 365,
+          },
+        }),
+    });
+    await screen.findByText(/four hundred days/);
+    await waitFor(() => expect(beyondNames()).toHaveLength(1));
+    expect(beyondNames()[0]).toContain("four hundred days");
+  });
+
+  test("멤버는 최대 수명 설정을 읽지 않고 알약도 보지 않는다", async () => {
+    const { api } = renderAt(PERSONAL, {
+      ...memberOk,
+      ...keysServer(items()),
+      ...lifetimesServer,
+    });
+    await screen.findByText("inside");
+    // The member keeps the no-expiry warning; only the admin's pill is withheld.
+    expect(screen.getAllByText("만료 없음").length).toBeGreaterThan(0);
+    expect(readsLifetimes(api.calls)).toBe(false);
+    expect(pills()).toEqual([]);
+  });
+
+  test("관리자가 적용한 key는 적용했다는 말과 그 만료일을 보인다", async () => {
+    renderAt(PERSONAL, {
+      ...memberOk,
+      ...keysServer([
+        personal({
+          name: "applied",
+          expires_at: new Date(Date.now() + 30 * DAY).toISOString(),
+          lifetime_applied_at: new Date().toISOString(),
+        }),
+      ]),
+    });
+    await screen.findByText("applied");
+    const meta = document.querySelector("[data-expiry]") as HTMLElement;
+    expect(meta.dataset.expiry).toBe("applied");
+    expect(meta.textContent).toStartWith("관리자가 최대 수명을 적용함 · ");
   });
 });
 

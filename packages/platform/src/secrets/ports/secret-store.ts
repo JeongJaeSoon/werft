@@ -19,6 +19,8 @@ export type SecretOwner =
   | { kind: "slack_app" | "github_app"; id: string }
   /** A workspace MCP server's connection: `<server id>:<subject>`. */
   | { kind: "workspace_mcp"; id: string }
+  /** One key field of an API connection: `<connection id>:<subject>:<field no>`. */
+  | { kind: "api_connection"; id: string }
   | { kind: InstallationOwnerKind; id: string };
 
 const INSTALLATION_OWNER_KINDS = [
@@ -39,6 +41,7 @@ export type SecretOwnerRef =
   | `slack_app:${string}`
   | `github_app:${string}`
   | `workspace_mcp:${string}`
+  | `api_connection:${string}`
   | `${InstallationOwnerKind}:${string}`;
 
 /** An owner that is the installation's: no workspace route may name it. */

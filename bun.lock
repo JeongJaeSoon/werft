@@ -70,6 +70,7 @@
       "name": "@werft-ai/egress-proxy",
       "version": "0.0.0",
       "devDependencies": {
+        "@werft-ai/platform": "workspace:*",
         "@werft-ai/storage": "workspace:*",
         "@werft-ai/testkit": "workspace:*",
       },
@@ -92,6 +93,7 @@
         "@werft-ai/ui": "workspace:*",
         "fast-check": "4.11.0",
         "lucide-react": "1.53.0",
+        "postcss": "8.5.31",
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
         "react-hook-form": "7.90.0",
@@ -279,7 +281,9 @@
         "@werft-ai/system": "workspace:*",
       },
       "devDependencies": {
+        "@electric-sql/pglite": "0.3.10",
         "@werft-ai/testkit": "workspace:*",
+        "drizzle-orm": "0.45.2",
       },
     },
     "packages/platform": {
