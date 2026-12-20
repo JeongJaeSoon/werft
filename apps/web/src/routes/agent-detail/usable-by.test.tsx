@@ -61,7 +61,7 @@ function usageSection(heading: HTMLElement) {
   return section;
 }
 
-type User =Awaited<ReturnType<typeof setupUser>>;
+type User = Awaited<ReturnType<typeof setupUser>>;
 
 async function confirmSave(user: User) {
   await user.click(save());
@@ -290,7 +290,9 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
         json(200, { items: [TEAM, SECOND], next_cursor: null }),
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("checkbox", { name: SECOND.name }));
+    await user.click(
+      await screen.findByRole("checkbox", { name: SECOND.name }),
+    );
     expect(save().hasAttribute("disabled")).toBe(false);
     await confirmSave(user);
     await screen.findByText("쓸 수 있는 사람을 저장했습니다.");
@@ -311,7 +313,9 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
         json(200, { items: [TEAM, SECOND], next_cursor: null }),
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("checkbox", { name: SECOND.name }));
+    await user.click(
+      await screen.findByRole("checkbox", { name: SECOND.name }),
+    );
     await confirmSave(user);
     const notes = await screen.findAllByText("내가 속한 팀만 더할 수 있습니다");
     expect(notes).toHaveLength(1);
@@ -334,7 +338,9 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     const user = await setupUser();
     await user.click(await radio("고른 팀만"));
     await user.click(await screen.findByRole("checkbox", { name: TEAM.name }));
-    await user.click(await screen.findByRole("checkbox", { name: SECOND.name }));
+    await user.click(
+      await screen.findByRole("checkbox", { name: SECOND.name }),
+    );
     teams = [TEAM];
     await confirmSave(user);
     await screen.findByText(
