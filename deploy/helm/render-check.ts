@@ -4831,6 +4831,8 @@ function checkWorkerRuntimeClass(): string[] {
     ["gvisor", "", "gvisor"],
     ["", "werft-vm-standin", undefined],
     ["gvisor", "werft-vm-standin", "gvisor"],
+    ["werft-standard-standin", "", "werft-standard-standin"],
+    ["werft-standard-standin", "werft-vm-standin", "werft-standard-standin"],
   ] as const) {
     const got = conversationRuntimeSpec([
       ...asText("worker.runtimeClassName", standard),
