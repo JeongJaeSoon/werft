@@ -71,6 +71,8 @@ const channelMembers = {
     inChannel ? ("member" as const) : ("not_member" as const),
   cachedMembership: async () =>
     inChannel ? ("member" as const) : ("not_member" as const),
+  answerMembership: async () =>
+    inChannel ? ("member" as const) : ("not_member" as const),
 };
 
 const policy = () =>
@@ -125,7 +127,8 @@ async function outcome(call: Promise<unknown>): Promise<string> {
     return "o";
   } catch (error) {
     if (!(error instanceof SessionServiceError)) throw error;
-    const reason = error.details?.reason_code;
+    const details = error.details as { reason_code?: unknown } | undefined;
+    const reason = details?.reason_code;
     if (typeof reason === "string") return LETTERS[reason] ?? reason;
     return error.code === "NOT_FOUND" ? "n" : error.code;
   }

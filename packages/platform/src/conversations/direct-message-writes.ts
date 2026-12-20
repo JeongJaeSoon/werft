@@ -7,6 +7,7 @@ import {
   type ResendDmMirrorResponse,
 } from "@werft-ai/contracts";
 import {
+  type AgentUsageReader,
   type AuthorizationPolicy,
   agentPrivateError,
   type Caller,
@@ -16,7 +17,6 @@ import {
   requireAllowed,
   requirePermitted,
   SessionServiceError,
-  type UsageReader,
 } from "../access-control/index.ts";
 import type { AgentRecord, AgentStore } from "../agents/ports/agent-store.ts";
 import type { ConversationInputStore } from "./ports/conversation-input-store.ts";
@@ -79,7 +79,7 @@ function notStarted(
 export function createDirectMessageWriteService(deps: {
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
-  usage: { usageOf: UsageReader };
+  usage: { usageOf: AgentUsageReader };
   conversations: Pick<ConversationStore, "findOrCreateConversation">;
   dms: Pick<DirectMessageReadStore, "dmConversation">;
   inputs: ConversationInputStore;

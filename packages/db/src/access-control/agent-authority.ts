@@ -1,4 +1,4 @@
-import type { AgentAuthority, UsageReader } from "@werft-ai/platform";
+import type { AgentAuthority, AgentUsageReader } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
@@ -15,7 +15,7 @@ import { agentsAdministeredBy, insideAgent } from "./administers.ts";
 
 export function createDatabaseAgentAuthority(
   db: Database,
-): AgentAuthority & { usageOf: UsageReader } {
+): Omit<AgentAuthority, "usageOf"> & { usageOf: AgentUsageReader } {
   return {
     async agentOf(workspaceId, resource) {
       // A malformed id would reach a uuid column as a 22P02.

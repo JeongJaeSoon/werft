@@ -443,7 +443,7 @@ async function lockAdminReach(
 
 /**
  * Whether the requester may start a session of `releaseId`'s agent, judged
- * again under the rows the policy's decision rests on (`usageOf`). After
+ * again under the rows the policy's decision rests on (lockAgentUsage). After
  * keyReaches, so an agent key is already held to its own agent. Where the
  * session starts is not known here: the start row is the same in every place.
  */
@@ -454,18 +454,12 @@ export async function lockAgentUse(
   releaseId: string,
 ): Promise<boolean> {
   if (requester.keyAgentId !== null) return true;
-  const [release] = await tx
-    .select({ agentId: agentReleases.agentId })
-    .from(agentReleases)
-    .where(eq(agentReleases.id, releaseId))
-    .limit(1);
-  if (!release) return false;
-  const { relation } = await usageOf(tx, {
+  const { relation } = await lockAgentUsage(
+    tx,
+    requester,
     workspaceId,
-    agentId: release.agentId,
-    who: requester,
-    lock: true,
-  });
+    releaseId,
+  );
   return decideReach({ relation, place: "web", act: "start" }).allowed;
 }
 

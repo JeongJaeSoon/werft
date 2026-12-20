@@ -14,13 +14,13 @@ export { sentIfMatchOf } from "./if-match.ts";
 export {
   AGENT_ADMIN_ACTIONS,
   type AgentAuthority,
+  type AgentUsageReader,
   type AuthorizationPolicy,
   type Caller,
   deciderKeyOf,
   MANAGEMENT_ROLES,
   type Principal,
   receiptActorOf,
-  type UsageReader,
 } from "./policy.ts";
 export {
   agentPrivateError,

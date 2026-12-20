@@ -267,7 +267,7 @@ export type UsageRequester = {
 };
 
 /** A usage read that also says who the requester is to the agent. */
-export type UsageReader = (
+export type AgentUsageReader = (
   workspaceId: string,
   agentId: string,
   who: UsageRequester,

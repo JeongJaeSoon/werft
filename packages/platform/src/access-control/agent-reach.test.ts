@@ -138,18 +138,17 @@ describe("decideReach", () => {
     ] as const;
     for (const place of places) {
       for (const act of acts) {
-        const question = { place, act, channelMember: true };
-        expect({ place, act, got: letters(question)[2] }).not.toEqual({
-          place,
-          act,
-          got: "o",
-        });
+        const got = letters({ place, act, channelMember: true })[2];
+        expect([place, act, got === "o"]).toEqual([place, act, false]);
       }
     }
   });
 
   test("a session's own rows: who made it, and a held agent's", () => {
-    const view = (place: "web" | "private_channel", as: Row["session"]) =>
+    const view = (
+      place: "web" | "private_channel",
+      as: NonNullable<Row["session"]>,
+    ) =>
       letters({ place, channelMember: true, act: "view_session", session: as });
     expect(view("web", session("private", { owns: true }))).toBe("ooo");
     expect(view("web", session("private"))).toBe("nnn");
