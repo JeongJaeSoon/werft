@@ -327,6 +327,11 @@ describe("topic turn fragments", () => {
     ] as const) {
       await proposed("open", { goal, offered: { turnId, seq } });
     }
+    // One statement wrote them in a post, so they share the time they opened.
+    await client.query(
+      "UPDATE task_proposals SET opened_at = now() - interval '2 days' WHERE turn_id = $1",
+      [turnId],
+    );
     const goals = (await proposalsIn()).flatMap((f) =>
       f.kind === "open_proposal" ? [f.draft.goal] : [],
     );
