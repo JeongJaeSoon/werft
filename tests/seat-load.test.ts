@@ -629,7 +629,7 @@ const companyScene = () => ({
 });
 
 const planOfTurn = (
-  tag: string,
+  tag: string | null,
   seconds: number,
   more: Partial<NonNullable<ReturnType<Planned["get"]>>> = {},
 ) => ({
@@ -1153,6 +1153,56 @@ describe("seat-load company scenes", () => {
       });
       expect(waits.skipped_turns).toBe(0);
       expect(waits.fake_delay_sec).toBe(2);
+    });
+
+    test("a group's agents count and their waits pool: two agents of one tag give agents 2 and every call; an agent with no tag goes to none", () => {
+      const [one, two, loose] = [id(), id(), id()] as [string, string, string];
+      const planned: Planned = new Map([
+        [one, planOfTurn("bg", 60, { owner: "bg0", calls: 3 })],
+        [two, planOfTurn("bg", 60, { owner: "bg1", calls: 3 })],
+        [loose, planOfTurn(null, 60, { owner: "p1", calls: 2 })],
+      ]);
+      const waits = lineWaits(
+        [
+          admit(one, 400),
+          admit(one, 410),
+          admit(one, 440),
+          admit(two, 500),
+          admit(two, 520),
+          admit(two, 580),
+          admit(loose, 600),
+          admit(loose, 605),
+        ],
+        planned,
+        { ...input, delaySec: 0 },
+      );
+      expect(waits.by_agent.bg0).toMatchObject({ calls: 2, p50: 10, max: 30 });
+      expect(waits.by_agent.bg1).toMatchObject({ calls: 2, p50: 20, max: 60 });
+      expect(waits.by_tag).toEqual({
+        bg: { agents: 2, calls: 4, p50: 20, p95: 60, max: 60 },
+        none: { agents: 1, calls: 1, p50: 5, p95: 5, max: 5 },
+      });
+    });
+
+    test("p50, p95 and max tell apart when a turn waits many times", () => {
+      const turn = id();
+      const planned: Planned = new Map([
+        [turn, planOfTurn("bg", 600, { owner: "bg0", calls: 22 })],
+      ]);
+      // Call i comes i seconds after the call before it, so the waits are 1 to 21.
+      let at = 400;
+      const admissions = [admit(turn, at)];
+      for (let gap = 1; gap <= 21; gap += 1) {
+        at += gap;
+        admissions.push(admit(turn, at));
+      }
+      const { by_agent, by_tag } = lineWaits(admissions, planned, {
+        ...input,
+        delaySec: 0,
+      });
+      const expected = { calls: 21, p50: 11, p95: 20, max: 21 };
+      expect(by_agent.bg0).toMatchObject(expected);
+      expect(by_tag.bg).toMatchObject(expected);
     });
 
     test("a call admitted after the window ends is left out", () => {
