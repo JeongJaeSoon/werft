@@ -69,6 +69,7 @@ import {
   PasswordLoginSettings,
 } from "./login-settings.tsx";
 import { FormDialog, SecretInput } from "./settings-entries.tsx";
+import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
 const LIST = "/settings/workspace/login";
@@ -208,7 +209,7 @@ export function LoginProvidersScreen() {
         ) : undefined
       }
     >
-      <div className="flex flex-col gap-[var(--werft-space-block)]">
+      <div className={SECTIONS}>
         {list.data?.console_origin_configured === false ? (
           <Alert variant="amber" role="status">
             <AlertDescription>{t("loginProviders.noOrigin")}</AlertDescription>
@@ -629,7 +630,7 @@ function ProviderSettings({
     access.data.settings.enabled_providers <= 1;
 
   return (
-    <div className="flex flex-col gap-[var(--werft-space-block)]">
+    <div className={SECTIONS}>
       <OutcomeLine outcome={outcome} live />
       <SettingsSection
         title={t("loginProviders.section.general")}
@@ -964,11 +965,7 @@ function ProviderSettings({
           </>
         }
       />
-      {/* Sections here sit a block apart; the danger zone sits a section apart. */}
-      <DangerZone
-        title={t("workspace.danger")}
-        className="mt-[calc(var(--werft-space-section)-var(--werft-space-block))]"
-      >
+      <DangerZone title={t("workspace.danger")}>
         <DangerZoneRow
           title={t("loginProviders.disableRow")}
           description={t("loginProviders.disableDescription")}

@@ -5,6 +5,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, RECEIPT_ID } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
+import { expectStackGap } from "../../test-support/stack-gap.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the screen pulls in @werft-ai/ui, which must load
@@ -706,6 +707,7 @@ describe("에이전트 GitHub 탭", () => {
     const danger = screen
       .getByRole("heading", { name: "위험 구역" })
       .closest("section") as HTMLElement;
+    expectStackGap(danger, "var(--werft-space-section)");
     expect(
       within(danger).getByRole("button", { name: "GitHub 사용 끄기" }),
     ).toBeTruthy();
