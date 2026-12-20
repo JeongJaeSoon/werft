@@ -1364,7 +1364,7 @@ describe("홈 요약", () => {
         "—",
         expect.stringMatching(/^작업 상태: 답변 대기\d+(분|시간|일)$/),
         "10월 1일 09:00",
-        "진행 중",
+        "끝나지 않음",
       ],
       [
         oneSession.id.slice(0, 8),

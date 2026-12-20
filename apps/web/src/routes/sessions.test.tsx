@@ -1104,10 +1104,10 @@ describe("sessions list", () => {
     });
     const row = link.closest("tr") as HTMLElement;
     expect(screen.getByRole("table", { name: "Sessions table" })).toBeTruthy();
-    // The status cell and the phone's line under the title.
-    // Two for the status (cell and phone line) and the third, "In progress", is
-    // the other cell that already said it.
-    expect(within(row).getAllByText("In progress")).toHaveLength(3);
+    // The status cell and the phone's line under the title say "In progress"
+    // for running; the duration cell of an unfinished session says another.
+    expect(within(row).getAllByText("In progress")).toHaveLength(2);
+    expect(within(row).getAllByText("Not finished")).toHaveLength(1);
     expect(screen.getByRole("searchbox", { name: "Find by title or ID" }));
     expect(screen.queryByText(/세션/)).toBeNull();
     expect(
@@ -1248,7 +1248,7 @@ describe("sessions list", () => {
       SESSION_ID.slice(0, 8),
       // The absolute time, then its relative hover text.
       expect.stringMatching(/^10월 11일 17:14./),
-      "진행 중",
+      "끝나지 않음",
       "$0.25",
       "",
     ]);
