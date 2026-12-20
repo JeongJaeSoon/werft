@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   AGENT_NAME_MAX_LENGTH,
+  AGENT_SAVE_BODY_MAX_BYTES,
   type AgentDetail,
   type AgentRelease,
   type AgentSummary,
@@ -337,6 +338,10 @@ async function codeOf(response: Response) {
 }
 
 const oversized = JSON.stringify({ name: "x".repeat(65 * 1024) });
+// Past what a console admin may send an agent save.
+const oversizedSave = JSON.stringify({
+  name: "x".repeat(AGENT_SAVE_BODY_MAX_BYTES + 1),
+});
 // Whatever the test sends, the caller is an API key, which the /v1
 // middleware turns away from a person's routes.
 const keyOnly = () => {
@@ -1217,8 +1222,10 @@ describe("POST /v1/agents", () => {
       expect(declared).toBe(length);
     }
     declared = 0;
-    const over = withEnv(3000);
-    expect(JSON.stringify(over).length).toBeGreaterThan(REQUEST_BODY_MAX_BYTES);
+    const over = withEnv(14000);
+    expect(JSON.stringify(over).length).toBeGreaterThan(
+      AGENT_SAVE_BODY_MAX_BYTES,
+    );
     expect((await send(api, "POST", "/v1/agents", over)).status).toBe(413);
     expect(declared).toBe(0);
   });
@@ -1227,9 +1234,9 @@ describe("POST /v1/agents", () => {
     expect((await send(keyOnly(), "POST", "/v1/agents", body)).status).toBe(
       403,
     );
-    expect((await send(app(), "POST", "/v1/agents", oversized)).status).toBe(
-      413,
-    );
+    expect(
+      (await send(app(), "POST", "/v1/agents", oversizedSave)).status,
+    ).toBe(413);
   });
 });
 
@@ -1397,7 +1404,7 @@ describe("PATCH /v1/agents/{id}", () => {
       ).status,
     ).toBe(404);
     expect(
-      (await send(app(), "PATCH", `/v1/agents/${AGENT}`, oversized)).status,
+      (await send(app(), "PATCH", `/v1/agents/${AGENT}`, oversizedSave)).status,
     ).toBe(413);
     expect(
       (await send(keyOnly(), "PATCH", `/v1/agents/${AGENT}`, { name: "x" }))
@@ -1790,9 +1797,9 @@ describe("an agent save's body carries agents_md up to 256 KiB", () => {
     expect(stored).toBeUndefined();
   });
 
-  test("a key, a console member and every other route keep the 64 KiB body", async () => {
+  test("a key is refused, and a console member and every other route keep the 64 KiB body", async () => {
     const big = { card: { ...card, agents_md: korean } };
-    expect((await send(app(), "PATCH", path, big)).status).toBe(413);
+    expect((await send(keyOnly(), "PATCH", path, big)).status).toBe(403);
     expect(
       (
         await send(
