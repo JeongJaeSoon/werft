@@ -432,6 +432,24 @@ describe("the other routine routes", () => {
     ]);
   });
 
+  test("turning on again from outside a private channel is 403 with its reason code, also for a manager", async () => {
+    const response = await app({
+      resume: async () => {
+        throw new SessionServiceError("FORBIDDEN", "not in it", undefined, {
+          reason_code: "not_channel_member",
+        });
+      },
+    }).request(`/v1/routines/${ROUTINE}/resume`, send("POST"));
+    const body = (await response.json()) as {
+      error: { code: string; details?: unknown };
+    };
+    expect([response.status, body.error.code, body.error.details]).toEqual([
+      403,
+      "FORBIDDEN",
+      { reason_code: "not_channel_member" },
+    ]);
+  });
+
   test("every route keeps a refusal and a routine not found as 403 and 404", async () => {
     const preview = {
       schedule: { kind: "daily", time: "10:00" },

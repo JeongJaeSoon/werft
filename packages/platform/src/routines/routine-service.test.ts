@@ -1021,10 +1021,26 @@ describe("stopping, turning on again and deleting", () => {
     answer: string,
     asks: number,
   ][] = [
-    [
-      "a manager who did not make it, not in its private channel",
+    ...(
+      [
+        ["member", "ok"],
+        ["not_member", "FORBIDDEN not_channel_member"],
+        ["unknowable", "FORBIDDEN not_channel_member"],
+        ["unconfirmed", "BACKEND_UNAVAILABLE"],
+      ] as const
+    ).map(([member, answer]): (typeof resumes)[number] => [
+      "a manager who did not make it, in its private channel",
       MANAGER,
       "C4",
+      [manageAgent(MANAGER), readAgent(MANAGER)],
+      member,
+      answer,
+      1,
+    ]),
+    [
+      "a manager who did not make it, in its public channel",
+      MANAGER,
+      "C1",
       [manageAgent(MANAGER)],
       "not_member",
       "ok",
@@ -1104,10 +1120,10 @@ describe("stopping, turning on again and deleting", () => {
       "its maker who also manages it, not in its private channel",
       MAKER,
       "C4",
-      [manageAgent(MAKER)],
+      [manageAgent(MAKER), readAgent(MAKER)],
       "not_member",
-      "ok",
-      0,
+      "FORBIDDEN not_channel_member",
+      1,
     ],
     [
       "someone else who may start work there",

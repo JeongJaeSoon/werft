@@ -486,28 +486,36 @@ export function createRoutineService(deps: {
       });
     });
 
-  /** routine.manage on its agent, or its maker who may start it now. */
+  /**
+   * routine.manage on its agent, or its maker who may start it now. Either
+   * way a private channel's routine is turned on only from inside the channel.
+   */
   const requireToResume = (caller: Caller, routine: RoutineRecord) =>
     unlessUnseen(caller, routine.agentId, async () => {
+      const found = await bindings.findLiveSlackChannel(
+        routine.installationId,
+        routine.channelId,
+      );
       const live =
-        !madeBy(caller, routine) || (await manages(caller, routine.agentId))
-          ? null
-          : await bindings.findLiveSlackChannel(
-              routine.installationId,
-              routine.channelId,
-            );
-      if (live?.agentId.toLowerCase() !== routine.agentId.toLowerCase()) {
+        found?.agentId.toLowerCase() === routine.agentId.toLowerCase()
+          ? found
+          : null;
+      if (
+        live !== null &&
+        madeBy(caller, routine) &&
+        !(await manages(caller, routine.agentId))
+      ) {
+        await requirePermitted(authorization, caller, "session.submit", {
+          kind: "surface_binding",
+          id: live.id,
+        });
+      } else {
         await requirePermitted(authorization, caller, "routine.manage", {
           kind: "agent",
           id: routine.agentId,
         });
-        return;
       }
-      await requirePermitted(authorization, caller, "session.submit", {
-        kind: "surface_binding",
-        id: live.id,
-      });
-      await requireInPrivateChannel(caller, live);
+      if (live !== null) await requireInPrivateChannel(caller, live);
     });
 
   const audit = (caller: Caller) => ({
