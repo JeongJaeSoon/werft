@@ -516,7 +516,7 @@ export function createGitWorkspaceBundleVerifier(
 
 const OBJECT_ID = /^[0-9a-f]{40}$/;
 
-type LinkFile = {
+export type LinkFile = {
   readonly bytes: number;
   readonly path: string;
   readonly refs: readonly string[];
@@ -538,7 +538,7 @@ type LinkFile = {
  * Leaves the last link's refs under `refs/verify/chain/<last>/`, as the
  * fetch does.
  */
-async function openLightChain(
+export async function openLightChain(
   git: (
     args: readonly string[],
     cwd: string,
