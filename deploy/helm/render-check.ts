@@ -1519,7 +1519,9 @@ const ISOLATION_ENV = [
   "EXECUTION_K8S_WORKER_RUNTIME_CLASS",
   "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
 ].map((name): [string, string] => {
-  const fix = reservedHelper.match(new RegExp(`^\\s*"${name}" "([^"]+)"$`, "m"));
+  const fix = reservedHelper.match(
+    new RegExp(`^\\s*"${name}" "([^"]+)"$`, "m"),
+  );
   if (fix?.[1] === undefined) {
     throw new Error(`render-check: _helpers.tpl lists no way out for ${name}`);
   }
