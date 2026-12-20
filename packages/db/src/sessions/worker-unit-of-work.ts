@@ -724,6 +724,7 @@ export async function advanceCheckpointPointer(
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null;
+    remoteBaseCommit?: string;
     changes?: CheckpointChanges | undefined;
   },
 ): Promise<
@@ -762,6 +763,7 @@ export async function advanceCheckpointPointer(
     outputsRecorded: input.outputs !== undefined,
     outputsDigest:
       input.outputs === undefined ? null : (input.outputsDigest ?? null),
+    remoteBaseCommit: input.remoteBaseCommit ?? null,
   });
   // A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one
   // statement for all of them would pass PostgreSQL's 65,535 bind parameters.
@@ -1624,11 +1626,31 @@ async function workerCannotCarry(
     | "qualifiedExtensionNames"
     | "renamedExtensionPlugins"
     | "workspaceRestore"
+    | "remoteBaseRestore"
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
   if (input.workspaceRestore !== true && restartsContext(session)) {
     return { outcome: "workspace_restore_unsupported" };
+  }
+  // The pointer is what a restore opens, whether as the session's context or
+  // as a workspace alone.
+  if (
+    input.remoteBaseRestore !== true &&
+    (hasRestorePoint(session) || holdsWorkspaceRestore(session))
+  ) {
+    const [pointer] = await tx
+      .select({ remoteBaseCommit: checkpoints.remoteBaseCommit })
+      .from(checkpoints)
+      .where(
+        and(
+          eq(checkpoints.sessionId, session.id),
+          eq(checkpoints.revision, session.checkpointRevision as number),
+        ),
+      );
+    if (pointer?.remoteBaseCommit) {
+      return { outcome: "remote_base_restore_unsupported" };
+    }
   }
   const servers = await sessionWorkspaceMcpOf(tx, session);
   // A config kept from another release is handed over with the servers it ran
@@ -2988,6 +3010,9 @@ export function createPostgresWorkerUnitOfWork(
             ...(input.checkpointOutputsDigest === undefined
               ? {}
               : { outputsDigest: input.checkpointOutputsDigest }),
+            ...(input.checkpointRemoteBaseCommit === undefined
+              ? {}
+              : { remoteBaseCommit: input.checkpointRemoteBaseCommit }),
             ...(input.checkpointRuntime === undefined
               ? {}
               : { runtime: input.checkpointRuntime }),
@@ -3285,6 +3310,9 @@ export function createPostgresWorkerUnitOfWork(
           ...(input.checkpointOutputsDigest === undefined
             ? {}
             : { outputsDigest: input.checkpointOutputsDigest }),
+          ...(input.checkpointRemoteBaseCommit === undefined
+            ? {}
+            : { remoteBaseCommit: input.checkpointRemoteBaseCommit }),
           ...(input.checkpointRuntime === undefined
             ? {}
             : { runtime: input.checkpointRuntime }),
