@@ -62,7 +62,10 @@ function resumedOn(
 const LEFT_OUT = { count: 3, paths: ["dist/", "node_modules/"] };
 
 // A restore that put back a checkpoint .gitignore had kept paths out of.
-function resumedLeavingOut(gateway: FakeWorkerGateway): WorkerCheckpointPort {
+function resumedLeavingOut(
+  gateway: FakeWorkerGateway,
+  stashLeftOut?: { ignored: number; overLimit: number; skipped: number },
+): WorkerCheckpointPort {
   return {
     ...committedOn(gateway),
     restorePlan: async () => ({
@@ -70,9 +73,12 @@ function resumedLeavingOut(gateway: FakeWorkerGateway): WorkerCheckpointPort {
       resume: "fake-session",
       restoredRevision: RESTORE.revision,
       unrestored: LEFT_OUT,
+      ...(stashLeftOut === undefined ? {} : { stashLeftOut }),
     }),
   };
 }
+
+const STASH_LEFT_OUT = { ignored: 1, overLimit: 0, skipped: 2 };
 
 function restoredGateway(): FakeWorkerGateway {
   const gateway = new FakeWorkerGateway({ restore: RESTORE });
@@ -343,6 +349,81 @@ describe("WorkerHost ready report", () => {
     expect(runtime.inputs[0]?.message).toContain(
       ": dist/, node_modules/ and 1 more.",
     );
+  });
+
+  test("a restore that left stash entries out reports them at ready and says so before the first input only", async () => {
+    const gateway = restoredGateway();
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      { checkpoints: resumedLeavingOut(gateway, STASH_LEFT_OUT), gateway },
+    );
+    gateway.enqueue("look at the stash");
+    gateway.enqueue("and drop it");
+
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 2, "both turns");
+    host.drain("received SIGTERM");
+    await loop;
+
+    expect(gateway.readies.map((ready) => ready.stash_left_out)).toEqual([
+      { ignored: 1, over_limit: 0, skipped: 2 },
+    ]);
+    const [first, second] = runtime.inputs.map((input) => input.message);
+    expect(first).toContain(
+      "could not bring back every git stash entry: 1 hold files .gitignore leaves out, 2 were refused by git when put back.",
+    );
+    expect(first).toEndWith("\n\nlook at the stash");
+    expect(second).toBe("and drop it");
+  });
+
+  test("a gateway that knows the paths but not the stash field still hears the paths", async () => {
+    class PathsOnlyGateway extends FakeWorkerGateway {
+      override async ready(request: Parameters<FakeWorkerGateway["ready"]>[0]) {
+        if (request.stash_left_out !== undefined) {
+          this.readies.push(request);
+          throw new WorkerGatewayRequestError(
+            400,
+            "BAD_REQUEST",
+            "Request body is invalid",
+            false,
+          );
+        }
+        return super.ready(request);
+      }
+    }
+    const gateway = new PathsOnlyGateway({ restore: RESTORE });
+    gateway.checkpointRevision = RESTORE.revision;
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      { checkpoints: resumedLeavingOut(gateway, STASH_LEFT_OUT), gateway },
+    );
+    gateway.enqueue("go on");
+
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "the turn");
+    host.drain("received SIGTERM");
+    await loop;
+
+    expect(
+      gateway.readies.map((ready) => [
+        ready.unrestored_paths,
+        ready.stash_left_out === undefined,
+      ]),
+    ).toEqual([
+      [LEFT_OUT, false],
+      [LEFT_OUT, true],
+    ]);
+    expect(runtime.inputs[0]?.message).toContain("git stash entry");
   });
 
   test("a restore reports the revision it loaded, not the claim's pointer", async () => {

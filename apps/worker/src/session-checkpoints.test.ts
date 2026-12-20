@@ -2528,6 +2528,8 @@ async function published(
     untracked?: boolean;
     partBytes?: number;
     ignored?: boolean;
+    /** A stash entry holding an ignored file, with stash writing on. */
+    stash?: boolean;
   } = {},
 ): Promise<Published> {
   const objects = createMemoryCheckpointObjectStore({
@@ -2556,9 +2558,23 @@ async function published(
               },
             }),
         }),
+    ...(options.stash === true
+      ? {
+          captureWorkspace: (input) =>
+            captureWorkspace({ ...input, writeStash: true }),
+        }
+      : {}),
   });
   const { claim, mirror } = await opened(h);
   await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+  if (options.stash === true) {
+    const exclude = join(workspace, ".git", "info", "exclude");
+    const kept = await readFile(exclude, "utf8").catch(() => "");
+    await writeFile(exclude, `${kept}*.cache\n`);
+    await writeFile(join(workspace, "README.md"), "stashed\n");
+    await writeFile(join(workspace, "a.cache"), "ignored\n");
+    await git(workspace, "stash", "push", "--all", "-m", "with a cache");
+  }
   await writeFile(join(workspace, "README.md"), "edited\n");
   if (options.untracked === true) {
     await mkdir(join(workspace, "notes"));
@@ -2786,6 +2802,29 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     expect(existsSync(join(workspace, "node_modules"))).toBe(false);
   });
 
+  test("tells the stash entries the capture left out, read from beside the manifest", async () => {
+    const from = await published({ stash: true });
+    const stored = await from.objects.get(
+      ignoredPathsKey(from.ref.manifest_ref),
+    );
+    expect(JSON.parse(new TextDecoder().decode(stored))).toEqual({
+      count: 0,
+      paths: [],
+      stash: { ignored: 1, overLimit: 0 },
+    });
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from);
+
+    const plan = await h.port.restorePlan(
+      await claimOf(h.gateway),
+      neverStopped(),
+    );
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.stashLeftOut).toEqual({ ignored: 1, overLimit: 0, skipped: 0 });
+    expect(plan.unrestored).toBeUndefined();
+  });
+
   test("a checkpoint with nothing kept out stores no list, and its restore names none", async () => {
     const from = await published();
     expect(
@@ -2801,6 +2840,7 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
 
     if (plan.mode !== "resume") throw new Error("expected a resume plan");
     expect(plan.unrestored).toBeUndefined();
+    expect(plan.stashLeftOut).toBeUndefined();
     expect(h.warnings).toEqual([]);
   });
 

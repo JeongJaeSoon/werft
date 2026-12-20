@@ -1,6 +1,7 @@
 import type {
   BootstrapClaimResponse,
   CheckpointRef,
+  StashLeftOut,
   WorkerScope,
 } from "@werft-ai/contracts";
 import type {
@@ -57,6 +58,8 @@ export type RuntimeResumePlan =
        * from the workspace now: `count` in all, `paths` those to name.
        */
       unrestored?: { count: number; paths: string[] };
+      /** Stash entries the restored checkpoint did not carry, by reason. */
+      stashLeftOut?: StashLeftOut;
     };
 
 /**

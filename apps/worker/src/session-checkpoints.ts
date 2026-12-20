@@ -11,8 +11,6 @@ import {
   type CheckpointRequestResponse,
   MAX_RESTORE_ALTERNATES,
   type RestorePlanWire,
-  unrestoredPathsOf,
-  WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -75,6 +73,7 @@ import type {
   RuntimeResumePlan,
   WorkerCheckpointPort,
 } from "./checkpoint.ts";
+import { leftOutRecord, readLeftOut } from "./checkpoint-left-out.ts";
 import {
   CheckpointBundleRefused,
   clearWorkspace,
@@ -118,8 +117,6 @@ import {
 } from "./workspace-outputs.ts";
 
 const UPLOAD_CONCURRENCY = 8;
-/** Twenty short names and a count fit many times over. */
-const IGNORED_PATHS_MAX_BYTES = 64 * 1024;
 /** One read of an untracked part on its way to the store. */
 const PART_READ_BYTES = 1024 * 1024;
 /** Objects a restore downloads at once, each streamed and verified to disk. */
@@ -501,37 +498,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
    * touching files once it has fired; a restore stopped half way leaves a
    * workspace the next attempt restores again from the start.
    */
-  /**
-   * The paths .gitignore kept out of the checkpoint at `manifestRef`, which
-   * the restore just left out too. Only what may be shown is read back; a
-   * missing or unreadable record says nothing rather than fail the restore.
-   */
-  async #unrestoredAt(
-    manifestRef: string,
-  ): Promise<{ count: number; paths: string[] } | undefined> {
-    const key = ignoredPathsKey(manifestRef);
-    try {
-      const head = await this.#options.objects.head(key);
-      if (head === undefined || head.bytes > IGNORED_PATHS_MAX_BYTES) {
-        return undefined;
-      }
-      const bytes = await this.#options.objects.get(key);
-      if (bytes === undefined) return undefined;
-      const found = unrestoredPathsOf({
-        ...JSON.parse(new TextDecoder().decode(bytes)),
-        type: "system",
-        subtype: WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
-      });
-      return found === null || found.count === 0 ? undefined : found;
-    } catch (error) {
-      this.#options.logger.warn("worker.checkpoint.ignored_paths_unread", {
-        key,
-        reason: describe(error),
-      });
-      return undefined;
-    }
-  }
-
   async #restore(
     claim: BootstrapClaimResponse,
     pointer: CheckpointRef,
@@ -755,7 +721,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           committedInstructions: () => committedInstructionsOf(current.file),
         };
       }
-      const unrestored = await this.#unrestoredAt(restoring.manifest_ref);
+      const left = await readLeftOut(
+        this.#options.objects,
+        this.#options.logger,
+        restoring.manifest_ref,
+        tree.stashesSkipped.length,
+      );
       return {
         mode: "resume",
         resume: manifest.resume,
@@ -763,7 +734,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         committedInstructions: () => committedInstructionsOf(current.file),
         ...(current.changed ? { instructionsChanged: true as const } : {}),
         restoredRevision: restoring.revision,
-        ...(unrestored === undefined ? {} : { unrestored }),
+        ...left,
       };
     } finally {
       if (restored) {
@@ -1695,11 +1666,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     }
     // Before the manifest, so a restore that finds the manifest finds this
     // too; missing it costs a restore only its notice.
-    if (capture.ignored.count > 0) {
+    const leftOut = leftOutRecord(capture);
+    if (leftOut !== undefined) {
       await this.#putUnlessBusy(
         context,
         ignoredPathsKey(manifestRef),
-        new TextEncoder().encode(JSON.stringify(capture.ignored)),
+        leftOut,
       ).catch((error: unknown) => {
         if (isOwnershipLost(error)) throw error;
         this.#captureLogger(context).warn(

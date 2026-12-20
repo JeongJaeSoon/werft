@@ -501,28 +501,52 @@ export class WorkerStartup {
         : null;
     const unrestored =
       plan.mode === "resume" && restored !== null ? plan.unrestored : undefined;
-    this.unrestoredLine = firstInputLine(this.unrestoredLine, unrestored);
-    const ready = (paths: typeof unrestored) =>
+    const stash =
+      plan.mode === "resume" && restored !== null
+        ? plan.stashLeftOut
+        : undefined;
+    this.unrestoredLine = firstInputLine(
+      this.unrestoredLine,
+      unrestored,
+      stash,
+    );
+    const ready = (paths: typeof unrestored, left: typeof stash) =>
       this.deps.options.gateway.ready({
         ...this.deps.scope,
         restored_revision: restored,
         ...(paths === undefined ? {} : { unrestored_paths: paths }),
+        ...(left === undefined
+          ? {}
+          : {
+              stash_left_out: {
+                ignored: left.ignored,
+                over_limit: left.overLimit,
+                skipped: left.skipped,
+              },
+            }),
+      });
+    // A gateway older than a field refuses it: the thread goes untold of
+    // that part, and the engine is still told with the first input. The
+    // stash is dropped first, so a gateway that knows the paths still hears
+    // them.
+    const tell = (
+      paths: typeof unrestored,
+      left: typeof stash,
+    ): Promise<{ activated: boolean }> =>
+      ready(paths, left).catch((error: unknown) => {
+        if (
+          (paths === undefined && left === undefined) ||
+          !(error instanceof WorkerGatewayRequestError) ||
+          error.code !== "BAD_REQUEST"
+        ) {
+          throw error;
+        }
+        return left !== undefined && paths !== undefined
+          ? tell(paths, undefined)
+          : ready(undefined, undefined);
       });
     const answer = await this.deps.untilStopped(
-      this.deps.withRetry(() =>
-        ready(unrestored).catch((error: unknown) => {
-          // A gateway older than the field: the thread goes untold, and
-          // the engine is still told with the first input.
-          if (
-            unrestored !== undefined &&
-            error instanceof WorkerGatewayRequestError &&
-            error.code === "BAD_REQUEST"
-          ) {
-            return ready(undefined);
-          }
-          throw error;
-        }),
-      ),
+      this.deps.withRetry(() => tell(unrestored, stash)),
     );
     if (answer === undefined || this.deps.stopping !== undefined) return false;
     if (answer.activated) {
