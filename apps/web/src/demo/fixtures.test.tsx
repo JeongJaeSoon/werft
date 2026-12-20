@@ -215,6 +215,25 @@ describe("데모 픽스처", () => {
     expect(within(tabs).getByRole("link", { name: "팀" })).toBeDefined();
   });
 
+  test("설정 > 로그인은 녹화한 최대 수명으로 그려지고 불러오지 못했다는 안내가 없다", async () => {
+    const routes = demoRoutes();
+    const { api } = renderAt("/settings/workspace/login", routes);
+    await screen.findByText("로그인·API 키 최대 수명", {}, { timeout: 10000 });
+    await untilQuiet(api.calls);
+    expect(
+      screen.queryByText("불러오지 못했습니다", { exact: false }),
+    ).toBeNull();
+    expect(screen.getAllByText("90일").length).toBe(2);
+    expect(screen.getAllByText("365일").length).toBe(2);
+    expect(screen.getAllByText("제한 없음").length).toBeGreaterThan(0);
+    expect(
+      api.calls
+        .filter((call) => call.method === "GET")
+        .map((call) => call.path)
+        .filter((path) => path.startsWith("/v1/credential-lifetimes")),
+    ).toContain("/v1/credential-lifetimes/existing-keys");
+  });
+
   test("설정 사이드바에 시안처럼 오래된 세션 정리 줄이 보인다", async () => {
     const me = answer<unknown>("/v1/auth/me");
     renderAt("/settings/workspace", { "GET /v1/auth/me": () => json(200, me) });

@@ -1972,6 +1972,8 @@
     },
     "/v1/agents/00000000-0000-4000-8000-000200000001": {"status":200,"json":{"agent":{"id":"00000000-0000-4000-8000-000200000001","workspace_id":"00000000-0000-4000-8000-000000000002","slug":"review","name":"리뷰 도우미","description":"PR을 읽고 리뷰 의견을 답니다","managing_team_id":"00000000-0000-4000-8000-000300000001","managing_team_name":"플랫폼 팀","status":"active","emergency_stop":null,"active_release_id":"review-v9","activation_revision":1,"auto_model_migration":false,"packages_enabled":false,"security_level":"standard","dm_enabled":true,"model_migration_failure":null,"ownerless":false,"ownerless_since":null,"created_by":"00000000-0000-4000-8000-000100000003","created_at":"2026-10-01T00:00:00.000Z","updated_at":"2026-12-02T01:00:00.000Z"},"versions":[],"releases":[],"active_release":null,"unreadable_releases":[],"behavior_revision":1,"draft":null,"effective_behavior":{"applied":null,"draft":null}}},
     "/v1/login-settings": {"status":200,"json":{"settings":{"password_login":"on","emergency_admin":{"user_id":"00000000-0000-4000-8000-000000000001","email":"seoyun@hanbit.example","display_name":"정서윤","eligible":true},"enabled_providers":0},"emergency_admin_candidates":[],"caller_has_provider_account":false}},
-    "/v1/login-providers": {"status":200,"json":{"providers":[],"console_origin_configured":true}}
+    "/v1/login-providers": {"status":200,"json":{"providers":[],"console_origin_configured":true}},
+    "/v1/credential-lifetimes": {"status":200,"json":{"lifetimes":{"web_session_max_days":90,"personal_key_max_days":365,"agent_key_max_days":365,"operator_key_max_days":null,"org_admin_key_max_days":90}}},
+    "/v1/credential-lifetimes/existing-keys": {"status":200,"json":{"personal":{"count":3,"last_used_at":"2026-12-19T09:12:00.000Z"},"agent":{"count":2,"last_used_at":null},"operator_without_expiry":1}}
   }
 }
