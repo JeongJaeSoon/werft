@@ -455,6 +455,9 @@ describe("inbox screen", () => {
       expect(
         screen.getByRole("table").closest('[class~="md:mt-2"]'),
       ).toBeTruthy();
+      expect(
+        screen.getAllByRole("columnheader").map((head) => head.dataset.ratio),
+      ).toEqual(["3", "1", "0.8"]);
       expectTokens(screen.getByRole("link", { name: "온보딩 문서 정리" }), [
         "min-w-0",
         "truncate",

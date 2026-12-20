@@ -597,6 +597,9 @@ describe("에이전트 명단 (/dm)", () => {
       "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
     );
     expect(document.querySelector('[class~="max-md:-mt-2"]')).toBeNull();
+    expect(
+      screen.getAllByRole("columnheader").map((head) => head.dataset.ratio),
+    ).toEqual(["2", "3", "0.8", "0.6", "1"]);
 
     // 표: 390 "상태 · 소개"의 · 좌우 6px, 소개 칸은 옅은 글자색.
     const dot = [...document.querySelectorAll('span[aria-hidden="true"]')].find(
