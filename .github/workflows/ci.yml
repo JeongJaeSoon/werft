@@ -266,7 +266,7 @@ jobs:
         if: steps.reuse.outputs.k8s == 'true'
         env:
           REUSED: ${{ steps.reuse.outputs.reused }}
-        run: echo "k8s-smoke passed in ${REUSED}"
+        run: echo "k8s-smoke passed in ${REUSED:-the reused PR run (the rest of the plan runs here)}"
 
   # A main push that a newer push can cancel (the main concurrency group above)
   # holds its heavy jobs here first, so a run a burst of merges cancels soon

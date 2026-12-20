@@ -12,9 +12,9 @@
 | --- | --- | --- | --- |
 | T0 빠른 필수 | 모든 PR과 main push | `gitleaks`, `supply-chain`, `changes`(계획) | 2분. `supply-chain`은 이미지를 빌드하면 10분 |
 | T1 PR 필수 | 모든 PR. 네 이름은 늘 판정을 내고, 그 아래의 job은 바뀐 경로가 닿는 것만 돈다 | `check`, `integration`, `e2e`, `quickstart` | 아래 표 |
-| T2 경로 한정 gate | 그 gate의 경로를 바꾼 PR. D2 gate는 그런 PR을 ready for review로 바꿀 때만 | D2 gate, K8s 검사 셋, Keycloak login, Worker compatibility, Install rehearsal | 각 workflow의 한도 |
+| T2 경로 한정 gate | 그 gate의 경로를 바꾼 PR | Worker compatibility, Install rehearsal | 각 workflow의 한도 |
 | T3 main | main push | CI(같은 트리를 시험한 PR run이 있으면 재사용), 계획된 이미지와 chart 게시, 제품을 바꾼 push의 `agent-sdk-compat`. 실패한 CI·Images push run은 `main-failure.yml`이 이슈에 남긴다. D2 gate는 push마다 돌지 않고 매일 한 번 main head에서 돈다 | - |
-| T4 릴리스와 야간 | 릴리스가 필요한 commit, schedule | conformance, 릴리스 gate, 야간 gate, 취약점 재검사 | - |
+| T4 릴리스와 야간 | 릴리스가 필요한 commit, schedule, 수동 dispatch | conformance와 릴리스용 push의 e2e·가이드·`workspace-quota`, 릴리스 gate, 야간 gate(D2 gate, K8s 검사 셋, Keycloak login), 취약점 재검사 | - |
 
 T2와 T4의 gate는 PR의 merge를 막지 않는다. 실패가 어디에 남는지는 [필수가 아닌 gate](#필수가-아닌-gate)의 표에 있다.
 
@@ -104,7 +104,13 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 ## 필수가 아닌 gate
 
-PR의 merge를 막지 않는다. 경로가 닿는 PR에서 돌고, 일부는 밤마다 main에서 돈다. D2 gate만 다르다. PR을 열거나 push해서는 돌지 않고(ready가 된 PR의 새 push도 같다), main push마다도 돌지 않는다. 경로가 닿는 PR을 draft에서 ready for review로 바꿀 때 한 번, 매일 한 번 main head에서, 수동으로 돈다. 그래서 그날 병합된 commit은 따로 돌지 않고 하루 한 번에 묶여 본다. 실패가 남는 곳은 gate마다 다르다. 이슈를 여는 gate는 label로 같은 신호를 열린 이슈 하나에 모은다. 빠진 push run만 commit마다 이슈를 하나씩 연다.
+PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak login, K8s replicas·upgrade·NetworkPolicy)는 PR에서도, main push마다도 돌지 않는다. 매일 한 번 main head에서, 그리고 수동 dispatch로만 돈다. 그래서 그날 병합된 commit은 따로 돌지 않고 하루 한 번에 묶여 본다. 아래 표 밖의 Worker compatibility와 Install rehearsal은 경로가 닿는 PR에서도 돈다. 실패가 남는 곳은 gate마다 다르다. 이슈를 여는 gate는 label로 같은 신호를 열린 이슈 하나에 모은다. 빠진 push run만 commit마다 이슈를 하나씩 연다. 이슈를 내는 길은 둘이다. NetworkPolicy는 `main-failure.yml`이 야간 run의 실패를 읽어 열고, 나머지 넷은 자기 workflow의 report job이 연다.
+
+이렇게 옮긴 대가는 셋이다.
+
+- main을 깨는 변경을 찾는 때가 최대 하루 늦다. 이 다섯 workflow는 병합 직후가 아니라 다음 야간 run에서 처음 본다.
+- 릴리스를 다시 시도하기 전에는 `ci.yml`을 `only=<suite>`로 손으로 돌린다. 일반 main push가 e2e, 가이드, `workspace-quota`를 돌리지 않아서 그 head에 릴리스 gate가 읽을 근거가 없을 수 있다(아래 [취소된 릴리스 push run](#취소된-릴리스-push-run)).
+- chart나 실행 backend를 바꾸는 PR은 병합 전에 K8s 묶음(`k8s-replicas.yml`, `k8s-upgrade.yml`, `k8s-netpol.yml`)을 그 branch에서 수동 dispatch한다. PR 단계에 남는 것은 필수 `check` 안의 `k8s-smoke`뿐이다.
 
 | workflow | 지키는 것 | PR에서 도는 경로 | 야간 (UTC) | main·야간·수동 run이 실패하면 |
 | --- | --- | --- | --- | --- |
@@ -139,7 +145,7 @@ PR의 merge를 막지 않는다. 경로가 닿는 PR에서 돌고, 일부는 밤
 
 ### filter 밖 경로는 PR에서 보지 않는다
 
-경로 filter는 선을 그은 것이지 증명이 아니다. gate가 지키는 동작은 filter 밖의 코드도 바꿀 수 있다. filter 밖 경로만 바꾼 PR에서는 그 gate가 돌지 않는다. D2 gate는 다음 daily run이, 다른 야간 run이 있는 gate는 그날 밤 run이 처음 본다. 그 밖의 야간이 없는 gate는 다음에 경로가 닿는 PR이나 수동 run까지 아무도 보지 않는다. main run이나 야간 run의 이슈가 열리면, 마지막으로 성공한 그 run 뒤에 merge된 PR 중 아래 경로를 바꾼 것부터 본다.
+gate가 지키는 동작은 어느 경로의 코드로도 바뀔 수 있다. 아래 표의 앞 다섯 gate는 PR에서 도는 경로가 없으므로 어떤 PR에서도 돌지 않는다. 그 PR이 병합된 뒤 그날 밤 run이 처음 본다(수동 dispatch를 먼저 하지 않았다면). main run이나 야간 run의 이슈가 열리면, 마지막으로 성공한 그 run 뒤에 merge된 PR부터 본다. chart나 실행 backend를 바꾼 PR은 앞에서 적은 대가대로 병합 전에 손으로 돌려 보는 편이 안전하다.
 
 | gate | PR에서 보지 않는 경로 | 뒤를 받치는 것 |
 | --- | --- | --- |
