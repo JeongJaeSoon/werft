@@ -33,12 +33,14 @@ import {
   createDatabaseIdentityReader,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
+  createPostgresChannelMemberStore,
   createPostgresCredentialBindingStore,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
+  createPostgresWelcomeDueStore,
   type Database,
   memberships,
   registerSlackInstallation,
@@ -74,7 +76,9 @@ import {
   settingsCatalog,
   settingsDocument,
 } from "../testing/settings.ts";
+import { wireSlackChannelMembers } from "../wiring/slack-api.ts";
 import { slackCatalog, slackSessionHandler } from "./main.ts";
+import { slackWelcomeSweep } from "./welcome-sweep.ts";
 
 // The API side (activation, binding writes, install Finalize) and the
 // `slack` role (the invite event, the outbox) over one database and the
@@ -166,7 +170,14 @@ const card = (instructions: string) =>
     capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
   });
 
-async function installedAgent() {
+/**
+ * `guests` is what the welcome here decides the channel's guests with: the
+ * default stands for the worker's, which says `absent`; null is the API's.
+ */
+async function installedAgent(
+  guests: Parameters<typeof createSlackWelcome>[0]["guests"] = async () =>
+    "absent",
+) {
   const workspaceId = randomUUID();
   await db.insert(workspaces).values({
     id: workspaceId,
@@ -219,9 +230,7 @@ async function installedAgent() {
     apps: appStore,
     outbox: createPostgresSlackOutboxStore(db),
     join,
-    // This welcome stands for the worker's, which decides the guests; the
-    // API's own never enqueues (`deferred`).
-    guests: async () => "absent",
+    guests,
     logger,
   });
   const agents = createAgentService({
@@ -789,5 +798,52 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
       [locked?.id, { state: "joined", error: null }],
       [archived?.id, { state: "join_failed", error: "is_archived" }],
     ]);
+  });
+
+  test("the API only defers a welcome, and the worker's sweep sends it once", async () => {
+    slack.users.set(`U${APP_ID}BOT`, { isBot: true, name: "welcome" });
+    slack.users.set("U0PERSON", { name: "person" });
+    const [home] = slack.seedChannels([{ name: "home", people: ["U0PERSON"] }]);
+    const channel = home?.id ?? "";
+    const fixture = await installedAgent(null);
+    const bound = await fixture.bind(channel, true);
+    const { release } = await fixture.release();
+    await fixture.activate(release.id);
+    await fixture.finalize();
+    // Joined, with a release live, and still no row: the API cannot tell
+    // whether the channel holds a guest.
+    expect(bound.slack_binding.membership).toEqual({
+      state: "joined",
+      error: null,
+    });
+    expect(await outboxRows()).toEqual([]);
+
+    const sweep = () =>
+      slackWelcomeSweep({
+        db,
+        secretKey: key,
+        outbox: createPostgresSlackOutboxStore(db),
+        members: wireSlackChannelMembers({
+          apiUrl: slack.url,
+          appStore: createPostgresSlackAppStore(db, key),
+          secrets: () => createPostgresSecretStore(db, key),
+          store: createPostgresChannelMemberStore(db),
+          logger,
+        }),
+        apiUrl: slack.url,
+        logger,
+        turn: { retryAt: new Map(), after: null },
+      })({ limit: 10 });
+    expect(await sweep()).toMatchObject({ sent: 1, waiting: 0 });
+    const rows = await outboxRows();
+    expect(rows.map((row) => row.dedupeKey)).toEqual([
+      deploymentWelcomeKey(fixture.agentId, bound.slack_binding.id),
+    ]);
+    // The SQL's key and the function's agree: the home is no longer due.
+    expect(await createPostgresWelcomeDueStore(db).due(10, null)).toEqual([]);
+
+    expect(await sweep()).toMatchObject({ sent: 0, waiting: 0 });
+    expect(await outboxRows()).toHaveLength(1);
+    expect(await outboxPass()).toMatchObject({ sent: 1 });
   });
 });
