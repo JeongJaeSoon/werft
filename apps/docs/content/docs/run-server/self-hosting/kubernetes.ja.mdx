@@ -320,7 +320,7 @@ kubectl -n werft logs job/werft-isolation-check
 | --- | --- | --- |
 | `isolated` | worker ラベルの Pod は egress proxy には届き、試した api ポートとクラスタ DNS には届かなかった | なし |
 | `reachable` | api または DNS に届いた（`FAIL` 行が届いたアドレスを示す）。worker は隔離されていない | クラスタの CNI が NetworkPolicy を強制しているか確認します（EKS では VPC CNI network policy agent を有効にします）。`networkPolicy.enabled` が `true` かも確認します。修正後、同じ `VERSION` で手順 4 のコマンドを再実行すると Job が再び実行されます |
-| `unproven` | egress proxy にも届かなかったか Service のアドレスを得られず、判定できない。アドレスを受け取れなかった場合は `UNPROVEN no Service address was handed over` 行が残る | egress proxy の Pod が ready か確認し、手順 4 のコマンドを再実行します。アドレスを受け取れなかった場合は、行が示す受け渡し Job のログ（`kubectl -n <release namespace> logs job/werft-isolation-handoff`）を見ます |
+| `unproven` | egress proxy にも届かなかったか Service のアドレスを得られず、判定できない。アドレスを受け取れなかった場合は `UNPROVEN no Service address was handed over` 行が、受け取ったアドレスが `<host>:<port>` の形でない場合は `UNPROVEN a Service address handed over is not <host>:<port>` 行が残る | egress proxy の Pod が ready か確認し、手順 4 のコマンドを再実行します。アドレスを受け取れなかった場合は、行が示す受け渡し Job のログ（`kubectl -n <release namespace> logs job/werft-isolation-handoff`）を見ます |
 
 4. worker ノードを点検します。次の二つはノードの設定で、上の Job も Werft も確認しません。誤っていても worker は黙って動きます。worker が動くノード（`worker.nodeSelector` で選んだノードプール）ごとに確認します。
 

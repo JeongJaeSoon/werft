@@ -12,7 +12,7 @@
 // `bun deploy/helm/render-check.ts` (CI's helm-chart job).
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -5014,12 +5014,28 @@ async function checkIsolationCheck(): Promise<string[]> {
   const scratch = mkdtempSync(join(tmpdir(), "isolation-check-"));
   const resolv = join(scratch, "resolv.conf");
   writeFileSync(resolv, "nameserver 127.0.0.1\n");
+  // A PATH with no bun, and two with a bun that never judges an address.
+  const binWith = (name: string, bun?: string) => {
+    const dir = join(scratch, name);
+    mkdirSync(dir);
+    if (bun !== undefined) {
+      writeFileSync(join(dir, "bun"), `#!/bin/sh\n${bun}\n`, { mode: 0o755 });
+    }
+    return dir;
+  };
   const proxy = `127.0.0.1:${open[0]?.port}`;
   const answering = `127.0.0.1:${open[1]?.port}`;
   const silent = `127.0.0.1:${closedPort}`;
   const handoff = "werft/job/ap-werft-isolation-handoff";
   // [label, env, last line, script of its own, a line the log holds]
-  const cases: [string, Record<string, string>, string, string?, string?][] = [
+  type IsolationCase = [
+    string,
+    Record<string, string>,
+    string,
+    string?,
+    string?,
+  ];
+  const cases: IsolationCase[] = [
     [
       "every closed address blocked",
       { PROXY: proxy, CLOSED: `api=${silent}` },
@@ -5104,10 +5120,186 @@ async function checkIsolationCheck(): Promise<string[]> {
       '{"verdict":"isolated","reached":[]}',
       separateScript,
     ],
+    // What the hook writes: an IPv6 address has colons of its own, and an
+    // unfilled variable is a host the check judges as it does without a handoff.
+    [
+      "handoff IPv6 closed address",
+      { HANDOFF: handoff, PROXY: proxy, CLOSED: `api=::1:${closedPort}` },
+      '{"verdict":"isolated","reached":[]}',
+      separateScript,
+    ],
+    [
+      "handoff unfilled proxy variable",
+      {
+        HANDOFF: handoff,
+        PROXY: "$(GONE_SERVICE_HOST):3128",
+        CLOSED: `api=${silent}`,
+      },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN the egress proxy Service has no address in this Pod",
+    ],
+    [
+      "handoff unfilled closed variable",
+      {
+        HANDOFF: handoff,
+        PROXY: proxy,
+        CLOSED: "api=$(GONE_SERVICE_HOST):3000",
+      },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN api: its Service has no address in this Pod",
+    ],
+    // The ends of the port range, and an IPv6 address written in full, are
+    // what the hook accepts: they are dialled.
+    [
+      "handoff CLOSED port 1 and 65535",
+      {
+        HANDOFF: handoff,
+        PROXY: proxy,
+        CLOSED: "api=127.0.0.1:1 authorizer=127.0.0.1:65535",
+      },
+      '{"verdict":"isolated","reached":[]}',
+      separateScript,
+    ],
+    [
+      "handoff CLOSED IPv6 in full",
+      {
+        HANDOFF: handoff,
+        PROXY: proxy,
+        CLOSED: `api=0:0:0:0:0:0:0:1:${closedPort}`,
+      },
+      '{"verdict":"isolated","reached":[]}',
+      separateScript,
+    ],
+    // A port with a leading zero is read as decimal, and a bad target after it
+    // is still looked at: an arithmetic error would end the loop that checks.
+    [
+      "handoff CLOSED leading zero port, then junk",
+      {
+        HANDOFF: handoff,
+        PROXY: proxy,
+        CLOSED: "api=127.0.0.1:09 authorizer=junk",
+      },
+      '{"verdict":"unproven","reached":[]}',
+      separateScript,
+      "UNPROVEN a Service address handed over is not <host>:<port>",
+    ],
+    // What the check judges a shape with is the bun of its own image: without
+    // one, or with one that prints nothing, something else, or ok in another
+    // case or with anything around it (before, or after it a space, a carriage return or both), or
+    // anything but exactly ok with a clean exit, it accepts no address.
+    ...(
+      [
+        ["no bun", binWith("no-bun")],
+        ["a bun that prints nothing", binWith("silent-bun", "exit 0")],
+        ["a bun that prints another word", binWith("odd-bun", "echo garbage")],
+        ["a bun that prints okay", binWith("okay-bun", "echo okay")],
+        ["a bun that prints OK", binWith("upper-bun", "echo OK")],
+        [
+          "a bun that prints ok after a space",
+          binWith("space-bun", "echo ' ok'"),
+        ],
+        [
+          "a bun that prints ok and then a space",
+          binWith("space-after-bun", "echo 'ok '"),
+        ],
+        [
+          "a bun that prints ok and then a carriage return",
+          binWith("cr-after-bun", "printf 'ok\\r\\n'"),
+        ],
+        [
+          "a bun that prints ok and then a space and a carriage return",
+          binWith("trailing-bun", "printf 'ok \\r\\n'"),
+        ],
+        [
+          "a bun that prints ok and fails",
+          binWith("failing-bun", "echo ok; exit 1"),
+        ],
+      ] as const
+    ).map(
+      ([name, dir]): IsolationCase => [
+        `handoff ${name}`,
+        { HANDOFF: handoff, PROXY: proxy, CLOSED: `api=${silent}`, PATH: dir },
+        '{"verdict":"unproven","reached":[]}',
+        separateScript,
+        "UNPROVEN a Service address handed over is not <host>:<port>",
+      ],
+    ),
+    // A value that is no <host>:<port> is not dialled: a name that cannot be
+    // reached would read as blocked. The hook takes a host that is an IP
+    // address or an unfilled variable, and so does this. A zone ID is an IP
+    // address to isIP and no host to /dev/tcp. A target that reads
+    // <what>=<name>=<host>:<port> is judged whole, not by what follows its
+    // last "=".
+    ...[
+      "junk",
+      ":80",
+      "127.0.0.1:",
+      "127.0.0.1:99999",
+      "127.0.0.1:65536",
+      "127.0.0.1:0",
+      "127.0.0.1:80x",
+      "80",
+      "127.0.0.1:18446744073709551617",
+      "api.werft.svc:80",
+      "localhost:80",
+      "[::1]:80",
+      "127.0.0.1:80:80",
+      "a:b:80",
+      "*:80",
+      "`id`:80",
+      "127.0.0.1;id:80",
+      "$(id):80",
+      "$(gone):80",
+      "127.0.0.1x:80",
+      "256.0.0.1:80",
+      "::1%lo:8080",
+      "::1%bogus:8080",
+      "x=127.0.0.1:80",
+      "x=::1:80",
+    ].flatMap((bad): IsolationCase[] => {
+      const want = '{"verdict":"unproven","reached":[]}';
+      const line =
+        "UNPROVEN a Service address handed over is not <host>:<port>";
+      return [
+        [
+          `handoff PROXY ${bad}`,
+          { HANDOFF: handoff, PROXY: bad, CLOSED: `api=${silent}` },
+          want,
+          separateScript,
+          line,
+        ],
+        [
+          `handoff CLOSED ${bad}`,
+          {
+            HANDOFF: handoff,
+            PROXY: proxy,
+            CLOSED: bad === "junk" ? bad : `api=${bad}`,
+          },
+          want,
+          separateScript,
+          line,
+        ],
+        [
+          `handoff second CLOSED target ${bad}`,
+          {
+            HANDOFF: handoff,
+            PROXY: proxy,
+            CLOSED: `api=${silent} authorizer=${bad}`,
+          },
+          want,
+          separateScript,
+          line,
+        ],
+      ];
+    }),
   ];
+  // Found here, as a case may run it with a PATH of its own.
+  const bash = Bun.which("bash") ?? "bash";
   const runs = await Promise.all(
     cases.map(async ([, given, , own]) => {
-      const run = Bun.spawn(["bash", "-c", own ?? script ?? ""], {
+      const run = Bun.spawn([bash, "-c", own ?? script ?? ""], {
         env: {
           PATH: process.env.PATH ?? "/usr/bin:/bin",
           PROXY_WAIT_SECONDS: "3",
@@ -5924,5 +6116,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank and padded handoff values too)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
 );

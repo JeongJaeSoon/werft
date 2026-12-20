@@ -320,7 +320,7 @@ kubectl -n werft logs job/werft-isolation-check
 | --- | --- | --- |
 | `isolated` | The Pod with the worker labels reached the egress proxy, and none of the api ports tried or the cluster DNS | Nothing |
 | `reachable` | It reached the api or DNS (the `FAIL` lines name the addresses). Workers are not isolated | Check that the cluster CNI enforces NetworkPolicy (on EKS, enable the VPC CNI network policy agent). Check that `networkPolicy.enabled` is `true`. After the fix, run the step 4 command again with the same `VERSION`; the Job runs again |
-| `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell. When no address was handed over, an `UNPROVEN no Service address was handed over` line says so | Check that the egress proxy Pods are ready and run the step 4 command again. If no address was handed over, read the hook Job's log the line names (`kubectl -n <release namespace> logs job/werft-isolation-handoff`) |
+| `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell. When no address was handed over, an `UNPROVEN no Service address was handed over` line says so, and when an address handed over is not a `<host>:<port>`, an `UNPROVEN a Service address handed over is not <host>:<port>` line does | Check that the egress proxy Pods are ready and run the step 4 command again. If no address was handed over, read the hook Job's log the line names (`kubectl -n <release namespace> logs job/werft-isolation-handoff`) |
 
 4. Check the worker nodes. These two values are node settings: neither the Job above nor Werft checks them, and workers run silently when they are wrong. Check every node workers run on (the node pool `worker.nodeSelector` picks).
 
