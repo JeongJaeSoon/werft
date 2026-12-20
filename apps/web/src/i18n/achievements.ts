@@ -105,7 +105,7 @@ export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
   "achievements.filter.agent": "エージェント",
   "achievements.filter.allAgents": "全エージェント",
   "achievements.filter.category": "区分",
-  "achievements.filter.allCategories": "すべての区分",
+  "achievements.filter.allCategories": "全区分",
   "achievements.counted": "集計された成果",
   "achievements.countedNote": "確認待ち {waiting} · 却下 {rejected}",
   "achievements.sessionCost": "セッション費用",
