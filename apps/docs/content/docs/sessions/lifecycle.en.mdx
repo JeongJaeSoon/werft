@@ -200,10 +200,10 @@ Reference: [`GET /v1/sessions/{id}/usage`](/reference/http-api/sessions/getSessi
 </Tab>
 </Tabs>
 
-Period summaries (`GET /v1/usage/summary`) and personal session budgets (`GET /v1/limits?scope=me`) are HTTP-only, called from a signed-in web session (`WEB` headers from [Create](/agents/create#log-in)); API keys are refused with `403` `web_session_required`. Pass `since` as `YYYY-MM-DD` (00:00 UTC) or a timestamp with offset; omit `until` for now. Add `group_by=agent` or `group_by=user` for `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` (no email; non-caller `name` is `null` under `scope=me`; agentless/userless sessions use `id: null`).
+Period summaries (`GET /v1/usage/summary`) and personal session budgets (`GET /v1/limits?scope=me`) are HTTP-only, called from a signed-in web session's cookie (`$WERFT_COOKIE`; see "Before you start" in the [API guide](/reference/api-guide) for how to get one); API keys are refused with `403` `web_session_required`. Pass `since` as `YYYY-MM-DD` (00:00 UTC) or a timestamp with offset; omit `until` for now. Add `group_by=agent` or `group_by=user` for `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` (no email; non-caller `name` is `null` under `scope=me`; agentless/userless sessions use `id: null`).
 
 ```bash
-curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" "${WEB[@]}" \
+curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Cookie: $WERFT_COOKIE" \
   | jq '{session_count, cost_usd, cost_complete, groups: [.groups[] | {name, session_count, cost_usd}]}'
 ```
 
