@@ -1,6 +1,6 @@
 {
-  "id": "a8b3370c-e6fb-471c-9325-ebf320580ac9",
-  "prevId": "2281ddaa-256e-4311-b92f-24ba78221396",
+  "id": "275139fe-e41c-443d-87ad-d9f36c3f04e1",
+  "prevId": "a8b3370c-e6fb-471c-9325-ebf320580ac9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -25779,6 +25779,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "runtime": {
+          "name": "runtime",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "launch_failure_count": {
           "name": "launch_failure_count",
           "type": "integer",
@@ -26009,6 +26015,10 @@
         "worker_launches_launch_attempts_check": {
           "name": "worker_launches_launch_attempts_check",
           "value": "\"worker_launches\".\"launch_attempts\" >= 0"
+        },
+        "worker_launches_runtime_check": {
+          "name": "worker_launches_runtime_check",
+          "value": "\"worker_launches\".\"runtime\" IS NULL OR \"worker_launches\".\"runtime\" IN ('default', 'standard', 'highest')"
         }
       },
       "isRLSEnabled": false
