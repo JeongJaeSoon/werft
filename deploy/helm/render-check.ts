@@ -17,6 +17,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
+import {
+  REFUSED,
+  RUNTIME_CLASS_NAME_CASES,
+} from "../../packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 import {
   checkWorkerNamespace,
@@ -4795,6 +4799,82 @@ function checkWorkerRuntimeClass(): string[] {
   if (!helmTemplate([...every, ...asText(standardKey, "a".repeat(253))]).ok) {
     fail("a name of 253 characters, the most Kubernetes allows, is refused");
   }
+  // A text where the block goes is refused with where the name goes.
+  const vmText = helmTemplate([...every, "--set", "worker.vm=gvisor"]);
+  if (
+    vmText.ok ||
+    !vmText.out.includes(
+      'worker.vm is a map, not "gvisor": name the highest level\'s RuntimeClass as worker.vm.runtimeClassName',
+    )
+  ) {
+    fail("worker.vm as a text is not refused with the fix");
+  }
+  // The scheduler's config test reads the same list: each text renders as
+  // the name the scheduler reads from it, or is refused as the scheduler
+  // refuses it, in either slot.
+  const valuesDir = mkdtempSync(join(tmpdir(), "runtime-class-"));
+  // Escaped, so the values file holds no character YAML reads otherwise.
+  const yamlText = (value: string) =>
+    JSON.stringify(value).replace(
+      /[^\x20-\x7e]/g,
+      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
+  for (const [at, nameCase] of RUNTIME_CLASS_NAME_CASES.entries()) {
+    for (const vmSlot of [false, true]) {
+      const key = vmSlot ? vmKey : standardKey;
+      const where = `${key} ${JSON.stringify(nameCase.value)}`;
+      // Beside a standard name, as a highest level is, unless that would be
+      // one name for both.
+      const beside = nameCase.chart === "gvisor" ? '""' : '"gvisor"';
+      const file = join(valuesDir, `${at}${vmSlot ? "-vm" : ""}.yaml`);
+      writeFileSync(
+        file,
+        vmSlot
+          ? `worker:\n  runtimeClassName: ${beside}\n  vm:\n    runtimeClassName: ${yamlText(nameCase.value)}\n`
+          : `worker:\n  runtimeClassName: ${yamlText(nameCase.value)}\n`,
+      );
+      const rendered = helmTemplate(["-f", ciDigests, "-f", file]);
+      if (nameCase.chart === REFUSED) {
+        if (
+          rendered.ok ||
+          !rendered.out.includes(`${key} "`) ||
+          !rendered.out.includes("is not a Kubernetes object name")
+        ) {
+          fail(`${where} is not refused, as the scheduler refuses it`);
+        }
+        continue;
+      }
+      if (!rendered.ok) {
+        fail(`${where} is refused: ${rendered.out.slice(0, 300)}`);
+        continue;
+      }
+      const renderedManifests = manifestsOf(rendered.out);
+      const variable = vmSlot ? VM : NAME;
+      const job = vmSlot ? `${ISOLATION_CHECK}-vm` : ISOLATION_CHECK;
+      const named = [
+        ...["ap-werft-api", "ap-werft-scheduler"].map((deployment) => {
+          const holder = renderedManifests.find(
+            (m) => m.kind === "Deployment" && m.metadata.name === deployment,
+          );
+          return (
+            (holder
+              ? (podSpecOf(holder).containers[0].env as EnvVar[])
+              : []
+            ).find((e) => e.name === variable)?.value ?? null
+          );
+        }),
+        ((check) => (check ? podSpecOf(check).runtimeClassName : undefined))(
+          renderedManifests.find((m) => m.metadata.name === job),
+        ) ?? null,
+      ];
+      const want = [nameCase.chart, nameCase.chart, nameCase.chart];
+      if (JSON.stringify(named) !== JSON.stringify(want)) {
+        fail(
+          `${where} renders as ${JSON.stringify(named)} (api, scheduler, isolation check), not the scheduler's ${JSON.stringify(nameCase.chart)}`,
+        );
+      }
+    }
+  }
   return found;
 }
 errors.push(...checkWorkerRuntimeClass());
@@ -6210,5 +6290,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both and a name no Kubernetes object may have refused), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
 );

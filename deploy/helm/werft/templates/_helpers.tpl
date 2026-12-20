@@ -310,7 +310,11 @@ second fence.
 */}}
 {{- define "ap.workerRuntimeClasses" -}}
 {{- $standard := default "" .Values.worker.runtimeClassName | toString | trim -}}
-{{- $vm := default "" (default (dict) .Values.worker.vm).runtimeClassName | toString | trim -}}
+{{- $vmValues := default (dict) .Values.worker.vm -}}
+{{- if not (kindIs "map" $vmValues) -}}
+{{- fail (printf "worker.vm is a map, not %q: name the highest level's RuntimeClass as worker.vm.runtimeClassName" (toString $vmValues)) -}}
+{{- end -}}
+{{- $vm := default "" $vmValues.runtimeClassName | toString | trim -}}
 {{- range $key, $name := dict "worker.runtimeClassName" $standard "worker.vm.runtimeClassName" $vm -}}
 {{- if and $name (or (gt (len $name) 253) (not (regexMatch `^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$` $name))) -}}
 {{- fail (printf "%s %q is not a Kubernetes object name: name a RuntimeClass of the cluster (lowercase letters, digits, '-' and '.', at most 253 characters), or leave it empty" $key $name) -}}

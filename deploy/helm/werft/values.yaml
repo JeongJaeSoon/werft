@@ -548,7 +548,8 @@ worker:
   tolerations: []
   # A RuntimeClass the cluster already has (gVisor's runsc, for one), named
   # on the worker Pods of the standard level only; the chart does not create
-  # it. Empty or only spaces: the node's default runtime.
+  # it. Empty or only spaces: the node's default runtime. Quote both names:
+  # unquoted, YAML reads 0 and false as no name and 007 as the name "7".
   runtimeClassName: ""
   vm:
     # The RuntimeClass of the highest level (a microVM such as Kata), named
