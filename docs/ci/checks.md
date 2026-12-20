@@ -121,6 +121,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `k8s-netpol.yml` | chart의 NetworkPolicy가 실제 cluster에서 지켜진다. 정책을 끄면 열리고 다시 켜면 닫힌다 | - | 매일 20:17 | 이슈 `ci-k8s-netpol-failure` |
 | `worker-compat.yml` | 지원 기간 안 릴리스의 worker 이미지 위에 지금 egress proxy와 control host를 차례로 올려도 turn이 끝나고 checkpoint에서 이어진다 | workflow 자신, `worker-compat-plan.sh`, `tests/compat/` | 매일 04:41. 릴리스 때 `images.yml`이 부르고, 실패하면 릴리스가 멈춘다 | 빨간 run뿐 |
 | `install-rehearsal.yml` | 게시된 릴리스를 바깥 운영자처럼(로그인과 token 없이) compose와 kind에 설치하면 `/readyz`가 200을 낸다 | workflow 자신, `rehearsal-release.sh` | 없음. 수동(릴리스 tag를 줄 수 있다) | 빨간 run뿐 |
+| `kata-docker-check.yml` | Kata microVM Pod 안에서 `privileged` 없이 rootless Docker가 떠서 hello-world와 작은 compose가 돈다(94S-3296). 어느 단계에서 멈췄는지와 통과한 첫 securityContext가 결과다. 통과해도 NetworkPolicy가 없는 Pod라 격리를 확인한 것은 아니다 | - | 없음. 수동(`hypervisor` qemu 또는 clh) | 빨간 run뿐 |
 | `litellm-price-drift.yml` | 모델 가격표가 LiteLLM의 가격에서 벗어나지 않았다. 적어 둔 의도한 차이는 허용한다 | 가격표와 비교 스크립트 | 월요일 00:17 | 이슈 `litellm-price-drift` |
 | `package-retention.yml` | 패키지 보존 규칙의 시험과 dry run | 스크립트, 그 시험, workflow 자신 | 일요일 20:41 | 빨간 run뿐 |
 | `pr-ticket-ref.yml` | PR 본문에 `Fixes`, `Part of`, `Refs` 가운데 하나와 `94S-<번호>`가 줄 어디엔가 있다(대소문자 무시, 코드 블록 안도 센다). 없으면 무엇을 적을지 알리고 실패한다. 작성자가 GitHub bot(`user.type`이 `Bot`이거나 login이 `[bot]`으로 끝남, 예: dependabot)이면 "bot PR이라 티켓 검사 생략"을 찍고 통과한다. 사람과 worker PR은 예외가 없다. 필수 check는 아니다 | 모든 PR, 본문을 고칠 때도. 판정 시험은 `pr-ticket-ref-test.yml`이 스크립트와 시험이 바뀐 PR에서 돌린다 | - | 빨간 run뿐 |
