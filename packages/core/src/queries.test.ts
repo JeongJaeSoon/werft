@@ -244,6 +244,26 @@ test("the agent list reads every page, 100 at a time with summaries, and hands b
   ]);
 });
 
+test("the agent list carries private_channels_pending when any page had it, and not otherwise", async () => {
+  const pages: Record<string, object> = {
+    first: { items: [], next_cursor: "c2" },
+    c2: { items: [], next_cursor: null, private_channels_pending: true },
+  };
+  const client = scoped({
+    GET: (_path: string, init: { params: { query: { cursor?: string } } }) =>
+      Promise.resolve({
+        data: pages[init.params.query.cursor ?? "first"],
+        response: new Response(null),
+      }),
+  });
+  const { queryFn } = queries.agentsQuery(client);
+  const pending = await queryFn({} as Parameters<typeof queryFn>[0]);
+  expect(pending.private_channels_pending).toBe(true);
+  pages.c2 = { items: [], next_cursor: null };
+  const settled = await queryFn({} as Parameters<typeof queryFn>[0]);
+  expect(settled).not.toHaveProperty("private_channels_pending");
+});
+
 test("an agent page asks for one page with summaries, the search going with it, and named agents are one read", async () => {
   const { client, calls } = recordingClient();
   const all = queries.agentPagesQuery(client);
