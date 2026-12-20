@@ -1101,6 +1101,15 @@ describe("stopping, turning on again and deleting", () => {
       0,
     ],
     [
+      "its maker who also manages it, not in its private channel",
+      MAKER,
+      "C4",
+      [manageAgent(MAKER)],
+      "not_member",
+      "ok",
+      0,
+    ],
+    [
       "someone else who may start work there",
       READER,
       "C1",
