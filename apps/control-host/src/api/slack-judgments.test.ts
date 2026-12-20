@@ -28,7 +28,12 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createApiApp } from "./app.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
-import { bearerFor, testKeyStore } from "./test-support/bearer.ts";
+import {
+  asPerson,
+  bearerFor,
+  testKeyStore,
+  withTestPeople,
+} from "./test-support/bearer.ts";
 
 const TEAM = "T0SHADOW";
 
@@ -381,15 +386,22 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
     }
     await pool.exec("SET session_replication_role = origin");
 
-    const server = (who: keyof typeof ids, role: WorkspaceRole) =>
-      createApiApp({
+    const server = (who: keyof typeof ids, role: WorkspaceRole) => {
+      const app = createApiApp({
         keyStore: testKeyStore,
+        identity: withTestPeople(),
         registerRoutes: (router) =>
           registerSlackJudgmentRoutes(router, {
             getSlackJudgments: (_caller, id, query) =>
               review.getSlackJudgments(user(who, role), id, query),
           }),
       });
+      // The route is a person's: the test key is sent as one.
+      return {
+        request: (path: string, init: RequestInit) =>
+          app.request(...asPerson(path, init)),
+      };
+    };
     const path = `/v1/agents/${agentId}/slack/judgments`;
     const headers = { Authorization: bearerFor(workspaceId) };
     const response = await server("agentAdmin", "member").request(path, {

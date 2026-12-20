@@ -16,7 +16,15 @@ export type Team = {
   revision: number;
   /** Active people only: a disabled member is in no team's count. */
   memberCount: number;
+  /** Where the announcements of the agents the team manages go; null: none. */
+  managingSlackChannelId: string | null;
 };
+
+/** An active lead of a team, as every member of the workspace reads one. */
+export type TeamLead = { userId: string; displayName: string | null };
+
+/** A team as the list reads it: its active leads, earliest added first. */
+export type TeamListItem = Team & { leads: TeamLead[] };
 
 export type TeamMember = {
   userId: string;
@@ -49,6 +57,15 @@ export type CreateTeamResult =
 export type RenameTeamResult =
   | { outcome: "renamed" | "unchanged"; team: Team }
   | { outcome: "not_found" | "name_taken" | "actor_inactive" };
+
+/**
+ * `actor_inactive`: the person is no longer a live admin of the workspace nor
+ * a live member of the team. `unchanged`: the channel already was this; no
+ * receipt.
+ */
+export type SetTeamManagingChannelResult =
+  | { outcome: "set" | "unchanged"; team: Team }
+  | { outcome: "not_found" | "actor_inactive" };
 
 /**
  * `manages_agents`: the team is the managing team of these live agents.
@@ -123,6 +140,14 @@ export interface TeamStore {
     input: Write & { teamId: string; name: string },
   ): Promise<RenameTeamResult>;
   /**
+   * Names the Slack channel the team's agents announce themselves in, or
+   * takes it off with null. Open to the workspace's admins and to the team's
+   * own live members, who administer its agents.
+   */
+  setManagingChannel(
+    input: Write & { teamId: string; channelId: string | null },
+  ): Promise<SetTeamManagingChannelResult>;
+  /**
    * Archives the team and drops every agent it administered; refused while
    * it manages a live agent.
    */
@@ -141,7 +166,10 @@ export interface TeamStore {
    * One page by name, then id, of the teams whose name contains `q` when it
    * is given; a malformed cursor throws InvalidCursorError.
    */
-  list(workspaceId: string, query: ListTeamsQuery): Promise<TeamPage<Team>>;
+  list(
+    workspaceId: string,
+    query: ListTeamsQuery,
+  ): Promise<TeamPage<TeamListItem>>;
   get(workspaceId: string, teamId: string): Promise<TeamDetail | null>;
   /**
    * A live team's limit, both parts null when it has none, and its account

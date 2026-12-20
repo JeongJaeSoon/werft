@@ -379,7 +379,7 @@ integration("slack-app create on PostgreSQL against a fake Slack", () => {
     const manifests: unknown[] = [];
     // The removed env, before any server carried it in: the CLI does.
     for (const warning of [
-      "slack-app: SLACK_EVENTS_PUBLIC_URL was carried into Settings > Integrations > Slack and is no longer read; remove it",
+      "slack-app: SLACK_EVENTS_PUBLIC_URL was carried into Settings > Connections & tools > App integrations > Slack and is no longer read; remove it",
       "slack-app: Ignored removed settings: SLACK_EVENTS_PUBLIC_URL",
     ]) {
       const done = await run(["finalize", "--agent", agentId], slack.url, {

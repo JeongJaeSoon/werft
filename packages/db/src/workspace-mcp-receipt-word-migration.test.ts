@@ -238,10 +238,13 @@ beforeAll(async () => {
   db = drizzle(client) as unknown as Database;
   before = migrationsThrough(TAG, { exclusive: true });
   await migrate(drizzle(client), { migrationsFolder: before });
-  // The fixture inserts a release as today's schema has it, with a column a
-  // later migration adds; that migration adds it only if missing.
+  // The fixture inserts a release and locks its agent as today's schema has
+  // them, with columns later migrations add; those add them only if missing.
   await client.query(
     "ALTER TABLE agent_releases ADD COLUMN instructions_length integer",
+  );
+  await client.query(
+    "ALTER TABLE agents ADD COLUMN security_level text DEFAULT 'standard' NOT NULL",
   );
   await client.query(
     "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'argon2id$placeholder', 'admin')",

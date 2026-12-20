@@ -112,7 +112,7 @@ Stdout starts with `closing` (draining), `closed`, or `already_closed` (exit cod
 
 ### 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
 
-If the emergency admin knows their password, sign in via **Emergency admin sign-in** on `/login` and disable or fix the broken provider under **Settings > Workspace > Sign-in**. Otherwise run `login-recovery.ts` inside the API container.
+If the emergency admin knows their password, sign in via **Emergency admin sign-in** on `/login` and disable or fix the broken provider under **Settings > Workspace > Login**. Otherwise run `login-recovery.ts` inside the API container.
 
 1. Inspect the current sign-in state (`password_login`, `emergency_admin.eligible`, `providers`).
 

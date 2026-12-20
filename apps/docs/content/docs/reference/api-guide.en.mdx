@@ -128,7 +128,7 @@ curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
 
 {/*
 ```bash
-CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
+CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".kube/api-guide.txt","content":"guide\n"}}],"final":"wrote .kube/api-guide.txt"}' \
   '{agent_id:$agent, repository_id:"sample-app", message:$message}')
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data "$CREATE_BODY")
@@ -153,11 +153,7 @@ Common errors:
 
 ### Session title
 
-Without a title, one is made from the first message. To change it later, send a `PATCH`.
-
-```bash
-curl -sS -X PATCH "$API/v1/sessions/$SID" "${H[@]}" -d '{"title":"Weekly meeting summary"}'
-```
+Without a title, one is made from the first message. To change it later, use **Rename** in the **Details** tab of the session screen in the console. An API key cannot rename a session.
 
 - A title is up to 80 characters. An empty or longer one gets `400`.
 - Only the person who created the session, the agent's admins and workspace admins can change it.
@@ -455,23 +451,26 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 See what one session, or a whole period, has cost.
 
+For the cost trend `GET /v1/usage/series`, `bucket` is `hour`, `day`, `week`, or `auto`, and `day` when omitted. `auto` groups by `hour` for a period of a day or less, by `day` for 31 days or less, and by `week` beyond that; `hour` works only for periods of 31 days or less (a longer one returns `400 BAD_REQUEST`).
+
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
-curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${H[@]}"
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}"
 ```
 
 {/*
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}" \
   | jq -e '.period == "session_lifetime" and .cost.kind == "estimated"'
-curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" \
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}" \
   | jq -e '.scope == "me" and .basis.sessions == "created_in_period"'
+curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" | grep -qx 403
 curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -qx 403
 ```
 */}
 
-- Session: `cost.amount_usd`, `token_count`, and whether it went over its budget (`budget_exceeded`).
-- Period: `scope` is `me`, `agent` (with `agent_id`) or `installation`. An API key can read only `me`; `agent` and `installation` get `403`. It returns `cost_usd` and `run_seconds`.
+- Session: `cost.amount_usd`, `token_count`, and whether it went over its budget (`budget_exceeded`). Read it with an API key.
+- Period: read only with the login cookie (`WEB`); an API key gets `403` `web_session_required`. `scope` is `me`, `agent` (with `agent_id`) or `installation`. It returns `cost_usd` and `run_seconds`.
 - A model connection with no billing reports `cost.kind: "unmetered"` ([Model connections](/run-server/self-hosting/model-connections)).
 
 ## 9. Retry safely with an Idempotency-Key

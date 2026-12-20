@@ -44,11 +44,11 @@ In `default` mode, routine development work inside the session workspace runs wi
 
 - **Pre-allowed**: File writes and edits inside the workspace; `git`, `gh`, `sed`, `mkdir`, `touch`, `cp`, `mv`, and `rm` outside the deny/ask groups below; tests and builds (`bun`/`npm`/`pnpm`/`yarn` `test`/`run`/`install`, `npm ci`, `pytest`, `go test`/`build`/`vet`, `cargo test`/`build`/`check`, `make`); read-only commands (`ls`, `cat`, `grep`, `find`, and similar).
 - **Refused automatically**: Writes to key or certificate files; reads, `git add`, `git commit`, `cp`, or `mv` naming a secret file; `git -c` and `git config` scope/file/alias (`alias.*`; workspace settings like `git config user.name` are allowed); `gh` auth, alias, extension, clone, download, and file-sending `gh api`; wrapped shells (`bash -c`, etc.).
-- **Asks a person**: Writes under `.git`, `.claude`, `.mcp.json`, `.aws`, `.ssh`, `.docker`, or `.kube`; writes to other `.env.*` or `credentials` files; `sed -i` and `w`; `git` targeting another folder/repo, writing files, running programs, or `git add -f`; `rg` searching hidden files; tests or builds pointing to another folder.
+- **Asks a person**: Writes under `.git`, `.mcp.json`, `.aws`, `.ssh`, `.docker`, or `.kube`; writes to other `.env.*` or `credentials` files; `sed -i` and `w`; `git` targeting another folder/repo, writing files, running programs, or `git add -f`; `rg` searching hidden files; tests or builds pointing to another folder.
 
 Shell deny rules match text patterns, so refusals can reach further (for example, any `gh api` argument containing `@`, `--global*` on other git commands, or `cp cache.env.local x`). Secret files blocked by the Read tool (`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, and exact secret env names) also block Write and Edit without asking. Samples like `.env.example` are readable with Read and go to the ask list only when read or copied via shell.
 
-Lines the engine cannot split (such as long commands with heredocs) are matched whole against both lists. Commands outside the lists (`curl`, `python`, `tee`), compound lines the engine cannot parse to the end (redirection and heredoc after `&&`, substitutions, pipes), and writes outside the workspace or to dot paths like `.vscode/` all become human permission requests. The platform never auto-answers; container isolation, the egress authorizer, and GitHub branch protection enforce the actual boundary.
+Lines the engine cannot split (such as long commands with heredocs) are matched whole against both lists. Commands outside the lists (`curl`, `python`, `tee`), compound lines the engine cannot parse to the end (redirection and heredoc after `&&`, substitutions, pipes), and writes outside the workspace or to dot paths like `.claude/` and `.vscode/` all become human permission requests. The platform never auto-answers; container isolation, the egress authorizer, and GitHub branch protection enforce the actual boundary.
 
 ### `auto` mode behavior
 
@@ -56,7 +56,8 @@ In `auto` mode, a model classifier judges each call instead of a person, with no
 
 - **Same deny list as `default`**: Matching calls are refused immediately without reaching the classifier or a person.
 - **Workspace file edits skip the classifier**: File writes and edits inside the workspace (`acceptEdits` scope) run directly. Only `gh` remains pre-allowed for shell commands; routine commands like `git status`, `bun test`, `sed -i`, and `mkdir` go to the classifier.
-- **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.claude`, `.mcp.json`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests when written with the Write and Edit tools. Writes made with shell commands go to the classifier.
+- **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.mcp.json`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests when written with the Write and Edit tools. Writes made with shell commands go to the classifier.
+- **Writes under `.claude` go to the classifier**: Whether made with the Write and Edit tools or with shell commands, the classifier judges them (in `default`, the engine asks a person).
 - **Blocked, unjudged, or repeated blocks**: Calls the classifier blocks or cannot judge (including a third consecutive blocked call) go to a person with the classifier's reason. Allowing runs the call once in that turn; denying or letting it expire returns a refusal to the model (retries of the same call in that turn are refused without asking). These requests have no "Allow for session", and the session is not paused while waiting.
 - **Built-in GitHub tools exception**: Push, PR writes, and repository reads skip the classifier and are decided by the server (push policy, release tool list, session grant). Review submissions and workflow tools still go through the classifier.
 
@@ -69,7 +70,7 @@ The workspace policy divides non-auto-allowed calls into 19 groups and sets each
 | Group | What | `default` | `auto` |
 | --- | --- | --- | --- |
 | 1 | A write under `.git` | asks a person | asks a person |
-| 2 | A write under `.claude` or to `.mcp.json` | asks a person | asks a person |
+| 2 | A write to `.mcp.json` | asks a person | asks a person |
 | 3 | A write under `.aws`, `.ssh`, `.docker` or `.kube` | asks a person | asks a person |
 | 4 | A write to a secret env file or a config file such as `.npmrc` (samples included) | asks a person | asks a person |
 | 5 | A write to a key or certificate file | refused | refused |
@@ -102,7 +103,7 @@ The shapes are copied from the policy file as they are. `*` matches any characte
 | Group | Shapes |
 | --- | --- |
 | 1 | `.git/**` |
-| 2 | `.claude/**` `.mcp.json` |
+| 2 | `.mcp.json` |
 | 3 | `.aws/**` `.ssh/**` `.docker/**` `.kube/**` |
 | 4 | `**/.env` `**/.env.*` `**/.npmrc` `**/.yarnrc.yml` `**/.pypirc` `**/.netrc` |
 | 5 | `**/*.pem` `**/*.key` `**/*.p12` `**/*.pfx` `**/*.keystore` `**/id_rsa*` `**/id_ecdsa*` `**/id_ed25519*` |
@@ -125,7 +126,7 @@ The shapes are copied from the policy file as they are. `*` matches any characte
 
 ## Approval: only a person answers
 
-Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: self_approval` for the key that started the session, otherwise `role`); only the development server's operator key (`scripts/local.sh key`) is exempt.
+Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: web_session_required`); only the development server's operator key (`scripts/local.sh key`) is exempt.
 
 | Session type | Who can answer permission requests/questions and approve PRs |
 | --- | --- |
@@ -203,7 +204,7 @@ An agent is `ownerless: true` when no active individual admin, admin-team member
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover administrators in order:
 
-1. Open **Settings › Workspace › Agents without admins** (API: `GET /v1/ownerless-agents`, earliest `ownerless_since` first, up to 100 items plus total `count`, web admin only).
+1. Open **Settings › Workspace › Needs an admin** (API: `GET /v1/ownerless-agents`, earliest `ownerless_since` first, up to 100 items plus total `count`, web admin only).
 2. Click **Name admin** and pick an active member or a team with an active member (API: `POST /v1/ownerless-agents/{id}/admins`, writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
 3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning or `GET /v1/takeovers?agent_id={id}`, then run **Take over session** (`POST /v1/sessions/{id}/takeover`; unshared sessions require a reason).
 
@@ -237,7 +238,7 @@ Removing a binding (`DELETE /v1/agents/{id}/credential-bindings/{binding_id}`) d
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
-Remote MCP servers registered by a workspace admin under **Settings › Agent connections › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Settings** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn.
+Remote MCP servers registered by a workspace admin under **Settings › Connections & tools › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Settings** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn.
 
 ### Task sessions only
 
@@ -276,6 +277,25 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 | Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
 
 When a server the workspace registered rejects the connected credential with a 401 (expired, revoked, and so on), the egress proxy does not pass the server's body or headers to the session and answers only `401 mcp_server_unauthorized`. As with the refusals above, the Claude engine reports that the server's tools cannot be found. A workspace admin reconnecting the server clears it. The built-in servers (`werft`, `github`) are not covered by this note.
+
+### Slack card asking which account to try again with
+
+This version does not send this card yet. Sending the card and retrying with the chosen value will be added in a later PR.
+
+When the channel's shared account could not complete an MCP server call, or writing to the server from the channel is allowed only with the account of the person who asked, the agent asks that person which account to try again with. The card is an ephemeral Slack message in the turn's thread that only the requester sees. Others in the channel do not see it, and the answer goes to the requester only.
+
+- **Buttons**: only the choices the card offers appear, from **With the agent's account**, **With my own account** (**Do it with my account** for a write), **Allow**, **Review before posting** and **Don't**. When none of the choices uses a personal account, a **Connect (server name) in the console** link appears instead, but only if a `connectUrl` exists and is safe.
+- When **Allow** and **Review before posting** appear together, the card adds: "The check for sensitive content is a screen, not a guarantee. To see everything first, choose [Review before posting]." To see every result first, choose **Review before posting**.
+- Pressing a button with the **Do the same for (server name) next time** checkbox ticked records the chosen value (it is put to use in a later PR).
+- **Who can press**: only the person who asked the turn. A question takes one answer. If someone else presses, only they see "Only the person who asked can answer this question". On a question already answered they see "This question has already been answered", and once its time has run out, "This question has closed because its time ran out. Ask again if it is still needed". A button that does not match the card is refused with "This button can't be handled. Please ask again".
+
+### Sign-in methods [#workspace-mcp-accepted-auth-kinds]
+
+Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **Sign-in methods** on the server's row. The API is `PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds`. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
+
+The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. The workspace's connection and an agent's connection sign in with one of the methods the server takes. **A person's own connection signs in with OAuth only;** no one puts in a token of their own. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's connection.
+
+Taking a method out disconnects every connection made with it, whoever's it is. When some would be disconnected, the request is first refused with `400` (`details.reason_code` is `connections_would_disconnect`, `details.connections` the number) and saves only when sent again with `acknowledge_disconnects: true`. The screen shows the number and asks you to press **Disconnect and save** once more. Each change leaves a `set_workspace_mcp_accepted_auth_kinds` receipt.
 
 ### Personal account MCP review switch
 

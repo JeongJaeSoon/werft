@@ -85,6 +85,7 @@ export interface SessionStatusLabelProps {
   readonly wait?: SessionWait | undefined;
   readonly waitLabel?: SessionWaitLabel | undefined;
   readonly axisLabel?: string | undefined;
+  readonly appearance?: "pill" | "dot" | undefined;
   readonly className?: string | undefined;
 }
 
@@ -94,6 +95,7 @@ export function SessionStatusLabel({
   wait,
   waitLabel,
   axisLabel,
+  appearance,
   className,
 }: SessionStatusLabelProps): JSX.Element {
   const shown = useShownWait(wait);
@@ -103,6 +105,7 @@ export function SessionStatusLabel({
       state={status}
       label={(shown && waitLabel?.(shown)) || label}
       axisLabel={axisLabel}
+      appearance={appearance}
       className={className}
     />
   );

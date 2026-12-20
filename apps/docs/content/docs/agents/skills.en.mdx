@@ -11,7 +11,7 @@ Skills load only in **task sessions**. Short conversation turns in Slack mention
 
 ## Add and approve skills
 
-Workspace admins bring skills in under **Settings > Agent connections > Skill library**. The library table shows each skill's name, latest version, pending approvals, and workspace attachment.
+Workspace admins bring skills in under **Settings > Connections & tools > Skill library**. The library table shows each skill's name, latest version, pending approvals, and workspace attachment.
 
 1. Add skills using one of two sources:
    - **GitHub repository**: open the **Repositories** tab, click **Add repository**, and enter the repository. There is no cap on skills or plugins per repository; see [Skill repositories](/integrations/github#skill-repositories) for reading, responses, and updates.
@@ -60,7 +60,7 @@ If the changed attachments cannot settle a skill list (for example, attachments 
 
 ## Runtime packages
 
-Skill scripts can use only the Python packages, system packages and commands in the session's worker image. There is no way to install a package from inside a session. See what the image holds under **Settings > Runtime > Packages**.
+Skill scripts can use only the Python packages, system packages and commands in the session's worker image. There is no way to install a package from inside a session. See what the image holds under **Settings > Connections & tools > Packages**.
 
 - A worker announces its image's package list when it takes a session, and the server keeps a list only the first time it sees it. The lists belong to this installation's worker images, so every workspace sees the same lists.
 - Images are told apart by the first 12 characters of their list digest. The image first reported most recently is at the top, marked **latest**; choose another image to see its list. Each list shows when it was first reported.

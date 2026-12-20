@@ -27,8 +27,7 @@ import {
   receipts,
   sessions,
 } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
-import { receiptFromRow } from "../sessions/postgres-unit-of-work.ts";
+import { insertPrincipalReceipt, receiptFromRow } from "../sessions/index.ts";
 import { TxSignal } from "../tx-abort.ts";
 import {
   createPostgresCatalogRepositoryStore,

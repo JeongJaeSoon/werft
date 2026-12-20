@@ -12,11 +12,10 @@
 #   scripts/local.sh status              containers and /readyz
 #   scripts/local.sh logs [service...]   follow the logs, one readable line per JSON log line (scripts/local-logs.jq)
 #   scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
-#   scripts/local.sh key --workspace <workspace_id> --personal <user_id> --scopes <scope>[,<scope>...]
-#                                        print a new API key once (same CLI as `bun run keys create`):
-#                                        an operator key, or that member's personal key in the workspace
+#                                        print a new operator API key once (same CLI as `bun run keys create`)
 #   scripts/local.sh demo-key --scopes <scope>[,<scope>...]
-#                                        print a new personal API key of the demo owner in workspace `demo`
+#                                        print a new personal API key of the demo owner in workspace `demo`,
+#                                        made through the key route with the owner's web login
 #   scripts/local.sh demo-agent <agent slug>
 #                                        print the id of a demo agent (e.g. release-notes), the agent_id a session names
 #   scripts/local.sh demo-release <agent slug>
@@ -252,7 +251,7 @@ mode() {
         # Never a quiet fallback to the fake: that stack would look fine. The
         # real-model stack starts with its connection waiting for a key
         # instead, and the key goes in on the console.
-        echo "local.sh: no ANTHROPIC_API_KEY in the shell or .env; the stack starts with the anthropic connection waiting for its key (not the fake). Set the key in the console: 설정 > 에이전트 연결 > 모델 연결 > anthropic > API 키 설정" >&2
+        echo "local.sh: no ANTHROPIC_API_KEY in the shell or .env; the stack starts with the anthropic connection waiting for its key (not the fake). Set the key in the console: 설정 > 연결·도구 > 모델 프로바이더 > anthropic > API 키 설정" >&2
       fi
       overlay=infra/compose.real-model.yml
       ;;
@@ -355,7 +354,7 @@ up() {
   compose exec -T api bun run apps/control-host/src/cli/cut-turn-retry-since.ts >&2 ||
     die "writing cut_turn_retry_since failed; the stack itself is up"
   if [ "${LOCAL_DEMO_ACCOUNTS:-1}" = 0 ]; then
-    echo "local.sh: no demo accounts, so no stored keys; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
+    echo "local.sh: no demo accounts, so no stored keys; enter the settings' keys on the console (설정 > 연결·도구)" >&2
     real_model_settings_notice
   else
     demo_accounts
@@ -445,7 +444,7 @@ demo_accounts() {
   local refusal
   refusal=$(demo_accounts_refusal)
   if [ -n "$refusal" ]; then
-    echo "local.sh: demo accounts not added: $refusal; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
+    echo "local.sh: demo accounts not added: $refusal; enter the settings' keys on the console (설정 > 연결·도구)" >&2
     real_model_settings_notice
     return
   fi
@@ -533,7 +532,7 @@ seed_stored_keys() {
   local cookie_fn=${1:-demo_owner_cookie} doc row seeds=() console=() placeholder_key=local-placeholder-key
   doc=$(settings_document)
   if [ -z "$doc" ] || [ ! -f "$doc" ]; then
-    echo "local.sh: cannot read the imported settings document; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
+    echo "local.sh: cannot read the imported settings document; enter the settings' keys on the console (설정 > 연결·도구)" >&2
     return
   fi
   for row in $(jq -r '
@@ -549,7 +548,7 @@ seed_stored_keys() {
     esac
   done
   [ "${#console[@]}" = 0 ] ||
-    echo "local.sh: no key for ${console[*]}; enter it on the console (설정 > 에이전트 연결)" >&2
+    echo "local.sh: no key for ${console[*]}; enter it on the console (설정 > 연결·도구)" >&2
   [ "${#seeds[@]}" != 0 ] || return 0
   seed_credentials "$cookie_fn" "${seeds[@]}" -- \
     compose exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts >&2 ||
@@ -596,7 +595,7 @@ logs() {
 
 key() {
   [ "$#" -ge 1 ] || die "usage: scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
-       scripts/local.sh key --workspace <workspace_id> --personal <user_id> --scopes <scope>[,<scope>...]"
+       (an operator key; a personal key is made by its owner on the web console)"
   compose exec -T api bun run apps/control-host/src/cli/keys.ts create "$@"
 }
 
@@ -606,16 +605,15 @@ demo_read() {
 }
 
 # Sessions run an agent release in a workspace, so the guides' key is the
-# demo admin's own key in workspace `demo`, not an operator key.
+# demo owner's own key in workspace `demo`, not an operator key. The owner
+# makes it as a person does: signed in, through the key route.
 demo_key() {
-  local ids workspace user
-  ids=$(demo_read "SELECT w.id, u.id FROM workspaces w
-    JOIN memberships m ON m.workspace_id = w.id AND m.role = 'admin'
-    JOIN users u ON u.id = m.user_id
-    WHERE w.slug = 'demo' AND u.email = 'demo-owner@example.test'")
-  read -r workspace user <<<"$ids"
-  [ -n "${user:-}" ] || die "no demo admin in workspace demo; start the stack with scripts/local.sh up --fake-model"
-  key --workspace "$workspace" --personal "$user" "$@"
+  [ "$#" -eq 2 ] && [ "$1" = --scopes ] ||
+    die "usage: scripts/local.sh demo-key --scopes <scope>[,<scope>...]"
+  # Its text, as fake-git's image carries no scripts/.
+  local program
+  program=$(<scripts/local-demo-key.ts)
+  demo_owner_cookie | compose exec -T -e DEMO_KEY_SCOPES="$2" fake-git bun -e "$program"
 }
 
 demo_agent() {

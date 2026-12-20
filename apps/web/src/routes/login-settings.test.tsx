@@ -1,15 +1,25 @@
 import { describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import {
+  type CredentialLifetimeApplyPreview,
+  type CredentialLifetimes,
+  credentialLifetimeApplyPreviewSchema,
+  credentialLifetimesResponseSchema,
   type LoginSettingsResponse,
   loginSettingsResponseSchema,
 } from "@werft-ai/contracts";
+import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import {
+  expectSectionsGap,
+  expectStackGap,
+} from "../test-support/stack-gap.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
+const DAY = 24 * 60 * 60 * 1000;
 const LIST_PAGE = "/settings/workspace/login";
 const API = "/v1/login-settings";
 const ME = me().user?.id as string;
@@ -46,11 +56,27 @@ const DANA_NAMED = {
 const LOCKED_OUT =
   "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 켜진 공급자로 한 번 로그인해 내 계정에 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 자동으로 연결됩니다.";
 
+const LIFETIMES: CredentialLifetimes = {
+  web_session_max_days: 30,
+  personal_key_max_days: 365,
+  agent_key_max_days: null,
+  operator_key_max_days: 90,
+  org_admin_key_max_days: 90,
+};
+const NOTHING_TO_APPLY: CredentialLifetimeApplyPreview = {
+  personal: { count: 0, last_used_at: null },
+  agent: null,
+  operator_without_expiry: 0,
+};
+
 const routes = (answer: LoginSettingsResponse) => ({
   "GET /v1/auth/me": () => json(200, me()),
   "GET /v1/login-providers": () =>
     json(200, { providers: [], console_origin_configured: true }),
   [`GET ${API}`]: () => json(200, answer),
+  "GET /v1/credential-lifetimes": () => json(200, { lifetimes: LIFETIMES }),
+  "GET /v1/credential-lifetimes/existing-keys": () =>
+    json(200, NOTHING_TO_APPLY),
 });
 
 /** Why a button is withheld: null when it can be pressed. */
@@ -100,6 +126,18 @@ describe("비밀번호 로그인 설정", () => {
     ).toBe(null);
   });
 
+  test("로그인 설정 쪽 구역들은 목록 부모, 수명 묶음, 비밀번호 묶음 모두 사이 32(768 이상 40)를 적는다", async () => {
+    renderAt(LIST_PAGE, routes(read({ password_login: "emergency_only" })));
+    const zone = await dangerZone();
+    const password = zone.parentElement;
+    const lifetime = (
+      await screen.findByRole("heading", { name: "로그인·API 키 최대 수명" })
+    ).closest("section")?.parentElement;
+    const list = password?.parentElement;
+    expect(lifetime?.parentElement).toBe(list);
+    for (const parent of [password, lifetime, list]) expectSectionsGap(parent);
+  });
+
   test("두 행의 버튼은 서로의 글자를 안 보이게 품어 같은 폭이고, 위험 구역의 닫기는 제 글자 폭이다", async () => {
     renderAt(LIST_PAGE, routes(read({ password_login: "emergency_only" })));
     const area = await section();
@@ -132,9 +170,11 @@ describe("비밀번호 로그인 설정", () => {
   test("닫기는 위험 구역의 위험 버튼이고, 열기와 바꾸기는 위험 구역 밖에 있다", async () => {
     renderAt(LIST_PAGE, routes(read({ password_login: "emergency_only" })));
     const zone = await dangerZone();
+    expectStackGap(zone, "var(--werft-space-section)");
+    expectSectionsGap(zone.parentElement);
     const area = await section();
     const close = await closeButton();
-    expect(close.className.split(" ")).toContain("bg-destructive-solid");
+    expect(close.className.split(" ")).toContain("text-destructive");
     expect(zone.textContent).toContain(
       "비상 관리자 말고는 비밀번호로 로그인할 수 없게 되고, 그 밖의 비밀번호 세션이 모두 끊깁니다.",
     );
@@ -563,5 +603,204 @@ describe("비밀번호 로그인 설정", () => {
       ).toBe(true),
     );
     expect(screen.getByRole("button", { name: "다시 시도" })).toBeDefined();
+  });
+});
+
+describe("로그인·API 키 최대 수명", () => {
+  const lifetimeRow = async (kind: keyof CredentialLifetimes) => {
+    await screen.findByRole("heading", { name: "로그인·API 키 최대 수명" });
+    return document.querySelector(`[data-lifetime=${kind}]`) as HTMLElement;
+  };
+  const applyButton = () =>
+    screen.findByRole("button", { name: "이미 있는 키에 최대 수명 적용" });
+  const nonGets = <T extends { method: string }>(calls: T[]) =>
+    calls.filter((call) => call.method !== "GET");
+  const waiting: CredentialLifetimeApplyPreview = {
+    personal: { count: 2, last_used_at: "2026-12-01T09:00:00.000Z" },
+    agent: { count: 1, last_used_at: null },
+    operator_without_expiry: 4,
+  };
+
+  test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
+    expect(
+      credentialLifetimesResponseSchema.safeParse({ lifetimes: LIFETIMES })
+        .success,
+    ).toBe(true);
+    for (const body of [NOTHING_TO_APPLY, waiting]) {
+      expect(credentialLifetimeApplyPreviewSchema.safeParse(body).success).toBe(
+        true,
+      );
+    }
+  });
+
+  test("다섯 종류를 일수로 보이고, 제한 없음은 알약으로 보인다", async () => {
+    renderAt(LIST_PAGE, routes(read()));
+    const texts = await Promise.all(
+      (Object.keys(LIFETIMES) as (keyof CredentialLifetimes)[]).map(
+        async (kind) => (await lifetimeRow(kind)).textContent,
+      ),
+    );
+    expect(texts).toEqual([
+      "로그인 세션30일바꾸기",
+      "개인 API 키365일바꾸기",
+      "에이전트 키제한 없음바꾸기",
+      "운영자 키(명령 줄)90일바꾸기",
+      "조직 관리 키(아직 발급 안 됨)90일바꾸기",
+    ]);
+    const pill = (await lifetimeRow("agent_key_max_days")).querySelector(
+      "[data-no-maximum]",
+    );
+    expect(pill?.textContent).toBe("제한 없음");
+    // The danger zone still ends the page.
+    const apply = await screen.findByRole("heading", {
+      name: "이미 있는 키에도 적용",
+    });
+    expect(
+      apply.compareDocumentPosition(await dangerZone()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  test("바꾸기는 그 종류 하나만 보내고, 제한 없음을 고르면 null을 보낸다", async () => {
+    let lifetimes = { ...LIFETIMES };
+    const { api } = renderAt(LIST_PAGE, {
+      ...routes(read()),
+      "GET /v1/credential-lifetimes": () => json(200, { lifetimes }),
+      "PATCH /v1/credential-lifetimes": async (request: Request) => {
+        lifetimes = { ...lifetimes, ...(await request.json()) };
+        return json(200, { lifetimes, receipt_id: crypto.randomUUID() });
+      },
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "개인 API 키 최대 수명 바꾸기",
+      }),
+    );
+    let dialog = await screen.findByRole("dialog");
+    const days = within(dialog).getByRole("spinbutton", {
+      name: "최대 수명(일)",
+    });
+    expect((days as HTMLInputElement).value).toBe("365");
+    await user.clear(days);
+    await user.type(days, "120");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await screen.findByText("개인 API 키 최대 수명을 저장했습니다.");
+    await closedDialog();
+    await waitFor(async () =>
+      expect((await lifetimeRow("personal_key_max_days")).textContent).toBe(
+        "개인 API 키120일바꾸기",
+      ),
+    );
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "로그인 세션 최대 수명 바꾸기",
+      }),
+    );
+    dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).not.toContain("따로 끝이 없습니다");
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: "제한 없음" }),
+    );
+    expect(dialog.textContent).toContain("따로 끝이 없습니다");
+    // No day count stands beside "no maximum".
+    expect(within(dialog).queryByRole("spinbutton")).toBe(null);
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await screen.findByText("로그인 세션 최대 수명을 저장했습니다.");
+    expect(nonGets(api.calls).map((call) => call.body)).toEqual([
+      { personal_key_max_days: 120 },
+      { web_session_max_days: null },
+    ]);
+  });
+
+  test("조직 관리 키에는 제한 없음을 고를 수 없다", async () => {
+    renderAt(LIST_PAGE, routes(read()));
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "조직 관리 키(아직 발급 안 됨) 최대 수명 바꾸기",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("checkbox")).toBe(null);
+    expect(dialog.textContent).toContain(
+      "조직 관리 키는 제한 없음을 고를 수 없습니다.",
+    );
+  });
+
+  test("이미 있는 키 적용은 수와 마지막 사용을 먼저 보이고, 확인한 뒤에만 한 번 보낸다", async () => {
+    let preview = waiting;
+    const { api } = renderAt(LIST_PAGE, {
+      ...routes(read()),
+      "GET /v1/credential-lifetimes/existing-keys": () => json(200, preview),
+      "POST /v1/credential-lifetimes/existing-keys/apply": () => {
+        preview = NOTHING_TO_APPLY;
+        return json(200, {
+          personal: 2,
+          agent: 1,
+          expires_at: "2027-01-16T03:00:00.000Z",
+          receipt_id: crypto.randomUUID(),
+        });
+      },
+    });
+    const area = (
+      await screen.findByRole("heading", { name: "이미 있는 키에도 적용" })
+    ).closest("section") as HTMLElement;
+    await waitFor(() => expect(area.textContent).toContain("만료 없는 키 2개"));
+    expect(area.textContent).toContain("만료 없는 키 1개 · 쓴 기록 없음");
+    expect(area.textContent).toContain("만료 없는 운영자 키");
+    expect(area.textContent).toContain("4개");
+    expect(area.textContent).toContain("30일 뒤 만료");
+    const user = await setupUser();
+
+    await user.click(await applyButton());
+    let dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("만료 없는 키 3개가");
+    expect(nonGets(api.calls)).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    await closedDialog();
+    expect(nonGets(api.calls)).toHaveLength(0);
+
+    await user.click(await applyButton());
+    dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "적용" }));
+    await screen.findByText(/^키 3개에 만료를 주었습니다: /);
+    expect(nonGets(api.calls).map((call) => call.method)).toEqual(["POST"]);
+    // The preview is read again: nothing is left to move.
+    await waitFor(async () =>
+      expect(withheld(await applyButton())).toBe("만료 없는 키가 없습니다."),
+    );
+    // The keyboard lands on the reason, not on the page.
+    const reason = (await applyButton()).closest("[data-slot=disabled-reason]");
+    await waitFor(() => expect(document.activeElement === reason).toBe(true));
+  });
+
+  test("확인 대화상자는 지금부터 30일 뒤의 시각을 만료 예정으로 보인다", async () => {
+    renderAt(LIST_PAGE, {
+      ...routes(read()),
+      "GET /v1/credential-lifetimes/existing-keys": () => json(200, waiting),
+    });
+    const user = await setupUser();
+    const graceEnd = () =>
+      formatTimestamp(new Date(Date.now() + 30 * DAY).toISOString(), "ko");
+    const before = graceEnd();
+    await user.click(await applyButton());
+    const dialog = await screen.findByRole("dialog");
+    const after = graceEnd();
+    // The minute may turn between the two reads; either one is the right one.
+    expect(
+      [before, after].some((at) => dialog.textContent?.includes(`${at}쯤`)),
+    ).toBe(true);
+  });
+
+  test("제한 없음인 종류는 적용하지 않는다고 말하고, 옮길 키가 없으면 적용을 막는다", async () => {
+    const { api } = renderAt(LIST_PAGE, routes(read()));
+    const button = await applyButton();
+    expect(withheld(button)).toBe("만료 없는 키가 없습니다.");
+    const area = button.closest("section") as HTMLElement;
+    expect(area.textContent).toContain("만료 없는 키 없음");
+    expect(area.textContent).toContain("제한 없음이라 적용하지 않습니다");
+    expect(nonGets(api.calls)).toHaveLength(0);
   });
 });
