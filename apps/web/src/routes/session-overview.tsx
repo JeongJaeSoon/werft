@@ -307,9 +307,7 @@ function Row({
             {session.title ?? withheld ?? shortId}
           </Link>
           {session.preview && messages.preview ? (
-            <Badge variant="violet" className="shrink-0">
-              {messages.preview}
-            </Badge>
+            <Badge variant="violet">{messages.preview}</Badge>
           ) : null}
         </span>
       </TableCell>
@@ -331,7 +329,7 @@ function Row({
             {agentName}
           </span>
           {session.agent?.archived ? (
-            <Badge variant="gray" className="shrink-0 text-muted-foreground">
+            <Badge variant="gray" className="text-muted-foreground">
               {messages.agentArchived}
             </Badge>
           ) : null}
