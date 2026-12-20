@@ -49,13 +49,11 @@ export type UsageNarrow = {
 
 /**
  * Whose sessions a summary adds up: every owner's, or the ones one person
- * (a personal key counts as its creator) or one keyless caller started in
- * one owner partition; `narrow` keeps a part of them.
+ * started in one owner partition; `narrow` keeps a part of them.
  */
 export type UsageSummaryFilter = (
   | { kind: "installation" }
   | { kind: "user"; ownerId: string; userId: string }
-  | { kind: "api_key"; ownerId: string; apiKeyId: string }
 ) & { narrow?: UsageNarrow };
 
 export type UsageTotalsFilter =

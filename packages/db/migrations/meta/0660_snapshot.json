@@ -1,5 +1,9 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0660_snapshot.json
   "id": "1384447c-f69e-4e24-b2f5-42a308f83f34",
+========
+  "id": "99274065-bde2-4954-b72d-e9e3a46ff56d",
+>>>>>>>> origin/main:packages/db/migrations/meta/0637_snapshot.json
   "prevId": "703122f4-0794-42d8-9c66-e895894909fe",
   "version": "7",
   "dialect": "postgresql",
@@ -11244,7 +11248,7 @@
         },
         "workspace_mcp_connections_auth_kind_check": {
           "name": "workspace_mcp_connections_auth_kind_check",
-          "value": "(\"workspace_mcp_connections\".\"subject\" = 'workspace') = (\"workspace_mcp_connections\".\"auth_kind\" IS NULL) AND (\"workspace_mcp_connections\".\"auth_kind\" IS NULL OR \"workspace_mcp_connections\".\"auth_kind\" IN ('oauth', 'bearer')) AND (\"workspace_mcp_connections\".\"subject\" !~ '^user:' OR \"workspace_mcp_connections\".\"auth_kind\" = 'oauth')"
+          "value": "(\"workspace_mcp_connections\".\"subject\" = 'workspace') = (\"workspace_mcp_connections\".\"auth_kind\" IS NULL) AND (\"workspace_mcp_connections\".\"auth_kind\" IS NULL OR \"workspace_mcp_connections\".\"auth_kind\" IN ('oauth', 'bearer'))"
         },
         "workspace_mcp_connections_state_check": {
           "name": "workspace_mcp_connections_state_check",
