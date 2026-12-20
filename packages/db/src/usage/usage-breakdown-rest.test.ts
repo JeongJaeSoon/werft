@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   scopesForRole,
@@ -40,16 +39,21 @@ import { createPostgresUsageReader } from "./usage-reader.ts";
 describe("usage breakdown by person and team, its first rows and the rest", () => {
   let client: PGlite;
   let db: Database;
-  const ws = randomUUID();
-  const elsewhere = randomUUID();
+  // Obviously fake ids: a failed assertion prints them, and random ones read
+  // as leaked secrets.
+  let lastId = 0;
+  const fakeId = () =>
+    `00000000-0000-4000-8000-${String(++lastId).padStart(12, "0")}`;
+  const ws = fakeId();
+  const elsewhere = fakeId();
   const count = 12;
-  const agentIds = Array.from({ length: count }, () => randomUUID());
-  const teamIds = Array.from({ length: count }, () => randomUUID());
-  const userIds = Array.from({ length: count }, () => randomUUID());
+  const agentIds = Array.from({ length: count }, fakeId);
+  const teamIds = Array.from({ length: count }, fakeId);
+  const userIds = Array.from({ length: count }, fakeId);
   const stranger = {
-    agent: randomUUID(),
-    team: randomUUID(),
-    user: randomUUID(),
+    agent: fakeId(),
+    team: fakeId(),
+    user: fakeId(),
   };
   const period = {
     since: new Date("2026-10-20T00:00:00.000Z"),
@@ -84,7 +88,7 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
         scopes: [...scopesForRole(role)],
       },
       { kind: "web" },
-      randomUUID(),
+      fakeId(),
     );
 
   async function breakdown(
@@ -116,11 +120,11 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
   }) {
     let releaseId: string | null = null;
     if (c.agent !== null) {
-      releaseId = `rel-${randomUUID()}`;
+      releaseId = `rel-${fakeId()}`;
       await db.insert(agentReleases).values({
         id: releaseId,
         agentId: c.agent,
-        versionId: randomUUID(),
+        versionId: fakeId(),
         cardSha256: "a".repeat(64),
         connectionId: TEST_CONNECTION_ID,
         ...releaseSpecColumns(),
@@ -128,7 +132,7 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
         effectiveTools: { tools: [], mcp: [] },
       });
     }
-    const id = randomUUID();
+    const id = fakeId();
     await db.insert(sessions).values({
       id,
       ownerId: c.owner,
@@ -161,9 +165,9 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
   // add up to four times `tokens`.
   async function unpricedCall(sessionId: string, tokens: number) {
     await db.insert(providerUsage).values({
-      exchangeId: randomUUID(),
+      exchangeId: fakeId(),
       sessionId,
-      attemptId: `att-${randomUUID()}`,
+      attemptId: `att-${fakeId()}`,
       model: "model-shared",
       inputTokens: tokens,
       outputTokens: tokens,
@@ -189,10 +193,10 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
         root_kind, requester_user_id, connection_id, path, model, max_tokens,
         max_request_bytes, state, exchange_id, expires_at, usage, cost_usd,
         tokens, created_at, started_at, ended_at)
-      VALUES (${randomUUID()}, ${c.workspace}, ${c.agent},
-        convert_to(${randomUUID()}, 'UTF8'), ${c.by ? "user" : "none"},
+      VALUES (${fakeId()}, ${c.workspace}, ${c.agent},
+        convert_to(${fakeId()}, 'UTF8'), ${c.by ? "user" : "none"},
         ${c.by}, 'conn', '/v1/messages', 'model', 100, 1000, 'settled',
-        ${randomUUID()}, ${day}::timestamptz + interval '1 minute', '{}'::jsonb,
+        ${fakeId()},${day}::timestamptz + interval '1 minute', '{}'::jsonb,
         ${c.cost}, 10, ${day}::timestamptz, ${day}::timestamptz,
         ${day}::timestamptz)`);
   }
@@ -221,7 +225,7 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
         id: agentId,
         workspaceId: ws,
         managingTeamId: teamId,
-        slug: `a-${agentId.slice(0, 8)}`,
+        slug: `a-${agentId.slice(-8)}`,
         name: `Agent ${pad(i)}`,
       });
       // Six decimals each, so the sums carry past the cents. The second has no
@@ -277,7 +281,7 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
       id: stranger.agent,
       workspaceId: elsewhere,
       managingTeamId: stranger.team,
-      slug: `a-${stranger.agent.slice(0, 8)}`,
+      slug: `a-${stranger.agent.slice(-8)}`,
       name: "Far Helper",
     });
     await session({
