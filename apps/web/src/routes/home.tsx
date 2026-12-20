@@ -93,7 +93,13 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { MyTeams } from "../components/my-teams.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
-import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import {
+  errorKey,
+  knownCodeLabel,
+  type MessageKey,
+  useI18n,
+} from "../i18n/i18n.tsx";
+import { objectParticle } from "../i18n/korean-particle.ts";
 import { expiryState } from "./api-keys.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
 import { HomeTimeline } from "./home-timeline.tsx";
@@ -218,9 +224,14 @@ export function HomeScreen() {
     enabled: operator,
   });
   const keys = useQuery(apiKeysQuery(client));
-  const expiring = (keys.data?.items ?? []).filter(
-    (key) => key.revoked_at === null && expiryState(key.expires_at) === "soon",
-  );
+  // A key an admin gave an expiry shows from then, not only in its last week.
+  const expiring = (keys.data?.items ?? []).filter((key) => {
+    const state = expiryState(key.expires_at);
+    return (
+      key.revoked_at === null &&
+      (state === "soon" || (state === "later" && !!key.lifetime_applied_at))
+    );
+  });
   // The agents this page names, the cards' and the expiring keys', read
   // with their summaries in one request instead of the whole list.
   const named = [
@@ -527,12 +538,17 @@ export function HomeScreen() {
             />
           ),
           dot: "wait" as const,
-          value: t("home.glance.keyExpires", {
-            when: formatRelativeTime(key.expires_at ?? "", locale, now, {
-              future: true,
-              inSentence: true,
-            }),
-          }),
+          value: t(
+            key.lifetime_applied_at
+              ? "home.glance.keyLifetimeApplied"
+              : "home.glance.keyExpires",
+            {
+              when: formatRelativeTime(key.expires_at ?? "", locale, now, {
+                future: true,
+                inSentence: true,
+              }),
+            },
+          ),
         })),
         {
           label: t("home.overview.agents"),
@@ -1103,34 +1119,55 @@ function SlackTodoRow({
   readonly agent: AgentListItem;
   readonly action: AgentSlackAction;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const cta = knownCodeLabel(t, "home.todo.cta", action);
   return (
     <RowListItem>
       <RowLines>
         <Heading level={3} className="font-medium text-control">
           {t("home.todo.slack", {
-            reason: t(`agents.slackAction.${action}`),
+            reason: knownCodeLabel(t, "agents.slackAction", action),
           })}
         </Heading>
         <Text variant="meta" className="[overflow-wrap:anywhere]">
           {t("home.todo.note", {
             agent: agent.name,
-            effect: t(`home.todo.effect.${action}`),
+            effect: knownCodeLabel(t, "home.todo.effect", action, {
+              // Korean marks the name as the object with a particle it decides.
+              agent:
+                locale === "ko"
+                  ? `${agent.name}${objectParticle(agent.name)}`
+                  : agent.name,
+            }),
           })}
         </Text>
       </RowLines>
       <RowAction asChild>
-        <Link
-          to="/agents/$id"
-          params={{ id: agent.id }}
-          search={{ tab: "slack" }}
-          aria-label={t("home.todo.ctaName", {
-            action: t(`home.todo.cta.${action}`),
-            agent: agent.name,
-          })}
-        >
-          {t(`home.todo.cta.${action}`)}
-        </Link>
+        {/* The managing channel is the team's, so its fix is on the team's page. */}
+        {action === "managing_channel_unset" ? (
+          <Link
+            to="/members/teams/$teamId"
+            params={{ teamId: agent.managing_team_id }}
+            aria-label={t("home.todo.ctaName", {
+              action: cta,
+              agent: agent.name,
+            })}
+          >
+            {cta}
+          </Link>
+        ) : (
+          <Link
+            to="/agents/$id"
+            params={{ id: agent.id }}
+            search={{ tab: "slack" }}
+            aria-label={t("home.todo.ctaName", {
+              action: cta,
+              agent: agent.name,
+            })}
+          >
+            {cta}
+          </Link>
+        )}
       </RowAction>
     </RowListItem>
   );
@@ -1165,7 +1202,7 @@ function HomeSkeleton() {
 }
 
 /** The empty inbox: what will show up here, and when. */
-function NoRequests() {
+export function NoRequests() {
   const { t } = useI18n();
   return (
     <EmptyState
@@ -1307,7 +1344,8 @@ function GlanceCard({
               <dd
                 className={cn(
                   "m-0 inline-flex min-w-0 items-center justify-end gap-2 text-right tabular-nums",
-                  row.wraps && "shrink-0",
+                  // A long value wraps itself rather than crushing the name.
+                  row.wraps && "max-w-3/5 shrink-0",
                 )}
               >
                 {row.dot ? <StatusDot status={row.dot} /> : null}

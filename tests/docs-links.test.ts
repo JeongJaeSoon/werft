@@ -384,6 +384,10 @@ const NOT_SETTINGS: Record<string, string> = {
   GIT_HTTP_PROXY_AUTHMETHOD:
     "written into the engine's and the worker's git environment, not read",
   NODE_EXTRA_CA_CERTS: "written into the engine's environment, not read",
+  CURL_CA_BUNDLE: "written into the engine's environment, not read",
+  GIT_SSL_CAINFO: "written into the engine's environment, not read",
+  REQUESTS_CA_BUNDLE: "written into the engine's environment, not read",
+  SSL_CERT_FILE: "written into the engine's environment, not read",
   CLAUDE_CODE_MAX_OUTPUT_TOKENS:
     "written into the engine's environment, not read",
   DISABLE_COMPACT: "written into the engine's environment, not read",
@@ -399,6 +403,10 @@ const NOT_SETTINGS: Record<string, string> = {
     "kept out of public docs; an existing install sets it to keep its volumes",
   WORKER_WORKSPACE_PVC_CAPACITY_BYTES:
     "derived by the Kubernetes scheduler from the PVC's reported capacity",
+  WERFT_HANDOFF_PROXY:
+    "set by the chart for the isolation check's hook Pod, which hands the Service addresses the kubelet gave it to the check",
+  WERFT_HANDOFF_CLOSED:
+    "set by the chart for the isolation check's hook Pod, which hands the Service addresses the kubelet gave it to the check",
 };
 
 function withoutComments(source: string): string {

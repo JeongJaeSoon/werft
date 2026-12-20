@@ -151,7 +151,6 @@ fi
 # up.sh: chart up, /readyz and /docs 200. After failed-install this is the
 # retry, which upgrade-check must let through.
 step install
-proxy_before="$(kind_proxy_service)"
 "$here/up.sh"
 # up.sh needed it for KIND_MODEL=real; nothing after this does.
 unset ANTHROPIC_API_KEY
@@ -164,9 +163,10 @@ fi
 if [ "$KIND_MODEL" = fake ]; then
   k rollout status "deploy/${fullname}-conversation-runtime" --timeout=300s
 fi
-# The install's hook: unjudged on a first install into a worker namespace
-# of its own; the upgrade below has the Services' addresses and judges.
-isolation_verdict_installed "$proxy_before"
+# The install's hook judges too, with the addresses the isolation-check-targets
+# hook handed over, though no Service of the release existed when it rendered.
+isolation_verdict isolated
+handoff_matches
 pass
 
 # The apps hold APP_DATABASE_URL: every connection a Werft role keeps open is
@@ -411,6 +411,27 @@ K8S_BACKEND_TEST=1 bun test \
 # A suite that skipped instead of running is not a pass.
 grep -Eq '^ *[1-9][0-9]* pass$' "$log" || fail "no test ran"
 ! grep -Eq '^ *[1-9][0-9]* (skip|todo|fail)$' "$log" || fail "a test skipped or failed"
+pass
+
+# The highest level's own isolation-check Job (`-vm`), the last step because
+# the release keeps the setting: a RuntimeClass over runc stands in for the
+# microVM class, since kind has no /dev/kvm. The verdict proves the worker
+# NetworkPolicy holds for a Pod under that class's own name; it does not prove
+# microVM isolation, which no step here can.
+step highest-level
+vm_class=werft-vm-standin
+kubectl apply -f - <<EOF
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: ${vm_class}
+handler: runc
+EOF
+helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
+  --namespace "$NAMESPACE" --reuse-values --set "worker.vm.runtimeClassName=${vm_class}" --timeout 10m
+[ "$(helm_status)" = deployed ] || fail "the upgrade left the release $(helm_status)"
+isolation_verdict isolated -vm
+isolation_runtime "$vm_class" -vm
 pass
 
 echo

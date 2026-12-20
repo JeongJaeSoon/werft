@@ -73,6 +73,17 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   slack_input_hold_sec: [0, -1, 1.5, 86_401, "3600", null],
   slack_task_reply_wait_sec: [-1, 0.5, 3601, "30", null],
   packages_min_release_age_days: [-1, 1.5, 3651, "7", null],
+  // Offsets, wrong case and made-up names.
+  budget_time_zone: [
+    "",
+    "+09:00",
+    "UTC+9",
+    "utc",
+    "asia/seoul",
+    "Mars/Olympus_Mons",
+    9,
+    null,
+  ],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -126,6 +137,7 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   slack_input_hold_sec: [1, 3600, 86_400],
   slack_task_reply_wait_sec: [0, 30, 3600],
   packages_min_release_age_days: [0, 7, 3650],
+  budget_time_zone: ["UTC", "Asia/Seoul", "America/New_York", "Etc/GMT-9"],
 };
 
 test("the Slack waits and the package age keep the defaults their env parsers had", () => {

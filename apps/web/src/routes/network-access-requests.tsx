@@ -3,6 +3,7 @@ import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
   EgressAllowRequest,
   EgressAllowRequestScope,
+  EgressEntryMethod,
   ListEgressAllowRequestsResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -39,6 +40,12 @@ import {
   egressAllowRequestsKey,
   LIST_REQUESTS,
 } from "./egress-allow-requests-data.ts";
+import {
+  allowRequestRules,
+  IpNarrowedWarning,
+  RulesFields,
+  rulesBody,
+} from "./network-access-rules.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
 /** One sentence for each reason the server refuses a decision. */
@@ -340,6 +347,7 @@ type AllowBody = {
   readonly decision: "allow";
   readonly scope: EgressAllowRequestScope;
   readonly acknowledge_private?: true;
+  readonly methods?: EgressEntryMethod[];
 };
 
 function AllowDialog({
@@ -355,6 +363,8 @@ function AllowDialog({
 }) {
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
+  const [rules, setRules] = useState(() => allowRequestRules(request.agents));
+  const [noMethod, setNoMethod] = useState(false);
   // The body the server last answered as private; sent again only once the
   // person confirms, never on the screen's own guess.
   const [privateAsk, setPrivateAsk] = useState<AllowBody | null>(null);
@@ -400,6 +410,8 @@ function AllowDialog({
       onOpenChange={(next) => {
         setError(null);
         setPrivateAsk(null);
+        setNoMethod(false);
+        if (!next) setRules(allowRequestRules(request.agents));
         onOpenChange(next);
       }}
       pending={allow.isPending}
@@ -410,9 +422,12 @@ function AllowDialog({
       pendingLabel={t("networkAccess.requests.allowPending")}
       onSubmit={(form) => {
         setError(null);
+        const narrowed = rulesBody(rules);
+        setNoMethod(narrowed === null);
+        if (narrowed === null) return;
         const scope: EgressAllowRequestScope =
           form.get("scope") === "agent" ? "agent" : "workspace";
-        allow.mutate({ decision: "allow", scope });
+        allow.mutate({ decision: "allow", scope, ...narrowed });
       }}
     >
       <Field>
@@ -428,6 +443,16 @@ function AllowDialog({
           </NativeSelectOption>
         </NativeSelect>
       </Field>
+      <RulesFields
+        draft={rules}
+        onChange={(draft) => {
+          setNoMethod(false);
+          setRules(draft);
+        }}
+        paths={false}
+        invalid={noMethod}
+      />
+      <IpNarrowedWarning host={request.host} draft={rules} />
       <ConfirmDialog
         open={privateAsk !== null}
         onOpenChange={(next) => (next ? null : setPrivateAsk(null))}

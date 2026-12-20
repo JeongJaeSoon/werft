@@ -485,6 +485,10 @@ export const sessions = pgTable(
       .where(
         sql`${table.admissionState} = 'paused' AND ${table.pauseReason} = 'awaiting_input'`,
       ),
+    // A session detail's forks; almost every session was forked from none.
+    index("sessions_forked_from_idx")
+      .on(table.forkedFromSessionId)
+      .where(sql`${table.forkedFromSessionId} IS NOT NULL`),
     // The reconciler's sweep for waits that ended with no write.
     index("sessions_input_announced_idx")
       .on(table.id)
@@ -834,6 +838,13 @@ export const events = pgTable(
       .on(table.sessionId, table.id)
       .where(
         sql`${table.type} = 'result' AND (${table.neutral} ->> 'after_turn') IS NOT NULL`,
+      ),
+    // The wakeup notices a worker writes, a few per attempt, which every
+    // session list reads (session-wakeups.ts, whose filter must match).
+    index("events_wakeup_idx")
+      .on(table.sessionId, table.attemptId, table.id)
+      .where(
+        sql`${table.type} = 'system' AND (${table.payload} ->> 'subtype') IN ('wakeup_set', 'wakeup_dropped', 'wakeup_fired')`,
       ),
   ],
 );

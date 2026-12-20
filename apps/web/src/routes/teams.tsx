@@ -59,7 +59,12 @@ import {
   teamPagesQuery,
   teamQuery,
 } from "../api/queries.ts";
-import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
+import {
+  refusalText,
+  useHasPermission,
+  useMe,
+  useRole,
+} from "../auth/guard.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { MemberTableFrame } from "../components/member-table.tsx";
@@ -75,6 +80,7 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { TeamBudget } from "./team-budget.tsx";
+import { TeamChannel } from "./team-channel.tsx";
 
 type TeamMember = TeamDetail["members"][number];
 
@@ -251,12 +257,18 @@ function TeamPage({ id }: { readonly id: string }) {
   const team = useQuery(teamQuery(client, id));
   // A team's own members read it; only managers see what changes it.
   const manages = useHasPermission("team.manage");
+  const principal = useMe()?.principal;
   if (team.isPending) return <StatusScreen kind="loading" />;
+  // Who may name the team's channel: a manager, or a member of this team.
+  const inTeam =
+    principal?.kind === "user" &&
+    !team.error &&
+    team.data.members.some((member) => member.user_id === principal.id);
   // Inside the 팀 tab: the page head stays 구성원 and the team's name heads the
   // tab. The way back is the 팀 tab above, which stays current on a team's
   // address, or the browser's back.
   return (
-    <div className="flex flex-col gap-[var(--werft-space-section)]">
+    <div className="flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]">
       <div className="flex min-w-0 items-center gap-1">
         <Heading className="min-w-0 [overflow-wrap:anywhere]">
           {team.error ? t("teams.title") : team.data.name}
@@ -268,6 +280,7 @@ function TeamPage({ id }: { readonly id: string }) {
       ) : (
         <>
           <TeamMembers team={team.data} manages={manages} />
+          <TeamChannel team={team.data} canSet={manages || inTeam} />
           {manages && <TeamBudget teamId={team.data.id} />}
           {manages && <TeamDangerZone team={team.data} />}
         </>

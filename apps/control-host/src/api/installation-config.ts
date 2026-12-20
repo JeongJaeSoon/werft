@@ -70,7 +70,10 @@ export function installationConfigStoreOf(
 export function createInstallationConfigAdmin(deps: {
   authorization: AuthorizationPolicy;
   source: InstallationConfigSource;
-  store: Pick<InstallationConfigStore, "setValues" | "allowedAddresses"> & {
+  store: Pick<
+    InstallationConfigStore,
+    "setValues" | "allowedAddresses" | "budgetTimeZoneChange"
+  > & {
     savedAddressRefusals(): Promise<SavedAddressRefusal[]>;
   };
   sessionArchive: SessionArchiveStatus;
@@ -95,6 +98,7 @@ export function createInstallationConfigAdmin(deps: {
         await deps.store.allowedAddresses(),
       ),
       allowed_address_refusals: await deps.store.savedAddressRefusals(),
+      budget_time_zone_change: await deps.store.budgetTimeZoneChange(),
     };
   };
   return {
@@ -111,8 +115,18 @@ export function createInstallationConfigAdmin(deps: {
       const values = Object.fromEntries(
         Object.entries(body).filter(([, value]) => value !== undefined),
       );
-      const { changed, redirectOverlaps: hosts = [] } =
-        await deps.store.setValues({ values, audit });
+      const {
+        changed,
+        redirectOverlaps: hosts = [],
+        unknownTimeZone,
+      } = await deps.store.setValues({ values, audit });
+      if (unknownTimeZone !== undefined) {
+        const message = `The database does not know the time zone ${unknownTimeZone}; choose another IANA time zone name`;
+        throw new SessionServiceError("BAD_REQUEST", message, undefined, {
+          reason_code: "unknown_time_zone",
+          issues: [{ path: "budget_time_zone", message }],
+        });
+      }
       // A worker would reach a host the packages route alone follows to.
       if (hosts.length > 0) {
         const message = `Package download hosts that a workspace also allows its agents to reach directly: ${hosts.join(", ")}. Remove them there, or leave them off this list`;

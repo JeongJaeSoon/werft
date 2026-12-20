@@ -37,7 +37,7 @@ const CONSUMER_DEV_DEPENDENCIES = {
   "@types/react-dom": "19.3.0",
   "@vitejs/plugin-react": "5.2.0",
   typescript: "5.9.2",
-  vite: "7.3.7",
+  vite: "7.3.8",
 };
 
 const { values: args } = parseArgs({
@@ -301,7 +301,8 @@ try {
       // --werft-control-height is 2rem; unstyled, the button would be its text's height.
       "height 32px": body.includes('data-height="32px"'),
       // No preflight here: the user agent's 2px outset button border must not show.
-      "border 0px": body.includes('data-border="0px"'),
+      // The filled button draws its own 1px border in its background colour.
+      "border 1px": body.includes('data-border="1px"'),
       "outline variant border 1px solid": body.includes(
         'data-outline-border="1px solid"',
       ),

@@ -102,7 +102,51 @@ describe("conversation decision tools by requester (G2)", () => {
       "mcp__conversation__spawn_task",
       "mcp__conversation__no_reply",
       "mcp__conversation__propose_task",
+      "mcp__conversation__introduce",
     ]);
+  });
+});
+
+describe("an introduce decision", () => {
+  const task = (title: string) => ({
+    title,
+    goal: `${title}, end to end`,
+    done_when: "it is written up in the channel",
+  });
+  const introduce = {
+    tool: "introduce" as const,
+    body: "Hi, I help this team with its deploys.",
+    proposals: [task("Triage failing deploys")],
+    reason: "a deploys channel",
+  };
+
+  test("takes its words and one to three tasks, each with its title, goal and end", () => {
+    expect(conversationDecisionSchema.parse(introduce)).toEqual(introduce);
+    const three = [
+      task("One"),
+      { ...task("Two"), repository: "acme/ci" },
+      task("Three"),
+    ];
+    expect(
+      conversationDecisionSchema.parse({ ...introduce, proposals: three }),
+    ).toEqual({ ...introduce, proposals: three });
+  });
+
+  test("no task, a fourth, a blank title or words, or any other key is no decision", () => {
+    for (const proposals of [
+      [],
+      [task("One"), task("Two"), task("Three"), task("Four")],
+      [task(" ")],
+      [{ ...task("One"), evidence: ["1765400000.000100"] }],
+    ]) {
+      expect(
+        conversationDecisionSchema.safeParse({ ...introduce, proposals })
+          .success,
+      ).toBe(false);
+    }
+    expect(
+      conversationDecisionSchema.safeParse({ ...introduce, body: " " }).success,
+    ).toBe(false);
   });
 });
 
@@ -540,5 +584,20 @@ describe("a read tool call", () => {
         reason: "unknown_task",
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("inspected-HTTPS authorities", () => {
+  // A conversation turn's engine has no direct route out (every built-in
+  // tool denied, no forward proxy), so it is handed no authority, and a
+  // staged rotation counts attempts alone. Hand a turn one and this fails:
+  // count such turns in the rotation's wait too (packages/db/src/sessions/
+  // egress-ca.ts, runWithoutNextOpen).
+  test("[보안] a conversation turn is handed none; one that is must join the staged rotation's wait", () => {
+    expect(
+      Object.keys(conversationRuntimeTurnSchema.shape).filter((key) =>
+        /trust|authorit|certificate|ca_bundle|egress_ca/.test(key),
+      ),
+    ).toEqual([]);
   });
 });

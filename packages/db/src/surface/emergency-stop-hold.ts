@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { fromSessions } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -33,9 +34,10 @@ const stoppedChannelOf = (
           )`;
 
 /**
- * Whether an emergency stop holds the session: one of its agent as a whole,
- * or one in a Slack channel it works in (one of its threads, or its parent
- * conversation's channel). It stays paused until that is turned on again.
+ * Whether an emergency stop holds the session: one of its whole workspace,
+ * one of its agent as a whole, or one in a Slack channel it works in (one of
+ * its threads, or its parent conversation's channel). It stays paused until
+ * that is turned on again.
  */
 export async function emergencyStopHolds(
   tx: Database,
@@ -52,6 +54,10 @@ export async function emergencyStopHolds(
         JOIN agents a ON a.id = r.agent_id
         WHERE s.id = ${sessionId}::uuid
           AND a.emergency_stopped_at IS NOT NULL
+      ) OR EXISTS (
+        SELECT 1 ${fromSessions("s")}
+        WHERE s.id = ${sessionId}::uuid
+          AND ${workspaceStoppedOf(sql`s.workspace_id`)}
       ) AS held`),
   );
   return row?.held === true;

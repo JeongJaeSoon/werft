@@ -2,7 +2,12 @@
 // Every name, label and help line lives here; apps/docs/content/docs/run-server/self-hosting/reference/metrics.mdx is
 // their reference for operators.
 import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
-import type { PlatformMetricsSnapshot } from "@werft-ai/db";
+import {
+  type PlatformMetricsSnapshot,
+  SEAT_HANDOVER_BUCKETS,
+  WORKER_STARTUP_BUCKETS,
+  WORKER_STARTUP_PHASES,
+} from "@werft-ai/db";
 import {
   type ProviderCallGrade,
   publicStatus,
@@ -310,7 +315,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     passes === null ? [] : [{ labels: {}, value: value(passes) }];
   const passDurations: Sample[] = [];
   if (passes !== null) {
-    const count = passes.completed + passes.more;
+    const count = passes.completed + passes.more + passes.failed;
     SCHEDULER_PASS_DURATION_BUCKETS.forEach((bound, i) => {
       passDurations.push({
         suffix: "_bucket",
@@ -325,12 +330,46 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     );
   }
 
+  // A start kind no worker reported has no series, as under an older gateway.
+  const startupDurations: Sample[] = [];
+  for (const row of snapshot.workerStartups) {
+    for (const phase of WORKER_STARTUP_PHASES) {
+      const totals = row.phases[phase];
+      const labels = { phase, start_kind: row.startKind };
+      WORKER_STARTUP_BUCKETS.forEach((bound, i) => {
+        startupDurations.push({
+          suffix: "_bucket",
+          labels: { ...labels, le: String(bound) },
+          value: totals.le[i] ?? 0,
+        });
+      });
+      startupDurations.push(
+        {
+          suffix: "_bucket",
+          labels: { ...labels, le: "+Inf" },
+          value: totals.count,
+        },
+        { suffix: "_sum", labels, value: totals.seconds },
+        { suffix: "_count", labels, value: totals.count },
+      );
+    }
+  }
+
   return [
     {
       name: "sessions",
       type: "gauge",
       help: "Sessions by state, with the public status and the admission state it is read from.",
       samples: sessions.samples(),
+    },
+    {
+      name: "sessions_open",
+      type: "gauge",
+      help: "Sessions not stopping, stopped, closing or closed, by the agent's slug and what each holds, under the first that fits: seat (a launch holds a worker slot), paused (pausing or paused), checkpoint (set aside by a task's time rules, its volume reclaimable once a restore point covers it), volume (its workspace volume and no worker). Only agents with an open session. agent _none is a session no agent runs, _unknown one whose agent is not read back.",
+      samples: snapshot.openSessions.map((row) => ({
+        labels: { agent: row.agent, holding: row.holding },
+        value: row.count,
+      })),
     },
     {
       name: "sessions_by_worker_image",
@@ -456,6 +495,37 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
           : [{ labels: {}, value: snapshot.launchQueue.oldestWaitSeconds }],
     },
     {
+      name: "seat_handover_requested_total",
+      type: "counter",
+      help: "Idle workers told to stop the background work their session left running so a waiting person gets their slot, each launch once. Less seat_handover_duration_seconds_count: the workers that kept their slot (a capture that failed, or one that stops for no one) and the few still stopping. One that kept it says so in its own log: worker.handover.kept, metric seat_handover_kept_total.",
+      samples: [{ labels: {}, value: snapshot.seatHandovers.told }],
+    },
+    {
+      name: "seat_handover_duration_seconds",
+      type: "histogram",
+      help: "From the scheduler's ask to the slot coming back, for the workers of seat_handover_requested_total that gave their slot up.",
+      samples: [
+        ...SEAT_HANDOVER_BUCKETS.map((bound, i) => ({
+          suffix: "_bucket",
+          labels: { le: String(bound) },
+          value: snapshot.seatHandovers.le[i] ?? 0,
+        })),
+        {
+          suffix: "_bucket",
+          labels: { le: "+Inf" },
+          value: snapshot.seatHandovers.handed,
+        },
+        { suffix: "_sum", labels: {}, value: snapshot.seatHandovers.seconds },
+        { suffix: "_count", labels: {}, value: snapshot.seatHandovers.handed },
+      ],
+    },
+    {
+      name: "seat_handover_late_total",
+      type: "counter",
+      help: "Of the workers of seat_handover_duration_seconds, those whose slot came back more than 120 seconds after they were told: the scheduler had stopped counting on that slot and asked the next worker for the same person.",
+      samples: [{ labels: {}, value: snapshot.seatHandovers.late }],
+    },
+    {
       name: "scheduler_pass_duration_seconds",
       type: "histogram",
       help: "Wall-clock time of each scheduler pass that ran under the pass lock, from taking the lock to its summary line.",
@@ -464,13 +534,14 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "scheduler_passes_total",
       type: "counter",
-      help: "Scheduler passes that ran under the pass lock: completed, or more (it stopped launching at its time with sessions still in line).",
+      help: "Scheduler passes that ran under the pass lock: completed, more (it stopped launching at its time with sessions still in line), or failed (a step failed, the pass exited non-zero; it outranks more).",
       samples:
         passes === null
           ? []
           : [
               { labels: { outcome: "completed" }, value: passes.completed },
               { labels: { outcome: "more" }, value: passes.more },
+              { labels: { outcome: "failed" }, value: passes.failed },
             ],
     },
     {
@@ -500,7 +571,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "scheduler_pass_phase_seconds_total",
       type: "counter",
-      help: "Time the scheduler passes spent in each phase: reconcile (rows against the provider, orphans, networks), make_room (idle stops, parks, yields), fill (launches), workspaces (volume reclaim).",
+      help: "Time the scheduler passes spent in each phase: reconcile (rows against the provider, orphans, networks), make_room (idle stops, parks, seat handovers, yields), fill (launches), workspaces (volume reclaim).",
       samples:
         passes === null
           ? []
@@ -514,6 +585,21 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       type: "gauge",
       help: "When the last scheduler pass that ran under the pass lock ended, in Unix seconds on the database's clock.",
       samples: passTotal((totals) => totals.lastPassEndAt.getTime() / 1_000),
+    },
+    {
+      name: "worker_startups_total",
+      type: "counter",
+      help: "Worker startups that reached the engine's first answer, by how the worker found its workspace: restore (from a checkpoint), clone, reuse (the volume's own checkout), recreate (its own unsound checkout started over), init (an empty local git), keep (its own local git).",
+      samples: snapshot.workerStartups.map((row) => ({
+        labels: { start_kind: row.startKind },
+        value: row.startups,
+      })),
+    },
+    {
+      name: "worker_startup_duration_seconds",
+      type: "histogram",
+      help: "Time of each phase of the startups in worker_startups_total: launch (slot reserved to the worker's claim, on the database clock; left out when the launch row no longer says it), workspace (preparing the workspace to its restore and pinned repositories in place), engine (from there to the engine's first answer).",
+      samples: startupDurations,
     },
     {
       name: "conversation_turns_waiting",
@@ -560,7 +646,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "egress_denials_last_10m",
       type: "gauge",
-      help: "Destinations the egress proxy refused a session's engine that were recorded in the last ten minutes, all sessions together: one per turn, host and port, at most 50 per attempt.",
+      help: "Destinations the egress proxy refused a session's engine that were first recorded in the last ten minutes, all sessions together: one per turn, host, port, method and reason, however often it was refused again.",
       samples: [{ labels: {}, value: snapshot.recentEgressDenials.total }],
     },
     {

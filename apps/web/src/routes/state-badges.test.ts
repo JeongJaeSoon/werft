@@ -4,7 +4,7 @@ import { setupDom } from "@werft-ai/ui/test-support/dom";
 await setupDom();
 // After the DOM: the route modules pull in the UI.
 const { MCP_STATE_BADGE } = await import("./workspace-mcp-servers.tsx");
-const { ACHIEVEMENT_STATE_BADGE } = await import("./session-achievements.tsx");
+const { ACHIEVEMENT_STATE_STATUS } = await import("./session-achievements.tsx");
 
 // Each table was two equal copies; these are the colors both screens drew.
 describe("두 화면이 같이 쓰는 상태 색", () => {
@@ -16,12 +16,12 @@ describe("두 화면이 같이 쓰는 상태 색", () => {
     });
   });
 
-  test("성과 판정 상태: 세션 화면과 성과 목록이 쓰는 색", () => {
-    expect(ACHIEVEMENT_STATE_BADGE).toEqual({
-      auto: "green",
-      confirmed: "green",
-      needs_review: "amber",
-      rejected: "gray",
+  test("성과 판정 상태: 세션 화면과 성과 목록이 쓰는 상태 점", () => {
+    expect(ACHIEVEMENT_STATE_STATUS).toEqual({
+      auto: "done",
+      confirmed: "done",
+      needs_review: "wait",
+      rejected: "idle",
     });
   });
 });

@@ -17,6 +17,7 @@ const PAGE = "/settings/workspace/network-access";
 const LIST = "/v1/workspace/egress-destinations";
 const AT = "2026-12-01T09:00:00.000Z";
 const AGENT = crypto.randomUUID();
+const READ_ONLY = ["GET", "HEAD", "OPTIONS"];
 
 function destination(over: Partial<EgressDestination>): EgressDestination {
   return {
@@ -115,7 +116,7 @@ describe("허용 주소 화면", () => {
     expect((await list()).textContent).toContain("10.0.0.5:8443");
   });
 
-  test("더하기: 포트를 비우면 body는 host와 443뿐이고, 201 뒤 목록을 한 번 다시 읽는다", async () => {
+  test("더하기: 포트를 비우면 443이고, 고급을 열지 않으면 읽기 전용으로 보내며, 201 뒤 목록을 한 번 다시 읽는다", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([]),
       [`POST ${LIST}`]: () => json(201, PUBLIC),
@@ -132,7 +133,7 @@ describe("허용 주소 화면", () => {
       ),
     ).toBeDefined();
     expect(posts(api.calls).map((call) => call.body)).toEqual([
-      { host: "api.example.com", port: 443 },
+      { host: "api.example.com", port: 443, methods: READ_ONLY },
     ]);
     await waitFor(() => expect(listReads(api.calls)).toBe(before + 1));
   });
@@ -154,7 +155,12 @@ describe("허용 주소 화면", () => {
     await user.click(within(dialog).getByRole("button", { name: "더하기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
     expect(posts(api.calls).map((call) => call.body)).toEqual([
-      { host: "api.example.com", port: 8443, agent_id: AGENT },
+      {
+        host: "api.example.com",
+        port: 8443,
+        agent_id: AGENT,
+        methods: READ_ONLY,
+      },
     ]);
   });
 
@@ -185,7 +191,7 @@ describe("허용 주소 화면", () => {
     expect(ask.textContent).toContain("10.0.0.5:443");
     // The first ask carried no acknowledgement, and nothing went again yet.
     expect(posts(api.calls).map((call) => call.body)).toEqual([
-      { host: "10.0.0.5", port: 443 },
+      { host: "10.0.0.5", port: 443, methods: READ_ONLY },
     ]);
     await user.click(
       within(ask).getByRole("button", { name: "사설 주소 허용" }),
@@ -196,8 +202,13 @@ describe("허용 주소 화면", () => {
       ),
     ).toBeDefined();
     expect(posts(api.calls).map((call) => call.body)).toEqual([
-      { host: "10.0.0.5", port: 443 },
-      { host: "10.0.0.5", port: 443, acknowledge_private: true },
+      { host: "10.0.0.5", port: 443, methods: READ_ONLY },
+      {
+        host: "10.0.0.5",
+        port: 443,
+        methods: READ_ONLY,
+        acknowledge_private: true,
+      },
     ]);
   });
 
@@ -353,7 +364,7 @@ describe("허용 주소 화면", () => {
     expect(
       await screen.findByText("이 화면을 볼 권한이 없습니다"),
     ).toBeDefined();
-    expect(screen.queryByRole("link", { name: "허용 주소" })).toBe(null);
+    expect(screen.queryByRole("link", { name: "외부 접속 주소" })).toBe(null);
     expect(screen.queryByRole("button", { name: "주소 더하기" })).toBe(null);
     expect(screen.queryByRole("button", { name: /빼기/ })).toBe(null);
     expect(listReads(api.calls)).toBe(0);

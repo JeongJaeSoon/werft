@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   AuditRetentionRequest,
+  PersonalMcpReviewResponse,
   SlackGuestRequest,
   WebFetchPreflightResponse,
 } from "@werft-ai/contracts";
@@ -45,7 +46,8 @@ export const AUDIT_RETENTION_MAX_DAYS = 3650;
 
 // GitHub-style settings: one column of sections, each a title over a rule,
 // labels above their fields and help under them.
-export const SECTIONS = "flex flex-col gap-[var(--werft-space-section)]";
+export const SECTIONS =
+  "flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)] md:gap-[var(--werft-space-settings-section)] md:[--werft-stack-gap:var(--werft-space-settings-section)]";
 const ICON = "size-3.5 shrink-0";
 export const SETTINGS_CARD = "flex flex-col gap-4";
 
@@ -81,6 +83,7 @@ export function WorkspaceSettingsScreen() {
         <>
           <AuditRetention onOutcome={setOutcome} />
           <WebFetchPreflight onOutcome={setOutcome} />
+          <PersonalMcpReview onOutcome={setOutcome} />
           <MemoryCeilingSetting onOutcome={setOutcome} />
         </>
       ) : (
@@ -185,6 +188,19 @@ function ReadOnlySettings() {
             (settings?.web_fetch_preflight ?? true)
               ? "workspace.webFetchValueOn"
               : "workspace.webFetchValueOff",
+          )}
+        </div>
+      </SettingsSection>
+      <SettingsSection
+        title={t("workspace.personalReview")}
+        description={t("workspace.personalReviewHint")}
+        box
+      >
+        <div>
+          {t(
+            settings?.personal_mcp_review_all
+              ? "workspace.personalReviewValueOn"
+              : "workspace.personalReviewValueOff",
           )}
         </div>
       </SettingsSection>
@@ -367,6 +383,91 @@ function WebFetchPreflight({ onOutcome }: { readonly onOutcome: OnOutcome }) {
       rows={
         <SettingRow
           title={t("workspace.webFetchLabel")}
+          meta={
+            reason === undefined ? null : (
+              <Text as="div" variant="meta" id={reasonId}>
+                {reason}
+              </Text>
+            )
+          }
+          status={
+            <Text
+              as="div"
+              variant="meta"
+              aria-hidden="true"
+              className="min-w-6 text-right"
+            >
+              {t(enabled ? "workspace.guestOn" : "workspace.guestOff")}
+            </Text>
+          }
+          control={
+            <Switch
+              checked={enabled}
+              aria-describedby={reason === undefined ? hintId : reasonId}
+              aria-disabled={save.isPending || undefined}
+              disabled={reason !== undefined || me?.workspace === undefined}
+              onCheckedChange={(next) => save.mutate(next)}
+            />
+          }
+        />
+      }
+    />
+  );
+}
+
+/**
+ * Whether every result a personal MCP connection produced in a channel waits
+ * for its owner's review. Off by default; flipped as the WebFetch switch is.
+ */
+function PersonalMcpReview({ onOutcome }: { readonly onOutcome: OnOutcome }) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const me = useMe();
+  const role = useRole();
+  const workspaceId = me?.workspace?.id ?? "";
+  const enabled = me?.workspace?.settings.personal_mcp_review_all ?? false;
+  const hintId = useId();
+  const reasonId = useId();
+  const reason = useHasPermission("workspace.manage")
+    ? undefined
+    : permissionReason(t, "workspace.manage", role);
+
+  const save = useMutation<PersonalMcpReviewResponse, ApiError, boolean>({
+    mutationFn: (value) =>
+      unwrap(
+        client.POST("/v1/workspaces/{id}/personal-mcp-review", {
+          params: { path: { id: workspaceId } },
+          body: { personal_mcp_review_all: value },
+        }),
+      ),
+    onMutate: () => onOutcome(null),
+    onSuccess: async ({ personal_mcp_review_all }) => {
+      onOutcome({
+        kind: "notice",
+        text: t(
+          personal_mcp_review_all
+            ? "workspace.personalReviewSavedOn"
+            : "workspace.personalReviewSavedOff",
+        ),
+      });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me });
+    },
+    onError: (error) =>
+      onOutcome({
+        kind: "error",
+        text: refusalText(t, error, "workspace.manage", role),
+      }),
+  });
+
+  return (
+    <SettingsSection
+      title={t("workspace.personalReview")}
+      description={t("workspace.personalReviewHint")}
+      descriptionId={hintId}
+      rows={
+        <SettingRow
+          title={t("workspace.personalReviewLabel")}
           meta={
             reason === undefined ? null : (
               <Text as="div" variant="meta" id={reasonId}>

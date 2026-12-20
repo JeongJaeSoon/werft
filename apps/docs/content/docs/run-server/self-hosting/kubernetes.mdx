@@ -53,7 +53,7 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n 
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32`로 만든 64자 hex |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | object store 접근 키(IRSA 사용 시 생략) |
 
-`PLATFORM_SECRET_KEY`는 저장한 자격 증명을 암호화하며, 없으면 Pod가 뜨지 않는다. IRSA로 S3에 서명하려면 두 AWS 키를 빼고 values에 `secrets.objectStoreKeys: false`와 `serviceAccounts.api.annotations`를 둔다. 모델 key는 Secret에 넣지 않고 설치 뒤 콘솔의 **설정 > 에이전트 연결 > 모델 연결 > 연결 추가**에서 입력한다.
+`PLATFORM_SECRET_KEY`는 저장한 자격 증명을 암호화하며, 없으면 Pod가 뜨지 않는다. IRSA로 S3에 서명하려면 두 AWS 키를 빼고 values에 `secrets.objectStoreKeys: false`와 `serviceAccounts.api.annotations`를 둔다. 모델 key는 Secret에 넣지 않고 설치 뒤 콘솔의 **설정 > 연결·도구 > 모델 프로바이더 > 연결 추가**에서 입력한다.
 
 ```bash
 kubectl create namespace werft
@@ -85,7 +85,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 admin이 **설정 > 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
+이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 admin이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
 
 #### 가용성 설정(선택)
 
@@ -135,6 +135,8 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 ```
 
 migrate Job이 먼저 schema를 적용한 뒤 api·egress-proxy·reconciler·scheduler·slack이 함께 배포된다.
+
+새 설치는 worker를 `<release namespace>-workers`에 따로 둔다. 예전처럼 release namespace 하나에 두려면 위 명령에 `--set worker.namespace.name=werft`(release namespace 이름)를 더한다. values 파일에 적을 때는 점으로 이은 키가 아니라 `worker:` 아래 `namespace:` 아래 `name: werft`로 중첩해 적는다. 그러면 namespace를 만들지 않고 worker 자원이 release namespace에 생기지만, scheduler Role이 release namespace의 Secret(master key 포함)과 Pod 로그를 읽고, Secret·Pod·PVC를 만들고 지울 수 있게 된다. 그래서 다른 ServiceAccount(IRSA 포함)로 Pod를 띄우고, 본체 Pod를 지우거나 본체 라벨을 단 Pod로 본체 Service의 연결을 받을 수 있다. 위험 목록은 isolation을 본다. 자세한 것은 [worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)를 본다.
 
 2. migrate Job과 각 Deployment의 rollout 완료를 확인한다(`slack.enabled: false`면 반복문에서 `slack`을 빼고, release 이름에 `werft`가 없으면 `<release>-werft-…`로 바꾼다).
 
@@ -201,9 +203,21 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 3. 앞단 TLS reverse proxy는 [공개 입구: Slack 경로만 열기](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)의 콘솔 입구 `server` 블록을 upstream `127.0.0.1:3000`으로 사용한다. proxy는 `/internal`을 거절하고, `Host` 헤더를 유지하며, SSE buffering을 끈다. 3단계의 `CONSOLE_ORIGIN`에 이 proxy의 https origin을 지정한다. 또한 ALB·다른 controller·직접 둔 proxy 모두 경로에 백슬래시(`\`)나 `%5C`가 든 요청은 앞단에서 `400`으로 막는다(Bun이 원문 백슬래시를 `/`로 바꿔 `/x/..\internal/x`가 `/internal/x`로 라우팅될 수 있다).
 
-### 6. 더 강한 격리(gVisor, 선택)
+### 6. 더 강한 격리(gVisor·Kata, 선택) [#6-더-강한-격리gvisor-선택]
 
-worker Pod는 기본으로 노드의 기본 runtime(대개 runc)에서 돈다. 더 강한 격리가 필요하면 worker Pod만 gVisor 같은 sandbox runtime에서 띄운다. 기본은 끔이다.
+worker Pod의 보안 수준은 낮춤·표준·최고 셋이다. 에이전트의 기본은 표준이다. 수준마다 worker Pod가 뜨는 runtime이 다르고, 설치가 준비한 수준만 쓸 수 있다.
+
+| 수준(화면의 말) | 기술 이름 | 설치에서 준비하는 것 |
+| --- | --- | --- |
+| 낮춤 | 노드의 기본 runtime(대개 runc). 컨테이너 격리와 네트워크 격리만 | 없음 |
+| 표준 | gVisor(`runsc`). 프로그램과 노드 커널 사이의 사용자 공간 커널 | 노드에 `runsc`와 containerd shim, RuntimeClass. `worker.runtimeClassName` |
+| 최고 | microVM(Kata Containers). Pod마다 VM 하나와 자체 커널 | KVM을 쓸 수 있는 노드 풀, Kata Containers, RuntimeClass. `worker.vm.runtimeClassName` |
+
+표준은 설치가 `worker.runtimeClassName`에 gVisor RuntimeClass를 적었을 때 gVisor에서 돈다. 적지 않은 설치는 지금처럼 worker Pod가 노드의 기본 runtime에서 돈다. 이미 `worker.runtimeClassName`을 적어 둔 설치는 동작이 같다. 이 값의 뜻이 "모든 worker의 runtime"에서 "표준 수준 worker의 runtime"으로 좁아졌을 뿐이다.
+
+낮춤은 runtime 이름을 싣지 않는다는 뜻이라 worker Pod가 노드의 기본 runtime으로 뜬다. 기본 runtime을 runc가 아닌 것으로 바꿔 둔 클러스터에서는 낮춤이 runc가 아니다.
+
+scheduler는 지금 모든 worker를 표준 수준으로 띄운다. 그래서 `worker.vm.runtimeClassName`을 채워도 worker는 달라지지 않고, 격리 확인 Job이 그 runtime에서 한 번 더 돌 뿐이다.
 
 1. 클러스터 운영자가 먼저 준비한다. chart는 RuntimeClass를 만들지 않고 이름만 받는다. worker가 뜰 노드에 gVisor(`runsc`)와 containerd shim(`containerd-shim-runsc-v1`)을 설치해 containerd에 `runsc` handler를 등록하고, 그 handler를 가리키는 RuntimeClass를 만든다. GKE Sandbox 같은 관리형 gVisor 노드 풀은 둘 다 이미 갖추고 있다.
 
@@ -230,13 +244,65 @@ kubectl -n werft get pods -l app.kubernetes.io/component=worker \
   -o custom-columns=NAME:.metadata.name,RUNTIME:.spec.runtimeClassName
 ```
 
+3. 최고 수준은 `worker.vm.runtimeClassName`에 그 runtime의 RuntimeClass 이름을 적는다. KVM을 쓸 수 있는 노드 풀, Kata Containers, 그 RuntimeClass는 클러스터 운영자가 준비한다. RuntimeClass의 `scheduling`으로 worker Pod를 그 노드 풀에 보낸다. chart는 RuntimeClass를 만들지 않고 이름만 받는다. 이름이 클러스터에 없으면 그 수준의 worker Pod 생성이 거절돼 세션이 시작되지 않는다. 값을 채우면 scheduler와 `isolationCheck.enabled`(기본 켬)가 켜진 설치에서는 설치·업그레이드 뒤 격리 확인 Job이 이 runtime으로 한 번 더 돈다(아래 확인 3단계). 이 Job도 같은 이름으로 Pod를 띄우므로 이름이 틀리면 Job이 끝나지 못해 설치·업그레이드가 실패할 수 있다.
+
+```yaml
+worker:
+  vm:
+    runtimeClassName: kata-qemu
+```
+
+두 이름을 적는 방법은 같다.
+
+- 앞뒤 공백은 지우고, 비었거나 공백뿐인 값과 `null`은 없음으로 본다.
+- 남은 이름은 Kubernetes 객체 이름 규칙(소문자·숫자·`-`·`.`, 253자 이하)을 따라야 한다. 대문자나 U+FEFF 같은 보이지 않는 글자가 섞이면 렌더가 실패한다. 이 규칙 덕분에 chart와 scheduler가 한 값을 같은 이름으로 읽는다.
+- `worker.vm.runtimeClassName`을 `worker.runtimeClassName`과 같은 이름으로 둘 수 없다. 같게 두면 렌더가 실패한다. 한 runtime을 두 수준에 쓰면 최고 수준이 따로 갖는 격리가 없다. `worker.vm.runtimeClassName`을 비우거나 다른 RuntimeClass를 적어 고친다.
+- 한 수준의 이름을 바꾸면 그 수준의 worker만 새 설정으로 다시 만들어지고, 다른 수준의 worker는 그대로다.
+
+EKS에서는 노드를 이렇게 준비한다.
+
+- **표준**: 노드에 `runsc`와 containerd shim을 설치하고 RuntimeClass를 만든다. gVisor 문서는 containerd 2.0 이상을 요구한다. 인스턴스 종류(중첩 가상화 여부)는 가리지 않는다. 다만 Fargate처럼 노드에 runtime을 설치할 수 없는 곳에서는 쓸 수 없다.
+- **최고**: KVM을 쓸 수 있는 노드가 필요하다. 중첩 가상화를 켠 인스턴스나 bare metal(`.metal`) 인스턴스다. AWS EC2 사용자 안내서의 2026-12-19 기준 목록에서 중첩 가상화를 쓸 수 있는 인스턴스는 M7i·M7i-flex·M8i·M8id·M8i-flex, C7i·C7i-flex·C8i·C8id·C8i-flex, R7i·R7iz·R8i·R8id·R8i-flex·X8i, I7i·I7ie이며 모두 Intel 계열이다. 인스턴스를 띄울 때 중첩 가상화를 켠다. 성능이나 지연에 민감하면 bare metal을 살펴보라고 그 안내서가 적는다.
+- **확인하지 못한 것**: EKS 노드 그룹에서 중첩 가상화를 켜는 방법, 중첩 가상화 위에서 Kata Containers가 얼마나 느린지, Kata Containers를 EKS의 중첩 가상화 노드에서 돌린 공식 사례는 확인하지 못했다. 노드 풀을 정하기 전에 시험 클러스터에서 직접 확인한다.
+
 알려진 제약:
 
 - **성능**: gVisor는 system call을 사용자 공간 커널이 받아 처리한다. 파일을 많이 여닫는 일(git clone·checkout, 패키지 설치, 빌드)과 네트워크 처리량이 runc보다 느리고, sandbox마다 메모리를 조금 더 쓴다.
 - **일부 syscall**: Linux system call과 `/proc`·`/sys` 항목을 모두 구현하지는 않는다(예: io_uring, eBPF, 커널 모듈). 이런 기능에 기대는 도구는 실패하거나 다르게 동작한다. 지원 범위는 gVisor 문서의 syscall 호환 표를 본다.
 - **worker 안 도구**: git, 패키지 설치(npm·pip 등), 보통 빌드는 대개 동작하지만 느려진다. 브라우저는 worker 이미지에 없으며, 저장소 작업이 자체 sandbox를 쓰는 브라우저를 띄우면 추가 설정이 필요할 수 있다. Werft는 켰을 때 막히는 도구를 감지하거나 콘솔에 알리지 않으므로, 켜기 전에 시험 클러스터에서 실제 저장소로 세션을 한 번 돌려 본다.
 - **네트워크 격리**: gVisor는 커널 경계를 더할 뿐 egress 규칙을 대신하지 않는다. worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다.
-- **실측 범위**: 이 값이 worker Pod에 `runtimeClassName`으로 실리는 것까지는 Werft 시험으로 확인했다. 실제 `runsc` 위에서 worker 턴이 도는 것은 아직 실측하지 않았으므로, 켠 뒤 세션 하나를 실행해 확인하라는 위 안내를 따른다.
+- **실측 범위**: 이 값이 worker Pod에 `runtimeClassName`으로 실리는 것까지는 Werft 시험으로 확인했다. 실제 `runsc` 위에서 worker 턴이 도는 것은 아직 실측하지 않았으므로, 켠 뒤 세션 하나를 실행해 확인하라는 위 안내를 따른다. 최고 수준의 runtime(Kata Containers) 위에서 worker 턴이 도는 것도 실측하지 않았다.
+
+### 7. user namespace(선택)
+
+worker Pod 안의 root(uid 0)는 기본으로 노드의 root와 같은 uid다. user namespace를 켜면 Pod 안의 uid가 노드의 권한 없는 uid로 대응되므로, 컨테이너를 빠져나간 프로세스도 노드에서 root 권한을 얻지 못한다. gVisor와 따로 켜고 끌 수 있고, 기본은 끔이다.
+
+1. 켜기 전에 클러스터가 받아 주는지 확인한다. 하나라도 맞지 않으면 worker Pod가 뜨지 않는다.
+   - **Kubernetes 판**: Pod의 `hostUsers: false`를 지원하는 판(1.30 이상)이어야 하고, 쓰는 판에서 `UserNamespacesSupport` 기능 게이트가 켜져 있어야 한다.
+   - **컨테이너 런타임**: user namespace를 지원하는 containerd나 CRI-O이어야 한다. 노드 커널과 OCI 런타임(runc·crun)도 그에 맞아야 한다.
+   - **볼륨 종류**: worker Pod가 쓰는 workspace PVC의 볼륨(StorageClass의 드라이버)과 `/tmp`·홈의 메모리 볼륨이 idmapped mount를 지원해야 한다. 지원하지 않는 볼륨은 마운트가 거절된다.
+
+2. values 파일에 적고 같은 `VERSION`으로 4단계 명령을 다시 실행한다. 값을 `false`로 두거나 지우면 원래대로 돌아간다. 값은 불리언 `true`·`false`만 받고, 문자열(`"false"`, `"no"`, `--set-string`으로 준 값 포함)은 렌더가 실패한다.
+
+```yaml
+worker:
+  userNamespace: true
+```
+
+이 값은 scheduler만 받아 세션마다 만드는 worker Pod에 `hostUsers: false`로 붙이고, 설치·업그레이드 뒤 도는 격리 확인 Job(`werft-isolation-check`)의 Pod도 같은 값으로 띄운다. api·egress proxy 같은 chart Pod와 pre-pull DaemonSet은 그대로다. 켜거나 끄면 떠 있던 worker가 새 설정으로 다시 만들어진다. chart는 위 조건을 확인하지 않으므로, 켠 뒤 세션 하나를 실행해 worker Pod가 뜨는지, `hostUsers`가 `false`인지 확인한다.
+
+```bash
+kubectl -n werft get pods -l app.kubernetes.io/component=worker \
+  -o custom-columns=NAME:.metadata.name,HOST_USERS:.spec.hostUsers
+```
+
+Docker Compose 설치에는 이 값이 없다. Docker의 user namespace(`userns-remap`)는 그 호스트의 Docker 데몬 전체 설정이라 컨테이너 하나만 켤 수 없고, Werft가 켜거나 끄지 않는다. 필요하면 Docker 문서를 따라 호스트에서 직접 설정하되, 데몬의 모든 컨테이너와 기존 볼륨 소유권에 영향이 간다.
+
+알려진 제약:
+
+- **worker가 뜨지 않는 경우**: 위 조건 중 하나라도 맞지 않으면 worker Pod가 `Pending`이나 생성 실패로 남고 세션이 시작되지 않는다. Werft는 조건을 미리 확인하거나 콘솔에 알리지 않으므로, 켜기 전에 시험 클러스터에서 실제 저장소로 세션을 한 번 돌려 본다.
+- **격리 범위**: 노드에서 권한을 줄일 뿐 egress 규칙을 대신하지 않는다. worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다.
+- **실측 범위**: 이 값이 worker Pod에 `hostUsers: false`로 실리는 것까지는 Werft 시험으로 확인했다. 실제 user namespace 위에서 worker 턴이 도는 것과 gVisor와 함께 켠 경우는 아직 실측하지 않았다.
 
 ## 확인
 
@@ -272,12 +338,13 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
-3. worker 격리 판정을 읽는다. scheduler가 켜진 설치는 설치·업그레이드 뒤마다 hook Job `werft-isolation-check`가 한 번 돈다. 이 Job은 worker 라벨을 단 Pod를 worker와 같은 `worker.nodeSelector`·`worker.tolerations`·`worker.runtimeClassName`으로 띄워, api 세 포트(`3000`·`3100`·`3200`, `networkPolicy.worker.allowDirectGateway: true`면 `3200`은 빼고)와 클러스터 DNS(resolver 주소의 TCP 53과 이름 조회)에 닿는지만 시험하고, 로그 마지막 줄에 판정을 남긴다. 인터넷, 클라우드 메타데이터 주소(`169.254.169.254`), 데이터베이스로 가는 길은 시험하지 않는다. 어느 판정도 설치·업그레이드를 막지 않지만, Pod가 240초 안에 끝나지 못하면(이미지 pull 지연, Pending, quota) hook이 실패해 release가 실패할 수 있다. `isolationCheck.enabled: false`로 끌 수 있다.
+3. worker 격리 판정을 읽는다. scheduler가 켜진 설치는 설치·업그레이드 뒤마다 hook Job이 돈다. 표준 Job `werft-isolation-check`는 `worker.runtimeClassName`으로 돌고(값이 비면 노드의 기본 runtime), `worker.vm.runtimeClassName`을 채운 설치에서는 `-vm` Job `werft-isolation-check-vm`이 그 runtime으로 한 번 더 돈다. 두 Job은 runtime 이름만 다르고 시험과 판정이 같다. 각 Job은 worker 라벨을 단 Pod를 worker와 같은 `worker.nodeSelector`·`worker.tolerations`로 띄워, api 세 포트(`3000`·`3100`·`3200`, `networkPolicy.worker.allowDirectGateway: true`면 `3200`은 빼고)와 클러스터 DNS(resolver 주소의 TCP 53과 이름 조회)에 닿는지만 시험하고, 로그 마지막 줄에 판정을 남긴다. 인터넷, 클라우드 메타데이터 주소(`169.254.169.254`), 데이터베이스로 가는 길은 시험하지 않는다. 어느 판정도 설치·업그레이드를 막지 않지만, Pod가 240초 안에 끝나지 못하면(이미지 pull 지연, Pending, quota) hook이 실패해 release가 실패할 수 있다. `isolationCheck.enabled: false`로 끌 수 있다.
    - 이 Pod는 주소를 알려고 worker와 다르게 돈다. worker는 클러스터 resolver가 없고(`dnsPolicy: None`), Service 환경 변수를 받지 않으며(`enableServiceLinks: false`), egress proxy 이름을 `hostAliases`로 받는다. 이 Pod는 클러스터 resolver와 Service 환경 변수로 주소를 얻는다. 그래서 DNS 시험은 worker의 DNS 설정을 보는 것이 아니라, 주소를 아는 worker가 클러스터 DNS에 직접 닿을 수 있는지(NetworkPolicy가 그 길을 막는지)를 본다.
-   - worker namespace(`worker.namespace`, 새 설치는 `<release namespace>-workers`)가 release namespace와 다르면 Job은 worker namespace에서 그곳의 worker NetworkPolicy를 받고 돈다. 그곳에는 release의 Service 환경 변수가 없으므로, chart가 render 때 읽은 Service의 ClusterIP로 시험한다. 첫 설치에서는 render 때 Service가 아직 없어 어디에도 연결하지 않고 `unproven`으로 끝나며, 로그와 NOTES에 이 문장을 남긴다: "worker namespace를 따로 둔 첫 설치라 아직 판정하지 못했다. 같은 VERSION으로 helm upgrade를 한 번 더 돌리면 판정한다."(로그 원문 `Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge.`) render가 클러스터를 읽지 못하는 설치(`helm template`, GitOps, dry run)에서 worker namespace를 따로 두면 판정은 늘 이 `unproven`이다.
+   - worker namespace(`worker.namespace`, 새 설치는 `<release namespace>-workers`)가 release namespace와 다르면 Job은 worker namespace에서 그곳의 worker NetworkPolicy를 받고 돈다. 그곳에는 release의 Service 환경 변수가 없다. 그래서 release namespace의 hook Job `werft-isolation-handoff`가 실행 때 Service 주소(egress proxy와 api 세 포트)를 받아 worker namespace의 ConfigMap `werft-isolation-handoff`에 적어 두고, 점검 Job은 그 주소로 시험한다. render 때 클러스터를 읽지 않으므로 첫 설치·업그레이드·`helm template`·GitOps 모두 같은 길로 판정한다. 주소를 넘기지 못하면 `unproven`이고, 로그가 `kubectl -n werft logs job/werft-isolation-handoff`를 가리킨다.
+   - release namespace에 egress를 막는 NetworkPolicy를 따로 둔 설치는 hook Pod(`<fullname>-isolation-handoff`)가 `kubernetes.default`(API 서버)에 닿을 수 있어야 한다. 닿지 못하면 판정은 `unproven`으로 남고, 설치·업그레이드는 실패하지 않는다.
    - release namespace에서 worker namespace로 옮긴 설치에는 옮기기 전의 Job이 release namespace에 남는다. 그 Pod는 worker로 세지 않으므로 옮김을 막지 않고, 지워도 된다.
    - hook이 업그레이드마다 약 37초를 더해 업그레이드가 길어지므로, 그동안 답하지 않은 권한 요청은 park 시간(`pending_request_park_after_sec`, 기본 300초)을, 입력 없이 기다리는 worker는 idle 시간(`worker_idle_sec`, 기본 120초)을 넘기기 쉽다. park된 요청은 답하면 이어지고, idle로 끝난 worker의 세션은 다음 입력에 새 worker로 이어진다.
-   - 판정은 worker namespace를 따로 둔 설치(새 설치)는 아래 첫 줄로, worker가 release namespace에 있는 설치는 둘째 줄로 읽는다.
+   - 판정은 worker namespace를 따로 둔 설치(새 설치)는 아래 첫 줄로, worker가 release namespace에 있는 설치는 둘째 줄로 읽는다. `-vm` Job의 판정은 같은 명령에서 Job 이름만 `werft-isolation-check-vm`으로 바꿔 읽는다.
 
 ```bash
 kubectl -n werft-workers logs job/werft-isolation-check
@@ -288,7 +355,7 @@ kubectl -n werft logs job/werft-isolation-check
 | --- | --- | --- |
 | `isolated` | worker 라벨 Pod가 egress proxy에는 닿고, 시험한 api 포트와 클러스터 DNS에는 닿지 못했다 | 없음 |
 | `reachable` | api나 DNS에 닿았다(`FAIL` 줄이 닿은 주소를 적는다). worker가 격리되지 않은 상태다 | 클러스터 CNI가 NetworkPolicy를 집행하는지 확인한다(EKS는 VPC CNI network policy agent를 켠다). `networkPolicy.enabled`가 `true`인지도 본다. 고친 뒤 같은 `VERSION`으로 4단계 명령을 다시 실행하면 Job이 다시 돈다 |
-| `unproven` | egress proxy에도 닿지 못했거나 Service 주소를 받지 못해 판정할 수 없다. worker namespace를 따로 둔 첫 설치는 늘 이 판정이다(`UNPROVEN Not judged yet` 줄) | egress proxy Pod가 ready인지 확인하고 4단계 명령을 다시 실행한다. 첫 설치라면 같은 `VERSION`으로 4단계 명령을 한 번 더 실행하면 판정한다 |
+| `unproven` | egress proxy에도 닿지 못했거나 Service 주소를 받지 못해 판정할 수 없다. 주소를 넘겨받지 못한 경우에는 `UNPROVEN no Service address was handed over` 줄이, 넘겨받은 주소가 `<host>:<port>` 꼴이 아니면 `UNPROVEN a Service address handed over is not <host>:<port>` 줄이 남는다 | egress proxy Pod가 ready인지 확인하고 4단계 명령을 다시 실행한다. 주소를 넘겨받지 못했다면 줄에 적힌 넘김 Job 로그(`kubectl -n <release namespace> logs job/werft-isolation-handoff`)를 본다 |
 
 4. worker 노드를 점검한다. 아래 두 값은 노드의 설정이라 위 Job도 Werft도 확인하지 않는다. 틀려도 worker는 조용히 돈다. worker가 뜨는 노드(`worker.nodeSelector`로 고른 노드 풀)마다 확인한다.
 
