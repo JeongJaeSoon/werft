@@ -313,7 +313,7 @@ describe("사용량·한도", () => {
       within(tabs)
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["개요", "사용량", "도구 활동", "에이전트 예산"]);
+    ).toEqual(["개요", "사용량", "도구 활동", "팀 예산"]);
     expect(screen.getByRole("group", { name: "집계 범위" })).toBeTruthy();
     const asked = api.calls.find((call) => call.path === "/v1/usage/series");
     expect(asked?.search).toBe(
@@ -469,7 +469,7 @@ describe("사용량·한도", () => {
     );
   });
 
-  test("탭을 오가도 기간·범위가 남고, 에이전트 예산 탭과 도구의 에이전트는 들고 가지 않는다", async () => {
+  test("탭을 오가도 기간·범위가 남고, 팀 예산 탭과 도구의 에이전트는 들고 가지 않는다", async () => {
     setSystemTime(NOW);
     const { history } = renderAt(
       "/operations/tools?days=7&scope=me&agent_id=00000000-0000-4000-8000-000000000001",
@@ -495,7 +495,7 @@ describe("사용량·한도", () => {
       await waitFor(() => expect(history.location.pathname).toBe(path));
       expect(search()).toEqual({ days: "7", scope: "me" });
     }
-    await user.click(await tab("에이전트 예산"));
+    await user.click(await tab("팀 예산"));
     await waitFor(() =>
       expect(history.location.pathname).toBe("/operations/limits"),
     );
@@ -516,7 +516,7 @@ describe("사용량·한도", () => {
     ).toStartWith("?scope=installation&");
   });
 
-  test("admin: 실행 용량(사용 중인 슬롯·입력 보관 막대)은 개요에 있고 에이전트 예산 탭에는 없다", async () => {
+  test("admin: 실행 용량(사용 중인 슬롯·입력 보관 막대)은 개요에 있고 팀 예산 탭에는 없다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations", {
       "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
@@ -541,7 +541,7 @@ describe("사용량·한도", () => {
     await user.click(
       within(
         screen.getByRole("navigation", { name: "사용량·한도 탭" }),
-      ).getByRole("link", { name: "에이전트 예산" }),
+      ).getByRole("link", { name: "팀 예산" }),
     );
     await screen.findByRole("table", { name: "적용 중인 한도" });
     expect(screen.queryByRole("region", { name: "실행 용량" })).toBeNull();
@@ -787,7 +787,7 @@ describe("사용량·한도", () => {
   });
 
   for (const [role, who] of [["member", memberMe]] as const) {
-    test(`${role}: 개요에 설치 전체 범위·slot 줄이 없고 /v1/limits를 읽지 않으며, 에이전트 예산 탭은 있다`, async () => {
+    test(`${role}: 개요에 설치 전체 범위·slot 줄이 없고 /v1/limits를 읽지 않으며, 팀 예산 탭은 있다`, async () => {
       setSystemTime(NOW);
       const { api } = renderAt("/operations", {
         "GET /v1/auth/me": () => json(200, who()),
@@ -799,7 +799,7 @@ describe("사용량·한도", () => {
         within(tabs)
           .getAllByRole("link")
           .map((a) => a.textContent),
-      ).toEqual(["개요", "사용량", "도구 활동", "에이전트 예산"]);
+      ).toEqual(["개요", "사용량", "도구 활동", "팀 예산"]);
       expect(screen.queryByRole("group", { name: "집계 범위" })).toBeNull();
       expect(screen.queryByText("동시 실행 슬롯 · 설치 전체")).toBeNull();
       expect(api.calls.some((call) => call.path === "/v1/limits")).toBe(false);
@@ -2117,7 +2117,7 @@ describe("사용량·한도", () => {
     ).toHaveLength(1);
   });
 
-  test("옛 /operations/limits 주소: owner는 에이전트 예산 탭에서 설치·세션 한도 표를 읽은 시각과 함께 본다", async () => {
+  test("옛 /operations/limits 주소: owner는 팀 예산 탭에서 설치·세션 한도 표를 읽은 시각과 함께 본다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/limits", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -2143,7 +2143,7 @@ describe("사용량·한도", () => {
     expect(screen.getByText(/^설치 전체에 적용됩니다 · /)).toBeTruthy();
     expect(
       within(screen.getByRole("navigation", { name: "사용량·한도 탭" }))
-        .getByRole("link", { name: "에이전트 예산" })
+        .getByRole("link", { name: "팀 예산" })
         .getAttribute("aria-current"),
     ).toBe("page");
     expect(screen.queryByRole("region", { name: "실행 용량" })).toBeNull();
@@ -2160,7 +2160,7 @@ describe("사용량·한도", () => {
   };
 
   for (const [role, who] of [["member", memberMe]] as const) {
-    test(`옛 /operations/limits 주소: ${role}는 에이전트 예산 탭에서 /v1/limits?scope=me만 읽어 세션 한도 4개와 정적 행을 본다`, async () => {
+    test(`옛 /operations/limits 주소: ${role}는 팀 예산 탭에서 /v1/limits?scope=me만 읽어 세션 한도 4개와 정적 행을 본다`, async () => {
       setSystemTime(NOW);
       const { api } = renderAt("/operations/limits", {
         "GET /v1/auth/me": () => json(200, who()),
@@ -2194,7 +2194,7 @@ describe("사용량·한도", () => {
     });
   }
 
-  test("에이전트 예산 탭: member의 한도 읽기가 실패하면 0이나 빈 표가 아니라 다시 시도할 수 있는 실패를 보인다", async () => {
+  test("팀 예산 탭: member의 한도 읽기가 실패하면 0이나 빈 표가 아니라 다시 시도할 수 있는 실패를 보인다", async () => {
     let calls = 0;
     renderAt("/operations/limits", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -2216,58 +2216,52 @@ describe("사용량·한도", () => {
   });
 
   const budgetRow = (name: string, cost: number | null, spent: number) => ({
-    agent_id: crypto.randomUUID(),
+    team_id: crypto.randomUUID(),
     name,
-    team: { id: crypto.randomUUID(), name: "플랫폼 팀" },
     limit: { cost_usd: cost, tokens: null },
     revision: null,
     usage: {
       period_start: "2026-10-01",
-      time_zone: "UTC",
       agent_stop_percent: 80,
       estimated_call_count: 0,
       cost_usd: {
         spent,
         reserved: 0,
         agent_stopped: cost === null ? null : false,
-        stopped: cost === null ? null : false,
       },
-      tokens: { spent: 0, reserved: 0, agent_stopped: null, stopped: null },
+      tokens: { spent: 0, reserved: 0, agent_stopped: null },
     },
     days: [],
   });
 
-  test("에이전트 예산 탭: owner는 쪽을 끝까지 넘겨 모든 에이전트의 월 예산을 멈춘 것부터 보고, 이름은 에이전트 상세의 예산이 있는 탭으로 간다", async () => {
+  test("팀 예산 탭: owner는 쪽을 끝까지 넘겨 모든 팀의 월 예산을 보고, 팀 이름은 팀 상세로 간다", async () => {
     setSystemTime(NOW);
-    const ga = budgetRow("가 에이전트", 100, 50);
-    const na = budgetRow("나 에이전트", null, 3);
-    const da = budgetRow("다 에이전트", 200, 190);
-    const first = [ga, na];
-    const second = [da];
+    const first = [budgetRow("가 팀", 100, 50), budgetRow("나 팀", null, 3)];
+    const second = [budgetRow("다 팀", 200, 190)];
     const cursor = crypto.randomUUID();
     const { api } = renderAt("/operations/limits", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/limits": () => json(200, LIMITS),
-      "GET /v1/agent-budgets": (request) =>
+      "GET /v1/team-budgets": (request) =>
         new URL(request.url).searchParams.get("cursor") === cursor
           ? json(200, { items: second, next_cursor: null })
           : json(200, { items: first, next_cursor: cursor }),
     });
-    const table = await screen.findByRole("table", {
-      name: "에이전트의 월 예산",
-    });
-    await within(table).findByText("다 에이전트");
-    // 95% stops the agent's own work, no budget next, 50% last.
+    const table = await screen.findByRole("table", { name: "팀의 월 예산" });
+    await within(table).findByText("다 팀");
     expect(
       within(table)
         .getAllByRole("link")
         .map((a) => [a.textContent, a.getAttribute("href")]),
     ).toEqual(
-      [da, na, ga].map((row) => [row.name, `/agents/${row.agent_id}?tab=card`]),
+      [...first, ...second].map((row) => [
+        row.name,
+        `/members/teams/${row.team_id}`,
+      ]),
     );
     expect(
       api.calls
-        .filter((call) => call.path === "/v1/agent-budgets")
+        .filter((call) => call.path === "/v1/team-budgets")
         .map((call) => new URLSearchParams(call.search).get("cursor")),
     ).toEqual([null, cursor]);
     // The budgets come first, the limits under them.
@@ -2278,47 +2272,40 @@ describe("사용량·한도", () => {
     expect(screen.getByText("10월 · 24일째")).toBeTruthy();
   });
 
-  test("에이전트 예산 탭: 같은 cursor를 다시 받으면 끝없이 넘기지 않고 다시 시도할 수 있는 실패를 보인다", async () => {
+  test("팀 예산 탭: 같은 cursor를 다시 받으면 끝없이 넘기지 않고 다시 시도할 수 있는 실패를 보인다", async () => {
     setSystemTime(NOW);
     const cursor = crypto.randomUUID();
     const { api } = renderAt("/operations/limits", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/limits": () => json(200, LIMITS),
-      "GET /v1/agent-budgets": () =>
+      "GET /v1/team-budgets": () =>
         json(200, {
-          items: [budgetRow("가 에이전트", 100, 50)],
+          items: [budgetRow("가 팀", 100, 50)],
           next_cursor: cursor,
         }),
     });
     expect(
       await screen.findByRole("button", { name: "다시 시도" }),
     ).toBeTruthy();
-    expect(
-      screen.queryByRole("table", { name: "에이전트의 월 예산" }),
-    ).toBeNull();
+    expect(screen.queryByRole("table", { name: "팀의 월 예산" })).toBeNull();
     expect(
       api.calls
-        .filter((call) => call.path === "/v1/agent-budgets")
+        .filter((call) => call.path === "/v1/team-budgets")
         .map((call) => new URLSearchParams(call.search).get("cursor")),
     ).toEqual([null, cursor]);
   });
 
-  test("에이전트 예산 탭: 모든 에이전트의 예산을 읽을 권한이 없는 member는 그 절을 읽지도 보지도 않는다", async () => {
+  test("팀 예산 탭: 팀을 관리하지 못하는 member는 팀 예산을 읽지도 보지도 않는다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/limits", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/limits?scope=me": () => json(200, MEMBER_LIMITS),
-      "GET /v1/agent-budgets": () =>
-        json(200, {
-          items: [budgetRow("가 에이전트", 100, 50)],
-          next_cursor: null,
-        }),
+      "GET /v1/team-budgets": () =>
+        json(200, { items: [budgetRow("가 팀", 100, 50)], next_cursor: null }),
     });
     await screen.findByRole("table", { name: "적용 중인 한도" });
-    expect(
-      screen.queryByRole("heading", { name: "에이전트의 월 예산" }),
-    ).toBeNull();
-    expect(api.calls.some((call) => call.path === "/v1/agent-budgets")).toBe(
+    expect(screen.queryByRole("heading", { name: "팀의 월 예산" })).toBeNull();
+    expect(api.calls.some((call) => call.path === "/v1/team-budgets")).toBe(
       false,
     );
   });
@@ -2327,12 +2314,12 @@ describe("사용량·한도", () => {
     [403, "FORBIDDEN"],
     [404, "NOT_FOUND"],
   ] as const) {
-    test(`에이전트 예산 탭: 목록이 ${status}이면 에이전트 예산 절을 빼고 한도 표만 보인다`, async () => {
+    test(`팀 예산 탭: 목록이 ${status}이면 팀 예산 절을 빼고 한도 표만 보인다`, async () => {
       setSystemTime(NOW);
       renderAt("/operations/limits", {
         "GET /v1/auth/me": () => json(200, me()),
         "GET /v1/limits": () => json(200, LIMITS),
-        "GET /v1/agent-budgets": () => apiError(status, code, "x"),
+        "GET /v1/team-budgets": () => apiError(status, code, "x"),
       });
       const limits = await screen.findByRole("table", {
         name: "적용 중인 한도",
@@ -2340,37 +2327,33 @@ describe("사용량·한도", () => {
       await within(limits).findByText("7 / 10");
       await waitFor(() =>
         expect(
-          screen.queryByRole("heading", { name: "에이전트의 월 예산" }),
+          screen.queryByRole("heading", { name: "팀의 월 예산" }),
         ).toBeNull(),
       );
       expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
     });
   }
 
-  test("에이전트 예산 탭: 에이전트 예산 읽기가 실패하면 다시 시도할 수 있는 실패를 보인다", async () => {
+  test("팀 예산 탭: 팀 예산 읽기가 실패하면 다시 시도할 수 있는 실패를 보인다", async () => {
     setSystemTime(NOW);
     let calls = 0;
     renderAt("/operations/limits", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/limits": () => json(200, LIMITS),
-      "GET /v1/agent-budgets": () =>
+      "GET /v1/team-budgets": () =>
         ++calls === 1
           ? apiError(500, "INTERNAL", "x")
           : json(200, {
-              items: [budgetRow("가 에이전트", 100, 50)],
+              items: [budgetRow("가 팀", 100, 50)],
               next_cursor: null,
             }),
     });
     const retry = await screen.findByRole("button", { name: "다시 시도" });
-    expect(
-      screen.queryByRole("table", { name: "에이전트의 월 예산" }),
-    ).toBeNull();
+    expect(screen.queryByRole("table", { name: "팀의 월 예산" })).toBeNull();
     const user = await setupUser();
     await user.click(retry);
-    const table = await screen.findByRole("table", {
-      name: "에이전트의 월 예산",
-    });
-    expect(await within(table).findByText("가 에이전트")).toBeTruthy();
+    const table = await screen.findByRole("table", { name: "팀의 월 예산" });
+    expect(await within(table).findByText("가 팀")).toBeTruthy();
   });
 });
 

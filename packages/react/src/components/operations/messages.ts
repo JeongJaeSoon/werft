@@ -1,5 +1,4 @@
 import type { SessionStatus } from "@werft-ai/contracts";
-import type { PaginationMessages } from "@werft-ai/ui";
 
 import type { Locale } from "../../messages/index.ts";
 import type { UsageOutcomeKind } from "./usage-outcomes.tsx";
@@ -137,41 +136,33 @@ export interface InstallationLimitsMessages {
   readonly noFigure: string;
 }
 
-export interface AgentBudgetsMessages {
-  /** Above the table: how a budget stops work. */
-  readonly intro: (stopPercent: number) => string;
+export interface TeamBudgetsMessages {
   readonly title: string;
-  /** This month and how far into it: "12월 · 16일째". */
+  /** This month and how far into it, UTC: "12월 · 16일째". */
   readonly monthDay: (month: number, day: number) => string;
-  readonly agent: string;
   readonly team: string;
   readonly budget: string;
   readonly spent: string;
-  readonly tokensSpent: string;
+  readonly left: string;
   readonly used: string;
-  readonly usedMeter: (agent: string) => string;
-  readonly state: string;
-  readonly states: Readonly<
-    Record<"stopped" | "ownStopped" | "none" | "ok", string>
-  >;
+  readonly usedMeter: (team: string) => string;
+  readonly pace: string;
   readonly out: string;
-  /** Before the day on a phone row: "다 쓰는 날 12월 20일". */
-  readonly outShort: string;
-  /** A day of this month: "12월 20일". */
+  /** A day of this month, UTC: "12월 20일". */
   readonly day: (month: number, day: number) => string;
   readonly notThisMonth: string;
   readonly spentAll: string;
-  /** What an agent with no budget means: its own work does not run. */
-  readonly ownWorkOff: string;
+  /** The server stopped the agents' own work on this team's budget. */
+  readonly stopped: string;
   /** Neither a cost nor a token budget is set. */
   readonly noBudget: string;
-  /** The managing team is archived or gone. */
-  readonly noTeam: string;
+  /** What a team with no budget means: the agents' own work does not run. */
+  readonly noBudgetOut: string;
+  /** A token amount in the place of a dollar one, for a token-only budget. */
   readonly tokens: (amount: string) => string;
-  readonly note: string;
+  readonly note: (stopPercent: number) => string;
   readonly empty: string;
   readonly loading: string;
-  readonly pagination: PaginationMessages;
 }
 
 export interface UsageCostTableMessages {
@@ -412,7 +403,7 @@ export interface OperationsMessages {
   readonly usageFilters: UsageFiltersMessages;
   readonly usageKpis: UsageKpisMessages;
   readonly installationLimits: InstallationLimitsMessages;
-  readonly agentBudgets: AgentBudgetsMessages;
+  readonly teamBudgets: TeamBudgetsMessages;
   readonly usageCostTable: UsageCostTableMessages;
   readonly usageInitiatorSplit: UsageInitiatorSplitMessages;
   readonly usageOutcomes: UsageOutcomesMessages;
@@ -641,7 +632,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           overview: "개요",
           usage: "사용량",
           tools: "도구 활동",
-          limits: "에이전트 예산",
+          limits: "팀 예산",
         },
         soon: "아직 준비 중인 화면입니다.",
       },
@@ -719,43 +710,28 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         notMeasured: "미계측",
         noFigure: "제공 안 됨",
       },
-      agentBudgets: {
-        intro: (stopPercent) =>
-          `예산은 에이전트마다 돈과 토큰으로 정합니다. ${stopPercent}%를 쓰면 에이전트가 스스로 하는 일이 먼저 멈추고, 다 쓰면 사람이 시킨 일도 다음 모델 호출부터 멈춥니다. 다음 달 1일에 다시 시작합니다.`,
-        title: "에이전트의 월 예산",
+      teamBudgets: {
+        title: "팀의 월 예산",
         monthDay: (month, day) => `${month}월 · ${day}일째`,
-        agent: "에이전트",
         team: "팀",
         budget: "예산",
         spent: "쓴 돈",
-        tokensSpent: "쓴 토큰",
+        left: "남은 돈",
         used: "쓴 정도",
-        usedMeter: (agent) => `${agent} 예산을 쓴 정도`,
-        state: "상태",
-        states: {
-          stopped: "멈춤",
-          ownStopped: "스스로 하는 일 멈춤",
-          none: "예산 없음",
-          ok: "여유 있음",
-        },
+        usedMeter: (team) => `${team} 예산을 쓴 정도`,
+        pace: "하루 평균",
         out: "이 속도면 다 쓰는 날",
-        outShort: "다 쓰는 날",
         day: (month, day) => `${month}월 ${day}일`,
         notThisMonth: "이번 달 안에는 다 쓰지 않음",
         spentAll: "다 씀",
-        ownWorkOff: "스스로 하는 일 꺼짐",
+        stopped: "에이전트 스스로 하는 작업 멈춤",
         noBudget: "예산 없음",
-        noTeam: "팀 없음",
+        noBudgetOut: "에이전트 스스로 하는 작업은 실행 안 됨",
         tokens: (amount) => `${amount} 토큰`,
-        note: "예산이 없는 에이전트는 스스로 하는 일(루틴, 지켜보는 일, 끼어드는 대화)을 하지 않습니다. 사람이 시킨 일은 합니다. 예산은 워크스페이스 어드민이 에이전트 설정에서 정합니다. 팀에는 예산이 없습니다.",
-        empty: "에이전트가 없습니다.",
-        loading: "에이전트 예산을 읽는 중",
-        pagination: {
-          label: "페이지 이동",
-          previous: "이전 페이지",
-          next: "다음 페이지",
-          page: (page) => `${page}페이지`,
-        },
+        note: (stopPercent) =>
+          `팀 예산은 사람이나 API 키가 시키지 않고 에이전트가 스스로 연 작업에 매깁니다. 비용이나 토큰이 예산의 ${stopPercent}%에 닿으면 그 작업이 멈추고, 다음 달 1일(UTC)이나 관리자가 예산을 올리면 다시 시작합니다.`,
+        empty: "팀이 없습니다.",
+        loading: "팀 예산을 읽는 중",
       },
       usageCostTable: {
         sessions: "세션",
@@ -948,7 +924,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           overview: "概要",
           usage: "使用量",
           tools: "ツールの活動",
-          limits: "エージェントの予算",
+          limits: "チーム予算",
         },
         soon: "この画面はまだ準備中です。",
       },
@@ -1028,43 +1004,28 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         notMeasured: "未計測",
         noFigure: "提供なし",
       },
-      agentBudgets: {
-        intro: (stopPercent) =>
-          `予算はエージェントごとに金額とトークンで設定します。${stopPercent}%に達するとエージェントの自発的な作業が先に止まり、使い切ると人が依頼した作業も次のモデル呼び出しから止まります。翌月1日に再開します。`,
-        title: "エージェントの月間予算",
+      teamBudgets: {
+        title: "チームの月間予算",
         monthDay: (month, day) => `${month}月・${day}日目`,
-        agent: "エージェント",
         team: "チーム",
         budget: "予算",
         spent: "使用額",
-        tokensSpent: "使用トークン",
+        left: "残額",
         used: "使用率",
-        usedMeter: (agent) => `${agent}の予算の使用率`,
-        state: "状態",
-        states: {
-          stopped: "停止",
-          ownStopped: "自発的な作業を停止",
-          none: "予算なし",
-          ok: "余裕あり",
-        },
+        usedMeter: (team) => `${team}の予算の使用率`,
+        pace: "1日平均",
         out: "このペースで使い切る日",
-        outShort: "使い切る日",
         day: (month, day) => `${month}月${day}日`,
         notThisMonth: "今月中は使い切らない",
         spentAll: "使い切り",
-        ownWorkOff: "自発的な作業はオフ",
+        stopped: "エージェントが自ら行う作業を停止中",
         noBudget: "予算なし",
-        noTeam: "チームなし",
+        noBudgetOut: "エージェントが自ら行う作業は実行されない",
         tokens: (amount) => `${amount} トークン`,
-        note: "予算のないエージェントは自発的な作業(ルーティン、見守り、会話への参加)を行いません。人が依頼した作業は実行します。予算はワークスペースの管理者がエージェントの設定で決めます。チームには予算がありません。",
-        empty: "エージェントがありません。",
-        loading: "エージェントの予算を読み込み中",
-        pagination: {
-          label: "ページ移動",
-          previous: "前のページ",
-          next: "次のページ",
-          page: (page) => `${page}ページ`,
-        },
+        note: (stopPercent) =>
+          `チーム予算は、人や API キーの指示ではなくエージェントが自ら開いた作業にかかります。コストかトークンが予算の${stopPercent}%に達すると、その作業は止まり、翌月1日(UTC)か、管理者が予算を上げると再開します。`,
+        empty: "チームがありません。",
+        loading: "チーム予算を読み込み中",
       },
       usageCostTable: {
         sessions: "セッション",
@@ -1260,7 +1221,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           overview: "Overview",
           usage: "Usage",
           tools: "Tool activity",
-          limits: "Agent budgets",
+          limits: "Team budgets",
         },
         soon: "This screen is not ready yet.",
       },
@@ -1341,43 +1302,28 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         notMeasured: "Not measured",
         noFigure: "Not provided",
       },
-      agentBudgets: {
-        intro: (stopPercent) =>
-          `A budget is set per agent, in money and tokens. At ${stopPercent}% the agent's own work stops first; once it is used up, work people asked for stops too, from the next model call. It starts again on the 1st of next month.`,
-        title: "Monthly agent budgets",
+      teamBudgets: {
+        title: "Monthly team budgets",
         monthDay: (month, day) => `${EN_MONTHS[month - 1]} · day ${day}`,
-        agent: "Agent",
         team: "Team",
         budget: "Budget",
         spent: "Spent",
-        tokensSpent: "Tokens",
+        left: "Left",
         used: "Used",
-        usedMeter: (agent) => `Share of ${agent}'s budget used`,
-        state: "Status",
-        states: {
-          stopped: "Stopped",
-          ownStopped: "Own work stopped",
-          none: "No budget",
-          ok: "Within budget",
-        },
+        usedMeter: (team) => `Share of ${team}'s budget used`,
+        pace: "Per day",
         out: "Runs out at this pace",
-        outShort: "Runs out",
-        day: (month, day) => `${EN_MONTHS[month - 1]?.slice(0, 3)} ${day}`,
+        day: (month, day) => `${EN_MONTHS[month - 1]} ${day}`,
         notThisMonth: "Not within this month",
         spentAll: "Used up",
-        ownWorkOff: "Own work is off",
+        stopped: "Agents' own work stopped",
         noBudget: "No budget",
-        noTeam: "No team",
+        noBudgetOut: "Agents' own work does not run",
         tokens: (amount) => `${amount} tokens`,
-        note: "An agent with no budget does none of its own work (routines, watched items, stepping into a conversation); work people ask for still runs. A workspace admin sets the budget in the agent's settings. Teams have no budget.",
-        empty: "No agents.",
-        loading: "Loading agent budgets",
-        pagination: {
-          label: "Pagination",
-          previous: "Previous page",
-          next: "Next page",
-          page: (page) => `Page ${page}`,
-        },
+        note: (stopPercent) =>
+          `A team budget is charged for work an agent opens on its own, not for work a person or an API key asks for. When cost or tokens reach ${stopPercent}% of the budget, that work stops until the 1st of next month (UTC), or until an admin raises the budget.`,
+        empty: "No teams.",
+        loading: "Loading team budgets",
       },
       usageCostTable: {
         sessions: "Sessions",

@@ -253,8 +253,6 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   "agent.emergency_stop",
   "agent.admin.manage",
   "agent.ownerless.manage",
-  "agent.budget_read",
-  "agent.budget.manage",
   "credential.bind",
   "binding.manage",
   "achievement_rule.manage",

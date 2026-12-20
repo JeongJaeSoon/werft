@@ -13,7 +13,7 @@ import {
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
-  ListAgentBudgetsResponse,
+  ListTeamBudgetsResponse,
   MemberLimitsResponse,
   UsageBreakdownBy,
   UsageBreakdownResponse,
@@ -35,7 +35,6 @@ import {
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
-  AgentBudgets,
   Findings,
   findTools,
   InstallationCapacity,
@@ -49,6 +48,7 @@ import {
   QueueHistoryChart,
   SessionCounts,
   sortTools,
+  TeamBudgets,
   TOOL_DETAIL_CALLS,
   type ToolCallSort,
   ToolDetail,
@@ -859,39 +859,39 @@ export function OperationsToolsScreen() {
   );
 }
 
-// The API's largest page, so a few calls read every agent.
-const AGENT_BUDGETS_PAGE = 100;
+// The API's largest page, so a few calls read every team.
+const TEAM_BUDGETS_PAGE = 100;
 
 /**
- * Every agent's budget, page after page, for those who read them all. An api
+ * Every team's budget, page after page, for those who manage teams. An api
  * from before the list answers 404 and a refused read 403: the section is
  * left out, as for one who may not read it.
  */
-function AgentBudgetsSection() {
+function TeamBudgetsSection() {
   const { client } = useWerft();
   const budgets = useQuery({
-    queryKey: scopedKey(client, "agent-budgets"),
+    queryKey: scopedKey(client, "team-budgets"),
     queryFn: async () => {
-      const items: ListAgentBudgetsResponse["items"][number][] = [];
+      const items: ListTeamBudgetsResponse["items"][number][] = [];
       const seen = new Set<string>();
       let cursor: string | undefined;
       do {
         // A cursor handed back twice would page forever.
         if (cursor !== undefined) {
           if (seen.has(cursor))
-            throw new Error("GET /v1/agent-budgets repeated a cursor");
+            throw new Error("GET /v1/team-budgets repeated a cursor");
           seen.add(cursor);
         }
         const page = (await unwrap(
-          client.GET("/v1/agent-budgets", {
+          client.GET("/v1/team-budgets", {
             params: {
               query: {
-                limit: AGENT_BUDGETS_PAGE,
+                limit: TEAM_BUDGETS_PAGE,
                 ...(cursor ? { cursor } : {}),
               },
             },
           }),
-        )) as ListAgentBudgetsResponse;
+        )) as ListTeamBudgetsResponse;
         items.push(...page.items);
         cursor = page.next_cursor ?? undefined;
       } while (cursor);
@@ -906,14 +906,12 @@ function AgentBudgetsSection() {
   )
     return null;
   return (
-    <AgentBudgets
+    <TeamBudgets
       budgets={budgets.data}
-      agentLink={(id, name) => (
-        // The agent's monthly budget is set in its card tab.
+      teamLink={(teamId, name) => (
         <Link
-          to="/agents/$id"
-          params={{ id }}
-          search={{ tab: "card" }}
+          to="/members/teams/$teamId"
+          params={{ teamId }}
           className={linkVariants()}
         >
           {name}
@@ -935,7 +933,7 @@ function AgentBudgetsSection() {
 
 export function OperationsLimitsScreen() {
   const { client } = useWerft();
-  const readsAgentBudgets = useHasPermission("agent.budget_read");
+  const managesTeams = useHasPermission("team.manage");
   const operator = useHasPermission("usage.installation_read");
   const installation = useInstallationLimits(operator);
   const own = useQuery({
@@ -950,7 +948,7 @@ export function OperationsLimitsScreen() {
   const limits = operator ? installation : own;
   return (
     <div className="flex min-w-0 flex-col gap-8">
-      {readsAgentBudgets ? <AgentBudgetsSection /> : null}
+      {managesTeams ? <TeamBudgetsSection /> : null}
       <InstallationLimits
         scope={operator ? "installation" : "me"}
         limits={limits.data}

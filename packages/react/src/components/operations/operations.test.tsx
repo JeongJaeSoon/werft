@@ -22,8 +22,8 @@ const { findTools, sortTools, TOOL_SEARCH_DEBOUNCE_MS, ToolsFilter } =
 const { InstallationCapacity, InstallationLimits } = await import(
   "./installation-limits.tsx"
 );
-const { AgentBudgets, budgetMonth, agentBudgetFigures } = await import(
-  "./agent-budgets.tsx"
+const { TeamBudgets, budgetMonth, teamBudgetFigures } = await import(
+  "./team-budgets.tsx"
 );
 const { OperationsHead } = await import("./operations-head.tsx");
 const { UsageFilters } = await import("./usage-filters.tsx");
@@ -1100,142 +1100,113 @@ describe("InstallationCapacity", () => {
   });
 });
 
-function agentBudget(
+function teamBudget(
   name: string,
-  cost: { limit: number | null; spent: number },
+  cost: number | null,
+  spent: number,
   options: {
-    tokens?: { limit: number | null; spent: number };
-    /** The server's 100% flag, which counts what running calls hold. */
-    stopped?: boolean;
-    team?: string | null;
+    tokens?: { limit: number; spent: number };
+    stopped?: { cost?: boolean; tokens?: boolean };
     periodStart?: string;
   } = {},
 ) {
-  const {
-    tokens = { limit: null, spent: 0 },
-    stopped = false,
-    team = "플랫폼 팀",
-    periodStart = "2026-12-01",
-  } = options;
-  const part = ({ limit, spent }: { limit: number | null; spent: number }) => ({
-    spent,
+  const { tokens, stopped = {}, periodStart = "2026-12-01" } = options;
+  const part = (
+    amount: number,
+    stop: boolean | undefined,
+    limited: boolean,
+  ) => ({
+    spent: amount,
     reserved: 0,
-    agent_stopped: limit === null ? null : false,
-    stopped: limit === null ? null : stopped,
+    agent_stopped: limited ? (stop ?? false) : null,
   });
   return {
-    agent_id: crypto.randomUUID(),
+    team_id: crypto.randomUUID(),
     name,
-    team: team === null ? null : { id: crypto.randomUUID(), name: team },
-    limit: { cost_usd: cost.limit, tokens: tokens.limit },
+    limit: { cost_usd: cost, tokens: tokens?.limit ?? null },
     revision: null,
     usage: {
       period_start: periodStart,
-      time_zone: "UTC",
       agent_stop_percent: 80,
       estimated_call_count: 0,
-      cost_usd: part(cost),
-      tokens: part(tokens),
+      cost_usd: part(spent, stopped.cost, cost !== null),
+      tokens: part(tokens?.spent ?? 0, stopped.tokens, tokens !== undefined),
     },
     days: [],
   };
 }
 
-describe("agentBudgetFigures", () => {
-  test("돈과 토큰 가운데 더 찬 쪽의 %와, 그 속도로 먼저 닿는 쪽의 날을 쓴다", () => {
-    // Cost 40%, tokens 85%: the tokens are fuller and run out first.
-    expect(
-      agentBudgetFigures(
-        agentBudget(
-          "토큰이 더 참",
-          { limit: 250, spent: 100 },
-          { tokens: { limit: 1_000_000, spent: 850_000 } },
-        ),
-        "2026-12-10",
-      ),
-    ).toEqual({
-      state: "ownStopped",
-      percent: 85,
-      out: { kind: "day", month: 12, day: 12 },
+describe("teamBudgetFigures", () => {
+  test("하루 평균은 오늘까지의 날 수로 나누고, 그 속도로 예산에 닿는 날을 이번 달 안에서만 적는다", () => {
+    const platform = teamBudgetFigures(
+      teamBudget("플랫폼 팀", 250, 205),
+      "2026-12-16",
+    );
+    expect(platform).toEqual({
+      unit: "usd",
+      limit: 250,
+      spent: 205,
+      left: 45,
+      percent: 82,
+      pace: 205 / 16,
+      out: { kind: "day", month: 12, day: 20 },
     });
-    // Cost 90%, tokens 10%.
     expect(
-      agentBudgetFigures(
-        agentBudget(
-          "돈이 더 참",
-          { limit: 100, spent: 90 },
-          { tokens: { limit: 1_000_000, spent: 100_000 } },
-        ),
-        "2026-12-10",
-      ),
-    ).toEqual({
-      state: "ownStopped",
-      percent: 90,
-      out: { kind: "day", month: 12, day: 12 },
-    });
-    // A token budget alone is read alone.
-    expect(
-      agentBudgetFigures(
-        agentBudget(
-          "토큰만",
-          { limit: null, spent: 3 },
-          { tokens: { limit: 1_000_000, spent: 200_000 } },
-        ),
-        "2026-12-10",
-      ),
-    ).toEqual({ state: "ok", percent: 20, out: { kind: "notThisMonth" } });
-  });
-
-  test("상태: 79%는 여유, 80%와 99%는 스스로 하는 일 멈춤, 100%와 서버가 멈췄다고 한 것은 멈춤", () => {
-    const at = (spent: number, stopped = false) =>
-      agentBudgetFigures(
-        agentBudget("경계", { limit: 100, spent }, { stopped }),
-        "2026-12-10",
-      );
-    expect(
-      [at(79.99), at(80), at(99.99), at(100), at(95, true)].map((f) => [
-        f.state,
-        f.percent,
-      ]),
-    ).toEqual([
-      ["ok", 79],
-      ["ownStopped", 80],
-      ["ownStopped", 99],
-      ["stopped", 100],
-      ["stopped", 95],
-    ]);
-  });
-
-  test("다 쓰는 날은 이번 달 안에서만 적고, 다 썼으면 다 씀, 예산이 없으면 없다", () => {
-    const out = (limit: number, spent: number, today: string) =>
-      agentBudgetFigures(agentBudget("날", { limit, spent }), today).out;
-    expect(out(250, 205, "2026-12-16")).toEqual({
-      kind: "day",
-      month: 12,
-      day: 20,
-    });
+      teamBudgetFigures(teamBudget("고객지원 팀", 300, 151.2), "2026-12-16")
+        .out,
+    ).toEqual({ kind: "notThisMonth" });
     // The last day of the month is still this month.
-    expect(out(310, 150, "2026-12-15")).toEqual({
-      kind: "day",
-      month: 12,
-      day: 31,
+    expect(
+      teamBudgetFigures(teamBudget("끝날", 310, 150), "2026-12-15").out,
+    ).toEqual({ kind: "day", month: 12, day: 31 });
+    expect(
+      teamBudgetFigures(teamBudget("다 쓴 팀", 100, 100.5), "2026-12-16"),
+    ).toMatchObject({ left: -0.5, percent: 100, out: { kind: "spentAll" } });
+    expect(
+      teamBudgetFigures(teamBudget("안 쓴 팀", 100, 0), "2026-12-16").out,
+    ).toEqual({ kind: "notThisMonth" });
+    expect(
+      teamBudgetFigures(teamBudget("예산 없는 팀", null, 30), "2026-12-01"),
+    ).toEqual({
+      unit: null,
+      limit: null,
+      spent: 30,
+      left: null,
+      percent: null,
+      pace: 30,
+      out: null,
     });
-    expect(out(300, 151.2, "2026-12-16")).toEqual({ kind: "notThisMonth" });
-    expect(out(100, 0, "2026-12-16")).toEqual({ kind: "notThisMonth" });
-    expect(out(100, 100.5, "2026-12-16")).toEqual({ kind: "spentAll" });
-    // A zero budget is used up before anything is spent.
+  });
+
+  test("비용 예산이 없고 토큰 예산만 있으면 토큰으로 세고, 0 예산은 처음부터 다 쓴 것이다", () => {
     expect(
-      agentBudgetFigures(
-        agentBudget("0", { limit: 0, spent: 0 }),
+      teamBudgetFigures(
+        teamBudget("토큰 팀", null, 3, {
+          tokens: { limit: 1_000_000, spent: 850_000 },
+        }),
         "2026-12-10",
       ),
-    ).toEqual({ state: "stopped", percent: 100, out: { kind: "spentAll" } });
+    ).toEqual({
+      unit: "tokens",
+      limit: 1_000_000,
+      spent: 850_000,
+      left: 150_000,
+      percent: 85,
+      pace: 85_000,
+      out: { kind: "day", month: 12, day: 12 },
+    });
     expect(
-      agentBudgetFigures(
-        agentBudget("없음", { limit: null, spent: 30 }),
-        "2026-12-10",
-      ),
-    ).toEqual({ state: "none", percent: null, out: null });
+      teamBudgetFigures(teamBudget("0 예산 팀", 0, 0), "2026-12-10"),
+    ).toMatchObject({ unit: "usd", percent: 100, out: { kind: "spentAll" } });
+  });
+
+  test("쓴 정도는 내림이라 79.99%는 79%다", () => {
+    expect(
+      teamBudgetFigures(teamBudget("거의", 100, 79.99), "2026-12-10").percent,
+    ).toBe(79);
+    expect(
+      teamBudgetFigures(teamBudget("딱", 100, 80), "2026-12-10").percent,
+    ).toBe(80);
   });
 
   test("달은 오늘이 아니라 기간 첫날에서 읽고, 지난 날 수는 그 달의 날 수를 넘지 않는다", () => {
@@ -1251,15 +1222,12 @@ describe("agentBudgetFigures", () => {
     });
     // A December tab left open into January still divides by 31 days.
     expect(
-      agentBudgetFigures(
-        agentBudget("열어 둔 탭", { limit: 400, spent: 310 }),
-        "2027-01-02",
-      ).out,
-    ).toEqual({ kind: "notThisMonth" });
+      teamBudgetFigures(teamBudget("열어 둔 탭", 400, 310), "2027-01-02"),
+    ).toMatchObject({ pace: 10, out: { kind: "notThisMonth" } });
   });
 });
 
-describe("AgentBudgets", () => {
+describe("TeamBudgets", () => {
   const cellsOf = (table: HTMLElement) =>
     [...table.querySelectorAll("[role=row]")]
       .slice(1)
@@ -1289,145 +1257,97 @@ describe("AgentBudgets", () => {
         .map((line) => line.textContent),
     );
 
-  test("에이전트마다 팀·예산·쓴 돈·쓴 토큰·쓴 정도·상태·다 쓰는 날을 한 줄에 쓰고, 멈춘 것부터 놓으며, 이름은 받은 링크로 그린다", () => {
-    // In the API's order, by name.
+  test("팀마다 예산·쓴 돈·남은 돈·쓴 정도·하루 평균·다 쓰는 날을 한 줄에 쓰고, 이름은 받은 링크로 그린다", () => {
     const budgets = [
-      agentBudget(
-        "가 에이전트",
-        { limit: 100, spent: 50 },
-        { team: "고객지원 팀" },
-      ),
-      // No budget at all: the server runs none of the agent's own work.
-      agentBudget(
-        "나 에이전트",
-        { limit: null, spent: 12.5 },
-        { tokens: { limit: null, spent: 300_000 }, team: null },
-      ),
-      agentBudget(
-        "다 에이전트",
-        { limit: 250, spent: 205 },
-        { tokens: { limit: 20_000_000, spent: 2_000_000 } },
-      ),
-      // A token budget alone, used up.
-      agentBudget(
-        "라 에이전트",
-        { limit: null, spent: 0 },
-        { tokens: { limit: 1_000_000, spent: 1_000_000 } },
-      ),
-      agentBudget("마 에이전트", { limit: 100, spent: 79.99 }),
-      // Under 100% by spending, stopped by what running calls hold.
-      agentBudget("바 에이전트", { limit: 100, spent: 95 }, { stopped: true }),
+      teamBudget("플랫폼 팀", 250, 205),
+      teamBudget("고객지원 팀", 300, 151.2),
+      teamBudget("문서 팀", null, 12.5),
+      teamBudget("멈춘 팀", null, 3, {
+        tokens: { limit: 1_000_000, spent: 800_000 },
+        stopped: { tokens: true },
+      }),
+      teamBudget("딱 팀", 100, 80),
+      teamBudget("거의 팀", 100, 79.99),
     ];
-    const { getByRole, getAllByRole, queryByRole } = withPlatform(
-      <AgentBudgets
+    const { getByRole, getAllByRole } = withPlatform(
+      <TeamBudgets
         budgets={budgets}
         today="2026-12-16"
-        agentLink={(agentId, name) => <a href={`/agents/${agentId}`}>{name}</a>}
+        teamLink={(teamId, name) => <a href={`/teams/${teamId}`}>{name}</a>}
       />,
     );
-    expect(getByRole("heading", { name: "에이전트의 월 예산" })).toBeTruthy();
+    expect(getByRole("heading", { name: "팀의 월 예산" })).toBeTruthy();
     expect(document.body.textContent).toContain("12월 · 16일째");
-    const table = getByRole("table", { name: "에이전트의 월 예산" });
+    const table = getByRole("table", { name: "팀의 월 예산" });
     expect(rowsOf(table)).toEqual([
       [
-        "라 에이전트",
         "플랫폼 팀",
-        "100만 토큰",
-        "$0.00",
-        "100만",
-        "100%",
-        "멈춤",
-        "다 씀",
-      ],
-      [
-        "바 에이전트",
-        "플랫폼 팀",
-        "$100.00",
-        "$95.00",
-        "0",
-        "95%",
-        "멈춤",
-        "12월 17일",
-      ],
-      [
-        "다 에이전트",
-        "플랫폼 팀",
-        "$250.00 · 2,000만 토큰",
+        "$250.00",
         "$205.00",
-        "200만",
+        "$45.00",
         "82%",
-        "스스로 하는 일 멈춤",
+        "$12.81",
         "12월 20일",
       ],
       [
-        "나 에이전트",
-        "팀 없음",
-        "예산 없음",
-        "$12.50",
-        "30만",
-        "예산 없음",
-        "예산 없음",
-        "스스로 하는 일 꺼짐",
-      ],
-      [
-        "마 에이전트",
-        "플랫폼 팀",
-        "$100.00",
-        "$79.99",
-        "0",
-        "79%",
-        "여유 있음",
-        "12월 21일",
-      ],
-      [
-        "가 에이전트",
         "고객지원 팀",
-        "$100.00",
-        "$50.00",
-        "0",
+        "$300.00",
+        "$151.20",
+        "$148.80",
         "50%",
-        "여유 있음",
+        "$9.45",
         "이번 달 안에는 다 쓰지 않음",
       ],
+      // No budget at all: the server runs none of the agents' own work.
+      [
+        "문서 팀",
+        "예산 없음",
+        "$12.50",
+        "예산 없음",
+        "예산 없음",
+        "$0.78",
+        "에이전트 스스로 하는 작업은 실행 안 됨",
+      ],
+      // A token budget alone is read in tokens.
+      [
+        "멈춘 팀",
+        "100만 토큰",
+        "80만 토큰",
+        "20만 토큰",
+        "80%",
+        "5만 토큰",
+        "에이전트 스스로 하는 작업 멈춤",
+      ],
+      ["딱 팀", "$100.00", "$80.00", "$20.00", "80%", "$5.00", "12월 20일"],
+      ["거의 팀", "$100.00", "$79.99", "$20.01", "79%", "$5.00", "12월 21일"],
     ]);
     expect(phoneLinesOf(table)).toEqual([
-      ["$0.00 · 100%", "플랫폼 팀 · 다 씀"],
-      ["$95.00 / $100.00 · 95%", "플랫폼 팀 · 다 쓰는 날 12월 17일"],
-      ["$205.00 / $250.00 · 82%", "플랫폼 팀 · 다 쓰는 날 12월 20일"],
-      ["$12.50", "스스로 하는 일 꺼짐"],
-      ["$79.99 / $100.00 · 79%", "플랫폼 팀 · 다 쓰는 날 12월 21일"],
-      ["$50.00 / $100.00 · 50%", "고객지원 팀 · 이번 달 안에는 다 쓰지 않음"],
+      [
+        "남은 돈 $45.00 / $250.00 · 쓴 정도 82%",
+        "이 속도면 다 쓰는 날 12월 20일",
+      ],
+      [
+        "남은 돈 $148.80 / $300.00 · 쓴 정도 50%",
+        "이번 달 안에는 다 쓰지 않음",
+      ],
+      ["예산 없음", "에이전트 스스로 하는 작업은 실행 안 됨"],
+      [
+        "남은 돈 20만 토큰 / 100만 토큰 · 쓴 정도 80%",
+        "에이전트 스스로 하는 작업 멈춤",
+      ],
+      [
+        "남은 돈 $20.00 / $100.00 · 쓴 정도 80%",
+        "이 속도면 다 쓰는 날 12월 20일",
+      ],
+      [
+        "남은 돈 $20.01 / $100.00 · 쓴 정도 79%",
+        "이 속도면 다 쓰는 날 12월 21일",
+      ],
     ]);
-    const byName = new Map(budgets.map((b) => [b.name, b.agent_id]));
     expect(
       getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]),
-    ).toEqual(
-      [
-        "라 에이전트",
-        "바 에이전트",
-        "다 에이전트",
-        "나 에이전트",
-        "마 에이전트",
-        "가 에이전트",
-      ].map((name) => [name, `/agents/${byName.get(name)}`]),
-    );
-    // Colour only where something stopped.
-    expect(
-      [...table.querySelectorAll("[data-slot=badge]")].map((pill) => [
-        pill.textContent,
-        ["danger", "caution", "neutral"].find((tone) =>
-          pill.className.includes(`tone-${tone}-bg`),
-        ),
-      ]),
-    ).toEqual([
-      ["멈춤", "danger"],
-      ["멈춤", "danger"],
-      ["스스로 하는 일 멈춤", "caution"],
-      ["예산 없음", "neutral"],
-      ["여유 있음", "neutral"],
-      ["여유 있음", "neutral"],
-    ]);
-    // From the stop share the bar turns to the caution tone, not a hair under.
+    ).toEqual(budgets.map((b) => [b.name, `/teams/${b.team_id}`]));
+    // At the stop share the bar turns to the caution tone, not a hair under.
     expect(
       getAllByRole("meter").map((meter) => [
         meter.getAttribute("aria-label"),
@@ -1437,11 +1357,11 @@ describe("AgentBudgets", () => {
           ?.className.includes("caution"),
       ]),
     ).toEqual([
-      ["라 에이전트 예산을 쓴 정도", "100", true],
-      ["바 에이전트 예산을 쓴 정도", "95", true],
-      ["다 에이전트 예산을 쓴 정도", "82", true],
-      ["마 에이전트 예산을 쓴 정도", "79", false],
-      ["가 에이전트 예산을 쓴 정도", "50", false],
+      ["플랫폼 팀 예산을 쓴 정도", "82", true],
+      ["고객지원 팀 예산을 쓴 정도", "50", false],
+      ["멈춘 팀 예산을 쓴 정도", "80", true],
+      ["딱 팀 예산을 쓴 정도", "80", true],
+      ["거의 팀 예산을 쓴 정도", "79", false],
     ]);
     // The design's names, so its measuring tool finds the same parts.
     expect(table.getAttribute("data-slot")).toBe("table");
@@ -1451,65 +1371,35 @@ describe("AgentBudgets", () => {
         "[data-slot=table-row]",
         "[data-slot=table-cell]",
       ].map((slot) => table.querySelectorAll(slot).length),
-    ).toEqual([8, 6, 48]);
+    ).toEqual([7, 6, 42]);
     expect(document.body.textContent).toContain(
-      "예산은 에이전트마다 돈과 토큰으로 정합니다. 80%를 쓰면 에이전트가 스스로 하는 일이 먼저 멈추고, 다 쓰면 사람이 시킨 일도 다음 모델 호출부터 멈춥니다. 다음 달 1일에 다시 시작합니다.",
+      "비용이나 토큰이 예산의 80%에 닿으면",
     );
-    expect(document.body.textContent).toContain(
-      "예산이 없는 에이전트는 스스로 하는 일(루틴, 지켜보는 일, 끼어드는 대화)을 하지 않습니다. 사람이 시킨 일은 합니다. 예산은 워크스페이스 어드민이 에이전트 설정에서 정합니다. 팀에는 예산이 없습니다.",
-    );
-    // Six rows fit on one page.
-    expect(queryByRole("navigation", { name: "페이지 이동" })).toBeNull();
-  });
-
-  test("열두 줄을 넘으면 쪽으로 나누고, 다음 쪽은 남은 줄을 보인다", async () => {
-    const budgets = Array.from({ length: 13 }, (_, i) =>
-      agentBudget(`에이전트 ${String(i + 1).padStart(2, "0")}`, {
-        limit: null,
-        spent: 0,
-      }),
-    );
-    const user = await setupUser();
-    const { getByRole, getByText } = withPlatform(
-      <AgentBudgets budgets={budgets} today="2026-12-16" />,
-    );
-    const names = () =>
-      cellsOf(getByRole("table", { name: "에이전트의 월 예산" })).map(
-        (cells) => cells[0]?.querySelector("span")?.textContent,
-      );
-    expect(names()).toEqual(budgets.slice(0, 12).map((b) => b.name));
-    expect(getByText("1–12 / 13")).toBeTruthy();
-    await user.click(getByRole("button", { name: "다음 페이지" }));
-    expect(names()).toEqual(["에이전트 13"]);
-    expect(getByText("13–13 / 13")).toBeTruthy();
-    expect(
-      getByRole("button", { name: "2페이지" }).getAttribute("aria-current"),
-    ).toBe("page");
   });
 
   test("다음 달로 넘어가도 열어 둔 탭의 머리는 줄들의 달을 쓴다", () => {
     const { getByText } = withPlatform(
-      <AgentBudgets
-        budgets={[agentBudget("배포 지기", { limit: 250, spent: 205 })]}
+      <TeamBudgets
+        budgets={[teamBudget("플랫폼 팀", 250, 205)]}
         today="2027-01-02"
       />,
     );
     expect(getByText("12월 · 31일째")).toBeTruthy();
   });
 
-  test("읽는 동안 막대 없이 한 번만 알리고, 에이전트가 없으면 그렇다고 쓰며, 실패는 받은 오류만 보인다", () => {
-    const loading = withPlatform(<AgentBudgets budgets={undefined} />);
+  test("읽는 동안 막대 없이 한 번만 알리고, 팀이 없으면 그렇다고 쓰며, 실패는 받은 오류만 보인다", () => {
+    const loading = withPlatform(<TeamBudgets budgets={undefined} />);
     expect(loading.queryAllByRole("meter")).toHaveLength(0);
     expect(loading.getAllByRole("status").map((s) => s.textContent)).toEqual([
-      "에이전트 예산을 읽는 중",
+      "팀 예산을 읽는 중",
     ]);
     loading.unmount();
-    const empty = withPlatform(<AgentBudgets budgets={[]} />);
-    expect(empty.getByText("에이전트가 없습니다.")).toBeTruthy();
+    const empty = withPlatform(<TeamBudgets budgets={[]} />);
+    expect(empty.getByText("팀이 없습니다.")).toBeTruthy();
     expect(empty.queryByRole("table") === null).toBe(true);
     empty.unmount();
     const failed = withPlatform(
-      <AgentBudgets budgets={undefined} error={<p>읽지 못했습니다</p>} />,
+      <TeamBudgets budgets={undefined} error={<p>읽지 못했습니다</p>} />,
     );
     expect(failed.getByText("읽지 못했습니다")).toBeTruthy();
     expect(failed.queryByRole("table") === null).toBe(true);
@@ -2394,7 +2284,7 @@ describe("OperationsHead", () => {
       ]),
     ).toEqual([
       ["개요", null],
-      ["에이전트 예산", "page"],
+      ["팀 예산", "page"],
     ]);
   });
 
@@ -2417,7 +2307,7 @@ describe("OperationsHead", () => {
       ["개요", "/operations/overview", null],
       ["사용량", null, "true"],
       ["도구 활동", null, "true"],
-      ["에이전트 예산", "/operations/limits", null],
+      ["팀 예산", "/operations/limits", null],
     ]);
     const usage = getByRole("link", { name: "사용량" });
     expect(usage.tabIndex).toBe(0);
