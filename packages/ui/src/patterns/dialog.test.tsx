@@ -43,7 +43,7 @@ function DestructiveHarness({
       open={open}
       onOpenChange={setOpen}
       title="에이전트를 보관할까요?"
-      consequence="카드와 release가 비활성화되고, 진행 중인 세션은 종료됩니다."
+      consequence="카드와 release가 비활성화되고, 끝나지 않은 세션은 종료됩니다."
       resourceName="결제 담당"
       confirmLabel="보관"
       onConfirm={onConfirm}

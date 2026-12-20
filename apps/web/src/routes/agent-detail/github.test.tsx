@@ -2676,7 +2676,7 @@ describe("에이전트 GitHub 탭", () => {
     );
     const dialog = await screen.findByRole("dialog");
     expect(
-      within(dialog).getByText(/진행 중인 세션도 다음 GitHub 요청부터/),
+      within(dialog).getByText(/끝나지 않은 세션도 다음 GitHub 요청부터/),
     ).toBeTruthy();
     expect(puts).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "끄기" }));
