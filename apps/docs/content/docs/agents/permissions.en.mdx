@@ -245,6 +245,8 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 
 When a server the workspace registered rejects the connected credential with a 401 (expired, revoked, and so on), the egress proxy does not pass the server's body or headers to the session and answers only `401 mcp_server_unauthorized`. As with the refusals above, the Claude engine reports that the server's tools cannot be found. A workspace admin reconnecting the server clears it. The built-in servers (`werft`, `github`) are not covered by this note.
 
+For calls and refusals made as a routine's work (a scheduled run), the `call_mcp` receipt names the routine's installation as the actor and carries `routine_id` and `routine_run_id`. The same holds for a turn the agent continues on its own after a routine's turn. A routine's turn in a thread a person started is not recorded under that person. A turn an API key or a Slack bot sends after a run keeps the session's opener as the actor and carries both ids. Only the record changes: the server is still called with the shared connection's credentials, as above.
+
 ### Slack card asking which account to try again with
 
 This version does not send this card yet. Sending the card and retrying with the chosen value will be added in a later PR.
