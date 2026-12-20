@@ -22,6 +22,7 @@ import * as schema from "../schema.ts";
 import {
   agentReleases,
   memberTeams,
+  providerUsage,
   sessionModelUsage,
   sessions,
   users,
@@ -153,6 +154,27 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
         costUsd: cost,
       });
     }
+    return id;
+  }
+
+  // A session's proxy call to a model with no price; its four token columns
+  // add up to four times `tokens`.
+  async function unpricedCall(sessionId: string, tokens: number) {
+    await db.insert(providerUsage).values({
+      exchangeId: randomUUID(),
+      sessionId,
+      attemptId: `att-${randomUUID()}`,
+      model: "model-shared",
+      inputTokens: tokens,
+      outputTokens: tokens,
+      cacheCreationInputTokens: tokens,
+      cacheCreation1hInputTokens: 0,
+      cacheReadInputTokens: tokens,
+      estimated: false,
+      costUsd: 0,
+      pricedBy: "unknown",
+      priceUnknown: true,
+    });
   }
 
   // A settled call with no class: its cost counts as `other`.
@@ -202,18 +224,24 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
         slug: `a-${agentId.slice(0, 8)}`,
         name: `Agent ${pad(i)}`,
       });
-      // Six decimals each, so the sums carry past the cents.
+      // Six decimals each, so the sums carry past the cents. The second has no
+      // known cost at all.
+      const cost = i === 1 ? 0 : 0.333333 * (i + 1);
       const models: [string, number, number][] = [
-        ["model-shared", 10 * (i + 1), 0.333333 * (i + 1)],
+        ["model-shared", 10 * (i + 1), cost],
       ];
-      if (i < 3) models.push([`model-own-${pad(i)}`, 5, 0.000001]);
-      await session({
+      if (i < 3) {
+        models.push([`model-own-${pad(i)}`, 5, i === 1 ? 0 : 0.000001]);
+      }
+      const sessionId = await session({
         owner: ws,
         agent: agentId,
         user: userId,
-        cost: 0.333333 * (i + 1),
+        cost,
         models,
       });
+      // Both sort past the first ten rows.
+      if (i < 2) await unpricedCall(sessionId, i === 0 ? 7 : 100);
       await call({
         workspace: ws,
         agent: agentId,
@@ -291,9 +319,17 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
       expect(sum((row) => row.session_count) + rest.session_count).toBe(
         top.totals.session_count,
       );
-      expect(sum((row) => row.token_count) + rest.token_count).toBe(
-        top.totals.token_count,
-      );
+      for (const column of [
+        "input_tokens",
+        "output_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+        "token_count",
+      ] as const) {
+        expect(sum((row) => row[column]) + rest[column]).toBe(
+          top.totals[column],
+        );
+      }
       expect(sum((row) => micro(row.cost_usd)) + micro(rest.cost_usd)).toBe(
         micro(top.totals.cost_usd),
       );
@@ -321,6 +357,36 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
       expect(found.rows).toEqual([eleventh]);
       expect(found.rest?.row_count).toBe(0);
       expect(found.totals).toEqual(all.totals);
+    },
+  );
+
+  test.each([
+    ["user", userIds],
+    ["team", teamIds],
+  ] as const)(
+    "by=%s: calls of unknown price stay on their row, and in the rest past it",
+    async (by, ids) => {
+      const all = await breakdown(by);
+      const row = (i: number) => all.rows.find((found) => found.key === ids[i]);
+      expect(row(0)).toMatchObject({
+        cost_usd: "0.333333",
+        unknown_price: { call_count: 1, token_count: 28 },
+      });
+      expect(row(1)).toMatchObject({
+        cost_usd: null,
+        unknown_price: { call_count: 1, token_count: 400 },
+      });
+      expect(all.totals.unknown_price).toEqual({
+        call_count: 2,
+        token_count: 428,
+      });
+      const top = await breakdown(by, { limit: "10" });
+      for (const column of ["call_count", "token_count"] as const) {
+        expect(
+          top.rows.reduce((sum, found) => sum + found.unknown_price[column], 0) +
+            (top.rest?.unknown_price[column] ?? 0),
+        ).toBe(top.totals.unknown_price[column]);
+      }
     },
   );
 
