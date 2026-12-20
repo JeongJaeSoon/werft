@@ -127,7 +127,9 @@ function setup(
     /** The session was started by this API key, whose id is KEY. */
     originKey?: boolean;
     /** The caller is this kind of API key, with KEY's id; absent, MEMBER's cookie. */
-    callerKey?: "personal" | "agent";
+    callerKey?: "personal" | "agent" | "operator";
+    /** An operator key may belong to no workspace. */
+    keyWorkspace?: null;
   } = {},
 ) {
   const viewers: (SessionViewer | undefined)[] = [];
@@ -147,7 +149,9 @@ function setup(
           principal: subject.principal,
           ...(options.callerKey === "personal"
             ? { keyCreator: { userId: MEMBER, role: "member" as const } }
-            : { keyAgentId: AGENT }),
+            : options.callerKey === "agent"
+              ? { keyAgentId: AGENT }
+              : {}),
         }),
       },
     }),
@@ -335,7 +339,7 @@ function setup(
           kind: "api_key",
           id: KEY,
           owner_id: WORKSPACE,
-          workspace_id: WORKSPACE,
+          workspace_id: options.keyWorkspace === null ? null : WORKSPACE,
           scopes: [...scopesForRole("member")],
         }
       : {
@@ -351,7 +355,9 @@ function setup(
       ? { creatorId: MEMBER, kind: "personal" }
       : options.callerKey === "agent"
         ? { creatorId: null, agentId: AGENT, kind: "agent" }
-        : undefined,
+        : options.callerKey === "operator"
+          ? { creatorId: null, kind: "operator" }
+          : undefined,
   );
   return {
     service,
@@ -532,6 +538,22 @@ describe("a session pinned to an agent release", () => {
     ).toBe(false);
     expect(
       await renamableBy({ origin: null, originKey: true, callerKey: "agent" }),
+    ).toBe(false);
+    // An operator key, which may belong to no workspace, is a key as well.
+    expect(
+      await renamableBy({
+        origin: null,
+        originKey: true,
+        callerKey: "operator",
+      }),
+    ).toBe(false);
+    expect(
+      await renamableBy({
+        origin: null,
+        originKey: true,
+        callerKey: "operator",
+        keyWorkspace: null,
+      }),
     ).toBe(false);
     // Nor does that change for a key whose person administers the agent.
     expect(

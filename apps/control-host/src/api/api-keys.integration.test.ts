@@ -504,12 +504,11 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
         403,
       );
     }
-    // The receipt of that session is refused as the session is: not there,
-    // or past the agent ceiling when its agent is hidden from the key.
-    expect([403, 404]).toContain(
+    // The receipt belongs to another owner's session, so its existence is hidden.
+    expect(
       (await send("GET", `/v1/receipts/${ownersReceiptId}`, bearer(agentKey)))
         .status,
-    );
+    ).toBe(404);
     // No management action, its own agent's included.
     expect(
       (
