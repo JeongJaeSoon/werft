@@ -1,4 +1,4 @@
-import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+import type { UserLocale } from "@werft-ai/contracts";
 
 /**
  * One direct message to an admin of the agent per run of lowered launches:
@@ -26,8 +26,8 @@ const COPY: Record<UserLocale, (agent: string) => string> = {
 
 /** The session link goes in the row's `link_url`; the outbox escapes the name. */
 export function isolationLoweredDmText(
-  locale: UserLocale | null | undefined,
+  locale: UserLocale,
   agent: string,
 ): string {
-  return COPY[locale ?? DEFAULT_USER_LOCALE](agent);
+  return COPY[locale](agent);
 }
