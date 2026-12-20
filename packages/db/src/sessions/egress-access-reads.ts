@@ -77,11 +77,9 @@ export function createPostgresEgressAccessRead(
     },
 
     async summaries({ workspaceId, agentId, route, cursor: after, limit }) {
-      const workspace = workspaceId.toLowerCase();
-      const agent = agentId?.toLowerCase();
       if (
-        agent !== undefined &&
-        !(await unarchivedAgents(db, workspace, [agent])).has(agent)
+        agentId !== undefined &&
+        !(await unarchivedAgents(db, workspaceId, [agentId])).has(agentId)
       ) {
         return null;
       }
@@ -117,8 +115,10 @@ export function createPostgresEgressAccessRead(
         .from(egressAccesses)
         .where(
           and(
-            eq(egressAccesses.workspaceId, workspace),
-            agent === undefined ? undefined : eq(egressAccesses.agentId, agent),
+            eq(egressAccesses.workspaceId, workspaceId),
+            agentId === undefined
+              ? undefined
+              : eq(egressAccesses.agentId, agentId),
             route ? eq(egressAccesses.route, route) : undefined,
           ),
         )
