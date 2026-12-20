@@ -132,7 +132,7 @@ console.log(turn.status);
 
 完了判定は `GET …/turns/{turn_id}` の `status` が終了状態（`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`）になるか `ended_at` が入った時点であり、`result` イベントは完了判定ではありません。`onRequest` ハンドラーはセキュリティ境界なので、厳密に一致する入力だけを許可し、それ以外は `reason` を付けて拒否します。`undefined` を返すか該当 kind のハンドラーを置かなければリクエストは開いたまま残り、Webコンソールや Slack の人が応答できます。
 
-回答結果（`AnswerOutcome`）は `accepted`、`left_open`、`too_late`（`REQUEST_EXPIRED`・`REQUEST_STALE`）、`conflict` の 4 種です。API 応答には `sessions:approve` が必要で、ワークスペース内の個人・エージェントキーはスコープがあっても `403 FORBIDDEN`（`reason_code: role`）になるため、開発用サーバーの運用者キー以外はハンドラーなしで待機します。期限は `signal` のみで、`events` を有効にすると追加ストリームで検知を早め、失敗時はポーリングで継続します。1 回だけ処理するには `answerPending(werft, sessionId, approvals)` を使います。
+回答結果（`AnswerOutcome`）は `accepted`、`left_open`、`too_late`（`REQUEST_EXPIRED`・`REQUEST_STALE`）、`conflict` の 4 種です。API 応答には `sessions:approve` が必要で、ワークスペース内の個人・エージェントキーはスコープがあっても `403 FORBIDDEN`（`reason_code: web_session_required`）になるため、開発用サーバーの運用者キー以外はハンドラーなしで待機します。期限は `signal` のみで、`events` を有効にすると追加ストリームで検知を早め、失敗時はポーリングで継続します。1 回だけ処理するには `answerPending(werft, sessionId, approvals)` を使います。
 
 ## セッションのクローズと push
 

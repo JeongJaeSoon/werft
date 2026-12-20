@@ -378,7 +378,7 @@ describe("approval inbox", () => {
   const allowOnLine = async () =>
     within(await screen.findByRole("region", { name: "답변 대기" })).findByRole(
       "button",
-      { name: /^승인/ },
+      { name: /^허용/ },
     );
   const waitingRoutes = (items: unknown[], next_cursor: string | null) => ({
     "GET /v1/auth/me": () => json(200, me()),
@@ -408,7 +408,7 @@ describe("approval inbox", () => {
     const inbox = await screen.findByRole("region", { name: "답변 대기" });
     // The line answers its request in place.
     expect(
-      await within(inbox).findAllByRole("button", { name: /^승인/ }),
+      await within(inbox).findAllByRole("button", { name: /^허용/ }),
     ).toHaveLength(1);
     expect(screen.queryByRole("complementary") === null).toBe(true);
     // OTHER_ID was answered or lapsed since the waiting list was read: no
@@ -489,10 +489,10 @@ describe("approval inbox", () => {
     });
     const inbox = await screen.findByRole("region", { name: "답변 대기" });
     await user.click(
-      await within(inbox).findByRole("button", { name: /^거부/ }),
+      await within(inbox).findByRole("button", { name: /^거절/ }),
     );
     await user.click(
-      within(inbox).getByRole("button", { name: "거부 보내기" }),
+      within(inbox).getByRole("button", { name: "거절 보내기" }),
     );
     expect(await screen.findByText("답을 보냈습니다.")).toBeTruthy();
     expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
@@ -1416,6 +1416,10 @@ describe("sessions list", () => {
     await screen.findByRole("link", { name: "세션 열기: README 정리" });
     expect(screen.getByText("이 쪽 2개")).toBeTruthy();
     expect((search as HTMLInputElement).maxLength).toBe(200);
+    // The phone toolbar keeps its one row: only the agents list stacks it.
+    const end = document.querySelector("[data-slot=list-toolbar-end]");
+    expect(end).not.toBeNull();
+    expect(end?.className).not.toContain("flex-col");
 
     await user.type(search, "  readme ");
     expect(await screen.findByText("이 쪽 1개")).toBeTruthy();
@@ -2407,6 +2411,44 @@ describe("session detail", () => {
       }
     });
   }
+
+  test("the held-checkpoint notice stands once, in the checkpoints section above its heading", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          durability: {
+            ...detail.durability,
+            checkpoint_pending_reason: "publish_failed",
+          },
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/checkpoints?limit=10`]: () =>
+        json(200, {
+          session_id: SESSION_ID,
+          current_revision: null,
+          items: [],
+          next_cursor: null,
+        }),
+    });
+    await screen.findByRole("heading", { level: 1 });
+    const section = await waitFor(() => {
+      const found = document.querySelector('[data-slot="session-checkpoints"]');
+      expect(found).not.toBeNull();
+      return found as Element;
+    });
+    const notices = document.querySelectorAll(
+      '[data-slot="session-checkpoint-held"]',
+    );
+    expect(notices.length).toBe(1);
+    const notice = notices[0] as Element;
+    expect(section.contains(notice)).toBe(true);
+    const heading = section.querySelector("h2") as Element;
+    expect(
+      notice.compareDocumentPosition(heading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
 
   test("a budget account's refusal says whose limit it is", async () => {
     const refused = {
@@ -4714,7 +4756,7 @@ describe("session runtime", () => {
         });
       },
     });
-    const allow = await screen.findByRole("button", { name: "승인" });
+    const allow = await screen.findByRole("button", { name: "허용" });
     allow.focus();
     await user.keyboard("{Enter}");
     expect(await screen.findByText("답을 보냈습니다.")).toBeTruthy();
@@ -4758,7 +4800,7 @@ describe("session runtime", () => {
         });
       },
     });
-    await user.click(await screen.findByRole("button", { name: "승인" }));
+    await user.click(await screen.findByRole("button", { name: "허용" }));
     const said =
       "답을 보냈지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없습니다";
     await waitFor(() =>
@@ -4797,7 +4839,7 @@ describe("session runtime", () => {
     });
     await waitFor(() => expect(stream.requests).toHaveLength(1));
     await act(async () => stream.open());
-    const allow = await screen.findByRole("button", { name: "승인" });
+    const allow = await screen.findByRole("button", { name: "허용" });
     allow.focus();
     await user.keyboard("{Enter}");
     await waitFor(() =>
@@ -4913,7 +4955,7 @@ describe("session runtime", () => {
         });
       },
     });
-    const [allow] = await screen.findAllByRole("button", { name: "승인" });
+    const [allow] = await screen.findAllByRole("button", { name: "허용" });
     allow?.focus();
     await user.keyboard("{Enter}");
     await waitFor(() =>
@@ -4951,7 +4993,7 @@ describe("session runtime", () => {
     });
     await waitFor(() => expect(stream.requests).toHaveLength(1));
     await act(async () => stream.open());
-    const [allow] = await screen.findAllByRole("button", { name: "승인" });
+    const [allow] = await screen.findAllByRole("button", { name: "허용" });
     allow?.focus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(posted).toBe(true));
@@ -4990,7 +5032,7 @@ describe("session runtime", () => {
     });
     await waitFor(() => expect(stream.requests).toHaveLength(1));
     await act(async () => stream.open());
-    const allow = await screen.findByRole("button", { name: "승인" });
+    const allow = await screen.findByRole("button", { name: "허용" });
     allow.focus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(posted).toBe(true));
@@ -5020,12 +5062,12 @@ describe("session runtime", () => {
         apiError(409, "REQUEST_EXPIRED", "request expired"),
     });
     // Deny opens its form; the reason is optional and typed there.
-    await user.click(await screen.findByRole("button", { name: "거부" }));
+    await user.click(await screen.findByRole("button", { name: "거절" }));
     await user.type(
-      screen.getByRole("textbox", { name: "거부하는 이유 (선택)" }),
+      screen.getByRole("textbox", { name: "거절하는 이유 (선택)" }),
       "not now",
     );
-    await user.click(screen.getByRole("button", { name: "거부 보내기" }));
+    await user.click(screen.getByRole("button", { name: "거절 보내기" }));
     expect(
       await screen.findByText("이미 답했거나 만료되었거나 닫힌 요청입니다."),
     ).toBeTruthy();
@@ -5687,7 +5729,7 @@ describe("session runtime", () => {
           items: [{ ...pending.items[0], expires_at: LATER }],
         }),
     });
-    const allow = await screen.findByRole("button", { name: "승인" });
+    const allow = await screen.findByRole("button", { name: "허용" });
     expect(allow.hasAttribute("disabled")).toBe(true);
     // A key that may not answer is not told its input is needed.
     expect(
@@ -5726,10 +5768,10 @@ describe("session runtime", () => {
           items: [{ ...pending.items[0], expires_at: LATER }],
         }),
     });
-    const allow = await screen.findByRole("button", { name: "승인" });
+    const allow = await screen.findByRole("button", { name: "허용" });
     expect(allow.hasAttribute("disabled")).toBe(true);
     expect(
-      screen.getByRole("button", { name: "거부" }).hasAttribute("disabled"),
+      screen.getByRole("button", { name: "거절" }).hasAttribute("disabled"),
     ).toBe(true);
     expect(
       screen.getByText(
@@ -5765,13 +5807,13 @@ describe("session runtime", () => {
           ],
         }),
     });
-    await screen.findAllByRole("button", { name: "승인" });
+    await screen.findAllByRole("button", { name: "허용" });
     const disabled = (name: string) =>
       screen
         .getAllByRole("button", { name })
         .map((button) => button.hasAttribute("disabled"));
-    expect(disabled("승인")).toEqual([false, true]);
-    expect(disabled("거부")).toEqual([false, true]);
+    expect(disabled("허용")).toEqual([false, true]);
+    expect(disabled("거절")).toEqual([false, true]);
     // Said at the request it holds for, not over the list.
     expect(
       screen.getAllByText(
@@ -6179,7 +6221,7 @@ describe("세션 상세 레이아웃", () => {
 
     open = pending.items.map((item) => ({ ...item, expires_at: LATER }));
     act(() => stream.emit("ev_1", "status", { phase: "running" }));
-    const allow = await screen.findByRole("button", { name: "승인" });
+    const allow = await screen.findByRole("button", { name: "허용" });
     expect(draft()).toBe("next step draft");
 
     allow.focus();
@@ -7609,6 +7651,13 @@ describe("session steps", () => {
     let down = true;
     renderAt(`/sessions/${SESSION_ID}?tab=activity`, {
       ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/checkpoints?limit=10`]: () =>
+        json(200, {
+          session_id: SESSION_ID,
+          current_revision: null,
+          items: [],
+          next_cursor: null,
+        }),
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
         down
           ? apiError(503, "BACKEND_UNAVAILABLE", "down")

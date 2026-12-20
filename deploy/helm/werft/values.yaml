@@ -465,7 +465,10 @@ cutTurnRetrySince:
 # but a Pod that does not finish within 240 seconds (a slow image pull,
 # Pending, a quota) fails the hook and the release. It takes
 # images.controlHost and upgrade.resources, and the worker's nodeSelector,
-# tolerations and runtimeClassName.
+# tolerations and runtimeClassName. In a worker namespace of its own, a hook
+# Job in the release namespace (templates/isolation-check-targets.yaml) first
+# hands it the Services' addresses in a ConfigMap there; that is the one
+# ConfigMap its Role (get, patch) reaches.
 isolationCheck:
   enabled: true
 
