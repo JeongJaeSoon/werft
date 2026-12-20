@@ -815,7 +815,7 @@ describe("설정 › 감사 기록", () => {
   test("행위자에 사람(user_id)이 있어도 routine이 붙은 줄은 'routine 이름, 에이전트 이름'을 보이고, routine이 없는 줄은 그 사람 이름을 보인다", async () => {
     const routineId = crypto.randomUUID();
     const actor = {
-      principal_kind: "user",
+      principal_kind: "user" as const,
       principal_id: MEMBER_ID,
       user_id: MEMBER_ID,
       agent_id: AGENT_ID,
