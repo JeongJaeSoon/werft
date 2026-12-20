@@ -542,6 +542,14 @@ export async function checkWorkerNamespace(
       if (JSON.stringify(peers) !== JSON.stringify(["same"])) {
         return `the egress proxy admits workers from ${peers}`;
       }
+      const bindings = manifests
+        .filter(
+          (m) => m.kind === "RoleBinding" && m.metadata.name === SCHEDULER,
+        )
+        .map((m) => m.metadata.namespace ?? RELEASE);
+      if (JSON.stringify(bindings) !== JSON.stringify([RELEASE])) {
+        return `the scheduler RoleBinding is in ${bindings}`;
+      }
       const job = manifests.find(
         (m) => m.kind === "Job" && m.metadata.name === ISOLATION_CHECK,
       );
