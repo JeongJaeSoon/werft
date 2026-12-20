@@ -1080,6 +1080,7 @@ describe("seat-load company scenes", () => {
 
   test("fakeDelaySec: a fixed delay, a log-normal one's median, else none", () => {
     expect(fakeDelaySec("fixed:2000")).toBe(2);
+    expect(fakeDelaySec(" fixed:2000 ")).toBe(2);
     expect(fakeDelaySec("lognormal:1500:4000")).toBe(1.5);
     expect(fakeDelaySec("")).toBe(0);
     expect(fakeDelaySec(undefined)).toBe(0);
@@ -1203,6 +1204,25 @@ describe("seat-load company scenes", () => {
       const expected = { calls: 21, p50: 11, p95: 20, max: 21 };
       expect(by_agent.bg0).toMatchObject(expected);
       expect(by_tag.bg).toMatchObject(expected);
+    });
+
+    test("a call admitted exactly when the window starts or ends counts", () => {
+      const [first, last] = [id(), id()] as [string, string];
+      const planned: Planned = new Map([
+        [first, planOfTurn("bg", 60, { owner: "bg0", calls: 2 })],
+        [last, planOfTurn("bg", 60, { owner: "bg0", calls: 2 })],
+      ]);
+      const waits = lineWaits(
+        [
+          admit(first, 290),
+          admit(first, 300),
+          admit(last, 1490),
+          admit(last, 1500),
+        ],
+        planned,
+        { ...input, delaySec: 0 },
+      );
+      expect(waits.by_agent.bg0).toMatchObject({ calls: 2, p50: 10 });
     });
 
     test("a call admitted after the window ends is left out", () => {
