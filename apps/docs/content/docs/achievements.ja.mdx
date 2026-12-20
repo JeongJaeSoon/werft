@@ -112,10 +112,10 @@ curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Cookie: $WERFT_COOKIE" 
 {"title":"JeongJaeSoon/werft-sandbox#33","judge":"always","review_state":"auto"}
 ```
 
-期間内の成果数と成果あたり費用は `GET /v1/usage/achievements` で取得します（範囲規則は `GET /v1/usage/summary` と同じです）。
+期間内の成果数と成果あたり費用は、同じログイン Cookie で `GET /v1/usage/achievements` を呼んで取得します（範囲規則は `GET /v1/usage/summary` と同じです）。この経路も API キーでは呼べません。
 
 ```bash
-curl -sS "$API/v1/usage/achievements?scope=me&since=$SINCE" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/v1/usage/achievements?scope=me&since=$SINCE" -H "Cookie: $WERFT_COOKIE" \
   | jq -c '{achievement_count, needs_review_count, cost_usd, cost_per_achievement_usd, judge_cost_usd}'
 ```
 
