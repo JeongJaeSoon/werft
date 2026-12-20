@@ -253,6 +253,8 @@ describe("에이전트 명단 (/dm)", () => {
     // 새 탭으로 여는 눌림이다: 링크가 그대로 일하고, 줄이 대신 고르지도 않는다.
     expect(click({ metaKey: true }).defaultPrevented).toBe(false);
     expect(click({ ctrlKey: true }).defaultPrevented).toBe(false);
+    // A pick would show after the next render, so give it one.
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
       "배포 지기",
     );
