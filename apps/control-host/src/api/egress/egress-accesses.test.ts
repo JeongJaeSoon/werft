@@ -211,4 +211,33 @@ describe("egress access batches", () => {
     expect(accepted).toEqual([]);
     expect(added).toEqual([]);
   });
+
+  test("a tally at the edge of what is allowed is added", async () => {
+    const edge = [
+      ...[
+        { port: 1 },
+        { port: 65_535 },
+        { connections: 0, bytes_sent: 0, bytes_received: 0 },
+        { host: "::1" },
+        { host: "2001:db8::1" },
+        { route: "packages" },
+        { route: "packages", route_ref: "r".repeat(128) },
+        { route: "repository", route_ref: null },
+      ].map((over) => batch({ tallies: [tally(over)] })),
+      batch({ sequence: 0 }),
+    ];
+    // Spaces after the JSON bring the body to exactly the byte limit.
+    const json = JSON.stringify(batch());
+    const full = json + " ".repeat(64 * 1024 - json.length);
+    expect(full.length).toBe(64 * 1024);
+    const refused = [];
+    for (const body of [...edge, full]) {
+      const { added, handler } = setup();
+      const response = await handler(post(body));
+      if (response.status !== 204 || added.length !== 1) {
+        refused.push({ status: response.status, body });
+      }
+    }
+    expect(refused).toEqual([]);
+  });
 });
