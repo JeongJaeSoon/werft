@@ -120,7 +120,7 @@ export function AgentStateText({ agent }: { readonly agent: ListedAgent }) {
       <span
         data-slot="status-text"
         data-state={state}
-        className="inline-flex items-center gap-2 whitespace-nowrap"
+        className="inline-flex items-center gap-1.5 whitespace-nowrap"
       >
         <StatusDot status={STATE_DOT[state]} />
         <span>

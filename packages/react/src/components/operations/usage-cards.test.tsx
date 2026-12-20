@@ -9,7 +9,7 @@ const { render, within } = await setupDom();
 const { WerftProvider } = await import("../../provider.tsx");
 const { UsageCard } = await import("./usage-card.tsx");
 const { cacheHitRate, UsageTotalsCard } = await import("./usage-totals.tsx");
-const { UsageTrendCard } = await import("./usage-trend.tsx");
+const { tokenFigure, UsageTrendCard } = await import("./usage-trend.tsx");
 const { UsageMeter } = await import("./usage-meter.tsx");
 
 function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
@@ -131,6 +131,83 @@ describe("기간 합계 카드", () => {
     );
   });
 
+  test("칸 글은 시안 그대로이고 토큰은 27.4M 꼴이다", () => {
+    const tiles = (locale: "ko" | "en" | "ja") => {
+      const { container, unmount } = withPlatform(
+        <UsageTotalsCard
+          buckets={[
+            { ...day("2026-10-23", 8, "16.00"), token_count: 27_362_400 },
+          ]}
+          mix={MIX}
+        />,
+        locale,
+      );
+      const text = [
+        ...container.querySelectorAll('[data-slot="stat-card"]'),
+      ].map((tile) => [...tile.children].map((part) => part.textContent));
+      unmount();
+      return text;
+    };
+    expect(tiles("ja")).toEqual([
+      ["費用", "$16.00", "推定"],
+      ["セッション", "8", "この期間に開始"],
+      ["実行時間", "1時間20分", "回答待ちの時間を含む"],
+      ["トークン", "27.4M", "全呼び出しのトークン"],
+      ["セッションあたりの費用", "$2.00", "費用 ÷ セッション数"],
+      ["キャッシュヒット率", "60.0%", "キャッシュ済み入力"],
+    ]);
+    expect(tiles("ko").map((tile) => tile[2])).toEqual([
+      "추정",
+      "이 기간에 시작한 것",
+      "답을 기다린 시간 포함",
+      "모든 호출의 토큰",
+      "세션 비용 ÷ 세션 수",
+      "캐시에서 읽은 입력",
+    ]);
+    // The mockup's strings.js c.estimated, use.runNote and the rest, in English.
+    expect(tiles("en")).toEqual([
+      ["Cost", "$16.00", "Est."],
+      ["Sessions", "8", "Started in this period"],
+      ["Run time", "1h 20m", "Incl. waiting time"],
+      ["Tokens", "27.4M", "Tokens of every call"],
+      ["Cost per session", "$2.00", "Session cost ÷ sessions"],
+      ["Cache hit rate", "60.0%", "Input read from cache"],
+    ]);
+    const en = withPlatform(<UsageTotalsCard buckets={[]} mix={MIX} />, "en");
+    expect(
+      en.getByRole("region", { name: "Totals for the period" }),
+    ).toBeTruthy();
+    en.unmount();
+  });
+
+  test("백만 달러를 넘는 수치는 자르지 않고 천 단위 쉼표 뒤에서만 감고, 그보다 짧은 수치는 한 줄이다", () => {
+    const { container } = withPlatform(
+      <UsageTotalsCard
+        buckets={[day("2026-10-23", 8, "24934000.00")]}
+        mix={MIX}
+      />,
+    );
+    const values = [...container.querySelectorAll('[data-slot="stat-value"]')];
+    const figures = values.map((figure) => [
+      figure.textContent,
+      figure.className,
+    ]);
+    expect(figures[0]?.[0]).toBe("$24,934,000.00");
+    // A break may come only right after each comma, not inside "000.00".
+    expect(
+      [...(values[0]?.querySelectorAll("wbr") ?? [])].map(
+        (mark) => mark.previousSibling?.textContent,
+      ),
+    ).toEqual([",", ","]);
+    expect(figures[0]?.[1]).not.toContain("wrap-anywhere");
+    expect(figures[0]?.[1]).not.toContain("whitespace-nowrap");
+    expect(figures[0]?.[1]).not.toContain("truncate");
+    expect(figures[1]).toEqual([
+      "8",
+      expect.stringContaining("whitespace-nowrap"),
+    ]);
+  });
+
   test("breakdown을 못 읽으면 캐시 적중률만 —이고, 읽는 동안은 자리표시다", () => {
     const failed = withPlatform(
       <UsageTotalsCard buckets={BUCKETS} mix={null} />,
@@ -157,7 +234,7 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     for (const [kind, name, cells] of [
       ["sessions", "일자별 세션 수, 3일", ["3", "0", "5"]],
       ["runTime", "일자별 실행 시간, 3일", ["30분", "0분", "50분"]],
-      ["tokens", "일자별 토큰, 3일", ["3만", "0", "5만"]],
+      ["tokens", "일자별 토큰, 3일", ["30K", "0", "50K"]],
     ] as const) {
       const { getByRole, container, unmount } = withPlatform(
         <UsageTrendCard kind={kind} buckets={BUCKETS} unit="day" />,
@@ -187,19 +264,86 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     // The name is read once, from the table, not again from the picture.
     expect(container.querySelectorAll("[aria-label]").length).toBe(0);
     expect(getByRole("table", { name: "일자별 실행 시간, 3일" })).toBeTruthy();
-    // Each tick sits on its grid line, top to bottom.
-    expect(
-      [...(line?.firstElementChild?.children ?? [])].map(
-        (tick) => (tick as HTMLElement).style.top,
-      ),
-    ).toEqual(["0%", "25%", "50%", "75%", "100%"]);
+    // 50 minutes at most: steps of 0.2 hours to 1.0, each tick on its grid
+    // line, top to bottom, with the step's one decimal.
+    const ticks = [...(line?.querySelectorAll("[data-axis=y] > span") ?? [])];
+    expect(ticks.map((tick) => (tick as HTMLElement).style.top)).toEqual([
+      "0%",
+      "20%",
+      "40%",
+      "60%",
+      "80%",
+      "100%",
+    ]);
+    expect(ticks.map((tick) => tick.textContent)).toEqual([
+      "1.0시간",
+      "0.8시간",
+      "0.6시간",
+      "0.4시간",
+      "0.2시간",
+      "0.0시간",
+    ]);
     // The total is written above the chart.
     expect(getByRole("region", { name: "실행 시간" }).textContent).toContain(
       "1시간 20분",
     );
+    // As the mockup's xLine: the first and last days on the plot's edges.
     expect(container.querySelector("path")?.getAttribute("d")).toBe(
-      "M0.5 50.00L1.5 100.00L2.5 16.67",
+      "M0 50.00L1 100.00L2 16.67",
     );
+    expect(line?.querySelector("svg")?.getAttribute("viewBox")).toBe(
+      "0 0 2 100",
+    );
+  });
+
+  test("차트 속 자리는 시안 charts.js 꼴이다: 눈금 칸 36, 틈 8, 오른쪽 여백 12, x 라벨 4px 아래, 비례 숫자", () => {
+    for (const kind of ["sessions", "runTime"] as const) {
+      const { container, unmount } = withPlatform(
+        <UsageTrendCard kind={kind} buckets={BUCKETS} unit="day" />,
+      );
+      const box = container.querySelector(
+        kind === "sessions" ? "[data-slot=bar-chart]" : "[data-trend=line]",
+      );
+      const classes = (node: Element | null | undefined) =>
+        (node?.getAttribute("class") ?? "").split(" ");
+      expect(classes(box)).toEqual(
+        expect.arrayContaining(["grid-cols-[auto_1fr]", "gap-x-2", "pr-3"]),
+      );
+      const yAxis = box?.querySelector("[data-axis=y]");
+      const xAxis = box?.querySelector("[data-axis=x]");
+      expect(classes(yAxis)).toEqual(
+        expect.arrayContaining(["w-9", "text-2xs"]),
+      );
+      expect(classes(xAxis?.firstElementChild)).toContain("top-1");
+      // "2.0時間" is wider than 36px: it runs left in one line, as in the mockup.
+      for (const tick of yAxis?.children ?? [])
+        expect(classes(tick)).toContain("whitespace-nowrap");
+      for (const axis of [yAxis, xAxis])
+        expect(classes(axis)).not.toContain("tabular-nums");
+      unmount();
+    }
+  });
+
+  test("선 그래프 x 라벨은 첫째는 왼끝, 끝은 오른끝에 붙고 가운데 것은 그 점 위치다", () => {
+    const buckets = Array.from({ length: 30 }, (_, i) =>
+      day(`2026-10-${String(i + 1).padStart(2, "0")}`, i, "1.00"),
+    );
+    const { container } = withPlatform(
+      <UsageTrendCard kind="tokens" buckets={buckets} unit="day" />,
+    );
+    const labels = [
+      ...container.querySelectorAll<HTMLElement>("[data-axis=x] > span"),
+    ];
+    expect(labels.map((label) => label.textContent)).toEqual([
+      "10/1",
+      "10/9",
+      "10/17",
+      "10/30",
+    ]);
+    expect(labels[0]?.style.left).toBe("0px");
+    expect(labels[1]?.style.left).toBe(`${(8 / 29) * 100}%`);
+    expect(labels[1]?.style.translate).toBe("-50%");
+    expect(labels[3]?.style.right).toBe("0px");
   });
 
   test("하루 자료는 굵은 점 하나와 한 줄 표, 빈 자료는 그래프·표 없이 안내 한 줄이다", () => {
@@ -276,19 +420,80 @@ describe("세션 수·실행 시간·토큰 카드", () => {
       until: `2026-10-23T0${h + 1}:00:00.000Z`,
       days: 1,
     }));
-    const { getByRole } = withPlatform(
-      <UsageTrendCard kind="tokens" buckets={hours} unit="hour" />,
-    );
-    expect(
-      [
-        ...getByRole("table", { name: "시간별 토큰, 1일" }).querySelectorAll(
-          "tbody tr",
+    // A zone nine hours off UTC: a local clock would read 09:00 and 10:00.
+    // bun test runs in UTC when TZ is not set, so that is what comes back.
+    const zone = process.env.TZ ?? "UTC";
+    process.env.TZ = "Asia/Seoul";
+    try {
+      const { getByRole, container } = withPlatform(
+        <UsageTrendCard kind="tokens" buckets={hours} unit="hour" />,
+      );
+      expect(
+        [
+          ...getByRole("table", { name: "시간별 토큰, 1일" }).querySelectorAll(
+            "tbody tr",
+          ),
+        ].map((row) => [...row.children].map((cell) => cell.textContent)),
+      ).toEqual([
+        ["00:00", "10K"],
+        ["01:00", "20K"],
+      ]);
+      expect(
+        [...container.querySelectorAll("[data-axis=x] > span")].map(
+          (label) => label.textContent,
         ),
-      ].map((row) => [...row.children].map((cell) => cell.textContent)),
-    ).toEqual([
-      ["00:00", "1만"],
-      ["01:00", "2만"],
-    ]);
+      ).toEqual(["00:00", "01:00"]);
+    } finally {
+      process.env.TZ = zone;
+    }
+  });
+
+  test("세션 축은 1·2·5 × 10의 거듭제곱 간격이라 눈금이 늘 정수다", () => {
+    const ticks = (peak: number) => {
+      const { container, unmount } = withPlatform(
+        <UsageTrendCard
+          kind="sessions"
+          buckets={[day("2026-10-22", 0, "0"), day("2026-10-23", peak, "1.00")]}
+          unit="day"
+        />,
+      );
+      const text = [...container.querySelectorAll("[data-axis=y] > span")].map(
+        (tick) => tick.textContent,
+      );
+      unmount();
+      return text;
+    };
+    expect(ticks(1)).toEqual(["2", "1", "0"]);
+    expect(ticks(2)).toEqual(["2", "1", "0"]);
+    expect(ticks(5)).toEqual(["5", "4", "3", "2", "1", "0"]);
+    expect(ticks(6)).toEqual(["6", "4", "2", "0"]);
+    expect(ticks(9)).toEqual(["10", "8", "6", "4", "2", "0"]);
+    expect(ticks(14)).toEqual(["15", "10", "5", "0"]);
+  });
+
+  test("x 라벨은 넷까지 고르게 벌리고 같은 묶음을 두 번 쓰지 않는다", () => {
+    const labels = (count: number) => {
+      const buckets = Array.from({ length: count }, (_, i) =>
+        day(`2026-10-${String(i + 1).padStart(2, "0")}`, i, "1.00"),
+      );
+      const { container, unmount } = withPlatform(
+        <UsageTrendCard kind="sessions" buckets={buckets} unit="day" />,
+      );
+      const text = [...container.querySelectorAll("[data-axis=x] > span")].map(
+        (label) => label.textContent,
+      );
+      unmount();
+      return text;
+    };
+    expect(labels(30)).toEqual(["10/1", "10/9", "10/17", "10/30"]);
+    expect(labels(7)).toEqual(["10/1", "10/3", "10/5", "10/7"]);
+    expect(labels(1)).toEqual(["10/1"]);
+  });
+
+  test("토큰은 시안 꼴로 쓴다: 백만부터 M 한 자리, 천부터 K", () => {
+    expect(
+      [27_362_400, 1_000_000, 999_999, 512_300, 1_000, 999, 0].map(tokenFigure),
+    ).toEqual(["27.4M", "1.0M", "1000K", "512K", "1K", "999", "0"]);
   });
 
   test("세 말로 제목과 표 이름을 쓴다", () => {

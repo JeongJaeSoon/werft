@@ -14,6 +14,7 @@ import type { JSX, ReactElement, ReactNode } from "react";
 import { keepWithCount } from "./keep-with-count.tsx";
 import type { UsageCostTableMessages } from "./messages.ts";
 import { Value } from "./placeholders.tsx";
+import { HEAD_SLOT, ROW_SLOT, TABLE_SLOT } from "./usage-card.tsx";
 import { UsageMeter } from "./usage-meter.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
@@ -155,25 +156,32 @@ export function UsageCostTable({
       className={cn(conversation ? NARROW_TABLE_TALK : tokens && NARROW_TABLE)}
       columns={columns.join(" ")}
       align={columns.map((_, i) => (i === 0 ? "start" : "end"))}
+      {...TABLE_SLOT}
     >
       <GridTableHeader>
-        <GridTableColumnHeader>{head}</GridTableColumnHeader>
+        <GridTableColumnHeader {...HEAD_SLOT}>{head}</GridTableColumnHeader>
         <GridTableColumnHeader
           className={cn(conversation && TALK_SESSIONS_HIDE)}
+          {...HEAD_SLOT}
         >
           {messages.sessions}
         </GridTableColumnHeader>
         {tokens ? (
           <GridTableColumnHeader
             className={conversation ? TALK_HIDE : NARROW_HIDE}
+            {...HEAD_SLOT}
           >
             {messages.tokens}
           </GridTableColumnHeader>
         ) : null}
         {conversation ? (
-          <GridTableColumnHeader>{messages.conversation}</GridTableColumnHeader>
+          <GridTableColumnHeader {...HEAD_SLOT}>
+            {messages.conversation}
+          </GridTableColumnHeader>
         ) : null}
-        <GridTableColumnHeader>{messages.cost}</GridTableColumnHeader>
+        <GridTableColumnHeader {...HEAD_SLOT}>
+          {messages.cost}
+        </GridTableColumnHeader>
       </GridTableHeader>
       {shown.map((row, i) => {
         const name =
@@ -182,7 +190,7 @@ export function UsageCostTable({
             : (row.label ??
               (by === "agent" ? messages.noAgent : messages.noModel));
         return (
-          <GridTableRow key={row ? (row.key ?? "") : i}>
+          <GridTableRow key={row ? (row.key ?? "") : i} {...ROW_SLOT}>
             <GridTableCell lines className="gap-1">
               {/* The whole name, wrapped anywhere: the cell truncates only
                     the lines after it. */}

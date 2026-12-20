@@ -237,15 +237,23 @@ export interface UsageTokenMixMessages {
   readonly ofKind: (kind: string, percent: string) => string;
 }
 
-/** The period-totals card's own tiles; the other four read `usageKpis`. */
+/**
+ * The period-totals card's own words, the mockup's tiles; the rest read
+ * `usageKpis`, which the overview's figures share.
+ */
 export interface UsageTotalsMessages {
   readonly title: string;
+  readonly cost: string;
+  readonly sessionsNote: string;
+  readonly tokensNote: string;
   readonly perSession: string;
   readonly perSessionNote: string;
   readonly cacheHit: string;
   readonly cacheHitNote: string;
   /** Shorter than the overview's: the tile is half a narrow card wide. */
   readonly runTimeNote: string;
+  /** Under the cost; as short as the run time note. */
+  readonly estimated: string;
 }
 
 /** The session, run time and token cards: a total over a daily chart. */
@@ -274,8 +282,26 @@ export interface UsageTrendMessages {
 export interface UsageBasisMessages {
   readonly scope: Readonly<Record<"me" | "installation", string>>;
   readonly rule: string;
-  readonly readAt: (at: string) => string;
+  /** An instant in UTC as the mockup ends its toolbar: "12월 16일 14:16 기준 · UTC". */
+  readonly asOf: (iso: string) => string;
 }
+
+/** An instant's UTC month, day and 24-hour clock, each as a number string. */
+function utcParts(iso: string) {
+  const at = new Date(iso);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return {
+    at,
+    month: at.getUTCMonth() + 1,
+    day: at.getUTCDate(),
+    clock: `${two(at.getUTCHours())}:${two(at.getUTCMinutes())}`,
+  };
+}
+
+const EN_MONTH = new Intl.DateTimeFormat("en", {
+  month: "short",
+  timeZone: "UTC",
+});
 
 export interface SessionCountsMessages {
   readonly title: string;
@@ -777,11 +803,15 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageTotals: {
         title: "기간 합계",
+        cost: "비용",
+        sessionsNote: "이 기간에 시작한 것",
+        tokensNote: "모든 호출의 토큰",
         perSession: "세션당 비용",
         perSessionNote: "세션 비용 ÷ 세션 수",
         cacheHit: "캐시 적중률",
         cacheHitNote: "캐시에서 읽은 입력",
         runTimeNote: "답을 기다린 시간 포함",
+        estimated: "추정",
       },
       usageTrend: {
         sessions: "세션 수",
@@ -799,7 +829,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageBasis: {
         scope: { me: "내 사용량", installation: "설치 전체" },
         rule: "세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
-        readAt: (at) => `${at}에 읽은 값`,
+        asOf: (iso) => {
+          const { month, day, clock } = utcParts(iso);
+          return `${month}월 ${day}일 ${clock} 기준 · UTC`;
+        },
       },
     },
     ja: {
@@ -1076,11 +1109,15 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageTotals: {
         title: "期間の合計",
-        perSession: "セッション単価",
-        perSessionNote: "セッションのコスト ÷ セッション数",
+        cost: "費用",
+        sessionsNote: "この期間に開始",
+        tokensNote: "全呼び出しのトークン",
+        perSession: "セッションあたりの費用",
+        perSessionNote: "費用 ÷ セッション数",
         cacheHit: "キャッシュヒット率",
-        cacheHitNote: "キャッシュから読んだ入力",
+        cacheHitNote: "キャッシュ済み入力",
         runTimeNote: "回答待ちの時間を含む",
+        estimated: "推定",
       },
       usageTrend: {
         sessions: "セッション数",
@@ -1098,7 +1135,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageBasis: {
         scope: { me: "自分の使用量", installation: "インストール全体" },
         rule: "セッションのコスト・トークン・実行時間はセッションを開始した日に、会話のコストは呼び出した日に計上されます",
-        readAt: (at) => `${at} に読み込んだ値`,
+        asOf: (iso) => {
+          const { month, day, clock } = utcParts(iso);
+          return `${month}月${day}日 ${clock} 時点・UTC`;
+        },
       },
     },
     en: {
@@ -1375,12 +1415,16 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         ofKind: (kind, percent) => `${percent} of ${kind.toLowerCase()}`,
       },
       usageTotals: {
-        title: "Period totals",
+        title: "Totals for the period",
+        cost: "Cost",
+        sessionsNote: "Started in this period",
+        tokensNote: "Tokens of every call",
         perSession: "Cost per session",
         perSessionNote: "Session cost ÷ sessions",
         cacheHit: "Cache hit rate",
         cacheHitNote: "Input read from cache",
-        runTimeNote: "Includes waiting time",
+        runTimeNote: "Incl. waiting time",
+        estimated: "Est.",
       },
       usageTrend: {
         sessions: "Sessions",
@@ -1398,7 +1442,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageBasis: {
         scope: { me: "My usage", installation: "Whole installation" },
         rule: "A session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call",
-        readAt: (at) => `Read at ${at}`,
+        asOf: (iso) => {
+          const { at, day, clock } = utcParts(iso);
+          return `As of ${EN_MONTH.format(at)} ${day}, ${clock} · UTC`;
+        },
       },
     },
   };

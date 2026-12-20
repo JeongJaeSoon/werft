@@ -240,15 +240,15 @@ describe("SegmentedControl", () => {
     expect(calls).toBe(0);
   });
 
-  test("트랙은 테두리 없는 회색 알약이고 3px 여백으로 컨트롤 높이(32px)에 맞는다", () => {
+  test("트랙은 테두리 없는 회색 띠(모서리 8)이고 2px 여백으로 컨트롤 높이(32px)에 맞는다", () => {
     const { getByRole } = render(<StatusFilter />);
     const track = getByRole("group").className.split(" ");
     for (const name of [
       "inline-flex",
       "flex-wrap",
       "gap-0.5",
-      "p-[3px]",
-      "rounded-card",
+      "p-0.5",
+      "rounded-control",
       "bg-segment-track",
     ]) {
       expect(track).toContain(name);
@@ -257,30 +257,78 @@ describe("SegmentedControl", () => {
       expect(track).not.toContain(name);
     }
     const item = getByRole("button", { name: "끝남" }).className.split(" ");
-    // 26px item + 3px padding on each side = --werft-control-height.
-    expect(item).toContain("h-[calc(var(--werft-control-height)-6px)]");
+    // 28px item + 2px padding on each side = --werft-control-height.
+    expect(item).toContain("h-[var(--werft-control-height-sm)]");
   });
 
-  test("고른 항목은 흰 알약(그림자·진한 글자), 나머지는 흐린 글자다", () => {
+  test("고른 항목은 흰 칸(모서리 6, 그림자·진한 글자·중간 굵기), 나머지는 보통 굵기의 흐린 글자다", () => {
     const { getByRole } = render(<StatusFilter />);
     const item = getByRole("button", { name: "끝남" }).className.split(" ");
     for (const name of [
       "px-3",
       "gap-1.5",
-      "rounded-control",
-      "font-medium",
+      "rounded-[var(--werft-radius-sm)]",
+      "font-normal",
       "text-control",
       "whitespace-nowrap",
-      "text-subtle-foreground",
+      "text-muted-foreground",
       "hover:text-foreground",
       "aria-pressed:bg-segment-thumb",
       "aria-pressed:shadow-segment-thumb",
+      "aria-pressed:font-medium",
       "aria-pressed:text-foreground",
       "focus-visible:outline-2",
       "focus-visible:outline-offset-2",
       "focus-visible:outline-focus-ring",
     ]) {
       expect(item).toContain(name);
+    }
+    expect(item).not.toContain("font-medium");
+    expect(item).not.toContain("text-subtle-foreground");
+  });
+
+  test("size=sm은 시안 seg-sm 값(막대 28 = 2+24+2, 항목 높이 24·좌우 8·글자 12)이고 기본은 그대로다", () => {
+    function Bar({ size }: { readonly size?: "sm" }): JSX.Element {
+      return (
+        <SegmentedControl
+          aria-label="기간"
+          size={size}
+          value="a"
+          onValueChange={() => {}}
+        >
+          <SegmentedControlItem value="a">7일</SegmentedControlItem>
+        </SegmentedControl>
+      );
+    }
+    const sm = render(<Bar size="sm" />);
+    const smTrack = sm.getByRole("group").className.split(" ");
+    const smItem = sm.getByRole("button").className.split(" ");
+    // 12px text is --text-caption, 13px is --text-control.
+    for (const name of ["h-6", "px-2", "text-caption"]) {
+      expect(smItem).toContain(name);
+    }
+    for (const name of [
+      "h-[var(--werft-control-height-sm)]",
+      "px-3",
+      "text-control",
+    ]) {
+      expect(smItem).not.toContain(name);
+    }
+    // 2px padding around 24px items is the 28px bar.
+    expect(smTrack).toContain("p-0.5");
+    sm.unmount();
+
+    const regular = render(<Bar />);
+    const item = regular.getByRole("button").className.split(" ");
+    for (const name of [
+      "h-[var(--werft-control-height-sm)]",
+      "px-3",
+      "text-control",
+    ]) {
+      expect(item).toContain(name);
+    }
+    for (const name of ["h-6", "px-2", "text-caption"]) {
+      expect(item).not.toContain(name);
     }
   });
 

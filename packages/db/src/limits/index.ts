@@ -1,10 +1,24 @@
 // The entrance other db domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
 export {
+  budgetLimitRowOf,
+  budgetUsageOf,
   lateReportJoin,
   lockBudgetCall,
   reserveBudgetIn,
+  saveBudgetLimit,
+  toStoredCost,
 } from "./budget-accounts.ts";
+export {
+  BUDGET_TIME_ZONE_CHANGE_KEY,
+  BUDGET_TIME_ZONE_CHANGES_KEY,
+  BUDGET_TIME_ZONE_KEY,
+  budgetMonthStartInstant,
+  budgetTimeZoneNow,
+  databaseKnowsTimeZone,
+  pendingBudgetTimeZoneChange,
+  recordBudgetTimeZoneChangeIn,
+} from "./budget-month.ts";
 export {
   callOfExchangeIn,
   closeLeaseEndedTurnCalls,

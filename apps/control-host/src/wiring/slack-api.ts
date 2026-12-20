@@ -7,7 +7,10 @@
 import {
   createPostgresAgentStore,
   createPostgresLinkedAccountStore,
+  createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
+  createPostgresSlackPeopleKindStore,
+  createPostgresSlackSourceMarkStore,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -19,6 +22,7 @@ import type {
   AgentIdentityStore,
   ChannelMemberStore,
   ConversationThreadReader,
+  RoutineThreadFinder,
   SecretStore,
   SessionPlaceObserver,
   SessionService,
@@ -47,6 +51,7 @@ import {
   createSlackInstallService,
   createSlackInteractionService,
   createSlackLinkAppService,
+  createSlackRoutineThreadFinder,
   createSlackSecretService,
   createSlackSessionPlaceObserver,
   createSlackSigningSecrets,
@@ -95,8 +100,11 @@ export interface SlackBotStage {
   api: ReturnType<typeof createSlackBotApi>;
   join: ReturnType<typeof createSlackChannelJoiner>;
   welcome: ReturnType<typeof createSlackWelcome>;
-  /** One per process: a turn's read tools and the console's DM reads share it. */
-  threads: ConversationThreadReader;
+  /**
+   * One per process: a turn's read tools and the console's DM reads share it;
+   * a routine made in a thread asks it whether the thread is there.
+   */
+  threads: ConversationThreadReader & RoutineThreadFinder;
 }
 
 export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
@@ -120,7 +128,15 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     join,
     logger: deps.logger,
   });
-  return { api, join, welcome, threads: wireSlackThreadReader(deps) };
+  return {
+    api,
+    join,
+    welcome,
+    threads: {
+      ...wireSlackThreadReader(deps),
+      ...wireSlackRoutineThreads({ api, appStore, secrets }),
+    },
+  };
 }
 
 /**
@@ -212,6 +228,40 @@ export function wireSlackThreadReader(deps: {
   });
 }
 
+/** Whether the thread a routine is made in is one of its channel, asked of Slack. */
+function wireSlackRoutineThreads(deps: {
+  api: Pick<SlackBotStage["api"], "threadReplies">;
+  appStore: SurfaceAppStore;
+  secrets: SecretStoreSource;
+}): RoutineThreadFinder {
+  return createSlackRoutineThreadFinder({
+    slack: deps.api,
+    botToken: (workspaceId, agentId) =>
+      agentSlackBotToken(
+        { apps: deps.appStore, secrets: deps.secrets() },
+        workspaceId,
+        agentId,
+      ),
+  });
+}
+
+/**
+ * The same ask for a routine's runs, before each scheduled time opens one;
+ * its own bot API, as no stage needs to come first.
+ */
+export function wireSlackRoutineThreadFinder(deps: {
+  apiUrl: string;
+  fetch?: typeof fetch;
+  appStore: SurfaceAppStore;
+  secrets: SecretStoreSource;
+}): RoutineThreadFinder {
+  return wireSlackRoutineThreads({
+    api: createSlackBotApi(slackApiOptions(deps)),
+    appStore: deps.appStore,
+    secrets: deps.secrets,
+  });
+}
+
 export interface SlackChannelsStageDeps {
   api: SlackBotStage["api"];
   appStore: SlackBotStageDeps["appStore"];
@@ -288,6 +338,7 @@ export interface SlackServicesStageDeps {
   inbox: Param<typeof createSlackEventsService>["inbox"];
   sourceMarks: Param<typeof createSlackEventsService>["sourceMarks"];
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
+  people: Param<typeof createSlackEventsService>["people"];
   eventsGate: Param<typeof createSlackEventsService>["gate"];
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
@@ -301,6 +352,21 @@ export interface SlackServicesStageDeps {
     Param<typeof createSlackAppService>["activeReleaseWarning"]
   >;
   logger: StructuredLogger;
+}
+
+/** The events service's stores that only close over `db`. */
+export function slackEventsStores(
+  db: Database,
+): Pick<
+  SlackServicesStageDeps,
+  "inbox" | "sourceMarks" | "mirrorEchoes" | "people"
+> {
+  return {
+    inbox: createPostgresSlackInboundEventStore(db),
+    sourceMarks: createPostgresSlackSourceMarkStore(db),
+    mirrorEchoes: createPostgresSlackOutboxStore(db),
+    people: createPostgresSlackPeopleKindStore(db),
+  };
 }
 
 export interface SlackServicesStage {
@@ -375,6 +441,7 @@ export function wireSlackServices(
     inbox: inboxWithRequestTrace(deps.inbox),
     sourceMarks: deps.sourceMarks,
     mirrorEchoes: deps.mirrorEchoes,
+    people: deps.people,
     apps: appStore,
     identities: deps.identities,
     installs: deps.installs,
