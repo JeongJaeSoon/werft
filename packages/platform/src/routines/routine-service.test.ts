@@ -1040,6 +1040,23 @@ describe("what the list and the detail say the caller may do", () => {
       delete: false,
     });
   });
+
+  test("two channels of one install are judged apart: each routine in the list says what pausing it does", async () => {
+    // READER may start work in C1 but not in C3, both on the same install.
+    const inC1 = routine({ channelId: "C1" });
+    const inC3 = routine({ channelId: "C3" });
+    const { service } = world(rules, [inC1, inC3]);
+    const caller = person(READER);
+    const said = (await service.list(caller, AGENT)).items.map(
+      (item) => item.allowed?.pause,
+    );
+    const tried = [
+      (await outcome(service.pause(caller, inC1.id))) === "ok",
+      (await outcome(service.pause(caller, inC3.id))) === "ok",
+    ];
+    expect(tried).toEqual([true, false]);
+    expect(said).toEqual(tried);
+  });
 });
 
 describe("a routine's runs", () => {
