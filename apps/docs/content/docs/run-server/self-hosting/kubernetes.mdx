@@ -51,7 +51,14 @@ mesh 밖에 둔 Pod 때문에 운영자가 알아야 할 것이 셋 있다.
 
 - **관측**: mesh 밖 Pod(worker, egress proxy, 대화 런타임, hook Job, CronJob, 이미지 미리 받기)는 Istio telemetry(metrics, trace, access log)와 Kiali 그래프에 나타나지 않는다.
 - **전송 암호화**: worker → egress proxy → api 연결은 mesh mTLS가 아니라 평문이다. 모든 Pod 사이의 mTLS가 필요한 정책이면 이 연결은 그 정책 밖이다.
-- **DB와 object store의 mTLS**: mesh 밖 hook Job(migrate, 업그레이드 전 검사)과 CronJob(checkpoint-gc, session-archive, session-purge)은 DB와 object store로 평문을 보낸다. 클러스터 안의 DB나 object store가 mesh 안이고 mTLS가 STRICT이면 이 연결이 거절되어 설치와 업그레이드가 실패한다. 그 서비스에서 해당 포트만 PERMISSIVE로 두는 PeerAuthentication을 만들거나, sidecar 모드라면 그 포트를 inbound 가로채기에서 뺀다(`traffic.sidecar.istio.io/excludeInboundPorts`). DB와 object store가 클러스터 밖(관리형 서비스)이면 해당 없다.
+- **DB와 object store의 mTLS**: mesh 밖 hook Job(migrate, 업그레이드 전 검사, cut-turn-retry-since)과 CronJob(checkpoint-gc, session-archive, session-purge)은 DB와 object store로 평문을 보낸다. 클러스터 안의 DB나 object store가 mesh 안이고 mTLS가 STRICT이면 이 연결이 거절되어 설치와 업그레이드가 실패한다. 그 서비스에서 해당 포트만 PERMISSIVE로 두는 PeerAuthentication을 만들거나, sidecar 모드라면 그 포트를 inbound 가로채기에서 뺀다(`traffic.sidecar.istio.io/excludeInboundPorts`). DB와 object store가 클러스터 밖(관리형 서비스)이면 해당 없다.
+
+release namespace 자체가 sidecar 주입이나 ambient 대상이면 chart의 NetworkPolicy(기본으로 켜져 있다)가 mesh 자신의 통신을 막는다. Istio 1.31.6의 kind 클러스터에서 확인한 것이다.
+
+- **sidecar 모드**: slack Pod의 egress 정책(`<fullname>-slack-egress`)은 DNS(53), `443`, DB 포트만 연다. 그래서 slack Pod의 sidecar가 istiod `15012`에 닿지 못해 Pod가 Ready가 되지 않는다.
+- **ambient 모드**: slack Pod가 ztunnel의 HBONE 포트 `15008`로 나가지 못한다. api의 NetworkPolicy도 `15008`로 들어오는 연결을 열지 않아, mesh 안에서 api로 가는 연결이 막힌다.
+
+권하는 대처는 release namespace를 sidecar 주입과 ambient 대상에서 빼는 것이다. 주입 label(`istio-injection`, `istio.io/rev`)과 `istio.io/dataplane-mode` label을 namespace에서 지운다. 그러면 아래 api 목록은 해당 없다. 다른 길로, 그 포트(`15012`, `15008`)만 여는 NetworkPolicy를 운영자가 더할 수 있다. api, scheduler, reconciler, slack, metrics 다섯 Pod를 mesh 안에 두는 구성은 아직 지원하지 않는다(후속 작업 D1).
 
 api를 mesh 안에 두면 아래를 확인한다.
 

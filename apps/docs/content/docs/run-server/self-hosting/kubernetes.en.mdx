@@ -51,7 +51,14 @@ Three things follow from keeping these Pods out of the mesh.
 
 - **Observability**: the Pods outside the mesh (workers, egress proxy, conversation runtime, hook Jobs, CronJobs, image pre-pull) do not appear in Istio telemetry (metrics, traces, access logs) or in the Kiali graph.
 - **Transport encryption**: the worker to egress proxy to api path is plaintext, not mesh mTLS. A policy that requires mTLS between all Pods does not cover it.
-- **mTLS on the database and object store**: the hook Jobs outside the mesh (migrate, upgrade check) and the CronJobs (checkpoint-gc, session-archive, session-purge) send plaintext to the database and the object store. If an in-cluster database or object store is inside the mesh with mTLS STRICT, that connection is refused and the install and upgrade fail. Create a PeerAuthentication that sets only that port of that service to PERMISSIVE or, in sidecar mode, take the port out of inbound interception (`traffic.sidecar.istio.io/excludeInboundPorts`). A database or object store outside the cluster (a managed service) is not affected.
+- **mTLS on the database and object store**: the hook Jobs outside the mesh (migrate, upgrade check, cut-turn-retry-since) and the CronJobs (checkpoint-gc, session-archive, session-purge) send plaintext to the database and the object store. If an in-cluster database or object store is inside the mesh with mTLS STRICT, that connection is refused and the install and upgrade fail. Create a PeerAuthentication that sets only that port of that service to PERMISSIVE or, in sidecar mode, take the port out of inbound interception (`traffic.sidecar.istio.io/excludeInboundPorts`). A database or object store outside the cluster (a managed service) is not affected.
+
+If the release namespace itself is subject to sidecar injection or ambient, the chart's NetworkPolicy (on by default) blocks the mesh's own traffic. This was observed on a kind cluster running Istio 1.31.6.
+
+- **Sidecar mode**: the slack Pod's egress policy (`<fullname>-slack-egress`) opens only DNS (53), `443` and the database port. The slack Pod's sidecar cannot reach istiod on `15012`, so the Pod never becomes Ready.
+- **Ambient mode**: the slack Pod cannot send to ztunnel's HBONE port `15008`. The api's NetworkPolicy does not admit connections on `15008` either, so connections to the api from inside the mesh are blocked.
+
+The recommended fix is to take the release namespace out of sidecar injection and ambient: remove the injection label (`istio-injection`, `istio.io/rev`) and the `istio.io/dataplane-mode` label from the namespace. The list below then does not apply. Alternatively, add a NetworkPolicy of your own that opens only those ports (`15012`, `15008`). Keeping the five Pods api, scheduler, reconciler, slack and metrics inside the mesh is not supported yet (follow-up D1).
 
 If the api is inside the mesh, check the following.
 

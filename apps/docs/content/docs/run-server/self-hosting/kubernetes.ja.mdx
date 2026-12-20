@@ -51,7 +51,14 @@ api・scheduler・reconciler・slack・metrics の Pod にはこの label を付
 
 - **可観測性**: mesh の外の Pod（worker、egress proxy、会話ランタイム、hook Job、CronJob、イメージの事前取得）は、Istio の telemetry（metrics、trace、access log）にも Kiali のグラフにも表示されません。
 - **通信の暗号化**: worker → egress proxy → api の経路は mesh の mTLS ではなく平文です。すべての Pod 間で mTLS を求めるポリシーでは、この経路は対象外になります。
-- **DB と object store の mTLS**: mesh の外の hook Job（migrate、アップグレード前検査）と CronJob（checkpoint-gc、session-archive、session-purge）は、DB と object store へ平文を送ります。クラスタ内の DB や object store が mesh の中にあり mTLS が STRICT だと、この接続が拒否され、設置とアップグレードが失敗します。そのサービスの該当ポートだけを PERMISSIVE にする PeerAuthentication を作るか、sidecar モードならそのポートを inbound の横取りから外します（`traffic.sidecar.istio.io/excludeInboundPorts`）。DB や object store がクラスタの外（マネージドサービス）にある場合は対象外です。
+- **DB と object store の mTLS**: mesh の外の hook Job（migrate、アップグレード前検査、cut-turn-retry-since）と CronJob（checkpoint-gc、session-archive、session-purge）は、DB と object store へ平文を送ります。クラスタ内の DB や object store が mesh の中にあり mTLS が STRICT だと、この接続が拒否され、設置とアップグレードが失敗します。そのサービスの該当ポートだけを PERMISSIVE にする PeerAuthentication を作るか、sidecar モードならそのポートを inbound の横取りから外します（`traffic.sidecar.istio.io/excludeInboundPorts`）。DB や object store がクラスタの外（マネージドサービス）にある場合は対象外です。
+
+release namespace 自体が sidecar 注入や ambient の対象になっていると、chart の NetworkPolicy（既定で有効）が mesh 自身の通信を塞ぎます。Istio 1.31.6 の kind クラスタで確認したことです。
+
+- **sidecar モード**: slack Pod の egress ポリシー（`<fullname>-slack-egress`）は DNS（53）、`443`、DB のポートしか開けません。そのため slack Pod の sidecar が istiod の `15012` に届かず、Pod が Ready になりません。
+- **ambient モード**: slack Pod が ztunnel の HBONE ポート `15008` へ出られません。api の NetworkPolicy も `15008` で入ってくる接続を開けないため、mesh の中から api への接続が塞がれます。
+
+推奨する対処は、release namespace を sidecar 注入と ambient の対象から外すことです。namespace から注入の label（`istio-injection`、`istio.io/rev`）と `istio.io/dataplane-mode` label を外します。そうすれば、下の api の一覧は対象外になります。別の方法として、そのポート（`15012`、`15008`）だけを開ける NetworkPolicy を運用者が追加できます。api、scheduler、reconciler、slack、metrics の 5 つの Pod を mesh の中に置く構成は、まだサポートしていません（後続の作業 D1）。
 
 api を mesh の中に置く場合は、次を確認します。
 
