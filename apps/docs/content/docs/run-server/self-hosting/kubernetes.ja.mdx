@@ -287,7 +287,7 @@ worker Pod のセキュリティレベルは「低め」「標準」「最高」
 
 「低め」は runtime 名を載せないという意味なので、worker Pod はノードの既定 runtime で起動します。既定 runtime を runc 以外に変えてあるクラスターでは、「低め」は runc ではありません。
 
-scheduler は今、すべての worker を標準レベルで起動します。そのため `worker.vm.runtimeClassName` を設定しても worker は変わらず、隔離確認 Job がその runtime でもう一度実行されるだけです。
+最高レベルのエージェントの worker は `worker.vm.runtimeClassName` の runtime で起動します。この値が空でも `worker.runtimeClassName` に gVisor を書いてあれば、標準レベルの runtime で起動し、セッション画面とエージェント管理者への Slack DM で知らせます。どちらの値も空なら、そのセッションは待機に残ります。
 
 1. クラスター運用者が先に準備します。chart は RuntimeClass を作らず、名前だけを受け取ります。worker が動くノードに gVisor（`runsc`）と containerd shim（`containerd-shim-runsc-v1`）を設置して containerd に `runsc` handler を登録し、その handler を指す RuntimeClass を作ります。GKE Sandbox のような管理型 gVisor ノードプールは両方を備えています。
 

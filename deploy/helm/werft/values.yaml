@@ -552,8 +552,9 @@ worker:
   vm:
     # The RuntimeClass of the highest level (a microVM such as Kata), named
     # on the worker Pods of that level only; the chart does not create it.
-    # Empty or only spaces: the installation has no highest level, and a
-    # worker that asks for it is not launched. The same name as
+    # Empty or only spaces: the installation has no highest level. A worker
+    # that asks for it starts under runtimeClassName above when that is set,
+    # and is not launched when neither is. The same name as
     # runtimeClassName above fails the render.
     runtimeClassName: ""
   # true sets hostUsers: false on worker Pods only, so root inside the Pod

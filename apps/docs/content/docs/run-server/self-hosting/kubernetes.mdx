@@ -287,7 +287,7 @@ worker Pod의 보안 수준은 낮춤·표준·최고 셋이다. 에이전트의
 
 낮춤은 runtime 이름을 싣지 않는다는 뜻이라 worker Pod가 노드의 기본 runtime으로 뜬다. 기본 runtime을 runc가 아닌 것으로 바꿔 둔 클러스터에서는 낮춤이 runc가 아니다.
 
-scheduler는 지금 모든 worker를 표준 수준으로 띄운다. 그래서 `worker.vm.runtimeClassName`을 채워도 worker는 달라지지 않고, 격리 확인 Job이 그 runtime에서 한 번 더 돌 뿐이다.
+최고 수준 에이전트의 worker는 `worker.vm.runtimeClassName`의 runtime에서 뜬다. 이 값이 비어 있어도 `worker.runtimeClassName`에 gVisor를 적어 두었다면 표준 수준의 runtime으로 뜨고, 세션 화면과 에이전트 관리자의 Slack DM으로 알린다. 두 값이 모두 비어 있으면 그 세션은 줄에서 기다린다.
 
 1. 클러스터 운영자가 먼저 준비한다. chart는 RuntimeClass를 만들지 않고 이름만 받는다. worker가 뜰 노드에 gVisor(`runsc`)와 containerd shim(`containerd-shim-runsc-v1`)을 설치해 containerd에 `runsc` handler를 등록하고, 그 handler를 가리키는 RuntimeClass를 만든다. GKE Sandbox 같은 관리형 gVisor 노드 풀은 둘 다 이미 갖추고 있다.
 
