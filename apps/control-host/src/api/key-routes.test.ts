@@ -42,16 +42,6 @@ const GUARDED = DECLARATIONS.filter(
     declaration.path.startsWith("/v1") && declaration.auth !== "public",
 );
 
-// Declared to take a key, but the service refuses every key. Each is closed
-// to keys in the declaration by a later change, and then leaves this list.
-const KEYLESS_SCOPED: ApiOperationId[] = [
-  "listAuditEvents",
-  "countAuditEvents",
-  "getInstallationLimits",
-  "getUsagePeople",
-  "getUsageAgentCosts",
-];
-
 // The key kinds each route is open to, written out here and not read from the
 // table under test: a row changed in key-routes.ts differs from this list.
 const ALL: readonly ApiKeyKind[] = ["personal", "agent", "operator"];
@@ -588,7 +578,7 @@ describe("the key table and the declarations", () => {
         declaration.scope !== undefined &&
         !(declaration.operationId in KEY_ROUTES),
     ).map((declaration) => declaration.operationId);
-    expect(missing.sort()).toEqual([...KEYLESS_SCOPED].sort());
+    expect(missing).toEqual([]);
   });
 
   test("the table gives each route the key kinds written out in this file", () => {
