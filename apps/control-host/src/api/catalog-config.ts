@@ -55,10 +55,12 @@ export const installedRuntimeVersions: InstalledRuntimes = Object.fromEntries(
 );
 
 /** What the agent service reads of the installation: runtimes and prepared isolation levels. */
-export const installedAgentDeps = {
+export const installedAgentDeps = (
+  env: Readonly<Record<string, string | undefined>>,
+) => ({
   runtimes: installedRuntimeVersions,
-  installedIsolation: () => installedIsolation(process.env),
-};
+  installedIsolation: () => installedIsolation(env),
+});
 
 /**
  * The configured worker images' runtimes; undefined without them. Each kind

@@ -101,6 +101,7 @@ import { buildSpecSource, releaseSpecRecord } from "./release-spec.ts";
 import {
   assertLevelAvailable,
   type InstalledLevels,
+  securityLevelFields,
 } from "./security-level.ts";
 
 /**
@@ -855,9 +856,7 @@ export function createAgentService(deps: {
       ...(fields.packages_enabled === undefined
         ? {}
         : { packagesEnabled: fields.packages_enabled }),
-      ...(fields.security_level === undefined
-        ? {}
-        : { securityLevel: fields.security_level }),
+      ...securityLevelFields(deps.installedIsolation, fields.security_level),
     } as const;
     const versionOfCard = (
       record: AgentRecord,

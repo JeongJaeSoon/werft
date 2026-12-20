@@ -165,6 +165,31 @@ describe("installedIsolation", () => {
       standard: true,
     });
   });
+
+  test("on the Docker backend standard is prepared and highest never is; another backend, or none named, reads the two names", () => {
+    expect(installedIsolation({ EXECUTION_BACKEND: "local_docker" })).toEqual({
+      highest: false,
+      standard: true,
+    });
+    expect(
+      installedIsolation({
+        EXECUTION_BACKEND: "local_docker",
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata-qemu",
+      }),
+    ).toEqual({ highest: false, standard: true });
+    for (const backend of ["kubernetes", "", "Local_Docker", undefined]) {
+      expect(installedIsolation({ EXECUTION_BACKEND: backend })).toEqual({
+        highest: false,
+        standard: false,
+      });
+    }
+    expect(
+      installedIsolation({
+        EXECUTION_BACKEND: "kubernetes",
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata-qemu",
+      }),
+    ).toEqual({ highest: true, standard: false });
+  });
 });
 
 describe("parseExecutionResources", () => {

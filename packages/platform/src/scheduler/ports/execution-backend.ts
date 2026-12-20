@@ -544,13 +544,18 @@ export type InstalledIsolation = {
 };
 
 /**
- * Which levels the installation prepared, from the two RuntimeClass names
- * alone, so the api reads them without building a backend. An installation
- * that sets neither (Docker Compose never does) has neither.
+ * Which levels the installation prepared, read without building a backend.
+ * Workers on the host's Docker daemon (the backend Compose names) run
+ * standard in the daemon's own runtime and have no VM runtime for highest.
+ * Anywhere else it is the two RuntimeClass names: one left unset is a level
+ * not prepared, and so is an installation that does not name its backend.
  */
 export function installedIsolation(
   environment: Readonly<Record<string, string | undefined>>,
 ): InstalledIsolation {
+  if (environment.EXECUTION_BACKEND === "local_docker") {
+    return { standard: true, highest: false };
+  }
   const named = (value: string | undefined) =>
     value !== undefined && value.trim() !== "";
   return {

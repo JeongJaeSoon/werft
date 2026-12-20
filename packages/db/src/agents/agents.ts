@@ -854,6 +854,11 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         ) {
           return { outcome: "stale" };
         }
+        if (input.securityLevel !== undefined) {
+          input.checkSecurityLevel?.(
+            agent.securityLevel as Agent["security_level"],
+          );
+        }
         let changed = false;
         let saved: SavedBehavior | null = null;
         if (input.name !== undefined) {

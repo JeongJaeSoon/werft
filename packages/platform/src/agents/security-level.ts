@@ -28,3 +28,20 @@ export function assertLevelAvailable(
     { field: "security_level", reason_code: "isolation_level_unavailable" },
   );
 }
+
+/**
+ * The store fields that save `level`. The store judges it again against the
+ * level of the row it locked, so a save that raced another is judged by what
+ * it overwrites, not by what was read before.
+ */
+export function securityLevelFields(
+  installed: (() => InstalledLevels) | undefined,
+  level: SecurityLevel | undefined,
+) {
+  if (level === undefined) return {};
+  return {
+    securityLevel: level,
+    checkSecurityLevel: (current: SecurityLevel) =>
+      assertLevelAvailable(installed?.(), level, current),
+  };
+}

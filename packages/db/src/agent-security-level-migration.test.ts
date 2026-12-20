@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
@@ -46,6 +47,23 @@ afterAll(async () => {
 });
 
 describe("the agent's security level", () => {
+  test("every ALTER gives up after 30 s rather than queue the agents table's writers behind a lock", () => {
+    const statements = readFileSync(
+      join(MIGRATIONS_FOLDER, `${TAG}.sql`),
+      "utf8",
+    )
+      .split("--> statement-breakpoint")
+      .map((statement) =>
+        statement
+          .split("\n")
+          .filter((line) => !line.startsWith("--"))
+          .join("\n")
+          .trim(),
+      );
+    expect(statements[0]).toBe("SET lock_timeout = '30s';");
+    expect(statements.at(-1)).toBe("RESET lock_timeout;");
+  });
+
   test("an agent from before reads as standard, and so does one made without saying", async () => {
     expect(await levelOf("from-before")).toEqual([
       { security_level: "standard" },

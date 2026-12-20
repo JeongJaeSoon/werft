@@ -1366,10 +1366,28 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       expected_revision: -1,
     });
     const active = await agentsService.getAgent(owner, created.agent.id);
+    const neighbour = await newAgent(agentsService, owner);
+    const elsewhere = await workspace();
+    const stranger = await newAgent(
+      service(),
+      await person(elsewhere, "admin"),
+    );
+    const levelsOf = async () =>
+      (
+        await db
+          .select({ id: agents.id, level: agents.securityLevel })
+          .from(agents)
+          .where(
+            sql`${agents.id} IN (${neighbour.agent.id}, ${stranger.agent.id})`,
+          )
+      ).map((row) => row.level);
 
     const raised = await agentsService.updateAgent(owner, created.agent.id, {
       security_level: "highest",
     });
+    // Only this agent's row: the workspace's other agent and another
+    // workspace's keep their own.
+    expect(await levelsOf()).toEqual(["standard", "standard"]);
     expect(raised.agent).toMatchObject({
       security_level: "highest",
       active_release_id: active.agent.active_release_id,
@@ -1383,6 +1401,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     await agentsService.updateAgent(owner, created.agent.id, {
       security_level: "reduced",
     });
+    expect(await levelsOf()).toEqual(["standard", "standard"]);
     const updates = await db
       .select({ result: receipts.result })
       .from(receipts)
@@ -1405,6 +1424,71 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
           .where(eq(agentReleases.agentId, created.agent.id))
       ).map((row) => row.id),
     ).toEqual([release.id]);
+  });
+
+  test("security_level: a save queued behind one that lowers the agent is judged by the lowered row, so it does not raise it back to a level not prepared", async () => {
+    const workspaceId = await workspace();
+    const owner = await person(workspaceId, "admin");
+    const created = await newAgent(service(), owner);
+    await db
+      .update(agents)
+      .set({ securityLevel: "highest" })
+      .where(eq(agents.id, created.agent.id));
+    // highest has left the installation; the agent still has it, so sending
+    // it again passes the check made before the lock.
+    const late = createAgentService({
+      authorization: createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+      }),
+      store: createPostgresAgentStore(db),
+      catalog: CATALOG,
+      credentials: createPostgresCredentialBindingStore(db),
+      installedIsolation: () => ({ standard: true, highest: false }),
+      runtimes: TEST_RUNTIMES,
+    });
+    const other = await pool.connect();
+    let saving: Promise<string> | undefined;
+    try {
+      await other.query("BEGIN");
+      await other.query("SELECT 1 FROM agents WHERE id = $1 FOR UPDATE", [
+        created.agent.id,
+      ]);
+      saving = late
+        .updateAgent(owner, created.agent.id, { security_level: "highest" })
+        .then(
+          () => "saved",
+          (error) =>
+            error instanceof SessionServiceError
+              ? String(
+                  (error.details as { reason_code?: string } | undefined)
+                    ?.reason_code,
+                )
+              : Promise.reject(error),
+        );
+      // Lower it only once the save waits on the lock: before, the save would
+      // read reduced and be refused without the fix too.
+      for (let tries = 0; ; tries++) {
+        const { rows } = await pool.query(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        );
+        if (rows[0].n > 0) break;
+        if (tries > 100) throw new Error("the save never waited");
+        await Bun.sleep(50);
+      }
+      await other.query(
+        "UPDATE agents SET security_level = 'reduced' WHERE id = $1",
+        [created.agent.id],
+      );
+      await other.query("COMMIT");
+    } finally {
+      other.release();
+    }
+    expect(await saving).toBe("isolation_level_unavailable");
+    const [row] = await db
+      .select({ level: agents.securityLevel })
+      .from(agents)
+      .where(eq(agents.id, created.agent.id));
+    expect(row?.level).toBe("reduced");
   });
 
   test("security_level: the database refuses a level outside the three", async () => {

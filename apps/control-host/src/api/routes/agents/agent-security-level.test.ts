@@ -19,6 +19,7 @@ import {
 } from "@werft-ai/db";
 import {
   type AgentService,
+  type AgentStore,
   type Caller,
   callerFor,
   createAgentService,
@@ -108,14 +109,17 @@ const userIdOf = (caller: Caller) => {
   return id;
 };
 
-const serviceFor = (installed: Installed): AgentService =>
+const serviceFor = (
+  installed: Installed,
+  store: AgentStore = createPostgresAgentStore(db),
+): AgentService =>
   createAgentService({
     authorization: createAuthorizationPolicy({
       identity: createDatabaseIdentityReader(db),
       agents: createDatabaseAgentAuthority(db),
       decisions: createPostgresDecisionLog(db),
     }),
-    store: createPostgresAgentStore(db),
+    store,
     catalog: testCatalog(),
     credentials: { unboundRefs: async () => [] },
     installedIsolation: () => installed,
@@ -229,6 +233,7 @@ const errorOf = async (response: Response) =>
 describe("PATCH /v1/agents/{id} security_level, over the real policy and stores", () => {
   test("an agent's admin changes it with no release, and the receipt names the level before and after; the same value writes nothing", async () => {
     const { workspaceId, admin, service, agentId } = await world();
+    const elsewhere = await world();
     const lead = await person(workspaceId, "member");
     await db.insert(agentAdmins).values({
       workspaceId,
@@ -258,6 +263,8 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
     });
     expect(body.release.status).toBe("unchanged");
     expect(await rowOf(agentId)).toEqual({ ...before, level: "highest" });
+    // Only this agent's row: another workspace's agent keeps its own.
+    expect((await rowOf(elsewhere.agentId)).level).toBe("standard");
     expect(await releasesOf(agentId)).toBe(releases);
     expect(await updates(workspaceId)).toEqual([
       { security_level: "highest", security_level_before: "standard" },
@@ -385,6 +392,65 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
     expect(await updates(workspaceId)).toEqual([]);
     expect((await write(admin, workspaceId)).outcome).toBe("updated");
     expect((await rowOf(agentId)).level).toBe("reduced");
+    // The write that landed moved this agent alone.
+    expect((await rowOf(other.agentId)).level).toBe("standard");
+  });
+
+  test("each level is judged by its own runtime: standard is refused where only highest is prepared, and allowed where only standard is", async () => {
+    const vmOnly = await world({ standard: false, highest: true });
+    const to = (at: typeof vmOnly, security_level: string) =>
+      patchAs(at.service, at.admin, at.agentId, { security_level });
+    expect((await to(vmOnly, "reduced")).status).toBe(200);
+    const refused = await to(vmOnly, "standard");
+    expect(refused.status).toBe(400);
+    expect((await errorOf(refused)).details?.reason_code).toBe(
+      "isolation_level_unavailable",
+    );
+    expect((await rowOf(vmOnly.agentId)).level).toBe("reduced");
+    expect((await to(vmOnly, "highest")).status).toBe(200);
+
+    const runtimeOnly = await world({ standard: true, highest: false });
+    expect((await to(runtimeOnly, "reduced")).status).toBe(200);
+    expect((await to(runtimeOnly, "standard")).status).toBe(200);
+    expect((await rowOf(runtimeOnly.agentId)).level).toBe("standard");
+  });
+
+  test("the level is judged against the row the save locks: a save that read a level since lowered does not raise it back", async () => {
+    const { workspaceId, admin, service, agentId } = await world();
+    expect(
+      (await patchAs(service, admin, agentId, { security_level: "highest" }))
+        .status,
+    ).toBe(200);
+    // Another save lowered it after this one read the agent; highest has
+    // since left the installation.
+    expect(
+      (await patchAs(service, admin, agentId, { security_level: "reduced" }))
+        .status,
+    ).toBe(200);
+    const real = createPostgresAgentStore(db);
+    const readEarlier: AgentStore = {
+      ...real,
+      get: async (owner, id) => {
+        const record = await real.get(owner, id);
+        return (
+          record && {
+            ...record,
+            agent: { ...record.agent, security_level: "highest" },
+          }
+        );
+      },
+    };
+    const late = serviceFor({ standard: true, highest: false }, readEarlier);
+
+    const refused = await patchAs(late, admin, agentId, {
+      security_level: "highest",
+    });
+    expect(refused.status).toBe(400);
+    expect((await errorOf(refused)).details?.reason_code).toBe(
+      "isolation_level_unavailable",
+    );
+    expect((await rowOf(agentId)).level).toBe("reduced");
+    expect(await updates(workspaceId)).toHaveLength(2);
   });
 
   test("a level outside the three, or sent null, is a malformed request", async () => {
