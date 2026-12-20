@@ -27,6 +27,10 @@ import {
   turns,
 } from "@werft-ai/db";
 import {
+  ConnectionLineStalledError,
+  RequestDeadlineExceededError,
+} from "@werft-ai/db/pool";
+import {
   insertUnreservedLaunch,
   launchSession,
 } from "@werft-ai/db/testing/launches";
@@ -1503,6 +1507,22 @@ describe("/internal/worker bundles", () => {
       [],
     );
   });
+
+  test("a pending-control poll of an epoch the session moved past is a 409 STALE_EPOCH, as the fenced read gave", async () => {
+    const { binding } = await claimed((await seedSession()).session_id);
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+      .where(eq(sessions.id, binding.session_id));
+    const response = await post("pending-control", binding.session_credential, {
+      ...scope(binding),
+      answers_after: 0,
+    });
+    expect(await errorOf(response)).toEqual({
+      status: 409,
+      code: "STALE_EPOCH",
+    });
+  });
 });
 
 describe("/internal/worker over storage that fails a query", () => {
@@ -1593,4 +1613,130 @@ describe("/internal/worker over storage that fails a query", () => {
       })),
     );
   });
+});
+
+describe("/internal/worker/pending-control whose caller left while it waited for storage", () => {
+  type Stage = "quiet" | "authenticate" | "handle";
+  const STAGES: Stage[] = ["quiet", "authenticate", "handle"];
+  const PRESSURE = {
+    pool_waiting: 33,
+    pool_total: 8,
+    pool_idle: 0,
+    heartbeat_waiting: 0,
+  };
+
+  /**
+   * One poll that fails at `stage` with `error` once `release` runs; `leave`
+   * says whether its caller hung up first.
+   */
+  async function failing(stage: Stage, error: Error, leave: boolean) {
+    const sink = new MemoryLogSink();
+    const logger = new StructuredLogger({ sinks: [sink] });
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = false;
+    const fail = async (): Promise<never> => {
+      reached = true;
+      await held;
+      throw error;
+    };
+    const principal = {
+      kind: "session",
+      sessionId: crypto.randomUUID(),
+      attemptId: "att_1",
+      leaseEpoch: 1,
+      executionGeneration: 1,
+      authRevision: 0,
+    };
+    const fake = {
+      quietPendingControl: stage === "quiet" ? fail : async () => null,
+      authenticate: stage === "authenticate" ? fail : async () => principal,
+      pendingControl: fail,
+    } as unknown as WorkerGateway;
+    const polled = createApiApp({
+      logger,
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(router, fake, undefined, {
+          logger,
+          pressure: () => PRESSURE,
+        }),
+    });
+    const caller = new AbortController();
+    const answered = polled.request("/internal/worker/pending-control", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${crypto.randomUUID()}`,
+      },
+      body: JSON.stringify({
+        session_id: principal.sessionId,
+        turn_id: "1",
+        attempt_id: "att_1",
+        lease_epoch: 1,
+        execution_generation: 1,
+        auth_revision: 0,
+        answers_after: 0,
+      }),
+      signal: caller.signal,
+    });
+    while (!reached) await Bun.sleep(1);
+    if (leave) caller.abort();
+    release();
+    const response = await answered;
+    const lines = (message: string) =>
+      sink.records.filter((record) => record.message === message);
+    return {
+      response,
+      left: lines("Worker call left by its caller"),
+      unavailable: lines("Storage unavailable during API request"),
+    };
+  }
+
+  for (const stage of STAGES) {
+    test(`at its ${stage} step is answered empty and noted, not counted as a storage 503`, async () => {
+      const { response, left, unavailable } = await failing(
+        stage,
+        new RequestDeadlineExceededError(),
+        true,
+      );
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("");
+      expect(unavailable).toHaveLength(0);
+      expect(left).toHaveLength(1);
+      expect(left[0]).toMatchObject({
+        level: "info",
+        fields: {
+          path: "/internal/worker/pending-control",
+          line_rank: "other",
+          pool_waiting: 33,
+          pool_total: 8,
+        },
+      });
+      expect(left[0]?.fields?.waited_ms).toBeNumber();
+    });
+
+    test(`at its ${stage} step with its caller still there is a storage 503`, async () => {
+      const { response, left, unavailable } = await failing(
+        stage,
+        new RequestDeadlineExceededError(),
+        false,
+      );
+      expect(response.status).toBe(503);
+      expect(left).toHaveLength(0);
+      expect(unavailable).toHaveLength(1);
+    });
+
+    test(`at its ${stage} step with another storage failure after its caller left is a storage 503`, async () => {
+      const { response, left, unavailable } = await failing(
+        stage,
+        new ConnectionLineStalledError(),
+        true,
+      );
+      expect(response.status).toBe(503);
+      expect(left).toHaveLength(0);
+      expect(unavailable).toHaveLength(1);
+    });
+  }
 });

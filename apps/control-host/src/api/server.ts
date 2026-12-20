@@ -2466,6 +2466,8 @@ const internalApp = createInternalApiApp({
     registerInternalApiRoutes(router, {
       workers,
       tracing: new RequestTracing(tracer),
+      logger,
+      storagePressure,
       stop: shutdown.stopWaiting,
       ...runtimeRoutes,
     }),

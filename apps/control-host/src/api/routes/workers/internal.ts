@@ -5,7 +5,7 @@ import type {
   ConversationRuntimeTurns,
   WorkerGateway,
 } from "@werft-ai/platform";
-import type { ApiRouter } from "../../app.ts";
+import type { ApiRouter, StoragePressure } from "../../app.ts";
 import type { RequestTracing } from "../../request-tracing.ts";
 import { registerConversationRuntimeRoutes } from "./conversation-runtime.ts";
 import { registerWorkerRoutes } from "./worker.ts";
@@ -21,6 +21,9 @@ export function registerInternalApiRoutes(
   deps: {
     workers: WorkerGateway;
     tracing: RequestTracing;
+    // Where a worker call its caller left is noted.
+    logger?: Pick<StructuredLogger, "info">;
+    storagePressure?: StoragePressure;
     conversationRuntime?: {
       turns: ConversationRuntimeTurns;
       readTools: Pick<ConversationReadTools, "call" | "decide">;
@@ -38,5 +41,17 @@ export function registerInternalApiRoutes(
       ...(deps.stop === undefined ? {} : { stop: deps.stop }),
     });
   }
-  registerWorkerRoutes(router, deps.workers, deps.tracing);
+  registerWorkerRoutes(
+    router,
+    deps.workers,
+    deps.tracing,
+    deps.logger === undefined
+      ? undefined
+      : {
+          logger: deps.logger,
+          ...(deps.storagePressure === undefined
+            ? {}
+            : { pressure: deps.storagePressure }),
+        },
+  );
 }
