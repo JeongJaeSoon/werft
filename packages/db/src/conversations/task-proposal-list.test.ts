@@ -1,0 +1,443 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type {
+  ConversationTopicId,
+  ConversationTurnId,
+  TaskProposalId,
+} from "@werft-ai/contracts";
+import { InvalidCursorError } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { holdFixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
+import { makeFixtureRelease } from "../testing/spec-pins.ts";
+import { createPostgresConversationStore } from "./conversation-store.ts";
+import { createPostgresTaskProposalStore } from "./task-proposals.ts";
+
+const TEAM = "T0LIST";
+const CHANNEL = "C0LIST";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const draft = {
+  goal: "Bump the lodash fix\nand open a pull request",
+  doneWhen: "A pull request is open",
+  repository: null,
+};
+
+let client: PGlite;
+let db: Database;
+const store = () => createPostgresTaskProposalStore(db);
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+}, 60_000);
+
+afterAll(async () => {
+  await client.close();
+});
+
+let threads = 0;
+
+/**
+ * A workspace with one published agent whose managing team is the holding
+ * kind: its members are inside the agent and administer none of it.
+ */
+async function world() {
+  const workspaceId = randomUUID();
+  const releaseId = await makeFixtureRelease(db, { workspaceId });
+  const [agent] = await db
+    .select({ id: schema.agentReleases.agentId })
+    .from(schema.agentReleases)
+    .where(eq(schema.agentReleases.id, releaseId));
+  if (agent === undefined) throw new Error("no agent");
+  await holdFixtureTeam(db, workspaceId);
+  const conversations = createPostgresConversationStore(db);
+  const conversation = await conversations.findOrCreateConversation({
+    kind: "channel",
+    workspaceId,
+    agentId: agent.id,
+    teamId: TEAM,
+    channelId: CHANNEL,
+  });
+
+  /** A live member of the workspace with `role`, on the managing team when `team`. */
+  async function person(
+    role: "member" | "admin" = "member",
+    team = false,
+  ): Promise<string> {
+    const userId = randomUUID();
+    await db.insert(schema.users).values({
+      id: userId,
+      email: `${userId}@example.invalid`,
+      displayName: "person",
+    });
+    await db.insert(schema.memberships).values({ workspaceId, userId, role });
+    if (team) await joinFixtureTeam(db, workspaceId, userId);
+    return userId;
+  }
+
+  /** An open proposal of the agent's own turn, in a thread of its own. */
+  async function propose(): Promise<{
+    proposalId: TaskProposalId;
+    threadTs: string;
+    turnId: ConversationTurnId;
+  }> {
+    threads += 1;
+    const threadTs = `${1700000000 + threads}.000100`;
+    const topic = await conversations.findOrCreateThreadTopic(conversation.id, {
+      teamId: TEAM,
+      channelId: CHANNEL,
+      threadTs,
+    });
+    const turnId = randomUUID() as ConversationTurnId;
+    await db.execute(sql`
+      INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind,
+        requester_id, decision, answer_text, decision_reason, ended_at)
+      VALUES (${turnId}::uuid, ${workspaceId}::uuid, ${agent?.id}::uuid,
+        ${conversation.id}::uuid, ${topic.id}::uuid, 'm2', 'decided', 'agent',
+        ${agent?.id}, 'propose_task', 'Shall I bump lodash?',
+        'An advisory names the version', now())`);
+    const proposalId = randomUUID() as TaskProposalId;
+    const opened = await store().openAtomic({
+      proposalId,
+      workspaceId,
+      agentId: agent?.id ?? "",
+      conversationId: conversation.id,
+      topicId: topic.id as ConversationTopicId,
+      turnId,
+      sourceTs: `${1700000000 + threads}.000200`,
+      draft,
+      openForMs: DAY_MS,
+      skip: () => null,
+    });
+    if (opened.outcome !== "opened") throw new Error(opened.outcome);
+    return { proposalId, threadTs, turnId };
+  }
+
+  const list = (userId: string, cursor?: string, limit = 50) =>
+    store().openPage({
+      workspaceId,
+      userId,
+      ...(cursor === undefined ? {} : { cursor }),
+      limit,
+    });
+
+  const skip = (userId: string, proposalId: TaskProposalId) =>
+    store().skip({ workspaceId, userId, proposalId });
+
+  return {
+    workspaceId,
+    agentId: agent.id,
+    conversationId: conversation.id,
+    person,
+    propose,
+    list,
+    skip,
+  };
+}
+
+async function skipRows(where: { proposalId?: string; workspaceId?: string }) {
+  const result = await client.query<{
+    user_id: string;
+    skipped_at: string;
+  }>(
+    `SELECT user_id, skipped_at::text AS skipped_at FROM task_proposal_skips
+     WHERE ($1::uuid IS NULL OR proposal_id = $1::uuid)
+       AND ($2::uuid IS NULL OR workspace_id = $2::uuid)
+     ORDER BY user_id`,
+    [where.proposalId ?? null, where.workspaceId ?? null],
+  );
+  return result.rows;
+}
+
+const ids = (page: { items: { proposalId: string }[] }) =>
+  page.items.map((item) => item.proposalId);
+
+describe("open task proposals across agents", () => {
+  test("a managing team's member who administers nothing lists the agent's open proposal, with what it says", async () => {
+    const w = await world();
+    const { proposalId, threadTs, turnId } = await w.propose();
+    await db.execute(sql`
+      INSERT INTO conversation_turn_repository_reads
+        (turn_id, repository, kind, path, number, commit_sha, read_at)
+      VALUES (${turnId}::uuid, 'acme/web', 'pull_request', NULL, 7, NULL,
+        '2026-11-24T00:00:05Z')`);
+    const member = await w.person("member", true);
+
+    const page = await w.list(member);
+
+    expect(page.nextCursor).toBe(null);
+    expect(page.items).toHaveLength(1);
+    const [item] = page.items;
+    expect(item?.expiresAt.getTime()).toBe(
+      (item?.openedAt.getTime() ?? 0) + DAY_MS,
+    );
+    expect({ ...item, openedAt: null, expiresAt: null }).toEqual({
+      proposalId,
+      agentId: w.agentId,
+      agentName: "fixture agent",
+      conversationId: w.conversationId,
+      openedAt: null,
+      expiresAt: null,
+      draft: {
+        goal: "Bump the lodash fix\nand open a pull request",
+        doneWhen: "A pull request is open",
+        repository: null,
+      },
+      words: "Shall I bump lodash?",
+      reason: "An advisory names the version",
+      repositoryReads: [
+        {
+          kind: "pull_request",
+          repository: "acme/web",
+          path: null,
+          number: 7,
+          commit: null,
+          read_at: "2026-11-24T00:00:05.000Z",
+        },
+      ],
+      thread: { teamId: "T0LIST", channelId: "C0LIST", threadTs },
+    });
+  });
+
+  test("a workspace admin off the managing team lists it", async () => {
+    const w = await world();
+    const { proposalId } = await w.propose();
+    const admin = await w.person("admin");
+
+    expect(ids(await w.list(admin))).toEqual([proposalId]);
+  });
+
+  test("one of the agent's own admins off the managing team lists it", async () => {
+    const w = await world();
+    const { proposalId } = await w.propose();
+    const own = await w.person("member");
+    await db.insert(schema.agentAdmins).values({
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      userId: own,
+    });
+
+    expect(ids(await w.list(own))).toEqual([proposalId]);
+  });
+
+  test("a member outside the agent lists nothing", async () => {
+    const w = await world();
+    await w.propose();
+    const outsider = await w.person("member");
+
+    expect(await w.list(outsider)).toEqual({ items: [], nextCursor: null });
+  });
+
+  test("a member removed from the managing team lists nothing", async () => {
+    const w = await world();
+    await w.propose();
+    const member = await w.person("member", true);
+    await db.execute(sql`
+      UPDATE member_team_members SET removed_at = now()
+      WHERE user_id = ${member}::uuid`);
+
+    expect(await w.list(member)).toEqual({ items: [], nextCursor: null });
+  });
+
+  test("another workspace's proposals are never listed", async () => {
+    const here = await world();
+    const there = await world();
+    const mine = await here.propose();
+    await there.propose();
+    const admin = await here.person("admin");
+
+    expect(ids(await here.list(admin))).toEqual([mine.proposalId]);
+    expect(
+      await store().openPage({
+        workspaceId: there.workspaceId,
+        userId: admin,
+        limit: 50,
+      }),
+    ).toEqual({ items: [], nextCursor: null });
+  });
+
+  test("a started, withdrawn, expired or past-expiry proposal is not listed", async () => {
+    const w = await world();
+    const open = await w.propose();
+    const started = await w.propose();
+    const withdrawn = await w.propose();
+    const expired = await w.propose();
+    const pastExpiry = await w.propose();
+    const member = await w.person("member", true);
+    await db.execute(sql`
+      UPDATE task_proposals SET state = 'started', started_at = now(),
+        started_by_user_id = ${member}::uuid
+      WHERE id = ${started.proposalId}::uuid`);
+    await db.execute(sql`
+      UPDATE task_proposals SET state = 'withdrawn', ended_at = now(),
+        withdrawn_reason = 'thread_work'
+      WHERE id = ${withdrawn.proposalId}::uuid`);
+    await db.execute(sql`
+      UPDATE task_proposals SET state = 'expired', ended_at = now()
+      WHERE id = ${expired.proposalId}::uuid`);
+    await db.execute(sql`
+      UPDATE task_proposals SET opened_at = now() - interval '2 days',
+        expires_at = now() - interval '1 second'
+      WHERE id = ${pastExpiry.proposalId}::uuid`);
+
+    expect(ids(await w.list(member))).toEqual([open.proposalId]);
+  });
+
+  test("a page holds the oldest opened first, and its cursor reads on from there", async () => {
+    const w = await world();
+    const first = await w.propose();
+    const second = await w.propose();
+    const third = await w.propose();
+    await db.execute(sql`
+      UPDATE task_proposals SET opened_at = now() - interval '3 hours'
+      WHERE id = ${third.proposalId}::uuid`);
+    await db.execute(sql`
+      UPDATE task_proposals SET opened_at = now() - interval '2 hours'
+      WHERE id = ${first.proposalId}::uuid`);
+    await db.execute(sql`
+      UPDATE task_proposals SET opened_at = now() - interval '1 hour'
+      WHERE id = ${second.proposalId}::uuid`);
+    const member = await w.person("member", true);
+
+    const one = await w.list(member, undefined, 2);
+    expect(ids(one)).toEqual([third.proposalId, first.proposalId]);
+    expect(one.nextCursor).not.toBe(null);
+    const two = await w.list(member, one.nextCursor ?? undefined, 2);
+    expect(ids(two)).toEqual([second.proposalId]);
+    expect(two.nextCursor).toBe(null);
+  });
+
+  test("a cursor that does not decode is refused as one", async () => {
+    const w = await world();
+    const member = await w.person("member", true);
+
+    await expect(w.list(member, "nope")).rejects.toBeInstanceOf(
+      InvalidCursorError,
+    );
+  });
+});
+
+describe("skipping an open task proposal in one's own list", () => {
+  test("drops it from the skipper's list alone; another team member and the proposal keep it", async () => {
+    const w = await world();
+    const skipped = await w.propose();
+    const kept = await w.propose();
+    const skipper = await w.person("member", true);
+    const other = await w.person("member", true);
+
+    expect(await w.skip(skipper, skipped.proposalId)).toBe(true);
+
+    expect(ids(await w.list(skipper))).toEqual([kept.proposalId]);
+    expect(ids(await w.list(other))).toEqual([
+      skipped.proposalId,
+      kept.proposalId,
+    ]);
+    const proposal = await client.query<{ state: string }>(
+      "SELECT state FROM task_proposals WHERE id = $1",
+      [skipped.proposalId],
+    );
+    expect(proposal.rows).toEqual([{ state: "open" }]);
+  });
+
+  test("one who cannot see it in their list is refused and nothing is written", async () => {
+    const w = await world();
+    const { proposalId } = await w.propose();
+    const outsider = await w.person("member");
+
+    expect(await w.skip(outsider, proposalId)).toBe(false);
+    expect(await skipRows({ proposalId })).toEqual([]);
+  });
+
+  test("an agent's own admin and a workspace admin off the team may skip it", async () => {
+    const w = await world();
+    const { proposalId } = await w.propose();
+    const own = await w.person("member");
+    await db.insert(schema.agentAdmins).values({
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      userId: own,
+    });
+    const admin = await w.person("admin");
+
+    expect(await w.skip(own, proposalId)).toBe(true);
+    expect(await w.skip(admin, proposalId)).toBe(true);
+    expect((await skipRows({ proposalId })).map((row) => row.user_id)).toEqual(
+      [own, admin].sort(),
+    );
+  });
+
+  test("a started, expired or past-expiry proposal, or a deleted agent's, is refused", async () => {
+    const w = await world();
+    const started = await w.propose();
+    const expired = await w.propose();
+    const pastExpiry = await w.propose();
+    const member = await w.person("member", true);
+    await db.execute(sql`
+      UPDATE task_proposals SET state = 'started', started_at = now(),
+        started_by_user_id = ${member}::uuid
+      WHERE id = ${started.proposalId}::uuid`);
+    await db.execute(sql`
+      UPDATE task_proposals SET state = 'expired', ended_at = now()
+      WHERE id = ${expired.proposalId}::uuid`);
+    await db.execute(sql`
+      UPDATE task_proposals SET opened_at = now() - interval '2 days',
+        expires_at = now() - interval '1 second'
+      WHERE id = ${pastExpiry.proposalId}::uuid`);
+
+    expect(await w.skip(member, started.proposalId)).toBe(false);
+    expect(await w.skip(member, expired.proposalId)).toBe(false);
+    expect(await w.skip(member, pastExpiry.proposalId)).toBe(false);
+
+    const live = await w.propose();
+    await db.execute(sql`
+      UPDATE agents SET status = 'archived', deleted_at = now(),
+        deleted_by = ${member}::uuid
+      WHERE id = ${w.agentId}::uuid`);
+    expect(await w.skip(member, live.proposalId)).toBe(false);
+    expect(await skipRows({ workspaceId: w.workspaceId })).toEqual([]);
+  });
+
+  test("skipping twice keeps one line, from the first time", async () => {
+    const w = await world();
+    const { proposalId } = await w.propose();
+    const member = await w.person("member", true);
+
+    expect(await w.skip(member, proposalId)).toBe(true);
+    const [first] = await skipRows({ proposalId });
+    // The database clock reads to the millisecond.
+    await Bun.sleep(20);
+    expect(await w.skip(member, proposalId)).toBe(true);
+
+    expect(await skipRows({ proposalId })).toEqual([
+      { user_id: member, skipped_at: first?.skipped_at ?? "" },
+    ]);
+  });
+
+  test("the line goes with its proposal", async () => {
+    const w = await world();
+    const { proposalId } = await w.propose();
+    const member = await w.person("member", true);
+    expect(await w.skip(member, proposalId)).toBe(true);
+
+    await db.execute(sql`
+      DELETE FROM task_proposals WHERE id = ${proposalId}::uuid`);
+
+    expect(await skipRows({ proposalId })).toEqual([]);
+  });
+
+  test("another workspace's proposal is refused, writing nothing", async () => {
+    const here = await world();
+    const there = await world();
+    const theirs = await there.propose();
+    const admin = await here.person("admin");
+
+    expect(await here.skip(admin, theirs.proposalId)).toBe(false);
+    expect(await skipRows({ workspaceId: here.workspaceId })).toEqual([]);
+    expect(await skipRows({ workspaceId: there.workspaceId })).toEqual([]);
+  });
+});

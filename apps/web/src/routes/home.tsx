@@ -102,6 +102,13 @@ import {
 import { objectParticle } from "../i18n/korean-particle.ts";
 import { expiryState } from "./api-keys.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
+import {
+  githubStep,
+  type Step,
+  type StepState,
+  slackStep,
+  stateOf,
+} from "./home-steps.ts";
 import { HomeTimeline } from "./home-timeline.tsx";
 import {
   sessionLink,
@@ -112,40 +119,18 @@ import { loadError, useUnavailable } from "./sessions.tsx";
 import { settingsConnectionsQuery } from "./settings-entries.tsx";
 import { usePendingSkillCount } from "./skills-data.ts";
 import { duration, usageSummaryQuery } from "./usage.tsx";
+import { useGitHubSettings } from "./workspace-github-access.tsx";
 
 // GET /v1/agents' cap on `ids` (contracts AGENT_IDS_MAX); this app imports
 // no contracts values.
 const NAMED_AGENTS_MAX = 100;
-
-/** Done, not yet, or not knowable here (the list refused this viewer, or failed). */
-type StepState = "done" | "pending" | "unknown";
-
-interface Step {
-  readonly key: MessageKey;
-  readonly state: StepState;
-  readonly to?:
-    | "/members"
-    | "/agents"
-    | "/sessions"
-    | "/settings/workspace/model-connections";
-  /** Every step says how it gets done, so every row has the same two lines. */
-  readonly hint: MessageKey;
-}
-
-function stateOf(query: {
-  readonly isSuccess: boolean;
-  readonly isError: boolean;
-  readonly data?: boolean | undefined;
-}): StepState {
-  if (query.isError) return "unknown";
-  return query.isSuccess && query.data ? "done" : "pending";
-}
 
 const STEP_ACTION = {
   "/members": "home.checklist.toMembers",
   "/agents": "home.checklist.toAgents",
   "/sessions": "home.checklist.toSessions",
   "/settings/workspace/model-connections": "home.setup.toConnections",
+  "/settings/workspace/integrations/github": "home.checklist.toGitHub",
 } as const satisfies Record<NonNullable<Step["to"]>, MessageKey>;
 
 const RECENT_LIMIT = 5;
@@ -289,6 +274,12 @@ export function HomeScreen() {
         },
       ]
     : [];
+  // Installing the GitHub App is the workspace managers' alone.
+  const installsGitHub = useHasPermission("workspace.manage");
+  const githubApp = useGitHubSettings(installsGitHub);
+  const githubSteps: readonly Step[] = installsGitHub
+    ? [githubStep(githubApp)]
+    : [];
   const steps: readonly Step[] = [
     {
       key: "home.checklist.admin",
@@ -315,6 +306,8 @@ export function HomeScreen() {
       to: "/agents",
       hint: "home.checklist.agentHint",
     },
+    slackStep(agentCounts),
+    ...githubSteps,
     {
       key: "home.checklist.session",
       state: stateOf({
@@ -337,6 +330,7 @@ export function HomeScreen() {
       (query) => !query.isPending,
     ) &&
     (!installs || !connections.isPending) &&
+    (!installsGitHub || !githubApp.isPending) &&
     steps.some((step) => step.state !== "done");
 
   // The oldest request and each session's wait are read from the same

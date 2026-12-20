@@ -529,6 +529,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         draft: 6,
         inactive: 0,
         ownerless: 4,
+        slack_installed: 0,
       },
     });
     await db
@@ -543,6 +544,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         draft: 5,
         inactive: 1,
         ownerless: 3,
+        slack_installed: 0,
       },
     });
     expect(
@@ -583,6 +585,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       draft: 0,
       inactive: 0,
       ownerless: 0,
+      slack_installed: 0,
     });
 
     // A member outside every agent finds none of them, in the list or counts.
@@ -595,6 +598,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         draft: 0,
         inactive: 0,
         ownerless: 0,
+        slack_installed: 0,
       },
     });
     expect(

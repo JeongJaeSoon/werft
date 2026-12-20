@@ -1743,7 +1743,11 @@
     },
     "/v1/agents/counts": {
       "status": 200,
-      "json": {"counts":{"all":5,"administered":5,"active":4,"draft":1,"inactive":0,"ownerless":0}}
+      "json": {"counts":{"all":5,"administered":5,"active":4,"draft":1,"inactive":0,"ownerless":0,"slack_installed":4}}
+    },
+    "/v1/workspaces/00000000-0000-4000-8000-000000000002/github-settings": {
+      "status": 200,
+      "json": {"ceiling":{"workflows":false,"actions":false,"checks":false,"issues":false,"review":false,"merge":false},"revision":0,"pull_request":{"formatting":"on","default_template":null,"template_mode":"repository_first","session_link":"url"},"pull_request_revision":0,"agents_using":{"workflows":0,"actions":0,"checks":0,"issues":0,"review":0},"oauth":{"client_id":"Iv23lifake","client_secret_set":true,"callback_url":"http://console.test/settings/linked-accounts/github"},"connections":[{"connection_id":"1a2b3c4d-0000-4000-8000-00000000000a","role":"author","name":"werft-agent","app_id":101,"html_url":"https://github.com/apps/werft-agent","owner":{"login":"hanbit","type":"organization"},"permissions":{"contents":"write","pull_requests":"write","metadata":"read"},"key_status":"ok","installations":[{"id":1,"account":"hanbit","account_type":"organization","status":"active","detail":null}],"installations_read_at":"2026-11-01T00:00:00.000Z","check":{"state":"ok","checked_at":"2026-11-01T00:00:00.000Z"}}],"apps":{"author":null,"reviewer":null}}
     },
     "/v1/usage/agent-costs?ids=00000000-0000-4000-8000-000200000001%2C00000000-0000-4000-8000-000200000002%2C00000000-0000-4000-8000-000200000003%2C00000000-0000-4000-8000-000200000004%2C00000000-0000-4000-8000-000200000005": {
       "status": 200,

@@ -1,6 +1,6 @@
 {
-  "id": "703122f4-0794-42d8-9c66-e895894909fe",
-  "prevId": "40debdf5-5d9f-4ba5-a087-72d56b99b134",
+  "id": "084b51f6-35a6-4fc5-899e-62aab9858fa7",
+  "prevId": "703122f4-0794-42d8-9c66-e895894909fe",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9682,6 +9682,68 @@
           "value": "\"conversation_runtime_tokens\".\"turns_at_once\" >= 1"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.task_proposal_skips": {
+      "name": "task_proposal_skips",
+      "schema": "",
+      "columns": {
+        "proposal_id": {
+          "name": "proposal_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skipped_at": {
+          "name": "skipped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "task_proposal_skips_proposal_fk": {
+          "name": "task_proposal_skips_proposal_fk",
+          "tableFrom": "task_proposal_skips",
+          "tableTo": "task_proposals",
+          "columnsFrom": ["proposal_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "task_proposal_skips_user_fk": {
+          "name": "task_proposal_skips_user_fk",
+          "tableFrom": "task_proposal_skips",
+          "tableTo": "users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "task_proposal_skips_pkey": {
+          "name": "task_proposal_skips_pkey",
+          "columns": ["proposal_id", "user_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.agent_api_connections": {

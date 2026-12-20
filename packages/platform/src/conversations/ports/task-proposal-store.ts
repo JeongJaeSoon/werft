@@ -2,6 +2,7 @@ import type {
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
+  ReadConversationTurnResponse,
   SessionId,
   TaskProposalId,
   TaskProposalStartResult,
@@ -91,7 +92,46 @@ export interface TaskProposalStore {
     agentId: string;
     sessionId: SessionId;
   }): Promise<boolean>;
+  /**
+   * Takes the proposal off `userId`'s own list, once however often asked:
+   * false, writing nothing, when it is not one `openPage` would give them
+   * apart from their own skip.
+   */
+  skip(input: {
+    workspaceId: string;
+    userId: string;
+    proposalId: TaskProposalId;
+  }): Promise<boolean>;
+  /**
+   * The workspace's proposals open and not yet past their expiry, of the
+   * agents `userId` is inside and not skipped by them, the oldest opened
+   * first. `cursor` is a page's `nextCursor`.
+   */
+  openPage(input: {
+    workspaceId: string;
+    userId: string;
+    cursor?: string;
+    limit: number;
+  }): Promise<{ items: OpenTaskProposal[]; nextCursor: string | null }>;
 }
+
+/** An open proposal as a list across agents reads it. */
+export type OpenTaskProposal = {
+  proposalId: TaskProposalId;
+  agentId: string;
+  agentName: string;
+  conversationId: ConversationId;
+  openedAt: Date;
+  expiresAt: Date;
+  draft: ConversationTaskDraft;
+  /** The proposing turn's answer and its one-line reason. */
+  words: string | null;
+  reason: string | null;
+  repositoryReads: NonNullable<
+    ReadConversationTurnResponse["repository_reads"]
+  >;
+  thread: { teamId: string; channelId: string; threadTs: string } | null;
+};
 
 /** A proposal as a press of its [Start] finds it. */
 export type StartableTaskProposal = StartedTaskProposal & {

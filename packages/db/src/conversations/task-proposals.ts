@@ -17,6 +17,13 @@ import {
   type TaskProposalStore,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { insideAgent } from "../access-control/index.ts";
+import { UUID } from "../control-shared.ts";
+import {
+  decodeCreatedAtCursor,
+  encodeCreatedAtCursor,
+  rethrowCursorCastError,
+} from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -102,6 +109,13 @@ export async function withdrawForThreadWork(
 export const taskProposalStateOfTurn = (turnId: SQL) =>
   sql<TaskProposalState | null>`(
     SELECT p.state FROM task_proposals p WHERE p.turn_id = ${turnId})`;
+
+// A proposal `p` whose agent `a` is joined live, open and not past its
+// expiry, of an agent `userId` is inside: what a person's list may give.
+const listable = (db: Database, workspaceId: string, userId: string) => sql`
+  p.workspace_id = ${workspaceId}::uuid
+  AND p.state = 'open' AND p.expires_at > now()
+  AND ${insideAgent(db, workspaceId, userId, sql`p.agent_id`)}`;
 
 export function createPostgresTaskProposalStore(
   db: Database,
@@ -426,6 +440,117 @@ export function createPostgresTaskProposalStore(
           RETURNING id`),
       );
       return rows.length > 0;
+    },
+
+    async skip(input) {
+      if (
+        !UUID.test(input.userId) ||
+        !UUID.test(input.workspaceId) ||
+        !UUID.test(input.proposalId)
+      ) {
+        return false;
+      }
+      const userId = input.userId.toLowerCase();
+      const rows = rowsOf(
+        await db.execute(sql`
+          WITH listed AS (
+            SELECT p.id, p.workspace_id FROM task_proposals p
+            JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
+            WHERE p.id = ${input.proposalId}::uuid
+              AND ${listable(db, input.workspaceId, userId)}
+          ), skipped AS (
+            INSERT INTO task_proposal_skips (proposal_id, workspace_id, user_id)
+            SELECT id, workspace_id, ${userId}::uuid FROM listed
+            ON CONFLICT (proposal_id, user_id) DO NOTHING
+          )
+          SELECT id FROM listed`),
+      );
+      return rows.length > 0;
+    },
+
+    async openPage(input) {
+      const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
+      // A malformed id names nobody; it must not reach a uuid comparison.
+      if (!UUID.test(input.userId) || !UUID.test(input.workspaceId)) {
+        return { items: [], nextCursor: null };
+      }
+      const after =
+        cursor === null
+          ? sql`true`
+          : sql`(p.opened_at, p.id) > (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`;
+      const rows = rowsOf<
+        ProposalRow & {
+          cursor_at: string;
+          agent_name: string;
+          answer_text: string | null;
+          decision_reason: string | null;
+          team_id: string | null;
+          channel_id: string | null;
+          thread_ts: string | null;
+          repository_reads: (Omit<RepositoryReadLocation, "kind"> & {
+            kind: string;
+            read_at: string;
+          })[];
+        }
+      >(
+        await db
+          .execute(sql`
+            SELECT p.*, p.opened_at::text AS cursor_at, a.name AS agent_name,
+              t.answer_text, t.decision_reason,
+              tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
+              tp.slack_thread_ts AS thread_ts,
+              (SELECT coalesce(json_agg(json_build_object(
+                  'kind', r.kind, 'repository', r.repository, 'path', r.path,
+                  'number', r.number, 'commit', r.commit_sha,
+                  'read_at', r.read_at)
+                ORDER BY r.read_at, r.kind, r.repository, r.path, r.number,
+                  r.commit_sha), '[]'::json)
+                FROM conversation_turn_repository_reads r
+                WHERE r.turn_id = p.turn_id) AS repository_reads
+            FROM task_proposals p
+            JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
+            JOIN conversation_turns t ON t.id = p.turn_id
+            JOIN conversation_topics tp ON tp.id = p.topic_id
+            WHERE ${listable(db, input.workspaceId, input.userId.toLowerCase())}
+              AND NOT EXISTS (SELECT 1 FROM task_proposal_skips s
+                WHERE s.proposal_id = p.id
+                  AND s.user_id = ${input.userId.toLowerCase()}::uuid)
+              AND ${after}
+            ORDER BY p.opened_at, p.id
+            LIMIT ${input.limit + 1}`)
+          .catch(rethrowCursorCastError),
+      );
+      const page = rows.slice(0, input.limit);
+      const last = page[page.length - 1];
+      return {
+        items: page.map((row) => ({
+          proposalId: row.id,
+          agentId: row.agent_id,
+          agentName: row.agent_name,
+          conversationId: row.conversation_id,
+          openedAt: new Date(row.opened_at),
+          expiresAt: new Date(row.expires_at),
+          draft: row.draft,
+          words: row.answer_text,
+          reason: row.decision_reason,
+          repositoryReads: row.repository_reads.map((read) => ({
+            ...read,
+            read_at: new Date(read.read_at).toISOString(),
+          })),
+          thread:
+            row.team_id !== null && row.channel_id !== null && row.thread_ts
+              ? {
+                  teamId: row.team_id,
+                  channelId: row.channel_id,
+                  threadTs: row.thread_ts,
+                }
+              : null,
+        })),
+        nextCursor:
+          rows.length > input.limit && last !== undefined
+            ? encodeCreatedAtCursor({ created_at: last.cursor_at, id: last.id })
+            : null,
+      };
     },
   };
 }
