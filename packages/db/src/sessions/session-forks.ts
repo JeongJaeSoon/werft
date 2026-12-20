@@ -372,6 +372,8 @@ export async function openFork(
     runtimeProfileScheme: copied.runtimeProfileScheme,
     outputsRecorded: true,
     outputsDigest: copied.outputsDigest,
+    // The copied manifest keeps the source's remote base, so its row does.
+    remoteBaseCommit: sql`(SELECT ${checkpoints.remoteBaseCommit} FROM ${checkpoints} WHERE ${checkpoints.sessionId} = ${fork.sourceSessionId} AND ${checkpoints.revision} = ${fork.sourceRevision})`,
   });
   for (
     let start = 0;

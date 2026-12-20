@@ -534,6 +534,27 @@ describe("opening a fork's session", () => {
     expect(origin?.forkedFromSessionId).toBeNull();
   });
 
+  test("a fork keeps its source's remote base commit", async () => {
+    const fork = await copiedFork();
+    const remoteBase = randomBytes(20).toString("hex");
+    await db
+      .update(checkpoints)
+      .set({ remoteBaseCommit: remoteBase })
+      .where(
+        and(eq(checkpoints.sessionId, source), eq(checkpoints.revision, 0)),
+      );
+
+    await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
+      await openInput(fork.id),
+    );
+
+    const [copied] = await db
+      .select({ remoteBaseCommit: checkpoints.remoteBaseCommit })
+      .from(checkpoints)
+      .where(eq(checkpoints.sessionId, fork.id));
+    expect(copied?.remoteBaseCommit).toBe(remoteBase);
+  });
+
   test("opened twice is one session", async () => {
     const fork = await copiedFork();
     const accept = createPostgresSessionUnitOfWork(db);
