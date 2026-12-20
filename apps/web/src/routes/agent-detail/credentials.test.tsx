@@ -7,7 +7,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 const { renderAt, screen, waitFor, within } = await appHarness();
 
 const meOk = { "GET /v1/auth/me": () => json(200, me()) };
-const DETAIL = `/agents/${AGENT_ID}?tab=access`;
+const DETAIL = `/agents/${AGENT_ID}?tab=permissions`;
 const RELEASE_TAB = `/agents/${AGENT_ID}?tab=release`;
 const CONNECTION = "anthropic-main";
 const BINDINGS = `/v1/agents/${AGENT_ID}/credential-bindings`;
@@ -25,6 +25,10 @@ const step = async () =>
   (await screen.findByRole("heading", { name: "자격 증명 연결" })).closest(
     "section",
   ) as HTMLElement;
+
+/** The change history, where a refused rollback says what is unbound. */
+const releaseSection = () =>
+  document.getElementById("set-release") as HTMLElement;
 
 const posted = (api: { calls: { method: string; path: string }[] }) =>
   api.calls.filter((c) => c.method === "POST" && c.path === BINDINGS);
@@ -232,7 +236,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     const user = await setupUser();
     await rollBackToFirst(user);
 
-    const alert = await screen.findByRole("alert");
+    const alert = await within(releaseSection()).findByRole("alert");
     expect(alert.textContent).toContain(
       "연결되지 않은 자격이 있어 이 설정을 쓰지 못했습니다",
     );
@@ -264,7 +268,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     );
     await within(section).findByText("slack:bot을(를) 연결했습니다.");
 
-    await user.click(screen.getByRole("tab", { name: "변경 이력" }));
+    await user.click(screen.getByRole("tab", { name: "설정" }));
     await rollBackToFirst(user);
     expect(await screen.findByText(/되돌렸습니다/)).toBeDefined();
     expect(
@@ -298,7 +302,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     });
     const user = await setupUser();
     await rollBackToFirst(user);
-    const alert = await screen.findByRole("alert");
+    const alert = await within(releaseSection()).findByRole("alert");
     expect(alert.textContent).toContain(
       "이 설정이 쓰는 자격 증명 github/app이(가)",
     );
@@ -329,7 +333,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     });
     const user = await setupUser();
     await rollBackToFirst(user);
-    const alert = await screen.findByRole("alert");
+    const alert = await within(releaseSection()).findByRole("alert");
     expect(alert.textContent).toContain(
       "이 설정이 쓰는 자격 증명 중 연결되지 않은 것이 있습니다",
     );
@@ -365,7 +369,7 @@ describe("켜기까지", () => {
     );
     expect(
       within(release as HTMLElement).queryByRole("button", {
-        name: "변경 이력 탭으로",
+        name: "변경 이력으로",
       }),
     ).toBeNull();
     expect(within(section).getByText("할 일 있음")).toBeDefined();

@@ -1,6 +1,7 @@
-import type { SessionStatus } from "@werft-ai/contracts";
+import type { SessionStatus, UsageSeriesUnit } from "@werft-ai/contracts";
 
 import type { Locale } from "../../messages/index.ts";
+import type { UsageSplit } from "./usage-filters.tsx";
 import type { UsageOutcomeKind } from "./usage-outcomes.tsx";
 
 /*
@@ -44,6 +45,15 @@ export interface UsageFiltersMessages {
   readonly installation: string;
   readonly period: string;
   readonly days: (days: number) => string;
+  readonly team: string;
+  readonly allTeams: string;
+  readonly agent: string;
+  readonly allAgents: string;
+  readonly unlistedTeam: string;
+  readonly unlistedAgent: string;
+  readonly clear: string;
+  readonly split: string;
+  readonly splits: Readonly<Record<UsageSplit, string>>;
 }
 
 export interface UsageKpisMessages {
@@ -190,13 +200,27 @@ export interface UsageCostTableMessages {
 
 export interface UsageInitiatorSplitMessages {
   readonly title: string;
+  /** The two parts, sessions and conversation calls alike. */
   readonly description: string;
+  readonly personStarted: string;
+  readonly agentItself: string;
+  /** Over each person's line, which counts their conversation calls alone. */
+  readonly peopleCaption: string;
+  /** An API from before the sessions' split: the three parts below. */
+  readonly descriptionThree: string;
   readonly person: string;
   readonly agent: string;
   readonly session: string;
   /** A person's calls made on a key nobody owns. */
   readonly noPerson: string;
   readonly share: (label: string) => string;
+  /** The conversation cost by kind, below the parts. */
+  readonly kinds: string;
+  readonly turn: string;
+  readonly judgment: string;
+  readonly summary: string;
+  /** Calls from before the kind was recorded; shown only when not zero. */
+  readonly other: string;
 }
 
 export interface UsageOutcomesMessages {
@@ -234,20 +258,6 @@ export interface UsageOutcomesMessages {
   readonly fileChangesNone: string;
 }
 
-export interface UsageDailyCostMessages {
-  readonly title: string;
-  readonly description: string;
-  readonly complete: string;
-  readonly partial: string;
-  readonly chart: (days: number) => string;
-  readonly tip: (
-    day: string,
-    cost: string,
-    sessions: string,
-    partial: boolean,
-  ) => string;
-}
-
 export interface UsageTokenMixMessages {
   readonly title: string;
   readonly description: (total: string) => string;
@@ -256,13 +266,102 @@ export interface UsageTokenMixMessages {
   readonly cacheRead: string;
   readonly cacheWrite: string;
   readonly share: (label: string) => string;
+  /** "입력 대 출력 2.0 : 1", fresh input over output. */
+  readonly ioRatio: (ratio: string) => string;
+  readonly write5m: string;
+  readonly write1h: string;
+  /** A finer kind nested under its own: "그 가운데 5분 캐시". */
+  readonly of: (part: string) => string;
+  /** That kind's share of its own kind: "캐시 쓰기의 68%". */
+  readonly ofKind: (kind: string, percent: string) => string;
+}
+
+/**
+ * The period-totals card's own words, the mockup's tiles; the rest read
+ * `usageKpis`, which the overview's figures share.
+ */
+export interface UsageTotalsMessages {
+  readonly title: string;
+  readonly cost: string;
+  readonly sessionsNote: string;
+  readonly tokensNote: string;
+  readonly perSession: string;
+  readonly perSessionNote: string;
+  readonly cacheHit: string;
+  readonly cacheHitNote: string;
+  /** Shorter than the overview's: the tile is half a narrow card wide. */
+  readonly runTimeNote: string;
+  /** Under the cost; as short as the run time note. */
+  readonly estimated: string;
+}
+
+/** The session, run time and token cards: a total over a daily chart. */
+export interface UsageTrendMessages {
+  readonly sessions: string;
+  readonly runTime: string;
+  readonly tokens: string;
+  /** The hidden table's date column. */
+  readonly day: string;
+  /** A y tick of the run time chart: "1.5시간". */
+  readonly hours: (hours: string) => string;
+  /** The chart's name: what is counted, per which unit, over how many days. */
+  readonly chart: (
+    title: string,
+    days: number,
+    unit: UsageSeriesUnit | undefined,
+  ) => string;
+  /** The hidden table's first column when its rows are weeks. */
+  readonly week: string;
+  /** The hidden table's column of the days in each week. */
+  readonly days: string;
+  readonly dayCount: (days: number) => string;
+  readonly empty: string;
+}
+
+/** The tools tab's first card: every tool's calls per day. */
+export interface UsageToolCallsMessages {
+  readonly title: string;
+  /** Beside the period's calls: "실패 536". */
+  readonly failed: (failed: string) => string;
+  /** Names the chart and table switch. */
+  readonly view: string;
+  readonly chartView: string;
+  readonly tableView: string;
+  readonly day: string;
+  /** The table's first column when its rows are weeks. */
+  readonly week: string;
+  /** The table's column of the days in each week. */
+  readonly days: string;
+  readonly dayCount: (days: number) => string;
+  readonly calls: string;
+  /** The chart's name: per day or week, over how many days. */
+  readonly chart: (days: number, week: boolean) => string;
+  readonly tip: (day: string, calls: string, failed: string) => string;
 }
 
 export interface UsageBasisMessages {
   readonly scope: Readonly<Record<"me" | "installation", string>>;
   readonly rule: string;
-  readonly readAt: (at: string) => string;
+  /** An instant in UTC as the mockup ends its toolbar: "12월 16일 14:16 기준 · UTC". */
+  readonly asOf: (iso: string) => string;
 }
+
+/** An instant's UTC month, day and 24-hour clock, each as a number string. */
+function utcParts(iso: string) {
+  const at = new Date(iso);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return {
+    at,
+    month: at.getUTCMonth() + 1,
+    day: at.getUTCDate(),
+    clock: `${two(at.getUTCHours())}:${two(at.getUTCMinutes())}`,
+  };
+}
+
+const EN_MONTH = new Intl.DateTimeFormat("en", {
+  month: "short",
+  timeZone: "UTC",
+});
 
 export interface SessionCountsMessages {
   readonly title: string;
@@ -357,6 +456,9 @@ export interface ToolsFilterMessages {
   readonly by: Readonly<Record<ToolSort, string>>;
   readonly search: string;
   readonly placeholder: string;
+  readonly agent: string;
+  readonly allAgents: string;
+  readonly unlistedAgent: string;
 }
 
 export type ToolCallSort = "recent" | "slowest";
@@ -407,8 +509,10 @@ export interface OperationsMessages {
   readonly usageCostTable: UsageCostTableMessages;
   readonly usageInitiatorSplit: UsageInitiatorSplitMessages;
   readonly usageOutcomes: UsageOutcomesMessages;
-  readonly usageDailyCost: UsageDailyCostMessages;
   readonly usageTokenMix: UsageTokenMixMessages;
+  readonly usageTotals: UsageTotalsMessages;
+  readonly usageTrend: UsageTrendMessages;
+  readonly usageToolCalls: UsageToolCallsMessages;
   readonly usageBasis: UsageBasisMessages;
 }
 
@@ -485,7 +589,7 @@ function format(
 
 const STATUS_KO: Record<SessionStatus, string> = {
   queued: "대기 중",
-  running: "작업 중",
+  running: "진행 중",
   needs_input: "답변 대기",
   idle: "쉬는 중",
   failed: "실패",
@@ -493,7 +597,7 @@ const STATUS_KO: Record<SessionStatus, string> = {
 };
 const STATUS_JA: Record<SessionStatus, string> = {
   queued: "待機中",
-  running: "作業中",
+  running: "進行中",
   needs_input: "回答待ち",
   idle: "入力待ち",
   failed: "失敗",
@@ -501,7 +605,7 @@ const STATUS_JA: Record<SessionStatus, string> = {
 };
 const STATUS_EN: Record<SessionStatus, string> = {
   queued: "Queued",
-  running: "Working",
+  running: "In progress",
   needs_input: "Waiting for an answer",
   idle: "Idle",
   failed: "Failed",
@@ -604,6 +708,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         search: "도구 찾기",
         placeholder: "도구나 명령 찾기",
+        agent: "에이전트",
+        allAgents: "모든 에이전트",
+        unlistedAgent: "목록에 없는 에이전트",
       },
       toolDetail: {
         label: "선택한 도구",
@@ -642,6 +749,15 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         installation: "설치 전체",
         period: "기간",
         days: (days) => `${days}일`,
+        team: "팀",
+        allTeams: "모든 팀",
+        agent: "에이전트",
+        allAgents: "모든 에이전트",
+        unlistedTeam: "목록에 없는 팀",
+        unlistedAgent: "목록에 없는 에이전트",
+        clear: "필터 지우기",
+        split: "나눠 보기",
+        splits: { agent: "에이전트", model: "모델", user: "사람", team: "팀" },
       },
       usageKpis: {
         sessions: "세션",
@@ -752,12 +868,21 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageInitiatorSplit: {
         title: "누가 시작했나",
-        description: "세 칸을 더하면 이 기간의 비용입니다",
+        description: "두 줄을 더하면 이 기간의 비용입니다",
+        personStarted: "사람이 시작",
+        agentItself: "에이전트 스스로 (루틴, 타이머)",
+        peopleCaption: "그 가운데 대화 호출, 사람별",
+        descriptionThree: "세 칸을 더하면 이 기간의 비용입니다",
         person: "사람",
         agent: "에이전트",
         session: "작업 세션",
         noPerson: "사람 없는 key",
         share: (label) => `${label} 비용 비율`,
+        kinds: "대화 호출 비용의 종류",
+        turn: "대화 턴",
+        judgment: "끼어들지 판단",
+        summary: "채널 요약",
+        other: "기타",
       },
       usageOutcomes: {
         title: "성과당 비용",
@@ -775,17 +900,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `파일 추가 ${added} · 수정 ${modified} · 삭제 ${removed}${unrecorded === null ? "" : ` · 기록 없음 ${unrecorded}건`}`,
         fileChangesNone: "변경 종류 기록 없음",
       },
-      usageDailyCost: {
-        title: "일자별 비용",
-        description: "막대에 올리면 그날의 비용과 세션 수가 나옵니다",
-        complete: "비용 보고 끝남",
-        partial: "보고 안 된 비용 있음",
-        chart: (days) => `일자별 추정 비용, ${days}일`,
-        tip: (day, cost, sessions, partial) =>
-          `${day} · ${cost} · 세션 ${sessions}개${partial ? " · 보고 안 된 비용 있음" : ""}`,
-      },
       usageTokenMix: {
-        title: "토큰 구성",
+        title: "토큰 구성과 캐시",
         description: (total) =>
           `모든 호출의 토큰 ${total}을 종류별로 나눴습니다`,
         input: "입력",
@@ -793,11 +909,59 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cacheRead: "캐시 읽기",
         cacheWrite: "캐시 쓰기",
         share: (label) => `${label} 토큰 비율`,
+        ioRatio: (ratio) => `입력 대 출력 ${ratio} : 1`,
+        write5m: "5분 캐시",
+        write1h: "1시간 캐시",
+        of: (part) => `그 가운데 ${part}`,
+        ofKind: (kind, percent) => `${kind}의 ${percent}`,
+      },
+      usageTotals: {
+        title: "기간 합계",
+        cost: "비용",
+        sessionsNote: "이 기간에 시작한 것",
+        tokensNote: "모든 호출의 토큰",
+        perSession: "세션당 비용",
+        perSessionNote: "세션 비용 ÷ 세션 수",
+        cacheHit: "캐시 적중률",
+        cacheHitNote: "캐시에서 읽은 입력",
+        runTimeNote: "답을 기다린 시간 포함",
+        estimated: "추정",
+      },
+      usageTrend: {
+        sessions: "세션 수",
+        runTime: "실행 시간",
+        tokens: "토큰",
+        day: "날짜",
+        hours: (hours) => `${hours}시간`,
+        chart: (title, days, unit) =>
+          `${unit === "week" ? "주별" : unit === "hour" ? "시간별" : "일자별"} ${title}, ${days}일`,
+        week: "기간",
+        days: "일수",
+        dayCount: (days) => `${days}일`,
+        empty: "이 기간의 기록이 없습니다.",
+      },
+      usageToolCalls: {
+        title: "도구 호출",
+        failed: (failed) => `실패 ${failed}`,
+        view: "보기",
+        chartView: "그래프와 숫자",
+        tableView: "표",
+        day: "날짜",
+        week: "기간",
+        days: "일수",
+        dayCount: (days) => `${days}일`,
+        calls: "도구 호출",
+        chart: (days, week) =>
+          `${week ? "주별" : "일자별"} 도구 호출, ${days}일`,
+        tip: (day, calls, failed) => `${day} · 호출 ${calls} · 실패 ${failed}`,
       },
       usageBasis: {
         scope: { me: "내 사용량", installation: "설치 전체" },
         rule: "세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
-        readAt: (at) => `${at}에 읽은 값`,
+        asOf: (iso) => {
+          const { month, day, clock } = utcParts(iso);
+          return `${month}월 ${day}일 ${clock} 기준 · UTC`;
+        },
       },
     },
     ja: {
@@ -896,6 +1060,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         search: "ツールを検索",
         placeholder: "ツールやコマンドを検索",
+        agent: "エージェント",
+        allAgents: "すべてのエージェント",
+        unlistedAgent: "一覧にないエージェント",
       },
       toolDetail: {
         label: "選択したツール",
@@ -934,6 +1101,20 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         installation: "インストール全体",
         period: "期間",
         days: (days) => `${days}日`,
+        team: "チーム",
+        allTeams: "すべてのチーム",
+        agent: "エージェント",
+        allAgents: "すべてのエージェント",
+        unlistedTeam: "一覧にないチーム",
+        unlistedAgent: "一覧にないエージェント",
+        clear: "フィルターを解除",
+        split: "内訳",
+        splits: {
+          agent: "エージェント",
+          model: "モデル",
+          user: "人",
+          team: "チーム",
+        },
       },
       usageKpis: {
         sessions: "セッション",
@@ -1046,12 +1227,21 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageInitiatorSplit: {
         title: "誰が始めたか",
-        description: "3つを足すとこの期間のコストです",
+        description: "2行を足すとこの期間のコストです",
+        personStarted: "人が開始",
+        agentItself: "エージェント自身(ルーティン・タイマー)",
+        peopleCaption: "そのうち会話呼び出し、人別",
+        descriptionThree: "3つを足すとこの期間のコストです",
         person: "人",
         agent: "エージェント",
         session: "作業セッション",
         noPerson: "人のいないキー",
         share: (label) => `${label}のコスト比率`,
+        kinds: "会話呼び出し費用の種類",
+        turn: "会話ターン",
+        judgment: "判断",
+        summary: "チャンネル要約",
+        other: "その他",
       },
       usageOutcomes: {
         title: "成果あたりのコスト",
@@ -1070,18 +1260,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `ファイル 追加 ${added}・変更 ${modified}・削除 ${removed}${unrecorded === null ? "" : `・記録なし ${unrecorded} 件`}`,
         fileChangesNone: "変更の種類は記録なし",
       },
-      usageDailyCost: {
-        title: "日別コスト",
-        description:
-          "バーにカーソルを合わせると、その日のコストとセッション数が表示されます",
-        complete: "コスト報告済み",
-        partial: "未報告のコストあり",
-        chart: (days) => `日別推定コスト、${days}日`,
-        tip: (day, cost, sessions, partial) =>
-          `${day} · ${cost} · セッション${sessions}件${partial ? " · 未報告のコストあり" : ""}`,
-      },
       usageTokenMix: {
-        title: "トークン構成",
+        title: "トークン構成とキャッシュ",
         description: (total) =>
           `すべての呼び出しのトークン ${total} を種類別に分けました`,
         input: "入力",
@@ -1089,11 +1269,60 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cacheRead: "キャッシュ読み取り",
         cacheWrite: "キャッシュ書き込み",
         share: (label) => `${label} のトークン比率`,
+        ioRatio: (ratio) => `入力 対 出力 ${ratio} : 1`,
+        write5m: "5分キャッシュ",
+        write1h: "1時間キャッシュ",
+        of: (part) => `うち ${part}`,
+        ofKind: (kind, percent) => `${kind}の${percent}`,
+      },
+      usageTotals: {
+        title: "期間の合計",
+        cost: "費用",
+        sessionsNote: "この期間に開始",
+        tokensNote: "全呼び出しのトークン",
+        perSession: "セッションあたりの費用",
+        perSessionNote: "費用 ÷ セッション数",
+        cacheHit: "キャッシュヒット率",
+        cacheHitNote: "キャッシュ済み入力",
+        runTimeNote: "回答待ちの時間を含む",
+        estimated: "推定",
+      },
+      usageTrend: {
+        sessions: "セッション数",
+        runTime: "実行時間",
+        tokens: "トークン",
+        day: "日付",
+        hours: (hours) => `${hours}時間`,
+        chart: (title, days, unit) =>
+          `${unit === "week" ? "週別" : unit === "hour" ? "時間別" : "日別"}${title}、${days}日`,
+        week: "期間",
+        days: "日数",
+        dayCount: (days) => `${days}日間`,
+        empty: "この期間の記録はありません。",
+      },
+      usageToolCalls: {
+        title: "ツール呼び出し",
+        failed: (failed) => `失敗 ${failed}`,
+        view: "表示",
+        chartView: "グラフと数値",
+        tableView: "表",
+        day: "日付",
+        week: "期間",
+        days: "日数",
+        dayCount: (days) => `${days}日間`,
+        calls: "ツール呼び出し",
+        chart: (days, week) =>
+          `${week ? "週別" : "日別"}ツール呼び出し、${days}日`,
+        tip: (day, calls, failed) =>
+          `${day} · 呼び出し ${calls} · 失敗 ${failed}`,
       },
       usageBasis: {
         scope: { me: "自分の使用量", installation: "インストール全体" },
         rule: "セッションのコスト・トークン・実行時間はセッションを開始した日に、会話のコストは呼び出した日に計上されます",
-        readAt: (at) => `${at} に読み込んだ値`,
+        asOf: (iso) => {
+          const { month, day, clock } = utcParts(iso);
+          return `${month}月${day}日 ${clock} 時点・UTC`;
+        },
       },
     },
     en: {
@@ -1193,6 +1422,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         search: "Find a tool",
         placeholder: "Find a tool or command",
+        agent: "Agent",
+        allAgents: "All agents",
+        unlistedAgent: "Agent not in the list",
       },
       toolDetail: {
         label: "Selected tool",
@@ -1231,6 +1463,20 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         installation: "Whole installation",
         period: "Period",
         days: (days) => `${days} days`,
+        team: "Team",
+        allTeams: "All teams",
+        agent: "Agent",
+        allAgents: "All agents",
+        unlistedTeam: "Team not in the list",
+        unlistedAgent: "Agent not in the list",
+        clear: "Clear filters",
+        split: "Split by",
+        splits: {
+          agent: "Agent",
+          model: "Model",
+          user: "Person",
+          team: "Team",
+        },
       },
       usageKpis: {
         sessions: "Sessions",
@@ -1344,12 +1590,21 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageInitiatorSplit: {
         title: "Who started it",
-        description: "The three add up to this period's cost",
+        description: "The two add up to this period's cost",
+        personStarted: "Started by a person",
+        agentItself: "The agent itself (routines, timers)",
+        peopleCaption: "Conversation calls among them, by person",
+        descriptionThree: "The three add up to this period's cost",
         person: "People",
         agent: "Agent",
         session: "Task sessions",
         noPerson: "Key with no person",
         share: (label) => `${label} cost share`,
+        kinds: "Conversation call cost by kind",
+        turn: "Conversation turns",
+        judgment: "Judgments",
+        summary: "Channel summaries",
+        other: "Other",
       },
       usageOutcomes: {
         title: "Cost per outcome",
@@ -1368,28 +1623,69 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `Files added ${added} · modified ${modified} · removed ${removed}${unrecorded === null ? "" : ` · ${unrecorded} not recorded`}`,
         fileChangesNone: "Change kinds not recorded",
       },
-      usageDailyCost: {
-        title: "Cost per day",
-        description: "Point at a bar for that day's cost and sessions",
-        complete: "Cost reported",
-        partial: "Some cost not reported",
-        chart: (days) => `Estimated cost per day, ${days} days`,
-        tip: (day, cost, sessions, partial) =>
-          `${day} · ${cost} · ${sessions} sessions${partial ? " · some cost not reported" : ""}`,
-      },
       usageTokenMix: {
-        title: "Token mix",
+        title: "Token mix and cache",
         description: (total) => `${total} tokens from every call, by type`,
         input: "Input",
         output: "Output",
         cacheRead: "Cache read",
         cacheWrite: "Cache write",
         share: (label) => `${label} share of tokens`,
+        ioRatio: (ratio) => `Input to output ${ratio} : 1`,
+        write5m: "5-minute cache",
+        write1h: "1-hour cache",
+        // Mid-sentence, so the kind's name in lower case.
+        of: (part) => `of which ${part.toLowerCase()}`,
+        ofKind: (kind, percent) => `${percent} of ${kind.toLowerCase()}`,
+      },
+      usageTotals: {
+        title: "Totals for the period",
+        cost: "Cost",
+        sessionsNote: "Started in this period",
+        tokensNote: "Tokens of every call",
+        perSession: "Cost per session",
+        perSessionNote: "Session cost ÷ sessions",
+        cacheHit: "Cache hit rate",
+        cacheHitNote: "Input read from cache",
+        runTimeNote: "Incl. waiting time",
+        estimated: "Est.",
+      },
+      usageTrend: {
+        sessions: "Sessions",
+        runTime: "Run time",
+        tokens: "Tokens",
+        day: "Date",
+        hours: (hours) => `${hours}h`,
+        chart: (title, days, unit) =>
+          `${title} per ${unit ?? "day"}, ${days === 1 ? "1 day" : `${days} days`}`,
+        week: "Period",
+        days: "Days",
+        dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
+        empty: "Nothing was recorded in this period.",
+      },
+      usageToolCalls: {
+        title: "Tool calls",
+        failed: (failed) => `${failed} failed`,
+        view: "View",
+        chartView: "Chart and figure",
+        tableView: "Table",
+        day: "Date",
+        week: "Period",
+        days: "Days",
+        dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
+        calls: "Tool calls",
+        chart: (days, week) =>
+          `Tool calls per ${week ? "week" : "day"}, ${days === 1 ? "1 day" : `${days} days`}`,
+        tip: (day, calls, failed) =>
+          `${day} · Calls ${calls} · Failed ${failed}`,
       },
       usageBasis: {
         scope: { me: "My usage", installation: "Whole installation" },
         rule: "A session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call",
-        readAt: (at) => `Read at ${at}`,
+        asOf: (iso) => {
+          const { at, day, clock } = utcParts(iso);
+          return `As of ${EN_MONTH.format(at)} ${day}, ${clock} · UTC`;
+        },
       },
     },
   };

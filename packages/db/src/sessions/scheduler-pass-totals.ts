@@ -10,6 +10,7 @@ import { schedulerPassTotals } from "../schema.ts";
 export type SchedulerPassTotals = {
   completed: number;
   more: number;
+  failed: number;
   durationSeconds: number;
   /** `durationLe[i]` counts the passes within `SCHEDULER_PASS_DURATION_BUCKETS[i]` s. */
   durationLe: number[];
@@ -34,6 +35,7 @@ export async function recordSchedulerPass(
     .values({
       completed: pass.outcome === "completed" ? 1 : 0,
       more: pass.outcome === "more" ? 1 : 0,
+      failed: pass.outcome === "failed" ? 1 : 0,
       durationSeconds: seconds,
       durationLe: SCHEDULER_PASS_DURATION_BUCKETS.map((bound) =>
         seconds <= bound ? 1 : 0,
@@ -53,6 +55,7 @@ export async function recordSchedulerPass(
       set: {
         completed: sql`${t.completed} + excluded.completed`,
         more: sql`${t.more} + excluded.more`,
+        failed: sql`${t.failed} + excluded.failed`,
         durationSeconds: sql`${t.durationSeconds} + excluded.duration_seconds`,
         durationLe: sql`ARRAY(
           SELECT coalesce(stored, 0) + coalesce(pass, 0)
@@ -81,6 +84,7 @@ export async function readSchedulerPassTotals(
   return {
     completed: Number(row.completed),
     more: Number(row.more),
+    failed: Number(row.failed),
     durationSeconds: Number(row.durationSeconds),
     durationLe: SCHEDULER_PASS_DURATION_BUCKETS.map((_, i) =>
       Number(row.durationLe[i] ?? 0),

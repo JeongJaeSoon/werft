@@ -2,6 +2,7 @@ import { lstat, opendir, rename, rm } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import type { BootstrapClaimResponse } from "@werft-ai/contracts";
 import {
+  CHECKPOINT_INDEX_REF,
   CHECKPOINT_INSTRUCTIONS_REF,
   type CheckpointBundleRefs,
   checkpointBundleRefs,
@@ -155,14 +156,21 @@ export async function stageCheckpointBundle(input: {
       "for-each-ref",
     ),
   );
+  const stagedAs = (name: string) =>
+    name.startsWith("refs/")
+      ? (staged.get(`${STAGED}${name.slice("refs/".length)}`) ?? null)
+      : null;
+  const indexCommit = refs.has(CHECKPOINT_INDEX_REF)
+    ? stagedAs(CHECKPOINT_INDEX_REF)
+    : null;
   const checked = checkpointBundleRefs(
-    [...refs.keys()].map((name) => [
-      name,
-      name.startsWith("refs/")
-        ? (staged.get(`${STAGED}${name.slice("refs/".length)}`) ?? null)
-        : null,
-    ]),
+    [...refs.keys()].map((name) => [name, stagedAs(name)]),
     input.gitCommit,
+    indexCommit === null
+      ? undefined
+      : (await required(git(["rev-parse", `${indexCommit}^@`]), "rev-parse"))
+          .split("\n")
+          .filter((parent) => parent !== ""),
   );
   if (checked.status === "invalid") {
     throw new CheckpointBundleRefused(checked.reason);
@@ -199,7 +207,8 @@ export async function stagedInstructions(
 /**
  * Replaces everything under `root` with the staged checkout: the branch (or
  * detached HEAD) at HEAD's commit, the working tree as it was on disk, and
- * the index at HEAD, so edits that were uncommitted are uncommitted again.
+ * the index as it was when the bundle carries it, at HEAD when not, so edits
+ * that were uncommitted are uncommitted again, and staged when they were.
  * Files the snapshot added are left intent-to-add rather than untracked, so
  * the next capture stages them again even when they are ignored.
  *
@@ -259,14 +268,29 @@ export async function restoreCheckpointTree(input: {
     "fetch staged checkpoint",
   );
   if (slim) await keepInstructionsOnly(staged, root, signal);
-  if (staged.branch === null) {
+  const putHead = async () => {
+    if (staged.branch === null) {
+      await check(
+        git(["update-ref", "--no-deref", "HEAD", staged.head]),
+        "update-ref",
+      );
+    } else {
+      await check(
+        git(["update-ref", staged.branch, staged.head]),
+        "update-ref",
+      );
+      await check(git(["symbolic-ref", "HEAD", staged.branch]), "symbolic-ref");
+    }
+  };
+  // The reset below moves HEAD's branch, so with an index to stage HEAD
+  // waits detached on its commit and the branch goes on afterwards.
+  if (staged.index === null) {
+    await putHead();
+  } else {
     await check(
-      git(["update-ref", "--no-deref", "HEAD", staged.head]),
+      git(["update-ref", "--no-deref", "HEAD", staged.index]),
       "update-ref",
     );
-  } else {
-    await check(git(["update-ref", staged.branch, staged.head]), "update-ref");
-    await check(git(["symbolic-ref", "HEAD", staged.branch]), "symbolic-ref");
   }
   for (const source of staged.sources) {
     const ref = `refs/heads/${source.name}`;
@@ -279,9 +303,16 @@ export async function restoreCheckpointTree(input: {
     "read-tree",
   );
   await check(
-    git(["reset", "--quiet", "--mixed", "--intent-to-add", staged.head]),
+    git([
+      "reset",
+      "--quiet",
+      "--mixed",
+      "--intent-to-add",
+      staged.index ?? staged.head,
+    ]),
     "reset",
   );
+  if (staged.index !== null) await putHead();
   const upstream =
     staged.branch === null || staged.upstream === null || input.origin === null
       ? null

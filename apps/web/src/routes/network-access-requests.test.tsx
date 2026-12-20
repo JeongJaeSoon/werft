@@ -447,30 +447,59 @@ describe("허용 요청 탭", () => {
 });
 
 describe("열린 주소 요청 수", () => {
-  test("관리자에게는 열린 요청 수가 설정 메뉴의 허용 주소와 주요 메뉴의 워크스페이스 설정 옆에 보인다", async () => {
-    renderAt("/settings/workspace/achievement-rules", {
-      ...routes([
-        OPEN,
-        request({ id: crypto.randomUUID(), host: "b.example.com" }),
-      ]),
+  for (const [path, row] of [
+    ["/settings/workspace/achievement-rules", "외부 접속 주소"],
+    ["/agents", "워크스페이스 설정"],
+  ] as const) {
+    test(`관리자에게는 열린 요청 수가 ${path}의 ${row} 줄에 수신함 꼴 배지로 보인다`, async () => {
+      renderAt(path, {
+        ...routes([
+          OPEN,
+          request({ id: crypto.randomUUID(), host: "b.example.com" }),
+        ]),
+      });
+      const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+      const link = await within(nav).findByRole("link", {
+        name: `${row} 열린 주소 요청 2개`,
+      });
+      expect(
+        [...link.querySelectorAll("[data-slot=item-count]")].map((count) => [
+          count.textContent,
+          count.getAttribute("data-tone"),
+        ]),
+      ).toEqual([["2", "attention"]]);
+      expect(link.querySelectorAll("[data-slot=nav-count]")).toHaveLength(0);
     });
-    const settings = await screen.findByRole("navigation", {
-      name: "워크스페이스 설정",
+  }
+
+  test("관리 쪽 워크스페이스 설정 줄은 스킬과 주소 요청을 더한 수 하나를 센다", async () => {
+    renderAt("/agents", {
+      ...routes([OPEN]),
+      "GET /v1/workspace/skills": () =>
+        json(200, {
+          items: [
+            {
+              name: "release-notes",
+              source: "upload",
+              git: null,
+              pending_count: 2,
+              versions: [],
+              attachable_version_ids: [],
+              workspace_attachment: null,
+              default_install: false,
+            },
+          ],
+        }),
     });
-    const link = await within(settings).findByRole("link", {
-      name: "허용 주소 열린 주소 요청 2개",
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    const link = await within(nav).findByRole("link", {
+      name: "워크스페이스 설정 승인 대기 2개 열린 주소 요청 1개",
     });
     expect(
-      [...link.querySelectorAll("[data-slot=nav-count]")].map(
+      [...link.querySelectorAll("[data-slot=item-count]")].map(
         (count) => count.textContent,
       ),
-    ).toEqual(["2"]);
-    const rail = screen.getByRole("navigation", { name: "주요 메뉴" });
-    expect(
-      await within(rail).findByRole("link", {
-        name: "워크스페이스 설정 열린 주소 요청 2개",
-      }),
-    ).toBeDefined();
+    ).toEqual(["3"]);
   });
 
   test("[보안] 구성원은 요청 수를 묻지 않는다", async () => {

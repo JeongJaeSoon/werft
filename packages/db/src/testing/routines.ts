@@ -48,6 +48,8 @@ export const routineInput = (
   channelId: "C1",
   threadTs: null,
   runTokenMax: null,
+  kind: "task",
+  sources: null,
   nextRunAt: Date.now() - 60_000,
   ...overrides,
 });

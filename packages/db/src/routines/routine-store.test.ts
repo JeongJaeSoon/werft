@@ -105,6 +105,67 @@ describe("routine store", () => {
     expect(await store.find(world.workspaceId, routine.id)).toEqual(routine);
   });
 
+  test("a look-around routine keeps its places as they went in; a task routine has none", async () => {
+    const sources = [
+      { id: crypto.randomUUID(), kind: "code", repositoryId: "repo-a" },
+      { id: crypto.randomUUID(), kind: "connector", serverId: "s-1" },
+      { id: crypto.randomUUID(), kind: "past_tasks" },
+    ] as const;
+    const watching = await created({
+      kind: "look_around",
+      sources: [...sources],
+    });
+    const task = await created();
+    expect([watching.kind, watching.sources]).toEqual([
+      "look_around",
+      [...sources],
+    ]);
+    expect(await store.find(world.workspaceId, watching.id)).toEqual(watching);
+    expect([task.kind, task.sources]).toEqual(["task", null]);
+  });
+
+  test("the kind check: a look-around routine has one place or more and no thread; a task routine has no places", async () => {
+    const place = [{ id: crypto.randomUUID(), kind: "past_tasks" as const }];
+    expect([
+      await outcome(created({ kind: "look_around", sources: place })),
+      await outcome(created({ kind: "look_around", sources: null })),
+      await outcome(created({ kind: "look_around", sources: [] })),
+      await outcome(
+        created({ kind: "look_around", sources: {} as typeof place }),
+      ),
+      await outcome(
+        created({
+          kind: "look_around",
+          sources: place,
+          threadTs: "1700000000.000100",
+        }),
+      ),
+      await outcome(created({ kind: "task", sources: place })),
+      await outcome(created({ kind: "other" as "task" })),
+    ]).toEqual([
+      "accepted",
+      "routines_kind_check",
+      "routines_kind_check",
+      "routines_kind_check",
+      "routines_kind_check",
+      "routines_kind_check",
+      "routines_kind_check",
+    ]);
+  });
+
+  test("a row written without a kind, as the release before it writes one, is a task routine", async () => {
+    const before = routineInput(world);
+    await client.query(
+      `INSERT INTO routines (id, workspace_id, agent_id, name, instructions,
+        schedule, time_zone, installation_id, channel_id, state)
+      VALUES ($1, $2, $3, 'r', 'i', '{"kind":"daily","time":"09:00"}',
+        'UTC', $4, 'C1', 'on')`,
+      [before.id, world.workspaceId, world.agentId, world.installationId],
+    );
+    const read = await store.find(world.workspaceId, before.id);
+    expect([read?.kind, read?.sources]).toEqual(["task", null]);
+  });
+
   test("a run token maximum of 0 or below is refused; 1 goes in", async () => {
     expect(
       await Promise.all(
@@ -705,6 +766,34 @@ describe("routine store", () => {
     ]);
   });
 
+  test("a run page says an open run is paused for its tokens only while its session is paused or pausing for heavy token use", async () => {
+    const open = await openRun(1_000);
+    const ended = await openRun(1_000);
+    await store.finishRun(ended.id, "ended");
+    const paused = () =>
+      Promise.all(
+        [open, ended].map(
+          async ({ routineId }) =>
+            (await store.runPage(routineId, { size: 10 })).runs[0]
+              ?.pausedForTokens,
+        ),
+      );
+    const pauseAs = (admission: string, reason: string | null) =>
+      client.query(
+        "UPDATE sessions SET admission_state = $2, pause_reason = $3 WHERE id = $1",
+        [world.sessionId, admission, reason],
+      );
+    expect(await paused()).toEqual([false, false]);
+    await pauseAs("pausing", "heavy_token_use");
+    expect(await paused()).toEqual([true, false]);
+    await pauseAs("paused", "heavy_token_use");
+    expect(await paused()).toEqual([true, false]);
+    await pauseAs("paused", "awaiting_input");
+    expect(await paused()).toEqual([false, false]);
+    await pauseAs("paused", null);
+    expect(await paused()).toEqual([false, false]);
+  });
+
   test("a run page goes back by scheduled time from its cursor, and a forged cursor is refused", async () => {
     const routine = await created();
     for (let i = 0; i < 3; i++) {
@@ -888,7 +977,7 @@ describe("routine store", () => {
     expect(await receiptsOf(routine.id)).toEqual([]);
   });
 
-  test("due lists the routines that are on and whose time has come, made in a channel or in a thread, earliest first, as many as asked", async () => {
+  test("due lists the task routines that are on and whose time has come, made in a channel or in a thread, earliest first, as many as asked", async () => {
     const now = Date.now();
     const later = await created({ nextRunAt: now - 60_000 });
     const earlier = await created({ nextRunAt: now - 120_000 });
@@ -897,6 +986,11 @@ describe("routine store", () => {
     const inThread = await created({
       threadTs: "1700000000.000100",
       nextRunAt: now - 30_000,
+    });
+    await created({
+      nextRunAt: now - 180_000,
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
     });
     const stopped = await created();
     await store.pause(stopped.id, "person");
@@ -1077,12 +1171,12 @@ describe("routine store", () => {
         "UPDATE turns SET status = 'failed', ended_at = now(), terminal_reason = $1 WHERE session_id = $2",
         [reason, world.sessionId],
       );
-    const errorEvent = (code: string) =>
+    const errorEvent = (code: string, more: Record<string, string> = {}) =>
       client.query(
         `INSERT INTO events (session_id, type, payload, turn_id)
-         SELECT session_id, 'error', jsonb_build_object('code', $1::text), id
+         SELECT session_id, 'error', jsonb_build_object('code', $1::text) || $3::jsonb, id
          FROM turns WHERE session_id = $2`,
-        [code, world.sessionId],
+        [code, world.sessionId, JSON.stringify(more)],
       );
     await asked(routine.id);
     await ended("error");
@@ -1092,7 +1186,15 @@ describe("routine store", () => {
     await ended("budget_exceeded");
     expect(await store.runBudgetRefused(run)).toBe(true);
     await ended("error");
+    // A refusal names whose budget: an account's owner or the session's limit.
     await errorEvent("BUDGET_EXCEEDED");
+    expect(await store.runBudgetRefused(run)).toBe(false);
+    await errorEvent("BUDGET_EXCEEDED", { session_limit: "spend" });
+    expect(await store.runBudgetRefused(run)).toBe(true);
+    await client.query("DELETE FROM events WHERE session_id = $1", [
+      world.sessionId,
+    ]);
+    await errorEvent("BUDGET_EXCEEDED", { budget_owner: "team" });
     expect(await store.runBudgetRefused(run)).toBe(true);
     // Another routine's turn, and a turn before the run's own, are not its.
     await asked(other.id);

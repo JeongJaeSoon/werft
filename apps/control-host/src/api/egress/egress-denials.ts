@@ -108,7 +108,7 @@ export function createEgressDenialHandler(deps: {
         ...why,
       });
       // The host only: the report is the proxy's word about a refusal, and
-      // the token is the attempt's. The session, once recorded, is what an
+      // the token is the attempt's. The session, once kept, is what an
       // operator alerted on the refusal counts looks for.
       deps.logger.info("Egress denial reported", {
         host,

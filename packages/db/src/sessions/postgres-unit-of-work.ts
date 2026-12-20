@@ -91,38 +91,32 @@ import {
 import {
   agentNamedInSession,
   agentReachable,
-} from "../access-control/administers.ts";
-import {
   inputRefusal,
-  lockCallerLimit,
-  pinnedLimitOf,
-  recordCallerLimited,
-  sessionReach,
-  startReach,
-} from "../access-control/agent-caller-limits.ts";
-import {
-  lockUnboundRefs,
-  recordUnboundRefusal,
-} from "../access-control/credential-bindings.ts";
-import {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,
+  lockCallerLimit,
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  lockUnboundRefs,
   NO_REQUESTER,
+  pinnedLimitOf,
   type Requester,
+  recordCallerLimited,
+  recordUnboundRefusal,
+  sessionReach,
   sessionVisibilityBranches,
+  startReach,
   writeStartShare,
 } from "../access-control/index.ts";
 import {
   pushFollowUpQueued,
   pushFollowUpRefusal,
   pushFollowUpRequester,
-} from "../action/push-follow-ups.ts";
-import { earlierInSecond, releaseLabel } from "../agents/release-labels.ts";
-import { workerRuntimeView } from "../checkpoints/checkpoint-runtime.ts";
+} from "../action/index.ts";
+import { earlierInSecond, releaseLabel } from "../agents/index.ts";
+import { workerRuntimeView } from "../checkpoints/index.ts";
 import {
   findIdempotent,
   type IdempotencyScope,
@@ -139,13 +133,13 @@ import {
   encodeTurnCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
-import { captureWorkspaceMcpStart } from "../extensions/mcp/agent-workspace-mcp.ts";
-import { captureGitHubPolicyStart } from "../github/github-settings.ts";
+import { captureWorkspaceMcpStart } from "../extensions/index.ts";
+import { captureGitHubPolicyStart } from "../github/index.ts";
 import {
   budgetAccountRefused,
+  readWorkspaceLimitMode,
   sessionLimitRefused,
-} from "../limits/exchange-budget.ts";
-import { readWorkspaceLimitMode } from "../limits/workspace-limit.ts";
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -204,6 +198,11 @@ import { startFreshAvailable } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import {
+  lockedNotRunnable,
+  workspaceStopRefusesInput,
+  workspaceStopRefusesStart,
+} from "./runnable-gates.ts";
+import {
   type ArchivedEventCache,
   type ArchivedEventSource,
   archiveChunkHolding,
@@ -215,6 +214,7 @@ import { recordStatus } from "./session-events.ts";
 import { sessionFilter } from "./session-fleet.ts";
 import { forkLinksOf, lockCopiedFork, openFork } from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
+import { sessionWakeups } from "./session-wakeups.ts";
 import {
   refuseWithoutSources,
   type SessionSourceParticipation,
@@ -222,7 +222,11 @@ import {
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
-import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
+import {
+  finishedTurnTimes,
+  turnContextOf,
+  turnTimingOf,
+} from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
 import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
 
@@ -417,29 +421,6 @@ async function insertQueuedTurn(
 }
 
 /**
- * Whether the release's agent is paused or archived, read under a share lock
- * on the agent row so a pause that commits later waits for this acceptance,
- * and one that committed earlier is seen. Approval is not read again: it is
- * recorded once and never withdrawn, so what the service saw cannot go stale.
- * An agent no one administers still starts: an admin names an admin
- * again from the console's ownerless list.
- */
-export async function lockedNotRunnable(
-  tx: Database,
-  releaseId: string,
-): Promise<"agent_inactive" | null> {
-  const [row] = await tx
-    .select({ status: agents.status })
-    .from(agentReleases)
-    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-    .where(eq(agentReleases.id, releaseId))
-    .limit(1)
-    .for("share", { of: agents });
-  if (row === undefined) return null;
-  return row.status !== "active" ? "agent_inactive" : null;
-}
-
-/**
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
@@ -558,6 +539,9 @@ export function createPostgresSessionUnitOfWork(
           }
         } else if (input.preview) {
           return { outcome: "preview_refused" };
+        }
+        if (await workspaceStopRefusesStart(tx, scope, workspaceId)) {
+          return { outcome: "not_runnable", reason: "workspace_stopped" };
         }
         if (input.notRunnableReason !== undefined) {
           return {
@@ -1024,6 +1008,19 @@ export function createPostgresSessionUnitOfWork(
         // why, whether it is pausing, paused or stopped by now.
         if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted", sessionStopped: true };
+        }
+        const stopReceipt = await workspaceStopRefusesInput(
+          tx,
+          scope,
+          sessionId,
+          session.workspaceId,
+        );
+        if (stopReceipt !== null) {
+          return {
+            outcome: "emergency_stopped",
+            workspaceStopped: true,
+            receiptId: stopReceipt,
+          };
         }
         // The session's surface holds it stopped: nothing goes in, a
         // continuation included, until it lets go.
@@ -1630,26 +1627,7 @@ export function createPostgresSessionReader(
       })
       .from(turns)
       .where(and(inArray(turns.sessionId, ids), eq(turns.sequence, 1)));
-    // What the finished turns ran, summed per session: idle, paused and
-    // waiting time between turns falls outside every turn.
-    const turnTimes = new Map(
-      (
-        await executor
-          .select({
-            sessionId: turns.sessionId,
-            ms: sql<string>`coalesce(sum(extract(epoch from ${turns.endedAt} - ${turns.startedAt}) * 1000), 0)`,
-          })
-          .from(turns)
-          .where(
-            and(
-              inArray(turns.sessionId, ids),
-              isNotNull(turns.startedAt),
-              isNotNull(turns.endedAt),
-            ),
-          )
-          .groupBy(turns.sessionId)
-      ).map((row) => [row.sessionId, Math.max(0, Math.round(Number(row.ms)))]),
-    );
+    const turnTimes = await finishedTurnTimes(executor, ids);
     const cutOff = new Set(
       (
         await executor
@@ -1737,6 +1715,7 @@ export function createPostgresSessionReader(
                 )
             ).map((agent) => agent.id),
           );
+    const wakeups = await sessionWakeups(executor, ids);
     return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
@@ -1785,6 +1764,7 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         last_turn_cut_off: cutOff.has(row.id),
+        wakeup: wakeups.get(row.id) ?? null,
         admin_termination: row.adminStop,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,

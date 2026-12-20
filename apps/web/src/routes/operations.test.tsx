@@ -2,10 +2,12 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { operationsToolsSearch } from "./operations-search.ts";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const NOW = new Date("2026-10-24T12:40:00.000Z");
+const DAY_MS = 86_400_000;
 
 const COUNTS = {
   counts: {
@@ -66,6 +68,53 @@ function series(scope: "me" | "installation", days: number) {
   };
 }
 
+/**
+ * The series as the API answers bucket=auto: days up to 31 days, past that
+ * weeks back from the period's last day, the first one cut short.
+ */
+function autoSeries(scope: "me" | "installation", days: number) {
+  const daily = series(scope, days);
+  if (days <= 31)
+    return {
+      ...daily,
+      bucket: "day",
+      buckets: daily.buckets.map((b) => ({
+        ...b,
+        since: `${b.date}T00:00:00.000Z`,
+        until: new Date(Date.parse(b.date) + DAY_MS).toISOString(),
+        days: 1,
+      })),
+    };
+  const since = Date.parse(daily.period.since);
+  const buckets = [];
+  for (
+    let end = Date.parse(daily.period.until);
+    end > since;
+    end -= 7 * DAY_MS
+  ) {
+    const start = Math.max(since, end - 7 * DAY_MS);
+    const inside = daily.buckets.filter(
+      (b) => Date.parse(b.date) >= start && Date.parse(b.date) < end,
+    );
+    const sum = (pick: (b: (typeof inside)[number]) => number) =>
+      inside.reduce((total, b) => total + pick(b), 0);
+    buckets.unshift({
+      date: new Date(start).toISOString().slice(0, 10),
+      since: new Date(start).toISOString(),
+      until: new Date(end).toISOString(),
+      days: inside.length,
+      session_count: sum((b) => b.session_count),
+      cost_usd: sum((b) => Number(b.cost_usd)).toFixed(6),
+      cost_complete: true,
+      token_count: sum((b) => b.token_count),
+      run_seconds: sum((b) => b.run_seconds),
+      conversation_cost_usd: "0",
+      conversation_cost_complete: true,
+    });
+  }
+  return { ...daily, bucket: "week", buckets };
+}
+
 function figures(sessions: number, cost: string) {
   return {
     session_count: sessions,
@@ -78,7 +127,47 @@ function figures(sessions: number, cost: string) {
   };
 }
 
-const BREAKDOWN = {
+type BreakdownRow = ReturnType<typeof figures> & {
+  key: string | null;
+  label: string | null;
+};
+
+// The API's `q` and `limit`: the rows whose name holds `q`, then the first
+// `limit` of those with the others summed into `rest`.
+function breakdownAnswer(
+  request: Request,
+  rows: readonly BreakdownRow[],
+  totals: ReturnType<typeof figures>,
+) {
+  const query = new URL(request.url).searchParams;
+  const q = query.get("q")?.toLowerCase();
+  const found = rows.filter(
+    (row) => q === undefined || row.label?.toLowerCase().includes(q),
+  );
+  const limit = query.get("limit");
+  if (limit === null) return { rows: found, totals };
+  const past = found.slice(Number(limit));
+  const sum = (pick: (row: BreakdownRow) => number) =>
+    past.reduce((all, row) => all + pick(row), 0);
+  return {
+    rows: found.slice(0, Number(limit)),
+    totals,
+    rest: {
+      row_count: past.length,
+      session_count: sum((row) => row.session_count),
+      input_tokens: sum((row) => row.input_tokens),
+      output_tokens: sum((row) => row.output_tokens),
+      cache_read_input_tokens: sum((row) => row.cache_read_input_tokens),
+      cache_creation_input_tokens: sum(
+        (row) => row.cache_creation_input_tokens,
+      ),
+      token_count: sum((row) => row.token_count),
+      cost_usd: sum((row) => Number(row.cost_usd)).toFixed(2),
+    },
+  };
+}
+
+const BREAKDOWN: Record<"agent" | "model", readonly BreakdownRow[]> = {
   agent: [
     { key: "a1", label: "release-notes-writer", ...figures(40, "412.30") },
     { key: "a2", label: "triage-bot", ...figures(30, "301.20") },
@@ -252,11 +341,9 @@ const usageRoutes = {
     ]),
   ),
   "GET /v1/usage/breakdown": (request: Request) => {
-    const by = new URL(request.url).searchParams.get("by") as "agent" | "model";
-    return json(200, {
-      rows: BREAKDOWN[by],
-      totals: figures(100, "1045.50"),
-    });
+    const by = new URL(request.url).searchParams.get("by");
+    const rows = by === "agent" || by === "model" ? BREAKDOWN[by] : [];
+    return json(200, breakdownAnswer(request, rows, figures(100, "1045.50")));
   },
   "GET /v1/usage/series": (request: Request) => {
     const query = new URL(request.url).searchParams;
@@ -265,9 +352,67 @@ const usageRoutes = {
         Date.parse(query.get("since") ?? "")) /
         86_400_000,
     );
-    return json(200, series(query.get("scope") as "me" | "installation", days));
+    const scope = query.get("scope") as "me" | "installation";
+    const body =
+      query.get("bucket") === "auto"
+        ? autoSeries(scope, days)
+        : series(scope, days);
+    return json(
+      200,
+      query.get("by") === null ? body : splitSeries(body, query.get("by")),
+    );
   },
 };
+
+/** The 30 days to the next UTC midnight after NOW. */
+const PERIOD = [
+  "2026-09-25T00:00:00.000Z",
+  "2026-10-25T00:00:00.000Z",
+] as const;
+
+const sortKeys = (keys: readonly unknown[][]) =>
+  [...keys].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+
+/**
+ * The cached keys that start with one of these names, without the actor and
+ * workspace in front: layout.test.tsx holds those.
+ */
+const cachedKeys = (
+  services: ReturnType<typeof renderAt>["services"],
+  ...names: string[]
+) =>
+  sortKeys(
+    services.queryClient
+      .getQueryCache()
+      .getAll()
+      .map((query) => query.queryKey.slice(1))
+      .filter((key) => names.includes(String(key[0]))),
+  );
+
+/** The series as S4 splits it by: two names and the rest share each bucket. */
+function splitSeries<T extends ReturnType<typeof series>>(
+  body: T,
+  by: string | null,
+) {
+  const share = (b: T["buckets"][number], part: number) =>
+    ((Number(b.cost_usd) + Number(b.conversation_cost_usd)) * part).toFixed(6);
+  return {
+    ...body,
+    by,
+    top: [
+      { key: "a-1", label: "triage-bot", kind: "key", cost_usd: "0" },
+      { key: "a-2", label: "deploy-bot", kind: "key", cost_usd: "0" },
+    ],
+    buckets: body.buckets.map((b) => ({
+      ...b,
+      top: [
+        { key: "a-1", cost_usd: share(b, 0.5) },
+        { key: "a-2", cost_usd: share(b, 0.25) },
+      ],
+      rest_cost_usd: share(b, 0.25),
+    })),
+  };
+}
 
 describe("사용량·한도", () => {
   afterEach(() => {
@@ -288,9 +433,9 @@ describe("사용량·한도", () => {
         .getAttribute("aria-current"),
     ).toBe("page");
     const counts = await screen.findByRole("link", {
-      name: /^실행 중|작업 중/,
+      name: /^실행 중|진행 중/,
     });
-    expect(counts.textContent).toBe("작업 중7");
+    expect(counts.textContent).toBe("진행 중7");
     const cells = screen
       .getAllByRole("link")
       .filter(
@@ -301,7 +446,7 @@ describe("사용량·한도", () => {
       .map((a) => [a.textContent, a.getAttribute("href")]);
     expect(cells).toEqual([
       ["대기 중2", "/sessions"],
-      ["작업 중7", "/sessions?status=running"],
+      ["진행 중7", "/sessions?status=running"],
       ["답변 대기3", "/sessions?status=needs_input"],
       ["쉬는 중41", "/sessions?status=idle"],
       ["실패1", "/sessions?status=failed"],
@@ -348,7 +493,7 @@ describe("사용량·한도", () => {
       document.querySelector(`a[href="/sessions?status=${status}"]`)
         ?.textContent;
     await waitFor(() => expect(cell("idle")).toBe("쉬는 중1,000+"));
-    expect(cell("running")).toBe("작업 중1,500");
+    expect(cell("running")).toBe("진행 중1,500");
     expect(cell("stopped")).toBe("멈춤1,412,003");
     expect(screen.queryByText("지금 · 내가 볼 수 있는 세션")).toBeNull();
   });
@@ -369,7 +514,7 @@ describe("사용량·한도", () => {
       document.querySelector(`a[href="/sessions?status=${status}"]`)
         ?.textContent;
     await waitFor(() => expect(cell("idle")).toBe("쉬는 중1,000+"));
-    expect(cell("running")).toBe("작업 중1,500");
+    expect(cell("running")).toBe("진행 중1,500");
   });
 
   test("KPI 4개는 summary를 부르지 않고 같은 series 버킷의 합이다", async () => {
@@ -883,7 +1028,8 @@ describe("사용량·한도", () => {
     expect(heading.querySelector(".sr-only")).toBeNull();
     const head = heading.closest("[data-slot=tool-detail-head]");
     expect(head?.className).toContain("sticky");
-    expect(head?.className).toContain("bottom-0");
+    // On a phone it stands on the tab line, not under it.
+    expect(head?.className).toContain("bottom-(--werft-shell-foot)");
     // It sticks over the table in their shared box, and keeps its own space
     // from it: nothing pulls the section up under it, whatever the box's gap.
     expect(head?.parentElement?.contains(table)).toBe(true);
@@ -1283,6 +1429,175 @@ describe("사용량·한도", () => {
     });
   });
 
+  describe("도구 활동 탭: 첫 카드 도구 호출", () => {
+    /** Every UTC date of the asked period: calls 1..10 again and again, a failure each fifth day. */
+    const withDays = (request: Request) => {
+      const params = new URL(request.url).searchParams;
+      const since = Date.parse(params.get("since") ?? "");
+      const days = (Date.parse(params.get("until") ?? "") - since) / DAY_MS;
+      return json(200, {
+        ...TOOLS,
+        per_day: Array.from({ length: days }, (_, i) => ({
+          date: new Date(since + i * DAY_MS).toISOString().slice(0, 10),
+          calls: (i % 10) + 1,
+          failed: i % 5 === 0 ? 1 : 0,
+        })),
+      });
+    };
+    const card = () =>
+      document.querySelector<HTMLElement>('[data-card="toolCalls"]');
+    const figure = () =>
+      card()?.querySelector("[data-slot=tool-calls-figure]")?.textContent;
+    const tableRows = (box: HTMLElement) =>
+      within(box)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) =>
+          [...row.querySelectorAll("[role=cell]")].map(
+            (cell) => cell.textContent,
+          ),
+        );
+
+    test("기간을 따라 30일은 날마다, 90일은 7일씩 13묶음의 막대와 표를 두고, 표의 합은 머리의 합과 같다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations/tools", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...usageRoutes,
+        "GET /v1/usage/tools": withDays,
+      });
+      await waitFor(() => expect(figure()).toBe("165실패 6"));
+      const user = await setupUser();
+      const chart = () => within(card() as HTMLElement).getByRole("figure");
+      const bars = () =>
+        chart().querySelectorAll("[data-slot=bar-chart-plot] > button").length;
+      expect(chart().getAttribute("aria-label")).toBe("일자별 도구 호출, 30일");
+      expect(bars()).toBe(30);
+      expect(document.querySelector("[data-slot=tools-summary]")).toBeNull();
+
+      await user.click(screen.getByRole("button", { name: "90일" }));
+      await waitFor(() => expect(figure()).toBe("495실패 18"));
+      expect(chart().getAttribute("aria-label")).toBe("주별 도구 호출, 90일");
+      // Weeks back from 10/24, as bucket=auto answers 90 days: the first is 6 days.
+      expect(bars()).toBe(13);
+      expect(
+        within(chart()).getByRole("button", {
+          name: "7/27–8/1 · 호출 21 · 실패 2",
+        }),
+      ).toBeTruthy();
+
+      const views = within(card() as HTMLElement).getByRole("group", {
+        name: "보기",
+      });
+      await user.click(within(views).getByRole("button", { name: "표" }));
+      const table = await within(card() as HTMLElement).findByRole("table", {
+        name: "주별 도구 호출, 90일",
+      });
+      const heads = (box: HTMLElement) =>
+        within(box)
+          .getAllByRole("columnheader")
+          .map((cell) => cell.textContent);
+      expect(heads(table)).toEqual(["기간", "일수", "도구 호출"]);
+      const rows = tableRows(table);
+      expect(rows).toHaveLength(13);
+      // Newest first, back to the period's first, shorter week.
+      expect(rows[0]).toEqual(["10/18–10/24", "7일", "49"]);
+      expect(rows.at(-1)).toEqual(["7/27–8/1", "6일", "21"]);
+      expect(rows.reduce((sum, [, , calls]) => sum + Number(calls), 0)).toBe(
+        495,
+      );
+      expect(figure()).toBeUndefined();
+
+      await user.click(
+        within(views).getByRole("button", { name: "그래프와 숫자" }),
+      );
+      await waitFor(() => expect(figure()).toBe("495실패 18"));
+
+      // Back to 30 days, the table is a row a day with no days column.
+      await user.click(screen.getByRole("button", { name: "30일" }));
+      await waitFor(() => expect(figure()).toBe("165실패 6"));
+      await user.click(within(views).getByRole("button", { name: "표" }));
+      const daily = await within(card() as HTMLElement).findByRole("table", {
+        name: "일자별 도구 호출, 30일",
+      });
+      expect(heads(daily)).toEqual(["날짜", "도구 호출"]);
+      const dailyRows = tableRows(daily);
+      expect(dailyRows).toHaveLength(30);
+      expect(dailyRows[0]).toEqual(["10/24", "10"]);
+      expect(dailyRows.at(-1)).toEqual(["9/25", "1"]);
+    });
+
+    test("호출이 적은 기간도 축 눈금은 정수다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations/tools?days=7", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...usageRoutes,
+        "GET /v1/usage/tools": (request: Request) => {
+          const since = Date.parse(
+            new URL(request.url).searchParams.get("since") ?? "",
+          );
+          return json(200, {
+            ...TOOLS,
+            per_day: Array.from({ length: 7 }, (_, i) => ({
+              date: new Date(since + i * DAY_MS).toISOString().slice(0, 10),
+              calls: i % 2,
+              failed: 0,
+            })),
+          });
+        },
+      });
+      await waitFor(() => expect(figure()).toBe("3실패 0"));
+      const ticks = within(card() as HTMLElement)
+        .getByRole("figure")
+        .querySelector("[aria-hidden=true]");
+      expect(
+        [...(ticks?.querySelectorAll("span") ?? [])].map((s) => s.textContent),
+      ).toEqual(["4", "3", "2", "1", "0"]);
+    });
+
+    test("도구 표의 막대도 사용량 화면의 한 가지 막대다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations/tools", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...usageRoutes,
+        "GET /v1/usage/tools": withDays,
+      });
+      const table = await screen.findByRole("table", { name: "도구와 명령" });
+      await waitFor(() =>
+        expect(within(table).getAllByRole("meter")).toHaveLength(4),
+      );
+      expect(
+        within(table)
+          .getAllByRole("meter")
+          .map((meter) => [
+            meter.getAttribute("data-size"),
+            [...meter.classList].filter((name) => name.startsWith("h-")),
+          ]),
+      ).toEqual([
+        ["share", ["h-(--werft-space-1-5)"]],
+        ["share", ["h-(--werft-space-1-5)"]],
+        ["share", ["h-(--werft-space-1-5)"]],
+        ["share", ["h-(--werft-space-1-5)"]],
+      ]);
+    });
+
+    test("per_day가 없는 옛 API면 카드 대신 지금의 요약 문장을 둔다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations/tools", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...usageRoutes,
+      });
+      await screen.findByRole("region", { name: "선택한 도구 Bash" });
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-slot=tools-summary]")?.textContent,
+        ).toBe(
+          "최근 30일 동안 에이전트가 도구를 3,960번 불렀고 모두 5시간 33분 동안 실행했습니다. 36번 실패했습니다 (0.9%).",
+        ),
+      );
+      expect(card()).toBeNull();
+    });
+  });
+
   test("도구 활동 탭: agent_id search param은 두 API에 그대로 간다", async () => {
     setSystemTime(NOW);
     const agent = "33333333-3333-4333-8333-333333333333";
@@ -1304,24 +1619,29 @@ describe("사용량·한도", () => {
     }
   });
 
-  test("사용량 탭: 일자별 비용·토큰 구성·모델별·에이전트별을 series 1회와 breakdown 2회로 그린다", async () => {
+  test("사용량 탭: 모든 카드가 bucket=auto series를 읽고, 비용 추이만 나눠 보기 상위 4로 한 번 더 읽으며, 나눠 보기 이름·모델·에이전트·나눠 보기 카드가 breakdown을 읽는다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/limits": () => json(200, LIMITS),
       ...usageRoutes,
     });
-    const models = await screen.findByRole("table", { name: "모델별" });
-    await within(models).findByText("claude-sonnet-4-5-20250929");
-    expect(within(models).getByText("호출 기록이 없는 비용")).toBeTruthy();
-    const agents = screen.getByRole("table", { name: "에이전트별" });
-    expect(within(agents).getByText("에이전트 없음")).toBeTruthy();
+    const agents = await screen.findByRole("table", {
+      name: "에이전트 나눠 보기",
+    });
+    await within(agents).findByText("에이전트 없음");
     expect(within(agents).getByText("triage-bot")).toBeTruthy();
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
-    expect(screen.getByRole("table", { name: "토큰 구성" })).toBeTruthy();
-    expect(screen.getByText("435")).toBeTruthy();
+    expect(
+      screen.getByRole("table", { name: "토큰 구성과 캐시" }),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole("region", { name: "기간 합계" })).getByText(
+        "435",
+      ),
+    ).toBeTruthy();
     const tabs = screen.getByRole("navigation", { name: "사용량·한도 탭" });
     expect(
       within(tabs)
@@ -1334,10 +1654,24 @@ describe("사용량·한도", () => {
     expect(usage.map((call) => call.path).sort()).toEqual([
       "/v1/usage/breakdown",
       "/v1/usage/breakdown",
+      "/v1/usage/breakdown",
       "/v1/usage/outcomes",
       "/v1/usage/people",
       "/v1/usage/series",
+      "/v1/usage/series",
       "/v1/usage/summary",
+    ]);
+    expect(
+      usage
+        .filter((call) => call.path === "/v1/usage/series")
+        .map((call) => {
+          const query = new URLSearchParams(call.search);
+          return [query.get("bucket"), query.get("by"), query.get("top")];
+        })
+        .sort(),
+    ).toEqual([
+      ["auto", null, null],
+      ["auto", "agent", "4"],
     ]);
     expect(
       usage.find((call) => call.path === "/v1/usage/summary")?.search,
@@ -1355,9 +1689,176 @@ describe("사용량·한도", () => {
     expect(
       usage
         .filter((call) => call.path === "/v1/usage/breakdown")
-        .map((call) => new URLSearchParams(call.search).get("by"))
+        .map((call) => {
+          const query = new URLSearchParams(call.search);
+          return `${query.get("by")} ${query.get("limit")}`;
+        })
         .sort(),
-    ).toEqual(["agent", "model"]);
+    ).toEqual(["agent 11", "agent null", "model null"]);
+  });
+
+  test("쿼리 키: 사용량 탭은 series·breakdown·outcomes·people·summary를 이 꼴로 캐시한다", async () => {
+    setSystemTime(NOW);
+    const { services } = renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    await screen.findByRole("table", { name: "모델별" });
+    expect(
+      cachedKeys(
+        services,
+        "usage-series",
+        "usage-breakdown",
+        "usage-outcomes",
+        "usage-people",
+        "usage-summary",
+      ),
+    ).toEqual(
+      sortKeys([
+        ["usage-series", "installation", ...PERIOD],
+        ["usage-series", "installation", ...PERIOD, "auto"],
+        ["usage-breakdown", "installation", ...PERIOD, "model"],
+        ["usage-breakdown", "installation", ...PERIOD, "agent"],
+        ["usage-outcomes", "installation", ...PERIOD],
+        ["usage-people", ...PERIOD, null],
+        ["usage-summary", "installation", ...PERIOD, undefined],
+      ]),
+    );
+  });
+
+  test("쿼리 키: 도구 활동 탭은 usage-tools와 usage-tool-calls를 이 꼴로 캐시한다", async () => {
+    setSystemTime(NOW);
+    const { services } = renderAt("/operations/tools", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...usageRoutes,
+    });
+    await screen.findByRole("region", { name: "선택한 도구 Bash" });
+    // Before a tool is picked, the calls query holds an empty name: leave it
+    // out and look for the keys that carry the picked one.
+    const calls = ["usage-tool-calls", "Bash", "installation", ...PERIOD];
+    await waitFor(() =>
+      expect(cachedKeys(services, "usage-tool-calls")).toContainEqual([
+        ...calls,
+        null,
+        "recent",
+      ]),
+    );
+    expect(cachedKeys(services, "usage-tools")).toEqual([
+      ["usage-tools", "installation", ...PERIOD, null],
+    ]);
+  });
+
+  test("쿼리 키: 도구 활동 탭의 agent_id는 두 키 모두에 들어간다", async () => {
+    setSystemTime(NOW);
+    const agent = "33333333-3333-4333-8333-333333333333";
+    const { services } = renderAt(`/operations/tools?agent_id=${agent}`, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+    });
+    await screen.findByRole("region", { name: "선택한 도구 Bash" });
+    await waitFor(() =>
+      expect(cachedKeys(services, "usage-tool-calls")).toContainEqual([
+        "usage-tool-calls",
+        "Bash",
+        "me",
+        ...PERIOD,
+        agent,
+        "recent",
+      ]),
+    );
+    expect(cachedKeys(services, "usage-tools")).toEqual([
+      ["usage-tools", "me", ...PERIOD, agent],
+    ]);
+  });
+
+  test("쿼리 키: 개요는 세션 수·실행 대기열·도구·일자별·에이전트별을 이 꼴로 캐시한다", async () => {
+    setSystemTime(NOW);
+    const { services } = renderAt("/operations", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await waitFor(() =>
+      expect(
+        cachedKeys(
+          services,
+          "session-counts",
+          "execution-queue",
+          "usage-series",
+          "usage-tools",
+          "usage-breakdown",
+        ),
+      ).toHaveLength(5),
+    );
+    expect(
+      cachedKeys(
+        services,
+        "session-counts",
+        "execution-queue",
+        "usage-series",
+        "usage-tools",
+        "usage-breakdown",
+      ),
+    ).toEqual(
+      sortKeys([
+        ["session-counts"],
+        ["execution-queue"],
+        ["usage-series", "installation", ...PERIOD],
+        ["usage-tools", "installation", ...PERIOD, null],
+        ["usage-breakdown", "installation", ...PERIOD, "agent"],
+      ]),
+    );
+  });
+
+  test("쿼리 키: member의 한도 탭은 limits와 me를 키에 넣는다", async () => {
+    setSystemTime(NOW);
+    const { services } = renderAt("/operations/limits", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/limits?scope=me": () => json(200, MEMBER_LIMITS),
+    });
+    await screen.findByRole("table", { name: "한도" });
+    expect(cachedKeys(services, "limits")).toContainEqual(["limits", "me"]);
+  });
+
+  test("사용량 탭: 모든 칸이 제목을 안에 둔 카드이고, 보기 단추는 비용 추이 카드 하나에만 있으며, 그래프만 카드 셋은 숨긴 표를 둔다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    await screen.findByRole("table", { name: "일자별 세션 수, 30일" });
+    // Each card bears the mockup's slot name, which the layout checks measure.
+    const cards = [...document.querySelectorAll("[data-card]")];
+    expect(cards.map((card) => card.getAttribute("data-slot"))).toEqual(
+      cards.map(() => "card"),
+    );
+    expect(cards.map((card) => card.getAttribute("data-card"))).toEqual([
+      "cost",
+      "totals",
+      "sessions",
+      "runTime",
+      "tokens",
+      "split",
+      "tokenMix",
+      "initiator",
+      "outcomes",
+    ]);
+    for (const card of cards) {
+      const heading = card.querySelector("h2");
+      expect(heading?.id).toBe(card.getAttribute("aria-labelledby") ?? "");
+    }
+    expect(
+      [...document.querySelectorAll("[data-views]")].map((views) =>
+        views.closest("[data-card]")?.getAttribute("data-card"),
+      ),
+    ).toEqual(["cost"]);
+    for (const name of ["일자별 실행 시간, 30일", "일자별 토큰, 30일"])
+      expect(screen.getByRole("table", { name }).classList).toContain(
+        "sr-only",
+      );
   });
 
   test("사용량 탭: 성과당 비용은 /v1/usage/outcomes의 병합된 PR 수와 하나당 비용이고, 병합된 PR이 없으면 빈 상태다", async () => {
@@ -1443,41 +1944,47 @@ describe("사용량·한도", () => {
     });
     const retry = await screen.findByRole("button", { name: "다시 시도" });
     expect(screen.getByRole("heading", { name: "성과당 비용" })).toBeTruthy();
-    expect(screen.getByRole("table", { name: "에이전트별" })).toBeTruthy();
+    expect(
+      screen.getByRole("table", { name: "에이전트 나눠 보기" }),
+    ).toBeTruthy();
     fail = false;
     await (await setupUser()).click(retry);
     const table = await screen.findByRole("table", { name: "성과당 비용" });
     await within(table).findByText("$17.14");
   });
 
-  test("사용량 탭: 비용 보고가 안 끝난 지난 날의 막대만 빗금이다", async () => {
+  test("사용량 탭: 비용 보고가 안 끝난 지난 날의 막대만 이름에 '보고 안 된 비용 있음'이 붙는다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/usage?days=7", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...usageRoutes,
-      "GET /v1/usage/series": () => {
-        const body = series("me", 7);
-        return json(200, {
+      "GET /v1/usage/series": (request: Request) => {
+        const body = autoSeries("me", 7);
+        const late = {
           ...body,
           buckets: body.buckets.map((bucket) =>
             bucket.date === "2026-10-20"
               ? { ...bucket, cost_complete: false }
               : bucket,
           ),
-        });
+        };
+        const by = new URL(request.url).searchParams.get("by");
+        return json(200, by === null ? late : splitSeries(late, by));
       },
     });
     const chart = await screen.findByRole("figure", {
-      name: "일자별 추정 비용, 7일",
+      name: "비용 추이 · 에이전트별, 7일",
     });
-    const partial = [...chart.querySelectorAll("[data-partial]")].map(
-      (bar) => bar.getAttribute("aria-label") ?? "",
-    );
+    const partial = [
+      ...chart.querySelectorAll('[data-slot="bar-chart-plot"] button'),
+    ]
+      .map((bar) => bar.getAttribute("aria-label") ?? "")
+      .filter((label) => label.includes("보고 안 된 비용 있음"));
     expect(partial).toHaveLength(1);
-    expect(partial[0]).toContain("10/20");
+    expect(partial[0]?.startsWith("10/20 · ")).toBe(true);
   });
 
-  test("사용량 탭: 에이전트별에만 대화 열이 있고, 세션 없이 대화만 있는 기간도 비지 않는다", async () => {
+  test("사용량 탭: 에이전트 나눠 보기에 대화 열이 있고, 세션 없이 대화만 있는 기간도 비지 않는다", async () => {
     setSystemTime(NOW);
     const talk = {
       call_count: 2,
@@ -1525,7 +2032,9 @@ describe("사용량·한도", () => {
         });
       },
     });
-    const agents = await screen.findByRole("table", { name: "에이전트별" });
+    const agents = await screen.findByRole("table", {
+      name: "에이전트 나눠 보기",
+    });
     expect(
       within(agents)
         .getAllByRole("columnheader")
@@ -1534,7 +2043,232 @@ describe("사용량·한도", () => {
     expect(await within(agents).findByText("slack-helper")).toBeTruthy();
     expect(within(agents).getByText("대화 턴 $0.05")).toBeTruthy();
     expect(screen.queryByText("이 기간에 시작한 세션이 없습니다.")).toBeNull();
-    expect(screen.getByText("세션 $0.00 · 대화 $0.06")).toBeTruthy();
+    expect(
+      within(screen.getByRole("region", { name: "기간 합계" }))
+        .getByText("비용")
+        .closest('[data-slot="stat-card"]')?.textContent,
+    ).toBe("비용$0.06추정");
+  });
+
+  test("사용량 탭: 위 줄 나눠 보기를 모델로 바꾸면 주소에 by가 남고 카드 하나가 모델 줄로 바뀌며, 주소로 열면 그 나눔이다", async () => {
+    setSystemTime(NOW);
+    const { api, history } = renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    const split = await screen.findByRole("group", { name: "나눠 보기" });
+    expect(
+      within(split)
+        .getAllByRole("button")
+        .map((item) => item.textContent),
+    ).toEqual(["에이전트", "모델", "사람", "팀"]);
+    await screen.findByRole("table", { name: "에이전트 나눠 보기" });
+    const user = await setupUser();
+    await user.click(within(split).getByRole("button", { name: "모델" }));
+    const models = await screen.findByRole("table", {
+      name: "모델 나눠 보기",
+    });
+    expect(
+      await within(models).findByText("claude-sonnet-4-5-20250929"),
+    ).toBeTruthy();
+    expect(within(models).getByText("호출 기록이 없는 비용")).toBeTruthy();
+    // A model's row has no conversation column.
+    expect(
+      within(models)
+        .getAllByRole("columnheader")
+        .map((head) => head.textContent),
+    ).toEqual(["모델", "세션", "토큰", "비용"]);
+    expect(
+      screen.queryByRole("table", { name: "에이전트 나눠 보기" }),
+    ).toBeNull();
+    expect(new URLSearchParams(history.location.search).get("by")).toBe(
+      "model",
+    );
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/breakdown")
+        .map((call) => call.search)
+        .filter((search) => search.includes("limit=11")),
+    ).toEqual([
+      expect.stringContaining("by=agent"),
+      expect.stringContaining("by=model"),
+    ]);
+    cleanup();
+    renderAt("/operations/usage?by=team", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    expect(
+      await screen.findByText("이 기간에 비용을 쓴 팀이 없습니다."),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole("group", { name: "나눠 보기" }))
+        .getByRole("button", { name: "팀" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  describe("나눠 보기 카드가 많을 때", () => {
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        key: `a${i + 1}`,
+        label: `agent-${i + 1}`,
+        ...figures(10, (200 - i).toFixed(2)),
+      }));
+    const routes = (rows: readonly BreakdownRow[]) => ({
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+      "GET /v1/usage/breakdown": (request: Request) =>
+        new URL(request.url).searchParams.get("by") === "agent"
+          ? json(
+              200,
+              breakdownAnswer(request, rows, figures(rows.length * 10, "2000")),
+            )
+          : usageRoutes["GET /v1/usage/breakdown"](request),
+    });
+    const names = (table: HTMLElement) =>
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.querySelector('[role="cell"] span')?.textContent);
+
+    test("11개는 다 보이고 찾기 칸이 없다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations/usage", routes(many(11)));
+      const table = await screen.findByRole("table", {
+        name: "에이전트 나눠 보기",
+      });
+      await within(table).findByText("agent-11");
+      expect(names(table)).toHaveLength(11);
+      expect(within(table).queryByText(/^나머지/)).toBeNull();
+      expect(
+        screen.queryByRole("searchbox", { name: "이름으로 찾기" }),
+      ).toBeNull();
+    });
+
+    test("12개는 10줄과 '나머지 2개'(전체의 몫)이고, 찾기는 나머지 안 이름을 찾고 지우면 접힌 꼴로 돌아가며, 모두 보기는 다 편다", async () => {
+      setSystemTime(NOW);
+      const { api } = renderAt("/operations/usage", routes(many(12)));
+      const table = await screen.findByRole("table", {
+        name: "에이전트 나눠 보기",
+      });
+      await within(table).findByText("나머지 2개");
+      expect(names(table)).toEqual([
+        ...Array.from({ length: 10 }, (_, i) => `agent-${i + 1}`),
+        "나머지 2개모두 보기",
+      ]);
+      const rest = within(table)
+        .getByText("나머지 2개")
+        .closest('[role="row"]');
+      // agent-11 and agent-12: $190.00 + $189.00 of $2,000.
+      expect(
+        [...(rest?.querySelectorAll('[role="cell"]') ?? [])].map(
+          (cell) => cell.textContent,
+        ),
+      ).toEqual([
+        "나머지 2개모두 보기전체의 18.9%비용 $379.00 · 전체의 18.9%",
+        "20",
+        "7만",
+        "$0.00",
+        "$379.00",
+      ]);
+      const find = screen.getByRole("searchbox", { name: "이름으로 찾기" });
+      const user = await setupUser();
+      await user.type(find, "agent-12");
+      await within(table).findByText("agent-12");
+      await waitFor(() => expect(names(table)).toEqual(["agent-12"]));
+      // One read once the typing stops, without limit.
+      expect(
+        api.calls
+          .filter(
+            (call) =>
+              call.path === "/v1/usage/breakdown" && call.search.includes("q="),
+          )
+          .map((call) => call.search.includes("limit=")),
+      ).toEqual([false]);
+      await user.clear(find);
+      await waitFor(() => expect(names(table)).toHaveLength(11));
+      expect(within(table).getByText("나머지 2개")).toBeTruthy();
+      await user.type(find, "nobody");
+      // Shown, and read out from the status line.
+      expect(
+        (await screen.findAllByText("맞는 이름이 없습니다")).map(
+          (line) => line.tagName,
+        ),
+      ).toEqual(["OUTPUT", "P"]);
+      await user.clear(find);
+      const folded = await screen.findByRole("table", {
+        name: "에이전트 나눠 보기",
+      });
+      await waitFor(() => expect(names(folded)).toHaveLength(11));
+      await user.click(
+        within(folded).getByRole("button", { name: "모두 보기" }),
+      );
+      await waitFor(() => expect(names(folded)).toHaveLength(12));
+      expect(within(folded).queryByText(/^나머지/)).toBeNull();
+      expect(
+        screen.getByRole("searchbox", { name: "이름으로 찾기" }),
+      ).toBeTruthy();
+    });
+
+    test("다른 나눔을 고르면 막 친 찾기 글자는 그 나눔으로 가지 않고, 모두 보기도 풀린다", async () => {
+      setSystemTime(NOW);
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const base = routes(many(12));
+      const { api } = renderAt("/operations/usage", {
+        ...base,
+        // The card's model read waits; the token mix's, without limit, not.
+        "GET /v1/usage/breakdown": async (request: Request) => {
+          const params = new URL(request.url).searchParams;
+          if (params.get("by") === "model" && params.has("limit")) await held;
+          return base["GET /v1/usage/breakdown"](request);
+        },
+      });
+      const table = await screen.findByRole("table", {
+        name: "에이전트 나눠 보기",
+      });
+      await within(table).findByText("나머지 2개");
+      const user = await setupUser();
+      await user.click(
+        within(table).getByRole("button", { name: "모두 보기" }),
+      );
+      await waitFor(() => expect(names(table)).toHaveLength(12));
+      await user.type(
+        screen.getByRole("searchbox", { name: "이름으로 찾기" }),
+        "ab",
+      );
+      const split = screen.getByRole("group", { name: "나눠 보기" });
+      await user.click(within(split).getByRole("button", { name: "모델" }));
+      // Past the search's wait, while the old card still shows.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      release();
+      await screen.findByRole("table", { name: "모델 나눠 보기" });
+      await user.click(within(split).getByRole("button", { name: "에이전트" }));
+      const agents = await screen.findByRole("table", {
+        name: "에이전트 나눠 보기",
+      });
+      await waitFor(() => expect(names(agents)).toHaveLength(11));
+      expect(within(agents).getByText("나머지 2개")).toBeTruthy();
+      expect(
+        (
+          screen.getByRole("searchbox", {
+            name: "이름으로 찾기",
+          }) as HTMLInputElement
+        ).value,
+      ).toBe("");
+      expect(
+        api.calls.filter(
+          (call) =>
+            call.path === "/v1/usage/breakdown" && call.search.includes("q="),
+        ),
+      ).toEqual([]);
+    });
   });
 
   const splitTalk = {
@@ -1566,7 +2300,13 @@ describe("사용량·한도", () => {
             ],
             totals: { ...figures(1, "0.04"), conversation: splitTalk },
           })
-        : json(200, { rows: [], totals: figures(1, "0.04") }),
+        : json(200, {
+            rows: [],
+            totals: {
+              ...figures(1, "0.04"),
+              cache_creation_1h_input_tokens: 40,
+            },
+          }),
   });
   const splitRows = async () => {
     const split = await screen.findByRole("table", { name: "누가 시작했나" });
@@ -1580,6 +2320,38 @@ describe("사용량·한도", () => {
     );
   };
 
+  test("사용량 탭: 가로 막대는 모두 한 부품의 한 두께라, 들여 쓴 사람별 줄까지 같은 높이·둥근 끝·회색 바탕이다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", splitRoutes(me));
+    await splitRows();
+    const meters = [...document.querySelectorAll('[role="meter"]')];
+    // slack-helper's cost, the four token kinds with the cache writes' two
+    // parts under them, and who started it: the person part, Alice under
+    // it, the agent and the task sessions, then the conversation kinds.
+    expect(meters.map((meter) => meter.getAttribute("aria-label"))).toEqual([
+      "slack-helper 비용 비율",
+      "캐시 읽기 토큰 비율",
+      "입력 토큰 비율",
+      "캐시 쓰기 토큰 비율",
+      "5분 캐시 토큰 비율",
+      "1시간 캐시 토큰 비율",
+      "출력 토큰 비율",
+      "사람 비용 비율",
+      "Alice 비용 비율",
+      "에이전트 비용 비율",
+      "작업 세션 비용 비율",
+      "대화 턴 비용 비율",
+      "끼어들지 판단 비용 비율",
+      "채널 요약 비용 비율",
+    ]);
+    expect(
+      meters.map((meter) => [
+        meter.getAttribute("data-size"),
+        [...meter.classList].filter((name) => name.startsWith("h-")),
+      ]),
+    ).toEqual(meters.map(() => ["share", ["h-(--werft-space-1-5)"]]));
+  });
+
   test("사용량 탭: owner에게 '누가 시작했나'는 사람·사람별 몫·에이전트·작업 세션이고, 판단 줄은 에이전트의 판단 기록으로 간다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", splitRoutes(me));
@@ -1592,10 +2364,16 @@ describe("사용량·한도", () => {
     expect(
       screen.getByRole("link", { name: "작업 세션" }).getAttribute("href"),
     ).toBe("/sessions");
-    const agents = screen.getByRole("table", { name: "에이전트별" });
+    const agents = screen.getByRole("table", { name: "에이전트 나눠 보기" });
+    // The column's line and the phone line's, the latter shown below 460px.
     expect(
-      within(agents).getByRole("link", { name: /^판단/ }).getAttribute("href"),
-    ).toBe("/agents/a1?tab=slack#slack-judgments");
+      within(agents)
+        .getAllByRole("link", { name: /^판단/ })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([
+      "/agents/a1?tab=slack#slack-judgments",
+      "/agents/a1?tab=slack#slack-judgments",
+    ]);
     expect(
       api.calls.filter((call) => call.path === "/v1/usage/people"),
     ).toHaveLength(1);
@@ -1611,6 +2389,21 @@ describe("사용량·한도", () => {
     ]);
     expect(api.calls.some((call) => call.path === "/v1/usage/people")).toBe(
       false,
+    );
+  });
+
+  test("사용량 탭: 사람별 몫을 못 읽으면 그 실패는 '누가 시작했나' 카드 바로 아래, 같은 칸에 나온다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", {
+      ...splitRoutes(me),
+      "GET /v1/usage/people": () =>
+        json(500, { error: { code: "INTERNAL", message: "x" } }),
+    });
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    const initiator = document.querySelector('[data-card="initiator"]');
+    expect(initiator?.contains(retry)).toBe(false);
+    expect(initiator?.parentElement?.lastElementChild?.contains(retry)).toBe(
+      true,
     );
   });
 
@@ -1642,7 +2435,9 @@ describe("사용량·한도", () => {
     expect(await alice()).toEqual(["Alice", "$0.05", "50%"]);
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "7일" }));
-    // The new period's series and breakdowns have answered; its people not.
+    // The new period's two series (days and auto), three breakdowns (models,
+    // agents, the breakdown card's) and outcomes have answered; its people
+    // not.
     await waitFor(() =>
       expect(
         api.calls.filter(
@@ -1653,7 +2448,7 @@ describe("사용량·한도", () => {
             call.path.startsWith("/v1/usage/") &&
             call.search.includes("2026-10-18"),
         ),
-      ).toHaveLength(4),
+      ).toHaveLength(6),
     );
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(screen.getByText(/^설치 전체 · 2026-09-25/)).toBeTruthy();
@@ -1710,7 +2505,9 @@ describe("사용량·한도", () => {
         });
       },
     });
-    const agents = await screen.findByRole("table", { name: "에이전트별" });
+    const agents = await screen.findByRole("table", {
+      name: "에이전트 나눠 보기",
+    });
     expect(await within(agents).findByText("free-helper")).toBeTruthy();
     expect(screen.queryByText("이 기간에 시작한 세션이 없습니다.")).toBeNull();
   });
@@ -1809,10 +2606,10 @@ describe("사용량·한도", () => {
     expect(
       await screen.findByText("이 기간에 시작한 세션이 없습니다."),
     ).toBeTruthy();
-    expect(screen.queryByRole("table", { name: "모델별" })).toBeNull();
     expect(
-      screen.queryByRole("figure", { name: /일자별 추정 비용/ }),
+      screen.queryByRole("table", { name: "에이전트 나눠 보기" }),
     ).toBeNull();
+    expect(screen.queryByRole("figure", { name: /비용 추이/ })).toBeNull();
   });
 
   test("사용량 탭에서 90일을 고르면 URL과 차트가 함께 바뀐다", async () => {
@@ -1821,14 +2618,228 @@ describe("사용량·한도", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...usageRoutes,
     });
-    await screen.findByRole("figure", { name: "일자별 추정 비용, 30일" });
+    await screen.findByRole("figure", { name: "비용 추이 · 에이전트별, 30일" });
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "90일" }));
     expect(
-      await screen.findByRole("figure", { name: "일자별 추정 비용, 90일" }),
+      await screen.findByRole("figure", {
+        name: "비용 추이 · 에이전트별, 90일",
+      }),
     ).toBeTruthy();
     expect(history.location.pathname).toBe("/operations/usage");
     expect(history.location.search).toBe("?days=90");
+  });
+
+  test("사용량 탭: 24시간은 다음 UTC 정시에서 끊은 지난 24시간을 bucket=auto로 읽고, 도구 탭에는 24시간이 없다", async () => {
+    setSystemTime(NOW);
+    const { api } = renderAt("/operations/usage?days=1", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+    });
+    expect(
+      await screen.findByRole("figure", {
+        name: "비용 추이 · 에이전트별, 24시간",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "24시간" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/series")
+        .map((call) => {
+          const query = new URLSearchParams(call.search);
+          return [query.get("since"), query.get("until"), query.get("bucket")];
+        }),
+    ).toEqual([
+      ["2026-10-23T13:00:00.000Z", "2026-10-24T13:00:00.000Z", "auto"],
+      ["2026-10-23T13:00:00.000Z", "2026-10-24T13:00:00.000Z", "auto"],
+    ]);
+    expect(operationsToolsSearch({ days: "1" })).toEqual({});
+  });
+
+  test("사용량 탭: 주소의 by를 따라 비용 추이를 나누고, 나머지 수는 같은 by의 breakdown 줄 수에서 상위 수를 뺀 것이다", async () => {
+    setSystemTime(NOW);
+    const teams = Array.from({ length: 7 }, (_, index) => ({
+      key: `t${index}`,
+      label: `team-${index}`,
+      ...figures(1, "1.00"),
+    }));
+    const { api } = renderAt("/operations/usage?by=team", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+      "GET /v1/usage/breakdown": (request: Request) =>
+        new URL(request.url).searchParams.get("by") === "team"
+          ? json(200, { rows: teams, totals: figures(7, "7.00") })
+          : usageRoutes["GET /v1/usage/breakdown"](request),
+    });
+    const chart = await screen.findByRole("figure", {
+      name: "비용 추이 · 팀별, 30일",
+    });
+    expect(chart).toBeTruthy();
+    // Two names on top (the mock's), five more in the breakdown.
+    const legend = chart.parentElement?.querySelector(
+      '[data-slot="bar-chart-legend"]',
+    );
+    expect(legend?.textContent).toBe("triage-botdeploy-bot나머지 5개");
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/series")
+        .map((call) => new URLSearchParams(call.search).get("by")),
+    ).toContain("team");
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/breakdown")
+        .map((call) => new URLSearchParams(call.search).get("by"))
+        .sort(),
+    ).toEqual(["agent", "model", "team"]);
+  });
+
+  test("사용량 탭: 주소의 by가 나눔 목록에 없으면 에이전트로 나눈다", async () => {
+    setSystemTime(NOW);
+    const { api } = renderAt("/operations/usage?by=bogus", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+    });
+    expect(
+      await screen.findByRole("figure", {
+        name: "비용 추이 · 에이전트별, 30일",
+      }),
+    ).toBeTruthy();
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/series")
+        .map((call) => new URLSearchParams(call.search).get("by")),
+    ).toEqual([null, "agent"]);
+  });
+
+  test("사용량 탭: bucket=auto를 거절하는 옛 api면 탭 전체가 실패 하나와 다시 시도이고, 다시 시도하면 두 series를 다시 읽어 그린다", async () => {
+    setSystemTime(NOW);
+    let old = true;
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+      "GET /v1/usage/series": (request: Request) =>
+        old
+          ? json(400, {
+              error: { code: "VALIDATION_ERROR", message: "bucket" },
+            })
+          : usageRoutes["GET /v1/usage/series"](request),
+    });
+    const retries = await screen.findAllByRole("button", { name: "다시 시도" });
+    expect(retries).toHaveLength(1);
+    expect(document.querySelector("[data-card]")).toBeNull();
+    old = false;
+    const user = await setupUser();
+    await user.click(retries[0] as HTMLElement);
+    expect(
+      await screen.findByRole("figure", {
+        name: "비용 추이 · 에이전트별, 30일",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("table", { name: "일자별 세션 수, 30일" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+  });
+
+  test("사용량 탭: 90일이면 비용 추이·세션 수·실행 시간·토큰 모두 bucket=auto의 주 묶음 13개이고 첫 묶음은 6일이다", async () => {
+    setSystemTime(NOW);
+    const { api } = renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+    });
+    await screen.findByRole("table", { name: "일자별 세션 수, 30일" });
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "90일" }));
+    const sessions = await screen.findByRole("table", {
+      name: "주별 세션 수, 90일",
+    });
+    const rows = [...sessions.querySelectorAll("tbody tr")].map((row) =>
+      [...row.children].map((cell) => cell.textContent),
+    );
+    // 2026-07-27 to 10-24: the member's one session a day for the first 17.
+    expect(rows.length).toBe(13);
+    expect(rows.slice(0, 3)).toEqual([
+      ["7/27–8/1", "6일", "6"],
+      ["8/2–8/8", "7일", "7"],
+      ["8/9–8/15", "7일", "4"],
+    ]);
+    for (const name of ["주별 실행 시간, 90일", "주별 토큰, 90일"])
+      expect(
+        screen.getByRole("table", { name }).querySelectorAll("tbody tr").length,
+      ).toBe(13);
+    const cost = screen.getByRole("figure", {
+      name: "비용 추이 · 에이전트별, 90일",
+    });
+    const bars = [
+      ...cost.querySelectorAll('[data-slot="bar-chart-plot"] button'),
+    ];
+    expect(bars).toHaveLength(13);
+    expect(bars[0]?.getAttribute("aria-label")?.startsWith("7/27–8/1 · ")).toBe(
+      true,
+    );
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/series")
+        .map((call) => new URLSearchParams(call.search))
+        .map((query) => [query.get("bucket"), query.get("since")]),
+    ).toEqual([
+      ["auto", "2026-09-25T00:00:00.000Z"],
+      ["auto", "2026-09-25T00:00:00.000Z"],
+      ["auto", "2026-07-27T00:00:00.000Z"],
+      ["auto", "2026-07-27T00:00:00.000Z"],
+    ]);
+  });
+
+  test("사용량 탭: 읽은 시각은 필터 줄 끝에, 규칙 문장은 격자 아래 메모로 남는다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    const rule = await screen.findByText(
+      "설치 전체 · 2026-09-25 – 2026-10-24 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
+    );
+    const readAt = await screen.findByText("10월 24일 12:40 기준 · UTC");
+    expect(
+      readAt.parentElement?.contains(
+        screen.getByRole("button", { name: "30일" }),
+      ),
+    ).toBe(true);
+    expect(
+      rule.previousElementSibling?.contains(
+        screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      ),
+    ).toBe(true);
+  });
+
+  test("사용량 탭: 에이전트별·모델별·성과당 비용 표는 시안의 table·table-head·table-row 표식을 단다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    const tables = await waitFor(() => {
+      const found = [...document.querySelectorAll("[data-slot=table]")];
+      expect(found).toHaveLength(3);
+      return found;
+    });
+    await waitFor(() => {
+      for (const table of tables) {
+        expect(
+          table.querySelectorAll("[data-slot=table-head]").length,
+        ).toBeGreaterThan(0);
+        expect(
+          table.querySelectorAll("[data-slot=table-row]").length,
+        ).toBeGreaterThan(0);
+      }
+    });
   });
 
   test("사용량 탭: 새 기간·범위를 읽는 동안 남은 수치에는 그 수치의 기준 줄이 붙는다", async () => {
@@ -1851,7 +2862,7 @@ describe("사용량·한도", () => {
       screen.getByText(
         (_, el) =>
           el?.textContent ===
-          `${scope} · ${first} – 2026-10-24 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다 · 오후 12:40에 읽은 값`,
+          `${scope} · ${first} – 2026-10-24 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다`,
       );
     await waitFor(() => basis("설치 전체", "2026-09-25"));
     const user = await setupUser();
@@ -1870,12 +2881,12 @@ describe("사용량·한도", () => {
     await user.click(screen.getByRole("button", { name: "30일" }));
     expect(basis("설치 전체", "2026-10-18")).toBeTruthy();
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 7일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 7일" }),
     ).toBeTruthy();
     release();
     await waitFor(() => basis("내 사용량", "2026-09-25"));
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
   });
 
@@ -1900,26 +2911,28 @@ describe("사용량·한도", () => {
         });
       },
     });
-    const agents = await screen.findByRole("table", { name: "에이전트별" });
+    const agents = await screen.findByRole("table", {
+      name: "에이전트 나눠 보기",
+    });
     await within(agents).findByText("triage-bot");
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "내 사용량" }));
     // series for "me" answers at once; the breakdowns are held.
     await waitFor(() =>
       expect(
-        screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+        screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
       ).toBeTruthy(),
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByText(/^설치 전체 · 2026-09-25/)).toBeTruthy();
     expect(
-      within(screen.getByRole("table", { name: "에이전트별" })).getByText(
-        "triage-bot",
-      ),
+      within(
+        screen.getByRole("table", { name: "에이전트 나눠 보기" }),
+      ).getByText("triage-bot"),
     ).toBeTruthy();
     release();
     await within(
-      await screen.findByRole("table", { name: "에이전트별" }),
+      await screen.findByRole("table", { name: "에이전트 나눠 보기" }),
     ).findByText("my-own-agent");
     expect(screen.getByText(/^내 사용량 · 2026-09-25/)).toBeTruthy();
   });
@@ -1942,8 +2955,12 @@ describe("사용량·한도", () => {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/limits": () => json(200, LIMITS),
       ...usageRoutes,
+      // The cards' series, not split; the cost trend's split one answers.
       "GET /v1/usage/series": async (request: Request) => {
-        if (sevenDays(request)) {
+        if (
+          sevenDays(request) &&
+          !new URL(request.url).searchParams.has("by")
+        ) {
           sevenDayCalls += 1;
           if (sevenDayCalls === 1)
             return json(500, { error: { code: "INTERNAL", message: "x" } });
@@ -1958,7 +2975,7 @@ describe("사용량·한도", () => {
     });
     const busy = () =>
       document.querySelector("[aria-busy]")?.getAttribute("aria-busy") ?? null;
-    await screen.findByRole("figure", { name: "일자별 추정 비용, 30일" });
+    await screen.findByRole("figure", { name: "비용 추이 · 에이전트별, 30일" });
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "7일" }));
     // The series failed at once; the breakdowns are still coming.
@@ -1966,7 +2983,7 @@ describe("사용량·한도", () => {
     await waitFor(() => expect(busy()).toBe("true"));
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
     expect(screen.getByText(/^설치 전체 · 2026-09-25/)).toBeTruthy();
     breakdowns.open();
@@ -1977,12 +2994,14 @@ describe("사용량·한도", () => {
     expect(busy()).toBe("true");
     retry.open();
     expect(
-      await screen.findByRole("figure", { name: "일자별 추정 비용, 7일" }),
+      await screen.findByRole("figure", {
+        name: "비용 추이 · 에이전트별, 7일",
+      }),
     ).toBeTruthy();
     expect(screen.getByText(/^설치 전체 · 2026-10-18/)).toBeTruthy();
   });
 
-  test("사용량 탭: 모델별을 다시 시도하는 동안 다른 수치와 오류 자리가 그대로다", async () => {
+  test("사용량 탭: 모델별 읽기를 다시 시도하는 동안 다른 수치와 토큰 구성 자리의 오류가 그대로다", async () => {
     setSystemTime(NOW);
     let release = () => {};
     const held = new Promise<void>((resolve) => {
@@ -2007,17 +3026,19 @@ describe("사용량·한도", () => {
     await user.click(await screen.findByRole("button", { name: "다시 시도" }));
     await waitFor(() => expect(modelCalls).toBe(2));
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
     expect(
-      within(screen.getByRole("table", { name: "에이전트별" })).getByText(
-        "triage-bot",
-      ),
+      within(
+        screen.getByRole("table", { name: "에이전트 나눠 보기" }),
+      ).getByText("triage-bot"),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
     release();
-    const models = await screen.findByRole("table", { name: "모델별" });
-    expect(within(models).getByText("claude-sonnet-4-5-20250929")).toBeTruthy();
+    expect(
+      await screen.findByRole("table", { name: "토큰 구성" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });
 
   test("사용량 탭: 오래된 캐시 기간으로 돌아오면 수치는 바로 보이고 다시 읽는 동안 aria-busy다", async () => {
@@ -2040,11 +3061,11 @@ describe("사용량·한도", () => {
     });
     const busy = () =>
       document.querySelector("[aria-busy]")?.getAttribute("aria-busy") ?? null;
-    await screen.findByRole("figure", { name: "일자별 추정 비용, 30일" });
+    await screen.findByRole("figure", { name: "비용 추이 · 에이전트별, 30일" });
     await waitFor(() => expect(busy()).toBeNull());
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "7일" }));
-    await screen.findByRole("figure", { name: "일자별 추정 비용, 7일" });
+    await screen.findByRole("figure", { name: "비용 추이 · 에이전트별, 7일" });
     await waitFor(() => expect(busy()).toBeNull());
     // The 30-day answers are past their stale time; the breakdown refetches
     // are held.
@@ -2055,11 +3076,12 @@ describe("사용량·한도", () => {
     const before = api.calls.length;
     await user.click(screen.getByRole("button", { name: "30일" }));
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
     await waitFor(() => expect(busy()).toBe("true"));
     expect(api.calls.length).toBeGreaterThan(before);
-    // The new series is in, but it waits for the breakdowns.
+    // The new series (days and auto, once each period) are in, but they wait
+    // for the breakdowns.
     await waitFor(() =>
       expect(
         api.calls.filter(
@@ -2067,16 +3089,16 @@ describe("사용량·한도", () => {
             call.path === "/v1/usage/series" &&
             call.search.includes("since=2026-09-25"),
         ),
-      ).toHaveLength(2),
+      ).toHaveLength(4),
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.getByText(/오후 12:40에 읽은 값$/)).toBeTruthy();
+    expect(screen.getByText("10월 24일 12:40 기준 · UTC")).toBeTruthy();
     release();
     await waitFor(() => expect(busy()).toBeNull());
-    expect(screen.getByText(/오후 12:41에 읽은 값$/)).toBeTruthy();
+    expect(screen.getByText("10월 24일 12:41 기준 · UTC")).toBeTruthy();
   });
 
-  test("사용량 탭: 모델별만 실패하면 나머지는 그 기간으로 보이고 모델별 자리에 오류가 난다", async () => {
+  test("사용량 탭: 모델별 읽기만 실패하면 나머지는 그 기간으로 보이고 토큰 구성 자리에 오류가 난다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -2092,19 +3114,19 @@ describe("사용량·한도", () => {
       await screen.findByRole("button", { name: "다시 시도" }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
     expect(screen.getByText(/^설치 전체 · 2026-09-25/)).toBeTruthy();
     expect(
-      within(screen.getByRole("table", { name: "에이전트별" })).getByText(
-        "triage-bot",
-      ),
+      within(
+        screen.getByRole("table", { name: "에이전트 나눠 보기" }),
+      ).getByText("triage-bot"),
     ).toBeTruthy();
     // A switch where the models fail again: the basis is the new period's,
     // the one the error card belongs to.
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "7일" }));
-    await screen.findByRole("figure", { name: "일자별 추정 비용, 7일" });
+    await screen.findByRole("figure", { name: "비용 추이 · 에이전트별, 7일" });
     expect(screen.getByText(/^설치 전체 · 2026-10-18/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
     expect(
@@ -2445,7 +3467,7 @@ describe("사용량 탭: 관리자가 0원으로 바꾼 모델", () => {
       "Slack 멘션·DM 같은 대화 호출은 이 합계에 들어가지 않습니다.",
     );
     // The conversation calls are on the agents' table, not in the total.
-    const agents = screen.getByRole("table", { name: "에이전트별" });
+    const agents = screen.getByRole("table", { name: "에이전트 나눠 보기" });
     expect(await within(agents).findByText("slack-helper")).toBeTruthy();
   });
 
@@ -2464,7 +3486,9 @@ describe("사용량 탭: 관리자가 0원으로 바꾼 모델", () => {
         });
       },
     });
-    const agents = await screen.findByRole("table", { name: "에이전트별" });
+    const agents = await screen.findByRole("table", {
+      name: "에이전트 나눠 보기",
+    });
     expect(await within(agents).findByText("slack-helper")).toBeTruthy();
     await waitFor(() => expect(read).toBe(true));
     // Let the answer settle into the page before looking for the section.
@@ -2512,5 +3536,357 @@ describe("사용량 탭: 관리자가 0원으로 바꾼 모델", () => {
     );
     expect(await zeroedTable()).toBeTruthy();
     expect(reads).toBe(2);
+  });
+});
+
+describe("사용량 탭: 팀·에이전트 필터", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const PLATFORM = crypto.randomUUID();
+  const SUPPORT = crypto.randomUUID();
+  const WRITER = crypto.randomUUID();
+  const TRIAGE = crypto.randomUUID();
+  const teamOf = { [WRITER]: PLATFORM, [TRIAGE]: SUPPORT };
+  const team = (id: string, name: string) => ({
+    id,
+    workspace_id: crypto.randomUUID(),
+    name,
+    member_count: 2,
+    created_by: null,
+    created_at: "2026-10-01T00:00:00.000Z",
+    revision: 1,
+  });
+  const routes = {
+    ...usageRoutes,
+    "GET /v1/teams": () =>
+      json(200, {
+        items: [team(PLATFORM, "플랫폼"), team(SUPPORT, "고객 지원")],
+        next_cursor: null,
+      }),
+    // Agent rows as the API narrows them: by the agents' team, and to one.
+    "GET /v1/usage/breakdown": (request: Request) => {
+      const query = new URL(request.url).searchParams;
+      if (query.get("by") === "model")
+        return json(200, {
+          rows: BREAKDOWN.model,
+          totals: figures(100, "1045.50"),
+        });
+      const rows = [
+        { key: WRITER, label: "release-notes-writer", ...figures(40, "412") },
+        { key: TRIAGE, label: "triage-bot", ...figures(30, "301") },
+      ].filter(
+        (row) =>
+          (query.get("team_id") === null ||
+            teamOf[row.key] === query.get("team_id")) &&
+          (query.get("agent_id") === null || row.key === query.get("agent_id")),
+      );
+      return json(200, { rows, totals: figures(70, "713") });
+    },
+  };
+  const usageCalls = (api: {
+    calls: readonly { path: string; search: string }[];
+  }) =>
+    api.calls
+      .filter((call) => call.path.startsWith("/v1/usage/"))
+      .map((call) => ({
+        path: call.path,
+        query: new URLSearchParams(call.search),
+      }));
+  const select = (name: string) =>
+    screen.findByRole("combobox", { name }) as Promise<HTMLSelectElement>;
+
+  test("주소로 열면 같은 필터가 고르기에 보이고, 모든 카드 읽기가 팀과 에이전트를 넘긴다", async () => {
+    setSystemTime(NOW);
+    const { api } = renderAt(
+      `/operations/usage?team_id=${PLATFORM}&agent_id=${WRITER}`,
+      { "GET /v1/auth/me": () => json(200, me()), ...routes },
+    );
+    await waitFor(async () =>
+      expect((await select("팀")).value).toBe(PLATFORM),
+    );
+    await waitFor(async () =>
+      expect((await select("에이전트")).value).toBe(WRITER),
+    );
+    expect(
+      [...(await select("에이전트")).options].map((option) => option.text),
+    ).toEqual(["모든 에이전트", "release-notes-writer"]);
+    expect(screen.getByRole("button", { name: "필터 지우기" })).toBeTruthy();
+    await waitFor(() =>
+      expect(new Set(usageCalls(api).map((call) => call.path))).toEqual(
+        new Set([
+          "/v1/usage/series",
+          "/v1/usage/breakdown",
+          "/v1/usage/outcomes",
+          "/v1/usage/people",
+          "/v1/usage/summary",
+        ]),
+      ),
+    );
+    const cardReads = usageCalls(api).filter(
+      // The agent pick's own list: the team's agents, not the one picked.
+      (call) =>
+        !(
+          call.path === "/v1/usage/breakdown" &&
+          call.query.get("by") === "agent" &&
+          call.query.get("agent_id") === null
+        ),
+    );
+    expect(cardReads.length).toBeGreaterThanOrEqual(7);
+    for (const call of cardReads) {
+      expect([call.path, call.query.get("team_id")]).toEqual([
+        call.path,
+        PLATFORM,
+      ]);
+      expect([call.path, call.query.get("agent_id")]).toEqual([
+        call.path,
+        WRITER,
+      ]);
+    }
+  });
+
+  // The support team's agent list answers only once `release` is called; a
+  // team with an agent outside it has no sessions, at once.
+  const heldSupport = () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const apart = (query: URLSearchParams) => {
+      const agent = query.get("agent_id");
+      const team = query.get("team_id");
+      return agent !== null && team !== null && teamOf[agent] !== team;
+    };
+    return {
+      release: () => release(),
+      routes: {
+        ...routes,
+        "GET /v1/usage/breakdown": async (request: Request) => {
+          const query = new URL(request.url).searchParams;
+          if (
+            query.get("team_id") === SUPPORT &&
+            query.get("by") === "agent" &&
+            query.get("agent_id") === null
+          )
+            await held;
+          return routes["GET /v1/usage/breakdown"](request);
+        },
+        "GET /v1/usage/series": (request: Request) => {
+          const query = new URL(request.url).searchParams;
+          if (!apart(query)) return routes["GET /v1/usage/series"](request);
+          const answer =
+            query.get("bucket") === "auto"
+              ? autoSeries("installation", 30)
+              : series("installation", 30);
+          return json(200, {
+            ...answer,
+            buckets: answer.buckets.map((bucket) => ({
+              ...bucket,
+              session_count: 0,
+              cost_usd: "0",
+              token_count: 0,
+              run_seconds: 0,
+            })),
+          });
+        },
+      },
+    };
+  };
+
+  test("팀을 바꾸면 고르기가 바로 새 팀이 되고, 그 팀 에이전트가 오면 팀 밖의 에이전트 고름만 지워진다", async () => {
+    setSystemTime(NOW);
+    const support = heldSupport();
+    const { api, history } = renderAt(`/operations/usage?agent_id=${WRITER}`, {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...support.routes,
+    });
+    const search = () =>
+      Object.fromEntries(new URLSearchParams(history.location.search));
+    const options = async () =>
+      [...(await select("에이전트")).options].map((option) => option.text);
+    const user = await setupUser();
+    await waitFor(async () =>
+      expect((await select("팀")).options.length).toBe(3),
+    );
+    await user.selectOptions(await select("팀"), PLATFORM);
+    await waitFor(() =>
+      expect(search()).toEqual({ team_id: PLATFORM, agent_id: WRITER }),
+    );
+    await waitFor(async () =>
+      expect(await options()).toEqual([
+        "모든 에이전트",
+        "release-notes-writer",
+      ]),
+    );
+    await user.selectOptions(await select("팀"), SUPPORT);
+    // While the team's agents are read, the pick shows and the old team's
+    // other agents are not offered.
+    await waitFor(async () => expect((await select("팀")).value).toBe(SUPPORT));
+    expect(search()).toEqual({ team_id: SUPPORT, agent_id: WRITER });
+    expect(await options()).toEqual(["모든 에이전트", "release-notes-writer"]);
+    // The pair's reads answered with nothing; the agent may yet go, so the
+    // period is not called empty.
+    await waitFor(() =>
+      expect(
+        usageCalls(api).filter(
+          (call) =>
+            call.path === "/v1/usage/series" &&
+            call.query.get("team_id") === SUPPORT &&
+            call.query.get("agent_id") === WRITER,
+        ),
+      ).toHaveLength(2),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("이 기간에 시작한 세션이 없습니다.")).toBeNull();
+    support.release();
+    await waitFor(() => expect(search()).toEqual({ team_id: SUPPORT }));
+    await waitFor(async () =>
+      expect(await options()).toEqual(["모든 에이전트", "triage-bot"]),
+    );
+    expect((await select("에이전트")).value).toBe("");
+  });
+
+  test("새 팀의 에이전트 목록을 읽지 못하면 기다림이 끝나 카드가 보이고, 에이전트 고름은 남는다", async () => {
+    setSystemTime(NOW);
+    const { history } = renderAt(`/operations/usage?agent_id=${WRITER}`, {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...routes,
+      "GET /v1/usage/breakdown": (request: Request) => {
+        const query = new URL(request.url).searchParams;
+        return query.get("team_id") === SUPPORT &&
+          query.get("by") === "agent" &&
+          query.get("agent_id") === null
+          ? apiError(500, "INTERNAL", "down", false)
+          : routes["GET /v1/usage/breakdown"](request);
+      },
+    });
+    const user = await setupUser();
+    await waitFor(async () =>
+      expect((await select("팀")).options.length).toBe(3),
+    );
+    await user.selectOptions(await select("팀"), SUPPORT);
+    await waitFor(() =>
+      expect(
+        Object.fromEntries(new URLSearchParams(history.location.search)),
+      ).toEqual({ team_id: SUPPORT, agent_id: WRITER }),
+    );
+    await waitFor(() =>
+      expect(document.querySelector("main [aria-busy]")).toBeNull(),
+    );
+    expect(
+      Object.fromEntries(new URLSearchParams(history.location.search)),
+    ).toEqual({ team_id: SUPPORT, agent_id: WRITER });
+  });
+
+  test("팀 에이전트가 오기 전에 다른 탭으로 가면, 늦은 답이 그 탭 주소를 바꾸지 않는다", async () => {
+    setSystemTime(NOW);
+    const support = heldSupport();
+    const { history } = renderAt(
+      `/operations/usage?days=7&agent_id=${WRITER}`,
+      { "GET /v1/auth/me": () => json(200, me()), ...support.routes },
+    );
+    const user = await setupUser();
+    await waitFor(async () =>
+      expect((await select("팀")).options.length).toBe(3),
+    );
+    await user.selectOptions(await select("팀"), SUPPORT);
+    await user.click(
+      within(
+        await screen.findByRole("navigation", { name: "사용량·한도 탭" }),
+      ).getByRole("link", { name: "도구 활동" }),
+    );
+    await waitFor(() =>
+      expect(history.location.pathname).toBe("/operations/tools"),
+    );
+    support.release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(history.location.pathname).toBe("/operations/tools");
+    expect(history.location.search).toBe("?days=7");
+  });
+
+  test("필터 지우기는 팀과 에이전트를 함께 지우고, 고른 것이 없으면 보이지 않는다", async () => {
+    setSystemTime(NOW);
+    const { history } = renderAt(
+      `/operations/usage?days=7&team_id=${SUPPORT}&agent_id=${TRIAGE}`,
+      { "GET /v1/auth/me": () => json(200, me()), ...routes },
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "필터 지우기" }),
+    );
+    await waitFor(() => expect(history.location.search).toBe("?days=7"));
+    expect(screen.queryByRole("button", { name: "필터 지우기" })).toBeNull();
+    // The button left with the picks: focus went to the first pick.
+    expect(document.activeElement).toBe(await select("팀"));
+    expect((await select("팀")).value).toBe("");
+    expect((await select("에이전트")).value).toBe("");
+  });
+
+  test("팀 목록을 읽을 수 없는 멤버: 팀 고르기가 없고 주소의 팀도 넘기지 않으며, 에이전트는 고른다", async () => {
+    setSystemTime(NOW);
+    const { api, history } = renderAt(`/operations/usage?team_id=${PLATFORM}`, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...routes,
+    });
+    const agent = await select("에이전트");
+    await waitFor(() => expect(agent.options.length).toBe(3));
+    expect(screen.queryByRole("combobox", { name: "팀" })).toBeNull();
+    expect(api.calls.some((call) => call.path === "/v1/teams")).toBe(false);
+    expect(
+      usageCalls(api).some((call) => call.query.get("team_id") !== null),
+    ).toBe(false);
+    const user = await setupUser();
+    await user.selectOptions(agent, TRIAGE);
+    await waitFor(() =>
+      expect(
+        usageCalls(api).some(
+          (call) =>
+            call.path === "/v1/usage/series" &&
+            call.query.get("agent_id") === TRIAGE,
+        ),
+      ).toBe(true),
+    );
+    expect(new URLSearchParams(history.location.search).get("agent_id")).toBe(
+      TRIAGE,
+    );
+  });
+
+  test("도구 활동 탭: 위 줄에 팀·에이전트 필터가 없고, 도구 표 위 에이전트 고르기가 도구 읽기를 좁힌다", async () => {
+    setSystemTime(NOW);
+    const { api, history } = renderAt("/operations/tools", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...routes,
+    });
+    const filters = await waitFor(() => {
+      const found = document.querySelector('[data-slot="usage-filters"]');
+      if (!(found instanceof HTMLElement)) throw new Error("no filters");
+      return found;
+    });
+    expect(within(filters).queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "팀" })).toBeNull();
+    const toolsFilter = document.querySelector('[data-slot="tools-filter"]');
+    if (!(toolsFilter instanceof HTMLElement))
+      throw new Error("no tools filter");
+    const agent = within(toolsFilter).getByRole("combobox", {
+      name: "에이전트",
+    }) as HTMLSelectElement;
+    await waitFor(() => expect(agent.options.length).toBe(3));
+    const user = await setupUser();
+    await user.selectOptions(agent, TRIAGE);
+    await waitFor(() =>
+      expect(
+        api.calls.some(
+          (call) =>
+            call.path === "/v1/usage/tools" &&
+            new URLSearchParams(call.search).get("agent_id") === TRIAGE,
+        ),
+      ).toBe(true),
+    );
+    expect(
+      Object.fromEntries(new URLSearchParams(history.location.search)),
+    ).toEqual({
+      agent_id: TRIAGE,
+    });
   });
 });

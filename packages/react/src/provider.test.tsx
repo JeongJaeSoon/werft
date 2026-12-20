@@ -58,28 +58,28 @@ describe("WerftProvider", () => {
   });
 
   test("the locale picks the default messages", () => {
-    expect(render(<Message name="sessions.title" />)).toBe(
-      sessionsKo["sessions.title"],
+    expect(render(<Message name="sessions.empty" />)).toBe(
+      sessionsKo["sessions.empty"],
     );
-    expect(render(<Message name="sessions.title" />, { locale: "en" })).toBe(
-      sessionsEn["sessions.title"],
+    expect(render(<Message name="sessions.empty" />, { locale: "en" })).toBe(
+      sessionsEn["sessions.empty"],
     );
-    expect(render(<Message name="sessions.title" />, { locale: "ja" })).toBe(
-      sessionsJa["sessions.title"],
+    expect(render(<Message name="sessions.empty" />, { locale: "ja" })).toBe(
+      sessionsJa["sessions.empty"],
     );
   });
 
   test("a region-tagged or differently cased locale reads in its language, an unsupported one in Korean", () => {
-    const title = (locale: string) =>
-      render(<Message name="sessions.title" />, {
+    const empty = (locale: string) =>
+      render(<Message name="sessions.empty" />, {
         locale: locale as WerftProviderProps["locale"],
       });
-    expect(title("en-US")).toBe("Sessions");
-    expect(title("EN-us")).toBe("Sessions");
-    expect(title("ja-JP")).toBe("セッション");
-    expect(title("fr-FR")).toBe("세션");
-    expect(title("zh")).toBe("세션");
-    expect(title(undefined as never)).toBe("세션");
+    expect(empty("en-US")).toBe("No sessions yet.");
+    expect(empty("EN-us")).toBe("No sessions yet.");
+    expect(empty("ja-JP")).toBe("セッションはまだありません。");
+    expect(empty("fr-FR")).toBe("아직 세션이 없습니다.");
+    expect(empty("zh")).toBe("아직 세션이 없습니다.");
+    expect(empty(undefined as never)).toBe("아직 세션이 없습니다.");
   });
 
   test("messages replace the defaults key by key", () => {

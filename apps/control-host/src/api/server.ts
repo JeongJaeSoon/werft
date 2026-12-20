@@ -40,7 +40,6 @@ import {
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookSettingsStore,
-  createPostgresImagePackages,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
@@ -77,11 +76,9 @@ import {
   createPostgresSlackAppStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackGuestSetting,
-  createPostgresSlackInboundEventStore,
   createPostgresSlackInstallStore,
   createPostgresSlackOutboxStore,
   createPostgresSlackSettingsStore,
-  createPostgresSlackSourceMarkStore,
   createPostgresSurfaceBindingStore,
   createPostgresTaskCloses,
   createPostgresTeamStore,
@@ -105,7 +102,6 @@ import {
   forgetLostCheckpointsAtStart,
   hasUncollectedCheckpoint,
   listGitHubWebhookApps,
-  moveSummaryLinks,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
@@ -185,7 +181,6 @@ import {
   createSettingsDocumentService,
   createSkillRepositoryService,
   createSkillService,
-  createSurfaceBindingService,
   createTaskClose,
   createTeamService,
   createThreadPostTexts,
@@ -244,6 +239,8 @@ import { skillGateProcess } from "../wiring/skill-gate.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
+  slackEventsStores,
+  wireSlackBindings,
   wireSlackBot,
   wireSlackChannels,
   wireSlackConfig,
@@ -273,9 +270,9 @@ import {
 } from "./app.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
+  installedAgentDeps,
   installedGatewayRuntimes,
   installedRuntimeKinds,
-  installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
   restorableRuntimesFromEnv,
@@ -323,6 +320,7 @@ import {
   egressTrustSource,
   installationHostsHeldRecorder,
   toolAuditLogger,
+  workerReportStores,
 } from "./gateway-wiring.ts";
 import {
   githubApiEnvWarnings,
@@ -357,6 +355,7 @@ import {
   noDiskQuotaFromEnv,
   noDiskQuotaWarning,
   objectStoreOnBeat,
+  privateConnectionAllowsUrl,
   privateConnectionOutbound,
   proxyAddressesDirect,
   proxyAddressesEndpoint,
@@ -381,6 +380,7 @@ import {
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
+import { registerWorkspaceRoutesOn } from "./personal-mcp-review-wiring.ts";
 import { API_POOL_TIMEOUTS, createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
@@ -408,7 +408,6 @@ import { registerLoginSettingsRoutes } from "./routes/access-control/login-setti
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
-import { registerWorkspaceRoutes } from "./routes/access-control/workspaces.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
@@ -493,6 +492,7 @@ import {
   createSlackSettingsAdmin,
   slackEventsBaseOf,
 } from "./slack-settings.ts";
+import { runStartPasses } from "./start-passes.ts";
 import { createStartupWait } from "./startup-wait.ts";
 import {
   runStorageCounterCheck,
@@ -674,19 +674,7 @@ scheduleStorageCounterCheck(() =>
     logger,
   ),
 );
-// Links from before the posting columns: each start moves the `summary` ones
-// left, so a failed start tries again on the next.
-moveSummaryLinks(db).then(
-  (moved) => {
-    if (moved > 0) logger.info("Summary session links moved", { links: moved });
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Summary session links could not be moved; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
-);
+runStartPasses(db, logger);
 // Linked sessions from before their parent conversation was kept; each start
 // fills what is left, so one that failed or had no person is tried again.
 fillSessionParents(db).then(
@@ -795,7 +783,7 @@ const agents = createAgentService({
   repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
   keys: createPostgresWorkspaceKeyStore(db),
-  runtimes: installedRuntimeVersions,
+  ...installedAgentDeps(process.env),
   releaseInstructions: wireReleaseInstructions({
     catalog,
     gate: () => github,
@@ -873,7 +861,7 @@ const { tokenRevoked: slackTokenRevoked, channelKinds: slackChannelKinds } =
         error: messageOf(error),
       }),
   });
-const slackBindings = createSurfaceBindingService({
+const slackBindings = wireSlackBindings(db, logger, {
   authorization,
   store: surfaceBindingStore,
   channels: slackChannelKinds,
@@ -990,9 +978,7 @@ const {
   welcome: slackWelcome,
   tokenRevoked: slackTokenRevoked,
   agentAuthority: createDatabaseAgentAuthority(db),
-  inbox: createPostgresSlackInboundEventStore(db),
-  sourceMarks: createPostgresSlackSourceMarkStore(db),
-  mirrorEchoes: createPostgresSlackOutboxStore(db),
+  ...slackEventsStores(db),
   identities: slackIdentityStore,
   installs: slackInstallStore,
   bindings: surfaceBindingStore,
@@ -1352,11 +1338,9 @@ const workspaceMcp = createWorkspaceMcpService({
   },
   privateRemote: {
     http: privateConnectionOutbound(installationHosts),
-    allowsUrl: (url) => {
-      const { protocol } = new URL(url);
-      return protocol === "https:" || protocol === "http:";
-    },
+    allowsUrl: privateConnectionAllowsUrl,
   },
+  logger: { warn: (message, fields) => logger.warn(message, fields) },
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });
@@ -1959,7 +1943,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  imagePackages: { store: createPostgresImagePackages(db), logger },
+  ...workerReportStores(db, logger),
   memory: agentMemory,
   attribution: {
     store: sessionAttribution,
@@ -2277,7 +2261,7 @@ const app = createApiApp({
     );
     registerAuthRoutes(router, auth);
     registerInviteRoutes(router, invites, consoleOrigin);
-    registerWorkspaceRoutes(router, {
+    registerWorkspaceRoutesOn(db, router, {
       authorization,
       retention: createPostgresAuditRetention(db),
       slackGuests,
@@ -2390,7 +2374,7 @@ const app = createApiApp({
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
-    registerTeamRoutes(router, teams, agentAdmins);
+    registerTeamRoutes(router, teams, agentAdmins, slackChannels);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerCredentialBindingRoutes(router, credentialBindingService);

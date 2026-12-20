@@ -166,6 +166,12 @@ const TABLE: [
   ["설정·비용 상한 변경", "workspace.manage", onWorkspace, "oxxxx"],
   ["멤버 초대·역할 변경", "member.manage", onWorkspace, "oxxxx"],
   ["Slack guest 사용 켜기·끄기", "workspace.manage", onWorkspace, "oxxxx"],
+  [
+    "개인 연결 결과 모두 검토 켜기·끄기",
+    "workspace.manage",
+    onWorkspace,
+    "oxxxx",
+  ],
   ["감사 보존 기간 변경", "audit_retention.manage", onWorkspace, "oxxxx"],
   // Figures summed over every admin, the personal keys included in the
   // refusal.
@@ -653,16 +659,16 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
     expect(await decide(TEAM_MEMBER, AGENT_A)).toBe("role");
   });
 
-  test("an allowed read is not recorded; a refused one is", async () => {
-    const recorded: string[] = [];
+  test("an allowed read is recorded as an ordinary allow; a refused one as a refusal", async () => {
+    const recorded: [string, boolean | undefined][] = [];
     const policy = createAuthorizationPolicy({
       identity: {
         reread: async (s) => ({ status: "ok", principal: s.principal }),
       },
       agents: inside,
       decisions: {
-        record: async ({ decision }) => {
-          recorded.push(decision.reason_code);
+        record: async ({ decision, ordinary }) => {
+          recorded.push([decision.reason_code, ordinary]);
         },
       },
     });
@@ -675,7 +681,10 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
         request_id: "r",
       });
     }
-    expect(recorded).toEqual(["not_found"]);
+    expect(recorded).toEqual([
+      ["ok", true],
+      ["not_found", false],
+    ]);
   });
 });
 

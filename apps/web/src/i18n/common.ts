@@ -25,6 +25,7 @@ export const commonKo = {
 
   "nav.label": "주요 메뉴",
   "nav.home": "홈",
+  "nav.inbox": "수신함",
   "nav.members": "구성원",
   "nav.linkedAccounts": "연동 계정",
   "nav.loginSessions": "로그인 세션",
@@ -43,9 +44,6 @@ export const commonKo = {
   "operations.topAgents": "비용이 큰 에이전트",
   "operations.topAgentsNote": "최근 {days}일 추정 비용 순",
   "operations.agent": "에이전트",
-  "operations.model": "모델",
-  "operations.byModel": "모델별",
-  "operations.byAgent": "에이전트별",
   "operations.usageEmpty": "이 기간에 시작한 세션이 없습니다.",
 
   "role.admin": "어드민",
@@ -122,6 +120,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
 
   "nav.label": "Main menu",
   "nav.home": "Home",
+  "nav.inbox": "Inbox",
   "nav.members": "Members",
   "nav.linkedAccounts": "Linked accounts",
   "nav.loginSessions": "Sign-in sessions",
@@ -140,9 +139,6 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "operations.topAgents": "Agents that cost the most",
   "operations.topAgentsNote": "Estimated cost, last {days} days",
   "operations.agent": "Agent",
-  "operations.model": "Model",
-  "operations.byModel": "By model",
-  "operations.byAgent": "By agent",
   "operations.usageEmpty": "No sessions started in this period.",
 
   "role.admin": "Admin",
@@ -220,6 +216,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
 
   "nav.label": "メインメニュー",
   "nav.home": "ホーム",
+  "nav.inbox": "受信トレイ",
   "nav.members": "メンバー",
   "nav.linkedAccounts": "連携アカウント",
   "nav.loginSessions": "ログインセッション",
@@ -238,12 +235,9 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "operations.topAgents": "コストが大きいエージェント",
   "operations.topAgentsNote": "直近{days}日の推定コスト順",
   "operations.agent": "エージェント",
-  "operations.model": "モデル",
-  "operations.byModel": "モデル別",
-  "operations.byAgent": "エージェント別",
   "operations.usageEmpty": "この期間に開始したセッションはありません。",
 
-  "role.admin": "アドミン",
+  "role.admin": "管理者",
   "role.member": "メンバー",
 
   "status.loading.title": "読み込み中です",
@@ -258,11 +252,11 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "status.loginRequired.action": "ログイン画面へ",
   "status.forbidden.title": "このページを表示する権限がありません",
   "status.forbidden.body":
-    "必要な場合は、ワークスペースのアドミンに権限を依頼してください。",
-  "status.bootstrapRequired.title": "アドミンがまだいません",
+    "必要な場合は、ワークスペースの管理者に権限を依頼してください。",
+  "status.bootstrapRequired.title": "管理者がまだいません",
   "status.bootstrapRequired.body":
-    "運用者が setup-link コマンドで作る一回限りの設定リンクから、最初のアドミンを作成してください。",
-  "status.bootstrapRequired.action": "最初のアドミンを作成",
+    "運用者が setup-link コマンドで作る一回限りの設定リンクから、最初の管理者を作成してください。",
+  "status.bootstrapRequired.action": "最初の管理者を作成",
   "status.error.title": "問題が発生しました",
 
   "field.slugFormat":

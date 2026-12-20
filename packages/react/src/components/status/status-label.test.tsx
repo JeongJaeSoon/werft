@@ -143,7 +143,7 @@ describe("StatusLabel", () => {
     }
   });
 
-  test("점 모양도 prefers-reduced-motion이면 도는 링 대신 멈춘 점이다", () => {
+  test("점 모양은 prefers-reduced-motion이면 진행 중 점 대신 상태 색 점이다", () => {
     const restore = stubPrefersReducedMotion(true);
     try {
       const { container } = render(
@@ -155,10 +155,8 @@ describe("StatusLabel", () => {
       const [running, pausing] = container.querySelectorAll<HTMLElement>(
         "[data-slot=status-dot]",
       );
-      // StatusDot's own motion-reduce classes stop the ring and fill it.
       expect(running?.getAttribute("data-status")).toBe("run");
-      expect(running?.getAttribute("data-animated")).toBeNull();
-      expect(running?.className).toContain("motion-reduce:animate-none");
+      expect(running?.className).not.toContain("animate-");
       // Standing still, a moving state shows its tone's colour.
       expect(pausing?.getAttribute("data-status")).toBe("wait");
       expect(pausing?.className).not.toContain("animate-");

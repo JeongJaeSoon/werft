@@ -18,6 +18,7 @@ import {
   DRAIN_FINALIZE_GRACE_MS,
   type ProxyRefusal,
   proxyRefusalText,
+  uncoveredWaitMs,
 } from "./options.ts";
 import {
   fieldsOf,
@@ -753,7 +754,11 @@ async function outdatedBy(
  * port, or a retracted image sets one, the worker's own turn time, so a host
  * whose turn limit was lowered since does not cut a longer turn short; any
  * other reason waits for the turn however long it runs. The deadline counts from the first request, also when the
- * reason that sets it came later.
+ * reason that sets it came later. Under those other reasons a worker with no
+ * turn open whose checkpoint does not cover every turn it ran is not asked
+ * at all (`replacementWaits`): asked, it would stop the background work its
+ * session left running and capture once. It is replaced once it has
+ * captured, or `uncoveredWaitMs` after its last turn ended.
  */
 async function drained(
   ctx: PassContext,
@@ -764,18 +769,30 @@ async function drained(
   const { lock, logger, store, summary } = ctx;
   const ref = refOf(execution);
   const limits = execution.resources?.workerLimits ?? observed.workerLimits;
-  const drainDeadlineMs = !outdated.some((reason) =>
-    CUT_AT_DEADLINE.has(reason),
-  )
+  const urgent = outdated.some((reason) => CUT_AT_DEADLINE.has(reason));
+  const drainDeadlineMs = !urgent
     ? null
     : limits == null
       ? ctx.drainDeadlineMs
       : limits.maxTurnSeconds * 1_000 + DRAIN_FINALIZE_GRACE_MS;
   lock.throwIfAborted();
-  const drain = await store.requestDrain(ref, drainDeadlineMs);
+  const drain = await store.requestDrain(
+    ref,
+    drainDeadlineMs,
+    urgent ? null : uncoveredWaitMs(ctx.workerIdleSec),
+  );
   // The binding moved on since the rows were read; the next pass sees
   // what the launch is now.
   if (drain === null) return false;
+  if (drain.awaitsCheckpoint) {
+    summary.replacementsWaiting.push(ref);
+    logger.info("Claimed execution left to checkpoint before its replacement", {
+      ...fieldsOf(ref),
+      reasons: outdated,
+      session_id: execution.sessionId,
+    });
+    return false;
+  }
   if (!drain.busy) return true;
   const fields = {
     ...fieldsOf(ref),

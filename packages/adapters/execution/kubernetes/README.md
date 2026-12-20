@@ -82,7 +82,11 @@ kubeconfig에 `exec` 플러그인이나 `insecure-skip-tls-verify`가 있으면 
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | 쉼표로 구분한 Secret 이름 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | JSON object |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | JSON array |
-| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | worker Pod의 `runtimeClassName`(예: gVisor). 비우면 노드 기본 runtime |
+| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 표준 수준 worker Pod의 `runtimeClassName`(예: gVisor). 비우면 노드 기본 runtime |
+| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | 가장 높은 수준 worker Pod의 `runtimeClassName`(예: Kata). 비우면 그 수준의 worker는 만들지 않고, 더 낮은 수준으로 띄우지도 않음 |
+| `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `true`면 worker Pod에 `hostUsers: false`(user namespace). 비우거나 `false`면 필드를 쓰지 않음 |
+| `EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB` | worker 컨테이너의 memory request(MiB). launch의 메모리보다 크면 그 메모리로 맞춤. 비우면 request = limit(Guaranteed) |
+| `EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON` · `EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND` | 사람의 일 launch와 배경 작업 launch에 붙일 `priorityClassName`. 둘 다 두거나 둘 다 비움. 비우면 필드를 쓰지 않음 |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | worker 컨테이너의 ephemeral-storage requests·limits. 기본 1024 |
 
 설정할 때 지켜야 할 제약이 둘 있다.

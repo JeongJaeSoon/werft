@@ -29,6 +29,10 @@ export {
   BarChartLegend,
   type BarChartLegendProps,
   type BarChartProps,
+  type BarChartSegment,
+  type BarChartSeries,
+  ChartXAxis,
+  niceMax,
 } from "./bar-chart.tsx";
 export {
   type BrandMarkProps,
@@ -52,6 +56,11 @@ export {
   type ComboboxProps,
 } from "./combobox.tsx";
 export {
+  CommandSearch,
+  type CommandSearchItem,
+  type CommandSearchProps,
+} from "./command-search.tsx";
+export {
   CompactList,
   CompactRow,
   type CompactRowProps,
@@ -73,6 +82,7 @@ export {
   type DestructiveActionDialogProps,
 } from "./destructive-action-dialog.tsx";
 export {
+  DETAIL_PANEL_BESIDE,
   DetailLayout,
   type DetailLayoutProps,
   DetailPanel,
@@ -150,6 +160,23 @@ export {
   type PaginationProps,
   paginationItems,
 } from "./pagination.tsx";
+export {
+  PhoneHeader,
+  PhoneHeaderButton,
+  type PhoneHeaderButtonProps,
+  type PhoneHeaderProps,
+  PhoneMenu,
+  PhoneMenuRow,
+  type PhoneMenuRowProps,
+  PhoneMenuTile,
+  PhoneTab,
+  PhoneTabBar,
+  type PhoneTabProps,
+} from "./phone-nav.tsx";
+export {
+  RequestCard,
+  type RequestCardProps,
+} from "./request-card.tsx";
 export { RowAction, type RowActionProps } from "./row-action.tsx";
 export {
   SecretField,

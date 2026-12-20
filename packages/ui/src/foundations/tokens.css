@@ -116,6 +116,16 @@
     --werft-color-status-dot-done: #0f7a33;
     --werft-color-status-dot-failed: #c4282d;
 
+    /*
+     * A chart split by name: the four largest in these, in this order, and
+     * everything past them stacked in the grey rest.
+     */
+    --werft-color-series-1: #257de0;
+    --werft-color-series-2: #f47230;
+    --werft-color-series-3: #00b894;
+    --werft-color-series-4: #f2a600;
+    --werft-color-series-rest: #868d9a;
+
     /* Avatar fills, picked per person so neighbours tell apart. */
     --werft-avatar-1-bg: #e6f0ff;
     --werft-avatar-1-fg: #0a4fb3;
@@ -293,6 +303,8 @@
     --werft-topbar-h: 3.25rem;
     /* What the console shell shows above the page, measured. */
     --werft-shell-notice-h: 0px;
+    /* What the console shell covers at the screen's foot: a phone's tab line. */
+    --werft-shell-foot: 0px;
     /* The 720px reading column. */
     --werft-layout-reading-width: 45rem;
     --werft-layout-sidebar-width: 14.75rem;
@@ -350,14 +362,20 @@
     --werft-leading-number: 2rem;
 
     /*
-     * Charts draw one series in the accent, no category hues: aliases of
-     * existing colours, so they turn dark with them. A part a reader picks or
-     * points at takes mark-active.
+     * Charts draw one series in the accent: aliases of existing colours, so
+     * they turn dark with them. A part a reader picks or points at takes
+     * mark-active. Only a chart split by name takes the series hues.
      */
     --werft-chart-mark: var(--werft-color-accent);
     --werft-chart-mark-active: var(--werft-color-foreground);
     --werft-chart-track: var(--werft-color-sidebar-accent);
     --werft-chart-grid: var(--werft-color-border);
+    /* Hatch lines over a stacked bar: visible on every series hue. */
+    --werft-chart-hatch: color-mix(
+      in srgb,
+      var(--werft-color-foreground) 55%,
+      transparent
+    );
   }
 
   /*
@@ -403,6 +421,12 @@
       --werft-color-status-dot-idle: #666e80;
       --werft-color-status-dot-done: #5cc77a;
       --werft-color-status-dot-failed: #ff6b6f;
+
+      --werft-color-series-1: #338ced;
+      --werft-color-series-2: #e76624;
+      --werft-color-series-3: #00a888;
+      --werft-color-series-4: #d28e05;
+      --werft-color-series-rest: #666e80;
 
       --werft-avatar-1-bg: #0b2547;
       --werft-avatar-1-fg: #8cc2ff;
@@ -502,6 +526,12 @@
     --werft-color-status-dot-idle: #666e80;
     --werft-color-status-dot-done: #5cc77a;
     --werft-color-status-dot-failed: #ff6b6f;
+
+    --werft-color-series-1: #338ced;
+    --werft-color-series-2: #e76624;
+    --werft-color-series-3: #00a888;
+    --werft-color-series-4: #d28e05;
+    --werft-color-series-rest: #666e80;
 
     --werft-avatar-1-bg: #0b2547;
     --werft-avatar-1-fg: #8cc2ff;

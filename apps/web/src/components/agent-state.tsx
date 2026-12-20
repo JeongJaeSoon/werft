@@ -104,13 +104,13 @@ const STATE_DOT = {
 } as const satisfies Record<AgentState, StatusDotStatus>;
 
 const STATE_TEXT = {
-  draft: "agents.state.draft",
-  active: "agents.status.active",
+  draft: "agents.status.draft",
+  active: "agents.status.on",
   paused: "agents.status.paused",
   archived: "agents.status.archived",
 } as const;
 
-/** The agent list's state: a dot and a word, "● 활성". */
+/** The agent list's state: a dot and a word, "● 켜짐". */
 export function AgentStateText({ agent }: { readonly agent: ListedAgent }) {
   const { t } = useI18n();
   const state = listedAgentState(agent);
