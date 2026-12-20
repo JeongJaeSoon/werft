@@ -242,6 +242,20 @@ describe("worker Pod", () => {
       expect(classOf(both, "highest")).toBe("kata-qemu");
     });
 
+    test("a Pod of every runtime, the highest one too, stays out of a service mesh", () => {
+      for (const runtime of ["default", "standard", "highest"] as const) {
+        const placed = podFor(
+          both,
+          { ...intent, runtime },
+          "secret-name",
+          "fingerprint",
+          PROXY_ADDRESS,
+        ) as PodShape;
+        expect(placed.metadata.labels["sidecar.istio.io/inject"]).toBe("false");
+        expect(placed.metadata.labels["istio.io/dataplane-mode"]).toBe("none");
+      }
+    });
+
     test("a launch without a runtime runs standard", () => {
       expect(classOf(both)).toBe("gvisor");
       expect(classOf(config)).toBeUndefined();
@@ -617,6 +631,8 @@ describe("worker Pod", () => {
       "werft.session-id": intent.sessionId,
       "app.kubernetes.io/component": "worker",
       "app.kubernetes.io/part-of": "werft",
+      "istio.io/dataplane-mode": "none",
+      "sidecar.istio.io/inject": "false",
     });
     expect(pod.metadata.annotations).toEqual({
       "werft.bootstrap-fingerprint": "fingerprint",
@@ -628,6 +644,14 @@ describe("worker Pod", () => {
       "cluster-autoscaler.kubernetes.io/safe-to-evict": "false",
       "karpenter.sh/do-not-disrupt": "true",
     });
+  });
+
+  test("stays out of a service mesh without changing the isolation stamp", () => {
+    expect(pod.metadata.labels["sidecar.istio.io/inject"]).toBe("false");
+    expect(pod.metadata.labels["istio.io/dataplane-mode"]).toBe("none");
+    expect(pod.metadata.annotations["werft.isolation"]).toBe(
+      "2:f8db087b6e473ab1",
+    );
   });
 
   test("keeps Cluster Autoscaler and Karpenter off its node and gathers with this installation's workers", () => {

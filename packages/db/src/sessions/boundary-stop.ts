@@ -345,7 +345,7 @@ export async function carryStoppedTurnOn(
   if (!turn) throw new Error("Failed to insert the turn that carries on");
   // A turn already queued runs first, and the checkpoint the pushes would be
   // pinned at then holds work they never asked for.
-  await carryPushIntents(tx, {
+  await carryPushIntents(tx, input.sources.notices, {
     parkedTurnRowId: input.turnRowId,
     continuationRowId: turn.id,
     intervened: queuedAhead !== undefined,

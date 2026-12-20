@@ -7,11 +7,11 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import { eq } from "drizzle-orm";
-import { enqueueNoApproverNotice } from "../access-control/index.ts";
 import { releaseSnapshotOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { noApproverNotices, sessions } from "../schema.ts";
 import { recordEvent } from "./session-events.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 
 /**
  * Tells the people, once per request, that it was refused because no one may
@@ -23,6 +23,7 @@ import { recordEvent } from "./session-events.ts";
  */
 export async function noteNoApprover(
   tx: Database,
+  notices: SessionThreadNotices,
   input: {
     sessionId: string;
     attemptId: string;
@@ -52,7 +53,7 @@ export async function noteNoApprover(
     now: input.now,
   });
   const locale = await cardLocale(tx, input.sessionId);
-  await enqueueNoApproverNotice(tx, {
+  await notices.enqueueNoApproverNotice(tx, {
     sessionId: input.sessionId,
     requestId: input.requestId,
     text: SLACK_NOTICE_MESSAGES[locale][

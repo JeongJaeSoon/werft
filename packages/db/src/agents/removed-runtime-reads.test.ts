@@ -21,10 +21,10 @@ import { createDatabaseIdentityReader } from "../access-control/identity-reader.
 import {
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import { agentReleases, sessions } from "../schema.ts";
-import { createPostgresSessionUnitOfWork } from "../sessions/postgres-unit-of-work.ts";
 import { person } from "../testing/people.ts";
 import {
   fixtureRelease,

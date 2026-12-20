@@ -12,10 +12,10 @@ import {
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresWorkerPendingStore } from "./index.ts";
 import * as schema from "./schema.ts";
 import { events, receipts, sessions, turns } from "./schema.ts";
 import { closeSessionAsOperator } from "./sessions/operator-close.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import {
   testWorkerGateway,
   type TestWorker as Worker,
