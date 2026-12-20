@@ -89,9 +89,9 @@ function routes({
   };
 }
 
-const box = () => screen.queryByText("빠진 연결");
+const box = () => screen.queryByText(/^게시 전에 남은 것 \d/);
 const lines = async () => {
-  const title = await screen.findByText("빠진 연결");
+  const title = await screen.findByText(/^게시 전에 남은 것 \d/);
   const alert = title.closest("[data-slot=missing-connections]") as HTMLElement;
   return within(alert)
     .getAllByRole("listitem")
@@ -107,6 +107,7 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
         "GitHub가 아직 연결되지 않았습니다연결하기: GitHub",
       ]),
     );
+    expect(screen.getByText("게시 전에 남은 것 2")).toBeTruthy();
     expect(
       screen
         .getByRole("link", { name: /^연결하기 ?: GitHub$/ })
@@ -236,19 +237,22 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
       GITHUB_SETTINGS,
       [`${PATH}/identities`, `${PATH}/github`],
     ],
-  ])("%s을 읽는 중이면 다른 읽기가 다 답해도 칸을 그리지 않는다", async (_, slow, others) => {
-    const { api } = renderAt(DETAIL, {
-      ...routes(),
-      [`GET ${slow}`]: () => new Promise<Response>(() => {}),
-    });
-    await screen.findByRole("tablist", { name: "에이전트 상세" });
-    await waitFor(() => {
-      for (const path of [slow, ...others]) {
-        expect(api.calls.some((c) => c.path === path)).toBe(true);
-      }
-    });
-    expect(box()).toBeNull();
-  });
+  ])(
+    "%s을 읽는 중이면 다른 읽기가 다 답해도 칸을 그리지 않는다",
+    async (_, slow, others) => {
+      const { api } = renderAt(DETAIL, {
+        ...routes(),
+        [`GET ${slow}`]: () => new Promise<Response>(() => {}),
+      });
+      await screen.findByRole("tablist", { name: "에이전트 상세" });
+      await waitFor(() => {
+        for (const path of [slow, ...others]) {
+          expect(api.calls.some((c) => c.path === path)).toBe(true);
+        }
+      });
+      expect(box()).toBeNull();
+    },
+  );
 
   test("이 에이전트를 관리하지 않는 구성원에게는 칸이 없고 읽지도 않는다", async () => {
     const { api } = renderAt(DETAIL, {

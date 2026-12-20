@@ -41,7 +41,7 @@ export const agentAccessKo = {
     "이 주소가 막힌 기록이 없습니다. 에이전트가 다시 이 주소에 닿으려다 막히면 요청할 수 있습니다.",
   "agentEgress.error.web_session_required":
     "허용 요청은 콘솔에 로그인한 세션에서만 보낼 수 있습니다.",
-  "agent.missing.title": "빠진 연결",
+  "agent.missing.title": "게시 전에 남은 것 {count}",
   "agent.missing.slack": "Slack이 아직 연결되지 않았습니다",
   "agent.missing.github": "GitHub가 아직 연결되지 않았습니다",
   "agent.missing.connect": "연결하기",
@@ -90,7 +90,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
     "This address has no recorded refusal. Once the agent is refused it again, you can ask for it.",
   "agentEgress.error.web_session_required":
     "Requests can be sent only from a signed-in console session.",
-  "agent.missing.title": "Missing connections",
+  "agent.missing.title": "Left before publishing {count}",
   "agent.missing.slack": "Slack isn't connected yet",
   "agent.missing.github": "GitHub isn't connected yet",
   "agent.missing.connect": "Connect",
@@ -140,7 +140,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
     "このアドレスが拒否された記録はありません。エージェントがもう一度このアドレスに接続しようとして拒否されれば、申請できます。",
   "agentEgress.error.web_session_required":
     "許可の申請は、コンソールにログインしたセッションからだけ送れます。",
-  "agent.missing.title": "不足している接続",
+  "agent.missing.title": "公開前に残っていること {count}",
   "agent.missing.slack": "Slackがまだ接続されていません",
   "agent.missing.github": "GitHubがまだ接続されていません",
   "agent.missing.connect": "接続する",

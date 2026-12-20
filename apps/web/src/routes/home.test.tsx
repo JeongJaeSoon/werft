@@ -4,6 +4,7 @@ import type { MemberView, SettingsConnection } from "@werft-ai/contracts";
 import { waitingSessionsQuery, withQueryScope } from "@werft-ai/core";
 import { useMinute } from "@werft-ai/react/components";
 import { formatElapsed } from "@werft-ai/ui";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -168,17 +169,54 @@ describe("bootstrap checklist", () => {
       null,
       ["모델 프로바이더", "/settings/workspace/model-connections"],
       ["모델 프로바이더", "/settings/workspace/model-connections"],
+      ["GitHub 연동", "/settings/workspace/integrations/github"],
       ["구성원 목록", "/members"],
       ["에이전트 목록", "/agents"],
       ["에이전트 목록", "/agents"],
-      ["GitHub 연동", "/settings/workspace/integrations/github"],
       ["세션 목록", "/sessions"],
     ]);
     expect(
       links.map((link) => (link?.[2] ?? "").includes("bg-primary")),
     ).toEqual([false, false, false, true, false, false, false, false]);
-    expect(checklistSteps()[5]?.textContent).toContain("Slack 앱 연결하기");
-    expect(checklistSteps()[6]?.textContent).toContain("GitHub App 연결하기");
+    // The mockup's order: GitHub right after the model steps, Slack after the agent.
+    expect(checklistSteps()[3]?.textContent).toContain("GitHub App 연결하기");
+    expect(checklistSteps()[6]?.textContent).toContain("Slack 앱 연결하기");
+  });
+
+  test("GitHub 단계는 건너뛸 수 있고, 건너뛰면 단계가 빠지고 그 선택을 기억한다", async () => {
+    const user = await setupUser();
+    globalThis.localStorage.clear();
+    renderAt("/", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: [owner], next_cursor: null })),
+      "GET /v1/invites": () => json(200, { items: [] }),
+      "GET /v1/agents": agentServer().routes["GET /v1/agents"],
+      ...noSessions,
+    });
+    const skip = await screen.findByRole("button", { name: "건너뛰기" });
+    expect(
+      checklistSteps().filter((step) => within(step).queryByText("건너뛰기")),
+    ).toHaveLength(1);
+    expect(
+      within(checklistSteps()[3] as HTMLElement).getByText(
+        /건너뛸 수 있습니다/,
+      ),
+    ).toBeTruthy();
+    try {
+      await user.click(skip);
+      await waitFor(() =>
+        expect(screen.queryByText("GitHub App 연결하기")).toBeNull(),
+      );
+      expect(screen.queryByRole("button", { name: "건너뛰기" })).toBeNull();
+      expect(
+        Object.keys(globalThis.localStorage).some((k) =>
+          k.startsWith("ap.home.skip-github."),
+        ),
+      ).toBe(true);
+    } finally {
+      globalThis.localStorage.clear();
+    }
   });
 
   test("초대를 보냈고 활성 release가 있는 에이전트가 있으면 두 단계가 완료다", async () => {
@@ -214,9 +252,9 @@ describe("bootstrap checklist", () => {
         "done",
         "done",
         "done",
-        "done",
-        "done",
         "pending",
+        "done",
+        "done",
         "pending",
         "pending",
       ]),
@@ -243,8 +281,8 @@ describe("bootstrap checklist", () => {
         "done",
         "done",
         "done",
-        "done",
         "pending",
+        "done",
         "pending",
         "pending",
         "pending",
@@ -259,8 +297,8 @@ describe("bootstrap checklist", () => {
         "done",
         "done",
         "done",
-        "unknown",
         "pending",
+        "unknown",
         "pending",
         "pending",
         "pending",
@@ -321,8 +359,8 @@ describe("bootstrap checklist", () => {
         "done",
         "pending",
         "pending",
-        "done",
         "pending",
+        "done",
         "pending",
       ],
     },
@@ -347,8 +385,8 @@ describe("bootstrap checklist", () => {
         "done",
         "pending",
         "pending",
-        "unknown",
         "pending",
+        "unknown",
         "pending",
       ],
     },
@@ -367,10 +405,10 @@ describe("bootstrap checklist", () => {
         "done",
         "done",
         "done",
-        "pending",
-        "pending",
-        "pending",
         "done",
+        "pending",
+        "pending",
+        "pending",
         "pending",
       ],
     },
@@ -412,10 +450,10 @@ describe("bootstrap checklist", () => {
         "done",
         "done",
         "done",
-        "pending",
-        "pending",
-        "pending",
         "unknown",
+        "pending",
+        "pending",
+        "pending",
         "pending",
       ],
     },
@@ -428,10 +466,10 @@ describe("bootstrap checklist", () => {
         "done",
         "done",
         "done",
-        "pending",
-        "pending",
-        "pending",
         "unknown",
+        "pending",
+        "pending",
+        "pending",
         "pending",
       ],
     },
