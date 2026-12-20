@@ -17,7 +17,7 @@ export type EgressCaRecord = {
 export type EgressCaView = {
   /** `current`, then `next`, then the retired, the latest first. */
   records: EgressCaRecord[];
-  /** `next` waits on a run that started before it was made. */
+  /** `next` waits on an open run whose claim did not hand it. */
   waiting: boolean;
 };
 
@@ -29,7 +29,8 @@ export type EgressCaStore = {
   read(): Promise<EgressCaView>;
   /**
    * What a session starting now trusts. Makes the first authority when there
-   * is none, puts `next` in place once no run from before it is open, and
+   * is none, puts `next` in place once no open run was handed authorities
+   * without it, and
    * drops the retired whose trust has ended.
    */
   trusted(): Promise<EgressCaRecord[]>;

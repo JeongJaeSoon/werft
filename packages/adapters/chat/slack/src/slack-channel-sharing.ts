@@ -2,19 +2,19 @@ import {
   SLACK_CHANNEL_SHARING_EVENT_TYPES,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
-import {
-  type AgentIdentityStore,
-  agentForSlackEvent,
-  type ChannelSharingReadable,
-  type SecretStore,
-  type SurfaceAppLookup,
-  type SurfaceExternalShares,
+import type {
+  AgentIdentityStore,
+  ChannelSharingReadable,
+  SecretStore,
+  SurfaceAppLookup,
+  SurfaceExternalShares,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import type { SlackAudience } from "./slack-audience.ts";
 import { slackBotToken } from "./slack-bot-token.ts";
 import { lifecycleTime } from "./slack-channel-join.ts";
 import type { SlackChannelSharingApi } from "./slack-config-api.ts";
+import { agentForSlackEvent } from "./slack-decision.ts";
 import type { SlackInboundHandler } from "./slack-inbox.ts";
 
 const sharingEventSchema = z.object({

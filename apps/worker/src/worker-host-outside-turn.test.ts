@@ -251,6 +251,8 @@ describe("WorkerHost checkpoints outside a turn", () => {
     expect(summary.outcome).toBe("idle");
     expect(log).toContain("worker.idle.background_grace");
     expect(log).not.toContain("worker.idle.background_stopped");
+    // A wait nobody asked a handover of is no handover kept.
+    expect(log).not.toContain("worker.handover.kept");
     expect(captures.at(-1)).toEqual({
       status: "ready",
       kind: "before_idle_exit",
@@ -552,6 +554,8 @@ describe("WorkerHost checkpoints outside a turn", () => {
         },
       },
     ]);
+    // No handover was asked of it: none is counted as kept.
+    expect(log).not.toContain("worker.handover.kept");
   });
 
   test("an uncovered turn's capture is tried again at each idle timeout, and the worker goes once one lands", async () => {
@@ -2014,6 +2018,8 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     expect(summary.reason).toContain("waiting person");
     expect(work.signals).toEqual([["SIGTERM", [4243]]]);
     expect(log).not.toContain("worker.idle.background_grace");
+    // It gave its slot up: nothing is counted as kept.
+    expect(log).not.toContain("worker.handover.kept");
     expect(stoppedNotices(gateway)).toEqual([
       {
         type: "system",
@@ -2039,7 +2045,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
 
   test("a capture that fails keeps the worker on, its work already stopped, and the session's next input runs on the same attempt", async () => {
     const work = running();
-    const { captures, gateway, host, log } = harness(twoTurns, {
+    const { captures, entries, gateway, host, log } = harness(twoTurns, {
       ...unhurried,
       engines: work.engines,
       failures: [REFUSED],
@@ -2056,6 +2062,22 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     expect(log).not.toContain("worker.stopping");
     expect(gateway.releases).toEqual([]);
     expect(work.signals).toEqual(["SIGTERM"]);
+    // Counted once as a handover it kept its slot through, with the reason
+    // its capture was refused for.
+    expect(
+      entries.filter((entry) => entry.event === "worker.handover.kept"),
+    ).toEqual([
+      {
+        event: "worker.handover.kept",
+        fields: {
+          reason: "capture_failed",
+          turn_id: "1",
+          capture_refused: "publish_failed",
+          metric: "seat_handover_kept_total",
+          value: 1,
+        },
+      },
+    ]);
     gateway.enqueue("go on");
     await eventually(() => gateway.finalized.length === 2);
     gateway.requestDrain();
@@ -2107,7 +2129,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
 
   test("a worker set to wait the work out stops nothing and stays", async () => {
     const work = running();
-    const { gateway, host, log } = harness(oneTurn, {
+    const { entries, gateway, host, log } = harness(oneTurn, {
       engines: work.engines,
       outsideTurnCheckpoint: {
         idleBackgroundGraceMs: 60_000,
@@ -2126,6 +2148,19 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     expect(stoppedNotices(gateway)).toEqual([]);
     expect(log).not.toContain("worker.stopping");
     expect(gateway.releases).toEqual([]);
+    // Counted once as a handover it kept its slot through, unstopped.
+    expect(
+      entries.filter((entry) => entry.event === "worker.handover.kept"),
+    ).toEqual([
+      {
+        event: "worker.handover.kept",
+        fields: {
+          reason: "not_stopped",
+          metric: "seat_handover_kept_total",
+          value: 1,
+        },
+      },
+    ]);
 
     work.alive = [];
     gateway.requestDrain();
@@ -2152,6 +2187,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     expect(work.signals).toEqual([]);
     expect(stoppedNotices(gateway)).toEqual([]);
     expect(log).not.toContain("worker.idle.background_stopped");
+    expect(log).not.toContain("worker.handover.kept");
     expect(gateway.checkpointCommits.map((commit) => commit.turn_id)).toEqual([
       "1",
     ]);
@@ -2329,6 +2365,59 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     ]);
     expect(gateway.releases.map((release) => release.stop_kind)).toEqual([
       "drain",
+    ]);
+  });
+
+  test("a drain that finishes what stop_background left running announces once, naming the commands the handover stopped first too", async () => {
+    const names: Record<number, string> = {
+      4241: "node",
+      4242: "npm",
+      4243: "sleep",
+    };
+    const signals: string[] = [];
+    let alive = [4241, 4242, 4243];
+    // The handover's SIGTERM ends one process; the other two ignore SIGTERM
+    // and only SIGKILL ends them.
+    const engines: EngineExitWatch = {
+      descendants: async () => alive,
+      commands: async (pids) => pids.map((pid) => names[pid] ?? "?"),
+      signal: (_pids, signal) => {
+        signals.push(signal);
+        if (signal === "SIGKILL") alive = [];
+        else if (signals.length === 1) alive = [4242, 4243];
+      },
+      exited: async () => true,
+      running: [],
+      kill() {},
+    };
+    const { entries, gateway, host } = harness(oneTurn, {
+      engines,
+      outsideTurnCheckpoint: {
+        idleBackgroundGraceMs: 60_000,
+        stopSignalWaitMs: 300,
+      },
+      timeouts: { drainTimeoutMs: 5_000, idleTimeoutMs: 60_000 },
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    gateway.askBackgroundStop();
+    await eventually(() => signals.length === 1);
+    host.drain("received SIGTERM");
+    await eventually(() =>
+      entries.some((entry) => entry.event === "worker.drain.capture_owed"),
+    );
+
+    gateway.requestDrain();
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("drained");
+    expect(stoppedNotices(gateway)).toEqual([
+      {
+        type: "system",
+        subtype: "background_tasks_stopped",
+        commands: ["node", "npm", "sleep"],
+      },
     ]);
   });
 

@@ -242,6 +242,9 @@ integration("usage series on PostgreSQL", () => {
       ]);
       expect(days.buckets[2]).toEqual({
         date: "2001-03-03",
+        since: "2001-03-03T00:00:00.000Z",
+        until: "2001-03-04T00:00:00.000Z",
+        days: 1,
         session_count: 0,
         cost_usd: "0",
         cost_complete: true,

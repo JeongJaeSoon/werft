@@ -120,7 +120,12 @@ export {
   ToolsSummary,
   type ToolsSummaryProps,
 } from "./operations/tools-summary.tsx";
-export { UsageBasis, type UsageBasisProps } from "./operations/usage-basis.tsx";
+export {
+  UsageBasis,
+  type UsageBasisProps,
+  UsageReadAt,
+  type UsageReadAtProps,
+} from "./operations/usage-basis.tsx";
 export {
   UsageCard,
   type UsageCardId,

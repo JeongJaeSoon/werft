@@ -80,6 +80,7 @@ test("both the read and the save answer whether this deployment can archive, and
     store: {
       setValues: async () => ({ changed: true }),
       allowedAddresses: async () => [],
+      budgetTimeZoneChange: async () => null,
       savedAddressRefusals: async () => [
         { host: "github.com:443", reason: "credential_route_host" },
       ],
@@ -103,6 +104,56 @@ test("both the read and the save answer whether this deployment can archive, and
   expect(saved.receipt_id).toBeString();
 });
 
+test("the read and the save say when a saved budget time zone starts cutting months; one the database does not know is refused", async () => {
+  const change = {
+    previous: "UTC",
+    applies_from: "2027-01-01T00:00:00.000Z",
+  };
+  const admin = createInstallationConfigAdmin({
+    authorization: authorization(),
+    source: {
+      view: async () => viewWith([]),
+    } as InstallationConfigSource,
+    store: {
+      setValues: async ({ values }) =>
+        values.budget_time_zone === "Asia/Seoul"
+          ? { changed: true }
+          : { changed: false, unknownTimeZone: "America/Ciudad_Juarez" },
+      allowedAddresses: async () => [],
+      budgetTimeZoneChange: async () => change,
+      savedAddressRefusals: async () => [],
+    },
+    sessionArchive: { available: true, reason: null },
+    runtimeReport: async () => null,
+  });
+  expect((await admin.read(signInAdmin())).budget_time_zone_change).toEqual(
+    change,
+  );
+  expect(
+    (await admin.change(signInAdmin(), { budget_time_zone: "Asia/Seoul" }))
+      .budget_time_zone_change,
+  ).toEqual(change);
+  expect(
+    await refusalOf(
+      admin.change(signInAdmin(), {
+        budget_time_zone: "America/Ciudad_Juarez",
+      }),
+    ),
+  ).toEqual({
+    code: "BAD_REQUEST",
+    details: {
+      reason_code: "unknown_time_zone",
+      issues: [
+        {
+          path: "budget_time_zone",
+          message:
+            "The database does not know the time zone America/Ciudad_Juarez; choose another IANA time zone name",
+        },
+      ],
+    },
+  });
+});
+
 test("a member who saves installation settings is refused and nothing is stored or receipted", async () => {
   const saves: unknown[] = [];
   const admin = createInstallationConfigAdmin({
@@ -116,6 +167,7 @@ test("a member who saves installation settings is refused and nothing is stored 
         return { changed: true };
       },
       allowedAddresses: async () => [],
+      budgetTimeZoneChange: async () => null,
       savedAddressRefusals: async () => [],
     },
     sessionArchive: { available: true, reason: null },
@@ -167,6 +219,7 @@ function overlapAdmin(saved: string[]) {
         return { changed: true };
       },
       allowedAddresses: async () => allowed,
+      budgetTimeZoneChange: async () => null,
       savedAddressRefusals: async () => [],
     },
     sessionArchive: { available: true, reason: null },

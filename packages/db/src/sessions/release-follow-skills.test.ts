@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { RuntimeConfig, SessionExtension } from "@werft-ai/contracts";
+import type {
+  RuntimeConfig,
+  SessionExtension,
+  SpecSource,
+} from "@werft-ai/contracts";
 import type { WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -9,20 +13,27 @@ import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
 import {
+  finishTurn,
+  runNextTurn,
   type TestWorker,
   testWorkerGateway,
-  workerOf,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
 import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import {
+  claimLaunch,
+  queuedSession as queued,
+  releaseMoves,
+  sampleAppCatalog,
+  sendInput,
+} from "../testing/sessions.ts";
+import {
+  activatedRelease,
   makeFixtureRelease,
-  releaseSpecColumns,
+  releaseAgent,
   TEST_MODEL,
-  testSessionCatalog,
 } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
  * A session runs the skills its agent gives it as they are when each turn
@@ -32,9 +43,7 @@ import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
  */
 
 const OWNER = testCaller(randomUUID());
-const LIMITS = { storageLimitBytes: 1e15 };
 const OPUS = "claude-opus-5";
-const READ = { settings_generation: Number.MAX_SAFE_INTEGER };
 const DRAINING = { input: null, draining: true };
 // How this host's runtimes take a skill. The skills here carry none for the
 // model to call, so no tool is asked for.
@@ -47,21 +56,9 @@ let gateway: WorkerGateway;
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
-  gateway = testWorkerGateway(
-    db,
-    testSessionCatalog({
-      models: [TEST_MODEL, OPUS],
-      repositories: {
-        "sample-app": {
-          url: "https://example.invalid/app.git",
-          branch: "main",
-          auth: { kind: "github_app", registered: true },
-        },
-      },
-      ...READ,
-    }),
-    { skillCalling: SKILL_CALLING },
-  );
+  gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL, OPUS]), {
+    skillCalling: SKILL_CALLING,
+  });
 });
 
 afterEach(async () => {
@@ -73,18 +70,7 @@ const sha256 = (text: string) =>
 
 /** The agent a release belongs to, its workspace, and an admin of it. */
 async function agentOf(releaseId: string) {
-  const [row] = await db
-    .select({
-      agentId: schema.agents.id,
-      workspaceId: schema.agents.workspaceId,
-    })
-    .from(schema.agentReleases)
-    .innerJoin(
-      schema.agents,
-      eq(schema.agents.id, schema.agentReleases.agentId),
-    )
-    .where(eq(schema.agentReleases.id, releaseId));
-  if (!row) throw new Error("release vanished");
+  const row = await releaseAgent(db, releaseId);
   const admin = idOf(await person(db, row.workspaceId, "admin"));
   return { ...row, admin };
 }
@@ -164,76 +150,24 @@ async function turnOff(agent: Agent, name: string): Promise<void> {
     );
 }
 
-async function queuedSession(
+const queuedSession = (
   agentReleaseId: string,
   extensions: SessionExtension[] = [],
-): Promise<string> {
-  const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    limits: LIMITS,
-    principal: OWNER,
-    idempotencyKey: randomUUID(),
-    payloadHash: randomUUID(),
-    agentReleaseId,
-    model: TEST_MODEL,
-    repository: {
-      id: "sample-app",
-      url: "https://example.invalid/app.git",
-      branch: "main",
-    },
-    extensions,
-    message: "first input",
-  });
-  if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-  return accepted.response.session_id;
-}
-
-async function send(sessionId: string, message: string): Promise<void> {
-  const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-    principal: OWNER,
-    sessionId,
-    idempotencyKey: randomUUID(),
-    payloadHash: randomUUID(),
-    message,
-    limits: LIMITS,
-  });
-  if (appended.outcome !== "accepted") throw new Error(appended.outcome);
-}
-
-async function claim(sessionId: string, through = gateway) {
-  const launch = await launchSession(db, { sessionId });
-  const claimed = await through.bootstrapClaim(
-    { kind: "bootstrap" },
-    {
-      execution_id: launch.executionId,
-      execution_generation: launch.generation,
-      credential: { kind: "launch_nonce", nonce: launch.nonce },
-    },
-  );
-  return { claimed, worker: workerOf(claimed, launch.executionId) };
-}
-
+) => queued(db, { principal: OWNER, agentReleaseId, extensions });
+const send = (sessionId: string, message: string) =>
+  sendInput(db, OWNER, sessionId, message);
+const claim = (sessionId: string, through = gateway) =>
+  claimLaunch(db, through, sessionId);
 const poll = (worker: TestWorker, through = gateway) =>
   through.nextInput(worker.principal, worker.scope);
-
-/** The worker takes the turn first in line and ends it, with a checkpoint. */
-async function runTurn(worker: TestWorker, through = gateway) {
-  const held = await poll(worker, through);
-  const turnId = held.input?.turn_id;
-  if (turnId === undefined) throw new Error("no turn handed over");
-  const revision = Number(turnId) - 1;
-  await through.finalize(worker.principal, {
-    ...worker.scope,
-    turn_id: turnId,
-    finalize_key: `${worker.scope.attempt_id}:${turnId}`,
-    final_source_sequence: 0,
-    terminal: { status: "completed", reason: null, result: null, usage: null },
-    checkpoint: {
-      revision,
-      manifest_ref: `manifests/${worker.scope.session_id}/${revision}`,
-      manifest_sha256: sha256(`${worker.scope.session_id}:${revision}`),
-    },
-  });
-}
+const runTurn = (worker: TestWorker, through = gateway) =>
+  runNextTurn(through, worker);
+/**
+ * Another release of the agent `earlier` belongs to, made active: what an
+ * admin's save does.
+ */
+const activated = (earlier: string, spec: Partial<SpecSource>) =>
+  activatedRelease(db, earlier, spec);
 
 /** What the session holds of its agent's settings, and what it could not. */
 async function held(sessionId: string) {
@@ -252,27 +186,10 @@ async function held(sessionId: string) {
 }
 
 /** The stream's record of each move, with the attempt it sent away. */
-async function moves(sessionId: string) {
-  return (
-    await db
-      .select({
-        payload: schema.events.payload,
-        attemptId: schema.events.attemptId,
-      })
-      .from(schema.events)
-      .where(eq(schema.events.sessionId, sessionId))
-      .orderBy(asc(schema.events.id))
-  )
-    .filter(
-      ({ payload }) =>
-        (payload as Record<string, unknown>).subtype ===
-        "agent_release_changed",
-    )
-    .map(({ payload, attemptId }) => {
-      const { from, to } = payload as Record<string, unknown>;
-      return { from, to, attemptId };
-    });
-}
+const moves = async (sessionId: string) =>
+  (await releaseMoves(db, sessionId)).map(
+    ({ payload: { from, to }, attemptId }) => ({ from, to, attemptId }),
+  );
 
 /** Each attempt of the session, oldest first. */
 async function attemptsOf(sessionId: string) {
@@ -301,23 +218,7 @@ describe("a session whose agent's skills changed while its worker ran a turn", (
     await turnOn(agent, "research");
     // Mid-turn the session keeps what it holds.
     expect((await held(sessionId)).extensions).toEqual([]);
-    await gateway.finalize(first.worker.principal, {
-      ...first.worker.scope,
-      turn_id: turn.input?.turn_id ?? "",
-      finalize_key: `${first.worker.scope.attempt_id}:1`,
-      final_source_sequence: 0,
-      terminal: {
-        status: "completed",
-        reason: null,
-        result: null,
-        usage: null,
-      },
-      checkpoint: {
-        revision: 0,
-        manifest_ref: `manifests/${sessionId}/0`,
-        manifest_sha256: sha256(`${sessionId}:0`),
-      },
-    });
+    await finishTurn(gateway, first.worker, turn.input?.turn_id ?? "");
     await send(sessionId, "second input");
 
     expect(await poll(first.worker)).toMatchObject(DRAINING);
@@ -534,20 +435,7 @@ describe("a turn boundary that leaves the skills as they are", () => {
   test("a host that does not say how its runtimes take skills pins no skill: the worker keeps the turn", async () => {
     const relA = await makeFixtureRelease(db);
     const agent = await agentOf(relA);
-    const plain = testWorkerGateway(
-      db,
-      testSessionCatalog({
-        models: [TEST_MODEL],
-        repositories: {
-          "sample-app": {
-            url: "https://example.invalid/app.git",
-            branch: "main",
-            auth: { kind: "github_app", registered: true },
-          },
-        },
-        ...READ,
-      }),
-    );
+    const plain = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
     const sessionId = await queuedSession(relA);
     const { worker } = await claim(sessionId, plain);
     await runTurn(worker, plain);
@@ -620,21 +508,9 @@ describe("a session whose agent's skills cannot be loaded", () => {
 describe("a session this host cannot run, whose agent's skills changed", () => {
   /** A host whose connection no longer offers the session's model. */
   const withoutHeldModel = () =>
-    testWorkerGateway(
-      db,
-      testSessionCatalog({
-        models: [OPUS],
-        repositories: {
-          "sample-app": {
-            url: "https://example.invalid/app.git",
-            branch: "main",
-            auth: { kind: "github_app", registered: true },
-          },
-        },
-        ...READ,
-      }),
-      { skillCalling: SKILL_CALLING },
-    );
+    testWorkerGateway(db, sampleAppCatalog([OPUS]), {
+      skillCalling: SKILL_CALLING,
+    });
 
   test("is given up on by the first claim, its skills not moved and nothing recorded: a move of the skills alone leaves it as unrunnable here", async () => {
     const relA = await makeFixtureRelease(db);
@@ -765,27 +641,3 @@ describe("a config kept before a session's skills could move", () => {
     );
   });
 });
-
-/**
- * Another release of the agent `earlier` belongs to, made active: what an
- * admin's save does.
- */
-async function activated(
-  earlier: string,
-  spec: Parameters<typeof releaseSpecColumns>[0],
-): Promise<string> {
-  const [row] = await db
-    .select()
-    .from(schema.agentReleases)
-    .where(eq(schema.agentReleases.id, earlier));
-  if (!row) throw new Error("release vanished");
-  const id = `sha256:${sha256(randomUUID())}`;
-  await db
-    .insert(schema.agentReleases)
-    .values({ ...row, id, ...releaseSpecColumns(spec) });
-  await db
-    .update(schema.agents)
-    .set({ activeReleaseId: id })
-    .where(eq(schema.agents.id, row.agentId));
-  return id;
-}

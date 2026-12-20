@@ -15,6 +15,7 @@ import * as schema from "../schema.ts";
 import {
   agents,
   attempts,
+  egressAccesses,
   sessions,
   turns,
   workerCredentials,
@@ -23,6 +24,7 @@ import { fixtureEgressEntry } from "../testing/egress-entry.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { recordEgressAccess } from "./egress-accesses.ts";
 import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
@@ -371,6 +373,13 @@ describe("the proxy's question, with the mark's store behind it (PGlite)", () =>
         read: createPostgresEgressForwardRead(db),
         binding: createPostgresEgressForwardBinding(db),
         mark,
+        // As the authorizer's listener puts it together.
+        recordAccess: (access) =>
+          recordEgressAccess(db, {
+            ...access,
+            route: "forward",
+            routeRef: null,
+          }),
         revoked: () => {},
         credentialRoute: async () => false,
         credentialHosts: async () => [],
@@ -426,5 +435,64 @@ describe("the proxy's question, with the mark's store behind it (PGlite)", () =>
     expect(await marksOf(fence.sessionId)).toMatchObject([
       { sequence: 1, status: "running", markedAt: null },
     ]);
+  });
+
+  /** The session's access log rows. */
+  async function accessesOf(sessionId: string) {
+    return db
+      .select({
+        turnId: egressAccesses.turnId,
+        route: egressAccesses.route,
+        routeRef: egressAccesses.routeRef,
+        host: egressAccesses.host,
+        port: egressAccesses.port,
+        network: egressAccesses.network,
+        connections: egressAccesses.connections,
+      })
+      .from(egressAccesses)
+      .where(eq(egressAccesses.sessionId, sessionId));
+  }
+
+  test("an allowed address goes on the access log once for the turn, however often it is asked; a refused one does not", async () => {
+    const { fence, answer } = await forwarding();
+    expect(await answer("other.example.com")).toMatchObject({
+      answer: { decision: "deny" },
+    });
+    expect(await accessesOf(fence.sessionId)).toEqual([]);
+
+    for (let asked = 0; asked < 2; asked += 1) {
+      expect(await answer("api.example.com")).toMatchObject({
+        answer: { decision: "allow" },
+      });
+    }
+    const [turn] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, fence.sessionId));
+    expect(await accessesOf(fence.sessionId)).toEqual([
+      {
+        turnId: turn?.id ?? -1,
+        route: "forward",
+        routeRef: null,
+        host: "api.example.com",
+        port: 443,
+        network: "public",
+        connections: 0,
+      },
+    ]);
+  });
+
+  test("with the access row's write failing, an allowed address is answered no allow and no row is left", async () => {
+    const { fence, answer } = await forwarding();
+    await client.exec(`
+      CREATE FUNCTION refuse_access_row() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN RAISE EXCEPTION 'access log unavailable'; END $$;
+      CREATE TRIGGER refuse_access_row BEFORE INSERT ON egress_accesses
+        FOR EACH ROW EXECUTE FUNCTION refuse_access_row();
+    `);
+    await expect(answer("api.example.com")).rejects.toThrow(
+      'insert into "egress_accesses"',
+    );
+    expect(await accessesOf(fence.sessionId)).toEqual([]);
   });
 });

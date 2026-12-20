@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { workerEnvironmentFor } from "../../../packages/adapters/execution/kubernetes/src/specs.ts";
-import { schedulerConfigFromEnv } from "../../control-host/src/scheduler/config.ts";
-import { workspaceEvidenceFromEnv } from "./config.ts";
-import { WorkspaceObserver } from "./workspace-observer.ts";
+import { workerEnvironmentFor } from "@werft-ai/execution-kubernetes";
+import { schedulerConfigFromEnv } from "../apps/control-host/src/scheduler/config.ts";
+import { workspaceEvidenceFromEnv } from "../apps/worker/src/config.ts";
+import { WorkspaceObserver } from "../apps/worker/src/workspace-observer.ts";
 
 test.each([undefined, "false", "true"])(
   "scheduler storage declaration %j reaches the worker observer and evidence log",

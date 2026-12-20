@@ -9,6 +9,7 @@ import {
   revokeSlackInstallation,
   verifySlackInstallation,
 } from "./slack-installations.ts";
+import { forgetInstallationPeople } from "./slack-people-kinds.ts";
 
 // Slack's event_time is whole seconds, so a verify in that same second
 // may still predate the report.
@@ -114,6 +115,7 @@ export function createPostgresSlackInstallStore(
         // existed still has its identity active.
         await revokeInstallationIdentities(tx, revoked.installation.id);
         await forgetInstallationMembers(tx, revoked.installation.id);
+        await forgetInstallationPeople(tx, revoked.installation.id);
         return "revoked";
       });
     },
