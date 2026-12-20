@@ -27,13 +27,12 @@ Preconditions:
 
 - 대상은 sandbox 저장소(`JeongJaeSoon/werft-sandbox`)와 작성용 App `werft-sandbox-agent`다. App ID는 환경 변수 `SANDBOX_APP_ID`로 준다(운영자가 따로 보관한다). App 키는 운영자가 둔 파일이고, 이 절차는 그 경로만 쓴다. 내용을 읽거나 출력하지 않는다. 키 파일과 그 디렉터리는 나열하지도 열지도 않는다. 키가 있는지는 2단계 App 등록 PUT 응답(`200`과 `github_app.app_id`)과 이어지는 `GET`의 `check.state`로 판단한다. 키가 없거나 읽히지 않으면 PUT이 실패하거나 `check.state`가 `ok`가 아니므로, 그 응답 본문의 `error`와 `check`만 보고 운영자에게 알린다. helper가 PUT 전에 멈춰 응답 본문이 없으면 helper의 오류 출력만 보고 알린다.
 - master key는 이 run만 쓰는 버리는 값이다(값은 출력하지 않고 길이만). 사람의 Keychain 항목은 읽지 않는다.
-- Orca 프로그램이면 `orch hold verify-stack --note "<card>"`를 먼저 잡고 끝나면 놓는다. 스택은 프로그램 전체에서 하나다.
 - 열린 sandbox PR은 다른 카드의 증거일 수 있다. 자기가 연 PR만 닫는다.
 
 ```sh
 # 1. 띄우기 (같은 Bash 호출)
 export PLATFORM_SECRET_KEY="$(openssl rand -hex 32)"; echo "master key chars: ${#PLATFORM_SECRET_KEY}"   # 64
-orch heavy <program> -- scripts/verify/up.sh scripts/verify/github-sandbox/overlay.yml
+scripts/verify/up.sh scripts/verify/github-sandbox/overlay.yml
 ```
 
 `run id`를 기록하고 `doctor.sh <run id>`가 exit 0인지 본다. 아래 블록은 모두 `. scripts/verify/lib.sh <run id>`로 시작하고, 블록 사이의 id는 블록이 `NAME=값` 줄로 출력하고, 그 줄을 Write 도구로 `$VERIFY_RUN/ids.sh`(이 run 디렉터리)에 적는다(Bash의 `>>`·heredoc으로 만들지 않는다. Write는 파일 전체를 덮어쓰므로 지금까지의 줄을 모두 적는다). 다음 블록에서 `. "$VERIFY_RUN/ids.sh"`로 읽는다.
@@ -155,11 +154,10 @@ ap_compose exec -T postgres psql -U postgres -d sessions -c "select operation, s
 기대: 저장소 지시 파일을 읽는 릴리스(저장소가 있고 `project_settings.claude_md`가 켜진 릴리스)를 만들면 `mint_github_token` succeeded가 하나 남는다. `result.purpose: "release_instructions"`, `permissions: {"contents": "read"}`, `agent_id`·`repository_id`가 있고, 자리(`target_ref`)는 세션이 아니라 그 릴리스의 workspace(`resource.kind: "workspace"`)다. 그래서 에이전트 activity가 아니라 DB에서 본다(`operation = 'mint_github_token' AND result->>'purpose' = 'release_instructions'`). 같은 api 프로세스에서 10분 안에 다시 만든 릴리스는 캐시 토큰을 써서 늘지 않는다. 릴리스 읽기 토큰은 세션 clone과 나누어 캐시하므로, 릴리스 바로 뒤 첫 세션에도 `mint_github_token` `clone` receipt가 있다.
 
 ```sh
-# 7. 정리: 자기 PR 닫기, 스택과 volume 내리기, 잠금 놓기
+# 7. 정리: 자기 PR 닫기, 스택과 volume 내리기
 gh pr close <n> -R JeongJaeSoon/werft-sandbox --delete-branch
 # SKILL.md Cleanup의 한 줄과 "지워지지 않는 것" 확인을 함께 한다.
-orch heavy <program> -- docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model.yml -f scripts/verify/compose.cleanup.yml -f scripts/verify/github-sandbox/overlay.yml --profile apps --profile fake-model down --volumes
-orch release verify-stack
+docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model.yml -f scripts/verify/compose.cleanup.yml -f scripts/verify/github-sandbox/overlay.yml --profile apps --profile fake-model down --volumes
 ```
 
 ## Git LFS 객체 받기

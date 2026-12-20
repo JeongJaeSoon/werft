@@ -27,6 +27,76 @@ The chart does not create PostgreSQL, the object store, the Secret, or a Git ser
 
 The examples below assume both the namespace and release are named `werft`. Before running commands, check `kubectl config current-context` and `KUBECONFIG` point at the right cluster. Because `helm` reads `KUBECONFIG` (or `~/.kube/config`), on k3s run `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` from a root shell. If your release name does not contain `werft`, the fullname is `<release>-werft`; replace `-n`, `--namespace`, `deploy/werft-*`, and `svc/werft-*` accordingly. Pick an installation id that is a **lowercase DNS label of 32 characters or fewer**, and prepare your [access path](/run-server/self-hosting/access) before remote bootstrap.
 
+### Clusters with a service mesh (Istio) [#service-mesh]
+
+On a cluster without Istio there is nothing to do. The labels below have no effect. You only need a CNI that enforces NetworkPolicy.
+
+On a cluster with sidecar injection or ambient mode turned on, the chart and the scheduler put `sidecar.istio.io/inject: "false"` and `istio.io/dataplane-mode: none` labels on the Pods below, which keeps them out of the mesh. Both are set as Pod labels only, never as annotations. A Pod label wins over the namespace's injection setting, so you do not need to change the namespace. Both labels are needed because each mode reads a different one. Ambient mode does not look at `sidecar.istio.io/inject`, so in an ambient namespace a Pod with only `inject: "false"` still joins ztunnel.
+
+The supported Istio is 1.31 or later (the officially supported releases). `istio.io/dataplane-mode: none` is available from Istio 1.22. Based on the Istio documentation as of 2026-12-20: [sidecar injection labels](https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/), [supported releases](https://istio.io/latest/docs/releases/supported-releases/), [taking a Pod out of ambient](https://istio.io/latest/docs/ambient/usage/add-workloads/), [dataplane modes overview](https://istio.io/latest/docs/overview/dataplane-modes/), [1.22 change notes](https://istio.io/latest/news/releases/1.22.x/announcing-1.22/change-notes/).
+
+| Pod | Why it stays out of the mesh |
+| --- | --- |
+| Workers | The worker NetworkPolicy shuts a sidecar off from istiod and DNS. An injected sidecar never gets its configuration and cuts the connection to the egress proxy, and a classic sidecar keeps the Pod Running after the worker exits. |
+| Conversation runtime | Its own NetworkPolicy (`-conversation-runtime`) lets it reach the egress proxy alone, with no DNS, as for a worker. A sidecar never gets its configuration for the same reason. |
+| Isolation check Job | It must check from the same position as a worker. With a sidecar the Job never ends and the release fails. |
+| Isolation check hand-over Job (only with a separate `worker.namespace.name`) | A post-install and post-upgrade hook. A classic sidecar keeps the Pod alive after its work ends, so the hook fails at its deadline and the release fails with it. |
+| Egress proxy | The proxy binds a worker's egress report token to the address a connection comes from. With a sidecar every worker appears to come from one address (`127.0.0.6` for a REDIRECT-mode sidecar), which weakens that protection. |
+| The migrate, upgrade check and cut-turn-retry-since Jobs, the checkpoint-gc, session-archive and session-purge CronJobs | A classic sidecar keeps the Pod alive after its work ends, so the hook fails at its deadline and the install or upgrade fails with it. |
+| Worker image pre-pull | Not a hook but a DaemonSet that always runs. The sidecar's `istio-init` asks for `NET_ADMIN`, which Pod Security may refuse, and every node gets a sidecar's resources. |
+
+The api, scheduler, reconciler, slack and metrics Pods get no such label. They follow the namespace's setting.
+
+Three things follow from keeping these Pods out of the mesh.
+
+- **Observability**: the Pods outside the mesh (workers, egress proxy, conversation runtime, hook Jobs, CronJobs, image pre-pull) do not appear in Istio telemetry (metrics, traces, access logs) or in the Kiali graph.
+- **Transport encryption**: the worker to egress proxy to api path is plaintext, not mesh mTLS. A policy that requires mTLS between all Pods does not cover it.
+- **mTLS on the database and object store**: the hook Jobs outside the mesh (migrate, upgrade check, cut-turn-retry-since) and the CronJobs (checkpoint-gc, session-archive, session-purge) send plaintext to the database and the object store. If an in-cluster database or object store is inside the mesh with mTLS STRICT, that connection is refused and the install and upgrade fail. Create a PeerAuthentication that sets only that port of that service to PERMISSIVE or, in sidecar mode, take the port out of inbound interception (`traffic.sidecar.istio.io/excludeInboundPorts`). A database or object store outside the cluster (a managed service) is not affected.
+
+If the release namespace itself is subject to sidecar injection or ambient, the chart's NetworkPolicy (on by default) blocks the mesh's own traffic. This was observed on a kind cluster running Istio 1.31.6.
+
+- **Sidecar mode**: the slack Pod's egress policy (`<fullname>-slack-egress`) opens only DNS (53), `443` and the database port. The slack Pod's sidecar cannot reach istiod on `15012`, so the Pod never becomes Ready.
+- **Ambient mode**: the slack Pod cannot send to ztunnel's HBONE port `15008`. The api's NetworkPolicy does not admit connections on `15008` either, so connections to the api from inside the mesh are blocked.
+
+The recommended fix is to take the release namespace out of sidecar injection and ambient: remove the injection label (`istio-injection`, `istio.io/rev`) and the `istio.io/dataplane-mode` label from the namespace. The list below then does not apply. Alternatively, add a NetworkPolicy of your own that opens only those ports (`15012`, `15008`). Keeping the five Pods api, scheduler, reconciler, slack and metrics inside the mesh is not supported yet (follow-up D1).
+
+If the api is inside the mesh, check the following.
+
+- **mTLS STRICT**: the plaintext connections the egress proxy, which is outside the mesh, makes to the api's `3100`, `3200` and `config.tracing.ingestPort` (default `4319`) are refused. Do one of the following.
+  - Create a PeerAuthentication that sets only those three ports to PERMISSIVE (example below).
+  - Take the release namespace out of injection.
+
+  A NetworkPolicy already lets only the egress proxy reach these three ports (where `networkPolicy.worker.allowDirectGateway` is on, workers also reach `3200`), so leaving them PERMISSIVE does not open them to other Pods.
+- **AuthorizationPolicy**: if the api has a deny-by-default policy, give the rule that allows these ports no `principals` condition. The proxy's requests carry no mesh identity.
+- **DestinationRule**: if a DestinationRule on the api side forces `ISTIO_MUTUAL` to the egress proxy Service, connections from the api to proxy port `3129` fail. The proxy has no sidecar.
+- **`outboundTrafficPolicy: REGISTRY_ONLY`**: calls the api, slack, scheduler and reconciler inside the mesh make to the outside (database, object store, Slack, OIDC) need a ServiceEntry.
+
+An example PeerAuthentication. Replace `<release>` and `<namespace>` with your values.
+
+```yaml
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: werft-api-from-egress-proxy
+  namespace: <namespace>
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: <release>
+      app.kubernetes.io/component: api
+  mtls:
+    mode: STRICT
+  portLevelMtls:
+    3100:
+      mode: PERMISSIVE
+    3200:
+      mode: PERMISSIVE
+    4319:
+      mode: PERMISSIVE
+```
+
+Do not add a NetworkPolicy that opens istiod or DNS to workers to keep a sidecar alive. NetworkPolicies add up, so the worker's DNS path opens with it, and the isolation check judges it reachable.
+
 ## Steps [#단계]
 
 ### 1. Choose the exact chart version [#1-정확한-chart-버전-선택]
@@ -338,12 +408,12 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
-3. Read the worker isolation verdict. With the scheduler on, a hook Job runs after every install and upgrade. The standard Job `werft-isolation-check` runs under `worker.runtimeClassName` (the node's default runtime when it is empty), and an installation with `worker.vm.runtimeClassName` set gets the `-vm` Job `werft-isolation-check-vm` as well, which runs once more under that runtime. The two Jobs differ only in the runtime name; the probes and verdicts are the same. Each Job starts a Pod carrying the worker labels, with the worker's `worker.nodeSelector` and `worker.tolerations`, tries only the api's three ports (`3000`, `3100`, `3200`; `3200` is left out with `networkPolicy.worker.allowDirectGateway: true`) and the cluster DNS (TCP 53 at the resolver's address, and a name lookup), and leaves its verdict on the last line of its log. It does not try the internet, the cloud metadata address (`169.254.169.254`) or the database. No verdict stops an install or upgrade, but a Pod that does not finish within 240 seconds (a slow image pull, Pending, a quota) fails the hook, and the release with it. Turn it off with `isolationCheck.enabled: false`.
+3. Read the worker isolation verdict. With the scheduler on, a hook Job runs after every install and upgrade. The standard Job `werft-isolation-check` runs under `worker.runtimeClassName` (the node's default runtime when it is empty), and an installation with `worker.vm.runtimeClassName` set gets the `-vm` Job `werft-isolation-check-vm` as well, which runs once more under that runtime. The two Jobs differ only in the runtime name; the probes and verdicts are the same. Each Job starts a Pod carrying the worker labels, with the worker's `worker.nodeSelector` and `worker.tolerations`, tries only the api's three ports (`3000`, `3100`, `3200`; `3200` is left out with `networkPolicy.worker.allowDirectGateway: true`) and the cluster DNS (TCP 53 at the resolver's address, and a name lookup; before that it opens one connection to a control address nothing answers, `192.0.2.1:9`), and leaves its verdict on the last line of its log. It does not try the internet, the cloud metadata address (`169.254.169.254`) or the database. No verdict stops an install or upgrade, but a Pod that does not finish within 240 seconds (a slow image pull, Pending, a quota) fails the hook, and the release with it. Turn it off with `isolationCheck.enabled: false`.
    - To learn the addresses, this Pod runs unlike a worker. A worker has no cluster resolver (`dnsPolicy: None`), gets no Service environment variables (`enableServiceLinks: false`), and gets the egress proxy's name through `hostAliases`. This Pod takes its addresses from the cluster resolver and the Service variables. So the DNS probe does not test the worker's DNS settings: it tests whether a worker that knows the address could reach the cluster DNS directly, that is, whether the NetworkPolicy blocks that path.
    - When the worker namespace (`worker.namespace`; a new install gets `<release namespace>-workers`) is not the release namespace, the Job runs in the worker namespace, under the worker NetworkPolicy there. The release's Service variables are not there. So a hook Job in the release namespace, `werft-isolation-handoff`, takes the Services' addresses when it runs (the egress proxy and the api's three ports), writes them into the ConfigMap `werft-isolation-handoff` of the worker namespace, and the check Job tries those addresses. The render reads nothing from the cluster, so a first install, an upgrade, `helm template` and GitOps are all judged the same way. If no address was handed over, the verdict is `unproven` and the log points at `kubectl -n werft logs job/werft-isolation-handoff`.
    - An install that has its own NetworkPolicy blocking egress in the release namespace must let the hook Pod (`<fullname>-isolation-handoff`) reach `kubernetes.default` (the API server). If it cannot, the verdict stays `unproven`; the install or upgrade does not fail.
    - An install moved from the release namespace to a worker namespace keeps the Job from before the move in the release namespace. Its Pod does not count as a worker, so it does not hold up a move; you can delete it.
-   - The hook adds about 37 seconds to every upgrade, so an upgrade runs longer, and in that time a permission request nobody answers more easily passes its park time (`pending_request_park_after_sec`, 300 seconds by default), and a worker waiting with no input its idle time (`worker_idle_sec`, 120 seconds by default). A parked request resumes when answered; the session of a worker that ended idle goes on in a new worker at its next input.
+   - The hook adds up to about 38 seconds to every upgrade, so an upgrade runs longer, and in that time a permission request nobody answers more easily passes its park time (`pending_request_park_after_sec`, 300 seconds by default), and a worker waiting with no input its idle time (`worker_idle_sec`, 120 seconds by default). A parked request resumes when answered; the session of a worker that ended idle goes on in a new worker at its next input.
    - Read the verdict with the first line below on an install with a worker namespace of its own (a new install), and with the second on one whose workers are in the release namespace. Read the `-vm` Job's verdict with the same command and only the Job name changed to `werft-isolation-check-vm`.
 
 ```bash
@@ -355,7 +425,7 @@ kubectl -n werft logs job/werft-isolation-check
 | --- | --- | --- |
 | `isolated` | The Pod with the worker labels reached the egress proxy, and none of the api ports tried or the cluster DNS | Nothing |
 | `reachable` | It reached the api or DNS (the `FAIL` lines name the addresses). Workers are not isolated | Check that the cluster CNI enforces NetworkPolicy (on EKS, enable the VPC CNI network policy agent). Check that `networkPolicy.enabled` is `true`. After the fix, run the step 4 command again with the same `VERSION`; the Job runs again |
-| `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell. When no address was handed over, an `UNPROVEN no Service address was handed over` line says so, and when an address handed over is not a `<host>:<port>`, an `UNPROVEN a Service address handed over is not <host>:<port>` line does | Check that the egress proxy Pods are ready and run the step 4 command again. If no address was handed over, read the hook Job's log the line names (`kubectl -n <release namespace> logs job/werft-isolation-handoff`) |
+| `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell. Something in the Pod (a service mesh sidecar, ztunnel) accepted a connection to an address nothing answers (`192.0.2.1:9`), so it cannot tell whether an address was reached; an `UNPROVEN 192.0.2.1:9, where nothing answers, took a connection` line says so. When no address was handed over, an `UNPROVEN no Service address was handed over` line says so, and when an address handed over is not a `<host>:<port>`, an `UNPROVEN a Service address handed over is not <host>:<port>` line does | Check that the egress proxy Pods are ready and run the step 4 command again. If no address was handed over, read the hook Job's log the line names (`kubectl -n <release namespace> logs job/werft-isolation-handoff`). If the control address line is there, check that the check Pod and the worker Pods carry the `sidecar.istio.io/inject: "false"` and `istio.io/dataplane-mode: none` labels, and the mesh injection settings of their namespace ([Clusters with a service mesh (Istio)](#service-mesh)) |
 
 4. Check the worker nodes. These two values are node settings: neither the Job above nor Werft checks them, and workers run silently when they are wrong. Check every node workers run on (the node pool `worker.nodeSelector` picks).
 

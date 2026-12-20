@@ -80,7 +80,7 @@ engine は non-dumpable ではないため、ツールコマンドが engine の
 <a id="에이전트의-보안-수준" />
 ### エージェントのセキュリティレベル
 
-エージェントごとに、worker が動く囲いの強さを `reduced`、`standard`、`highest` から選びます。新しいエージェントも既存のエージェントも既定は `standard` です。`PATCH /v1/agents/{id}` の `security_level` で変更します（エージェント管理者とワークスペース管理者のみ。エージェントキーは拒否されます）。release は作られないため、release id と `activation_revision` は変わりません。エージェントを読むと常にこの値が載り、エージェントキーが自分のエージェントを読む場合も見えます。変更は `update_agent` receipt に `security_level` と `security_level_before` で残り、保存済みと同じ値を送っても receipt は残りません。現時点では値を保存するだけで、worker の起動時には読まれないため、値を変えても worker の囲いは変わりません。
+エージェントごとに、worker が動く囲いの強さを `reduced`、`standard`、`highest` から選びます。新しいエージェントも既存のエージェントも既定は `standard` です。`PATCH /v1/agents/{id}` の `security_level` で変更します（エージェント管理者とワークスペース管理者のみ。エージェントキーは拒否されます）。release は作られないため、release id と `activation_revision` は変わりません。エージェントを読むと常にこの値が載り、エージェントキーが自分のエージェントを読む場合も見えます。変更は `update_agent` receipt に `security_level` と `security_level_before` で残り、保存済みと同じ値を送っても receipt は残りません。scheduler はセッションの worker を起動する前にこの値を読むため、変更はそのセッションの次の worker から反映されます。すでに動いている worker は終了するまで変わりません。
 
 `reduced` と `standard` は、どのインストールでも選べます。ランタイムが用意されていない `highest` への変更だけが、`400` と `details.reason_code` `isolation_level_unavailable` で拒否されます。Kubernetes のインストールでは、`highest` は `worker.vm.runtimeClassName` を設定したインストールにだけあり（api は `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` として読みます）、`standard` のランタイムは `worker.runtimeClassName` です（api は `EXECUTION_K8S_WORKER_RUNTIME_CLASS` として読みます）。標準ランタイムが用意されていないインストール、つまり Kubernetes で `worker.runtimeClassName` が空のインストールと Docker Compose のインストールでも `standard` を選んでおくことができ、worker はノードまたは Docker デーモンの既定ランタイムで起動します。Docker Compose には RuntimeClass がないため、どちらも用意されていないものとして扱います。Kubernetes（Helm chart）のインストールではこの値を直接入れられません。`api.extraEnv`、`scheduler.extraEnv`、`config.limits` のどれかに `EXECUTION_BACKEND`、`EXECUTION_K8S_WORKER_RUNTIME_CLASS`、`EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` を書くと、chart はレンダリングを拒否します。レベルは `worker.runtimeClassName` と `worker.vm.runtimeClassName` で決めます。エージェントがすでに持つレベルを送る要求は `highest` でも拒否されないため、インストールから `highest` がなくなった後も、そのレベルのエージェントはほかの項目をそのまま保存できます。
 
@@ -260,6 +260,8 @@ scheduler pass は PostgreSQL advisory lock（`pg_try_advisory_lock`）一つで
 
 worker Pod（`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=worker`、`werft.installation=<installationId>`）は全 ingress を遮断し、egress は `egress-proxy` のポート `3128`・`3129` のみ許可します。DB・`api`・他 worker・node/cloud metadata へ直接届かず、`api` gateway 要求も proxy を経由します。`egress-proxy` は worker からのみ、`api` authorizer（`3100`）は `egress-proxy` からのみ接続を受けます。クラスタ CNI が NetworkPolicy を強制する必要があります（kind の kindnet は既定強制、EKS は VPC CNI network policy agent の有効化が必要）。
 
+worker と `egress-proxy` はサービスメッシュ（Istio）の外に置きます。境界は NetworkPolicy だけであるべきだからです。sidecar を付けると、worker は istiod と DNS から遮断されて設定を受け取れず、`egress-proxy` が見る送信元アドレスが全 worker で同じ 1 つになり、worker の egress report token を送信元アドレスに結び付ける保護が弱まります。そのため chart と scheduler は、これらの Pod に mesh 除外の label を付けます。設置側の案内は[サービスメッシュ（Istio）があるクラスタ](/run-server/self-hosting/kubernetes#service-mesh)にあります。
+
 ### worker namespace [#worker-namespace]
 
 新規設置は worker Pod と workspace PVC を release namespace ではなく `<release namespace>-workers` namespace に置きます。worker namespace が release namespace と異なる間は、scheduler が Secret を作成・読み取り・削除する Role はその namespace にしかないため、scheduler の権限では release namespace の DB・OIDC・credential Secret に届きません。このとき worker namespace の外（release namespace を含む）で worker label を付けた Pod は、worker NetworkPolicy が許す経路（`egress-proxy`・`api`）を得られません。その許可は worker namespace 名（`kubernetes.io/metadata.name`）まで一致する必要があります。同じ namespace に置く場合（下の 2 つ目の項目）は、この区別がなくなります。
@@ -278,11 +280,11 @@ worker Pod（`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=wo
 <a id="보안-수준과-worker-runtime" />
 ### セキュリティレベルと worker の runtime
 
-Kubernetes 設置の worker は、セキュリティレベルによって別の runtime で動きます。エージェントの既定は標準です。ただし、scheduler は今はすべての worker を標準レベルで起動します。
+Kubernetes 設置の worker は、セキュリティレベルによって別の runtime で動きます。エージェントの既定は標準です。scheduler は、待機中のセッションごとに worker を起動する前にレベルを決めて記録し、その計画の runtime で起動します。エージェントのレベルや設置の runtime 値を変えると計画が新しく書かれ、すでに動いている worker は終了するまで変わりません。
 
 - **低め**: runtime 名を載せないため、ノードの既定 runtime で起動します。コンテナ隔離と NetworkPolicy だけが適用されます。既定 runtime を runc 以外に変えてあるクラスターでは runc ではありません。
 - **標準**: `worker.runtimeClassName` に書いた gVisor の RuntimeClass で動きます。プログラムとノードカーネルの間にユーザー空間カーネルが入ります。この値を書いていない設置はノードの既定 runtime で動きます。
-- **最高**: `worker.vm.runtimeClassName` に書いた RuntimeClass（Kata Containers）で動きます。Pod ごとに VM 一つと専用カーネルが付きます。
+- **最高**: `worker.vm.runtimeClassName` に書いた RuntimeClass（Kata Containers）で動きます。Pod ごとに VM 一つと専用カーネルが付きます。設置にこの値がないのにエージェントが最高の場合、そのセッションは worker を起動せず、値が設定されるまで待機に残ります（`Session held: the installation lacks the runtime its agent needs` の警告が一度だけ残ります）。このセッションは待機中として数えないため、後ろのセッションや turn 終了時の slot 返還を妨げません。低いレベルで黙って起動することはありません。
 
 chart は RuntimeClass を作らず、名前だけを受け取ります。どのレベルも NetworkPolicy の代わりにはならないため、worker の隔離は引き続き NetworkPolicy を強制する CNI に依存します。設置の値に書いた名前がクラスターにないと、worker Pod の作成が拒否されてセッションが始まらず、より低いレベルで黙って起動することもありません。scheduler と `isolationCheck.enabled`（既定で有効）が有効な設置では、設置とアップグレードのたびに、隔離確認 Job が標準レベルの runtime（値が空ならノードの既定 runtime）で一度実行され、`worker.vm.runtimeClassName` を設定していればその runtime でもう一度実行されます。二つの値に必要なもの、名前の規則、EKS のノードの案内は [Kubernetes 設置のより強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)に従ってください。
 

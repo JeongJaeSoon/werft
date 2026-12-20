@@ -25,6 +25,7 @@ import { Pool } from "pg";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   recordBudgetAccountRefusal,
   recordSessionLimitRefusal,
@@ -40,10 +41,10 @@ import {
   unassignedSessions,
 } from "./schema.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./sessions/input-limits.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import {
   confirmExecutionGone,
   launchSession,
+  planLaunchFor,
   TEST_QUEUE,
   waitingIds,
 } from "./testing/launches.ts";
@@ -175,6 +176,8 @@ integration("installation limits on PostgreSQL", () => {
       .update(unassignedSessions)
       .set({ partition })
       .where(eq(unassignedSessions.sessionId, result.response.session_id));
+    // Only a session with a plan that launches is in the line.
+    await planLaunchFor(db, result.response.session_id);
     return { ...result.response, ownerId, partition };
   }
 

@@ -27,6 +27,76 @@ chart は PostgreSQL・object store・Secret・Git サーバーを作成せず�
 
 以下の例は namespace と release 名がいずれも `werft` の構成です。実行前に `kubectl config current-context` と `KUBECONFIG` が対象クラスタを指しているか確認します。`helm` は `KUBECONFIG`（未設定時は `~/.kube/config`）を読むため、k3s では root シェルで `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` を指定します。release 名に `werft` を含まない場合 fullname は `<release>-werft` になるため、`-n`・`--namespace`・`deploy/werft-*`・`svc/werft-*` を実際の名前に置き換えます。設置 id は **32 文字以下の小文字 DNS label** で決め、リモート bootstrap 前に [アクセス経路](/run-server/self-hosting/access)も準備します。
 
+### サービスメッシュ（Istio）があるクラスタ [#service-mesh]
+
+Istio がないクラスタでは何もする必要がありません。下の label は何も起こしません。NetworkPolicy を強制する CNI があれば足ります。
+
+sidecar 注入や ambient が有効なクラスタでは、chart と scheduler が下の Pod に `sidecar.istio.io/inject: "false"` と `istio.io/dataplane-mode: none` の label を付け、mesh の外に置きます。2 つとも Pod の label としてだけ付け、annotation は使いません。Pod の label は namespace の注入設定より優先されるため、namespace を直す必要はありません。2 つの label がどちらも必要なのは、モードごとに読む label が違うからです。ambient モードは `sidecar.istio.io/inject` を見ないため、ambient の namespace では `inject: "false"` だけを付けた Pod が ztunnel に入ってしまいます。
+
+対応する Istio は 1.31 以上（公式サポート対象の版）です。`istio.io/dataplane-mode: none` は Istio 1.22 から使えます。根拠は 2026-12-20 時点の Istio 公式ドキュメントです: [sidecar 注入の label](https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/)、[サポート対象の版](https://istio.io/latest/docs/releases/supported-releases/)、[ambient から Pod を外す](https://istio.io/latest/docs/ambient/usage/add-workloads/)、[dataplane モードの概要](https://istio.io/latest/docs/overview/dataplane-modes/)、[1.22 の変更点](https://istio.io/latest/news/releases/1.22.x/announcing-1.22/change-notes/)。
+
+| Pod | mesh の外に置く理由 |
+| --- | --- |
+| worker | worker NetworkPolicy が sidecar を istiod と DNS から遮断します。注入された sidecar は設定を受け取れず、egress proxy への接続まで切ります。従来型の sidecar は、worker が終わっても Pod を Running のままにします。 |
+| 会話ランタイム | 専用の NetworkPolicy（`-conversation-runtime`）が、worker と同じく egress proxy だけを許可し、DNS も遮断します。そのため同じ理由で sidecar は設定を受け取れません。 |
+| 隔離点検 Job | worker と同じ位置から点検する必要があります。sidecar が付くと Job が終わらず、release が失敗します。 |
+| 隔離点検のアドレス受け渡し Job（`worker.namespace.name` を別にしたときだけ） | post-install・post-upgrade の hook です。従来型の sidecar は仕事が終わっても Pod を終わらせないため、hook が deadline で失敗し、release も失敗します。 |
+| egress proxy | proxy は worker の egress report token を接続の送信元アドレスに結び付けます。sidecar が付くと全 worker の送信元が 1 つのアドレス（REDIRECT モードの sidecar では `127.0.0.6`）に見え、この保護が弱まります。 |
+| migrate・アップグレード前検査・cut-turn-retry-since の Job、checkpoint-gc・session-archive・session-purge の CronJob | 従来型の sidecar は仕事が終わっても Pod を終わらせないため、hook が deadline で失敗し、設置やアップグレードも失敗します。 |
+| worker イメージの事前取得 | hook ではなく常に動く DaemonSet です。sidecar の `istio-init` が `NET_ADMIN` を要求するため Pod Security に拒否されることがあり、ノードごとに sidecar の資源も付きます。 |
+
+api・scheduler・reconciler・slack・metrics の Pod にはこの label を付けません。これらの Pod は namespace の設定に従います。
+
+これらの Pod を mesh の外に置くことで、運用者が知っておくことが 3 つあります。
+
+- **可観測性**: mesh の外の Pod（worker、egress proxy、会話ランタイム、hook Job、CronJob、イメージの事前取得）は、Istio の telemetry（metrics、trace、access log）にも Kiali のグラフにも表示されません。
+- **通信の暗号化**: worker → egress proxy → api の経路は mesh の mTLS ではなく平文です。すべての Pod 間で mTLS を求めるポリシーでは、この経路は対象外になります。
+- **DB と object store の mTLS**: mesh の外の hook Job（migrate、アップグレード前検査、cut-turn-retry-since）と CronJob（checkpoint-gc、session-archive、session-purge）は、DB と object store へ平文を送ります。クラスタ内の DB や object store が mesh の中にあり mTLS が STRICT だと、この接続が拒否され、設置とアップグレードが失敗します。そのサービスの該当ポートだけを PERMISSIVE にする PeerAuthentication を作るか、sidecar モードならそのポートを inbound の横取りから外します（`traffic.sidecar.istio.io/excludeInboundPorts`）。DB や object store がクラスタの外（マネージドサービス）にある場合は対象外です。
+
+release namespace 自体が sidecar 注入や ambient の対象になっていると、chart の NetworkPolicy（既定で有効）が mesh 自身の通信を塞ぎます。Istio 1.31.6 の kind クラスタで確認したことです。
+
+- **sidecar モード**: slack Pod の egress ポリシー（`<fullname>-slack-egress`）は DNS（53）、`443`、DB のポートしか開けません。そのため slack Pod の sidecar が istiod の `15012` に届かず、Pod が Ready になりません。
+- **ambient モード**: slack Pod が ztunnel の HBONE ポート `15008` へ出られません。api の NetworkPolicy も `15008` で入ってくる接続を開けないため、mesh の中から api への接続が塞がれます。
+
+推奨する対処は、release namespace を sidecar 注入と ambient の対象から外すことです。namespace から注入の label（`istio-injection`、`istio.io/rev`）と `istio.io/dataplane-mode` label を外します。そうすれば、下の api の一覧は対象外になります。別の方法として、そのポート（`15012`、`15008`）だけを開ける NetworkPolicy を運用者が追加できます。api、scheduler、reconciler、slack、metrics の 5 つの Pod を mesh の中に置く構成は、まだサポートしていません（後続の作業 D1）。
+
+api を mesh の中に置く場合は、次を確認します。
+
+- **mTLS STRICT**: mesh の外にある egress proxy が api の `3100`・`3200`・`config.tracing.ingestPort`（既定 `4319`）へ送る平文の接続が拒否されます。次のどちらかを行います。
+  - その 3 ポートだけを PERMISSIVE にする PeerAuthentication を作ります（下の例）。
+  - release namespace を注入の対象から外します。
+
+  この 3 ポートは NetworkPolicy がすでに egress proxy からしか受けないようにしているため（`networkPolicy.worker.allowDirectGateway` を有効にした設置では `3200` に worker も届きます）、PERMISSIVE にしても他の Pod は届きません。
+- **AuthorizationPolicy**: api に既定拒否のポリシーがある場合、上のポートを許可するルールに `principals` の条件を付けません。proxy の要求には mesh の身元がありません。
+- **DestinationRule**: api 側の DestinationRule が egress proxy の Service に `ISTIO_MUTUAL` を強制すると、api から proxy の `3129` への接続が失敗します。proxy には sidecar がありません。
+- **`outboundTrafficPolicy: REGISTRY_ONLY`**: mesh の中の api・slack・scheduler・reconciler がクラスタの外（DB、object store、Slack、OIDC）を呼ぶには、ServiceEntry が必要です。
+
+PeerAuthentication の例です。`<release>` と `<namespace>` は設置の値に置き換えます。
+
+```yaml
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: werft-api-from-egress-proxy
+  namespace: <namespace>
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: <release>
+      app.kubernetes.io/component: api
+  mtls:
+    mode: STRICT
+  portLevelMtls:
+    3100:
+      mode: PERMISSIVE
+    3200:
+      mode: PERMISSIVE
+    4319:
+      mode: PERMISSIVE
+```
+
+sidecar を生かすために、worker へ istiod や DNS への経路を開く NetworkPolicy を追加しないでください。NetworkPolicy は和集合なので worker の DNS の経路も開き、隔離点検は reachable と判定します。
+
 ## 手順 [#단계]
 
 ### 1. 正確な chart バージョンの選択 [#1-정확한-chart-버전-선택]
@@ -338,12 +408,12 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
-3. worker 隔離の判定を読みます。scheduler が有効な設置では、設置とアップグレードのたびに hook Job が実行されます。標準の Job `werft-isolation-check` は `worker.runtimeClassName` で動き（値が空ならノードの既定 runtime）、`worker.vm.runtimeClassName` を設定した設置では `-vm` Job `werft-isolation-check-vm` がその runtime でもう一度動きます。二つの Job は runtime 名だけが違い、試験と判定は同じです。各 Job は worker ラベルを付けた Pod を worker と同じ `worker.nodeSelector`・`worker.tolerations` で起動し、api の三つのポート（`3000`・`3100`・`3200`。`networkPolicy.worker.allowDirectGateway: true` なら `3200` は除く）とクラスタ DNS（resolver アドレスの TCP 53 と名前解決）に届くかだけを試し、ログの最終行に判定を残します。インターネット、クラウドのメタデータアドレス（`169.254.169.254`）、データベースへの経路は試しません。どの判定も設置・アップグレードを止めませんが、Pod が 240 秒以内に終わらないと（イメージ pull の遅れ、Pending、quota）hook が失敗し、release も失敗することがあります。`isolationCheck.enabled: false` で無効にできます。
+3. worker 隔離の判定を読みます。scheduler が有効な設置では、設置とアップグレードのたびに hook Job が実行されます。標準の Job `werft-isolation-check` は `worker.runtimeClassName` で動き（値が空ならノードの既定 runtime）、`worker.vm.runtimeClassName` を設定した設置では `-vm` Job `werft-isolation-check-vm` がその runtime でもう一度動きます。二つの Job は runtime 名だけが違い、試験と判定は同じです。各 Job は worker ラベルを付けた Pod を worker と同じ `worker.nodeSelector`・`worker.tolerations` で起動し、api の三つのポート（`3000`・`3100`・`3200`。`networkPolicy.worker.allowDirectGateway: true` なら `3200` は除く）とクラスタ DNS（resolver アドレスの TCP 53 と名前解決）に届くかだけを試し（その前に、誰も答えない対照アドレス `192.0.2.1:9` へ接続を一つ試みます）、ログの最終行に判定を残します。インターネット、クラウドのメタデータアドレス（`169.254.169.254`）、データベースへの経路は試しません。どの判定も設置・アップグレードを止めませんが、Pod が 240 秒以内に終わらないと（イメージ pull の遅れ、Pending、quota）hook が失敗し、release も失敗することがあります。`isolationCheck.enabled: false` で無効にできます。
    - この Pod はアドレスを知るために worker と違う設定で動きます。worker にはクラスタ resolver がなく（`dnsPolicy: None`）、Service の環境変数を受け取らず（`enableServiceLinks: false`）、egress proxy の名前を `hostAliases` で受け取ります。この Pod はクラスタ resolver と Service の環境変数からアドレスを得ます。そのため DNS の試験は worker の DNS 設定ではなく、アドレスを知った worker がクラスタ DNS に直接届くか（NetworkPolicy がその経路を塞いでいるか）を確かめます。
    - worker namespace（`worker.namespace`。新しい設置は `<release namespace>-workers`）が release namespace と異なると、Job は worker namespace で、そこの worker NetworkPolicy を受けて動きます。そこには release の Service 環境変数がありません。そのため release namespace の hook Job `werft-isolation-handoff` が実行時に Service のアドレス（egress proxy と api の 3 ポート）を受け取り、worker namespace の ConfigMap `werft-isolation-handoff` に書き込み、点検 Job はそのアドレスで試します。render はクラスタを読まないので、初回の設置・アップグレード・`helm template`・GitOps のいずれも同じ経路で判定します。アドレスを渡せなかった場合は `unproven` で、ログが `kubectl -n werft logs job/werft-isolation-handoff` を指します。
    - release namespace に egress を止める NetworkPolicy を別に置いた設置では、hook Pod（`<fullname>-isolation-handoff`）が `kubernetes.default`（API サーバー）に届く必要があります。届かないと判定は `unproven` のままになり、設置・アップグレードは失敗しません。
    - release namespace から worker namespace へ移した設置では、移す前の Job が release namespace に残ります。その Pod は worker として数えないため移行を止めず、削除してかまいません。
-   - hook はアップグレードごとに約 37 秒を加えてアップグレードを長くするため、その間に答えのない権限リクエストは park 時間（`pending_request_park_after_sec`、既定 300 秒）を、入力なしで待つ worker は idle 時間（`worker_idle_sec`、既定 120 秒）を超えやすくなります。park されたリクエストは答えると再開し、idle で終わった worker のセッションは次の入力で新しい worker に引き継がれます。
+   - hook はアップグレードごとに最大で約 38 秒を加えてアップグレードを長くするため、その間に答えのない権限リクエストは park 時間（`pending_request_park_after_sec`、既定 300 秒）を、入力なしで待つ worker は idle 時間（`worker_idle_sec`、既定 120 秒）を超えやすくなります。park されたリクエストは答えると再開し、idle で終わった worker のセッションは次の入力で新しい worker に引き継がれます。
    - 判定は、worker namespace を分けた設置（新しい設置）では下の 1 行目で、worker が release namespace にある設置では 2 行目で読みます。`-vm` Job の判定は、同じコマンドで Job 名だけを `werft-isolation-check-vm` に変えて読みます。
 
 ```bash
@@ -355,7 +425,7 @@ kubectl -n werft logs job/werft-isolation-check
 | --- | --- | --- |
 | `isolated` | worker ラベルの Pod は egress proxy には届き、試した api ポートとクラスタ DNS には届かなかった | なし |
 | `reachable` | api または DNS に届いた（`FAIL` 行が届いたアドレスを示す）。worker は隔離されていない | クラスタの CNI が NetworkPolicy を強制しているか確認します（EKS では VPC CNI network policy agent を有効にします）。`networkPolicy.enabled` が `true` かも確認します。修正後、同じ `VERSION` で手順 4 のコマンドを再実行すると Job が再び実行されます |
-| `unproven` | egress proxy にも届かなかったか Service のアドレスを得られず、判定できない。アドレスを受け取れなかった場合は `UNPROVEN no Service address was handed over` 行が、受け取ったアドレスが `<host>:<port>` の形でない場合は `UNPROVEN a Service address handed over is not <host>:<port>` 行が残る | egress proxy の Pod が ready か確認し、手順 4 のコマンドを再実行します。アドレスを受け取れなかった場合は、行が示す受け渡し Job のログ（`kubectl -n <release namespace> logs job/werft-isolation-handoff`）を見ます |
+| `unproven` | egress proxy にも届かなかったか Service のアドレスを得られず、判定できない。Pod 内の何か（service mesh sidecar、ztunnel）が誰も答えないアドレス（`192.0.2.1:9`）への接続まで受け付け、届いたかどうかを判別できない場合は `UNPROVEN 192.0.2.1:9, where nothing answers, took a connection` 行が残る。アドレスを受け取れなかった場合は `UNPROVEN no Service address was handed over` 行が、受け取ったアドレスが `<host>:<port>` の形でない場合は `UNPROVEN a Service address handed over is not <host>:<port>` 行が残る | egress proxy の Pod が ready か確認し、手順 4 のコマンドを再実行します。アドレスを受け取れなかった場合は、行が示す受け渡し Job のログ（`kubectl -n <release namespace> logs job/werft-isolation-handoff`）を見ます。対照アドレスの行が残った場合は、点検 Pod と worker Pod に `sidecar.istio.io/inject: "false"`・`istio.io/dataplane-mode: none` ラベルがあるか、その namespace の mesh 注入設定を確認します（[サービスメッシュ（Istio）があるクラスタ](#service-mesh)） |
 
 4. worker ノードを点検します。次の二つはノードの設定で、上の Job も Werft も確認しません。誤っていても worker は黙って動きます。worker が動くノード（`worker.nodeSelector` で選んだノードプール）ごとに確認します。
 
