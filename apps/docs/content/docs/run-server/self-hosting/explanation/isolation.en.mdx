@@ -267,13 +267,13 @@ A new installation puts worker Pods and workspace PVCs in a `<release namespace>
 <a id="보안-수준과-worker-runtime" />
 ### Security levels and the worker runtime
 
-On a Kubernetes installation, workers run on a different runtime depending on their security level. An agent's default is Standard.
+On a Kubernetes installation, workers run on a different runtime depending on their security level. An agent's default is Standard. For now, though, the scheduler starts every worker at the Standard level.
 
 - **Reduced**: no runtime name is set on the Pod, so it runs on the node's default runtime. Only container isolation and NetworkPolicy apply. On a cluster whose default runtime has been changed to something other than runc, it is not runc.
 - **Standard**: runs on the gVisor RuntimeClass named in `worker.runtimeClassName`. A user-space kernel sits between the programs and the node kernel. An installation that has not set this value runs on the node's default runtime.
 - **Highest**: runs on the RuntimeClass (Kata Containers) named in `worker.vm.runtimeClassName`. Each Pod gets one VM and its own kernel.
 
-The chart does not create a RuntimeClass; it only takes its name. None of the levels replaces NetworkPolicy, so worker isolation still depends on a CNI that enforces NetworkPolicy. If a name in the installation values is not in the cluster, worker Pod creation fails and no session starts, and the worker is not quietly started at a lower level. After every install and upgrade, the isolation check Job runs once per prepared runtime. For what each value needs, the naming rules and the EKS node guidance, follow [Stronger isolation on the Kubernetes install](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택).
+The chart does not create a RuntimeClass; it only takes its name. None of the levels replaces NetworkPolicy, so worker isolation still depends on a CNI that enforces NetworkPolicy. If a name in the installation values is not in the cluster, worker Pod creation fails and no session starts, and the worker is not quietly started at a lower level. On an installation with the scheduler and `isolationCheck.enabled` (on by default) on, the isolation check Job runs after every install and upgrade once under the Standard level's runtime (the node's default runtime when its value is empty), and once more under `worker.vm.runtimeClassName` when that is set. For what each value needs, the naming rules and the EKS node guidance, follow [Stronger isolation on the Kubernetes install](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택).
 
 <a id="api-server-인증" />
 ### API server authentication
