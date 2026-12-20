@@ -549,6 +549,52 @@ describe("routine store", () => {
     expect(await store.claim(startDue, { routineId: third.id })).toBeNull();
   });
 
+  /** A routine as a release that did not ask for its maker left it. */
+  const unasked = async () => {
+    const { id } = await created();
+    await client.query(
+      "UPDATE routines SET maker_checked = false WHERE id = $1",
+      [id],
+    );
+    return id;
+  };
+  const makerChecked = async (id: string) =>
+    (await store.find(world.workspaceId, id))?.makerChecked;
+
+  test("a routine made or turned on now counts as asked for its maker", async () => {
+    expect((await created()).makerChecked).toBe(true);
+    const id = await unasked();
+    await store.pause(id, "person");
+    expect(await makerChecked(id)).toBe(false);
+    await store.resume(id, Date.now() + DAY);
+    expect(await makerChecked(id)).toBe(true);
+  });
+
+  test("a claim marks a maker found there, and pauses for misses on the first time of one not seen", async () => {
+    const seen = await unasked();
+    const there = await store.claim(
+      (claimed) => ({ ...startDue(claimed), maker: "in" }),
+      { routineId: seen },
+    );
+    expect([there?.stopped, there?.routine.makerChecked]).toEqual([false, true]);
+
+    const gone = await unasked();
+    const stopped = await store.claim(
+      (claimed) => ({
+        ...skipDue("place_unreachable", 1)(claimed),
+        maker: "unseen",
+      }),
+      { routineId: gone },
+    );
+    expect(stopped?.stopped).toBe(true);
+    expect(stopped?.routine).toMatchObject({
+      state: "paused",
+      pausedReason: "misses",
+      consecutiveMisses: 1,
+      makerChecked: false,
+    });
+  });
+
   test("with three misses in a row already on an on routine: a time the server let pass keeps it on and the count as it is, a budget's refusal pauses it, a run that ends clears it", async () => {
     const down = await withMisses(3);
     const downClaim = await store.claim(skipDue("server_down", 2));

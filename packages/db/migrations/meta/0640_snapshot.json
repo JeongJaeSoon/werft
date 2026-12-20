@@ -1,6 +1,6 @@
 {
-  "id": "703122f4-0794-42d8-9c66-e895894909fe",
-  "prevId": "40debdf5-5d9f-4ba5-a087-72d56b99b134",
+  "id": "20c8564d-98c9-4eaf-8b86-aab6171e54b7",
+  "prevId": "703122f4-0794-42d8-9c66-e895894909fe",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16471,6 +16471,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "maker_checked": {
+          "name": "maker_checked",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",

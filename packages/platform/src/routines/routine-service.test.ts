@@ -130,6 +130,7 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     pausedReason: null,
     nextRunAt: NOW + 3_600_000,
     consecutiveMisses: 0,
+    makerChecked: true,
     createdAt: NOW - 86_400_000,
     deletedAt: null,
     ...overrides,

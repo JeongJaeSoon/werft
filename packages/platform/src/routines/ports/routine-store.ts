@@ -46,6 +46,11 @@ export type RoutineRecord = {
   /** Null once no run is left, as after a one-time routine's run. */
   nextRunAt: number | null;
   consecutiveMisses: number;
+  /**
+   * Its maker was asked for in a private channel, or need not be. False on one
+   * turned on by a release that did not ask then: its next run time asks.
+   */
+  makerChecked: boolean;
   createdAt: number;
   deletedAt: number | null;
 };
@@ -143,7 +148,13 @@ export type ClaimedRoutine = {
 };
 
 /** What a pass does with the routine it holds: `routineTick`'s answer. */
-export type RoutineClaimDecision = RoutineTick;
+export type RoutineClaimDecision = RoutineTick & {
+  /**
+   * What the pass found of a maker not asked for yet: `in` marks it asked,
+   * `unseen` also pauses the routine for misses with the time it records.
+   */
+  maker?: "in" | "unseen" | undefined;
+};
 
 export type RoutineClaim = {
   routine: RoutineRecord;

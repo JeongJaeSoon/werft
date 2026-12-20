@@ -87,6 +87,7 @@ type RoutineRow = {
   paused_reason: RoutinePausedReason | null;
   next_run_at: Instant | null;
   consecutive_misses: number;
+  maker_checked: boolean;
   created_at: Instant;
   deleted_at: Instant | null;
 };
@@ -142,6 +143,7 @@ function routineOf(row: RoutineRow): RoutineRecord {
     pausedReason: row.paused_reason,
     nextRunAt: msOrNull(row.next_run_at),
     consecutiveMisses: row.consecutive_misses,
+    makerChecked: row.maker_checked,
     createdAt: ms(row.created_at),
     deletedAt: msOrNull(row.deleted_at),
   };
@@ -170,7 +172,8 @@ const pausedSet = (reason: RoutinePausedReason) =>
 const resumedSet = (nextRunAt: number | null) =>
   sql`paused_reason = NULL,
     next_run_at = ${instant(nextRunAt)}::timestamptz,
-    consecutive_misses = 0`;
+    consecutive_misses = 0,
+    maker_checked = true`;
 const deletedSet = sql`paused_reason = NULL, deleted_at = now()`;
 
 async function moveRoutine(
@@ -233,7 +236,7 @@ async function insertRoutine(
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, schedule, time_zone, installation_id,
         channel_id, thread_ts, run_token_max, kind, sources, state,
-        next_run_at)
+        next_run_at, maker_checked)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
@@ -241,7 +244,7 @@ async function insertRoutine(
         ${input.installationId}::uuid, ${input.channelId},
         ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},
         ${input.sources === null ? null : JSON.stringify(input.sources)}::jsonb,
-        'on', ${instant(input.nextRunAt)}::timestamptz)
+        'on', ${instant(input.nextRunAt)}::timestamptz, true)
       RETURNING *`),
   );
   if (row === undefined) throw new Error("routine store: insert lost");
@@ -337,7 +340,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         const [moved] = rowsOf<RoutineRow>(
           await tx.execute(sql`
             UPDATE routines
-            SET next_run_at = ${instant(decision.nextRunAt)}::timestamptz
+            SET next_run_at = ${instant(decision.nextRunAt)}::timestamptz,
+              maker_checked = maker_checked OR ${decision.maker === "in"}
             WHERE id = ${routine.id}::uuid
             RETURNING *`),
         );
@@ -347,7 +351,20 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (run?.state !== "skipped" || run.reason === null) {
           return { routine: routineOf(moved), run, stopped: false };
         }
-        return { ...(await recordResult(tx, routine.id, run.reason)), run };
+        const counted = await recordResult(tx, routine.id, run.reason);
+        if (decision.maker !== "unseen" || counted.routine.state !== "on") {
+          return { ...counted, run };
+        }
+        return {
+          routine: await moveRoutine(
+            tx,
+            routine.id,
+            "paused",
+            pausedSet("misses"),
+          ),
+          run,
+          stopped: true,
+        };
       }),
 
     async openRuns(limit, after) {

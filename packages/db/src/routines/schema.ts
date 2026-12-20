@@ -13,6 +13,7 @@ import type {
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -101,6 +102,9 @@ export const routines = pgTable(
     pausedReason: text("paused_reason").$type<RoutinePausedReason>(),
     nextRunAt: timestamp("next_run_at", { withTimezone: true }),
     consecutiveMisses: integer("consecutive_misses").notNull().default(0),
+    // False on a routine of a release that did not ask for its maker in a
+    // private channel when it was turned on: its next run time asks.
+    makerChecked: boolean("maker_checked").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
