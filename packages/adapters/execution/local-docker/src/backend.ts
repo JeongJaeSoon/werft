@@ -1827,6 +1827,9 @@ export class LocalDockerBackend implements ExecutionBackend {
         [LABELS.operationId]: intent.operationId,
         [LABELS.sessionId]: intent.sessionId,
       },
+      // Stops by anyone but the scheduler (`docker stop`, host maintenance)
+      // get the same grace the worker sized its drain to.
+      StopTimeout: config.stopTimeoutSeconds,
       User: config.user,
     };
   }

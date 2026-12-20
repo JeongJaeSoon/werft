@@ -1319,6 +1319,18 @@ describe("LocalDockerBackend.ensureExecution", () => {
     expect(JSON.stringify(body)).not.toContain("host-gateway");
   });
 
+  test("stamps the stop grace the worker drains to onto the container", async () => {
+    const intent = intentFor();
+    await backend.ensureExecution(intent);
+    const body = docker.containers.get(
+      containerNameFor(intent, "test-a"),
+    )?.body;
+    if (!body) throw new Error("missing");
+    const { stopTimeoutSeconds } = configFor(docker.host);
+    expect(body.StopTimeout).toBe(stopTimeoutSeconds);
+    expect(body.Env).toContain(`${ENV.stopGrace}=${stopTimeoutSeconds}`);
+  });
+
   test("the same intent twice yields one container and reports created=false", async () => {
     const intent = intentFor();
     const first = await backend.ensureExecution(intent);
