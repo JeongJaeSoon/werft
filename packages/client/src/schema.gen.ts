@@ -14541,6 +14541,7 @@ export interface components {
                     text: string;
                     bytes: number;
                     truncated: boolean;
+                    secret_lines?: number[];
                 } | {
                     /** @constant */
                     kind: "refused";
@@ -14627,6 +14628,7 @@ export interface components {
                     text: string;
                     bytes: number;
                     truncated: boolean;
+                    secret_lines?: number[];
                 } | {
                     /** @constant */
                     kind: "refused";
@@ -14826,6 +14828,7 @@ export interface components {
                     text: string;
                     bytes: number;
                     truncated: boolean;
+                    secret_lines?: number[];
                 } | {
                     /** @constant */
                     kind: "refused";
@@ -14912,6 +14915,7 @@ export interface components {
                     text: string;
                     bytes: number;
                     truncated: boolean;
+                    secret_lines?: number[];
                 } | {
                     /** @constant */
                     kind: "refused";
@@ -15033,6 +15037,7 @@ export interface components {
                     text: string;
                     bytes: number;
                     truncated: boolean;
+                    secret_lines?: number[];
                 } | {
                     /** @constant */
                     kind: "refused";
