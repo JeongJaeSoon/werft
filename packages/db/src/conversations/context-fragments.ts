@@ -302,7 +302,8 @@ export function createPostgresContextFragmentSource(
               endedAt: new Date(row.ended_at),
             });
           }
-          // A thread has one proposal open at a time.
+          // A thread has one proposal open at a time, but for an introduction's
+          // post, whose open tasks all opened together: the first offered.
           const [proposal] = rowsOf<
             ConversationColumns & {
               proposal_id: TaskProposalId;
@@ -320,7 +321,7 @@ export function createPostgresContextFragmentSource(
                 AND p.topic_id = ${options.topicId}::uuid
                 AND p.agent_id = c.agent_id
                 AND p.state = 'open' AND p.expires_at > now()
-              ORDER BY p.opened_at DESC LIMIT 1`),
+              ORDER BY p.opened_at DESC, p.seq LIMIT 1`),
           );
           if (proposal !== undefined && conversation.kind === "channel") {
             fragments.push({

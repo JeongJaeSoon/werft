@@ -67,7 +67,11 @@ integration("two wakes of one introduction on PostgreSQL", () => {
   }, 60_000);
 
   const turns = () =>
-    createPostgresChannelIntroductionTurns(db, { noticeText: "notice" });
+    createPostgresChannelIntroductionTurns(db, {
+      noticeText: "notice",
+      openForMs: async () => 60_000,
+      greetingText: () => "greeting",
+    });
 
   const turnWrite = (): FollowUpTurnWrite => {
     const turnId = randomUUID() as ConversationTurnId;

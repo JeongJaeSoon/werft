@@ -191,6 +191,15 @@ export interface ChannelIntroductionTurnStore {
     sources: readonly string[];
     turn: FollowUpTurnWrite;
   }): Promise<ChannelIntroductionWake>;
+  /**
+   * For a team with no budget: the fixed greeting and how to call the agent,
+   * with the listening notice if the channel is owed it, into the outbox
+   * once, and `greeted`, with no turn written. `withdrawn` when the channel
+   * is no longer one to introduce; `moved` when it moved since.
+   */
+  greetAtomic(
+    intro: DueChannelIntroduction,
+  ): Promise<"greeted" | "withdrawn" | "moved">;
   /** How its turn stands; null for a turn not found. */
   turnOf(turnId: ConversationTurnId): Promise<{
     state: ConversationTurnState;

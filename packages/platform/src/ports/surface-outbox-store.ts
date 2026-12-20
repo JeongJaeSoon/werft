@@ -275,6 +275,14 @@ export type SurfaceOutboxBody = {
   thread_if_refused?: true;
   /** On a `task_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
+  /**
+   * On a `channel_introduction`: the tasks it offers, each with the proposal
+   * its [Start] names, in the order they were offered. The proposals are
+   * written once the post has its ts; `text` is the agent's words above them.
+   */
+  proposals?: { proposal_id: TaskProposalId; title: string; goal: string }[];
+  /** On a `channel_introduction`: the line the card ends with, if it owes one. */
+  notice?: string;
   /** On a run's first `routine_notice` line: the routine its [Pause] names. */
   routine_id?: string;
   /**
@@ -840,7 +848,10 @@ export type SurfaceCardRendered =
   | "stopped"
   | "workspaceStopped"
   | "done"
-  | "started";
+  | "started"
+  // A channel introduction's card: each task's state in its order, so the
+  // card drawn when the second task started is not the one the first drew.
+  | `items:${string}`;
 
 /** A task proposal's post as its redraw reads it. */
 export type SurfaceCardProposal = {
@@ -849,6 +860,11 @@ export type SurfaceCardProposal = {
   sessionId: string | null;
   /** Its starter's linked Slack account in the post's team, if any. */
   starterSlackUserId: string | null;
+};
+
+/** One task a channel introduction's card offers, as its redraw reads it. */
+export type SurfaceCardIntroductionItem = SurfaceCardProposal & {
+  proposalId: string;
 };
 
 export type SurfaceCardFence = { id: string; claimToken: string };
@@ -929,6 +945,8 @@ export interface SurfaceCardSettleStore {
    * a proposal that is gone.
    */
   proposal(claim: SurfaceCardClaim): Promise<SurfaceCardProposal | null>;
+  /** The tasks a `channel_introduction` card offers, in its order; none for any other card. */
+  introduction(claim: SurfaceCardClaim): Promise<SurfaceCardIntroductionItem[]>;
   /** The edit's start, or null when the lease is lost or nearly over. */
   beginSend(
     fence: SurfaceCardFence,

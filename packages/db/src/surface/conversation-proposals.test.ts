@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationId,
+  type ConversationTopicId,
   type ConversationTurnId,
   TASK_PROPOSAL_OPEN_FOR_MS,
   type TaskProposalId,
@@ -8,10 +10,14 @@ import {
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresTaskProposalStore } from "../conversations/index.ts";
+import {
+  createPostgresTaskProposalStore,
+  openIntroductionProposals,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
+import { channelIntroductionDedupeKey } from "./channel-introduction-turns.ts";
 import {
   createPostgresConversationProposals,
   taskProposalDedupeKey,
@@ -689,6 +695,107 @@ describe("an expired proposal's post", () => {
       }),
     ).rejects.toThrow(TASK_PROPOSAL_NOT_POSTED);
     expect(await postOf(waiting.turnId)).toMatchObject({ settle_state: null });
+  });
+
+  /** An introduction's post of three tasks, sent, in a thread of its own. */
+  async function introduced() {
+    const topic = await topicOf(oldTs());
+    const turnId = await turnOf({ topic, sourceTs: oldTs() });
+    const ids = [1, 2, 3].map(() => crypto.randomUUID() as TaskProposalId);
+    await openIntroductionProposals(db, {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      conversationId: CONVERSATION as ConversationId,
+      topicId: topic as ConversationTopicId,
+      turnId,
+      team: { teamId: TEAM, channelId: ROOM },
+      postTs: oldTs(),
+      proposals: ids.map((id) => ({ id, draft: DRAFT })),
+      sources: null,
+      openForMs: TASK_PROPOSAL_OPEN_FOR_MS,
+    });
+    await createPostgresSlackOutboxStore(db).enqueue({
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      appId: SLACK_APP,
+      installationId: INSTALL,
+      kind: "channel_introduction",
+      channelId: ROOM,
+      threadTs: "",
+      surfaceUserId: null,
+      sessionLinkId: null,
+      sessionId: null,
+      body: { text: WORDS },
+      dedupeKey: channelIntroductionDedupeKey(turnId),
+      sources: null,
+      conversationTurnId: turnId,
+    });
+    await client.query(
+      "UPDATE slack_outbox SET status = 'sent', slack_ts = $2 WHERE conversation_turn_id = $1",
+      [turnId, oldTs()],
+    );
+    return { turnId, ids };
+  }
+
+  const introductionOf = async (turnId: string) => {
+    const claimed = await cards().claim({
+      limit: 50,
+      leaseMs: 60_000,
+      graceMs: 30_000,
+    });
+    const claim = claimed.find(
+      (c) =>
+        c.dedupeKey ===
+        channelIntroductionDedupeKey(turnId as ConversationTurnId),
+    );
+    if (claim === undefined) throw new Error("not claimed");
+    return cards().introduction(claim);
+  };
+
+  test("an introduction's post is marked due once one of its tasks starts, and its card reads every task in the order offered", async () => {
+    const { turnId, ids } = await introduced();
+    const other = await introduced();
+    const [first, second, third] = ids as [
+      TaskProposalId,
+      TaskProposalId,
+      TaskProposalId,
+    ];
+    const { starter, sessionId } = await startedBy(second);
+    await linkSlack(starter, TEAM, "U0INTRODUCER");
+    await messages().closeStarted({
+      turnId: turnId as ConversationTurnId,
+      agentId: AGENT,
+    });
+    expect(await postOf(turnId)).toMatchObject({ settle_state: "due" });
+    expect(await postOf(other.turnId)).toMatchObject({ settle_state: null });
+
+    const open = { sessionId: null, starterSlackUserId: null };
+    expect(await introductionOf(turnId)).toEqual([
+      { proposalId: first, state: "open", ...open },
+      {
+        proposalId: second,
+        state: "started",
+        sessionId,
+        starterSlackUserId: "U0INTRODUCER",
+      },
+      { proposalId: third, state: "open", ...open },
+    ]);
+  });
+
+  test("an introduction's post is marked due when its tasks expire, and its card reads them as expired", async () => {
+    const { turnId, ids } = await introduced();
+    for (const id of ids) await pastExpiry(id);
+    const expired = (await expireDue()).filter((p) => p.turnId === turnId);
+    expect(expired).toHaveLength(3);
+    const [closing] = expired;
+    if (closing === undefined) throw new Error("not expired");
+    await messages().closeExpired(closing);
+    expect(await postOf(turnId)).toMatchObject({ settle_state: "due" });
+    expect((await introductionOf(turnId)).map((item) => item.state)).toEqual([
+      "expired",
+      "expired",
+      "expired",
+    ]);
   });
 });
 

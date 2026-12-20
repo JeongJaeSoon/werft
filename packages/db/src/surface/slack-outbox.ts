@@ -172,7 +172,11 @@ import {
   mirrorPosted,
 } from "./slack-input-holds.ts";
 import { entry, rowOf } from "./slack-outbox-entry.ts";
-import { promptCardOf, proposalCardOf } from "./slack-prompt-card.ts";
+import {
+  introductionCardOf,
+  promptCardOf,
+  proposalCardOf,
+} from "./slack-prompt-card.ts";
 import { ms, type Raw, released } from "./slack-shared.ts";
 import {
   createPostgresSlackThreadStatusStore,
@@ -518,7 +522,7 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
 
 // The sent cards a redraw may still be owed (slack_outbox_settle_idx).
 const SENT_CARD = sql`
-  o.kind IN ('input_notice', 'task_proposal') AND o.status = 'sent' AND o.slack_ts IS NOT NULL
+  o.kind IN ('input_notice', 'task_proposal', 'channel_introduction') AND o.status = 'sent' AND o.slack_ts IS NOT NULL
   AND o.settle_state IS DISTINCT FROM 'abandoned'`;
 
 // Every CardChoice: the card still waits on its request.
@@ -725,6 +729,8 @@ function createPostgresSlackCardSettleStore(
     },
 
     proposal: (claim) => proposalCardOf(db, claim.id),
+
+    introduction: (claim) => introductionCardOf(db, claim.id),
 
     async beginSend(fence, minLeaseLeftMs) {
       const [row] = await rowsOf<Raw>(

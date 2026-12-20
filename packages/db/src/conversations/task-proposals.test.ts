@@ -29,6 +29,7 @@ import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import {
   createPostgresTaskProposalStore,
+  openIntroductionProposals,
   withdrawForThreadWork,
 } from "./task-proposals.ts";
 
@@ -859,6 +860,7 @@ describe("task proposals", () => {
         startedByUserId: null,
         startedSessionId: null,
         startReplyTs: null,
+        siblingSessionId: null,
         sourceTs: SOURCE,
         sources,
         sourcesOverflow: false,
@@ -1039,6 +1041,108 @@ describe("task proposals", () => {
         { id, state: "expired" },
         { id: started, state: "started" },
       ]);
+    });
+
+    describe("the tasks of one introduction's turn", () => {
+      const introduced = async () => {
+        const turnId = await turn();
+        await slackPlace(turnId, "public_channel");
+        const ids = [
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+        ] as TaskProposalId[];
+        await openIntroductionProposals(db, {
+          workspaceId,
+          agentId,
+          conversationId,
+          topicId,
+          turnId,
+          team: { teamId: TEAM, channelId: CHANNEL },
+          postTs: THREAD,
+          proposals: ids.map((id) => ({ id, draft })),
+          sources: null,
+          openForMs: DAY_MS,
+        });
+        return { turnId, ids };
+      };
+
+      test("each is started once and on its own: the others stay open, and a second press of the same one is already_started", async () => {
+        const { ids } = await introduced();
+        const [first, second, third] = ids as [
+          TaskProposalId,
+          TaskProposalId,
+          TaskProposalId,
+        ];
+        const starter = await newUser();
+        const presses = await Promise.all([
+          store().startAtomic({ proposalId: second, agentId, starter }),
+          store().startAtomic({ proposalId: second, agentId, starter }),
+        ]);
+        expect(presses.map((press) => press.outcome).sort()).toEqual([
+          "already_started",
+          "started",
+        ]);
+        const states = await client.query<{ id: string; state: string }>(
+          "SELECT id, state FROM task_proposals WHERE id = ANY($1) ORDER BY seq",
+          [ids],
+        );
+        expect(states.rows).toEqual([
+          { id: first, state: "open" },
+          { id: second, state: "started" },
+          { id: third, state: "open" },
+        ]);
+      });
+
+      test("startable names the session a sibling was started in, and none before one was recorded", async () => {
+        const { ids } = await introduced();
+        const [first, second] = ids as [TaskProposalId, TaskProposalId];
+        const starter = await newUser();
+        await store().startAtomic({ proposalId: first, agentId, starter });
+        expect(
+          (await store().startable({ proposalId: second, agentId }))
+            ?.siblingSessionId,
+        ).toBeNull();
+        const { sessionId } = await newPartitionedSession(db, "sibling");
+        await store().recordSession({
+          proposalId: first,
+          agentId,
+          sessionId: parseSessionId(sessionId),
+        });
+        expect(
+          (await store().startable({ proposalId: second, agentId }))
+            ?.siblingSessionId,
+        ).toBe(sessionId);
+        // Its own session is not a sibling's.
+        expect(
+          (await store().startable({ proposalId: first, agentId }))
+            ?.siblingSessionId,
+        ).toBeNull();
+      });
+
+      test("a proposal of another turn names no sibling", async () => {
+        const { ids } = await introduced();
+        const starter = await newUser();
+        await store().startAtomic({
+          proposalId: ids[0] as TaskProposalId,
+          agentId,
+          starter,
+        });
+        const { sessionId } = await newPartitionedSession(db, "sibling-other");
+        await store().recordSession({
+          proposalId: ids[0] as TaskProposalId,
+          agentId,
+          sessionId: parseSessionId(sessionId),
+        });
+        // The channel is bound already; this turn only names the installation.
+        const turnId = await turn();
+        await slackPlace(turnId, null);
+        const apart = await opened({ turnId, sourceTs: "1700000000.000900" });
+        expect(
+          (await store().startable({ proposalId: apart, agentId }))
+            ?.siblingSessionId,
+        ).toBeNull();
+      });
     });
 
     test("recordSession writes a started proposal's session once, and none on an open proposal", async () => {
