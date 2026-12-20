@@ -275,6 +275,19 @@ const TABLE: [
     { kind: "agent", id: AGENT_B },
     "oxxxx",
   ],
+  ["그 에이전트의 접속한 주소 읽기", "egress_access.read", onAgentA, "oxoxx"],
+  [
+    "모든 에이전트의 접속한 주소 읽기",
+    "egress_access.read",
+    onWorkspace,
+    "oxxxx",
+  ],
+  [
+    "다른 에이전트의 접속한 주소 (에이전트 admin)",
+    "egress_access.read",
+    { kind: "agent", id: AGENT_B },
+    "oxxxx",
+  ],
   [
     "그 에이전트에 적용되는 허용 주소 읽기",
     "egress_destination.read",

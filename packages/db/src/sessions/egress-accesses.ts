@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { EgressAccessRoute } from "@werft-ai/contracts";
 import { type AnyColumn, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
@@ -6,7 +7,6 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
-  type EgressAccessRoute,
   egressAccesses,
   egressAccessReporters,
   sessions,
