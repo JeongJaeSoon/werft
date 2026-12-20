@@ -4677,6 +4677,20 @@ function checkWorkerRuntimeClass(): string[] {
   if (separate.length !== 2 || handoffs.some((e) => e === undefined)) {
     fail("in a worker namespace of its own a check does not take the handoff");
   }
+  const separateClasses = Object.fromEntries(
+    separate.map((m) => [m.metadata.name, podSpecOf(m).runtimeClassName]),
+  );
+  if (
+    JSON.stringify(separateClasses) !==
+    JSON.stringify({
+      [ISOLATION_CHECK]: undefined,
+      [`${ISOLATION_CHECK}-vm`]: "werft-vm-standin",
+    })
+  ) {
+    fail(
+      `in a worker namespace of its own the isolation checks run under ${JSON.stringify(separateClasses)}, not one per class`,
+    );
+  }
   vmDiffers(separate, "in a worker namespace of its own, ");
   found.push(
     ...check(
