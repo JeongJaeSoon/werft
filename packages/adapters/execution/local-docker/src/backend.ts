@@ -1764,8 +1764,7 @@ export class LocalDockerBackend implements ExecutionBackend {
     network: string,
   ): Promise<ContainerCreateBody> {
     const { config } = this;
-    // Docker reads 0 (and for pids, -1) as "no limit"; the isolation contract
-    // says every worker is bounded, so refuse anything that would drop one.
+    // Docker reads 0 (pids: -1) as unbounded; every worker must stay bounded.
     const { cpus, memoryBytes, pidsLimit } = intent.resources;
     const nanoCpus = Math.round(cpus * 1_000_000_000);
     if (!Number.isFinite(cpus) || nanoCpus < 1) {
@@ -1827,8 +1826,6 @@ export class LocalDockerBackend implements ExecutionBackend {
         [LABELS.operationId]: intent.operationId,
         [LABELS.sessionId]: intent.sessionId,
       },
-      // Stops by anyone but the scheduler (`docker stop`, host maintenance)
-      // get the same grace the worker sized its drain to.
       StopTimeout: config.stopTimeoutSeconds,
       User: config.user,
     };
