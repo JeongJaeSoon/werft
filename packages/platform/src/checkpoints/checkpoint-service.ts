@@ -15,7 +15,6 @@ import type {
   CheckpointObjectStore,
   CheckpointOutput,
   CheckpointPreparation,
-  CheckpointRemoteBase,
   CompatibilityMismatch,
   ObjectHead,
   ObjectRef,
@@ -230,16 +229,6 @@ export type SessionOutputBodyResult =
   | { body: AsyncIterable<Uint8Array>; output: StoredOutput; status: "ready" }
   /** No checkpoint, no such path, or a path listed without its bytes. */
   | { status: "missing" }
-  | { reason: string; status: "unavailable" };
-
-export type PushBundlesResult =
-  /** The bundle files, oldest first, each hashed to its manifest digest. */
-  | {
-      files: string[];
-      /** Set for a version 3 checkpoint, whose bundles leave out the remote's history. */
-      remoteBase?: CheckpointRemoteBase;
-      status: "ready";
-    }
   | { reason: string; status: "unavailable" };
 
 export type CheckpointServiceDependencies = {

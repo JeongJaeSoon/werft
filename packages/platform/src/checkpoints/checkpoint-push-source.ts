@@ -1,11 +1,18 @@
 import { open } from "node:fs/promises";
 import { join } from "node:path";
-import type {
-  CheckpointCore,
-  PushBundlesResult,
-  PushSourceResult,
-} from "./checkpoint-service.ts";
+import type { CheckpointRemoteBase } from "@werft-ai/runtime-core";
+import type { CheckpointCore, PushSourceResult } from "./checkpoint-service.ts";
 import { chainOf } from "./checkpoint-support.ts";
+
+export type PushBundlesResult =
+  /** The bundle files, oldest first, each hashed to its manifest digest. */
+  | {
+      files: string[];
+      /** Set for a version 3 checkpoint, whose bundles leave out the remote's history. */
+      remoteBase?: CheckpointRemoteBase;
+      status: "ready";
+    }
+  | { reason: string; status: "unavailable" };
 
 export function checkpointPushSource(core: CheckpointCore) {
   const {
