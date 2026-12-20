@@ -4,6 +4,7 @@ import {
 } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import {
+  installedIsolation,
   LAUNCH_STARTS_AT_ONCE,
   messageOf,
   passFailed,
@@ -103,6 +104,7 @@ export async function main(
         ...(config.imageRuntime === undefined
           ? {}
           : { imageRuntime: config.imageRuntime }),
+        installedIsolation: installedIsolation(environment),
         olderImages: config.olderImages,
         retractedImages: config.retractedImages,
         engineOfKind: (kind) =>

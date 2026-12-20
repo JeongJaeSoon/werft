@@ -166,6 +166,7 @@ async function pass(
   const summary = await runScheduler({
     backend,
     image: "worker:test",
+    installedIsolation: { standard: true, highest: false },
     logger,
     resources: RESOURCES,
     slotLimit,

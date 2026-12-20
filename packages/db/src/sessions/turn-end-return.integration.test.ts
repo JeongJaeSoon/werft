@@ -349,6 +349,7 @@ function stage({ db, connectForLock }: Opened) {
     runScheduler({
       backend,
       image: "sha256:worker",
+      installedIsolation: { standard: true, highest: false },
       logger: NO_LOGS,
       resources: RESOURCES,
       slotLimit,

@@ -211,6 +211,7 @@ function scenario(
       await runScheduler({
         backend,
         image: "worker:test",
+        installedIsolation: { standard: true, highest: false },
         logger: NO_LOGS,
         resources: RESOURCES,
         slotLimit,
@@ -430,6 +431,7 @@ function returnOrder(
       await runScheduler({
         backend,
         image: "worker:test",
+        installedIsolation: { standard: true, highest: false },
         logger: NO_LOGS,
         resources: RESOURCES,
         slotLimit,
