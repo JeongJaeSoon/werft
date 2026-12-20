@@ -1,7 +1,7 @@
 // scripts/local.sh demo-key hands this text to `bun -e` in fake-git: the
 // demo owner's session cookie comes on stdin and the scopes by name, so
 // neither is in any argv, and the key alone goes to stdout.
-const api = process.env.DEMO_KEY_API || "http://api:3000";
+const api = "http://api:3000";
 const scopes = (process.env.DEMO_KEY_SCOPES ?? "")
   .split(",")
   .map((s) => s.trim())

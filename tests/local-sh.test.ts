@@ -1757,19 +1757,24 @@ describe("scripts/local-demo-key.ts", () => {
     });
     const cookie = `__Host-werft_session=${randomBytes(12).toString("hex")}`;
     try {
-      const handle = Bun.spawn(
-        ["bun", "-e", (await readFile(demoKeyProgram, "utf8")).trimEnd()],
-        {
-          stdin: new Blob([`${cookie}\n`]),
-          stdout: "pipe",
-          stderr: "pipe",
-          env: {
-            PATH: process.env.PATH ?? "",
-            DEMO_KEY_API: `http://127.0.0.1:${server.port}`,
-            DEMO_KEY_SCOPES: " sessions:read, sessions:write ,",
-          },
-        },
+      // The API's in-stack address appears once in the program; swapping it
+      // for the stand-in's pins that address too.
+      const parts = (await readFile(demoKeyProgram, "utf8"))
+        .trimEnd()
+        .split(`"http://api:3000"`);
+      expect(parts).toHaveLength(2);
+      const program = parts.join(
+        JSON.stringify(`http://127.0.0.1:${server.port}`),
       );
+      const handle = Bun.spawn(["bun", "-e", program], {
+        stdin: new Blob([`${cookie}\n`]),
+        stdout: "pipe",
+        stderr: "pipe",
+        env: {
+          PATH: process.env.PATH ?? "",
+          DEMO_KEY_SCOPES: " sessions:read, sessions:write ,",
+        },
+      });
       const [stdout, stderr, exitCode] = await Promise.all([
         new Response(handle.stdout).text(),
         new Response(handle.stderr).text(),
