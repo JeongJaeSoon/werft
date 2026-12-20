@@ -72,11 +72,14 @@ export type CheckpointVerdict =
   // finalize records them beside its row, and `outputsDigest` on it.
   // `runtime`: the manifest's fingerprint, recorded on its row.
   // `changes`: what it changed, recorded on its row when counted.
+  // `remoteBaseCommit`: the first commit of a version 3 manifest's remote
+  // base, recorded on its row; absent for version 2.
   | {
       status: "verified";
       changes?: CheckpointChanges;
       outputs?: readonly CheckpointOutputObject[];
       outputsDigest?: string | null;
+      remoteBaseCommit?: string;
       runtime?: RuntimeFingerprint;
       transcriptBytes?: number;
       versionsHeld?: boolean;
@@ -153,11 +156,14 @@ export function serviceCheckpointVerifier(service: {
       const outputs = checkpointOutputObjects(verdict.manifest.outputs);
       const outputsDigest = checkpointOutputsDigest(verdict.manifest.outputs);
       const { runtime } = verdict.manifest;
+      const remoteBaseCommit =
+        verdict.manifest.workspace.remoteBase?.commits[0];
       return {
         status: "verified",
         ...(verdict.changes === undefined ? {} : { changes: verdict.changes }),
         outputs,
         outputsDigest,
+        ...(remoteBaseCommit === undefined ? {} : { remoteBaseCommit }),
         runtime,
         transcriptBytes: bytes,
         ...(verdict.versionsHeld === true ? { versionsHeld: true } : {}),

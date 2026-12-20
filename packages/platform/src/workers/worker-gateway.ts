@@ -1887,6 +1887,7 @@ export function createWorkerGateway(deps: {
         case "qualified_extension_names_unsupported":
         case "renamed_extension_plugins_unsupported":
         case "workspace_restore_unsupported":
+        case "remote_base_restore_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
@@ -3149,6 +3150,7 @@ export function createWorkerGateway(deps: {
       let checkpointTranscriptBytes: number | undefined;
       let checkpointOutputs: readonly CheckpointOutputObject[] | undefined;
       let checkpointOutputsDigest: string | null | undefined;
+      let checkpointRemoteBaseCommit: string | undefined;
       let checkpointRuntime: RuntimeFingerprint | undefined;
       let checkpointChanges: CheckpointChanges | undefined;
       if (request.checkpoint) {
@@ -3183,6 +3185,7 @@ export function createWorkerGateway(deps: {
         checkpointTranscriptBytes = verdict.transcriptBytes;
         checkpointOutputs = verdict.outputs;
         checkpointOutputsDigest = verdict.outputsDigest;
+        checkpointRemoteBaseCommit = verdict.remoteBaseCommit;
         checkpointRuntime = verdict.runtime;
         checkpointChanges = verdict.changes;
       }
@@ -3200,6 +3203,9 @@ export function createWorkerGateway(deps: {
         ...(checkpointOutputsDigest === undefined
           ? {}
           : { checkpointOutputsDigest }),
+        ...(checkpointRemoteBaseCommit === undefined
+          ? {}
+          : { checkpointRemoteBaseCommit }),
         ...(checkpointRuntime === undefined ? {} : { checkpointRuntime }),
         checkpointChanges,
         now: now(),
@@ -3308,6 +3314,9 @@ export function createWorkerGateway(deps: {
           ...(verdict.outputsDigest === undefined
             ? {}
             : { checkpointOutputsDigest: verdict.outputsDigest }),
+          ...(verdict.remoteBaseCommit === undefined
+            ? {}
+            : { checkpointRemoteBaseCommit: verdict.remoteBaseCommit }),
           ...(verdict.runtime === undefined
             ? {}
             : { checkpointRuntime: verdict.runtime }),

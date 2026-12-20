@@ -146,6 +146,14 @@ export const workerCapabilitiesSchema = z
      */
     workspace_restore: z.literal(true).optional(),
     /**
+     * A claim may carry a checkpoint whose bundles leave out the history the
+     * session's remote has: the worker fetches the commits the manifest's
+     * `remoteBase` names before it opens them. A worker without the key is
+     * not handed a session whose checkpoint needs that, since it would find
+     * the bundles unusable.
+     */
+    remote_base_restore: z.literal(true).optional(),
+    /**
      * A claim may carry `egress_trust`, the authorities the egress proxy
      * signs inspected HTTPS with: the worker hands them to the engine's
      * tools before it starts. The attempt of a worker without the key is
