@@ -4150,7 +4150,9 @@ describe("에이전트 상세", () => {
     renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
     const [both] = within(table).getAllByRole("row").slice(1) as HTMLElement[];
-    expect(within(both as HTMLElement).getByText(/40,001자로 40,000자를 넘습니다/)).toBeDefined();
+    expect(
+      within(both as HTMLElement).getByText(/40,001자로 40,000자를 넘습니다/),
+    ).toBeDefined();
     expect(
       within(both as HTMLElement).getByText(
         "비밀처럼 보이는 줄이 있습니다(AGENTS.md 4번째 줄). 비밀은 연결 설정에 넣으세요.",
