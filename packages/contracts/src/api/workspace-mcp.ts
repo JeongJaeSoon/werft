@@ -98,6 +98,24 @@ export const workspaceMcpConnectionAuthKindSchema = z.enum(["oauth", "bearer"]);
 export type WorkspaceMcpConnectionAuthKind = z.infer<
   typeof workspaceMcpConnectionAuthKindSchema
 >;
+/** Whose connections a server takes: the workspace's, an agent's, a person's own. */
+export const WORKSPACE_MCP_CONNECTION_LAYERS = [
+  "workspace",
+  "agent",
+  "user",
+] as const;
+export const workspaceMcpConnectionLayerSchema = z.enum(
+  WORKSPACE_MCP_CONNECTION_LAYERS,
+);
+export type WorkspaceMcpConnectionLayer = z.infer<
+  typeof workspaceMcpConnectionLayerSchema
+>;
+const connectionLayersSchema = z
+  .array(workspaceMcpConnectionLayerSchema)
+  .min(1)
+  .refine((layers) => new Set(layers).size === layers.length, {
+    message: "must name each layer once",
+  });
 /** The kinds a server takes connections with: one or both, each named once. */
 const acceptedAuthKindsSchema = z
   .array(workspaceMcpConnectionAuthKindSchema)
