@@ -382,10 +382,12 @@ integration("agent_usable on PostgreSQL", () => {
       w.lentMember,
       w.managingMember,
     ];
-    for (const scope of ["private", "workspace"] as const) {
+    // Open first: the world is made private already, and an unchanged write
+    // is not a set.
+    for (const scope of ["workspace", "private"] as const) {
       const teamIds = scope === "private" ? [w.usageTeam] : [];
       await setUsage(w.owner, w.agentId, scope, teamIds);
-      for (const activeReleaseId of [w.releaseId, null]) {
+      for (const activeReleaseId of [null, w.releaseId]) {
         await db
           .update(agents)
           .set({
