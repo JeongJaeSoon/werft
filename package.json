@@ -13,6 +13,8 @@
   ],
   "scripts": {
     "typecheck": "bun scripts/typecheck.ts",
+    "typecheck:changed": "bun scripts/changed.ts typecheck",
+    "test:changed": "bun scripts/changed.ts test",
     "lint": "biome check .",
     "test": "bun test tests packages apps examples",
     "check": "bun run typecheck && bun run lint && bun run test",

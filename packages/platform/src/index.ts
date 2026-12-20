@@ -40,6 +40,7 @@ export * from "./access-control/agent-caller-limits-service.ts";
 export * from "./access-control/audit-log-service.ts";
 export * from "./access-control/ports/audit-log-reader.ts";
 export * from "./access-control/ports/conversation-access.ts";
+export * from "./access-control/agent-reach.ts";
 export * from "./access-control/agent-usage-decision.ts";
 export * from "./access-control/caller-limit.ts";
 export * from "./access-control/agent-usage-service.ts";
@@ -353,6 +354,7 @@ export * from "./github/egress/github-packages-egress.ts";
 export * from "./workers/package-registries.ts";
 export { publicUpstreamJudge } from "./workers/private-upstream.ts";
 export * from "./workers/worker-gateway.ts";
+export * from "./workers/worker-gateway-lease.ts";
 export { restorePlanOnWire } from "./workers/restore-plan-wire.ts";
 export type {
   EgressAccess,

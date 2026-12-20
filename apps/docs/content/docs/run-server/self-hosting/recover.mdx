@@ -58,7 +58,7 @@ curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
   -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
 ```
 
-제어 호스트(`API_IMAGE`)를 먼저 올린 뒤 `WORKER_IMAGE`를 바꿔야 새 worker 필드가 옛 API에서 거절되지 않는다([프로필 제거 릴리스의 업그레이드 순서](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). worker lease가 아직 살아 있는 동안 scheduler는 최대 lease 길이(`30`초)까지 만료를 기다린다. terminate·close·권한 회수·미해결 interrupt 도중 worker가 사라지면 turn은 `outcome_unknown`이 된다.
+제어 호스트(`API_IMAGE`)를 먼저 올린 뒤 `WORKER_IMAGE`를 바꿔야 새 worker 필드가 옛 API에서 거절되지 않는다([프로필 제거 릴리스의 업그레이드 순서](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). worker lease가 아직 살아 있는 동안 scheduler는 최대 lease 길이(평소 `30`초, api가 예고하고 멈춘 직후에는 `75`초)까지 만료를 기다린다. terminate·close·권한 회수·미해결 interrupt 도중 worker가 사라지면 turn은 `outcome_unknown`이 된다.
 
 #### 서버에 빈 곳을 기다리는 세션
 
