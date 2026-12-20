@@ -30,9 +30,6 @@ export type ReconcilerRun = {
   // Sessions whose parked approval waits this pass told anyone of.
   reminded: string[];
   inputReturns: AnnouncedInputReturn[];
-  decisionsExpired: number;
-  toolAuditsExpired: number;
-  egressDenialsExpired: number;
   webSessionsDeleted: number;
   // Sessions whose copied variable values this pass dropped.
   envStartsPurged: number;
@@ -113,16 +110,8 @@ export async function runReconciler(input: {
     dryRun: boolean;
     limit: number;
   }): Promise<AnnouncedInputReturn[]>;
-  expireDecisions(options: { dryRun: boolean; limit: number }): Promise<number>;
-  expireToolAudits(options: {
-    dryRun: boolean;
-    limit: number;
-  }): Promise<number>;
-  // Egress refusals, by the tool call audits' retention.
-  expireEgressDenials(options: {
-    dryRun: boolean;
-    limit: number;
-  }): Promise<number>;
+  // Audit rows (authorization decisions, tool call audits, egress refusals)
+  // are no step's: they stay past retention, which only bounds what is shown.
   // Web sessions 30 days past expiry.
   deleteExpiredWebSessions(options: {
     dryRun: boolean;
@@ -270,24 +259,6 @@ export async function runReconciler(input: {
     dry_run: dryRun,
     announced_count: inputReturns.length,
     session_ids: inputReturns.map(({ sessionId }) => sessionId),
-  });
-  const decisionsExpired = await input.expireDecisions({ dryRun, limit });
-  input.logger.info("Expired authorization decisions deleted", {
-    dry_run: dryRun,
-    deleted_count: decisionsExpired,
-  });
-  const toolAuditsExpired = await input.expireToolAudits({ dryRun, limit });
-  input.logger.info("Expired tool call audits deleted", {
-    dry_run: dryRun,
-    deleted_count: toolAuditsExpired,
-  });
-  const egressDenialsExpired = await input.expireEgressDenials({
-    dryRun,
-    limit,
-  });
-  input.logger.info("Expired egress denials deleted", {
-    dry_run: dryRun,
-    deleted_count: egressDenialsExpired,
   });
   const webSessionsDeleted = await input.deleteExpiredWebSessions({
     dryRun,
@@ -437,9 +408,6 @@ export async function runReconciler(input: {
     parkedExpired,
     reminded,
     inputReturns,
-    decisionsExpired,
-    toolAuditsExpired,
-    egressDenialsExpired,
     webSessionsDeleted,
     envStartsPurged,
     slackInboundPayloadsPurged,

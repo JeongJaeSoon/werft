@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import {
+  callerFor,
+  type DecisionEntry,
+  type SessionCatalog,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createPostgresDecisionLog } from "../access-control/authz-decisions.ts";
 import * as schema from "../schema.ts";
 import { workerCredentials } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
@@ -614,7 +620,11 @@ describe("the mark of an egress denial", () => {
     const denial = await one<{ id: string }>(
       "SELECT id::text AS id FROM egress_denials",
     );
-    return { id: denial.id, sessionId: recorded.sessionId };
+    return {
+      id: denial.id,
+      sessionId: recorded.sessionId,
+      tokenHash: credential.tokenHash,
+    };
   }
 
   test("carries the workspace of its session, and the denial goes out as a bundle of that workspace", async () => {
@@ -680,6 +690,184 @@ describe("the mark of an egress denial", () => {
     const next = await pick("egress_denials");
     expect(JSON.parse(next?.rows[0]?.line ?? "{}").row.method).toBe("POST");
   });
+
+  test("a refusal that comes again is counted on its row, and the row goes out again at a larger version saying how often", async () => {
+    const { id, tokenHash } = await denied();
+    const bundle = await pick("egress_denials");
+    if (bundle === null) throw new Error("nothing picked");
+    expect(JSON.parse(bundle.rows[0]?.line ?? "{}").row.count).toBe(1);
+    await confirmAuditExportBundle(db, {
+      table: "egress_denials",
+      workspaceId: bundle.workspaceId,
+      ...stored(),
+      rows: bundle.rows,
+    });
+
+    const again = await recordEgressDenial(db, {
+      tokenHash,
+      host: "example.com",
+      port: 443,
+    });
+    expect(again.outcome).toBe("counted");
+    const [mark, ...others] = await marksOf("egress_denials");
+    expect(others).toEqual([]);
+    expect(mark?.id).toBe(id);
+    expect(BigInt(mark?.version ?? 0)).toBeGreaterThan(
+      BigInt(bundle.rows[0]?.version ?? 0),
+    );
+    const next = await pick("egress_denials");
+    expect(JSON.parse(next?.rows[0]?.line ?? "{}").row).toMatchObject({
+      id,
+      count: 2,
+    });
+  });
+});
+
+/**
+ * One member's ordinary allow of a read of one session, a request of its own
+ * each time: the decision log counts them on the hour's one row.
+ */
+function reader() {
+  const caller = callerFor(
+    {
+      kind: "user",
+      id: crypto.randomUUID(),
+      workspace_id: crypto.randomUUID(),
+      role: "member",
+      scopes: ["sessions:read"],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
+  );
+  const sessionId = crypto.randomUUID();
+  return (): DecisionEntry => ({
+    request: {
+      subject: caller.subject,
+      action: "session.read",
+      resource: { kind: "session", id: sessionId, owner_scope: caller.ownerId },
+      request_id: crypto.randomUUID(),
+    },
+    decision: {
+      outcome: "allow",
+      reason_code: "ok",
+      effective_scopes: ["sessions:read"],
+      policy_version: "m17",
+      decision_id: crypto.randomUUID(),
+    },
+    ordinary: true,
+  });
+}
+
+/** The count kept beside a decision row, its last time as JSON prints it. */
+const countOf = (decisionId: string) =>
+  one<{ count: number; last_at: string }>(
+    "SELECT count, to_jsonb(last_at) #>> '{}' AS last_at FROM authz_decision_repeats WHERE decision_id = $1",
+    [decisionId],
+  );
+
+describe("the count of a counted read", () => {
+  beforeEach(() => startAuditExport(db));
+
+  test("goes out with its decision row, beside it; a count that goes up keeps the row's one mark at a larger version, and one that goes up after the row went out marks it again, past the version exported", async () => {
+    const log = createPostgresDecisionLog(db);
+    const read = reader();
+    const first = read();
+    const id = first.decision.decision_id;
+    await log.record(first);
+    const [written] = await marksOf("authz_decisions");
+    expect(written?.id).toBe(id);
+    await log.record(read());
+    const [added, ...others] = await marksOf("authz_decisions");
+    if (added === undefined) throw new Error("no mark");
+    expect(others).toEqual([]);
+    expect(added.id).toBe(id);
+    expect(BigInt(added.version)).toBeGreaterThan(
+      BigInt(written?.version ?? 0),
+    );
+
+    const bundle = await pick("authz_decisions");
+    if (bundle === null) throw new Error("nothing picked");
+    expect(bundle.rows.map((picked) => [picked.id, picked.version])).toEqual([
+      [id, added.version],
+    ]);
+    const line = JSON.parse(bundle.rows[0]?.line ?? "{}");
+    expect(Object.keys(line)).toEqual([
+      "table",
+      "id",
+      "version",
+      "counted",
+      "row",
+    ]);
+    expect(line.counted).toEqual(await countOf(id));
+    expect(line.counted.count).toBe(2);
+    expect(line.row).toMatchObject({ id, ordinary_allow: true });
+    expect(
+      await confirmAuditExportBundle(db, {
+        table: "authz_decisions",
+        workspaceId: bundle.workspaceId,
+        ...stored(),
+        rows: bundle.rows,
+      }),
+    ).toBe(1);
+    expect(await marksOf("authz_decisions")).toEqual([]);
+
+    await log.record(read());
+    const [again, ...rest] = await marksOf("authz_decisions");
+    expect(rest).toEqual([]);
+    expect(again?.id).toBe(id);
+    expect(BigInt(again?.version ?? 0)).toBeGreaterThan(BigInt(added.version));
+    const next = JSON.parse(
+      (await pick("authz_decisions"))?.rows[0]?.line ?? "{}",
+    );
+    expect(next.counted).toEqual(await countOf(id));
+    expect(next.counted.count).toBe(3);
+  });
+
+  test("of a row from before the start marks nothing as it goes up, and the backlog sends the row with its count", async () => {
+    await client.query("DELETE FROM audit_export_start");
+    await client.query("DELETE FROM audit_export_backfills");
+    const log = createPostgresDecisionLog(db);
+    const read = reader();
+    const first = read();
+    await log.record(first);
+    await log.record(read());
+    expect(await markedNothing()).toEqual({ marks: 0, versionTaken: false });
+
+    await startAuditExport(db);
+    expect(
+      await markAuditExportBacklog(db, {
+        table: "authz_decisions",
+        maxRows: 10,
+      }),
+    ).toEqual({ marked: 1, done: true });
+    const line = JSON.parse(
+      (await pick("authz_decisions"))?.rows[0]?.line ?? "{}",
+    );
+    expect(line.id).toBe(first.decision.decision_id);
+    expect(line.counted.count).toBe(2);
+  });
+
+  test("whose decision row is gone marks nothing, as such a mark would wait for good", async () => {
+    const log = createPostgresDecisionLog(db);
+    const read = reader();
+    const first = read();
+    await log.record(first);
+    await client.query("DELETE FROM authz_decisions WHERE id = $1", [
+      first.decision.decision_id,
+    ]);
+    expect(await marksOf("authz_decisions")).toEqual([]);
+    await log.record(read());
+    expect((await countOf(first.decision.decision_id)).count).toBe(2);
+    expect(await marksOf("authz_decisions")).toEqual([]);
+  });
+
+  test("is marked by its owner's right on a pinned search_path", async () => {
+    expect(
+      await one(
+        "SELECT prosecdef AS definer, proconfig AS config FROM pg_proc WHERE proname = 'authz_decision_repeats_audit_export_mark'",
+      ),
+    ).toEqual({ definer: true, config: ["search_path=pg_catalog, pg_temp"] });
+  });
 });
 
 describe("a bundle", () => {
@@ -701,7 +889,13 @@ describe("a bundle", () => {
       for (const picked of bundle?.rows ?? []) {
         expect(picked.version).toBe(versions.get(picked.id) ?? "");
         const line = JSON.parse(picked.line);
-        expect(Object.keys(line)).toEqual(["table", "id", "version", "row"]);
+        // A decision row carries what counts it (null here), before the row.
+        expect(Object.keys(line)).toEqual(
+          table === "authz_decisions"
+            ? ["table", "id", "version", "counted", "row"]
+            : ["table", "id", "version", "row"],
+        );
+        if (table === "authz_decisions") expect(line.counted).toBeNull();
         expect([line.table, line.id, String(line.version)]).toEqual([
           table,
           picked.id,

@@ -22,7 +22,6 @@ import {
   bigint,
   boolean,
   check,
-  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -46,6 +45,7 @@ import {
 import { bytea } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { receipts, sessions, turns } from "./schema.ts";
+import { launchPlans } from "./schema-launch-plans.ts";
 
 // A repository the session's agent attached mid-session, one row per repository: a
 // second call reads the row instead of attaching again. `pending` until a
@@ -501,6 +501,11 @@ export const workerLaunches = pgTable(
     runtimeSdkVersion: text("runtime_sdk_version"),
     runtimeCliVersion: text("runtime_cli_version"),
     runtimeProfileScheme: integer("runtime_profile_scheme"),
+    // Null on a launch reserved before it was kept; it runs standard.
+    runtime: text(),
+    // The launch plan the runtime was taken from; null on a launch reserved
+    // without one.
+    planId: uuid("plan_id").references(() => launchPlans.id),
     // Launch attempts that failed before any worker bound: a create or start
     // the provider refused, or a resource that exited unclaimed. Never reset,
     // so a launch that keeps failing reaches the scheduler's limit and gives
@@ -590,54 +595,10 @@ export const workerLaunches = pgTable(
       "worker_launches_launch_attempts_check",
       sql`${table.launchAttempts} >= 0`,
     ),
-  ],
-);
-
-// One row per minute a scheduling pass ran, on the database's clock: a
-// minute with no row is a minute no pass finished.
-export const executionQueueSamples = pgTable("execution_queue_samples", {
-  minute: timestamp({ withTimezone: true }).primaryKey(),
-  sessionsInLine: integer("sessions_in_line").notNull(),
-  executionSlotsUsed: integer("execution_slots_used").notNull(),
-  executionSlotLimit: integer("execution_slot_limit").notNull(),
-  // Every owner's sessions not cleaned up, counted to the end: what the
-  // installation's figures show once they pass what a read counts at once.
-  // Null in a minute an older image sampled.
-  sessionsIdle: integer("sessions_idle"),
-  sessionsFailed: integer("sessions_failed"),
-  sessionsStopped: integer("sessions_stopped"),
-  sessionsTotal: integer("sessions_total"),
-});
-
-// The scheduler's passes summed since the first, one row (id always true):
-// each pass that ran under the lock adds itself at its end, and the metrics
-// role reads the row at a scrape. `duration_le[i]` counts the passes within
-// SCHEDULER_PASS_DURATION_BUCKETS[i] seconds.
-export const schedulerPassTotals = pgTable(
-  "scheduler_pass_totals",
-  {
-    id: boolean().primaryKey().default(true),
-    completed: bigint({ mode: "number" }).notNull(),
-    more: bigint({ mode: "number" }).notNull(),
-    failed: bigint({ mode: "number" }).notNull().default(0),
-    durationSeconds: doublePrecision("duration_seconds").notNull(),
-    durationLe: bigint("duration_le", { mode: "number" }).array().notNull(),
-    launches: bigint({ mode: "number" }).notNull(),
-    reconciled: bigint({ mode: "number" }).notNull(),
-    idleStops: bigint("idle_stops", { mode: "number" }).notNull(),
-    workspacesScanned: bigint("workspaces_scanned", {
-      mode: "number",
-    }).notNull(),
-    reconcileSeconds: doublePrecision("reconcile_seconds").notNull(),
-    makeRoomSeconds: doublePrecision("make_room_seconds").notNull(),
-    fillSeconds: doublePrecision("fill_seconds").notNull(),
-    workspacesSeconds: doublePrecision("workspaces_seconds").notNull(),
-    lastPassEndAt: timestamp("last_pass_end_at", {
-      withTimezone: true,
-    }).notNull(),
-  },
-  (table) => [
-    check("scheduler_pass_totals_single_row_check", sql`${table.id}`),
+    check(
+      "worker_launches_runtime_check",
+      sql`${table.runtime} IS NULL OR ${table.runtime} IN ('default', 'standard', 'highest')`,
+    ),
   ],
 );
 
@@ -770,8 +731,10 @@ export const workerCredentials = pgTable(
 
 // A destination the forward proxy refused an attempt's engine, reported with
 // its `egress_report` token: host and port only (no path seen in a tunnel),
-// one row per turn (null outside one) and host:port, EGRESS_DENIALS_PER_ATTEMPT
-// at most, kept past the attempt for audit retention (expireEgressDenials).
+// one row per turn (null outside one), host:port, method and reason, counting
+// how often that refusal came again; as many rows as the attempt meets
+// refusals, kept past the attempt and past audit retention: nothing deletes a
+// row, and the apps' role may not.
 export const egressDenials = pgTable(
   "egress_denials",
   {
@@ -796,6 +759,12 @@ export const egressDenials = pgTable(
     method: text(),
     // What the refused request's path said that an admin can act on.
     hint: text().$type<EgressDenialHint>(),
+    // How often the proxy reported this same refusal, and when first and
+    // last. A row from before these reads 1, and its two times, null, read
+    // as created_at.
+    count: integer().notNull().default(1),
+    firstAt: timestamp("first_at", { withTimezone: true }),
+    lastAt: timestamp("last_at", { withTimezone: true }),
     // As on egress_accesses: the host was longer than a DNS name may be and
     // is kept cut to 253. Not a reason, so a reader that knows only the
     // reasons reads the row as before.
@@ -806,8 +775,17 @@ export const egressDenials = pgTable(
       "egress_denials_reason_check",
       sql`(${table.reason} IS NULL OR ${table.reason} IN (${sqlLiterals(EGRESS_DENIAL_REASONS.filter((reason) => reason !== "not_listed"))})) AND (${table.method} IS NULL OR ${table.method} ~ '^[A-Za-z]{1,32}$') AND (${table.hint} IS NULL OR ${table.hint} IN (${sqlLiterals(EGRESS_DENIAL_HINTS)}))`,
     ),
-    unique("egress_denials_turn_host_key")
-      .on(table.attemptId, table.turnId, table.host, table.port)
+    // What makes a refusal the same one come again. Nulls match nulls: a
+    // refusal outside a turn, of no known method, off the lists.
+    unique("egress_denials_repeat_key")
+      .on(
+        table.attemptId,
+        table.turnId,
+        table.host,
+        table.port,
+        table.method,
+        table.reason,
+      )
       .nullsNotDistinct(),
     check("egress_denials_port_check", sql`${table.port} BETWEEN 1 AND 65535`),
     check("egress_denials_host_check", sql`char_length(${table.host}) <= 253`),

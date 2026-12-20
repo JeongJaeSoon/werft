@@ -36,7 +36,10 @@ import { newPartitionedSession } from "../testing/sessions.ts";
 import { taskClosePayloadHash } from "./close-control.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import { decideRecoveryAtomic as decideRecoveryWith } from "./recovery-control.ts";
-import { readSessionTask as readSessionTaskWith } from "./task-close.ts";
+import {
+  readSessionTask as readSessionTaskWith,
+  turnClock,
+} from "./task-close.ts";
 
 const decideRecoveryAtomic = (
   db: Database,
@@ -197,7 +200,10 @@ test("pull request close: a hidden session is no candidate, and is one again onc
 
 /** The database, with `then` run right after the pass reads its candidates. */
 function afterCandidates(
-  then: (candidates: { id: string }[]) => Promise<void>,
+  then: (
+    candidates: { id: string }[],
+    statement: Parameters<Database["execute"]>[0],
+  ) => Promise<void>,
 ): Database {
   return new Proxy(db, {
     get(target, key) {
@@ -207,7 +213,7 @@ function afterCandidates(
       }
       return async (...args: Parameters<Database["execute"]>) => {
         const rows = await target.execute(...args);
-        await then(rowsOf<{ id: string }>(rows));
+        await then(rowsOf<{ id: string }>(rows), args[0]);
         return rows;
       };
     },
@@ -757,6 +763,27 @@ describe("a task's time rules", () => {
     }
   }
 
+  /**
+   * Runs `then` with the database's now() standing at `at`: a now() on the
+   * search path ahead of pg_catalog's. clock_timestamp() still runs.
+   */
+  async function frozenNow(at: number, then: () => Promise<void>) {
+    const [path] = rowsOf<{ search_path: string }>(
+      await db.execute(sql`SHOW search_path`),
+    );
+    await client.exec(`CREATE SCHEMA IF NOT EXISTS frozen_clock;
+      CREATE OR REPLACE FUNCTION frozen_clock.now() RETURNS timestamptz
+        LANGUAGE sql STABLE
+        AS 'SELECT current_setting(''frozen_clock.at'')::timestamptz';
+      SET frozen_clock.at = '${new Date(at).toISOString()}';
+      SET search_path = ${path?.search_path}, frozen_clock, pg_catalog`);
+    try {
+      await then();
+    } finally {
+      await client.exec(`SET search_path = ${path?.search_path}`);
+    }
+  }
+
   // P12: one database of tasks in every state, one pass, and the time rules
   // written out apart from the SQL. A task comes due once its last activity
   // is its idle days old, or its quiet days once it reached its limits and
@@ -974,27 +1001,6 @@ describe("a task's time rules", () => {
         await threadPost(sessionId, post, { at, closed });
       }
       return sessionId;
-    }
-
-    /**
-     * Runs `then` with the database's now() standing at `at`: a now() on the
-     * search path ahead of pg_catalog's. clock_timestamp() still runs.
-     */
-    async function frozenNow(at: number, then: () => Promise<void>) {
-      const [path] = rowsOf<{ search_path: string }>(
-        await db.execute(sql`SHOW search_path`),
-      );
-      await client.exec(`CREATE SCHEMA IF NOT EXISTS frozen_clock;
-        CREATE OR REPLACE FUNCTION frozen_clock.now() RETURNS timestamptz
-          LANGUAGE sql STABLE
-          AS 'SELECT current_setting(''frozen_clock.at'')::timestamptz';
-        SET frozen_clock.at = '${new Date(at).toISOString()}';
-        SET search_path = ${path?.search_path}, frozen_clock, pg_catalog`);
-      try {
-        await then();
-      } finally {
-        await client.exec(`SET search_path = ${path?.search_path}`);
-      }
     }
 
     const t = (over: Partial<Timed>): Timed => ({
@@ -1235,6 +1241,241 @@ describe("a task's time rules", () => {
       });
       expect(await dormantOf(sessionId)).toBe(true);
     }
+  });
+
+  // The pass reads the turns of the tasks old enough on their own row alone.
+  // What it finds due is what it found when it read every task's turns.
+  test("a pass that reads the turns of tasks old enough on their own row finds due the ones reading every task's turns found, on the day and either side of it", async () => {
+    type Scene = {
+      /** How long before the pass its turns ended; null for a task with none. */
+      ended: number | null;
+      count?: number;
+      created?: number;
+      /** Its last turn stamp, when not the end of its turns. */
+      stamp?: number | null;
+      open?: "queued" | "running";
+      /** A person's post in its open thread. */
+      post?: number;
+      /** A task handed to a standalone session has closing rules and no limits. */
+      limits?: false;
+      admission?: "recovery_required";
+    };
+    const SCENES: Record<string, Scene> = {
+      "idle 14 days": { ended: 14 * DAY },
+      "a millisecond short of 14 days": { ended: 14 * DAY - 1 },
+      "a millisecond past 14 days": { ended: 14 * DAY + 1 },
+      "no turn, created 14 days ago": { ended: null, created: 14 * DAY },
+      "no turn, created a millisecond short of 14 days": {
+        ended: null,
+        created: 14 * DAY - 1,
+      },
+      "a turn queued": { ended: 30 * DAY, open: "queued" },
+      "a turn running": { ended: 30 * DAY, open: "running" },
+      "past its limits, quiet 7 days": { ended: 7 * DAY, count: 40 },
+      "past its limits, a millisecond short of 7 days": {
+        ended: 7 * DAY - 1,
+        count: 40,
+      },
+      "within its limits, idle 10 days": { ended: 10 * DAY },
+      "a turn after its last turn stamp": { ended: 6 * DAY, stamp: 20 * DAY },
+      "a last turn stamp after its turns": { ended: 20 * DAY, stamp: 13 * DAY },
+      "no last turn stamp, its turns 14 days old": {
+        ended: 14 * DAY,
+        stamp: null,
+      },
+      "a person's post 6 days ago": { ended: 15 * DAY, post: 6 * DAY },
+      "no limits, 40 turns, idle 10 days": {
+        ended: 10 * DAY,
+        count: 40,
+        limits: false,
+      },
+      "no limits, idle 14 days": { ended: 14 * DAY, limits: false },
+      "no limits, no turn, created 14 days ago": {
+        ended: null,
+        created: 14 * DAY,
+        limits: false,
+      },
+      "past its limits, left to a recovery decision 10 days": {
+        ended: 10 * DAY,
+        count: 40,
+        admission: "recovery_required",
+      },
+    };
+    const anchor = Date.now();
+    const ago = (ms: number) => new Date(anchor - ms);
+    const labels = new Map<string, string>();
+    for (const [label, scene] of Object.entries(SCENES)) {
+      const { sessionId } = await newPartitionedSession(db, "bound");
+      labels.set(sessionId, label);
+      const stamp = scene.stamp === undefined ? scene.ended : scene.stamp;
+      await db
+        .update(sessions)
+        .set({
+          taskClosing: TASK_CLOSING_DEFAULT,
+          taskInterpretation: scene.limits === false ? null : INTERPRETATION,
+          admissionState: scene.admission ?? "paused",
+          status: statusIn(scene.admission ?? "paused"),
+          createdAt: ago(scene.created ?? 30 * DAY),
+          lastTurnAt: stamp === null ? null : ago(stamp),
+        })
+        .where(eq(sessions.id, sessionId));
+      if (scene.ended === null) {
+        // Only its turns go; the keys to them are not under test.
+        await client.exec("SET session_replication_role = replica");
+        try {
+          await db.delete(turns).where(eq(turns.sessionId, sessionId));
+        } finally {
+          await client.exec("SET session_replication_role = origin");
+        }
+        continue;
+      }
+      const ran = {
+        status: "completed",
+        createdAt: ago(scene.ended),
+        startedAt: ago(scene.ended),
+        endedAt: ago(scene.ended),
+      };
+      await db.update(turns).set(ran).where(eq(turns.sessionId, sessionId));
+      const count = scene.count ?? 1;
+      if (count > 1) {
+        await db.insert(turns).values(
+          Array.from({ length: count - 1 }, (_, index) => ({
+            sessionId,
+            sequence: index + 2,
+            message: `turn ${index + 2}`,
+            ...ran,
+          })),
+        );
+      }
+      if (scene.open !== undefined) {
+        await db.insert(turns).values({
+          sessionId,
+          sequence: count + 1,
+          message: "one more thing",
+          status: scene.open,
+          createdAt: ago(scene.ended),
+          startedAt: scene.open === "running" ? ago(scene.ended) : null,
+        });
+      }
+      if (scene.post !== undefined) {
+        await threadPost(sessionId, "person", {
+          at: ago(scene.post),
+          closed: false,
+        });
+      }
+    }
+    const named = (rows: { id: string }[]) =>
+      rows.map(({ id }) => labels.get(id)).sort();
+    const DUE = [
+      "a millisecond past 14 days",
+      "idle 14 days",
+      "no last turn stamp, its turns 14 days old",
+      "no limits, idle 14 days",
+      "no limits, no turn, created 14 days ago",
+      "no turn, created 14 days ago",
+      "past its limits, quiet 7 days",
+    ];
+
+    await frozenNow(anchor, async () => {
+      // The pass's statement as it was when it read every task's turns.
+      const everyTask = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          SELECT s.id FROM sessions s
+            ${turnClock(slackSessionCloseParticipation, "open")}
+          WHERE s.admission_state IN
+              ('active', 'paused', 'stopped', 'recovery_required')
+            AND s.task_closing IS NOT NULL
+            AND s.task_closed_reason IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM turns q
+              WHERE q.session_id = s.id AND (q.status = 'running'
+                OR (q.status = 'queued'
+                  AND s.admission_state <> 'recovery_required')))
+            AND (a.at <= now() - make_interval(
+                days => (s.task_closing ->> 'idleDays')::int)
+              OR (a.at <= now() - make_interval(
+                  days => (s.task_closing ->> 'quietAfterLimitDays')::int)
+                AND (a.turns
+                    >= (s.task_interpretation -> 'limits' ->> 'turns')::int
+                  OR a.worked >= make_interval(hours =>
+                    (s.task_interpretation -> 'limits' ->> 'hours')::int))
+                AND s.admission_state <> 'recovery_required'))
+            AND (s.dormant_since IS NULL
+              OR s.admission_state = 'recovery_required')
+            AND NOT EXISTS (
+              SELECT 1 FROM session_cleanups hidden
+              WHERE hidden.session_id = s.id
+                AND hidden.state IN ('deleted', 'purging'))`),
+      );
+      expect(named(everyTask)).toEqual(DUE);
+
+      let candidates: { id: string }[] | undefined;
+      const sweep = createPostgresTaskCloses(
+        afterCandidates(async (rows) => {
+          candidates ??= rows;
+        }),
+      );
+      expect(await sweep.applyTimeRules(50)).toEqual({
+        dormant: 7,
+        closed: 0,
+        held: 0,
+      });
+      expect(named(candidates ?? [])).toEqual(DUE);
+    });
+  });
+
+  test("a pass reads the turns of the tasks alone whose own row is as old as a rule that can make them due", async () => {
+    // Within their limits and idle under 14 days: none is due. Two are as
+    // old as their quiet days, which only their turns tell do not count.
+    for (const [name, days] of [
+      ["1", 10],
+      ["2", 8],
+      ["3", 6],
+      ["4", 1],
+    ] as const) {
+      await quietTask(name, days);
+    }
+    // As old as their quiet days too, which never make these two due: one
+    // has no limits to reach, one waits on a recovery decision.
+    await db
+      .update(sessions)
+      .set({ taskInterpretation: null })
+      .where(eq(sessions.id, await quietTask("5", 10)));
+    await db
+      .update(sessions)
+      .set({ admissionState: "recovery_required", status: "failed" })
+      .where(eq(sessions.id, await quietTask("6", 10)));
+    // Made 20 days ago but worked 1 day ago: the work is what its age is read
+    // from, so its turns are not read.
+    await db
+      .update(sessions)
+      .set({ createdAt: new Date(Date.now() - 20 * DAY) })
+      .where(eq(sessions.id, await quietTask("7", 1)));
+    let statement: Parameters<Database["execute"]>[0] | undefined;
+    const sweep = createPostgresTaskCloses(
+      afterCandidates(async (_, ran) => {
+        statement ??= ran;
+      }),
+    );
+    expect(await sweep.applyTimeRules(50)).toEqual({
+      dormant: 0,
+      closed: 0,
+      held: 0,
+    });
+    if (statement === undefined) throw new Error("no statement");
+    const [explained] = rowsOf<{ "QUERY PLAN": unknown }>(
+      await db.execute(sql`EXPLAIN (ANALYZE, FORMAT JSON) ${statement}`),
+    );
+    type Node = Record<string, unknown> & { Plans?: Node[] };
+    /** How many times each scan of the turns the clock aggregates ran. */
+    const turnReads = (node: Node): number[] => [
+      ...(node["Relation Name"] === "turns" && node.Alias === "t"
+        ? [Number(node["Actual Loops"])]
+        : []),
+      ...(node.Plans ?? []).flatMap(turnReads),
+    ];
+    const [{ Plan }] = explained?.["QUERY PLAN"] as [{ Plan: Node }];
+    expect(turnReads(Plan)).toEqual([2]);
   });
 
   test("setting a task aside is the system's, by its time rules, one record on its stream and nothing else of it changed", async () => {

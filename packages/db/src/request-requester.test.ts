@@ -9,6 +9,7 @@ import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWor
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
+  apiKeys,
   pendingRequests,
   sessions,
   turns,
@@ -128,6 +129,40 @@ describe("the requester of a request's place", () => {
         }),
       ),
     ).toBe(people.root);
+  });
+
+  test("a turn a wait woke: the person who armed it, or the maker of the key whose turn armed it", async () => {
+    const wait = (root: Record<string, unknown>) => ({
+      requesterKind: "agent",
+      requesterId: randomUUID(),
+      requesterAuth: {
+        method: "wait",
+        wait_id: randomUUID(),
+        root: { requester_auth: null, via: [], ...root },
+      },
+    });
+    expect(
+      await of(
+        await pending(
+          wait({ requester_kind: "user", requester_id: people.root }),
+        ),
+      ),
+    ).toBe(people.root);
+    const keyId = randomUUID();
+    await db.insert(apiKeys).values({
+      id: keyId,
+      keyHash: Buffer.from(randomUUID()),
+      ownerId: ws,
+      workspaceId: ws,
+      kind: "personal",
+      createdByUserId: actor,
+      scopes: ["sessions:write"],
+    });
+    expect(
+      await of(
+        await pending(wait({ requester_kind: "api_key", requester_id: keyId })),
+      ),
+    ).toBe(actor);
   });
 
   test("a turn a bot asked for, or a key that is gone, has no requester", async () => {

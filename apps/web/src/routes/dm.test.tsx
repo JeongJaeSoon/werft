@@ -19,7 +19,6 @@ import { dmEn, dmJa, dmKo } from "../i18n/dm.ts";
 import {
   apiError,
   json,
-  me,
   memberMe,
   USER_ID,
   WORKSPACE_ID,
@@ -51,6 +50,7 @@ function agent(name: string, dm: boolean | null): AgentListItem {
     activation_revision: 1,
     auto_model_migration: false,
     packages_enabled: false,
+    security_level: "standard" as const,
     dm_enabled: dm ?? true,
     model_migration_failure: null,
     ownerless: false,
@@ -193,55 +193,6 @@ const pane = async (name: string) =>
   ) as HTMLElement;
 
 describe("웹 DM 화면", () => {
-  test("관리 쪽에서 업무를 누르면 수신함으로 가고, 업무 쪽 에이전트 머리말의 전체 링크가 /dm을 연다", async () => {
-    const reviewer = agent("리뷰 도우미", true);
-    const { history } = renderAt("/", {
-      ...dmServer({ agents: [reviewer] }),
-      "GET /v1/auth/me": () => json(200, me()),
-    });
-    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(nav).findByRole("link", { name: "에이전트" });
-    expect(
-      within(nav).queryByRole("link", { name: "전체 1, 에이전트 모두 보기" }),
-    ).toBeNull();
-    (await screen.findByRole("button", { name: "업무" })).click();
-    await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
-    // The work side draws a list of its own.
-    const work = screen.getByRole("navigation", { name: "주요 메뉴" });
-    const link = await within(work).findByRole("link", {
-      name: "전체 1, 에이전트 모두 보기",
-    });
-    expect(link.getAttribute("href")).toBe("/dm");
-    link.click();
-    await waitFor(() => expect(history.location.pathname).toBe("/dm"));
-    await waitFor(() => expect(link.getAttribute("aria-current")).toBe("page"));
-    const agents = await pane("에이전트");
-    expect(
-      await within(agents).findByRole("link", { name: /리뷰 도우미/ }),
-    ).toBeDefined();
-  });
-
-  test("에이전트 목록은 dm_enabled가 false인 에이전트만 받지 않는다고 보이고, 칸이 없으면 켜짐으로 읽는다", async () => {
-    const on = agent("리뷰 도우미", true);
-    const off = agent("결제 에이전트", false);
-    const older = agent("문서 도우미", null);
-    renderAt("/dm", dmServer({ agents: [on, off, older] }), "ko", "warn");
-    const agents = await pane("에이전트");
-    const row = async (name: string) =>
-      within(agents).findByRole("link", { name: new RegExp(name) });
-    expect((await row("결제 에이전트")).textContent).toContain(
-      dmKo["dm.agents.off"],
-    );
-    expect((await row("결제 에이전트")).dataset.dm).toBe("off");
-    expect((await row("리뷰 도우미")).textContent).not.toContain(
-      dmKo["dm.agents.off"],
-    );
-    expect((await row("문서 도우미")).dataset.dm).toBe("on");
-    expect((await row("문서 도우미")).textContent).not.toContain(
-      dmKo["dm.agents.off"],
-    );
-  });
-
   test("주제 목록은 웹 첫 줄, Slack에서 시작한 주제, 남지 않은 글과 상태 일곱 가지를 보인다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const items = [

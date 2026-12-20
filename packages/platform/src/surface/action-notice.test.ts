@@ -91,8 +91,8 @@ describe("action notices", () => {
     for (const locale of ["en", "ja"] as const) {
       const text = (reason: (typeof WORKFLOWS_PUSH_REASON_VALUES)[number]) =>
         actionNoticeText(locale, { ...base, result: "push_failed", reason });
-      expect(text("workflows_ceiling_off")).toMatch(/workspace admin|アドミン/);
-      expect(text("workflows_both_off")).toMatch(/workspace admin|アドミン/);
+      expect(text("workflows_ceiling_off")).toMatch(/workspace admin|管理者/);
+      expect(text("workflows_both_off")).toMatch(/workspace admin|管理者/);
       expect(text("workflows_off")).not.toMatch(/ceiling|上限|owner/);
     }
   });

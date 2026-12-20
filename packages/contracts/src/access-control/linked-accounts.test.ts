@@ -31,7 +31,7 @@ describe("LINK_MESSAGES", () => {
       "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다. 어드민에게 문의하세요",
     );
     expect(LINK_MESSAGES.githubUnset).toBe(
-      "어드민이 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+      "어드민이 앱 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
     );
   });
 });

@@ -149,7 +149,7 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.hint":
     "ターンの終わりにメモリフォルダから取り込まなかったファイルと、まとめて拒否したターンを新しい順に表示します。ファイルの本文は表示しません。",
   "agent.memory.forbidden":
-    "取り込まなかった記録は、ワークスペースの admin とこのエージェントの管理者だけが閲覧できます。",
+    "取り込まなかった記録は、ワークスペースの管理者とこのエージェントの管理者だけが閲覧できます。",
   "agent.memory.loading": "取り込まなかった記録を読み込み中",
   "agent.memory.empty": "取り込まなかった記録はありません",
   "agent.memory.emptyHint":

@@ -32,11 +32,11 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 
 ## 設置後の設定確認 [#설치-뒤-설정-점검]
 
-リモート利用がある設置では、[接続経路](/run-server/self-hosting/access)、[最初の admin と key](/run-server/self-hosting/users-and-keys)、[モデル接続](/run-server/self-hosting/model-connections) の順に初期設定を終えます。ワークスペースは最初の admin を作成するときに一緒に作られ、コンソールに新規ワークスペース作成画面はありません。ready 応答は DB・schema・設定の準備状態のみを確認するため、設置後に次の項目をコンソールで順に確認します。
+リモート利用がある設置では、[接続経路](/run-server/self-hosting/access)、[最初の管理者と key](/run-server/self-hosting/users-and-keys)、[モデル接続](/run-server/self-hosting/model-connections) の順に初期設定を終えます。ワークスペースは最初の管理者を作成するときに一緒に作られ、コンソールに新規ワークスペース作成画面はありません。ready 応答は DB・schema・設定の準備状態のみを確認するため、設置後に次の項目をコンソールで順に確認します。
 
 | 順 | 確認する設定 | コンソール経路 | 参照 |
 | --- | --- | --- | --- |
-| 1 | 最初の admin ログイン | `/login` | [最初の admin 作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
+| 1 | 最初の管理者ログイン | `/login` | [最初の管理者作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
 | 2 | モデル接続と既定モデル | `/settings/workspace/model-connections` | [コンソール接続とモデル一覧](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
 | 3 | チーム作成とメンバー招待・ロール | `/members/teams`、`/members` | [メンバー](/members)、[権限](/agents/permissions) |
 | 4 | エージェント作成・カード編集・公開 | `/agents/new`、`/agents/<agent-id>?tab=settings` | [エージェント作成](/agents/create)、[指示と役割](/agents/instructions-and-roles) |

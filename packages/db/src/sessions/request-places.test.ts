@@ -34,6 +34,27 @@ describe("requesterOfPlace", () => {
     expect(followUp(null)).toBeNull();
   });
 
+  const woken = (root: unknown, rootKeyCreator: string | null = null) =>
+    requesterOfPlace({
+      turnKind: "agent",
+      turnRequester: randomUUID(),
+      turnKeyCreator: null,
+      rootKeyCreator,
+      turnAuth: { method: "wait", wait_id: randomUUID(), root },
+      creatorUserId: STARTER,
+      creatorKeyCreator: null,
+    });
+
+  test("a turn a wait woke asks the person who armed it, not the agent nor the session starter", () => {
+    expect(woken({ requester_kind: "user", requester_id: OTHER })).toBe(OTHER);
+  });
+
+  test("a turn a wait woke, armed by a key's turn, asks that key's maker", () => {
+    expect(
+      woken({ requester_kind: "api_key", requester_id: "key-1" }, KEY_MAKER),
+    ).toBe(KEY_MAKER);
+  });
+
   const turnOf = (
     turnKind: string | null,
     turnRequester: string | null,
@@ -112,6 +133,32 @@ describe("approvalPlaceOf", () => {
         });
       }
     }
+  });
+
+  test("a turn a wait woke is asked where the turn that armed it would be: a routine's where only admins answer, a person's where it runs", () => {
+    const wait = (root: unknown) => ({
+      method: "wait",
+      wait_id: randomUUID(),
+      root,
+    });
+    for (const session of SESSIONS) {
+      expect(
+        placeOf(
+          session,
+          "agent",
+          wait({ requester_kind: "routine", requester_id: ROUTINE }),
+        ),
+      ).toBe("scheduled");
+    }
+    expect(
+      SESSIONS.map((session) =>
+        placeOf(
+          session,
+          "agent",
+          wait({ requester_kind: "user", requester_id: OTHER }),
+        ),
+      ),
+    ).toEqual(["public_channel", "private_channel", "dm", "console"]);
   });
 
   test("a person's turn in the same session is asked where it was", () => {

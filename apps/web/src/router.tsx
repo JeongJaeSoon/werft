@@ -38,12 +38,7 @@ import {
   auditLogSearch,
 } from "./routes/audit-log.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
-import {
-  DmAgentScreen,
-  DmScreen,
-  type DmSearch,
-  dmSearch,
-} from "./routes/dm.tsx";
+import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
 import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
 import { HomeScreen } from "./routes/home.tsx";
 import { InboxScreen } from "./routes/inbox.tsx";
@@ -68,6 +63,8 @@ import {
 } from "./routes/login-providers.tsx";
 import { LoginSessionsScreen } from "./routes/login-sessions.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
+import { MoreScreen } from "./routes/more.tsx";
+import { MoreSettingsScreen } from "./routes/more-settings.tsx";
 import { NetworkAccessScreen } from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
@@ -82,6 +79,11 @@ import {
   type ProviderCallbackSearch,
   providerCallbackSearch,
 } from "./routes/provider-callback.tsx";
+import {
+  RosterScreen,
+  type RosterSearch,
+  rosterSearch,
+} from "./routes/roster.tsx";
 import { RuntimePackagesScreen } from "./routes/runtime-packages.tsx";
 import {
   SessionCleanupsScreen,
@@ -274,7 +276,9 @@ const mySessions = createRoute({
 const dm = createRoute({
   getParentRoute: () => authed,
   path: "/dm",
-  component: DmScreen,
+  validateSearch: (search: Record<string, unknown>): RosterSearch =>
+    rosterSearch(search),
+  component: RosterScreen,
 });
 
 const dmAgent = createRoute({
@@ -283,6 +287,20 @@ const dmAgent = createRoute({
   validateSearch: (search: Record<string, unknown>): DmSearch =>
     dmSearch(search),
   component: DmAgentScreen,
+});
+
+// The phone's fourth tab: the admin rows and the account.
+const more = createRoute({
+  getParentRoute: () => authed,
+  path: "/more",
+  component: MoreScreen,
+});
+
+// The phone's list of the workspace settings pages.
+const moreSettings = createRoute({
+  getParentRoute: () => authed,
+  path: "/more/settings",
+  component: MoreSettingsScreen,
 });
 
 const linkedAccounts = createRoute({
@@ -614,6 +632,8 @@ const routeTree = root.addChildren([
     mySessions,
     dm,
     dmAgent,
+    more,
+    moreSettings,
     linkedAccounts,
     slackLink,
     githubLink,

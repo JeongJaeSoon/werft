@@ -455,7 +455,8 @@ function claimedActorMatches(
   return subject.actor_user_id === expected;
 }
 
-// A reason is given to be kept: every decision that carries one is.
+// False for an ordinary allow, kept all the same and marked as one. A reason
+// is given to be kept: every decision that carries one is no ordinary allow.
 export function mustRecord(
   request: AuthorizationRequest,
   decision: AuthorizationDecision,
@@ -1436,13 +1437,13 @@ export function createAuthorizationPolicy(
         !decisions ||
         options?.record === false ||
         (options?.record === "deny" && decision.outcome === "allow") ||
-        !parsed.success ||
-        !mustRecord(parsed.data, decision)
+        !parsed.success
       ) {
         return decision;
       }
+      const ordinary = !mustRecord(parsed.data, decision);
       try {
-        await decisions.record({ request: parsed.data, decision });
+        await decisions.record({ request: parsed.data, decision, ordinary });
         return decision;
       } catch (error) {
         deps.logger?.warn("Authorization decision could not be recorded", {

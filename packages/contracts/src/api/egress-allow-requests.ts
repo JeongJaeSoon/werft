@@ -56,9 +56,8 @@ export const egressAllowRequestAgentSchema = z
     /**
      * The recorded turns the agent was refused this host:port in when it
      * asked: not connection attempts. The same attempt refused it again
-     * within 5 seconds of the proxy's earlier answer is recorded once, and an
-     * attempt records at most 50 refused destinations, so it can be below the
-     * turns that were refused.
+     * within 5 seconds of the proxy's earlier answer is not reported again,
+     * so it can be below the turns that were refused.
      */
     recorded_denied_turns: z.number().int().min(1),
     /**

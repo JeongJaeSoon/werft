@@ -364,7 +364,7 @@ describe("SegmentedControl", () => {
     expect(countOf("전체 12")?.dataset.tone).toBeUndefined();
   });
 
-  test("색 배지는 tone마다 다른 아이콘을 앞에 두고, 아이콘은 이름에 읽히지 않는다", () => {
+  test("danger 배지만 아이콘을 앞에 두고 attention 배지에는 아이콘이 없으며, 아이콘은 이름에 읽히지 않는다", () => {
     const { getByRole } = render(
       <SegmentedControl aria-label="상태" value="all" onValueChange={() => {}}>
         <SegmentedControlItem value="wait" count={2} countTone="attention">
@@ -384,12 +384,10 @@ describe("SegmentedControl", () => {
       );
     const attention = iconOf("답변 대기 2");
     const danger = iconOf("깨짐 1");
-    expect(attention?.classList.contains("lucide-triangle-alert")).toBe(true);
+    expect(attention === null).toBe(true);
     expect(danger?.classList.contains("lucide-circle-x")).toBe(true);
-    for (const icon of [attention, danger]) {
-      expect(icon?.getAttribute("aria-hidden")).toBe("true");
-      expect(icon?.classList.contains("size-3")).toBe(true);
-    }
+    expect(danger?.getAttribute("aria-hidden")).toBe("true");
+    expect(danger?.classList.contains("size-3")).toBe(true);
     // A quiet 0 has no badge, so no icon either.
     expect(iconOf("실패 0") === null).toBe(true);
   });

@@ -39,11 +39,7 @@ export {
   approvalWaitRecipientHolds,
   userLocale,
 } from "./approval-wait-recipients.ts";
-export {
-  authzDecisionsAuditSource,
-  expireByAuditRetention,
-  pastAuditRetention,
-} from "./authz-decisions.ts";
+export { authzDecisionsAuditSource } from "./authz-decisions.ts";
 export {
   lockUnboundRefs,
   recordUnboundRefusal,

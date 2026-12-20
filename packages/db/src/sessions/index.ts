@@ -69,6 +69,7 @@ export {
   surfacePromptOf,
 } from "./pending-requests.ts";
 export {
+  actionableKindsBySession,
   actionableNow,
   actionableOfSession,
   actionableOfTurn,
@@ -196,8 +197,10 @@ export {
 export {
   idleSince,
   idleWorkerCondition,
+  replacementLeavesUnasked,
   seatHandoverStore,
   seatsHandedOver,
+  sessionUncovered,
   turnYieldStore,
 } from "./slot-room.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
@@ -247,6 +250,7 @@ export {
   answersSaid,
   attemptsJoined,
   budgetRefusalOfTurn,
+  budgetRefusedOnTurn,
   capacityWaitMark,
   closedReasonMark,
   cutTurnRetryOf,
@@ -302,6 +306,10 @@ export {
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export {
+  readWorkerStartupTotals,
+  type WorkerStartupTotals,
+} from "./worker-startup-totals.ts";
 export {
   confirmExecutionGone,
   readCheckpointPointer,

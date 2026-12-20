@@ -60,9 +60,9 @@ const PUSH_WHY: Record<UserLocale, Record<ExplainedPushReason, string>> = {
     workflows_off:
       "workflowファイルをpushするには、Werftで「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペース管理者に、エージェントのGitHub設定でオンにするよう依頼してください。",
     workflows_ceiling_off:
-      "workflowファイルをpushするには、ワークスペースのGitHub上限で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。この上限を変えられるのはワークスペースのアドミンだけなので、依頼してください。",
+      "workflowファイルをpushするには、ワークスペースのGitHub上限で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。この上限を変えられるのはワークスペースの管理者だけなので、依頼してください。",
     workflows_both_off:
-      "workflowファイルをpushするには、ワークスペースのGitHub上限とエージェントのGitHub設定の両方で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペースのアドミンに、まず上限をオンにするよう依頼してください。",
+      "workflowファイルをpushするには、ワークスペースのGitHub上限とエージェントのGitHub設定の両方で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペースの管理者に、まず上限をオンにするよう依頼してください。",
     workflows_permission_missing:
       "workflowファイルをpushするには、GitHub AppにWorkflows権限が必要です。ワークスペース管理者に依頼してください。",
     workflows_refused:

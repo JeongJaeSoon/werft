@@ -39,6 +39,7 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   revoke_api_key: "Revoke API key",
   create_team: "Create team",
   rename_team: "Rename team",
+  set_team_managing_channel: "Set team's managing Slack channel",
   delete_team: "Delete team",
   add_team_member: "Added to team",
   remove_team_member: "Removed from team",
@@ -181,6 +182,8 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   set_workspace_mcp_tools: "Change workspace MCP tool allow and block",
   set_workspace_mcp_default_install:
     "Change whether new agents start with a workspace MCP server",
+  set_workspace_mcp_accepted_auth_kinds:
+    "Change the sign-in methods a workspace MCP server takes",
   set_skill_default_install: "Change whether new agents start with a skill",
   allow_egress_destination: "Add an allowed address",
   remove_egress_destination: "Remove an allowed address",
@@ -228,10 +231,10 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   revoke_execution: "実行権限の取り消し",
   issue_password_reset: "パスワード再設定リンクの発行",
   reset_password: "パスワードの再設定",
-  recover_admin: "admin の復旧",
-  bootstrap_admin: "最初の admin の作成",
-  recover_owner: "admin の復旧",
-  bootstrap_owner: "最初の admin の作成",
+  recover_admin: "管理者の復旧",
+  bootstrap_admin: "最初の管理者の作成",
+  recover_owner: "管理者の復旧",
+  bootstrap_owner: "最初の管理者の作成",
   lock_login: "ログインのロック",
   takeover: "セッションの引き継ぎ",
   link_account: "Slack アカウントの連携",
@@ -253,6 +256,7 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   revoke_api_key: "API キーの取り消し",
   create_team: "チームの作成",
   rename_team: "チーム名の変更",
+  set_team_managing_channel: "チームの管理用 Slack チャンネルの設定",
   delete_team: "チームの削除",
   add_team_member: "チームに追加",
   remove_team_member: "チームから削除",
@@ -393,6 +397,8 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   set_workspace_mcp_tools: "ワークスペース MCP ツールの許可・ブロックの変更",
   set_workspace_mcp_default_install:
     "新しいエージェントへのワークスペース MCP サーバーの標準インストールの変更",
+  set_workspace_mcp_accepted_auth_kinds:
+    "ワークスペース MCP サーバーが受け付ける認証方式の変更",
   set_skill_default_install:
     "新しいエージェントへのスキルの標準インストールの変更",
   allow_egress_destination: "許可したアドレスの追加",

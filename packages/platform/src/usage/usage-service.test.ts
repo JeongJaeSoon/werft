@@ -1,4 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import {
   installationLimitsResponseSchema,
   memberLimitsResponseSchema,
@@ -7,6 +14,8 @@ import {
   type UsageToolsResponse,
   usageAchievementsQuerySchema,
   usageAchievementsResponseSchema,
+  usageAgentCostsQuerySchema,
+  usageAgentCostsResponseSchema,
   usageBreakdownQuerySchema,
   usageBreakdownResponseSchema,
   usageOutcomesQuerySchema,
@@ -123,6 +132,13 @@ let adminZeroed: AdminZeroedUsageRecord = {
 };
 const adminZeroedAsked: unknown[] = [];
 const peopleAsked: UsageNarrow[] = [];
+// The workspace's agents and their spend, as the reader would sum them.
+const agentCosts = new Map<string, number>();
+const costsAsked: {
+  ownerId: string;
+  agentIds: readonly string[];
+  since: Date;
+}[] = [];
 const unitsAsked: string[] = [];
 // What the reader says of the execution queue, and the windows asked for.
 const queueHistory: ExecutionQueueFlowRecord["history"] = {
@@ -151,9 +167,10 @@ let installationSessions = noSessions();
 function service(
   session: SessionUsageRecord | null = record,
   incompleteTurnCount = 0,
+  authorization = createAuthorizationPolicy(),
 ) {
   return createUsageService({
-    authorization: createAuthorizationPolicy(),
+    authorization,
     limits,
     reader: {
       installationUsage: async () => ({
@@ -179,6 +196,15 @@ function service(
       },
       agentExists: async (ownerId, agentId) =>
         ownerId === WORKSPACE && agentId === AGENT,
+      agentCosts: async (ownerId, agentIds, since) => {
+        costsAsked.push({ ownerId, agentIds, since });
+        return new Map(
+          agentIds.flatMap((id) => {
+            const micros = agentCosts.get(id);
+            return micros === undefined ? [] : [[id, micros] as const];
+          }),
+        );
+      },
       sessionUsage: async () => session,
       unknownPriceUsage: async (of) => {
         unknownPriceAsked.push(of);
@@ -996,6 +1022,7 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
+        agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         usageSummary: async () => {
           throw new Error("not read");
@@ -1276,6 +1303,7 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
+        agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         usageSummary: async () => {
           throw new Error("not read");
@@ -1387,6 +1415,7 @@ describe("usage service", () => {
             installationUsage: notRead,
             executionQueueFlow: notRead,
             agentExists: async () => false,
+            agentCosts: async () => new Map(),
             sessionUsage: async () => null,
             usageSummary: notRead,
             unknownPriceUsage: notRead,
@@ -1491,6 +1520,7 @@ describe("usage service", () => {
         installationUsage: notRead,
         executionQueueFlow: notRead,
         agentExists: async () => false,
+        agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         usageSummary: notRead,
         unknownPriceUsage: notRead,
@@ -1765,6 +1795,7 @@ describe("usage service", () => {
         installationUsage: notRead,
         executionQueueFlow: notRead,
         agentExists: async () => false,
+        agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         usageSummary: notRead,
         unknownPriceUsage: notRead,
@@ -1860,5 +1891,95 @@ describe("usage service", () => {
       { added: 2, modified: 3, removed: 0 },
       null,
     ]);
+  });
+});
+
+describe("agent costs", () => {
+  const MINE = crypto.randomUUID();
+  const THEIRS = crypto.randomUUID();
+  const IDLE = crypto.randomUUID();
+  // Administers MINE alone; reads no other agent's usage.
+  const adminOfMine = createAuthorizationPolicy({
+    agents: {
+      agentOf: async (_workspace, resource) =>
+        resource.kind === "agent" ? resource.id : null,
+      isAdmin: async (workspace, agentId, userId) =>
+        workspace === WORKSPACE && agentId === MINE && userId === USER,
+    },
+  });
+  const read = (
+    caller: Caller,
+    ids: readonly string[],
+    policy = createAuthorizationPolicy(),
+  ) =>
+    service(record, 0, policy).getUsageAgentCosts(
+      caller,
+      usageAgentCostsQuerySchema.parse({ ids: ids.join(",") }),
+    );
+
+  beforeEach(() => {
+    agentCosts.clear();
+    agentCosts.set(MINE, 96_400_000);
+    agentCosts.set(THEIRS, 1_500_000);
+    agentCosts.set(IDLE, 0);
+    costsAsked.length = 0;
+    setSystemTime(new Date("2026-12-18T15:30:00.000Z"));
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  test("a workspace admin reads every agent the reader found, in the order asked, from 00:00 UTC 30 days back", async () => {
+    const unknown = crypto.randomUUID();
+    const costs = await read(user("admin"), [THEIRS, unknown, IDLE, MINE]);
+    expect(usageAgentCostsResponseSchema.parse(costs)).toEqual({
+      since: "2026-11-18T00:00:00.000Z",
+      items: [
+        { agent_id: THEIRS, cost_micros: 1_500_000 },
+        { agent_id: IDLE, cost_micros: 0 },
+        { agent_id: MINE, cost_micros: 96_400_000 },
+      ],
+    });
+    expect(costsAsked).toEqual([
+      {
+        ownerId: WORKSPACE,
+        agentIds: [THEIRS, unknown, IDLE, MINE],
+        since: new Date("2026-11-18T00:00:00.000Z"),
+      },
+    ]);
+  });
+
+  test("an agent's admin reads that agent alone, and the others leave no trace", async () => {
+    const both = await read(user("member"), [THEIRS, MINE], adminOfMine);
+    expect(both.items).toEqual([{ agent_id: MINE, cost_micros: 96_400_000 }]);
+    // Asking for an agent it may not read answers as asking without it.
+    expect(await read(user("member"), [MINE], adminOfMine)).toEqual(both);
+  });
+
+  test("a member who administers no agent reads none, the same as for ids of no agent", async () => {
+    const stranger = await read(user("member"), [MINE, THEIRS, IDLE]);
+    expect(stranger).toEqual({
+      since: "2026-11-18T00:00:00.000Z",
+      items: [],
+    });
+    expect(
+      await read(user("member"), [crypto.randomUUID(), crypto.randomUUID()]),
+    ).toEqual(stranger);
+  });
+
+  test("an id given twice, or in capitals, is asked for once", async () => {
+    await read(user("admin"), [MINE.toUpperCase(), MINE, THEIRS]);
+    expect(costsAsked.map((asked) => asked.agentIds)).toEqual([[MINE, THEIRS]]);
+  });
+
+  test("the window starts at 00:00 UTC, whatever the hour of the read", async () => {
+    setSystemTime(new Date("2026-12-18T00:00:00.000Z"));
+    expect((await read(user("admin"), [MINE])).since).toBe(
+      "2026-11-18T00:00:00.000Z",
+    );
+    setSystemTime(new Date("2026-12-18T23:59:59.999Z"));
+    expect((await read(user("admin"), [MINE])).since).toBe(
+      "2026-11-18T00:00:00.000Z",
+    );
   });
 });
