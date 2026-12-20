@@ -428,7 +428,7 @@ describe("the other routine routes", () => {
       ),
     ]).toEqual([
       [403, "FORBIDDEN", { reason_code: "not_channel_member" }],
-      [503, "BACKEND_UNAVAILABLE", undefined],
+      [503, "BACKEND_UNAVAILABLE", null],
     ]);
   });
 
