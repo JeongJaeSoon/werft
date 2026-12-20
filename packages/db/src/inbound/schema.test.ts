@@ -131,6 +131,9 @@ describe("the inbound_events table", () => {
     } as const;
     expect(await insert(none)).toBe("accepted");
     expect(await insert(none)).toBe("inbound_events_dedupe_uniq");
+    // The nil id the index stands in for no target does not merge the kinds.
+    const nil = "00000000-0000-0000-0000-000000000000" as WaitId;
+    expect(await insert({ dedupeKey: "k", targetId: nil })).toBe("accepted");
   });
 
   test("the facts take the most bytes and not one more", async () => {
