@@ -13,7 +13,8 @@
  * from `model-prices-openai.ts`.
  *
  * A model neither table names, on a provider route whose rates change with
- * the prompt's length, is priced from `model-prices-tiered.ts`.
+ * the prompt's length, is priced from `model-prices-tiered.ts`; on a route
+ * whose rates do not, from `model-prices-route.ts`.
  *
  * A model no table names is priced from the rates an operator set for
  * it on the call's connection, else from the LiteLLM snapshot
@@ -48,6 +49,7 @@ import {
   openAiSpeedMultiplier,
   openAiTierMultiplier,
 } from "./model-prices-openai.ts";
+import { routeNames, routeRatesFor } from "./model-prices-route.ts";
 import {
   type TieredRates,
   tieredNames,
@@ -333,20 +335,21 @@ function priceNamedProviderUsage(
       : card.long !== undefined && promptTokens > card.long.aboveTokens
         ? card.long.rates
         : card.standard;
-  // The tiered table, an operator's rates, else the snapshot, fill in only
-  // for a model neither card table names: one a table names past its card
-  // has outgrown rates the platform checked itself.
+  // The tiered and route tables, an operator's rates, else the snapshot, fill
+  // in only for a model neither card table names: one a table names past its
+  // card has outgrown rates the platform checked itself.
   const unnamed = nonClaude && !openAiNames(usage.model);
   const tiered = unnamed
     ? tieredRatesFor(usage.model, promptTokens)
     : undefined;
+  const listed = tiered ?? (unnamed ? routeRatesFor(usage.model) : undefined);
   const own =
-    unnamed && tiered === undefined
+    unnamed && listed === undefined
       ? operatorRatesFor(book, usage.model)
       : undefined;
   const lite =
-    tiered !== undefined
-      ? filledRates(tiered)
+    listed !== undefined
+      ? filledRates(listed)
       : unnamed && own === undefined
         ? liteLlmRatesFor(usage.model, promptTokens, {
             short: NON_CLAUDE_SHORT_WRITE,
@@ -392,7 +395,7 @@ function priceNamedProviderUsage(
     ((perMtok * speedMultiplier * geo) / 100 +
       usage.webSearchRequests * WEB_SEARCH_MICRO_USD) /
     1_000_000;
-  if (known !== undefined || tiered !== undefined) {
+  if (known !== undefined || listed !== undefined) {
     return { costUsd, pricedBy: "table" };
   }
   return own === undefined
@@ -590,20 +593,21 @@ const SNAPSHOT_WRITES = {
 
 /**
  * Whether a table names `model`, or the name past its first `/`. The
- * tiered table's names are route-specific, so a name the snapshot prices as
- * it came is not looked up past its `/`, as a call is priced: a route no
- * page confirmed does not borrow another route's card.
+ * tiered and route tables' names are route-specific, so a name the snapshot
+ * prices as it came is not looked up past its `/`, as a call is priced: a
+ * route no page confirmed does not borrow another route's card.
  */
 function namedByTables(model: string, lookup: SnapshotLookup): boolean {
   const cardNamed = (name: string) =>
     Object.hasOwn(CLAUDE_CARDS, name) || openAiNames(name);
-  if (cardNamed(model) || tieredNames(model)) return true;
+  const routeNamed = (name: string) => tieredNames(name) || routeNames(name);
+  if (cardNamed(model) || routeNamed(model)) return true;
   const slash = model.indexOf("/");
   if (slash <= 0) return false;
   const past = model.slice(slash + 1);
   return (
     cardNamed(past) ||
-    (tieredNames(past) && lookup(model, 0, SNAPSHOT_WRITES) === undefined)
+    (routeNamed(past) && lookup(model, 0, SNAPSHOT_WRITES) === undefined)
   );
 }
 
