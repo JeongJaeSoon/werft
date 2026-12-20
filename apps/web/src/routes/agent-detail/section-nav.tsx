@@ -1,5 +1,6 @@
 import { type SideNavSectionGroup, SideNavSections } from "@werft-ai/ui";
 import type { ReactNode } from "react";
+import { useI18n } from "../../i18n/i18n.tsx";
 import { SECTIONS } from "../workspace-settings.tsx";
 
 /**
@@ -15,8 +16,13 @@ export function SectionNavLayout({
   readonly groups: readonly SideNavSectionGroup[];
   readonly children: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
-    <SideNavSections aria-label={label} groups={groups}>
+    <SideNavSections
+      aria-label={label}
+      closeLabel={t("common.close")}
+      groups={groups}
+    >
       <div className={SECTIONS}>{children}</div>
     </SideNavSections>
   );

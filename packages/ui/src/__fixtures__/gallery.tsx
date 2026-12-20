@@ -558,6 +558,7 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
       <h2>SideNavSections</h2>
       <SideNavSections
         aria-label="Slack 구역"
+        closeLabel="닫기"
         groups={[
           {
             items: [

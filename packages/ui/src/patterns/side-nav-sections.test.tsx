@@ -1,13 +1,17 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import {
+  resizeViewport,
   setupDom,
   setupUser,
+  setViewport,
   stubPrefersReducedMotion,
 } from "../test-support/dom.ts";
 
 const { render, act, fireEvent, within } = await setupDom();
 const { SideNavSections } = await import("./side-nav.tsx");
+
+afterEach(() => setViewport({ width: 1440, height: 900 }));
 
 // Testing Library's own `screen` stays bound to the first window of the run.
 const screen = () => within(document.body);
@@ -25,7 +29,11 @@ const GROUPS = [
 
 function renderPage() {
   return render(
-    <SideNavSections aria-label="Slack 구역" groups={GROUPS}>
+    <SideNavSections
+      aria-label="Slack 구역"
+      closeLabel="구역 닫기"
+      groups={GROUPS}
+    >
       {["a", "b", "c"].map((id) => (
         <section key={id} id={id} tabIndex={-1}>
           {id} 본문
@@ -113,7 +121,7 @@ describe("SideNavSections", () => {
       "[data-slot=side-nav-layout]",
     ) as HTMLElement;
     expect(root.className.split(" ")).toContain(
-      "max-lg:[&_[id][tabindex='-1']]:scroll-mt-14",
+      "max-md:[&_[id][tabindex='-1']]:scroll-mt-14",
     );
   });
 
@@ -121,6 +129,7 @@ describe("SideNavSections", () => {
     render(
       <SideNavSections
         aria-label="구역"
+        closeLabel="닫기"
         groups={[
           { items: [{ id: "a", label: "앱" }] },
           { items: [{ id: "b", label: "채널" }] },
@@ -139,6 +148,7 @@ describe("SideNavSections", () => {
   });
 
   test("접힌 한 줄은 지금 구역의 이름을 보인다", async () => {
+    await resizeViewport(390);
     renderPage();
     await scrollTo({ tops: { a: -500, b: 50, c: 700 } });
     expect(
@@ -256,14 +266,21 @@ describe("SideNavSections", () => {
     expect(current()).toEqual(["앱"]);
   });
 
-  test("접힌 목록에서 링크를 고르면 접히고 포커스는 구역으로 간다", async () => {
+  test("접힌 목록의 시트에서 링크를 고르면 닫히고 포커스는 구역으로 간다", async () => {
+    await resizeViewport(390);
     renderPage();
     const user = await setupUser();
     const toggle = screen().getByRole("button", { name: /^Slack 구역/ });
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen().getByRole("button", { name: "구역 닫기" })).not.toBeNull();
     await user.click(screen().getByRole("link", { name: "채널" }));
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    // The sheet gives focus back a tick after it closes: not over the section.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
     expect(document.activeElement === document.getElementById("b")).toBe(true);
+    expect(toggle.textContent).toBe("Slack 구역 채널");
   });
 });
