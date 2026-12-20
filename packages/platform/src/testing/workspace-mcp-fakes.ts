@@ -334,7 +334,7 @@ export function memoryWorkspaceMcpStore(
         : null;
       const bearer =
         layers === null || layers.includes("workspace")
-          ? input.bearerToken
+          ? (input.bearerToken ?? null)
           : null;
       const stored: Stored = {
         record: {

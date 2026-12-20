@@ -380,7 +380,7 @@ export function createPostgresWorkspaceMcpStore(
         const bearer =
           input.authKind === "bearer" &&
           (layers === null || layers.includes("workspace"))
-            ? input.bearerToken
+            ? (input.bearerToken ?? null)
             : null;
         // A server that takes no credential is connected from the start, by
         // no one: nothing of a person goes with its calls.

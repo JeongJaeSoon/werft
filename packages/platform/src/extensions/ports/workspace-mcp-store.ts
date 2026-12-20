@@ -282,7 +282,7 @@ export interface WorkspaceMcpServerStore {
       /** `private` only once the manager acknowledged it. */
       network: WorkspaceMcpNetwork;
       oauth: WorkspaceMcpOAuthPin | null;
-      bearerToken: string | null;
+      bearerToken?: string | null;
     },
   ): Promise<CreateWorkspaceMcpServerResult>;
   /** Drops the row, its connection and every secret of it. */

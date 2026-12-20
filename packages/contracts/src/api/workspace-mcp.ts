@@ -235,6 +235,11 @@ export const workspaceMcpServerSchema = z
      */
     accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema).optional(),
     /**
+     * Whose connections it takes. A layer turned off has none, and none can
+     * be made. Absent from a release before it: then all three.
+     */
+    connection_layers: z.array(workspaceMcpConnectionLayerSchema).optional(),
+    /**
      * Where the authorization server sends the browser back; null unless the
      * server takes OAuth.
      */
@@ -361,10 +366,20 @@ export const createWorkspaceMcpServerRequestSchema = z.discriminatedUnion(
          * Left out, the server takes a token only.
          */
         accepted_auth_kinds: acceptedAuthKindsSchema.optional(),
+        /** Left out: all three. */
+        connection_layers: connectionLayersSchema.optional(),
         auth_kind: z.literal("bearer"),
         token: workspaceMcpSecretSchema,
       })
-      .strict(),
+      .strict()
+      // The token is the workspace's own: none while its layer is off.
+      .partial({ token: true })
+      .refine(
+        (body) =>
+          body.token !== undefined ||
+          body.connection_layers?.includes("workspace") === false,
+        { path: ["token"], message: "is required for the workspace" },
+      ),
     z
       .object({
         name: mcpServerIdSchema,
@@ -375,6 +390,8 @@ export const createWorkspaceMcpServerRequestSchema = z.discriminatedUnion(
         scope: scopeSchema.optional(),
         /** With `bearer` beside `oauth`, others may put in a token of their own. */
         accepted_auth_kinds: acceptedAuthKindsSchema.optional(),
+        /** Left out: all three. */
+        connection_layers: connectionLayersSchema.optional(),
       })
       .strict(),
     /** A public server: nothing is stored, its calls go without a credential. */
@@ -501,6 +518,21 @@ export const putWorkspaceMcpAcceptedAuthKindsRequestSchema = z
   .strict();
 export type PutWorkspaceMcpAcceptedAuthKindsRequest = z.infer<
   typeof putWorkspaceMcpAcceptedAuthKindsRequestSchema
+>;
+
+/**
+ * Whose connections the server takes from now on. Turning a layer off
+ * disconnects its connections, refused and acknowledged as taking a kind out
+ * is. The answer is the one `accepted-auth-kinds` gives.
+ */
+export const putWorkspaceMcpConnectionLayersRequestSchema = z
+  .object({
+    connection_layers: connectionLayersSchema,
+    acknowledge_disconnects: z.boolean().optional(),
+  })
+  .strict();
+export type PutWorkspaceMcpConnectionLayersRequest = z.infer<
+  typeof putWorkspaceMcpConnectionLayersRequestSchema
 >;
 
 /** `receipt_id` is null when the server already took exactly these. */
