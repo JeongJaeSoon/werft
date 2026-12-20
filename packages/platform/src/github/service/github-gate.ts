@@ -29,6 +29,7 @@ import {
   CONVERSATION_READ_PERMISSIONS,
   type GitHubAgentContext,
   type GitHubAgentContextReader,
+  type GitHubConfigReadGate,
   type GitHubConnections,
   type GitHubConversationReadGate,
   type GitHubGate,
@@ -37,6 +38,7 @@ import {
   type GitHubGateStore,
   type GitHubGrant,
   GitHubPermissionError,
+  type GitHubReleaseRead,
   type GitHubReleaseReadGate,
   type GitHubSessionContext,
   GitHubUnavailableError,
@@ -84,7 +86,10 @@ export function createGitHubGate(deps: {
   resolver?: GitHubConnectionResolver;
   /** Absent: every conversation read is unavailable. */
   agents?: GitHubAgentContextReader;
-}): GitHubGate & GitHubReleaseReadGate & GitHubConversationReadGate {
+}): GitHubGate &
+  GitHubReleaseReadGate &
+  GitHubConfigReadGate &
+  GitHubConversationReadGate {
   const { store, catalog, connections } = deps;
   const resolver =
     deps.resolver ??
@@ -93,6 +98,56 @@ export function createGitHubGate(deps: {
   const refuse = (reason: GitHubRefusal): never => {
     throw new GitHubGateError(reason, null);
   };
+  // A read of a repository's contents by the platform itself, with the
+  // author App's token for it. A token issued now leaves one receipt.
+  async function contentsRead(
+    repositoryId: string,
+    use: "release_instructions" | "config_read",
+    receipt: { ownerId: string; actor: GitHubReleaseRead["actor"] },
+    fields: Record<string, unknown>,
+  ) {
+    const entry = Object.hasOwn(catalog.repositories, repositoryId)
+      ? catalog.repositories[repositoryId]
+      : undefined;
+    const repo = entry === undefined ? null : repoRefOf(entry.url);
+    if (repo === null) return null;
+    const choice = await resolver.resolve(repositoryId, "author", repo, {
+      pin: false,
+    });
+    if (choice.kind === "none") return null;
+    if (choice.kind !== "connection") {
+      throw new GitHubUnavailableError(`No author App to read: ${choice.kind}`);
+    }
+    const { connection, connectionId } = choice;
+    const issued = await connection.credential(
+      repo,
+      RELEASE_INSTRUCTIONS_PERMISSIONS,
+      use,
+    );
+    if (issued.fresh) {
+      await store.recordReceipt({
+        ownerId: receipt.ownerId,
+        sessionId: null,
+        workspaceId: receipt.ownerId,
+        actor: receipt.actor,
+        operation: "mint_github_token",
+        status: "succeeded",
+        result: {
+          ...fields,
+          repository_id: repositoryId,
+          purpose: use,
+          role: "author",
+          connection_id: connectionId,
+          ...(choice.pinnedBy === null ? {} : { pinned_by: choice.pinnedBy }),
+          app_id: connection.appId,
+          permissions: RELEASE_INSTRUCTIONS_PERMISSIONS,
+          expires_at: issued.credential.expiresAt?.toISOString() ?? null,
+        },
+        error: null,
+      });
+    }
+    return { repo, api: connection.api(repo, issued.credential) };
+  }
   type AgentSettings = Exclude<
     ReturnType<typeof newSessionGitHubPolicy>["settings"],
     "invalid"
@@ -617,51 +672,21 @@ export function createGitHubGate(deps: {
       };
     },
 
-    async releaseRead(read) {
-      const entry = Object.hasOwn(catalog.repositories, read.repositoryId)
-        ? catalog.repositories[read.repositoryId]
-        : undefined;
-      const repo = entry === undefined ? null : repoRefOf(entry.url);
-      if (repo === null) return null;
-      const choice = await resolver.resolve(read.repositoryId, "author", repo, {
-        pin: false,
-      });
-      if (choice.kind === "none") return null;
-      if (choice.kind !== "connection") {
-        throw new GitHubUnavailableError(
-          `No author App to read: ${choice.kind}`,
-        );
-      }
-      const { connection, connectionId } = choice;
-      const issued = await connection.credential(
-        repo,
-        RELEASE_INSTRUCTIONS_PERMISSIONS,
+    releaseRead: (read) =>
+      contentsRead(
+        read.repositoryId,
         "release_instructions",
-      );
-      if (issued.fresh) {
-        await store.recordReceipt({
-          ownerId: read.ownerId,
-          sessionId: null,
-          workspaceId: read.ownerId,
-          actor: read.actor,
-          operation: "mint_github_token",
-          status: "succeeded",
-          result: {
-            agent_id: read.agentId,
-            repository_id: read.repositoryId,
-            purpose: "release_instructions",
-            role: "author",
-            connection_id: connectionId,
-            ...(choice.pinnedBy === null ? {} : { pinned_by: choice.pinnedBy }),
-            app_id: connection.appId,
-            permissions: RELEASE_INSTRUCTIONS_PERMISSIONS,
-            expires_at: issued.credential.expiresAt?.toISOString() ?? null,
-          },
-          error: null,
-        });
-      }
-      return { repo, api: connection.api(repo, issued.credential) };
-    },
+        { ownerId: read.ownerId, actor: read.actor },
+        { agent_id: read.agentId },
+      ),
+
+    configRead: (read) =>
+      contentsRead(
+        read.repositoryId,
+        "config_read",
+        { ownerId: read.workspaceId, actor: null },
+        {},
+      ),
 
     // An agent's own turn has no session and no person: the agent's settings
     // as a session started now would read them, and the workspace's, judge

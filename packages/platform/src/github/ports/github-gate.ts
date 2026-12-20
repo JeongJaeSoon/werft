@@ -215,7 +215,8 @@ export type GitHubDispatchRecord = {
 export type GitHubTokenUse =
   | "session"
   | "release_instructions"
-  | "conversation_read";
+  | "conversation_read"
+  | "config_read";
 
 /** A new release reading its repository's instruction file. */
 export type GitHubReleaseRead = {
@@ -239,6 +240,28 @@ export interface GitHubReleaseReadGate {
    */
   releaseRead(
     read: GitHubReleaseRead,
+  ): Promise<{ repo: RepoRef; api: GitHubApi } | null>;
+}
+
+/**
+ * Reading a repository's `.werft/config.yaml` for the workspace: no session,
+ * no agent and no person asks, so the repository's author App reads with
+ * contents:read and nothing else.
+ */
+export type GitHubConfigRead = {
+  workspaceId: string;
+  repositoryId: string;
+};
+
+export interface GitHubConfigReadGate {
+  /**
+   * The repository and an API holding a `RELEASE_INSTRUCTIONS_PERMISSIONS`
+   * token, or null when the repository is not on GitHub or no App is
+   * registered for it. Throws GitHubUnavailableError when an App is but
+   * cannot be used, and what GitHub throws.
+   */
+  configRead(
+    read: GitHubConfigRead,
   ): Promise<{ repo: RepoRef; api: GitHubApi } | null>;
 }
 
