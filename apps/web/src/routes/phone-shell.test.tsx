@@ -469,7 +469,7 @@ describe("the phone's tab line", () => {
     });
     const bar = await tabBar();
     const inbox = await within(bar).findByRole("link", {
-      name: "수신함 답할 요청 3개",
+      name: "수신함 할 일 3개",
     });
     const pill = inbox.querySelector('[data-slot="item-count"]');
     expect(pill?.textContent).toBe("3");
@@ -483,7 +483,7 @@ describe("the phone's tab line", () => {
     });
     const bar = await tabBar();
     const inbox = await within(bar).findByRole("link", {
-      name: "수신함 답할 요청 2개 이상",
+      name: "수신함 할 일 2개 이상",
     });
     expect(inbox.querySelector('[data-slot="item-count"]')?.textContent).toBe(
       "2+",

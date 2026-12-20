@@ -596,6 +596,38 @@ describe("inbox screen", () => {
       expect(rowLinks().join("|")).not.toContain("남의 에이전트");
     });
 
+    test("the inbox's badge counts the same lines the list shows, setup too", async () => {
+      const mine = agentItem("managing_channel_invite_needed", {
+        id: randomUUID(),
+        name: "내 에이전트",
+      });
+      const theirs = agentItem("install", {
+        id: randomUUID(),
+        name: "남의 에이전트",
+      });
+      const badge = () =>
+        screen.findByRole("link", { name: "수신함 할 일 4개" });
+      renderAt(
+        "/inbox",
+        routes(REQUESTS, {
+          "GET /v1/agents": agentList(mine, theirs),
+          ...asMember(mine),
+        }),
+      );
+      await badge();
+      expect(rowLinks()).toHaveLength(4);
+      cleanup();
+      renderAt(
+        "/inbox",
+        routes(REQUESTS.slice(1), {
+          "GET /v1/agents": agentList(mine, theirs),
+          "GET /v1/administered-agents": () => json(200, { items: [] }),
+        }),
+      );
+      await badge();
+      expect(rowLinks()).toHaveLength(4);
+    });
+
     test("someone who manages no agent does not read the setup list", async () => {
       const { api } = renderAt(
         "/inbox",

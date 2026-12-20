@@ -5,11 +5,7 @@ import type {
   AgentSlackAction,
   AnswerablePendingRequest,
 } from "@werft-ai/contracts";
-import {
-  administeredAgentsQuery,
-  agentSlackActionsQuery,
-  answerablePendingRequestsQuery,
-} from "@werft-ai/core";
+import { answerablePendingRequestsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { InboxContext, InboxRequest } from "@werft-ai/react/blocks";
 import { shortSessionId, useMinute } from "@werft-ai/react/components";
@@ -50,8 +46,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { useHasPermission } from "../auth/guard.tsx";
 import { AgentTile } from "../components/agent-avatar.tsx";
+import { useInboxSetups } from "../components/work-nav.tsx";
 import {
   errorKey,
   knownCodeLabel,
@@ -138,20 +134,9 @@ export function InboxScreen() {
   const navigate = useNavigate();
   const search = useSearch({ strict: false });
   const read = useQuery(answerablePendingRequestsQuery(client));
-  // The Slack setup an agent asks of a person who manages it: the workspace's
-  // agent managers see every agent's, an agent's admin only their own.
-  const managesAgents = useHasPermission("agent.manage");
-  const administered = useQuery({
-    ...administeredAgentsQuery(client),
-    enabled: !managesAgents,
-  });
-  const setupRead = useQuery({
-    ...agentSlackActionsQuery(client),
-    enabled: managesAgents || (administered.data?.items.length ?? 0) > 0,
-  });
+  const setups = useInboxSetups();
   const now = useMinute(true);
 
-  const mine = new Set(administered.data?.items.map((agent) => agent.id));
   const requestRows: Row[] = [...(read.data?.items ?? [])]
     .sort(
       (a, b) =>
@@ -165,30 +150,19 @@ export function InboxScreen() {
       since: item.request.created_at,
       request: item,
     }));
-  const setupRows: Row[] = (
-    setupRead.isError ? [] : (setupRead.data?.items ?? [])
-  )
-    .filter((agent) => managesAgents || mine.has(agent.id))
-    .flatMap((agent) => {
-      const action = agent.summary?.slack_action;
-      return action
-        ? [
-            {
-              id: `setup:${agent.id}`,
-              kind: "setup" as const,
-              title: t(
-                action === "managing_channel_invite_needed"
-                  ? "inbox.setup.inviteTitle"
-                  : "inbox.setup.title",
-                { agent: agent.name },
-              ),
-              agent: agent.name,
-              since: null,
-              setup: { agent, action },
-            },
-          ]
-        : [];
-    });
+  const setupRows: Row[] = setups.map((setup) => ({
+    id: `setup:${setup.agent.id}`,
+    kind: "setup",
+    title: t(
+      setup.action === "managing_channel_invite_needed"
+        ? "inbox.setup.inviteTitle"
+        : "inbox.setup.title",
+      { agent: setup.agent.name },
+    ),
+    agent: setup.agent.name,
+    since: null,
+    setup,
+  }));
   // What waits on a person comes first, longest first; setup waits on no one.
   const items = [...requestRows, ...setupRows];
   const count = (kind: Kind) =>
