@@ -20,11 +20,10 @@ export function registerInternalApiRoutes(
   router: ApiRouter,
   deps: {
     workers: WorkerGateway;
-    // Without one, a tracer's, or none at all, calls are not traced.
-    tracing?: RequestTracing;
-    tracer?: Tracer;
-    // Where a worker call its caller left is noted.
-    logger?: Pick<StructuredLogger, "info">;
+    // Required, so a listener that forgets them fails to compile instead of
+    // tracing nothing and noting no call its caller left.
+    tracer: Tracer;
+    logger: Pick<StructuredLogger, "info">;
     storagePressure?: StoragePressure;
     conversationRuntime?: {
       turns: ConversationRuntimeTurns;
@@ -46,14 +45,12 @@ export function registerInternalApiRoutes(
   registerWorkerRoutes(
     router,
     deps.workers,
-    deps.tracing ?? new RequestTracing(deps.tracer),
-    deps.logger === undefined
-      ? undefined
-      : {
-          logger: deps.logger,
-          ...(deps.storagePressure === undefined
-            ? {}
-            : { pressure: deps.storagePressure }),
-        },
+    new RequestTracing(deps.tracer),
+    {
+      logger: deps.logger,
+      ...(deps.storagePressure === undefined
+        ? {}
+        : { pressure: deps.storagePressure }),
+    },
   );
 }
