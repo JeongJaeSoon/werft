@@ -7,6 +7,7 @@ import {
   conversationCallIdSchema,
   conversationCallKeySchema,
   conversationIdSchema,
+  modelRatesSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -35,6 +36,8 @@ const MODEL = "claude-haiku-4-5";
 const LIMITS = { model: MODEL, maxTokens: 256, maxRequestBytes: 4_096 };
 const RESERVE = conversationCallReserve(LIMITS);
 const CONNECTION = "conn-messages";
+// Neither a price table nor the LiteLLM snapshot names it.
+const NO_TABLE_MODEL = "werft-test-model-nothing-prices";
 const PAST_MAX = `${PROVIDER_CALL_MAX_MS + 60_000} milliseconds`;
 
 function usage(inputTokens: number, outputTokens: number): ProviderUsage {
@@ -62,6 +65,20 @@ const ESTIMATE_COST = chargeSettledUsage(usage(ESTIMATE_TOKENS, 0), {
   requestModel: MODEL,
   rates: {},
 }).costUsd;
+
+// What `tokens` in and nothing out cost of NO_TABLE_MODEL at an operator's
+// `input` dollars a million, before the stored scale rounds it.
+const ratedEstimate = (tokens: number, input: number) =>
+  chargeSettledUsage(
+    { ...usage(tokens, 0), model: NO_TABLE_MODEL },
+    {
+      unmetered: false,
+      network: "public",
+      requestModel: NO_TABLE_MODEL,
+      rates: { [NO_TABLE_MODEL]: { input, output: 2, setAt: "" } },
+    },
+  ).costUsd;
+const toStored = (costUsd: number) => Math.round(costUsd * 1e6) / 1e6;
 
 /**
  * A conversation call of no turn whose issue sized it to its one request (an
@@ -146,7 +163,16 @@ describe("a sized conversation call of no turn, of unknown end", () => {
     startedAgo?: string;
     inFlight?: boolean;
     unmetered?: boolean;
+    model?: string;
+    connectionId?: string;
+    maxRequestBytes?: number;
   }) {
+    const limits = {
+      ...LIMITS,
+      model: input.model ?? MODEL,
+      maxRequestBytes: input.maxRequestBytes ?? LIMITS.maxRequestBytes,
+    };
+    const reserve = conversationCallReserve({ ...limits, model: MODEL });
     const teamId = crypto.randomUUID();
     await pool.query(
       "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, $3)",
@@ -186,10 +212,10 @@ describe("a sized conversation call of no turn, of unknown end", () => {
       ),
       attempt: 1,
       root: { kind: "none" },
-      connectionId: CONNECTION,
+      connectionId: input.connectionId ?? CONNECTION,
       path: "/v1/messages",
-      ...LIMITS,
-      reserve: { costUsd: RESERVE.costUsd, tokens: RESERVE.tokens },
+      ...limits,
+      reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
       unmetered: input.unmetered ?? false,
       pricedBy: "table",
       ttlMs: 120_000,
@@ -211,8 +237,37 @@ describe("a sized conversation call of no turn, of unknown end", () => {
     }
     const held = await reservationOf(callId);
     expect(held?.unknownAt).not.toBeNull();
-    expect(held?.tokens).toBe(RESERVE.tokens);
+    expect(held?.tokens).toBe(reserve.tokens);
     return { callId, exchangeId };
+  }
+
+  // A public connection whose operator priced `model` per token, in dollars
+  // per million: the only price a model no table names has.
+  async function ratedConnection(
+    model: string,
+    rates: { input: string; output: string },
+  ) {
+    const id = `conn-${crypto.randomUUID()}`;
+    await db.insert(schema.providerConnections).values({
+      id,
+      definition: {
+        kind: "litellm",
+        endpoint: "https://llm.example.com",
+        auth: { kind: "api_key", stored: `connection:${id}` },
+      },
+      credentialSource: "stored",
+      origin: "import",
+      network: "public",
+      billingOverrides: {
+        [model]: {
+          billing: "per_token",
+          rates: modelRatesSchema.parse(rates),
+          changed_by: null,
+          changed_at: "2026-12-15T10:00:00Z",
+        },
+      },
+    });
+    return id;
   }
 
   test("an m1 call is settled at a quarter of its request's bytes in and nothing out; its account moves by exactly that", async () => {
@@ -268,6 +323,58 @@ describe("a sized conversation call of no turn, of unknown end", () => {
       resolution: "estimated",
       settledCostUsd: 0,
       settledTokens: ESTIMATE_TOKENS,
+    });
+  });
+
+  test("a call of a model only its connection's operator priced is settled at those rates", async () => {
+    const connectionId = await ratedConnection(NO_TABLE_MODEL, {
+      input: "0.5",
+      output: "2",
+    });
+    const call = await sizedCall({
+      callClass: "m1",
+      model: NO_TABLE_MODEL,
+      connectionId,
+    });
+    // No table prices this model: without its connection's rates it is free.
+    const cost = ratedEstimate(ESTIMATE_TOKENS, 0.5);
+    expect(cost).toBeGreaterThan(0);
+    const lines = await settle();
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        callId: call.callId,
+        charged: { costUsd: toStored(cost), tokens: ESTIMATE_TOKENS },
+      }),
+    );
+    expect((await reservationOf(call.callId))?.settledCostUsd).toBe(
+      toStored(cost),
+    );
+  });
+
+  test("an amount of more than six decimals is charged and stored at six", async () => {
+    const connectionId = await ratedConnection(NO_TABLE_MODEL, {
+      input: "0.3",
+      output: "2",
+    });
+    // 4,004 bytes are 1,001 tokens, which $0.30 a million prices past six decimals.
+    const call = await sizedCall({
+      callClass: "m1",
+      model: NO_TABLE_MODEL,
+      connectionId,
+      maxRequestBytes: 4_004,
+    });
+    const cost = ratedEstimate(1_001, 0.3);
+    expect(toStored(cost)).not.toBe(cost);
+    const lines = await settle();
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        callId: call.callId,
+        charged: { costUsd: toStored(cost), tokens: 1_001 },
+      }),
+    );
+    expect(await reservationOf(call.callId)).toMatchObject({
+      settledCostUsd: toStored(cost),
+      settledTokens: 1_001,
     });
   });
 
@@ -341,8 +448,9 @@ describe("a sized conversation call of no turn, of unknown end", () => {
     expect((await reservationOf(call.callId))?.resolution).toBe("estimated");
   });
 
-  test("a dry run says the same charge and changes nothing", async () => {
+  test("a dry run says the same charge, none for an unmetered call, and changes nothing", async () => {
     const call = await sizedCall({ callClass: "summary" });
+    const unmetered = await sizedCall({ callClass: "m1", unmetered: true });
     const before = await accountOf(call.callId);
     const lines = await settleDeadUnknownBudget(db, {
       limit: 1_000,
@@ -355,6 +463,12 @@ describe("a sized conversation call of no turn, of unknown end", () => {
       charged: { costUsd: ESTIMATE_COST, tokens: ESTIMATE_TOKENS },
       receiptId: null,
     });
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        callId: unmetered.callId,
+        charged: { costUsd: 0, tokens: ESTIMATE_TOKENS },
+      }),
+    );
     expect((await reservationOf(call.callId))?.state).toBe("reserved");
     expect(await accountOf(call.callId)).toEqual(before);
     expect(await receiptsOf(call.callId)).toHaveLength(0);
