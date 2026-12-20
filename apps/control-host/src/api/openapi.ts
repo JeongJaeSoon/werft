@@ -2037,6 +2037,7 @@ const EXAMPLE_SESSION_SUMMARY = {
   },
   channel: "web",
   slack_permalink: null,
+  slack_channel: null,
   revision: 7,
   admission_state: "active",
   status: "running",
@@ -2089,6 +2090,7 @@ const EXAMPLE_TURN_SUMMARY = {
   channel: "web",
   created_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
   slack_permalink: null,
+  slack_channel: null,
   terminal_reason: null,
   checkpoint_revision: 2,
   created_at: "2026-10-11T08:00:00Z",
@@ -7274,7 +7276,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listEgressDestinations",
     tag: "Workspace settings",
     summary: "Network access: the workspace's allowed addresses",
-    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. \`source\` \`env_import\` marks one carried once from the installation's \`EGRESS_ALLOWLIST\` or \`EGRESS_PRIVATE_ALLOWLIST\`, which nothing reads now: removing it here closes it. A row allowed for some requests only names them in \`methods\` (null: every method) and \`path_patterns\` (none: every path); a host:port may have several rows, and a request passes when one of them allows it.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. \`source\` \`env_import\` marks one an earlier release carried once from the installation's old forward allow lists, which nothing reads now: removing it here closes it. A row allowed for some requests only names them in \`methods\` (null: every method) and \`path_patterns\` (none: every path); a host:port may have several rows, and a request passes when one of them allows it.`,
     auth: "session",
     success: {
       status: 200,
@@ -12046,7 +12048,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "The usage summary of a period, one bucket per UTC hour, day or week",
     description:
-      "Splits `GET /v1/usage/summary` by the UTC hour, day or week each session was created in: one bucket per span the period `[since, until)` touches, oldest first, empty ones included. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days.\n\n`bucket` is `day` when left out, or `hour`, `week` or `auto`. `hour` takes a period of at most 31 days. Weeks are seven UTC days counted back from the period's last day, so the last week ends at `until` and the first may be shorter (90 days read as 13 weeks, the first of 6 days). `auto` reads hours for a period of up to a day, days up to 31 days and weeks past that. The response's `bucket` is the unit read. Each bucket's `since` and `until` are its span cut to the period, `date` is its first UTC day and `days` the UTC days it touches.\n\nThe buckets of one response add up to the summary of the same period: `session_count`, `cost_usd` and `token_count` sum, and `cost_complete` is false on a bucket whose sessions include one the summary would mark incomplete. `run_seconds` is the floor of the running total of turn time minus the floor of the one before it, so two days of 0.6 seconds read 0 and 1, as the summary reads 1, and weeks add up to the same seconds as days. A long session's cost and time count in the bucket it started in.\n\n`conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created in the bucket, apart from `cost_usd`: the bucket's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller). `conversation_cost_complete` is false on a bucket with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, in the bucket the call was made in.\n\n`unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.",
+      "Splits `GET /v1/usage/summary` by the UTC hour, day or week each session was created in: one bucket per span the period `[since, until)` touches, oldest first, empty ones included. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days.\n\n`bucket` is `day` when left out, or `hour`, `week` or `auto`. `hour` takes a period of at most 31 days. Weeks are seven UTC days counted back from the period's last day, so the last week ends at `until` and the first may be shorter (90 days read as 13 weeks, the first of 6 days). `auto` reads hours for a period of up to a day, days up to 31 days and weeks past that. The response's `bucket` is the unit read. Each bucket's `since` and `until` are its span cut to the period, `date` is its first UTC day and `days` the UTC days it touches.\n\nThe buckets of one response add up to the summary of the same period: `session_count`, `cost_usd` and `token_count` sum, and `cost_complete` is false on a bucket whose sessions include one the summary would mark incomplete. `run_seconds` is the floor of the running total of turn time minus the floor of the one before it, so two days of 0.6 seconds read 0 and 1, as the summary reads 1, and weeks add up to the same seconds as days. A long session's cost and time count in the bucket it started in.\n\n`conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created in the bucket, apart from `cost_usd`: the bucket's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller). `conversation_cost_complete` is false on a bucket with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, in the bucket the call was made in.\n\n`by` (`agent`, `model`, `user` or `team`) splits each bucket's whole spend, `cost_usd` plus `conversation_cost_usd`, into the `top` keys (4 when left out, at most 10) and the rest. The keys are picked once, by their spend over the whole period, largest first and then by key with the null key last, so every bucket names the same keys in the same order; the response's `top` lists them with their label, `kind` and period spend. The null key (no agent, no person, no team, or by `model` the spend from before proxy metering) is picked as any other, with `kind` `none`; a deleted agent has `kind` `deleted`, any other key `key`. Each bucket's `top` holds their spend in it, 0 when none, and `rest_cost_usd` the sum of every other key's spend in the bucket, so the two add up to the bucket and neither is below 0. By `model` the spend is read from the per-model record of the calls instead, so where that record differs from the sessions' cost the two do not add up to the bucket. `user` is the person who started a session or asked for a call, `team` the agent's managing team now. By `model` a session's spend counts under each model its metered calls used, not the one the session was set to, so a session on two models is split between them; a conversation call counts under the model it called. `top` without `by` is refused.\n\n`unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.",
     scope: "read",
     auth: "session",
     query: "UsageSeriesQuery",
@@ -12646,8 +12648,13 @@ const QUERY_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "The Slack channel ids to look up, comma-separated, at most 50.",
   type_id: "Counts only the achievements of this achievement type.",
   category_id: "Counts only the achievements of this category.",
-  bucket: "The size of one bucket; `day` is the only one.",
-  by: "Groups by the model the metered calls named, or by agent.",
+  bucket:
+    "The size of one bucket: `hour`, `day`, `week` or `auto`; `day` when left out.",
+  by: "Groups by the model the metered calls named, by agent, by the person who started the session, or by the agent's managing team now.",
+  "GET /v1/usage/series by":
+    "Splits each bucket's cost into the `top` keys of the whole period (agent, model, the person who started a session or asked for a call, or the agent's managing team) and the rest.",
+  "GET /v1/usage/series top":
+    "With `by`, how many keys to name, at most 10; 4 when left out.",
   sort: "`recent` lists the latest call first, `slowest` the longest first.",
   installation_id:
     "The GitHub App installation to list. Required while the role has several connections.",

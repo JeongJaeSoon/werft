@@ -3517,7 +3517,7 @@ export interface paths {
         };
         /**
          * Network access: the workspace's allowed addresses
-         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (`agent_id` null) or one agent. `source` `env_import` marks one carried once from the installation's `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`, which nothing reads now: removing it here closes it. A row allowed for some requests only names them in `methods` (null: every method) and `path_patterns` (none: every path); a host:port may have several rows, and a request passes when one of them allows it.
+         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (`agent_id` null) or one agent. `source` `env_import` marks one an earlier release carried once from the installation's old forward allow lists, which nothing reads now: removing it here closes it. A row allowed for some requests only names them in `methods` (null: every method) and `path_patterns` (none: every path); a host:port may have several rows, and a request passes when one of them allows it.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6865,6 +6865,8 @@ export interface paths {
          *
          *     `conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created in the bucket, apart from `cost_usd`: the bucket's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller). `conversation_cost_complete` is false on a bucket with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, in the bucket the call was made in.
          *
+         *     `by` (`agent`, `model`, `user` or `team`) splits each bucket's whole spend, `cost_usd` plus `conversation_cost_usd`, into the `top` keys (4 when left out, at most 10) and the rest. The keys are picked once, by their spend over the whole period, largest first and then by key with the null key last, so every bucket names the same keys in the same order; the response's `top` lists them with their label, `kind` and period spend. The null key (no agent, no person, no team, or by `model` the spend from before proxy metering) is picked as any other, with `kind` `none`; a deleted agent has `kind` `deleted`, any other key `key`. Each bucket's `top` holds their spend in it, 0 when none, and `rest_cost_usd` the sum of every other key's spend in the bucket, so the two add up to the bucket and neither is below 0. By `model` the spend is read from the per-model record of the calls instead, so where that record differs from the sessions' cost the two do not add up to the bucket. `user` is the person who started a session or asked for a call, `team` the agent's managing team now. By `model` a session's spend counts under each model its metered calls used, not the one the session was set to, so a session on two models is split between them; a conversation call counts under the model it called. `top` without `by` is refused.
+         *
          *     `unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
@@ -7338,6 +7340,9 @@ export interface components {
              * @enum {string}
              */
             bucket: "hour" | "day" | "week" | "auto";
+            /** @enum {string} */
+            by?: "model" | "agent" | "user" | "team";
+            top?: number;
         };
         UsageBreakdownQuery: {
             /** @enum {string} */
@@ -7349,7 +7354,9 @@ export interface components {
             /** Format: uuid */
             agent_id?: string;
             /** @enum {string} */
-            by: "model" | "agent";
+            by: "model" | "agent" | "user" | "team";
+            limit?: number;
+            q?: string;
         };
         UsageAgentCostsQuery: {
             ids: string;
@@ -8457,6 +8464,14 @@ export interface components {
              * @default null
              */
             slack_permalink: string | null;
+            /**
+             * @description The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.
+             * @default null
+             */
+            slack_channel: {
+                name: string | null;
+                is_private: boolean;
+            } | null;
             revision: number;
             /** @enum {string} */
             admission_state: "active" | "pausing" | "paused" | "resuming" | "stopping" | "stopped" | "recovery_required" | "closing" | "closed";
@@ -8621,6 +8636,14 @@ export interface components {
              * @default null
              */
             slack_permalink: string | null;
+            /**
+             * @description The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.
+             * @default null
+             */
+            slack_channel: {
+                name: string | null;
+                is_private: boolean;
+            } | null;
             revision: number;
             /** @enum {string} */
             admission_state: "active" | "pausing" | "paused" | "resuming" | "stopping" | "stopped" | "recovery_required" | "closing" | "closed";
@@ -8979,6 +9002,14 @@ export interface components {
              */
             slack_permalink: string | null;
             /**
+             * @description The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.
+             * @default null
+             */
+            slack_channel: {
+                name: string | null;
+                is_private: boolean;
+            } | null;
+            /**
              * @description When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.
              * @default null
              */
@@ -9076,6 +9107,14 @@ export interface components {
              * @default null
              */
             slack_permalink: string | null;
+            /**
+             * @description The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.
+             * @default null
+             */
+            slack_channel: {
+                name: string | null;
+                is_private: boolean;
+            } | null;
             /**
              * @description When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.
              * @default null
@@ -13571,6 +13610,15 @@ export interface components {
             refreshed_at: string;
             /** @enum {string} */
             bucket?: "hour" | "day" | "week";
+            /** @enum {string} */
+            by?: "model" | "agent" | "user" | "team";
+            top?: {
+                key: string | null;
+                label: string | null;
+                /** @enum {string} */
+                kind: "key" | "none" | "deleted";
+                cost_usd: string;
+            }[];
             unknown_price: {
                 call_count: number;
                 token_count: number;
@@ -13590,6 +13638,11 @@ export interface components {
                 run_seconds: number;
                 conversation_cost_usd: string;
                 conversation_cost_complete: boolean;
+                top?: {
+                    key: string | null;
+                    cost_usd: string;
+                }[];
+                rest_cost_usd?: string;
             }[];
         };
         UsageBreakdownResponse: {
@@ -13635,6 +13688,35 @@ export interface components {
                     call_count: number;
                     token_count: number;
                 };
+                conversation?: {
+                    call_count: number;
+                    cost_usd: string;
+                    cost_complete: boolean;
+                    by_class: {
+                        judgment_usd: string;
+                        turn_usd: string;
+                        summary_usd: string;
+                        other_usd: string;
+                    };
+                    by_requester: {
+                        person_usd: string;
+                        agent_usd: string;
+                    };
+                };
+            };
+            rest?: {
+                session_count: number;
+                input_tokens: number;
+                output_tokens: number;
+                cache_read_input_tokens: number;
+                cache_creation_input_tokens: number;
+                token_count: number;
+                cost_usd: string;
+                unknown_price?: {
+                    call_count: number;
+                    token_count: number;
+                };
+                row_count: number;
                 conversation?: {
                     call_count: number;
                     cost_usd: string;
@@ -31812,6 +31894,7 @@ export interface operations {
                      *           },
                      *           "channel": "web",
                      *           "slack_permalink": null,
+                     *           "slack_channel": null,
                      *           "revision": 7,
                      *           "admission_state": "active",
                      *           "status": "running",
@@ -32355,6 +32438,7 @@ export interface operations {
                      *       },
                      *       "channel": "web",
                      *       "slack_permalink": null,
+                     *       "slack_channel": null,
                      *       "revision": 7,
                      *       "admission_state": "active",
                      *       "status": "running",
@@ -32516,6 +32600,7 @@ export interface operations {
                      *       },
                      *       "channel": "web",
                      *       "slack_permalink": null,
+                     *       "slack_channel": null,
                      *       "revision": 7,
                      *       "admission_state": "active",
                      *       "status": "running",
@@ -34790,6 +34875,7 @@ export interface operations {
                      *             "display_name": "Mina Park"
                      *           },
                      *           "slack_permalink": null,
+                     *           "slack_channel": null,
                      *           "terminal_reason": null,
                      *           "checkpoint_revision": 2,
                      *           "created_at": "2026-10-11T08:00:00Z",
@@ -34807,6 +34893,7 @@ export interface operations {
                      *             "display_name": "Mina Park"
                      *           },
                      *           "slack_permalink": null,
+                     *           "slack_channel": null,
                      *           "terminal_reason": null,
                      *           "checkpoint_revision": null,
                      *           "created_at": "2026-10-11T08:14:00Z",
@@ -34932,6 +35019,7 @@ export interface operations {
                      *         "display_name": "Mina Park"
                      *       },
                      *       "slack_permalink": null,
+                     *       "slack_channel": null,
                      *       "terminal_reason": null,
                      *       "checkpoint_revision": 2,
                      *       "created_at": "2026-10-11T08:00:00Z",
@@ -68803,8 +68891,12 @@ export interface operations {
                 team_id?: string;
                 /** @description Counts only the sessions of this agent, any of its releases. */
                 agent_id?: string;
-                /** @description The size of one bucket; `day` is the only one. */
+                /** @description The size of one bucket: `hour`, `day`, `week` or `auto`; `day` when left out. */
                 bucket?: "hour" | "day" | "week" | "auto";
+                /** @description Splits each bucket's cost into the `top` keys of the whole period (agent, model, the person who started a session or asked for a call, or the agent's managing team) and the rest. */
+                by?: "model" | "agent" | "user" | "team";
+                /** @description With `by`, how many keys to name, at most 10; 4 when left out. */
+                top?: number;
             };
             header?: never;
             path?: never;
@@ -68953,8 +69045,11 @@ export interface operations {
                 team_id?: string;
                 /** @description Counts only the sessions of this agent, any of its releases. */
                 agent_id?: string;
-                /** @description Groups by the model the metered calls named, or by agent. */
-                by: "model" | "agent";
+                /** @description Groups by the model the metered calls named, by agent, by the person who started the session, or by the agent's managing team now. */
+                by: "model" | "agent" | "user" | "team";
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                q?: string;
             };
             header?: never;
             path?: never;

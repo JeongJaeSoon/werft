@@ -36,6 +36,7 @@ export {
   createSlackSessionHandler,
   createSlackSessionPlaceObserver,
   createSlackSigningSecrets,
+  createSlackStartChannels,
   createSlackThreadReader,
   createSlackTokenRevoked,
   createSlackWelcome,

@@ -59,7 +59,7 @@ import type {
   UsageToolCallsFilter,
   UsageTotalsFilter,
 } from "./ports/usage-reader.ts";
-import { createUsageService } from "./usage-service.ts";
+import { createUsageService, sumUsd } from "./usage-service.ts";
 
 const limits: InstallationLimits &
   SessionLimits & { maxTurnSeconds: number; providerMaxRetries: number } = {
@@ -1278,6 +1278,17 @@ describe("usage service", () => {
       },
       by_requester: { person_usd: "0.050000", agent_usd: "0.010000" },
     });
+  });
+
+  test("sumUsd adds the printed amounts exactly, carrying past the decimal point", () => {
+    expect(sumUsd(["0.999999", "0.000001"])).toBe("1.000000");
+    expect(sumUsd(["9.999999", "0.000001", "90"])).toBe("100.000000");
+    // As floats these would read 0.30000000000000004.
+    expect(sumUsd(["0.1", "0.2"])).toBe("0.3");
+    expect(sumUsd(["0.5", "0.25"])).toBe("0.75");
+    expect(sumUsd(["0.000001", "-0.000002"])).toBe("-0.000001");
+    expect(sumUsd(["12", "3"])).toBe("15");
+    expect(sumUsd([])).toBe("0");
   });
 
   test("breakdown token counts stop at the largest safe integer as provider_tokens does", async () => {

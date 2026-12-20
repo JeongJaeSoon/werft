@@ -457,7 +457,7 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 See what one session, or a whole period, has cost.
 
-For the cost trend `GET /v1/usage/series`, `bucket` is `hour`, `day`, `week`, or `auto`, and `day` when omitted. `auto` groups by `hour` for a period of a day or less, by `day` for 31 days or less, and by `week` beyond that; `hour` works only for periods of 31 days or less (a longer one returns `400 BAD_REQUEST`).
+For the cost trend `GET /v1/usage/series`, `bucket` is `hour`, `day`, `week`, or `auto`, and `day` when omitted. `auto` groups by `hour` for a period of a day or less, by `day` for 31 days or less, and by `week` beyond that; `hour` works only for periods of 31 days or less (a longer one returns `400 BAD_REQUEST`). With `by=agent`, `user`, `team`, or `model`, each bucket's cost (`cost_usd` plus `conversation_cost_usd`) is also split into the top keys of the whole period (`top`) and the rest (`rest_cost_usd`). The `top` query sets the number of keys: 1 to 10, and 4 when omitted. `top` without `by` returns `400 BAD_REQUEST`. With `by=model` the split is read from the per-model record of the calls, so the top keys and the rest may not add up to the bucket's cost.
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"

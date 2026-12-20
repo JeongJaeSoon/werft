@@ -56,6 +56,7 @@ const DETAIL: SessionDetail = {
   created_by: null,
   channel: null,
   slack_permalink: null,
+  slack_channel: null,
   revision: 3,
   admission_state: "active",
   status: "running",

@@ -266,7 +266,6 @@ const SEEN = [
   "DOCKER_API_VERSION",
   "DOCKER_BACKEND_TEST_HELPER_IMAGE",
   "DOCKER_HOST",
-  "EGRESS_ALLOWLIST",
   "EGRESS_AUTHORIZER_HOST",
   "EGRESS_AUTHORIZER_PORT",
   "EGRESS_AUTHORIZER_TOKEN",
@@ -278,7 +277,6 @@ const SEEN = [
   "EGRESS_CREDENTIAL_PORT",
   "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
   "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
-  "EGRESS_PRIVATE_ALLOWLIST",
   "EGRESS_PRIVATE_DENY_HOSTS",
   "EGRESS_PROXY_HOST",
   "EGRESS_PROXY_PORT",
@@ -573,7 +571,6 @@ const NOT_NAMES_PASSED: Readonly<
     installedDescriptors: 1,
   },
   "apps/control-host/src/wiring/installation-config-carry.ts": {
-    createPostgresEgressDestinationStore: 1,
     createPostgresInstallationConfigStore: 1,
   },
   "apps/worker/src/config.ts": { egressCredentialUrl: 1, name: 1 },
