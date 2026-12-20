@@ -104,6 +104,7 @@ export function createSlackChannelConversionHandler(deps: {
       binding: changed.binding,
       sessions_moved: changed.moves.length,
       sessions_skipped: changed.skipped.length,
+      told: changed.told,
     });
     // A session linked while it ran was left out; the inbox tries the event
     // again, and the move, done once, takes the rest.

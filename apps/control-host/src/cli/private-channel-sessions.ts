@@ -364,6 +364,7 @@ async function run(
   const planned: PlannedSession[] = [];
   const moved: Record<string, string>[] = [];
   const bindingChanges: Record<string, string>[] = [];
+  let channelsTold = 0;
   const noInstallChannels: Record<string, string | number>[] = [];
   const noInstallSessions: Omit<
     PlannedSession,
@@ -432,6 +433,7 @@ async function run(
       if (changed.binding !== "unchanged") {
         bindingChanges.push({ ...ids, binding: changed.binding });
       }
+      if (changed.told) channelsTold += 1;
       for (const move of changed.moves) {
         moved.push({
           session_id: move.sessionId,
@@ -562,6 +564,7 @@ async function run(
             run_id: runId,
             sessions_moved: moved.length,
             bindings_changed: bindingChanges.length,
+            channels_told: channelsTold,
           }),
       channels: places.length,
       ...(command.command === "plan" ? { sessions: planned } : { moved }),
