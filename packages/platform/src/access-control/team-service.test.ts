@@ -457,6 +457,7 @@ test("every team's budget reads the caller's workspace page by page, each team w
         revision: "1",
         usage: {
           period_start: "2026-12-01",
+          time_zone: "UTC",
           agent_stop_percent: 80,
           estimated_call_count: 2,
           cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },
