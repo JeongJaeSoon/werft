@@ -1523,6 +1523,49 @@ describe("/internal/worker bundles", () => {
       code: "STALE_EPOCH",
     });
   });
+
+  test("a stale pending-control poll joins its turn's trace as the 409 it was answered", async () => {
+    const exported: string[] = [];
+    const tracer = createOtelTracer({
+      serviceName: "werft-api-test",
+      sampler: { kind: "always_on", ratio: 1 },
+      headers: {},
+      tenantHeaders: () => ({}),
+      exporter: {
+        export(batch, done) {
+          for (const span of batch) exported.push(span.spanContext().traceId);
+          done({ code: 0 });
+        },
+        shutdown: async () => {},
+      },
+    });
+    app = createApiApp({
+      tracer,
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(router, gateway, new RequestTracing(tracer)),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+      .where(eq(sessions.id, binding.session_id));
+    const response = await app.request("/internal/worker/pending-control", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${binding.session_credential}`,
+        traceparent: formatTraceparent({
+          traceId: turnTraceId(binding.session_id, 1),
+          spanId: "00f067aa0ba902b7",
+          sampled: true,
+        }),
+      },
+      body: JSON.stringify({ ...scope(binding, "1"), answers_after: 0 }),
+    });
+    expect(response.status).toBe(409);
+    await tracer.shutdown();
+    expect(exported).toEqual([turnTraceId(binding.session_id, 1)]);
+  });
 });
 
 describe("/internal/worker over storage that fails a query", () => {
