@@ -327,11 +327,13 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
   /**
    * A light bundle as a capture writes it: the objects the remote base lacks,
    * the base's commit with its folders and attributes, and the old and new
-   * side of every file that differs between the base and a tip.
+   * side of every file that differs between the base, or the base of the
+   * checkpoint before it, and a tip.
    */
   async function lightBundle(input: {
     carried?: readonly string[];
     needs: readonly string[];
+    parentNeeds?: readonly string[];
     refs: ReadonlyArray<readonly [string, string]>;
     tips: readonly string[];
   }): Promise<Uint8Array> {
@@ -349,13 +351,15 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
           objects.add(oid);
         }
       }
+    }
+    for (const from of [...input.needs, ...(input.parentNeeds ?? [])]) {
       for (const tip of input.tips) {
         for (const line of await lines(
           "diff-tree",
           "-r",
           "--raw",
           "--no-abbrev",
-          need,
+          from,
           tip,
         )) {
           for (const oid of line.split(" ").slice(2, 4)) {
@@ -617,13 +621,18 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
   });
 
   test("counts a turn reset onto a newer remote commit", async () => {
+    // The worker found the commit at the remote, so it is what the new chain
+    // is based on, and the parent's base is the one it carries both sides of.
     await git(repo, "reset", "--quiet", "--hard", newer);
     await write("a.txt", "one\nafter the reset\n");
-    const snapshot = await snapshotOn(newer);
+    const head = await commitAll("after the reset");
+    await write("dir/b.txt", "kept\nand dirty\n");
+    const snapshot = await snapshotOn(head);
     const bytes = await lightBundle({
-      needs: [base],
-      refs: refsOf(newer, snapshot),
-      tips: [newer, snapshot],
+      needs: [newer],
+      parentNeeds: [base],
+      refs: refsOf(head, snapshot),
+      tips: [head, snapshot],
     });
     const counted = await count({
       chain: [bytes],
@@ -633,7 +642,7 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
         needs: [base],
         parent: [firstLink, secondLink],
       },
-      needs: [base],
+      needs: [newer],
     });
     expect(counted).toMatchObject(await shortstat(second.snapshot, snapshot));
     // The local commits' files are gone, and the parent's side of them is
