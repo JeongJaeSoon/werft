@@ -20,6 +20,7 @@ import {
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
+  formatTableDateTime,
   KeyValueList,
   Page,
   Skeleton,
@@ -502,9 +503,10 @@ export function InboxScreen() {
                         <span aria-hidden="true">·</span>
                         <span>
                           {t("inbox.answerUntil", {
-                            time: clock(
+                            time: formatTableDateTime(
                               picked.request.request.expires_at,
                               locale,
+                              { now, inSentence: true },
                             ),
                           })}
                         </span>
@@ -559,7 +561,7 @@ export function InboxScreen() {
                           picked.request.agent_name ?? t("inbox.speakerAgent"),
                         you: t("inbox.speakerYou"),
                       }}
-                      clock={(at) => clock(at, locale)}
+                      clock={(at) => formatTableDateTime(at, locale, { now })}
                     />
                   </>
                 ) : picked.setup ? (
@@ -575,16 +577,6 @@ export function InboxScreen() {
 }
 
 const LATE = "text-(color:--werft-tone-attention-fg)";
-
-/** HH:MM in the console's zone, as the list's deadline reads. */
-function clock(at: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: "Asia/Seoul",
-  }).format(new Date(at));
-}
 
 /** Where a setup row leads: the agent's Slack tab, or the team that owns the managing channel. */
 function setupTarget({

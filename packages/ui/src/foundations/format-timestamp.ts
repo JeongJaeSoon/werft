@@ -165,6 +165,8 @@ export function formatTableDateTime(
     /** Names this day and the one before; without it every time has a date. */
     readonly now?: number | Date | undefined;
     readonly timeZone?: string | undefined;
+    /** English names the day lower-case, "Answer by today 8:30 PM". */
+    readonly inSentence?: boolean | undefined;
   } = {},
 ): string {
   const parsed = new Date(iso);
@@ -190,9 +192,14 @@ export function formatTableDateTime(
   if (options.now !== undefined) {
     const daysAgo =
       zonedDay(options.now, timeZone).day - zonedDay(parsed, timeZone).day;
-    const words = TABLE_DAY_WORDS[locale];
-    if (daysAgo === 0) return `${words.today} ${time}`;
-    if (daysAgo === 1) return `${words.yesterday} ${time}`;
+    const word =
+      daysAgo === 0
+        ? TABLE_DAY_WORDS[locale].today
+        : daysAgo === 1
+          ? TABLE_DAY_WORDS[locale].yesterday
+          : undefined;
+    if (word !== undefined)
+      return `${options.inSentence ? word.toLowerCase() : word} ${time}`;
   }
   switch (locale) {
     case "en":

@@ -62,6 +62,22 @@ describe("formatTableDateTime 오늘·어제", () => {
     expect(formatTableDateTime(older, "ja", SEOUL)).toBe("12月9日 9:02");
   });
 
+  test("inSentence는 영어의 오늘·어제를 소문자로 적고 날짜와 ko·ja는 그대로다", () => {
+    const inSentence = { ...SEOUL, inSentence: true };
+    expect(
+      formatTableDateTime("2026-12-18T04:52:00.000Z", "en", inSentence),
+    ).toBe("today 1:52 PM");
+    expect(
+      formatTableDateTime("2026-12-17T08:31:00.000Z", "en", inSentence),
+    ).toBe("yesterday 5:31 PM");
+    expect(
+      formatTableDateTime("2026-12-09T00:02:00.000Z", "en", inSentence),
+    ).toBe("Dec 9, 9:02 AM");
+    expect(
+      formatTableDateTime("2026-12-18T04:52:00.000Z", "ko", inSentence),
+    ).toBe("오늘 13:52");
+  });
+
   test("그저께 자정 직전은 날짜로 적는다", () => {
     expect(formatTableDateTime("2026-12-16T14:59:59.000Z", "ko", SEOUL)).toBe(
       "12월 16일 23:59",
