@@ -137,6 +137,7 @@ describe("carryInstallationConfig", () => {
         "session_archive_dry_run",
         "workspace_stopped_ttl_sec",
         "workspace_paused_ttl_sec",
+        "workspace_detached_ttl_sec",
       ] as const) {
         const entry: Record<string, unknown> = { key, ...view[key] };
         expect(entry).toEqual({
@@ -947,21 +948,25 @@ describe("createInstallationConfigSource", () => {
     });
   }
 
-  test("the workspace TTLs come from one read in milliseconds, and either blocked refuses both", async () => {
-    const memory = memoryStore({ workspace_stopped_ttl_sec: 0 });
+  test("the workspace TTLs come from one read in milliseconds, and any blocked refuses all", async () => {
+    const memory = memoryStore({
+      workspace_stopped_ttl_sec: 0,
+      workspace_detached_ttl_sec: 3_600,
+    });
     const { source, advance } = sourceOver(memory);
     expect(await source.workspaceTtls()).toEqual({
       stoppedTtlMs: 0,
       pausedTtlMs: 86_400_000,
+      detachedTtlMs: 3_600_000,
     });
-    memory.saved.workspace_paused_ttl_sec = {
-      refused_env: "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
+    memory.saved.workspace_detached_ttl_sec = {
+      refused_env: "EXECUTION_WORKSPACE_DETACHED_TTL_SEC",
     };
     advance(10_000);
     const refused = await source.workspaceTtls().catch((error) => error);
     expect(refused).toBeInstanceOf(InstallationConfigUnavailableError);
     expect((refused as InstallationConfigUnavailableError).key).toBe(
-      "workspace_paused_ttl_sec",
+      "workspace_detached_ttl_sec",
     );
     expect(await source.workerLimits()).toEqual({
       maxTurnSeconds: 3600,

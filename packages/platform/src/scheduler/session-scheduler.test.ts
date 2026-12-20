@@ -77,11 +77,11 @@ import type {
   WorkspaceTtls,
 } from "./ports/scheduler-store.ts";
 import {
+  DEFAULT_DETACHED_WORKSPACE_TTL_MS,
   DEFAULT_LAUNCH_FAILURE_LIMIT,
   DEFAULT_PAUSED_WORKSPACE_TTL_MS,
   DEFAULT_STOPPED_WORKSPACE_TTL_MS,
   DETACHED_RECLAIM_BATCH,
-  DETACHED_WORKSPACE_TTL_MS,
   DRAIN_FINALIZE_GRACE_MS,
   IDLE_BACKGROUND_WAIT_MS,
   LAUNCH_STARTS_AT_ONCE,
@@ -8171,11 +8171,8 @@ describe("runScheduler workspace GC", () => {
     expect(store.retainedQueries).toEqual([]);
   });
 
-  /** No setting: a day, and a hundred a pass. */
-  const DETACHED = {
-    detachedTtlMs: DETACHED_WORKSPACE_TTL_MS,
-    detachedBatch: DETACHED_RECLAIM_BATCH,
-  };
+  /** A hundred a pass, whatever the settings are. */
+  const DETACHED = { detachedBatch: DETACHED_RECLAIM_BATCH };
 
   test("a stopped session past its TTL loses its workspace through a claim", async () => {
     const { backend, run, store } = harness();
@@ -8193,30 +8190,34 @@ describe("runScheduler workspace GC", () => {
     const defaults = {
       stoppedTtlMs: DEFAULT_STOPPED_WORKSPACE_TTL_MS,
       pausedTtlMs: DEFAULT_PAUSED_WORKSPACE_TTL_MS,
+      detachedTtlMs: DEFAULT_DETACHED_WORKSPACE_TTL_MS,
       ...DETACHED,
     };
+    expect(DEFAULT_DETACHED_WORKSPACE_TTL_MS).toBe(24 * 60 * 60 * 1_000);
     expect(store.retainedTtls).toEqual([defaults]);
     expect(store.claimTtls).toEqual([defaults]);
   });
 
-  test("the configured TTLs are the ones the store judges by, a detached session's a day and a hundred a pass whatever they are", async () => {
-    expect(DETACHED).toEqual({
-      detachedTtlMs: 24 * 60 * 60 * 1_000,
-      detachedBatch: 100,
-    });
+  test("the configured TTLs are the ones the store judges by, a hundred detached sessions a pass whatever they are", async () => {
+    expect(DETACHED).toEqual({ detachedBatch: 100 });
+    const configured = {
+      stoppedTtlMs: 0,
+      pausedTtlMs: 3_600_000,
+      detachedTtlMs: 7_200_000,
+    };
     const { backend, run, store } = harness(10, {
-      workspaceTtls: async () => ({ stoppedTtlMs: 0, pausedTtlMs: 3_600_000 }),
+      workspaceTtls: async () => configured,
     });
     backend.workspaces.set("ap-ws-stopped", "session-stopped");
 
     await run();
 
-    const ttls = { stoppedTtlMs: 0, pausedTtlMs: 3_600_000, ...DETACHED };
+    const ttls = { ...configured, ...DETACHED };
     expect(store.retainedTtls).toEqual([ttls]);
     expect(store.claimTtls).toEqual([ttls]);
   });
 
-  test("a caller that names a detached session's TTL and batch is judged by its own", async () => {
+  test("a caller that names a detached batch is judged by its own", async () => {
     const ttls = { stoppedTtlMs: 0, detachedTtlMs: 1_000, detachedBatch: 2 };
     const { backend, run, store } = harness(10, {
       workspaceTtls: async () => ttls,
@@ -8270,7 +8271,7 @@ describe("runScheduler workspace GC", () => {
         {
           level: "warn",
           message:
-            "Workspace TTLs cannot be read; keeping every stopped and paused session's workspace",
+            "Workspace TTLs cannot be read; keeping every stopped, paused and detached session's workspace",
           fields: { setting: "workspace_stopped_ttl_sec" },
         },
       ]);

@@ -379,6 +379,7 @@ export function createInstallationConfigSource(options: {
       return {
         stoppedTtlMs: read.get("workspace_stopped_ttl_sec") * 1_000,
         pausedTtlMs: read.get("workspace_paused_ttl_sec") * 1_000,
+        detachedTtlMs: read.get("workspace_detached_ttl_sec") * 1_000,
       };
     },
 

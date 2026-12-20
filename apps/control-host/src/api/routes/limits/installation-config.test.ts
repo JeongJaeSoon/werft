@@ -53,6 +53,7 @@ const CONFIG: InstallationConfig = {
   session_cleanup_after_days: unsaved(0),
   workspace_stopped_ttl_sec: unsaved(86_400),
   workspace_paused_ttl_sec: unsaved(86_400),
+  workspace_detached_ttl_sec: unsaved(86_400),
   workspace_gc_min_age_sec: unsaved(3600),
   checkpoint_workspace_limit_bytes: unsaved(10_737_418_240),
   pending_request_park_after_sec: unsaved(300),
