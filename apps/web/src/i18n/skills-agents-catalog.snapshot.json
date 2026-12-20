@@ -1408,7 +1408,7 @@
     "agent.releases.noteNone": "—",
     "agent.releases.instructionsTruncated": "The instructions are over 4 KB, so conversation judgments use only their start. Put the rules judgments need near the top of the file.",
     "agent.releases.instructionsLong": "The instruction file is {length} characters, over {warn}. It goes to the model on every run, so a long file costs more on every run and affects performance. These settings and their sessions are not blocked.",
-    "agent.releases.instructionsSecret": "Lines that look like secrets ({file}, line {lines}). Put secrets in the connection settings.",
+    "agent.releases.instructionsSecret": "{file} has lines that look like secrets (line {lines}). Put secrets in the connection settings.",
     "agent.releases.instructionsReadFailed": "The repository's instruction file could not be read, so conversation judgments use the fixed criteria only. Saving a change to the settings reads it again.",
     "agent.releases.instructionsRefused": "The repository's instruction file cannot be used (a file over {size} KiB, a link out of the repository, and the like). Conversation judgments use the fixed criteria only, and while the file stays so, sessions do not start either.",
     "agent.releases.colActions": "Actions",
