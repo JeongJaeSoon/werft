@@ -125,36 +125,46 @@ export async function toolCallPage(
 }
 
 /**
- * Calls of one tool per UTC date of [since, until), every date the period
- * touches and zeros included, read as periodParts splits the period.
+ * Calls of one tool, or of every tool without `name`, per UTC date of
+ * [since, until), every date the period touches and zeros included, read as
+ * periodParts splits the period.
  */
 export async function toolCallDays(
   db: Database,
   filter: UsageSummaryFilter,
-  options: { name: string; since: Date; until?: Date; agentId?: string },
-): Promise<{ date: string; calls: number }[]> {
+  options: { name?: string; since: Date; until?: Date; agentId?: string },
+): Promise<{ date: string; calls: number; failed: number }[]> {
   const scope = scopeOf(filter, options.agentId);
   const { days, ends, until: end } = periodParts(options.since, options.until);
   const since = options.since.getTime();
   const until = end.getTime();
+  const named = (column: SQL) =>
+    options.name === undefined ? sql`true` : sql`${column} = ${options.name}`;
   const result = await db.execute(sql`
     WITH dates AS (
       SELECT generate_series(${utcDate(since)}::date, ${utcDate(until - 1)}::date, interval '1 day')::date AS day
     ),
     counted AS (
-      SELECT day, calls FROM tool_call_days
+      SELECT day, calls, failed FROM tool_call_days
       WHERE scope_key = ${scope.scopeKey} AND agent_key = ${scope.agentKey}
-        AND name = ${options.name} AND ${days}
+        AND ${named(sql`name`)} AND ${days}
       UNION ALL
-      SELECT (c.created_at AT TIME ZONE 'UTC')::date, 1
+      SELECT (c.created_at AT TIME ZONE 'UTC')::date, 1, (c.outcome = 'failed')::integer
       FROM tool_calls c JOIN sessions s ON s.id = c.session_id
-      WHERE c.name = ${options.name} AND (${ends}) AND ${scope.sessions}
+      WHERE ${named(sql`c.name`)} AND (${ends}) AND ${scope.sessions}
     )
-    SELECT dates.day::text AS date, coalesce(sum(counted.calls), 0) AS calls
+    SELECT dates.day::text AS date, coalesce(sum(counted.calls), 0) AS calls,
+      coalesce(sum(counted.failed), 0) AS failed
     FROM dates LEFT JOIN counted ON counted.day = dates.day
     GROUP BY dates.day
     ORDER BY dates.day`);
-  return rowsOf<{ date: string; calls: string | number }>(result).map(
-    (row) => ({ date: row.date, calls: Number(row.calls) }),
-  );
+  return rowsOf<{
+    date: string;
+    calls: string | number;
+    failed: string | number;
+  }>(result).map((row) => ({
+    date: row.date,
+    calls: Number(row.calls),
+    failed: Number(row.failed),
+  }));
 }

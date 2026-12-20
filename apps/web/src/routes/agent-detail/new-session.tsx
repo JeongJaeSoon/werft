@@ -294,6 +294,33 @@ function unreadableReleaseOf(error: ApiError): string | null {
     : null;
 }
 
+/** What a person reads when the server refuses to start a session. */
+export function newSessionRefusal(
+  error: ApiError,
+  t: Translate,
+  locale: Parameters<typeof guidanceFor>[1],
+): ReactNode {
+  const skill = skillRefusalOf(error);
+  if (skill !== null)
+    return skill.reason === "feature_unsupported"
+      ? skill.bundle === ""
+        ? t("newSession.skillsUnsupported")
+        : t("newSession.skillRequiredUnsupported", { name: skill.bundle })
+      : skill.reason === "skill_tool_not_allowed"
+        ? t("newSession.skillToolMissing", { name: skill.bundle })
+        : t("newSession.skillRefused", { name: skill.bundle });
+  const unreadable = unreadableReleaseOf(error);
+  if (unreadable !== null)
+    return releaseLine(
+      (vars) => t("newSession.releaseUnreadable", vars),
+      unreadable,
+    );
+  const key = errorKey(error.code);
+  return key === "error.UNKNOWN"
+    ? (guidanceFor(error.code, locale) ?? t(key))
+    : t(key);
+}
+
 export function NewSessionButton({
   start,
   audienceLimited,
@@ -366,27 +393,7 @@ export function NewSessionButton({
       if (refusedByServer(error)) unanswered.current = null;
     },
   });
-  const refusal = (error: ApiError): ReactNode => {
-    const skill = skillRefusalOf(error);
-    if (skill !== null)
-      return skill.reason === "feature_unsupported"
-        ? skill.bundle === ""
-          ? t("newSession.skillsUnsupported")
-          : t("newSession.skillRequiredUnsupported", { name: skill.bundle })
-        : skill.reason === "skill_tool_not_allowed"
-          ? t("newSession.skillToolMissing", { name: skill.bundle })
-          : t("newSession.skillRefused", { name: skill.bundle });
-    const unreadable = unreadableReleaseOf(error);
-    if (unreadable !== null)
-      return releaseLine(
-        (vars) => t("newSession.releaseUnreadable", vars),
-        unreadable,
-      );
-    const key = errorKey(error.code);
-    return key === "error.UNKNOWN"
-      ? (guidanceFor(error.code, locale) ?? t(key))
-      : t(key);
-  };
+  const refusal = (error: ApiError) => newSessionRefusal(error, t, locale);
   // The release is left out of the match on purpose: see `unanswered`. A
   // changed choice is another request, under a key of its own.
   const sameAsUnanswered = () => {

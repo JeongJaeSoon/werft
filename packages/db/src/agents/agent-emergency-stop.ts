@@ -1,7 +1,8 @@
-import type {
-  AgentEmergencyStopStore,
-  EmergencyStopAgentResult,
-  ReenableAgentResult,
+import {
+  type AgentEmergencyStopStore,
+  type EmergencyStopAgentResult,
+  REQUEST_CANCELLED_BY_AGENT_STOP,
+  type ReenableAgentResult,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { callerHoldsRight } from "../access-control/index.ts";
@@ -101,6 +102,7 @@ async function stop(
       sessionIds: [...first.ids, ...late.ids],
       now,
       principal: input.principal,
+      reason: REQUEST_CANCELLED_BY_AGENT_STOP,
     });
     const stopped = {
       sessions: first.sessions + late.sessions,

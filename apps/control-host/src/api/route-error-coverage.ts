@@ -15,7 +15,11 @@ import {
   buildOpenApiDocument,
 } from "./openapi.ts";
 import { scopedRouteErrors } from "./scope-policy.ts";
-import { testKeyStore } from "./test-support/bearer.ts";
+import {
+  asPerson,
+  testKeyStore,
+  withTestPeople,
+} from "./test-support/bearer.ts";
 import { stringLiteralsIn } from "./test-support/string-literals.ts";
 
 // Each route belongs to the test file named after the file that registers
@@ -208,10 +212,15 @@ export function recordRouteErrors(file: string): typeof createApiApp {
     );
   });
   return (options) => {
-    const app = createApiApp({ keyStore: testKeyStore, ...options });
+    const app = createApiApp({
+      keyStore: testKeyStore,
+      ...options,
+      identity: withTestPeople(options?.identity),
+    });
     const request = app.request.bind(app);
     app.request = async (input, init, ...rest) => {
-      const response = await request(input, init, ...rest);
+      const [sent, sentInit] = asPerson(input, init);
+      const response = await request(sent, sentInit, ...rest);
       if (response.status >= 400) {
         const method = (
           init?.method ?? (input instanceof Request ? input.method : "GET")

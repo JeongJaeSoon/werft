@@ -303,13 +303,10 @@ describe("the note for an installation without a disk quota", () => {
 
   for (const path of ["/", SETTINGS]) {
     test(`a member is shown nothing on ${path} and the status is not asked for`, async () => {
-      const { api } = renderAt(path, answers("test", memberMe()));
+      const { api, services } = renderAt(path, answers("test", memberMe()));
       await shell();
-      await waitFor(() =>
-        expect(api.calls.some((call) => call.path === "/v1/sessions")).toBe(
-          true,
-        ),
-      );
+      // The shell is drawn, so every query it asks has started.
+      await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
       expect(quotaNote() === null).toBe(true);
       expect(asked(api)).toBe(false);
     });

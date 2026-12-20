@@ -559,6 +559,29 @@ export interface SlackThreadApi {
   }>;
 }
 
+/** A message at the top of a channel, as `conversations.history` gives it. */
+export type SlackChannelMessage = SlackThreadMessage & {
+  /** Set on a thread's first message, and on a reply sent to the channel too. */
+  threadTs?: string;
+};
+
+/**
+ * `conversations.history` (`channels:history`, `groups:history`, which an
+ * agent's app already holds): one page of a channel's top messages in a
+ * window, newest first; Slack's Tier 3. `conversations.info`: the channel's
+ * name, topic and purpose.
+ */
+export interface SlackChannelHistoryApi {
+  channelHistory(
+    token: string,
+    input: { channelId: string; oldest: string; latest: string; limit: number },
+  ): Promise<SlackChannelMessage[]>;
+  channelAbout(
+    token: string,
+    channelId: string,
+  ): Promise<{ name: string; topic: string; purpose: string }>;
+}
+
 /**
  * `conversations.open` (`im:write`): the app's DM with one person, opened
  * when there was none, by its D… channel id. Slack's Tier 3.
@@ -824,7 +847,9 @@ const listChannelsAnswer = z.object({
     z.object({
       id: slackId,
       name: z.string().min(1).max(255),
-      is_private: z.boolean().default(false),
+      // A missing flag is private: it decides which names reach people who
+      // may not see a private channel.
+      is_private: z.boolean().default(true),
       is_member: z.boolean().default(false),
       is_archived: z.boolean().default(false),
     }),
@@ -839,6 +864,32 @@ const channelMembersAnswer = z.object({
   response_metadata: z
     .object({ next_cursor: z.string().max(4096).optional() })
     .optional(),
+});
+
+const channelHistoryAnswer = z.object({
+  messages: z
+    .array(
+      z.object({
+        ts: z.string().regex(/^[0-9]{1,20}\.[0-9]{1,20}$/),
+        thread_ts: z
+          .string()
+          .regex(/^[0-9]{1,20}\.[0-9]{1,20}$/)
+          .optional(),
+        user: slackId.optional(),
+        bot_id: z.string().max(64).optional(),
+        subtype: z.string().max(64).optional(),
+        text: z.string().optional(),
+      }),
+    )
+    .max(1000),
+});
+
+const channelAboutAnswer = z.object({
+  channel: z.object({
+    name: z.string().min(1).max(255),
+    topic: z.object({ value: z.string() }).optional(),
+    purpose: z.object({ value: z.string() }).optional(),
+  }),
 });
 
 const openedDmAnswer = z.object({
@@ -872,10 +923,50 @@ export function createSlackBotApi(
   SlackChannelMemberApi &
   SlackChannelSharingApi &
   SlackThreadApi &
+  SlackChannelHistoryApi &
   SlackDirectMessageApi {
   const call = slackCaller(options);
   const send = slackSender(options);
   return {
+    async channelHistory(token, input) {
+      const answer = await call(
+        "conversations.history",
+        {
+          token,
+          body: new URLSearchParams({
+            channel: input.channelId,
+            oldest: input.oldest,
+            latest: input.latest,
+            limit: String(input.limit),
+          }),
+        },
+        channelHistoryAnswer,
+      );
+      return answer.messages.slice(0, input.limit).map((message) => ({
+        ts: message.ts,
+        text: message.text ?? "",
+        ...(message.thread_ts === undefined
+          ? {}
+          : { threadTs: message.thread_ts }),
+        ...(message.user === undefined ? {} : { user: message.user }),
+        ...(message.bot_id === undefined ? {} : { botId: message.bot_id }),
+        ...(message.subtype === undefined ? {} : { subtype: message.subtype }),
+      }));
+    },
+
+    async channelAbout(token, channelId) {
+      const { channel } = await call(
+        "conversations.info",
+        { token, body: new URLSearchParams({ channel: channelId }) },
+        channelAboutAnswer,
+      );
+      return {
+        name: channel.name,
+        topic: channel.topic?.value ?? "",
+        purpose: channel.purpose?.value ?? "",
+      };
+    },
+
     async openDirectMessage(token, slackUserId) {
       const { channel } = await call(
         "conversations.open",

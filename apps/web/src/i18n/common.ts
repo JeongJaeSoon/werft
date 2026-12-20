@@ -25,6 +25,7 @@ export const commonKo = {
 
   "nav.label": "주요 메뉴",
   "nav.home": "홈",
+  "nav.inbox": "수신함",
   "nav.members": "구성원",
   "nav.linkedAccounts": "연동 계정",
   "nav.loginSessions": "로그인 세션",
@@ -122,6 +123,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
 
   "nav.label": "Main menu",
   "nav.home": "Home",
+  "nav.inbox": "Inbox",
   "nav.members": "Members",
   "nav.linkedAccounts": "Linked accounts",
   "nav.loginSessions": "Sign-in sessions",
@@ -220,6 +222,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
 
   "nav.label": "メインメニュー",
   "nav.home": "ホーム",
+  "nav.inbox": "受信トレイ",
   "nav.members": "メンバー",
   "nav.linkedAccounts": "連携アカウント",
   "nav.loginSessions": "ログインセッション",
@@ -243,7 +246,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "operations.byAgent": "エージェント別",
   "operations.usageEmpty": "この期間に開始したセッションはありません。",
 
-  "role.admin": "アドミン",
+  "role.admin": "管理者",
   "role.member": "メンバー",
 
   "status.loading.title": "読み込み中です",
@@ -258,11 +261,11 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "status.loginRequired.action": "ログイン画面へ",
   "status.forbidden.title": "このページを表示する権限がありません",
   "status.forbidden.body":
-    "必要な場合は、ワークスペースのアドミンに権限を依頼してください。",
-  "status.bootstrapRequired.title": "アドミンがまだいません",
+    "必要な場合は、ワークスペースの管理者に権限を依頼してください。",
+  "status.bootstrapRequired.title": "管理者がまだいません",
   "status.bootstrapRequired.body":
-    "運用者が setup-link コマンドで作る一回限りの設定リンクから、最初のアドミンを作成してください。",
-  "status.bootstrapRequired.action": "最初のアドミンを作成",
+    "運用者が setup-link コマンドで作る一回限りの設定リンクから、最初の管理者を作成してください。",
+  "status.bootstrapRequired.action": "最初の管理者を作成",
   "status.error.title": "問題が発生しました",
 
   "field.slugFormat":

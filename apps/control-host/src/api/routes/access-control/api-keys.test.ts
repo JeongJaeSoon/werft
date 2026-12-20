@@ -44,6 +44,7 @@ const VIEW: ApiKeyView = {
   expires_at: null,
   revoked_at: null,
   last_used_at: null,
+  lifetime_applied_at: null,
 };
 
 const outage = () =>

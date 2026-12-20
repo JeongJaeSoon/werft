@@ -41,7 +41,7 @@ import {
 } from "./shared.ts";
 
 /*
- * The sections this tab shares with Integrations > Slack, under the same
+ * The sections this tab shares with App integrations > Slack, under the same
  * names and in the same order: the token the app is made with, the address
  * Slack calls, the app the console made. There they are the workspace's
  * connection; here, what this agent uses.
@@ -119,7 +119,7 @@ export function RecheckError({
   );
 }
 
-/** Integrations > Slack's "Slack app creation", as this agent sees it. */
+/** App integrations > Slack's "Slack app creation", as this agent sees it. */
 export function SlackTokenSection({ slack }: { readonly slack: SlackApp }) {
   const { t } = useI18n();
   const manageWorkspace = useHasPermission("workspace.manage");
@@ -175,7 +175,7 @@ export function SlackTokenSection({ slack }: { readonly slack: SlackApp }) {
   );
 }
 
-/** Integrations > Slack's "Addresses for a Slack app": this agent's one. */
+/** App integrations > Slack's "Addresses for a Slack app": this agent's one. */
 export function SlackAddressSection({ slack }: { readonly slack: SlackApp }) {
   const { t } = useI18n();
   const { app, record, identity } = slack;
@@ -226,7 +226,7 @@ export function eventUrl(slack: SlackApp): string | null {
   return slack.record ? (slack.app.data?.event_url ?? null) : null;
 }
 
-/** Integrations > Slack's "Slack apps made here": the one for this agent. */
+/** App integrations > Slack's "Slack apps made here": the one for this agent. */
 export function SlackAppSection({
   slack,
   name,

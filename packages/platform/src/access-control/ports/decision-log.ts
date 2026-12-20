@@ -3,14 +3,33 @@ import type {
   AuthorizationReason,
   AuthorizationRequest,
 } from "@werft-ai/contracts";
+import { readOnlyAction } from "../action-rules.ts";
 import type { Principal } from "../policy.ts";
 
 export type DecisionEntry = {
   request: AuthorizationRequest;
   decision: AuthorizationDecision;
+  /**
+   * An allow nothing but the record asks to keep (a read, a session write):
+   * the audit list leaves it out unless it is asked for.
+   */
+  ordinary?: boolean;
 };
 
+/**
+ * Whether the log counts the entry on the row its hour already keeps of the
+ * same read, instead of adding a row: an ordinary allow of an action that
+ * changes nothing. Every other decision is a row of its own.
+ */
+export function countedRead(entry: DecisionEntry): boolean {
+  return entry.ordinary === true && readOnlyAction(entry.request.action);
+}
+
 export interface DecisionLog {
+  /**
+   * Settles once the row is committed: what an allow grants waits for it, so
+   * nothing is done under an allow that is on no record.
+   */
   record(entry: DecisionEntry): Promise<void>;
 }
 
