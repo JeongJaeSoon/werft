@@ -363,7 +363,8 @@ describe("the workspace's reached addresses", () => {
       });
       seen.push(...page.items.map(lineOf));
       cursor = page.next_cursor ?? undefined;
-    } while (cursor !== undefined);
+      // A cursor that goes nowhere ends the walk rather than the run.
+    } while (cursor !== undefined && seen.length < 20);
     expect(seen).toEqual(all);
     expect(new Set(seen).size).toBe(5);
   });
@@ -497,7 +498,7 @@ describe("one session's reached addresses", () => {
       });
       walked.push(...page.items.map((item) => item.host));
       cursor = page.next_cursor ?? undefined;
-    } while (cursor !== undefined);
+    } while (cursor !== undefined && walked.length < 20);
     expect(walked).toEqual([
       "github.com",
       "api.example.com",
