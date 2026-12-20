@@ -66,6 +66,8 @@ import {
   type SurfaceOutboxBody,
   type SurfaceOutboxKind,
   type SurfaceOutboxStatus,
+  THREAD_POST_MODES,
+  type ThreadPostMode,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
@@ -1407,5 +1409,56 @@ export const taskThreadMirrors = pgTable(
     ),
     index("task_thread_mirrors_session_idx").on(table.sessionId),
     check("task_thread_mirrors_rev_check", sql`${table.rev} >= 1`),
+  ],
+);
+
+/**
+ * A personal session attached to the Slack thread it was asked from, for its
+ * requester alone (ThreadPersonalSession). No session link: what reaches the
+ * thread from it goes through readers of this table.
+ */
+export const threadPersonalSessions = pgTable(
+  "thread_personal_sessions",
+  {
+    sessionId: uuid("session_id")
+      .primaryKey()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    installationId: uuid("installation_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    threadTs: text("thread_ts").notNull(),
+    /** No foreign key, like the session's owner: the session's delete takes it. */
+    requesterUserId: uuid("requester_user_id").notNull(),
+    postMode: text("post_mode").$type<ThreadPostMode>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "thread_personal_sessions_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "thread_personal_sessions_installation_fk",
+      columns: [table.workspaceId, table.installationId],
+      foreignColumns: [slackInstallations.workspaceId, slackInstallations.id],
+    }),
+    uniqueIndex("thread_personal_sessions_thread_requester_uniq").on(
+      table.installationId,
+      table.channelId,
+      table.threadTs,
+      table.requesterUserId,
+    ),
+    check(
+      "thread_personal_sessions_post_mode_check",
+      sql`${table.postMode} IN (${sqlLiterals(THREAD_POST_MODES)})`,
+    ),
+    check(
+      "thread_personal_sessions_slack_check",
+      sql`${table.channelId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.threadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+    ),
   ],
 );

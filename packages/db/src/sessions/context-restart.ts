@@ -1,5 +1,5 @@
 import { type CheckpointRef, CUT_OFF_TURN_REASONS } from "@werft-ai/contracts";
-import { and, eq, inArray, max, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, max, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { checkpoints, sessions, turns } from "../schema.ts";
 import { contextCoverage } from "./context-gap.ts";
@@ -12,14 +12,47 @@ import { RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
  * (an operator's start_fresh, a person's restart): the turns up to
  * `turnSequence` stop counting as a context gap, the pointer is retired, and
  * what was recorded about restoring it goes with it.
+ *
+ * The row remembers the last pointer retired only, as the threshold below
+ * which nothing is built on. Every one retired is marked on its own
+ * checkpoint row here, which is what collection keeps by: the transcript and
+ * workspace of a context given up are not deleted with it. A session running
+ * on a fallback base has its pointer damaged, and the base is the last state
+ * of that context that verified, so the base is marked with it. What the
+ * session row named before is marked too: a context given up before rows were
+ * marked is kept by that column alone, and this retirement moves it.
  */
-export function retiredContext(
+export async function retireContext(
+  tx: Database,
   session: Pick<
     SessionRow,
-    "checkpointRevision" | "contextResetCheckpointRevision"
+    | "id"
+    | "checkpointFallbackRevision"
+    | "checkpointRevision"
+    | "contextResetCheckpointRevision"
   >,
   turnSequence: number | null,
+  now: Date,
 ) {
+  const retired = [
+    session.checkpointRevision,
+    session.checkpointFallbackRevision,
+    session.contextResetCheckpointRevision,
+  ].filter((revision) => revision !== null);
+  if (retired.length > 0) {
+    await tx
+      .update(checkpoints)
+      .set({ contextRetiredAt: now })
+      .where(
+        and(
+          eq(checkpoints.sessionId, session.id),
+          inArray(checkpoints.revision, retired),
+          // A restart before any checkpoint of the new context retires the
+          // same pointer again: when it was first given up stays.
+          isNull(checkpoints.contextRetiredAt),
+        ),
+      );
+  }
   return {
     contextResetTurnSequence: turnSequence,
     contextResetCheckpointRevision:
@@ -184,10 +217,16 @@ export async function applyContextRestart(
     cut?.sequence ?? 0,
     session.contextResetTurnSequence ?? 0,
   );
+  const retired = await retireContext(
+    tx,
+    session,
+    gaveUp === 0 ? null : gaveUp,
+    now,
+  );
   const [row] = await tx
     .update(sessions)
     .set({
-      ...retiredContext(session, gaveUp === 0 ? null : gaveUp),
+      ...retired,
       contextRestartRequestedAt: null,
       // A second restart before any checkpoint of the new context finds the
       // pointer where the first left it: the same workspace is brought back.

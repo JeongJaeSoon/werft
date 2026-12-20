@@ -31,4 +31,5 @@ export * from "./sessions/schema-cleanups.ts";
 export * from "./sessions/schema-executions.ts";
 export * from "./sessions/schema-forks.ts";
 export * from "./surface/schema.ts";
+export * from "./surface/schema-slack-people.ts";
 export * from "./usage/schema.ts";

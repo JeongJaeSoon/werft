@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { parseRequestId } from "@werft-ai/contracts";
+import { type BudgetTimeZoneChange, parseRequestId } from "@werft-ai/contracts";
 import { addedRedirectHostOverlaps } from "@werft-ai/platform";
 import { inArray, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
+import {
+  BUDGET_TIME_ZONE_KEY,
+  databaseKnowsTimeZone,
+  pendingBudgetTimeZoneChange,
+  recordBudgetTimeZoneChangeIn,
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { installationConfig } from "../schema.ts";
 import {
@@ -39,7 +45,14 @@ export interface InstallationConfigStore {
   setValues(input: {
     values: Record<string, unknown>;
     audit: InstallationConfigAudit;
-  }): Promise<{ changed: boolean; redirectOverlaps?: string[] }>;
+  }): Promise<{
+    changed: boolean;
+    redirectOverlaps?: string[];
+    /** The budget time zone the database cannot cut months in. */
+    unknownTimeZone?: string;
+  }>;
+  /** The saved budget time zone while it waits for its 1st; else null. */
+  budgetTimeZoneChange(): Promise<BudgetTimeZoneChange | null>;
   /**
    * Every workspace's allowed addresses, the whole workspace's and each
    * agent's, once each: what the package download hosts are held apart from.
@@ -80,6 +93,8 @@ export function createPostgresInstallationConfigStore(
     },
 
     allowedAddresses: () => allowedEgressAddresses(db),
+
+    budgetTimeZoneChange: () => pendingBudgetTimeZoneChange(db),
 
     setValues({ values, audit }) {
       const keys = Object.keys(values).sort();
@@ -127,6 +142,17 @@ export function createPostgresInstallationConfigStore(
             JSON.stringify(stored.get(key)) !== JSON.stringify(values[key]),
         );
         if (changedKeys.length === 0) return { changed: false };
+        if (changedKeys.includes(BUDGET_TIME_ZONE_KEY)) {
+          const zone = values[BUDGET_TIME_ZONE_KEY] as string;
+          // The runtime's list may name a zone this server's tzdata lacks:
+          // saved, every reserve would fail to cut its month.
+          if (!(await databaseKnowsTimeZone(tx, zone))) {
+            return { changed: false, unknownTimeZone: zone };
+          }
+          // Read before the zone is written: the month under way keeps the
+          // zone in force now, and the saved one cuts from its next 1st.
+          await recordBudgetTimeZoneChangeIn(tx);
+        }
         for (const key of changedKeys) {
           await tx
             .insert(installationConfig)

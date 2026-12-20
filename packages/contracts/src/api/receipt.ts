@@ -89,6 +89,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_managing_team",
   // A team's monthly budget limit, set, changed or taken off.
   "set_team_budget_limit",
+  // An agent's monthly budget limit, set, changed or taken off.
+  "set_agent_budget_limit",
   // Who may use an agent: its scope and teams.
   "set_agent_usage",
   // What a caller may do through an agent, per caller target.
@@ -216,6 +218,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_achievement_judge",
   // A workspace's WebFetch host check turned on or off.
   "set_web_fetch_preflight",
+  // A workspace's review of every personal MCP result turned on or off.
+  "set_personal_mcp_review_all",
   // An agent's memory setting, or its workspace's ceiling, changed; the
   // result holds the value before and after.
   "set_agent_memory_access",

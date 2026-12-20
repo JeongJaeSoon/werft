@@ -25,6 +25,9 @@ function ca(over: Partial<EgressCa>): EgressCa {
   };
 }
 
+const EXPIRY =
+  "Werft는 CA가 끝나기 전에 스스로 돌리지 않습니다. CA가 끝나면 그 CA가 서명한 잎 인증서도 믿기지 않아 풀어 보는 주소의 연결이 실패합니다. 끝나는 날보다 넉넉히 앞서 돌리기를 누르세요.";
+
 const CURRENT = ca({});
 const NEXT = ca({ state: "next", created_at: "2026-12-14T09:00:00.000Z" });
 const RETIRED = ca({
@@ -134,6 +137,20 @@ describe("HTTPS 풀기 절", () => {
     expect(second?.textContent).toMatch(/새 세션이 .+까지 믿습니다\./);
     // The certificate's own text is for the download, not the screen.
     expect((await section()).textContent).not.toContain("BEGIN CERTIFICATE");
+  });
+
+  test("CA가 있으면 끝나기 전에 스스로 돌지 않으니 미리 돌리라고 적는다", async () => {
+    renderAt(PAGE, routes([{ items: [CURRENT], waiting: false }]));
+    expect(await within(await section()).findByText(EXPIRY)).toBeDefined();
+  });
+
+  test("CA가 아직 없으면 만료 안내를 적지 않는다", async () => {
+    renderAt(PAGE, routes([{ items: [], waiting: false }]));
+    const here = within(await section());
+    await here.findByText(
+      "아직 만들지 않았습니다. 처음 필요할 때 만들어집니다.",
+    );
+    expect(here.queryByText(EXPIRY)).toBeNull();
   });
 
   test("a state this console does not know shows as sent, and the section and tabs stay up", async () => {
