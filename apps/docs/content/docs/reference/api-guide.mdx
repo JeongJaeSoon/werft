@@ -455,21 +455,22 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
-curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${H[@]}"
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}"
 ```
 
 {/*
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}" \
   | jq -e '.period == "session_lifetime" and .cost.kind == "estimated"'
-curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" \
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}" \
   | jq -e '.scope == "me" and .basis.sessions == "created_in_period"'
+curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" | grep -qx 403
 curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -qx 403
 ```
 */}
 
-- 세션: `cost.amount_usd`, `token_count`, 예산을 넘었는지(`budget_exceeded`)가 온다.
-- 기간 합계: `scope`는 `me`, `agent`(`agent_id` 함께), `installation` 중 하나다. API key로는 `me`만 되고 `agent`와 `installation`은 `403`이다. `cost_usd`와 `run_seconds`가 온다.
+- 세션: `cost.amount_usd`, `token_count`, 예산을 넘었는지(`budget_exceeded`)가 온다. API 키로 읽는다.
+- 기간 합계: 로그인 쿠키(`WEB`)로만 읽는다. API 키는 `403` `web_session_required`다. `scope`는 `me`, `agent`(`agent_id` 함께), `installation` 중 하나다. `cost_usd`와 `run_seconds`가 온다.
 - 과금하지 않는 모델 연결은 `cost.kind: "unmetered"`다([모델 연결](/run-server/self-hosting/model-connections)).
 
 ## 9. Idempotency-Key로 안전하게 재시도하기

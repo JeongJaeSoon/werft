@@ -372,13 +372,9 @@ describe("achievement rule management", () => {
     expect(calls).toEqual([]);
   });
 
-  test("anyone in the workspace and a personal key read; an agent's key does not", async () => {
-    for (const who of ["member", "key"] as const) {
-      for (const path of READS) {
-        expect((await call("GET", path, who)).status, `${who} ${path}`).toBe(
-          200,
-        );
-      }
+  test("anyone signed in to the workspace reads; no key does", async () => {
+    for (const path of READS) {
+      expect((await call("GET", path, "member")).status, path).toBe(200);
     }
     expect(
       listAchievementTypesResponseSchema.parse(
@@ -386,16 +382,18 @@ describe("achievement rule management", () => {
       ).items,
     ).toEqual([TYPE]);
     expect((await call("GET", READS[0] ?? "", null)).status).toBe(401);
-    for (const path of READS) {
-      const refused = await call("GET", path, "agent_key");
-      expect(refused.status, path).toBe(403);
-      // The /v1 middleware: these routes are open to a personal key only.
-      expect(await refused.json()).toMatchObject({
-        error: {
-          code: "FORBIDDEN",
-          details: { reason_code: "web_session_required" },
-        },
-      });
+    for (const who of ["key", "agent_key"] as const) {
+      for (const path of READS) {
+        const refused = await call("GET", path, who);
+        expect(refused.status, `${who} ${path}`).toBe(403);
+        // The /v1 middleware: these routes take a signed-in person only.
+        expect(await refused.json()).toMatchObject({
+          error: {
+            code: "FORBIDDEN",
+            details: { reason_code: "web_session_required" },
+          },
+        });
+      }
     }
   });
 

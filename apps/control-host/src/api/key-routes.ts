@@ -47,22 +47,9 @@ export const KEY_ROUTES = {
   decideSessionRecovery: ALL_KEYS,
   // Owner answer pending: an agent key finding its own agent.
   listAgents: ["agent"],
-  listTeams: PERSONAL,
-  getTeam: PERSONAL,
   listUsableAgents: ALL_KEYS,
   // Owner answer pending: the SDK's connections.list.
   listConnectionOptions: PERSONAL,
-  listAchievementCategories: PERSONAL,
-  listAchievementTypes: PERSONAL,
-  listAchievementRules: PERSONAL,
-  getAchievementJudge: PERSONAL,
-  getUsageSummary: ALL_KEYS,
-  getUsageOutcomes: ALL_KEYS,
-  getUsageAchievements: ALL_KEYS,
-  getUsageSeries: ALL_KEYS,
-  getUsageBreakdown: ALL_KEYS,
-  getUsageTools: ALL_KEYS,
-  getUsageToolCalls: ALL_KEYS,
   getReceipt: ALL_KEYS,
 } as const satisfies Partial<Record<ApiOperationId, readonly ApiKeyKind[]>>;
 

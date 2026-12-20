@@ -386,7 +386,7 @@ ap_web GET /v1/limits
 ap_get /v1/limits
 ap_get "/v1/usage/summary?scope=installation&since=$SINCE"
 ap_get "/v1/sessions/$SID/usage"
-ap_get '/v1/usage/summary?scope=me&since=2026-10-02&until=2026-10-01'
+ap_web GET '/v1/usage/summary?scope=me&since=2026-10-02&until=2026-10-01'
 ap_as member
 ap_web GET "/v1/usage/summary?scope=me&since=$SINCE"
 ap_web GET "/v1/usage/summary?scope=installation&since=$SINCE"
@@ -394,7 +394,7 @@ ap_web GET /v1/limits
 ap_as owner
 ```
 
-기대: owner key/cookie `me` 모두 200, 같은 사용자 세션 집계. summary 키 `scope,period,refreshed_at,session_count,cost_usd,cost_complete,token_count,run_seconds,basis`. basis는 `sessions:"created_in_period"`, `cost:"provider_usage_estimate"`, `run_time:"turn_wall_clock"`. 기간은 since 포함·until 제외이며 생성 시각 기준이다. owner cookie installation·limits만 200. key의 installation·limits와 member의 installation·limits는 403. member me는 200(아직 만든 세션이 없으면 session_count 0). 역순 기간은 400.
+기대: owner cookie `me`는 200, owner key `me`는 403 `web_session_required`(사용량 집계는 로그인 cookie 전용). summary 키 `scope,period,refreshed_at,session_count,cost_usd,cost_complete,token_count,run_seconds,basis`. basis는 `sessions:"created_in_period"`, `cost:"provider_usage_estimate"`, `run_time:"turn_wall_clock"`. 기간은 since 포함·until 제외이며 생성 시각 기준이다. owner cookie installation·limits만 200. key의 installation·limits와 member의 installation·limits는 403. member me는 200(아직 만든 세션이 없으면 session_count 0). 역순 기간은 400.
 
 limits는 `scope:"installation"`, `limits.execution_slot_limit`, `usage.execution_slots_used`, `usage.storage.accounted_content:["input_messages"]`. session usage는 200 `session_id==SID`, `period:"session_lifetime"`, `cost.source:"provider_usage"`, `cost.completeness_scope:"turn_reports"`, `token_count`, `queued_input_count`. 가변 비용·토큰에 고정 숫자를 기대하지 않는다. 소스: `packages/contracts/src/api/usage.ts`, `packages/platform/src/usage/usage-service.ts`.
 

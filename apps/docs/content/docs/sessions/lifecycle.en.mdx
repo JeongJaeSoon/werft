@@ -200,15 +200,15 @@ Reference: [`GET /v1/sessions/{id}/usage`](/reference/http-api/sessions/getSessi
 </Tab>
 </Tabs>
 
-Period summaries (`GET /v1/usage/summary`) and personal session budgets (`GET /v1/limits?scope=me`) are HTTP-only. Pass `since` as `YYYY-MM-DD` (00:00 UTC) or a timestamp with offset; omit `until` for now. Add `group_by=agent` or `group_by=user` for `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` (no email; non-caller `name` is `null` under `scope=me`; agentless/userless sessions use `id: null`).
+Period summaries (`GET /v1/usage/summary`) and personal session budgets (`GET /v1/limits?scope=me`) are HTTP-only, called from a signed-in web session (`WEB` headers from [Create](/agents/create#log-in)); API keys are refused with `403` `web_session_required`. Pass `since` as `YYYY-MM-DD` (00:00 UTC) or a timestamp with offset; omit `until` for now. Add `group_by=agent` or `group_by=user` for `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` (no email; non-caller `name` is `null` under `scope=me`; agentless/userless sessions use `id: null`).
 
 ```bash
-curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" "${WEB[@]}" \
   | jq '{session_count, cost_usd, cost_complete, groups: [.groups[] | {name, session_count, cost_usd}]}'
 ```
 
-- `scope=me`: Sessions created in the period by you (or the personal key's issuer).
-- `scope=agent&agent_id=…`: All sessions for that agent; workspace admins and that agent's admins only (`403` for other members or API keys, `404` for missing/other-workspace agents; cannot combine with `group_by`).
+- `scope=me`: Sessions created in the period by you.
+- `scope=agent&agent_id=…`: All sessions for that agent; workspace admins and that agent's admins only (`403` for other members, `404` for missing/other-workspace agents; cannot combine with `group_by`).
 - `scope=installation` and `GET /v1/limits` (including SDK `limits.get()`): Signed-in workspace admins only (`403` for API keys and members). `GET /v1/limits` reports `usage.outputs` (`used_bytes`, `updated_at`, `complete`) for `out/` artifacts in object storage, deduplicated across checkpoints and tracked separately from `usage.storage` and `storage_limit_bytes`.
 - `GET /v1/limits?scope=me`: Any signed-in member reads per-session thresholds (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`) without `usage` (`403` for API keys).
 
