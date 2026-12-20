@@ -1356,7 +1356,6 @@ integration("pending requests and answers on PostgreSQL", () => {
       .select()
       .from(pendingRequests)
       .where(eq(pendingRequests.requestId, requestId));
-    const at = (await receiptOf(winner.receipt_id))?.createdAt;
     expect(row).toMatchObject({
       answer: body,
       answerReceiptId: winner.receipt_id,
@@ -1364,11 +1363,21 @@ integration("pending requests and answers on PostgreSQL", () => {
       answeredBy: winner.approval?.answered_by,
       answerSurface: winner.approval?.surface,
       answerDecisionId: winner.approval?.decision_id,
-      answeredAt: at,
-      resolvedAt: at,
     });
+    // Its times too, to the microsecond: an answer stamps its receipt and
+    // the row from one reading of the clock.
+    const stamped = await pool.query<{ at: string }>(
+      "SELECT to_jsonb(created_at) AS at FROM receipts WHERE id = $1",
+      [winner.receipt_id],
+    );
     const after = await written(sessionId, requestId);
-    expect(after.idempotency_keys).toBe(keysBefore + 1);
+    expect(after).toMatchObject({
+      request: {
+        answered_at: stamped.rows[0]?.at,
+        resolved_at: stamped.rows[0]?.at,
+      },
+      idempotency_keys: keysBefore + 1,
+    });
 
     // One more, with nothing left to race: refused, and nothing is written.
     expect(
