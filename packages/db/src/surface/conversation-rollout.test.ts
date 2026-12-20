@@ -16,7 +16,6 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import { setAgentDmEnabled } from "../agents/dm-enabled.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
@@ -36,6 +35,7 @@ import {
   setConversationRollout,
 } from "./conversation-rollout.ts";
 import { unnoticedSlackChannels } from "./slack-channel-notices.ts";
+import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 
 const TEAM = "T0ROLLOUT";
 const CHANNEL = "C0ROLLOUT";

@@ -452,9 +452,11 @@ describe("a person's own ways to sign in", () => {
     ] as const) {
       const keyed = await h.withKey(method, path);
       expect(keyed.status).toBe(403);
-      expect((await errorOf(keyed)).message).toBe(
-        "A user's ways to sign in change from their own session only",
-      );
+      // The /v1 middleware refuses a key before the route is reached.
+      expect(await errorOf(keyed)).toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "web_session_required" },
+      });
       expect((await h.request(method, path)).status).toBe(401);
     }
     expect(h.unlinks).toHaveLength(0);

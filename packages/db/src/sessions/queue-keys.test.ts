@@ -6,6 +6,7 @@ import { type Caller, callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agentReleases, apiKeys, turns } from "../schema.ts";
@@ -18,7 +19,6 @@ import {
   slackTask,
 } from "../testing/slack-acceptance.ts";
 import { fixtureRelease } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { turnQueueRead } from "./queue-keys.ts";
 
 // Every turn a caller queues records whose share of the slots it counts

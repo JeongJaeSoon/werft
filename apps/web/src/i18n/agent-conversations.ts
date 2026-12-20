@@ -38,6 +38,7 @@ export const agentConversationsKo = {
   "agent.conversations.decision.spawn_task": "새 작업 세션 시작",
   "agent.conversations.decision.no_reply": "답하지 않음",
   "agent.conversations.decision.propose_task": "작업 제안",
+  "agent.conversations.decision.introduce": "채널 소개",
   "agent.conversations.state.running": "진행 중",
   "agent.conversations.state.decided": "결정함",
   "agent.conversations.state.no_decision": "결정 없이 끝남",
@@ -186,6 +187,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.decision.spawn_task": "Started a task session",
   "agent.conversations.decision.no_reply": "No reply",
   "agent.conversations.decision.propose_task": "Proposed a task",
+  "agent.conversations.decision.introduce": "Introduced itself",
   "agent.conversations.state.running": "Running",
   "agent.conversations.state.decided": "Decided",
   "agent.conversations.state.no_decision": "Ended without a decision",
@@ -302,7 +304,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.hint":
     "このエージェントが受けた会話ターンを新しい順に表示します。いつ、誰の依頼で、どう終わり、いくらかかったかを表示します。行を開くとやり取りした内容を見られます。プライベートチャンネルとDMのターンも含みますが、その内容と判断の理由は会話の参加者だけが見られます。",
   "agent.conversations.forbidden":
-    "会話の記録は、ワークスペースの adminとこのエージェントの管理者だけが見られます。",
+    "会話の記録は、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
   "agent.conversations.dm.title": "1対1の会話",
   "agent.conversations.dm.hint":
     "オンにすると、このエージェントを使える人が1対1で会話できます。ウェブコンソールと Slack の DM の両方に適用されます。",
@@ -336,6 +338,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.decision.spawn_task": "作業セッションを開始",
   "agent.conversations.decision.no_reply": "返信しない",
   "agent.conversations.decision.propose_task": "作業を提案",
+  "agent.conversations.decision.introduce": "チャンネルで自己紹介",
   "agent.conversations.state.running": "実行中",
   "agent.conversations.state.decided": "決定済み",
   "agent.conversations.state.no_decision": "決定せずに終了",

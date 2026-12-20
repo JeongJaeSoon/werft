@@ -47,7 +47,12 @@ import {
 } from "../testing/releases.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
+import {
+  DatabaseApiKeyStore,
+  generateApiKey,
+  hashApiKey,
+  issueApiKey,
+} from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import {
   registerAuthRoutes,
@@ -332,6 +337,258 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     expect((await get("/v1/takeovers", { Cookie: ownerCookie })).status).toBe(
       200,
     );
+  });
+
+  const send = (
+    method: string,
+    path: string,
+    headers: HeadersInit,
+    body?: unknown,
+  ) =>
+    app.request(path, {
+      method,
+      headers: { "Content-Type": "application/json", ...headers },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+  async function managementRows() {
+    return {
+      invites: await db
+        .select()
+        .from(schema.invites)
+        .orderBy(schema.invites.id),
+      memberships: await db
+        .select()
+        .from(memberships)
+        .orderBy(memberships.userId),
+      users: await db
+        .select({ id: users.id, disabledAt: users.disabledAt })
+        .from(users)
+        .orderBy(users.id),
+      receipts: (
+        await db.select({ id: schema.receipts.id }).from(schema.receipts)
+      )
+        .map((row) => row.id)
+        .sort(),
+      passwordResets: (
+        await db
+          .select({ id: schema.passwordResets.id })
+          .from(schema.passwordResets)
+      )
+        .map((row) => row.id)
+        .sort(),
+    };
+  }
+
+  test("no key of any kind invites, changes roles, disables or resets a password; an admin's cookie does", async () => {
+    // A second admin whose password this test made, so the reset can prove
+    // it (the reset asks the issuer for their own password).
+    const adminPassword = crypto.randomUUID();
+    const adminEmail = "second-admin@example.com";
+    const [adminUser] = await db
+      .insert(users)
+      .values({
+        id: crypto.randomUUID(),
+        email: adminEmail,
+        passwordHash: await Bun.password.hash(adminPassword, {
+          algorithm: "argon2id",
+        }),
+        displayName: adminEmail,
+      })
+      .returning({ id: users.id });
+    if (!adminUser) throw new Error("no user");
+    await db
+      .insert(memberships)
+      .values({ workspaceId, userId: adminUser.id, role: "admin" });
+    const adminLogin = await post(
+      "/v1/auth/login",
+      { email: adminEmail, password: adminPassword },
+      { "X-Requested-With": "werft-web" },
+    );
+    expect(adminLogin.status).toBe(200);
+    const adminCookie = cookieOf(adminLogin);
+
+    const roleVictim = await addMember("role-victim@example.com");
+    const memberVictim = await addMember("member-victim@example.com");
+    const userVictim = await addMember("user-victim@example.com");
+    const resetVictim = await addMember("reset-victim@example.com");
+    // Switched off by the admin first: the requests below turn them back on.
+    const enableMemberVictim = await addMember("enable-member@example.com");
+    const enableUserVictim = await addMember("enable-user@example.com");
+    for (const path of [
+      `/v1/members/${enableMemberVictim}/disable`,
+      `/v1/users/${enableUserVictim}/disable`,
+    ]) {
+      expect((await send("POST", path, asCookie(adminCookie), {})).status).toBe(
+        200,
+      );
+    }
+
+    const personal = await issueApiKey(keys, {
+      workspaceId,
+      scopes: ALL,
+      personalFor: ownerId,
+    });
+    const operator = await issueApiKey(keys, {
+      ownerId: crypto.randomUUID(),
+      scopes: ALL,
+    });
+    const [release] = await db
+      .select({ agentId: schema.agentReleases.agentId })
+      .from(schema.agentReleases)
+      .where(eq(schema.agentReleases.id, sessionBody.agent_release_id));
+    if (!release) throw new Error("no release");
+    const agentSecret = generateApiKey();
+    await db.insert(schema.apiKeys).values({
+      id: crypto.randomUUID(),
+      keyHash: hashApiKey(agentSecret),
+      ownerId: workspaceId,
+      workspaceId,
+      scopes: ["sessions:read", "sessions:write"],
+      kind: "agent",
+      agentId: release.agentId,
+      createdByUserId: ownerId,
+    });
+    const keyHeaders = {
+      personal: bearer(personal.plaintext),
+      agent: bearer(agentSecret),
+      operator: bearer(operator.plaintext),
+    };
+
+    // A live invite to revoke, made by the admin's cookie.
+    const invited = await send("POST", "/v1/invites", asCookie(adminCookie), {
+      email: "newcomer@example.com",
+      role: "member",
+    });
+    expect(invited.status).toBe(201);
+    const inviteId = ((await invited.json()) as { invite_id: string })
+      .invite_id;
+
+    const requests: {
+      name: string;
+      method: string;
+      path: string;
+      body: unknown;
+    }[] = [
+      {
+        name: "invite",
+        method: "POST",
+        path: "/v1/invites",
+        body: { email: "refused@example.com", role: "member" },
+      },
+      {
+        name: "revoke invite",
+        method: "DELETE",
+        path: `/v1/invites/${inviteId}`,
+        body: undefined,
+      },
+      {
+        name: "member to admin",
+        method: "PATCH",
+        path: `/v1/members/${roleVictim}`,
+        body: { role: "admin" },
+      },
+      {
+        name: "disable member",
+        method: "POST",
+        path: `/v1/members/${memberVictim}/disable`,
+        body: {},
+      },
+      {
+        name: "disable user",
+        method: "POST",
+        path: `/v1/users/${userVictim}/disable`,
+        body: {},
+      },
+      {
+        name: "enable member",
+        method: "POST",
+        path: `/v1/members/${enableMemberVictim}/enable`,
+        body: {},
+      },
+      {
+        name: "enable user",
+        method: "POST",
+        path: `/v1/users/${enableUserVictim}/enable`,
+        body: {},
+      },
+      {
+        name: "password reset",
+        method: "POST",
+        path: `/v1/workspaces/${workspaceId}/members/${resetVictim}/password-reset`,
+        body: { current_password: adminPassword },
+      },
+    ];
+
+    const before = await managementRows();
+    for (const [kind, headers] of Object.entries(keyHeaders)) {
+      for (const request of requests) {
+        const refused = await send(
+          request.method,
+          request.path,
+          headers,
+          request.body,
+        );
+        expect({ kind, name: request.name, status: refused.status }).toEqual({
+          kind,
+          name: request.name,
+          status: 403,
+        });
+      }
+    }
+    expect(await managementRows()).toEqual(before);
+
+    // The same requests by the admin's cookie.
+    const expected = [201, 204, 200, 200, 200, 200, 200, 201];
+    for (const [index, request] of requests.entries()) {
+      const done = await send(
+        request.method,
+        request.path,
+        asCookie(adminCookie),
+        request.body,
+      );
+      expect({ name: request.name, status: done.status }).toEqual({
+        name: request.name,
+        status: expected[index] ?? 0,
+      });
+    }
+    const [revoked] = await db
+      .select({ revokedAt: schema.invites.revokedAt })
+      .from(schema.invites)
+      .where(eq(schema.invites.id, inviteId));
+    expect(revoked?.revokedAt).not.toBeNull();
+    const roleOf = async (userId: string) =>
+      (
+        await db
+          .select({ role: memberships.role })
+          .from(memberships)
+          .where(eq(memberships.userId, userId))
+      )[0]?.role;
+    expect(await roleOf(roleVictim)).toBe("admin");
+    const disabledOf = async (userId: string) =>
+      (
+        await db
+          .select({ at: users.disabledAt })
+          .from(users)
+          .where(eq(users.id, userId))
+      )[0]?.at;
+    expect(await disabledOf(userVictim)).not.toBeNull();
+    const [membership] = await db
+      .select({ at: memberships.disabledAt })
+      .from(memberships)
+      .where(eq(memberships.userId, memberVictim));
+    expect(membership?.at).not.toBeNull();
+    expect(await disabledOf(enableUserVictim)).toBeNull();
+    const [turnedOn] = await db
+      .select({ at: memberships.disabledAt })
+      .from(memberships)
+      .where(eq(memberships.userId, enableMemberVictim));
+    expect(turnedOn?.at).toBeNull();
+    const resets = await db
+      .select({ id: schema.passwordResets.id })
+      .from(schema.passwordResets)
+      .where(eq(schema.passwordResets.userId, resetVictim));
+    expect(resets).toHaveLength(1);
   });
 
   test("a personal key stops when its creator is disabled; another member's does not", async () => {

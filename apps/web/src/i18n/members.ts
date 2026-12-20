@@ -217,10 +217,10 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.roleChangeConfirm": "ロールを変更",
   "members.disableSelf": "自分自身は無効化できません。",
   "members.disableLastAdmin":
-    "唯一のアドミンは無効化できません。先にほかの人をアドミンにしてください。",
+    "唯一の管理者は無効化できません。先にほかの人を管理者にしてください。",
   "members.roleSelf": "自分自身のロールは変更できません。",
   "members.roleLastAdmin":
-    "唯一のアドミンのロールは変更できません。先にほかの人をアドミンにしてください。",
+    "唯一の管理者のロールは変更できません。先にほかの人を管理者にしてください。",
   "members.roleAccountDisabled":
     "アカウントが停止中のユーザーのロールは変更できません。先にアカウントの停止を解除してください。",
   "members.enableAccountDisabled":
@@ -228,7 +228,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.disable": "無効化",
   "members.disableTitle": "{name}のアカウントを無効化しますか？",
   "members.disableConsequence":
-    "この人の Web ログインと個人 API キーはすぐに使えなくなり、この人が開始したセッションはアドミンが引き継ぐまで停止します。再有効化しても、切断されたログインとキーは元に戻りません。",
+    "この人の Web ログインと個人 API キーはすぐに使えなくなり、この人が開始したセッションは管理者が引き継ぐまで停止します。再有効化しても、切断されたログインとキーは元に戻りません。",
   "members.disabled": "{name}のアカウントを無効化しました。",
   "members.disabledLeftWithoutAdmin":
     "{name}のアカウントを無効化しました。次のエージェントは管理者がいなくなり、承認リクエストに答える人がいません: {agents}。担当チームに有効なメンバーを追加してください。",
@@ -274,7 +274,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
     "送信したリンクからは参加できなくなります。再度招待するには、新しいリンクを作成して送ってください。",
   "members.invites.revoked": "{email}への招待を取り消しました。",
   "members.withheld":
-    "メンバーの招待と管理は、ワークスペースのアドミンが行います。",
+    "メンバーの招待と管理は、ワークスペースの管理者が行います。",
   "members.description": "このワークスペースに所属する人とロールです。",
   "members.edit.title": "メンバーを編集",
   "members.edit.disabledNote":

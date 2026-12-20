@@ -14,6 +14,7 @@ import {
   createPostgresBoundReplyStore,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
+  createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
   createPostgresConversationCalls,
   createPostgresConversationProposals,
@@ -50,6 +51,7 @@ import {
   createPostgresTurnInterrupts,
   type Database,
   dropUnopenedSessionLink,
+  endShadowDays,
   getSlackAppSettings,
   newSessionGitHubReaders,
   rolloutOf,
@@ -132,6 +134,7 @@ import {
 import { releaseStartableIn } from "../wiring/release-startable.ts";
 import {
   wireSlackChannelMembers,
+  wireSlackRoutineThreadFinder,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
@@ -148,7 +151,17 @@ import {
   wireSlackInbound,
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
+import {
+  slackChannelIntroductionStep,
+  slackChannelIntroductions,
+} from "./channel-introductions.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
+import {
+  slackPublishNoticeStep,
+  slackPublishNotices,
+} from "./publish-notices.ts";
+import { slackShadowDayStep } from "./shadow-days.ts";
+import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -474,6 +487,7 @@ export function slackSessionHandler(deps: {
     welcomeAgents: agentStore,
     welcomeApps: createPostgresSlackAppStore(db, secretKey),
     welcomeOutbox: createPostgresSlackOutboxStore(db),
+    introductions: createPostgresChannelIntroductionStore(db),
     cards: createPostgresSlackOutboxStore(db).cards,
     logger,
   });
@@ -705,6 +719,12 @@ export function slackRoutineRuns(deps: {
   });
   const pass: Parameters<typeof runRoutinePass>[0] = {
     store,
+    threadFinder: wireSlackRoutineThreadFinder({
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+      ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      secrets: () => createPostgresSecretStore(db, deps.secretKey),
+    }),
     placeOf: routineRunPlaces({
       agents: createPostgresAgentStore(db),
       identities: createPostgresAgentIdentityStore(db),
@@ -1013,6 +1033,52 @@ export async function main(
           logger,
           claimMs: 2 * settings.passBudgetMs,
         })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
+    await slackChannelIntroductionStep(
+      () =>
+        slackChannelIntroductions({
+          db,
+          secretKey,
+          catalog,
+          members,
+          apiUrl: slackApiUrlFrom(environment),
+          ...send,
+          logger,
+          claimMs: 2 * settings.passBudgetMs,
+        })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
+    await slackShadowDayStep(
+      () => endShadowDays(db, new Date(), settings.batchSize),
+      logger,
+    );
+    await slackPublishNoticeStep(
+      () =>
+        slackPublishNotices({
+          db,
+          secretKey,
+          outbox,
+          members,
+          apiUrl: slackApiUrlFrom(environment),
+          ...send,
+          logger,
+        })({ limit: settings.batchSize }),
+      logger,
+    );
+    // After the publish notices, before the outbox: a welcome it enqueues
+    // goes out in this pass, so no welcome waits longer than one pass.
+    await slackWelcomeSweepStep(
+      () =>
+        slackWelcomeSweep({
+          db,
+          secretKey,
+          outbox,
+          members,
+          apiUrl: slackApiUrlFrom(environment),
+          ...send,
+          logger,
+        })({ limit: settings.batchSize }),
       logger,
     );
     // A routines' step that fails is logged and leaves the answers their pass.

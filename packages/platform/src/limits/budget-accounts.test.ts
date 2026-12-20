@@ -275,6 +275,24 @@ describe("budgetRootOfTurn", () => {
       null,
     ],
     [
+      "a turn a wait woke is the agent's own work, not its root person's: held to the agent's share",
+      {
+        requesterKind: "agent",
+        requesterId: "agent-1",
+        requesterAuth: {
+          method: "wait",
+          wait_id: randomUUID(),
+          root: {
+            requester_kind: "user",
+            requester_id: PERSON,
+            requester_auth: WEB,
+            via: [],
+          },
+        },
+      },
+      { kind: "none" },
+    ],
+    [
       "no requester recorded",
       { requesterKind: null, requesterId: null, requesterAuth: null },
       null,

@@ -9,8 +9,10 @@
 # same digest instead of building an index the tag it already wrote would
 # refuse.
 #
-# ghcr can answer `not found` for a tag `create` has just written. Only that
-# answer is asked again, twice, each after a pause; the index is not rebuilt.
+# ghcr can answer `not found` for a tag `create` has just written, either as
+# `ERROR: <tag>: not found` or as buildx's `ERROR: httpReadSeeker: failed open:
+# content at <url> not found: not found`. Only those answers are asked again,
+# twice, each after a pause; the index is not rebuilt.
 set -euo pipefail
 
 arches="$1"
@@ -34,7 +36,8 @@ digest_of_new_tag() {
       printf '%s\n' "${out//\"/}"
       return 0
     fi
-    grep -Fxq "ERROR: $1: not found" "$errors" || break
+    grep -Fxq "ERROR: $1: not found" "$errors" ||
+      grep -Eq '^ERROR: httpReadSeeker: .* not found$' "$errors" || break
     [ "$attempt" != 3 ] || break
     cat "$errors" >&2
     echo "::warning::the registry did not find $1, which this run had just written; asking again (try ${attempt} of 3)" >&2

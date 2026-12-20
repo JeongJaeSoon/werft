@@ -14,7 +14,7 @@ outcome: "停止したセッションを復旧するか、SSO・ログイン障�
 ## 準備 [#준비물]
 
 - **セッション復旧**: セッション詳細、worker・scheduler・reconciler のログ、`sessions:recover` スコープの API key（`abandon`・`start_fresh` は `sessions:write` 権限のユーザーも実行可能）、最新 checkpoint と外部ツールの副作用確認。ストレージ復旧後も `outcome_unknown` turn は自動再実行されません。
-- **ログイン復旧**: API コンテナでのコマンド実行権限（コンテナの `DATABASE_URL` のみ使用し、`PLATFORM_SECRET_KEY` や IdP 設定は不要）、対象 admin のメールアドレス（リセット token 発行時）。
+- **ログイン復旧**: API コンテナでのコマンド実行権限（コンテナの `DATABASE_URL` のみ使用し、`PLATFORM_SECRET_KEY` や IdP 設定は不要）、対象管理者のメールアドレス（リセット token 発行時）。
 - **マスターキーの変更**: バックアップしてある現在のキー、api と slack を止められるメンテナンス時間、`maintenance` コンテナ（Compose）または reconciler Pod（Kubernetes）でのコマンド実行権限。
 
 ## 手順 [#단계]
@@ -134,13 +134,13 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. パスワードを知る admin がいない場合、有効な admin へ 60 分有効の 1 回限りリセット token を発行します（最古の有効メンバーシップが admin のアカウント対象、token はログやチケットに残さないこと）。
+3. パスワードを知る管理者がいない場合、有効な管理者へ 60 分有効の 1 回限りリセット token を発行します（最古の有効メンバーシップが管理者のアカウント対象、token はログやチケットに残さないこと）。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-4. 対象 admin が API で 12 文字以上の新パスワードを設定します。成功すると既存セッションがすべて切断され、その admin が緊急管理者になります。
+4. 対象ワークスペースの管理者が API で 12 文字以上の新パスワードを設定します。成功すると既存セッションがすべて切断され、そのワークスペースの管理者が緊急管理者になります。
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -209,9 +209,9 @@ stdout に JSON が 1 行出ます。`at`（終わった時刻）、表ごとの
   2. これですべての行が古いキーなので、api と slack を古いキーで起動します。
   3. コンソールか API で壊れた行を直します。
      - 保存した連携シークレットなら入れ直すか消します。
-     - CA キーなら `POST /v1/workspace/egress-ca/rotate`（[許可するアドレス](/agents/network-access)）を `mode: "now"` で呼んで発行し直します。壊れた行が `next` の CA なら、この入れ替えは `next` を `current` に上げるだけなので、壊れたキーが `current` になります。`now` でもう一度入れ替えると、そのキーが消えます。壊れた行が `current` の CA なら 1 回で消えます。
+     - CA キーなら コンソールの **HTTPS の検査** 欄（[許可するアドレス](/agents/network-access)）の **今すぐ切り替え** で発行し直します。壊れた行が `next` の CA なら、この入れ替えは `next` を `current` に上げるだけなので、壊れたキーが `current` になります。**今すぐ切り替え** をもう一度押すと、そのキーが消えます。壊れた行が `current` の CA なら 1 回で消えます。
      - Slack アプリのシークレットは [Slack 運用者 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)（`slack-app.ts`）では入れられません。この CLI にはシークレットを入れるコマンドがなく、アプリがすでにあると `create` は何も書きません。アプリの種類で直し方が違います。
-       - 手で作った（`manual`）アプリ: `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` でシークレットを入れ直します。
+       - 手で作った（`manual`）アプリ: シークレットを入れ直す画面は準備中です。それまでは例外として、admin のログインセッションで `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` を呼びます。
        - プラットフォームが作ったアプリ: API はシークレットの書き込みを `403 server_managed_secret` で拒みます。ボットトークンが壊れているなら、エージェントの Slack 画面でアプリをもう一度インストールします（インストールがボットトークンを新しく書きます）。署名シークレットやクライアントシークレットが壊れているなら、コンソールでアプリを削除し、コンソールか `slack-app.ts create` で作り直して、もう一度インストールします。
        - プラットフォームアプリのボットトークンと、署名シークレットまたはクライアントシークレットが一緒に壊れていても、削除は終わります。削除は開けなかったボットトークンを他のシークレットと一緒に開かないまま捨てるので、アプリが `deleting` に残ることはありません。そのボットトークンは Slack で取り消されていないため、Slack アプリの設定（api.slack.com/apps の OAuth & Permissions）で自分で取り消してから、コンソールか `slack-app.ts create` でアプリを作り直し、もう一度インストールします。
   4. api と slack をもう一度止めます（外側の一覧の手順 1「api と slack が止まっていることを確認します」のとおり動いていないことを確かめます）。
@@ -251,22 +251,22 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | 0 | 完了（変更なしを含む） |
 | 1 | 予期しないエラー（DB 接続など） |
 | 2 | 使用法エラーまたは `DATABASE_URL` 未設定 |
-| 3 | 該当プロバイダーまたは条件を満たす有効な admin が存在しない |
+| 3 | 該当プロバイダーまたは条件を満たす有効な管理者が存在しない |
 
 ## よくある問題 [#자주-막히는-곳]
 
 | 症状 | 原因と対応 |
 | --- | --- |
 | `incompatible_checkpoint` の再試行が再び失敗 | 互換 runtime・設定へ戻さず再試行した。互換 runtime を戻して `retry_restore`、または `start_fresh` |
-| `reset-password` が終了コード 3 | 該当メールの有効 admin（最古の有効メンバーシップ基準）がない。**メンバー**画面で確認 |
+| `reset-password` が終了コード 3 | 該当メールの有効管理者（最古の有効メンバーシップ基準）がない。**メンバー**画面で確認 |
 | プロバイダーをオフにしてもパスワードログイン不可 | 他のプロバイダーが有効なまま閉じている。`enable-password` を実行 |
-| リセットリンクが `409` または `403`（`reset_link_withdrawn`） | パスワードログインが閉じているか発行者・受信者の admin 権限が変わり失効。`login-recovery.ts reset-password` を使用 |
+| リセットリンクが `409` または `403`（`reset_link_withdrawn`） | パスワードログインが閉じているか発行者・受信者の管理者権限が変わり失効。`login-recovery.ts reset-password` を使用 |
 | ログイン連続失敗後に `429` | パスワードログイン失敗レート制限に到達。しばらく待って再試行 |
 
 ## 元に戻す [#되돌리기]
 
 - **セッション復旧**: 外部ファイル書き込み・push・呼び出しは復旧決定で戻らず、`close` も元に戻せません。原因を直す前に決定を繰り返して上書きしないでください。
-- **ログイン復旧**: 設定を変えずにオフにしたプロバイダーはコンソールから直接オンに戻せます。設定を変えた場合はテストログイン通過後にオンにします。未使用リセット token は 60 分で自動失効し、同じ admin へ再発行すると旧 token は無効になります。
+- **ログイン復旧**: 設定を変えずにオフにしたプロバイダーはコンソールから直接オンに戻せます。設定を変えた場合はテストログイン通過後にオンにします。未使用リセット token は 60 分で自動失効し、同じ管理者へ再発行すると旧 token は無効になります。
 - **マスターキーの変更**: `PLATFORM_SECRET_KEY` を変える前に、api と slack を古いキーで起動し直してはいけません。封じ直した行は新しいキーでしか開けません。元に戻す実行を終えた後は、古いキーで起動してかまいません。古いキーに戻すには、`--old-key-file` に新しいキー、`--new-key-file` に古いキーを渡して同じコマンドを実行します。どちらのキーでも開けない行があれば、戻す実行も同じ行で終了コード 1 で止まります。
 
 ## 次に読む [#다음에-읽을-곳]

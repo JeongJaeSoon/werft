@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { consoleEventSchema } from "@werft-ai/contracts";
+import {
+  consoleEventSchema,
+  WEB_SESSION_COOKIE_NAME,
+} from "@werft-ai/contracts";
+import type { IdentityStore, ResolvedWebSession } from "@werft-ai/platform";
 import { ConsoleNotifier } from "../../console-notifier.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import type {
@@ -86,25 +90,28 @@ function harness(
     logger: { warn() {} },
   });
   const revoked = options.revoked;
+  const person: ResolvedWebSession = {
+    sessionId: randomUUID(),
+    userId: randomUUID(),
+    email: "ada@example.com",
+    displayName: "Ada",
+    locale: null,
+    workspaceId: OWNER,
+    role: "admin",
+    expiresAt: new Date(Date.now() + 60_000),
+  };
   const app = createApiApp({
     ...(revoked === undefined
       ? {}
       : {
-          keyStore: {
-            async find() {
-              return revoked()
-                ? null
-                : {
-                    id: "key-console",
-                    ownerId: OWNER,
-                    workspaceId: null,
-                    kind: "operator" as const,
-                    createdByUserId: null,
-                    creatorRole: null,
-                    scopes: ["sessions:read" as const],
-                  };
+          identity: {
+            async resolveWebSession() {
+              return revoked() ? null : person;
             },
-          },
+            async renewWebSession() {
+              return null;
+            },
+          } as unknown as IdentityStore,
         }),
     registerRoutes: (router) =>
       registerConsoleRoutes(router, {
@@ -201,7 +208,7 @@ describe("GET /v1/console/stream", () => {
       revoked: () => revoked,
     });
     const response = await app.request("/v1/console/stream", {
-      headers: { Authorization: bearerFor(OWNER) },
+      headers: { Cookie: `${WEB_SESSION_COOKIE_NAME}=${randomUUID()}` },
     });
     expect(response.status).toBe(200);
     await readUntil(response, (text) => text.includes(": connected"));

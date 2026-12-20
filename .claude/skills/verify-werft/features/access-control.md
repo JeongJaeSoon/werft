@@ -6,7 +6,7 @@ workspace 멤버 초대·관리, 팀, Slack 계정 연동, 권한별 API key(개
 
 - `a-member-lifecycle` owner(첫 admin) 웹 로그인 → 초대 → 수락·로그인 → 역할 변경(admin끼리 바꾼다. 자기 역할 변경·비활성은 `403 SELF_PROTECTED`, 계정이 정지된 사람의 역할 변경·재활성은 `409 ACCOUNT_DISABLED`, 비활성 멤버십의 역할 변경은 `409 MEMBER_DISABLED`. 목록 행의 `actions`가 이 결과를, 목록의 `assignable_roles`가 초대할 수 있는 역할을 미리 싣는다) → 비활성화하면 그 사람의 cookie와 개인 key는 401, 그 사람이 발급한 에이전트 key는 계속 200 → 재활성화해도 끊긴 cookie·개인 key는 돌아오지 않고 다시 로그인한다.
 - `b-teams` 팀 생성 → 구성원 추가·제거(수락 없이, 그 사람을 대상으로 한 receipt가 알림 기록) → 팀을 에이전트 관리자로 지정 → 팀원은 그 에이전트를 관리하고, 팀에서 빠지거나 팀이 지워지면 다음 요청부터 403. admin만 팀을 바꾼다.
-- `c-slack-signin` admin의 config token 저장 → 에이전트 Slack 앱 생성·설치(install start → 동의 → complete, 확인된 설치와 에이전트 연결) → 연결 시작이 워크스페이스의 link 앱을 만들고 Sign in with Slack으로 연결·목록·해제, 처리 시점 재판정. 손으로 만든 앱은 설치 등록 CLI로. 실제 Slack 동의는 사람이 하고(사이트 `integrations/slack`의 Slack 계정 연결), 자동 확인은 mock Slack과 버리는 master key로 한다.
+- `c-slack-signin` admin의 config token 저장 → 에이전트 Slack 앱 생성·설치(install start → 동의 → complete, 확인된 설치를 에이전트에 붙임) → 연결 시작이 워크스페이스의 link 앱을 만들고 Sign in with Slack으로 연결·목록·해제, 처리 시점 재판정. 손으로 만든 앱은 설치 등록 CLI로. 실제 Slack 동의는 사람이 하고(사이트 `integrations/slack`의 Slack 계정 연결), 자동 확인은 mock Slack과 버리는 master key로 한다.
 - `c-slack-decision` 연결한 사람만 Slack에서 쓴다: 멘션·승인 버튼의 판정(`authorizeSlackInput`), 거절 안내 문구, guest 사용 설정(`POST /v1/workspaces/{id}/slack-guest`), Slack Connect 거절, 요약 상한 채널의 `redact`. Slack 채널(이벤트 수신)이 없어 판정은 api 컨테이너에서 함수로 부른다.
 - `d-scoped-keys` member는 개인 key만, admin은 모든 에이전트의 에이전트 key, 에이전트 관리자(그 에이전트를 만든 사람)는 그 에이전트의 에이전트 key를 `POST /v1/api-keys`로 발급한다. `agent_id` 없는 key(workspace 전체 key)는 누구든 400. 권한이 없으면 403과 `details.reason_code`. 에이전트 key는 그 에이전트의 세션만 만들고 읽는다. key마다 `name`(1~64자, 필수 아님). 발급자의 지금 scope를 넘는 key는 403 `SCOPE_NOT_GRANTABLE`. API key로는 발급하지 못한다. 발급자를 내보내면 개인 key는 멈추고 에이전트 key는 계속 동작한다.
 - `f-credential-bindings` 에이전트 관리자가 card의 `credential_refs` 이름을 그 에이전트에 연결(`POST /v1/agents/{id}/credential-bindings`)해야 활성화가 된다. 해제하면 실행 중 세션은 그대로 두고(`running_sessions`, `revoke_notice`) 다음 세션 생성이 `409 CREDENTIAL_UNBOUND`(안내 문구·관리자·`mailto:` 링크)다.
@@ -62,7 +62,7 @@ Preconditions:
 
   ```sh
   export PLATFORM_SECRET_KEY="$(openssl rand -hex 32)"; echo "master key chars: ${#PLATFORM_SECRET_KEY}"   # 64
-  orch heavy <program> -- scripts/verify/up.sh infra/compose.mock-slack.yml
+  scripts/verify/up.sh infra/compose.mock-slack.yml
   ```
 
   mock(`mock-slack:4020`)은 compose 네트워크 안에서만 닿는다. config token 발급(`/fake/config-tokens`)과 동의(`/fake/oauth/authorize`, 계정 연결은 IdP의 authorize)는 api 컨테이너에서 부른다. config token 값은 변수에만 담고 출력하지 않는다. owner cookie는 web-login.md로, member는 `web-user.mjs invite owner member member` → `accept member`로 만든다. `werft_slack_link` cookie도 `Secure`라 curl이 저장하지 않으니 직접 나른다: `ap_web`이 남긴 `$VERIFY_RUN/headers`에서 꺼내 `AP_COOKIE_EXTRA`에 담으면 `ap_web`이 세션 cookie 뒤에 붙인다. authorize URL·code·state도 명령줄 인자가 아니라 stdin과 `ap_web` 본문으로만 나른다.
@@ -169,7 +169,7 @@ Preconditions:
   4. `ap_post /v1/sessions` 본문에 `"agent_release_id":"$MINE_REL"` → `201`, 그 세션 `ap_get` → `200`. `OWNERS_REL`로 → `403` `details.reason_code: "agent_ceiling"`. release 없이 → `400`(release는 언제나 필요하다). owner가 cookie로 `OWNERS_REL` 세션을 만들고, 에이전트 key로 그 세션 `GET`·`/turns` → `403`. 세션 목록 `GET /v1/sessions`와 자기 세션의 receipt `GET /v1/receipts/$RCPT`도 `403`(목록의 `agent_id` 필터는 읽을 수 있는 범위를 좁히기만 해서 에이전트 key의 목록 읽기를 열지 않고, receipt는 세션을 가리키지 않는다). `SELECT agent_release_id FROM sessions` → 에이전트 key가 만든 행은 `MINE_REL`.
   5. member가 owner의 에이전트(`finance`) `agent_id`로 `{"kind":"agent",…}` → `403` `reason_code: "role"`. `other`가 member의 `agent_id`로 → `403` `role`. owner가 `agent_id` 없이 `{"kind":"agent","scopes":["sessions:read"]}`, 또는 예전 `{"kind":"service",…}` → 둘 다 `400 BAD_REQUEST`(workspace 전체 key는 없다).
   6. member가 `{"kind":"personal","scopes":["sessions:read","sessions:write"]}` → `201`.
-  7. 개인 key와 에이전트 key 각각 `KEY`로 두고 `ap_post /v1/api-keys '{"kind":"personal","scopes":["sessions:read"]}'` → `403` `role`.
+  7. 개인 key와 에이전트 key 각각 `KEY`로 두고 `ap_post /v1/api-keys '{"kind":"personal","scopes":["sessions:read"]}'` → `403` `reason_code: web_session_required`.
   8. admin이 `finance`의 `agent_id`로 `{"kind":"agent","scopes":["sessions:read","sessions:recover"]}` → `403` `SCOPE_NOT_GRANTABLE` `The issuer does not hold sessions:recover`. owner가 에이전트 key에 `["sessions:approve"]` → `403` `SCOPE_NOT_GRANTABLE`. 에이전트 관리자인 member가 자기 에이전트 key에 `["sessions:approve"]` → `403` "An agent key never approves (D26)", `["sessions:recover"]` → `403` "The issuer does not hold sessions:recover". 에이전트 key가 늘 빼는 것은 approve뿐이다: owner가 에이전트 key에 `["sessions:recover"]`를 달면 `201`이다(발급자 상한 안). 확인했으면 그 key를 폐기한다.
   9. `ap_web GET /v1/api-keys`: member는 자기 개인 key와 자기 에이전트 key 둘, `other`는 `[]`. 아무 key를 `ap_web DELETE /v1/api-keys/$ID` → `200`과 `receipt_id`, 다시 → `200` `receipt_id: null`, 그 key로 `/v1/auth/me` → `401`.
   10. owner가 `ap_web POST "/v1/members/$MEMBER_ID/disable" '{"reason":"verify scenario d"}'` → `200`(`member.disabled_at`이 찬다). 그 뒤 member 개인 key `/v1/auth/me` → `401`, member가 발급한 에이전트 key로 4의 세션 생성 → `201`.
@@ -185,7 +185,7 @@ Preconditions:
   await schema.registerSlackInstallation(db, { ...ids, workspaceId: process.argv[1] });
   console.log((await schema.verifySlackInstallation(db, { ...ids, botUserId: \"B0VERIFY\" })).outcome); await pool.end();" "$WS"
   resolve() { ap_compose exec -T -w /app/apps/control-host api bun -e "$DB
-  console.log(JSON.stringify(await platform.agentForSlackEvent(schema.createPostgresAgentIdentityStore(db), JSON.parse(process.argv[1])))); await pool.end();" "$1"; }
+  console.log(JSON.stringify(await (await import("@werft-ai/chat-slack")).agentForSlackEvent(schema.createPostgresAgentIdentityStore(db), JSON.parse(process.argv[1])))); await pool.end();" "$1"; }
   LINK='{"provider":"slack_bot","app_id":"A0VERIFY","team_id":"T0VERIFY","credential_ref":"slack/research-bot-token"}'
   resolve '{"appId":"A0VERIFY","teamId":"T0VERIFY"}'          # 연결 전
   ap_web POST "/v1/agents/$AID/identities" "$LINK"             # IID = agent_identity.id
@@ -223,7 +223,7 @@ Preconditions:
 - **f. 자격 연결.** d의 1처럼 owner와 member 둘(`agentadmin`, `other`)을 `web-user.mjs invite`·`accept`로 만든다.
   1. agentadmin이 `capabilities`에 `"credential_refs":["notion_token"]`을 넣은 card로 에이전트를 만들고 `claude-coding-local` release를 만든다(`REL`). 같은 사람이 그 에이전트의 에이전트 key(`KEY`)를 발급한다.
   2. 연결 전 `ap_web POST "/v1/agents/$AID/activate" "{\"release_id\":\"$REL\",\"expected_revision\":-1}"` → `409 CREDENTIAL_UNBOUND`, `details.missing: ["notion_token"]`.
-  3. `other`가 `ap_web POST "/v1/agents/$AID/credential-bindings" '{"credential_ref":"notion_token"}'` → `403` `reason_code: role`. 에이전트 key로 같은 요청(`ap_post "/v1/agents/$AID/credential-bindings" '{"credential_ref":"notion_token"}'`) → `403` `role`. 소문자 이름 규칙 밖의 이름(`"Notion Token"`) → `400`.
+  3. `other`가 `ap_web POST "/v1/agents/$AID/credential-bindings" '{"credential_ref":"notion_token"}'` → `403` `reason_code: role`. 에이전트 key로 같은 요청(`ap_post "/v1/agents/$AID/credential-bindings" '{"credential_ref":"notion_token"}'`) → `403` `reason_code: web_session_required`. 소문자 이름 규칙 밖의 이름(`"Notion Token"`) → `400`.
   4. agentadmin이 연결 → `200`, `created: true`, `receipt_id`. 활성화 → `200`.
   5. `ap_post /v1/sessions` 본문 `{"repository_id":"sample-app","message":"…","agent_release_id":"$REL"}` → `201`. owner가 `ap_web GET "/v1/agents/$AID/credential-bindings"` → `running_sessions: 1`과 `revoke_notice`.
   6. agentadmin이 `ap_web DELETE "/v1/agents/$AID/credential-bindings/$BID"` → `200`, `revoked_at`이 차고 `running_sessions: 1`, `revoke_notice: "실행 중인 세션은 끝날 때까지 이 자격을 써요. 바로 막으려면 외부 서비스에서 폐기하세요"`.
@@ -235,7 +235,7 @@ Preconditions:
 
 - c 판정: 함수가 받는 Slack user는 Slack이 보낸 객체 그대로다. `team_id`가 설치(`T0MOCK`)와 다르면 guest 표시와 상관없이 `external_user`다. 실제 Slack 이벤트 수신(Slack 채널)이 붙으면 이 함수 호출을 그 경로로 바꾼다.
 - c·g 스니펫은 agent-guard의 경로 모양 text match(`*.env`·`*.key`)를 피하려고 `process["env"]["DATABASE_URL"]`, `ids`, jq `.["authorize_url"]`로 쓰고, 돌아온 주소는 `new URL(…).searchParams`로 읽는다. `process.env.…`·`...key`·`.key`로 되돌리면 명령이 거부된다.
-- c: mock overlay 없이 띄운 스택은 `CONSOLE_ORIGIN`이 비어 있어 연결 시작이 설치 확인보다 먼저 `503 BACKEND_UNAVAILABLE` "Sign in with Slack is not configured on this installation"이다(이 값 하나가 연결과 Slack 앱 생성을 켠다). overlay는 있는데 config token을 넣지 않았으면 link 앱을 만들지 못해 `409 SLACK_LINK_NOT_CONFIGURED`(`reason_code` `config_token`), 화면 문구는 "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 연동 > Slack 설정을 요청하세요."다. 설치가 없으면 `409 SLACK_NOT_INSTALLED`. 계정 연결 state는 10분, 설치 state는 600초이고 둘 다 한 번만 쓴다. 같은 code·state를 다시 보내면 계정 연결은 `400`, 설치는 `409 SLACK_INSTALL_STATE_INVALID`.
+- c: mock overlay 없이 띄운 스택은 `CONSOLE_ORIGIN`이 비어 있어 연결 시작이 설치 확인보다 먼저 `503 BACKEND_UNAVAILABLE` "Sign in with Slack is not configured on this installation"이다(이 값 하나가 연결과 Slack 앱 생성을 켠다). overlay는 있는데 config token을 넣지 않았으면 link 앱을 만들지 못해 `409 SLACK_LINK_NOT_CONFIGURED`(`reason_code` `config_token`), 화면 문구는 "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 어드민에게 앱 연동 > Slack 설정을 요청하세요."다. 설치가 없으면 `409 SLACK_NOT_INSTALLED`. 계정 연결 state는 10분, 설치 state는 600초이고 둘 다 한 번만 쓴다. 같은 code·state를 다시 보내면 계정 연결은 `400`, 설치는 `409 SLACK_INSTALL_STATE_INVALID`.
 - c: config token과 앱 secret·bot token은 master key로 봉인돼 그 스택의 DB에만 있다. 내린 뒤 새 key로 띄우면 처음부터 다시 넣는다. key는 `up.sh`를 부른 Bash 호출에만 있으므로, 이후 다른 호출에서 api를 다시 만들면(web-settings.md 1의 Google처럼) api가 그 key가 아니라 compose가 다시 푼 값(저장소 `.env`의 key, 없으면 `infra/compose.local.yml`의 개발용 기본값)으로 떠서 봉인된 값을 열지 못하고, 새 key로 다시 만들어도 이미 봉인된 값은 열리지 않는다. 그래서 api를 다시 만드는 단계와 Slack 단계는 한 run에서 같이 하지 않는다(Slack은 key로 띄운 별도 run에서).
 - d의 8은 판정이 `allow`인 채로 거절된다. 권한(`api_key.manage`)은 있고 scope만 넘친 것이라, 판정 행은 `allow`이고 응답은 `SCOPE_NOT_GRANTABLE`이다.
 - 에이전트 key는 receipt를 읽지 못한다. receipt 조회는 세션을 가리키지 않아 에이전트를 확인할 수 없기 때문이다.

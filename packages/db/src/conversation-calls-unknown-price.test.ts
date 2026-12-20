@@ -678,6 +678,42 @@ describe("a conversation call and a model of unknown price, by account and month
     }).toEqual({ december: 1, january10: 0 });
   });
 
+  test("a December call, cut in UTC, still does not hold January once America/New_York is saved on January 10th", async () => {
+    const { agentId } = await agentOf({ teamArchived: true });
+    await used(await issued(agentId, agentKey, PRICED), usageOf(UNPRICED, 900));
+    // 05:00 on January 1st in Seoul, still December while UTC cuts.
+    await db.execute(
+      sql`UPDATE conversation_calls SET created_at = '2026-12-31T20:00:00Z' WHERE agent_id = ${agentId}::uuid`,
+    );
+    const toSeoul = {
+      previous: "UTC",
+      applies_from: "2027-01-01T00:00:00.000Z",
+    };
+    const toNewYork = {
+      previous: "Asia/Seoul",
+      applies_from: "2027-01-31T15:00:00.000Z",
+    };
+    const heldAt = (iso: string) =>
+      unknownPriceCallsIn(db, null, agentId, new Date(iso));
+    // What saves of Asia/Seoul on December 17th and America/New_York on
+    // January 10th write; then the same with the second by an older API,
+    // which writes the latest change alone.
+    for (const history of [[toSeoul, toNewYork], [toSeoul]]) {
+      await db
+        .delete(installationConfig)
+        .where(sql`${installationConfig.key} LIKE 'budget_time_zone%'`);
+      await db.insert(installationConfig).values([
+        { key: "budget_time_zone", value: "America/New_York" },
+        { key: "budget_time_zone_change", value: toNewYork },
+        { key: "budget_time_zone_changes", value: history },
+      ]);
+      expect({
+        december: await heldAt("2026-12-31T23:59:59.000Z"),
+        january20: await heldAt("2027-01-20T00:00:00.000Z"),
+      }).toEqual({ december: 1, january20: 0 });
+    }
+  });
+
   test("a report again answers with what its first settlement stored", async () => {
     const { agentId } = await agentOf();
     const call = await issued(agentId, person(randomUUID()), PRICED);

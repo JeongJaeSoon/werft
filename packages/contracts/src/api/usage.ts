@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { AGENT_IDS_MAX } from "../agents/agents.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
@@ -428,15 +429,33 @@ export const usageSeriesQuerySchema = usagePeriodQuerySchema
       });
   });
 
-export const USAGE_BREAKDOWN_BY_VALUES = ["model", "agent"] as const;
+export const USAGE_BREAKDOWN_BY_VALUES = [
+  "model",
+  "agent",
+  "user",
+  "team",
+] as const;
+export const USAGE_BREAKDOWN_LIMIT_MAX = 1000;
 
 /**
- * GET /v1/usage/breakdown: the summary's sessions grouped by model or agent;
- * `agent_id` and `team_id` narrow them and the conversation calls.
+ * GET /v1/usage/breakdown: the summary's sessions grouped by model, agent,
+ * the person who started them or the agent's managing team now. `agent_id`
+ * and `team_id` narrow them and the conversation calls. `q` keeps the rows
+ * whose label holds it, case aside; `limit` keeps the first rows of those
+ * and sums the others into `rest`. Without either, every row.
  */
 export const usageBreakdownQuerySchema = usagePeriodQuerySchema
   .extend(usageNarrowQuerySchema.shape)
-  .extend({ by: z.enum(USAGE_BREAKDOWN_BY_VALUES) })
+  .extend({
+    by: z.enum(USAGE_BREAKDOWN_BY_VALUES),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(USAGE_BREAKDOWN_LIMIT_MAX)
+      .optional(),
+    q: z.string().trim().min(1).max(100).optional(),
+  })
   .superRefine(checkBoundedPeriod);
 
 /**
@@ -1040,13 +1059,16 @@ const usageBreakdownFiguresSchema = z
  * row whose `key` is null. `key` and `label` are null on the row for sessions
  * without an agent or with that unexplained cost. `totals` is the summary of
  * the same period: `session_count`, `token_count` and `cost_usd` equal it.
- * Only with `by=agent`: each row and the totals carry `conversation`, the
- * agent's conversation calls apart from its sessions (`cost_usd` stays the
- * sessions'); an agent with calls and no session is a row with
+ * `by=user` and `by=team` count each session once as `by=agent` does.
+ * Not with `by=model`: each row and the totals carry `conversation`, the
+ * key's conversation calls apart from its sessions (`cost_usd` stays the
+ * sessions'), by the call's agent, the person it was asked for, or its
+ * agent's team; a key with calls and no session is a row with
  * `session_count` 0, and the rows go largest session plus conversation
  * cost first. A row's `cost_usd` is null when it has calls of unknown price
  * and its known amount is 0, as the session detail reads it: 0 would read
  * as free. The totals' `cost_usd` stays the summary's and is never null.
+ * `q` and `limit` leave the totals alone.
  */
 export const usageBreakdownResponseSchema = z
   .object({
@@ -1065,9 +1087,53 @@ export const usageBreakdownResponseSchema = z
     totals: usageBreakdownFiguresSchema
       .extend({ conversation: usageConversationCostSchema.optional() })
       .strict(),
+    // Only with `limit`: the `row_count` rows past it, summed column by
+    // column, so without `q` the rows and `rest` add up to the totals
+    // wherever every row would. `cost_usd` is the known amounts' sum.
+    rest: usageBreakdownFiguresSchema
+      .extend({
+        row_count: countSchema,
+        conversation: usageConversationCostSchema.optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
+/** GET /v1/usage/agent-costs: comma-separated agent ids, a page of the agent list at most. */
+export const usageAgentCostsQuerySchema = z.object({
+  ids: z
+    .string()
+    .min(1)
+    .max(AGENT_IDS_MAX * 37)
+    .transform((value) => value.split(","))
+    .pipe(z.array(agentIdSchema).min(1).max(AGENT_IDS_MAX)),
+});
+
+/**
+ * Each agent's spend since `since` (00:00 UTC FLEET_COST_DAYS back) in
+ * millionths of a dollar: its sessions created since then and its
+ * conversation calls made since then. An agent whose usage the caller may
+ * not read, or of no agent in the workspace, has no item.
+ */
+export const usageAgentCostsResponseSchema = z
+  .object({
+    since: timestampSchema,
+    items: z.array(
+      z
+        .object({
+          agent_id: agentIdSchema,
+          cost_micros: z.number().int().nonnegative(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export type UsageAgentCostsQuery = z.infer<typeof usageAgentCostsQuerySchema>;
+export type UsageAgentCostsResponse = z.infer<
+  typeof usageAgentCostsResponseSchema
+>;
 export type UsageSummaryScope = (typeof USAGE_SUMMARY_SCOPE_VALUES)[number];
 export type UsageBreakdownBy = (typeof USAGE_BREAKDOWN_BY_VALUES)[number];
 export type UsageBreakdownQuery = z.infer<typeof usageBreakdownQuerySchema>;

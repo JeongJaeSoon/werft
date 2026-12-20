@@ -33,6 +33,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
+import { workspaceStoppedOf } from "../access-control/index.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -547,6 +548,8 @@ export function createPostgresCallLedger(
             eq(conversationCalls.tokenHash, input.tokenHash),
             inArray(conversationCalls.state, ["reserved", "in_flight"]),
             gt(conversationCalls.expiresAt, DB_NOW),
+            // No call goes out for an emergency-stopped workspace.
+            sql`NOT ${workspaceStoppedOf(sql`${conversationCalls.workspaceId}`)}`,
           ),
         )
         .limit(1);
@@ -933,7 +936,8 @@ export function createPostgresCallLedger(
  * for all its calls and a call of no turn for itself, leaving out the turns
  * `counted` is true of. Each holds a conversation cell until its calls are
  * settled by a late report, resolved by an operator, or settled by the
- * reconciler once a turn ended (settleDeadUnknownBudget).
+ * reconciler once a turn ended, or for a sized call of no turn once it is
+ * past its lease and PROVIDER_CALL_MAX_MS (settleDeadUnknownBudget).
  */
 export const unknownCallHolders = (counted: (turnId: SQL) => SQL) => sql`(
   SELECT count(DISTINCT COALESCE(u.conversation_turn_id, u.id))::int

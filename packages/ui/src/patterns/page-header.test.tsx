@@ -42,18 +42,44 @@ describe("PageHeader", () => {
     ).toHaveLength(1);
   });
 
+  test("머리 안 간격은 16이고, 머리 아래는 폰 16 · 768px부터 24다", () => {
+    const { container } = render(
+      <PageHeader
+        title="에이전트"
+        description="요약"
+        actions={<button type="button">새 에이전트</button>}
+      />,
+    );
+    const head =
+      container
+        .querySelector('[data-slot="page-header"]')
+        ?.className.split(" ") ?? [];
+    expect(head).toContain("gap-4");
+    expect(head).not.toContain("gap-3");
+    expect(head).toContain("mb-4");
+    expect(head).toContain("md:mb-[var(--werft-space-page-head)]");
+    expect(head).not.toContain("mb-[var(--werft-space-page-head)]");
+  });
+
   test("v35 크기 클래스를 쓴다: 제목 20/28, 설명 13/20, 아래 24", () => {
     const { container, getByRole } = render(
       <PageHeader title="홈" description="요약" />,
     );
     const header = container.querySelector('[data-slot="page-header"]');
-    expect(header?.className).toContain("mb-[var(--werft-space-page-head)]");
+    expect(header?.className).toContain("md:mb-[var(--werft-space-page-head)]");
     expect(getByRole("heading", { level: 1 }).className).toContain(
       "text-title",
     );
     expect(container.querySelector("p")?.className).toContain(
       "text-description",
     );
+  });
+
+  test("제목은 글자 간격을 줄이지 않는다(시안 .page-head h1은 normal)", () => {
+    const { getByRole } = render(<PageHeader title="홈" description="요약" />);
+    const title = getByRole("heading", { level: 1 }).className.split(" ");
+    expect(title).toContain("text-title");
+    expect(title).toContain("tracking-normal");
   });
 
   test("좁은 폭에서는 동작이 제목·설명 아래로 가고, 넓으면 오른쪽에 선다", () => {
@@ -98,7 +124,9 @@ describe("PageHeader", () => {
     // No breakpoint: one wrapping row at every width.
     expect(head).toContain("flex-row");
     expect(head).toContain("flex-wrap");
-    expect(head.some((name) => name.startsWith("md:"))).toBe(false);
+    expect(
+      head.some((name) => name.startsWith("md:") && !name.startsWith("md:mb-")),
+    ).toBe(false);
     expect(title).toContain("grow-[999]");
     expect(title).toContain("basis-80");
     expect(title).toContain("min-w-[min(100%,20rem)]");

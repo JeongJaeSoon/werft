@@ -8,12 +8,12 @@ import {
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
-import { type Caller, SessionServiceError } from "../access-control/index.ts";
+import type { Caller } from "../access-control/index.ts";
 import {
-  RETRYABLE_SESSION_CODES,
+  continueThreadWork,
   shareScopeOf,
-  type ThreadRoute,
   type ThreadSessionRouter,
+  threadWorkTarget,
 } from "../conversations/index.ts";
 import { InstallationConfigUnavailableError } from "../limits/index.ts";
 import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
@@ -29,10 +29,11 @@ import type {
   RoutineStore,
 } from "./ports/routine-store.ts";
 import {
+  type RoutineRunChoice,
   type RoutineRunTurns,
-  routineRunChoice,
   routineRunNext,
 } from "./routine-run-queue.ts";
+import type { RoutineThreadFinder } from "./routine-service.ts";
 import { routineTick } from "./routine-tick.ts";
 
 // The pass that opens a routine's runs: holds each routine whose time has
@@ -195,6 +196,8 @@ export type RoutinePassDeps = {
     | "runBudgetRefused"
     | "skipRun"
   >;
+  /** Whether the thread a routine was made in is still there, as Slack says. */
+  threadFinder: RoutineThreadFinder;
   /** Why no run of the routine may open now, or where one opens. */
   placeOf(
     routine: RoutineRecord,
@@ -220,9 +223,14 @@ export type RoutinePassDeps = {
   ): Promise<void>;
   /**
    * One line where the routine's runs go, written once per run that paused
-   * it for misses in a row: it stopped itself, and who should know.
+   * it for misses in a row: it stopped itself, and who should know. A run
+   * whose thread could not be reached leaves it at the top of the channel.
    */
-  pausedMissed(routine: RoutineRecord, run: RoutineRunRecord): Promise<void>;
+  pausedMissed(
+    routine: RoutineRecord,
+    run: RoutineRunRecord,
+    threadGone?: boolean,
+  ): Promise<void>;
   /** The run's turns in its thread's line. */
   turns: RoutineRunTurns;
   threads: Pick<
@@ -322,6 +330,7 @@ export async function runRoutinePass(
   const paused = async (
     routine: RoutineRecord | null,
     run: RoutineRunRecord,
+    threadGone = false,
   ) => {
     if (routine === null) return;
     deps.logger.info("Routine paused for misses in a row", {
@@ -329,7 +338,7 @@ export async function runRoutinePass(
       run_id: run.id,
       misses: routine.consecutiveMisses,
     });
-    await deps.pausedMissed(routine, run);
+    await deps.pausedMissed(routine, run, threadGone);
   };
   // `why` is logged; the run keeps `reason`, a value its API answers with.
   const fail = async (
@@ -337,7 +346,7 @@ export async function runRoutinePass(
     why: string,
     reason: RoutineSkipReason = "failed",
   ) => {
-    const { stopped } = await deps.store.finishRun(run.id, "failed", reason);
+    const finished = await deps.store.finishRun(run.id, "failed", reason);
     result.failed += 1;
     deps.logger.info("Routine run failed", {
       routine_id: run.routineId,
@@ -345,15 +354,34 @@ export async function runRoutinePass(
       reason: why,
       run_reason: reason,
     });
-    await paused(stopped, run);
+    // The ended row: where the pause line goes reads the run's reason.
+    await paused(finished.stopped, finished.run);
+  };
+  // Slack takes a run's lines into a thread it no longer has without a
+  // refusal, so the thread is asked for once per scheduled time. A Slack
+  // that cannot answer now lets the run go: one failed ask loses no run.
+  // A Slack that asked to wait is not asked again by this pass.
+  let slackAskedToWait = false;
+  const threadGone = async (routine: RoutineRecord) => {
+    if (routine.threadTs === null || slackAskedToWait) return false;
+    const answer = await deps.threadFinder.find({
+      workspaceId: routine.workspaceId,
+      agentId: routine.agentId,
+      channelId: routine.channelId,
+      threadTs: routine.threadTs,
+    });
+    if (typeof answer === "object") slackAskedToWait = true;
+    return answer === "not_found";
   };
 
   for (const routine of await deps.store.due(options.limit)) {
     if (now() >= options.deadline) return result;
     try {
       const read = await deps.placeOf(routine);
+      const gone = read.block === null && (await threadGone(routine));
+      const block = gone ? "place_unreachable" : read.block;
       const claim = await deps.store.claim(
-        (claimed) => routineRunDecision(claimed, read.block),
+        (claimed) => routineRunDecision(claimed, block),
         { routineId: routine.id },
       );
       if (claim?.run == null) continue;
@@ -364,7 +392,7 @@ export async function runRoutinePass(
           run_id: claim.run.id,
           reason: claim.run.reason,
         });
-        await paused(claim.stopped ? claim.routine : null, claim.run);
+        await paused(claim.stopped ? claim.routine : null, claim.run, gone);
       } else {
         result.opened += 1;
       }
@@ -480,44 +508,43 @@ export async function runRoutinePass(
         releaseId: place.releaseId,
         createdBy: null,
       });
+    const target = () =>
+      threadWorkTarget(deps.threads, {
+        installationId: routine.installationId,
+        surfaceRef,
+        openerTs: notice.ts,
+        reserveOwnLink,
+      });
     if (next.do === "run") {
       if (!(await deps.turns.atFront(next.turnId))) return;
-      const route = await deps.threads.route(
-        routine.installationId,
-        surfaceRef,
-      );
-      if (route === "revoked") return failOpen("thread_revoked");
-      const link = route.link ?? (await reserveOwnLink());
+      const found = await target();
+      if (found === "revoked") return failOpen("thread_revoked");
       // Another's link with no session yet: its message is opening it.
-      const choice = routineRunChoice(link, route.sessionId, notice.ts);
-      if (choice === "wait") return;
+      if (found === "wait") return;
+      const choice: RoutineRunChoice =
+        found.kind === "spawn" ? { kind: "spawn" } : found;
       if (!(await deps.turns.decide(next.turnId, choice))) return;
       next = routineRunNext(await deps.turns.latest(run.id), true);
     }
     if (next.do !== "effect") return;
 
-    const { turnId } = next.try;
-    let { choice } = next.try;
+    const { turnId, choice } = next.try;
     const caller = routineRunCaller(
       routine,
       place,
       deps.newRequestId?.() ?? crypto.randomUUID(),
     );
-    let link: SessionLinkRecord | null = null;
-    let route: Exclude<ThreadRoute, "revoked"> | null = null;
+    let work: Parameters<typeof continueThreadWork>[2];
     if (choice.kind === "spawn") {
-      const read = await deps.threads.route(routine.installationId, surfaceRef);
-      if (read === "revoked") {
+      const found = await target();
+      if (found === "revoked") {
         await deps.turns.settle(turnId, "failed");
         return fail(run, "thread_revoked");
       }
-      route = read;
-      link = read.link ?? (await reserveOwnLink());
       // Another's message took the thread after the run chose to open its
       // task, on the path a message takes with no line: as at the front, the
       // run hands its input to the task opened there, or waits for it.
-      const handed = routineRunChoice(link, read.sessionId, notice.ts);
-      if (handed === "wait") {
+      if (found === "wait") {
         // That message's opening gave out before its session: the run waits
         // as long as a run may be late, then is the server's down time.
         const { decidedAt } = next.try;
@@ -527,82 +554,71 @@ export async function runRoutinePass(
         }
         return;
       }
-      if (handed.kind === "route") {
-        if (!(await deps.turns.reroute(turnId, handed.sessionId))) return;
-        choice = handed;
-        link = null;
-      }
-    }
-    let session: Omit<RoutineRunSession, "noticeTs">;
-    try {
-      if (choice.kind === "route") {
-        const before = await deps.store.joinedSession(choice.sessionId);
-        if (before === null) {
-          await deps.turns.settle(turnId, "failed");
-          return fail(run, "session_gone");
-        }
-        // Keyed by the run: a pass that stopped here adds no second turn.
-        const added = await deps.threads.append(caller, choice.sessionId, {
-          idempotencyKey: run.id,
-          body: { message: await message(), mode: "enqueue" },
-        });
-        session = {
-          sessionId: choice.sessionId,
-          sessionTokensAtStart: before.providerTokens,
-          turnSequence: Number(added.turn_id),
-        };
-      } else {
-        if (link === null || route === null) {
-          throw new Error("a task the run opens has its own link");
-        }
-        const own = link;
-        // As a message in the channel opens one: a private channel's
-        // session is its members', under the channel's conversation.
-        const parent = await deps.threads.conversationOf(
-          channel,
-          place.teamId,
-          routine,
-        );
-        session = {
-          sessionId:
-            route.sessionId ??
-            (await deps.threads.open(caller, own, {
-              message: await message(),
-              // Named as its routine: every run's message starts the same.
-              title: routine.name,
-              shareScope: shareScopeOf({
-                dm: false,
-                channelKind: place.channelKind,
-              }),
-              parent: parent === null ? null : { conversationId: parent.id },
-            })),
-          // A session the run opened: nothing spent before it, its first turn.
-          sessionTokensAtStart: 0,
-          turnSequence: 1,
-        };
-      }
-    } catch (error) {
-      if (!(error instanceof SessionServiceError)) throw error;
-      // What waiting may clear is tried again by the next pass.
-      if (RETRYABLE_SESSION_CODES.has(error.code)) return;
-      // Another's message took the link and opened its session under the
-      // link's key first: the next pass reads the thread again and hands the
-      // run's input to that session.
-      if (choice.kind === "spawn" && error.code === "IDEMPOTENCY_CONFLICT") {
+      if (
+        found.kind === "route" &&
+        !(await deps.turns.reroute(turnId, found.sessionId))
+      ) {
         return;
       }
-      if (link !== null) await deps.dropUnopenedLink(link);
+      work = found;
+    } else {
+      work = choice;
+    }
+    let tokensAtStart = 0;
+    let parent: Awaited<ReturnType<typeof deps.threads.conversationOf>> = null;
+    if (work.kind === "route") {
+      const before = await deps.store.joinedSession(work.sessionId);
+      if (before === null) {
+        await deps.turns.settle(turnId, "failed");
+        return fail(run, "session_gone");
+      }
+      tokensAtStart = before.providerTokens;
+    } else {
+      // As a message in the channel opens one: a private channel's
+      // session is its members', under the channel's conversation.
+      parent = await deps.threads.conversationOf(
+        channel,
+        place.teamId,
+        routine,
+      );
+    }
+    // Keyed by the run: a pass that stopped here adds no second turn.
+    const done = await continueThreadWork(deps, caller, work, {
+      idempotencyKey: run.id,
+      message,
+      opening: async () => ({
+        message: await message(),
+        // Named as its routine: every run's message starts the same.
+        title: routine.name,
+        shareScope: shareScopeOf({ dm: false, channelKind: place.channelKind }),
+        parent: parent === null ? null : { conversationId: parent.id },
+      }),
+    });
+    // What waiting may clear, or another's message opening the link's
+    // session first, is read again by the next pass.
+    if (done.kind === "retry") return;
+    if (done.kind === "refused") {
       await deps.turns.settle(turnId, "refused");
       return fail(
         run,
-        error.code,
-        error.code === "BUDGET_EXCEEDED" ? "budget_refused" : "failed",
+        done.code,
+        done.code === "BUDGET_EXCEEDED" ? "budget_refused" : "failed",
       );
     }
-    await deps.turns.settle(
-      turnId,
-      choice.kind === "route" ? "routed" : "opened",
-    );
+    // A session the run opened: nothing spent before it, its first turn.
+    const session: Omit<RoutineRunSession, "noticeTs"> =
+      done.kind === "routed"
+        ? {
+            sessionId: done.sessionId,
+            sessionTokensAtStart: tokensAtStart,
+            turnSequence: Number(done.turnId),
+          }
+        : {
+            sessionId: done.sessionId,
+            sessionTokensAtStart: 0,
+            turnSequence: 1,
+          };
+    await deps.turns.settle(turnId, done.kind);
     await deps.store.attachRunSession(run.id, {
       ...session,
       noticeTs: notice.ts,

@@ -24,7 +24,7 @@ Werft はセッションが実際に行った結果（**根拠**）を記録し�
 
 成果ルールを利用するには、判定モデル（`openai_decisions` 接続、モデル `gpt-6-luna` 固定）を有効にする必要があります。有効な判定モデルが 1 つもない間は**成果ルール**画面が読み取り専用でロックされ、ルールの編集・確認・却下・再判定やすぐ認めるルールの集計もすべて止まります。
 
-1. ワークスペース admin が**設定 > ワークスペース > 成果ルール**上部の**判定モデルを設定**を開きます。
+1. ワークスペースの管理者が**設定 > ワークスペース > 成果ルール**上部の**判定モデルを設定**を開きます。
 2. エンドポイント（既定 `https://api.openai.com`）と OpenAI API キーを入力して保存します。キーは暗号化保存され画面には末尾 4 文字だけが表示され、キー変更・使用停止・再有効化も同じ画面で行います。
 3. 判定設定の Luna 接続が空の場合、最初に作成した接続が自動選択されます。この接続は判定専用でエージェント実行には使われません。
 
@@ -34,7 +34,7 @@ Luna 接続が未選択または停止中の場合、Luna ルールは「判定�
 
 ## 区分、成果 type、ルールを作成する
 
-admin が**設定 > ワークスペース > 成果ルール**で構成します（一般メンバーは読み取り専用）。
+管理者が**設定 > ワークスペース > 成果ルール**で構成します（一般メンバーは読み取り専用）。
 
 1. **区分**を作成します。ルールをまとめる大分類で名前は 1〜32 文字です。名前を変えると過去の成果も新しい名前で表示され、使用中のルールが残る区分はアーカイブできません。
 2. **成果 type** を選ぶか新規作成します。組み込みの 3 種（`pull_request`、`code_review`、`document`）のほか、名前・key・根拠の種類 1 つで作成できます（未アーカイブ上限 50 個）。作成後に key と根拠の種類は変更できず、カスタム type の成果はタイトル・リンク・根拠の種類・根拠 ID のみを持ちます。
@@ -62,7 +62,7 @@ Luna は文章を生成せず `yes`・`no` と確率（「定義に合う確率�
 | 1 日の予算 | $1 | 1 日の Luna 判定費用上限（超過時は翌 UTC 0 時へ延期、`always` は継続） |
 | セッションごとの上限 | 20 回 | 1 セッションあたりの Luna 呼び出し判定上限（`always` は除外） |
 
-判定が失敗した場合（エラー、10 秒タイムアウト、応答形式エラー）は 1 分・5 分・30 分後に最大 3 回再試行します。それでも失敗するとセッション詳細に理由が表示され、admin が手動で再判定できます。
+判定が失敗した場合（エラー、10 秒タイムアウト、応答形式エラー）は 1 分・5 分・30 分後に最大 3 回再試行します。それでも失敗するとセッション詳細に理由が表示され、管理者が手動で再判定できます。
 
 ## OpenAI に送られるデータと費用
 
@@ -92,19 +92,19 @@ PR・レビュー根拠 4 組の 1 判定は約 $0.00025 で、既定の 1 日�
 | 操作 | 許可される役割 |
 | --- | --- |
 | 区分・成果 type・ルール・判定設定の閲覧 | ワークスペースのメンバー |
-| 判定モデルの設定 | admin |
-| 区分・成果 type・ルール・判定設定の変更、セッションの再判定 | admin |
-| 成果の確認・却下 | admin、そのエージェントの管理者 |
-| 判定費用と過去 30 日件数の閲覧（設定画面） | ワークスペース全体使用量権限（admin） |
+| 判定モデルの設定 | 管理者 |
+| 区分・成果 type・ルール・判定設定の変更、セッションの再判定 | 管理者 |
+| 成果の確認・却下 | ワークスペースの管理者、そのエージェントの管理者 |
+| 判定費用と過去 30 日件数の閲覧（設定画面） | ワークスペース全体使用量権限（管理者） |
 
 ルールや判定設定の変更、成果の確認・却下、セッションの再判定は API キーでは呼べず、人の Web ログイン cookie のみ許可されます。確認・却下と再判定には対象セッションの閲覧権限も必要です。変更ごとに receipt が残り、成果の定義本文は receipt に含まれません。
 
 ## API で成果を読む
 
-セッション 1 件の成果は `sessions:read` スコープの API キーで取得します。
+セッション 1 件の成果はログイン Cookie（`$WERFT_COOKIE`。受け取り方は [API ガイド](/reference/api-guide#before-you-start)の「始める前に」）で取得します。この経路は API キーでは呼べず、`403` `web_session_required` で拒否されます。
 
 ```bash
-curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Cookie: $WERFT_COOKIE" \
   | jq -c '.items[] | {title, judge, review_state}'
 ```
 
@@ -112,10 +112,10 @@ curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Authorization: Bearer $
 {"title":"JeongJaeSoon/werft-sandbox#33","judge":"always","review_state":"auto"}
 ```
 
-期間内の成果数と成果あたり費用は `GET /v1/usage/achievements` で取得します（範囲規則は `GET /v1/usage/summary` と同じです）。
+期間内の成果数と成果あたり費用は、同じログイン Cookie で `GET /v1/usage/achievements` を呼んで取得します（範囲規則は `GET /v1/usage/summary` と同じです）。この経路も API キーでは呼べません。
 
 ```bash
-curl -sS "$API/v1/usage/achievements?scope=me&since=$SINCE" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/v1/usage/achievements?scope=me&since=$SINCE" -H "Cookie: $WERFT_COOKIE" \
   | jq -c '{achievement_count, needs_review_count, cost_usd, cost_per_achievement_usd, judge_cost_usd}'
 ```
 

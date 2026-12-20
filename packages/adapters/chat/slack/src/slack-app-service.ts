@@ -92,7 +92,7 @@ const NO_CONSOLE_ORIGIN = () =>
 const EVENTS_URL_UNSET = () =>
   new SessionServiceError(
     "BACKEND_UNAVAILABLE",
-    "No https events address is known (CONSOLE_ORIGIN, or the events address in Settings > Integrations > Slack when events enter apart from the console), so no Request URL can be sent to Slack",
+    "No https events address is known (CONSOLE_ORIGIN, or the events address in Settings > Connections & tools > App integrations > Slack when events enter apart from the console), so no Request URL can be sent to Slack",
     undefined,
     { reason_code: "events_url_unset" },
   );

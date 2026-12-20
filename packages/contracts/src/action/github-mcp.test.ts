@@ -20,6 +20,7 @@ import {
   GITHUB_MCP_TOOL_OUTPUTS,
   GITHUB_MCP_TOOL_REFUSALS,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
+  GITHUB_MCP_TOOL_WRITES_GITHUB,
   GITHUB_MCP_TOOLS,
   type GitHubMcpTool,
   githubMcpRefusalSpec,
@@ -76,8 +77,15 @@ describe("the tool table", () => {
       GITHUB_MCP_TOOL_OUTPUTS,
       GITHUB_MCP_TOOL_REFUSALS,
       GITHUB_MCP_TOOL_WRITES_AT_ONCE,
+      GITHUB_MCP_TOOL_WRITES_GITHUB,
     ]) {
       expect(Object.keys(column)).toEqual(TOOL_NAMES);
+    }
+    for (const tool of TOOL_NAMES as GitHubMcpTool[]) {
+      expect([tool, typeof GITHUB_MCP_TOOL_WRITES_GITHUB[tool]]).toEqual([
+        tool,
+        "boolean",
+      ]);
     }
     expect([...GITHUB_MCP_FIXED_TOOLS] as string[]).toEqual(TOOL_NAMES);
   });

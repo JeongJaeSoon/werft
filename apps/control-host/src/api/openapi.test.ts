@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import {
   API_ERROR_CODE_VALUES,
   SESSION_SCOPE_VALUES,
+  scopesForRole,
 } from "@werft-ai/contracts";
 import {
   API_REFERENCE_OUTPUT_PATH,
@@ -83,6 +84,26 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
 ]);
 
 const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
+
+// Cookie-only operations no console screen calls yet.
+const SCREEN_PENDING_AUTH =
+  "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers";
+const SCREEN_PENDING_OPERATIONS = [
+  "get /v1/admin/sessions",
+  "get /v1/agents/{id}/caller-limits",
+  "post /v1/admin/sessions/{id}/execution-restore",
+  "post /v1/admin/sessions/{id}/execution-revocation",
+  "post /v1/admin/sessions/{id}/recovery-decisions",
+  "post /v1/installation/settings/repositories/{id}/credential",
+  "post /v1/sessions/{id}/audit-read",
+  "post /v1/workspaces/{id}/emergency-stop",
+  "post /v1/workspaces/{id}/reenable",
+  "put /v1/agents/{id}/caller-limits",
+  "put /v1/workspace/mcp-servers/{id}/default-install",
+  "put /v1/workspace/skills/{name}/default-install",
+  "put /v1/workspaces/{id}/github-apps/{role}/webhook-secret",
+  "put /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
+];
 
 type Operation = {
   description: string;
@@ -488,6 +509,8 @@ describe("OpenAPI document", () => {
         "/v1/login-providers/{id}/test/start",
         "/v1/login-settings",
         "/v1/credential-lifetimes",
+        "/v1/credential-lifetimes/existing-keys",
+        "/v1/credential-lifetimes/existing-keys/apply",
         "/v1/connections",
         "/v1/execution-queue",
         "/v1/github/webhook",
@@ -554,6 +577,7 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/slack-guest",
         "/v1/workspaces/{id}/memory-ceiling",
         "/v1/workspaces/{id}/web-fetch-preflight",
+        "/v1/workspaces/{id}/personal-mcp-review",
         "/v1/workspaces/{id}/slack/apps",
         "/v1/workspaces/{id}/github-app",
         "/v1/workspaces/{id}/github-apps",
@@ -645,14 +669,18 @@ describe("OpenAPI document", () => {
         "/v1/my-teams",
         "/v1/teams/{team_id}",
         "/v1/teams/{team_id}/budget-limit",
+        "/v1/teams/{team_id}/managing-slack-channel",
         "/v1/teams/{team_id}/members",
         "/v1/teams/{team_id}/members/{user_id}",
+        "/v1/teams/{team_id}/slack-channels",
         "/v1/agents/{id}/activate",
         "/v1/agents/{id}/credential-bindings",
         "/v1/agents/{id}/credential-bindings/{binding_id}",
         "/v1/agents/{id}/dm/settings",
         "/v1/agents/{id}/emergency-stop",
         "/v1/agents/{id}/reenable",
+        "/v1/workspaces/{id}/emergency-stop",
+        "/v1/workspaces/{id}/reenable",
         "/v1/agents/{id}/budget-limit",
         "/v1/agents/{id}/routines",
         "/v1/agents/{id}/routines/preview",
@@ -692,6 +720,7 @@ describe("OpenAPI document", () => {
         "/v1/workspace/mcp-servers/{id}/tools",
         "/v1/workspace/mcp-servers/{id}/tools/refresh",
         "/v1/workspace/mcp-servers/{id}/default-install",
+        "/v1/workspace/mcp-servers/{id}/accepted-auth-kinds",
         "/v1/workspace/skill-repositories",
         "/v1/workspace/skill-repositories/{id}",
         "/v1/workspace/skill-repositories/{id}/access",
@@ -734,6 +763,7 @@ describe("OpenAPI document", () => {
         "/v1/usage/summary",
         "/v1/usage/outcomes",
         "/v1/usage/people",
+        "/v1/usage/agent-costs",
         "/v1/usage/achievements",
         "/v1/usage/series",
         "/v1/usage/breakdown",
@@ -874,6 +904,24 @@ describe("OpenAPI document", () => {
     const login = operation("post", "/v1/auth/login").responses["403"];
     expect(login?.description).toContain("every caller must send the header");
     expect(login?.description).not.toContain("Scope:");
+    // A cookie-only operation answers with the credential cause, never a scope.
+    const rename = operation("patch", "/v1/sessions/{id}").responses["403"];
+    expect(rename?.description).toContain(
+      "a signed-in web session is required (`details.reason_code` `web_session_required`)",
+    );
+    expect(rename?.description).not.toContain("Scope:");
+  });
+
+  test("a cookie-only operation's scope is one the member role's session holds", () => {
+    // The 403 text omits the scope of a cookie-only operation on that premise.
+    // Admin holds every scope, so only a narrower role can fail this.
+    const memberScopes: readonly string[] = scopesForRole("member");
+    for (const route of ROUTES) {
+      const scope = operation(route.method, route.path)["x-scope"];
+      if (scope && route.auth === "session") {
+        expect(memberScopes, route.operationId).toContain(scope);
+      }
+    }
   });
 
   test("413 names the `message` limit only where the body has a `message`", () => {
@@ -932,7 +980,19 @@ describe("OpenAPI document", () => {
         route.path,
       );
       const scope = rest["x-scope"];
-      if (scope) {
+      if (scope && route.auth === "session") {
+        // A scope beside `auth: "session"` is the signed-in role's check.
+        const cookieOnly = route.screenPending
+          ? SCREEN_PENDING_AUTH
+          : "console only (cookie session); not for external callers";
+        expect(description, route.operationId).toContain(
+          `**Auth:** ${cookieOnly}; scope \`${scope}\`.`,
+        );
+        expect(description, route.operationId).not.toContain(
+          "(API key or cookie session)",
+        );
+        expect(security).toEqual([{ cookieSession: [] }]);
+      } else if (scope) {
         expect(description, route.operationId).toContain(
           `**Scope:** \`${scope}\``,
         );
@@ -960,8 +1020,25 @@ describe("OpenAPI document", () => {
       }
     }
     expect(operation("post", "/v1/auth/logout").description).toContain(
-      "**Auth:** cookie session only",
+      "**Auth:** console only (cookie session); not for external callers",
     );
+    expect(
+      ROUTES.filter((r) => r.screenPending)
+        .map((r) => `${r.method} ${r.path}`)
+        .sort(),
+    ).toEqual([...SCREEN_PENDING_OPERATIONS].sort());
+    expect(
+      operations()
+        .filter(([, op]) => op.description.includes("screen in preparation"))
+        .map(([key]) => key)
+        .sort(),
+    ).toEqual([...SCREEN_PENDING_OPERATIONS].sort());
+    for (const key of SCREEN_PENDING_OPERATIONS) {
+      const [method, path] = key.split(" ") as [string, string];
+      expect(operation(method, path).description, key).toContain(
+        `**Auth:** ${SCREEN_PENDING_AUTH}; `,
+      );
+    }
     expect(
       operation("get", "/v1/sessions/{id}/events").parameters.find(
         (p) => p.name === "Last-Event-ID",
@@ -1102,13 +1179,16 @@ describe("OpenAPI document", () => {
     expect(receipt.required).not.toContain("actor");
   });
 
-  test("a session names its release; its repository_id is optional and judged by the ceiling", () => {
+  test("a session names its agent, the release field deprecated; its repository_id is optional and judged by the ceiling", () => {
     const request = buildOpenApiDocument().components.schemas
       .CreateSessionRequest as {
       required: string[];
-      properties: Record<string, { description?: string }>;
+      properties: Record<string, { description?: string; deprecated?: true }>;
     };
-    expect(request.required).toContain("agent_release_id");
+    expect(request.required).not.toContain("agent_id");
+    expect(request.required).not.toContain("agent_release_id");
+    expect(request.properties.agent_id?.deprecated).toBeUndefined();
+    expect(request.properties.agent_release_id?.deprecated).toBe(true);
     expect(request.required).not.toContain("repository_id");
     expect(request.properties.repository_id?.description).toContain(
       "workspace ceiling",

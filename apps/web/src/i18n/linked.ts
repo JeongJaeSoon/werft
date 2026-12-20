@@ -88,7 +88,7 @@ export const linkedJa: Record<keyof typeof linkedKo, string> = {
   "linked.notLinked": "未連携",
   "linked.soon": "準備中",
   "linked.use.github": "セッションのコミットに共同作成者として表示",
-  "linked.github.unset": "アドミンが有効にすると連携できます",
+  "linked.github.unset": "管理者が有効にすると連携できます",
   "linked.github.connect": "GitHub アカウントを連携",
   "linked.github.starting": "GitHub に移動しています…",
   "linked.github.coAuthor": "コミットに入る行: Co-authored-by: {line}",

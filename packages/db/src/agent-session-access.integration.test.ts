@@ -15,7 +15,10 @@ import {
   type Requester,
 } from "./access-control/requester-locks.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
-import { createPostgresSessionReader } from "./index.ts";
+import {
+  createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agentAdmins,
@@ -30,7 +33,6 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {

@@ -92,6 +92,7 @@ function pass(backend: ExecutionBackend): Promise<SchedulerRunSummary> {
   return runScheduler({
     backend,
     image: "worker:test",
+    installedIsolation: { standard: true, highest: false },
     logger: quiet,
     longWork: config.longWork,
     ownerSharePercent: () => config.get("queue_owner_share_percent"),

@@ -84,6 +84,20 @@ export function workspaceMcpToolBlocker(
     : "server_default";
 }
 
+export type McpToolKind = "read" | "write";
+
+/**
+ * Whether `tool` (a bare name) reads or writes. Only a tool the server marked
+ * `readOnlyHint: true` is `read`; an unmarked tool, a tool the list does not
+ * name, and a list stored before marks were kept all read as `write`.
+ */
+export function mcpToolKind(
+  rules: Pick<WorkspaceMcpToolRules, "readOnly">,
+  tool: string,
+): McpToolKind {
+  return rules.readOnly.includes(tool) ? "read" : "write";
+}
+
 /**
  * The full `mcp__<server>__<tool>` names among `tools` that the rules
  * block, each with who blocks it: a deny source for `visibleMcpTools`.

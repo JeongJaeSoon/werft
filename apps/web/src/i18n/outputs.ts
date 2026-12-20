@@ -1,7 +1,7 @@
 export const outputsKo = {
   "session.outputs.download": "{name} 내려받기",
   "session.outputs.tooLarge": "너무 커서 보관하지 않음",
-  "session.outputs.empty": "아직 성과물이 없습니다.",
+  "session.outputs.empty": "아직 결과물이 없습니다.",
   "session.achievements.title": "성과",
   "session.achievements.description":
     "워크스페이스 성과 규칙으로 판정한 것입니다. PR·리뷰가 근거인 성과는 바로 집계되고, out/ 파일이나 대화가 근거인 성과는 확인해야 집계됩니다.",

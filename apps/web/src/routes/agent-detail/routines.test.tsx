@@ -55,6 +55,8 @@ function routine(over: Partial<Routine> = {}): Routine {
     channel_id: "C0DEPLOY",
     thread_ts: null,
     run_token_max: null,
+    kind: "task",
+    sources: null,
     state: "on",
     paused_reason: null,
     next_run_at: NEXT,
@@ -75,6 +77,7 @@ function run(over: Partial<Run> = {}): Run {
     session_id: crypto.randomUUID(),
     tokens_used: 48210,
     ended_at: "2026-12-17T00:03:00.000Z",
+    github_write_blocked_at: null,
     ...over,
   };
 }
@@ -328,6 +331,8 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       binding_id: BINDING_ID,
       thread_ts: null,
       run_token_max: null,
+      kind: "task",
+      sources: null,
       schedule: { kind: "every_hours", hours: 8, time: "09:00" },
     });
     expect(
@@ -601,6 +606,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
               state: "failed",
               reason: "budget_refused",
               tokens_used: 1200,
+              github_write_blocked_at: "2026-12-17T00:01:00.000Z",
             }),
             run({
               state: "skipped",
@@ -612,6 +618,12 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
             run({
               state: "skipped",
               reason: "previous_run_open",
+              session_id: null,
+              tokens_used: null,
+            }),
+            run({
+              state: "skipped",
+              reason: "place_unreachable",
               session_id: null,
               tokens_used: null,
             }),
@@ -634,7 +646,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
     ).toEqual(["정해진 시각", "결과", "쓴 토큰", "세션"]);
-    const rows = await bodyRows(runs, 4);
+    const rows = await bodyRows(runs, 5);
     expect(rows[0]?.textContent).toContain("끝남");
     expect(rows[0]?.textContent).toContain("48,210");
     expect(
@@ -644,19 +656,68 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     ).toBe(`/sessions/${sessionId}`);
     expect(rows[1]?.textContent).toContain("실패");
     expect(rows[1]?.textContent).toContain("팀 예산이 모자랐습니다");
+    // A refused GitHub write is said on its own run only.
+    const writeBlocked =
+      "GitHub 쓰기(push, PR, workflow, 리뷰)를 하려다 막혔습니다. 정해진 시간 실행은 아직 GitHub을 읽기만 합니다";
+    expect(rows[1]?.textContent).toContain(writeBlocked);
+    expect(rows[0]?.textContent).not.toContain(writeBlocked);
     expect(rows[2]?.textContent).toContain("서버가 쉼, 3번");
     expect(rows[2]?.textContent).not.toContain("건너뜀");
     expect(rows[3]?.textContent).toContain("건너뜀");
     expect(rows[3]?.textContent).toContain("앞 회차가 아직 열려 있었습니다");
+    expect(rows[4]?.textContent).toContain("건너뜀");
+    expect(rows[4]?.textContent).toContain("채널이나 스레드에 닿지 못했습니다");
     expect(rows.map((row) => stateOf(row as HTMLElement).dot)).toEqual([
       "done",
       "failed",
+      "idle",
       "idle",
       "idle",
     ]);
     expect(runs.querySelector("[data-slot=badge]")).toBeNull();
     await user.click(dialog.getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("an open run paused for its tokens says so and how to go on; one going on, or from a server without the field, does not", async () => {
+    const line = routine({ run_token_max: 1_000 });
+    const open = { state: "open", ended_at: null } as const;
+    renderAt(TAB, {
+      ...agentServer().routes,
+      ...managerRoutes,
+      [`GET ${LIST}`]: () => listed([line]),
+      [`GET ${routinePath(line.id)}`]: () =>
+        json(200, {
+          routine: line,
+          runs: [
+            run({ ...open, tokens_used: 1_500, paused_for_tokens: true }),
+            run({ ...open, tokens_used: 400, paused_for_tokens: false }),
+            run({ ...open, tokens_used: 1_500 }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "어제 실패한 배포 회차 기록" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    const rows = await bodyRows(
+      dialog.getByRole("table", { name: "회차 기록" }),
+      3,
+    );
+    const paused =
+      "토큰을 많이 써서 멈췄습니다. 스레드에 한 줄 남기면 이어 갑니다.";
+    expect(rows.map((row) => row.textContent?.includes(paused))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(rows.map((row) => row.textContent?.includes("도는 중"))).toEqual([
+      true,
+      true,
+      true,
+    ]);
   });
 
   test("a state, reason, schedule or run a later server adds still lists and opens, as unknown", async () => {

@@ -17,9 +17,9 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import {
   createPostgresSessionPlaceChannels,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceMcpEgressStore,
 } from "../index.ts";
@@ -38,6 +38,7 @@ import {
   workspaceMcpServers,
   workspaces,
 } from "../schema.ts";
+import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { launchSession } from "../testing/launches.ts";
@@ -47,7 +48,6 @@ import {
   TEST_MODEL,
   testClaimCatalog,
 } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
 import { sessionWorkspaceMcpOf } from "./workspace-mcp-egress.ts";
 

@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { AGENT_SLACK_ACTION_VALUES } from "@werft-ai/contracts";
 import * as ts from "typescript";
+import { en } from "../apps/web/src/i18n/en.ts";
+import { ja } from "../apps/web/src/i18n/ja.ts";
 import { ko } from "../apps/web/src/i18n/ko.ts";
 import { typescriptFiles } from "./typescript-files.ts";
 
@@ -31,7 +34,8 @@ const NOT_READERS =
  * matches counts as read. Read a key whole where the code can; a pattern
  * stays only where the value is not the code's to list, and it is written
  * here on purpose, so a key the code stops reading cannot hide under one
- * nobody chose.
+ * nobody chose. A `knownCodeLabel(t, "prefix", code)` call reads every key
+ * under its prefix and is found in the code itself, so it is not listed.
  */
 const BUILT = [
   "achievementRules.evidence.*",
@@ -46,8 +50,6 @@ const BUILT = [
   "agentGitHub.refusal.*",
   "agentGitHub.refusalNext.*",
   "agentGitHub.repositoryReason.*",
-  "agents.channel.*",
-  "agents.slackAction.*",
   "agentWorkspaceMcp.error.*",
   "error.*",
   "github.feature.*",
@@ -58,8 +60,6 @@ const BUILT = [
   "github.role.*Hint",
   "github.table.state.*",
   "github.table.type.*",
-  "home.todo.cta.*",
-  "home.todo.effect.*",
   "inbox.why.*",
   "limits.*.applies",
   "limits.*.detail",
@@ -148,13 +148,14 @@ async function readerFiles(): Promise<string[]> {
 }
 
 /**
- * Every string the readers write whole, and every pattern they build a key
- * on, with where. A string that only names a type or a property is not a
+ * Every string the readers write whole, every pattern they build a key on,
+ * with where, and every prefix they pass to `knownCodeLabel`. A string that only names a type or a property is not a
  * read; the catalogs hold their keys as property names.
  */
 async function reads() {
   const whole = new Set<string>();
   const built = new Map<string, string>();
+  const labelled = new Set<string>();
   for (const file of await readerFiles()) {
     const source = ts.createSourceFile(
       file,
@@ -189,11 +190,19 @@ async function reads() {
         );
         if (!built.has(pattern)) built.set(pattern, `${file}:${line + 1}`);
       }
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "knownCodeLabel"
+      ) {
+        const prefix = node.arguments[1];
+        if (prefix && ts.isStringLiteralLike(prefix)) labelled.add(prefix.text);
+      }
       ts.forEachChild(node, visit);
     };
     visit(source);
   }
-  return { whole, built };
+  return { whole, built, labelled };
 }
 
 describe("message keys", () => {
@@ -203,24 +212,28 @@ describe("message keys", () => {
     scan ??= reads();
     return scan;
   };
-  const allowed = (key: string) =>
-    BUILT.some((built) => matcher(built).test(key));
+  const allowed = (key: string, labelled: Set<string> = new Set()) =>
+    BUILT.some((built) => matcher(built).test(key)) ||
+    [...labelled].some((prefix) => key.startsWith(`${prefix}.`));
 
   // Parsing every reader can outlast the default timeout on a loaded CI
   // runner; it takes about half a second on a laptop.
   test("every key in the catalogs is read by some code", async () => {
-    const { whole } = await scanned();
+    const { whole, labelled } = await scanned();
     expect(
       keys.filter(
-        (key) => !whole.has(key) && !allowed(key) && !UNREAD.includes(key),
+        (key) =>
+          !whole.has(key) && !allowed(key, labelled) && !UNREAD.includes(key),
       ),
     ).toEqual([]);
   }, 30_000);
 
   test("the list of unread keys only holds keys still there and still unread", async () => {
-    const { whole } = await scanned();
+    const { whole, labelled } = await scanned();
     expect(
-      UNREAD.filter((key) => !(key in ko) || whole.has(key) || allowed(key)),
+      UNREAD.filter(
+        (key) => !(key in ko) || whole.has(key) || allowed(key, labelled),
+      ),
     ).toEqual([]);
   }, 30_000);
 
@@ -247,14 +260,41 @@ describe("message keys", () => {
     ).toEqual([]);
   }, 30_000);
 
+  test("every prefix given to knownCodeLabel has the unknown line it falls back to", async () => {
+    const { labelled } = await scanned();
+    expect(
+      [...labelled].filter((prefix) => !keys.includes(`${prefix}.unknown`)),
+    ).toEqual([]);
+  }, 30_000);
+
+  // knownCodeLabel takes its prefix as a plain string, so the compiler no
+  // longer notices a missing per-action key; this does.
+  test("every Slack action value has its key under each action prefix in ko, en and ja", () => {
+    const prefixes = [
+      "agents.slackAction",
+      "home.todo.cta",
+      "home.todo.effect",
+    ];
+    const catalogs = { ko, en, ja } as Record<string, Record<string, string>>;
+    const missing = Object.entries(catalogs).flatMap(([locale, catalog]) =>
+      prefixes.flatMap((prefix) =>
+        AGENT_SLACK_ACTION_VALUES.map((action) => `${prefix}.${action}`)
+          .filter((key) => !(key in catalog))
+          .map((key) => `${locale}: ${key}`),
+      ),
+    );
+    expect(missing).toEqual([]);
+  });
+
   // Says what to do when a new built key fails the first test.
   test("a pattern the code builds otherwise unread keys on is allowed on purpose", async () => {
-    const { whole, built } = await scanned();
+    const { whole, built, labelled } = await scanned();
     const hiding = [...built].flatMap(([pattern, at]) => {
       if (BUILT.includes(pattern)) return [];
       const covered = keys.filter((key) => matcher(pattern).test(key));
       const unread = covered.filter(
-        (key) => !whole.has(key) && !allowed(key) && !UNREAD.includes(key),
+        (key) =>
+          !whole.has(key) && !allowed(key, labelled) && !UNREAD.includes(key),
       );
       return unread.length === 0
         ? []
