@@ -645,6 +645,7 @@ export * from "./surface/slack-source-marks.ts";
 export * from "./surface/surface-bindings.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./surface/thread-personal-sessions.ts";
+export * from "./surface/welcome-due.ts";
 export * from "./usage/agent-usage.ts";
 export * from "./usage/metrics-reader.ts";
 export * from "./usage/usage-reader.ts";
