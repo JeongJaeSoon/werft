@@ -7716,6 +7716,36 @@ describe("session steps", () => {
     expect(list.textContent).not.toContain("승인을 기다리는 도구");
   });
 
+  test("the activity tab ends with the log: system events in one frame, the newest on top", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=activity`, {
+      ...waitingOnTwo,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          current_turn_id: "2",
+          attention: null,
+          wakeup: { state: "next", at: LATER },
+        }),
+    });
+    const log = await screen.findByRole("region", { name: "기록" });
+    const steps = screen.getByRole("region", { name: "단계" });
+    expect(
+      steps.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const rows = within(log)
+      .getAllByRole("listitem")
+      .map((row) => row.textContent);
+    // The watch the session knows stands on top; the first step's message
+    // and its reply are the oldest.
+    expect(rows[0]).toBe("지켜보기지켜보는 중 · 다음 확인 1월 1일 09:00");
+    expect(rows[1]).toMatch(/^승인Bash기다리는 중 · .+째$/);
+    expect(rows.slice(-2).map((row) => row?.startsWith("답함"))).toEqual([
+      true,
+      false,
+    ]);
+    expect(rows.at(-1)).toMatch(/^세션 시작/);
+  });
+
   test("an ended step says the time it took, from its start to its end", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,

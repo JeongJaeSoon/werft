@@ -86,6 +86,7 @@ import {
   SessionProgress,
   SessionStepList,
 } from "./session-progress.tsx";
+import { SessionRecord } from "./session-record.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
 import { useBlockText } from "./text.ts";
 import { SessionContextMeter } from "./turn-figures.tsx";
@@ -579,6 +580,14 @@ export function SessionDetail({
           now={now}
           held={<CheckpointHeld session={detail} />}
         />
+        {steps ? (
+          <SessionRecord
+            session={detail}
+            steps={steps}
+            events={events.events}
+            now={now}
+          />
+        ) : null}
       </TabsContent>
       <TabsContent
         {...tabPanel("info")}
