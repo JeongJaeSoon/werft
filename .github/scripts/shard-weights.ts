@@ -33,7 +33,9 @@ export function fileSeconds(xml: string): Map<string, number> {
 const median = (values: number[]) => {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+  return sorted.length % 2
+    ? sorted[mid]!
+    : (sorted[mid - 1]! + sorted[mid]!) / 2;
 };
 
 /** A domain's median seconds per file over every run that reported it. */
@@ -78,7 +80,12 @@ export function plan(
   seconds: Map<string, number>,
   target: number,
   max: number,
-): { shards: number; weights: Record<string, number>; worst: number; ok: boolean } {
+): {
+  shards: number;
+  weights: Record<string, number>;
+  worst: number;
+  ok: boolean;
+} {
   const weights: Record<string, number> = {};
   for (const [file, s] of [...seconds].sort((a, b) => b[1] - a[1])) {
     if (s >= WEIGHT_FLOOR) weights[file] = Math.round(s);
@@ -86,7 +93,11 @@ export function plan(
   const total = [...seconds.values()].reduce((a, b) => a + b, 0);
   const limit = Math.min(MAX_SHARDS, seconds.size);
   let best = { shards: 1, worst: Infinity };
-  for (let shards = Math.max(1, Math.ceil(total / target)); shards <= limit; shards++) {
+  for (
+    let shards = Math.max(1, Math.ceil(total / target));
+    shards <= limit;
+    shards++
+  ) {
     const worst = slowest(seconds, shards, weights);
     best = { shards, worst };
     if (worst <= target) break;
@@ -126,9 +137,23 @@ function main(argv: string[]): number {
   }
   if (ids.length === 0) {
     const listed = sh([
-      "gh", "run", "list", "--workflow", "ci.yml", "--branch", "main",
-      "--event", "push", "--status", "success", "--limit", String(limit),
-      "--json", "databaseId", "--jq", ".[].databaseId",
+      "gh",
+      "run",
+      "list",
+      "--workflow",
+      "ci.yml",
+      "--branch",
+      "main",
+      "--event",
+      "push",
+      "--status",
+      "success",
+      "--limit",
+      String(limit),
+      "--json",
+      "databaseId",
+      "--jq",
+      ".[].databaseId",
     ]);
     ids.push(...listed.split("\n").filter(Boolean));
   }
@@ -151,13 +176,16 @@ function main(argv: string[]): number {
       if (!m) continue;
       const key = `${m[1]}-${m[2]}`;
       const attempt = Number(m[3]);
-      if (attempt > (latest.get(key)?.attempt ?? 0)) latest.set(key, { attempt, name });
+      if (attempt > (latest.get(key)?.attempt ?? 0))
+        latest.set(key, { attempt, name });
     }
     const perDomain = new Map<string, Map<string, number>>();
     for (const [key, { name }] of latest) {
       const domain = key.replace(/-\d+$/, "");
       const merged = perDomain.get(domain) ?? new Map<string, number>();
-      const report = fileSeconds(readFileSync(join(dir, name, "junit.xml"), "utf8"));
+      const report = fileSeconds(
+        readFileSync(join(dir, name, "junit.xml"), "utf8"),
+      );
       for (const [file, s] of report) merged.set(file, s);
       perDomain.set(domain, merged);
     }
@@ -176,7 +204,9 @@ function main(argv: string[]): number {
     console.log(yaml(domain, p));
     if (!p.ok) {
       failed = true;
-      console.error(`${domain}: no split gets under ${max}s (slowest ${Math.round(p.worst)}s)`);
+      console.error(
+        `${domain}: no split gets under ${max}s (slowest ${Math.round(p.worst)}s)`,
+      );
     }
   }
   return failed ? 1 : 0;

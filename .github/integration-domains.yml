@@ -501,6 +501,7 @@ domains:
       - tests/schema-subset.
       - tests/select-observe.
       - tests/sdk-release.
+      - tests/shard-weights.
       - tests/stack-cleanup.
       - tests/supply-chain.
       - tests/test-files.

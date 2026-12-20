@@ -21,6 +21,16 @@ import { suiteFiles } from "../.github/scripts/test-files.ts";
 
 const repo = join(import.meta.dir, "..");
 const script = join(repo, ".github", "scripts", "integration-jobs.ts");
+const declared = readJobs(
+  await Bun.file(join(repo, ".github", "integration-domains.yml")).text(),
+);
+const names = (domain: string) => {
+  const { shards = 1 } = declared.find((job) => job.domain === domain)!;
+  return Array.from(
+    { length: shards },
+    (_, i) => `${domain} ${i + 1}/${shards}`,
+  );
+};
 
 function job(
   domain: string,
@@ -428,11 +438,11 @@ describe("integration-jobs.ts", () => {
     const db = await run(["matrix", '["db"]']);
     expect(
       (JSON.parse(db.lines[0]!) as { name: string }[]).map((e) => e.name),
-    ).toEqual(["db 1/3", "db 2/3", "db 3/3"]);
+    ).toEqual(names("db"));
     const sessions = await run(["matrix", '["sessions"]']);
     expect(
       (JSON.parse(sessions.lines[0]!) as { name: string }[]).map((e) => e.name),
-    ).toEqual(["sessions 1/2", "sessions 2/2"]);
+    ).toEqual(names("sessions"));
     const unknown = await run(["matrix", '["nope"]']);
     expect(unknown.exitCode).toBe(1);
     expect(unknown.lines).toEqual([]);
@@ -440,8 +450,9 @@ describe("integration-jobs.ts", () => {
   });
 
   test("prints a job's files as paths bun test takes literally, and refuses an unknown job", async () => {
+    const count = names("db").length;
     const shards = await Promise.all(
-      ["1", "2", "3"].map((shard) => run(["files", "db", shard])),
+      names("db").map((_, i) => run(["files", "db", String(i + 1)])),
     );
     for (const shard of shards) {
       expect(shard.exitCode).toBe(0);
@@ -455,7 +466,7 @@ describe("integration-jobs.ts", () => {
     const unknown = await run(["files", "nope", "1"]);
     expect(unknown.exitCode).toBe(2);
     expect(unknown.stderr).toContain("no integration job named nope");
-    for (const shard of ["0", "4", "x", "1.0"]) {
+    for (const shard of ["0", String(count + 1), "x", "1.0"]) {
       const out = await run(["files", "db", shard]);
       expect(out.exitCode).toBe(2);
       expect(out.lines).toEqual([]);

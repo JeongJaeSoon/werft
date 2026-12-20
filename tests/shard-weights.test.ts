@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fileSeconds, plan } from "./shard-weights.ts";
+import { fileSeconds, plan } from "../.github/scripts/shard-weights.ts";
 
 const xml = `<testsuites>
   <testsuite name="a.test.ts" file="a.test.ts" time="12.5" hostname="x">
