@@ -60,7 +60,7 @@ describe("상세 탭 갈래 행의 상태", () => {
     const status = row ? statusOf(row) : null;
     expect(status?.classList.contains("werft-status")).toBe(false);
     expect(status?.querySelector("[data-slot=status-dot]")).toBeTruthy();
-    expect(status?.textContent).toContain("작업 중");
+    expect(status?.textContent).toContain("진행 중");
   });
 
   test("모르는 상태 값과 constructor도 화면을 무너뜨리지 않고 보낸 값 그대로 읽힌다", () => {

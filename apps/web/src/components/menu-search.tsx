@@ -6,7 +6,7 @@ import {
   type CommandSearchItem,
 } from "@werft-ai/ui";
 import { Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
 import {
   type NavGroup,
@@ -15,6 +15,7 @@ import {
   useWorkspaceSettingsNavGroups,
 } from "./app-sidebar.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
+import { useFoundRows } from "./menu-search-found.tsx";
 
 // The key the platform's own shortcuts use: ⌘ on Apple devices, Ctrl elsewhere.
 // Read per use, not once: a test sets the platform.
@@ -43,7 +44,18 @@ export function MenuSearch({
   const { t } = useI18n();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const found = useFoundRows(open, typed);
   const settings = useWorkspaceSettingsNavGroups();
+
+  // Each opening starts empty; the rows of the words last typed stay until then,
+  // so the row chosen is still found while the dialog closes.
+  const show = () => {
+    setTyped("");
+    setOpen(true);
+  };
+  const showRef = useRef(show);
+  showRef.current = show;
 
   useEffect(() => {
     const openOnKey = (event: KeyboardEvent) => {
@@ -61,7 +73,7 @@ export function MenuSearch({
         event.key.toLowerCase() === "k"
       ) {
         event.preventDefault();
-        setOpen(true);
+        showRef.current();
       }
     };
     document.addEventListener("keydown", openOnKey);
@@ -70,7 +82,7 @@ export function MenuSearch({
 
   const screens = t("shell.search.screens");
   const rows = new Map<string, NavItem>();
-  const items: CommandSearchItem[] = [];
+  const items: CommandSearchItem[] = [...found.items];
   const add = (group: NavGroup, sub: string | undefined) => {
     for (const item of group.items) {
       const id = `${group.label}:${item.to}`;
@@ -99,28 +111,34 @@ export function MenuSearch({
         end={<AppNavKey>{keys}</AppNavKey>}
         aria-keyshortcuts={isApple() ? "Meta+K" : "Control+K"}
         aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
+        onClick={show}
       >
         {t("shell.search")}
       </AppNavItem>
       <CommandSearch
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={(next) => (next ? show() : setOpen(false))}
         items={items}
+        onQueryChange={setTyped}
         onSelect={(chosen) => {
+          const target = found.targets.get(chosen.id);
           const row = rows.get(chosen.id);
-          if (!row) return;
+          const to = target ?? (row ? { to: row.to } : undefined);
+          if (!to) return;
           onNavigate();
           // Parked on the page, focus moves on to the next page's title, and
           // stays on the page when the row is the page already shown.
           document.getElementById(MAIN_CONTENT_ID)?.focus();
-          void navigate({ to: row.to });
+          void navigate(to);
         }}
         label={t("shell.search")}
         placeholder={t("shell.search.placeholder")}
-        emptyMessage={t("shell.search.none")}
+        emptyMessage={found.pending ? null : t("shell.search.none")}
         hint={t("shell.search.hint")}
-        resultCountMessage={(count) => t("shell.search.count", { count })}
+        resultCountMessage={(count) =>
+          // Said once both lists answered, not once for each.
+          found.pending ? "" : t("shell.search.count", { count })
+        }
       />
     </>
   );

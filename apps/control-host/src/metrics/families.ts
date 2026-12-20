@@ -5,6 +5,8 @@ import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
 import {
   type PlatformMetricsSnapshot,
   SEAT_HANDOVER_BUCKETS,
+  WORKER_STARTUP_BUCKETS,
+  WORKER_STARTUP_PHASES,
 } from "@werft-ai/db";
 import {
   type ProviderCallGrade,
@@ -328,6 +330,31 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     );
   }
 
+  // A start kind no worker reported has no series, as under an older gateway.
+  const startupDurations: Sample[] = [];
+  for (const row of snapshot.workerStartups) {
+    for (const phase of WORKER_STARTUP_PHASES) {
+      const totals = row.phases[phase];
+      const labels = { phase, start_kind: row.startKind };
+      WORKER_STARTUP_BUCKETS.forEach((bound, i) => {
+        startupDurations.push({
+          suffix: "_bucket",
+          labels: { ...labels, le: String(bound) },
+          value: totals.le[i] ?? 0,
+        });
+      });
+      startupDurations.push(
+        {
+          suffix: "_bucket",
+          labels: { ...labels, le: "+Inf" },
+          value: totals.count,
+        },
+        { suffix: "_sum", labels, value: totals.seconds },
+        { suffix: "_count", labels, value: totals.count },
+      );
+    }
+  }
+
   return [
     {
       name: "sessions",
@@ -560,6 +587,21 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: passTotal((totals) => totals.lastPassEndAt.getTime() / 1_000),
     },
     {
+      name: "worker_startups_total",
+      type: "counter",
+      help: "Worker startups that reached the engine's first answer, by how the worker found its workspace: restore (from a checkpoint), clone, reuse (the volume's own checkout), recreate (its own unsound checkout started over), init (an empty local git), keep (its own local git).",
+      samples: snapshot.workerStartups.map((row) => ({
+        labels: { start_kind: row.startKind },
+        value: row.startups,
+      })),
+    },
+    {
+      name: "worker_startup_duration_seconds",
+      type: "histogram",
+      help: "Time of each phase of the startups in worker_startups_total: launch (slot reserved to the worker's claim, on the database clock; left out when the launch row no longer says it), workspace (preparing the workspace to its restore and pinned repositories in place), engine (from there to the engine's first answer).",
+      samples: startupDurations,
+    },
+    {
       name: "conversation_turns_waiting",
       type: "gauge",
       help: "Conversation turns queued for the conversation runtime and not yet taken, by priority class: called (a person called the agent), engaged (a reply in a thread it took part in), overheard (channel posts nobody addressed to it), scheduled (a routine's run, which the server runs itself and nobody waits on).",
@@ -604,7 +646,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "egress_denials_last_10m",
       type: "gauge",
-      help: "Destinations the egress proxy refused a session's engine that were recorded in the last ten minutes, all sessions together: one per turn, host and port, at most 50 per attempt.",
+      help: "Destinations the egress proxy refused a session's engine that were first recorded in the last ten minutes, all sessions together: one per turn, host, port, method and reason, however often it was refused again.",
       samples: [{ labels: {}, value: snapshot.recentEgressDenials.total }],
     },
     {

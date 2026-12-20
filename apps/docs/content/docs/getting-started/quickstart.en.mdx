@@ -95,7 +95,7 @@ stream.close();
 
 ## 4. Permission approval, follow-up message, and closing
 
-Workspace rules route writes under credential folders such as `.kube/` made with the Write and Edit tools to a person in every permission mode. They skip the classifier even in `auto`, so this example shows a permission request with a `.kube/hello.txt` write. Writes under `.claude/` go to the classifier in `auto` ([Permissions](/agents/permissions#workspace-rule-groups)). When a session pauses for permission (`status: "needs_input"`), personal and agent API keys cannot answer (`403 FORBIDDEN`, `reason_code: role`). While the script waits for the turn, a user signed in to the web console or Slack approves the request (unanswered requests expire as denied after 30 minutes).
+Workspace rules route writes under credential folders such as `.kube/` made with the Write and Edit tools to a person in every permission mode. They skip the classifier even in `auto`, so this example shows a permission request with a `.kube/hello.txt` write. Writes under `.claude/` go to the classifier in `auto` ([Permissions](/agents/permissions#workspace-rule-groups)). When a session pauses for permission (`status: "needs_input"`), personal and agent API keys cannot answer (`403 FORBIDDEN`, `reason_code: web_session_required`). While the script waits for the turn, a user signed in to the web console or Slack approves the request (unanswered requests expire as denied after 30 minutes).
 
 1. Create `approve-and-close.ts` to handle a `.kube/hello.txt` write approval, send a follow-up turn, and close the session.
 

@@ -102,7 +102,8 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `conversations` | Wache | contracts · platform · db | 결정·문맥은 대화 기능, 턴 큐·permit·호출 정산은 실행 책임(Kiel) |
 | `surface` | Wache | contracts · platform · db · route | 채널 연결 설정(binding, Slack 앱)은 Kollegium과 맞닿음. Slack 바깥 계약은 contracts의 `surface/slack/`(Kiel도 읽는 `slack-notices.ts`는 `domain/`) |
 | `routines` | Wache | contracts · platform · db | 정해진 시간 실행(routine). 낱말과 일정 셈(시간대, 서머타임), routine과 회차의 표와 store |
-| `extensions` | Takelage | platform · db · route | `skills` `bundles` `mcp` `builtin`. `builtin`(내장 werft MCP 서버와 그 안내)은 걸침: 제품 표면이고 호출 허가에 Kiel·Musterrolle이 관여 |
+| `waits` | Wache | contracts · platform | 기다리기(에이전트가 "이 일이 생기면 이어서 할게요"를 거는 것). 낱말과 순수 규칙(같은 꼴 세 번, 예산 멈춤, 끝나는 날, 이어 갈 세션 고르기). 이벤트 박스(바깥 일이 턴이 되기까지 남는 줄)의 낱말과 같은 것을 가르는 열쇠도 여기 둔다 |
+| `extensions` | Takelage | platform · db · route | `skills` `bundles` `mcp` `builtin` `api-connections`. `builtin`(내장 werft MCP 서버와 그 안내)은 걸침: 제품 표면이고 호출 허가에 Kiel·Musterrolle이 관여 |
 | `memory` | Logbuch | platform · db · route | 에이전트 기억 폴더의 검사·상태 기계·store와, 에이전트 관리자가 받지 않은 기록을 읽는 콘솔 route(`GET /v1/agents/{id}/memory/refusals`). worker가 폴더를 받는 `/memory-files`와 turn이 바꾼 파일을 넘기는 `/memory-harvest`는 `workers`의 worker protocol에 있음 |
 | `achievements` | 걸침 | platform | 성과 규칙은 workspace 설정, 판정은 세션 결과. db·route 몫은 아직 `sessions`에 있음 |
 | `github` | 걸침 | contracts · platform · db · route | 토큰 발급·작업 실행은 Kiel, App·workspace·에이전트 설정은 관리 권한 |
@@ -122,7 +123,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 
 ## `extensions` 안
 
-`extensions` 바로 아래에는 다음 네 폴더와 진입점(`index.ts`, `ports/`)만 둡니다. 세 코드 층(platform, db, route)이 같은 이름을 씁니다.
+`extensions` 바로 아래에는 다음 다섯 폴더와 진입점(`index.ts`, `ports/`)만 둡니다. 세 코드 층(platform, db, route)이 같은 이름을 씁니다.
 
 | 폴더 | 담는 것 |
 | --- | --- |
@@ -130,5 +131,6 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `bundles` | 세션에 skill을 실어 나르는 꾸러미를 저장하고 검사한다. 꾸러미는 내용 digest로 고정되고, worker가 `.ext/<digest>`에 풀어 Claude plugin으로 붙인다 |
 | `mcp` | workspace에 등록한 원격 MCP 서버와, 에이전트마다 그 가운데 무엇을 쓸지 정한 지정을 다룬다 |
 | `builtin` | Werft가 스스로 붙이는 것. 내장 werft MCP 서버와 그 안내를 담는다. `werft_mcp`를 지원한다고 알린 worker가 맡은 세션에 붙는다 |
+| `api-connections` | workspace에 등록한 HTTP API 연결(주소, 키 칸)과 워크스페이스·에이전트·개인 단계의 키, 에이전트마다 켠 연결을 다룬다. 키 값은 `secret_values`에 봉한다 |
 
 이름이 `skill-`, `skills.`, `extension-bundle`, `workspace-mcp`, `agent-workspace-mcp`, `agent-mcp`, `werft-mcp`로 시작하는 파일은 세 코드 층에서 `extensions` 아래, 그 이름의 폴더에만 둡니다(port는 `extensions/ports`). 실행 중 MCP 호출을 중계하는 파일(이름이 `mcp-egress`로 끝남)은 Kiel 몫이라 예외이고, platform에서는 `workers/mcp-egress`(port는 `workers/ports`)에 모읍니다.

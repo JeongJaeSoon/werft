@@ -1239,6 +1239,10 @@ describe("구성원 페이지와 서버 검색", () => {
     const user = await setupUser();
     await screen.findByRole("button", { name: "Owner 메뉴" });
     const box = screen.getByRole("searchbox");
+    // The phone toolbar keeps its one row: only the agents list stacks it.
+    const end = document.querySelector("[data-slot=list-toolbar-end]");
+    expect(end).not.toBeNull();
+    expect(end?.className).not.toContain("flex-col");
     await user.type(box, "Person");
     await waitFor(() => expect(screenReads(api.calls)).toContain("?q=Person"));
     await user.clear(box);

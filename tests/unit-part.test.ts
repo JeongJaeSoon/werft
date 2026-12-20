@@ -388,6 +388,23 @@ describe("docs-checks parts", () => {
     expect(all).toContain("./tests/unit-part.test.ts");
   });
 
+  test("--pages deals only the docs page tests, one to a part", async () => {
+    const outcomes = await Promise.all(
+      Array.from({ length: DOCS_PARTS }, (_, i) =>
+        part(["docs", `${i + 1}`, "--pages"]),
+      ),
+    );
+    for (const outcome of outcomes) {
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.lines.length).toBe(1);
+    }
+    expect(outcomes.flatMap((outcome) => outcome.lines).sort()).toEqual(
+      pageTests,
+    );
+    expect((await part(["docs", "1", "--other"])).exitCode).toBe(2);
+    expect((await part(["docs", "--pages"])).exitCode).toBe(2);
+  });
+
   test("a docs page test that moves fails the plan, not a quiet skip", () => {
     const suite = discover(repo, ["tests", "packages", "apps", "examples"]);
     expect(() =>

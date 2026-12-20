@@ -69,7 +69,7 @@ export const settingsKo = {
   "settings.error.disabled": "사용 중지된 항목입니다.",
   "settings.error.invalid_entry": "입력이 올바르지 않습니다: {detail}",
 
-  "settings.connections.title": "모델 연결",
+  "settings.connections.title": "모델 프로바이더",
   "settings.connections.description":
     "이 설치의 모든 워크스페이스가 쓰는, 에이전트가 모델을 부르는 주소와 키, 그리고 연결마다 사용할 모델입니다. 콘솔에서 넣은 키는 암호화해 저장하고 끝 네 글자만 보입니다.",
   "settings.connections.add": "연결 추가",
@@ -94,14 +94,14 @@ export const settingsKo = {
   "settings.connections.authKind.bearer": "Bearer 토큰",
   "settings.connections.key": "키 값",
 
-  "settings.connections.nav": "모델 연결",
+  "settings.connections.nav": "모델 프로바이더",
   "settings.mcp.nav": "MCP 서버",
   "settings.mcp.title": "MCP 서버",
 
   "home.setup.connection": "모델 연결 추가하기",
   "home.setup.connectionHint":
-    "설정의 모델 연결에서 엔드포인트와 키를 넣습니다.",
-  "home.setup.toConnections": "모델 연결",
+    "설정의 모델 프로바이더에서 엔드포인트와 키를 넣습니다.",
+  "home.setup.toConnections": "모델 프로바이더",
   "settings.connections.models": "모델",
   "settings.connections.noModels": "모델 없음",
   "settings.models.set": "모델",
@@ -152,11 +152,14 @@ export const settingsKo = {
   "settings.billing.setFor": "{id}의 모델별 비용",
   "settings.billing.title": "모델별 비용",
   "settings.billing.description":
-    "모델마다 호출을 토큰당으로 셀지 0원으로 둘지 정합니다. Claude·OpenAI 가격표에 없는 모델에는 단가를 넣을 수 있습니다. 바꾼 값은 그 모델의 다음 호출부터 적용됩니다. 이미 받은 세션의 '과금 없음' 표시는 세션을 받을 때의 값을 그대로 씁니다.",
+    "모델마다 호출을 토큰당으로 셀지 0원으로 둘지 정합니다. Claude·OpenAI 가격표와 길이 구간 가격표에 없는 모델에는 단가를 넣을 수 있습니다. 바꾼 값은 그 모델의 다음 호출부터 적용됩니다. 이미 받은 세션의 '과금 없음' 표시는 세션을 받을 때의 값을 그대로 씁니다.",
   "settings.billing.per_token": "토큰당 과금",
   "settings.billing.none": "0원",
   "settings.billing.adminZeroed": "관리자가 0원으로 바꿈",
   "settings.billing.unlisted": "단가 표에 없는 모델",
+  "settings.billing.notCarried": "옮기지 않음(길이 구간)",
+  "settings.billing.notCarriedHint":
+    "프롬프트 길이에 따라 단가가 바뀌는 모델이라 LiteLLM 단가표의 단가를 옮기지 않았습니다. 다음 릴리스로 올리기 전에 아래 칸에 단가를 넣습니다. 넣지 않으면 다음 릴리스부터 공개 주소 연결에서는 이 모델을 부르지 않고, 사설망 연결에서는 0원으로 셉니다.",
   "settings.billing.rates.legend": "{model} 단가 (백만 토큰당 USD)",
   "settings.billing.rates.input": "입력",
   "settings.billing.rates.output": "출력",
@@ -260,7 +263,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.error.disabled": "This entry is disabled.",
   "settings.error.invalid_entry": "The entry is invalid: {detail}",
 
-  "settings.connections.title": "Model connections",
+  "settings.connections.title": "Model providers",
   "settings.connections.description":
     "Where agents reach a model, and with which key, for every workspace on this installation, and the models in use on each. A key entered here is stored encrypted; only its last four characters show.",
   "settings.connections.add": "Add connection",
@@ -286,14 +289,14 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.bearer": "Bearer token",
   "settings.connections.key": "Key",
 
-  "settings.connections.nav": "Model connections",
+  "settings.connections.nav": "Model providers",
   "settings.mcp.nav": "MCP servers",
   "settings.mcp.title": "MCP servers",
 
   "home.setup.connection": "Add a model connection",
   "home.setup.connectionHint":
-    "Enter an endpoint and a key under Model connections in Settings.",
-  "home.setup.toConnections": "Model connections",
+    "Enter an endpoint and a key under Model providers in Settings.",
+  "home.setup.toConnections": "Model providers",
   "settings.connections.models": "Models",
   "settings.connections.noModels": "No models",
   "settings.models.set": "Models",
@@ -344,11 +347,14 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.billing.setFor": "Cost per model for {id}",
   "settings.billing.title": "Cost per model",
   "settings.billing.description":
-    "Choose for each model whether its calls are counted per token or cost nothing. A model not in the Claude or OpenAI price tables can take rates you enter. A change applies from that model's next call. A session already accepted keeps the “Not billed” mark it was accepted with.",
+    "Choose for each model whether its calls are counted per token or cost nothing. A model not in the Claude or OpenAI price tables or the length-tier price table can take rates you enter. A change applies from that model's next call. A session already accepted keeps the “Not billed” mark it was accepted with.",
   "settings.billing.per_token": "Per token",
   "settings.billing.none": "No cost",
   "settings.billing.adminZeroed": "Set to no cost by an admin",
   "settings.billing.unlisted": "Not in the price tables",
+  "settings.billing.notCarried": "Not carried (length tiers)",
+  "settings.billing.notCarriedHint":
+    "This model's rates change with the prompt length, so its LiteLLM price table rates were not carried. Enter its rates below before upgrading to the next release. Otherwise, from the next release, sessions do not call it on a public endpoint, and it costs nothing inside the operator's network.",
   "settings.billing.rates.legend": "Rates for {model} (USD per million tokens)",
   "settings.billing.rates.input": "Input",
   "settings.billing.rates.output": "Output",
@@ -453,7 +459,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.error.disabled": "使用停止した項目です。",
   "settings.error.invalid_entry": "入力が正しくありません: {detail}",
 
-  "settings.connections.title": "モデル接続",
+  "settings.connections.title": "モデルプロバイダー",
   "settings.connections.description":
     "このインストールのすべてのワークスペースが使う、エージェントがモデルを呼ぶアドレスとキー、そして接続ごとに使用するモデルです。コンソールで入れたキーは暗号化して保存し、末尾 4 文字だけ表示します。",
   "settings.connections.add": "接続を追加",
@@ -478,14 +484,14 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.bearer": "Bearer トークン",
   "settings.connections.key": "キーの値",
 
-  "settings.connections.nav": "モデル接続",
+  "settings.connections.nav": "モデルプロバイダー",
   "settings.mcp.nav": "MCP サーバー",
   "settings.mcp.title": "MCP サーバー",
 
   "home.setup.connection": "モデル接続を追加する",
   "home.setup.connectionHint":
-    "設定のモデル接続で、エンドポイントとキーを入れます。",
-  "home.setup.toConnections": "モデル接続",
+    "設定のモデルプロバイダーで、エンドポイントとキーを入れます。",
+  "home.setup.toConnections": "モデルプロバイダー",
   "settings.connections.models": "モデル",
   "settings.connections.noModels": "モデルなし",
   "settings.models.set": "モデル",
@@ -536,11 +542,14 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.billing.setFor": "{id} のモデルごとの費用",
   "settings.billing.title": "モデルごとの費用",
   "settings.billing.description":
-    "モデルごとに、呼び出しをトークン単位で数えるか0円にするかを決めます。Claude・OpenAI の単価表にないモデルには単価を入力できます。変更はそのモデルの次の呼び出しから適用されます。受け付け済みのセッションの「課金なし」表示は、受け付けたときの値のままです。",
+    "モデルごとに、呼び出しをトークン単位で数えるか0円にするかを決めます。Claude・OpenAI の単価表と長さ区間の単価表にないモデルには単価を入力できます。変更はそのモデルの次の呼び出しから適用されます。受け付け済みのセッションの「課金なし」表示は、受け付けたときの値のままです。",
   "settings.billing.per_token": "トークン単位で課金",
   "settings.billing.none": "0円",
   "settings.billing.adminZeroed": "管理者が0円に変更",
   "settings.billing.unlisted": "単価表にないモデル",
+  "settings.billing.notCarried": "写していません(長さの区間)",
+  "settings.billing.notCarriedHint":
+    "プロンプトの長さで単価が変わるモデルのため、LiteLLM 単価表の単価を写していません。次のリリースへ上げる前に、下の欄に単価を入れます。入れないと、次のリリースから公開アドレスの接続ではセッションがこのモデルを呼ばず、社内ネットワークの接続では0円で数えます。",
   "settings.billing.rates.legend": "{model} の単価（100万トークンあたり USD）",
   "settings.billing.rates.input": "入力",
   "settings.billing.rates.output": "出力",

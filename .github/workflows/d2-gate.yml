@@ -5,81 +5,15 @@ name: D2 gate
 # (.github/integration-domains.yml) declare its tests skipped and
 # only scripts/d2-gate/run.sh runs them. Run by hand alone, the harness went
 # stale without anyone noticing (: gate A broke on
-# incremental bundles). This workflow runs it once a day on main's head (a
-# push to main ran it every time: ~29 job-minutes a merge on a runner pool
-# already at its concurrency cap, with nothing reused), and once on a
-# pull request marked ready for review that changes the gate itself or the
-# paths that decide who ends a worker and what its turn becomes (its D, R and H
-# tests). Opening a pull request or pushing to it runs nothing, also after it
-# is ready: a quarter of those runs were cancelled by the next push. The list
-# is a cut, not a proof: the gate drives the whole stack, so a change to shared
-# code (the API server, contracts, the schema, the pool), or to what only the
-# checkpoint, transcript and interrupt tests (A–C, E) read, waits for the daily
-# run, as does a push after the ready run.
-#
-# Deliberately NOT a required status check: it does not run on most pull
-# requests, so a required context would leave them waiting forever. A failure
-# on main lands in an issue instead.
+# incremental bundles). This workflow runs daily on main and on demand.
+# A scheduled failure opens or updates an issue.
 on:
   schedule:
     - cron: '11 7 * * *'
   workflow_dispatch:
-  pull_request:
-    types: [ready_for_review]
-    # Gate runtime inputs. CI's declared skips are already checked by the
-    # required policy tests and worker JUnit verification.
-    paths:
-      - .github/scripts/d2-gate-verdict.ts
-      - .github/workflows/d2-gate.yml
-      - .github/actions/bun-setup/**
-      - .github/scripts/assert-no-docker-hub-images.sh
-      - .dockerignore
-      - apps/*/Dockerfile
-      - bun.lock
-      - scripts/bun-install.sh
-      - infra/compose*.yml
-      - tests/e2e/compose.ci-mirror.yml
-      - scripts/d2-gate/**
-      - scripts/stack-cleanup/**
-      - tests/d2-gate/**
-      # What gate D, R1–R2, S4 and H1–H5 settle: who ends a worker, and what
-      # its turn becomes. A change here that moved gate D's outcome was first seen
-      # only after it merged.
-      # The scheduler, the reconciler's sweep and the loops both run in:
-      - apps/control-host/src/main.ts
-      - apps/control-host/src/pass-loop/**
-      - apps/control-host/src/reconciler/**
-      - apps/control-host/src/scheduler/**
-      - packages/platform/src/scheduler/**
-      - packages/db/src/scheduler/**
-      - packages/adapters/execution/local-docker/src/**
-      # The turn and its lease, on the server and in the worker:
-      - packages/platform/src/sessions/**
-      # Moved out of sessions/ (94S-2716), kept as they were watched:
-      - packages/platform/src/achievements/**
-      - packages/platform/src/settings/**
-      - packages/platform/src/titles/**
-      - packages/platform/src/catalog/model-discovery.ts
-      - packages/db/src/sessions/**
-      - packages/platform/src/workers/**
-      - apps/control-host/src/api/routes/workers/**
-      # The operator's grant command S4 revokes with:
-      - apps/control-host/src/cli/grants.ts
-      - packages/platform/src/workers/ports/worker-unit-of-work.ts
-      - packages/db/src/sessions/worker-unit-of-work.ts
-      - packages/db/src/sessions/postgres-unit-of-work.ts
-      - packages/db/src/sessions/recovery-control.ts
-      - apps/worker/src/**
 
 permissions:
   contents: read
-
-concurrency:
-  # A pull request's newer ready run replaces the older one; a scheduled or
-  # manual run has a group of its own and is never cancelled, which would read
-  # as a failure.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   d2-gate:

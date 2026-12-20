@@ -200,7 +200,7 @@ describe("세션 화면: 갈라진 세션", () => {
     const rows = within(forks).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(
-        /^v2 브랜치에도 고치기.+ · 체크포인트 #4에서.*작업 중$/,
+        /^v2 브랜치에도 고치기.+ · 체크포인트 #4에서.*진행 중$/,
       ),
       expect.stringMatching(
         /^재시도 간격 실험.+ · 체크포인트 #2에서.*쉬는 중$/,

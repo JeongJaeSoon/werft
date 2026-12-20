@@ -206,7 +206,7 @@ kubectl -n werft exec deploy/werft-api -- env \
 
 ## 업그레이드 호환성
 
-Helm migrate는 rollout보다 먼저 실행되며, worker 이미지 변경은 실행 중인 Pod를 즉시 끊지 않는다. 변경 항목별 실행 중 Pod 동작과 세션 연속성 규칙은 아래와 같다.
+Helm migrate는 rollout보다 먼저 실행되며, worker 이미지 변경은 실행 중인 Pod를 즉시 끊지 않는다. 버전을 올린 뒤에도 배경 빌드가 돌던 worker는 최대 약 32분 옛 이미지로 남는다. 변경 항목별 실행 중 Pod 동작과 세션 연속성 규칙은 아래와 같다.
 
 | 변경 항목 | 실행 중인 worker Pod | 세션 연속성 |
 | --- | --- | --- |

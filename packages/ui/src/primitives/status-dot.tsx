@@ -6,9 +6,7 @@ export type StatusDotStatus = "wait" | "run" | "idle" | "done" | "failed";
 
 const STATUS_DOT: Record<StatusDotStatus, string> = {
   wait: "bg-(color:--werft-color-status-dot-wait)",
-  // A turning ring in the dot's own 8px box, so a status change does not
-  // move the text beside it; with reduced motion, a still dot like the others.
-  run: "animate-spin border-[1.5px] border-(color:--werft-color-status-dot-run) border-r-transparent motion-reduce:animate-none motion-reduce:border-r-(color:--werft-color-status-dot-run) motion-reduce:bg-(color:--werft-color-status-dot-run)",
+  run: "bg-(color:--werft-color-status-dot-run)",
   idle: "bg-(color:--werft-color-status-dot-idle)",
   done: "bg-(color:--werft-color-status-dot-done)",
   failed: "bg-(color:--werft-color-status-dot-failed)",
@@ -53,7 +51,6 @@ export function StatusText({
 export function StatusDot({
   status,
   className,
-  style,
   ...props
 }: StatusDotProps): JSX.Element {
   return (
@@ -66,8 +63,6 @@ export function StatusDot({
         STATUS_DOT[status],
         className,
       )}
-      // Tailwind's spin turns once a second; this one turns in 0.9s.
-      style={status === "run" ? { animationDuration: "0.9s", ...style } : style}
       {...props}
     />
   );

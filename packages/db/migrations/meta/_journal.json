@@ -3249,6 +3249,118 @@
       "when": 1797579634699,
       "tag": "0582_audit_rows_kept",
       "breakpoints": true
+    },
+    {
+      "idx": 586,
+      "version": "7",
+      "when": 1797582446758,
+      "tag": "0586_mcp_connection_auth_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 595,
+      "version": "7",
+      "when": 1797582446759,
+      "tag": "0595_events_wakeup_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 596,
+      "version": "7",
+      "when": 1797585062599,
+      "tag": "0596_mcp_account_asks",
+      "breakpoints": true
+    },
+    {
+      "idx": 597,
+      "version": "7",
+      "when": 1797588298185,
+      "tag": "0597_team_managing_slack_channel",
+      "breakpoints": true
+    },
+    {
+      "idx": 599,
+      "version": "7",
+      "when": 1797589968937,
+      "tag": "0599_worker_startup_totals",
+      "breakpoints": true
+    },
+    {
+      "idx": 602,
+      "version": "7",
+      "when": 1797590000000,
+      "tag": "0602_audit_nothing_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 607,
+      "version": "7",
+      "when": 1797590448937,
+      "tag": "0607_channel_introduction_turns",
+      "breakpoints": true
+    },
+    {
+      "idx": 612,
+      "version": "7",
+      "when": 1797596069289,
+      "tag": "0612_routine_look_around",
+      "breakpoints": true
+    },
+    {
+      "idx": 615,
+      "version": "7",
+      "when": 1797599939280,
+      "tag": "0615_turn_settled_totals",
+      "breakpoints": true
+    },
+    {
+      "idx": 616,
+      "version": "7",
+      "when": 1797600284899,
+      "tag": "0616_api_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 619,
+      "version": "7",
+      "when": 1797660444795,
+      "tag": "0619_routine_run_github_write_blocked",
+      "breakpoints": true
+    },
+    {
+      "idx": 620,
+      "version": "7",
+      "when": 1797662038940,
+      "tag": "0620_conversation_shadow_day",
+      "breakpoints": true
+    },
+    {
+      "idx": 621,
+      "version": "7",
+      "when": 1797664572235,
+      "tag": "0621_publish_notice",
+      "breakpoints": true
+    },
+    {
+      "idx": 622,
+      "version": "7",
+      "when": 1797712583020,
+      "tag": "0622_worker_launch_runtime",
+      "breakpoints": true
+    },
+    {
+      "idx": 623,
+      "version": "7",
+      "when": 1797728515941,
+      "tag": "0623_agent_security_level",
+      "breakpoints": true
+    },
+    {
+      "idx": 624,
+      "version": "7",
+      "when": 1797751136809,
+      "tag": "0624_launch_plans",
+      "breakpoints": true
     }
   ]
 }

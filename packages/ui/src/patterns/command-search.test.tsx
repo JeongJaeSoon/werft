@@ -8,6 +8,8 @@ const { render, waitFor, fireEvent } = await setupDom();
 // portals silently never mount. See the note in test-support/dom.ts.
 const { CommandSearch } = await import("./command-search.tsx");
 
+import type { CommandSearchItem } from "./command-search.tsx";
+
 const ITEMS = [
   { id: "agents", group: "화면", label: "에이전트" },
   { id: "sessions", group: "화면", label: "세션" },
@@ -18,10 +20,12 @@ const ITEMS = [
 
 function Harness({
   onSelect = () => {},
+  onQueryChange,
   items = ITEMS,
 }: {
   onSelect?: (id: string) => void;
-  items?: typeof ITEMS;
+  onQueryChange?: (query: string) => void;
+  items?: readonly CommandSearchItem[];
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -35,6 +39,7 @@ function Harness({
         onOpenChange={setOpen}
         items={items}
         onSelect={(item) => onSelect(item.id)}
+        onQueryChange={onQueryChange}
         label="검색"
         placeholder="화면 찾기"
         emptyMessage="찾은 것이 없습니다"
@@ -150,10 +155,44 @@ describe("CommandSearch", () => {
   test("글을 바꾸면 첫 줄로 돌아간다", async () => {
     const { getByText } = render(<Harness />);
     const user = await openFrom(getByText);
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+    expect(activeLabel()).toBe("MCP 서버");
+    await user.type(input() as HTMLInputElement, "에");
+    // The row pointed at is still listed, and is not the one pointed at now.
+    expect(labels()).toEqual(["에이전트", "MCP 서버"]);
+    expect(activeLabel()).toBe("에이전트");
+  });
+
+  test("포인터가 지나간 줄을 가리키고, Enter는 그 줄을 고른다", async () => {
+    const onSelect = mock((_: string) => {});
+    const { getByText } = render(<Harness onSelect={onSelect} />);
+    const user = await openFrom(getByText);
+    fireEvent.pointerMove(getByText("MCP 서버"));
+    expect(activeLabel()).toBe("MCP 서버");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(onSelect.mock.calls).toEqual([["mcp"]]));
+  });
+
+  test("고른 줄은 그 앞에 줄이 더해져도 그 줄이다", async () => {
+    const onSelect = mock((_: string) => {});
+    const { getByText, rerender } = render(<Harness onSelect={onSelect} />);
+    const user = await openFrom(getByText);
     await user.keyboard("{ArrowDown}{ArrowDown}");
     expect(activeLabel()).toBe("일반");
-    await user.type(input() as HTMLInputElement, "에");
-    expect(labels()).toEqual(["에이전트", "MCP 서버"]);
+    const extra = { id: "bot", group: "에이전트", label: "새 봇" };
+    rerender(<Harness onSelect={onSelect} items={[extra, ...ITEMS]} />);
+    expect(labels()[0]).toBe("새 봇");
+    expect(activeLabel()).toBe("일반");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(onSelect.mock.calls).toEqual([["general"]]));
+  });
+
+  test("고른 줄이 목록에서 사라지면 첫 줄을 가리킨다", async () => {
+    const { getByText, rerender } = render(<Harness />);
+    const user = await openFrom(getByText);
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(activeLabel()).toBe("일반");
+    rerender(<Harness items={ITEMS.filter((item) => item.id !== "general")} />);
     expect(activeLabel()).toBe("에이전트");
   });
 
@@ -248,5 +287,48 @@ describe("CommandSearch", () => {
     await openFrom(getByText);
     expect(input()?.value).toBe("");
     expect(activeLabel()).toBe("에이전트");
+  });
+
+  test("onQueryChange는 친 글을 그대로 넘기고, 열 때는 부르지 않는다", async () => {
+    const seen: string[] = [];
+    const { getByText } = render(
+      <Harness onQueryChange={(q) => seen.push(q)} />,
+    );
+    const user = await openFrom(getByText);
+    expect(seen).toEqual([]);
+    await user.type(input() as HTMLInputElement, "세 ");
+    expect(seen).toEqual(["세", "세 "]);
+  });
+
+  test("matched인 줄은 제목에 글이 없어도 남고, 아닌 줄은 걸러진다", async () => {
+    const { getByText } = render(
+      <Harness
+        items={[
+          { id: "a", group: "세션", label: "결제 웹훅", matched: true },
+          { id: "b", group: "세션", label: "다른 줄" },
+        ]}
+      />,
+    );
+    const user = await openFrom(getByText);
+    await user.type(input() as HTMLInputElement, "배포");
+    expect(labels()).toEqual(["결제 웹훅"]);
+  });
+
+  test("end는 줄 끝에 놓인다", async () => {
+    const { getByText } = render(
+      <Harness
+        items={[
+          {
+            id: "a",
+            group: "세션",
+            label: "결제 웹훅",
+            end: <i data-testid="tail">끝</i>,
+          },
+        ]}
+      />,
+    );
+    await openFrom(getByText);
+    const row = document.querySelector('[role="option"]');
+    expect(row?.lastElementChild?.querySelector("i")?.textContent).toBe("끝");
   });
 });

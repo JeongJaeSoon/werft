@@ -9,6 +9,8 @@ import {
   agentReleaseIdSchema,
   agentReleaseSchema,
   behaviorKey,
+  parseAgentId,
+  parseWorkspaceId,
   type ReceiptOperation,
   storedAgentCardSchema,
   type UnreadableRelease,
@@ -62,6 +64,7 @@ import {
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
 import {
+  dropAgentApiConnections,
   dropWorkspaceMcpConnectionsOf,
   installDefaultsForNewAgent,
 } from "../extensions/index.ts";
@@ -165,6 +168,7 @@ export function agentOf(
     activation_revision: row.activationRevision,
     auto_model_migration: false,
     packages_enabled: row.packagesEnabled,
+    security_level: row.securityLevel as Agent["security_level"],
     dm_enabled: row.dmEnabled,
     model_migration_failure: null,
     ownerless,
@@ -433,7 +437,11 @@ async function githubChange(
   return { github: row?.github ?? null, github_changed: row?.changed ?? false };
 }
 
-async function lockAgent(tx: Database, workspaceId: string, agentId: string) {
+export async function lockAgent(
+  tx: Database,
+  workspaceId: string,
+  agentId: string,
+) {
   const [agent] = await tx
     .select({
       id: agents.id,
@@ -443,6 +451,7 @@ async function lockAgent(tx: Database, workspaceId: string, agentId: string) {
       draftVersionId: agents.draftVersionId,
       draftConnectionId: agents.draftConnectionId,
       packagesEnabled: agents.packagesEnabled,
+      securityLevel: agents.securityLevel,
     })
     .from(agents)
     .where(
@@ -562,6 +571,9 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             // only the agents whose settings the reader reads, so the rows
             // never tell anyone else which connection an agent runs on.
             query.ownerless === undefined ? undefined : ownerlessNow(db),
+            query.managing_team_id === undefined
+              ? undefined
+              : eq(agents.managingTeamId, query.managing_team_id),
             query.connection_id === undefined
               ? undefined
               : and(
@@ -842,6 +854,11 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         ) {
           return { outcome: "stale" };
         }
+        if (input.securityLevel !== undefined) {
+          input.checkSecurityLevel?.(
+            agent.securityLevel as Agent["security_level"],
+          );
+        }
         let changed = false;
         let saved: SavedBehavior | null = null;
         if (input.name !== undefined) {
@@ -885,6 +902,23 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           if (flipped.length > 0) {
             changed = true;
             packages = input.packagesEnabled;
+          }
+        }
+        let level: string | null = null;
+        if (input.securityLevel !== undefined) {
+          const moved = await tx
+            .update(agents)
+            .set({ securityLevel: input.securityLevel, updatedAt: DB_NOW })
+            .where(
+              and(
+                eq(agents.id, agent.id),
+                sql`${agents.securityLevel} IS DISTINCT FROM ${input.securityLevel}`,
+              ),
+            )
+            .returning({ id: agents.id });
+          if (moved.length > 0) {
+            changed = true;
+            level = input.securityLevel;
           }
         }
         if (input.card !== undefined) {
@@ -969,12 +1003,22 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             operation: "update_agent",
             workspaceId: input.workspaceId,
             agentId: agent.id,
-            ...(packages === null
+            ...(packages === null && level === null
               ? {}
               : {
                   result: {
-                    packages_enabled: packages,
-                    packages_enabled_before: agent.packagesEnabled,
+                    ...(packages === null
+                      ? {}
+                      : {
+                          packages_enabled: packages,
+                          packages_enabled_before: agent.packagesEnabled,
+                        }),
+                    ...(level === null
+                      ? {}
+                      : {
+                          security_level: level,
+                          security_level_before: agent.securityLevel,
+                        }),
                   },
                 }),
           });
@@ -1045,6 +1089,11 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           kind: "agent",
           agentId: agent.id as AgentId,
         });
+        await dropAgentApiConnections(
+          tx,
+          parseWorkspaceId(input.workspaceId),
+          parseAgentId(agent.id),
+        );
         await dropUnlistenedBuffer(tx, { agentId: agent.id });
         const keys = await tx
           .update(apiKeys)

@@ -24,9 +24,22 @@ const createApiApp = recordRouteErrors("routes/sessions/pending.test.ts");
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
 
-function app(overrides: Partial<PendingRequestStore> = {}) {
+// A signed-in person the store has no request place for is answerable by no
+// one under the real policy; this list route only asks what the policy says.
+const allowing = {
+  authorize: async () => ({
+    outcome: "allow",
+    reason_code: "ok",
+    decision_id: "019a0000-0000-7000-8000-0000000000d2",
+  }),
+} as unknown as AuthorizationPolicy;
+
+function app(
+  overrides: Partial<PendingRequestStore> = {},
+  authorization: AuthorizationPolicy = createAuthorizationPolicy(),
+) {
   const service = createPendingRequestService({
-    authorization: createAuthorizationPolicy(),
+    authorization,
     store: {
       listOpen: async () => null,
       listStopCancelled: async () => [],
@@ -165,28 +178,31 @@ describe("pending-request routes", () => {
 
   test("GET /v1/pending-requests lists the owner's open requests with their session", async () => {
     const asked: [string, number][] = [];
-    const response = await app({
-      listOpenAcross: async (ownerId, limit) => {
-        asked.push([ownerId, limit]);
-        return [
-          {
-            sessionId: SESSION,
-            sessionTitle: "Fix README",
-            agentName: "docs",
-            request: {
-              request_id: "req_1",
-              kind: "permission",
-              turn_id: "1",
-              attempt_id: "att_1",
-              tool: "Bash",
-              input: { command: "ls" },
-              created_at: "2026-09-23T00:00:00.000Z",
-              expires_at: "2026-09-23T00:30:00.000Z",
+    const response = await app(
+      {
+        listOpenAcross: async (ownerId, limit) => {
+          asked.push([ownerId, limit]);
+          return [
+            {
+              sessionId: SESSION,
+              sessionTitle: "Fix README",
+              agentName: "docs",
+              request: {
+                request_id: "req_1",
+                kind: "permission",
+                turn_id: "1",
+                attempt_id: "att_1",
+                tool: "Bash",
+                input: { command: "ls" },
+                created_at: "2026-09-23T00:00:00.000Z",
+                expires_at: "2026-09-23T00:30:00.000Z",
+              },
             },
-          },
-        ];
+          ];
+        },
       },
-    }).request("/v1/pending-requests", {
+      allowing,
+    ).request("/v1/pending-requests", {
       headers: { Authorization: bearerFor("owner-a") },
     });
     expect(response.status).toBe(200);
