@@ -215,6 +215,26 @@ describe("데모 픽스처", () => {
     expect(within(tabs).getByRole("link", { name: "팀" })).toBeDefined();
   });
 
+  test("수신함에서 처음 고른 요청의 상세 칸에 대화 맥락 두 줄과 세션 링크가 보인다", async () => {
+    const { api } = renderAt("/inbox", demoRoutes());
+    const context = await screen.findByRole(
+      "region",
+      { name: "대화 맥락" },
+      { timeout: 10000 },
+    );
+    await untilQuiet(api.calls);
+    expect(
+      within(context).getByText("온보딩 문서에서 낡은 것 정리해 줘."),
+    ).toBeDefined();
+    expect(
+      within(context).getByText(
+        "1년 넘게 손대지 않은 문서가 넷입니다. 셋은 새 문서와 내용이 겹쳐 합쳤습니다. 하나가 남았습니다.",
+      ),
+    ).toBeDefined();
+    expect(within(context).getAllByRole("listitem").length).toBe(2);
+    expect(screen.getByRole("link", { name: /세션에서 보기/ })).toBeDefined();
+  });
+
   test("설정 > 로그인은 녹화한 최대 수명으로 그려지고 불러오지 못했다는 안내가 없다", async () => {
     const routes = demoRoutes();
     const { api } = renderAt("/settings/workspace/login", routes);
