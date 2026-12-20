@@ -67,7 +67,7 @@ function user(role: WorkspaceRole, id: string): Principal {
 
 function key(
   scopes: readonly SessionScope[] = SESSION_SCOPE_VALUES,
-): Principal {
+): Extract<Principal, { kind: "api_key" }> {
   return {
     kind: "api_key",
     id: KEY,
