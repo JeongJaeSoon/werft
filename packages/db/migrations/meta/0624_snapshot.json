@@ -1,6 +1,6 @@
 {
-  "id": "40debdf5-5d9f-4ba5-a087-72d56b99b134",
-  "prevId": "275139fe-e41c-443d-87ad-d9f36c3f04e1",
+  "id": "703122f4-0794-42d8-9c66-e895894909fe",
+  "prevId": "40debdf5-5d9f-4ba5-a087-72d56b99b134",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -25625,6 +25625,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "launch_failure_count": {
           "name": "launch_failure_count",
           "type": "integer",
@@ -25821,6 +25827,15 @@
           "tableFrom": "worker_launches",
           "tableTo": "attempts",
           "columnsFrom": ["claimed_attempt_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "worker_launches_plan_id_launch_plans_id_fk": {
+          "name": "worker_launches_plan_id_launch_plans_id_fk",
+          "tableFrom": "worker_launches",
+          "tableTo": "launch_plans",
+          "columnsFrom": ["plan_id"],
           "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
@@ -26178,6 +26193,191 @@
         "session_forks_status_check": {
           "name": "session_forks_status_check",
           "value": "\"session_forks\".\"status\" IN ('requested', 'copying', 'copied', 'opened', 'failed') AND (\"session_forks\".\"status\" = 'failed') = (\"session_forks\".\"failure_reason\" IS NOT NULL) AND (\"session_forks\".\"status\" IN ('copied', 'opened')) = (\"session_forks\".\"copied\" IS NOT NULL) AND (\"session_forks\".\"status\" IN ('opened', 'failed')) = (\"session_forks\".\"settled_at\" IS NOT NULL) AND (\"session_forks\".\"cleaned_at\" IS NULL OR \"session_forks\".\"status\" = 'failed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.launch_plans": {
+      "name": "launch_plans",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "level": {
+          "name": "level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "runtime": {
+          "name": "runtime",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deviation": {
+          "name": "deviation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_level": {
+          "name": "agent_level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "installed_standard": {
+          "name": "installed_standard",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "installed_highest": {
+          "name": "installed_highest",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "worker_launch_id": {
+          "name": "worker_launch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "superseded_at": {
+          "name": "superseded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "launch_plans_open_session_idx": {
+          "name": "launch_plans_open_session_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"launch_plans\".\"worker_launch_id\" IS NULL AND \"launch_plans\".\"superseded_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "launch_plans_worker_launch_idx": {
+          "name": "launch_plans_worker_launch_idx",
+          "columns": [
+            {
+              "expression": "worker_launch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"launch_plans\".\"worker_launch_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "launch_plans_session_id_sessions_id_fk": {
+          "name": "launch_plans_session_id_sessions_id_fk",
+          "tableFrom": "launch_plans",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "launch_plans_outcome_check": {
+          "name": "launch_plans_outcome_check",
+          "value": "\"launch_plans\".\"outcome\" IN ('launch', 'hold')"
+        },
+        "launch_plans_level_check": {
+          "name": "launch_plans_level_check",
+          "value": "\"launch_plans\".\"level\" IN ('reduced', 'standard', 'highest')"
+        },
+        "launch_plans_runtime_check": {
+          "name": "launch_plans_runtime_check",
+          "value": "\"launch_plans\".\"runtime\" IS NULL OR \"launch_plans\".\"runtime\" IN ('default', 'standard', 'highest')"
+        },
+        "launch_plans_deviation_check": {
+          "name": "launch_plans_deviation_check",
+          "value": "\"launch_plans\".\"deviation\" IS NULL OR \"launch_plans\".\"deviation\" IN ('standard_unavailable', 'highest_unavailable')"
+        },
+        "launch_plans_decided_by_check": {
+          "name": "launch_plans_decided_by_check",
+          "value": "\"launch_plans\".\"decided_by\" IN ('agent_setting', 'installation')"
+        },
+        "launch_plans_agent_level_check": {
+          "name": "launch_plans_agent_level_check",
+          "value": "\"launch_plans\".\"agent_level\" IS NULL OR \"launch_plans\".\"agent_level\" IN ('reduced', 'standard', 'highest')"
+        },
+        "launch_plans_runtime_outcome_check": {
+          "name": "launch_plans_runtime_outcome_check",
+          "value": "(\"launch_plans\".\"outcome\" = 'launch') = (\"launch_plans\".\"runtime\" IS NOT NULL)"
+        },
+        "launch_plans_hold_unused_check": {
+          "name": "launch_plans_hold_unused_check",
+          "value": "\"launch_plans\".\"outcome\" = 'launch' OR \"launch_plans\".\"worker_launch_id\" IS NULL"
+        },
+        "launch_plans_used_or_superseded_check": {
+          "name": "launch_plans_used_or_superseded_check",
+          "value": "\"launch_plans\".\"worker_launch_id\" IS NULL OR \"launch_plans\".\"superseded_at\" IS NULL"
         }
       },
       "isRLSEnabled": false

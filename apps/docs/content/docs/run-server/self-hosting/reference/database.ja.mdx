@@ -29,7 +29,7 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 
 あとのmigrationが作る表とsequenceにも同じ権限が付きます。`public` schemaに誰でもオブジェクトを作れたDB（PostgreSQL 15より前に作ったDB）では、その権限を `PUBLIC` から取り消します。このroleでは、サーバーのファイルの読み取り（`pg_read_file`、`COPY` のファイル・プログラム）、roleの作成、表の作成・変更・削除、`TRUNCATE` が拒否されます。
 
-監査の行はこのroleでは削除できず、ワークスペースの監査記録の保存期間（`audit_retention_days`）を過ぎても削除する経路はありません。保存期間は監査ログの画面に表示する期間です。`receipts`、`authz_decisions`、`tool_call_audits`、egress proxyがブロックした宛先（`egress_denials`）が対象です。1 時間の枠に繰り返された読み取りの許可の回数を持つ `authz_decision_repeats` の行も削除する経路がなく、変更できるのは回数を増やし、最後の時刻を後ろへ動かすことだけです。それ以外の `UPDATE` は表のtriggerが拒否します。前のreleaseの関数 `authz_decisions_expire`、`tool_call_audits_expire` は名前だけ残り、行を削除しません。アップグレードの途中、前のreleaseのcontrol-hostが動いている間は、そのreleaseが直接削除していた表の `DELETE` が残ります。新しいreleaseのmigrateが行を残すように変えたあとから取り消します。
+監査の行はこのroleでは削除できず、ワークスペースの監査記録の保存期間（`audit_retention_days`）を過ぎても削除する経路はありません。保存期間は監査ログの画面に表示する期間です。`receipts`、`authz_decisions`、`tool_call_audits`、egress proxyがブロックした宛先（`egress_denials`）が対象です。1 時間の枠に繰り返された読み取りの許可の回数を持つ `authz_decision_repeats` の行も削除する経路がなく、変更できるのは回数を増やし、最後の時刻を後ろへ動かすことだけです。それ以外の `UPDATE` は表のtriggerが拒否します。セッションのワーカーを起動するか保留するかと、その runtime を記録する `launch_plans` の行も削除する経路がなく、変更できるのは、使われた launch を記録する `worker_launch_id` と、新しい計画に置き換えられた時刻を記録する `superseded_at` だけで、どちらも一度しか書けません。前のreleaseの関数 `authz_decisions_expire`、`tool_call_audits_expire` は名前だけ残り、行を削除しません。アップグレードの途中、前のreleaseのcontrol-hostが動いている間は、そのreleaseが直接削除していた表の `DELETE` が残ります。新しいreleaseのmigrateが行を残すように変えたあとから取り消します。
 
 パスワードは `POSTGRES_APP_PASSWORD` です。`POSTGRES_PASSWORD` と同じ値はmigrateが拒否します。アプリがその値を知っていればsuperuserで接続できるからです。migrateは動くたびにroleのパスワードをこの値に合わせ、SQLにはパスワードではなくSCRAM-SHA-256のverifierだけを載せます。roleに保存された設定（`ALTER ROLE … SET`。roleは自分の設定を自分で保存できます）と接続数の上限も、そのたびに既定値に戻します。
 

@@ -159,6 +159,15 @@ class MemoryStore implements SchedulerStore {
     return [...this.refusals];
   }
 
+  // No pass plans yet: the scheduler launches with the runtime it is given.
+  async sessionsToPlan() {
+    return [];
+  }
+
+  async recordLaunchPlan() {
+    return "skipped" as const;
+  }
+
   async holdIncompatibleBeforeLaunch(input: HoldIncompatibleInput) {
     if (!this.unassigned.has(input.sessionId)) return "stale" as const;
     this.unassigned.delete(input.sessionId);
