@@ -29,4 +29,6 @@ jobs:
           restore-cache: "false"
       - env:
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          PR_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
         run: bun .github/scripts/pr-ticket-ref.ts

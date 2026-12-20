@@ -1,0 +1,29 @@
+name: PR ticket ref test
+
+# test-files.ts skips hidden directories, so no integration job runs
+# .github/scripts/*.test.ts; this workflow runs the one for pr-ticket-ref.
+on:
+  pull_request:
+    paths:
+      - .github/scripts/pr-ticket-ref.ts
+      - .github/scripts/pr-ticket-ref.test.ts
+      - .github/workflows/pr-ticket-ref-test.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-ticket-ref-test-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - run: bun test ./.github/scripts/pr-ticket-ref.test.ts
