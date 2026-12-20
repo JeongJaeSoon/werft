@@ -861,9 +861,8 @@ describe("성과", () => {
         .querySelector("option")?.textContent,
     ).toBe("全エージェント");
     expect(
-      screen
-        .getByRole("combobox", { name: "区分" })
-        .querySelector("option")?.textContent,
+      screen.getByRole("combobox", { name: "区分" }).querySelector("option")
+        ?.textContent,
     ).toBe("全区分");
     expect(document.querySelector("tbody time")?.textContent).toBe(
       "今日 11:05",
