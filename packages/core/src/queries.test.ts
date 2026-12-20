@@ -37,7 +37,6 @@ test("query keys", () => {
     memberSummaries: keys.memberSummaries(["id-2", "id-1"]),
     teamPages: keys.teamPages("ops"),
     agentPages: keys.agentPages("notes"),
-    agentsOnConnection: keys.agentsOnConnection("coding"),
     agentSummaries: keys.agentSummaries(["id-2", "id-1"]),
     agent: keys.agent("id-1"),
     agentAdmins: keys.agentAdmins("id-1"),

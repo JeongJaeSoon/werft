@@ -62,9 +62,16 @@ type Options<T, K extends QueryKey> = QueryObserverOptions<
  * know what the cache holds there.
  */
 function queryOptions<T, K extends QueryKey>(
-  options: Options<T, K>,
+  queryKey: K,
+  queryFn: QueryFunction<T, K>,
+  options?: Pick<Options<T, K>, "enabled" | "refetchInterval" | "staleTime">,
 ): Options<T, K> & { queryKey: DataTag<K, T, DefaultError> } {
-  return options as Options<T, K> & { queryKey: DataTag<K, T, DefaultError> };
+  return {
+    queryKey: queryKey as DataTag<K, T, DefaultError>,
+    queryFn,
+    retry: false,
+    ...options,
+  };
 }
 
 type InfiniteOptions<T, K extends QueryKey, P> = InfiniteQueryObserverOptions<
@@ -234,8 +241,6 @@ export function queryKeysOf(client: ApiClient) {
           ...(teamId ? { teamId } : {}),
         },
       ] as const,
-    agentsOnConnection: (connectionId: string) =>
-      [s, "agents", { connection: connectionId }] as const,
     agentCounts: [s, "agents", { counts: true }] as const,
     agentSummaries: (ids: readonly string[]) =>
       [s, "agents", { ids: [...ids].sort() }] as const,
@@ -328,12 +333,13 @@ export function queryKeysOf(client: ApiClient) {
 }
 
 export function meQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeys.me,
-    queryFn: () => unwrap(client.GET("/v1/auth/me")) as Promise<AuthMeResponse>,
-    retry: false,
-    staleTime: 30_000,
-  });
+  return queryOptions(
+    queryKeys.me,
+    () => unwrap(client.GET("/v1/auth/me")) as Promise<AuthMeResponse>,
+    {
+      staleTime: 30_000,
+    },
+  );
 }
 
 /**
@@ -341,9 +347,9 @@ export function meQuery(client: ApiClient) {
  * session is an answer here, not a reason to send the reader to /login.
  */
 export function viewerQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeys.viewer,
-    queryFn: async (): Promise<AuthMeResponse | null> => {
+  return queryOptions(
+    queryKeys.viewer,
+    async (): Promise<AuthMeResponse | null> => {
       try {
         return (await unwrap(client.GET("/v1/auth/me"))) as AuthMeResponse;
       } catch (error) {
@@ -351,33 +357,34 @@ export function viewerQuery(client: ApiClient) {
         throw error;
       }
     },
-    retry: false,
-  });
+  );
 }
 
 export function loginMethodsQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeys.loginMethods,
-    queryFn: () =>
+  return queryOptions(
+    queryKeys.loginMethods,
+    () =>
       unwrap(
         client.GET("/v1/auth/login-methods"),
       ) as Promise<LoginMethodsResponse>,
-    retry: false,
-    staleTime: 5 * 60_000,
-  });
+    {
+      staleTime: 5 * 60_000,
+    },
+  );
 }
 
 /** Connections change rarely, so the list seldom moves under a page. */
 export function connectionsQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).connections,
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).connections,
+    () =>
       unwrap(
         client.GET("/v1/connections"),
       ) as Promise<ListConnectionOptionsResponse>,
-    retry: false,
-    staleTime: 5 * 60_000,
-  });
+    {
+      staleTime: 5 * 60_000,
+    },
+  );
 }
 
 // PAGE_LIMIT_MAX, for the lists read to the end; this entry point imports no
@@ -420,14 +427,13 @@ async function readEveryPage<
  * members at all.
  */
 export function firstMembersQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).firstMembers,
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).firstMembers,
+    () =>
       unwrap(
         client.GET("/v1/members", { params: { query: { limit: 2 } } }),
       ) as Promise<ListMembersResponse>,
-    retry: false,
-  });
+  );
 }
 
 /**
@@ -465,9 +471,9 @@ export function memberSummariesQuery(
   client: ApiClient,
   userIds: readonly string[],
 ) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).memberSummaries(userIds),
-    queryFn: async (): Promise<ListMembersResponse> => {
+  return queryOptions(
+    queryKeysOf(client).memberSummaries(userIds),
+    async (): Promise<ListMembersResponse> => {
       const pages = (await Promise.all(
         idChunks(userIds).map((chunk) =>
           unwrap(
@@ -488,17 +494,14 @@ export function memberSummariesQuery(
         assignable_roles: pages.at(-1)?.assignable_roles ?? [],
       };
     },
-    retry: false,
-  });
+  );
 }
 
 export function invitesQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).invites,
-    queryFn: () =>
-      unwrap(client.GET("/v1/invites")) as Promise<ListInvitesResponse>,
-    retry: false,
-  });
+  return queryOptions(
+    queryKeysOf(client).invites,
+    () => unwrap(client.GET("/v1/invites")) as Promise<ListInvitesResponse>,
+  );
 }
 
 export type TakeoverFilter = {
@@ -508,9 +511,9 @@ export type TakeoverFilter = {
 
 /** Sessions awaiting a takeover: one agent's, or one session, when given. */
 export function takeoversQuery(client: ApiClient, filter: TakeoverFilter = {}) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).takeovers(filter),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).takeovers(filter),
+    () =>
       unwrap(
         client.GET("/v1/takeovers", {
           params: {
@@ -525,8 +528,7 @@ export function takeoversQuery(client: ApiClient, filter: TakeoverFilter = {}) {
           },
         }),
       ) as Promise<ListTakeoversResponse>,
-    retry: false,
-  });
+  );
 }
 
 /**
@@ -534,9 +536,9 @@ export function takeoversQuery(client: ApiClient, filter: TakeoverFilter = {}) {
  * summary its card shows, so a list of cards does not read each agent.
  */
 export function agentsQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).agents,
-    queryFn: async (): Promise<ListAgentsResponse> => {
+  return queryOptions(
+    queryKeysOf(client).agents,
+    async (): Promise<ListAgentsResponse> => {
       const pages: ListAgentsResponse[] = [];
       const result = await readEveryPage(async (query) => {
         const page = (await unwrap(
@@ -549,9 +551,10 @@ export function agentsQuery(client: ApiClient) {
       });
       return { ...result, ...pendingOf(pages) };
     },
-    refetchInterval: refetchWhilePending(),
-    retry: false,
-  });
+    {
+      refetchInterval: refetchWhilePending(),
+    },
+  );
 }
 
 /**
@@ -600,9 +603,9 @@ export function agentPagesQuery(
  * says the list went on past it.
  */
 export function agentSlackActionsQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).agentSlackActions,
-    queryFn: async () => {
+  return queryOptions(
+    queryKeysOf(client).agentSlackActions,
+    async () => {
       const page = (await unwrap(
         client.GET("/v1/agents", {
           params: {
@@ -621,19 +624,19 @@ export function agentSlackActionsQuery(client: ApiClient) {
         ...pendingOf([page]),
       };
     },
-    refetchInterval: refetchWhilePending(),
-    retry: false,
-  });
+    {
+      refetchInterval: refetchWhilePending(),
+    },
+  );
 }
 
 /** How many agents there are by state, without reading them. */
 export function agentCountsQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).agentCounts,
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).agentCounts,
+    () =>
       unwrap(client.GET("/v1/agents/counts")) as Promise<CountAgentsResponse>,
-    retry: false,
-  });
+  );
 }
 
 /**
@@ -641,9 +644,9 @@ export function agentCountsQuery(client: ApiClient) {
  * ids; an id of no agent in the workspace is left out.
  */
 export function agentSummariesQuery(client: ApiClient, ids: readonly string[]) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).agentSummaries(ids),
-    queryFn: async (): Promise<ListAgentsResponse> => {
+  return queryOptions(
+    queryKeysOf(client).agentSummaries(ids),
+    async (): Promise<ListAgentsResponse> => {
       const pages = (await Promise.all(
         idChunks(ids).map((chunk) =>
           unwrap(
@@ -665,20 +668,20 @@ export function agentSummariesQuery(client: ApiClient, ids: readonly string[]) {
         ...pendingOf(pages),
       };
     },
-    refetchInterval: refetchWhilePending(),
-    retry: false,
-  });
+    {
+      refetchInterval: refetchWhilePending(),
+    },
+  );
 }
 
 export function agentQuery(client: ApiClient, id: string) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).agent(id),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).agent(id),
+    () =>
       unwrap(
         client.GET("/v1/agents/{id}", { params: { path: { id } } }),
       ) as Promise<AgentDetail>,
-    retry: false,
-  });
+  );
 }
 
 /** One page of the workspace's teams, the search going with it. */
@@ -703,79 +706,73 @@ export function teamPagesQuery(client: ApiClient, q?: string) {
 }
 
 export function teamsQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).teams,
-    queryFn: (): Promise<ListTeamsResponse> =>
+  return queryOptions(
+    queryKeysOf(client).teams,
+    (): Promise<ListTeamsResponse> =>
       readEveryPage(
         (query) =>
           unwrap(
             client.GET("/v1/teams", { params: { query } }),
           ) as Promise<ListTeamsResponse>,
       ),
-    retry: false,
-  });
+  );
 }
 
 export function teamQuery(client: ApiClient, id: string) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).team(id),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).team(id),
+    () =>
       unwrap(
         client.GET("/v1/teams/{team_id}", {
           params: { path: { team_id: id } },
         }),
       ) as Promise<TeamDetail>,
-    retry: false,
-  });
+  );
 }
 
 export function agentAdminsQuery(client: ApiClient, id: string) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).agentAdmins(id),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).agentAdmins(id),
+    () =>
       unwrap(
         client.GET("/v1/agents/{id}/admins", { params: { path: { id } } }),
       ) as Promise<AgentAdminsView>,
-    retry: false,
-  });
+  );
 }
 
 /** The agents the caller administers now, directly or through a team. */
 export function administeredAgentsQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).administeredAgents,
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).administeredAgents,
+    () =>
       unwrap(
         client.GET("/v1/administered-agents"),
       ) as Promise<ListAdministeredAgentsResponse>,
-    retry: false,
-  });
+  );
 }
 
 /** Every team the caller belongs to, every page read, by name. */
 export function myTeamsQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).myTeams,
-    queryFn: (): Promise<ListMyTeamsResponse> =>
+  return queryOptions(
+    queryKeysOf(client).myTeams,
+    (): Promise<ListMyTeamsResponse> =>
       readEveryPage(
         (query) =>
           unwrap(
             client.GET("/v1/my-teams", { params: { query } }),
           ) as Promise<ListMyTeamsResponse>,
       ),
-    retry: false,
-  });
+  );
 }
 
 export function linkedAccountsQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).linkedAccounts,
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).linkedAccounts,
+    () =>
       unwrap(
         client.GET("/v1/linked-accounts"),
       ) as Promise<ListLinkedAccountsResponse>,
-    retry: false,
-  });
+  );
 }
 
 /**
@@ -783,19 +780,20 @@ export function linkedAccountsQuery(client: ApiClient) {
  * read, newest first.
  */
 export function apiKeysQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).apiKeys,
-    queryFn: (): Promise<ListApiKeysResponse> =>
+  return queryOptions(
+    queryKeysOf(client).apiKeys,
+    (): Promise<ListApiKeysResponse> =>
       readEveryPage(
         (query) =>
           unwrap(
             client.GET("/v1/api-keys", { params: { query } }),
           ) as Promise<ListApiKeysResponse>,
       ),
-    retry: false,
-    // The key tabs share this list; issuing and revoking invalidate it.
-    staleTime: 30_000,
-  });
+    {
+      // The key tabs share this list; issuing and revoking invalidate it.
+      staleTime: 30_000,
+    },
+  );
 }
 
 /**
@@ -845,17 +843,18 @@ export function sessionsQuery(client: ApiClient) {
 
 /** The first page of sessions waiting on an answer, for the sidebar's badge. */
 export function waitingSessionsQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).waitingSessions,
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).waitingSessions,
+    () =>
       unwrap(
         client.GET("/v1/sessions", {
           params: { query: { status: "needs_input" } },
         }),
       ) as Promise<ListSessionsResponse>,
-    retry: false,
-    refetchInterval: refetchWhilePending(30_000),
-  });
+    {
+      refetchInterval: refetchWhilePending(30_000),
+    },
+  );
 }
 
 /** The first page of waiting sessions that came to the caller by `relation`. */
@@ -863,17 +862,18 @@ export function waitingSessionsByQuery(
   client: ApiClient,
   relation: SessionRelation,
 ) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).waitingSessionsBy(relation),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).waitingSessionsBy(relation),
+    () =>
       unwrap(
         client.GET("/v1/sessions", {
           params: { query: { status: "needs_input", relation } },
         }),
       ) as Promise<ListSessionsResponse>,
-    refetchInterval: refetchWhilePending(),
-    retry: false,
-  });
+    {
+      refetchInterval: refetchWhilePending(),
+    },
+  );
 }
 
 /** The statuses the sidebar reads the caller's own sessions by. */
@@ -890,9 +890,9 @@ export function startedSessionsQuery(
   client: ApiClient,
   status: StartedSessionStatus | null,
 ) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).startedSessions(status),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).startedSessions(status),
+    () =>
       unwrap(
         client.GET("/v1/sessions", {
           params: {
@@ -904,24 +904,26 @@ export function startedSessionsQuery(
           },
         }),
       ) as Promise<ListSessionsResponse>,
-    retry: false,
-    refetchInterval: refetchWhilePending(30_000),
-  });
+    {
+      refetchInterval: refetchWhilePending(30_000),
+    },
+  );
 }
 
 /** How many sessions the caller started, by status and in all. */
 export function startedSessionCountsQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).startedSessionCounts,
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).startedSessionCounts,
+    () =>
       unwrap(
         client.GET("/v1/sessions/counts", {
           params: { query: { relation: "started" } },
         }),
       ) as Promise<CountSessionsResponse>,
-    retry: false,
-    refetchInterval: refetchWhilePending(30_000),
-  });
+    {
+      refetchInterval: refetchWhilePending(30_000),
+    },
+  );
 }
 
 /**
@@ -945,36 +947,38 @@ export function agentSessionListsFilter(client: ApiClient) {
 
 /** The newest sessions of one agent the caller can read, for its overview. */
 export function agentSessionsQuery(client: ApiClient, agentId: string) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).agentSessions(agentId),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).agentSessions(agentId),
+    () =>
       unwrap(
         client.GET("/v1/sessions", {
           params: { query: { agent_id: agentId, limit: 5 } },
         }),
       ) as Promise<ListSessionsResponse>,
-    refetchInterval: refetchWhilePending(),
-    retry: false,
-  });
+    {
+      refetchInterval: refetchWhilePending(),
+    },
+  );
 }
 
 export function sessionQuery(client: ApiClient, id: string) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).session(id),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).session(id),
+    () =>
       unwrap(
         client.GET("/v1/sessions/{id}", { params: { path: { id } } }),
       ) as Promise<SessionDetail>,
-    retry: false,
-    refetchInterval: LIVE_REFETCH_MS,
-  });
+    {
+      refetchInterval: LIVE_REFETCH_MS,
+    },
+  );
 }
 
 /** Every turn of a session, oldest first: what each one was asked. */
 export function sessionTurnsQuery(client: ApiClient, id: string) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).sessionTurns(id),
-    queryFn: (): Promise<ListTurnsResponse> =>
+  return queryOptions(
+    queryKeysOf(client).sessionTurns(id),
+    (): Promise<ListTurnsResponse> =>
       readEveryPage(
         (query) =>
           unwrap(
@@ -983,8 +987,7 @@ export function sessionTurnsQuery(client: ApiClient, id: string) {
             }),
           ) as Promise<ListTurnsResponse>,
       ),
-    retry: false,
-  });
+  );
 }
 
 /** The checkpoints one page at a time, newest first. */
@@ -1013,9 +1016,9 @@ export function sessionCheckpointsQuery(client: ApiClient, id: string) {
  * the agent's and the workspace's admins may read them; anyone else gets 403.
  */
 export function sessionEgressDenialsQuery(client: ApiClient, id: string) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).sessionEgressDenials(id),
-    queryFn: (): Promise<ListSessionEgressDenialsResponse> =>
+  return queryOptions(
+    queryKeysOf(client).sessionEgressDenials(id),
+    (): Promise<ListSessionEgressDenialsResponse> =>
       readEveryPage(
         (query) =>
           unwrap(
@@ -1024,8 +1027,7 @@ export function sessionEgressDenialsQuery(client: ApiClient, id: string) {
             }),
           ) as Promise<ListSessionEgressDenialsResponse>,
       ),
-    retry: false,
-  });
+  );
 }
 
 // Something is moving (waiting for approval, a turn to end, a pull request to
@@ -1044,43 +1046,46 @@ export function sessionGithubWorkQuery(
   id: string,
   options: { enabled?: boolean } = {},
 ) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).sessionGithubWork(id),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).sessionGithubWork(id),
+    () =>
       unwrap(
         client.GET("/v1/sessions/{id}/push-requests", {
           params: { path: { id } },
         }),
       ) as Promise<ListPushRequestsResponse>,
-    retry: false,
-    ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      const active =
-        data !== undefined &&
-        (data.items.some(
-          (request) =>
-            OPEN_PUSH_STATES.has(request.state) ||
-            (request.pr_state !== null && OPEN_PR_STAGES.has(request.pr_state)),
-        ) ||
-          (data.intents ?? []).some((intent) =>
-            WAITING_INTENTS.has(intent.status),
-          ));
-      return active ? GITHUB_WORK_ACTIVE_MS : GITHUB_WORK_IDLE_MS;
+    {
+      ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
+      refetchInterval: (query) => {
+        const data = query.state.data;
+        const active =
+          data !== undefined &&
+          (data.items.some(
+            (request) =>
+              OPEN_PUSH_STATES.has(request.state) ||
+              (request.pr_state !== null &&
+                OPEN_PR_STAGES.has(request.pr_state)),
+          ) ||
+            (data.intents ?? []).some((intent) =>
+              WAITING_INTENTS.has(intent.status),
+            ));
+        return active ? GITHUB_WORK_ACTIVE_MS : GITHUB_WORK_IDLE_MS;
+      },
     },
-  });
+  );
 }
 
 export function sessionUsageQuery(client: ApiClient, id: string) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).sessionUsage(id),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).sessionUsage(id),
+    () =>
       unwrap(
         client.GET("/v1/sessions/{id}/usage", { params: { path: { id } } }),
       ) as Promise<SessionUsageResponse>,
-    retry: false,
-    refetchInterval: LIVE_REFETCH_MS,
-  });
+    {
+      refetchInterval: LIVE_REFETCH_MS,
+    },
+  );
 }
 
 // GitHub changes a pull request after the session has stopped, and the
@@ -1089,15 +1094,16 @@ const OUTCOMES_REFETCH_MS = 60_000;
 
 /** The session's pull requests and reviews, as last read from GitHub. */
 export function sessionOutcomesQuery(client: ApiClient, id: string) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).sessionOutcomes(id),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).sessionOutcomes(id),
+    () =>
       unwrap(
         client.GET("/v1/sessions/{id}/outcomes", { params: { path: { id } } }),
       ) as Promise<ListSessionOutcomesResponse>,
-    retry: false,
-    refetchInterval: OUTCOMES_REFETCH_MS,
-  });
+    {
+      refetchInterval: OUTCOMES_REFETCH_MS,
+    },
+  );
 }
 
 /**
@@ -1106,14 +1112,13 @@ export function sessionOutcomesQuery(client: ApiClient, id: string) {
  * shows on the next visit.
  */
 export function sessionShareQuery(client: ApiClient, id: string) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).sessionShare(id),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).sessionShare(id),
+    () =>
       unwrap(
         client.GET("/v1/sessions/{id}/share", { params: { path: { id } } }),
       ) as Promise<SessionShareView>,
-    retry: false,
-  });
+  );
 }
 
 /**
@@ -1128,9 +1133,9 @@ export function usageSeriesQuery(
   /** Left out, the API reads days. */
   bucket?: UsageSeriesQuery["bucket"],
 ) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).usageSeries(scope, since, until, bucket),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).usageSeries(scope, since, until, bucket),
+    () =>
       unwrap(
         client.GET("/v1/usage/series", {
           params: {
@@ -1143,8 +1148,7 @@ export function usageSeriesQuery(
           },
         }),
       ) as Promise<UsageSeriesResponse>,
-    retry: false,
-  });
+  );
 }
 
 export function usageBreakdownQuery(
@@ -1154,9 +1158,9 @@ export function usageBreakdownQuery(
   by: UsageBreakdownBy,
   until: string | null = null,
 ) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).usageBreakdown(scope, since, until, by),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).usageBreakdown(scope, since, until, by),
+    () =>
       unwrap(
         client.GET("/v1/usage/breakdown", {
           params: {
@@ -1164,8 +1168,7 @@ export function usageBreakdownQuery(
           },
         }),
       ) as Promise<UsageBreakdownResponse>,
-    retry: false,
-  });
+  );
 }
 
 /** The period's session cost against the outcomes those sessions reached. */
@@ -1175,9 +1178,9 @@ export function usageOutcomesQuery(
   since: string,
   until: string | null = null,
 ) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).usageOutcomes(scope, since, until),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).usageOutcomes(scope, since, until),
+    () =>
       unwrap(
         client.GET("/v1/usage/outcomes", {
           params: {
@@ -1185,8 +1188,7 @@ export function usageOutcomesQuery(
           },
         }),
       ) as Promise<UsageOutcomesResponse>,
-    retry: false,
-  });
+  );
 }
 
 export function usagePeopleQuery(
@@ -1195,9 +1197,9 @@ export function usagePeopleQuery(
   until: string | null = null,
   agentId: string | null = null,
 ) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).usagePeople(since, until, agentId),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).usagePeople(since, until, agentId),
+    () =>
       unwrap(
         client.GET("/v1/usage/people", {
           params: {
@@ -1209,8 +1211,7 @@ export function usagePeopleQuery(
           },
         }),
       ) as Promise<UsagePeopleResponse>,
-    retry: false,
-  });
+  );
 }
 
 /**
@@ -1222,16 +1223,15 @@ export function usageAgentCostsQuery(
   ids: readonly string[],
 ) {
   const sorted = [...ids].sort();
-  return queryOptions({
-    queryKey: queryKeysOf(client).usageAgentCosts(sorted),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).usageAgentCosts(sorted),
+    () =>
       unwrap(
         client.GET("/v1/usage/agent-costs", {
           params: { query: { ids: sorted.join(",") } },
         }),
       ) as Promise<UsageAgentCostsResponse>,
-    retry: false,
-  });
+  );
 }
 
 /**
@@ -1239,29 +1239,31 @@ export function usageAgentCostsQuery(
  * not shared with them included.
  */
 export function answerablePendingRequestsQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).answerablePendingRequests,
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).answerablePendingRequests,
+    () =>
       unwrap(
         client.GET("/v1/pending-requests"),
       ) as Promise<ListAnswerablePendingRequestsResponse>,
-    retry: false,
-    refetchInterval: LIVE_REFETCH_MS,
-  });
+    {
+      refetchInterval: LIVE_REFETCH_MS,
+    },
+  );
 }
 
 export function pendingRequestsQuery(client: ApiClient, id: string) {
-  return queryOptions({
-    queryKey: queryKeysOf(client).pendingRequests(id),
-    queryFn: () =>
+  return queryOptions(
+    queryKeysOf(client).pendingRequests(id),
+    () =>
       unwrap(
         client.GET("/v1/sessions/{id}/pending-requests", {
           params: { path: { id } },
         }),
       ) as Promise<ListPendingRequestsResponse>,
-    retry: false,
-    refetchInterval: LIVE_REFETCH_MS,
-  });
+    {
+      refetchInterval: LIVE_REFETCH_MS,
+    },
+  );
 }
 
 /**

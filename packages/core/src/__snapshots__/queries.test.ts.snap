@@ -97,16 +97,6 @@ exports[`query keys 1`] = `
     },
     "agents",
   ],
-  "agentsOnConnection": [
-    {
-      "actor": "user:u-1",
-      "workspace": "w-1",
-    },
-    "agents",
-    {
-      "connection": "coding",
-    },
-  ],
   "answerablePendingRequests": [
     {
       "actor": "user:u-1",
