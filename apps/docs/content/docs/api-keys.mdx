@@ -14,7 +14,9 @@ API 키는 `/v1` 세션 API를 부르는 Bearer 토큰(`Authorization: Bearer <k
 | 종류 | 발급 주체 | 접근 범위 |
 | --- | --- | --- |
 | 개인 키 (`personal`) | 모든 구성원(본인용) | 발급자의 현재 역할과 키 scope의 교집합 |
-| 에이전트 키 (`agent`) | 워크스페이스 admin, 해당 에이전트 관리자 | 지정한 에이전트의 설정·세션만 |
+| 에이전트 키 (`agent`) | 워크스페이스 admin, 해당 에이전트 관리자 | 지정한 에이전트의 세션만 |
+
+API 키로 부를 수 있는 것은 키 확인(`GET /v1`, `/v1/auth/me`), 쓸 수 있는 에이전트 찾기(`GET /v1/usable-agents`), 세션의 시작·상태·메시지·turn·이벤트·대기 중인 요청·비용·결과 파일, 세션 제어(`interrupt`·`pause`·`resume`·`restart`·`close`·`terminate`)와 복구 결정, push 요청과 PR, receipt다. 세션 목록(`GET /v1/sessions`)은 개인 키와 운영자 키만 부른다. 그 밖의 경로는 `403 FORBIDDEN`(`reason_code: web_session_required`)이다.
 
 개인 키는 발급한 사람으로 동작하며, 발급자가 비활성화되면 `401`로 중단된다. 에이전트 키는 키 자체로 동작해 발급자가 떠나도 계속 유효하다.
 
