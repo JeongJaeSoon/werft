@@ -13,6 +13,7 @@ import {
   memberMe,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
+import { githubAppState } from "../workspace-github-access.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -157,6 +158,25 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
     );
   });
 
+  test("한 App은 설치되어 있고 다른 App은 확인에 실패해도 GitHub가 빠졌다고 하지 않는다", () => {
+    const failed = githubConnection({
+      check: {
+        state: "failed",
+        reason_code: "github_unavailable",
+        checked_at: AT,
+      },
+    });
+    const installed = githubConnection({
+      installations: [githubInstallation()],
+    });
+    for (const connections of [
+      [installed, failed],
+      [failed, installed],
+    ]) {
+      expect(githubAppState({ ...githubSettings(), connections })).toBe("done");
+    }
+  });
+
   test("보관된 에이전트에는 칸이 없고 읽지도 않는다", async () => {
     const base = routes();
     const { api } = renderAt(DETAIL, {
@@ -205,6 +225,28 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
     await waitFor(() =>
       expect(api.calls.some((c) => c.path === GITHUB_SETTINGS)).toBe(true),
     );
+    expect(box()).toBeNull();
+  });
+
+  test.each([
+    ["Slack 연결 목록", `${PATH}/identities`, [`${PATH}/github`]],
+    ["에이전트의 GitHub 탭", `${PATH}/github`, [`${PATH}/identities`]],
+    [
+      "워크스페이스의 GitHub 설정",
+      GITHUB_SETTINGS,
+      [`${PATH}/identities`, `${PATH}/github`],
+    ],
+  ])("%s을 읽는 중이면 다른 읽기가 다 답해도 칸을 그리지 않는다", async (_, slow, others) => {
+    const { api } = renderAt(DETAIL, {
+      ...routes(),
+      [`GET ${slow}`]: () => new Promise<Response>(() => {}),
+    });
+    await screen.findByRole("tablist", { name: "에이전트 상세" });
+    await waitFor(() => {
+      for (const path of [slow, ...others]) {
+        expect(api.calls.some((c) => c.path === path)).toBe(true);
+      }
+    });
     expect(box()).toBeNull();
   });
 
