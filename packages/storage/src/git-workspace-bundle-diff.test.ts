@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -447,7 +448,7 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
    * A whole checkpoint of the first two captures, two bundles long: all the
    * history is in them, and the second is thin on the first.
    */
-  async function wholeParent() {
+  async function wholeParent(): Promise<[Uint8Array, Uint8Array]> {
     for (const [name, oid] of [
       ["a-head", first.head],
       ["a", first.snapshot],
@@ -511,6 +512,8 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
 
     await write("a.txt", "one\nlocal\n");
     await write("n.txt", "new\n");
+    // More than the room git is given beyond the bytes it is handed.
+    await writeFile(join(repo, "big.bin"), randomBytes(1536 * 1024));
     const head = await commitAll("local");
     await write("dir/b.txt", "kept\ndirty\n");
     first = { head, snapshot: await snapshotOn(head) };
@@ -666,37 +669,40 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
     },
   );
 
-  test("a whole parent chain is given room for its thin links, a light one is not", async () => {
+  test("the git that opens a parent may write as much as the parent and the chain hold, and room for thin links only when the parent has several", async () => {
     const { bytes, snapshot } = await turnOnSecond();
-    const room: Record<string, number> = {};
-    const gitRunner: GitCommandRunner = (args, options) => {
-      const opening = args.find(
-        (arg) => arg.includes("verify/parent") || arg.includes("pack-parent"),
-      );
-      if (opening !== undefined && options.limits !== undefined) {
-        room[opening.includes("verify/parent") ? "whole" : "light"] =
-          options.limits.fileSizeBytes;
-      }
-      return defaultGitRunner(args, options);
+    const [wholeA, wholeB] = await wholeParent();
+    const room = async (
+      parent: Uint8Array[],
+      commit: string,
+      needs?: string[],
+    ) => {
+      let written = 0;
+      await count({
+        chain: [bytes],
+        commit: snapshot,
+        from: { commit, ...(needs === undefined ? {} : { needs }), parent },
+        gitRunner: (args, options) => {
+          if (args.some((arg) => /verify\/parent|pack-parent/.test(arg))) {
+            written = options.limits?.fileSizeBytes ?? 0;
+          }
+          return defaultGitRunner(args, options);
+        },
+        needs: [base],
+      });
+      return written;
     };
-    const chain = [bytes];
-    const from = { commit: second.snapshot, needs: [base] };
-    await count({
-      chain,
-      commit: snapshot,
-      from: { commit: second.snapshot, parent: await wholeParent() },
-      gitRunner,
-      needs: [base],
-    });
-    await count({
-      chain,
-      commit: snapshot,
-      from: { ...from, parent: [firstLink, secondLink] },
-      gitRunner,
-      needs: [base],
-    });
-    expect(room.whole).toBeGreaterThanOrEqual(DEFAULT_MAX_GIT_MEMORY_BYTES);
-    expect(room.light).toBeLessThan(DEFAULT_MAX_GIT_MEMORY_BYTES);
+    const held = (...chain: Uint8Array[]) =>
+      chain.reduce((sum, link) => sum + link.byteLength, bytes.byteLength);
+    const light = await room([firstLink, secondLink], second.snapshot, [base]);
+    expect(light).toBeGreaterThanOrEqual(held(firstLink, secondLink));
+    expect(light).toBeLessThan(DEFAULT_MAX_GIT_MEMORY_BYTES);
+    const one = await room([wholeA], first.snapshot);
+    expect(one).toBeGreaterThanOrEqual(held(wholeA));
+    expect(one).toBeLessThan(DEFAULT_MAX_GIT_MEMORY_BYTES);
+    expect(
+      await room([wholeA, wholeB], second.snapshot),
+    ).toBeGreaterThanOrEqual(DEFAULT_MAX_GIT_MEMORY_BYTES);
   });
 
   test("counts the first of a history from the one of its needs the commit builds on", async () => {
@@ -733,15 +739,21 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
       needs: [base, older],
     };
     expect(await count(first)).toBeNull();
-    // One line alone is counted; git failing to place its need is not.
-    const { bytes: alone, snapshot: lone } = await turnOnSecond();
-    const alike = { ...first, chain: [alone], commit: lone, needs: [base] };
+    // One line alone is counted; git failing to place one of its needs is
+    // not, though the other is placed.
+    const { bytes: alone, snapshot: lone } = await turnOnSecond([base, newer]);
+    const alike = {
+      ...first,
+      chain: [alone],
+      commit: lone,
+      needs: [base, newer],
+    };
     expect(await count(alike)).not.toBeNull();
     expect(
       await count({
         ...alike,
         gitRunner: (args, options) =>
-          args.includes("--is-ancestor")
+          args.includes("--is-ancestor") && args.includes(newer)
             ? Promise.resolve({ exitCode: 128, stderr: "", stdout: "" })
             : defaultGitRunner(args, options),
       }),
