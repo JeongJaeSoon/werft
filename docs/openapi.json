@@ -394,6 +394,12 @@
             "description": "Keeps the agents no one live administers now (`ownerless` true).",
             "type": "string",
             "const": "true"
+          },
+          "managing_team_id": {
+            "description": "Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           }
         }
       },
@@ -1082,6 +1088,19 @@
           "scope",
           "since",
           "by"
+        ]
+      },
+      "UsageAgentCostsQuery": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 3700
+          }
+        },
+        "required": [
+          "ids"
         ]
       },
       "UsagePeopleQuery": {
@@ -31547,6 +31566,44 @@
         "required": [
           "rows",
           "totals"
+        ],
+        "additionalProperties": false
+      },
+      "UsageAgentCostsResponse": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "agent_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "cost_micros": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "agent_id",
+                "cost_micros"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "since",
+          "items"
         ],
         "additionalProperties": false
       },
@@ -107103,6 +107160,17 @@
               "type": "string",
               "const": "true"
             }
+          },
+          {
+            "name": "managing_team_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
           }
         ],
         "responses": {
@@ -164826,6 +164894,213 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/UsageBreakdownResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/usage/agent-costs": {
+      "get": {
+        "operationId": "getUsageAgentCosts",
+        "tags": [
+          "Limits & receipts"
+        ],
+        "summary": "What each of a page of agents cost in the last 30 days",
+        "description": "For each agent named in `ids` (comma-separated, at most 100), what it cost since `since`, 00:00 UTC 30 days before today: its sessions created since then (`GET /v1/usage/breakdown` `by=agent`'s `cost_usd`) and its conversation calls made since then (that row's `conversation.cost_usd`), added up in millionths of a dollar (`cost_micros`, so 1.5 USD is 1500000). A call reserved, in flight or timed out adds 0 until it settles; a released call adds nothing. An agent with no session or call since then has `cost_micros` 0.\n\nWho reads which agent is as for `GET /v1/usage/summary` with `scope=agent`: the workspace's admins every agent, an agent's admins that agent. An agent the caller may not read, an agent of another workspace and an id of no agent are left out of `items` alike, with no error, so a list can ask for its whole page. `items` follow the order of `ids`, each agent once. More than 100 ids, or an id that is not a UUID, is 400.\n\nAn API key cannot call it: every key gets 403 (`web_session_required`), and it is called only with the console login (the cookie session), whatever the scope line below says.\n\nIt changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "x-scope": "sessions:read",
+        "security": [
+          {
+            "bearerApiKey": [
+              "sessions:read"
+            ]
+          },
+          {
+            "cookieSession": [
+              "sessions:read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 3700
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The agents' costs the caller may read.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "since": "2026-11-18T00:00:00.000Z",
+                  "items": [
+                    {
+                      "agent_id": "019a0000-0000-7000-8000-0000000000c1",
+                      "cost_micros": 96400000
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/UsageAgentCostsResponse"
                 }
               }
             }

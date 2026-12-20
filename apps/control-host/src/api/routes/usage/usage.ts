@@ -6,6 +6,8 @@ import {
   sessionUsageResponseSchema,
   usageAchievementsQuerySchema,
   usageAchievementsResponseSchema,
+  usageAgentCostsQuerySchema,
+  usageAgentCostsResponseSchema,
   usageBreakdownQuerySchema,
   usageBreakdownResponseSchema,
   usageOutcomesQuerySchema,
@@ -84,6 +86,15 @@ export function registerUsageRoutes(router: ApiRouter, service: UsageService) {
       query,
     );
     return jsonWithSchema(context, usageBreakdownResponseSchema, breakdown);
+  });
+
+  apiRoute(router, "getUsageAgentCosts", async (context) => {
+    const query = requireQuery(context, usageAgentCostsQuerySchema);
+    const costs = await service.getUsageAgentCosts(
+      context.get("caller"),
+      query,
+    );
+    return jsonWithSchema(context, usageAgentCostsResponseSchema, costs);
   });
 
   apiRoute(router, "getUsagePeople", async (context) => {

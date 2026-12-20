@@ -7042,6 +7042,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/usage/agent-costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What each of a page of agents cost in the last 30 days
+         * @description For each agent named in `ids` (comma-separated, at most 100), what it cost since `since`, 00:00 UTC 30 days before today: its sessions created since then (`GET /v1/usage/breakdown` `by=agent`'s `cost_usd`) and its conversation calls made since then (that row's `conversation.cost_usd`), added up in millionths of a dollar (`cost_micros`, so 1.5 USD is 1500000). A call reserved, in flight or timed out adds 0 until it settles; a released call adds nothing. An agent with no session or call since then has `cost_micros` 0.
+         *
+         *     Who reads which agent is as for `GET /v1/usage/summary` with `scope=agent`: the workspace's admins every agent, an agent's admins that agent. An agent the caller may not read, an agent of another workspace and an id of no agent are left out of `items` alike, with no error, so a list can ask for its whole page. `items` follow the order of `ids`, each agent once. More than 100 ids, or an id that is not a UUID, is 400.
+         *
+         *     An API key cannot call it: every key gets 403 (`web_session_required`), and it is called only with the console login (the cookie session), whatever the scope line below says.
+         *
+         *     It changes nothing.
+         *
+         *     **Scope:** `sessions:read` (API key or cookie session).
+         */
+        get: operations["getUsageAgentCosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/usage/people": {
         parameters: {
             query?: never;
@@ -7249,6 +7277,11 @@ export interface components {
              * @constant
              */
             ownerless?: "true";
+            /**
+             * Format: uuid
+             * @description Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.
+             */
+            managing_team_id?: string;
         };
         ListUsableAgentsQuery: {
             cursor?: string;
@@ -7448,6 +7481,9 @@ export interface components {
             agent_id?: string;
             /** @enum {string} */
             by: "model" | "agent";
+        };
+        UsageAgentCostsQuery: {
+            ids: string;
         };
         UsagePeopleQuery: {
             since: string;
@@ -13749,6 +13785,15 @@ export interface components {
                     };
                 };
             };
+        };
+        UsageAgentCostsResponse: {
+            /** Format: date-time */
+            since: string;
+            items: {
+                /** Format: uuid */
+                agent_id: string;
+                cost_micros: number;
+            }[];
         };
         UsagePeopleResponse: {
             period: {
@@ -41933,6 +41978,7 @@ export interface operations {
                 ids?: string;
                 connection_id?: string;
                 ownerless?: "true";
+                managing_team_id?: string;
             };
             header?: never;
             path?: never;
@@ -69899,6 +69945,102 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["UsageBreakdownResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getUsageAgentCosts: {
+        parameters: {
+            query: {
+                ids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The agents' costs the caller may read. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "since": "2026-11-18T00:00:00.000Z",
+                     *       "items": [
+                     *         {
+                     *           "agent_id": "019a0000-0000-7000-8000-0000000000c1",
+                     *           "cost_micros": 96400000
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UsageAgentCostsResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
