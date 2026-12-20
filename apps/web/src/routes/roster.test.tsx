@@ -291,7 +291,9 @@ describe("에이전트 명단 (/dm)", () => {
     const picks = () => rows().map((row) => row.dataset.picked);
     expect(picks()).toEqual(["true", undefined]);
     for (const row of rows()) {
-      expect(row.className.split(/\s+/)).toContain("md:data-[picked]:bg-active");
+      expect(row.className.split(/\s+/)).toContain(
+        "md:data-[picked]:bg-active",
+      );
     }
     (rowLink("리뷰 도우미").closest("tr") as HTMLElement).click();
     await waitFor(() => expect(picks()).toEqual([undefined, "true"]));
@@ -665,7 +667,12 @@ describe("에이전트 명단 (/dm)", () => {
 
     // 최근 세션 한 줄: 제목은 줄임표, 제목과 시각은 위아래로, 상태는 가운데.
     const recent = await screen.findByRole("link", { name: /배포 점검/ });
-    for (const token of ["flex", "min-w-0", "items-center", "justify-between"]) {
+    for (const token of [
+      "flex",
+      "min-w-0",
+      "items-center",
+      "justify-between",
+    ]) {
       expect(tokens(recent)).toContain(token);
     }
     const title = recent.querySelector("span span");
@@ -700,7 +707,9 @@ describe("에이전트 명단 (/dm)", () => {
     expect(tokens(rowLink("결제 에이전트"))).toContain("text-muted-foreground");
     expect(tokens(rowLink("결제 에이전트"))).not.toContain("text-foreground");
     expect(tokens(rowLink("리뷰 도우미"))).toContain("text-foreground");
-    expect(tokens(rowLink("리뷰 도우미"))).not.toContain("text-muted-foreground");
+    expect(tokens(rowLink("리뷰 도우미"))).not.toContain(
+      "text-muted-foreground",
+    );
     for (const token of ["flex", "min-w-0", "items-center", "gap-2"]) {
       expect(tokens(rowLink("리뷰 도우미").parentElement)).toContain(token);
     }
