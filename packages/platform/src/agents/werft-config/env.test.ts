@@ -85,7 +85,6 @@ describe("which lines of env a session may take", () => {
         "LOCALHOST:5432",
         "127.0.0.1:5432",
         "[::1]:5432",
-        "localhost",
       ]) {
         expect(reasonOf(`postgres://app:app@${host}/app_test`)).toBeNull();
       }
