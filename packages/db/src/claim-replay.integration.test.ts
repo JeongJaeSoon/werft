@@ -18,6 +18,7 @@ import { Pool } from "pg";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -32,7 +33,6 @@ import {
   workerLaunches,
 } from "./schema.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import {
   confirmExecutionGone,
   launchSession,

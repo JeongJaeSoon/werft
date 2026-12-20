@@ -122,7 +122,7 @@ curl --max-time 10 -sS -o /dev/null -w '%{http_code}\n' "$API/v1/auth/login" \
 rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 ```
 
-`200`이 나오면 된 것이다. 이 확인은 응답이 준 로그인 세션을 버린다. `admin-password`는 비밀번호 관리자처럼 안전한 곳에 옮긴 뒤 지운다. 콘솔 밖에서 admin의 로그인 세션으로 관리 API를 부르는 방법(`cookieSession`)은 설치가 서빙하는 API 레퍼런스(`/docs`)에 있다.
+`200`이 나오면 된 것이다. 이 확인은 응답이 준 로그인 세션을 버린다. `admin-password`는 비밀번호 관리자처럼 안전한 곳에 옮긴 뒤 지운다. 멤버·팀·초대 같은 관리는 콘솔 화면에서 한다.
 
 ### 2. 사용자별 key 발급
 
@@ -168,7 +168,7 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 | grants revoke | 지정한 세션의 실행 권한과 자격 증명을 회수하고 실행 종료를 요청한다 |
 | grants restore | execution 부재가 확인된 뒤 실행 권한을 복원한다. 폐기한 API key를 되살리지 않는다 |
 
-workspace admin은 컨테이너에 들어가지 않고 웹 로그인 세션으로 같은 회수와 복원을 한다: `POST /v1/admin/sessions/{id}/execution-revocation`과 `POST /v1/admin/sessions/{id}/execution-restore`에 `{"reason": "<text>"}`를 보낸다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
+같은 회수와 복원을 하는 화면은 준비 중이다. 그때까지는 예외로, workspace admin이 컨테이너에 들어가지 않고 admin 로그인 세션으로 API를 부른다: `POST /v1/admin/sessions/{id}/execution-revocation`과 `POST /v1/admin/sessions/{id}/execution-restore`에 `{"reason": "<text>"}`를 보낸다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
 
 호스트 운영자가 `grants revoke`로 회수한 세션은 운영자만 `grants restore`로 복원한다. admin이 복원을 부르면 409 `REQUEST_STALE`(`details.reason_code`는 `operator_revoked`)로 거절되고 아무것도 바뀌지 않는다. 누가 회수했는지 기록되지 않은 회수도 운영자의 회수로 본다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(member 포함)이 읽는다.
 
@@ -181,25 +181,25 @@ workspace admin은 컨테이너에 들어가지 않고 웹 로그인 세션으�
 - 개인 key와 에이전트 key는 권한 요청과 질문에 답하지 못한다(`403`, `reason_code: web_session_required`). 웹에 로그인한 사람이나 연결된 Slack 사용자가 답한다.
 ### 5. 멤버 내보내기와 인수
 
-admin이 로그인 세션으로 `POST /v1/members/{user_id}/disable`(본문 `{}` 또는 `{"reason": "…"}`)을 부른다. 다른 admin도 비활성으로 만들 수 있다. 자기 자신은 비활성으로 만들 수 없고(`403 SELF_PROTECTED`), 마지막 살아 있는 admin도 비활성으로 만들 수 없다(`409 LAST_ADMIN`). 비상 관리자도 다른 admin을 비상 관리자로 바꾸기 전에는 비활성으로 만들 수 없다(`409 REVISION_CONFLICT`, `reason_code: emergency_admin`).
+admin이 콘솔 **구성원** 화면에서 멤버를 비활성화한다. 이 동작은 화면 전용이며 API key나 스크립트로 부를 수 없다. 다른 admin도 비활성으로 만들 수 있다. 자기 자신은 비활성으로 만들 수 없고(`403 SELF_PROTECTED`), 마지막 살아 있는 admin도 비활성으로 만들 수 없다(`409 LAST_ADMIN`). 비상 관리자도 다른 admin을 비상 관리자로 바꾸기 전에는 비활성으로 만들 수 없다(`409 REVISION_CONFLICT`, `reason_code: emergency_admin`).
 
 - 한 번에 membership을 비활성으로 만들고, 그 사람의 로그인 세션 전부와 그 workspace의 개인 key를 폐기하고, 연결된 Slack 계정을 회수한다. 에이전트 key는 건드리지 않는다.
-- 그 사람이 요청한 닫히지 않은 세션은 인수 대기가 된다. 돌던 turn까지만 마치고, 새 메시지는 `409 TAKEOVER_REQUIRED`로 거절된다. admin이 `GET /v1/takeovers`로 목록을 보고 `POST /v1/sessions/{id}/takeover`로 인수하면 그 admin이 요청자가 된다.
-- `POST /v1/members/{user_id}/enable`은 membership만 되살린다. 폐기한 로그인 세션, 개인 key, Slack 연결은 돌아오지 않으므로 다시 로그인하고 key를 새로 받는다. 아직 인수하지 않은 세션은 그 사람에게 돌아간다.
-- 계정 전체를 막으려면 `POST /v1/users/{user_id}/disable`·`/enable`을 쓴다. 대상이 호출한 사람이 admin인 workspace에만 속할 때 허용된다.
-- 외부 디렉터리(SCIM)와 동기화하지 않는다. 사내 SSO에서 사람을 내보내도 여기에는 반영되지 않으므로 이 API를 따로 부른다. 부르기 전까지 그 사람의 로그인은 [로그인의 최대 수명](#로그인과-키의-최대-수명)까지만 가고, Slack 연결은 그대로 듣는다.
+- 그 사람이 요청한 닫히지 않은 세션은 인수 대기가 된다. 돌던 turn까지만 마치고, 새 메시지는 `409 TAKEOVER_REQUIRED`로 거절된다. admin이 콘솔에서 인수 대기 세션을 보고 인수하면 그 admin이 요청자가 된다.
+- **다시 활성화**는 membership만 되살린다. 폐기한 로그인 세션, 개인 key, Slack 연결은 돌아오지 않으므로 다시 로그인하고 key를 새로 받는다. 아직 인수하지 않은 세션은 그 사람에게 돌아간다.
+- 계정 전체를 정지하거나 복귀하는 화면은 지금 콘솔에 없다. 콘솔 **구성원** 화면의 정지·활성화는 이 workspace의 membership만 다룬다.
+- 외부 디렉터리(SCIM)와 동기화하지 않는다. 사내 SSO에서 사람을 내보내도 여기에는 반영되지 않으므로 콘솔에서 따로 비활성화한다. 비활성화하기 전까지 그 사람의 로그인은 [로그인의 최대 수명](#로그인과-키의-최대-수명)까지만 가고, Slack 연결은 그대로 듣는다.
 
 ### 6. 감사 기록과 보존 기간
 
 권한 판정은 허용이든 거절이든 모두 감사 기록으로 남긴다. 워크스페이스·에이전트·세션 읽기와 사유 없는 세션 쓰기(메시지, 멈춤·닫기, 복구, 이름 바꾸기)의 허용은 "일반 허용"으로 표시한다. 감사 목록과 내보내기는 거절과 관리 동작·승인·Slack 입력의 허용만 보이고, `include_ordinary_allows=true`를 주면 일반 허용도 보인다. 일반 허용 가운데 읽기는 한 시간 창마다 한 줄에 횟수를 세고, 바꾸는 동작은 요청마다 한 줄이다. 같은 주체가 같은 길(web, API 등)로 같은 대상을 읽으면 UTC 정시부터 한 시간 동안은 한 줄이고, 그 줄의 `at`은 첫 읽기, `counted.count`는 읽은 횟수, `counted.last_at`은 마지막 읽기, `request_id`는 첫 요청의 것이다. 그 창의 둘째 읽기부터는 그 요청의 `X-Request-Id`로 행을 찾을 수 없다. 메시지, 멈춤·닫기, 복구, 이름 바꾸기와 거절은 묶지 않는다. 화면이 단추나 칸을 보일지 묻는 물음은 판정이 아니어서 남기지 않는다. 이벤트 스트림은 연결 하나가 요청 하나다. 열 때의 허용 한 줄을 남기고, 그 뒤의 읽기는 거절로 바뀔 때만 한 줄을 더 남긴다. 판정 행을 쓰지 못하면 그 요청은 허용하지 않는다. DB가 쓰기를 받지 못하는 동안에는 읽기 요청도 `503`이다. 판정 행은 고칠 수 없다. 묶은 읽기의 횟수와 마지막 시각은 판정 행 옆의 표(`authz_decision_repeats`)에 두며, 횟수는 늘기만 하고 줄일 수 없다. 행의 `request_id`는 응답의 `X-Request-Id`이고, 그 요청이 남긴 receipt와 같다.
 
-- **읽기.** admin은 콘솔의 설정 > 워크스페이스 > 감사 기록에서 기간·종류·사람·에이전트로 거르고, 같은 요청의 행을 이어 보고, NDJSON 파일로 내보낸다. MCP 호출 행에는 서버와 도구가 보인다. 거르기는 주소에도 실린다(`?agent_id=`, `action=`, `period=day|week|month`, `kind=`, `actor_user_id=`). 같은 내용을 로그인 세션으로 `GET /v1/audit/events`(`limit` 기본 50, 최대 200)로 읽는다. member와 API key는 `403`이다.
+- **읽기.** admin은 콘솔의 설정 > 워크스페이스 > 감사 기록에서 기간·종류·사람·에이전트로 거르고, 같은 요청의 행을 이어 보고, NDJSON 파일로 내보낸다. MCP 호출 행에는 서버와 도구가 보인다. 거르기는 주소에도 실린다(`?agent_id=`, `action=`, `period=day|week|month`, `kind=`, `actor_user_id=`). 이 화면은 admin만 볼 수 있고 member와 API key·스크립트는 `403`이다.
 - **내보내기.** `Accept: application/x-ndjson`을 주면 거른 행 전체를 한 줄씩 보내고, 마지막 줄은 `{"kind":"end","rows":N}`이다. 행 수나 걸린 시간으로 끊지 않고, 쪽씩 읽어 맞는 행을 끝까지 보낸다. API 프로세스마다 한 workspace에서 한 번에 하나만 돌고, 같은 프로세스에 온 둘째는 거절하지 않고 차례를 기다린다. 기다리는 동안 그 응답에는 `{"kind":"waiting","ahead":N}` 줄만 온다(`N`은 앞선 내보내기 수, 바뀔 때와 15초마다). 끝 줄이 없는 파일은 완전하지 않으므로 받은 마지막 줄의 `cursor`로 다시 부른다.
-- **보존 기간.** 기본 90일이다. admin이 로그인 세션으로 `POST /v1/workspaces/{id}/audit-retention`(`{"audit_retention_days": …}`, 30~3650)으로 바꾼다. 지금 값은 `GET /v1/auth/me`의 `workspace.settings`에 있다. 기간이 지난 판정 행과 receipt도 DB에서 지우지 않는다. 감사 기록에는 보존 기간 안의 것만 나온다.
+- **보존 기간.** 기본 90일이다. admin이 콘솔 화면에서 30~3650일 사이로 바꾼다(콘솔 화면 전용이며 API key나 스크립트로는 부를 수 없다). 기간이 지난 판정 행과 receipt도 DB에서 지우지 않는다. 감사 기록에는 보존 기간 안의 것만 나온다.
 
 ### 7. 공유 범위 밖의 세션
 
-admin에게도 공유 범위 밖 세션은 목록·상세·turn에 보이지 않는다(`404`). 그런 세션은 아래 길로만 다룬다. 사유(`justification`, 1000자까지)는 판정 기록에 남는다.
+admin에게도 공유 범위 밖 세션은 목록·상세·turn에 보이지 않는다(`404`). 그런 세션은 아래 길로만 다룬다. 사유(`justification`, 1000자까지)는 판정 기록에 남는다. 관리 목록, 감사 열람, 관리 복구는 화면이 준비 중이며, 그때까지는 예외로 admin 로그인 세션으로 API를 부른다. 관리 종료는 화면에서 한다.
 
 - **관리 목록.** `GET /v1/admin/sessions`는 admin이 범위와 관계없이 workspace의 세션을 최근 것부터 본다. 항목은 만든 사람, agent release, 상태, 공유 범위 같은 메타데이터뿐이고 메시지·제목·요약은 없다.
 - **감사 열람.** `POST /v1/sessions/{id}/audit-read`(`{"justification": "…"}`)는 세션 상세와 turn 한 페이지(`cursor`·`limit`)를 돌려주고, 읽을 때마다 감사 기록이 하나 남는다. 읽기만 하므로 그 뒤에도 메시지·응답·종료는 `404`다.
@@ -219,7 +219,7 @@ admin에게도 공유 범위 밖 세션은 목록·상세·turn에 보이지 않
 
 #### 로그인과 키의 최대 수명
 
-설치에는 로그인과 API key 종류마다 날수로 된 최대 수명이 있다. admin이 자기 로그인 세션으로 `GET`·`PATCH /v1/credential-lifetimes`로 읽고 바꾼다. API key로는 할 수 없다(`403`). 환경 변수로는 정하지 않는다. 콘솔에서는 **설정 > 워크스페이스 > 로그인**의 **로그인·API 키 최대 수명**에서 종류마다 날수를 고치고, 그 아래 **이미 있는 키에도 적용**에서 만료 없는 key를 옮긴다. admin의 key 목록에는 만료가 없거나, 오늘 발급한 key가 받을 수 있는 날보다 만료가 먼 key에 **최대 수명 밖** 표시가 붙는다. member에게는 붙지 않는다.
+설치에는 로그인과 API key 종류마다 날수로 된 최대 수명이 있다. admin이 콘솔 화면에서만 읽고 바꾼다. API key나 스크립트로는 할 수 없다(`403`). 환경 변수로는 정하지 않는다. **설정 > 워크스페이스 > 로그인**의 **로그인·API 키 최대 수명**에서 종류마다 날수를 고치고, 그 아래 **이미 있는 키에도 적용**에서 만료 없는 key를 옮긴다. admin의 key 목록에는 만료가 없거나, 오늘 발급한 key가 받을 수 있는 날보다 만료가 먼 key에 **최대 수명 밖** 표시가 붙는다. member에게는 붙지 않는다.
 
 | 종류 | 필드 | 기본값 | 넣을 수 있는 값 |
 | --- | --- | --- | --- |
@@ -233,7 +233,7 @@ admin에게도 공유 범위 밖 세션은 목록·상세·turn에 보이지 않
 - **key.** 최대 수명은 key를 발급할 때 찍는다. 만료 없이 발급한 key는 90일을, 최대 수명이 더 짧으면 그 값을 받고, 최대 수명보다 긴 만료는 거절한다(`400 BAD_REQUEST`, `details.reason_code: expires_beyond_max`). 이미 있는 key는 최대 수명을 바꿔도 달라지지 않는다. 만료가 있든 없든 같다.
 - **제한 없음.** `null`이면 그 종류에는 따로 끝이 없다. 로그인은 쓰는 동안 계속 밀리고, 만료 없이 발급한 key는 폐기할 때까지 산다.
 - **receipt.** 바꿀 때마다 모든 종류의 앞 값과 뒤 값을 담은 `set_credential_lifetimes` receipt가 남는다.
-- **만료 없는 key에 적용.** 만료 없는 key는 admin이 적용할 때만 만료를 받는다. admin은 먼저 `GET /v1/credential-lifetimes/existing-keys`로 옮길 key의 종류별 수와 그중 가장 최근에 쓴 때, 그리고 만료 없는 운영자 key의 수를 본다. `POST /v1/credential-lifetimes/existing-keys/apply`를 보내면 그 워크스페이스에서 폐기되지 않고 만료가 없는 개인·에이전트 key가 그때부터 30일 뒤 만료를 받으므로, 그날 끊기는 key는 없다. 이미 있는 key에 적용하면 종류의 최대 수명과 상관없이 30일 유예를 준다. 새로 발급하는 key는 최대 수명을 따른다. 제한 없음인 종류, 만료가 이미 있는 key(아무리 먼 날짜라도), 운영자 key는 그대로다. 옮긴 key에는 `lifetime_applied_at`이 남고, 그 key를 보는 사람(개인 key는 발급한 사람, 에이전트 key는 그 에이전트의 관리자)의 key 목록(`GET /v1/api-keys`)에 실린다. Slack이나 메일 같은 알림은 따로 보내지 않는다. 옮긴 key가 있으면 종류별 수와 그 만료를 담은 `apply_credential_lifetimes` receipt가 남고, 없으면 아무것도 쓰지 않는다. 두 요청 모두 로그인한 admin만 할 수 있다(API key는 `403`).
+- **만료 없는 key에 적용.** 만료 없는 key는 admin이 적용할 때만 만료를 받는다. admin은 먼저 **이미 있는 키에도 적용**에서 옮길 key의 종류별 수와 그중 가장 최근에 쓴 때, 그리고 만료 없는 운영자 key의 수를 본다. 적용하면 그 워크스페이스에서 폐기되지 않고 만료가 없는 개인·에이전트 key가 그때부터 30일 뒤 만료를 받으므로, 그날 끊기는 key는 없다. 이미 있는 key에 적용하면 종류의 최대 수명과 상관없이 30일 유예를 준다. 새로 발급하는 key는 최대 수명을 따른다. 제한 없음인 종류, 만료가 이미 있는 key(아무리 먼 날짜라도), 운영자 key는 그대로다. 옮긴 key에는 `lifetime_applied_at`이 남고, 그 key를 보는 사람(개인 key는 발급한 사람, 에이전트 key는 그 에이전트의 관리자)의 key 목록(`GET /v1/api-keys`)에 실린다. Slack이나 메일 같은 알림은 따로 보내지 않는다. 옮긴 key가 있으면 종류별 수와 그 만료를 담은 `apply_credential_lifetimes` receipt가 남고, 없으면 아무것도 쓰지 않는다. 이 두 화면은 로그인한 admin만 쓸 수 있다(API key·스크립트는 `403`).
 - **로그인 최대 수명이 막는 것.** 비밀번호 로그인을 닫은 설치(`emergency_only`)에서는 다시 로그인할 때가 사내 SSO에 그 사람의 계정이 아직 있는지 묻는 때다. 비밀번호가 열려 있으면 SSO에서 빠진 사람도 비밀번호로 다시 들어올 수 있으므로 멤버를 비활성화한다([5단계](#5-멤버-내보내기와-인수)).
 
 ### 9. Slack 운영자 CLI

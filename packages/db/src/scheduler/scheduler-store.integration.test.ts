@@ -15,7 +15,11 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
-import { confirmExecutionGone, TEST_QUEUE } from "../testing/launches.ts";
+import {
+  confirmExecutionGone,
+  planLaunchFor,
+  TEST_QUEUE,
+} from "../testing/launches.ts";
 
 /**
  * Real PostgreSQL only: PGlite has a single connection, so it cannot show
@@ -491,6 +495,8 @@ integration("PostgresSchedulerStore under concurrent reservations", () => {
         .from(turns)
         .where(eq(turns.sessionId, sessionId)),
     ).toEqual([{ status: "queued" }]);
+    // The line holds the sessions a pass has planned for.
+    await planLaunchFor(db, sessionId);
     const { waiting } = await store.inspectDemand({ limit: 100 });
     expect(
       waiting.find((w) => w.sessionId === sessionId)?.returnedForRoom,

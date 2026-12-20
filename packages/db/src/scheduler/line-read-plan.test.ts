@@ -16,7 +16,11 @@ import * as schema from "../schema.ts";
 import { attempts, sessions, turns, workerLaunches } from "../schema.ts";
 import { awaitingLaunch, readLineFacts } from "../sessions/line-facts.ts";
 import { turnPersonFlags } from "../sessions/queue-keys.ts";
-import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
+import {
+  confirmExecutionGone,
+  launchSession,
+  planLaunchFor,
+} from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 
 /**
@@ -120,6 +124,8 @@ async function inLine(
       }),
     })
     .where(eq(turns.sessionId, sessionId));
+  // Only a session with a plan that launches is in the line.
+  await planLaunchFor(db, sessionId);
   return sessionId;
 }
 

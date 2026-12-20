@@ -1136,7 +1136,7 @@ describe("홈 요약", () => {
     ["내 사용량", summaryRoute("me"), () => summary("me", 3)],
     ["설치 한도 값", "GET /v1/limits", () => limits],
     [
-      "작업 중 세션",
+      "진행 중 세션",
       "GET /v1/sessions?status=running",
       () => ({ items: [], next_cursor: null }),
     ],
@@ -1279,7 +1279,7 @@ describe("홈 요약", () => {
           value: "2",
           rows: [
             ["답변 대기", "1"],
-            ["작업 중", "0"],
+            ["진행 중", "0"],
             ["쉬는 중", "1"],
           ],
         },
@@ -1364,7 +1364,7 @@ describe("홈 요약", () => {
         "—",
         expect.stringMatching(/^작업 상태: 답변 대기\d+(분|시간|일)$/),
         "10월 1일 09:00",
-        "진행 중",
+        "끝나지 않음",
       ],
       [
         oneSession.id.slice(0, 8),
@@ -1562,7 +1562,7 @@ describe("홈 요약", () => {
         value: "1,412,009",
         rows: [
           ["답변 대기", "2"],
-          ["작업 중", "4"],
+          ["진행 중", "4"],
           ["쉬는 중", "1,412,003"],
         ],
       }),
@@ -1577,7 +1577,7 @@ describe("홈 요약", () => {
         value: "1,000+",
         rows: [
           ["답변 대기", "2"],
-          ["작업 중", "4"],
+          ["진행 중", "4"],
           ["쉬는 중", "1,000+"],
         ],
       }),
@@ -1862,7 +1862,7 @@ describe("홈 요약", () => {
         value: "2",
         rows: [
           ["답변 대기", "1"],
-          ["작업 중", "1"],
+          ["진행 중", "1"],
           ["쉬는 중", "0"],
         ],
       }),
@@ -1874,7 +1874,7 @@ describe("홈 요약", () => {
         value: "—",
         rows: [
           ["답변 대기", "1"],
-          ["작업 중", "—"],
+          ["진행 중", "—"],
           ["쉬는 중", "0"],
         ],
       }),
@@ -1961,7 +1961,7 @@ describe("홈 요약", () => {
           value: "3+",
           rows: [
             ["답변 대기", "1"],
-            ["작업 중", "1"],
+            ["진행 중", "1"],
             ["쉬는 중", "1+"],
           ],
         },
@@ -2083,7 +2083,7 @@ describe("홈 요약", () => {
         );
         expect(card()?.value).toBe("—미계측");
         expect(card()?.rows).toEqual([
-          ["작업 중", "—미계측"],
+          ["진행 중", "—미계측"],
           ["최근 7일 세션", "—미계측"],
           ["자격 증명", "—미계측"],
         ]);
@@ -2097,7 +2097,7 @@ describe("홈 요약", () => {
       await Bun.sleep(50);
       expect(card()?.value).toBe("—미계측");
       expect(card()?.rows).toEqual([
-        ["작업 중", "—미계측"],
+        ["진행 중", "—미계측"],
         ["최근 7일 세션", "—미계측"],
         ["자격 증명", "—미계측"],
       ]);
@@ -2126,7 +2126,7 @@ describe("홈 요약", () => {
 });
 
 describe("statusPageQuery", () => {
-  test("작업 중·쉬는 중 목록은 답변 대기 목록과 같은 주기로 다시 읽는다", () => {
+  test("진행 중·쉬는 중 목록은 답변 대기 목록과 같은 주기로 다시 읽는다", () => {
     // The open total adds the three lists; read at different paces it would
     // count a session that moved between them twice or not at all.
     const client = withQueryScope({} as ApiClient, SCOPE);

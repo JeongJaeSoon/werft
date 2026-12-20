@@ -109,7 +109,8 @@ const STACK = {
 /**
  * The head of a console page: a breadcrumb line when the page has a way up, a
  * 20/28 title, a 13/20 description 4px under it, actions on the right, no
- * divider, 24px above the content.
+ * divider, 16px between its parts and, from 768px, 24px above the content
+ * (16px below that).
  */
 export function PageHeader({
   title,
@@ -129,7 +130,7 @@ export function PageHeader({
     <h1
       ref={titleRef}
       tabIndex={titleRef ? -1 : undefined}
-      className="m-0 font-medium text-foreground text-title"
+      className="m-0 font-medium text-foreground text-title tracking-normal"
       aria-describedby={hasDescription ? descriptionId : undefined}
     >
       {title}
@@ -139,7 +140,7 @@ export function PageHeader({
     <header
       data-slot="page-header"
       className={cn(
-        "mb-[var(--werft-space-page-head)] flex flex-col gap-3",
+        "mb-4 flex flex-col gap-4 md:mb-[var(--werft-space-page-head)]",
         STACK[stackBelow].head,
         className,
       )}

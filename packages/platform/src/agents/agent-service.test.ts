@@ -353,7 +353,7 @@ describe("agent service", () => {
     expect(saved).toEqual([expect.objectContaining({ packagesEnabled: true })]);
   });
 
-  test("a security level above reduced is saved only where the installation prepared its runtime; a host that names none prepared none", async () => {
+  test("highest is saved only where the installation prepared its runtime, a host that names none prepared none; standard is saved anywhere", async () => {
     const saved: unknown[] = [];
     const { store } = memoryStore();
     const recording: AgentStore = {
