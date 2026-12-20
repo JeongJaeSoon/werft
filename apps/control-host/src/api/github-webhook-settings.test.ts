@@ -475,7 +475,7 @@ describe("the webhook URL Apps and the skill sync read", () => {
 
 describe("carrying GITHUB_WEBHOOK_BASE_URL in on upgrade", () => {
   const CARRIED =
-    "GITHUB_WEBHOOK_BASE_URL was carried into Settings > Integrations > GitHub and is no longer read; remove it";
+    "GITHUB_WEBHOOK_BASE_URL was carried into Settings > Connections & tools > App integrations > GitHub and is no longer read; remove it";
 
   test("an unset or empty value does nothing", async () => {
     for (const env of [{}, { GITHUB_WEBHOOK_BASE_URL: "" }]) {

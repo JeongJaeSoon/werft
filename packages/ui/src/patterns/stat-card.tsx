@@ -33,13 +33,22 @@ export function StatCard({
   ...props
 }: StatCardProps): JSX.Element {
   return (
-    <Card data-slot="stat-card" className={cn("min-w-0", className)} {...props}>
-      <div className="flex items-center gap-2 px-4 text-control text-muted-foreground">
+    <Card
+      data-slot="stat-card"
+      className={cn(
+        "min-w-0 gap-1 border-0 bg-surface-sunken py-4 max-md:py-3",
+        className,
+      )}
+      {...props}
+    >
+      <div className="flex items-center gap-2 whitespace-nowrap px-4 text-caption leading-4 text-muted-foreground max-md:px-3">
         {label}
         {badge}
       </div>
-      <div className="px-4">
-        <StatValue className={cn(muted && "text-subtle-foreground")}>
+      <div className="whitespace-nowrap px-4 max-md:px-3">
+        <StatValue
+          className={cn("max-md:text-title", muted && "text-subtle-foreground")}
+        >
           {value}
         </StatValue>
         {outOf === undefined ? null : (
@@ -52,12 +61,15 @@ export function StatCard({
         )}
       </div>
       {chart ? (
-        <div data-slot="stat-card-chart" className="px-4">
+        <div data-slot="stat-card-chart" className="px-4 max-md:px-3">
           {chart}
         </div>
       ) : null}
       {description ? (
-        <div className="px-4 text-caption text-subtle-foreground leading-4">
+        <div
+          title={typeof description === "string" ? description : undefined}
+          className="truncate px-4 text-caption text-subtle-foreground leading-4 max-md:px-3"
+        >
           {description}
         </div>
       ) : null}

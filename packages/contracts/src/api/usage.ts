@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { AGENT_IDS_MAX } from "../agents/agents.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
@@ -402,19 +403,43 @@ export type UsageSeriesUnit = (typeof USAGE_SERIES_UNIT_VALUES)[number];
 /** An hour bucket reads periods up to 31 days: 744 buckets. */
 export const USAGE_SERIES_HOUR_MAX_DAYS = 31;
 
+export const USAGE_BREAKDOWN_BY_VALUES = [
+  "model",
+  "agent",
+  "user",
+  "team",
+] as const;
+export const USAGE_BREAKDOWN_LIMIT_MAX = 1000;
+export const USAGE_SERIES_TOP_DEFAULT = 4;
+export const USAGE_SERIES_TOP_MAX = 10;
+// What a series top key is: `none` the null key (no agent, no person, no
+// team, or by model the cost from before proxy metering), `deleted` an
+// agent deleted since, `key` any other.
+export const USAGE_SERIES_TOP_KIND_VALUES = ["key", "none", "deleted"] as const;
+export type UsageSeriesTopKind = (typeof USAGE_SERIES_TOP_KIND_VALUES)[number];
+
 /**
  * GET /v1/usage/series: the summary's sessions, one bucket per UTC hour, day
  * or week; `auto` picks by the period: hour up to a day, day up to 31 days,
  * week past that. `agent_id` and `team_id` narrow the sessions and the
- * conversation calls.
+ * conversation calls. `by` splits each bucket's cost into the `top` keys of
+ * the whole period and the rest; `top` without `by` is refused.
  */
 export const usageSeriesQuerySchema = usagePeriodQuerySchema
   .extend(usageNarrowQuerySchema.shape)
   .extend({
     bucket: z.enum([...USAGE_SERIES_UNIT_VALUES, "auto"]).default("day"),
+    by: z.enum(USAGE_BREAKDOWN_BY_VALUES).optional(),
+    top: z.coerce.number().int().min(1).max(USAGE_SERIES_TOP_MAX).optional(),
   })
   .superRefine((query, ctx) => {
     checkBoundedPeriod(query, ctx);
+    if (query.top !== undefined && query.by === undefined)
+      ctx.addIssue({
+        code: "custom",
+        message: "top needs by",
+        path: ["top"],
+      });
     const until = query.until ?? new Date();
     if (
       query.bucket === "hour" &&
@@ -428,20 +453,12 @@ export const usageSeriesQuerySchema = usagePeriodQuerySchema
       });
   });
 
-export const USAGE_BREAKDOWN_BY_VALUES = [
-  "model",
-  "agent",
-  "user",
-  "team",
-] as const;
-export const USAGE_BREAKDOWN_LIMIT_MAX = 1000;
-
 /**
  * GET /v1/usage/breakdown: the summary's sessions grouped by model, agent,
- * the person who started them or the agent's managing team now. `q` keeps
- * the rows whose label holds it, case aside; `limit` keeps the first rows
- * of those and sums the others into `rest`. Without either, every row.
- * `agent_id` and `team_id` narrow the sessions and the conversation calls.
+ * the person who started them or the agent's managing team now. `agent_id`
+ * and `team_id` narrow them and the conversation calls. `q` keeps the rows
+ * whose label holds it, case aside; `limit` keeps the first rows of those
+ * and sums the others into `rest`. Without either, every row.
  */
 export const usageBreakdownQuerySchema = usagePeriodQuerySchema
   .extend(usageNarrowQuerySchema.shape)
@@ -536,6 +553,9 @@ const usageToolFiguresShape = {
  * tool called in the period, so one may name a tool `tools` does not list;
  * its `figures` are that tool's, as a row of `tools` would give them. A
  * server older than `figures` sends none and names only tools it lists.
+ * `per_day` sums every tool called, listed or not, per UTC date the period
+ * touches, zeros included; it is left out when the period spans more than
+ * USAGE_PERIOD_MAX_DAYS days, and a server older than it sends none.
  */
 export const usageToolsResponseSchema = z
   .object({
@@ -561,6 +581,17 @@ export const usageToolsResponseSchema = z
         })
         .strict(),
     ),
+    per_day: z
+      .array(
+        z
+          .object({
+            date: z.iso.date(),
+            calls: countSchema,
+            failed: countSchema,
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 
@@ -641,6 +672,16 @@ export const usageToolCallsResponseSchema = z
   .strict();
 
 /**
+ * The sessions' `cost_usd` by who started each session: `person_usd` a
+ * person or an API key, `agent_usd` neither (a routine, a Slack bot, the
+ * agent on its own). The two add up to `cost_usd`. Optional for readers of
+ * an API from before it.
+ */
+const sessionByRequesterSchema = z
+  .object({ person_usd: costUsdSchema, agent_usd: costUsdSchema })
+  .strict();
+
+/**
  * A session counts in the period it was created in, so `cost_usd` is the sum
  * of `GET /v1/sessions/{id}/usage` `cost.amount_usd` over the same sessions
  * and `cost_complete` is false when any of them is. It is the cost of the
@@ -658,6 +699,7 @@ export const usageSummaryResponseSchema = z
     session_count: countSchema,
     cost_usd: costUsdSchema,
     cost_complete: z.boolean(),
+    session_by_requester: sessionByRequesterSchema.optional(),
     token_count: countSchema,
     unknown_price: unknownPriceFiguresSchema,
     admin_zeroed: adminZeroedFiguresSchema.optional(),
@@ -963,6 +1005,26 @@ export const usageSeriesResponseSchema = z
     refreshed_at: timestampSchema,
     // The unit read; an older API leaves it out and reads days.
     bucket: z.enum(USAGE_SERIES_UNIT_VALUES).optional(),
+    // Only with `by`: the keys of largest sessions' plus conversation cost
+    // over the whole period, largest first, then by key with the null key
+    // last, as the breakdown names them. The null key is one of them and
+    // `kind` tells it from the others, and a deleted agent too. Each
+    // bucket's `top` holds the same keys in this order, so a key keeps its
+    // place from the first bucket to the last.
+    by: z.enum(USAGE_BREAKDOWN_BY_VALUES).optional(),
+    top: z
+      .array(
+        z
+          .object({
+            key: z.string().nullable(),
+            label: z.string().nullable(),
+            kind: z.enum(USAGE_SERIES_TOP_KIND_VALUES),
+            cost_usd: costUsdSchema,
+          })
+          .strict(),
+      )
+      .max(USAGE_SERIES_TOP_MAX)
+      .optional(),
     // Of the whole period, not of a bucket: the calls on a model nothing
     // prices, which the buckets' cost leaves out.
     unknown_price: unknownPriceFiguresSchema,
@@ -989,6 +1051,19 @@ export const usageSeriesResponseSchema = z
           // or resolved without a report; a report that came after its call
           // was resolved is added as its adjustment.
           conversation_cost_complete: z.boolean(),
+          // Only with `by`: the period's top keys' share of `cost_usd` plus
+          // `conversation_cost_usd`, and the rest: the sum of every other
+          // key's, so the top and the rest add up to the two. By model a
+          // session's cost counts under each model its metered calls used.
+          top: z
+            .array(
+              z
+                .object({ key: z.string().nullable(), cost_usd: costUsdSchema })
+                .strict(),
+            )
+            .max(USAGE_SERIES_TOP_MAX)
+            .optional(),
+          rest_cost_usd: costUsdSchema.optional(),
         })
         .strict(),
     ),
@@ -1039,6 +1114,9 @@ const usageBreakdownFiguresSchema = z
     cache_read_input_tokens: countSchema,
     // The 1-hour cache writes are part of it, not a fifth column.
     cache_creation_input_tokens: countSchema,
+    // That part: the 5-minute writes are the rest. Optional for readers of
+    // an API from before it.
+    cache_creation_1h_input_tokens: countSchema.optional(),
     // The four columns' sum, the summary's `token_count` for the totals.
     token_count: countSchema,
     cost_usd: costUsdSchema,
@@ -1084,7 +1162,10 @@ export const usageBreakdownResponseSchema = z
         .strict(),
     ),
     totals: usageBreakdownFiguresSchema
-      .extend({ conversation: usageConversationCostSchema.optional() })
+      .extend({
+        conversation: usageConversationCostSchema.optional(),
+        session_by_requester: sessionByRequesterSchema.optional(),
+      })
       .strict(),
     // Only with `limit`: the `row_count` rows past it, summed column by
     // column, so without `q` the rows and `rest` add up to the totals
@@ -1099,6 +1180,40 @@ export const usageBreakdownResponseSchema = z
   })
   .strict();
 
+/** GET /v1/usage/agent-costs: comma-separated agent ids, a page of the agent list at most. */
+export const usageAgentCostsQuerySchema = z.object({
+  ids: z
+    .string()
+    .min(1)
+    .max(AGENT_IDS_MAX * 37)
+    .transform((value) => value.split(","))
+    .pipe(z.array(agentIdSchema).min(1).max(AGENT_IDS_MAX)),
+});
+
+/**
+ * Each agent's spend since `since` (00:00 UTC FLEET_COST_DAYS back) in
+ * millionths of a dollar: its sessions created since then and its
+ * conversation calls made since then. An agent whose usage the caller may
+ * not read, or of no agent in the workspace, has no item.
+ */
+export const usageAgentCostsResponseSchema = z
+  .object({
+    since: timestampSchema,
+    items: z.array(
+      z
+        .object({
+          agent_id: agentIdSchema,
+          cost_micros: z.number().int().nonnegative(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export type UsageAgentCostsQuery = z.infer<typeof usageAgentCostsQuerySchema>;
+export type UsageAgentCostsResponse = z.infer<
+  typeof usageAgentCostsResponseSchema
+>;
 export type UsageSummaryScope = (typeof USAGE_SUMMARY_SCOPE_VALUES)[number];
 export type UsageBreakdownBy = (typeof USAGE_BREAKDOWN_BY_VALUES)[number];
 export type UsageBreakdownQuery = z.infer<typeof usageBreakdownQuerySchema>;

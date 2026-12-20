@@ -9,7 +9,7 @@ import { and, desc, eq, inArray, not, or, sql } from "drizzle-orm";
 import {
   sessionRelationIs,
   sessionVisibleTo,
-} from "../access-control/session-shares.ts";
+} from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
@@ -143,7 +143,12 @@ export function createPostgresSessionFleet(
         sessionFilter(db, sources, ownerId, {}, viewer),
         ofAgents,
       );
-      const [costs, tasks] = await Promise.all([
+      const [totals, costs, tasks] = await Promise.all([
+        db
+          .select({ agentId: agent, count: sql<number>`count(*)::int` })
+          .from(sessions)
+          .where(seen)
+          .groupBy(sql`1`),
         db
           .select({ agentId: agent, cost: COST_SUM })
           .from(sessions)
@@ -175,6 +180,8 @@ export function createPostgresSessionFleet(
               currentTask: task
                 ? { session_id: task.id, title: task.title }
                 : null,
+              sessionCount:
+                totals.find((row) => row.agentId === id)?.count ?? 0,
             },
           ];
         }),

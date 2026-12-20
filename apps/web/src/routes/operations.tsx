@@ -18,6 +18,7 @@ import type {
   UsageBreakdownResponse,
   UsageOutcomesResponse,
   UsagePeopleResponse,
+  UsageSeriesQuery,
   UsageSeriesResponse,
   UsageSummaryScope,
   UsageToolCallsResponse,
@@ -28,11 +29,6 @@ import {
   refetchWhilePending,
   scopedKey,
   teamsQuery,
-  type UsageNarrow,
-  usageBreakdownQuery,
-  usageOutcomesQuery,
-  usagePeopleQuery,
-  usageSeriesQuery,
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -68,8 +64,10 @@ import {
   UsageOutcomes,
   type UsagePeriod,
   type UsagePickOption,
+  UsageReadAt,
   type UsageSplit,
   UsageTokenMix,
+  UsageToolCallsCard,
   UsageTotalsCard,
   UsageTrendCard,
   type UsageTrendKind,
@@ -97,9 +95,16 @@ import {
 } from "./operations-search.ts";
 import { builtinToolNote } from "./operations-tool-notes.ts";
 import { SESSION_FILTERS } from "./sessions.tsx";
+import {
+  narrowed,
+  narrowKey,
+  narrowQuery,
+  type UsageBreakdownRows,
+  type UsageNarrow,
+  usagePeriod,
+} from "./usage.tsx";
 import { UsageAdminZeroed } from "./usage-admin-zeroed.tsx";
 
-const DAY_MS = 86_400_000;
 const USAGE_STALE_MS = 60_000;
 const TOP_AGENTS = 3;
 const USAGE_TRENDS: readonly UsageTrendKind[] = [
@@ -107,22 +112,6 @@ const USAGE_TRENDS: readonly UsageTrendKind[] = [
   "runTime",
   "tokens",
 ];
-
-// Cut at the next UTC midnight so the query key stays the same all day.
-export function usagePeriod(
-  days: number,
-  now = new Date(),
-): { readonly since: string; readonly until: string } {
-  const until = Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate() + 1,
-  );
-  return {
-    since: new Date(until - days * DAY_MS).toISOString(),
-    until: new Date(until).toISOString(),
-  };
-}
 
 function useUsageFilters() {
   // Every tab with filters validates its search as OperationsSearch at least.
@@ -142,6 +131,150 @@ function useUsageFilters() {
     setDays: (next: UsagePeriod) =>
       void navigate({ to: ".", search: (prev) => ({ ...prev, days: next }) }),
   };
+}
+
+/**
+ * Day buckets of a period. A fixed `until` lets a screen read 90 days once
+ * and cut the 7- and 30-day views from the same answer.
+ */
+function usageSeriesQuery(
+  client: ApiClient,
+  scope: UsageSummaryScope,
+  since: string,
+  until: string,
+  /** Left out, the API reads days. */
+  bucket?: UsageSeriesQuery["bucket"],
+  narrow: UsageNarrow = {},
+) {
+  return queryOptions({
+    queryKey: narrowed(narrow)
+      ? scopedKey(
+          client,
+          "usage-series",
+          scope,
+          since,
+          until,
+          bucket ?? null,
+          ...narrowKey(narrow),
+        )
+      : bucket === undefined
+        ? scopedKey(client, "usage-series", scope, since, until)
+        : scopedKey(client, "usage-series", scope, since, until, bucket),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/series", {
+          params: {
+            query: {
+              scope,
+              since,
+              until,
+              ...(bucket === undefined ? {} : { bucket }),
+              ...narrowQuery(narrow),
+            },
+          },
+        }),
+      ) as Promise<UsageSeriesResponse>,
+    retry: false,
+  });
+}
+
+function usageBreakdownQuery(
+  client: ApiClient,
+  scope: UsageSummaryScope,
+  since: string,
+  by: UsageBreakdownBy,
+  until: string,
+  narrow: UsageNarrow = {},
+  rows: UsageBreakdownRows = {},
+) {
+  return queryOptions({
+    queryKey: scopedKey(
+      client,
+      "usage-breakdown",
+      scope,
+      since,
+      until,
+      by,
+      ...narrowKey(narrow),
+      // One object, so a search never takes a narrow's place in the key.
+      ...(rows.limit === undefined && rows.q === undefined
+        ? []
+        : [{ limit: rows.limit ?? null, q: rows.q ?? null }]),
+    ),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/breakdown", {
+          params: {
+            query: {
+              scope,
+              since,
+              by,
+              until,
+              ...narrowQuery(narrow),
+              ...(rows.limit === undefined ? {} : { limit: rows.limit }),
+              ...(rows.q === undefined ? {} : { q: rows.q }),
+            },
+          },
+        }),
+      ) as Promise<UsageBreakdownResponse>,
+    retry: false,
+  });
+}
+
+/** The period's session cost against the outcomes those sessions reached. */
+function usageOutcomesQuery(
+  client: ApiClient,
+  scope: UsageSummaryScope,
+  since: string,
+  until: string,
+  narrow: UsageNarrow = {},
+) {
+  return queryOptions({
+    queryKey: scopedKey(
+      client,
+      "usage-outcomes",
+      scope,
+      since,
+      until,
+      ...narrowKey(narrow),
+    ),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/outcomes", {
+          params: { query: { scope, since, until, ...narrowQuery(narrow) } },
+        }),
+      ) as Promise<UsageOutcomesResponse>,
+    retry: false,
+  });
+}
+
+function usagePeopleQuery(
+  client: ApiClient,
+  since: string,
+  until: string,
+  agentId: string | null = null,
+  teamId: string | null = null,
+) {
+  return queryOptions({
+    queryKey:
+      teamId === null
+        ? scopedKey(client, "usage-people", since, until, agentId)
+        : scopedKey(client, "usage-people", since, until, agentId, teamId),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/people", {
+          params: {
+            query: {
+              since,
+              until,
+              ...(agentId === null ? {} : { agent_id: agentId }),
+              ...(teamId === null ? {} : { team_id: teamId }),
+            },
+          },
+        }),
+      ) as Promise<UsagePeopleResponse>,
+    retry: false,
+  });
 }
 
 /** The agents a breakdown by agent lists, for an agent pick. */
@@ -756,6 +889,14 @@ export function OperationsUsageScreen() {
         onClear={picks.onClear}
         split={split}
         onSplitChange={setSplit}
+        basis={
+          shown?.series.error || empty ? undefined : (
+            <UsageReadAt
+              refreshedAt={shown?.series.data?.refreshed_at}
+              className="leading-4"
+            />
+          )
+        }
       />
       {shown?.series.error ? (
         <div aria-busy={fetching || undefined}>
@@ -774,14 +915,8 @@ export function OperationsUsageScreen() {
       ) : (
         <div
           aria-busy={fetching || undefined}
-          className="flex min-w-0 flex-col gap-3"
+          className="flex min-w-0 flex-col gap-4"
         >
-          <UsageBasis
-            scope={shown?.scope ?? filters.scope}
-            period={shown?.series.data?.period ?? period}
-            refreshedAt={shown?.series.data?.refreshed_at}
-            className="leading-4"
-          />
           <UsageGrid>
             <UsageCell span={8}>
               <UsageDailyCost
@@ -891,6 +1026,10 @@ export function OperationsUsageScreen() {
               />
             </UsageCell>
           </UsageGrid>
+          <UsageBasis
+            scope={shown?.scope ?? filters.scope}
+            period={shown?.series.data?.period ?? period}
+          />
         </div>
       )}
     </>
@@ -999,11 +1138,15 @@ export function OperationsToolsScreen() {
         aria-busy={tools.isPending || undefined}
         className="@container flex min-w-0 flex-col gap-8"
       >
-        {tools.isError ? null : rows?.length === 0 ? null : (
+        {tools.isError ? null : rows?.length === 0 ? null : tools.data &&
+          tools.data.per_day === undefined ? (
+          // An API from before per_day: its sentence over the listed tools.
           <ToolsSummary
             tools={rows}
             period={t("operations.recent", { days: filters.days })}
           />
+        ) : (
+          <UsageToolCallsCard perDay={tools.data?.per_day} />
         )}
         <PrivateChannelsPending pending={privateChannelsPending(calls.data)} />
         {/* No gap of its own: the picked tool keeps its space from the

@@ -281,8 +281,9 @@ export function heldReply(
   publishedAt: number,
   days: number,
   registry = "npm",
+  note = "",
 ): Response {
   const from = new Date(publishedAt + days * DAY_MS).toISOString();
-  const error = `${name}@${version} was published ${new Date(publishedAt).toISOString()}; this installation takes a release once it is ${days} days old (from ${from})`;
+  const error = `${name}@${version} was published ${new Date(publishedAt).toISOString()}; this installation takes a release once it is ${days} days old (from ${from})${note}`;
   return packageRefusal(error, registry);
 }

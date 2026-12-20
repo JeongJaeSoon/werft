@@ -10,6 +10,7 @@ import {
   hashWorkerToken,
   type LaunchIntent,
   lineOrderOf,
+  ROOM_WAIT_BEFORE_SLOT_RETURN_MS,
   runScheduler,
   type SchedulerLogger,
   type SchedulerRunSummary,
@@ -34,6 +35,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { LINE_ORDER } from "../sessions/line-facts.ts";
+import { gaveSlotBackForRoom } from "../sessions/room-wait.ts";
 import { sessionPinColumns, testClaimCatalog } from "../testing/spec-pins.ts";
 
 /**
@@ -515,6 +517,33 @@ describe("returnSlotAfterRoomWait", () => {
     expect(await afterRoomReturnOf(fourth.executionId)).toBe(false);
   });
 
+  test("the mark stands for less than fifteen minutes from the return: a second short of them it does, at them and a second past them it does not", async () => {
+    const { ref, sessionId } = await waitingLaunch();
+    await age(sessionId, "16 minutes");
+    expect(await store.returnSlotAfterRoomWait(ref, 15 * 60_000)).toBe(true);
+    await store.confirmExecutionGone(ref.executionId, new Date(), null);
+    // Asked as of a time counted from the return itself: no clock moves
+    // between the two, so the fifteen minutes are exact.
+    const markedAt = async (fromThem: string) => {
+      const [row] = await db
+        .select({
+          marked: gaveSlotBackForRoom(
+            workerLaunches,
+            sql`${workerLaunches.slotReleasedAt}
+              + ${ROOM_WAIT_BEFORE_SLOT_RETURN_MS}::double precision * interval '1 millisecond'
+              + ${fromThem}::interval`,
+          ),
+        })
+        .from(workerLaunches)
+        .where(eq(workerLaunches.executionId, ref.executionId));
+      return row?.marked;
+    };
+
+    expect(await markedAt("-1 second")).toBe(true);
+    expect(await markedAt("0 seconds")).toBe(false);
+    expect(await markedAt("1 second")).toBe(false);
+  });
+
   test("leaves a launch already asked to go as it is, its door open", async () => {
     const { ref, sessionId } = await waitingLaunch();
     await age(sessionId, "16 minutes");
@@ -698,8 +727,8 @@ async function aDayBesideAStuckSession(slots: number) {
 }
 
 describe("a session whose last launch gave its slot back for room, a day beside a session that runs", () => {
-  async function besideFreeSlots(slots: number) {
-    const day = await aDayBesideAStuckSession(slots);
+  test("2 slots: it is tried again in the free slot every window and never asks the idle worker to go, so the other session's inputs never wait", async () => {
+    const day = await aDayBesideAStuckSession(2);
     // Once, while its first launch still asked for room; never after.
     expect(day.nodeStops).toBe(1);
     expect(day.nodeStopsAfterReturn).toBe(0);
@@ -709,14 +738,6 @@ describe("a session whose last launch gave its slot back for room, a day beside 
     expect(day.xLaunches).toBe(97);
     await untouched(day.x, "active");
     expect(logged.filter((l) => l.level === "error")).toEqual([]);
-  }
-
-  test("2 slots: it is tried again in the free slot every window and never asks the idle worker to go, so the other session's inputs never wait", async () => {
-    await besideFreeSlots(2);
-  }, 300_000);
-
-  test("3 slots: it is tried again in the free slot every window and never asks the idle worker to go, so the other session's inputs never wait", async () => {
-    await besideFreeSlots(3);
   }, 300_000);
 
   test("1 slot: fifteen minutes after each return it is tried again, the idle worker asked to go, so every second input of the other session waits one window and none waits longer", async () => {

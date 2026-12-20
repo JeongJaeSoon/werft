@@ -1,6 +1,10 @@
 import { normalizeSessionTitle } from "@werft-ai/contracts";
 import { createPostgresSettingsDocumentStore } from "@werft-ai/db";
-import { createLogger, setLogIdentity } from "@werft-ai/observability";
+import {
+  createLogger,
+  setLogIdentity,
+  withheldParams,
+} from "@werft-ai/observability";
 import { type CatalogProviderConfig, messageOf } from "@werft-ai/platform";
 import { withJobDatabase } from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
@@ -178,10 +182,10 @@ export const DEMO_SESSIONS: readonly DemoSession[] = [
       [
         {
           tool: "Write",
-          // Agent configuration: the built-in policy sends a write there to a
+          // Credential folder: the built-in policy sends a write there to a
           // person in every mode, auto included.
           input: {
-            file_path: ".claude/deps-check.md",
+            file_path: ".kube/deps-check.md",
             content: "의존성 업데이트 확인 메모\n",
           },
         },
@@ -818,12 +822,12 @@ async function seedAs(
   return outcomes;
 }
 
-async function storedConnections(): Promise<
-  Record<string, CatalogProviderConfig>
-> {
+async function storedConnections(
+  env: NodeJS.ProcessEnv,
+): Promise<Record<string, CatalogProviderConfig>> {
   return withJobDatabase(
     "demo-data",
-    process.env.DATABASE_URL ?? "",
+    env.DATABASE_URL ?? "",
     createLogger(),
     async ({ db }) => {
       const rows =
@@ -837,14 +841,17 @@ async function storedConnections(): Promise<
   );
 }
 
-async function main(): Promise<void> {
+export async function runDemoData(
+  env: NodeJS.ProcessEnv = process.env,
+  connections = storedConnections,
+): Promise<void> {
   // The installation is checked before anything of it is read.
-  let refusal = demoAccountsRefusal(process.env);
+  let refusal = demoAccountsRefusal(env);
   if (refusal === null) {
     try {
-      refusal = demoDataRefusal(process.env, await storedConnections());
+      refusal = demoDataRefusal(env, await connections(env));
     } catch (error) {
-      refusal = `cannot read the connections: ${messageOf(error)}`;
+      refusal = `cannot read the connections: ${withheldParams(messageOf(error))}`;
     }
   }
   if (refusal) {
@@ -852,8 +859,8 @@ async function main(): Promise<void> {
     process.exitCode = 2;
     return;
   }
-  const base = `http://127.0.0.1:${process.env.PORT ?? 3000}`;
-  const outcomes = await seedDemoData(base, demoPassword(process.env));
+  const base = `http://127.0.0.1:${env.PORT ?? 3000}`;
+  const outcomes = await seedDemoData(base, demoPassword(env));
   for (const { kind, name, outcome } of outcomes) {
     console.log(`${outcome} ${kind} ${name}`);
   }
@@ -867,5 +874,5 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
   setLogIdentity({ service: LOG_SERVICES.cli });
-  await main();
+  await runDemoData();
 }

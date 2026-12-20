@@ -24,6 +24,26 @@ describe("Button", () => {
     expect(button.className).toContain("text-control");
   });
 
+  test("채운 단추는 자기 바탕색의 1px 테두리를 가져 테두리 있는 단추와 폭이 같다", () => {
+    const render1 = (variant: "default" | "destructive" | "outline") =>
+      (
+        render(
+          <Button type="button" variant={variant}>
+            새 에이전트
+          </Button>,
+        ).container.querySelector("button")?.className ?? ""
+      ).split(" ");
+    const filled = render1("default");
+    expect(filled).toContain("border");
+    expect(filled).toContain("border-primary");
+    expect(filled).toContain("bg-primary");
+    const destructive = render1("destructive");
+    expect(destructive).toContain("border");
+    expect(destructive).toContain("border-destructive-solid");
+    expect(destructive).toContain("bg-destructive-solid");
+    expect(render1("outline")).toContain("border");
+  });
+
   test("danger는 채우지 않고 빨간 글자와 테두리로 그린다", () => {
     const { getByRole } = render(
       <Button type="button" variant="danger">

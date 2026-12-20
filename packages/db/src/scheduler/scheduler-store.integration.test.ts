@@ -532,4 +532,37 @@ integration("PostgresSchedulerStore under concurrent reservations", () => {
     if (!third) throw new Error("no third intent");
     expect(await afterRoomReturnOf(third.executionId)).toBe(false);
   }, 60_000);
+
+  // The protocol counts a statement's values in 16 bits: 65,535 at most. A
+  // daemon listing more volumes than that must still get its verdict.
+  for (const listed of [65_000, 70_000]) {
+    test(`the workspace GC judges ${listed} listed sessions in one call`, async () => {
+      const store = createPostgresSchedulerStore(db, {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        connectForLock: () => pool.connect(),
+      });
+      const insert = async (admissionState: "stopped" | "closed") => {
+        const id = crypto.randomUUID();
+        await db.insert(sessions).values({
+          id,
+          admissionState,
+          ownerId: "gc",
+          repoUrl: "https://example.invalid/repo.git",
+          branch: `session/${id}`,
+        });
+        return id;
+      };
+      const kept = await insert("stopped");
+      const closed = await insert("closed");
+      const unlisted = Array.from({ length: listed - 2 }, () =>
+        crypto.randomUUID(),
+      );
+
+      expect(
+        await store.filterRetainedSessions([...unlisted, kept, closed], {
+          stoppedTtlMs: 24 * 60 * 60 * 1_000,
+        }),
+      ).toEqual([kept]);
+    }, 60_000);
+  }
 });

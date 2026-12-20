@@ -1,6 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { UsageSummaryScope } from "@werft-ai/contracts";
-import type { UsageNarrow } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES, UsageCard } from "@werft-ai/react/components";
 import {
@@ -15,7 +14,7 @@ import {
 } from "@werft-ai/ui";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { usageSummaryQuery } from "./usage.tsx";
+import { type UsageNarrow, usageSummaryQuery } from "./usage.tsx";
 
 /**
  * The period's session calls on models an admin set to cost nothing, by the

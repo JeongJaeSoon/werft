@@ -15,8 +15,19 @@ export type LookAroundSourceKind =
   | "past_tasks"
   | "connector";
 
-/** One place a look-around routine watches, under an id the routine gives it. */
-export type LookAroundSource = { id: string; kind: LookAroundSourceKind };
+/**
+ * One place a look-around routine watches, under an id the routine gives it:
+ * a repository by its catalog id, as the agent's GitHub settings name it; a
+ * workspace MCP server by its id; or the agent's own past tasks.
+ */
+export type LookAroundSource =
+  | {
+      id: string;
+      kind: Extract<LookAroundSourceKind, "code" | "issues" | "ci">;
+      repositoryId: string;
+    }
+  | { id: string; kind: "connector"; serverId: string }
+  | { id: string; kind: "past_tasks" };
 
 /**
  * The one thing in a place a proposal is about. An issue and a pull request
