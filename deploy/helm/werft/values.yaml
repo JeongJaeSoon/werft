@@ -524,8 +524,9 @@ worker:
     # their next workers start here. The Kubernetes upgrade page of the docs
     # site tells it in full. The release namespace's own name keeps a new
     # install in one namespace, as before this setting: no namespace is
-    # made, and the scheduler's Secret access is in the release namespace
-    # again.
+    # made, and the scheduler Role is in the release namespace: it reads
+    # Secrets and Pod logs there and creates and deletes Secrets, Pods and
+    # PVCs there. The isolation page of the docs site lists the risks.
     name: ""
     # The chart creates the namespace and keeps it on uninstall, workspaces
     # and all. false: it already exists, made by someone allowed to create
