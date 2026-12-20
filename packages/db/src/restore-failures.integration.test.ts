@@ -16,6 +16,8 @@ import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -25,8 +27,6 @@ import {
   turns,
   unassignedSessions,
 } from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RESTORE_FAILURE_LIMIT,

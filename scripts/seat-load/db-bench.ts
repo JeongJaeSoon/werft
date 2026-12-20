@@ -25,8 +25,10 @@ import type { SessionCatalog, WorkerPrincipal } from "@werft-ai/platform";
 import { createTempDatabase } from "@werft-ai/testkit/postgres";
 import { Pool } from "pg";
 import { apiDatabases } from "../../apps/control-host/src/api/databases.ts";
-import { createPostgresSchedulerStore } from "../../packages/db/src/index.ts";
-import { createPostgresSessionUnitOfWork } from "../../packages/db/src/sessions/postgres-unit-of-work.ts";
+import {
+  createPostgresSchedulerStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+} from "../../packages/db/src/index.ts";
 import { insertDecisionModel } from "../../packages/db/src/testing/decision-model.ts";
 import { testWorkerGateway } from "../../packages/db/src/testing/gateway.ts";
 import {

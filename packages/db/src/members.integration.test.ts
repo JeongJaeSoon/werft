@@ -21,6 +21,7 @@ import { createDatabaseIdentityReader } from "./access-control/identity-reader.t
 import {
   createPostgresMemberStore,
   createPostgresSchedulerStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -37,7 +38,6 @@ import {
   webSessions,
   workspaces,
 } from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import {

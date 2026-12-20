@@ -27,6 +27,7 @@ import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { Pool } from "pg";
 import {
   createPostgresSchedulerStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -37,7 +38,6 @@ import { planLaunchFor } from "../testing/launches.ts";
 import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { stoppedBackgroundLine } from "./cut-off-input.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { turnPersonFlags } from "./queue-keys.ts";
 
 /*

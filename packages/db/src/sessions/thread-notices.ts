@@ -1,8 +1,13 @@
 import type {
   ModelCutCause,
   ReleaseUnappliedReason,
+  UserLocale,
 } from "@werft-ai/contracts";
-import type { CheckpointStateInput } from "@werft-ai/platform";
+import type {
+  ActionNotice,
+  CallerLimitDimension,
+  CheckpointStateInput,
+} from "@werft-ai/platform";
 import type { CheckpointSizeRefusal } from "@werft-ai/runtime-core";
 import type { Database } from "../queries.ts";
 
@@ -24,6 +29,40 @@ export type ModelCut = {
  * returns the rows it wrote, 0 or 1, and a session with no thread gets none.
  */
 export type SessionThreadNotices = {
+  /**
+   * A push or pull request result; `action:<push request id>:<result>`
+   * makes a repeat a no-op.
+   */
+  enqueueActionNotice(
+    tx: Database,
+    input: { sessionId: string; pushRequestId: string; notice: ActionNotice },
+  ): Promise<"enqueued" | "duplicate" | "no_thread">;
+  /** Each of these push intents that ended (`failed` or `cancelled`), once. */
+  enqueueEndedIntentNotices(
+    tx: Database,
+    intentIds: readonly string[],
+  ): Promise<void>;
+  /** A request refused because no one may answer it where it was asked. */
+  enqueueNoApproverNotice(
+    tx: Database,
+    input: {
+      sessionId: string;
+      requestId: string;
+      text: string;
+      locale: UserLocale;
+    },
+  ): Promise<"enqueued" | "duplicate" | "no_thread">;
+  /** A turn its requester's caller limit held, told to that person. */
+  enqueueCallerLimitedNotice(
+    tx: Database,
+    input: {
+      sessionId: string;
+      /** The turn's `requester_auth`: a `slack_link` one names the account. */
+      requesterAuth: unknown;
+      dimension: CallerLimitDimension;
+      onceKey: string;
+    },
+  ): Promise<"enqueued" | "duplicate" | "not_slack">;
   /**
    * The stream's `MODEL_NOT_ALLOWED` error event and the notice that goes
    * with it, for a transaction that already holds the session's lock. The

@@ -25,6 +25,7 @@ import { Pool } from "pg";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   recordBudgetAccountRefusal,
   recordSessionLimitRefusal,
@@ -40,7 +41,6 @@ import {
   unassignedSessions,
 } from "./schema.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./sessions/input-limits.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import {
   confirmExecutionGone,
   launchSession,

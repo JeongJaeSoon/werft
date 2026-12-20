@@ -97,7 +97,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `titles` | Kiel | platform | 첫 메시지로 정하는 제목과, 작은 모델 호출로 다시 짓는 제목. db 몫은 아직 `sessions`에 있음 |
 | `worker-protocol` | Kiel | contracts | worker gateway 계약면 |
 | `workers` | Kiel | platform · route | `workers/mcp-egress`는 실행 중 MCP 호출 중계 |
-| `access-control` | Musterrolle | contracts · platform · db · route | 안에 다른 모듈과 걸친 파일이 있음(변수 부여, 알림). `slack-secrets.ts`는 이름과 달리 범용 비밀 목적 계약, 제자리는 contracts/secrets(이름 바꿈과 함께 뒤 PR). db의 `action-notices.ts`는 Wache의 outbox에 쓰므로 surface로 옮길 몫. 세션 runtime이 스레드에 알리는 줄은 sessions의 `SessionThreadNotices`로 부르고, Slack 구현(`surface/model-cut-notices.ts`)은 `packages/db/src/index.ts`가 끼운다 |
+| `access-control` | Musterrolle | contracts · platform · db · route | 안에 다른 모듈과 걸친 파일이 있음(변수 부여). `slack-secrets.ts`는 이름과 달리 범용 비밀 목적 계약, 제자리는 contracts/secrets(이름 바꿈과 함께 뒤 PR). 스레드 알림(`surface/action-notices.ts`, `surface/model-cut-notices.ts`)은 Wache의 outbox에 쓰므로 surface에 있다. 세션 runtime과 action이 스레드에 알리는 줄은 sessions의 `SessionThreadNotices`로 부르고, Slack 구현은 `packages/db/src/index.ts`가 끼운다. 알림의 사실 타입 `ActionNotice`는 platform 공용 `ports/action-notice.ts`에 둔다(surface와 action이 서로 부르지 않게) |
 | `agents` | Kollegium | contracts · platform · db · route |  |
 | `conversations` | Wache | contracts · platform · db | 결정·문맥은 대화 기능, 턴 큐·permit·호출 정산은 실행 책임(Kiel) |
 | `surface` | Wache | contracts · platform · db · route | 채널 연결 설정(binding, Slack 앱)은 Kollegium과 맞닿음. Slack 바깥 계약은 contracts의 `surface/slack/`(Kiel도 읽는 `slack-notices.ts`는 `domain/`) |

@@ -192,6 +192,7 @@ export * from "./access-control/ports/auth-attempt-store.ts";
 export * from "./workers/ports/mcp-egress.ts";
 export * from "./access-control/ports/member-store.ts";
 export * from "./sessions/ports/pending-requests.ts";
+export * from "./ports/action-notice.ts";
 export * from "./action/ports/pull-request-drain.ts";
 export * from "./action/ports/pull-requests.ts";
 export * from "./action/ports/push-follow-ups.ts";

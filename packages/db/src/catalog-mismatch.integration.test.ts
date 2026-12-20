@@ -24,6 +24,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   createPostgresSchedulerStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -39,7 +40,6 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { insertUnreservedLaunch, TEST_QUEUE } from "./testing/launches.ts";
 import { fixtureSessionThread } from "./testing/session-thread.ts";
 import {

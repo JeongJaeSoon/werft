@@ -14,11 +14,11 @@ import {
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresPullRequests } from "./action/pull-requests.ts";
-import { createPostgresPushRequests } from "./action/push-requests.ts";
 import {
   createPostgresGitHubGateStore,
   createPostgresGitHubSettingsStore,
 } from "./github/github-settings.ts";
+import { createPostgresPushRequests } from "./index.ts";
 import * as schema from "./schema.ts";
 import { withAdminTeam } from "./testing/fixture-agent.ts";
 import {

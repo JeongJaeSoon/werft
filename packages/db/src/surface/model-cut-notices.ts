@@ -33,7 +33,6 @@ import {
   TRANSCRIPT_LIMITS,
 } from "@werft-ai/runtime-core";
 import { eq } from "drizzle-orm";
-import { sessionNoticeThread } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, slackOutbox } from "../schema.ts";
@@ -43,6 +42,13 @@ import {
   type SessionThreadNotices,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import {
+  enqueueActionNotice,
+  enqueueCallerLimitedNotice,
+  enqueueEndedIntentNotices,
+  enqueueNoApproverNotice,
+  sessionNoticeThread,
+} from "./action-notices.ts";
 
 /**
  * The stream's `MODEL_NOT_ALLOWED` error event and the notice that goes with
@@ -294,6 +300,10 @@ export function enqueueCheckpointUnrestoredNotices(
 
 /** The Slack thread's part of the session runtime's notices. */
 export const slackSessionThreadNotices: SessionThreadNotices = {
+  enqueueActionNotice,
+  enqueueEndedIntentNotices,
+  enqueueNoApproverNotice,
+  enqueueCallerLimitedNotice,
   writeModelCut,
   enqueueRuntimeRetiredNotices,
   enqueueReleaseUnappliedNotices,

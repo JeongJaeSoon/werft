@@ -18,6 +18,8 @@ import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
@@ -47,8 +49,6 @@ import {
 } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { reconcileExpiredLeases } from "./lease-reconcile.ts";
-import { createPostgresWorkerPendingStore } from "./pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { RESUME_LAUNCH_LIMIT } from "./resume-control.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
