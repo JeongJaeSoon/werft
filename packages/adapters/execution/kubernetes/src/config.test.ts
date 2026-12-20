@@ -3,6 +3,8 @@ import { kubernetesConfigFromEnv, validateKubernetesConfig } from "./config.ts";
 import {
   REFUSED,
   RUNTIME_CLASS_NAME_CASES,
+  runtimeClassNameCasesMissing,
+  visible,
 } from "./testing/runtime-class-names.ts";
 
 const BASE = {
@@ -313,16 +315,22 @@ describe("kubernetesConfigFromEnv", () => {
       return REFUSED;
     }
   };
+  test("the RuntimeClass name list keeps its size and the texts the two trims disagree on", () => {
+    expect(runtimeClassNameCasesMissing()).toEqual([]);
+  });
+
   test.each(
     RUNTIME_CLASS_NAME_CASES.flatMap((nameCase) =>
       [
         "EXECUTION_K8S_WORKER_RUNTIME_CLASS",
         "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
-      ].map((variable) => [variable, nameCase] as const),
+      ].map(
+        (variable) => [variable, visible(nameCase.value), nameCase] as const,
+      ),
     ),
   )(
-    "%s reads the chart's RuntimeClass name case %j as the chart renders it",
-    (variable, nameCase) => {
+    "%s reads the chart's RuntimeClass name case %s as the chart renders it",
+    (variable, _shown, nameCase) => {
       expect(readName(variable, nameCase.value)).toBe(
         "scheduler" in nameCase ? (nameCase.scheduler ?? null) : nameCase.chart,
       );
