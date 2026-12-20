@@ -68,7 +68,7 @@ import {
   stopChannelWork,
 } from "./channel-stop.ts";
 import { bindingModeRead, insertDmBindingRow } from "./dm-rows.ts";
-import { enqueueChannelNowPublicNotice } from "./slack-channel-notices.ts";
+import { tellChannelNowPublic } from "./slack-channel-notices.ts";
 import {
   ACTIVE_OR_LEFT,
   channelOf,
@@ -1496,13 +1496,7 @@ async function channelKindChanged(
       change,
       losing,
     );
-    const told = await enqueueChannelNowPublicNotice(
-      tx,
-      place,
-      current?.id,
-      plan,
-      change,
-    );
+    const told = await tellChannelNowPublic(tx, place, current, plan, change);
     return { binding, told, ...plan };
   });
 }

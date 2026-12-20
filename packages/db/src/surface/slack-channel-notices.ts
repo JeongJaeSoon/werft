@@ -30,15 +30,15 @@ import {
  * event or run that widened them, only while the channel's binding is ready.
  * True when a line was queued.
  */
-export async function enqueueChannelNowPublicNotice(
+export async function tellChannelNowPublic(
   tx: Database,
   place: ChannelSessionPlace,
-  bindingId: string | undefined,
+  binding: { id: string } | null,
   plan: ChannelScopePlan,
   change: ChannelScopeChange | undefined,
 ): Promise<boolean> {
   const widened = plan.moves.filter((move) => move.to === "workspace").length;
-  if (widened === 0 || change === undefined || bindingId === undefined) {
+  if (widened === 0 || change === undefined || binding === null) {
     return false;
   }
   const [to] = await tx
@@ -56,7 +56,7 @@ export async function enqueueChannelNowPublicNotice(
     .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
     .where(
       and(
-        eq(surfaceBindings.id, bindingId),
+        eq(surfaceBindings.id, binding.id),
         eq(surfaceBindings.agentId, place.agentId.toLowerCase()),
         eq(surfaceBindings.status, "ready"),
         isNull(surfaceBindings.revokedAt),
