@@ -128,7 +128,7 @@ curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
 
 {/*
 ```bash
-CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
+CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".kube/api-guide.txt","content":"guide\n"}}],"final":"wrote .kube/api-guide.txt"}' \
   '{agent_id:$agent, repository_id:"sample-app", message:$message}')
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data "$CREATE_BODY")
@@ -153,11 +153,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 ### 세션 제목
 
-제목을 주지 않으면 첫 메시지로 만든다. 나중에 바꾸려면 `PATCH`를 보낸다.
-
-```bash
-curl -sS -X PATCH "$API/v1/sessions/$SID" "${H[@]}" -d '{"title":"Weekly meeting summary"}'
-```
+제목을 주지 않으면 첫 메시지로 만든다. 나중에 바꾸려면 콘솔의 세션 화면 **상세** 탭에서 **이름 바꾸기**를 쓴다. API 키로는 바꿀 수 없다.
 
 - 제목은 80자까지다. 비거나 더 길면 `400`이다.
 - 세션을 만든 사람, 에이전트 관리자, admin만 바꿀 수 있다.
@@ -455,23 +451,26 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 세션 하나나 기간 전체에 비용이 얼마나 들었는지 본다.
 
+비용 추이 `GET /v1/usage/series`의 `bucket`은 `hour`·`day`·`week`·`auto`이고 생략하면 `day`다. `auto`는 기간이 하루 이하면 `hour`, 31일 이하면 `day`, 그보다 길면 `week`로 묶으며, `hour`는 31일 이하 기간에만 쓸 수 있다(더 길면 `400 BAD_REQUEST`).
+
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
-curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${H[@]}"
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}"
 ```
 
 {/*
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}" \
   | jq -e '.period == "session_lifetime" and .cost.kind == "estimated"'
-curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" \
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}" \
   | jq -e '.scope == "me" and .basis.sessions == "created_in_period"'
+curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" | grep -qx 403
 curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -qx 403
 ```
 */}
 
-- 세션: `cost.amount_usd`, `token_count`, 예산을 넘었는지(`budget_exceeded`)가 온다.
-- 기간 합계: `scope`는 `me`, `agent`(`agent_id` 함께), `installation` 중 하나다. API key로는 `me`만 되고 `agent`와 `installation`은 `403`이다. `cost_usd`와 `run_seconds`가 온다.
+- 세션: `cost.amount_usd`, `token_count`, 예산을 넘었는지(`budget_exceeded`)가 온다. API 키로 읽는다.
+- 기간 합계: 로그인 쿠키(`WEB`)로만 읽는다. API 키는 `403` `web_session_required`다. `scope`는 `me`, `agent`(`agent_id` 함께), `installation` 중 하나다. `cost_usd`와 `run_seconds`가 온다.
 - 과금하지 않는 모델 연결은 `cost.kind: "unmetered"`다([모델 연결](/run-server/self-hosting/model-connections)).
 
 ## 9. Idempotency-Key로 안전하게 재시도하기

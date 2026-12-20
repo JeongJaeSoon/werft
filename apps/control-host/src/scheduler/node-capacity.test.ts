@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { Node } from "@werft-ai/execution-kubernetes";
+import {
+  kubernetesConfigFromEnv,
+  type Node,
+} from "@werft-ai/execution-kubernetes";
+import type { SchedulerExecution } from "./config.ts";
 import {
   checkNodeCapacity,
+  nodeCapacityCheckFor,
   nodeCapacityCheckFromEnv,
   quantityBytes,
 } from "./node-capacity.ts";
@@ -92,6 +97,49 @@ describe("node capacity check", () => {
   test("a smaller worker.memoryMb clears the warning", async () => {
     const { warnings } = await run([node("small", "8Gi")], { memoryMb: 2048 });
     expect(warnings).toEqual([]);
+  });
+
+  test("counts a node's workers by the Pod's memory request, not its limit", async () => {
+    const check = (request?: string) => {
+      const execution: SchedulerExecution = {
+        backend: "kubernetes",
+        kubernetes: kubernetesConfigFromEnv(
+          {
+            AWS_REGION: "ap-northeast-1",
+            EXECUTION_EGRESS_PROXY_URL: "http://ap-egress-proxy:3128",
+            EXECUTION_K8S_NAMESPACE: "agents",
+            EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB: request,
+            S3_BUCKET: "sessions",
+            WORKER_GATEWAY_URL: "http://ap-api:3000",
+          },
+          () => null,
+        ),
+      };
+      return nodeCapacityCheckFor(
+        { SCHEDULER_NODE_CAPACITY_CHECK: "true" },
+        execution,
+        { memoryBytes: 4608 * MiB },
+        async () => [node("small", "8Gi")],
+      );
+    };
+    const lines: Array<{ level: string; fields: unknown }> = [];
+    const logger = {
+      info: (_message: string, fields?: unknown) =>
+        lines.push({ level: "info", fields }),
+      warn: (_message: string, fields?: unknown) =>
+        lines.push({ level: "warn", fields }),
+    };
+
+    await check(undefined)?.(logger);
+    expect(lines.filter((l) => l.level === "warn")).toHaveLength(1);
+
+    lines.length = 0;
+    await check("1536")?.(logger);
+    expect(lines.filter((l) => l.level === "warn")).toEqual([]);
+    expect(lines.at(-1)?.fields).toEqual({
+      nodes: [{ node: "small", workers_fit: 5 }],
+      worker_memory_mb: 1536,
+    });
   });
 
   test("leaves out nodes worker Pods cannot land on", async () => {

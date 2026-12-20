@@ -5,7 +5,7 @@ description: 권한 요청과 질문에 답하고, 세션을 pause·resume·rest
 
 이 문서에서는 SDK·HTTP API 개발자와 팀원이 `needs_input` 상태의 권한 요청·질문에 답하고, 세션을 일시 정지(`pause`)·재개(`resume`)·새로 시작(`restart`)하는 절차를 설명한다.
 
-아래 예제는 [세션 시작](/sessions/start)에서 만든 세션(`sessionId`·`SID`)을 이어 쓰며, `pause`·`resume`·`restart`에는 `sessions:control` scope가 필요하다. 권한 요청과 질문은 턴 요청자·에이전트 관리자·workspace admin 중 로그인한 사람만 답할 수 있고([권한](/agents/permissions)), 워크스페이스 API 키(개인·에이전트)로 답하면 `403 FORBIDDEN`(`reason_code: role`)이 돌아온다. HTTP 예제는 `POST /v1/auth/login`으로 받은 세션 쿠키(`Cookie`)와 `X-Requested-With: werft-web` 헤더를 쓴다.
+아래 예제는 [세션 시작](/sessions/start)에서 만든 세션(`sessionId`·`SID`)을 이어 쓰며, `pause`·`resume`·`restart`에는 `sessions:control` scope가 필요하다. 권한 요청과 질문은 턴 요청자·에이전트 관리자·workspace admin 중 로그인한 사람만 답할 수 있고([권한](/agents/permissions)), 워크스페이스 API 키(개인·에이전트)로 답하면 `403 FORBIDDEN`(`reason_code: web_session_required`)이 돌아온다. HTTP 예제는 `POST /v1/auth/login`으로 받은 세션 쿠키(`Cookie`)와 `X-Requested-With: werft-web` 헤더를 쓴다.
 
 ## 1. 대기 중인 요청 확인하기
 
@@ -15,7 +15,7 @@ description: 권한 요청과 질문에 답하고, 세션을 pause·resume·rest
 ```ts
 await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
+    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
 });
 let pending = await werft.sessions.requests.list(sessionId);
 while (pending.length === 0) {
@@ -36,7 +36,7 @@ curl -sS "$API/v1/sessions/$SID/messages" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
   | jq -r .turn_id
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
   sleep 2

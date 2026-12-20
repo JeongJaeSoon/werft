@@ -78,7 +78,7 @@ const USAGE = `Usage: bun run apps/control-host/src/cli/slack-app.ts create --wo
   allowed, or disallowing one that is not, changes and records nothing.
 Environment: DATABASE_URL and PLATFORM_SECRET_KEY, or PLATFORM_SECRET_KEY_FILE naming a file that holds it (required),
              CONSOLE_ORIGIN (the console's public origin: create's OAuth redirect and finalize's events address,
-             unless an owner saved one in Settings > Integrations > Slack)
+             unless an owner saved one in Settings > Connections & tools > App integrations > Slack)
 Test only:   MOCK_SLACK_API_URL (default https://slack.com/api; for the mock Slack stack)
 Exit codes: 0 created, or the agent or workspace already had it, or finalized, or a bot command ran
             (allow-bot and disallow-bot also exit 0 when the list was already as asked); 1 unexpected error; 2 usage;
@@ -275,7 +275,7 @@ async function finalize(
   const warnings = result.warnings.map((warning) => warning.code);
   if (!result.finalized) {
     io.err(
-      `slack-app: ${warnings.join(",")}: set CONSOLE_ORIGIN to the https console origin (or the events address in Settings > Integrations > Slack when events enter apart from it); nothing was sent`,
+      `slack-app: ${warnings.join(",")}: set CONSOLE_ORIGIN to the https console origin (or the events address in Settings > Connections & tools > App integrations > Slack when events enter apart from it); nothing was sent`,
     );
     return SLACK_APP_EXIT.events_url_unset;
   }

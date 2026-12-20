@@ -42,7 +42,7 @@ const versioned = (table: Readonly<Record<string, string>>): Row[] =>
     .sort(byName);
 
 /**
- * Settings > Runtime > Packages: what the installation's worker images can
+ * Settings > Connections & tools > Packages: what the installation's worker images can
  * run. Every member reads it at its address; the sidebar shows it to admins.
  */
 export function RuntimePackagesScreen() {

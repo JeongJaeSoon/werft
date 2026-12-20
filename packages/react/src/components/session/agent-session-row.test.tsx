@@ -51,7 +51,7 @@ const MESSAGES: AgentSessionRowMessages = {
   open: (name) => `세션 열기: ${name}`,
   titleDeleted: "Slack에서 삭제됨",
   status: (status) =>
-    ({ running: "작업 중", idle: "쉬는 중" })[status as string] ?? status,
+    ({ running: "진행 중", idle: "쉬는 중" })[status as string] ?? status,
   cutOff: "중단됨",
   wait: (reason) =>
     reason === "waiting_for_slot" ? "작업 자리를 기다리는 중" : undefined,
@@ -134,7 +134,7 @@ describe("AgentSessionRow", () => {
         }),
       ),
     ).toBe(
-      `${ROW("running")}${TITLE_CELL}${OPENER("배포 점검", id)}<span class="max-w-full truncate font-medium text-link" title="배포 점검">배포 점검</span><code data-slot="code" class="font-mono font-normal text-caption text-muted-foreground">0f8b6a52</code></div>${STATUS("running", "progress", '<span class="werft-status__spinner" data-animated="true" aria-hidden="true"></span>', "작업 중")}${ACTIVE}${RELEASE("2026-10-30_14:30:28")}${TIME("최근 이벤트", "2026-10-02T00:00:00.000Z", "어제 09:00", "2026년 10월 2일 09:00:00 GMT+9")}</div>`,
+      `${ROW("running")}${TITLE_CELL}${OPENER("배포 점검", id)}<span class="max-w-full truncate font-medium text-link" title="배포 점검">배포 점검</span><code data-slot="code" class="font-mono font-normal text-caption text-muted-foreground">0f8b6a52</code></div>${STATUS("running", "progress", '<span class="werft-status__spinner" data-animated="true" aria-hidden="true"></span>', "진행 중")}${ACTIVE}${RELEASE("2026-10-30_14:30:28")}${TIME("최근 이벤트", "2026-10-02T00:00:00.000Z", "어제 09:00", "2026년 10월 2일 09:00:00 GMT+9")}</div>`,
     );
   });
 

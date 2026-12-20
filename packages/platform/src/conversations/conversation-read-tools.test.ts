@@ -923,6 +923,59 @@ describe("what a By The Way turn may not do", () => {
   });
 });
 
+describe("a channel introduction's turn", () => {
+  const introduce: ConversationDecision = {
+    tool: "introduce",
+    body: "Hi, I help this team with its deploys.",
+    proposals: [
+      { title: "Triage failing deploys", goal: "find why", done_when: "known" },
+    ],
+    reason: "a deploys channel",
+  };
+  const agent = () => ({ kind: "agent" as const, id: crypto.randomUUID() });
+
+  test("introduces the agent, or stays quiet", async () => {
+    for (const decision of [
+      introduce,
+      { tool: "no_reply", reason: "nothing to offer" } as const,
+    ]) {
+      const s = setup(turnOf({ requester: agent(), introduction: true }));
+      expect((await s.decide(decision)).outcome).toBe("accepted");
+      expect(s.seen.decisions).toHaveLength(1);
+    }
+  });
+
+  test("may not reply, propose or start a task", async () => {
+    for (const decision of [
+      { tool: "reply", body: "Hello", reason: "asked" },
+      {
+        tool: "spawn_task",
+        goal: "fix the build",
+        done_when: "the build passes",
+        reason: "asked",
+      },
+    ] as const) {
+      const s = setup(turnOf({ requester: agent(), introduction: true }));
+      expect(await s.decide(decision)).toEqual({
+        outcome: "refused",
+        reason: "tool_not_allowed",
+      });
+      expect(s.seen.decisions).toEqual([]);
+    }
+  });
+
+  test("no other turn may introduce the agent", async () => {
+    for (const requester of [agent(), { kind: "user", id: "U0PERSON" }]) {
+      const s = setup(turnOf({ requester }));
+      expect(await s.decide(introduce)).toEqual({
+        outcome: "refused",
+        reason: "tool_not_allowed",
+      });
+      expect(s.seen.decisions).toEqual([]);
+    }
+  });
+});
+
 describe("the decision tools as the control host answers them", () => {
   const taskId = crypto.randomUUID();
   const ALL: ConversationDecision[] = [

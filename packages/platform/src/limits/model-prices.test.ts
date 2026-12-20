@@ -18,7 +18,11 @@ import {
   LITELLM_DECISION_RATES,
   LITELLM_TOKEN_RATES,
 } from "./model-prices-litellm.gen.ts";
-import { OPENAI_CARDS, openAiCardsSchema } from "./model-prices-openai.ts";
+import {
+  OPENAI_CARDS,
+  openAiCardsSchema,
+  openAiNames,
+} from "./model-prices-openai.ts";
 
 const nothing = {
   inputTokens: 0,
@@ -445,17 +449,13 @@ describe("priceProviderUsage for an OpenAI model", () => {
     ).toMatchObject({ pricedBy: "unknown" });
   });
 
-  test("a Healthcare configuration is not its base model's card: the table does not price it, whatever the snapshot does", () => {
+  test("a Healthcare configuration is not its base model's card: the OpenAI table does not name it, whatever the other tables do", () => {
     for (const model of [
       "gpt-6.3-astra-healthcare",
       "gpt-6.2-sol-healthcare",
     ]) {
       expect(Object.hasOwn(OPENAI_CARDS, model)).toBe(false);
-      expect([
-        model,
-        priceProviderUsage({ ...openAi, model, outputTokens: 1_000_000 })
-          .pricedBy,
-      ]).not.toEqual([model, "table"]);
+      expect([model, openAiNames(model)]).toEqual([model, false]);
     }
   });
 

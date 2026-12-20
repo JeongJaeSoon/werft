@@ -5,6 +5,7 @@ export {
   type ConversationTurnSurfaceSubject,
   RETRYABLE_SESSION_CODES,
 } from "./conversation-tasks.ts";
+export { dataBlock } from "./m1-judge.ts";
 export type {
   SourceKey,
   SourcePlace,
@@ -21,3 +22,9 @@ export {
   type ThreadRoute,
   type ThreadSessionRouter,
 } from "./thread-sessions.ts";
+export {
+  continueThreadWork,
+  type ThreadWorkChoice,
+  threadWorkChoice,
+  threadWorkTarget,
+} from "./thread-work.ts";

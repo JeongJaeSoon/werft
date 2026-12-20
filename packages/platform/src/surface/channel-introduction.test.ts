@@ -8,6 +8,7 @@ const READY: ChannelIntroductionPlace = {
   listen: "free",
   status: "ready",
   rollout: "on",
+  shadowDay: null,
 };
 
 describe("the step of a channel a person invited the agent to", () => {
@@ -27,6 +28,25 @@ describe("the step of a channel a person invited the agent to", () => {
       "an agent whose rollout is only shadow",
       { rollout: "shadow" },
       "rollout_not_on",
+    ],
+    [
+      "a new agent waiting at off for its first invite",
+      { rollout: "off", shadowDay: "awaits_invite" },
+      "queued",
+    ],
+    [
+      "a new agent in the shadow day its first invite began",
+      { rollout: "shadow", shadowDay: "listening" },
+      "queued",
+    ],
+    [
+      "a new agent waiting at off, in a private channel waiting for approval",
+      {
+        rollout: "off",
+        shadowDay: "awaits_invite",
+        status: "pending_approval",
+      },
+      "awaiting_approval",
     ],
     ["a channel the bot left", { status: "left" }, "not_ready"],
     ["a channel Slack deleted", { status: "gone" }, "not_ready"],

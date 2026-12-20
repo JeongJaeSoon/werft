@@ -52,8 +52,7 @@ describe("ApprovalCard", () => {
         now={NOW}
       />,
     );
-    // The folded input, then the actions.
-    await user.tab();
+    // The actions come first, the input toggle after them.
     await user.tab();
     expect(document.activeElement?.textContent).toBe("Allow");
     await user.keyboard("{Enter}");
@@ -81,7 +80,9 @@ describe("ApprovalCard", () => {
     expect(allow.className).not.toContain("flex-1");
     expect(deny.className).not.toContain("flex-1");
     const row = allow.parentElement as HTMLElement;
-    expect(row.contains(view.getByText("input"))).toBe(false);
+    expect(row.contains(view.getByRole("button", { name: "input" }))).toBe(
+      true,
+    );
   });
 
   test("만료되면 답할 버튼 없이 만료로 읽힌다", () => {
@@ -112,7 +113,8 @@ describe("ApprovalCard", () => {
         now={now}
       />,
     );
-    expect(container.querySelectorAll("button").length).toBe(2);
+    // Allow, Deny and the input toggle.
+    expect(container.querySelectorAll("button").length).toBe(3);
     await waitFor(() => expect(container.textContent).toContain("expired"));
     expect(container.querySelectorAll("button")).toHaveLength(0);
   });

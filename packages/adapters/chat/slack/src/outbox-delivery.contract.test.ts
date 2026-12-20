@@ -15,6 +15,7 @@ import {
   type SlackBotSender,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
+import { publishNoticeBody } from "./slack-publish-notice.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 
 // `Notifiable` and `Approvable` are both held by `createRowDelivery`, so one
@@ -55,6 +56,16 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     locale: "en",
     routine_id: crypto.randomUUID(),
   },
+  channel_introduction: { text: "Hi, I can help here.\n\n1. Triage issues" },
+  publish_notice: {
+    ...publishNoticeBody({
+      agentName: "Ops",
+      agentSummary: "Triages incoming issues",
+      publisherName: "Ada",
+      teamName: "Platform",
+      locale: "en",
+    }),
+  },
 };
 
 function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
@@ -71,6 +82,8 @@ function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
     threadTs:
       kind === "welcome" ||
       kind === "channel_notice" ||
+      kind === "channel_introduction" ||
+      kind === "publish_notice" ||
       kind === "emergency_stop_notice"
         ? ""
         : "100.000100",

@@ -25,7 +25,6 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentAdminStore } from "../access-control/agent-admins.ts";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
-import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import {
@@ -60,6 +59,7 @@ import {
   verifySlackInstallation,
 } from "../surface/slack-installations.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
+import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
@@ -768,7 +768,12 @@ describe("a session that starts as the stop runs", () => {
  */
 async function waitingRequest(
   sessionId: string,
-  options: { kind: "permission" | "question"; parked?: true },
+  options: {
+    kind: "permission" | "question";
+    parked?: true;
+    /** An approval that offers to keep its allow for the session. */
+    remember?: true;
+  },
 ) {
   const [turn] = await db
     .select({ id: turns.id, attemptId: turns.attemptId })
@@ -800,7 +805,16 @@ async function waitingRequest(
     kind: options.kind,
     payload:
       options.kind === "permission"
-        ? { kind: "permission", tool: "Bash", input: { command: "ls" } }
+        ? {
+            kind: "permission",
+            tool: "Bash",
+            input: { command: "ls" },
+            ...(options.remember
+              ? {
+                  remember_offer: [{ tool_name: "Bash", rule_content: "ls:*" }],
+                }
+              : {}),
+          }
         : {
             kind: "question",
             questions: [
@@ -820,8 +834,25 @@ async function waitingRequest(
   return requestId;
 }
 
-/** A person's answer to the request, as the session's owner gives it. */
-const answer = async (sessionId: string, requestId: string) => {
+type AnswerInput = Parameters<
+  ReturnType<typeof createPostgresPendingRequests>["answerAtomic"]
+>[0];
+
+/**
+ * A person's answer to the request, as the session's owner gives it: by
+ * default an allow on the owner's key alone, from the web. `by` names the
+ * person behind the key, kept as who answered and whom an allow is for.
+ */
+const answer = async (
+  sessionId: string,
+  requestId: string,
+  given: {
+    answer?: AnswerInput["answer"];
+    surface?: AnswerInput["approval"]["surface"];
+    by?: string;
+  } = {},
+) => {
+  const by = given.by;
   // Read as the channel stop's tests send: the session's owner, no workspace.
   const [row] = await db
     .select({ workspaceId: sessions.workspaceId })
@@ -832,12 +863,32 @@ const answer = async (sessionId: string, requestId: string) => {
     .set({ workspaceId: null })
     .where(eq(sessions.id, sessionId));
   const answered = await createPostgresPendingRequests(db).answerAtomic({
-    principal: { ...OWNER, requestId: randomUUID() },
+    principal: {
+      ...OWNER,
+      requestId: randomUUID(),
+      ...(by === undefined
+        ? {}
+        : {
+            actor: {
+              principal: { kind: "user" as const, id: by },
+              userId: by,
+              workspaceId: null,
+              apiKeyId: null,
+            },
+          }),
+    },
     sessionId,
     idempotencyKey: randomUUID(),
     payloadHash: randomUUID(),
-    answer: { request_id: requestId, kind: "permission", decision: "allow" },
-    approval: { surface: "web", decisionId: randomUUID() },
+    answer: given.answer ?? {
+      request_id: requestId,
+      kind: "permission",
+      decision: "allow",
+    },
+    approval: { surface: given.surface ?? "web", decisionId: randomUUID() },
+    ...(by === undefined
+      ? {}
+      : { answererSubject: { ...OWNER.subject, actor_user_id: by } }),
   });
   await db
     .update(sessions)
@@ -1026,6 +1077,153 @@ describe("the approvals and questions it waits on", () => {
       });
       expect(await answerReceiptsOf(requestId)).toEqual([]);
     }
+  });
+
+  test("a parked approval answered before the stop keeps its answer: the stop only settles it and fails the answer's receipt, and a later answer writes nothing", async () => {
+    const s = await stage();
+    const requestId = await waitingRequest(s.worker.sessionId, {
+      kind: "permission",
+      parked: true,
+      remember: true,
+    });
+    // Every answer comes from another person and place, and says something
+    // else: one written over the first would show.
+    const first = s.member.userId;
+    const second = s.workspaceAdmin.userId;
+    const third = (await person(s.workspaceId, "member")).userId;
+    expect(
+      await answer(s.worker.sessionId, requestId, {
+        answer: {
+          request_id: requestId,
+          kind: "permission",
+          decision: "allow",
+          remember: "session",
+        },
+        surface: "web",
+        by: first,
+      }),
+    ).toBe("accepted");
+    // As the database holds them: the whole request row, answer receipt and
+    // events of the session (timestamps to the microsecond), and how many
+    // receipts and idempotency keys there are.
+    const held = async () => {
+      const { rows } = await client.query<Record<string, unknown>>(
+        `SELECT
+           (SELECT to_jsonb(p) FROM pending_requests p WHERE p.request_id = $2) AS request,
+           (SELECT jsonb_agg(to_jsonb(r)) FROM receipts r
+             WHERE r.operation = 'answer' AND r.target_ref->>'request_id' = $2) AS answers,
+           (SELECT count(*)::int FROM receipts) AS receipts,
+           (SELECT count(*)::int FROM idempotency_keys) AS idempotency_keys,
+           (SELECT coalesce(jsonb_agg(to_jsonb(e) ORDER BY e.id), '[]')
+             FROM events e WHERE e.session_id = $1::uuid) AS events`,
+        [s.worker.sessionId, requestId],
+      );
+      const [row] = rows;
+      if (!row) throw new Error("no row");
+      return row;
+    };
+    const answered = await held();
+    const [given] = answered.answers as Record<string, unknown>[];
+    // The first answer's person is in each place the stop must leave be.
+    const firstActor = {
+      principal: { kind: "user", id: first },
+      actor_user_id: first,
+      agent_id: null,
+    };
+    expect(answered.request).toMatchObject({
+      answered_by: firstActor,
+      answer_surface: "web",
+      allow_subject: { actor_user_id: first },
+      session_allow_subject: { actor_user_id: first },
+    });
+    expect(given).toMatchObject({ actor: firstActor });
+
+    const before = Date.now();
+    const stopped = await stop(s, s.agentAdmin);
+    if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
+    const after = Date.now();
+
+    const settled = await held();
+    // One time, the stop's: the row settles and the receipt fails at it.
+    const at = (settled.request as Record<string, unknown>).settled_at;
+    expect(Date.parse(String(at))).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(String(at))).toBeLessThanOrEqual(after);
+    expect(settled.request).toEqual({
+      ...(answered.request as Record<string, unknown>),
+      settled_at: at,
+      settled_outcome: "cancelled",
+      settled_reason: "agent_emergency_stopped",
+    });
+    expect(settled.answers).toEqual([
+      {
+        ...given,
+        status: "failed",
+        error: {
+          code: "REQUEST_STALE",
+          message:
+            "the request was cancelled by an emergency stop of its agent",
+        },
+        updated_at: at,
+      },
+    ]);
+    // No idempotency key is added, the session's events stay as they were,
+    // and the only new ones are the stop's own.
+    expect(settled.idempotency_keys).toBe(answered.idempotency_keys);
+    const earlier = answered.events as Record<string, unknown>[];
+    const events = settled.events as Record<string, unknown>[];
+    expect(events.slice(0, earlier.length)).toEqual(earlier);
+    expect(events.slice(earlier.length)).toEqual([
+      expect.objectContaining({
+        type: "status",
+        occurred_at: at,
+        payload: {
+          admission_state: "pausing",
+          phase: "idle",
+          reason: "emergency_stopped",
+        },
+      }),
+      expect.objectContaining({
+        type: "system",
+        occurred_at: at,
+        payload: {
+          type: "system",
+          subtype: "emergency_stopped",
+          admission_state: "pausing",
+          from_admission_state: "resuming",
+          cut_turn_ids: [],
+        },
+      }),
+    ]);
+
+    expect(
+      await answer(s.worker.sessionId, requestId, {
+        answer: {
+          request_id: requestId,
+          kind: "permission",
+          decision: "deny",
+          reason: "Not now",
+        },
+        surface: "api",
+        by: second,
+      }),
+    ).toBe("emergency_stopped");
+    expect(await held()).toEqual(settled);
+    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
+    const reenabled = await held();
+    expect(
+      await answer(s.worker.sessionId, requestId, {
+        answer: {
+          request_id: requestId,
+          kind: "permission",
+          decision: "allow",
+        },
+        surface: "slack",
+        by: third,
+      }),
+    ).toBe("emergency_stopped");
+    expect(await held()).toEqual(reenabled);
+    expect(reenabled.request).toEqual(settled.request);
+    expect(reenabled.answers).toEqual(settled.answers);
   });
 });
 
