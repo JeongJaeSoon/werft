@@ -132,7 +132,7 @@ function withWords(
 export type ProposalPressPlace = Pick<
   InboundContext,
   "rollout" | "mode" | "listen" | "lifecycleStop"
-> & { shadowListening?: boolean };
+> & { shadowListening?: boolean | undefined };
 
 /**
  * A press of a proposal's [Start]: the presser becomes the requester of the
