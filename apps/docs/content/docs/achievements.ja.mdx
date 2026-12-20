@@ -101,7 +101,7 @@ PR・レビュー根拠 4 組の 1 判定は約 $0.00025 で、既定の 1 日�
 
 ## API で成果を読む
 
-セッション 1 件の成果はログイン Cookie（`$WERFT_COOKIE`。受け取り方は [API ガイド](/reference/api-guide)の「始める前に」）で取得します。この経路は API キーでは呼べず、`403` `web_session_required` で拒否されます。
+セッション 1 件の成果はログイン Cookie（`$WERFT_COOKIE`。受け取り方は [API ガイド](/reference/api-guide#before-you-start)の「始める前に」）で取得します。この経路は API キーでは呼べず、`403` `web_session_required` で拒否されます。
 
 ```bash
 curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Cookie: $WERFT_COOKIE" \

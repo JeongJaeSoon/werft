@@ -101,7 +101,7 @@ PR·리뷰 근거 4짝 기준 1회 판정은 약 $0.00025이며, 기본 하루 �
 
 ## API로 성과 읽기
 
-세션 하나의 성과는 로그인 쿠키(`$WERFT_COOKIE`, 받는 예는 [API 가이드](/reference/api-guide)의 시작하기 전에)로 조회한다. 이 경로는 API 키로 부를 수 없고 `403` `web_session_required`로 거절된다.
+세션 하나의 성과는 로그인 쿠키(`$WERFT_COOKIE`, 받는 예는 [API 가이드](/reference/api-guide#before-you-start)의 시작하기 전에)로 조회한다. 이 경로는 API 키로 부를 수 없고 `403` `web_session_required`로 거절된다.
 
 ```bash
 curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Cookie: $WERFT_COOKIE" \
