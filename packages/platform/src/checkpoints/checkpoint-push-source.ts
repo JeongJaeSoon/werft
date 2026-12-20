@@ -141,7 +141,13 @@ export function checkpointPushSource(core: CheckpointCore) {
         left -= body.bytes;
         files.push(path);
       }
-      return { status: "ready", files };
+      return {
+        status: "ready",
+        files,
+        ...(workspace.remoteBase === undefined
+          ? {}
+          : { remoteBase: workspace.remoteBase }),
+      };
     },
   };
 }
