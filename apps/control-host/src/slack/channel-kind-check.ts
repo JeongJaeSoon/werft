@@ -118,7 +118,14 @@ export function slackChannelKindCheck(deps: {
       state.seenAt = at;
       return;
     }
-    const claimed = await claimScheduledMoment(db, CLAIM_KEY, due);
+    // A run lasts at most the limit, so none starts while one of any replica
+    // is under way, also after an admin moves the time.
+    const claimed = await claimScheduledMoment(
+      db,
+      CLAIM_KEY,
+      due,
+      CHANNEL_KIND_CHECK_RUN_LIMIT_MS,
+    );
     // Only now: a claim that failed is tried again by the next pass.
     state.seenAt = at;
     if (!claimed) return;
@@ -145,7 +152,7 @@ export function slackChannelKindCheck(deps: {
     const place = run.queue.shift() as ChannelSessionPlace;
     state.askedAt = now();
     try {
-      const { changed, unconfirmed } = await followChannelKind(
+      const { changed, unconfirmed, noInstall } = await followChannelKind(
         bindings,
         place,
         {
@@ -157,7 +164,8 @@ export function slackChannelKindCheck(deps: {
           peopleLosing: null,
         },
       );
-      if (unconfirmed !== null) run.unconfirmed += 1;
+      // With no install Slack was not asked, whether or not it was narrowed.
+      if (unconfirmed !== null || noInstall !== null) run.unconfirmed += 1;
       run.sessionsMoved += changed?.moves.length ?? 0;
       if (changed !== null && changed.binding !== "unchanged") {
         run.bindingsChanged += 1;

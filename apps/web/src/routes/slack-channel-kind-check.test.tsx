@@ -81,6 +81,27 @@ describe("the Slack channel kind check setting", () => {
     });
   }
 
+  test("an API older than the keys gets no row, and the screen still loads", async () => {
+    const {
+      slack_channel_kind_check_utc_minute: _minute,
+      slack_channel_kind_check_interval_hours: _hours,
+      ...older
+    } = config(240, 24);
+    renderAt(
+      PAGE,
+      {
+        "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+        [`GET ${API}`]: () => json(200, older),
+      },
+      "ko",
+      "warn",
+    );
+    await screen.findByRole("button", { name: "저장" });
+    expect(
+      screen.queryByRole("group", { name: "Slack 채널 종류 맞춤" }) === null,
+    ).toBe(true);
+  });
+
   test("shows the saved values, refuses a range outside and saves minutes", async () => {
     const { api } = open();
     const area = await screen.findByRole("group", {

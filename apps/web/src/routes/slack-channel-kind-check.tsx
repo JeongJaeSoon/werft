@@ -74,13 +74,22 @@ export function ChannelKindRow({
   const minute = config[MINUTE_KEY];
   const hours = config[HOURS_KEY];
   if (minute === undefined || hours === undefined) return null;
+  const defaults = {
+    [MINUTE_KEY]: utcTimeText(minute.default),
+    [HOURS_KEY]: `${hours.default}`,
+  };
+  const shown = {
+    [MINUTE_KEY]: typed[MINUTE_KEY] ?? utcTimeText(minute.value),
+    [HOURS_KEY]: typed[HOURS_KEY] ?? `${hours.value}`,
+  };
+  const isDefault =
+    utcMinuteOf(shown[MINUTE_KEY]) === minute.default &&
+    checkHoursOf(shown[HOURS_KEY]) === hours.default;
 
   const control = (
     name: "time" | "hours",
     key: typeof MINUTE_KEY | typeof HOURS_KEY,
     saved: boolean,
-    value: string,
-    fallback: string,
     error: string | undefined,
     ref: Ref<HTMLInputElement>,
   ) => (
@@ -96,7 +105,7 @@ export function ChannelKindRow({
           name={key}
           inputMode={name === "time" ? "text" : "numeric"}
           placeholder={name === "time" ? "HH:MM" : undefined}
-          value={value}
+          value={shown[key]}
           aria-invalid={error !== undefined || undefined}
           aria-describedby={`${id}-${name}-notes ${id}-${name}-error`}
           onChange={(event) => onChange({ [key]: event.target.value })}
@@ -106,22 +115,13 @@ export function ChannelKindRow({
             {t("limits.channelKind.hours.unit")}
           </Text>
         ) : null}
-        {value === fallback ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => onChange({ [key]: fallback })}
-          >
-            {t("limits.useDefault")}
-          </Button>
-        )}
       </div>
       <Text id={`${id}-${name}-notes`} variant="meta">
         {t(saved ? "limits.defaultIs" : "limits.defaultApplies", {
           value:
             name === "time"
-              ? `${fallback} UTC`
-              : t("limits.channelKind.hours.value", { value: fallback }),
+              ? `${defaults[key]} UTC`
+              : t("limits.channelKind.hours.value", { value: defaults[key] }),
         })}
       </Text>
       <FieldError id={`${id}-${name}-error`}>{error}</FieldError>
@@ -133,23 +133,17 @@ export function ChannelKindRow({
       label={t("limits.channelKind.title")}
       hint={t("limits.channelKind.description")}
     >
-      {control(
-        "time",
-        MINUTE_KEY,
-        minute.saved,
-        typed[MINUTE_KEY] ?? utcTimeText(minute.value),
-        utcTimeText(minute.default),
-        timeError,
-        timeRef,
-      )}
-      {control(
-        "hours",
-        HOURS_KEY,
-        hours.saved,
-        typed[HOURS_KEY] ?? `${hours.value}`,
-        `${hours.default}`,
-        hoursError,
-        hoursRef,
+      {control("time", MINUTE_KEY, minute.saved, timeError, timeRef)}
+      {control("hours", HOURS_KEY, hours.saved, hoursError, hoursRef)}
+      {isDefault ? null : (
+        <Button
+          type="button"
+          variant="ghost"
+          className="self-start"
+          onClick={() => onChange(defaults)}
+        >
+          {t("limits.useDefault")}
+        </Button>
       )}
       <Text variant="meta">{t("limits.channelKind.applies")}</Text>
     </FormRow>

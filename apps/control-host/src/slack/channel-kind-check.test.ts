@@ -51,6 +51,7 @@ let slack: Record<string, ChannelKindAnswer> = {};
 let asked: string[] = [];
 let logged: Record<string, unknown>[] = [];
 let hours = 24;
+let minute = 240;
 let day = 0;
 
 /** A replica of the slack role, with its own memory and clock. */
@@ -65,7 +66,7 @@ function replica() {
       read: async () => ({
         get: (key) =>
           (key === "slack_channel_kind_check_utc_minute"
-            ? 240
+            ? minute
             : hours) as never,
       }),
     },
@@ -232,7 +233,7 @@ describe("the scheduled channel kind check", () => {
 
   test("a channel Slack does not answer for is left as it is and counted", async () => {
     slack = {
-      C1: { unconfirmed: "channel_not_found" },
+      C1: { unconfirmed: "ratelimited" },
       C2: { kind: "public_channel" },
     };
     const lines = await run();
@@ -241,6 +242,19 @@ describe("the scheduled channel kind check", () => {
       unconfirmed_channels: 1,
     });
     expect(await scopeOf("C1")).toBe("private_channel");
+  });
+
+  test("a public channel of an agent with no install stays, and is counted", async () => {
+    slack = {
+      C1: { kind: "private_channel" },
+      C2: { unconfirmed: "SLACK_NOT_INSTALLED" },
+    };
+    const lines = await run();
+    expect(lines[0]).toMatchObject({
+      sessions_moved: 0,
+      unconfirmed_channels: 1,
+    });
+    expect(await scopeOf("C2")).toBe("workspace");
   });
 
   test("a channel made public again widens its session", async () => {
@@ -297,6 +311,24 @@ describe("the scheduled channel kind check", () => {
       await Promise.all(both.map((one) => one.passAt(moment + offset)));
     }
     expect(asked).toEqual(["C1", "C2"]);
+  });
+
+  test("a time moved to within a run of the last one starts no second run", async () => {
+    asked = [];
+    day += 1;
+    const moment = at("2026-12-21T04:00:00Z") + day * 86_400_000;
+    const one = replica();
+    const other = replica();
+    await one.passAt(moment - 1_000);
+    await other.passAt(moment - 1_000);
+    await one.passAt(moment);
+    minute = 250;
+    try {
+      await other.passAt(moment + 10 * 60_000);
+      expect(asked).toEqual(["C1"]);
+    } finally {
+      minute = 240;
+    }
   });
 
   test("a run out of time stops, and the next one starts with what it left", async () => {
