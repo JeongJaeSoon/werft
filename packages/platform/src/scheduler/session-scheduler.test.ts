@@ -39,6 +39,7 @@ import type {
   WorkspaceRemovalResult,
 } from "./ports/execution-backend.ts";
 import {
+  assertRuntimeInstalled,
   ExecutionRoomError,
   LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
@@ -1111,6 +1112,8 @@ class FakeBackend implements ExecutionBackend {
   readonly resolveCalls: string[] = [];
   failResolveImage = false;
   failEnsureFor = new Set<string>();
+  /** Whether the installation names a highest runtime, as the real backends read it. */
+  highestInstalled = true;
   /** Session ids whose container dies right after start (bad image). */
   exitOnStartFor = new Set<string>();
   /** Session ids whose create is taken but whose start the daemon cannot show. */
@@ -1217,6 +1220,7 @@ class FakeBackend implements ExecutionBackend {
     if (this.failEnsureFor.has(intent.sessionId)) {
       throw new Error("docker unavailable");
     }
+    assertRuntimeInstalled(intent, { highest: this.highestInstalled });
     const existing = this.containers.get(nameOf(intent));
     if (existing) {
       if (existing.operationId !== intent.operationId) {
@@ -8411,6 +8415,60 @@ describe("launch spec", () => {
     expect(intent?.launchSpec).toBe(
       launchSpecFingerprint(row.image, row.resources, "highest"),
     );
+  });
+
+  describe("a launch at the highest level on an installation with no highest runtime", () => {
+    test("a launch rebuilt is not built as standard, and is a failed launch that waits out its backoff", async () => {
+      const { backend, run, store } = harness();
+      store.addUnassigned(1);
+      await run();
+      const [row] = [...store.executions.values()];
+      const [name] = [...backend.containers.keys()];
+      if (!row || name === undefined) throw new Error("no launch");
+      row.runtime = "highest";
+      backend.containers.delete(name);
+      backend.ensureCalls.length = 0;
+      backend.highestInstalled = false;
+
+      const refused = await run();
+
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+      ]);
+      expect(backend.containers.size).toBe(0);
+      expect(refused.failedLaunches).toHaveLength(1);
+      expect(store.launchFailures).toHaveLength(1);
+      expect(store.launchFailures[0]?.error).toContain("highest_unavailable");
+      expect(row.launchFailureCount).toBe(1);
+      expect(row.runtime).toBe("highest");
+
+      // Installed later, the same launch is built, still at the highest level.
+      backend.highestInstalled = true;
+      store.elapse(30_000);
+      await run();
+      expect(backend.containers.size).toBe(1);
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+        "highest",
+      ]);
+    });
+
+    test("a launch committed and not yet built is not built as standard, and is a failed launch", async () => {
+      const { backend, run, store } = harness();
+      const row = store.seedActive({ runtime: "highest" });
+      backend.highestInstalled = false;
+
+      const refused = await run();
+
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+      ]);
+      expect(backend.containers.size).toBe(0);
+      expect(refused.failedLaunches).toHaveLength(1);
+      expect(store.launchFailures).toHaveLength(1);
+      expect(store.launchFailures[0]?.error).toContain("highest_unavailable");
+      expect(row.launchFailureCount).toBe(1);
+    });
   });
 
   test("a pass with nobody to admit does not ask for the image", async () => {

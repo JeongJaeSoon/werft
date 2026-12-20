@@ -4622,17 +4622,21 @@ function checkWorkerRuntimeClass(): string[] {
     const copy = structuredClone(job);
     if (copy === undefined) return undefined;
     copy.metadata.name = "";
-    podSpecOf(copy).runtimeClassName = "";
+    // Deleted, not blanked: a Job without a class would gain the key last.
+    delete podSpecOf(copy).runtimeClassName;
     return JSON.stringify(copy);
   };
-  const [standardJob, vmJob] = [ISOLATION_CHECK, `${ISOLATION_CHECK}-vm`].map(
-    (name) => checks.find((m) => m.metadata.name === name),
-  );
-  if (sameButClass(standardJob) !== sameButClass(vmJob)) {
-    fail(
-      "the -vm isolation check differs from the standard one by more than its name and class",
+  const vmDiffers = (jobs: Manifest[], where: string) => {
+    const [standardJob, vmJob] = [ISOLATION_CHECK, `${ISOLATION_CHECK}-vm`].map(
+      (name) => jobs.find((m) => m.metadata.name === name),
     );
-  }
+    if (sameButClass(standardJob) !== sameButClass(vmJob)) {
+      fail(
+        `${where}the -vm isolation check differs from the standard one by more than its name and class`,
+      );
+    }
+  };
+  vmDiffers(checks, "");
   found.push(
     ...check("worker runtime class and the highest class", vmManifests, true),
   );
@@ -4653,7 +4657,9 @@ function checkWorkerRuntimeClass(): string[] {
   }
   // In a worker namespace of its own both checks take the addresses from the
   // one hook's ConfigMap.
-  const separate = manifestsOf(
+  // The same two rules as above hold there: the token mounts differ with the
+  // handoff, and only the -vm Job's class may.
+  const separateManifests = manifestsOf(
     text([
       ...every,
       "--set",
@@ -4661,7 +4667,8 @@ function checkWorkerRuntimeClass(): string[] {
       "--set",
       "worker.vm.runtimeClassName=werft-vm-standin",
     ]),
-  ).filter(
+  );
+  const separate = separateManifests.filter(
     (m) => m.kind === "Job" && m.metadata.name.startsWith(ISOLATION_CHECK),
   );
   const handoffs = separate.map((m) =>
@@ -4670,6 +4677,16 @@ function checkWorkerRuntimeClass(): string[] {
   if (separate.length !== 2 || handoffs.some((e) => e === undefined)) {
     fail("in a worker namespace of its own a check does not take the handoff");
   }
+  vmDiffers(separate, "in a worker namespace of its own, ");
+  found.push(
+    ...check(
+      "worker runtime class and the highest class, worker namespace of its own",
+      separateManifests,
+      true,
+      false,
+      true,
+    ),
+  );
   return found;
 }
 errors.push(...checkWorkerRuntimeClass());
