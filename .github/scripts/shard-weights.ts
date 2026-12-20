@@ -133,12 +133,12 @@ export function parseArgs(argv: string[]) {
   return args;
 }
 
-/** The report for every domain, and whether any of them cannot get under max. */
+/** The report for every domain; `err` lists those that cannot get under max. */
 export function render(
   runs: Map<string, Map<string, number>[]>,
   target: number,
   max: number,
-): { out: string[]; err: string[]; failed: boolean } {
+): { out: string[]; err: string[] } {
   const out: string[] = [];
   const err: string[] = [];
   for (const [domain, seconds] of [...domainMedians(runs)].sort()) {
@@ -155,7 +155,7 @@ export function render(
       );
     }
   }
-  return { out, err, failed: err.length > 0 };
+  return { out, err };
 }
 
 function main(argv: string[]): number {
@@ -210,10 +210,10 @@ function main(argv: string[]): number {
       runs.set(domain, [...(runs.get(domain) ?? []), report]);
     }
   }
-  const { out, err, failed } = render(runs, target, max);
+  const { out, err } = render(runs, target, max);
   for (const line of out) console.log(line);
   for (const line of err) console.error(line);
-  return failed ? 1 : 0;
+  return err.length > 0 ? 1 : 0;
 }
 
 if (import.meta.main) process.exit(main(process.argv.slice(2)));

@@ -94,10 +94,8 @@ test("yaml lists weights only for a split domain that has some", () => {
 test("render fails only when some domain cannot get under the limit", () => {
   const run = (s: number) => new Map([["d", [new Map([["f.test.ts", s]])]]]);
   const bad = render(run(500), 300, 360);
-  expect(bad.failed).toBe(true);
   expect(bad.err).toEqual(["d: no split gets under 360s (slowest 500s)"]);
   const good = render(run(20), 300, 360);
-  expect(good.failed).toBe(false);
   expect(good.err).toEqual([]);
   expect(good.out[0]).toBe("# d: 20s of tests in 1 files, slowest shard ~20s");
 });
