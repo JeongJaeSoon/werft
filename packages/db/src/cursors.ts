@@ -269,8 +269,7 @@ export function decodeEgressDenialSummaryCursor(
 }
 
 // Reached addresses page on (last_at, key), newest first. The key is the
-// line's agent, route, route ref, host, port and network as one JSON array
-// text, which the query orders as plain text.
+// least id among the rows a line folds, as text.
 export type EgressAccessSummaryCursor = { last_at: string; key: string };
 
 export function encodeEgressAccessSummaryCursor(

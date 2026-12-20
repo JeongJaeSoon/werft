@@ -264,7 +264,7 @@ beforeEach(async () => {
     { turn: 1, host: "api.example.com", first: 3, last: 3 },
   ]);
   sessionsOf.loose = await reached(ws.a, null, [
-    { turn: 1, host: "10.0.0.5", network: "private", first: 4, last: 4 },
+    { turn: 1, host: "10.0.0.5", network: "private", first: 3, last: 3 },
   ]);
   await reached(ws.b, b1.releaseId, [
     { turn: 1, host: "only-b.example.com", first: 9, last: 9 },
@@ -291,21 +291,25 @@ describe("the workspace's reached addresses", () => {
       limit: 50,
     });
     expect(page.next_cursor).toBeNull();
-    expect(
-      page.items.map((item) => [
-        item.agent_id,
-        item.route,
-        item.route_ref,
-        item.host,
-        item.last_at,
-      ]),
-    ).toEqual([
-      [agentsOf.a1, "forward", null, "api.example.com", at(8)],
-      [agentsOf.a1, "packages", "npm", "registry.npmjs.org", at(6)],
-      [null, "forward", null, "10.0.0.5", at(4)],
-      [agentsOf.a2, "forward", null, "api.example.com", at(3)],
-      [agentsOf.a1, "repository", "sample-app", "github.com", at(0)],
+    const lines = page.items.map(
+      (item) =>
+        `${item.agent_id} ${item.route} ${item.route_ref} ${item.host} ${item.last_at}`,
+    );
+    expect(lines.slice(0, 2)).toEqual([
+      `${agentsOf.a1} forward null api.example.com ${at(8)}`,
+      `${agentsOf.a1} packages npm registry.npmjs.org ${at(6)}`,
     ]);
+    // Two lines were last reached at the same minute: either may come first.
+    expect(lines.slice(2, 4).sort()).toEqual(
+      [
+        `null forward null 10.0.0.5 ${at(3)}`,
+        `${agentsOf.a2} forward null api.example.com ${at(3)}`,
+      ].sort(),
+    );
+    expect(lines[4]).toBe(
+      `${agentsOf.a1} repository sample-app github.com ${at(0)}`,
+    );
+    expect(lines).toHaveLength(5);
     // Three turns of two sessions folded into one line.
     expect(page.items[0]).toEqual({
       agent_id: agentsOf.a1,
@@ -321,14 +325,15 @@ describe("the workspace's reached addresses", () => {
       bytes_sent: 16,
       bytes_received: 152,
     });
-    expect(page.items[2]?.network).toBe("private");
+    const private10 = page.items.find((item) => item.host === "10.0.0.5");
+    expect(private10?.network).toBe("private");
     // The clone outside any turn adds a line and counts no turn.
     expect(page.items[4]?.turns).toBe(0);
   });
 
   test("the route filter keeps one route's lines", async () => {
     for (const [route, hosts] of [
-      ["forward", ["api.example.com", "10.0.0.5", "api.example.com"]],
+      ["forward", ["10.0.0.5", "api.example.com", "api.example.com"]],
       ["repository", ["github.com"]],
       ["packages", ["registry.npmjs.org"]],
     ] as const) {
@@ -336,44 +341,45 @@ describe("the workspace's reached addresses", () => {
         route,
         limit: 50,
       });
-      expect(page.items.map((item) => item.host)).toEqual([...hosts]);
+      expect(page.items.map((item) => item.host).sort()).toEqual([...hosts]);
     }
   });
 
-  test("pages walk every line once, in the same order", async () => {
+  test("a page ending between two lines of the same last time still walks every line once, in the same order", async () => {
+    const lineOf = (item: {
+      agent_id: string | null;
+      route: string;
+      host: string;
+    }) => `${item.agent_id} ${item.route} ${item.host}`;
+    const all = (
+      await accesses.listWorkspaceEgressAccesses(admin(), { limit: 50 })
+    ).items.map(lineOf);
     const seen: string[] = [];
     let cursor: string | undefined;
     do {
       const page = await accesses.listWorkspaceEgressAccesses(admin(), {
-        limit: 2,
+        limit: 3,
         ...(cursor === undefined ? {} : { cursor }),
       });
-      seen.push(
-        ...page.items.map(
-          (item) => `${item.agent_id} ${item.route} ${item.host}`,
-        ),
-      );
+      seen.push(...page.items.map(lineOf));
       cursor = page.next_cursor ?? undefined;
     } while (cursor !== undefined);
-    expect(seen).toEqual([
-      `${agentsOf.a1} forward api.example.com`,
-      `${agentsOf.a1} packages registry.npmjs.org`,
-      "null forward 10.0.0.5",
-      `${agentsOf.a2} forward api.example.com`,
-      `${agentsOf.a1} repository github.com`,
-    ]);
+    expect(seen).toEqual(all);
+    expect(new Set(seen).size).toBe(5);
   });
 
   test("a cursor it did not mint is refused", async () => {
-    const forged = Buffer.from(JSON.stringify({ last_at: "x" })).toString(
-      "base64url",
-    );
-    await expect(
-      accesses.listWorkspaceEgressAccesses(admin(), {
-        limit: 50,
-        cursor: forged,
-      }),
-    ).rejects.toBeInstanceOf(InvalidCursorError);
+    for (const forged of [
+      { last_at: "x" },
+      { last_at: "2026-12-08 09:00:00+00" },
+    ]) {
+      await expect(
+        accesses.listWorkspaceEgressAccesses(admin(), {
+          limit: 50,
+          cursor: Buffer.from(JSON.stringify(forged)).toString("base64url"),
+        }),
+      ).rejects.toBeInstanceOf(InvalidCursorError);
+    }
   });
 
   test("a member is refused, an agent's admin among them, and so is an API key", async () => {
@@ -503,6 +509,17 @@ describe("one session's reached addresses", () => {
       limit: 50,
     });
     expect(forward.items.map((item) => item.turn_id)).toEqual(["1", "2"]);
+  });
+
+  test("a cursor it did not mint is refused", async () => {
+    await expect(
+      accesses.listSessionEgressAccesses(admin(), sessionsOf.a1First, {
+        limit: 50,
+        cursor: Buffer.from(JSON.stringify({ created_at: "x" })).toString(
+          "base64url",
+        ),
+      }),
+    ).rejects.toBeInstanceOf(InvalidCursorError);
   });
 
   test("another session's lines are not in it", async () => {

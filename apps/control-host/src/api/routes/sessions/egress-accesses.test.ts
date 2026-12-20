@@ -88,7 +88,9 @@ describe("the egress-accesses routes", () => {
       return response.json();
     };
     expect(
-      listSessionEgressAccessesResponseSchema.parse(await read(sessionPath)),
+      listSessionEgressAccessesResponseSchema.parse(
+        await read(`/v1/sessions/${SESSION.toUpperCase()}/egress-accesses`),
+      ),
     ).toEqual(SESSION_PAGE);
     for (const path of [workspacePath, agentPath]) {
       expect(

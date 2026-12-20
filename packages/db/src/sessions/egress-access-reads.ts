@@ -91,9 +91,9 @@ export function createPostgresEgressAccessRead(
       );
       const total = (column: AnyPgColumn) =>
         sql<number>`sum(${column})`.mapWith(Number);
-      // A line's identity as one text, so the page can end between two lines
-      // of the same last_at.
-      const key = sql<string>`jsonb_build_array(${egressAccesses.agentId}, ${egressAccesses.route}, ${egressAccesses.routeRef}, ${egressAccesses.host}, ${egressAccesses.port}, ${egressAccesses.network})::text`;
+      // The line's least row id, so a page can end between two lines of the
+      // same last_at.
+      const key = sql<string>`min(${egressAccesses.id}::text)`;
       const rows = await db
         .select({
           agentId: egressAccesses.agentId,
