@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentUsage } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { errorsKo } from "../../i18n/errors.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -38,15 +39,27 @@ function routes(put?: () => Response, read = () => json(200, usage)) {
 const radio = (name: string) => screen.findByRole("radio", { name });
 const save = () => screen.getByRole("button", { name: "저장" });
 
+const savedTeamOnly: AgentUsage = {
+  scope: "private",
+  teams: [{ id: TEAM_ID, name: TEAM.name }],
+  revision: 4,
+};
+
+type User = Awaited<ReturnType<typeof setupUser>>;
+
+async function confirmSave(user: User) {
+  await user.click(save());
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.textContent).toContain(CONFIRM_KO);
+  await user.click(within(dialog).getByRole("button", { name: "저장" }));
+}
+
 /** Chooses the team and confirms the save. */
 async function saveTeamOnly() {
   const user = await setupUser();
   await user.click(await radio("고른 팀만"));
   await user.click(await screen.findByRole("checkbox", { name: TEAM.name }));
-  await user.click(save());
-  const dialog = await screen.findByRole("dialog");
-  expect(dialog.textContent).toContain(CONFIRM_KO);
-  await user.click(within(dialog).getByRole("button", { name: "저장" }));
+  await confirmSave(user);
 }
 
 describe("권한 탭의 쓸 수 있는 사람", () => {
@@ -74,10 +87,13 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     expect(api.calls.filter((call) => call.path === USAGE)).toEqual([]);
   });
 
-  test("읽기가 403이면 칸을 그리지 않는다", async () => {
+  test.each([
+    [403, "FORBIDDEN"],
+    [404, "NOT_FOUND"],
+  ] as const)("읽기가 %s이면 칸을 그리지 않는다", async (status, code) => {
     const { api } = renderAt(
       TAB,
-      routes(undefined, () => apiError(403, "FORBIDDEN", "refused")),
+      routes(undefined, () => apiError(status, code, "refused")),
     );
     await waitFor(() =>
       expect(api.calls.some((call) => call.path === USAGE)).toBe(true),
@@ -87,6 +103,29 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     await expect(
       screen.findByText("쓸 수 있는 사람", {}, { timeout: 200 }),
     ).rejects.toThrow();
+  });
+
+  test("그 밖의 읽기 실패는 알리고 다시 시도하면 칸이 열린다", async () => {
+    let reads = 0;
+    renderAt(
+      TAB,
+      routes(undefined, () =>
+        reads++ === 0
+          ? apiError(429, "RATE_LIMITED", "slow", true)
+          : json(200, usage),
+      ),
+    );
+    const user = await setupUser();
+    const section = (
+      await screen.findByRole("heading", { name: "쓸 수 있는 사람" })
+    ).closest<HTMLElement>('[data-slot="section"]');
+    if (!section) throw new Error("no section");
+    await within(section).findByText(errorsKo["error.RATE_LIMITED"]);
+    expect(screen.queryByRole("radio", { name: "고른 팀만" })).toBeNull();
+    await user.click(
+      within(section).getByRole("button", { name: "다시 시도" }),
+    );
+    expect(await radio("고른 팀만")).toBeDefined();
   });
 
   test("고른 팀만인데 팀이 없으면 저장할 수 없다", async () => {
@@ -148,6 +187,102 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     expect(
       (await radio("워크스페이스 모두")).getAttribute("aria-checked"),
     ).toBe("true");
+  });
+
+  test("고치는 동안 다시 읽혀도 If-Match는 처음 읽은 revision이다", async () => {
+    let reads = 0;
+    const { api, services } = renderAt(
+      TAB,
+      routes(
+        () => json(200, { usage: savedTeamOnly, receipt_id: RECEIPT_ID }),
+        () => json(200, { ...usage, revision: 3 + reads++ }),
+      ),
+    );
+    const user = await setupUser();
+    await user.click(await radio("고른 팀만"));
+    await services.queryClient.invalidateQueries();
+    expect(reads).toBe(2);
+    await user.click(await screen.findByRole("checkbox", { name: TEAM.name }));
+    await confirmSave(user);
+    await screen.findByText("쓸 수 있는 사람을 저장했습니다.");
+    const put = api.calls.find((call) => call.method === "PUT");
+    expect(put?.headers.get("If-Match")).toBe("3");
+  });
+
+  test("워크스페이스 모두로 저장하면 팀을 보내지 않는다", async () => {
+    const { api } = renderAt(
+      TAB,
+      routes(
+        () =>
+          json(200, {
+            usage: { scope: "workspace", teams: [], revision: 4 },
+            receipt_id: RECEIPT_ID,
+          }),
+        () => json(200, savedTeamOnly),
+      ),
+    );
+    const user = await setupUser();
+    await user.click(await radio("워크스페이스 모두"));
+    await confirmSave(user);
+    await screen.findByText("쓸 수 있는 사람을 저장했습니다.");
+    const put = api.calls.find((call) => call.method === "PUT");
+    expect(put?.body).toEqual({ scope: "workspace", teams: [] });
+  });
+
+  test("고를 팀이 없으면 그렇게 알린다", async () => {
+    renderAt(TAB, {
+      ...routes(),
+      "GET /v1/teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    const user = await setupUser();
+    await user.click(await radio("고른 팀만"));
+    await screen.findByText("고를 수 있는 팀이 없습니다.");
+  });
+
+  test("저장이 404면 팀 목록을 다시 읽었다고 알린다", async () => {
+    renderAt(
+      TAB,
+      routes(() => apiError(404, "NOT_FOUND", "gone")),
+    );
+    await saveTeamOnly();
+    await screen.findByText(
+      "고른 팀 가운데 없어진 팀이 있어 팀 목록을 다시 읽었습니다.",
+    );
+  });
+
+  test("그 밖의 저장 실패는 그 코드의 글로 알린다", async () => {
+    renderAt(
+      TAB,
+      routes(() => apiError(429, "RATE_LIMITED", "slow", true)),
+    );
+    await saveTeamOnly();
+    await screen.findByText(errorsKo["error.RATE_LIMITED"]);
+  });
+
+  describe("내 팀이 아닌 팀이 저장돼 있을 때 (팀 관리자 member)", () => {
+    const OTHER_ID = crypto.randomUUID();
+    const held: AgentUsage = {
+      scope: "private",
+      teams: [{ id: OTHER_ID, name: "고객지원" }],
+      revision: 3,
+    };
+
+    test("그 팀이 줄에 남고 내 팀으로 바꾸면 저장할 수 있다", async () => {
+      renderAt(TAB, {
+        ...routes(undefined, () => json(200, held)),
+        "GET /v1/auth/me": () => json(200, memberMe()),
+      });
+      const user = await setupUser();
+      const other = await screen.findByRole("checkbox", { name: "고객지원" });
+      expect(other.getAttribute("aria-checked")).toBe("true");
+      expect(save().hasAttribute("disabled")).toBe(true);
+      await user.click(
+        await screen.findByRole("checkbox", { name: TEAM.name }),
+      );
+      await user.click(other);
+      // One team before and one after, so only the set differs.
+      expect(save().hasAttribute("disabled")).toBe(false);
+    });
   });
 
   test.each([
