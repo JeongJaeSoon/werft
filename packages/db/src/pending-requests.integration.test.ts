@@ -308,15 +308,17 @@ integration("pending requests and answers on PostgreSQL", () => {
   }
 
   /**
-   * Sends `waves` of work into a barrier, each wave once all sent before it
-   * are held, and lifts the barrier once the last one is. While it stands, a
-   * trigger holds every receipt insert of this database on an advisory lock
-   * taken here first. An answer's receipt is its first write, made after it
-   * has judged the request, so an answer held there has read the request as
-   * it stood, and one queued behind its row lock has read nothing yet: what
-   * the barrier then lets through is what the row locks alone decided.
+   * Sends `work`, one by one, through two gates held here, and opens them one
+   * after the other. The first is the session's row lock: with the row locks
+   * every answer has begun and queues behind it in the order sent, so the
+   * first sent goes first. The second holds every receipt insert of this
+   * database on an advisory lock. An answer's receipt is its first write,
+   * made after it has judged the request, so an answer held there has read
+   * the request as it stood, and one queued behind its row lock has read
+   * nothing yet: what the second gate lets through is what the row locks
+   * alone decided.
    */
-  async function heldAtFirstWrite<T>(waves: (() => Promise<T>)[][]) {
+  async function raced<T>(sessionId: string, work: (() => Promise<T>)[]) {
     // The two-key form, apart from the one-key locks of idempotency scopes.
     const lock = [randomInt(2 ** 31), randomInt(2 ** 31)];
     await pool.query(
@@ -331,14 +333,16 @@ integration("pending requests and answers on PostgreSQL", () => {
     );
     const running: Promise<T>[] = [];
     const left: unknown[] = [];
-    // Counted apart by what each backend waits on, so one waiting on anything
-    // else never completes the count. Without the row locks every answer
-    // reaches its first write, so more than one may stand there.
-    const allHeld = async () => {
+    // Returns once every one sent is held: at its first write, or behind a
+    // row lock. The two are counted apart by what each backend waits on, so
+    // one waiting on anything else never completes the count. Without the
+    // row locks every answer reaches its first write, so more than one may
+    // stand there.
+    const allHeld = async (oneWriting: boolean) => {
       const until = Date.now() + 10_000;
       for (;;) {
         if (left.length > 0) {
-          throw new Error("work ended while the barrier stood", {
+          throw new Error("work ended while the gates stood", {
             cause: left[0],
           });
         }
@@ -351,41 +355,46 @@ integration("pending requests and answers on PostgreSQL", () => {
             WHERE datname = current_database() AND wait_event_type = 'Lock'`,
         );
         const { writing = 0, queued = 0 } = rows[0] ?? {};
-        if (writing >= 1 && writing + queued === running.length) return;
+        if (
+          writing + queued === running.length &&
+          (writing >= 1 || !oneWriting)
+        ) {
+          return;
+        }
         if (Date.now() > until) {
           throw new Error(
-            `after 10 s ${writing} backends wait at their first write and ${queued} behind a row lock, not all ${running.length} sent into the barrier`,
+            `after 10 s ${writing} backends wait at their first write and ${queued} behind a row lock, not all ${running.length} sent`,
           );
         }
         await Bun.sleep(20);
       }
     };
     try {
-      const holder = await pool.connect();
+      const gates = await pool.connect();
       try {
-        await holder.query("SELECT pg_advisory_lock($1, $2)", lock);
-        for (const wave of waves) {
-          for (const start of wave) {
-            const work = start();
-            // Nothing held ends before the barrier lifts; what does never
-            // reached a write, and its ending is the failure to report.
-            work.then(
-              (value) => left.push(value),
-              (reason) => left.push(reason),
-            );
-            running.push(work);
-          }
-          await allHeld();
+        // Session-level: it outlives the transaction that holds the row.
+        await gates.query("SELECT pg_advisory_lock($1, $2)", lock);
+        await gates.query("BEGIN");
+        await gates.query("SELECT FROM sessions WHERE id = $1 FOR UPDATE", [
+          sessionId,
+        ]);
+        for (const start of work) {
+          const one = start();
+          // Nothing held ends before the gates open; what does never reached
+          // a write, and its ending is the failure to report.
+          one.then(
+            (value) => left.push(value),
+            (reason) => left.push(reason),
+          );
+          running.push(one);
+          await allHeld(false);
         }
+        await gates.query("COMMIT");
+        await allHeld(true);
       } finally {
-        await holder.query("SELECT pg_advisory_unlock($1, $2)", lock).then(
-          () => holder.release(),
-          (error: unknown) => {
-            // Closing the connection gives the lock up too.
-            holder.release(true);
-            throw error;
-          },
-        );
+        // Closing the connection gives up whatever it still holds, so the
+        // trigger below is dropped whatever failed here.
+        gates.release(true);
       }
     } finally {
       await Promise.allSettled(running);
@@ -1401,24 +1410,22 @@ integration("pending requests and answers on PostgreSQL", () => {
       };
     });
     const before = await written(sessionId, requestId);
-    // The first has read the request and stands at its first write before
-    // the seven are sent. With the row locks they queue behind its session
-    // row; without them they too would read the request unanswered, and all
-    // eight would record.
-    const [first, ...rest] = sent;
+    // All eight have begun before any is let at the request. With the row
+    // locks the first sent reads it and seven queue behind its session row;
+    // without them all eight would read it unanswered, and all eight would
+    // record.
+    const [first] = sent;
     if (first === undefined) throw new Error("nothing to send");
     const { by, body } = first;
-    const send = (one: typeof first) => () =>
-      answer(one.by, sessionId, one.body);
-    const [recorded, ...others] = await heldAtFirstWrite([
-      [send(first)],
-      rest.map(send),
-    ]);
+    const [recorded, ...others] = await raced(
+      sessionId,
+      sent.map((one) => () => answer(one.by, sessionId, one.body)),
+    );
     expect(
       others.map((result) =>
         result.status === "rejected" ? refused(result.reason) : result.value,
       ),
-    ).toEqual(Array.from({ length: rest.length }, () => EXPIRED));
+    ).toEqual(Array.from({ length: sent.length - 1 }, () => EXPIRED));
     if (recorded?.status !== "fulfilled") throw recorded?.reason;
     const winner = recorded.value;
     // The row is as it was but for the answer columns, and those are the
