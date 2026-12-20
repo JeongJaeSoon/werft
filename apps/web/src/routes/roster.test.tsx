@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentListItem } from "@werft-ai/contracts";
 import { setViewport } from "@werft-ai/ui/test-support/dom";
-import { json, me, memberMe } from "../test-support/fake-api.ts";
+import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { workAgent, workSession } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
@@ -235,6 +235,113 @@ describe("에이전트 명단 (/dm)", () => {
     ).toBe(`/dm/${idle.id}`);
   });
 
+  test("이름 링크를 수정키로 누르면 막지 않고 줄도 고르지 않는다", async () => {
+    const { idle, waiting } = four();
+    const { history } = renderAt("/dm", server({ agents: [waiting, idle] }));
+    await rowNames();
+    const name = rowLink("리뷰 도우미");
+    const click = (init: MouseEventInit) => {
+      const event = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        ...init,
+      });
+      name.dispatchEvent(event);
+      return event;
+    };
+    // 새 탭으로 여는 눌림이다: 링크가 그대로 일하고, 줄이 대신 고르지도 않는다.
+    expect(click({ metaKey: true }).defaultPrevented).toBe(false);
+    expect(click({ ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
+      "배포 지기",
+    );
+    expect(history.location.pathname).toBe("/dm");
+    // 보통 눌림은 막고 고른다.
+    expect(click({}).defaultPrevented).toBe(true);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
+        "리뷰 도우미",
+      ),
+    );
+  });
+
+  test("줄의 빈 곳을 누르면 이름 링크가 초점을 받는다", async () => {
+    const { idle, waiting } = four();
+    renderAt("/dm", server({ agents: [waiting, idle] }));
+    await rowNames();
+    const name = rowLink("리뷰 도우미");
+    expect(document.activeElement === name).toBe(false);
+    (name.closest("tr") as HTMLElement).click();
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
+        "리뷰 도우미",
+      ),
+    );
+    expect(document.activeElement === name).toBe(true);
+  });
+
+  test("고른 줄에만 data-picked와 고른 줄 배경이 있고, 다른 줄을 고르면 옮겨 간다", async () => {
+    const { idle, waiting } = four();
+    renderAt("/dm", server({ agents: [waiting, idle] }));
+    await rowNames();
+    const rows = () => screen.getAllByRole("row").slice(1);
+    const picks = () => rows().map((row) => row.dataset.picked);
+    expect(picks()).toEqual(["true", undefined]);
+    for (const row of rows()) {
+      expect(row.className.split(/\s+/)).toContain("md:data-[picked]:bg-active");
+    }
+    (rowLink("리뷰 도우미").closest("tr") as HTMLElement).click();
+    await waitFor(() => expect(picks()).toEqual([undefined, "true"]));
+  });
+
+  test("최근 세션을 읽는 동안은 불러오는 중이고, 읽기가 실패하면 실패 안내가 보인다", async () => {
+    const { idle } = four();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const routes = server({ agents: [idle] });
+    renderAt("/dm", {
+      ...routes,
+      "GET /v1/sessions": async () => {
+        await gate;
+        return apiError(500, "INTERNAL", "boom");
+      },
+    });
+    await rowNames();
+    expect(await panelOf().findByText("불러오는 중입니다")).toBeDefined();
+    absent(screen.queryByText("최근 세션을 불러오지 못했습니다."));
+    release();
+    expect(
+      await screen.findByText("최근 세션을 불러오지 못했습니다."),
+    ).toBeDefined();
+    absent(screen.queryByText("불러오는 중입니다"));
+  });
+
+  test("제목을 지운 세션은 Slack에서 삭제됨으로 보이고, 제목이 없을 뿐이면 짧은 id로 보인다", async () => {
+    const { idle } = four();
+    const deleted = {
+      ...workSession("-", "idle"),
+      title: null,
+      title_deleted_at: "2026-12-18T01:00:00.000Z",
+    };
+    const bare = { ...workSession("-", "idle"), title: null };
+    renderAt(
+      "/dm",
+      server({ agents: [idle], sessions: { [idle.id]: [deleted, bare] } }),
+    );
+    await rowNames();
+    const first = await panelOf().findByRole("link", {
+      name: /Slack에서 삭제됨/,
+    });
+    expect(first.getAttribute("href")).toBe(`/sessions/${deleted.id}`);
+    const second = await panelOf().findByRole("link", {
+      name: new RegExp(bare.id.slice(0, 8)),
+    });
+    expect(second.getAttribute("href")).toBe(`/sessions/${bare.id}`);
+  });
+
   test("상세를 볼 수 없는 에이전트에는 상세 보기를 두지 않고, 볼 수 있으면 /agents/<id>로 잇는다", async () => {
     const hidden = withoutSummary(workAgent("리뷰 도우미"));
     const shown = workAgent("배포 지기", { waiting: 1 });
@@ -404,6 +511,23 @@ describe("에이전트 명단 (/dm)", () => {
     ).toBeDefined();
   });
 
+  test("폰에서 시트를 닫으면 초점이 고른 줄의 이름 링크로 돌아온다", async () => {
+    setViewport({ width: 390, height: 844 });
+    globalThis.ResizeObserver = NarrowFrame as unknown as typeof ResizeObserver;
+    const { idle, waiting } = four();
+    renderAt("/dm", server({ agents: [waiting, idle] }));
+    await rowNames();
+    const name = rowLink("리뷰 도우미");
+    (name.closest("tr") as HTMLElement).click();
+    const sheet = await screen.findByRole("dialog");
+    await waitFor(() => expect(document.activeElement === name).toBe(false));
+    (
+      within(sheet).getAllByRole("button", { name: "닫기" })[0] as HTMLElement
+    ).click();
+    await waitFor(() => absent(screen.queryByRole("dialog")));
+    await waitFor(() => expect(document.activeElement === name).toBe(true));
+  });
+
   // happy-dom lays nothing out, so the design's measured values are held by
   // the classes that produce them.
   test("이름 링크는 높이 27.5를 만드는 위아래 여백과 그만큼 되돌리는 음수 여백을 가진다", async () => {
@@ -496,10 +620,105 @@ describe("에이전트 명단 (/dm)", () => {
     ].find((span) => span.textContent === "·");
     expect(tokens(state?.parentElement)).toContain("leading-4");
 
-    // 최근 세션: 줄 높이 61을 만드는 위아래 10, 제목은 굵기 500.
+    // 패널의 키-값: 위 간격 4와 선 아래 12, 줄 높이 20.
+    const keyValues = tokens(
+      document.querySelector("[data-slot=roster-panel] dl"),
+    );
+    expect(keyValues).toContain("mt-1");
+    expect(keyValues).toContain("pt-3");
+    expect(keyValues).toContain("leading-5");
+
+    // 최근 세션: 줄 높이 61을 만드는 위아래 10과 줄 높이 20 셋, 제목은 굵기 500,
+    // 머리 위 간격 4.
     const recent = await screen.findByRole("link", { name: /배포 점검/ });
     expect(tokens(recent)).toContain("py-2.5");
-    expect(tokens(recent.querySelector("span span"))).toContain("font-medium");
+    const title = recent.querySelector("span span");
+    expect(tokens(title)).toContain("font-medium");
+    expect(tokens(title)).toContain("leading-5");
+    expect(tokens(title?.nextElementSibling)).toContain("leading-5");
+    const status = recent.querySelector("[data-slot=status-text]");
+    expect(tokens(status)).toContain("text-control");
+    expect(tokens(status)).toContain("leading-5");
+    expect(tokens(recent.closest("section"))).toContain("mt-1");
+  });
+
+  // The same measured values, for the classes that give the lists their shape:
+  // what a missing one breaks is a layout, which happy-dom cannot see.
+  test("시안의 구조와 모양을 만드는 class가 최근 세션 목록과 명단 표에 붙어 있다", async () => {
+    const reviewer = workAgent("리뷰 도우미", {
+      summary: { session_count: 74 },
+    });
+    const off = { ...workAgent("결제 에이전트"), dm_enabled: false };
+    const session = workSession("배포 점검", "running", "리뷰 도우미");
+    renderAt(
+      "/dm",
+      server({
+        agents: [reviewer, off],
+        sessions: { [reviewer.id]: [session] },
+      }),
+    );
+    await rowNames();
+    const tokens = (element: Element | null | undefined) =>
+      (element?.className ?? "").split(/\s+/);
+
+    // 최근 세션 한 줄: 제목은 줄임표, 제목과 시각은 위아래로, 상태는 가운데.
+    const recent = await screen.findByRole("link", { name: /배포 점검/ });
+    for (const token of ["flex", "min-w-0", "items-center", "justify-between"]) {
+      expect(tokens(recent)).toContain(token);
+    }
+    const title = recent.querySelector("span span");
+    expect(tokens(title)).toContain("truncate");
+    for (const token of ["flex", "min-w-0", "flex-col"]) {
+      expect(tokens(title?.parentElement)).toContain(token);
+    }
+    // 줄 사이의 선은 마지막 줄만 없다. 목록은 점도 들여쓰기도 없다.
+    const item = recent.closest("li");
+    expect(tokens(item)).toContain("border-b");
+    expect(tokens(item)).toContain("last:border-b-0");
+    for (const token of ["m-0", "flex", "list-none", "flex-col", "p-0"]) {
+      expect(tokens(item?.parentElement)).toContain(token);
+    }
+
+    // 머리 줄: 글자와 숫자가 바탕선에 서고, 숫자는 작고 옅고 폭이 같다.
+    const head = recent.closest("section")?.querySelector("h3");
+    for (const token of ["flex", "items-baseline", "gap-1.5", "text-control"]) {
+      expect(tokens(head)).toContain(token);
+    }
+    expect(head?.textContent).toContain("74");
+    for (const token of [
+      "font-normal",
+      "text-caption",
+      "text-subtle-foreground",
+      "tabular-nums",
+    ]) {
+      expect(tokens(head?.querySelector("span"))).toContain(token);
+    }
+
+    // 표: 꺼진 줄의 이름만 옅고, 이름 칸은 타일·이름·표시를 한 줄에 둔다.
+    expect(tokens(rowLink("결제 에이전트"))).toContain("text-muted-foreground");
+    expect(tokens(rowLink("결제 에이전트"))).not.toContain("text-foreground");
+    expect(tokens(rowLink("리뷰 도우미"))).toContain("text-foreground");
+    expect(tokens(rowLink("리뷰 도우미"))).not.toContain("text-muted-foreground");
+    for (const token of ["flex", "min-w-0", "items-center", "gap-2"]) {
+      expect(tokens(rowLink("리뷰 도우미").parentElement)).toContain(token);
+    }
+
+    // 상태 칸은 줄을 바꾸지 않고, 진행 중인 수는 오른쪽 맞춤 숫자다.
+    const table = screen.getByRole("table");
+    const heads = [...table.querySelectorAll("th")];
+    const cells = [
+      ...(rowLink("리뷰 도우미").closest("tr")?.querySelectorAll("td") ?? []),
+    ];
+    // 에이전트, 소개, 상태, 진행 중인 세션, 담당 팀
+    for (const [at, variant] of [
+      [2, "nowrap"],
+      [3, "numeric"],
+    ] as const) {
+      expect(heads[at]?.getAttribute("data-variant")).toBe(variant);
+      expect(cells[at]?.getAttribute("data-variant")).toBe(variant);
+    }
+    expect(tokens(cells[3])).toContain("text-right");
+    expect(tokens(cells[3])).toContain("tabular-nums");
   });
 
   // At 390px the page frame leaves 358px for the line, so the sentence has
@@ -664,6 +883,46 @@ describe("에이전트 명단 (/dm)", () => {
         "진행 중인 세션",
         "담당 팀",
       ]);
+    });
+
+    const widths = () => {
+      const table = screen.getByRole("table");
+      return {
+        head: table.querySelectorAll("th").length,
+        rows: [...table.querySelectorAll("tbody tr")].map(
+          (row) => row.querySelectorAll("td").length,
+        ),
+      };
+    };
+
+    test("구성원 표는 줄마다 머리와 같은 4칸이고, 소개는 칸이 아니다", async () => {
+      const { idle, waiting } = four();
+      const described = { ...idle, description: "PR을 읽고 리뷰합니다" };
+      renderAt(
+        "/dm",
+        server({
+          agents: [waiting, described],
+          administered: [waiting],
+          member: true,
+        }),
+      );
+      await rowNames();
+      expect(widths()).toEqual({ head: 4, rows: [4, 4] });
+      for (const cell of screen.getByRole("table").querySelectorAll("td")) {
+        expect(cell.textContent).not.toBe("PR을 읽고 리뷰합니다");
+      }
+    });
+
+    test("관리자 표는 줄마다 머리와 같은 5칸이고, 소개가 한 칸이다", async () => {
+      const { idle, waiting } = four();
+      const described = { ...idle, description: "PR을 읽고 리뷰합니다" };
+      renderAt("/dm", server({ agents: [waiting, described] }));
+      await rowNames();
+      expect(widths()).toEqual({ head: 5, rows: [5, 5] });
+      const cells = [...screen.getByRole("table").querySelectorAll("td")];
+      expect(
+        cells.some((cell) => cell.textContent === "PR을 읽고 리뷰합니다"),
+      ).toBe(true);
     });
 
     test("관리하는 에이전트가 없는 구성원에게는 그 탭을 감춘다", async () => {
