@@ -1227,6 +1227,61 @@ integration("pending requests and answers on PostgreSQL", () => {
     );
   });
 
+  test("answers racing on one request record one; the rest are REQUEST_EXPIRED", async () => {
+    const { owner, sessionId, worker } = await runningSession();
+    const { requestId } = await register(worker, permission());
+    const sent = Array.from(
+      { length: 8 },
+      (_, index): PostSessionAnswerRequest =>
+        index % 2 === 0
+          ? { request_id: requestId, kind: "permission", decision: "allow" }
+          : {
+              request_id: requestId,
+              kind: "permission",
+              decision: "deny",
+              reason: `No ${index}`,
+            },
+    );
+    const results = await Promise.allSettled(
+      sent.map((body) => answer(owner, sessionId, body)),
+    );
+    const won = results.flatMap((result, index) =>
+      result.status === "fulfilled" ? [{ index, ...result.value }] : [],
+    );
+    expect(won).toHaveLength(1);
+    for (const result of results) {
+      if (result.status === "rejected") {
+        expect(await failure(Promise.reject(result.reason))).toBe(
+          "REQUEST_EXPIRED",
+        );
+      }
+    }
+    const [winner] = won;
+    const body = winner && sent[winner.index];
+    if (winner === undefined || body === undefined) {
+      throw new Error("no answer recorded");
+    }
+    const [row] = await db
+      .select()
+      .from(pendingRequests)
+      .where(eq(pendingRequests.requestId, requestId));
+    expect(row?.answer).toEqual(body);
+    expect(row?.answerReceiptId).toBe(winner.receipt_id);
+    const written = await db
+      .select({ id: receipts.id })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.operation, "answer"),
+          sql`${receipts.targetRef}->>'request_id' = ${requestId}`,
+        ),
+      );
+    expect(written.map((receipt) => receipt.id)).toEqual([winner.receipt_id]);
+    expect((await poll(worker)).answers).toEqual([
+      { sequence: 1, answer: body, input_hash: HASH_A },
+    ]);
+  });
+
   test("a replaced worker's requests go stale, and only the new attempt's reach it", async () => {
     const { owner, sessionId, partition, worker } = await runningSession();
     const open = await register(worker, permission("ls"));
