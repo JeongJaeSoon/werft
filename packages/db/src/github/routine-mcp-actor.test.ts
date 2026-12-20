@@ -530,6 +530,44 @@ describe("who a session's GitHub MCP calls act as", () => {
     ]);
   });
 
+  test("in a session a routine opened, a person's word acts as that person and so does the agent's own turn after it; a routine's turn is the installation", async () => {
+    const { routine } = await routineRun();
+    await startedBy(null);
+    for (const sequence of [2, 3]) {
+      await db.insert(turns).values({
+        sessionId: world.sessionId,
+        sequence,
+        message: `turn ${sequence}`,
+        status: "queued",
+      });
+    }
+    const speaker = await person();
+    const attemptId = crypto.randomUUID();
+    const actors = [];
+    for (const [sequence, requester] of [
+      [1, { kind: "routine", id: routine.id }],
+      [2, { kind: "user", id: speaker }],
+      [3, { kind: "agent", id: world.agentId }],
+    ] as const) {
+      await runningTurn(attemptId, requester, sequence);
+      actors.push(await actorAt(attemptId));
+      await db
+        .update(turns)
+        .set({ status: "completed" })
+        .where(
+          and(
+            eq(turns.sessionId, world.sessionId),
+            eq(turns.sequence, sequence),
+          ),
+        );
+    }
+    expect(actors).toEqual([
+      installation(),
+      asPerson(speaker),
+      asPerson(speaker),
+    ]);
+  });
+
   test("a routine's turn acts as the installation of its own routine, and of no other agent's", async () => {
     await routineRun();
     const starter = await person();
