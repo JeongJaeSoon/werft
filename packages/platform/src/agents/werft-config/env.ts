@@ -13,9 +13,22 @@ export interface SkippedEnv {
   readonly reason: EnvSkipReason;
 }
 
-// A login in a URL whose host is this machine: a database inside the session.
-const LOCAL_LOGIN =
-  /([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/?#]*@(?=(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/?#\s]|$))/gi;
+const URL_TOKEN = /([a-z][a-z0-9+.-]{0,31}:\/\/)(\S+)/gi;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+// The login of a URL whose host is this machine (a database inside the
+// session), as the URL parser reads the host: a backslash or a tab can move it.
+function localLogin(scheme: string, rest: string): string | null {
+  let host: string;
+  try {
+    host = new URL(scheme + rest).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  return LOCAL_HOSTS.has(host)
+    ? (/^[^/?#]*(?=@)/.exec(rest)?.[0] ?? null)
+    : null;
+}
 
 /**
  * Whether `NAME=value` is a line the log's redaction rules would change. A
@@ -27,10 +40,15 @@ const LOCAL_LOGIN =
  */
 function looksSecret(name: string, value: string): boolean {
   const logins: string[] = [];
-  const rest = value.replace(LOCAL_LOGIN, (match, scheme: string) => {
-    logins.push(match.slice(scheme.length, -1));
-    return scheme;
-  });
+  // The parser drops tabs and line breaks, so a value with one gets no pass.
+  const rest = /[\t\r\n]/.test(value)
+    ? value
+    : value.replace(URL_TOKEN, (match, scheme: string, tail: string) => {
+        const login = localLogin(scheme, tail);
+        if (login === null) return match;
+        logins.push(login);
+        return scheme + tail.slice(login.length + 1);
+      });
   return [`${name}=${rest}`, ...logins].some(
     (text) => sanitizeText(text) !== text,
   );

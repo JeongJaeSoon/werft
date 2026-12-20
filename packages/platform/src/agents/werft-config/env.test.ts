@@ -95,9 +95,28 @@ describe("which lines of env a session may take", () => {
         "postgres://app:app@localhost.example.com/app",
         "postgres://app:app@localhost@example.com/app",
         "postgres://app:app@127.0.0.10/app",
+        "http://app:app@127.0.0.1.nip.io/app",
+        "http://app:app@localhost./app",
       ]) {
         expect(reasonOf(url)).toBe("looks_secret");
       }
+    });
+
+    test("a value the URL parser reads as another host is another host", () => {
+      const pw = crypto.randomUUID();
+      for (const url of [
+        `http://u:${pw}@evil.example\\@localhost/`,
+        `https://u:${pw}@evil.example\\@127.0.0.1/`,
+        `http://u:${pw}@localhost\t@evil.example/`,
+        `http://u:${pw}@localhost\n@evil.example/`,
+        `http://u:${pw}@[unparsable`,
+      ]) {
+        expect(reasonOf(url)).toBe("looks_secret");
+      }
+      // Not a special scheme: a backslash is part of the login.
+      expect(
+        reasonOf(`postgres://u:${pw}@evil.example\\@localhost/`),
+      ).toBeNull();
     });
 
     test("a login to this machine that holds a credential is still a secret", () => {
@@ -118,6 +137,7 @@ describe("which lines of env a session may take", () => {
         "3000",
         "postgres://localhost:5432/app_test",
         "https://example.com/path",
+        "http://[not a url",
         "a long sentence with no secret in it",
       ]) {
         expect(reasonOf(value)).toBeNull();
