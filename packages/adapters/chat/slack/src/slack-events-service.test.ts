@@ -9,7 +9,7 @@ import {
   signSlackRequest,
   slackEventEnvelope,
   slackUserEvent,
-} from "@werft-ai/testkit/fake-slack-api";
+} from "@werft-ai/testkit/fakes/slack";
 import { createSlackChannelGuests } from "./slack-channel-guests.ts";
 import {
   createSlackEventsService,

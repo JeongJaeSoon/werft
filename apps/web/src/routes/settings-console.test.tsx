@@ -594,6 +594,10 @@ describe("모델 연결", () => {
         name: /claude-opus-5/,
       });
       expect(discoverCalls(api.calls, "fresh-a")).toBe(1);
+      // The list scrolls: 4px of padding (and -4px margin) keep the checkboxes' focus ring from being cut.
+      expect(opus.closest(".overflow-y-auto")?.className.split(" ")).toEqual(
+        expect.arrayContaining(["-m-1", "p-1"]),
+      );
       expect(dialog.querySelector("textarea") === null).toBe(true);
       expect(within(dialog).getByText("fresh-a") !== null).toBe(true);
       expect(

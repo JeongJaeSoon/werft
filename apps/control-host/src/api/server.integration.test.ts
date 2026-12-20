@@ -4,7 +4,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionScope } from "@werft-ai/contracts";
+import {
+  heartbeatResponseSchema,
+  type SessionScope,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   apiKeys,
@@ -14,7 +17,11 @@ import {
 } from "@werft-ai/db";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
-import { createWorkerGateway, SecretKey } from "@werft-ai/platform";
+import {
+  createWorkerGateway,
+  DEFAULT_LEASE_TTL_MS,
+  SecretKey,
+} from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import {
   createTempDatabase,
@@ -927,7 +934,7 @@ integration("API server on PostgreSQL", () => {
       const waitMs = 20_000;
       let exitCode: number | undefined;
       try {
-        await waitForServer(server, stdout, serverStderr, {
+        const { port } = await waitForServer(server, stdout, serverStderr, {
           path: "/healthz",
           headers: {},
         });
@@ -955,6 +962,30 @@ integration("API server on PostgreSQL", () => {
 
         const signalledAt = Date.now();
         server.kill("SIGTERM");
+        // A beat the API answers once it says it is leaving: the long lease.
+        let readiness = "";
+        while (!readiness.includes("shutdown")) {
+          expect(Date.now() - signalledAt).toBeLessThan(SHUTDOWN_FAREWELL_MS);
+          await Bun.sleep(20);
+          const probe = await fetch(`http://127.0.0.1:${port}/readyz`);
+          readiness = await probe.text();
+        }
+        const beat = await fetch(
+          `http://127.0.0.1:${internalPort}/internal/worker/heartbeat`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${claimed.session_credential}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ ...scope, attempt_state: "running" }),
+          },
+        );
+        expect(beat.status).toBe(200);
+        const { lease_remaining_ms } = heartbeatResponseSchema.parse(
+          await beat.json(),
+        );
+        expect(lease_remaining_ms).toBeGreaterThan(DEFAULT_LEASE_TTL_MS);
         const answered = await poll;
         const answeredAfter = Date.now() - signalledAt;
         expect(answered.status).toBe(200);
