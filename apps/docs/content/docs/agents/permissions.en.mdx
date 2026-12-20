@@ -145,7 +145,7 @@ Opening a PR is separate from approval eligibility: any caller allowed to send i
 
 The creator becomes an agent's administrator, and every agent has one **responsible team** that can be changed but never cleared (non-admins can only pick a team they belong to). Every member (`lead` and `member`) of the responsible team administers the agent. For agents held by the **holding team**, only its `lead` members administer the agent while `member` has read-only access.
 
-Even a workspace `member` who administers an agent can edit the card, create and activate releases, bind credentials, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen (`PATCH /v1/teams/{team_id}/members/{user_id}` `{"role"}`).
+Even a workspace `member` who administers an agent can edit the card, create and activate releases, bind credentials, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen.
 
 | Role | Read agent info | Read settings, bindings, receipts | Change settings |
 | --- | --- | --- | --- |
@@ -177,28 +177,7 @@ Only workspace admins, agent administrators, and responsible team members ("insi
 - `workspace`-shared sessions are also visible only inside (`audience_limited: true` in `GET /v1/sessions/{id}/share`); usage totals stay unchanged while unreadable rows drop from recent achievements. Outside members still see sessions they started or sessions shared via `people`/`team`. Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
 - Changing or leaving the responsible team applies from the next request for existing sessions too; open event streams close at the next check.
 
-Continuing with `AID` and `WEB` from [Create](/agents/create):
-
-```bash
-curl -sS "$API/v1/agents/$AID/admins" "${WEB[@]}" | jq '{users: [.users[].email], teams}'
-```
-
-```text
-{
-  "users": [
-    "owner@example.test"
-  ],
-  "teams": []
-}
-```
-
-| Request | Action |
-| --- | --- |
-| `POST /v1/agents/{id}/admins` (`{"user_id"}` or `{"team_id"}`) | Add administrator |
-| `DELETE /v1/agents/{id}/admins/users/{user_id}`, `…/teams/{team_id}` | Remove administrator |
-| `PUT /v1/agents/{id}/managing-team` (`{"team_id"}`) | Set or change responsible team |
-| `GET /v1/administered-agents` | List agents I administer |
-| `DELETE /v1/agents/{id}` | Delete agent (web only, API key `403`, cuts Slack/keys at once, keeps past sessions, frees slug) |
+Adding and removing administrators, setting or changing the responsible team, and deleting an agent are done only on the agent's console screens. They are not for API keys or scripts (`403`). Deleting an agent cuts Slack and keys at once, keeps past sessions, and frees the slug.
 
 ### Agents with no administrator
 
@@ -206,11 +185,11 @@ An agent is `ownerless: true` when no active individual admin, admin-team member
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover administrators in order:
 
-1. Open **Settings › Workspace › Needs an admin** (API: `GET /v1/ownerless-agents`, earliest `ownerless_since` first, up to 100 items plus total `count`, web admin only).
-2. Click **Name admin** and pick an active member or a team with an active member (API: `POST /v1/ownerless-agents/{id}/admins`, writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
-3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning or `GET /v1/takeovers?agent_id={id}`, then run **Take over session** (`POST /v1/sessions/{id}/takeover`; unshared sessions require a reason).
+1. Open **Settings › Workspace › Needs an admin** (earliest `ownerless_since` first, up to 100 items plus the total, web admin only).
+2. Click **Name admin** and pick an active member or a team with an active member (writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
+3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning, then run **Take over session** (unshared sessions require a reason).
 
-| Status / code (`POST /v1/ownerless-agents/{id}/admins`) | Cause |
+| Status / code (naming an admin) | Cause |
 | --- | --- |
 | `403` | API key call (web admin session only) |
 | `404` | Archived agent (`deleted_at` set) or user/team not in workspace |
@@ -222,21 +201,7 @@ An active ownerless agent continues starting and running sessions across web, AP
 
 A card lists only credential **names** in `capabilities.credential_refs`; values live outside Werft (secret store or remote MCP connection). If any named credential is not bound by an administrator, release activation fails with `409 CREDENTIAL_UNBOUND`.
 
-```bash
-curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" -d '{"credential_ref": "notion-token"}' \
-  | jq '{credential_ref: .binding.credential_ref, created}'
-curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" | jq -c '[.items[].credential_ref]'
-```
-
-```text
-{
-  "credential_ref": "notion-token",
-  "created": true
-}
-["notion-token"]
-```
-
-Removing a binding (`DELETE /v1/agents/{id}/credential-bindings/{binding_id}`) does not stop running sessions and blocks from the next session. Revoke the credential at the external service to cut access immediately.
+Bindings are created and removed on the agent's console screen only; they are not for API keys or scripts. Removing a binding does not stop running sessions and blocks from the next session. Revoke the credential at the external service to cut access immediately.
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
@@ -293,7 +258,7 @@ When the channel's shared account could not complete an MCP server call, or writ
 
 ### Sign-in methods [#workspace-mcp-accepted-auth-kinds]
 
-Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **Sign-in methods** on the server's row. The API is `PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds`. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
+Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **Sign-in methods** on the server's row. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
 
 The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. The workspace's connection and an agent's connection sign in with one of the methods the server takes. **A person's own connection signs in with OAuth only;** no one puts in a token of their own. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's connection.
 
@@ -305,7 +270,7 @@ The workspace setting **Personal account MCP review** (**Review every result fro
 
 This version **only stores** the value. Applying it to results comes in a later PR, and until that lands nothing about how results are posted changes.
 
-The API is `POST /v1/workspaces/{id}/personal-mcp-review` with the body `{ "personal_mcp_review_all": true }`. It needs a signed-in admin; API keys are refused. The response carries the saved value and a `receipt_id`, and every change leaves a `set_personal_mcp_review_all` receipt naming who made it. Read the current value from `workspace.settings.personal_mcp_review_all` in `GET /v1/auth/me`.
+It is a console screen only and cannot be changed with API keys or scripts. Every change leaves a `set_personal_mcp_review_all` receipt naming who made it. Read the current value from `workspace.settings.personal_mcp_review_all` in `GET /v1/auth/me`.
 
 ### Built-in `werft` MCP server
 
@@ -315,7 +280,7 @@ Every task session also carries the built-in `werft` server (`werft://docs/…`)
 
 Choose one of two actions depending on whether an active turn must stop immediately:
 
-1. **Block new inputs, pending approvals, and automatic continuations**: An agent administrator adds the tool to a caller limit (`PUT /v1/agents/{id}/caller-limits`). Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. Platform follow-up turns (parked-turn continuations, post-push-approval turns, recovery `start_fresh` replays) are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies to new sessions at once and to sessions already started from their next turn.
+1. **Block new inputs, pending approvals, and automatic continuations**: An agent administrator or a workspace admin adds the tool to the caller limit. The screen for reading and changing caller limits is not ready yet; until then, as an exception, call `GET /v1/agents/{id}/caller-limits` and `PUT /v1/agents/{id}/caller-limits` from a sign-in session. Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. Platform follow-up turns (parked-turn continuations, post-push-approval turns, recovery `start_fresh` replays) are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies to new sessions at once and to sessions already started from their next turn.
 2. **Stop unasked calls in a running turn immediately**: Caller limits do not stop calls already allowed in an in-flight turn (sessions keep their start-time limit). Close the session with **Terminate session** (`POST /v1/sessions/{id}/terminate`).
 
 ## Next steps

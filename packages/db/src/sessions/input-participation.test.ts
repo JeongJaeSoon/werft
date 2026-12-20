@@ -10,6 +10,7 @@ import type {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -33,7 +34,6 @@ import type {
   StartFrom,
   TurnSources,
 } from "./input-participation.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 // The acceptance of a session's input and the part a surface has in it: what
 // the acceptance does with no surface taking part, where it calls a part, and

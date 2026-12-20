@@ -61,26 +61,7 @@ Card `role`, `instructions`, `rules`, and agent `name`/`description` are not pas
 
 ## Editing cards and versions
 
-Sending only `name` or `description` to `PATCH /v1/agents/{id}` updates them immediately with no new version or release (`release.status: unchanged`). Sending a `card` creates a new version, builds a release, and activates it immediately (`release.status: applied`, incrementing `activation_revision`; pass the new `activation_revision` as `expected_revision` for subsequent manual activations). Sending an unchanged card returns `unchanged`. **Save** in console Settings does the same.
-
-Continuing with `AID` and `WEB` from [Create](/agents/create):
-
-```bash
-curl -sS -X PATCH "$API/v1/agents/$AID" "${WEB[@]}" -d '{
-  "description": "Reads the repository and answers questions",
-  "card": {
-    "model": "claude-sonnet-5",
-    "language": "en",
-    "capabilities": { "mcp": null },
-    "rules": [{ "id": "no-guess", "text": "Never invent a file path.", "source": "user" }]
-  }
-}' | jq -c '.versions[] | {version_no, language: .card.language}'
-```
-
-```text
-{"version_no":1,"language":"follow-user"}
-{"version_no":2,"language":"en"}
-```
+Cards are edited only in the console's agent Settings; this is not for API keys or scripts. Changing only the name or description takes effect immediately with no new version or release. Changing the card and pressing **Save** creates a new version, builds a release, and activates it immediately, incrementing `activation_revision`. Saving an unchanged card changes nothing.
 
 ## Next steps
 

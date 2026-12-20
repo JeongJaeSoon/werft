@@ -104,7 +104,7 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 ## 필수가 아닌 gate
 
-PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak login, K8s replicas·upgrade·NetworkPolicy)는 PR에서도, main push마다도 돌지 않는다. 매일 한 번 main head에서, 그리고 수동 dispatch로만 돈다. 그래서 그날 병합된 commit은 따로 돌지 않고 하루 한 번에 묶여 본다. 아래 표 밖의 Worker compatibility와 Install rehearsal은 경로가 닿는 PR에서도 돈다. 실패가 남는 곳은 gate마다 다르다. 이슈를 여는 gate는 label로 같은 신호를 열린 이슈 하나에 모은다. 빠진 push run만 commit마다 이슈를 하나씩 연다. 이슈를 내는 길은 둘이다. NetworkPolicy는 `main-failure.yml`이 야간 run의 실패를 읽어 열고, 나머지 넷은 자기 workflow의 report job이 연다.
+PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak login, K8s replicas·upgrade·NetworkPolicy)는 PR에서도, main push마다도 돌지 않는다. 매일 한 번 main head에서, 그리고 수동 dispatch로만 돈다. 그래서 그날 병합된 commit은 따로 돌지 않고 하루 한 번에 묶여 본다. 아래 표 밖의 Worker compatibility와 Install rehearsal은 경로가 닿는 PR에서도 돈다. 표의 `package-retention.yml`은 경로가 닿는 PR에서, `pr-ticket-ref.yml`은 모든 PR에서 돈다. 실패가 남는 곳은 gate마다 다르다. 이슈를 여는 gate는 label로 같은 신호를 열린 이슈 하나에 모은다. 빠진 push run만 commit마다 이슈를 하나씩 연다. 이슈를 내는 길은 둘이다. NetworkPolicy는 `main-failure.yml`이 야간 run의 실패를 읽어 열고, 나머지 넷은 자기 workflow의 report job이 연다.
 
 이렇게 옮긴 대가는 셋이다.
 
@@ -123,8 +123,9 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `install-rehearsal.yml` | 게시된 릴리스를 바깥 운영자처럼(로그인과 token 없이) compose와 kind에 설치하면 `/readyz`가 200을 낸다 | workflow 자신, `rehearsal-release.sh` | 없음. 수동(릴리스 tag를 줄 수 있다) | 빨간 run뿐 |
 | `litellm-price-drift.yml` | 모델 가격표가 LiteLLM의 가격에서 벗어나지 않았다. 적어 둔 의도한 차이는 허용한다 | 가격표와 비교 스크립트 | 월요일 00:17 | 이슈 `litellm-price-drift` |
 | `package-retention.yml` | 패키지 보존 규칙의 시험과 dry run | 스크립트, 그 시험, workflow 자신 | 일요일 20:41 | 빨간 run뿐 |
+| `pr-ticket-ref.yml` | PR 본문에 `Fixes`, `Part of`, `Refs` 가운데 하나와 `94S-<번호>`가 줄 어디엔가 있다(대소문자 무시, 코드 블록 안도 센다). 없으면 무엇을 적을지 알리고 실패한다. 작성자가 GitHub bot(`user.type`이 `Bot`이거나 login이 `[bot]`으로 끝남, 예: dependabot)이면 "bot PR이라 티켓 검사 생략"을 찍고 통과한다. 사람과 worker PR은 예외가 없다. 필수 check는 아니다 | 모든 PR, 본문을 고칠 때도. 판정 시험은 `pr-ticket-ref-test.yml`이 스크립트와 시험이 바뀐 PR에서 돌린다 | - | 빨간 run뿐 |
 | `images.yml`의 야간 run | checkout의 Dockerfile로 두 아키텍처의 이미지를 빌드해 취약점을 다시 본다(게시하지 않는다). npm 감사도 한다 | - | 매일 03:17 | 이슈 `ci-supply-chain` |
-| `images.yml`의 릴리스 경로(`release-gate`, `worker-compat-release`) | 릴리스할 commit에서 `ci.yml`의 push run이 green이고, 세 엔진의 conformance가 통과했고, 그 commit의 push·수동 run에서 `e2e (scenario)` 세 shard, `quickstart` 두 가이드, `workspace-quota`가 시험 step까지 통과했고(`release-auto.sh suites`), main의 게시 chain이 chart 게시까지 갔고, core 번들 entry가 총량(`.github/scripts/bundle-size.ts`의 `TOTAL_BYTES`) 안이고, 이전 worker와 호환된다. 릴리스가 필요한 main push는 이 근거를 남기려고 PR run을 재사용하지 않고 직접 돈다 | - | 릴리스가 필요한 main push. 손으로 민 `v*` 태그(`tag-conformance`) | 릴리스가 멈춘다 |
+| `images.yml`의 릴리스 경로(`release-gate`, `worker-compat-release`) | 릴리스할 commit에서 `ci.yml`의 push run이 green이고, 세 엔진의 conformance가 통과했고, 그 commit의 push·수동 run에서 `e2e (scenario)` 세 shard, `quickstart` 두 가이드, `workspace-quota`가 시험 step까지 통과했고(`release-auto.sh suites`), main의 게시 chain이 chart 게시까지 갔고, core 번들 entry가 총량(`packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`, 재는 쪽은 `.github/scripts/bundle-size.ts`) 안이고, 이전 worker와 호환된다. 릴리스가 필요한 main push는 이 근거를 남기려고 PR run을 재사용하지 않고 직접 돈다 | - | 릴리스가 필요한 main push. 손으로 민 `v*` 태그(`tag-conformance`) | 릴리스가 멈춘다 |
 | `daily-suites.yml` | main head에서 conformance, `e2e (scenario)`, `quickstart` 두 가이드, `workspace-quota`가 통과한다. 근거가 없는 suite마다 `ci.yml`을 `only=<suite>`(`allow_parallel`)로 수동 실행한다. 그 commit의 push·수동 run이 이미 통과했으면 그 suite는 다시 돌리지 않는다(릴리스와 같은 확인) | - | 매일 21:53 | 이슈 `ci-conformance-daily-failure`, 제목 "CI: a daily suite failed on main"(빨간 run은 `main-failure.yml`이 실패한 suite를 한 줄씩 적어 열고, dispatch job이 성공하지 못한 날은 이 workflow가 연다) |
 | `property-daily.yml` | main head에서 모든 property 시험(`@werft-ai/testkit/property`를 쓰는 시험 파일)이 무작위 seed와 20배 횟수로도 통과한다. property 하나는 8초에서 멈춘다. 실패하면 job summary에 seed, path, 줄여진 반례, 재현 명령이 남는다. PR CI에는 붙지 않는다 | - | 매일 19:17. 수동(seed를 줄 수 있다) | 빨간 run뿐 |
 | `main-failure.yml` | main의 CI나 Images push run이 실패하면 commit, 그 PR, 실패한 job을 댄다. 되돌리지는 않는다. 하루 한 번의 suite run(`daily-suites.yml`)이 실패해도 따로 이슈를 연다 | - | run이 끝날 때마다 | 이슈 `ci-main-failure`, `ci-conformance-daily-failure` |
@@ -210,7 +211,7 @@ bun run check:fast
 | `tests/docs-self-hosting-facts.test.ts` | 운영 문서의 한국어 원문과 영어·일본어 번역이 구조, 코드, 명령, 수치, 링크에서 어긋난다 | 14 |
 
 - 새 gate가 아니다. CI는 같은 시험을 그대로 돌린다.
-- 번들 크기 시험은 이 변경이 들어갈 main(PR run은 합친 ref의 첫 부모, 로컬은 `origin/main`과의 merge-base)을 임시 폴더에 내려 `bun install --frozen-lockfile` 뒤 같은 명령으로 빌드하고, entry마다 gzip 바이트가 512 B를 넘게 늘면 실패한다. 줄어들면 통과한다. 두 빌드가 같은 Bun이라 Bun 판은 차이에 들지 않는다. CI에서 base를 못 얻으면 실패한다. 로컬에 `origin/main`이 없으면 "NOT CHECKED"를 찍고 넘어간다. 총량은 릴리스 gate가 `bun .github/scripts/bundle-size.ts`로 막는다. 릴리스 commit의 entry가 그 파일의 `TOTAL_BYTES`(`.` 4096, `./schemas` 108800, `./forms` 105728, Bun 1.4.5로 잰 gzip 바이트)를 넘으면 릴리스가 멈춘다.
+- 번들 크기 시험은 이 변경이 들어갈 main(PR run은 합친 ref의 첫 부모, 로컬은 `origin/main`과의 merge-base)을 임시 폴더에 내려 `bun install --frozen-lockfile` 뒤 같은 명령으로 빌드하고, entry마다 gzip 바이트가 512 B를 넘게 늘면 실패한다. 줄어들면 통과한다. 두 빌드가 같은 Bun이라 Bun 판은 차이에 들지 않는다. CI에서 base를 못 얻으면 실패한다. 로컬에 `origin/main`이 없으면 "NOT CHECKED"를 찍고 넘어간다. 총량은 릴리스 gate가 `bun .github/scripts/bundle-size.ts`로 막는다. 릴리스 commit의 entry가 `packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`(`.` 4032, `./schemas` 111360, `./forms` 108032, Bun 1.4.5로 잰 gzip 바이트)를 넘으면 릴리스가 멈춘다.
 - 타입을 바꿨으면 `bun run typecheck`도 돌린다(CI에서 약 5분. tsc를 CPU 수만큼씩만 동시에 돌려 러너 메모리 안에서 끝난다). 묶음에는 넣지 않았다.
 - `bun run lint`는 진단을 20개까지만 보인다. warning이 그보다 많아서, 실패해도 error의 위치가 "Diagnostics not shown"에 묻힌다. 묶음은 error만 보이게 돌린다.
 - 로컬의 typecheck, lint, 시험 전체는 `bun run check`다.

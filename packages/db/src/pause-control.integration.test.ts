@@ -18,6 +18,8 @@ import {
   createPostgresPendingRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -31,8 +33,6 @@ import {
   turns,
   workerLaunches,
 } from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { recordEvent } from "./sessions/session-events.ts";
 import {
   testWorkerGateway,
