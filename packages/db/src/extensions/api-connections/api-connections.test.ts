@@ -986,6 +986,27 @@ describe("API connections as stored", () => {
     expect(await secretOwnersOf(conn)).toEqual([]);
   });
 
+  test("dropping an agent's keys in one workspace leaves a row of the same subject in another", async () => {
+    const { ws, admin } = await world();
+    const elsewhere = (await world()).ws;
+    const conn = await connection(ws);
+    const farConn = await connection(elsewhere);
+    const subject = agentOf(await agent(ws, admin));
+    if (subject.kind !== "agent") throw new Error("not an agent");
+    await put(ws, conn, subject);
+    await db.insert(apiConnectionKeys).values({
+      connectionId: farConn,
+      workspaceId: elsewhere,
+      subject: `agent:${subject.agentId}`,
+    });
+
+    expect(
+      await db.transaction((tx) => dropApiConnectionKeysOf(tx, ws, subject)),
+    ).toBe(1);
+    expect(await subjectsOf(conn)).toEqual([]);
+    expect(await subjectsOf(farConn)).toEqual([`agent:${subject.agentId}`]);
+  });
+
   test("each table refuses a row that breaks any one of its rules, and takes one at each edge", async () => {
     const { ws, admin } = await world();
     const bare = await bareConnection(ws);
