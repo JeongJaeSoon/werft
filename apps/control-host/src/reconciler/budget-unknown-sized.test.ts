@@ -154,7 +154,7 @@ describe("a sized conversation call of no turn, of unknown end", () => {
 
   /**
    * An agent's own call of `callClass`, issued with no turn and held on its
-   * team's account (a team of its own, so no other call moves that account),
+   * own account (an agent of its own, so no other call moves that account),
    * granted, started `startedAgo` ago, and left with its end unknown: timed
    * out, as its caller gives it up, or still in flight, as the lease marks it.
    */
@@ -178,18 +178,18 @@ describe("a sized conversation call of no turn, of unknown end", () => {
       "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, $3)",
       [teamId, workspaceId, `team-${teamId}`],
     );
-    await saveBudgetLimit(
-      db,
-      workspaceId,
-      { kind: "team", teamId },
-      { costUsd: null, tokens: 10_000_000 },
-    );
     const agentId = crypto.randomUUID();
     await pool.query(
       withAdminTeam(
         "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name) VALUES ($1, $2, $3, $4, 'agent')",
       ),
       [agentId, workspaceId, teamId, `agent-${agentId}`],
+    );
+    await saveBudgetLimit(
+      db,
+      workspaceId,
+      { kind: "agent", agentId },
+      { costUsd: null, tokens: 10_000_000 },
     );
     const conversationId = conversationIdSchema.parse(crypto.randomUUID());
     await pool.query(

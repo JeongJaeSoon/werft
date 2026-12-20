@@ -264,7 +264,6 @@ export function createPostgresMentionTurnRetries(
         slack_app_id: string | null;
         locale: UserLocale | null;
         input_id: ConversationInputId | null;
-        user_root: boolean | null;
         refused_by: ConversationCallRefusedBy | null;
         unknown_price_too: boolean;
         reserve_cost_usd: string | null;
@@ -287,7 +286,6 @@ export function createPostgresMentionTurnRetries(
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
             ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale,
             q.input_id,
-            p.requester_user_id IS NOT NULL AS user_root,
             CASE WHEN p.refusal = 'budget' THEN p.refused_by END AS refused_by,
             coalesce(p.refusal = 'budget' AND p.unknown_price_too, false)
               AS unknown_price_too,
@@ -352,7 +350,7 @@ export function createPostgresMentionTurnRetries(
       }
       // A model of unknown price, which no budget limit lifts, else the
       // call's reserve alone when only that took the account over its line,
-      // else whose account refused, as the call's grant chose it, with the
+      // else the agent's account, which every call is held on, with the
       // unknown price beside it when it refused the call too.
       const reserveCost =
         line === "budget" &&
@@ -383,13 +381,9 @@ export function createPostgresMentionTurnRetries(
                             ? turn.unasked_root
                               ? "budgetReserveUnasked"
                               : "budgetReserve"
-                            : turn.user_root === false
-                              ? turn.unknown_price_too
-                                ? "budgetAccountTeamAndUnknownPrice"
-                                : "budgetAccountTeam"
-                              : turn.unknown_price_too
-                                ? "budgetAccountUserAndUnknownPrice"
-                                : "budgetAccountUser";
+                            : turn.unknown_price_too
+                              ? "budgetAccountAgentAndUnknownPrice"
+                              : "budgetAccountAgent";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       // A budget line lifts on the next 1st of the month under way.
       const lift = line === "budget" ? await budgetTimeZoneNow(db) : null;
