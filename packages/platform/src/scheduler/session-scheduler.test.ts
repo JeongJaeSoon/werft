@@ -11078,12 +11078,23 @@ describe("launch plans", () => {
   });
 
   test("a held session fails nothing and waits in line; the sessions behind it launch, and it launches once the installation has the runtime", async () => {
-    const { installed, run, store } = harness();
+    const { installed, records, run, store } = harness();
     const [held, behind] = store.addUnassigned(2) as [string, string];
     store.agentLevels.set(held, "highest");
 
     const first = await run();
 
+    expect(
+      records
+        .filter((r) => r.message === "Scheduling pass completed")
+        .map((r) => r.fields),
+    ).toMatchObject([
+      {
+        launch_plans_held_count: 1,
+        launch_plans_written_count: 2,
+        plan_failed: false,
+      },
+    ]);
     expect(first.launchPlansHeld).toEqual([held]);
     expect(launchedFor(store, first.launched)).toEqual([behind]);
     expect(first.failedLaunches).toEqual([]);
@@ -11146,6 +11157,11 @@ describe("launch plans", () => {
     expect(
       records.filter((r) => r.message === "Launch plans not written"),
     ).toMatchObject([{ level: "error" }]);
+    expect(
+      records
+        .filter((r) => r.message === "Scheduling pass completed")
+        .map((r) => r.fields),
+    ).toMatchObject([{ plan_failed: true }]);
   });
 
   test("a plan that cannot be written for one session fails the pass and the other sessions launch", async () => {
