@@ -42,15 +42,10 @@ export function registerInternalApiRoutes(
       ...(deps.stop === undefined ? {} : { stop: deps.stop }),
     });
   }
-  registerWorkerRoutes(
-    router,
-    deps.workers,
-    new RequestTracing(deps.tracer),
-    {
-      logger: deps.logger,
-      ...(deps.storagePressure === undefined
-        ? {}
-        : { pressure: deps.storagePressure }),
-    },
-  );
+  registerWorkerRoutes(router, deps.workers, new RequestTracing(deps.tracer), {
+    logger: deps.logger,
+    ...(deps.storagePressure === undefined
+      ? {}
+      : { pressure: deps.storagePressure }),
+  });
 }
