@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomInt } from "node:crypto";
 import type {
   PendingSettlement,
   PostSessionAnswerRequest,
   RegisterPendingRequest,
   WorkerScope,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   createAuthorizationPolicy,
   createPendingRequestService,
@@ -270,6 +272,91 @@ integration("pending requests and answers on PostgreSQL", () => {
   async function receiptOf(id: string) {
     const [row] = await db.select().from(receipts).where(eq(receipts.id, id));
     return row;
+  }
+
+  const EXPIRED = { code: "REQUEST_EXPIRED", status: 409 };
+  const refused = (reason: unknown) =>
+    reason instanceof SessionServiceError
+      ? {
+          code: reason.code,
+          status: API_ERROR_DEFINITIONS[reason.code].status,
+        }
+      : reason;
+
+  /**
+   * What an answer may write, as the database holds it: the whole request row
+   * (timestamps to the microsecond) and how many receipts, idempotency keys
+   * and events the session has.
+   */
+  async function written(sessionId: string, requestId: string) {
+    const { rows } = await pool.query<{
+      request: unknown;
+      receipts: number;
+      idempotency_keys: number;
+      events: number;
+    }>(
+      `SELECT
+         (SELECT to_jsonb(p) FROM pending_requests p WHERE p.request_id = $2) AS request,
+         (SELECT count(*)::int FROM receipts WHERE target_ref->>'session_id' = $1::text) AS receipts,
+         (SELECT count(*)::int FROM idempotency_keys WHERE resource = $1::text) AS idempotency_keys,
+         (SELECT count(*)::int FROM events WHERE session_id = $1::text::uuid) AS events`,
+      [sessionId, requestId],
+    );
+    const [row] = rows;
+    if (row === undefined) throw new Error("no reading");
+    return row;
+  }
+
+  /**
+   * Runs `work` behind a barrier and lifts it once `count` backends wait on a
+   * lock. While it stands, a trigger holds every receipt insert of this
+   * database on an advisory lock taken here first. An answer's receipt is its
+   * first write, made after it has judged the request, so once all of them
+   * wait, every answer that could read the request unanswered has: what the
+   * barrier then lets through is what the row locks alone decided.
+   */
+  async function heldAtFirstWrite<T>(count: number, work: () => Promise<T>) {
+    // The two-key form, apart from the one-key locks of idempotency scopes.
+    const lock = [randomInt(2 ** 31), randomInt(2 ** 31)];
+    await pool.query(
+      `CREATE FUNCTION hold_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN
+         PERFORM pg_advisory_xact_lock_shared(${lock[0]}, ${lock[1]});
+         RETURN NEW;
+       END $$`,
+    );
+    await pool.query(
+      "CREATE TRIGGER hold_receipt BEFORE INSERT ON receipts FOR EACH ROW EXECUTE FUNCTION hold_receipt()",
+    );
+    const holder = await pool.connect();
+    let running: Promise<T> | undefined;
+    try {
+      await holder.query("SELECT pg_advisory_lock($1, $2)", lock);
+      running = work();
+      const until = Date.now() + 10_000;
+      for (;;) {
+        // A statement of its own each time: a transaction keeps the
+        // pg_stat_activity it first read.
+        const { rows } = await pool.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        );
+        if (rows[0]?.n === count) break;
+        if (Date.now() > until) {
+          throw new Error(
+            `${rows[0]?.n} backends wait on a lock after 10 s, not the ${count} sent into the barrier`,
+          );
+        }
+        await Bun.sleep(20);
+      }
+    } finally {
+      await holder.query("SELECT pg_advisory_unlock($1, $2)", lock);
+      holder.release();
+      await running?.catch(() => undefined);
+      await pool.query("DROP TRIGGER hold_receipt ON receipts");
+      await pool.query("DROP FUNCTION hold_receipt()");
+    }
+    if (running === undefined) throw new Error("the barrier never stood");
+    return await running;
   }
 
   function poll(
@@ -1242,32 +1329,59 @@ integration("pending requests and answers on PostgreSQL", () => {
               reason: `No ${index}`,
             },
     );
-    const results = await Promise.allSettled(
-      sent.map((body) => answer(owner, sessionId, body)),
+    const keysBefore = (await written(sessionId, requestId)).idempotency_keys;
+    // All eight are in before any writes: with the row locks one has read the
+    // request and seven queue behind its session row; without them all eight
+    // would have read it unanswered, and all eight would record.
+    const results = await heldAtFirstWrite(sent.length, () =>
+      Promise.allSettled(sent.map((body) => answer(owner, sessionId, body))),
     );
     const won = results.flatMap((result, index) =>
       result.status === "fulfilled" ? [{ index, ...result.value }] : [],
     );
     expect(won).toHaveLength(1);
-    for (const result of results) {
-      if (result.status === "rejected") {
-        expect(await failure(Promise.reject(result.reason))).toBe(
-          "REQUEST_EXPIRED",
-        );
-      }
-    }
+    expect(
+      results.flatMap((result) =>
+        result.status === "rejected" ? [refused(result.reason)] : [],
+      ),
+    ).toEqual(Array.from({ length: sent.length - 1 }, () => EXPIRED));
     const [winner] = won;
     const body = winner && sent[winner.index];
     if (winner === undefined || body === undefined) {
       throw new Error("no answer recorded");
     }
+    // The row is the winner's in every answer column: none of the seven
+    // refused beside it left a mark.
     const [row] = await db
       .select()
       .from(pendingRequests)
       .where(eq(pendingRequests.requestId, requestId));
-    expect(row?.answer).toEqual(body);
-    expect(row?.answerReceiptId).toBe(winner.receipt_id);
-    const written = await db
+    const at = (await receiptOf(winner.receipt_id))?.createdAt;
+    expect(row).toMatchObject({
+      answer: body,
+      answerReceiptId: winner.receipt_id,
+      answerSequence: 1,
+      answeredBy: winner.approval?.answered_by,
+      answerSurface: winner.approval?.surface,
+      answerDecisionId: winner.approval?.decision_id,
+      answeredAt: at,
+      resolvedAt: at,
+    });
+    const after = await written(sessionId, requestId);
+    expect(after.idempotency_keys).toBe(keysBefore + 1);
+
+    // One more, with nothing left to race: refused, and nothing is written.
+    expect(
+      await answer(owner, sessionId, {
+        request_id: requestId,
+        kind: "permission",
+        decision: "deny",
+        reason: "Too late",
+      }).catch(refused),
+    ).toEqual(EXPIRED);
+    expect(await written(sessionId, requestId)).toEqual(after);
+
+    const answerReceipts = await db
       .select({ id: receipts.id })
       .from(receipts)
       .where(
@@ -1276,7 +1390,9 @@ integration("pending requests and answers on PostgreSQL", () => {
           sql`${receipts.targetRef}->>'request_id' = ${requestId}`,
         ),
       );
-    expect(written.map((receipt) => receipt.id)).toEqual([winner.receipt_id]);
+    expect(answerReceipts.map((receipt) => receipt.id)).toEqual([
+      winner.receipt_id,
+    ]);
     expect((await poll(worker)).answers).toEqual([
       { sequence: 1, answer: body, input_hash: HASH_A },
     ]);

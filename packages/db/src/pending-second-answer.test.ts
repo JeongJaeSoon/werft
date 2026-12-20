@@ -4,6 +4,7 @@ import type {
   PostSessionAnswerRequest,
   RegisterPendingRequest,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   createAuthorizationPolicy,
   createPendingRequestService,
@@ -24,9 +25,13 @@ import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 /**
- * A request takes one answer. A second one, sent after the first or beside
- * it, is refused with REQUEST_EXPIRED and changes nothing: the first answer
- * stays, with its one receipt, and only it reaches the worker.
+ * A request takes one answer. A second one is refused with 409
+ * REQUEST_EXPIRED and changes nothing: the first answer stays, with its one
+ * receipt, and only it reaches the worker.
+ *
+ * PGlite runs one transaction at a time, so no two answers overlap here. The
+ * answers that do are in pending-requests.integration.test.ts ("answers
+ * racing on one request record one; the rest are REQUEST_EXPIRED").
  */
 
 const OWNER = testCaller(crypto.randomUUID());
@@ -36,7 +41,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     endpoint: "https://litellm.invalid",
     auth: {
       kind: "api_key",
-      value: "provider-key",
+      value: crypto.randomUUID(),
       ref: { stored: "connection:test-connection" },
     },
   },
@@ -127,14 +132,38 @@ function answer(sessionId: string, body: PostSessionAnswerRequest) {
   });
 }
 
+const EXPIRED = { code: "REQUEST_EXPIRED", status: 409 } as const;
+
 async function refusal(work: Promise<unknown>) {
   try {
     await work;
   } catch (error) {
-    if (error instanceof SessionServiceError) return error.code;
+    if (error instanceof SessionServiceError) {
+      return {
+        code: error.code,
+        status: API_ERROR_DEFINITIONS[error.code].status,
+      };
+    }
     throw error;
   }
   throw new Error("expected the answer to be refused");
+}
+
+/**
+ * What an answer may write, as the database holds it: the whole request row
+ * (timestamps to the microsecond) and how many receipts, idempotency keys and
+ * events the session has.
+ */
+async function written(sessionId: string, requestId: string) {
+  const { rows } = await client.query(
+    `SELECT
+       (SELECT to_jsonb(p) FROM pending_requests p WHERE p.request_id = $2) AS request,
+       (SELECT count(*)::int FROM receipts WHERE target_ref->>'session_id' = $1::text) AS receipts,
+       (SELECT count(*)::int FROM idempotency_keys WHERE resource = $1::text) AS idempotency_keys,
+       (SELECT count(*)::int FROM events WHERE session_id = $1::text::uuid) AS events`,
+    [sessionId, requestId],
+  );
+  return rows[0];
 }
 
 async function stored(requestId: string) {
@@ -192,8 +221,10 @@ describe.each([
     if (first === undefined || second === undefined) throw new Error();
     const accepted = await answer(sessionId, first);
     expect(accepted.receipt_status).toBe("accepted");
+    const before = await written(sessionId, requestId);
 
-    expect(await refusal(answer(sessionId, second))).toBe("REQUEST_EXPIRED");
+    expect(await refusal(answer(sessionId, second))).toEqual(EXPIRED);
+    expect(await written(sessionId, requestId)).toEqual(before);
     expect(await stored(requestId)).toEqual({
       answer: first,
       receiptId: accepted.receipt_id,
@@ -203,7 +234,7 @@ describe.each([
     expect(await delivered()).toEqual([first]);
   });
 
-  test("beside the first, only one of the two is recorded", async () => {
+  test("sent together with the first, in whichever order they run, only one of the two is recorded", async () => {
     const { sessionId, requestId, delivered } = await askingSession(request);
     const sent = bodies(requestId);
     const results = await Promise.allSettled(
@@ -217,7 +248,7 @@ describe.each([
     );
     expect(won).toHaveLength(1);
     expect(lost).toHaveLength(1);
-    expect(await refusal(Promise.reject(lost[0]))).toBe("REQUEST_EXPIRED");
+    expect(await refusal(Promise.reject(lost[0]))).toEqual(EXPIRED);
     const [winner] = won;
     const body = winner && sent[winner.index];
     if (winner === undefined || body === undefined) throw new Error();
@@ -236,7 +267,10 @@ describe.each([
     if (first === undefined || second === undefined) throw new Error();
     const accepted = await answer(sessionId, first);
     await askerLeaves();
-    expect(await refusal(answer(sessionId, second))).toBe("REQUEST_EXPIRED");
+    const before = await written(sessionId, requestId);
+
+    expect(await refusal(answer(sessionId, second))).toEqual(EXPIRED);
+    expect(await written(sessionId, requestId)).toEqual(before);
     expect((await stored(requestId))?.receiptId).toBe(accepted.receipt_id);
   });
 });
