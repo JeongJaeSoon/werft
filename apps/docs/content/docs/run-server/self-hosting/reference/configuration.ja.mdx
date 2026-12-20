@@ -100,10 +100,13 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | タスク提案が開いている時間（`task_proposal_open_sec`、API 専用） | `86400`（`1` 日） | `60`–`2592000` 秒 | 期限切れで `expired` 化し開始ボタン削除 |
 | pass ごとに閉じるタスク提案（`task_proposals_closed_per_pass`、API 専用） | `50` | `1`–`10000` 件 | 残りは次の `10` 秒 pass で終了 |
 | パッケージのダウンロード先（`packages_redirect_hosts`） | 空一覧 | `host:port` `0`–`256` 件 | 一覧外・プライベート redirect と Git LFS は `502` |
+| Slack チャンネル種別の確認: 確認時刻（`slack_channel_kind_check_utc_minute`） | `240`（04:00 UTC） | UTC の 0 時からの分 `0`–`1439`（画面は `HH:MM`） | 下の説明を参照 |
+| Slack チャンネル種別の確認: 確認間隔（`slack_channel_kind_check_interval_hours`） | `24` | `1`–`168` 時間 | 下の説明を参照 |
 
 - **ターン時間・再試行・休止ワーカーの反映**: `MAX_TURN_SECONDS`（`WORKER_MAX_TURN_SEC`）と `PROVIDER_MAX_RETRIES` は launch に固定されるため、変更すると待機中 worker は即時、実行中 worker は現ターン末で交代します（[実行隔離](/run-server/self-hosting/explanation/isolation#turn-시간과-재시도를-바꿀-때)）。一方 `worker_idle_sec`（`WORKER_IDLE_TIMEOUT_SEC`）は launch 固定ではなく次起動 worker から適用され、稼働中 worker は交代しません。Kubernetes で新規 Pod の空きがない場合は期限前でも最古の待機 worker を落とします。`turn_stall_after_sec` は次ターンから適用されます。
 - **キュー・park・Slack イベント数**: 待機メッセージの件数は数えず（`QUEUED_INPUT_LIMIT_PER_SESSION` は未使用）、`STORAGE_LIMIT_BYTES` だけが量を決めます。`pending_request_park_after_sec`・`parked_request_ttl_sec` と Slack イベント三キーはコンソールの実行設定でのみ設定します（Slack 件数は API replica 別集計、未登録エージェント署名照会は `1000` 回/分固定）。
 - **単価不明モデル遮断と呼び出し予約**: 課金接続（`billing: none` 以外）では単価不明モデルを `BUDGET_EXCEEDED`（`unknown_price_tokens`）で拒否します。egress proxy は各 `/v1/messages` 送信前にリクエストバイト数と `max_tokens` で保守予約を開いて予算を超えないか確認します（API が `5` 秒以内に返答しないと `503`）。
+- **Slack チャンネル種別の確認**: Slack で公開・非公開を切り替えた通知を取りこぼした場合に備え、slack role は指定の時刻ごとに、セッションのあるチャンネルが公開か非公開かを Slack にもう一度問い合わせ、セッションをチャンネルに合わせます。時刻は 1970-01-01 の確認時刻から間隔ごとに数えます。チャンネルは一つずつ、`1.2` 秒以上空けて問い合わせます。Slack が答えないチャンネルはそのままにし（公開範囲は広げません）、ログ `slack.channel_kind_check` の `unconfirmed_channels` に数えます。`50` 分以内に確認できなかったチャンネルは `channels_left` に数え、次回は先に確認します。この確認は自動で動くため、運用者コマンド `private-channel-sessions` を手で実行する場面は減りました。
 - **設定が読めないとき（fail-closed）**: 範囲外の移行値や `60` 秒超の DB 障害でキーがブロックされると既定値に戻らず対象機能のみ拒否されます（`503 BACKEND_UNAVAILABLE`、トレース内容は `metadata` へ縮退、ループ役割は `3` 回連続失敗で再起動）。コンソールで有効値を保存すると解除されます。
 
 ## scheduler・worker コンテナ・egress 設定 [#schedulerworker-컨테이너egress-설정]

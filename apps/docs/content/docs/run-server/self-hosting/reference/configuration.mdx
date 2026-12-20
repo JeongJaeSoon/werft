@@ -100,10 +100,13 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 작업 제안이 열린 시간 (`task_proposal_open_sec`, API 전용) | `86400` (`1`일) | `60`–`2592000`초 | 만료 시 `expired` 처리 및 시작 버튼 제거 |
 | pass마다 닫는 작업 제안 (`task_proposals_closed_per_pass`, API 전용) | `50` | `1`–`10000`건 | 잔여 제안은 다음 `10`초 pass에서 종료 |
 | 패키지 다운로드 주소 (`packages_redirect_hosts`) | 빈 목록 | `host:port` `0`–`256`개 | 목록 밖·사설 redirect와 Git LFS 요청 `502` |
+| Slack 채널 종류 맞춤: 확인 시각 (`slack_channel_kind_check_utc_minute`) | `240` (04:00 UTC) | UTC 자정부터의 분 `0`–`1439` (화면은 `HH:MM`) | 아래 설명 |
+| Slack 채널 종류 맞춤: 확인 주기 (`slack_channel_kind_check_interval_hours`) | `24` | `1`–`168`시간 | 아래 설명 |
 
 - **턴 시간·재시도·쉬는 작업자 반영 시점**: `MAX_TURN_SECONDS`(`WORKER_MAX_TURN_SEC`)와 `PROVIDER_MAX_RETRIES`는 launch에 고정되므로 바꾸면 쉬는 worker는 즉시, 도는 worker는 현재 턴 종료 후 교체된다([실행 격리](/run-server/self-hosting/explanation/isolation#turn-시간과-재시도를-바꿀-때)). 반대로 `worker_idle_sec`(`WORKER_IDLE_TIMEOUT_SEC`)은 launch에 고정하지 않아 새로 뜨는 worker부터 적용되며 떠 있는 worker는 교체하지 않는다. Kubernetes에서 새 Pod가 자리가 없어 못 뜨면 대기 시간 전이라도 가장 오래 쉰 worker를 내린다. `turn_stall_after_sec`은 다음 턴부터 적용된다.
 - **대기열·park·Slack 이벤트 수**: 세션 입력 대기열은 개수를 막지 않으며(`QUEUED_INPUT_LIMIT_PER_SESSION` 미사용) `STORAGE_LIMIT_BYTES`로만 막는다. `pending_request_park_after_sec`·`parked_request_ttl_sec`과 Slack 이벤트 세 키는 콘솔의 실행 설정으로만 설정한다(Slack 이벤트 수는 API replica별 집계, 미등록 에이전트 서명 조회는 분당 `1000`회 고정).
 - **단가 미상 모델 차단과 호출별 예산 예약**: 과금 연결(`billing: none` 제외)에서는 단가 미상 모델 호출을 `BUDGET_EXCEEDED`(`unknown_price_tokens`)로 거절한다. egress proxy는 각 `/v1/messages` 호출 전에 요청 바이트와 `max_tokens`로 보수적 예약을 열어 예산을 넘는지 검사한다(API가 `5`초 안에 답하지 않으면 `503`).
+- **Slack 채널 종류 맞춤**: Slack에서 공개·비공개를 바꾼 채널의 소식을 놓쳤을 때를 위해, slack role이 정한 시각마다 세션이 있는 채널이 공개인지 비공개인지 Slack에 다시 묻고 세션을 채널에 맞춘다. 시각은 1970-01-01의 확인 시각부터 주기만큼 더해 간다. 채널은 하나씩, `1.2`초 이상 간격으로 묻는다. Slack이 답하지 않은 채널은 그대로 두고(넓히지 않는다) 로그 `slack.channel_kind_check`의 `unconfirmed_channels`에 센다. `50`분 안에 못 끝낸 채널은 `channels_left`에 남기고 다음 차례에 먼저 확인한다. 이 확인은 저절로 도므로 운영자 명령 `private-channel-sessions`를 손으로 돌릴 일은 줄었다.
 - **설정을 읽지 못할 때(fail-closed)**: 범위 밖 이전 값이나 `60`초 초과 DB 장애로 키가 막히면 기본값으로 돌아가지 않고 해당 기능만 거부한다(`503 BACKEND_UNAVAILABLE`, 트레이스 내용은 `metadata`로 강등, 루프 역할은 pass 실패 후 `3`회 연속 시 재시작). 콘솔에서 유효 값을 저장하면 해제된다.
 
 ## scheduler·worker 컨테이너·egress 설정
