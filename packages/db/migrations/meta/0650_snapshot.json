@@ -1,5 +1,5 @@
 {
-  "id": "20c8564d-98c9-4eaf-8b86-aab6171e54b7",
+  "id": "39d1d699-f707-42a5-a60d-bf73672bae4a",
   "prevId": "99274065-bde2-4954-b72d-e9e3a46ff56d",
   "version": "7",
   "dialect": "postgresql",
@@ -10023,7 +10023,7 @@
       "checkConstraints": {
         "api_connection_keys_value_check": {
           "name": "api_connection_keys_value_check",
-          "value": "\"api_connection_keys\".\"version\" > 0 AND (\"api_connection_keys\".\"subject\" = 'workspace' OR \"api_connection_keys\".\"subject\" ~ '^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')"
+          "value": "\"api_connection_keys\".\"version\" > 0 AND (\"api_connection_keys\".\"subject\" = 'workspace' OR \"api_connection_keys\".\"subject\" ~ '^agent:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')"
         }
       },
       "isRLSEnabled": false
@@ -10113,7 +10113,7 @@
       "checkConstraints": {
         "api_connections_value_check": {
           "name": "api_connections_value_check",
-          "value": "\"api_connections\".\"name\" = btrim(\"api_connections\".\"name\") AND char_length(\"api_connections\".\"name\") BETWEEN 1 AND 64 AND \"api_connections\".\"subject_kinds\" <@ ARRAY['workspace', 'agent', 'user']::text[] AND (\"api_connections\".\"methods\" IS NULL OR (cardinality(\"api_connections\".\"methods\") > 0 AND \"api_connections\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"api_connections\".\"path_patterns\") = 0 OR '' <> ALL(\"api_connections\".\"path_patterns\"))"
+          "value": "\"api_connections\".\"name\" = btrim(\"api_connections\".\"name\") AND char_length(\"api_connections\".\"name\") BETWEEN 1 AND 64 AND \"api_connections\".\"subject_kinds\" <@ ARRAY['workspace', 'agent']::text[] AND (\"api_connections\".\"methods\" IS NULL OR (cardinality(\"api_connections\".\"methods\") > 0 AND \"api_connections\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"api_connections\".\"path_patterns\") = 0 OR '' <> ALL(\"api_connections\".\"path_patterns\"))"
         }
       },
       "isRLSEnabled": false
@@ -16471,13 +16471,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
-        },
-        "maker_checked": {
-          "name": "maker_checked",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "created_at": {
           "name": "created_at",
