@@ -1175,6 +1175,36 @@ describe("agent list summary", () => {
     ).toBe(false);
   });
 
+  test("the session, connection and routine counts are optional and non-negative integers", () => {
+    const parse = (patch: object) =>
+      agentListItemSchema.safeParse({
+        ...agent,
+        summary: { ...summary, ...patch },
+      }).success;
+    // A server older than the fields leaves all three out.
+    expect(parse({})).toBe(true);
+    expect(
+      parse({
+        session_count: 74,
+        connection_counts: { slack_channels: 2, github_repositories: 3 },
+        routine_count: 4,
+      }),
+    ).toBe(true);
+    expect(parse({ session_count: -1 })).toBe(false);
+    expect(parse({ session_count: 1.5 })).toBe(false);
+    expect(parse({ routine_count: -1 })).toBe(false);
+    expect(parse({ connection_counts: { slack_channels: 2 } })).toBe(false);
+    expect(
+      parse({
+        connection_counts: {
+          slack_channels: 2,
+          github_repositories: 3,
+          web: 1,
+        },
+      }),
+    ).toBe(false);
+  });
+
   test("carries a clipped card, never the whole one", () => {
     expect(agentListItemSchema.parse({ ...agent, summary })).toEqual({
       ...agent,

@@ -19,12 +19,15 @@ export function workAgent(
     stopped = false,
     activation = "active",
     audienceLimited,
+    summary = {},
   }: {
     readonly waiting?: number;
     readonly running?: number;
     readonly stopped?: boolean;
     readonly activation?: AgentListItem["activation"];
     readonly audienceLimited?: boolean;
+    /** Fields of the card's summary beyond the counts, as the roster reads them. */
+    readonly summary?: Record<string, unknown>;
   } = {},
 ): AgentListItem {
   const live = activation === "active" || stopped;
@@ -76,6 +79,7 @@ export function workAgent(
       parked_wait_count: 0,
       engine: null,
       channels: [],
+      ...summary,
     },
   });
 }

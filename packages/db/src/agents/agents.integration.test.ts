@@ -759,6 +759,8 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         pending_channel_count: 0,
         engine: null,
         channels: [],
+        connection_counts: { slack_channels: 0, github_repositories: 0 },
+        routine_count: 0,
       },
       {
         version: {
@@ -780,6 +782,8 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         pending_channel_count: 0,
         engine: "claude_agent_sdk",
         channels: [],
+        connection_counts: { slack_channels: 0, github_repositories: 0 },
+        routine_count: 0,
       },
     ]);
     // By the active release's connection: the draft has none, so only v1's
