@@ -32,10 +32,7 @@ import {
   PURGED_BY,
   type SessionPurgeParticipation,
 } from "./cleanup-purge.ts";
-import {
-  createPostgresEgressDenialRead,
-  expireEgressDenials,
-} from "./egress-denials.ts";
+import { createPostgresEgressDenialRead } from "./egress-denials.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { INCOMPATIBLE_CHECKPOINT_REASON } from "./restore-failures.ts";
 import { checkStorageCounter } from "./storage-counter-check.ts";
@@ -300,6 +297,18 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId},
       'example.invalid', 443)`);
   await db.execute(sql`
+    INSERT INTO tool_call_audits (owner_id, session_id, turn_id, attempt_id,
+      call_key, phase, tool_name, decision, basis, source, record_version)
+    VALUES (${ownerId}, ${id}, ${turnId}, ${attemptId}, ${randomUUID()},
+      'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1)`);
+  await db.execute(sql`
+    INSERT INTO authz_decisions (id, owner_id, surface, action, resource_kind,
+      resource_id, session_id, outcome, reason_code, policy_version,
+      request_id)
+    VALUES (gen_random_uuid(), ${ownerId}, '{"kind":"api"}'::jsonb,
+      'session.read', 'session', ${sessionId}, ${id}, 'deny', 'role', 'v1',
+      ${randomUUID()})`);
+  await db.execute(sql`
     INSERT INTO egress_accesses (id, session_id, attempt_id, turn_id, route,
       host, port, network, connections)
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId}, 'forward',
@@ -323,6 +332,29 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
   await db.execute(sql`
     INSERT INTO retired_catalog_mcp_notices (session_id, server)
     VALUES (${id}, 'docs')`);
+  const serverId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind,
+      tool_default)
+    SELECT ${serverId}::uuid, a.workspace_id,
+      ${`docs-${randomBytes(4).toString("hex")}`},
+      'https://docs.example.invalid/mcp', 'none', 'allow_all'
+    FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    JOIN agents a ON a.id = r.agent_id
+    WHERE s.id = ${id}`);
+  await db.execute(sql`
+    INSERT INTO mcp_account_asks (id, workspace_id, agent_id, server_id,
+      session_id, turn_sequence, requester_user_id, requester_slack_user_id,
+      slack_team_id, slack_channel_id, slack_thread_ts, offered, opened_at,
+      expires_at)
+    SELECT gen_random_uuid(), a.workspace_id, a.id, ${serverId}::uuid, ${id},
+      1, ${ownerId}::uuid, 'U1', 'T1', 'C1', '1.1', ARRAY['decline'], now(),
+      now() + interval '1 day'
+    FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    JOIN agents a ON a.id = r.agent_id
+    WHERE s.id = ${id}`);
 
   // A second turn, the first one's continuation.
   const [next] = rowsOf<{ id: number }>(
@@ -371,11 +403,18 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       revoked_at)
     VALUES (${randomBytes(32)}, ${attemptId}, now(), now())`);
   // One launch started for the session, one a pool's that it claimed.
+  const launchedId = `exec-${randomUUID()}`;
   await db.execute(sql`
     INSERT INTO worker_launches (execution_id, generation, session_id,
       backend, slot_released_at)
-    VALUES (${`exec-${randomUUID()}`}, 1, ${id}, 'local-docker', now()),
+    VALUES (${launchedId}, 1, ${id}, 'local-docker', now()),
       (${executionId}, 1, NULL, 'local-docker', now())`);
+  // The plan that launch was used for: kept, naming the launch by id alone.
+  await db.execute(sql`
+    INSERT INTO launch_plans (session_id, outcome, level, runtime, decided_by,
+      installed_standard, installed_highest, worker_launch_id)
+    VALUES (${id}, 'launch', 'standard', 'standard', 'agent_setting', true,
+      false, ${launchedId})`);
   await db.execute(sql`
     INSERT INTO memory_mounts (attempt_id, document_id, revision, path)
     VALUES (${attemptId}, gen_random_uuid(), 1, 'notes.md')`);
@@ -488,6 +527,8 @@ async function keptRowsOf(s: Seeded): Promise<Record<string, number>> {
     "attempts",
     "provider_usage",
     "egress_denials",
+    "tool_call_audits",
+    "authz_decisions",
     "tool_calls",
     "tool_descriptions",
     "pull_requests",
@@ -495,6 +536,7 @@ async function keptRowsOf(s: Seeded): Promise<Record<string, number>> {
     "conversation_inputs",
     "session_cleanups",
     "egress_accesses",
+    "launch_plans",
   ]) {
     const column =
       table === "sessions"
@@ -752,9 +794,34 @@ describe("the rows of a purged session", () => {
       attempts: 1,
       egress_accesses: 1,
       egress_denials: 1,
+      tool_call_audits: 1,
+      authz_decisions: 1,
+      launch_plans: 1,
     });
     await run();
     expect(await keptRowsOf(s)).toEqual(before);
+  });
+
+  test("a launch plan stays with the id of its launch, whose row the purge deleted", async () => {
+    const s = await closedSession();
+    await fill(s);
+    await deleted(s.sessionId);
+    const named = async () =>
+      rowsOf<{ worker_launch_id: string }>(
+        await db.execute(sql`
+          SELECT worker_launch_id FROM launch_plans
+          WHERE session_id = ${s.sessionId}::uuid`),
+      ).map((row) => row.worker_launch_id);
+    const [launchedId] = await named();
+    expect(launchedId).toStartWith("exec-");
+    await run();
+    expect(await named()).toEqual([launchedId ?? ""]);
+    expect(
+      await count(
+        sql`SELECT count(*)::int AS n FROM worker_launches
+            WHERE execution_id = ${launchedId ?? ""}`,
+      ),
+    ).toBe(0);
   });
 
   describe("its refusals", () => {
@@ -812,27 +879,20 @@ describe("the rows of a purged session", () => {
       );
     });
 
-    test("go only when the workspace's audit retention takes them, purged session or not", async () => {
+    test("stay past the workspace's audit retention once the session is purged", async () => {
       const s = await closedSession();
       await fill(s);
       await deleted(s.sessionId);
       await refusedDaysAgo(s, "old.invalid", 100);
       await run();
       expect(await stateOf(s.sessionId)).toBe("purged");
-
-      expect(await expireEgressDenials(db, { limit: 10, dryRun: true })).toBe(
-        1,
-      );
-      expect(await expireEgressDenials(db, { limit: 10, dryRun: false })).toBe(
-        1,
-      );
       expect(
         rowsOf<{ host: string }>(
           await db.execute(sql`
             SELECT host FROM egress_denials
-            WHERE session_id = ${s.sessionId}::uuid`),
+            WHERE session_id = ${s.sessionId}::uuid ORDER BY host`),
         ).map((row) => row.host),
-      ).toEqual(["example.invalid"]);
+      ).toEqual(["example.invalid", "old.invalid"]);
     });
 
     test("are not counted among the rows its receipt says the purge deleted", async () => {

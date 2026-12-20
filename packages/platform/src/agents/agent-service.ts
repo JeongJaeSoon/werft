@@ -33,6 +33,7 @@ import {
   releaseModel,
   type SaveAgentResponse,
   type SaveRelease,
+  type SecurityLevel,
   storedAgentGitHubSchema,
   TEAM_LIST_LIMIT,
   type UnreadableRelease,
@@ -97,6 +98,11 @@ import {
 } from "./release-instructions.ts";
 import { type InstalledRuntimes, releaseRunOf } from "./release-run.ts";
 import { buildSpecSource, releaseSpecRecord } from "./release-spec.ts";
+import {
+  assertLevelAvailable,
+  type InstalledLevels,
+  securityLevelFields,
+} from "./security-level.ts";
 
 /**
  * The release a session pins, refused when its connection no longer runs its
@@ -255,6 +261,13 @@ export function agentReleaseReaders(
       const record = await store.get(workspaceId, named.agent_id);
       return record?.agent.active_release_id ?? null;
     },
+    async activeReleaseOfAgent(
+      workspaceId: string,
+      agentId: string,
+    ): Promise<string | null> {
+      const record = await store.get(workspaceId, agentId);
+      return record?.agent.active_release_id ?? null;
+    },
     notRunnableReason: (
       workspaceId: string,
       release: Pick<AgentRelease, "agent_id" | "approved_at">,
@@ -320,6 +333,11 @@ export function createAgentService(deps: {
   repositoryCeiling?: (
     workspaceId: string,
   ) => Promise<RepositoryCeiling | null>;
+  /**
+   * Which levels above `reduced` the installation prepared a runtime for;
+   * absent, none. A level it has not is refused when an agent is saved at it.
+   */
+  installedIsolation?: () => InstalledLevels;
   /** The runtime version a new release of each kind runs. */
   runtimes: InstalledRuntimes;
   /** Where a new release's instruction file is read; absent, none is. */
@@ -571,7 +589,9 @@ export function createAgentService(deps: {
         query.ids.some((id) => id.toLowerCase() === own.id.toLowerCase())) &&
       (query.connection_id === undefined ||
         detail.active_release?.connection_id === query.connection_id) &&
-      (query.ownerless === undefined || own.ownerless);
+      (query.ownerless === undefined || own.ownerless) &&
+      (query.managing_team_id === undefined ||
+        own.managing_team_id === query.managing_team_id.toLowerCase());
     if (!kept) return { items: [], next_cursor: null };
     // A key is no person: it reads that its agent stopped, when and why,
     // not who stopped it.
@@ -811,6 +831,7 @@ export function createAgentService(deps: {
       name?: string;
       description?: string | null;
       packages_enabled?: boolean;
+      security_level?: SecurityLevel;
       card?: AgentCard;
       connection_id?: string;
       activate?: boolean;
@@ -835,6 +856,7 @@ export function createAgentService(deps: {
       ...(fields.packages_enabled === undefined
         ? {}
         : { packagesEnabled: fields.packages_enabled }),
+      ...securityLevelFields(deps.installedIsolation, fields.security_level),
     } as const;
     const versionOfCard = (
       record: AgentRecord,
@@ -853,6 +875,14 @@ export function createAgentService(deps: {
     for (let attempt = 1; ; attempt++) {
       const record = await store.get(caller.ownerId, agentId);
       if (!record) throw NOT_FOUND();
+      // Before any write.
+      if (fields.security_level !== undefined) {
+        assertLevelAvailable(
+          deps.installedIsolation?.(),
+          fields.security_level,
+          record.agent.security_level,
+        );
+      }
       const active = record.active_release;
       const { draft } = record;
       const cardOf = (versionId: string | undefined) =>
@@ -1242,6 +1272,9 @@ export function createAgentService(deps: {
         ...(request.packages_enabled === undefined
           ? {}
           : { packages_enabled: request.packages_enabled }),
+        ...(request.security_level === undefined
+          ? {}
+          : { security_level: request.security_level }),
         ...(request.card === undefined ? {} : { card: request.card }),
         ...(request.connection_id === undefined
           ? {}

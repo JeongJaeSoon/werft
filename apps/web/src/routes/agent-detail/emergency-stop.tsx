@@ -141,7 +141,6 @@ export function EmergencyStopRow({
     return (
       <>
         <SettingRow
-          tone="danger"
           title={t("agent.estop.status")}
           description={
             <span className="[overflow-wrap:anywhere]">
@@ -149,7 +148,11 @@ export function EmergencyStopRow({
             </span>
           }
           actions={
-            <RowAction variant="outline" onClick={() => setKind("resume")}>
+            <RowAction
+              variant="outline"
+              className="border-border-strong"
+              onClick={() => setKind("resume")}
+            >
               {t("agent.estop.resumeAction")}
             </RowAction>
           }

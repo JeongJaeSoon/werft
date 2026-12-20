@@ -5,9 +5,9 @@
  * it was last checked against that page. The page gives no date of its own.
  *
  * Not priced: the cyber, Rosalind, Law, Healthcare and search models (a model
- * missing here is priced from the LiteLLM snapshot, or has no amount when
- * that does not name it either) and the data-residency uplift (the
- * connection's default endpoint is not a regional one).
+ * missing here is priced from `model-prices-tiered.ts` or the LiteLLM
+ * snapshot, or has no amount when neither names it) and the data-residency
+ * uplift (the connection's default endpoint is not a regional one).
  *
  * Cached input is priced by the call's `cache_read_input_tokens`. A prompt
  * past 272K input tokens, cached ones included, pays the second rate card on

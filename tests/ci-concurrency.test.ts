@@ -624,12 +624,13 @@ describe("ci.yml main push group", () => {
     }
   });
 
-  test("e2e, the guides and workspace-quota skip pull requests and run on every main push their plan reaches, reused or not", () => {
+  test("e2e, the guides and workspace-quota run for a release push or by dispatch, never on a pull request or a plain main push", () => {
     const outputs = {
       product: "true",
       quickstart: "true",
       domains: '["docker","surface"]',
       reused: "",
+      conformance: "false",
     };
     const runs = (
       name: string,
@@ -645,22 +646,22 @@ describe("ci.yml main push group", () => {
           },
         }),
       );
-    const reused = { reused: "https://github.com/o/r/actions/runs/1" };
+    const release = { conformance: "true" };
     for (const name of ["e2e", "quickstart", "workspace-quota"]) {
-      expect({ name, pr: runs(name, "pull_request") }).toEqual({
-        name,
-        pr: false,
-      });
-      for (const event of ["push", "workflow_dispatch"]) {
+      for (const event of ["pull_request", "push"]) {
         expect({ name, event, runs: runs(name, event) }).toEqual({
           name,
           event,
-          runs: true,
+          runs: false,
         });
       }
-      expect({ name, reused: runs(name, "push", reused) }).toEqual({
+      expect({ name, release: runs(name, "push", release) }).toEqual({
         name,
-        reused: true,
+        release: true,
+      });
+      expect({ name, dispatch: runs(name, "workflow_dispatch") }).toEqual({
+        name,
+        dispatch: true,
       });
       // A red suite fails its run: nothing lets it pass quietly.
       expect(
@@ -673,12 +674,55 @@ describe("ci.yml main push group", () => {
     for (const key of ["product", "quickstart", "domains"]) {
       expect(planned?.[key]).toBe(`\${{ steps.plan.outputs.${key} }}`);
     }
-    // main-failure.yml reports a red CI push run on main in an issue.
+    // The release plan is read from a push or a dispatch only: a pull request
+    // never plans conformance, so it never starts these suites.
+    const plan = (
+      ci?.jobs.changes as { steps?: { id?: string; run?: string }[] }
+    ).steps?.find((step) => step.id === "conformance");
+    expect(plan?.run).toContain("workflow_dispatch:all");
+    expect(plan?.run).toContain("push:*)");
+    expect(plan?.run).not.toContain("pull_request");
+  });
+
+  test("main-failure.yml reports a red CI or Images push run, and the nightly NetworkPolicy run, in an issue", () => {
     const report = workflows.find((w) => w.file === "main-failure.yml")
       ?.workflow.jobs.report;
-    expect(report?.if).toBe(
-      `github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
+    const runs = (event: string, name: string, conclusion: string) =>
+      Boolean(
+        evaluate(report?.if ?? "", {
+          github: { event: { workflow_run: { event, name, conclusion } } },
+        }),
+      );
+    for (const conclusion of [
+      "failure",
+      "timed_out",
+      "startup_failure",
+      "cancelled",
+    ]) {
+      expect({ conclusion, push: runs("push", "CI", conclusion) }).toEqual({
+        conclusion,
+        push: true,
+      });
+      expect({
+        conclusion,
+        netpol: runs("schedule", "K8s NetworkPolicy", conclusion),
+      }).toEqual({ conclusion, netpol: true });
+    }
+    // A green run, another nightly workflow (it reports in an issue of its
+    // own), a tag's run and a manual run are not read here.
+    expect(runs("push", "CI", "success")).toBe(false);
+    expect(runs("schedule", "K8s NetworkPolicy", "success")).toBe(false);
+    expect(runs("schedule", "D2 gate", "failure")).toBe(false);
+    expect(runs("schedule", "CI", "failure")).toBe(false);
+    expect(runs("workflow_dispatch", "K8s NetworkPolicy", "failure")).toBe(
+      false,
     );
+    const trigger = (
+      workflows.find((w) => w.file === "main-failure.yml")?.workflow as {
+        on?: { workflow_run?: { workflows?: string[] } };
+      }
+    ).on?.workflow_run?.workflows;
+    expect(trigger).toEqual(["CI", "Images", "K8s NetworkPolicy"]);
   });
 
   test("a job further behind the delay states its own condition, so a skipped delay cannot skip it", () => {

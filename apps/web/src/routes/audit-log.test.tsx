@@ -139,6 +139,10 @@ describe("설정 › 감사 기록", () => {
     );
     expect(receipt?.textContent).toContain("성공");
     expect(screen.getByText(/보존 기간 안의 기록만 보입니다/)).toBeTruthy();
+    // The phone toolbar keeps its one row: only the agents list stacks it.
+    const end = document.querySelector("[data-slot=list-toolbar-end]");
+    expect(end).not.toBeNull();
+    expect(end?.className).not.toContain("flex-col");
   });
 
   test("상한을 넘은 거절의 요약 줄은 이 뒤의 거절이 하나씩 남지 않았다고 말하고, 보통 거절 줄은 그대로다", async () => {

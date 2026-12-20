@@ -1,4 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import {
   installationLimitsResponseSchema,
   memberLimitsResponseSchema,
@@ -7,6 +14,8 @@ import {
   type UsageToolsResponse,
   usageAchievementsQuerySchema,
   usageAchievementsResponseSchema,
+  usageAgentCostsQuerySchema,
+  usageAgentCostsResponseSchema,
   usageBreakdownQuerySchema,
   usageBreakdownResponseSchema,
   usageOutcomesQuerySchema,
@@ -50,7 +59,7 @@ import type {
   UsageToolCallsFilter,
   UsageTotalsFilter,
 } from "./ports/usage-reader.ts";
-import { createUsageService } from "./usage-service.ts";
+import { createUsageService, sumUsd } from "./usage-service.ts";
 
 const limits: InstallationLimits &
   SessionLimits & { maxTurnSeconds: number; providerMaxRetries: number } = {
@@ -123,6 +132,13 @@ let adminZeroed: AdminZeroedUsageRecord = {
 };
 const adminZeroedAsked: unknown[] = [];
 const peopleAsked: UsageNarrow[] = [];
+// The workspace's agents and their spend, as the reader would sum them.
+const agentCosts = new Map<string, number>();
+const costsAsked: {
+  ownerId: string;
+  agentIds: readonly string[];
+  since: Date;
+}[] = [];
 const unitsAsked: string[] = [];
 // What the reader says of the execution queue, and the windows asked for.
 const queueHistory: ExecutionQueueFlowRecord["history"] = {
@@ -151,9 +167,10 @@ let installationSessions = noSessions();
 function service(
   session: SessionUsageRecord | null = record,
   incompleteTurnCount = 0,
+  authorization = createAuthorizationPolicy(),
 ) {
   return createUsageService({
-    authorization: createAuthorizationPolicy(),
+    authorization,
     limits,
     reader: {
       installationUsage: async () => ({
@@ -179,6 +196,15 @@ function service(
       },
       agentExists: async (ownerId, agentId) =>
         ownerId === WORKSPACE && agentId === AGENT,
+      agentCosts: async (ownerId, agentIds, since) => {
+        costsAsked.push({ ownerId, agentIds, since });
+        return new Map(
+          agentIds.flatMap((id) => {
+            const micros = agentCosts.get(id);
+            return micros === undefined ? [] : [[id, micros] as const];
+          }),
+        );
+      },
       sessionUsage: async () => session,
       unknownPriceUsage: async (of) => {
         unknownPriceAsked.push(of);
@@ -298,6 +324,7 @@ function service(
           outputTokens: 2,
           cacheReadInputTokens: 3,
           cacheCreationInputTokens: 4,
+          cacheCreation1hInputTokens: 3,
           unknownPrice: { callCount: 0, tokens: 0 },
         };
         return {
@@ -335,6 +362,7 @@ function service(
             outputTokens: 4,
             cacheReadInputTokens: 6,
             cacheCreationInputTokens: 8,
+            cacheCreation1hInputTokens: 6,
             costUsd: "1.250000",
             unknownPrice: { callCount: 0, tokens: 0 },
             sessionByRequester: { personUsd: "1.000000", agentUsd: "0.250000" },
@@ -998,6 +1026,7 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
+        agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         usageSummary: async () => {
           throw new Error("not read");
@@ -1233,11 +1262,14 @@ describe("usage service", () => {
       output_tokens: 2,
       cache_read_input_tokens: 3,
       cache_creation_input_tokens: 4,
+      // A part of the cache writes: token_count stays the four columns.
+      cache_creation_1h_input_tokens: 3,
       token_count: 10,
       cost_usd: "0.250000",
       unknown_price: { call_count: 0, token_count: 0 },
     });
     expect(response.totals).toMatchObject({
+      cache_creation_1h_input_tokens: 6,
       token_count: 20,
       cost_usd: "1.250000",
     });
@@ -1291,6 +1323,17 @@ describe("usage service", () => {
     }
   });
 
+  test("sumUsd adds the printed amounts exactly, carrying past the decimal point", () => {
+    expect(sumUsd(["0.999999", "0.000001"])).toBe("1.000000");
+    expect(sumUsd(["9.999999", "0.000001", "90"])).toBe("100.000000");
+    // As floats these would read 0.30000000000000004.
+    expect(sumUsd(["0.1", "0.2"])).toBe("0.3");
+    expect(sumUsd(["0.5", "0.25"])).toBe("0.75");
+    expect(sumUsd(["0.000001", "-0.000002"])).toBe("-0.000001");
+    expect(sumUsd(["12", "3"])).toBe("15");
+    expect(sumUsd([])).toBe("0");
+  });
+
   test("breakdown token counts stop at the largest safe integer as provider_tokens does", async () => {
     const max = Number.MAX_SAFE_INTEGER;
     // One session at the cap plus one more call, and two sessions at it.
@@ -1300,6 +1343,7 @@ describe("usage service", () => {
       outputTokens: 1,
       cacheReadInputTokens: Number("18014398509481982"),
       cacheCreationInputTokens: 0,
+      cacheCreation1hInputTokens: 0,
       costUsd: "0.000000",
       unknownPrice: { callCount: 0, tokens: 0 },
     };
@@ -1314,6 +1358,7 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
+        agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         usageSummary: async () => {
           throw new Error("not read");
@@ -1405,6 +1450,7 @@ describe("usage service", () => {
         outputTokens: token,
         cacheReadInputTokens: token,
         cacheCreationInputTokens: token,
+        cacheCreation1hInputTokens: token,
         unknown: count,
       });
     const notRead = async () => {
@@ -1425,6 +1471,7 @@ describe("usage service", () => {
             installationUsage: notRead,
             executionQueueFlow: notRead,
             agentExists: async () => false,
+            agentCosts: async () => new Map(),
             sessionUsage: async () => null,
             usageSummary: notRead,
             unknownPriceUsage: notRead,
@@ -1477,6 +1524,9 @@ describe("usage service", () => {
               cache_creation_input_tokens: stopped(
                 tokens.cacheCreationInputTokens,
               ),
+              cache_creation_1h_input_tokens: stopped(
+                tokens.cacheCreation1hInputTokens,
+              ),
               token_count: stopped(
                 tokens.inputTokens +
                   tokens.outputTokens +
@@ -1497,6 +1547,7 @@ describe("usage service", () => {
               outputTokens: 1,
               cacheReadInputTokens: 0,
               cacheCreationInputTokens: 0,
+              cacheCreation1hInputTokens: 0,
               unknown: max + 5,
             },
           ],
@@ -1516,6 +1567,7 @@ describe("usage service", () => {
       outputTokens: 0,
       cacheReadInputTokens: 0,
       cacheCreationInputTokens: 0,
+      cacheCreation1hInputTokens: 0,
       costUsd,
       unknownPrice: unknown,
     });
@@ -1529,6 +1581,7 @@ describe("usage service", () => {
         installationUsage: notRead,
         executionQueueFlow: notRead,
         agentExists: async () => false,
+        agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         usageSummary: notRead,
         unknownPriceUsage: notRead,
@@ -1803,6 +1856,7 @@ describe("usage service", () => {
         installationUsage: notRead,
         executionQueueFlow: notRead,
         agentExists: async () => false,
+        agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         usageSummary: notRead,
         unknownPriceUsage: notRead,
@@ -1898,5 +1952,95 @@ describe("usage service", () => {
       { added: 2, modified: 3, removed: 0 },
       null,
     ]);
+  });
+});
+
+describe("agent costs", () => {
+  const MINE = crypto.randomUUID();
+  const THEIRS = crypto.randomUUID();
+  const IDLE = crypto.randomUUID();
+  // Administers MINE alone; reads no other agent's usage.
+  const adminOfMine = createAuthorizationPolicy({
+    agents: {
+      agentOf: async (_workspace, resource) =>
+        resource.kind === "agent" ? resource.id : null,
+      isAdmin: async (workspace, agentId, userId) =>
+        workspace === WORKSPACE && agentId === MINE && userId === USER,
+    },
+  });
+  const read = (
+    caller: Caller,
+    ids: readonly string[],
+    policy = createAuthorizationPolicy(),
+  ) =>
+    service(record, 0, policy).getUsageAgentCosts(
+      caller,
+      usageAgentCostsQuerySchema.parse({ ids: ids.join(",") }),
+    );
+
+  beforeEach(() => {
+    agentCosts.clear();
+    agentCosts.set(MINE, 96_400_000);
+    agentCosts.set(THEIRS, 1_500_000);
+    agentCosts.set(IDLE, 0);
+    costsAsked.length = 0;
+    setSystemTime(new Date("2026-12-18T15:30:00.000Z"));
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  test("a workspace admin reads every agent the reader found, in the order asked, from 00:00 UTC 30 days back", async () => {
+    const unknown = crypto.randomUUID();
+    const costs = await read(user("admin"), [THEIRS, unknown, IDLE, MINE]);
+    expect(usageAgentCostsResponseSchema.parse(costs)).toEqual({
+      since: "2026-11-18T00:00:00.000Z",
+      items: [
+        { agent_id: THEIRS, cost_micros: 1_500_000 },
+        { agent_id: IDLE, cost_micros: 0 },
+        { agent_id: MINE, cost_micros: 96_400_000 },
+      ],
+    });
+    expect(costsAsked).toEqual([
+      {
+        ownerId: WORKSPACE,
+        agentIds: [THEIRS, unknown, IDLE, MINE],
+        since: new Date("2026-11-18T00:00:00.000Z"),
+      },
+    ]);
+  });
+
+  test("an agent's admin reads that agent alone, and the others leave no trace", async () => {
+    const both = await read(user("member"), [THEIRS, MINE], adminOfMine);
+    expect(both.items).toEqual([{ agent_id: MINE, cost_micros: 96_400_000 }]);
+    // Asking for an agent it may not read answers as asking without it.
+    expect(await read(user("member"), [MINE], adminOfMine)).toEqual(both);
+  });
+
+  test("a member who administers no agent reads none, the same as for ids of no agent", async () => {
+    const stranger = await read(user("member"), [MINE, THEIRS, IDLE]);
+    expect(stranger).toEqual({
+      since: "2026-11-18T00:00:00.000Z",
+      items: [],
+    });
+    expect(
+      await read(user("member"), [crypto.randomUUID(), crypto.randomUUID()]),
+    ).toEqual(stranger);
+  });
+
+  test("an id given twice, or in capitals, is asked for once", async () => {
+    await read(user("admin"), [MINE.toUpperCase(), MINE, THEIRS]);
+    expect(costsAsked.map((asked) => asked.agentIds)).toEqual([[MINE, THEIRS]]);
+  });
+
+  test("the window starts at 00:00 UTC, whatever the hour of the read", async () => {
+    setSystemTime(new Date("2026-12-18T00:00:00.000Z"));
+    expect((await read(user("admin"), [MINE])).since).toBe(
+      "2026-11-18T00:00:00.000Z",
+    );
+    setSystemTime(new Date("2026-12-18T23:59:59.999Z"));
+    expect((await read(user("admin"), [MINE])).since).toBe(
+      "2026-11-18T00:00:00.000Z",
+    );
   });
 });

@@ -71,6 +71,10 @@ export const apiKeyViewSchema = z
       description:
         "When the key last authenticated a request, recorded at most once a minute. A use made while another request is writing a session with the key is recorded on the next use instead, so it can lag by more. Null means no use has been recorded since last-use recording began, not that the key was never used.",
     }),
+    lifetime_applied_at: timestampSchema.nullable().meta({
+      description:
+        "When an admin applied the maximum lifetime to this key, which had no expiry until then, and gave it the `expires_at` it has. Null on every other key.",
+    }),
   })
   .strict();
 

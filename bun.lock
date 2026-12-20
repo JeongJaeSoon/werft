@@ -93,6 +93,7 @@
         "@werft-ai/ui": "workspace:*",
         "fast-check": "4.11.0",
         "lucide-react": "1.53.0",
+        "postcss": "8.5.31",
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
         "react-hook-form": "7.90.0",

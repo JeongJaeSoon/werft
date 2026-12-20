@@ -12,7 +12,10 @@
  * An OpenAI model, such as a GPT model a LiteLLM connection serves, is priced
  * from `model-prices-openai.ts`.
  *
- * A model neither table names is priced from the rates an operator set for
+ * A model neither table names, on a provider route whose rates change with
+ * the prompt's length, is priced from `model-prices-tiered.ts`.
+ *
+ * A model no table names is priced from the rates an operator set for
  * it on the call's connection, else from the LiteLLM snapshot
  * (`model-prices-litellm.ts`), and one none of them prices is unknown: its
  * calls have no amount, and no other model's rates stand in.
@@ -45,6 +48,11 @@ import {
   openAiSpeedMultiplier,
   openAiTierMultiplier,
 } from "./model-prices-openai.ts";
+import {
+  type TieredRates,
+  tieredNames,
+  tieredRatesFor,
+} from "./model-prices-tiered.ts";
 
 type ModelPrice = {
   inputUsdPerMtok: number;
@@ -218,7 +226,13 @@ export function priceVersionOf(priced: {
 function operatorRatesFor(book: ModelRateBook | undefined, model: string) {
   const own =
     book !== undefined && Object.hasOwn(book, model) ? book[model] : undefined;
-  if (own === undefined) return undefined;
+  return own === undefined
+    ? undefined
+    : { ...filledRates(own), setAt: own.setAt };
+}
+
+/** Rates with every part a page or an operator left out filled, as above. */
+function filledRates(own: TieredRates) {
   const cacheRead = own.cacheRead ?? own.input;
   const cacheWrite = Math.max(
     own.input,
@@ -234,7 +248,6 @@ function operatorRatesFor(book: ModelRateBook | undefined, model: string) {
       cacheRead,
       own.cacheWriteLong ?? own.input * NON_CLAUDE_LONG_WRITE,
     ),
-    setAt: own.setAt,
   };
 }
 
@@ -320,18 +333,26 @@ function priceNamedProviderUsage(
       : card.long !== undefined && promptTokens > card.long.aboveTokens
         ? card.long.rates
         : card.standard;
-  // An operator's rates, else the snapshot, fill in only for a model neither
-  // table names: one a table names past its card has outgrown rates the
-  // platform checked itself.
+  // The tiered table, an operator's rates, else the snapshot, fill in only
+  // for a model neither card table names: one a table names past its card
+  // has outgrown rates the platform checked itself.
   const unnamed = nonClaude && !openAiNames(usage.model);
-  const own = unnamed ? operatorRatesFor(book, usage.model) : undefined;
+  const tiered = unnamed
+    ? tieredRatesFor(usage.model, promptTokens)
+    : undefined;
+  const own =
+    unnamed && tiered === undefined
+      ? operatorRatesFor(book, usage.model)
+      : undefined;
   const lite =
-    unnamed && own === undefined
-      ? liteLlmRatesFor(usage.model, promptTokens, {
-          short: NON_CLAUDE_SHORT_WRITE,
-          long: NON_CLAUDE_LONG_WRITE,
-        })
-      : own;
+    tiered !== undefined
+      ? filledRates(tiered)
+      : unnamed && own === undefined
+        ? liteLlmRatesFor(usage.model, promptTokens, {
+            short: NON_CLAUDE_SHORT_WRITE,
+            long: NON_CLAUDE_LONG_WRITE,
+          })
+        : own;
   const rates =
     known ??
     (lite === undefined
@@ -371,7 +392,9 @@ function priceNamedProviderUsage(
     ((perMtok * speedMultiplier * geo) / 100 +
       usage.webSearchRequests * WEB_SEARCH_MICRO_USD) /
     1_000_000;
-  if (known !== undefined) return { costUsd, pricedBy: "table" };
+  if (known !== undefined || tiered !== undefined) {
+    return { costUsd, pricedBy: "table" };
+  }
   return own === undefined
     ? { costUsd, pricedBy: "litellm" }
     : { costUsd, pricedBy: "admin", ratesSetAt: own.setAt };
@@ -560,11 +583,21 @@ export function modelBillingOf(
 /** The snapshot's lookup, the module's own unless a test hands its rows. */
 export type SnapshotLookup = typeof liteLlmRatesFor;
 
-/** Whether a table names `model`, or the name past its first `/`. */
+const SNAPSHOT_WRITES = {
+  short: NON_CLAUDE_SHORT_WRITE,
+  long: NON_CLAUDE_LONG_WRITE,
+};
+
+/**
+ * Whether a table names `model` exactly as it is spelled. A name past a
+ * prefix (`azure/claude-…`) is a route no page confirmed: its calls are
+ * priced as the snapshot does, so migrate carries that price.
+ */
 function namedByTables(model: string): boolean {
-  const slash = model.indexOf("/");
-  return [model, ...(slash > 0 ? [model.slice(slash + 1)] : [])].some(
-    (name) => Object.hasOwn(CLAUDE_CARDS, name) || openAiNames(name),
+  return (
+    Object.hasOwn(CLAUDE_CARDS, model) ||
+    openAiNames(model) ||
+    tieredNames(model)
   );
 }
 
@@ -579,9 +612,11 @@ const RATE_PARTS = [
 /**
  * The snapshot's rates for `model`, every part filled, by the name, else
  * by the name past its first `/`, as a call is priced. None for a model a
- * table names, whatever the snapshot says: without the snapshot its calls
- * go to the table. `prompt_tiers` when the rates change with the prompt's
- * length, which an operator's rates cannot say.
+ * table names as spelled, whatever the snapshot says: without the snapshot
+ * its calls go to the table. A name the snapshot has no row for, whose rest
+ * a table names, is priced by that table, not the snapshot's row for the
+ * rest. `prompt_tiers` when the rates change with the prompt's length,
+ * which an operator's rates cannot say.
  */
 function snapshotRatesOf(
   model: string,
@@ -589,12 +624,12 @@ function snapshotRatesOf(
 ): LiteLlmRates | "prompt_tiers" | undefined {
   if (namedByTables(model)) return undefined;
   const slash = model.indexOf("/");
-  const writes = { short: NON_CLAUDE_SHORT_WRITE, long: NON_CLAUDE_LONG_WRITE };
+  const past = slash > 0 ? model.slice(slash + 1) : undefined;
   const at = (promptTokens: number) =>
-    lookup(model, promptTokens, writes) ??
-    (slash > 0
-      ? lookup(model.slice(slash + 1), promptTokens, writes)
-      : undefined);
+    lookup(model, promptTokens, SNAPSHOT_WRITES) ??
+    (past === undefined || namedByTables(past)
+      ? undefined
+      : lookup(past, promptTokens, SNAPSHOT_WRITES));
   const shortest = at(0);
   const longest = at(Number.MAX_SAFE_INTEGER);
   if (shortest === undefined || longest === undefined) return undefined;
@@ -654,6 +689,16 @@ export function snapshotCarryFor(
   if (connection.billing === "none") return carry;
   for (const model of new Set(connection.models)) {
     if (connection.set.has(model) || namedByTables(model)) continue;
+    const slash = model.indexOf("/");
+    // No row, and a table names the rest: a call is priced by that table, so
+    // not even an answer's snapshot rates are carried over it.
+    if (
+      slash > 0 &&
+      namedByTables(model.slice(slash + 1)) &&
+      lookup(model, 0, SNAPSHOT_WRITES) === undefined
+    ) {
+      continue;
+    }
     const own = snapshotRatesOf(model, lookup);
     const found =
       own === undefined

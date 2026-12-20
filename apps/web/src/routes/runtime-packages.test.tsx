@@ -63,7 +63,7 @@ describe("Settings > Runtime > Packages", () => {
       expect.stringMatching(new RegExp(`^${OLDER.digest.slice(0, 12)} · `)),
     ]);
     expect(screen.getByText(`목록 digest ${NEWER.digest}`)).toBeTruthy();
-    const nav = screen.getByRole("navigation", { name: "워크스페이스 설정" });
+    const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
     expect(
       within(nav).getByRole("link", { name: "패키지" }).getAttribute("href"),
     ).toBe(PAGE);

@@ -385,7 +385,7 @@ describe("이 에이전트로 새 세션", () => {
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     expect((await within(dialog).findByRole("alert")).textContent).toContain(
-      "notes 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 접근 탭에서 지정을 확인하세요.",
+      "notes 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 설정 탭에서 지정을 확인하세요.",
     );
   });
 
@@ -1155,7 +1155,9 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
         expect(spoken(found.closest("p, div") as Element)).toEndWith(
           `${reasonFor(id)} ${TO_RELEASE}`,
         );
-        expect(found.getAttribute("href")).toBe(`${DETAIL}?tab=release`);
+        expect(found.getAttribute("href")).toBe(
+          `${DETAIL}?tab=settings#set-release`,
+        );
       }
       expect(document.body.textContent).not.toContain(
         agentsKo["agent.overview.upToDate"],
@@ -1163,11 +1165,13 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       const link = links[1] as HTMLElement;
       await (await setupUser()).click(link);
       await waitFor(() =>
-        expect(history.location.search).toContain("tab=release"),
+        expect(history.location.search).toContain("tab=settings"),
       );
+      // Landing says where it is: the change history, by name.
       expect(document.activeElement).toBe(
-        screen.getByRole("tab", { name: agentsKo["agent.tabs.release"] }),
+        screen.getByRole("group", { name: "변경 이력" }),
       );
+      expect(document.activeElement?.id).toBe("set-release");
     });
   }
 

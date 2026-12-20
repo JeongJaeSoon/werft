@@ -142,8 +142,8 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     );
   }
 
-  // The turn's reason comes from the session's spend at finalize, not from
-  // this text.
+  // The turn's reason comes at finalize from the session's spend or the
+  // refusal the API kept on the turn, not from this text.
   function budgetExceededReply(): Response {
     return messagesRefusal(
       `${BUDGET_EXCEEDED}: a cost or token limit, or a cost that cannot be counted, refused the call`,

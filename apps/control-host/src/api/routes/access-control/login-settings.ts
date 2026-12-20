@@ -1,4 +1,6 @@
 import {
+  applyCredentialLifetimesResponseSchema,
+  credentialLifetimeApplyPreviewSchema,
   credentialLifetimesResponseSchema,
   loginSettingsResponseSchema,
   updateCredentialLifetimesRequestSchema,
@@ -16,7 +18,7 @@ import type { LoginSettingsAdmin } from "../../login-settings.ts";
 
 /**
  * The admins' password switch and emergency admin, and how long a sign-in
- * and each kind of API key may live.
+ * and each kind of API key may live, applied to keys with no expiry.
  */
 export function registerLoginSettingsRoutes(
   router: ApiRouter,
@@ -48,6 +50,24 @@ export function registerLoginSettingsRoutes(
       context,
       updateCredentialLifetimesResponseSchema,
       changed,
+    );
+  });
+
+  apiRoute(router, "previewCredentialLifetimeApply", async (context) => {
+    const preview = await admin.previewLifetimeApply(context.get("caller"));
+    return jsonWithSchema(
+      context,
+      credentialLifetimeApplyPreviewSchema,
+      preview,
+    );
+  });
+
+  apiRoute(router, "applyCredentialLifetimes", async (context) => {
+    const applied = await admin.applyLifetimes(context.get("caller"));
+    return jsonWithSchema(
+      context,
+      applyCredentialLifetimesResponseSchema,
+      applied,
     );
   });
 }

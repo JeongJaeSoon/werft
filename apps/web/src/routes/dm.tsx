@@ -51,11 +51,6 @@ export function dmSearch(search: Record<string, unknown>): DmSearch {
     : {};
 }
 
-/** 작업 > 대화 with no agent chosen yet. */
-export function DmScreen() {
-  return <DmLayout agentId={null} topicId={null} fresh={false} />;
-}
-
 /** One agent's topics, and the topic the address names. */
 export function DmAgentScreen() {
   const { agentId } = useParams({ from: "/authed/dm/$agentId" });

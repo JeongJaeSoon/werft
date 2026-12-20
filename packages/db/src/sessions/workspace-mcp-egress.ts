@@ -14,6 +14,7 @@ import {
   type McpCallRefusalRecord,
   type McpRefusalCap,
   type SessionWorkspaceMcp,
+  WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   visibleMcpTools,
   type WorkspaceMcpCallOutcome,
   type WorkspaceMcpCallRecord,
@@ -41,13 +42,12 @@ import { holdAttemptFence } from "./fence.ts";
 import { creatorOf, recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
 
-const SUBJECT = "workspace";
-
 /**
  * Who a turn's Slack requester is to the workspace: its own credential's,
- * or for a push decision the requester of the turn it follows. Null when the
- * requester is no Slack person; `unknown` when the turn did not keep it,
- * and for a push decision that names no turn's requester to follow.
+ * or for a push decision or a turn a wait woke the requester of the turn it
+ * follows: a guest's wait wakes a guest's turn. Null when the requester is
+ * no Slack person; `unknown` when the turn did not keep it, and for a push
+ * decision that names no turn's requester to follow.
  */
 export function requesterSlackKindOf(
   value: unknown,
@@ -55,7 +55,7 @@ export function requesterSlackKindOf(
   const parsed = requesterAuthSchema.safeParse(value);
   const method = (value as { method?: unknown } | null)?.method;
   if (!parsed.success) return method === "slack_link" ? "unknown" : null;
-  if (parsed.data.method === "push_decision") {
+  if (parsed.data.method === "push_decision" || parsed.data.method === "wait") {
     const root = parsed.data.root?.requester_auth;
     return root === undefined || root === null
       ? "unknown"

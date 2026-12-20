@@ -14,6 +14,7 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   type SQL,
   sql,
@@ -36,6 +37,7 @@ import {
   credentialBindings,
   memberTeams,
   retiredCatalogMcp,
+  routines,
   sessions,
   slackApps,
   slackInstallations,
@@ -73,7 +75,7 @@ function push<T>(map: Map<string, T[]>, key: string, value: T) {
 }
 
 /**
- * The summaries of a page of agents in nine statements whatever its size,
+ * The summaries of a page of agents in a fixed number of statements whatever its size,
  * matching what the agent, admins, bindings, session list and Slack reads
  * would show one by one.
  */
@@ -254,6 +256,36 @@ export async function agentSummaries(
             isNull(surfaceBindings.revokedAt),
           ),
         )})`,
+      // A live agent whose managing team has no channel for its announcements.
+      teamChannelUnset: sql<boolean>`exists (${db
+        .select({ one: sql`1` })
+        .from(agents)
+        .innerJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
+        .where(
+          and(
+            eq(agents.workspaceId, slackApps.workspaceId),
+            eq(agents.id, slackApps.agentId),
+            isNotNull(agents.activeReleaseId),
+            isNull(memberTeams.managingSlackChannelId),
+          ),
+        )})`,
+      // A live agent whose app was found unable to join the channel its team
+      // names now: the mark holds only for the channel it was found for.
+      teamChannelInviteNeeded: sql<boolean>`${slackApps.noticeHold} = 'invite_needed' AND exists (${db
+        .select({ one: sql`1` })
+        .from(agents)
+        .innerJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
+        .where(
+          and(
+            eq(agents.workspaceId, slackApps.workspaceId),
+            eq(agents.id, slackApps.agentId),
+            isNotNull(agents.activeReleaseId),
+            eq(
+              memberTeams.managingSlackChannelId,
+              slackApps.noticeHoldChannelId,
+            ),
+          ),
+        )})`,
       pendingChannels: sql<number>`(${db
         .select({ count: sql`count(*)::int` })
         .from(surfaceBindings)
@@ -313,7 +345,9 @@ export async function agentSummaries(
       row.agentId,
       // An uninstalled app keeps its events columns, which the tab no
       // longer shows; installed, the tab leads with an unverified URL's
-      // notice, then the home step, then Advanced's failed events row.
+      // notice, then the home step, then Advanced's failed events row, then
+      // the managing team's missing announcement channel, then an app that
+      // cannot join the one it has.
       !row.installed
         ? row.botToken
           ? "reinstall"
@@ -324,7 +358,11 @@ export async function agentSummaries(
             ? "home_unset"
             : row.eventsState === "failed"
               ? "events_failed"
-              : null,
+              : row.teamChannelUnset
+                ? "managing_channel_unset"
+                : row.teamChannelInviteNeeded
+                  ? "managing_channel_invite_needed"
+                  : null,
     ]),
   );
   // Apart from the steps above, which would hide it, and only for those who
@@ -377,12 +415,15 @@ export async function agentSummaries(
   const enabledIds = heads
     .filter((head) => head.githubEnabled)
     .map((head) => head.id);
-  const github = new Set(
+  const github = new Map(
     enabledIds.length === 0
       ? []
       : (
           await db
-            .select({ agentId: agentGitHubSettings.agentId })
+            .select({
+              agentId: agentGitHubSettings.agentId,
+              repositories: sql<number>`jsonb_array_length(${agentGitHubSettings.repositories})::int`,
+            })
             .from(agentGitHubSettings)
             .where(
               and(
@@ -391,7 +432,48 @@ export async function agentSummaries(
                 sql`jsonb_array_length(${agentGitHubSettings.repositories}) > 0`,
               ),
             )
-        ).map((row) => row.agentId),
+        ).map((row) => [row.agentId, row.repositories]),
+  );
+  // The Slack channels in use: a live channel binding that is ready, not a
+  // DM, which one row shares across the install.
+  const slackChannels = new Map(
+    (
+      await db
+        .select({
+          agentId: surfaceBindings.agentId,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(surfaceBindings)
+        .where(
+          and(
+            eq(surfaceBindings.workspaceId, workspaceId),
+            inArray(surfaceBindings.agentId, found),
+            eq(surfaceBindings.surface, "slack"),
+            eq(surfaceBindings.status, "ready"),
+            isNull(surfaceBindings.revokedAt),
+            sql`${surfaceBindings.surfaceKind} IS DISTINCT FROM 'dm'`,
+          ),
+        )
+        .groupBy(surfaceBindings.agentId)
+    ).map((row) => [row.agentId, row.count]),
+  );
+  const routineCounts = new Map(
+    (
+      await db
+        .select({
+          agentId: routines.agentId,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(routines)
+        .where(
+          and(
+            eq(routines.workspaceId, workspaceId),
+            inArray(routines.agentId, found),
+            isNull(routines.deletedAt),
+          ),
+        )
+        .groupBy(routines.agentId)
+    ).map((row) => [row.agentId, row.count]),
   );
   const engines = new Map(heads.map((head) => [head.id, head.engine]));
   const connections = new Map(heads.map((head) => [head.id, head.connection]));
@@ -462,6 +544,11 @@ export async function agentSummaries(
         slackInstalled.has(version.agentId),
         github.has(version.agentId),
       ),
+      connection_counts: {
+        slack_channels: slackChannels.get(version.agentId) ?? 0,
+        github_repositories: github.get(version.agentId) ?? 0,
+      },
+      routine_count: routineCounts.get(version.agentId) ?? 0,
     });
   }
   return summaries;
