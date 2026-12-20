@@ -105,33 +105,131 @@ integration("launch plans under concurrent writers", () => {
     expect(await store.recordLaunchPlan(planFor(sessionId))).toBe("written");
   });
 
-  test("two writers of the same plan leave one open plan, and neither fails", async () => {
-    const sessionId = await waiting();
-    const results = await Promise.all([
-      store.recordLaunchPlan(planFor(sessionId)),
-      store.recordLaunchPlan(planFor(sessionId)),
+  /**
+   * A second store whose transaction stops before its first statement that
+   * `at` matches, holding every lock it took so far, until `go()`.
+   */
+  function stoppedStore(at: RegExp) {
+    const stopped = new Pool({ connectionString: database.url, max: 2 });
+    let arrive = () => {};
+    const arrived = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    let go = () => {};
+    const released = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    let reached = false;
+    const wrapped = new WeakSet<object>();
+    const connect = stopped.connect.bind(stopped);
+    const connectStopping = async () => {
+      const client = await connect();
+      if (wrapped.has(client)) return client;
+      wrapped.add(client);
+      const query = client.query.bind(client) as (
+        ...args: unknown[]
+      ) => unknown;
+      (client as { query: unknown }).query = (...args: unknown[]) => {
+        const [config] = args;
+        const text =
+          typeof config === "string"
+            ? config
+            : (config as { text?: unknown } | undefined)?.text;
+        if (!reached && typeof text === "string" && at.test(text)) {
+          reached = true;
+          arrive();
+          return released.then(() => query(...args));
+        }
+        return query(...args);
+      };
+      return client;
+    };
+    (stopped as { connect: unknown }).connect = (...args: unknown[]) =>
+      args.length > 0
+        ? (connect as (...rest: unknown[]) => unknown)(...args)
+        : connectStopping();
+    return {
+      store: createPostgresSchedulerStore(drizzle(stopped, { schema }), {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        connectForLock: () => stopped.connect(),
+      }),
+      arrived,
+      go,
+      end: () => stopped.end(),
+    };
+  }
+
+  /** `true` once `pending` settles, `false` if it is still pending after `ms`. */
+  const settlesWithin = (pending: Promise<unknown>, ms: number) =>
+    Promise.race([
+      pending.then(
+        () => true,
+        () => true,
+      ),
+      Bun.sleep(ms).then(() => false),
     ]);
-    expect(results.filter((result) => result === "written")).toHaveLength(1);
-    expect(
-      results.filter((result) => result !== "written").sort(),
-    ).toHaveLength(1);
+
+  /** `true` once a statement in this database waits for a lock. */
+  async function someoneWaits(ms: number): Promise<boolean> {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      const result = await pool.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+      );
+      if ((result.rows[0]?.n ?? 0) > 0) return true;
+      await Bun.sleep(20);
+    }
+    return false;
+  }
+
+  test("a second writer that comes while the first holds the session leaves it to the first: one open plan, and neither fails", async () => {
+    const sessionId = await waiting();
+    const first = stoppedStore(/^insert into "launch_plans"/i);
+    try {
+      const written = first.store.recordLaunchPlan(planFor(sessionId));
+      await first.arrived;
+      const second = store.recordLaunchPlan(planFor(sessionId));
+      expect(await settlesWithin(second, 5_000)).toBe(true);
+      first.go();
+      expect(await Promise.all([written, second])).toEqual([
+        "written",
+        "skipped",
+      ]);
+    } finally {
+      first.go();
+      await first.end();
+    }
     expect(await open(sessionId)).toBe(1);
   });
 
-  test("two reservations from one plan make one launch", async () => {
+  test("two reservations from one plan make one launch: the second waits for the first and then reserves nothing", async () => {
     const sessionId = await waiting();
     await store.recordLaunchPlan(planFor(sessionId));
-    const reserve = () =>
-      store.reserveLaunch({
-        ...SPEC,
-        backend: "local_docker",
+    const input = {
+      ...SPEC,
+      backend: "local_docker" as const,
+      launchPlan: { installed: INSTALLED },
+      sessionId,
+      slotLimit: 10,
+    };
+    const first = stoppedStore(/^insert into "executions"/i);
+    let reserved: unknown[];
+    try {
+      const reservedFirst = first.store.reserveLaunch({
+        ...input,
         now: new Date(),
-        launchPlan: { installed: INSTALLED },
-        sessionId,
-        slotLimit: 10,
       });
-    const reserved = await Promise.all([reserve(), reserve()]);
-    expect(reserved.filter((intent) => intent !== null)).toHaveLength(1);
+      await first.arrived;
+      const reservedSecond = store.reserveLaunch({ ...input, now: new Date() });
+      expect(await someoneWaits(5_000)).toBe(true);
+      first.go();
+      reserved = await Promise.all([reservedFirst, reservedSecond]);
+    } finally {
+      first.go();
+      await first.end();
+    }
+    expect(reserved[0]).not.toBeNull();
+    expect(reserved[1]).toBeNull();
     expect(
       await db
         .select({ planId: workerLaunches.planId })

@@ -646,6 +646,20 @@ describe("launch plans and the role the apps connect as", () => {
       ).toEqual({ updates: true });
   });
 
+  test("no column but the two a plan fills in is the role's to update", async () => {
+    const db = await prepared();
+    const columns = await db.query<{ column_name: string; updates: boolean }>(
+      "SELECT column_name, has_column_privilege($1, 'public.launch_plans', column_name, 'UPDATE') AS updates FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'launch_plans' ORDER BY column_name",
+      [APP_ROLE],
+    );
+    expect(columns.rows.length).toBeGreaterThan(10);
+    expect(
+      columns.rows
+        .filter((column) => column.updates)
+        .map((column) => column.column_name),
+    ).toEqual(["superseded_at", "worker_launch_id"]);
+  });
+
   test.each([
     ["outcome", "'hold'"],
     ["level", "'highest'"],

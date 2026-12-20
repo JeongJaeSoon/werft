@@ -125,6 +125,14 @@ const plansOf = (sessionId: string) =>
     .where(eq(launchPlans.sessionId, sessionId))
     .orderBy(asc(launchPlans.createdAt), asc(launchPlans.id));
 
+/** The sessions a plan condition holds for. */
+const ids = async (
+  condition: ReturnType<typeof hasOpenLaunchPlan>,
+): Promise<string[]> =>
+  (await db.select({ id: sessions.id }).from(sessions).where(condition))
+    .map((row) => row.id)
+    .sort();
+
 const toPlan = async (installed = BOTH, limit = 100) =>
   (await store.sessionsToPlan({ installed, limit })).map((c) => c.sessionId);
 
@@ -270,6 +278,79 @@ describe("writing a launch plan", () => {
     ).toBe("written");
     expect(await toPlan(STANDARD_ONLY)).toEqual([]);
     expect(await plansOf(who.sessionId)).toHaveLength(2);
+  });
+
+  test("an installation that changes only its standard runtime writes a new plan too", async () => {
+    const who = await waiting("reduced");
+    const reduced = {
+      agentLevel: "reduced" as const,
+      level: "reduced" as const,
+      runtime: "default" as const,
+    };
+    const NO_STANDARD: InstalledIsolation = { standard: false, highest: true };
+    await store.recordLaunchPlan(plan(who, reduced));
+    expect(await toPlan(NO_STANDARD)).toEqual([who.sessionId]);
+    expect(
+      await store.recordLaunchPlan(
+        plan(who, { ...reduced, installed: NO_STANDARD }),
+      ),
+    ).toBe("written");
+    expect(await toPlan(NO_STANDARD)).toEqual([]);
+    expect(await plansOf(who.sessionId)).toHaveLength(2);
+  });
+
+  test("a session's third plan replaces its second, and only the newest stays open", async () => {
+    const who = await waiting("standard");
+    for (const decided of [
+      plan(who, { agentLevel: "standard" }),
+      plan(who, {
+        agentLevel: "standard",
+        runtime: "default",
+        deviation: "standard_unavailable",
+        decidedBy: "installation",
+      }),
+      plan(who, { agentLevel: "standard", installed: STANDARD_ONLY }),
+    ])
+      expect(await store.recordLaunchPlan(decided)).toBe("written");
+    const rows = await plansOf(who.sessionId);
+    expect(rows.map((row) => row.supersededAt === null)).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    expect(rows[2]).toMatchObject({
+      runtime: "standard",
+      installedHighest: false,
+    });
+  });
+
+  test("rewriting one session's plan, and launching from it, leaves another session's open plan as it was", async () => {
+    const rewritten = await waiting("standard");
+    const other = await waiting("standard");
+    await store.recordLaunchPlan(plan(rewritten, { agentLevel: "standard" }));
+    await store.recordLaunchPlan(plan(other, { agentLevel: "standard" }));
+    const stillOpen = async () =>
+      expect(await plansOf(other.sessionId)).toEqual([
+        expect.objectContaining({ workerLaunchId: null, supersededAt: null }),
+      ]);
+    expect(
+      await store.recordLaunchPlan(
+        plan(rewritten, {
+          agentLevel: "standard",
+          runtime: "default",
+          deviation: "standard_unavailable",
+          decidedBy: "installation",
+        }),
+      ),
+    ).toBe("written");
+    await stillOpen();
+    expect(
+      await reserve(rewritten.sessionId, { launchPlan: { installed: BOTH } }),
+    ).not.toBeNull();
+    await stillOpen();
+    expect(await ids(hasOpenLaunchPlan(sessions.id))).toEqual([
+      other.sessionId,
+    ]);
   });
 
   test("a hold that goes on for the same reason writes no second plan", async () => {
@@ -448,12 +529,6 @@ describe("reading the plans of a session", () => {
     const none = await waiting("standard");
     await store.recordLaunchPlan(plan(launches, { agentLevel: "standard" }));
     await store.recordLaunchPlan(hold(held));
-    const ids = async (
-      condition: ReturnType<typeof hasOpenLaunchPlan>,
-    ): Promise<string[]> =>
-      (await db.select({ id: sessions.id }).from(sessions).where(condition))
-        .map((row) => row.id)
-        .sort();
     expect(await ids(hasOpenLaunchPlan(sessions.id))).toEqual([
       launches.sessionId,
     ]);
@@ -461,5 +536,34 @@ describe("reading the plans of a session", () => {
     expect(none.sessionId).not.toBe(launches.sessionId);
     await reserve(launches.sessionId, { launchPlan: { installed: BOTH } });
     expect(await ids(hasOpenLaunchPlan(sessions.id))).toEqual([]);
+  });
+
+  test("a launch plan and a hold, each replaced by a newer plan that was then used, neither launch nor hold the session", async () => {
+    const highest = {
+      agentLevel: "highest" as const,
+      level: "highest" as const,
+      runtime: "highest" as const,
+    };
+    const NO_STANDARD: InstalledIsolation = { standard: false, highest: true };
+    const wasLaunch = await waiting("highest");
+    await store.recordLaunchPlan(plan(wasLaunch, highest));
+    await store.recordLaunchPlan(
+      plan(wasLaunch, { ...highest, installed: NO_STANDARD }),
+    );
+    await reserve(wasLaunch.sessionId, {
+      launchPlan: { installed: NO_STANDARD },
+    });
+    const wasHold = await waiting("highest");
+    await store.recordLaunchPlan(hold(wasHold));
+    await store.recordLaunchPlan(plan(wasHold, highest));
+    await reserve(wasHold.sessionId, { launchPlan: { installed: BOTH } });
+    for (const who of [wasLaunch, wasHold]) {
+      const [replaced, used] = await plansOf(who.sessionId);
+      expect(replaced).toMatchObject({ workerLaunchId: null });
+      expect(replaced?.supersededAt).not.toBeNull();
+      expect(used?.workerLaunchId).not.toBeNull();
+    }
+    expect(await ids(hasOpenLaunchPlan(sessions.id))).toEqual([]);
+    expect(await ids(heldByPlan(sessions.id))).toEqual([]);
   });
 });
