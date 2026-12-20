@@ -276,6 +276,7 @@ import {
   unanswerable,
   WorkerGatewayError,
 } from "./worker-gateway-heartbeat.ts";
+import { type LeaseOptions, leaseTtlOf } from "./worker-gateway-lease.ts";
 import { workerReportCalls } from "./worker-report-calls.ts";
 import type { WorkerStartupReportDeps } from "./worker-startup-report.ts";
 
@@ -350,63 +351,47 @@ export interface ClaimTelemetrySource {
   ): Promise<TraceContentMode | undefined>;
 }
 
-export type WorkerGatewayOptions = TurnSettingOptions & {
-  /** Read at each claim; a claim that cannot read it is a retryable 503. */
-  workspaceEnforce?: Setting<"warn" | "fail" | "off">;
-  /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
-  checkpointWorkspaceLimitBytes?: Setting<number>;
-  /** How long a heartbeat extends the lease; DEFAULT_LEASE_TTL_MS if unset. */
-  leaseTtlMs?: number;
-  /**
-   * True while the api is leaving. Heartbeats and claims answered then carry
-   * RESTART_LEASE_TTL_MS instead, so a worker rides out the restart.
-   */
-  leaving?: () => boolean;
-  /**
-   * Past it a session is dispatched nothing new. Read at each claim,
-   * exchange, input and finalize, so a saved change applies to the next
-   * one; one that cannot read it is a retryable 503.
-   */
-  sessionBudget: Setting<SessionBudget>;
-  /** Lifetime of the session token handed out by bootstrapClaim. */
-  sessionTokenTtlMs?: number;
-  /**
-   * How long a registered permission or question takes answers (30 minutes
-   * by default). The worker is told what is left, never a deadline. A
-   * function is asked at each registration, so a saved change applies to
-   * the next one; when it fails, the registration is a retryable 503.
-   */
-  pendingTtlMs?: number | (() => Promise<number>);
-  /**
-   * The installation's timed-park waits, or null from a caller that gives
-   * none. Asked only for a registration from a worker that parks on a
-   * timer; a failed read registers it with the live wait alone.
-   */
-  timedPark?: () => Promise<TimedParkSettings | null>;
-  /** Upper bound on nextInput long-polling. */
-  maxWaitMs?: number;
-  /** Once aborted, nextInput answers with what it has instead of waiting. */
-  stopWaiting?: AbortSignal;
-  /**
-   * How often a waiting nextInput asks again: 250 ms, or 5 s while a
-   * `wakeup` is listening, when it only bounds what no notification
-   * announces.
-   */
-  pollIntervalMs?: number;
-  now?: () => Date;
-  /** Resolves early when the signal aborts. */
-  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
-};
-
-export const DEFAULT_LEASE_TTL_MS = 30_000;
-/**
- * The lease an api that is leaving gives. A worker lets go 10 s before the
- * lease it holds ends (WORKER_LEASE_SAFETY_MARGIN_MS), so the last long beat
- * carries it 65 s: past the 60 s its event and input retries run, and past a
- * stop of the api (drain and close, 43 s at most) plus its start. The server
- * and the worker read the same value from one answer, so the fence holds.
- */
-export const RESTART_LEASE_TTL_MS = 75_000;
+export type WorkerGatewayOptions = TurnSettingOptions &
+  LeaseOptions & {
+    /** Read at each claim; a claim that cannot read it is a retryable 503. */
+    workspaceEnforce?: Setting<"warn" | "fail" | "off">;
+    /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
+    checkpointWorkspaceLimitBytes?: Setting<number>;
+    /**
+     * Past it a session is dispatched nothing new. Read at each claim,
+     * exchange, input and finalize, so a saved change applies to the next
+     * one; one that cannot read it is a retryable 503.
+     */
+    sessionBudget: Setting<SessionBudget>;
+    /** Lifetime of the session token handed out by bootstrapClaim. */
+    sessionTokenTtlMs?: number;
+    /**
+     * How long a registered permission or question takes answers (30 minutes
+     * by default). The worker is told what is left, never a deadline. A
+     * function is asked at each registration, so a saved change applies to
+     * the next one; when it fails, the registration is a retryable 503.
+     */
+    pendingTtlMs?: number | (() => Promise<number>);
+    /**
+     * The installation's timed-park waits, or null from a caller that gives
+     * none. Asked only for a registration from a worker that parks on a
+     * timer; a failed read registers it with the live wait alone.
+     */
+    timedPark?: () => Promise<TimedParkSettings | null>;
+    /** Upper bound on nextInput long-polling. */
+    maxWaitMs?: number;
+    /** Once aborted, nextInput answers with what it has instead of waiting. */
+    stopWaiting?: AbortSignal;
+    /**
+     * How often a waiting nextInput asks again: 250 ms, or 5 s while a
+     * `wakeup` is listening, when it only bounds what no notification
+     * announces.
+     */
+    pollIntervalMs?: number;
+    now?: () => Date;
+    /** Resolves early when the signal aborts. */
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  };
 
 export const workerTokenHash = (token: string): WorkerTokenHash =>
   hashWorkerToken(token) as WorkerTokenHash;
@@ -1011,10 +996,7 @@ export function createWorkerGateway(deps: {
         if (signal?.aborted === true) done();
         else signal?.addEventListener("abort", done, { once: true });
       }));
-  const leaseTtlMs = (): number =>
-    deps.options.leaving?.() === true
-      ? RESTART_LEASE_TTL_MS
-      : (deps.options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS);
+  const leaseTtlMs = leaseTtlOf(deps.options);
   const sessionTokenTtlMs =
     deps.options.sessionTokenTtlMs ?? DEFAULT_SESSION_TOKEN_TTL_MS;
   const budgetNow = async (): Promise<SessionBudget> => {

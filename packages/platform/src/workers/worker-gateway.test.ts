@@ -50,12 +50,14 @@ import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
 import {
   type CheckpointProtocol,
   createWorkerGateway,
-  DEFAULT_LEASE_TTL_MS,
   hashWorkerToken,
-  RESTART_LEASE_TTL_MS,
   WorkerGatewayError,
   withSettingsNamedFor,
 } from "./worker-gateway.ts";
+import {
+  DEFAULT_LEASE_TTL_MS,
+  RESTART_LEASE_TTL_MS,
+} from "./worker-gateway-lease.ts";
 
 const scope = {
   session_id: "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",

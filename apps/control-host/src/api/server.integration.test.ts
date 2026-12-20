@@ -28,7 +28,7 @@ import { testCatalog } from "../testing/catalog.ts";
 import { allowRepositories, releaseIn } from "../testing/releases.ts";
 import { seedSettings, settingsDocument } from "../testing/settings.ts";
 import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
-import { SHUTDOWN_DRAIN_MS } from "./shutdown.ts";
+import { SHUTDOWN_DRAIN_MS, SHUTDOWN_FAREWELL_MS } from "./shutdown.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const MASTER_KEY = "ab".repeat(32);
@@ -681,7 +681,7 @@ integration("API server on PostgreSQL", () => {
   );
 
   test(
-    "SIGTERM withdraws readiness at once, answers the request in flight, refuses new connections and exits 0",
+    "SIGTERM withdraws readiness at once, answers the request in flight, refuses new connections after the farewell and exits 0",
     async () => {
       const { plaintext } = await issueKey(db, ownerId, "sessions:read");
       const server = Bun.spawn(["bun", "run", "src/main.ts", "api"], {
@@ -761,17 +761,31 @@ integration("API server on PostgreSQL", () => {
         if (readiness !== null) expect(readiness.status).toBe(503);
         held.close();
 
-        // Readiness and the listener stop in one step, so the listener is
-        // already closed here.
-        const fresh = connect(port, "127.0.0.1");
-        const outcome = await Promise.race([
-          once(fresh, "error").then(
-            ([error]) => (error as NodeJS.ErrnoException).code,
-          ),
-          once(fresh, "connect").then(() => "connected"),
-        ]);
-        fresh.destroy();
+        const connectOutcome = async () => {
+          const fresh = connect(port, "127.0.0.1");
+          const outcome = await Promise.race([
+            once(fresh, "error").then(
+              ([error]) => (error as NodeJS.ErrnoException).code,
+            ),
+            once(fresh, "connect").then(() => "connected"),
+          ]);
+          fresh.destroy();
+          return outcome;
+        };
+        // Not ready, but still accepting until the farewell ends.
+        let outcome = await connectOutcome();
+        expect(outcome).toBe("connected");
+        while (outcome === "connected") {
+          expect(Date.now() - signalledAt).toBeLessThan(
+            SHUTDOWN_FAREWELL_MS + 5_000,
+          );
+          await Bun.sleep(50);
+          outcome = await connectOutcome();
+        }
         expect(outcome).toBe("ECONNREFUSED");
+        expect(Date.now() - signalledAt).toBeGreaterThanOrEqual(
+          SHUTDOWN_FAREWELL_MS - 100,
+        );
 
         await blocker.query("ROLLBACK");
         const answered = await inFlight;
@@ -800,7 +814,7 @@ integration("API server on PostgreSQL", () => {
   );
 
   test(
-    "SIGTERM answers an open next-input long poll at once instead of draining it",
+    "SIGTERM answers an open next-input long poll when the farewell ends instead of draining it",
     async () => {
       // Its own repository, so the claim below cannot take a session another
       // suite queued in the shared database.
@@ -947,7 +961,10 @@ integration("API server on PostgreSQL", () => {
         expect(await answered.json()).toMatchObject({ input: null });
         exitCode = await server.exited;
         const exitedAfter = Date.now() - signalledAt;
-        expect(answeredAfter).toBeLessThan(2_000);
+        expect(answeredAfter).toBeGreaterThanOrEqual(
+          SHUTDOWN_FAREWELL_MS - 100,
+        );
+        expect(answeredAfter).toBeLessThan(SHUTDOWN_FAREWELL_MS + 2_000);
         expect(exitedAfter).toBeLessThan(waitMs / 2);
       } finally {
         if (exitCode === undefined) {
