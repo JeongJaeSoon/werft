@@ -37,10 +37,8 @@ import {
   specSourceSchema,
   sseEventSchema,
   type TurnDetail,
-  type TurnSummary,
   taskClosingSchema,
   taskInterpretationSchema,
-  turnStatusSchema,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -58,8 +56,6 @@ import type {
   SessionRecord,
   SessionUnitOfWork,
   SessionViewer,
-  StartPlace,
-  TurnRecord,
   UsageDecision,
 } from "@werft-ai/platform";
 import {
@@ -224,11 +220,8 @@ import {
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
-import {
-  finishedTurnTimes,
-  turnContextOf,
-  turnTimingOf,
-} from "./turn-timing.ts";
+import { slackPlaceOf, summarizeTurn } from "./turn-summary.ts";
+import { finishedTurnTimes } from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
 import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
 
@@ -426,12 +419,13 @@ async function insertQueuedTurn(
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
- * `continued` stores a parked turn a person's input carries on.
+ * `continued` stores a parked turn a person's input carries on, and tells
+ * the thread what carrying it on ended.
  */
 export function createPostgresSessionUnitOfWork(
   db: Database,
   participation: SessionInputParticipation = withoutSurface,
-  continued: ContinuationSources = { continuedSources: async () => null },
+  continued: ContinuationSources,
 ): SessionUnitOfWork {
   return {
     acceptInputAtomic(input: AcceptSessionInput): Promise<AcceptSessionResult> {
@@ -901,22 +895,21 @@ export function createPostgresSessionUnitOfWork(
         if (!session) {
           return { outcome: "not_found" };
         }
-        // Before any check of the input itself: a follow-up already queued is
-        // the answer, whatever the session would say to a new one now.
-        if (
-          platform !== undefined &&
-          (await pushFollowUpQueued(tx, sessionId, platform.pushRequestId))
-        ) {
-          return { outcome: "already_queued" };
-        }
-        // No person sends the follow-up, so no sender's limit is read below;
-        // the person of the turn that pushed is held to theirs instead.
-        const followUpLimited =
-          platform === undefined
-            ? null
-            : await pushFollowUpRefusal(tx, sessionId, platform.pushRequestId);
-        if (followUpLimited !== null) {
-          return { outcome: "caller_limited", dimension: followUpLimited };
+        if (platform !== undefined) {
+          // Before any check of the input itself: a follow-up already queued
+          // is the answer, whatever the session would say to a new one now.
+          if (await pushFollowUpQueued(tx, sessionId, platform.pushRequestId))
+            return { outcome: "already_queued" };
+          // No person sends the follow-up, so no sender's limit is read
+          // below; the person of the turn that pushed is held to theirs instead.
+          const dimension = await pushFollowUpRefusal(
+            tx,
+            continued.notices,
+            sessionId,
+            platform.pushRequestId,
+          );
+          if (dimension !== null)
+            return { outcome: "caller_limited", dimension };
         }
         if (!(await keyReaches(tx, requester, session.agentReleaseId))) {
           return { outcome: "actor_inactive" };
@@ -1303,15 +1296,6 @@ async function continuationCancelled(
 }
 
 type SessionRow = typeof sessions.$inferSelect;
-type TurnRow = typeof turns.$inferSelect;
-type TurnRead = {
-  turn: TurnRow;
-  awaitingInput: boolean;
-  creatorName: string | null;
-  sourceDeletedAt: Date | null;
-  /** When the worker that last took the turn was launched. */
-  launchedAt: Date | null;
-};
 
 const turnWorkspace = sql`(SELECT ws.workspace_id FROM sessions ws WHERE ws.id = ${turns.sessionId})`;
 
@@ -1340,83 +1324,6 @@ function resultParts(resultJson: unknown): {
     };
   }
   return { result: resultJson ?? null, usage: null };
-}
-
-// As stored: a kind or method this build does not know is shown, not dropped.
-function requesterView(row: {
-  requesterKind: string | null;
-  requesterId: string | null;
-  requesterAuth: unknown;
-}): TurnSummary["requester"] {
-  if (!row.requesterKind || !row.requesterId) return null;
-  const auth =
-    row.requesterAuth !== null &&
-    typeof row.requesterAuth === "object" &&
-    !Array.isArray(row.requesterAuth)
-      ? (row.requesterAuth as Record<string, unknown>)
-      : null;
-  const method = auth?.method;
-  const carried = auth?.carried_from;
-  return {
-    kind: row.requesterKind,
-    id: row.requesterId,
-    auth_method: typeof method === "string" && method !== "" ? method : null,
-    carried:
-      carried !== null &&
-      typeof carried === "object" &&
-      !Array.isArray(carried),
-  };
-}
-
-/** Where a Slack message started something, for naming its channel later. */
-function slackPlaceOf(
-  agentId: string | null | undefined,
-  message: { channel_id: string } | null | undefined,
-): StartPlace | null {
-  return agentId && message ? { agentId, channelId: message.channel_id } : null;
-}
-
-function summarizeTurn(
-  {
-    turn: row,
-    awaitingInput,
-    creatorName,
-    sourceDeletedAt,
-    launchedAt,
-  }: TurnRead,
-  checkpointRevision: number | null,
-  agentId: string | null,
-): TurnRecord {
-  return {
-    slackPlace: slackPlaceOf(agentId, row.slackMessage),
-    turn_id: String(row.sequence),
-    session_id: row.sessionId,
-    status: turnStatusSchema.parse(publicStatus(row.status, awaitingInput)),
-    // Its instruction was deleted in Slack: withheld, not erased.
-    message: sourceDeletedAt === null ? row.message : "",
-    source_deleted_at: sourceDeletedAt?.toISOString() ?? null,
-    // One a newer build wrote reads as none.
-    channel: knownSurface(row.channel),
-    slack_permalink: row.slackMessage?.permalink ?? null,
-    slack_channel: null,
-    created_by:
-      row.actorId === null || creatorName === null
-        ? null
-        : { user_id: row.actorId, display_name: creatorName },
-    requester: requesterView(row),
-    // A reason an engine wrote may quote what the turn read.
-    terminal_reason: sourceDeletedAt === null ? row.terminalReason : null,
-    prepended_turn_id:
-      row.prependedTurn !== null && row.prependSkipReason === null
-        ? String(row.prependedTurn)
-        : null,
-    checkpoint_revision: checkpointRevision,
-    created_at: row.createdAt.toISOString(),
-    started_at: row.startedAt?.toISOString() ?? null,
-    ended_at: row.endedAt?.toISOString() ?? null,
-    context: turnContextOf(row.resultJson),
-    timing: turnTimingOf(row, launchedAt),
-  };
 }
 
 /** A title cut or made from a deleted first message reads as none. */

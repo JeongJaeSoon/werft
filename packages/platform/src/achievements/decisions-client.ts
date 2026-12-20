@@ -4,7 +4,7 @@ import {
   type OutboundHttp,
   OutboundRefusedError,
   type OutboundResponse,
-} from "../../ports/outbound-http.ts";
+} from "../ports/outbound-http.ts";
 
 /** A call slower than this is a failed try. */
 export const DECISIONS_CALL_TIMEOUT_MS = 10_000;

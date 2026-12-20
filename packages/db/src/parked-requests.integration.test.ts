@@ -32,13 +32,15 @@ import { Pool } from "pg";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
-import { createPostgresPushIntents } from "./action/push-intents.ts";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
 import {
   createPostgresPendingRequests,
+  createPostgresPushIntents,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   expireParkedGroups,
 } from "./index.ts";
@@ -75,12 +77,10 @@ import {
   revokeExecutionAtomic,
 } from "./sessions/execution-revocation.ts";
 import { pauseBlocker } from "./sessions/pause-control.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import {
   cancelParkedRequests,
   readInputWaits,
 } from "./sessions/pending-requests.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { announceLapsedInputWaits } from "./sessions/session-events.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";

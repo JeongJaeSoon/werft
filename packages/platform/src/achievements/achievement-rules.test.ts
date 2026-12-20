@@ -4,8 +4,8 @@ import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   type AuthorizationPolicy,
   callerFor,
-} from "../../access-control/policy.ts";
-import { SessionServiceError } from "../../access-control/service-errors.ts";
+} from "../access-control/policy.ts";
+import { SessionServiceError } from "../access-control/service-errors.ts";
 import {
   type AchievementRuleService,
   createAchievementRuleService,

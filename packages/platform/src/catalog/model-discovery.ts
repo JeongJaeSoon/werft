@@ -1,15 +1,13 @@
 import { isRecord } from "@werft-ai/contracts";
 import { OutsideError } from "@werft-ai/runtime-core";
 import {
-  type CatalogProvider,
-  CONNECTION_KINDS,
-  providerUpstreamOf,
-} from "../catalog/index.ts";
-import {
   type OutboundHttp,
   OutboundRefusedError,
   type OutboundResponse,
 } from "../ports/outbound-http.ts";
+import type { CatalogProvider } from "./catalog.ts";
+import { CONNECTION_KINDS } from "./connection-kinds.ts";
+import { providerUpstreamOf } from "./egress-upstreams.ts";
 
 // Asks a connection's provider which models it serves, with the connection's
 // own key. Only parsed ids and display names leave this module: never the

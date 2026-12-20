@@ -19,6 +19,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   createPostgresSessionPlaceChannels,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceMcpEgressStore,
 } from "../index.ts";
@@ -47,7 +48,6 @@ import {
   TEST_MODEL,
   testClaimCatalog,
 } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
 import { sessionWorkspaceMcpOf } from "./workspace-mcp-egress.ts";
 

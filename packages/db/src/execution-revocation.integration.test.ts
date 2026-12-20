@@ -18,6 +18,7 @@ import { Pool, type PoolClient } from "pg";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -41,10 +42,10 @@ import {
   restoreExecutionAtomic,
   revokeExecutionAtomic,
 } from "./sessions/execution-revocation.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import {
   confirmExecutionGone,
   launchSession,
+  planLaunchFor,
   TEST_QUEUE,
   waitingIds,
 } from "./testing/launches.ts";
@@ -559,6 +560,8 @@ integration("execution Grant revocation on PostgreSQL", () => {
         signaledAt: clock,
       })
       .onConflictDoNothing();
+    // Planned to launch, so the revocation is the only reason it is left out.
+    await planLaunchFor(db, session.session_id);
     const demand = await store().inspectDemand({ limit: 1_000 });
     expect(waitingIds(demand)).not.toContain(session.session_id);
     expect(

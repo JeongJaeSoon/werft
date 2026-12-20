@@ -1,10 +1,10 @@
-import { SessionServiceError } from "../../access-control/index.ts";
+import { SessionServiceError } from "../access-control/index.ts";
 import {
   type ConnectionNetwork,
   type EgressUpstream,
   judgeUpstreamOf,
-} from "../../catalog/index.ts";
-import type { SettingsSnapshot } from "../installation-settings.ts";
+} from "../catalog/index.ts";
+import type { SettingsSnapshot } from "../settings/index.ts";
 
 /**
  * Where a workspace judge setting's `connection_id` leads: the Decisions API
