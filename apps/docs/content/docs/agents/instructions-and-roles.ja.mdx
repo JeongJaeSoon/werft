@@ -17,7 +17,7 @@ description: リポジトリの指示ファイル (AGENTS.md・CLAUDE.md)、回�
 
 1. リポジトリルートに `AGENTS.md` または `CLAUDE.md` を作成してコミットする。
 2. 新規セッションは開始時にコミット済みの全文を読む (リリースが `project_settings.claude_md: true` を固定)。256 KiB を超えると先頭だけを渡すことはせず、セッションを始めない。チェックポイントから復元したセッションも復元時にセッションブランチ先端のコミットから再取得して適用し、取得できない場合はチェックポイントの指示で続行する。
-3. Slack チャンネルの会話判断は実行時にリポジトリを読まず、リリース作成時に保存した先頭 4 KB のみを使うため、判断へ反映するには新しいリリースを作る。
+3. Slack チャンネルの会話判断は実行時にリポジトリを読まず、リリース作成時に保存した先頭 4 KB のみを使うため、判断へ反映するには新しいリリースを作る。エージェントに `agents_md` ([カードのフィールド](#カードのフィールド)) があればそれを先に読み、残った分にだけリポジトリの指示が入る。
 4. ファイルは実行のたびにモデルに渡るので、長いほど実行ごとの費用が増え、性能にも影響する。設定を保存するときに読んだファイルが 40,000 文字 (JavaScript の文字列長。Claude Code が `CLAUDE.md` を数える方法) を超えると、変更履歴に警告が出るだけで、その設定もセッションも止めない。
 
 同じリポジトリを使うエージェントは同じ指示ファイルを共有する。リポジトリのないセッション・エージェントにはリポジトリ指示がない。
@@ -42,12 +42,14 @@ description: リポジトリの指示ファイル (AGENTS.md・CLAUDE.md)、回�
 | `capabilities.credential_refs` | | 使う認証情報名の一覧 (値ではない。[権限](/agents/permissions)) |
 | `language` | | 回答言語: `follow-user` (既定)、`ko`、`en`、`ja` |
 | `rules` | | `{id, text, source}` 一覧 (`source`: `user`・`correction`、モデル未伝達) |
-| `agents_md` | | エージェント自身の指示 (Markdown、まだモデル未伝達) |
+| `agents_md` | | エージェント自身の指示 (Markdown、会話の返信と会話判断に渡す) |
 
 - **名前・説明**: `name` (1〜120 文字)・`description` (0〜2,000 文字) はカードではなく `POST /v1/agents`・`PATCH /v1/agents/{id}` のエージェント項目である。
 - **回答言語**: 省略時は `follow-user` (相手に合わせる)。`ko`・`en`・`ja` は Claude Agent SDK `settings.language` として渡され (システムプロンプト外)、その設定を使うと、新しいセッションはすぐに、進行中のセッションは次のターンから固定される。
 - **ツール・MCP**: リリースがランタイムの全組み込みツールを固定する ([権限](/agents/permissions))。MCP サーバーとツール権限は[ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)で管理しエージェントの **設定** タブでオフにする。
-- **エージェントの指示**: `agents_md` には `CLAUDE.md` と同じ形で、エージェントが誰か、役割と口調、引き受ける仕事としてはいけないことを書く。ビルド・テスト・コーディングの規則はリポジトリの `AGENTS.md` に置く。サイズの基準はリポジトリの指示ファイルと同じで、UTF-8 で 256 KiB を超えると `400` で拒否し、40,000 文字 (JavaScript の文字列長) を超えると保存したうえで応答に `warnings: ["agents_md_long"]` を載せる。リクエスト本文はワークスペース admin のコンソールセッションなら 320 KiB まで、それ以外 (API キー、member) は 64 KiB まで受け付け、超えると `413` になる。指示だけを変えても新しい version・release になる。まだどのセッションや会話判断にも渡されない。
+- **エージェントの指示**: `agents_md` には `CLAUDE.md` と同じ形で、エージェントが誰か、役割と口調、引き受ける仕事としてはいけないことを書く。ビルド・テスト・コーディングの規則はリポジトリの `AGENTS.md` に置く。サイズの基準はリポジトリの指示ファイルと同じで、UTF-8 で 256 KiB を超えると `400` で拒否し、40,000 文字 (JavaScript の文字列長) を超えると保存したうえで応答に `warnings: ["agents_md_long"]` を載せる。リクエスト本文はワークスペース admin のコンソールセッションなら 320 KiB まで、それ以外 (API キー、member) は 64 KiB まで受け付け、超えると `413` になる。指示だけを変えても新しい version・release になる。渡す先は次の 2 つで、作業セッションにはまだ渡されない。
+  - **会話の返信** (短い会話ターン): 現在 active な release の指示を切らずに読む。指示が変わると (release の有効化や巻き戻しを含む) 次のターンから反映し、そのときは進行中の会話セッションを引き継がず新しく開く。32,000 文字を超えるか、JSON 文字列として 49,152 バイト (韓国語・日本語なら約 1 万 6 千文字) を超えると載せられない。このとき保存の応答の `warnings` に `agents_md_past_conversation_turn` も含まれ、返信は指示も以前の会話の文脈もなしに、受け取った文だけを見て書く。
+  - **会話判断**: UTF-8 の先頭 4,096 バイトまでを読み、残った分でリポジトリの指示を読む。
 - **互換キー**: `role`、`instructions`、`agent_instructions` (未保存)、`capabilities.tools`、`tool_policy.default`、`tool_policy.per_tool` の組み込みツール、空または組み込みツールのみの `capabilities.forbidden` は無視される。`capabilities.forbidden` に MCP ツールがあると `400` になる。
 
 ## モデルが読むシステムプロンプト
@@ -58,7 +60,7 @@ worker がシステムプロンプトに追加するのは 2 点のみである�
 2. リポジトリルートのコミット済み `AGENTS.md` (なければ `CLAUDE.md`。リンクや `@AGENTS.md` 1 行なら 1 回のみ読む)。
 
 <Callout type="warn">
-カードの `role`・`instructions`・`rules`・`agents_md` と `name`・`description` はモデルに渡されない。モデルへの指示は `AGENTS.md`・`CLAUDE.md` に書く。
+カードの `role`・`instructions`・`rules` と `name`・`description` はモデルに渡されない。`agents_md` は会話の返信と会話判断にだけ渡されるので、作業セッションへの指示は `AGENTS.md`・`CLAUDE.md` に書く。
 </Callout>
 
 ## カード修正とバージョン反映

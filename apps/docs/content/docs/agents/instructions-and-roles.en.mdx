@@ -17,7 +17,7 @@ Put an agent's role, tone, and working rules in `AGENTS.md` (or `CLAUDE.md` if a
 
 1. Create and commit `AGENTS.md` or `CLAUDE.md` at the repository root.
 2. New sessions read the full committed file at start (`project_settings.claude_md: true` is pinned on releases). A file over 256 KiB is not handed over in part: the session does not start. Sessions restored from a checkpoint also refresh the file from the session branch tip, falling back to the checkpoint's copy if the fetch fails.
-3. Slack conversation judgments do not read the repository at runtime; they use only the first 4 KB saved when the release was created, so create a new release to update judgments.
+3. Slack conversation judgments do not read the repository at runtime; they use only the first 4 KB saved when the release was created, so create a new release to update judgments. When the agent has `agents_md` ([Card fields](#card-fields)), judgments read it first and the repository instructions get only the room left.
 4. The file goes to the model on every run, so a longer one costs more on every run and affects performance. When the file read on saving the settings is over 40,000 characters (JavaScript string length, the way Claude Code counts a `CLAUDE.md`), the change history shows a warning only; it blocks neither those settings nor their sessions.
 
 Agents sharing a repository share its instruction file. Sessions and agents without a repository have no repository instructions.
@@ -42,12 +42,14 @@ Do not change code, because the owning team reviews every change.
 | `capabilities.credential_refs` | | Credential names to use (not values; see [Permissions](/agents/permissions)) |
 | `language` | | Reply language: `follow-user` (default), `ko`, `en`, or `ja` |
 | `rules` | | List of `{id, text, source}` (`source`: `user` or `correction`; not sent to model) |
-| `agents_md` | | The agent's own instructions (Markdown; not sent to model yet) |
+| `agents_md` | | The agent's own instructions (Markdown; sent to conversation replies and conversation judgments) |
 
 - **Name & description**: `name` (1–120 chars) and `description` (0–2,000 chars) are agent fields on `POST /v1/agents` and `PATCH /v1/agents/{id}`, not card fields.
 - **Reply language**: Defaults to `follow-user`. `ko`, `en`, or `ja` passes `settings.language` to Claude Agent SDK (not the system prompt) and takes effect once those settings are in use: at once for new sessions, and from the next turn for sessions under way.
 - **Tools & MCP**: Releases pin every built-in runtime tool ([Permissions](/agents/permissions)). Manage MCP servers under [workspace MCP servers](/agents/permissions#workspace-mcp-servers) and disable per agent on its **Settings** tab.
-- **Agent instructions**: `agents_md` holds, in the same form as a `CLAUDE.md`, who the agent is, its role and tone, the work it takes on and what it must not do. Build, test and coding rules stay in the repository's `AGENTS.md`. It is sized like the repository instruction file: over 256 KiB of UTF-8 is refused with `400`, and over 40,000 characters (JavaScript string length) it is stored and the response carries `warnings: ["agents_md_long"]`. The request body may be up to 320 KiB from a console session of a workspace admin and 64 KiB from anyone else (API keys, members); past that it is `413`. Changing only the instructions still makes a new version and release. No session or conversation judgment receives it yet.
+- **Agent instructions**: `agents_md` holds, in the same form as a `CLAUDE.md`, who the agent is, its role and tone, the work it takes on and what it must not do. Build, test and coding rules stay in the repository's `AGENTS.md`. It is sized like the repository instruction file: over 256 KiB of UTF-8 is refused with `400`, and over 40,000 characters (JavaScript string length) it is stored and the response carries `warnings: ["agents_md_long"]`. The request body may be up to 320 KiB from a console session of a workspace admin and 64 KiB from anyone else (API keys, members); past that it is `413`. Changing only the instructions still makes a new version and release. The two places below receive it; work sessions don't yet.
+  - **Conversation replies** (short conversation turns): read the active release's instructions, uncut. A change (including activating or rolling back a release) applies from the next turn, which starts a new conversation session instead of going on in the open one. Instructions over 32,000 characters, or over 49,152 bytes as a JSON string (about 16,000 Korean or Japanese characters), can't be carried. The save response's `warnings` then includes `agents_md_past_conversation_turn`, and replies are written from the message alone, without the instructions or the conversation's earlier context.
+  - **Conversation judgments**: read up to the first 4,096 UTF-8 bytes, then the repository instructions in the room left.
 - **Compatibility keys**: `role`, `instructions`, `agent_instructions` (not stored), `capabilities.tools`, `tool_policy.default`, built-in names in `tool_policy.per_tool`, and empty or built-in-only `capabilities.forbidden` are ignored; MCP tool names in `capabilities.forbidden` return `400`.
 
 ## What the model reads
@@ -58,7 +60,7 @@ The worker appends only two items to the system prompt:
 2. Committed `AGENTS.md` (else `CLAUDE.md`) at repository root; a link or `@AGENTS.md` line is read once.
 
 <Callout type="warn">
-Card `role`, `instructions`, `rules`, `agents_md`, and agent `name`/`description` are not passed to the model. Put model instructions in `AGENTS.md` or `CLAUDE.md`.
+Card `role`, `instructions`, `rules`, and agent `name`/`description` are not passed to the model. `agents_md` goes to conversation replies and conversation judgments only, so put instructions for work sessions in `AGENTS.md` or `CLAUDE.md`.
 </Callout>
 
 ## Editing cards and versions
