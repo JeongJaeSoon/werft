@@ -294,7 +294,7 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
         {
           state: "replaced",
           end_reason: null,
-          note: null,
+          note: NOTE,
           woken_turn_id: woke.outcome === "issued" ? woke.turnId : null,
         },
       ]);
@@ -332,7 +332,7 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
         {
           state: "cancelled",
           end_reason: "cancelled_by_person",
-          note: null,
+          note: NOTE,
           woken_turn_id: woke.outcome === "issued" ? woke.turnId : null,
         },
       ]);
@@ -389,7 +389,7 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
           expect(await ownTurns(topicId)).toEqual([]);
         }
         expect(await followUps(topicId)).toMatchObject([
-          { state: "dropped", end_reason: "agent_stopped", note: null },
+          { state: "dropped", end_reason: "agent_stopped", note: NOTE },
         ]);
       } finally {
         await pool.query(
@@ -425,7 +425,7 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
         {
           state: "cancelled",
           end_reason: "cancelled_by_person",
-          note: null,
+          note: NOTE,
           woken_turn_id: turnId,
         },
       ]);
@@ -466,7 +466,7 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
       {
         state: "cancelled",
         end_reason: "cancelled_by_person",
-        note: null,
+        note: NOTE,
         woken_turn_id: turnId,
       },
     ]);
@@ -498,7 +498,7 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
       {
         state: "replaced",
         end_reason: null,
-        note: null,
+        note: NOTE,
         woken_turn_id: turnId,
       },
     ]);
@@ -527,7 +527,7 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
       {
         state: "replaced",
         end_reason: null,
-        note: null,
+        note: NOTE,
         woken_turn_id: turnId,
       },
     ]);

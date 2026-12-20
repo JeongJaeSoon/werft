@@ -33,8 +33,9 @@ import {
  * A follow-up an agent's turn set in its thread, to wake a turn of the
  * agent's own there at `due_at`. One is pending per thread: setting another
  * replaces it. It leaves `pending` once, and its note, the agent's own
- * words, is kept only while pending. Its place is its arming turn's, and it
- * goes with that turn, or with the turn it woke.
+ * words, stays after it ends, except on those that ended before the session
+ * record kept it. Its place is its arming turn's, and it goes with that turn,
+ * or with the turn it woke.
  */
 export const conversationFollowUps = pgTable(
   "conversation_follow_ups",
@@ -126,10 +127,10 @@ export const conversationFollowUps = pgTable(
         AND (${table.endedByUserId} IS NULL OR ${table.endReason} IS NOT DISTINCT FROM 'cancelled_by_person')
         AND CASE ${table.state}
         WHEN 'pending' THEN ${table.note} IS NOT NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NULL
-        WHEN 'woken' THEN ${table.note} IS NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL AND ${table.wokenTurnId} IS NOT NULL
-        WHEN 'replaced' THEN ${table.note} IS NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL
-        WHEN 'cancelled' THEN ${table.note} IS NULL AND ${table.endReason} IS NOT NULL AND ${table.endReason} IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
-        ELSE ${table.note} IS NULL AND ${table.endReason} IS NOT NULL AND ${table.endReason} NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
+        WHEN 'woken' THEN ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL AND ${table.wokenTurnId} IS NOT NULL
+        WHEN 'replaced' THEN ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL
+        WHEN 'cancelled' THEN ${table.endReason} IS NOT NULL AND ${table.endReason} IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
+        ELSE ${table.endReason} IS NOT NULL AND ${table.endReason} NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
       END`,
     ),
   ],

@@ -238,7 +238,7 @@ Reminders an agent sets to check a Slack thread again appear in the **Watching**
 2. Switch between **Open** and **Ended**. **Open** shows each row's **Note** (state **Watching**), **Next reminder**, **Asked by**, and **Thread** (**Slack thread** link). **Ended** shows **How it ended** (`woken`, `cancelled`, `replaced`, or `dropped`, plus reason), **Ended**, **Asked by**, and **Thread**.
 3. To cancel an open reminder, click **Turn off** on its row. Only managers of that agent (`routine.manage`) and the Werft user who originally asked can turn one off.
 
-The paths this screen calls accept only a signed-in web session; API keys are refused. `GET /v1/agents/{id}/follow-ups` filters with `state=pending` or `state=ended`, paginates with `cursor` and `next_cursor`, and includes `pending_count`. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel` ends the reminder as `cancelled` (`end_reason: "cancelled_by_person"`) and clears its note (an already-ended reminder is returned as is with `receipt_id: null`).
+The paths this screen calls accept only a signed-in web session; API keys are refused. `GET /v1/agents/{id}/follow-ups` filters with `state=pending` or `state=ended`, paginates with `cursor` and `next_cursor`, and includes `pending_count`. An ended reminder keeps its `note` (`null` for one that ended before notes were kept), shown to the same readers as an open one's. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel` ends the reminder as `cancelled` (`end_reason: "cancelled_by_person"`). Its note stays after it ends, but `note` is `null` in this answer (an already-ended reminder is returned as is with `receipt_id: null`).
 
 ## Blocked destinations
 

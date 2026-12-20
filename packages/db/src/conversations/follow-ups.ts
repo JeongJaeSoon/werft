@@ -187,7 +187,7 @@ async function cancelPending(
   const [cancelled] = rowsOf<FollowUpRow>(
     await tx.execute(sql`
       UPDATE conversation_follow_ups
-      SET state = 'cancelled', note = NULL, ended_at = now(),
+      SET state = 'cancelled', ended_at = now(),
         end_reason = ${by.reason},
         ended_by_user_id = ${by.userId}::uuid
       WHERE id = ${pending.id}::uuid AND state = 'pending'
@@ -279,12 +279,11 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         }>(
           await tx.execute(sql`
             UPDATE conversation_follow_ups f
-            SET state = 'replaced', note = NULL, ended_at = now()
-            FROM conversation_follow_ups prev
-            WHERE f.id = prev.id AND f.state = 'pending'
+            SET state = 'replaced', ended_at = now()
+            WHERE f.state = 'pending'
               AND f.agent_id = ${turn.agent_id}::uuid
               AND f.topic_id = ${turn.topic_id}::uuid
-            RETURNING f.id::text AS id, prev.note,
+            RETURNING f.id::text AS id, f.note,
               f.woken_turn_id::text AS woken_turn_id`),
         );
         // As a cancel: a try of the one replaced that has not started ends

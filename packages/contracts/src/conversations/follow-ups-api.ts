@@ -14,7 +14,7 @@ import {
 } from "./follow-up-states.ts";
 
 // An agent's follow-ups as the console reads and cancels them. A follow-up's
-// note is the agent's own words, kept only while it is pending.
+// note is the agent's own words, and stays after it ends.
 
 export const followUpIdSchema = z.uuid();
 
@@ -49,9 +49,12 @@ export const followUpItemSchema = z
       })
       .strict()
       .nullable(),
-    /** Null once it ended, or when `withheld`. */
+    /**
+     * Null when `withheld`, in the answer to a cancel, and for one that ended
+     * before notes were kept after the end.
+     */
     note: z.string().nullable(),
-    /** A pending one's note is not this reader's: the channel is its members'. */
+    /** The note is not this reader's: the channel is its members'. */
     withheld: z.boolean(),
   })
   .strict();

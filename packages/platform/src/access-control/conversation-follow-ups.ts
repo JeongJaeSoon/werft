@@ -211,9 +211,10 @@ export function createConversationFollowUpService(deps: {
         { principal: caller, receiptId: randomUUID() },
       );
       if (result === null) throw NOT_FOUND();
-      // An ended follow-up keeps no note, so there is none to withhold.
+      // The answer names no note: a note is shown only where the list would
+      // show it, and a canceller may not be a member of a closed channel.
       return {
-        follow_up: itemOf(result.followUp, false),
+        follow_up: itemOf({ ...result.followUp, note: null }, false),
         receipt_id: result.receiptId,
       };
     },
