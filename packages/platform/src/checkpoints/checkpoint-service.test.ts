@@ -4006,17 +4006,75 @@ describe("finalize counts what the checkpoint changed", () => {
     expect(asked).toEqual([{ commit: chain.base.commit }]);
   });
 
-  test("a parent bundle that cannot be read leaves the count out, and the checkpoint verifies", async () => {
+  test.each([
+    ["is gone", "gone"],
+    ["is not the bytes its digest names", "digest"],
+    ["cannot be read from the store", "store"],
+  ] as const)(
+    "a parent bundle that %s leaves the count out, and the checkpoint verifies",
+    async (_, fault) => {
+      const restored = createHash("sha1")
+        .update(crypto.randomUUID())
+        .digest("hex");
+      const parentBundle = bundleRef(
+        fault === "gone"
+          ? `${sessionObjectPrefix(sessionId)}checkpoints/gone`
+          : BUNDLE,
+      );
+      const base = await upload(
+        manifest({
+          workspace: workspace({
+            bundle:
+              fault === "digest"
+                ? { ...parentBundle, sha256: "0".repeat(64) }
+                : parentBundle,
+            gitCommit: restored,
+          }),
+        }),
+      );
+      checkpoints.history.push({
+        committedAt: new Date(),
+        manifestRef: base.checkpoint.manifest_ref,
+        manifestSha256: base.checkpoint.manifest_sha256,
+        revision: 0,
+        turnId: "1",
+      });
+      const { asked, counter } = counting({
+        parentRevision: 0,
+        repository: true,
+      });
+      const { checkpoint } = await upload(manifest({ revision: 1 }));
+      const stream = objects.stream;
+      if (fault === "store") {
+        objects.stream = (key, version) =>
+          key === BUNDLE
+            ? Promise.reject(new Error("object store down"))
+            : stream.call(objects, key, version);
+      }
+      try {
+        expect(
+          await counter.verifyAttemptManifest({ checkpoint, fence: fence() }),
+        ).toMatchObject({ status: "verified" });
+      } finally {
+        objects.stream = stream;
+      }
+      expect(asked).toEqual([{ commit: restored }]);
+    },
+  );
+
+  test("a parent that left history to its remote hands on the commits it needs", async () => {
     const restored = createHash("sha1")
       .update(crypto.randomUUID())
       .digest("hex");
+    const needs = [
+      createHash("sha1").update(crypto.randomUUID()).digest("hex"),
+    ];
     const base = await upload(
       manifest({
+        version: 3,
         workspace: workspace({
-          bundle: bundleRef(
-            `${sessionObjectPrefix(sessionId)}checkpoints/gone`,
-          ),
           gitCommit: restored,
+          remoteBase: { commits: needs, needs },
         }),
       }),
     );
@@ -4032,10 +4090,8 @@ describe("finalize counts what the checkpoint changed", () => {
       repository: true,
     });
     const { checkpoint } = await upload(manifest({ revision: 1 }));
-    expect(
-      await counter.verifyAttemptManifest({ checkpoint, fence: fence() }),
-    ).toMatchObject({ status: "verified" });
-    expect(asked).toEqual([{ commit: restored }]);
+    await counter.verifyAttemptManifest({ checkpoint, fence: fence() });
+    expect(asked).toMatchObject([{ commit: restored, needs }]);
   });
 
   test("a base that cannot be read is not counted, and the checkpoint still verifies", async () => {

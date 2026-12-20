@@ -15,7 +15,10 @@ import {
 } from "@werft-ai/system";
 import { verifyBundleBytes } from "@werft-ai/testkit/git-bundle";
 import { numstatFiles } from "./git-workspace-bundle-verifier.ts";
-import { createGitWorkspaceBundleVerifier } from "./index.ts";
+import {
+  createGitWorkspaceBundleVerifier,
+  DEFAULT_MAX_GIT_MEMORY_BYTES,
+} from "./index.ts";
 
 let tempRoot: string;
 // The commit the session cloned, and the one a turn left on top of it.
@@ -401,6 +404,7 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
     from:
       | { commit: string; parent?: readonly Uint8Array[]; needs?: string[] }
       | { upstream: true };
+    gitRunner?: GitCommandRunner;
     needs: readonly string[];
   }) {
     const files = await Promise.all(
@@ -425,17 +429,66 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
               ? {}
               : { needs: input.from.needs }),
           };
-    const verdict = await createGitWorkspaceBundleVerifier({ tempRoot }).verify(
-      {
-        ...tip,
-        ...(files.length > 1 ? { bases: files.slice(0, -1) } : {}),
-        commit: input.commit,
-        diffFrom,
-        needs: input.needs,
-      },
-    );
+    const verdict = await createGitWorkspaceBundleVerifier({
+      tempRoot,
+      ...(input.gitRunner === undefined ? {} : { gitRunner: input.gitRunner }),
+    }).verify({
+      ...tip,
+      ...(files.length > 1 ? { bases: files.slice(0, -1) } : {}),
+      commit: input.commit,
+      diffFrom,
+      needs: input.needs,
+    });
     expect(verdict.status).toBe("restorable");
     return verdict.status === "restorable" ? verdict.diff : undefined;
+  }
+
+  /**
+   * A whole checkpoint of the first two captures, two bundles long: all the
+   * history is in them, and the second is thin on the first.
+   */
+  async function wholeParent() {
+    for (const [name, oid] of [
+      ["a-head", first.head],
+      ["a", first.snapshot],
+      ["b-head", second.head],
+      ["b", second.snapshot],
+    ] as const) {
+      await git(repo, "update-ref", `refs/whole/${name}`, oid);
+    }
+    const bundled = async (name: string, ...revisions: string[]) => {
+      const path = join(repo, `${name}.bundle`);
+      await git(repo, "bundle", "create", path, ...revisions);
+      return new Uint8Array(await readFile(path));
+    };
+    return [
+      await bundled("whole-a", "refs/whole/a-head", "refs/whole/a"),
+      await bundled(
+        "whole-b",
+        "refs/whole/b-head",
+        "refs/whole/b",
+        "^refs/whole/a",
+        "^refs/whole/a-head",
+      ),
+    ];
+  }
+
+  /** A turn on the second capture, as a bundle of a chain of its own. */
+  async function turnOnSecond(
+    needs: readonly string[] = [base],
+  ): Promise<{ bytes: Uint8Array; snapshot: string }> {
+    await git(repo, "checkout", "--quiet", "-f", "-B", "session", second.head);
+    await write("dir/b.txt", "kept\nanother turn\n");
+    const turn = await commitAll("a turn");
+    const snapshot = await snapshotOn(turn);
+    return {
+      bytes: await lightBundle({
+        needs,
+        refs: refsOf(turn, snapshot),
+        tips: [turn, snapshot],
+      }),
+      snapshot,
+    };
   }
 
   beforeAll(async () => {
@@ -482,22 +535,7 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
   });
 
   test("counts a turn after a whole checkpoint", async () => {
-    // The parent is a whole checkpoint: its history is in its bundle.
-    for (const [name, oid] of [
-      ["head", second.head],
-      ["worktree", second.snapshot],
-    ] as const) {
-      await git(repo, "update-ref", `refs/whole/${name}`, oid);
-    }
-    const whole = join(repo, "whole.bundle");
-    await git(
-      repo,
-      "bundle",
-      "create",
-      whole,
-      "refs/whole/head",
-      "refs/whole/worktree",
-    );
+    const whole = await wholeParent();
     await write("dir/b.txt", "kept\nturn\n");
     const turn = await commitAll("a turn");
     await write("n.txt", "new\nmore\nand more\n");
@@ -511,10 +549,7 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
       await count({
         chain: [bytes],
         commit: snapshot,
-        from: {
-          commit: second.snapshot,
-          parent: [new Uint8Array(await readFile(whole))],
-        },
+        from: { commit: second.snapshot, parent: whole },
         needs: [base],
       }),
     ).toMatchObject(await shortstat(second.snapshot, snapshot));
@@ -601,6 +636,116 @@ describe("git workspace bundle verifier: what a turn changed, light chains", () 
     // The local commits' files are gone, and the parent's side of them is
     // only in the parent's bundles.
     expect(counted?.files.map((file) => file.path)).toContain("n.txt");
+  });
+
+  test.each([
+    ["is not a bundle", "bytes"],
+    ["cannot be opened by git", "git"],
+  ] as const)(
+    "a parent chain that %s leaves the turn uncounted, and the bundle restorable",
+    async (_, fault) => {
+      const { bytes, snapshot } = await turnOnSecond();
+      const gitRunner: GitCommandRunner = (args, options) =>
+        fault === "git" && args.some((arg) => arg.includes("parent"))
+          ? Promise.resolve({ exitCode: 128, stderr: "", stdout: "" })
+          : defaultGitRunner(args, options);
+      expect(
+        await count({
+          chain: [bytes],
+          commit: snapshot,
+          from: {
+            commit: second.snapshot,
+            needs: [base],
+            parent:
+              fault === "bytes" ? [new Uint8Array(8)] : [firstLink, secondLink],
+          },
+          gitRunner,
+          needs: [base],
+        }),
+      ).toBeNull();
+    },
+  );
+
+  test("a whole parent chain is given room for its thin links, a light one is not", async () => {
+    const { bytes, snapshot } = await turnOnSecond();
+    const room: Record<string, number> = {};
+    const gitRunner: GitCommandRunner = (args, options) => {
+      const opening = args.find(
+        (arg) => arg.includes("verify/parent") || arg.includes("pack-parent"),
+      );
+      if (opening !== undefined && options.limits !== undefined) {
+        room[opening.includes("verify/parent") ? "whole" : "light"] =
+          options.limits.fileSizeBytes;
+      }
+      return defaultGitRunner(args, options);
+    };
+    const chain = [bytes];
+    const from = { commit: second.snapshot, needs: [base] };
+    await count({
+      chain,
+      commit: snapshot,
+      from: { commit: second.snapshot, parent: await wholeParent() },
+      gitRunner,
+      needs: [base],
+    });
+    await count({
+      chain,
+      commit: snapshot,
+      from: { ...from, parent: [firstLink, secondLink] },
+      gitRunner,
+      needs: [base],
+    });
+    expect(room.whole).toBeGreaterThanOrEqual(DEFAULT_MAX_GIT_MEMORY_BYTES);
+    expect(room.light).toBeLessThan(DEFAULT_MAX_GIT_MEMORY_BYTES);
+  });
+
+  test("counts the first of a history from the one of its needs the commit builds on", async () => {
+    // `newer` is a remote commit the branch has nothing of below it.
+    const { bytes, snapshot } = await turnOnSecond([base, newer]);
+    expect(
+      await count({
+        chain: [bytes],
+        commit: snapshot,
+        from: { upstream: true },
+        needs: [base, newer],
+      }),
+    ).toMatchObject(await shortstat(base, snapshot));
+  });
+
+  test("does not count the first of a history built on two of its needs, or when git cannot place them", async () => {
+    // Two lines meet in one commit, each starting at a need.
+    await git(repo, "checkout", "--quiet", "-f", "-B", "other", older);
+    await write("untouched.txt", "edited on another line\n");
+    await commitAll("the other line");
+    await git(repo, "checkout", "--quiet", "-f", "-B", "session", second.head);
+    await git(repo, "merge", "--quiet", "--no-edit", "other");
+    const merged = await one("rev-parse", "HEAD");
+    const snapshot = await snapshotOn(merged);
+    const bytes = await lightBundle({
+      needs: [base, older],
+      refs: refsOf(merged, snapshot),
+      tips: [merged, snapshot],
+    });
+    const first = {
+      chain: [bytes],
+      commit: snapshot,
+      from: { upstream: true } as const,
+      needs: [base, older],
+    };
+    expect(await count(first)).toBeNull();
+    // One line alone is counted; git failing to place its need is not.
+    const { bytes: alone, snapshot: lone } = await turnOnSecond();
+    const alike = { ...first, chain: [alone], commit: lone, needs: [base] };
+    expect(await count(alike)).not.toBeNull();
+    expect(
+      await count({
+        ...alike,
+        gitRunner: (args, options) =>
+          args.includes("--is-ancestor")
+            ? Promise.resolve({ exitCode: 128, stderr: "", stdout: "" })
+            : defaultGitRunner(args, options),
+      }),
+    ).toBeNull();
   });
 
   test("counts the first of a history on a branch made from an older commit", async () => {

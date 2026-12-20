@@ -195,6 +195,22 @@ describe("changesBasis", () => {
     expect(asked).toEqual([5]);
   });
 
+  test("counts against the new base after the workspace was replaced", async () => {
+    // The old checkpoint is still there, but the workspace it described is
+    // not: the new history starts at the commit the fresh clone is on, and
+    // nothing of the old one, its commit or its untracked files, is read.
+    const { asked, store: replaced } = store(
+      { parentRevision: CHECKPOINT_ROOT_PARENT, repository: true },
+      [parentRow(4)],
+    );
+    expect(await changesBasis(replaced, fence, async () => manifest)).toEqual({
+      baseRevision: CHECKPOINT_ROOT_PARENT,
+      baseUntracked: [],
+      from: { upstream: true },
+    });
+    expect(asked).toEqual([]);
+  });
+
   test("a parent that left history to its remote hands on the commits it needs", async () => {
     const needs = [randomBytes(20).toString("hex")];
     const light = {
