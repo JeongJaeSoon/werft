@@ -1724,6 +1724,7 @@ function sessionOn(): SessionDetailRecord {
     created_by: null,
     channel: null,
     slack_permalink: null,
+    slack_channel: null,
     revision: 1,
     admission_state: "active",
     status: "idle",

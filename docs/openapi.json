@@ -5852,6 +5852,40 @@
               }
             ]
           },
+          "slack_channel": {
+            "default": null,
+            "description": "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_private": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "is_private"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "revision": {
             "type": "integer",
             "minimum": 0,
@@ -6254,6 +6288,7 @@
           "created_by",
           "channel",
           "slack_permalink",
+          "slack_channel",
           "revision",
           "admission_state",
           "status",
@@ -6492,6 +6527,40 @@
               {
                 "type": "string",
                 "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slack_channel": {
+            "default": null,
+            "description": "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_private": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "is_private"
+                ],
+                "additionalProperties": false
               },
               {
                 "type": "null"
@@ -7860,6 +7929,7 @@
           "created_by",
           "channel",
           "slack_permalink",
+          "slack_channel",
           "revision",
           "admission_state",
           "status",
@@ -8185,6 +8255,40 @@
               }
             ]
           },
+          "slack_channel": {
+            "default": null,
+            "description": "The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_private": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "is_private"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_deleted_at": {
             "default": null,
             "description": "When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.",
@@ -8479,6 +8583,7 @@
           "created_by",
           "requester",
           "slack_permalink",
+          "slack_channel",
           "source_deleted_at",
           "terminal_reason",
           "prepended_turn_id",
@@ -8614,6 +8719,40 @@
               {
                 "type": "string",
                 "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slack_channel": {
+            "default": null,
+            "description": "The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_private": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "is_private"
+                ],
+                "additionalProperties": false
               },
               {
                 "type": "null"
@@ -8996,6 +9135,7 @@
           "created_by",
           "requester",
           "slack_permalink",
+          "slack_channel",
           "source_deleted_at",
           "terminal_reason",
           "prepended_turn_id",
@@ -86025,6 +86165,7 @@
                       },
                       "channel": "web",
                       "slack_permalink": null,
+                      "slack_channel": null,
                       "revision": 7,
                       "admission_state": "active",
                       "status": "running",
@@ -86755,6 +86896,7 @@
                   },
                   "channel": "web",
                   "slack_permalink": null,
+                  "slack_channel": null,
                   "revision": 7,
                   "admission_state": "active",
                   "status": "running",
@@ -87031,6 +87173,7 @@
                   },
                   "channel": "web",
                   "slack_permalink": null,
+                  "slack_channel": null,
                   "revision": 7,
                   "admission_state": "active",
                   "status": "running",
@@ -91943,6 +92086,7 @@
                         "display_name": "Mina Park"
                       },
                       "slack_permalink": null,
+                      "slack_channel": null,
                       "terminal_reason": null,
                       "checkpoint_revision": 2,
                       "created_at": "2026-10-11T08:00:00Z",
@@ -91960,6 +92104,7 @@
                         "display_name": "Mina Park"
                       },
                       "slack_permalink": null,
+                      "slack_channel": null,
                       "terminal_reason": null,
                       "checkpoint_revision": null,
                       "created_at": "2026-10-11T08:14:00Z",
@@ -92224,6 +92369,7 @@
                     "display_name": "Mina Park"
                   },
                   "slack_permalink": null,
+                  "slack_channel": null,
                   "terminal_reason": null,
                   "checkpoint_revision": 2,
                   "created_at": "2026-10-11T08:00:00Z",

@@ -1386,6 +1386,7 @@ function summarizeTurn(
     // One a newer build wrote reads as none.
     channel: knownSurface(row.channel),
     slack_permalink: row.slackMessage?.permalink ?? null,
+    slack_channel: null,
     created_by:
       row.actorId === null || creatorName === null
         ? null
@@ -1747,6 +1748,7 @@ export function createPostgresSessionReader(
         // One a newer build wrote reads as none.
         channel: knownSurface(row.channel),
         slack_permalink: firstTurnOf(row)?.slackMessage?.permalink ?? null,
+        slack_channel: null,
         revision: row.revision,
         admission_state: row.admissionState,
         status: publicStatus(row.status, awaitingInput),

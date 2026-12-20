@@ -8586,6 +8586,14 @@ export interface components {
              * @default null
              */
             slack_permalink: string | null;
+            /**
+             * @description The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.
+             * @default null
+             */
+            slack_channel: {
+                name: string | null;
+                is_private: boolean;
+            } | null;
             revision: number;
             /** @enum {string} */
             admission_state: "active" | "pausing" | "paused" | "resuming" | "stopping" | "stopped" | "recovery_required" | "closing" | "closed";
@@ -8750,6 +8758,14 @@ export interface components {
              * @default null
              */
             slack_permalink: string | null;
+            /**
+             * @description The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.
+             * @default null
+             */
+            slack_channel: {
+                name: string | null;
+                is_private: boolean;
+            } | null;
             revision: number;
             /** @enum {string} */
             admission_state: "active" | "pausing" | "paused" | "resuming" | "stopping" | "stopped" | "recovery_required" | "closing" | "closed";
@@ -9113,6 +9129,14 @@ export interface components {
              */
             slack_permalink: string | null;
             /**
+             * @description The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.
+             * @default null
+             */
+            slack_channel: {
+                name: string | null;
+                is_private: boolean;
+            } | null;
+            /**
              * @description When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.
              * @default null
              */
@@ -9210,6 +9234,14 @@ export interface components {
              * @default null
              */
             slack_permalink: string | null;
+            /**
+             * @description The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.
+             * @default null
+             */
+            slack_channel: {
+                name: string | null;
+                is_private: boolean;
+            } | null;
             /**
              * @description When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.
              * @default null
@@ -31950,6 +31982,7 @@ export interface operations {
                      *           },
                      *           "channel": "web",
                      *           "slack_permalink": null,
+                     *           "slack_channel": null,
                      *           "revision": 7,
                      *           "admission_state": "active",
                      *           "status": "running",
@@ -32493,6 +32526,7 @@ export interface operations {
                      *       },
                      *       "channel": "web",
                      *       "slack_permalink": null,
+                     *       "slack_channel": null,
                      *       "revision": 7,
                      *       "admission_state": "active",
                      *       "status": "running",
@@ -32654,6 +32688,7 @@ export interface operations {
                      *       },
                      *       "channel": "web",
                      *       "slack_permalink": null,
+                     *       "slack_channel": null,
                      *       "revision": 7,
                      *       "admission_state": "active",
                      *       "status": "running",
@@ -34928,6 +34963,7 @@ export interface operations {
                      *             "display_name": "Mina Park"
                      *           },
                      *           "slack_permalink": null,
+                     *           "slack_channel": null,
                      *           "terminal_reason": null,
                      *           "checkpoint_revision": 2,
                      *           "created_at": "2026-10-11T08:00:00Z",
@@ -34945,6 +34981,7 @@ export interface operations {
                      *             "display_name": "Mina Park"
                      *           },
                      *           "slack_permalink": null,
+                     *           "slack_channel": null,
                      *           "terminal_reason": null,
                      *           "checkpoint_revision": null,
                      *           "created_at": "2026-10-11T08:14:00Z",
@@ -35070,6 +35107,7 @@ export interface operations {
                      *         "display_name": "Mina Park"
                      *       },
                      *       "slack_permalink": null,
+                     *       "slack_channel": null,
                      *       "terminal_reason": null,
                      *       "checkpoint_revision": 2,
                      *       "created_at": "2026-10-11T08:00:00Z",
