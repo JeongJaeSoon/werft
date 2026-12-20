@@ -104,6 +104,7 @@ const at = (minute: number) =>
   `2026-12-08T09:${String(minute).padStart(2, "0")}:00.000Z`;
 
 type Reached = {
+  id?: string;
   /** The turn's sequence; null outside a turn. */
   turn: number | null;
   route?: EgressAccessRoute;
@@ -156,7 +157,7 @@ async function reached(
       `INSERT INTO egress_accesses (id, workspace_id, agent_id, session_id, attempt_id, turn_id, route, route_ref, host, port, network, first_allowed_at, last_at, connections, bytes_sent, bytes_received)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
       [
-        crypto.randomUUID(),
+        row.id ?? crypto.randomUUID(),
         workspaceId,
         agentId,
         sessionId,
@@ -372,6 +373,7 @@ describe("the workspace's reached addresses", () => {
   test("a cursor it did not mint is refused", async () => {
     for (const forged of [
       { last_at: "x" },
+      { last_at: "x", key: "k" },
       { last_at: "2026-12-08 09:00:00+00" },
     ]) {
       await expect(
@@ -510,6 +512,38 @@ describe("one session's reached addresses", () => {
       limit: 50,
     });
     expect(forward.items.map((item) => item.turn_id)).toEqual(["1", "2"]);
+  });
+
+  test("a page ending between two lines first allowed at the same time loses neither", async () => {
+    // Stored the greater id first, so only the id in the order and the cursor
+    // keeps the second line from being skipped.
+    const tied = await reached(ws.a, null, [
+      {
+        id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+        turn: 1,
+        host: "late-id.example.com",
+        first: 4,
+        last: 4,
+      },
+      {
+        id: "00000000-0000-4000-8000-000000000000",
+        turn: 1,
+        host: "early-id.example.com",
+        first: 4,
+        last: 4,
+      },
+    ]);
+    const walked: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await accesses.listSessionEgressAccesses(admin(), tied, {
+        limit: 1,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      walked.push(...page.items.map((item) => item.host));
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined && walked.length < 20);
+    expect(walked).toEqual(["early-id.example.com", "late-id.example.com"]);
   });
 
   test("a cursor it did not mint is refused", async () => {
