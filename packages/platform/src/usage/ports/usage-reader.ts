@@ -1,4 +1,4 @@
-import type { UsageSeriesUnit } from "@werft-ai/contracts";
+import type { UsageBreakdownBy, UsageSeriesUnit } from "@werft-ai/contracts";
 import type { LimitsReader } from "../../limits/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 
@@ -341,15 +341,15 @@ export type UsageBreakdownFiguresRecord = {
 };
 
 /**
- * The sessions created in [since, until) grouped by model or agent, read in
- * one statement. A null key is the sessions without an agent, or the cost no
- * metered call explains.
+ * The sessions created in [since, until) grouped by model, agent, person or
+ * team, read in one statement. A null key is the sessions with none of it,
+ * or the cost no metered call explains.
  */
 export type UsageBreakdownRecord = {
   rows: (UsageBreakdownFiguresRecord & {
     key: string | null;
     label: string | null;
-    /** By agent only. */
+    /** Not by model. */
     conversation?: UsageConversationCostRecord;
   })[];
   /** `sessionCount` and `costUsd` are the summary's. */
@@ -471,7 +471,7 @@ export interface UsageReader extends LimitsReader {
   usageBreakdown(
     filter: UsageSummaryFilter,
     period: { since: Date; until?: Date },
-    by: "model" | "agent",
+    by: UsageBreakdownBy,
   ): Promise<UsageBreakdownRecord>;
   usagePeople(
     reach: UsageNarrow,
