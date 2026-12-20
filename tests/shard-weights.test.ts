@@ -88,9 +88,9 @@ test("domainReports merges a domain's shards and lets the later attempt win", ()
     };
     const suite = (file: string, time: number) =>
       `<testsuites>\n  <testsuite name="${file}" file="${file}" time="${time}">\n`;
-    put("junit-sessions-1-1", suite("a.test.ts", 10));
-    put("junit-sessions-2-1", suite("b.test.ts", 20));
     put("junit-sessions-1-2", suite("a.test.ts", 30));
+    put("junit-sessions-2-1", suite("b.test.ts", 20));
+    put("junit-sessions-1-1", suite("a.test.ts", 10));
     put("junit-worker-1-1", suite("c.test.ts", 5));
     put("other-artifact", suite("z.test.ts", 1));
     expect(domainReports(dir)).toEqual(
