@@ -568,6 +568,30 @@ describe("who a session's GitHub MCP calls act as", () => {
     ]);
   });
 
+  test("a person's word that was cancelled is not what the agent's own turn carries on", async () => {
+    const { routine } = await routineRun();
+    await startedBy(null);
+    for (const sequence of [2, 3]) {
+      await db.insert(turns).values({
+        sessionId: world.sessionId,
+        sequence,
+        message: `turn ${sequence}`,
+        status: sequence === 2 ? "cancelled" : "queued",
+      });
+    }
+    await db
+      .update(turns)
+      .set({ requesterKind: "routine", requesterId: routine.id })
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 1)));
+    await db
+      .update(turns)
+      .set({ requesterKind: "user", requesterId: await person() })
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 2)));
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "agent", id: world.agentId }, 3);
+    expect(await actorAt(attemptId)).toEqual(installation());
+  });
+
   test("a routine's turn acts as the installation of its own routine, and of no other agent's", async () => {
     await routineRun();
     const starter = await person();

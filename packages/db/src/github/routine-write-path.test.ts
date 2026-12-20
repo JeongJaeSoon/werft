@@ -150,6 +150,16 @@ describe("where a request is asked", () => {
     expect(approverRule(own.place).requester).toBe(true);
   });
 
+  test("a person's word that was cancelled is not the input the agent's own turn carries on: it stays the routine's", async () => {
+    await routineRun(2);
+    await personAsks(3);
+    await db
+      .update(turns)
+      .set({ status: "cancelled" })
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 3)));
+    expect(await placeOf(await agentAsks(4))).toBe("scheduled");
+  });
+
   test("the agent's own turn after a routine's run that followed a person's word is the routine's again", async () => {
     await personAsks(1);
     await routineRun(2);

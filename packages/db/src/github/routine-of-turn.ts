@@ -1,5 +1,15 @@
 import { ROOTED_REQUESTER_METHODS } from "@werft-ai/contracts";
-import { and, eq, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  isNull,
+  lt,
+  ne,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { routineRuns, routines, turns } from "../schema.ts";
 
@@ -14,7 +24,14 @@ const ROUTINE_NAMING_REQUESTER_KINDS = new Set<string>([
   "slack_bot",
 ]);
 
-const ROOTED_METHODS_SQL = [...ROOTED_REQUESTER_METHODS]
+/** A turn that stopped without being carried out is no input to carry on. */
+const UNHEARD_TURN_STATUSES = ["failed", "cancelled"];
+
+const UNHEARD_STATUSES_SQL = UNHEARD_TURN_STATUSES.map((s) => `'${s}'`).join(
+  ", ",
+);
+
+const ROOTED_METHODS_SQL =[...ROOTED_REQUESTER_METHODS]
   .map((method) => `'${method}'`)
   .join(", ");
 
@@ -96,6 +113,7 @@ export async function causeOfTurn(
         eq(turns.sessionId, input.sessionId),
         lt(turns.sequence, asked.sequence),
         or(isNull(turns.requesterKind), ne(turns.requesterKind, "agent")),
+        notInArray(turns.status, UNHEARD_TURN_STATUSES),
       ),
     )
     .orderBy(sql`${turns.sequence} DESC`)
@@ -138,6 +156,7 @@ export const turnCarriesRoutine = (
       WHERE last_input.session_id = ${sessionId}
         AND last_input.sequence <= ${sequence}
         AND last_input.requester_kind IS DISTINCT FROM 'agent'
+        AND last_input.status NOT IN (${sql.raw(UNHEARD_STATUSES_SQL)})
       ORDER BY last_input.sequence DESC LIMIT 1)))`;
 
 /**
