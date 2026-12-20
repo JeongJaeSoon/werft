@@ -310,6 +310,10 @@ describe("SideNav, below 768px", () => {
     expect(
       sheet.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
     ).not.toContain("max-md:hidden");
+    // The rows keep their 2px gap in the sheet.
+    expect(
+      sheet.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
+    ).toEqual(["flex", "flex-col", "gap-0.5"]);
     // The prototype's sheet rows are 40px tall.
     expect(sheet.className.split(" ")).toContain(
       "[&_[data-slot=side-nav-link]]:h-10",
@@ -425,6 +429,43 @@ describe("SideNav, below 768px", () => {
     await user.click(getByRole("link", { name: "앱" }));
     await settle();
     expect(document.activeElement === target).toBe(true);
+  });
+
+  test("링크를 고른 일은 한 번만 쳐서, 시트를 다시 열었다 닫기 단추로 닫으면 포커스는 막대 단추로 돌아온다", async () => {
+    const user = await setupUser();
+    let target: HTMLElement | null = null;
+    const { getByRole } = await phone(
+      <>
+        <SideNav
+          aria-label="Slack"
+          closeLabel="닫기"
+          onPick={() => target?.focus()}
+        >
+          <SideNavGroup>
+            <SideNavLink href="#app" onClick={(e) => e.preventDefault()}>
+              앱
+            </SideNavLink>
+          </SideNavGroup>
+        </SideNav>
+        <section
+          tabIndex={-1}
+          ref={(element) => {
+            target = element;
+          }}
+        >
+          앱 본문
+        </section>
+      </>,
+    );
+    const toggle = getByRole("button", { name: /^Slack/ });
+    await user.click(toggle);
+    await user.click(getByRole("link", { name: "앱" }));
+    await settle();
+    expect(document.activeElement === target).toBe(true);
+    await user.click(toggle);
+    await user.click(getByRole("button", { name: "닫기" }));
+    await settle();
+    expect(document.activeElement === toggle).toBe(true);
   });
 
   test("링크의 onClick은 시트가 열린 채 돌고, 그 뒤 닫히며 버튼으로 돌아가는 포커스는 스크롤하지 않는다", async () => {
