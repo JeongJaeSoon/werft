@@ -35,6 +35,7 @@ import type { SessionForkStatus } from "../../checkpoints/ports/session-fork-sto
 import type { SessionBudget } from "../../limits/index.ts";
 import type { SessionTitleSource } from "../../titles/ports/session-title-store.ts";
 import type { SessionViewer } from "./session-share-store.ts";
+import type { StartPlace } from "./session-start-channels.ts";
 
 // Checked inside the acceptance transaction, after an idempotent replay has
 // been answered: a replay is never refused for a limit.
@@ -285,9 +286,17 @@ export type AppendMessageResult =
 // the runtime view. Null for a session with no spec pin.
 export type SessionRecord = Omit<SessionSummary, "runtime"> & {
   spec: SpecSource | null;
+  // Where the session started in Slack, for the service to name the channel
+  // for the viewer. Never exposed.
+  slackPlace?: StartPlace | null;
+};
+// A turn as stored; `slackPlace` as on SessionRecord, never exposed.
+export type TurnRecord<T extends TurnSummary = TurnSummary> = T & {
+  slackPlace?: StartPlace | null;
 };
 export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   spec: SpecSource | null;
+  slackPlace?: StartPlace | null;
   // What the session has spent; the service turns it into `attention`
   // against the current limit, so a changed limit applies at once.
   spent_usd: number;
@@ -363,13 +372,16 @@ export interface SessionReader {
     ownerId: string,
     sessionId: string,
     query: ListTurnsQuery,
-  ): Promise<{ items: TurnSummary[]; next_cursor: string | null } | null>;
+  ): Promise<{
+    items: TurnRecord[];
+    next_cursor: string | null;
+  } | null>;
   // null when the session or the turn is not visible to the owner.
   getTurn(
     ownerId: string,
     sessionId: string,
     turnId: string,
-  ): Promise<TurnDetail | null>;
+  ): Promise<TurnRecord<TurnDetail> | null>;
   // null when the receipt does not exist or belongs to another owner.
   getReceipt(ownerId: string, receiptId: string): Promise<ReceiptRead | null>;
   /**

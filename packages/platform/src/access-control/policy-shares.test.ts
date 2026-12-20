@@ -543,7 +543,8 @@ describe("session.rename (94S-804)", () => {
   // The same people as session.approve: seeing a session through its share
   // is not naming it. o allowed, r refused (403), n not found (404).
   // Columns: other admin, admin, creator, member, agent admin, service key,
-  // the creator's personal key.
+  // the creator's personal key. A key never renames: the route takes a cookie
+  // session only.
   const WHO: Who[] = [
     "other_admin",
     "admin",
@@ -554,11 +555,11 @@ describe("session.rename (94S-804)", () => {
     "creators_key",
   ];
   const TABLE: [string, string, string][] = [
-    ["a person's session shared with the workspace", CREATORS_OPEN, "ooororo"],
-    ["a person's session shared with a team", CREATORS_TEAM, "noorono"],
-    ["a person's private session", PERSONS, "nnonnno"],
-    ["a service key's session shared with the workspace", KEYS_OPEN, "oorroor"],
-    ["a service key's private session", KEYS, "nnnnnon"],
+    ["a person's session shared with the workspace", CREATORS_OPEN, "ooororr"],
+    ["a person's session shared with a team", CREATORS_TEAM, "nooronr"],
+    ["a person's private session", PERSONS, "nnonnnr"],
+    ["a service key's session shared with the workspace", KEYS_OPEN, "oorrorr"],
+    ["a service key's private session", KEYS, "nnnnnrn"],
   ];
   const cell = (decision: AuthorizationDecision) =>
     decision.outcome === "allow"

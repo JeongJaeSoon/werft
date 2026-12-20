@@ -52,7 +52,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $M
 
 ## 3. SDK・HTTP API でキーを確認する
 
-`new Werft()` は環境変数 `WERFT_BASE_URL` と `WERFT_API_KEY` を読むか、`baseUrl`・`apiKey` オプションを受け取ります。SDK はキーを `Authorization` ヘッダーのみで送り、ブラウザーや loopback 以外の `http://` アドレスではクライアントを生成しません（[クライアントオプション](/sdk#client-options)）。`auth.me` と `root.get` は scope 不要です。
+`new Werft()` は環境変数 `WERFT_BASE_URL` と `WERFT_API_KEY` を読むか、`baseUrl`・`apiKey` オプションを受け取ります。SDK はキーを `Authorization` ヘッダーのみで送り、ブラウザーや loopback 以外の `http://` アドレスではクライアントを生成しません（[クライアントオプション](/sdk#client-options)）。`auth.me` と `root.get` は `sessions:read` を持つキーで呼び出します。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>

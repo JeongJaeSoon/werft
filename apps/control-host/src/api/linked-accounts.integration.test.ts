@@ -34,7 +34,7 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import {
   type MockSlackOidc,
   startMockSlackOidc,
-} from "@werft-ai/testkit/mock-slack-oidc";
+} from "@werft-ai/testkit/fakes/slack-oidc";
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";

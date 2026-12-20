@@ -404,7 +404,7 @@ describe("where the settings documents' keys come from", () => {
   });
 
   test("the fake GitHub App keeps its key in a file of its own", async () => {
-    const main = await read("packages/testkit/src/local-github-main.ts");
+    const main = await read("packages/testkit/src/fakes/github-main.ts");
     expect(main).toContain("FAKE_GITHUB_APP_KEY_FILE");
     expect(main).not.toMatch(/secrets-manager|secretId/i);
   });
@@ -415,7 +415,7 @@ describe("where the settings documents' keys come from", () => {
       ...Object.values(FIXTURES),
       "scripts/verify/github-sandbox/settings.json",
       "deploy/helm/werft/values-aws.example.yaml",
-      "packages/testkit/src/local-github-main.ts",
+      "packages/testkit/src/fakes/github-main.ts",
       "tests/e2e/run.sh",
       "tests/e2e/settings-fixture.ts",
       "apps/control-host/src/cli/settings.test.ts",

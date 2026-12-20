@@ -190,13 +190,6 @@ config:
     # Sized with api.resources.limits.memory (2 x 2 x this + 512 MiB).
     gitMemoryMb: 1536
   egress:
-    # Read by the egress proxy no more: a worker reaches the worker gateway
-    # and what a workspace allows in the console. Handed one release more,
-    # allowlist to the migrate Job and privateAllowlist to the api, which
-    # carry what they name once into every workspace's allowed addresses
-    # (public and private ones); remove both once carried.
-    allowlist: ""
-    privateAllowlist: ""
     # Read by the egress proxy no more: the credential routes open what the
     # connection, repository and object store settings name. Handed one
     # release more to the api alone, which keeps a connection, repository

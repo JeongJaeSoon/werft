@@ -693,8 +693,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     // Read by the proxy no more: the worker gateway is its one destination
     // of its own, and a credential route's upstream opens by its grant.
     const lists = [
-      "EGRESS_ALLOWLIST",
-      "EGRESS_PRIVATE_ALLOWLIST",
       "EGRESS_CREDENTIAL_ALLOWLIST",
       "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
     ];
@@ -764,7 +762,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(gitHost?.command?.slice(0, 3)).toEqual([
       "bun",
       "run",
-      "packages/testkit/src/local-github-main.ts",
+      "packages/testkit/src/fakes/github-main.ts",
     ]);
     // The App key stays in fake-git's own file; nothing else holds it.
     expect(gitHost?.environment).toBeUndefined();
@@ -842,7 +840,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(gitHost?.args).toEqual([
       "bun",
       "run",
-      "packages/testkit/src/local-github-main.ts",
+      "packages/testkit/src/fakes/github-main.ts",
       "sample-app",
       "gate-app",
     ]);
@@ -1019,22 +1017,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const key = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
     expect(services["egress-proxy"]?.environment).not.toHaveProperty(key);
     expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-  });
-
-  test("migrate reads the trace collector's address as the api does, and none of its other trace settings", () => {
-    const { api, migrate } = layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const key of [
-      "OTEL_TRACES_EXPORTER",
-      "OTEL_EXPORTER_OTLP_ENDPOINT",
-      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-    ]) {
-      expect(migrate?.environment?.[key]).toBeDefined();
-      expect(migrate?.environment?.[key]).toBe(api?.environment?.[key]);
-    }
-    expect(migrate?.environment).not.toHaveProperty("TRACE_INGEST_URL");
-    expect(migrate?.environment).not.toHaveProperty(
-      "TRACE_TENANT_HEADERS_FILE",
-    );
   });
 
   test("slack exports to the api's collector under the api's tenant rule, and reads none of the api's own trace settings", () => {

@@ -29,7 +29,7 @@ import {
   type MockOidcClaims,
   type MockOidcServer,
   startMockOidcServer,
-} from "@werft-ai/testkit/mock-oidc";
+} from "@werft-ai/testkit/fakes/oidc";
 import { WorkGate } from "./auth.ts";
 import { createFlowSealer } from "./oidc/flow-cookie.ts";
 import { GOOGLE_ISSUER } from "./oidc/index.ts";
