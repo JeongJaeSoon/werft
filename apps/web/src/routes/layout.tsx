@@ -304,7 +304,7 @@ interface PhoneHead {
   readonly title?: string;
   /** The page is an item's own, so its h1 says what the line says. */
   readonly own: boolean;
-  readonly back?: NavItem["to"] | "/more" | "/more/settings";
+  readonly back?: NavItem["to"] | "/more" | "/more/settings" | "/my-sessions";
 }
 
 /** A settings page, the person's own too, leads back to the phone's list of them. */
@@ -324,6 +324,24 @@ function usePhoneHead(
 ): PhoneHead {
   const { t } = useI18n();
   const settings = useWorkspaceSettingsNavGroups();
+  const { client } = useWerft();
+  const sessionId = SESSION_PATH.exec(pathname)?.[1];
+  // Read from the cache the session screen fills, as the trail does.
+  const sessionRead = useQuery({
+    ...sessionQuery(client, sessionId ?? ""),
+    enabled: false,
+  });
+  if (sessionId !== undefined) {
+    // A session's line says its title and leads back to the person's own
+    // sessions, as the design draws it; untitled, unread or failed, the
+    // sessions row's word stands in.
+    const title = sessionRead.isError ? null : sessionRead.data?.title;
+    return {
+      title: title ?? t("nav.sessions"),
+      own: false,
+      back: "/my-sessions",
+    };
+  }
   if (/^\/more\/?$/.test(pathname)) {
     return { title: t("shell.tab.more"), own: true };
   }

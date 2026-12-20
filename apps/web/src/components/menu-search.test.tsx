@@ -57,7 +57,7 @@ const OWNER_FOUND = [
   ["수신함", null],
   ["홈", null],
   ["에이전트", null],
-  ["세션", null],
+  ["세션 관리", null],
   ["사용량·한도", null],
   ["성과", null],
   ["구성원", null],
@@ -756,7 +756,7 @@ describe("menu search", () => {
     expect(found()).toEqual([
       ["수신함", null],
       ["에이전트", null],
-      ["세션", null],
+      ["세션 관리", null],
       ["사용량·한도", null],
       ["성과", null],
       ["성과 규칙", "워크스페이스"],

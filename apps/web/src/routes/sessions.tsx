@@ -41,7 +41,6 @@ import {
   Page,
   SegmentedControl,
   SegmentedControlItem,
-  Text,
   Link as TextLink,
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -335,7 +334,7 @@ export function SessionsScreen() {
     search.current?.focus();
   };
   return (
-    <Page title={t("sessions.title")} description={t("sessions.intro")}>
+    <Page title={t("sessionList.adminTitle")} description={t("sessions.intro")}>
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <ApprovalInbox
           layout="summary"
@@ -652,13 +651,7 @@ function SessionsView({
         <CursorListFailure list={sessions} page={listed} />
       )}
       {/* The last filter's pages would lead past the new one's rows. */}
-      {!stale && isPaged(listed) ? (
-        <ListPagination list={listed} />
-      ) : (
-        <Text variant="meta">
-          {t("sessionList.shown", { count: listed.items.length })}
-        </Text>
-      )}
+      {!stale && isPaged(listed) ? <ListPagination list={listed} /> : null}
     </div>
   );
 }

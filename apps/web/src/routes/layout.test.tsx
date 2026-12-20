@@ -78,7 +78,7 @@ describe("app shell", () => {
   const ADMIN_ROWS = [
     ["홈", "/"],
     ["에이전트", "/agents"],
-    ["세션", "/sessions"],
+    ["세션 관리", "/sessions"],
     ["사용량·한도", "/operations"],
     ["성과", "/achievements"],
     ["구성원", "/members"],
@@ -86,7 +86,7 @@ describe("app shell", () => {
   ];
   const MEMBER_ROWS = [
     ["에이전트", "/agents"],
-    ["세션", "/sessions"],
+    ["세션 관리", "/sessions"],
     ["사용량·한도", "/operations"],
     ["성과", "/achievements"],
   ];
@@ -143,7 +143,7 @@ describe("app shell", () => {
       const { history } = renderAt("/sessions", {
         "GET /v1/auth/me": () => json(200, signedInAs),
       });
-      await screen.findByRole("heading", { level: 1, name: "세션" });
+      await screen.findByRole("heading", { level: 1, name: "세션 관리" });
       const user = await setupUser();
       await user.click(screen.getByRole("button", { name: "업무" }));
       await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
@@ -183,7 +183,7 @@ describe("app shell", () => {
         json(200, { items: [waiting(FIRST)], next_cursor: null }),
     });
     // The sessions item's badge carries the count the bell used to.
-    await screen.findByRole("link", { name: "세션 답변 대기 1개" });
+    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
     const sidebar = appSidebar();
     expect(
       within(sidebar)
@@ -246,7 +246,7 @@ describe("app shell", () => {
 
   test("from md there is no phone line on top or at the foot, and the page keeps its title and trail", async () => {
     renderAt("/sessions", signedIn);
-    await screen.findByRole("heading", { level: 1, name: "세션" });
+    await screen.findByRole("heading", { level: 1, name: "세션 관리" });
     expect(document.querySelector('[data-slot="phone-header"]')).toBeNull();
     expect(screen.queryByRole("navigation", { name: "탭 메뉴" })).toBeNull();
     const main = document.getElementById("main") as HTMLElement;
@@ -256,7 +256,7 @@ describe("app shell", () => {
 
   for (const [path, title] of [
     ["/", "홈"],
-    ["/sessions", "세션"],
+    ["/sessions", "세션 관리"],
     ["/agents", "에이전트 관리"],
     ["/operations", "사용량·한도"],
     ["/operations/limits", "사용량·한도"],
@@ -390,7 +390,7 @@ describe("app shell", () => {
   // shared frame like settings and forms.
   for (const [path, title] of [
     ["/", "홈"],
-    ["/sessions", "세션"],
+    ["/sessions", "세션 관리"],
     ["/operations/tools", "사용량·한도"],
     ["/settings/api-keys", "API 키"],
     ["/settings/workspace", "일반"],
@@ -415,7 +415,7 @@ describe("app shell", () => {
   // Settings tabs and forms run to the frame's edge like the lists: nothing
   // between the frame and the page caps its width.
   for (const [path, title] of [
-    ["/sessions", "세션"],
+    ["/sessions", "세션 관리"],
     ["/settings/api-keys", "API 키"],
     ["/settings/workspace", "일반"],
     ["/settings/workspace/integrations/slack", "앱 연동"],
@@ -526,7 +526,7 @@ describe("app shell", () => {
         }),
     });
     const link = await screen.findByRole("link", {
-      name: "세션 답변 대기 2개",
+      name: "세션 관리 답변 대기 2개",
     });
     expect(link.getAttribute("href")).toBe("/sessions");
     expect(
@@ -547,14 +547,14 @@ describe("app shell", () => {
           next_cursor: null,
         }),
     });
-    await screen.findByRole("link", { name: "세션 답변 대기 1개" });
+    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
     // What a session's status event invalidates.
     await services.queryClient.invalidateQueries({
       queryKey: keys.waitingSessions,
       exact: true,
     });
     await waitFor(() =>
-      expect(screen.getByRole("link", { name: "세션" })).toBeDefined(),
+      expect(screen.getByRole("link", { name: "세션 관리" })).toBeDefined(),
     );
   });
 
@@ -565,7 +565,7 @@ describe("app shell", () => {
         json(200, { items: [waiting(FIRST)], next_cursor: "next-1" }),
     });
     const link = await screen.findByRole("link", {
-      name: "세션 답변 대기 1개 이상",
+      name: "세션 관리 답변 대기 1개 이상",
     });
     expect(link.textContent).toContain("1+");
   });
@@ -594,8 +594,8 @@ describe("app shell", () => {
       ...signedIn,
       [WAITING_SESSIONS]: () => json(500, { error: { code: "INTERNAL" } }),
     });
-    const link = await screen.findByRole("link", { name: "세션" });
-    expect(link.textContent).toBe("세션");
+    const link = await screen.findByRole("link", { name: "세션 관리" });
+    expect(link.textContent).toBe("세션 관리");
   });
 
   test("the account menu holds personal settings, linked accounts, language, theme, keys and logout", async () => {
@@ -830,7 +830,7 @@ describe("app shell", () => {
       "검색Ctrl K",
       "홈",
       "에이전트",
-      "세션",
+      "세션 관리",
       "사용량·한도",
       "성과",
       "구성원",
@@ -996,7 +996,7 @@ describe("folding the sidebar", () => {
         json(200, { items: [waiting(FIRST)], next_cursor: null }),
     });
     const sessions = await screen.findByRole("link", {
-      name: "세션 답변 대기 1개",
+      name: "세션 관리 답변 대기 1개",
     });
     const sidebar = appSidebar();
     expect(sidebar.dataset.collapsed).toBe("true");
@@ -1173,7 +1173,7 @@ describe("focus after a page change", () => {
 
   test("a status tab, a change of search alone, keeps focus on the tab", async () => {
     const { history } = renderAt("/sessions", signedIn);
-    await screen.findByRole("heading", { level: 1, name: "세션" });
+    await screen.findByRole("heading", { level: 1, name: "세션 관리" });
     const user = await setupUser();
     const failed = screen.getByRole("button", { name: "실패" });
     await user.click(failed);
@@ -1299,7 +1299,7 @@ describe("who the cache belongs to", () => {
       ...signedIn,
       [WAITING_SESSIONS]: ownerWaiting,
     });
-    await screen.findByRole("link", { name: "세션 답변 대기 1개" });
+    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
     // Unrouted reads fail, but their keys are cached all the same.
     for (const path of [
       "/sessions",
@@ -1332,7 +1332,7 @@ describe("who the cache belongs to", () => {
       [WAITING_SESSIONS]: () =>
         who === "owner" ? ownerWaiting() : new Promise<Response>(() => {}),
     });
-    await screen.findByRole("link", { name: "세션 답변 대기 1개" });
+    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
     who = "mate";
     await services.queryClient.refetchQueries({ queryKey: ["me"] });
     await screen.findByRole("button", { name: /^Mate · / });
@@ -1342,7 +1342,7 @@ describe("who the cache belongs to", () => {
       for (const key of cached) expect(key[0]).toEqual(MATE_SCOPE);
     });
     expect(
-      screen.queryByRole("link", { name: "세션 답변 대기 1개" }),
+      screen.queryByRole("link", { name: "세션 관리 답변 대기 1개" }),
     ).toBeNull();
   });
 
@@ -1379,7 +1379,7 @@ describe("who the cache belongs to", () => {
           ? ownerWaiting()
           : json(200, { items: [], next_cursor: null }),
     });
-    await screen.findByRole("link", { name: "세션 답변 대기 1개" });
+    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "Owner · 어드민" }));
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -1398,7 +1398,7 @@ describe("who the cache belongs to", () => {
     expect(cached.length).toBeGreaterThan(0);
     for (const key of cached) expect(key[0]).toEqual(MATE_SCOPE);
     expect(
-      screen.queryByRole("link", { name: "세션 답변 대기 1개" }),
+      screen.queryByRole("link", { name: "세션 관리 답변 대기 1개" }),
     ).toBeNull();
   });
 });
