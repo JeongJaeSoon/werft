@@ -1216,7 +1216,6 @@ describe("the approvals and questions it waits on", () => {
           request_id: requestId,
           kind: "permission",
           decision: "allow",
-          remember: "session",
         },
         surface: "slack",
         by: third,
