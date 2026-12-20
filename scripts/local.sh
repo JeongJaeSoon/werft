@@ -252,7 +252,7 @@ mode() {
         # Never a quiet fallback to the fake: that stack would look fine. The
         # real-model stack starts with its connection waiting for a key
         # instead, and the key goes in on the console.
-        echo "local.sh: no ANTHROPIC_API_KEY in the shell or .env; the stack starts with the anthropic connection waiting for its key (not the fake). Set the key in the console: 설정 > 에이전트 연결 > 모델 연결 > anthropic > API 키 설정" >&2
+        echo "local.sh: no ANTHROPIC_API_KEY in the shell or .env; the stack starts with the anthropic connection waiting for its key (not the fake). Set the key in the console: 설정 > 연결·도구 > 모델 프로바이더 > anthropic > API 키 설정" >&2
       fi
       overlay=infra/compose.real-model.yml
       ;;
@@ -355,7 +355,7 @@ up() {
   compose exec -T api bun run apps/control-host/src/cli/cut-turn-retry-since.ts >&2 ||
     die "writing cut_turn_retry_since failed; the stack itself is up"
   if [ "${LOCAL_DEMO_ACCOUNTS:-1}" = 0 ]; then
-    echo "local.sh: no demo accounts, so no stored keys; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
+    echo "local.sh: no demo accounts, so no stored keys; enter the settings' keys on the console (설정 > 연결·도구)" >&2
     real_model_settings_notice
   else
     demo_accounts
@@ -445,7 +445,7 @@ demo_accounts() {
   local refusal
   refusal=$(demo_accounts_refusal)
   if [ -n "$refusal" ]; then
-    echo "local.sh: demo accounts not added: $refusal; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
+    echo "local.sh: demo accounts not added: $refusal; enter the settings' keys on the console (설정 > 연결·도구)" >&2
     real_model_settings_notice
     return
   fi
@@ -533,7 +533,7 @@ seed_stored_keys() {
   local cookie_fn=${1:-demo_owner_cookie} doc row seeds=() console=() placeholder_key=local-placeholder-key
   doc=$(settings_document)
   if [ -z "$doc" ] || [ ! -f "$doc" ]; then
-    echo "local.sh: cannot read the imported settings document; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
+    echo "local.sh: cannot read the imported settings document; enter the settings' keys on the console (설정 > 연결·도구)" >&2
     return
   fi
   for row in $(jq -r '
@@ -549,7 +549,7 @@ seed_stored_keys() {
     esac
   done
   [ "${#console[@]}" = 0 ] ||
-    echo "local.sh: no key for ${console[*]}; enter it on the console (설정 > 에이전트 연결)" >&2
+    echo "local.sh: no key for ${console[*]}; enter it on the console (설정 > 연결·도구)" >&2
   [ "${#seeds[@]}" != 0 ] || return 0
   seed_credentials "$cookie_fn" "${seeds[@]}" -- \
     compose exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts >&2 ||

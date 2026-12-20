@@ -88,7 +88,7 @@ function setupOf(agentId: string) {
   const agent = (tab: string) => `/agents/${agentId}?tab=${tab}`;
   return {
     githubApp: {
-      menu: "Settings > Workspace > Integrations > GitHub",
+      menu: "Settings > Connections & tools > App integrations > GitHub",
       path: "/settings/workspace/integrations/github",
       docs: docsOf("integrations/github"),
     },
@@ -103,12 +103,12 @@ function setupOf(agentId: string) {
       docs: docsOf("integrations/slack"),
     },
     mcp: {
-      menu: "Settings > Workspace > MCP servers, then Agents > this agent > Settings",
+      menu: "Settings > Connections & tools > MCP servers, then Agents > this agent > Settings",
       path: agent("settings#set-mcp"),
       docs: docsOf("agents/permissions"),
     },
     skills: {
-      menu: "Settings > Workspace > Skills, then Agents > this agent > Settings",
+      menu: "Settings > Connections & tools > Skill library, then Agents > this agent > Settings",
       path: agent("settings#set-mcp"),
       docs: docsOf("agents/permissions"),
     },

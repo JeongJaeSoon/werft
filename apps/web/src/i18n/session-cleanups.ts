@@ -1,5 +1,5 @@
 /**
- * Settings > Workspace > Unused session cleanup: the sessions the cleanup
+ * Settings > Workspace > Inactive session cleanup: the sessions the cleanup
  * told, hid and put off, and bringing a hidden one back.
  */
 export const sessionCleanupsKo = {

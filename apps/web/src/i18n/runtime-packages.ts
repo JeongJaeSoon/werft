@@ -1,5 +1,5 @@
 /**
- * Settings > Runtime > Packages: what this installation's worker images can
+ * Settings > Connections & tools > Packages: what this installation's worker images can
  * run, as each image announced it.
  */
 export const runtimePackagesKo = {
