@@ -952,6 +952,8 @@ describe("사용량·한도", () => {
         api.calls.some((call) => call.path === "/v1/execution-queue"),
       ).toBe(false);
       expect(screen.queryByText("실행 대기열 · 최근 1시간")).toBeNull();
+      // Unread limits would leave the capacity cards loading for good.
+      expect(screen.queryByRole("heading", { name: "실행 용량" })).toBeNull();
       expect(
         api.calls
           .filter((call) => call.path.startsWith("/v1/usage/"))
