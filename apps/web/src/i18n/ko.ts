@@ -40,6 +40,7 @@ import { modelsKo } from "./models.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { preferencesKo } from "./preferences.ts";
+import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
 import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
@@ -491,6 +492,7 @@ export const ko = {
   ...linkedKo,
   ...loginSessionsKo,
   ...dmKo,
+  ...rosterKo,
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,

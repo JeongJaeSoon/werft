@@ -19,7 +19,14 @@ export interface ListToolbarProps {
   readonly view?: ReactNode;
   /** The search field, last on the right. */
   readonly search?: SearchInputProps | undefined;
+  /**
+   * Put the search before the chips in the document, so the tab and reading
+   * order match a layout that shows it first.
+   */
+  readonly searchFirst?: boolean | undefined;
   readonly className?: string | undefined;
+  /** Extra classes for the right group, e.g. to stack it on a phone. */
+  readonly endClassName?: string | undefined;
 }
 
 /*
@@ -36,8 +43,19 @@ export function ListToolbar({
   filters,
   view,
   search,
+  searchFirst = false,
   className,
+  endClassName,
 }: ListToolbarProps): JSX.Element {
+  const searchField = search ? (
+    <SearchInput
+      {...search}
+      wrapperClassName={cn(
+        "min-w-0 max-w-none flex-1 sm:w-[260px] sm:flex-none",
+        search.wrapperClassName,
+      )}
+    />
+  ) : null;
   return (
     <div
       data-slot="list-toolbar"
@@ -50,19 +68,15 @@ export function ListToolbar({
       {filters || search || view ? (
         <div
           data-slot="list-toolbar-end"
-          className="ml-auto flex w-full items-center gap-2 sm:w-auto lg:shrink-0"
+          className={cn(
+            "ml-auto flex w-full items-center gap-2 sm:w-auto lg:shrink-0",
+            endClassName,
+          )}
         >
+          {searchFirst ? searchField : null}
           {filters}
           {view}
-          {search ? (
-            <SearchInput
-              {...search}
-              wrapperClassName={cn(
-                "min-w-0 max-w-none flex-1 sm:w-[260px] sm:flex-none",
-                search.wrapperClassName,
-              )}
-            />
-          ) : null}
+          {searchFirst ? null : searchField}
         </div>
       ) : null}
     </div>

@@ -129,7 +129,7 @@ describe("app shell", () => {
 
   for (const [role, signedInAs, first, title] of [
     ["an admin", me(), "/", "홈"],
-    ["a member", memberMe(), "/agents", "에이전트"],
+    ["a member", memberMe(), "/agents", "에이전트 관리"],
   ] as const) {
     test(`the switch takes ${role} to each side's first row`, async () => {
       const { history } = renderAt("/sessions", {
@@ -249,7 +249,7 @@ describe("app shell", () => {
   for (const [path, title] of [
     ["/", "홈"],
     ["/sessions", "세션"],
-    ["/agents", "에이전트"],
+    ["/agents", "에이전트 관리"],
     ["/operations", "사용량·한도"],
     ["/operations/limits", "사용량·한도"],
     ["/achievements", "성과"],
@@ -1023,7 +1023,7 @@ describe("focus after a page change", () => {
     await user.click(within(nav).getByRole("link", { name: "에이전트" }));
     const title = await screen.findByRole("heading", {
       level: 1,
-      name: "에이전트",
+      name: "에이전트 관리",
     });
     await waitFor(() => expect(document.activeElement === title).toBe(true));
     expect(title.getAttribute("tabindex")).toBe("-1");
@@ -1152,7 +1152,7 @@ describe("focus after a page change", () => {
 
   test("the first page leaves focus where the browser put it", async () => {
     renderAt("/agents", signedIn);
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(document.activeElement?.tagName).toBe("BODY");
   });
@@ -1176,7 +1176,7 @@ describe("focus after a page change", () => {
     const { api, history } = renderAt("/agents", {
       "GET /v1/auth/me": () => hold ?? json(200, me()),
     });
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     hold = new Promise((resolve) => {
       release = () => resolve(json(200, me()));
     });
@@ -1218,14 +1218,14 @@ describe("focus after a page change", () => {
     await user.click(within(nav).getByRole("link", { name: "에이전트" }));
     const title = await screen.findByRole("heading", {
       level: 1,
-      name: "에이전트",
+      name: "에이전트 관리",
     });
     await waitFor(() => expect(document.activeElement === title).toBe(true));
   });
 
   test("back from an open account menu leaves focus in the menu", async () => {
     const { history } = renderAt("/agents", signedIn);
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     await history.push("/achievements");
     await screen.findByRole("heading", { level: 1, name: "성과" });
     const region = screen.getByRole("region", { name: "사용자 메뉴" });
@@ -1235,7 +1235,7 @@ describe("focus after a page change", () => {
     const item = screen.getByRole("menuitem", { name: "개인 설정" });
     expect(document.activeElement === item).toBe(true);
     history.back();
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     expect(document.activeElement === item).toBe(true);
   });
 
@@ -1246,7 +1246,7 @@ describe("focus after a page change", () => {
     const going = history.push("/agents");
     toggle.focus();
     await going;
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     expect(document.activeElement === toggle).toBe(true);
   });
 });

@@ -491,8 +491,9 @@ describe("목록의 담당 팀", () => {
     });
     const row = (
       await screen.findByRole("link", { name: "결제 담당" })
-    ).closest("[role=row]");
-    expect(row === null).toBe(false);
+    ).closest("tr");
+    // Its managing team in its own column, from the list item alone.
+    expect(row?.querySelector("td:nth-child(5)")?.textContent).toBe(TEAM.name);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(
       api.calls.some((c) => /^\/v1\/agents\/(?!counts$)[^/]+/.test(c.path)),

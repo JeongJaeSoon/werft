@@ -38,12 +38,7 @@ import {
   auditLogSearch,
 } from "./routes/audit-log.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
-import {
-  DmAgentScreen,
-  DmScreen,
-  type DmSearch,
-  dmSearch,
-} from "./routes/dm.tsx";
+import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
 import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
 import { HomeScreen } from "./routes/home.tsx";
 import { InboxScreen } from "./routes/inbox.tsx";
@@ -83,6 +78,11 @@ import {
   type ProviderCallbackSearch,
   providerCallbackSearch,
 } from "./routes/provider-callback.tsx";
+import {
+  RosterScreen,
+  type RosterSearch,
+  rosterSearch,
+} from "./routes/roster.tsx";
 import { RuntimePackagesScreen } from "./routes/runtime-packages.tsx";
 import {
   SessionCleanupsScreen,
@@ -275,7 +275,9 @@ const mySessions = createRoute({
 const dm = createRoute({
   getParentRoute: () => authed,
   path: "/dm",
-  component: DmScreen,
+  validateSearch: (search: Record<string, unknown>): RosterSearch =>
+    rosterSearch(search),
+  component: RosterScreen,
 });
 
 const dmAgent = createRoute({

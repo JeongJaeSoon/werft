@@ -61,6 +61,7 @@ export {
   teamPagesQuery,
   teamQuery,
   teamsQuery,
+  usageAgentCostsQuery,
   usageBreakdownQuery,
   usageOutcomesQuery,
   usagePeopleQuery,

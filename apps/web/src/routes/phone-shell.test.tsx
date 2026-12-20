@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { setViewport } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -62,25 +62,109 @@ describe("the phone's header line", () => {
   test("an admin page: its title on the line, the way back to More, no new conversation, the h1 kept for screen readers", async () => {
     renderAt("/agents", signedIn);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
     const back = within(line).getByRole("link", { name: "뒤로" });
     expect(back.getAttribute("href")).toBe("/more");
     expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
     // Still the page's h1, so a page change has somewhere to put focus.
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     expect(main().className).toContain(H1_HIDDEN);
     expect(main().className).toContain(
       "max-md:[&_[data-slot=page-breadcrumb]]:hidden",
     );
   });
 
-  test("the conversations: their title, no way back, and no [New conversation], which leads here", async () => {
+  test.each([
+    ["en", "Manage agents"],
+    ["ja", "エージェント管理"],
+  ] as const)(
+    "에이전트 목록의 머리 제목은 %s에서도 페이지 제목이다",
+    async (locale, title) => {
+      renderAt("/agents", signedIn, locale);
+      const line = await header();
+      await waitFor(() => expect(headerTitle(line)).toBe(title));
+    },
+  );
+
+  test("에이전트 목록 밖의 머리 제목은 그대로다: 목록 밑 화면은 '에이전트', 다른 항목은 제 이름이다", async () => {
+    renderAt("/agents/new", signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
+    expect(
+      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+    ).toBe("/agents");
+  });
+
+  test("the agent roster: the agents' title, no way back, and the design's [New conversation] pen for a person who can write sessions", async () => {
     renderAt("/dm", signedIn);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("대화"));
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
-    expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
+    expect(
+      within(line).getByRole("link", { name: "새 대화" }).getAttribute("href"),
+    ).toBe("/dm");
     expect(main().className).toContain(H1_HIDDEN);
+  });
+
+  // The pen follows the sidebar's [New conversation]: on every work screen a
+  // person without sessions:write sees it off, with the sidebar's reason.
+  const readOnly = {
+    "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")),
+  };
+  const MISSING_SCOPE = "sessions:write 권한이 있어야 할 수 있습니다.";
+  for (const [path, title] of [
+    ["/dm", "에이전트"],
+    ["/dm/agent-1", "대화"],
+    ["/sessions/session-1", "세션"],
+    ["/inbox", "수신함"],
+  ] as const) {
+    test(`${path}: a person who cannot write sessions sees the pen off, and a tap says why, not gone`, async () => {
+      renderAt(path, readOnly);
+      const line = await header();
+      await waitFor(() => expect(headerTitle(line)).toBe(title));
+      expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
+      const pen = within(line).getByRole("button", { name: "새 대화" });
+      // Kept on the focus and the tap, which a disabled button is not.
+      expect(pen.getAttribute("aria-disabled")).toBe("true");
+      expect((pen as HTMLButtonElement).disabled).toBe(false);
+      // Off to the eye, as the withheld buttons around it.
+      for (const token of [
+        "aria-disabled:opacity-50",
+        "aria-disabled:hover:bg-transparent",
+        "aria-disabled:hover:text-muted-foreground",
+      ]) {
+        expect(pen.className.split(/\s+/)).toContain(token);
+      }
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      await (await setupUser()).click(pen);
+      await waitFor(() =>
+        expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+          MISSING_SCOPE,
+        ),
+      );
+    });
+
+    test(`${path}: a person who can write sessions gets the pen as a link`, async () => {
+      renderAt(path, signedIn);
+      const line = await header();
+      await waitFor(() => expect(headerTitle(line)).toBe(title));
+      expect(
+        within(line).queryByRole("button", { name: "새 대화" }),
+      ).toBeNull();
+      expect(
+        within(line)
+          .getByRole("link", { name: "새 대화" })
+          .getAttribute("href"),
+      ).toBe("/dm");
+    });
+  }
+
+  test("an admin page has no pen, for a person who cannot write sessions either", async () => {
+    renderAt("/agents", readOnly);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
+    expect(within(line).queryByRole("button", { name: "새 대화" })).toBeNull();
+    expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
   });
 
   test("a session: [New conversation] leading to the conversations, back to the sessions, no tab line", async () => {

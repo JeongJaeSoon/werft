@@ -569,6 +569,9 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             // only the agents whose settings the reader reads, so the rows
             // never tell anyone else which connection an agent runs on.
             query.ownerless === undefined ? undefined : ownerlessNow(db),
+            query.managing_team_id === undefined
+              ? undefined
+              : eq(agents.managingTeamId, query.managing_team_id),
             query.connection_id === undefined
               ? undefined
               : and(

@@ -338,6 +338,17 @@ exports[`query keys 1`] = `
     },
     "teams",
   ],
+  "usageAgentCosts": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "usage-agent-costs",
+    [
+      "id-1",
+      "id-2",
+    ],
+  ],
   "usageBreakdown": [
     {
       "actor": "user:u-1",
@@ -1322,6 +1333,36 @@ exports[`query options and the request each query makes 1`] = `
           "workspace": "w-1",
         },
         "teams",
+      ],
+      "retry": false,
+    },
+  },
+  "usageAgentCostsQuery": {
+    "calls": [
+      [
+        "/v1/usage/agent-costs",
+        {
+          "params": {
+            "query": {
+              "ids": "-,1,d,i",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "usage-agent-costs",
+        [
+          "-",
+          "1",
+          "d",
+          "i",
+        ],
       ],
       "retry": false,
     },

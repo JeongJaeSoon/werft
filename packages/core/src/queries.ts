@@ -38,6 +38,7 @@ import type {
   SessionShareView,
   SessionUsageResponse,
   TeamDetail,
+  UsageAgentCostsResponse,
   UsageBreakdownBy,
   UsageBreakdownResponse,
   UsageOutcomesResponse,
@@ -201,7 +202,12 @@ export function queryKeysOf(client: ApiClient) {
     agents: [s, "agents"] as const,
     // Object segments under "agents", so they never read as an agent id and
     // every agent change refreshes them too.
-    agentPages: (q: string | undefined, limit?: number, ownerless?: boolean) =>
+    agentPages: (
+      q: string | undefined,
+      limit?: number,
+      ownerless?: boolean,
+      teamId?: string,
+    ) =>
       [
         s,
         "agents",
@@ -209,6 +215,7 @@ export function queryKeysOf(client: ApiClient) {
           pages: q ?? null,
           ...(limit ? { limit } : {}),
           ...(ownerless ? { ownerless } : {}),
+          ...(teamId ? { teamId } : {}),
         },
       ] as const,
     agentsOnConnection: (connectionId: string) =>
@@ -299,6 +306,8 @@ export function queryKeysOf(client: ApiClient) {
       until: string | null,
       agentId: string | null,
     ) => [s, "usage-people", since, until, agentId] as const,
+    usageAgentCosts: (ids: readonly string[]) =>
+      [s, "usage-agent-costs", [...ids].sort()] as const,
   };
 }
 
@@ -542,9 +551,11 @@ export function agentPagesQuery(
   limit?: number,
   /** Only the agents no one administers now. */
   ownerless?: boolean,
+  /** Only the agents this team manages. */
+  teamId?: string,
 ) {
   return infiniteQueryOptions({
-    queryKey: queryKeysOf(client).agentPages(q, limit, ownerless),
+    queryKey: queryKeysOf(client).agentPages(q, limit, ownerless, teamId),
     queryFn: ({ pageParam }) =>
       unwrap(
         client.GET("/v1/agents", {
@@ -554,6 +565,7 @@ export function agentPagesQuery(
               ...(q ? { q } : {}),
               ...(limit ? { limit } : {}),
               ...(ownerless ? { ownerless: "true" as const } : {}),
+              ...(teamId ? { managing_team_id: teamId } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
             },
           },
@@ -1201,6 +1213,27 @@ export function usagePeopleQuery(
           },
         }),
       ) as Promise<UsagePeopleResponse>,
+    retry: false,
+  });
+}
+
+/**
+ * What each named agent cost over the last 30 days, up to a page of ids; an
+ * agent the caller may not read the usage of is left out.
+ */
+export function usageAgentCostsQuery(
+  client: ApiClient,
+  ids: readonly string[],
+) {
+  const sorted = [...ids].sort();
+  return queryOptions({
+    queryKey: queryKeysOf(client).usageAgentCosts(sorted),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/agent-costs", {
+          params: { query: { ids: sorted.join(",") } },
+        }),
+      ) as Promise<UsageAgentCostsResponse>,
     retry: false,
   });
 }

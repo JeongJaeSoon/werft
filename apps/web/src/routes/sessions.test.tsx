@@ -1214,6 +1214,10 @@ describe("sessions list", () => {
     await screen.findByRole("link", { name: "세션 열기: README 정리" });
     expect(screen.getByText("2개 표시")).toBeTruthy();
     expect((search as HTMLInputElement).maxLength).toBe(200);
+    // The phone toolbar keeps its one row: only the agents list stacks it.
+    const end = document.querySelector("[data-slot=list-toolbar-end]");
+    expect(end).not.toBeNull();
+    expect(end?.className).not.toContain("flex-col");
 
     await user.type(search, "  readme ");
     expect(await screen.findByText("1개 표시")).toBeTruthy();

@@ -88,8 +88,9 @@ function fakeFleet(
             ? {
                 costUsd: "2.000000",
                 currentTask: { session_id: "s-1", title: "fix" },
+                sessionCount: 74,
               }
-            : { costUsd: "0", currentTask: null },
+            : { costUsd: "0", currentTask: null, sessionCount: 0 },
         ]),
       ),
   };
@@ -335,7 +336,7 @@ describe("withFleet", () => {
     ).toBe(summaries);
   });
 
-  test("adds each agent's cost, current task and the requests the caller may answer", async () => {
+  test("adds each agent's cost, current task, session count and the requests the caller may answer", async () => {
     const { policy } = answering(["r3"]);
     const merged = await withFleet(
       policy,
@@ -356,6 +357,7 @@ describe("withFleet", () => {
       running_count: 1,
       cost_usd: "2.000000",
       current_task: { session_id: "s-1", title: "fix" },
+      session_count: 74,
       awaiting_me_count: 2,
       awaiting_me_more: false,
     } as unknown as AgentSummary);
@@ -363,6 +365,7 @@ describe("withFleet", () => {
       running_count: 1,
       cost_usd: "0",
       current_task: null,
+      session_count: 0,
       awaiting_me_count: 0,
       awaiting_me_more: false,
     } as unknown as AgentSummary);
