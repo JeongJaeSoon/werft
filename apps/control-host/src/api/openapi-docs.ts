@@ -14,6 +14,8 @@ export type ErrorContext = {
   scopeCheckedBy: "api" | "service";
   // "public": no credential; "session": a cookie session only.
   auth: "public" | "session" | "any";
+  // A cookie-only route that no console screen calls yet.
+  screenPending: boolean;
   // "always": every caller sends the CSRF header (login). "cookie": only a
   // cookie-authenticated caller does (every cookie mutation).
   csrf: "always" | "cookie" | "none";
@@ -334,11 +336,14 @@ export function accessNote(
   context: ErrorContext,
   method: "get" | "post" | "put" | "patch" | "delete",
 ): string {
+  const cookieOnly = context.screenPending
+    ? "console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers"
+    : "console only (cookie session); not for external callers";
   const who =
     context.auth === "session"
       ? context.scope
-        ? `**Auth:** console only (cookie session); not for external callers; scope \`${context.scope}\`.`
-        : "**Auth:** console only (cookie session); not for external callers; no scope."
+        ? `**Auth:** ${cookieOnly}; scope \`${context.scope}\`.`
+        : `**Auth:** ${cookieOnly}; no scope.`
       : context.scope
         ? `**Scope:** \`${context.scope}\` (API key or cookie session).`
         : "**Auth:** public; no credential.";

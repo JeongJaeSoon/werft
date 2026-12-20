@@ -325,7 +325,7 @@ export interface paths {
          *
          *     Only a workspace admin, signed in, reads it; every other member gets 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["listAuditEvents"];
         put?: never;
@@ -347,7 +347,7 @@ export interface paths {
          * Count the audit rows a list would return, per kind (admin only)
          * @description Counts, for each `kind`, the rows GET /v1/audit/events would list with the same filters when read to its last page, inside the same retention window; `total` is their sum. Each count stops at 1,000: past it `count` is 1,000 and `more` is true. Only a workspace admin, signed in, reads it; every other member gets 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["countAuditEvents"];
         put?: never;
@@ -415,7 +415,7 @@ export interface paths {
          * Stop all of the workspace's work at once (admin)
          * @description Turns the workspace's `kill_switch` setting on, with the `reason` (required; empty or blank answers 400) kept in the receipt. In the same transaction every open task session of the workspace, whatever its agent, is stopped as an emergency stop of one agent stops its own (POST /v1/agents/{id}/emergency-stop): its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled, its worker is fenced out at once, and one with a committed checkpoint is paused with `pause_reason` `emergency_stopped`. Every approval and question those sessions wait on is cancelled as that stop cancels them, with `reason_code: workspace_emergency_stopped` in place of `agent_emergency_stopped`, every conversation turn of the workspace ends without a decision, and every post not yet sent is cancelled. While the stop holds, each refusal carries `details.reason_code` `workspace_stopped`: no new session starts, on the web, the API or Slack (409 `AGENT_NOT_RUNNABLE`, with a failed `create_session` receipt); no session takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN, with a failed receipt of that operation); no conversation turn starts; and the egress authorizer answers no call of the workspace's sessions (403 FORBIDDEN to the worker, with one `refuse_egress` receipt per attempt). A call already streaming is cut when the egress proxy next asks, within 30 seconds. Nothing goes on by itself once the workspace is on again (POST /v1/workspaces/{id}/reenable): a paused session resumes only when a person resumes it, and its cut-off turn goes on only from its [Continue]. The answer is the counts of sessions, turns and posts stopped. A workspace stopped already answers 409 REVISION_CONFLICT. Admins of the workspace, signed in; API keys are refused. Writes an `emergency_stop_workspace` receipt with the reason, the counts and `cancelled_requests`. The current value is `workspace.settings.kill_switch` in GET /v1/auth/me.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["emergencyStopWorkspace"];
         delete?: never;
@@ -437,7 +437,7 @@ export interface paths {
          * Turn an emergency-stopped workspace on again (admin)
          * @description Turns the workspace's `kill_switch` setting off: it starts sessions and conversation turns again, its sessions take input, and the egress authorizer answers their calls. The `reason` is required (empty or blank answers 400). Sessions the stop paused stay paused: each goes on only when a person resumes it, and its cut-off turn only from its [Continue]. What the stop cancelled stays cancelled. A workspace no stop holds answers 200 with a null `receipt_id` and nothing written, so a second call changes nothing. Admins of the workspace, signed in; API keys are refused. Writes a `reenable_workspace` receipt with the reason and `emergency_stop_receipt_id`, the receipt of the stop it ended.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["reenableWorkspace"];
         delete?: never;
@@ -670,7 +670,7 @@ export interface paths {
          * Store the push webhook secret of one of the workspace's GitHub Apps (admin)
          * @description For an App added with its key, or made before this server had a public address: the manager sets the App's webhook on GitHub to the URL the App's `webhook.url` shows, turns on the push event, and enters the same secret here. An App made from the console's manifest while a webhook address is saved (PUT /v1/github-webhook-settings) already has both. `role` is a role or a connection id, as for PUT …/github-apps/{role}. The secret is sealed like the App's key and is in no response, receipt, log or error; a push delivery is read only when a stored secret of its App verifies `X-Hub-Signature-256`. Writes a `set_github_app` receipt with `purpose: webhook_secret`. API keys are refused.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers; no scope. **Idempotency-Key:** required.
          */
         put: operations["putWorkspaceGitHubAppWebhookSecret"];
         post?: never;
@@ -1760,7 +1760,7 @@ export interface paths {
          * Count the sessions a list would return, per status
          * @description Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["countSessions"];
         put?: never;
@@ -1816,7 +1816,7 @@ export interface paths {
          * Rename the session
          * @description Sets `title`, in any admission state; the session's `revision` does not change and no receipt is written. Allowed to the session's creator, the workspace's admins, and the admins of its agent. Anyone else the session is visible to, through its share, gets 403; anyone it is not visible to, 404. A changed title is a `status` event on the stream carrying `title`; naming the title the session already has writes none. Answers with the session as `GET /v1/sessions/{id}` reads it.
          *
-         *     **Auth:** cookie session only; scope `sessions:write`. **Idempotency-Key:** ignored.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:write`. **Idempotency-Key:** ignored.
          */
         patch: operations["updateSession"];
         trace?: never;
@@ -1862,7 +1862,7 @@ export interface paths {
          * Read a session outside its share, with a reason
          * @description Admins. The session detail and a page of its turns, whatever the share; nothing on the session changes and no other action is opened by it. Every read is recorded with its `justification`.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["auditReadSession"];
         delete?: never;
@@ -1882,7 +1882,7 @@ export interface paths {
          * Every session of the workspace, metadata only
          * @description Admins. Who made each session, its agent release, state and share scope, newest first; no content, title or summary.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         *     **Auth:** console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers; no scope.
          */
         get: operations["listAdminSessions"];
         put?: never;
@@ -1972,7 +1972,7 @@ export interface paths {
          * Decide recovery for any session of the workspace
          * @description Admins only, whatever the session's share. The decision's `reason` is the justification, recorded with the decision. Otherwise as `POST /v1/sessions/{id}/recovery-decisions`.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         *     **Auth:** console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers; no scope. **Idempotency-Key:** required.
          */
         post: operations["adminDecideSessionRecovery"];
         delete?: never;
@@ -1994,7 +1994,7 @@ export interface paths {
          * Revoke a session's execution Grant, with a reason
          * @description Admins, signed in, on any session of the workspace by its id, whatever its share or private channel: it stops the run and opens nothing of the session. In one step it fences the current worker out, revokes the session's worker tokens and holds the session from running until `POST /v1/admin/sessions/{id}/execution-restore`; it does not touch the session's owner or any other session. The `reason` is kept on the session and its `execution_revoked` event, which names the actor as `admin`. Writes a `revoke_execution` receipt, `accepted` until the execution is seen gone. A session already revoked answers 200 with the time it was revoked, a null `receipt_id` and nothing changed. A session of another workspace answers 404. A closed session answers 409 `SESSION_CLOSED`; a session on a legacy pod binding answers 409 `REQUEST_STALE` with `details.reason_code` `legacy_binding`.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["adminRevokeSessionExecution"];
         delete?: never;
@@ -2016,7 +2016,7 @@ export interface paths {
          * Lift a session's execution revocation, with a reason
          * @description Admins, signed in, as `POST /v1/admin/sessions/{id}/execution-revocation`. Nothing else is undone: revoked tokens stay revoked and the session keeps the state it reached, for its owner to resume or an admin to decide its recovery. Records an `execution_restored` event with the `reason`. A session that is not revoked answers `not_revoked` and changes nothing. A revocation the host operator made with the grants command, or one kept before who revoked was recorded, answers 409 `REQUEST_STALE` with `details.reason_code` `operator_revoked` and changes nothing: only the operator lifts it. While the revoked execution has not been seen gone it answers 409 `REQUEST_STALE` with `details.reason_code` `execution_unconfirmed` and its `details.execution_id`.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["adminRestoreSessionExecution"];
         delete?: never;
@@ -2102,7 +2102,7 @@ export interface paths {
          * The session's checkpoints and what each changed
          * @description Lists the session's committed checkpoints newest first, `limit` per page (default 20, at most 50); pass `next_cursor` back as `cursor` for the next page. Each names the revision it was built on (`parent_revision`, null for the first of a history: the session's first, or the first after start_fresh), the turn and attempt that committed it (null on checkpoints from before attempts were recorded), and whether it is the session's `current` one, `retired` by a start_fresh, or `collected` (its stored objects removed; it can no longer be restored). `changes` is what the checkpoint's workspace changed against its parent, or against the commit the branch shares with its upstream for the first of a history, as git counted it when the control plane verified the checkpoint: `files_changed`, `additions` and `deletions` count every file, `files` names up to 200 of them and `more_files` says how many it leaves out. A binary file has null counts. A file git does not track counts as added with null counts (`untracked: true`) and adds nothing to the line totals. A rename is one file with `previous_path`. Paths longer than 512 characters are cut. `changes` is null when nothing was counted: a session without a repository, a count that failed or ran out of time, a base that could not be read, or a checkpoint from before counting began. Reading changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["listSessionCheckpoints"];
         put?: never;
@@ -2190,7 +2190,7 @@ export interface paths {
          * The tool calls of one turn, one line each
          * @description Lists the tool calls the turn's events record, oldest first, subagents' calls included, each once. Read from the events whenever asked; nothing is stored for it. `kind` is what the call did (`read`, `edit`, `run`, `search`, `web`), as the codec of the session's runtime tells it from the tool's name and input; a tool it does not know, an input it cannot read, or a session whose runtime no installed codec reads is `other` with a null `target`. `name` is the engine's own tool name. `target` is the one thing the call is about, cut at 200 characters: a file path, a search pattern or query, a URL without its login, query or fragment (also when it has no scheme), and for `run` only the command's name (its first word that is not a `NAME=value` setting; null when that word still holds an `=`), never the rest of the command line, which may carry a key. A turn whose Slack message was deleted keeps `kind` and `name` with a null `target`. `is_error` and `duration_ms` are null until the call's result arrives, and `is_error` stays null when the engine said neither; `duration_ms` runs from `started_at`, when the call was published, to its result. Whoever may read the turn (`GET /v1/sessions/{id}/turns/{turn_id}`) may read them and is refused alike. It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["listSessionTurnToolCalls"];
         put?: never;
@@ -2260,7 +2260,7 @@ export interface paths {
          * What changed in the sessions you see (SSE)
          * @description Streams, as Server-Sent Events, how the sessions of your workspace that you see stand right after they change, so a screen can show it before its next read. A `sessions` frame lists each changed session with its status and the ids of the requests a person can still answer in it; a session you do not see (as GET /v1/sessions decides it at that moment) is never in it. The first change after a quiet spell is sent at once; the changes that follow within the next second are sent together when it ends. A `resync` frame means some changes may have gone untold: read what the screen shows again. Frames can be lost, so they only hurry a screen along: keep reading on a clock of your own. The stream sends a `: connected` comment as soon as it opens and a comment keepalive every 15 seconds, and stays open until the client disconnects, the credential is revoked, or the server starts shutting down; then reconnect after backoff. No stream is refused for how many are open, and these streams are counted apart from the session event streams. Reading changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["streamConsoleEvents"];
         put?: never;
@@ -2282,7 +2282,7 @@ export interface paths {
          * Open requests you may answer
          * @description Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["listAnswerablePendingRequests"];
         put?: never;
@@ -2464,7 +2464,7 @@ export interface paths {
          *
          *     `inputs` go to GitHub as given and are never stored: the receipt keeps the workflow, the ref and the input names only. A run GitHub reports back is recorded with the session, so a later rerun can prove the platform started it; `run` is null when GitHub did not name it.
          *
-         *     **Auth:** cookie session only; scope `sessions:write`. **Idempotency-Key:** ignored.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:write`. **Idempotency-Key:** ignored.
          */
         post: operations["dispatchWorkflow"];
         delete?: never;
@@ -2484,7 +2484,7 @@ export interface paths {
          * Read a workflow run in the session's repository
          * @description Reads one Actions run: its status, conclusion, workflow file and branch. Needs `workflows` (workflow files and CI results) on for the agent under the workspace ceiling; any run in the repository can be read, not only ones the platform started.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getWorkflowRun"];
         put?: never;
@@ -2508,7 +2508,7 @@ export interface paths {
          * Rerun a workflow run the platform started
          * @description Reruns a run this platform dispatched, all jobs or only the failed ones (`failed_only`). A run the platform has no dispatch record of is refused (`run_ref_unprovable`), and so is one whose workflow and ref the release's current allowlist no longer names (`workflow_not_allowed`). Leaves a `rerun_workflow` receipt either way.
          *
-         *     **Auth:** cookie session only; scope `sessions:write`. **Idempotency-Key:** ignored.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:write`. **Idempotency-Key:** ignored.
          */
         post: operations["rerunWorkflow"];
         delete?: never;
@@ -2528,7 +2528,7 @@ export interface paths {
          * Read whose name the session's commits carry
          * @description How the session started (`trigger`: web, Slack, a personal key, an agent key or the operator) and what its commits carry. `co_author`: the person who started it linked a GitHub account, and commits end with `Co-authored-by` naming them. `unlinked`: a person started it but has no GitHub account linked. `app_only`: nobody started it (an agent key or the operator); commits carry only the App and the `Agent-Session` trailer. Read at the time asked: linking or unlinking later changes the answer, not commits already made.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getSessionGitHubAttribution"];
         put?: never;
@@ -2550,7 +2550,7 @@ export interface paths {
          * Read why GitHub work of the session was refused lately
          * @description The session's latest refusals by the GitHub gate, newest first, at most 10: each refused clone, push, pull request, Actions call, review or merge leaves a failed receipt (`mint_github_token`, `dispatch_workflow`, `rerun_workflow`, `review_pull_request` or `merge_pull_request`), and this lists its `receipt_id`, `operation`, `purpose` and `reason_code` (a `GITHUB_REFUSED` reason such as `github_disabled` or `repository_not_allowed`). GitHub's own refusals of a call it received are not listed: they are the work's own receipt. Reading changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["listSessionGitHubRefusals"];
         put?: never;
@@ -2596,7 +2596,7 @@ export interface paths {
          *
          *     A pull request's `state` is `open`, `merged` or `closed` as GitHub last answered, at `state_checked_at` (null until the first answer): GitHub tells the platform nothing, so the platform reads each pull request again on an interval (every 5 minutes in its first day, hourly to 30 days, then daily; a closed one daily for 30 days; a merged one never). A failed read keeps the state and sets `check_error` (`not_found`, `forge_failed`, `github_refused`). `metadata.adopted` is true when the platform answered a pull request it did not create, already open for the session's branch, and null when unknown. `metadata.title` is the pull request's title cut to 200 characters, as the platform sent it or GitHub last answered; null until the first read of one the platform did not create, and on a row written before titles were kept until its next read, so a pull request already merged then keeps null. `metadata.file_changes` counts the files the merge `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`, read once when the platform first saw the merge; it is null before the merge, and for one merged before they were recorded or whose files GitHub could not list whole (over 3,000 files, or a failed read). It is absent from a server older than the field. A review is never read again. Reading changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["listSessionOutcomes"];
         put?: never;
@@ -2622,7 +2622,7 @@ export interface paths {
          *
          *     `judgment` is null before the session's first. Its `trigger` is `evidence`, `turns` (every `every_n_turns` turns, with a rule of `conversation` evidence in use), `idle` (the session's run ended idle, paused or closed, with `on_idle` on) or `manual`; `evidence_change` is `pr_merged` for an `evidence` judgment when one of the session's pull requests merged after the judgment before it was made and by the time this one was, and null otherwise. Its `status` is `queued`, `running`, `succeeded` (with `error_code: judge_refused` when the judge refused a pair, which then is no achievement and is not asked again), `failed`, `deferred` (the workspace's judgment calls spent `daily_budget_usd` for the UTC day; taken again after the next UTC midnight, or two minutes after a new trigger, when `always` rules count the new evidence and `luna` pairs wait again) or `skipped` (`error_code: judge_unavailable`: a `luna` rule had evidence and the workspace's connection does not reach a judge; `session_limit`: the session's other judgments that called the judge reached `max_per_session`). A try that fails is queued again 1, 5 and 30 minutes later, then ends `failed`, with the `error_code` of its last failure: `judge_timeout` (no answer within 10 seconds), `judge_http_error` (an error status, or the judge was not reached), `judge_bad_response` (an answer of another shape); `error_code: outputs_unavailable` says the checkpoint's `out/` list could not be read, and the achievements that need no `out/` list are written all the same. Reading changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["listSessionAchievements"];
         put?: never;
@@ -2692,7 +2692,7 @@ export interface paths {
          *
          *     `commit_id` is the head the caller read and is required: GitHub files the review on that commit, so nothing pushed after the read is approved. The platform also reads the pull request first, and when its head is not `commit_id` it submits nothing and refuses with 409 `GITHUB_REFUSED` `stale_commit` (`error.details.head_sha` is the head it read). `body` (required unless `APPROVE`) goes to GitHub only, with mentions and cross-references neutralized and secret-shaped values replaced by `[REDACTED]`. Whether an approval satisfies the repository's required reviews is GitHub's rule, as are branch protection and CODEOWNERS. Leaves a `review_pull_request` receipt either way, naming the commit, the event and, when the platform opened the pull request, the session and agent that opened it; never the body.
          *
-         *     **Auth:** cookie session only; scope `sessions:write`. **Idempotency-Key:** ignored.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:write`. **Idempotency-Key:** ignored.
          */
         post: operations["submitPullRequestReview"];
         delete?: never;
@@ -4026,7 +4026,7 @@ export interface paths {
          * Set whether new agents start with a workspace MCP server on
          * @description Admins signed in to the console as a person; never an API key. `default_install: true` (every server's value until changed) gives an agent created from now on the server on; `false` creates it with the server off. An agent created while the server's connection is not active also starts with it off, whatever this says. Agents that exist keep their own choice: nothing here turns the server on or off for them. There is no limit on how many servers are on by default. Writes a `set_workspace_mcp_default_install` receipt with the value before and after; `receipt_id` is null when nothing changed.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putWorkspaceMcpDefaultInstall"];
         post?: never;
@@ -4380,7 +4380,7 @@ export interface paths {
          * Set whether new agents start with a skill
          * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. `default_install: true` gives an agent created from now on the skill, attached to it and following the skill's current version (`required`). The agent is created without it while the skill has no current version (its versions are only pending, rejected or archived), while a repository's skill is switched off or its repository removed, and while the workspace attaches or forbids the name itself. Agents that exist keep their own attachments: nothing here adds or takes back one. There is no limit on how many skills are installed by default. `name` must be one a version was registered under (404 otherwise). Writes a `set_skill_default_install` receipt with the value before and after; `receipt_id` is null when nothing changed.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putSkillDefaultInstall"];
         post?: never;
@@ -5888,7 +5888,7 @@ export interface paths {
          * The workspace's teams, by name
          * @description Every member reads it. `member_count` counts the active people only. `leads` names the team's active leads, earliest added first, each by `user_id` and `display_name` alone. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["listTeams"];
         put?: never;
@@ -5938,7 +5938,7 @@ export interface paths {
          * A team and its members
          * @description An admin, and a person in the team now, read all of it (`TeamDetail`), read only: changing it stays with admins. Any other member reads its public view (`TeamPublicDetail`): the active people in it, each by `user_id`, `display_name` and `role` alone.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getTeam"];
         put?: never;
@@ -6194,14 +6194,14 @@ export interface paths {
          * What callers may do through an agent
          * @description One rule per caller target: the whole `workspace`, a `team` or a Slack `channel`. A rule's `tools_deny` and `credentials_deny` name what the caller may not use; `repositories` and `mcp_servers` name all the caller may use, `null` meaning no limit and `[]` none. Admins and the agent's own admins read it, as they edit it; never an API key. `revision` is the `If-Match` of the next edit; it moves with every change, and with the archive of a team the agent has a rule for. Reading it changes no session: these are stored rules, not a decision.
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         *     **Auth:** console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers; no scope.
          */
         get: operations["getAgentCallerLimits"];
         /**
          * Replace what callers may do through an agent
          * @description Admins and the agent's own admins; never an API key. The whole set is replaced and `If-Match: <revision>` is required, so two edits cannot overwrite each other: the later one answers 412. A target is a `workspace`, a `team` or a Slack `channel`, once each; a person is not a target here (400). Tool, MCP server and credential names are not checked. A repository id this edit adds to a target must be in the catalog (400, `details.reason_code` `repository_not_in_catalog`, `details.repository_ids`); an id the target already holds stays, whatever the catalog says now, and counts as no allowance. An admin names any live team; anyone else adds a rule only for a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`), and removing a rule needs only this right. A team that is not in the workspace or is deleted is 404. Archiving a team deletes its rules and moves the `revision` of the agents that had one. A session already running has the limits of whoever started it fixed on it again at its next turn boundary, so a limit this edit lifts no longer holds a widened server or tool back from that turn. Writes a `set_agent_caller_limits` receipt with the rules before and after unless nothing changed (`receipt_id` null, `revision` kept).
          *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putAgentCallerLimits"];
         post?: never;
@@ -6332,7 +6332,7 @@ export interface paths {
          * List the workspace's achievement categories
          * @description Every category of the caller's workspace, archived ones included (`archived_at`), by `position`. A category groups achievement rules; its name is not copied anywhere, so renaming it renames it for past achievements too. Every member reads it.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["listAchievementCategories"];
         put?: never;
@@ -6404,7 +6404,7 @@ export interface paths {
          * List the workspace's achievement types
          * @description Every type of the caller's workspace, archived ones included: the built-in `pull_request`, `code_review` and `document` (`builtin: true`, `created_by` null) first, then the ones people made. A type is what a rule counts, and names the kind of evidence it is counted from. Every member reads it.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["listAchievementTypes"];
         put?: never;
@@ -6476,7 +6476,7 @@ export interface paths {
          * List the workspace's achievement rules
          * @description The latest version of every rule of the caller's workspace, disabled ones included (`disabled_at`), grouped by category in the categories' order and by title within one. A rule is one title, one type and one definition; `judge: always` counts the type's evidence as it appears, `luna` asks the judge whether the definition holds. `agent_ids` is null: every agent. Every member reads it.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["listAchievementRules"];
         put?: never;
@@ -6570,7 +6570,7 @@ export interface paths {
          * Read how the workspace's achievement judge runs
          * @description `workspace.settings.achievement_judge` of the caller's workspace, every field filled with its default when never set, and `connections`, the enabled `openai_decisions` connections of the installation whose credential resolves: the ids `connection_id` may name. `connection_id` null leaves `luna` rules unjudged; `always` rules count regardless. Another workspace is 404. Every member reads it.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getAchievementJudge"];
         /**
@@ -6854,7 +6854,7 @@ export interface paths {
          *
          *     `scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`), with no `usage`. It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getInstallationLimits"];
         put?: never;
@@ -6914,7 +6914,7 @@ export interface paths {
          *
          *     `group_by=agent` or `group_by=user` adds `groups`: the same sessions, each once, under its agent or the user holding it, largest cost first, read in the same statement as the totals. The groups' `session_count`, `cost_usd` and `run_seconds` add up to the totals (`run_seconds` is the floor of the running total minus the floor of the one before it, so two groups of 1.5 seconds read 1 and 2), and `cost_complete` is false when any group's is. `id` is the agent id or user id; it is null for sessions without an agent, or started by a key no person created. `name` is the agent's name or the user's display name (never an email); under `scope=me` a user other than the caller is null. Without `group_by` there is no `groups`. It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getUsageSummary"];
         put?: never;
@@ -6940,7 +6940,7 @@ export interface paths {
          *
          *     `group_by=agent` adds `groups`, the same figures per agent, largest cost first; `id` and `name` are null for sessions without an agent. It is refused with `scope=agent`. It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getUsageOutcomes"];
         put?: never;
@@ -6966,7 +6966,7 @@ export interface paths {
          *
          *     `type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. Every `recent` row carries its rule, type (`type_key`, `type_name`), evidence kind, judge, review state, agent (`agent_id`, `agent_name`, null for a session made without one), its session's cost (`session_cost_usd`) and its session's achievements in force under the same filters (`session_achievement_count`). An achievement of a session the caller may not read (one in another owner, one not shared with the caller, or a `workspace`-scoped session of an agent whose managing team the caller is outside) is a row with `hidden: true` and no `session_id`, `session_title` or `title`, since those can name the session; its `link` is there only when it is a GitHub pull request or one of its reviews, as the pull request's address `https://github.com/<owner>/<repo>/pull/<n>`, and absent otherwise. A pull request row's `file_changes` counts the files its merge `added`, `modified` and `removed`, as `GET /v1/sessions/{id}/outcomes` gives them, hidden rows included since they name nothing; it is null for any other row and for a pull request not merged or not recorded, and absent from a server older than the field. Hidden rows count toward the 20; the counts include them too. Rows the caller may read have `hidden: false` and the fields as before. The period cuts on when each session was created. It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getUsageAchievements"];
         put?: never;
@@ -6996,7 +6996,7 @@ export interface paths {
          *
          *     `unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getUsageSeries"];
         put?: never;
@@ -7031,7 +7031,7 @@ export interface paths {
          *
          *     It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getUsageBreakdown"];
         put?: never;
@@ -7057,7 +7057,7 @@ export interface paths {
          *
          *     It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getUsageAgentCosts"];
         put?: never;
@@ -7083,7 +7083,7 @@ export interface paths {
          *
          *     It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getUsagePeople"];
         put?: never;
@@ -7107,7 +7107,7 @@ export interface paths {
          *
          *     A call is timed from its `tool_use` to the `tool_result` paired with it in the same session and attempt by `tool_use_id`. A call with no result yet, or with either event's time missing, counts in `calls` but in no `_ms` figure. `failed` counts results with `is_error: true`; a result without `is_error` is a success, and one whose `is_error` is not a boolean is neither. `median_ms` is read from a histogram: the middle call's time, or the mean of the two middle calls' for an even count, each read within 5% or 1 ms, except that a call of about 65 minutes or more reads as about 65 minutes, so a median that takes in such a call reads low. It is never above `max_ms`. Over whole UTC days `max_ms` is the largest time a call has had: if an earlier result later replaces a call's time, it does not come down there. Figures come from a table the reconciler fills on each pass, so a call shows up within one pass of being stored, usually seconds. Findings are chosen among every tool called in the period, past the 200 names `tools` lists too: `most_time` the largest `total_ms`, `fails_often` the highest `failed / calls`, `slowest` the largest `median_ms`; a kind no tool qualifies for is left out. A finding's `figures` are its tool's, as a row of `tools` gives them, so a finding naming a tool `tools` leaves out still shows its figures. `description` is the line an MCP server gave its tool when a session in the same scope started, the newest such session's, redacted, on one line and at most 200 characters; built-in tools, and tools no session in scope described, have `null`. The response names tools and figures only, never a session. It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getUsageTools"];
         put?: never;
@@ -7131,7 +7131,7 @@ export interface paths {
          *
          *     `session_id` and `title` are null for a session the caller may not read (one in another owner, one not shared with the caller, or a `workspace`-scoped session of an agent whose managing team the caller is outside); the call's time, duration, outcome and agent still show. `agent` is null for a session made without an agent. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included. Calls show up within one reconciler pass of being stored. It changes nothing.
          *
-         *     **Auth:** cookie session only; scope `sessions:read`.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getUsageToolCalls"];
         put?: never;

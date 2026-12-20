@@ -1251,6 +1251,8 @@ export type RouteDeclaration = {
   // outside the auth middleware (03 §3.2 allowlist). Default: scope present →
   // both credentials; absent → public probe.
   auth?: "public" | "session";
+  // A cookie-only route that no console screen calls yet.
+  screenPending?: true;
   // A public route that sets the session cookie needs the CSRF header from
   // every caller (login CSRF), not only from cookie principals.
   csrf?: "always";
@@ -2615,6 +2617,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/workspaces/{id}/emergency-stop",
     operationId: "emergencyStopWorkspace",
+    screenPending: true,
     tag: "Workspace settings",
     summary: "Stop all of the workspace's work at once (admin)",
     description:
@@ -2640,6 +2643,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/workspaces/{id}/reenable",
     operationId: "reenableWorkspace",
+    screenPending: true,
     tag: "Workspace settings",
     summary: "Turn an emergency-stopped workspace on again (admin)",
     description:
@@ -3049,6 +3053,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "put",
     path: "/v1/workspaces/{id}/github-apps/{role}/webhook-secret",
     operationId: "putWorkspaceGitHubAppWebhookSecret",
+    screenPending: true,
     tag: "Workspace settings",
     summary:
       "Store the push webhook secret of one of the workspace's GitHub Apps (admin)",
@@ -4978,6 +4983,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/sessions/{id}/audit-read",
     operationId: "auditReadSession",
+    screenPending: true,
     tag: "Admin",
     summary: "Read a session outside its share, with a reason",
     description:
@@ -4992,6 +4998,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "get",
     path: "/v1/admin/sessions",
     operationId: "listAdminSessions",
+    screenPending: true,
     tag: "Admin",
     summary: "Every session of the workspace, metadata only",
     description:
@@ -5091,6 +5098,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/admin/sessions/{id}/recovery-decisions",
     operationId: "adminDecideSessionRecovery",
+    screenPending: true,
     tag: "Admin",
     summary: "Decide recovery for any session of the workspace",
     description:
@@ -5118,6 +5126,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/admin/sessions/{id}/execution-revocation",
     operationId: "adminRevokeSessionExecution",
+    screenPending: true,
     tag: "Admin",
     summary: "Revoke a session's execution Grant, with a reason",
     description:
@@ -5145,6 +5154,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/admin/sessions/{id}/execution-restore",
     operationId: "adminRestoreSessionExecution",
+    screenPending: true,
     tag: "Admin",
     summary: "Lift a session's execution revocation, with a reason",
     description:
@@ -7808,6 +7818,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "put",
     path: "/v1/workspace/mcp-servers/{id}/default-install",
     operationId: "putWorkspaceMcpDefaultInstall",
+    screenPending: true,
     tag: "Workspace settings",
     summary: "Set whether new agents start with a workspace MCP server on",
     description: `${WORKSPACE_MCP_MANAGERS} \`default_install: true\` (every server's value until changed) gives an agent created from now on the server on; \`false\` creates it with the server off. An agent created while the server's connection is not active also starts with it off, whatever this says. Agents that exist keep their own choice: nothing here turns the server on or off for them. There is no limit on how many servers are on by default. Writes a \`set_workspace_mcp_default_install\` receipt with the value before and after; \`receipt_id\` is null when nothing changed.`,
@@ -8346,6 +8357,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "put",
     path: "/v1/workspace/skills/{name}/default-install",
     operationId: "putSkillDefaultInstall",
+    screenPending: true,
     tag: "Workspace settings",
     summary: "Set whether new agents start with a skill",
     description: `${SKILL_MANAGERS} \`default_install: true\` gives an agent created from now on the skill, attached to it and following the skill's current version (\`required\`). The agent is created without it while the skill has no current version (its versions are only pending, rejected or archived), while a repository's skill is switched off or its repository removed, and while the workspace attaches or forbids the name itself. Agents that exist keep their own attachments: nothing here adds or takes back one. There is no limit on how many skills are installed by default. \`name\` must be one a version was registered under (404 otherwise). Writes a \`set_skill_default_install\` receipt with the value before and after; \`receipt_id\` is null when nothing changed.`,
@@ -11031,6 +11043,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "get",
     path: "/v1/agents/{id}/caller-limits",
     operationId: "getAgentCallerLimits",
+    screenPending: true,
     tag: "Agents",
     summary: "What callers may do through an agent",
     description:
@@ -11059,6 +11072,7 @@ export const API_ROUTE_DECLARATIONS = [
     method: "put",
     path: "/v1/agents/{id}/caller-limits",
     operationId: "putAgentCallerLimits",
+    screenPending: true,
     tag: "Agents",
     summary: "Replace what callers may do through an agent",
     description:
@@ -12561,6 +12575,7 @@ function errorContext(route: RouteDeclaration): ErrorContext {
     scope: scopeOf(route),
     scopeCheckedBy: route.scopeCheckedBy ?? "api",
     auth: route.auth ?? "any",
+    screenPending: route.screenPending === true,
     csrf:
       route.csrf === "always"
         ? "always"

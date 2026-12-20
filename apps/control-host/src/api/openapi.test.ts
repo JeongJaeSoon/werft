@@ -962,8 +962,11 @@ describe("OpenAPI document", () => {
       const scope = rest["x-scope"];
       if (scope && route.auth === "session") {
         // A scope beside `auth: "session"` is the signed-in role's check.
+        const cookieOnly = route.screenPending
+          ? "console screen in preparation; until then call it from an admin sign-in session (an exception); not for external callers"
+          : "console only (cookie session); not for external callers";
         expect(description, route.operationId).toContain(
-          `**Auth:** console only (cookie session); not for external callers; scope \`${scope}\`.`,
+          `**Auth:** ${cookieOnly}; scope \`${scope}\`.`,
         );
         expect(description, route.operationId).not.toContain(
           "(API key or cookie session)",
@@ -999,6 +1002,13 @@ describe("OpenAPI document", () => {
     expect(operation("post", "/v1/auth/logout").description).toContain(
       "**Auth:** console only (cookie session); not for external callers",
     );
+    for (const route of ROUTES.filter((r) => r.screenPending)) {
+      expect(route.auth, route.operationId).toBe("session");
+      expect(
+        operation(route.method, route.path).description,
+        route.operationId,
+      ).toContain("**Auth:** console screen in preparation; until then");
+    }
     expect(
       operation("get", "/v1/sessions/{id}/events").parameters.find(
         (p) => p.name === "Last-Event-ID",
