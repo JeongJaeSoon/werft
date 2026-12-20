@@ -209,7 +209,7 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" "${WEB
 
 - `scope=me`: Sessions created in the period by you.
 - `scope=agent&agent_id=…`: All sessions for that agent; workspace admins and that agent's admins only (`403` for other members, `404` for missing/other-workspace agents; cannot combine with `group_by`).
-- `scope=installation` and `GET /v1/limits` (including SDK `limits.get()`): Signed-in workspace admins only (`403` for API keys and members). `GET /v1/limits` reports `usage.outputs` (`used_bytes`, `updated_at`, `complete`) for `out/` artifacts in object storage, deduplicated across checkpoints and tracked separately from `usage.storage` and `storage_limit_bytes`.
+- `scope=installation` and `GET /v1/limits`: Signed-in workspace admins only (`403` for members, `403` `web_session_required` for API keys). `GET /v1/limits` reports `usage.outputs` (`used_bytes`, `updated_at`, `complete`) for `out/` artifacts in object storage, deduplicated across checkpoints and tracked separately from `usage.storage` and `storage_limit_bytes`.
 - `GET /v1/limits?scope=me`: Any signed-in member reads per-session thresholds (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`) without `usage` (`403` for API keys).
 
 Reference: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits)

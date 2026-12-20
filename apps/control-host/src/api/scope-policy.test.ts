@@ -230,4 +230,11 @@ describe("requiredScope", () => {
     expect(requiredScope("POST", "/v1/auth/logout")).toBeNull();
     expect(requiredScope("POST", "/v1/auth/login")).toBeNull();
   });
+
+  test("asks the audit log's list and count for sessions:read at the edge, as any signed-in read", () => {
+    expect(requiredScope("GET", "/v1/audit/events")).toBe("sessions:read");
+    expect(requiredScope("GET", "/v1/audit/events/counts")).toBe(
+      "sessions:read",
+    );
+  });
 });

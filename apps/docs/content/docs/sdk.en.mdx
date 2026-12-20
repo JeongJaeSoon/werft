@@ -32,7 +32,7 @@ const werft = new Werft({
 
 `apiKey` never appears in error messages, `inspect`, or JSON output. Types are generated from OpenAPI with open response enums so new server values do not break callers, while request types remain closed. The SDK does not schema-validate response bodies; validation belongs to `validate` in `@werft-ai/client`.
 
-`sessions.list` and `turns.list` return the first page on `await` (`page.nextPage()` is `null` on the last page) and iterate all items with `for await`. Callers must supply `expected_revision` for `pause`, `resume`, `terminate`, and `close`; the SDK never auto-fills it or retries `REVISION_CONFLICT`. `limits.get` (`GET /v1/limits`) requires a signed-in workspace admin and returns 403 with an API key.
+`sessions.list` and `turns.list` return the first page on `await` (`page.nextPage()` is `null` on the last page) and iterate all items with `for await`. Callers must supply `expected_revision` for `pause`, `resume`, `terminate`, and `close`; the SDK never auto-fills it or retries `REVISION_CONFLICT`.
 
 ## Using a separate approval key [#separate-approval-key]
 
@@ -59,7 +59,7 @@ Field names use the HTTP API's snake_case. Web-only management APIs (agents, mem
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | Control and close sessions | [Lifecycle](/sessions/lifecycle), [Close](/sessions/close) |
 | `sessions.recoveryDecisions.create` | Submit a recovery decision | [Lifecycle](/sessions/lifecycle) |
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | Push requests and pull requests | [Push requests and receipts](/approvals/request) |
-| `receipts.get`, `auth.me`, `connections.list`, `limits.get`, `root.get` | Receipts, auth, connections, limits, root | [Push requests and receipts](/approvals/request) |
+| `receipts.get`, `auth.me`, `connections.list`, `root.get` | Receipts, auth, connections, root | [Push requests and receipts](/approvals/request) |
 
 ## Errors [#errors]
 

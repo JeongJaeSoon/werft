@@ -32,7 +32,7 @@ const werft = new Werft({
 
 `apiKey` はエラーメッセージ、`inspect`、JSON のいずれにも出力されません。型は OpenAPI から生成され、レスポンスの enum は開いた union なのでサーバーが新しい値を追加しても壊れません（リクエスト型は閉じています）。SDK はレスポンス本文のスキーマ検証を行わず、検証は `@werft-ai/client` の `validate` が担います。
 
-`sessions.list` と `turns.list` は `await` で最初のページ（最終ページの `page.nextPage()` は `null`）、`for await` で全項目を返します。`pause`・`resume`・`terminate`・`close` の `expected_revision` は呼び出し側が渡し、SDK が補完したり `REVISION_CONFLICT` を自動再送したりはしません。`limits.get`（`GET /v1/limits`）はサインイン済みワークスペースの管理者専用で、API キーでは 403 になります。
+`sessions.list` と `turns.list` は `await` で最初のページ（最終ページの `page.nextPage()` は `null`）、`for await` で全項目を返します。`pause`・`resume`・`terminate`・`close` の `expected_revision` は呼び出し側が渡し、SDK が補完したり `REVISION_CONFLICT` を自動再送したりはしません。
 
 ## 承認用のキーを分けて使う [#separate-approval-key]
 
@@ -59,7 +59,7 @@ const approver = werft.withOptions({
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | セッションの制御とクローズ | [状態とライフサイクル](/sessions/lifecycle)、[クローズ](/sessions/close) |
 | `sessions.recoveryDecisions.create` | 復旧判断の送信 | [状態とライフサイクル](/sessions/lifecycle) |
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | push リクエストと PR 操作 | [push リクエストとレシート](/approvals/request) |
-| `receipts.get`, `auth.me`, `connections.list`, `limits.get`, `root.get` | レシート・認証・接続・上限・状態 | [push リクエストとレシート](/approvals/request) |
+| `receipts.get`, `auth.me`, `connections.list`, `root.get` | レシート・認証・接続・状態 | [push リクエストとレシート](/approvals/request) |
 
 ## エラー [#errors]
 

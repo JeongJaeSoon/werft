@@ -12,7 +12,6 @@ import type {
   ApiRoot,
   AuthMe,
   Connections,
-  InstallationLimits,
   Receipt,
   ReceiptId,
 } from "./types.ts";
@@ -71,9 +70,6 @@ export class Werft {
   };
   /** This key's owner and scopes. */
   readonly auth: { me(options?: RequestOptions): Promise<AuthMe> };
-  readonly limits: {
-    get(options?: RequestOptions): Promise<InstallationLimits>;
-  };
   /** The provider connections a release may run on, with their models. */
   readonly connections: {
     list(options?: RequestOptions): Promise<Connections>;
@@ -156,25 +152,6 @@ export class Werft {
           ({ signal, headers }) => api.GET("/v1/auth/me", { signal, headers }),
           o,
         ),
-    };
-    this.limits = {
-      get: async (o) => {
-        const limits = await call(
-          policy,
-          "read",
-          ({ signal, headers }) =>
-            api.GET("/v1/limits", {
-              params: { query: { scope: "installation" } },
-              signal,
-              headers,
-            }),
-          o,
-        );
-        if (limits.scope !== "installation") {
-          throw new TypeError(`unexpected limits scope ${limits.scope}`);
-        }
-        return limits;
-      },
     };
     this.connections = {
       list: (o) =>

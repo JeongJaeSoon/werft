@@ -209,7 +209,7 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" "${WEB
 
 - `scope=me`: 본인이 기간 내 시작한 세션 합계.
 - `scope=agent&agent_id=…`: 해당 에이전트 전체 세션 합계. workspace admin과 그 에이전트 관리자만 조회 가능(그 외 구성원은 `403`, 없는 에이전트는 `404`, `group_by`와 병행 불가).
-- `scope=installation`과 `GET /v1/limits`(SDK `limits.get()` 포함): 로그인한 workspace admin 전용(API 키·일반 구성원은 `403`). `GET /v1/limits`의 `usage.outputs`는 `out/` 산출물 크기(`used_bytes`, `updated_at`, `complete`)로 checkpoint 간 중복 없이 계산되며 `usage.storage`·`storage_limit_bytes`와 별개다.
+- `scope=installation`과 `GET /v1/limits`: 로그인한 workspace admin 전용(일반 구성원은 `403`, API 키는 `403` `web_session_required`). `GET /v1/limits`의 `usage.outputs`는 `out/` 산출물 크기(`used_bytes`, `updated_at`, `complete`)로 checkpoint 간 중복 없이 계산되며 `usage.storage`·`storage_limit_bytes`와 별개다.
 - `GET /v1/limits?scope=me`: 로그인한 구성원 누구나 세션 단위 값(`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`)만 조회(`usage` 제외, API 키는 `403`).
 
 레퍼런스: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
