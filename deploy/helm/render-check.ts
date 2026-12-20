@@ -5887,6 +5887,12 @@ function checkWorkerMemorySizing(): string[] {
   if (schedulerEnv(small).WORKER_MEMORY_MB !== "2048") {
     fail("the small-node example does not give workers 2048 MiB");
   }
+  const exampleValues = JSON.stringify(
+    Bun.YAML.parse(readFileSync(smallNodeExample, "utf8")),
+  );
+  if (exampleValues !== JSON.stringify({ worker: { memoryMb: 2048 } })) {
+    fail(`the small-node example sets ${exampleValues}`);
+  }
 
   const notes = notesOf([]);
   for (const line of [
@@ -6176,6 +6182,38 @@ errors.push(
     );
   }
 }
+
+/** A rollout keeps every api Pod up; NOTES warn of an install with one. */
+function checkApiRollout(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`api rollout: ${message}`);
+  const autoscaled = ["--set", "api.autoscaling.enabled=true"];
+  const single = ["--set", "api.replicas=1"];
+  for (const args of [[], autoscaled, single]) {
+    const api = render(["-f", ciDigests, ...args]).find(
+      (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-api",
+    );
+    const strategy = api?.spec.strategy;
+    if (
+      strategy?.type !== "RollingUpdate" ||
+      strategy.rollingUpdate?.maxUnavailable !== 0 ||
+      strategy.rollingUpdate?.maxSurge !== 1
+    ) {
+      fail(`${args.join(" ")} gives the api ${JSON.stringify(strategy)}`);
+    }
+  }
+  const WARNING = "while that one Pod restarts";
+  if (!notesOf(single).includes(WARNING)) {
+    fail("NOTES do not warn of a single api Pod");
+  }
+  for (const args of [[], [...single, ...autoscaled]]) {
+    if (notesOf(args).includes(WARNING)) {
+      fail(`NOTES warn of a single api Pod with "${args.join(" ")}"`);
+    }
+  }
+  return found;
+}
+errors.push(...checkApiRollout());
 
 /**
  * The api's autoscaler, the api and proxy disruption budgets and their
@@ -6565,6 +6603,6 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values, a Pod that takes every connection too); the service mesh opt-out (rendered with a worker namespace and a highest-level class set, so every conditional Pod template shows up: the Pod templates of the egress proxy, conversation runtime, isolation checks, the check's hand-over Job, hooks, CronJobs and pre-pull carry both labels as strings, the api, scheduler, reconciler, Slack and metrics Pods neither, a Pod template of any other component refused, no selector naming them)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api rollout keeping every Pod up (NOTES warn of a single one), the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values, a Pod that takes every connection too); the service mesh opt-out (rendered with a worker namespace and a highest-level class set, so every conditional Pod template shows up: the Pod templates of the egress proxy, conversation runtime, isolation checks, the check's hand-over Job, hooks, CronJobs and pre-pull carry both labels as strings, the api, scheduler, reconciler, Slack and metrics Pods neither, a Pod template of any other component refused, no selector naming them)`,
 );
 if (leftOut.length > 0) console.log(leftOut.join("\n"));

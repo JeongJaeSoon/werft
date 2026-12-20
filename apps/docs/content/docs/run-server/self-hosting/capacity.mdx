@@ -141,6 +141,9 @@ config:
 | 1536 | 10 | – |
 | 1024 | 15 | 3 (CPU가 먼저 참) |
 | 768 | 17 (CPU가 먼저 참) | – |
+| 350 | 재지 않음 | 재지 않음 |
+
+350은 일하는 worker의 메모리를 잰 값(C-80 측정: p95 347MiB, 최대 376MiB)에 맞춘 request다. 위의 resume peak보다 작으므로, 큰 transcript를 resume하는 worker는 request를 넘고 노드 메모리가 모자라면 먼저 축출될 수 있다. 이 값으로 낮추는 것은 `worker.memoryRequestMb`뿐이고 limit(`worker.memoryMb`)은 그대로 둔다.
 
 | 메모리 압박 장면(allocatable 8GiB) | 결과 |
 |---|---|

@@ -150,6 +150,9 @@ config:
 | 1536 | 10 | – |
 | 1024 | 15 | 3（CPU が先に埋まる） |
 | 768 | 17（CPU が先に埋まる） | – |
+| 350 | 未測定 | 未測定 |
+
+350 は、作業中の worker のメモリの実測値（C-80 の測定: p95 347MiB、最大 376MiB）に合わせた request です。上記の resume peak より小さいため、大きな transcript を resume する worker は request を超え、ノードのメモリが足りなくなると先に退避されることがあります。ここまで下げるのは request（`worker.memoryRequestMb`）だけで、limit（`worker.memoryMb`）はそのままにします。
 
 | メモリ圧迫の場面（allocatable 8GiB） | 結果 |
 |---|---|
