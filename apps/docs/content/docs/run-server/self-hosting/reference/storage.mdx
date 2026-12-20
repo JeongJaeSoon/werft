@@ -145,7 +145,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-reco
 
 ## 끝을 모르는 예산 예약 풀기
 
-lease(`5`분) 안에 사용량 보고가 없어 `unknown_at`으로 묶인 예산 예약 중, 끝난 턴의 예약은 호출 후 `1`시간이 지나면 reconciler가 추정 확정(`resolution: "estimated"`)으로 자동 정산한다. 그 밖의 예약(`outcome_unknown` 턴, 턴 없는 판단·요약 호출)은 운영자 CLI로 조회하고 푼다.
+lease(`5`분) 안에 사용량 보고가 없어 `unknown_at`으로 묶인 예산 예약 중, 끝난 턴의 예약과 턴 없는 판단·요약 호출의 예약은 호출 후 `1`시간이 지나면 reconciler가 추정 확정(`resolution: "estimated"`)으로 자동 정산한다. 턴 없는 판단·요약 호출은 요청 크기로 추정해, 보낸 바이트의 4분의 1을 입력 토큰으로 매기고 출력은 `0`으로 본다. 그 밖의 예약(`outcome_unknown` 턴, 턴이 지워진 m2 호출, 호출 종류가 없는 옛 행)은 운영자 CLI로 조회하고 푼다.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20
