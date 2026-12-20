@@ -427,7 +427,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
       <div class="whitespace-nowrap px-4 max-md:px-3">
         <span data-slot="stat-value" class="font-medium font-mono text-number tracking-normal tabular-nums max-md:text-title">128</span>
       </div>
-      <div class="truncate px-4 text-caption text-subtle-foreground leading-4 max-md:px-3">지난주보다 12 많음</div>
+      <div title="지난주보다 12 많음" class="truncate px-4 text-caption text-subtle-foreground leading-4 max-md:px-3">지난주보다 12 많음</div>
     </div>
     <div data-slot="stat-card" class="flex flex-col rounded-card text-card-foreground min-w-0 gap-1 border-0 bg-surface-sunken py-4 max-md:py-3">
       <div class="flex items-center gap-2 whitespace-nowrap px-4 text-caption leading-4 text-muted-foreground max-md:px-3">연결된 저장소</div>

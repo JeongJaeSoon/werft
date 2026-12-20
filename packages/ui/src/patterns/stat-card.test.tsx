@@ -82,4 +82,24 @@ describe("StatCard 한 줄", () => {
     expect(rows[1]?.classList.contains("whitespace-nowrap")).toBe(true);
     expect(rows[2]?.classList.contains("truncate")).toBe(true);
   });
+
+  test("글 설명은 잘려도 전체를 볼 수 있게 title로 단다", () => {
+    const { parts: rows } = parts();
+    expect(rows[2]?.getAttribute("title")).toBe("지난 7일");
+  });
+
+  test("노드 설명에는 title을 달지 않는다", () => {
+    const { container } = render(
+      <StatCard
+        label="연결된 저장소"
+        value="7"
+        description={<span>지난 7일</span>}
+      />,
+    );
+    const note = container.querySelector<HTMLElement>(
+      '[data-slot="stat-card"] > div:last-child',
+    );
+    expect(note?.textContent).toBe("지난 7일");
+    expect(note?.hasAttribute("title")).toBe(false);
+  });
 });

@@ -66,7 +66,10 @@ export function StatCard({
         </div>
       ) : null}
       {description ? (
-        <div className="truncate px-4 text-caption text-subtle-foreground leading-4 max-md:px-3">
+        <div
+          title={typeof description === "string" ? description : undefined}
+          className="truncate px-4 text-caption text-subtle-foreground leading-4 max-md:px-3"
+        >
           {description}
         </div>
       ) : null}
