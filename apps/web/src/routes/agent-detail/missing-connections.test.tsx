@@ -98,7 +98,28 @@ const lines = async () => {
     .map((line) => line.textContent);
 };
 
-describe("에이전트 상세의 빠진 연결 칸", () => {
+describe("githubAppState", () => {
+  test("한 App은 설치되어 있고 다른 App은 확인에 실패해도 GitHub가 빠졌다고 하지 않는다", () => {
+    const failed = githubConnection({
+      check: {
+        state: "failed",
+        reason_code: "github_unavailable",
+        checked_at: AT,
+      },
+    });
+    const installed = githubConnection({
+      installations: [githubInstallation()],
+    });
+    for (const connections of [
+      [installed, failed],
+      [failed, installed],
+    ]) {
+      expect(githubAppState({ ...githubSettings(), connections })).toBe("done");
+    }
+  });
+});
+
+describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
   test("Slack 앱이 없고, GitHub를 켰는데 워크스페이스에 App이 없으면 두 줄이 보인다", async () => {
     renderAt(DETAIL, routes());
     await waitFor(async () =>
@@ -135,7 +156,18 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
         "Slack이 아직 연결되지 않았습니다연결하기: Slack",
       ]),
     );
+    expect(screen.getByText("게시 전에 남은 것 1")).toBeTruthy();
     expect(api.calls.some((c) => c.path === GITHUB_SETTINGS)).toBe(false);
+  });
+
+  test("Slack 봇은 있고 GitHub만 빠졌으면 한 줄이고 이름 끝 수는 1이다", async () => {
+    renderAt(DETAIL, routes({ bot: true }));
+    await waitFor(async () =>
+      expect(await lines()).toEqual([
+        "GitHub가 아직 연결되지 않았습니다연결하기: GitHub",
+      ]),
+    );
+    expect(screen.getByText("게시 전에 남은 것 1")).toBeTruthy();
   });
 
   test("설치 목록을 읽지 못한 App이 있으면 GitHub가 빠졌다고 하지 않는다", async () => {
@@ -157,25 +189,6 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
         "Slack이 아직 연결되지 않았습니다연결하기: Slack",
       ]),
     );
-  });
-
-  test("한 App은 설치되어 있고 다른 App은 확인에 실패해도 GitHub가 빠졌다고 하지 않는다", () => {
-    const failed = githubConnection({
-      check: {
-        state: "failed",
-        reason_code: "github_unavailable",
-        checked_at: AT,
-      },
-    });
-    const installed = githubConnection({
-      installations: [githubInstallation()],
-    });
-    for (const connections of [
-      [installed, failed],
-      [failed, installed],
-    ]) {
-      expect(githubAppState({ ...githubSettings(), connections })).toBe("done");
-    }
   });
 
   test("보관된 에이전트에는 칸이 없고 읽지도 않는다", async () => {

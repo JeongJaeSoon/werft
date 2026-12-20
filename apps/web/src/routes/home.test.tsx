@@ -1,4 +1,4 @@
-import { describe, expect, jest, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import type { ApiClient } from "@werft-ai/client";
 import type { MemberView, SettingsConnection } from "@werft-ai/contracts";
 import { waitingSessionsQuery, withQueryScope } from "@werft-ai/core";
@@ -183,10 +183,9 @@ describe("bootstrap checklist", () => {
     expect(checklistSteps()[6]?.textContent).toContain("Slack 앱 연결하기");
   });
 
-  test("GitHub 단계는 건너뛸 수 있고, 건너뛰면 단계가 빠지고 그 선택을 기억한다", async () => {
-    const user = await setupUser();
-    globalThis.localStorage.clear();
-    renderAt("/", {
+  describe("GitHub 단계 건너뛰기", () => {
+    const SKIP_KEY = `ap.home.skip-github.${WORKSPACE_ID}`;
+    const skipRoutes = () => ({
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner], next_cursor: null })),
@@ -194,29 +193,135 @@ describe("bootstrap checklist", () => {
       "GET /v1/agents": agentServer().routes["GET /v1/agents"],
       ...noSessions,
     });
-    const skip = await screen.findByRole("button", { name: "건너뛰기" });
-    expect(
-      checklistSteps().filter((step) => within(step).queryByText("건너뛰기")),
-    ).toHaveLength(1);
-    expect(
-      within(checklistSteps()[3] as HTMLElement).getByText(
-        /건너뛸 수 있습니다/,
-      ),
-    ).toBeTruthy();
-    try {
+
+    afterEach(() => {
+      globalThis.localStorage.clear();
+    });
+
+    // Storage that refuses one method for the skip key and works for the rest.
+    // happy-dom hands out bound methods once used, so a prototype spy misses.
+    function refuse(method: "getItem" | "setItem") {
+      const real = globalThis.localStorage;
+      let refused = 0;
+      const stub = new Proxy(real, {
+        get(target, prop) {
+          const value = Reflect.get(target, prop, target);
+          if (typeof value !== "function") return value;
+          if (prop !== method) return value.bind(target);
+          return (key: string, ...rest: string[]) => {
+            if (key.startsWith("ap.home.skip-github.")) {
+              refused += 1;
+              throw new Error("blocked");
+            }
+            return (value as (...a: string[]) => unknown).call(
+              target,
+              key,
+              ...rest,
+            );
+          };
+        },
+      });
+      Object.defineProperty(globalThis, "localStorage", {
+        value: stub,
+        configurable: true,
+        writable: true,
+      });
+      return {
+        refused: () => refused,
+        restore: () =>
+          Object.defineProperty(globalThis, "localStorage", {
+            value: real,
+            configurable: true,
+            writable: true,
+          }),
+      };
+    }
+
+    test('건너뛸 수 있고, 건너뛰면 단계가 빠지고 이 워크스페이스 키로 "1"이 남는다', async () => {
+      const user = await setupUser();
+      globalThis.localStorage.clear();
+      renderAt("/", skipRoutes());
+      const skip = await screen.findByRole("button", { name: "건너뛰기" });
+      expect(
+        checklistSteps().filter((step) => within(step).queryByText("건너뛰기")),
+      ).toHaveLength(1);
+      const step = checklistSteps()[3] as HTMLElement;
+      expect(within(step).getByText(/건너뛸 수 있습니다/)).toBeTruthy();
+      // Skip sits before the GitHub button on the same row.
+      const connect = within(step).getByRole("link", { name: /GitHub 연동/ });
+      expect(
+        skip.compareDocumentPosition(connect) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
       await user.click(skip);
       await waitFor(() =>
         expect(screen.queryByText("GitHub App 연결하기")).toBeNull(),
       );
       expect(screen.queryByRole("button", { name: "건너뛰기" })).toBeNull();
-      expect(
-        Object.keys(globalThis.localStorage).some((k) =>
-          k.startsWith("ap.home.skip-github."),
-        ),
-      ).toBe(true);
-    } finally {
-      globalThis.localStorage.clear();
-    }
+      expect(globalThis.localStorage.getItem(SKIP_KEY)).toBe("1");
+    });
+
+    test("이 워크스페이스 키가 저장된 채 열면 GitHub 단계가 없다", async () => {
+      globalThis.localStorage.setItem(SKIP_KEY, "1");
+      renderAt("/", skipRoutes());
+      await waitFor(() => expect(checklistSteps()).toHaveLength(7));
+      expect(screen.queryByText("GitHub App 연결하기")).toBeNull();
+    });
+
+    test("다른 워크스페이스 키만 저장돼 있으면 GitHub 단계가 있다", async () => {
+      globalThis.localStorage.setItem(
+        "ap.home.skip-github.other-workspace",
+        "1",
+      );
+      renderAt("/", skipRoutes());
+      await waitFor(() => expect(checklistSteps()).toHaveLength(8));
+      expect(screen.getByText("GitHub App 연결하기")).toBeTruthy();
+    });
+
+    test("GitHub가 이미 설치된 홈에는 건너뛰기가 없다", async () => {
+      renderAt("/", {
+        ...skipRoutes(),
+        [`GET ${GITHUB_SETTINGS}`]: () =>
+          json(200, {
+            ...githubSettings(),
+            connections: [
+              githubConnection({ installations: [githubInstallation()] }),
+            ],
+          }),
+      });
+      const read = await states();
+      await waitFor(() => expect(read()[3]).toBe("done"));
+      expect(screen.queryByRole("button", { name: "건너뛰기" })).toBeNull();
+    });
+
+    test("저장소를 읽지 못해도 홈이 그려지고 단계가 남는다", async () => {
+      const storage = refuse("getItem");
+      try {
+        renderAt("/", skipRoutes());
+        await waitFor(() => expect(checklistSteps()).toHaveLength(8));
+        expect(storage.refused()).toBeGreaterThan(0);
+        expect(screen.getByText("GitHub App 연결하기")).toBeTruthy();
+      } finally {
+        storage.restore();
+      }
+    });
+
+    test("저장소에 쓰지 못해도 누른 뒤 그 화면에서는 단계가 빠진다", async () => {
+      const user = await setupUser();
+      const storage = refuse("setItem");
+      try {
+        renderAt("/", skipRoutes());
+        await user.click(
+          await screen.findByRole("button", { name: "건너뛰기" }),
+        );
+        await waitFor(() =>
+          expect(screen.queryByText("GitHub App 연결하기")).toBeNull(),
+        );
+        expect(storage.refused()).toBe(1);
+      } finally {
+        storage.restore();
+      }
+    });
   });
 
   test("초대를 보냈고 활성 release가 있는 에이전트가 있으면 두 단계가 완료다", async () => {
