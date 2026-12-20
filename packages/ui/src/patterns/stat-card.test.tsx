@@ -36,6 +36,7 @@ describe("StatCard 높이", () => {
     expect(cardClasses).toContain("gap-1");
     expect(cardClasses).toContain("border-0");
     expect(cardClasses).not.toContain("gap-3");
+    expect(cardClasses).toContain("min-w-0");
     expect(cardClasses).toContain("bg-surface-sunken");
     expect(cardClasses).toContain("rounded-card");
     expect(cardClasses).not.toContain("rounded-none");
@@ -43,6 +44,10 @@ describe("StatCard 높이", () => {
     expect(rows[0]?.classList.contains("text-muted-foreground")).toBe(true);
     expect(rows[0]?.classList.contains("leading-4")).toBe(true);
     expect(rows[2]?.classList.contains("leading-4")).toBe(true);
+    expect(rows[2]?.classList.contains("text-subtle-foreground")).toBe(true);
+    for (const row of rows) {
+      expect(row.classList.contains("px-4")).toBe(true);
+    }
     expect(value.classList.contains("text-number")).toBe(true);
     expect(2 * 16 + 16 + 32 + 16 + 2 * 4).toBe(104);
   });
