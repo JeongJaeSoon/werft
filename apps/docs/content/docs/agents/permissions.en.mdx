@@ -262,6 +262,14 @@ The method belongs to **each connection**, not to the server. A connection signs
 
 Taking a method out disconnects every connection made with it, whoever's it is. When some would be disconnected, the request is first refused with `400` (`details.reason_code` is `connections_would_disconnect`, `details.connections` the number) and saves only when sent again with `acknowledge_disconnects: true`. The screen shows the number and asks you to press **Disconnect and save** once more. Each change leaves a `set_workspace_mcp_accepted_auth_kinds` receipt.
 
+### Connection levels [#workspace-mcp-connection-layers]
+
+Each server has its **connection levels**: whose connections it may have. They are one or more of workspace, agent and personal. A server nobody has set takes all three, whichever sign-in methods it takes. A workspace admin changes them under **Connection levels** on the server's row (`PUT /v1/workspace/mcp-servers/{id}/connection-layers`).
+
+Turning a level off disconnects the connections at that level and deletes their stored secrets. Connections at the other levels stay. When some would be disconnected, the number is confirmed first, as with sign-in methods (`acknowledge_disconnects: true`). Each change leaves a `set_workspace_mcp_connection_layers` receipt.
+
+On a server with the workspace level off, putting in a token or starting the workspace's sign-in is refused with `400` (`layer_off`). Registering through the API with `workspace` left out of `connection_layers` needs no token. This version cannot connect an agent's or a person's own connection, so no tools are read from a server with the workspace level off.
+
 ### Personal account MCP review switch
 
 The workspace setting **Personal account MCP review** (**Review every result from a personal account before posting**) is off by default. While it is on, a result that someone's own MCP connection produced in a channel is never posted to the thread before that person reviews it, and the question card no longer offers [Allow]. An [Allow] chosen before the switch was turned on is read as review. DMs and sessions only that person can see post nothing to a shared place, so they do not change. Only workspace admins can change it.
