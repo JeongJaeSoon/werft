@@ -3110,6 +3110,16 @@
           },
           "budget_time_zone": {
             "type": "string"
+          },
+          "slack_channel_kind_check_utc_minute": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1439
+          },
+          "slack_channel_kind_check_interval_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 168
           }
         },
         "additionalProperties": false
@@ -23115,6 +23125,62 @@
             ],
             "additionalProperties": false
           },
+          "slack_channel_kind_check_utc_minute": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1439
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1439
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "slack_channel_kind_check_interval_hours": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 168
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 168
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -23267,6 +23333,8 @@
           "slack_task_reply_wait_sec",
           "packages_min_release_age_days",
           "budget_time_zone",
+          "slack_channel_kind_check_utc_minute",
+          "slack_channel_kind_check_interval_hours",
           "session_archive"
         ],
         "additionalProperties": false
@@ -24530,6 +24598,62 @@
             ],
             "additionalProperties": false
           },
+          "slack_channel_kind_check_utc_minute": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1439
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1439
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "slack_channel_kind_check_interval_hours": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 168
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 168
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -24687,6 +24811,8 @@
           "slack_task_reply_wait_sec",
           "packages_min_release_age_days",
           "budget_time_zone",
+          "slack_channel_kind_check_utc_minute",
+          "slack_channel_kind_check_interval_hours",
           "session_archive"
         ],
         "additionalProperties": false
@@ -81534,7 +81660,7 @@
           "Installation settings"
         ],
         "summary": "Execution settings for the whole installation",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. A session's `permission_wait` only shortens either. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. No setting turns parks off. The values apply to every workspace of the installation. `packages_redirect_overlaps` is not a setting: the saved `packages_redirect_hosts` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. `allowed_address_refusals` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as `credential_route_host`, `packages_redirect_host` or `resolves_to_private`, each `host:port` once with its `reason`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. `budget_time_zone` (an IANA time zone name, default `UTC`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. `budget_time_zone_change` is not a setting: `{previous, applies_from}` while a saved zone waits for that 1st, `previous` cutting months until `applies_from`, and null once the saved zone cuts them. A second change in the same month keeps `previous` and `applies_from`. Absent from an API older than it.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. A session's `permission_wait` only shortens either. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. No setting turns parks off. The values apply to every workspace of the installation. `packages_redirect_overlaps` is not a setting: the saved `packages_redirect_hosts` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. `allowed_address_refusals` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as `credential_route_host`, `packages_redirect_host` or `resolves_to_private`, each `host:port` once with its `reason`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. `budget_time_zone` (an IANA time zone name, default `UTC`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. `budget_time_zone_change` is not a setting: `{previous, applies_from}` while a saved zone waits for that 1st, `previous` cutting months until `applies_from`, and null once the saved zone cuts them. A second change in the same month keeps `previous` and `applies_from`. Absent from an API older than it. `slack_channel_kind_check_utc_minute` (0 to 1439, default 240, which is 04:00 UTC) and `slack_channel_kind_check_interval_hours` (1 to 168, default 24) say when the Slack role asks Slack again whether each channel with sessions is public or private, and moves the sessions of one that changed. The checks fall every interval from that minute of 1970-01-01. A change applies from the next check due.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -81813,6 +81939,18 @@
                   "budget_time_zone": {
                     "value": "UTC",
                     "default": "UTC",
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "slack_channel_kind_check_utc_minute": {
+                    "value": 240,
+                    "default": 240,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "slack_channel_kind_check_interval_hours": {
+                    "value": 24,
+                    "default": 24,
                     "saved": false,
                     "blocked": false
                   },
@@ -82253,6 +82391,18 @@
                   "budget_time_zone": {
                     "value": "UTC",
                     "default": "UTC",
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "slack_channel_kind_check_utc_minute": {
+                    "value": 240,
+                    "default": 240,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "slack_channel_kind_check_interval_hours": {
+                    "value": 24,
+                    "default": 24,
                     "saved": false,
                     "blocked": false
                   },
@@ -166094,7 +166244,7 @@
           "Limits & receipts"
         ],
         "summary": "Current outcome of an accepted command",
-        "description": "Reads the current outcome of a command by the `receipt_id` its response returned: `accepted` while it is in progress, then `succeeded`, `failed` (with `error`) or `unknown` (nobody can say; `error` explains). Poll until it leaves `accepted`. `result` depends on `operation`:\n\n- `create_session`, `append_message`: the acceptance response exactly as first returned, never rewritten. The turn's outcome is read from `GET /v1/sessions/{session_id}/turns/{turn_id}` using `target_ref`.\n- `interrupt`: `{turn_id, terminal, no_op}` once settled.\n- `pause`, `resume`: `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.\n- `close`: `{resulting_admission_state, checkpoint_revision, cancelled_turn_count}`; `checkpoint_revision` is null only for a session that never ran a turn, or for a task its closing rules closed while it waited on a recovery decision with no usable checkpoint to restore from.\n- `terminate`: `{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}`.\n- `recovery_decision`: `{resulting_admission_state, checkpoint_revision, resumable}`.\n- `answer`: null; only `status` and `error` change.\n- `request_push`, `resolve_push`, `push`: `{push_request_id, action, verdict, refusal, repository_id, checkpoint_revision, git_commit, target_branch}`; `verdict` is `allow` or `refuse`, a refused attempt is `failed` with the reason in `refusal` and `error`, and fields the attempt never read are null. `actor` names who made it. Receipts written before the rename say `decide_push`, `decision`, `already_decided` and `PUSH_REQUEST_DECIDED` instead.\n- `open_pull_request`, `update_pull_request`, `comment_pull_request`: `{push_request_id, verdict, refusal, repository_id, number, url, head, base, created}`, and for a comment also `{comment_id, comment_url, marker}`, and for an open or update whose body came from structured fields also `template` (`{commit, path?, blob_sha?, skipped?}`: the default branch's commit read, the template used or the reason one was passed over; never its text); `created` is false when the call answered an open pull request, edited the marked comment, or (always, for `update_pull_request`) changed the title or body of the pull request with the built-in `github` MCP server's `update_pull_request`.\n- `close_pull_request`, `reopen_pull_request`: the same fields plus `{state, changed}`, written when the session's agent closes or reopens the pull request of its push request with the built-in `github` MCP server's tools of those names; `state` is the pull request's state after the call and `changed` is false when it was already in that state. A merged pull request is refused with `pull_request_merged` (`PULL_REQUEST_MERGED`).\n- `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent squash-merges the pull request of its push request with the built-in `github` MCP server's `merge_pull_request`; `method` is `squash`, or null when the pull request was already merged on the pushed commit (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) before GitHub is called, `not_own_pull_request` (in a repository the session attached, a pull request the platform did not open on GitHub for this session's push request, such as one it found on the branch and adopted; `GITHUB_REFUSED`) or `repository_not_allowed`, or `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.\n- `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the release's list, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's release but allowed by the agent's active release: the session keeps the release it started with, and a new session can attach it; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the release whose list allowed it.\n- `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.\n- `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.\n- `set_slack_allowed_bots`: `{agent_id, added, removed, count_before, count_after, by}`; `by` is `web` for a save in the console (the user is the receipt's `actor`) and `operator_cli` for a change made with the `slack-app.ts` bot commands; both write it only when the list changed.\n- `approve_slack_notice`, `revoke_slack_notice`: no longer written, since the Slack notice approval is retired; ones written before still read, with `{agent_id, approval_id, slack_team_id, notice_version, notice_locale}` and `{agent_id, approval_ids, slack_team_ids, notice_versions}`.\n- `set_conversation_rollout`: `{agent_id, before, after, by, reason, buffered_dropped, cancelled_turns, report_modes_kept, untold_threads}`; `by` is `web` (a workspace admin, the receipt's `actor`), `operator_cli` (`slack-notice.ts set-rollout`) or `shadow_day` (no `actor`: a new agent's switch moving by itself, from `off` to `shadow` when a person first invites it to a channel with no guest or person of another organization, and from `shadow` to `on` a day after that invite, unless a person chose the switch meanwhile), and `reason` is `rollout_lowered` for a change from `on`, null otherwise. `cancelled_turns` counts the Slack conversation turns not taken yet that a change from `on` cancelled, `untold_threads` the Slack threads of those turns (ones with a thread ts) with no Slack app to say the agent is off or whose line saying it could not be queued, and `report_modes_kept` the open threads given the report mode they had; a receipt written before a count was added lacks that count. Receipts written while the approval stood may also say `reason` `notice_revoked` (`by` `web`: a revoke lowered the switch) or `not_approved`, `not_installed` or `no_notice` (`by` `reconciler`: the switch lowered to `off` by itself); no new receipt does. `buffered_dropped` counts the held messages a change to `off` removed.\n- `delete_slack_app`: `{slack_app_id, app_id, kind, agent_id, closed, bot_token_unreadable, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `bot_token_unreadable` is true when the stored bot token did not open on this server (another master key, or a damaged stored value), so it was dropped without being revoked in Slack (a receipt written before this field lacks it, and so does the `slack_cleanup` object inside such a receipt); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message, bot_token_unreadable}` as the delete answered. No token is in it.\n- `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the `budget-unknown.ts` operator command for each budget reservation of unknown end it resolves, or by the reconciler (`by` `reconciler`, no `actor`) for one whose turn ended and whose call can no longer run; `resolution` is `spent` (charged at what it held), `refunded` (charged nothing, with its `reason`) or `estimated` (the reconciler's: charged at what it held), and `target_ref` is the account's owner (a person, or a team) or, with no account, the workspace.\n\nAny credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings: its workspace's admins, its admins, the live members of its managing team, and their personal keys; anyone else gets 403. A receipt that names an agent or a release of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or one of its releases answers 404, as a receipt that does not exist does. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "Reads the current outcome of a command by the `receipt_id` its response returned: `accepted` while it is in progress, then `succeeded`, `failed` (with `error`) or `unknown` (nobody can say; `error` explains). Poll until it leaves `accepted`. `result` depends on `operation`:\n\n- `create_session`, `append_message`: the acceptance response exactly as first returned, never rewritten. The turn's outcome is read from `GET /v1/sessions/{session_id}/turns/{turn_id}` using `target_ref`.\n- `interrupt`: `{turn_id, terminal, no_op}` once settled.\n- `pause`, `resume`: `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.\n- `close`: `{resulting_admission_state, checkpoint_revision, cancelled_turn_count}`; `checkpoint_revision` is null only for a session that never ran a turn, or for a task its closing rules closed while it waited on a recovery decision with no usable checkpoint to restore from.\n- `terminate`: `{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}`.\n- `recovery_decision`: `{resulting_admission_state, checkpoint_revision, resumable}`.\n- `answer`: null; only `status` and `error` change.\n- `request_push`, `resolve_push`, `push`: `{push_request_id, action, verdict, refusal, repository_id, checkpoint_revision, git_commit, target_branch}`; `verdict` is `allow` or `refuse`, a refused attempt is `failed` with the reason in `refusal` and `error`, and fields the attempt never read are null. `actor` names who made it. Receipts written before the rename say `decide_push`, `decision`, `already_decided` and `PUSH_REQUEST_DECIDED` instead.\n- `open_pull_request`, `update_pull_request`, `comment_pull_request`: `{push_request_id, verdict, refusal, repository_id, number, url, head, base, created}`, and for a comment also `{comment_id, comment_url, marker}`, and for an open or update whose body came from structured fields also `template` (`{commit, path?, blob_sha?, skipped?}`: the default branch's commit read, the template used or the reason one was passed over; never its text); `created` is false when the call answered an open pull request, edited the marked comment, or (always, for `update_pull_request`) changed the title or body of the pull request with the built-in `github` MCP server's `update_pull_request`.\n- `close_pull_request`, `reopen_pull_request`: the same fields plus `{state, changed}`, written when the session's agent closes or reopens the pull request of its push request with the built-in `github` MCP server's tools of those names; `state` is the pull request's state after the call and `changed` is false when it was already in that state. A merged pull request is refused with `pull_request_merged` (`PULL_REQUEST_MERGED`).\n- `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent squash-merges the pull request of its push request with the built-in `github` MCP server's `merge_pull_request`; `method` is `squash`, or null when the pull request was already merged on the pushed commit (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) before GitHub is called, `not_own_pull_request` (in a repository the session attached, a pull request the platform did not open on GitHub for this session's push request, such as one it found on the branch and adopted; `GITHUB_REFUSED`) or `repository_not_allowed`, or `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.\n- `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the release's list, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's release but allowed by the agent's active release: the session keeps the release it started with, and a new session can attach it; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the release whose list allowed it.\n- `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.\n- `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.\n- `share_session` written because a session's Slack channel changed between public and private: `{scope, previous_scope, reason, no_install, people_losing, by, run_id | event_id}`, with no `actor`. `reason` is `slack_channel_converted` (`by` `slack_event`), `operator_private_channel_migration` (`operator_cli`) or `daily_channel_kind_check` (`scheduled_check`, the check an installation setting schedules). `people_losing` is null where it was not counted.\n- `set_slack_allowed_bots`: `{agent_id, added, removed, count_before, count_after, by}`; `by` is `web` for a save in the console (the user is the receipt's `actor`) and `operator_cli` for a change made with the `slack-app.ts` bot commands; both write it only when the list changed.\n- `approve_slack_notice`, `revoke_slack_notice`: no longer written, since the Slack notice approval is retired; ones written before still read, with `{agent_id, approval_id, slack_team_id, notice_version, notice_locale}` and `{agent_id, approval_ids, slack_team_ids, notice_versions}`.\n- `set_conversation_rollout`: `{agent_id, before, after, by, reason, buffered_dropped, cancelled_turns, report_modes_kept, untold_threads}`; `by` is `web` (a workspace admin, the receipt's `actor`), `operator_cli` (`slack-notice.ts set-rollout`) or `shadow_day` (no `actor`: a new agent's switch moving by itself, from `off` to `shadow` when a person first invites it to a channel with no guest or person of another organization, and from `shadow` to `on` a day after that invite, unless a person chose the switch meanwhile), and `reason` is `rollout_lowered` for a change from `on`, null otherwise. `cancelled_turns` counts the Slack conversation turns not taken yet that a change from `on` cancelled, `untold_threads` the Slack threads of those turns (ones with a thread ts) with no Slack app to say the agent is off or whose line saying it could not be queued, and `report_modes_kept` the open threads given the report mode they had; a receipt written before a count was added lacks that count. Receipts written while the approval stood may also say `reason` `notice_revoked` (`by` `web`: a revoke lowered the switch) or `not_approved`, `not_installed` or `no_notice` (`by` `reconciler`: the switch lowered to `off` by itself); no new receipt does. `buffered_dropped` counts the held messages a change to `off` removed.\n- `delete_slack_app`: `{slack_app_id, app_id, kind, agent_id, closed, bot_token_unreadable, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `bot_token_unreadable` is true when the stored bot token did not open on this server (another master key, or a damaged stored value), so it was dropped without being revoked in Slack (a receipt written before this field lacks it, and so does the `slack_cleanup` object inside such a receipt); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message, bot_token_unreadable}` as the delete answered. No token is in it.\n- `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the `budget-unknown.ts` operator command for each budget reservation of unknown end it resolves, or by the reconciler (`by` `reconciler`, no `actor`) for one whose turn ended and whose call can no longer run; `resolution` is `spent` (charged at what it held), `refunded` (charged nothing, with its `reason`) or `estimated` (the reconciler's: charged at what it held), and `target_ref` is the account's owner (a person, or a team) or, with no account, the workspace.\n\nAny credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings: its workspace's admins, its admins, the live members of its managing team, and their personal keys; anyone else gets 403. A receipt that names an agent or a release of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or one of its releases answers 404, as a receipt that does not exist does. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {

@@ -1426,7 +1426,7 @@ export interface paths {
         };
         /**
          * Execution settings for the whole installation
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. A session's `permission_wait` only shortens either. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. No setting turns parks off. The values apply to every workspace of the installation. `packages_redirect_overlaps` is not a setting: the saved `packages_redirect_hosts` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. `allowed_address_refusals` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as `credential_route_host`, `packages_redirect_host` or `resolves_to_private`, each `host:port` once with its `reason`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. `budget_time_zone` (an IANA time zone name, default `UTC`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. `budget_time_zone_change` is not a setting: `{previous, applies_from}` while a saved zone waits for that 1st, `previous` cutting months until `applies_from`, and null once the saved zone cuts them. A second change in the same month keeps `previous` and `applies_from`. Absent from an API older than it.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. A session's `permission_wait` only shortens either. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. No setting turns parks off. The values apply to every workspace of the installation. `packages_redirect_overlaps` is not a setting: the saved `packages_redirect_hosts` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. `allowed_address_refusals` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as `credential_route_host`, `packages_redirect_host` or `resolves_to_private`, each `host:port` once with its `reason`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. `budget_time_zone` (an IANA time zone name, default `UTC`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. `budget_time_zone_change` is not a setting: `{previous, applies_from}` while a saved zone waits for that 1st, `previous` cutting months until `applies_from`, and null once the saved zone cuts them. A second change in the same month keeps `previous` and `applies_from`. Absent from an API older than it. `slack_channel_kind_check_utc_minute` (0 to 1439, default 240, which is 04:00 UTC) and `slack_channel_kind_check_interval_hours` (1 to 168, default 24) say when the Slack role asks Slack again whether each channel with sessions is public or private, and moves the sessions of one that changed. The checks fall every interval from that minute of 1970-01-01. A change applies from the next check due.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7167,6 +7167,7 @@ export interface paths {
          *     - `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the release's list, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's release but allowed by the agent's active release: the session keeps the release it started with, and a new session can attach it; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the release whose list allowed it.
          *     - `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.
          *     - `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.
+         *     - `share_session` written because a session's Slack channel changed between public and private: `{scope, previous_scope, reason, no_install, people_losing, by, run_id | event_id}`, with no `actor`. `reason` is `slack_channel_converted` (`by` `slack_event`), `operator_private_channel_migration` (`operator_cli`) or `daily_channel_kind_check` (`scheduled_check`, the check an installation setting schedules). `people_losing` is null where it was not counted.
          *     - `set_slack_allowed_bots`: `{agent_id, added, removed, count_before, count_after, by}`; `by` is `web` for a save in the console (the user is the receipt's `actor`) and `operator_cli` for a change made with the `slack-app.ts` bot commands; both write it only when the list changed.
          *     - `approve_slack_notice`, `revoke_slack_notice`: no longer written, since the Slack notice approval is retired; ones written before still read, with `{agent_id, approval_id, slack_team_id, notice_version, notice_locale}` and `{agent_id, approval_ids, slack_team_ids, notice_versions}`.
          *     - `set_conversation_rollout`: `{agent_id, before, after, by, reason, buffered_dropped, cancelled_turns, report_modes_kept, untold_threads}`; `by` is `web` (a workspace admin, the receipt's `actor`), `operator_cli` (`slack-notice.ts set-rollout`) or `shadow_day` (no `actor`: a new agent's switch moving by itself, from `off` to `shadow` when a person first invites it to a channel with no guest or person of another organization, and from `shadow` to `on` a day after that invite, unless a person chose the switch meanwhile), and `reason` is `rollout_lowered` for a change from `on`, null otherwise. `cancelled_turns` counts the Slack conversation turns not taken yet that a change from `on` cancelled, `untold_threads` the Slack threads of those turns (ones with a thread ts) with no Slack app to say the agent is off or whose line saying it could not be queued, and `report_modes_kept` the open threads given the report mode they had; a receipt written before a count was added lacks that count. Receipts written while the approval stood may also say `reason` `notice_revoked` (`by` `web`: a revoke lowered the switch) or `not_approved`, `not_installed` or `no_notice` (`by` `reconciler`: the switch lowered to `off` by itself); no new receipt does. `buffered_dropped` counts the held messages a change to `off` removed.
@@ -7915,6 +7916,8 @@ export interface components {
             slack_task_reply_wait_sec?: number;
             packages_min_release_age_days?: number;
             budget_time_zone?: string;
+            slack_channel_kind_check_utc_minute?: number;
+            slack_channel_kind_check_interval_hours?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -12189,6 +12192,18 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            slack_channel_kind_check_utc_minute: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            slack_channel_kind_check_interval_hours: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -12473,6 +12488,18 @@ export interface components {
             budget_time_zone: {
                 value: string;
                 default: string;
+                saved: boolean;
+                blocked: boolean;
+            };
+            slack_channel_kind_check_utc_minute: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            slack_channel_kind_check_interval_hours: {
+                value: number;
+                default: number;
                 saved: boolean;
                 blocked: boolean;
             };
@@ -29986,6 +30013,18 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "slack_channel_kind_check_utc_minute": {
+                     *         "value": 240,
+                     *         "default": 240,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "slack_channel_kind_check_interval_hours": {
+                     *         "value": 24,
+                     *         "default": 24,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -30337,6 +30376,18 @@ export interface operations {
                      *       "budget_time_zone": {
                      *         "value": "UTC",
                      *         "default": "UTC",
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "slack_channel_kind_check_utc_minute": {
+                     *         "value": 240,
+                     *         "default": 240,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "slack_channel_kind_check_interval_hours": {
+                     *         "value": 24,
+                     *         "default": 24,
                      *         "saved": false,
                      *         "blocked": false
                      *       },

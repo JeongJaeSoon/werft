@@ -78,6 +78,28 @@ export const INSTALLATION_CONFIG_LEGACY_KEYS: Readonly<
   conversation_cells: "conversation_slots",
 };
 
+/**
+ * Takes a scheduled job's turn at `moment` (epoch ms) in a row of its own,
+ * which is no setting. True for the one caller of all replicas that moves the
+ * row forward to it.
+ */
+export async function claimScheduledMoment(
+  db: Database,
+  key: string,
+  moment: number,
+): Promise<boolean> {
+  const taken = await db
+    .insert(installationConfig)
+    .values({ key, value: moment })
+    .onConflictDoUpdate({
+      target: installationConfig.key,
+      set: { value: moment, updatedAt: DB_NOW },
+      setWhere: sql`(${installationConfig.value})::bigint < ${moment}`,
+    })
+    .returning({ key: installationConfig.key });
+  return taken.length > 0;
+}
+
 export function createPostgresInstallationConfigStore(
   db: Database,
 ): InstallationConfigStore {
