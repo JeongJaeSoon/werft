@@ -150,8 +150,8 @@ export const agentSchema = z
     packages_enabled: z.boolean(),
     /** The fence the agent's workers run inside; PATCH changes it, no release is made. */
     security_level: securityLevelSchema,
-    /** `repository` follows the attached repository's file; `blocked` always wins. PATCH changes it, no release is made. */
-    docker_policy: dockerPolicySchema,
+    /** `repository` follows the attached repository's file; `blocked` always wins. PATCH changes it, no release is made. A reader of an older api, which sends none, sees `repository`. */
+    docker_policy: dockerPolicySchema.default("repository"),
     /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
     dm_enabled: z.boolean(),
     /**

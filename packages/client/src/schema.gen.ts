@@ -14086,7 +14086,10 @@ export interface components {
                 packages_enabled: boolean;
                 /** @enum {string} */
                 security_level: "reduced" | "standard" | "highest";
-                /** @enum {string} */
+                /**
+                 * @default repository
+                 * @enum {string}
+                 */
                 docker_policy: "repository" | "blocked";
                 dm_enabled: boolean;
                 model_migration_failure: {
@@ -14507,7 +14510,10 @@ export interface components {
                 packages_enabled: boolean;
                 /** @enum {string} */
                 security_level: "reduced" | "standard" | "highest";
-                /** @enum {string} */
+                /**
+                 * @default repository
+                 * @enum {string}
+                 */
                 docker_policy: "repository" | "blocked";
                 dm_enabled: boolean;
                 model_migration_failure: {
@@ -14794,7 +14800,10 @@ export interface components {
                 packages_enabled: boolean;
                 /** @enum {string} */
                 security_level: "reduced" | "standard" | "highest";
-                /** @enum {string} */
+                /**
+                 * @default repository
+                 * @enum {string}
+                 */
                 docker_policy: "repository" | "blocked";
                 dm_enabled: boolean;
                 model_migration_failure: {
@@ -15512,7 +15521,10 @@ export interface components {
                 packages_enabled: boolean;
                 /** @enum {string} */
                 security_level: "reduced" | "standard" | "highest";
-                /** @enum {string} */
+                /**
+                 * @default repository
+                 * @enum {string}
+                 */
                 docker_policy: "repository" | "blocked";
                 dm_enabled: boolean;
                 model_migration_failure: {
@@ -15563,7 +15575,10 @@ export interface components {
                 packages_enabled: boolean;
                 /** @enum {string} */
                 security_level: "reduced" | "standard" | "highest";
-                /** @enum {string} */
+                /**
+                 * @default repository
+                 * @enum {string}
+                 */
                 docker_policy: "repository" | "blocked";
                 dm_enabled: boolean;
                 model_migration_failure: {
@@ -15614,7 +15629,10 @@ export interface components {
                     packages_enabled: boolean;
                     /** @enum {string} */
                     security_level: "reduced" | "standard" | "highest";
-                    /** @enum {string} */
+                    /**
+                     * @default repository
+                     * @enum {string}
+                     */
                     docker_policy: "repository" | "blocked";
                     dm_enabled: boolean;
                     model_migration_failure: {
@@ -15668,7 +15686,10 @@ export interface components {
                 packages_enabled: boolean;
                 /** @enum {string} */
                 security_level: "reduced" | "standard" | "highest";
-                /** @enum {string} */
+                /**
+                 * @default repository
+                 * @enum {string}
+                 */
                 docker_policy: "repository" | "blocked";
                 dm_enabled: boolean;
                 model_migration_failure: {

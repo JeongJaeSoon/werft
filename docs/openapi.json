@@ -33132,6 +33132,7 @@
                   ]
                 },
                 "docker_policy": {
+                  "default": "repository",
                   "type": "string",
                   "enum": [
                     "repository",
@@ -35217,6 +35218,7 @@
                 ]
               },
               "docker_policy": {
+                "default": "repository",
                 "type": "string",
                 "enum": [
                   "repository",
@@ -36745,6 +36747,7 @@
                 ]
               },
               "docker_policy": {
+                "default": "repository",
                 "type": "string",
                 "enum": [
                   "repository",
@@ -40598,6 +40601,7 @@
                 ]
               },
               "docker_policy": {
+                "default": "repository",
                 "type": "string",
                 "enum": [
                   "repository",
@@ -40862,6 +40866,7 @@
                   ]
                 },
                 "docker_policy": {
+                  "default": "repository",
                   "type": "string",
                   "enum": [
                     "repository",
@@ -41117,6 +41122,7 @@
                       ]
                     },
                     "docker_policy": {
+                      "default": "repository",
                       "type": "string",
                       "enum": [
                         "repository",
@@ -41386,6 +41392,7 @@
                 ]
               },
               "docker_policy": {
+                "default": "repository",
                 "type": "string",
                 "enum": [
                   "repository",

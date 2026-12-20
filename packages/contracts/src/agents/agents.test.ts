@@ -546,6 +546,7 @@ describe("agent, version and release", () => {
       auto_model_migration: false,
       packages_enabled: false,
       security_level: "standard",
+      docker_policy: "repository",
       dm_enabled: true,
       model_migration_failure: null,
       ownerless: false,
@@ -967,6 +968,7 @@ describe("agent, version and release", () => {
       auto_model_migration: false,
       packages_enabled: false,
       security_level: "highest",
+      docker_policy: "blocked",
       dm_enabled: true,
       model_migration_failure: null,
       ownerless: false,
@@ -976,6 +978,13 @@ describe("agent, version and release", () => {
       updated_at: AT,
     };
     expect(agentSchema.parse(agent).security_level).toBe("highest");
+    expect(agentSchema.parse(agent).docker_policy).toBe("blocked");
+    // An older api sends none: the reader sees the default.
+    const { docker_policy: _policy, ...older } = agent;
+    expect(agentSchema.parse(older).docker_policy).toBe("repository");
+    expect(
+      agentSchema.safeParse({ ...agent, docker_policy: "allowed" }).success,
+    ).toBe(false);
     const { security_level: _level, ...without } = agent;
     expect(agentSchema.safeParse(without).success).toBe(false);
     expect(
@@ -1089,6 +1098,7 @@ describe("agent list summary", () => {
     auto_model_migration: false,
     packages_enabled: false,
     security_level: "standard",
+    docker_policy: "repository",
     dm_enabled: true,
     model_migration_failure: null,
     ownerless: false,
