@@ -1029,7 +1029,8 @@ export const usageSeriesResponseSchema = z
           // Only with `by`: the period's top keys' share of `cost_usd` plus
           // `conversation_cost_usd`, and the rest: the sum of every other
           // key's, so the top and the rest add up to the two. By model a
-          // session's cost counts under each model its metered calls used.
+          // session's cost counts under each model its metered calls used,
+          // and they add up only as far as that record matches the sessions.
           top: z
             .array(
               z

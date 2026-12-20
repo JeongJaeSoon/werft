@@ -66,13 +66,14 @@ export function seriesPart(rows: SeriesTopRow[] | undefined, index: number) {
  * Each series bucket's cost (the sessions' plus the conversation calls')
  * split into the `top` keys of the whole period and the rest, one row per
  * bucket in the series' order. Every key's cost per bucket is read once,
- * and the top and the rest both sum those rows, so the two add up to the
- * bucket and neither is ever below 0. The keys are ranked once over the
+ * and the top and the rest both sum those rows, so neither is ever below 0
+ * and the two add up to the bucket. The keys are ranked once over the
  * period, largest cost first, then by key with the null key last, so every
  * bucket names the same ones. By model a session counts under each model
  * its metered calls used (the per-model rollup of provider_usage), the cost
  * from before proxy metering under the null key, and a call under the model
- * it called.
+ * it called; there the two add up only as far as the rollup matches the
+ * sessions' cost.
  */
 export function seriesTop(read: {
   split: UsageSeriesSplit;

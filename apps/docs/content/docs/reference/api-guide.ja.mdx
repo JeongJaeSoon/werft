@@ -451,7 +451,7 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 セッション一つ、または期間全体でいくらかかったかを見ます。
 
-費用の推移 `GET /v1/usage/series` の `bucket` は `hour`・`day`・`week`・`auto` で、省略すると `day` です。`auto` は期間が 1 日以下なら `hour`、31 日以下なら `day`、それより長ければ `week` でまとめ、`hour` は 31 日以下の期間にだけ使えます（それより長いと `400 BAD_REQUEST`）。
+費用の推移 `GET /v1/usage/series` の `bucket` は `hour`・`day`・`week`・`auto` で、省略すると `day` です。`auto` は期間が 1 日以下なら `hour`、31 日以下なら `day`、それより長ければ `week` でまとめ、`hour` は 31 日以下の期間にだけ使えます（それより長いと `400 BAD_REQUEST`）。`by=agent`・`user`・`team`・`model` を指定すると、区間ごとの費用（`cost_usd` と `conversation_cost_usd` の合計）を期間全体の上位キー（`top`）と残り（`rest_cost_usd`）にも分けます。キーの数はクエリの `top` で決めます（1〜10、省略すると 4）。`by` なしで `top` だけを指定すると `400 BAD_REQUEST` です。`by=model` は呼び出しのモデル別記録から数えるため、上位と残りの合計が区間の費用と一致しないことがあります。
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
