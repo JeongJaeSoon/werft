@@ -1067,6 +1067,30 @@ describe("task proposals", () => {
         return { turnId, ids };
       };
 
+      test("written again for the same turn, they are the same rows: no clash, no second set", async () => {
+        const { turnId, ids } = await introduced();
+        await openIntroductionProposals(db, {
+          workspaceId,
+          agentId,
+          conversationId,
+          topicId,
+          turnId,
+          team: { teamId: TEAM, channelId: CHANNEL },
+          postTs: THREAD,
+          proposals: [randomUUID(), randomUUID(), randomUUID()].map((id) => ({
+            id: id as TaskProposalId,
+            draft,
+          })),
+          sources: null,
+          openForMs: DAY_MS,
+        });
+        const rows = await client.query<{ id: string }>(
+          "SELECT id FROM task_proposals WHERE turn_id = $1 ORDER BY seq",
+          [turnId],
+        );
+        expect(rows.rows.map((row) => row.id)).toEqual(ids);
+      });
+
       test("each is started once and on its own: the others stay open, and a second press of the same one is already_started", async () => {
         const { ids } = await introduced();
         const [first, second, third] = ids as [
