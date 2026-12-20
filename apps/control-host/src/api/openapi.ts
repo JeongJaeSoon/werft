@@ -1246,9 +1246,10 @@ export type RouteDeclaration = {
   description?: string;
   scope?: "read" | "write" | "approve" | "control" | "recover";
   // Who may call: `scope` routes take an API key or a cookie session,
-  // `auth: "session"` routes only a cookie session, `auth: "public"` routes
-  // sit outside the auth middleware (03 §3.2 allowlist). Default: scope
-  // present → both credentials; absent → public probe.
+  // `auth: "session"` routes only a cookie session (a `scope` beside it is the
+  // signed-in role's check, never a key's), `auth: "public"` routes sit
+  // outside the auth middleware (03 §3.2 allowlist). Default: scope present →
+  // both credentials; absent → public probe.
   auth?: "public" | "session";
   // A public route that sets the session cookie needs the CSRF header from
   // every caller (login CSRF), not only from cookie principals.
@@ -4852,6 +4853,7 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing.",
     scope: "read",
+    auth: "session",
     query: "CountSessionsQuery",
     success: {
       status: 200,
@@ -4933,8 +4935,9 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Rename the session",
     description:
-      "Sets `title`, in any admission state; the session's `revision` does not change and no receipt is written. Allowed to the session's creator (for a session an API key made, that key), the workspace's admins, and the admins of its agent; since the answer is the session's detail, a key also needs `sessions:read`. Anyone else the session is visible to, through its share, gets 403; anyone it is not visible to, 404. A changed title is a `status` event on the stream carrying `title`; naming the title the session already has writes none. Answers with the session as `GET /v1/sessions/{id}` reads it.",
+      "Sets `title`, in any admission state; the session's `revision` does not change and no receipt is written. Allowed to the session's creator, the workspace's admins, and the admins of its agent. Anyone else the session is visible to, through its share, gets 403; anyone it is not visible to, 404. A changed title is a `status` event on the stream carrying `title`; naming the title the session already has writes none. Answers with the session as `GET /v1/sessions/{id}` reads it.",
     scope: "write",
+    auth: "session",
     body: "UpdateSessionRequest",
     requestExample: { title: "Fix the flaky checkout test" },
     success: {
@@ -5275,6 +5278,7 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Lists the session's committed checkpoints newest first, `limit` per page (default 20, at most 50); pass `next_cursor` back as `cursor` for the next page. Each names the revision it was built on (`parent_revision`, null for the first of a history: the session's first, or the first after start_fresh), the turn and attempt that committed it (null on checkpoints from before attempts were recorded), and whether it is the session's `current` one, `retired` by a start_fresh, or `collected` (its stored objects removed; it can no longer be restored). `changes` is what the checkpoint's workspace changed against its parent, or against the commit the branch shares with its upstream for the first of a history, as git counted it when the control plane verified the checkpoint: `files_changed`, `additions` and `deletions` count every file, `files` names up to 200 of them and `more_files` says how many it leaves out. A binary file has null counts. A file git does not track counts as added with null counts (`untracked: true`) and adds nothing to the line totals. A rename is one file with `previous_path`. Paths longer than 512 characters are cut. `changes` is null when nothing was counted: a session without a repository, a count that failed or ran out of time, a base that could not be read, or a checkpoint from before counting began. Reading changes nothing.",
     scope: "read",
+    auth: "session",
     query: "ListSessionCheckpointsQuery",
     success: {
       status: 200,
@@ -5458,6 +5462,7 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Lists the tool calls the turn's events record, oldest first, subagents' calls included, each once. Read from the events whenever asked; nothing is stored for it. `kind` is what the call did (`read`, `edit`, `run`, `search`, `web`), as the codec of the session's runtime tells it from the tool's name and input; a tool it does not know, an input it cannot read, or a session whose runtime no installed codec reads is `other` with a null `target`. `name` is the engine's own tool name. `target` is the one thing the call is about, cut at 200 characters: a file path, a search pattern or query, a URL without its login, query or fragment (also when it has no scheme), and for `run` only the command's name (its first word that is not a `NAME=value` setting; null when that word still holds an `=`), never the rest of the command line, which may carry a key. A turn whose Slack message was deleted keeps `kind` and `name` with a null `target`. `is_error` and `duration_ms` are null until the call's result arrives, and `is_error` stays null when the engine said neither; `duration_ms` runs from `started_at`, when the call was published, to its result. Whoever may read the turn (`GET /v1/sessions/{id}/turns/{turn_id}`) may read them and is refused alike. It changes nothing.",
     scope: "read",
+    auth: "session",
     success: {
       status: 200,
       schema: "ListTurnToolCallsResponse",
@@ -5583,6 +5588,7 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Streams, as Server-Sent Events, how the sessions of your workspace that you see stand right after they change, so a screen can show it before its next read. A `sessions` frame lists each changed session with its status and the ids of the requests a person can still answer in it; a session you do not see (as GET /v1/sessions decides it at that moment) is never in it. The first change after a quiet spell is sent at once; the changes that follow within the next second are sent together when it ends. A `resync` frame means some changes may have gone untold: read what the screen shows again. Frames can be lost, so they only hurry a screen along: keep reading on a clock of your own. The stream sends a `: connected` comment as soon as it opens and a comment keepalive every 15 seconds, and stays open until the client disconnects, the credential is revoked, or the server starts shutting down; then reconnect after backoff. No stream is refused for how many are open, and these streams are counted apart from the session event streams. Reading changes nothing.",
     scope: "read",
+    auth: "session",
     success: {
       status: 200,
       schema: "ConsoleEvent",
@@ -5611,8 +5617,9 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Open requests you may answer",
     description:
-      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Only a signed-in person answers; a key's list is empty. Answer with `POST /v1/sessions/{id}/answers`. It changes nothing.",
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. It changes nothing.",
     scope: "read",
+    auth: "session",
     success: {
       status: 200,
       schema: "ListAnswerablePendingRequestsResponse",
@@ -5917,6 +5924,7 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Starts a GitHub Actions run of `workflow` (a file under `.github/workflows/`) on `ref` in the session's repository. The agent's release must turn on `actions` under the workspace ceiling and list the pair in its allowlist: `ref` matches an entry's `ref` glob (`*` does not cross `/`), or is the catalog entry's `branch` when the entry has no `ref`. A ref under `agent/` is refused (`agent_ref_refused`) whatever the allowlist says. With `actions` off for the agent the call is refused `actions_off` (403), never passed to a person to approve. A call the session's GitHub policy refuses never reaches GitHub and leaves a `dispatch_workflow` receipt with the `reason_code`; GitHub refusing the `actions: write` token is `app_permission_missing` (409).\n\n`inputs` go to GitHub as given and are never stored: the receipt keeps the workflow, the ref and the input names only. A run GitHub reports back is recorded with the session, so a later rerun can prove the platform started it; `run` is null when GitHub did not name it.",
     scope: "write",
+    auth: "session",
     body: "DispatchWorkflowRequest",
     requestExample: {
       workflow: "deploy-preview.yml",
@@ -5956,6 +5964,7 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Reads one Actions run: its status, conclusion, workflow file and branch. Needs `workflows` (workflow files and CI results) on for the agent under the workspace ceiling; any run in the repository can be read, not only ones the platform started.",
     scope: "read",
+    auth: "session",
     success: {
       status: 200,
       schema: "GitHubWorkflowRun",
@@ -5987,6 +5996,7 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Reruns a run this platform dispatched, all jobs or only the failed ones (`failed_only`). A run the platform has no dispatch record of is refused (`run_ref_unprovable`), and so is one whose workflow and ref the release's current allowlist no longer names (`workflow_not_allowed`). Leaves a `rerun_workflow` receipt either way.",
     scope: "write",
+    auth: "session",
     body: "RerunWorkflowRequest",
     requestExample: { failed_only: true },
     success: {
@@ -6011,6 +6021,7 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "How the session started (`trigger`: web, Slack, a personal key, an agent key or the operator) and what its commits carry. `co_author`: the person who started it linked a GitHub account, and commits end with `Co-authored-by` naming them. `unlinked`: a person started it but has no GitHub account linked. `app_only`: nobody started it (an agent key or the operator); commits carry only the App and the `Agent-Session` trailer. Read at the time asked: linking or unlinking later changes the answer, not commits already made.",
     scope: "read",
+    auth: "session",
     success: {
       status: 200,
       schema: "SessionGitHubAttribution",
@@ -6028,6 +6039,7 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "The session's latest refusals by the GitHub gate, newest first, at most 10: each refused clone, push, pull request, Actions call, review or merge leaves a failed receipt (`mint_github_token`, `dispatch_workflow`, `rerun_workflow`, `review_pull_request` or `merge_pull_request`), and this lists its `receipt_id`, `operation`, `purpose` and `reason_code` (a `GITHUB_REFUSED` reason such as `github_disabled` or `repository_not_allowed`). GitHub's own refusals of a call it received are not listed: they are the work's own receipt. Reading changes nothing.",
     scope: "read",
+    auth: "session",
     success: {
       status: 200,
       schema: "ListSessionGitHubRefusalsResponse",
@@ -6086,6 +6098,7 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "The session's outcomes, oldest first. Each pull request the platform's pull request opening recorded is one `github_pull_request` outcome, written in the same transaction as its `open_pull_request` receipt (`receipt_id`); opening it again for a later push request of the session answers the same pull request and adds none. Each review the session submitted is one `github_review` outcome, written in the same transaction as its `review_pull_request` receipt: `url` is the review's, `external_id` the review id, `state` always `submitted`, and `metadata` the pull request `number`, the `event`, the `commit_id` reviewed and `opened_by_session_id` (null for a pull request the platform did not open); never the review's body. Only the server writes outcomes.\n\nA pull request's `state` is `open`, `merged` or `closed` as GitHub last answered, at `state_checked_at` (null until the first answer): GitHub tells the platform nothing, so the platform reads each pull request again on an interval (every 5 minutes in its first day, hourly to 30 days, then daily; a closed one daily for 30 days; a merged one never). A failed read keeps the state and sets `check_error` (`not_found`, `forge_failed`, `github_refused`). `metadata.adopted` is true when the platform answered a pull request it did not create, already open for the session's branch, and null when unknown. `metadata.title` is the pull request's title cut to 200 characters, as the platform sent it or GitHub last answered; null until the first read of one the platform did not create, and on a row written before titles were kept until its next read, so a pull request already merged then keeps null. `metadata.file_changes` counts the files the merge `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`, read once when the platform first saw the merge; it is null before the merge, and for one merged before they were recorded or whose files GitHub could not list whole (over 3,000 files, or a failed read). It is absent from a server older than the field. A review is never read again. Reading changes nothing.",
     scope: "read",
+    auth: "session",
     success: {
       status: 200,
       schema: "ListSessionOutcomesResponse",
@@ -6152,6 +6165,7 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "The session's achievements in force, oldest first, and its latest judgment. Only the platform's judge writes achievements: when the session's evidence appears or changes (a pull request opened, merged or closed, a review submitted, a checkpoint whose `out/` files differ from its parent's) a judgment is queued in the same transaction, one queued per session, while the installation has a decision model (an enabled `openai_decisions` connection); without one nothing is queued, and a judgment already queued ends `skipped` with `judge_unavailable` and counts nothing, `always` rules included. The judge takes a queued judgment once two minutes have passed since the last such change. It pairs each rule in use with the session's evidence of its type's `evidence_kind`. An `always` rule counts every pair at no cost; one rule family counts a piece of evidence of a session once (`evidence_id`: the outcome id, the `out/` path, or null for the conversation). `title` and `link` are the pull request or review as `owner/repo#number` and its URL, the file's path and the session's console path, or the session's title and console path. `payload` is set only for the built-in types (`pull_request`, `code_review`, `document`). `review_state` is `auto` for pull request and review evidence, counted at once, and `needs_review` for `out/` files and the conversation, counted once a person confirms them; `confirmed` and `rejected` are a person's decision (`POST /v1/achievements/{id}/review`), which a later judgment never changes. `rule_title`, `rule_version` and `type_key` name the rule version that counted it and its type. `threshold` is the workspace threshold its judgment held a `luna` rule's `probability` against, kept with that judgment; null when that judgment asked the judge nothing. `rejudged_after_merge` is true for pull request evidence counted by a judgment made after the pull request merged, in a session with a judgment made before the merge.\n\n`judgment_count` is the session's finished judgments and `judge_cost_usd` what their judge calls cost, apart from the session's own cost.\n\n`judgment` is null before the session's first. Its `trigger` is `evidence`, `turns` (every `every_n_turns` turns, with a rule of `conversation` evidence in use), `idle` (the session's run ended idle, paused or closed, with `on_idle` on) or `manual`; `evidence_change` is `pr_merged` for an `evidence` judgment when one of the session's pull requests merged after the judgment before it was made and by the time this one was, and null otherwise. Its `status` is `queued`, `running`, `succeeded` (with `error_code: judge_refused` when the judge refused a pair, which then is no achievement and is not asked again), `failed`, `deferred` (the workspace's judgment calls spent `daily_budget_usd` for the UTC day; taken again after the next UTC midnight, or two minutes after a new trigger, when `always` rules count the new evidence and `luna` pairs wait again) or `skipped` (`error_code: judge_unavailable`: a `luna` rule had evidence and the workspace's connection does not reach a judge; `session_limit`: the session's other judgments that called the judge reached `max_per_session`). A try that fails is queued again 1, 5 and 30 minutes later, then ends `failed`, with the `error_code` of its last failure: `judge_timeout` (no answer within 10 seconds), `judge_http_error` (an error status, or the judge was not reached), `judge_bad_response` (an answer of another shape); `error_code: outputs_unavailable` says the checkpoint's `out/` list could not be read, and the achievements that need no `out/` list are written all the same. Reading changes nothing.",
     scope: "read",
+    auth: "session",
     success: {
       status: 200,
       schema: "ListSessionAchievementsResponse",
@@ -6289,6 +6303,7 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Submits a review (`APPROVE`, `REQUEST_CHANGES` or `COMMENT`) on pull request `number` of the session's repository with the workspace's reviewer App, a second App apart from the one that opens pull requests, since GitHub refuses an approval from a pull request's own author. Any open pull request in the repository can be reviewed, whoever opened it. The agent's GitHub settings must have `review` on under the workspace ceiling: with it off the call is refused (403 `GITHUB_REFUSED` `review_off`) and no token is asked for; without a reviewer App the call is refused (409 `GITHUB_REFUSED` `no_reviewer_app`). The token is the reviewer App's, scoped to this repository with `contents: read` and `pull_requests: write`.\n\n`commit_id` is the head the caller read and is required: GitHub files the review on that commit, so nothing pushed after the read is approved. The platform also reads the pull request first, and when its head is not `commit_id` it submits nothing and refuses with 409 `GITHUB_REFUSED` `stale_commit` (`error.details.head_sha` is the head it read). `body` (required unless `APPROVE`) goes to GitHub only, with mentions and cross-references neutralized and secret-shaped values replaced by `[REDACTED]`. Whether an approval satisfies the repository's required reviews is GitHub's rule, as are branch protection and CODEOWNERS. Leaves a `review_pull_request` receipt either way, naming the commit, the event and, when the platform opened the pull request, the session and agent that opened it; never the body.",
     scope: "write",
+    auth: "session",
     body: "SubmitPullRequestReviewRequest",
     requestExample: {
       event: "APPROVE",

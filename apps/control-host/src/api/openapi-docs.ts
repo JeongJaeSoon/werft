@@ -120,16 +120,19 @@ function forbidden(context: ErrorContext): string {
     );
   } else if (context.csrf === "cookie") {
     causes.push(
-      `CSRF: a cookie-authenticated request lacks \`X-Requested-With: ${CSRF_HEADER_VALUE}\` or is cross-site (\`Sec-Fetch-Site\`, \`Origin\`); API-key requests never need the header`,
+      context.auth === "session"
+        ? `CSRF: the request lacks \`X-Requested-With: ${CSRF_HEADER_VALUE}\` or is cross-site (\`Sec-Fetch-Site\`, \`Origin\`)`
+        : `CSRF: a cookie-authenticated request lacks \`X-Requested-With: ${CSRF_HEADER_VALUE}\` or is cross-site (\`Sec-Fetch-Site\`, \`Origin\`); API-key requests never need the header`,
     );
   }
   if (context.auth === "session") {
     causes.push(
-      "Credential: an API key was sent; this operation takes a cookie session only",
+      "Credential: a signed-in web session is required (`details.reason_code` `web_session_required`)",
       "Permission: where the description names who may call it, the signed-in member is not one of them",
     );
   }
-  if (context.scope) {
+  // No web-session-only operation names a scope its role's session lacks.
+  if (context.scope && context.auth !== "session") {
     causes.push(
       context.scopeCheckedBy === "service"
         ? `Scope: the credential does not hold \`${context.scope}\`, judged once the request is read`
@@ -331,11 +334,14 @@ export function accessNote(
   context: ErrorContext,
   method: "get" | "post" | "put" | "patch" | "delete",
 ): string {
-  const who = context.scope
-    ? `**Scope:** \`${context.scope}\` (API key or cookie session).`
-    : context.auth === "session"
-      ? "**Auth:** cookie session only; no scope."
-      : "**Auth:** public; no credential.";
+  const who =
+    context.auth === "session"
+      ? context.scope
+        ? `**Auth:** cookie session only; scope \`${context.scope}\`.`
+        : "**Auth:** cookie session only; no scope."
+      : context.scope
+        ? `**Scope:** \`${context.scope}\` (API key or cookie session).`
+        : "**Auth:** public; no credential.";
   if (method === "get") return who;
   return `${who} **Idempotency-Key:** ${context.idempotencyKey ? "required" : "ignored"}.`;
 }

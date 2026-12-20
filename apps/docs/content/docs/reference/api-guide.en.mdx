@@ -153,11 +153,7 @@ Common errors:
 
 ### Session title
 
-Without a title, one is made from the first message. To change it later, send a `PATCH`.
-
-```bash
-curl -sS -X PATCH "$API/v1/sessions/$SID" "${H[@]}" -d '{"title":"Weekly meeting summary"}'
-```
+Without a title, one is made from the first message. To change it later, use **Rename** in the **Details** tab of the session screen in the console. An API key cannot rename a session.
 
 - A title is up to 80 characters. An empty or longer one gets `400`.
 - Only the person who created the session, the agent's admins and workspace admins can change it.

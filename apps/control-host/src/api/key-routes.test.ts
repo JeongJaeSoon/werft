@@ -61,22 +61,16 @@ const EXPECTED = {
   getAuthMe: ALL,
   createSession: ALL,
   listSessions: ALL,
-  countSessions: ALL,
   getSession: ALL,
-  updateSession: ALL,
   getSessionShare: ALL,
   getSessionUsage: ALL,
   listSessionOutputs: ALL,
   downloadSessionOutput: ALL,
-  listSessionCheckpoints: ALL,
   appendSessionMessage: ALL,
   listSessionTurns: ALL,
   getSessionTurn: ALL,
-  listSessionTurnToolCalls: ALL,
   continueSessionTurn: ALL,
   streamSessionEvents: ALL,
-  streamConsoleEvents: ALL,
-  listAnswerablePendingRequests: ALL,
   listPendingRequests: ALL,
   answerPendingRequest: ["operator"],
   createPushRequest: ALL,
@@ -84,14 +78,6 @@ const EXPECTED = {
   getPushRequest: ALL,
   openPullRequest: ALL,
   commentPullRequest: ALL,
-  dispatchWorkflow: ALL,
-  getWorkflowRun: ALL,
-  rerunWorkflow: ALL,
-  getSessionGitHubAttribution: ALL,
-  listSessionGitHubRefusals: ALL,
-  listSessionOutcomes: ALL,
-  listSessionAchievements: ALL,
-  submitPullRequestReview: ALL,
   interruptSession: ALL,
   pauseSession: ALL,
   closeSession: ALL,
@@ -308,6 +294,20 @@ describe("a signed-in person on the routes keys no longer reach", () => {
     "POST /v1/routines/{id}/pause",
     "POST /v1/routines/{id}/resume",
     "POST /v1/admin/sessions/{id}/recovery-decisions",
+    "GET /v1/sessions/counts",
+    "PATCH /v1/sessions/{id}",
+    "GET /v1/sessions/{id}/checkpoints",
+    "GET /v1/sessions/{id}/turns/{turn_id}/tool-calls",
+    "GET /v1/console/stream",
+    "GET /v1/pending-requests",
+    "POST /v1/sessions/{id}/github/workflow-dispatches",
+    "GET /v1/sessions/{id}/github/workflow-runs/{run_id}",
+    "POST /v1/sessions/{id}/github/workflow-runs/{run_id}/rerun",
+    "GET /v1/sessions/{id}/github/attribution",
+    "GET /v1/sessions/{id}/github/refusals",
+    "GET /v1/sessions/{id}/outcomes",
+    "GET /v1/sessions/{id}/achievements",
+    "POST /v1/sessions/{id}/github/pull-requests/{number}/reviews",
   ];
   for (const label of PERSON_ONLY) {
     test(`${label} passes the middleware with an admin's cookie`, async () => {
@@ -425,6 +425,148 @@ describe("the key table is read before the scope check", () => {
   });
 });
 
+// The tool-call list and the checkpoint list have no route test of their own
+// that names a key, so each is held here by its own path, apart from the loop
+// over the declarations.
+describe("a turn's tool calls and a session's checkpoints take no key", () => {
+  const ROUTES = [
+    {
+      method: "get",
+      path: "/v1/sessions/{id}/turns/{turn_id}/tool-calls",
+      operationId: "listSessionTurnToolCalls",
+    },
+    {
+      method: "get",
+      path: "/v1/sessions/{id}/checkpoints",
+      operationId: "listSessionCheckpoints",
+    },
+  ] as const satisfies readonly Declaration[];
+  for (const route of ROUTES) {
+    for (const kind of KINDS) {
+      test(`${route.operationId}: a ${kind} key is 403 web_session_required before the body or any service`, async () => {
+        const before = world.reached.length;
+        const token = world.tokens.get(kind) as string;
+        const { response, bodyRead } = await world.call({ token }, route);
+        expect(response.status).toBe(403);
+        const error = (await response.json()) as {
+          error: { code: string; details: { reason_code: string } };
+        };
+        expect(error.error.code).toBe("FORBIDDEN");
+        expect(error.error.details.reason_code).toBe("web_session_required");
+        expect(world.reached.length).toBe(before);
+        expect(bodyRead()).toBe(false);
+      });
+    }
+    test(`${route.operationId}: a signed-in admin's cookie passes the middleware`, async () => {
+      expect(
+        await world.passes({ cookie: world.web.cookieFor("admin") }, route),
+      ).toBe(true);
+    });
+  }
+});
+
+// What the identity store says of a key's row: the person behind a personal
+// key, the agent of an agent key.
+function identityOf(kind: ApiKeyKind, record: ApiKeyRecord): IdentityReader {
+  return {
+    async reread(subject) {
+      const { principal } = subject;
+      if (principal.kind !== "api_key") {
+        return authenticatedIdentity.reread(subject);
+      }
+      if (kind === "personal") {
+        return {
+          status: "ok",
+          principal,
+          keyCreator: { userId: record.createdByUserId ?? "", role: "admin" },
+        };
+      }
+      if (kind === "agent") {
+        return { status: "ok", principal, keyAgentId: record.agentId ?? "" };
+      }
+      return { status: "ok", principal };
+    },
+  };
+}
+
+// The approval-card judgment that tells a key the session's own key from any
+// other (`self_approval`) is behind this refusal: an HTTP answer from a
+// personal or agent key ends at the middleware, and the real policy hears only
+// of the role action, never of approving. The judgment itself stays, because
+// listing a session's pending requests still evaluates it for a key.
+describe("a key's answer never reaches the self-approval judgment", () => {
+  for (const kind of ["personal", "agent"] as const) {
+    test(`a ${kind} key's answer is refused at the middleware, while the policy still judges the key that made the session self_approval`, async () => {
+      const record = keyRecord(kind);
+      const asked: AuthorizationRequest[] = [];
+      const policy = createAuthorizationPolicy({
+        identity: identityOf(kind, record),
+        agents: {
+          agentOf: async () => record.agentId ?? null,
+          isAdmin: async () => false,
+          usageOf: async () => ({
+            allowed: true,
+            basis: "public",
+            teamId: null,
+          }),
+        },
+        sessions: {
+          visibleTo: async () => true,
+          originOf: async () => ({
+            creatorUserId: null,
+            creatorApiKeyId: record.id,
+          }),
+          requestPlace: async () => null,
+          cleanedUp: async () => null,
+        },
+      });
+      const app = createApiApp({
+        logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
+        keyStore: { find: async () => record },
+        authorization: {
+          authorize(request, options) {
+            asked.push(request);
+            return policy.authorize(request, options);
+          },
+        },
+      });
+      const declaration = GUARDED.find(
+        (candidate) => candidate.operationId === "answerPendingRequest",
+      ) as Declaration;
+      const response = await app.request(filled(declaration.path), {
+        method: declaration.method.toUpperCase(),
+        headers: {
+          Authorization: `Bearer csp_${crypto.randomUUID()}`,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      });
+      expect(response.status).toBe(403);
+      const error = (await response.json()) as {
+        error: { details?: { reason_code?: string } };
+      };
+      expect(error.error.details?.reason_code).toBe("web_session_required");
+      expect(asked.map((request) => request.action)).toEqual([
+        "workspace.manage",
+      ]);
+
+      // The same caller, asked about approving the session its own key made.
+      const decided = await policy.authorize({
+        subject: asked[0]?.subject as AuthorizationRequest["subject"],
+        action: "session.approve",
+        resource: {
+          kind: "session",
+          id: crypto.randomUUID(),
+          owner_scope: record.ownerId,
+          pending_request_id: "toolu_card",
+        },
+        request_id: "r",
+      });
+      expect(decided.reason_code).toBe("self_approval");
+    });
+  }
+});
+
 describe("the key table and the declarations", () => {
   const byId = new Map(
     DECLARATIONS.map((declaration) => [declaration.operationId, declaration]),
@@ -472,37 +614,11 @@ describe("the refusal on record, over the real policy", () => {
     test(`a ${kind} key's refusal is kept as a role deny of workspace.manage`, async () => {
       const record = keyRecord(kind);
       const rows: { action: string; outcome: string; reason: string }[] = [];
-      const identity: IdentityReader = {
-        async reread(subject) {
-          const { principal } = subject;
-          if (principal.kind !== "api_key") {
-            return authenticatedIdentity.reread(subject);
-          }
-          if (kind === "personal") {
-            return {
-              status: "ok",
-              principal,
-              keyCreator: {
-                userId: record.createdByUserId ?? "",
-                role: "admin",
-              },
-            };
-          }
-          if (kind === "agent") {
-            return {
-              status: "ok",
-              principal,
-              keyAgentId: record.agentId ?? "",
-            };
-          }
-          return { status: "ok", principal };
-        },
-      };
       const app = createApiApp({
         logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
         keyStore: { find: async () => record },
         authorization: createAuthorizationPolicy({
-          identity,
+          identity: identityOf(kind, record),
           decisions: {
             async record({ request, decision }) {
               rows.push({
