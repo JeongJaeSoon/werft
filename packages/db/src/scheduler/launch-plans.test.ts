@@ -216,6 +216,98 @@ describe("the sessions a launch plan is made for", () => {
     await reserve(launched.sessionId);
     expect(await toPlan()).toEqual([]);
   });
+
+  test("a hold written before the rule changed is planned again where the installation has a standard runtime, and then leaves the list", async () => {
+    const who = await waiting("highest");
+    await store.recordLaunchPlan(hold(who));
+    // Nothing else changed: same level, same installation.
+    expect(await toPlan(STANDARD_ONLY)).toEqual([who.sessionId]);
+    expect(
+      await store.recordLaunchPlan(
+        plan(who, {
+          agentLevel: "highest",
+          installed: STANDARD_ONLY,
+          level: "highest",
+          runtime: "standard",
+          deviation: "highest_unavailable",
+          decidedBy: "installation",
+        }),
+      ),
+    ).toBe("written");
+    expect(await toPlan(STANDARD_ONLY)).toEqual([]);
+    const [first, second] = await plansOf(who.sessionId);
+    expect(first).toMatchObject({ outcome: "hold" });
+    expect(first?.supersededAt).not.toBeNull();
+    expect(second).toMatchObject({
+      outcome: "launch",
+      level: "highest",
+      runtime: "standard",
+      deviation: "highest_unavailable",
+      decidedBy: "installation",
+      supersededAt: null,
+    });
+  });
+
+  test("a launch reserved for the highest runtime and then given up leaves the session without a plan, and its next plan is standard once the highest runtime is gone", async () => {
+    const who = await waiting("highest");
+    await store.recordLaunchPlan(
+      plan(who, {
+        agentLevel: "highest",
+        level: "highest",
+        runtime: "highest",
+      }),
+    );
+    const intent = await reserve(who.sessionId, {
+      launchPlan: { installed: BOTH },
+    });
+    if (!intent) throw new Error("no intent");
+    expect(intent.runtime).toBe("highest");
+    // The highest runtime left the installation, so the rebuild is refused
+    // and the launch is given up; the next input signals the session again.
+    expect(
+      await store.recordLaunchFailure(intent, {
+        error: "highest_unavailable",
+        expectedCount: 0,
+        expectedAttempts: 0,
+        quarantine: true,
+        retryDelayMs: 0,
+      }),
+    ).toBe("quarantined");
+    await store.confirmExecutionGone(intent.executionId, NOW, null);
+    await db.insert(unassignedSessions).values({ sessionId: who.sessionId });
+
+    expect(await toPlan(STANDARD_ONLY)).toEqual([who.sessionId]);
+    expect(
+      await store.recordLaunchPlan(
+        plan(who, {
+          agentLevel: "highest",
+          installed: STANDARD_ONLY,
+          level: "highest",
+          runtime: "standard",
+          deviation: "highest_unavailable",
+          decidedBy: "installation",
+        }),
+      ),
+    ).toBe("written");
+    const next = await reserve(who.sessionId, {
+      launchPlan: { installed: STANDARD_ONLY },
+    });
+    expect(next?.runtime).toBe("standard");
+  });
+
+  test("a hold where the installation has neither runtime is not listed again, so holds do not crowd the batch out", async () => {
+    const NEITHER: InstalledIsolation = { standard: false, highest: false };
+    const batch = 100;
+    for (let i = 0; i < batch; i += 1) {
+      const held = await waiting(
+        "highest",
+        new Date(NOW.getTime() - (batch - i) * 1000),
+      );
+      await store.recordLaunchPlan(hold(held, { installed: NEITHER }));
+    }
+    const later = await waiting("standard", NOW);
+    expect(await toPlan(NEITHER, batch)).toEqual([later.sessionId]);
+  });
 });
 
 describe("writing a launch plan", () => {

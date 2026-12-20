@@ -154,7 +154,13 @@ export function launchPlanStore(
         .where(
           and(
             awaitingLaunch(db, await budgetNow()),
-            or(isNull(launchPlans.id), sql`NOT ${madeForInputs(installed)}`),
+            or(
+              isNull(launchPlans.id),
+              sql`NOT ${madeForInputs(installed)}`,
+              // A hold an earlier rule wrote: with a standard runtime the
+              // rule no longer holds, though none of the inputs changed.
+              installed.standard ? eq(launchPlans.outcome, "hold") : undefined,
+            ),
           ),
         )
         .orderBy(asc(unassignedSessions.signaledAt))
