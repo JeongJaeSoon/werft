@@ -568,15 +568,13 @@ export function createAuthorizationPolicy(
     );
   }
   // Seeing a session through its share is not answering for it,
-  // nor renaming it. Its creator answers (a key's session: that
-  // key renames it but never approves it), as do its agent's admins, the
+  // nor renaming it. Its creator answers, as do its agent's admins, the
   // workspace's managers and its agent's keys, which the agent ceiling holds
   // to that agent.
   async function mayAnswer(
     reading: Extract<IdentityReading, { status: "ok" }>,
     workspaceId: string,
     sessionId: string,
-    approve: boolean,
   ): Promise<"ok" | "role" | "self_approval"> {
     // A caller from before workspaces (an operator's key CLI key, a legacy
     // key) has no members beside it to answer for, nor
@@ -586,13 +584,13 @@ export function createAuthorizationPolicy(
     const same = (a: string | null, b: string | null) =>
       a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
     let origin: SessionOrigin | null | undefined;
-    if (approve && viewer.apiKeyId !== null) {
+    if (viewer.apiKeyId !== null) {
       origin = await sessions.originOf(workspaceId, sessionId);
       if (same(origin?.creatorApiKeyId ?? null, viewer.apiKeyId)) {
         return "self_approval";
       }
     }
-    if (approve && reading.keyAgentId !== undefined) return "ok";
+    if (reading.keyAgentId !== undefined) return "ok";
     const role =
       reading.principal.kind === "user"
         ? reading.principal.role
@@ -602,13 +600,7 @@ export function createAuthorizationPolicy(
       origin = await sessions.originOf(workspaceId, sessionId);
     }
     if (origin === null) return "role";
-    if (
-      origin.creatorUserId !== null
-        ? same(origin.creatorUserId, viewer.userId)
-        : same(origin.creatorApiKeyId, viewer.apiKeyId)
-    ) {
-      return "ok";
-    }
+    if (same(origin.creatorUserId, viewer.userId)) return "ok";
     if (viewer.userId === null) return "role";
     const agentId = await agents.agentOf(workspaceId, {
       kind: "session",
@@ -1093,14 +1085,8 @@ export function createAuthorizationPolicy(
     if (action === "session.share") {
       // Judged above; a key never changes a share.
     } else if (action === "workspace.read") {
-      // Every member and a member's personal key; an agent's key, the CLI's
-      // operator key and an installation read nothing here.
-      if (
-        principal.kind !== "user" &&
-        (reading.keyCreator === undefined || reading.keyAgentId !== undefined)
-      ) {
-        return ["role", scopes];
-      }
+      // Every member; no key and no installation reads anything here.
+      if (principal.kind !== "user") return ["role", scopes];
     } else if (AGENT_READ_ACTIONS.has(action)) {
       // A person, or a personal key as its creator; an agent key reads its own
       // agent's row through session.submit instead.
@@ -1180,15 +1166,12 @@ export function createAuthorizationPolicy(
         return [answer === "role" && unseen !== null ? unseen : answer, scopes];
       }
     } else if (action === "session.approve" || action === "session.rename") {
+      // Renaming is a person's act: the route takes a cookie session only.
       const answer =
-        resource.id === null
+        resource.id === null ||
+        (action === "session.rename" && principal.kind !== "user")
           ? "role"
-          : await mayAnswer(
-              reading,
-              resource.owner_scope,
-              resource.id,
-              action === "session.approve",
-            );
+          : await mayAnswer(reading, resource.owner_scope, resource.id);
       if (answer !== "ok") return [answer, scopes];
     }
     // No agent identity has a ceiling to multiply by yet.

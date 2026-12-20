@@ -301,7 +301,7 @@ import {
 } from "./conversation-runtime.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
-import { carryAllowlist, skillGateHosts } from "./egress/egress-allowlist.ts";
+import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -1434,10 +1434,6 @@ carryOperatorPrivateOnStart({
   },
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
-});
-carryAllowlist(db, objectStoreUrl, connectionNetworkJudged, {
-  logger,
-  stop: carryStop.signal,
 });
 const agentAdmins = createAgentAdminService({
   authorization,

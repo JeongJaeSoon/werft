@@ -1,4 +1,8 @@
-import type { UsageBreakdownBy, UsageSeriesUnit } from "@werft-ai/contracts";
+import type {
+  UsageBreakdownBy,
+  UsageSeriesTopKind,
+  UsageSeriesUnit,
+} from "@werft-ai/contracts";
 import type { LimitsReader } from "../../limits/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 
@@ -45,13 +49,11 @@ export type UsageNarrow = {
 
 /**
  * Whose sessions a summary adds up: every owner's, or the ones one person
- * (a personal key counts as its creator) or one keyless caller started in
- * one owner partition; `narrow` keeps a part of them.
+ * started in one owner partition; `narrow` keeps a part of them.
  */
 export type UsageSummaryFilter = (
   | { kind: "installation" }
   | { kind: "user"; ownerId: string; userId: string }
-  | { kind: "api_key"; ownerId: string; apiKeyId: string }
 ) & { narrow?: UsageNarrow };
 
 export type UsageTotalsFilter =
@@ -128,7 +130,16 @@ export type UsageSeriesBucketRecord = {
   /** The conversation calls created in the bucket. */
   conversationCostUsd: string;
   conversationIncompleteCallCount: number;
+  /**
+   * With a split: the period's top keys' share of the sessions' and the
+   * calls' cost, in the order of `UsageSeriesRecord.top`, and the rest.
+   */
+  top?: { key: string | null; costUsd: string }[];
+  restCostUsd?: string;
 };
+
+/** Split each bucket's cost by `by` into the period's `top` keys and the rest. */
+export type UsageSeriesSplit = { by: UsageBreakdownBy; top: number };
 
 /**
  * Every UTC hour, day or week [since, until) touches, read in one statement.
@@ -138,6 +149,13 @@ export type UsageSeriesRecord = {
   readAt: Date;
   until: Date;
   buckets: UsageSeriesBucketRecord[];
+  /** With a split: its keys over the whole period, largest cost first. */
+  top?: {
+    key: string | null;
+    label: string | null;
+    kind: UsageSeriesTopKind;
+    costUsd: string;
+  }[];
 };
 
 /** The summary's sessions with the pull requests they opened. */
@@ -467,6 +485,7 @@ export interface UsageReader extends LimitsReader {
     filter: UsageSummaryFilter,
     period: { since: Date; until?: Date },
     unit: UsageSeriesUnit,
+    split?: UsageSeriesSplit,
   ): Promise<UsageSeriesRecord>;
   usageBreakdown(
     filter: UsageSummaryFilter,
