@@ -50,9 +50,22 @@ import {
   type SwitchKey,
   type SwitchSetting,
 } from "./execution-limits-data.ts";
+import {
+  ARCHIVE_DAYS,
+  ARCHIVE_DRY_RUN_ENV,
+  archiveDaysOf,
+  CLEANUP_DAYS,
+  cleanupDaysOf,
+  REDIRECT_HOSTS_MAX,
+  REDIRECTS_ENV,
+  redirectHostsOf,
+} from "./execution-limits-values.ts";
 import { ExecutionNow } from "./execution-now.tsx";
 import { useDeletedCount } from "./session-cleanups.tsx";
-import { SlackChannelKindCheck } from "./slack-channel-kind-check.tsx";
+import {
+  ChannelKindRow,
+  channelKindPending,
+} from "./slack-channel-kind-check.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
@@ -67,7 +80,11 @@ type Patch = {
 /** What is typed or chosen, by key; a key with none shows the saved value. */
 type Drafts = Partial<
   Record<
-    NumberKey | "session_archive_after_days" | "session_cleanup_after_days",
+    | NumberKey
+    | "session_archive_after_days"
+    | "session_cleanup_after_days"
+    | "slack_channel_kind_check_utc_minute"
+    | "slack_channel_kind_check_interval_hours",
     string
   > &
     Record<SwitchKey, boolean> & {
@@ -89,7 +106,9 @@ type Row =
   | "archive"
   | "cleanup"
   | "redirects"
-  | "budgetTimeZone";
+  | "budgetTimeZone"
+  | "channelKind"
+  | "channelKindHours";
 /** A control that carries its own error: the archive row has two. */
 type Field = Row | "archiveMode";
 
@@ -98,46 +117,7 @@ export const ENFORCE_VALUES: readonly Enforce[] = ["warn", "fail", "off"];
 export const CONTENT_MODE_ENV = "TRACE_CONTENT_MODE";
 export const CONTENT_MODE_VALUES: readonly ContentMode[] = ["full", "metadata"];
 
-/** 0 archives nothing; otherwise a whole number of days in this range. */
-export const ARCHIVE_DAYS = {
-  env: "SESSION_ARCHIVE_AFTER_DAYS",
-  min: 30,
-  max: 3650,
-} as const;
-export const ARCHIVE_DRY_RUN_ENV = "SESSION_ARCHIVE_DRY_RUN";
-
-/** 0 cleans nothing up; otherwise a whole number of days in this range. */
-export const CLEANUP_DAYS = { min: 30, max: 3650 } as const;
-
-/** Whole days: 0, or in the range; else null. */
-function daysOf(
-  range: { readonly min: number; readonly max: number },
-  text: string,
-): number | null {
-  const trimmed = text.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  const days = Number(trimmed);
-  return days === 0 || (days >= range.min && days <= range.max) ? days : null;
-}
-
-export const archiveDaysOf = (text: string) => daysOf(ARCHIVE_DAYS, text);
-export const cleanupDaysOf = (text: string) => daysOf(CLEANUP_DAYS, text);
-
-export const REDIRECTS_ENV = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
-export const REDIRECT_HOSTS_MAX = 256;
-const HOST_PORT =
-  /^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):(\d{1,5})$/;
-
-/** The hosts, one `host:port` a line (or comma), blanks dropped; else null. */
-export function redirectHostsOf(text: string): string[] | null {
-  const hosts = text.split(/[\s,]+/).filter((entry) => entry !== "");
-  if (hosts.length > REDIRECT_HOSTS_MAX) return null;
-  const valid = hosts.every((entry) => {
-    const port = Number(HOST_PORT.exec(entry)?.[1] ?? 0);
-    return port >= 1 && port <= 65_535;
-  });
-  return valid ? hosts : null;
-}
+export * from "./execution-limits-values.ts";
 
 /** The cleanup's period; an API older than the key answers without it. */
 const cleanupOf = (config: InstallationConfig): DaysEntry | undefined =>
@@ -175,7 +155,6 @@ export function ExecutionLimitsScreen() {
         <OutcomeLine outcome={outcome} live />
         <ExecutionNow />
         <Limits onOutcome={setOutcome} />
-        <SlackChannelKindCheck onOutcome={setOutcome} />
       </div>
     </Page>
   );
@@ -199,6 +178,8 @@ const ROWS: readonly Row[] = [
   ...SWITCH_SETTINGS.map((setting) => setting.name),
   "cleanup",
   "redirects",
+  "channelKind",
+  "channelKindHours",
 ];
 const ROW_OF = Object.fromEntries([
   ...NUMBER_LIMITS.map((limit) => [limit.key, limit.name]),
@@ -211,6 +192,8 @@ const ROW_OF = Object.fromEntries([
   ["session_cleanup_after_days", "cleanup"],
   ["packages_redirect_hosts", "redirects"],
   ["budget_time_zone", "budgetTimeZone"],
+  ["slack_channel_kind_check_utc_minute", "channelKind"],
+  ["slack_channel_kind_check_interval_hours", "channelKindHours"],
 ]) as Record<string, Row | undefined>;
 
 /** The rows of these keys, in the form's order. */
@@ -318,6 +301,9 @@ function pendingOf(
     const zone = drafts.budget_time_zone ?? config.budget_time_zone.value;
     if (differs("budget_time_zone", zone)) patch.budget_time_zone = zone;
   }
+  const kindCheck = channelKindPending(config, drafts);
+  Object.assign(patch, kindCheck.patch);
+  invalid.push(...kindCheck.invalid);
   return { patch, invalid };
 }
 
@@ -385,6 +371,9 @@ function Limits({
     }
     if (row === "budgetTimeZone" && error?.code === "BAD_REQUEST") {
       return t("limits.budgetTimeZone.invalid");
+    }
+    if (row === "channelKind" || row === "channelKindHours") {
+      return t(`limits.${row}.invalid`);
     }
     const limit = NUMBER_LIMITS.find((each) => each.name === row);
     // A choice or a switch is never invalid here; only the server refuses.
@@ -642,6 +631,15 @@ function Limits({
             onChange={(text) => change({ packages_redirect_hosts: text })}
           />
         )}
+        <ChannelKindRow
+          config={config}
+          typed={drafts}
+          timeError={errors.channelKind}
+          hoursError={errors.channelKindHours}
+          timeRef={controlOf("channelKind")}
+          hoursRef={controlOf("channelKindHours")}
+          onChange={change}
+        />
       </div>
       <ConfirmDialog
         open={confirming}

@@ -2184,6 +2184,8 @@ describe("limitValueOf", () => {
         "packages_redirect_hosts",
         "trace_content_mode",
         "budget_time_zone",
+        "slack_channel_kind_check_utc_minute",
+        "slack_channel_kind_check_interval_hours",
         // Taken and read by nothing: off this screen, dropped two releases on.
         "queue_long_session_sec",
         "turn_yield_after_sec",

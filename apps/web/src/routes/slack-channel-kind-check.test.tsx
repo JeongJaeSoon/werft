@@ -75,15 +75,15 @@ describe("the Slack channel kind check setting", () => {
   ] as const) {
     test(`is titled in ${locale}`, async () => {
       open(locale);
-      expect(await screen.findByRole("region", { name: title })).toBeInstanceOf(
+      expect(await screen.findByRole("group", { name: title })).toBeInstanceOf(
         HTMLElement,
       );
     });
   }
 
   test("shows the saved values, refuses a range outside and saves minutes", async () => {
-    const api = open();
-    const area = await screen.findByRole("region", {
+    const { api } = open();
+    const area = await screen.findByRole("group", {
       name: "Slack 채널 종류 맞춤",
     });
     const input = (name: string) =>
@@ -93,7 +93,8 @@ describe("the Slack channel kind check setting", () => {
     expect([time.value, hours.value]).toEqual(["04:00", "24"]);
 
     const user = await setupUser();
-    const save = within(area).getByRole("button", { name: "저장" });
+    // The form's one save button.
+    const save = screen.getByRole("button", { name: "저장" });
     await user.clear(time);
     await user.type(time, "24:00");
     await user.clear(hours);
