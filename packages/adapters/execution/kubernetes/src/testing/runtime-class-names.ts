@@ -94,3 +94,49 @@ export const RUNTIME_CLASS_NAME_CASES: RuntimeClassNameCase[] = [
   { value: "\u0085", chart: null, scheduler: REFUSED },
   { value: "\u0085gvisor", chart: "gvisor", scheduler: REFUSED },
 ];
+
+/**
+ * A text as one printable line: JSON, with every character outside printable
+ * ASCII as \uXXXX, so a test title or a failure line shows U+FEFF and U+0085
+ * instead of leaving them invisible.
+ */
+export const visible = (text: string) =>
+  JSON.stringify(text).replace(
+    /[^\x20-\x7e]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+
+/**
+ * Both tests count what they ran from RUNTIME_CLASS_NAME_CASES, so deleting a
+ * line also deletes the check of it. This floor, and the texts the two trims
+ * disagree on, are held apart from the list.
+ */
+const MINIMUM_CASES = 56;
+const REQUIRED_VALUES = [
+  "\uFEFF",
+  "\uFEFFgvisor",
+  "gvisor\uFEFF",
+  "kata.gvisor\uFEFF",
+  "g\uFEFFvisor",
+  "gvisor\uFEFF.kata",
+  "\u0085",
+  "\u0085gvisor",
+];
+
+/** What is missing from the list: empty when it is whole. */
+export function runtimeClassNameCasesMissing(): string[] {
+  const missing: string[] = [];
+  if (RUNTIME_CLASS_NAME_CASES.length < MINIMUM_CASES) {
+    missing.push(
+      `the RuntimeClass name list has ${RUNTIME_CLASS_NAME_CASES.length} texts, fewer than ${MINIMUM_CASES}`,
+    );
+  }
+  for (const value of REQUIRED_VALUES) {
+    if (
+      !RUNTIME_CLASS_NAME_CASES.some((nameCase) => nameCase.value === value)
+    ) {
+      missing.push(`the RuntimeClass name list lacks ${visible(value)}`);
+    }
+  }
+  return missing;
+}
