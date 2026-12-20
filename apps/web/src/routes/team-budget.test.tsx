@@ -231,9 +231,9 @@ describe("팀 월 예산 한도", () => {
         write: () => apiError(403, "FORBIDDEN", "Forbidden"),
       }).routes,
     );
-    await loaded();
+    const box = await loaded();
     await user.type(field(COST), "50");
-    await user.click(screen.getByRole("button", { name: "저장" }));
+    await user.click(within(box).getByRole("button", { name: "저장" }));
     expect(await toastSaid()).toContain("팀 관리");
     expect(field(COST).value).toBe("50");
     expect(screen.getByText("저장하지 않은 변경이 있습니다.")).toBeDefined();
@@ -371,7 +371,9 @@ describe("팀 월 예산 한도", () => {
       );
       expect(field(COST).value).toBe(each.cost);
       expect(field(TOKENS).value).toBe(each.tokens);
-      expect(screen.getByText("저장하지 않은 변경이 없습니다.")).toBeDefined();
+      expect(
+        within(box).getByText("저장하지 않은 변경이 없습니다."),
+      ).toBeDefined();
       // Unmounts the page and its toasts before the next case.
       cleanup();
     }
@@ -380,9 +382,9 @@ describe("팀 월 예산 한도", () => {
   test("저장 요청에는 Idempotency-Key 머리글이 붙는다", async () => {
     const user = await setupUser();
     const { api } = renderAt(PAGE, budgetServer().routes);
-    await loaded();
+    const box = await loaded();
     await user.type(field(TOKENS), "10");
-    await user.click(screen.getByRole("button", { name: "저장" }));
+    await user.click(within(box).getByRole("button", { name: "저장" }));
     await toastSaid();
     const [put] = budgetCalls(api, "PUT") as unknown as {
       headers: Headers;
@@ -393,9 +395,9 @@ describe("팀 월 예산 한도", () => {
   test("서버가 영수증 없이 답하면 이미 같은 값이라 바꾸지 않았다고 알린다", async () => {
     const user = await setupUser();
     renderAt(PAGE, budgetServer({ receipt: false }).routes);
-    await loaded();
+    const box = await loaded();
     await user.type(field(COST), "50");
-    await user.click(screen.getByRole("button", { name: "저장" }));
+    await user.click(within(box).getByRole("button", { name: "저장" }));
     expect(await toastSaid()).toBe(
       "한도가 이미 같은 값이라 바꾸지 않았습니다.",
     );
@@ -605,10 +607,10 @@ describe("팀 월 예산 한도", () => {
       "ko",
       "warn",
     );
-    await loaded();
+    const box = await loaded();
     await user.clear(field(COST));
     await user.type(field(COST), "70");
-    await user.click(screen.getByRole("button", { name: "저장" }));
+    await user.click(within(box).getByRole("button", { name: "저장" }));
     expect(await toastSaid()).toBe(SAVED);
     const bodies = budgetCalls(api, "PUT").map((c) => c.body);
     expect(bodies).toEqual([{ cost_usd: 70, tokens: null }]);

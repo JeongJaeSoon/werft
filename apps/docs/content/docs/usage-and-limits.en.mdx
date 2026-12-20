@@ -15,6 +15,8 @@ Model cost and token usage are controlled at two layers: **Execution settings** 
 | Usage | **Usage & limits** › **Usage** (`/operations/usage`) | Members see their own; admins see whole installation too |
 | Active limits | **Usage & limits** › **Limits** (`/operations/limits`) | Members see their sessions; admins see whole installation |
 
+On the settings pages the sidebar lists the pages in the groups **Workspace**, **Connections & tools** and **Personal settings**; the pages carry no list of their own. On a phone the same three groups open under **More** › **Workspace settings** (`/more/settings`; a member sees only the pages a member can read), and the **Back to Admin** row at the foot leads back to More. The back button of a workspace settings page and of a personal settings page both return to that list. From 768 px wide, opening `/more/settings` moves on to the first settings page.
+
 ## Set a team monthly budget limit
 
 A team monthly budget limit applies only to autonomous work started by the team's agents without a person or API key request, cut on calendar months in the **Budget month time zone** of **Execution settings** (UTC by default). Autonomous work stops at 80% of the limit. When both cost and token limits are empty, autonomous work does not run, so set at least one limit before enabling it.
@@ -24,6 +26,10 @@ A team monthly budget limit applies only to autonomous work started by the team'
 3. Click **Save**. The status line displays **No limit**, **Cost limit only**, **Token limit only**, or **Cost and token limits**.
 
 Through the API, read with `GET /v1/teams/{team_id}/budget-limit` and update with `PUT /v1/teams/{team_id}/budget-limit` (admins only). `PUT` replaces `cost_usd` and `tokens` together, and setting both to `null` removes the limit. Saved limits apply from the next model-call reservation against that month's spent and reserved totals and write a `set_team_budget_limit` receipt on change.
+
+In the web console, the **Monthly budget** section on the agent's **Settings** tab shows this month's spend in money and tokens and the budget state, and an admin changes the values there. For anyone who can read the budget, the **Overview** tab's **Cost, last 7 days** figure adds "n% of this month's budget".
+
+An agent's monthly budget is read with `GET /v1/agents/{id}/budget-limit` and updated with `PUT /v1/agents/{id}/budget-limit`. Admins and the agent's admins can read it; only admins can update it. `PUT` replaces `cost_usd` and `tokens` together, and setting both to `null` removes the budget; send the `revision` you read as `expected_revision`, and a budget changed in the meantime is refused with 409. A saved budget applies from the next model-call reservation, is not part of an agent release, and writes a `set_agent_budget_limit` receipt on change. The response's `usage` shows, per part, whether 80% was reached (`agent_stopped`) and whether 100% was reached (`stopped`).
 
 ## Configure execution settings
 
@@ -80,16 +86,22 @@ Below it, **Waiting by agent · now** counts, by agent, the sessions waiting for
 
 ### Usage
 
-On **Usage & limits > Usage**, pick a date range (Last N days); admins can switch **Scope** between **My usage** and **Whole installation**.
+On **Usage & limits > Usage**, pick a date range (last 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
 
-| Card | Meaning |
+The **Totals for the period** card sums up the whole period in six tiles.
+
+| Tile | Meaning |
 | --- | --- |
+| Cost | Price-table estimate for sessions and conversations (calls to models of unknown price are noted separately with their count and tokens) |
 | Sessions | Sessions started during the period |
 | Run time | Turn start to end time, including waits for answers |
-| Cost | Price-table **Estimate** (notes in-progress/unreported turns and unpriced models separately) |
 | Tokens | Total tokens across all model calls |
+| Cost per session | Session cost ÷ sessions (conversation cost left out; `—` when there are no sessions) |
+| Cache hit rate | Input tokens read from cache ÷ (cache reads + fresh input + cache writes) (`—` when nothing was input or the per-model figures could not be read) |
 
-Below the cards appear **Who started it**, **Cost per outcome** (task sessions + opening conversation cost divided by outcomes reached), **Cost per day**, **Token mix**, **By model**, and **By agent**.
+The **Sessions** (bars), **Run time** and **Tokens** (lines) trend cards show the total and how it moved over the period. 7 and 30 days show one slot a day; 90 days group into weeks. Weeks are counted back from the last day, so the first one can be shorter than 7 days; its x-axis label is a range such as `11/13–11/19`, and only as many labels as fit the card are shown. Each slot's value is also in a table that screen readers read. If the trend cannot be read, only these three cards show the failure and **Try again**; the other cards stay.
+
+The page also shows **Cost per day**, **By agent**, **By model**, **Token mix**, **Who started it**, and **Cost per outcome** (task sessions + opening conversation cost divided by outcomes reached). Under the card grid, one line gives the scope, the period (UTC) and the counting rule: a session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call.
 
 - **Models set to no cost by an admin**: Listed at the bottom when present (`admin_zeroed` in `GET /v1/usage/summary` and `GET /v1/sessions/{id}/usage`). Counts session calls only, excludes Slack mention/DM conversations, and is not split by connection.
 - **Preview sessions**: [Preview sessions](/agents/create) are excluded from `session_count` in `GET /v1/usage/outcomes` and `GET /v1/usage/achievements` while their cost remains in `cost_usd`, so session counts may be lower than in `GET /v1/usage/summary`.
@@ -100,12 +112,12 @@ For API usage endpoints, see [Status and lifecycle](/sessions/lifecycle).
 
 Before forwarding a model call from a session, the egress proxy reserves its estimated cost. If the reservation exceeds the session limit or team monthly budget, the proxy blocks the call and returns a Messages API–shaped `403` to the session engine (`error.message` begins with `BUDGET_EXCEEDED:` and `error.details.error_code` is `budget_exceeded`; calls stopped by a user interrupting a turn use `turn_stopped`).
 
-API callers do not receive this `403` directly. The blocked turn fails, the session displays a `BUDGET_EXCEEDED` notice, and new messages queue without starting new turns.
+API callers do not receive this `403` directly. The blocked turn fails, the session displays a `BUDGET_EXCEEDED` notice, and new messages queue without starting new turns. Whether the session limit or a budget account refused the call, the turn's `terminal_reason` is `budget_exceeded` and its input receipt's error code is `BUDGET_EXCEEDED`. The engine reads this `403` as an authentication failure, but the turn is not recorded as one.
 
 | Cause | Session · API indicator | How it lifts |
 | --- | --- | --- |
 | Session cost or token limit | `attention.code: BUDGET_EXCEEDED`, `budget_exceeded: true`, `attention.session_limit` | Admin raises the reached limit in **Execution settings** (applies on next worker assignment) |
-| Team monthly budget | `attention.code: BUDGET_EXCEEDED`, `budget_owner: team` (plus Slack thread notice) | 1st of next month in the budget month time zone (UTC by default; notices name the zone), or sooner if an admin raises **Monthly budget limit** |
+| Team monthly budget | `attention.code: BUDGET_EXCEEDED`, `budget_owner: team` (plus Slack thread notice) | 1st of next month in the budget month time zone (UTC by default; notices name the day and the zone, and `attention.budget_lifts_on` gives the day), or sooner if an admin raises **Monthly budget limit** |
 | Model with unknown price | `attention.session_limit: unknown_price_tokens` (billed public endpoints only) | Start a new session on a priced model (if team budget affected, lifts 1st of next month in the budget month time zone) |
 
 On private-network connections, models without a known price are counted at 0 cost. `budget_owner` identifies the refusing account (`team`, `user`, or `agent` for an agent's monthly budget), and mention turns refused by a budget account post one notice line without retrying ([Slack](/integrations/slack)).

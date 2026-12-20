@@ -50,6 +50,7 @@ test("query keys", () => {
     sessionShare: keys.sessionShare("id-1"),
     pendingRequests: keys.pendingRequests("id-1"),
     sessionTurns: keys.sessionTurns("id-1"),
+    sessionCheckpoints: keys.sessionCheckpoints("id-1"),
     sessionEgressDenials: keys.sessionEgressDenials("id-1"),
     sessionGithubWork: keys.sessionGithubWork("id-1"),
     usageSeries: keys.usageSeries("installation", "2026-07-26", "2026-10-24"),
@@ -57,6 +58,7 @@ test("query keys", () => {
     usageBreakdown: keys.usageBreakdown("me", "2026-07-26", null, "model"),
     usagePeople: keys.usagePeople("2026-07-26", null, "id-1"),
     usageOutcomes: keys.usageOutcomes("me", "2026-07-26", null),
+    usageAgentCosts: keys.usageAgentCosts(["id-2", "id-1"]),
   }).toMatchSnapshot();
 });
 
@@ -105,7 +107,7 @@ test("query options and the request each query makes", async () => {
     (entry): entry is [string, (client: ApiClient, id: string) => object] =>
       typeof entry[1] === "function" && entry[0].endsWith("Query"),
   );
-  expect(factories.length).toBe(40);
+  expect(factories.length).toBe(44);
   const out: Record<string, unknown> = {};
   for (const [name, factory] of factories.sort(([a], [b]) =>
     a.localeCompare(b),
@@ -122,6 +124,34 @@ test("query options and the request each query makes", async () => {
     else expect(first).toEqual(SCOPE);
   }
   expect(out).toMatchSnapshot();
+});
+
+test("the sidebar's own sessions: a status asked for is sent, none is left out", async () => {
+  const { client, calls } = recordingClient();
+  for (const status of ["needs_input", "running", null] as const) {
+    const query = queries.startedSessionsQuery(client, status);
+    await query.queryFn({} as Parameters<typeof query.queryFn>[0]);
+  }
+  const counts = queries.startedSessionCountsQuery(client);
+  await counts.queryFn({} as Parameters<typeof counts.queryFn>[0]);
+  expect(calls).toEqual([
+    [
+      "/v1/sessions",
+      {
+        params: {
+          query: { relation: "started", limit: 6, status: "needs_input" },
+        },
+      },
+    ],
+    [
+      "/v1/sessions",
+      {
+        params: { query: { relation: "started", limit: 6, status: "running" } },
+      },
+    ],
+    ["/v1/sessions", { params: { query: { relation: "started", limit: 6 } } }],
+    ["/v1/sessions/counts", { params: { query: { relation: "started" } } }],
+  ]);
 });
 
 test("the takeover list asks with the filters it is given", async () => {
@@ -254,6 +284,37 @@ test("an agent page asks for one page with summaries, the search going with it, 
   }
   expect(named.queryKey).toEqual(
     queries.agentSummariesQuery(client, ["id-1", "id-2"]).queryKey,
+  );
+});
+
+test("an agent page of one team sends the team and is its own entry", async () => {
+  const { client, calls } = recordingClient();
+  const team = queries.agentPagesQuery(client, undefined, 15, false, "t-1");
+  await team.queryFn({ pageParam: null } as Parameters<typeof team.queryFn>[0]);
+  expect(calls).toEqual([
+    [
+      "/v1/agents",
+      {
+        params: {
+          query: { include: "summary", limit: 15, managing_team_id: "t-1" },
+        },
+      },
+    ],
+  ]);
+  expect(team.queryKey).not.toEqual(
+    queries.agentPagesQuery(client, undefined, 15).queryKey,
+  );
+});
+
+test("the agents' 30-day costs are one read of the ids, the same in any order", async () => {
+  const { client, calls } = recordingClient();
+  const costs = queries.usageAgentCostsQuery(client, ["id-2", "id-1"]);
+  await costs.queryFn({} as Parameters<typeof costs.queryFn>[0]);
+  expect(calls).toEqual([
+    ["/v1/usage/agent-costs", { params: { query: { ids: "id-1,id-2" } } }],
+  ]);
+  expect(costs.queryKey).toEqual(
+    queries.usageAgentCostsQuery(client, ["id-1", "id-2"]).queryKey,
   );
 });
 

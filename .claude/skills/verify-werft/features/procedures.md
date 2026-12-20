@@ -331,7 +331,7 @@ ap_post /v1/sessions "$(jq -nc --arg r "$REL" '{agent_release_id:$r,repository_i
 # Actor: owner.
 ap_as owner
 ap_get '/v1/sessions?relation=started&q=Verify%20list%20target&status=idle'
-ap_get '/v1/sessions/counts?relation=started&q=Verify%20list%20target'
+ap_web GET '/v1/sessions/counts?relation=started&q=Verify%20list%20target'
 ap_get '/v1/sessions?relation=shared&q=Verify%20list%20target'
 ap_get '/v1/sessions?relation=administered&q=Verify%20list%20target'
 ap_get '/v1/sessions?relation=all&q=Verify%20list%20target'
@@ -386,7 +386,7 @@ ap_web GET /v1/limits
 ap_get /v1/limits
 ap_get "/v1/usage/summary?scope=installation&since=$SINCE"
 ap_get "/v1/sessions/$SID/usage"
-ap_get '/v1/usage/summary?scope=me&since=2026-10-02&until=2026-10-01'
+ap_web GET '/v1/usage/summary?scope=me&since=2026-10-02&until=2026-10-01'
 ap_as member
 ap_web GET "/v1/usage/summary?scope=me&since=$SINCE"
 ap_web GET "/v1/usage/summary?scope=installation&since=$SINCE"
@@ -394,7 +394,7 @@ ap_web GET /v1/limits
 ap_as owner
 ```
 
-기대: owner key/cookie `me` 모두 200, 같은 사용자 세션 집계. summary 키 `scope,period,refreshed_at,session_count,cost_usd,cost_complete,token_count,run_seconds,basis`. basis는 `sessions:"created_in_period"`, `cost:"provider_usage_estimate"`, `run_time:"turn_wall_clock"`. 기간은 since 포함·until 제외이며 생성 시각 기준이다. owner cookie installation·limits만 200. key의 installation·limits와 member의 installation·limits는 403. member me는 200(아직 만든 세션이 없으면 session_count 0). 역순 기간은 400.
+기대: owner cookie `me`는 200, owner key `me`는 403 `web_session_required`(사용량 집계는 로그인 cookie 전용). summary 키 `scope,period,refreshed_at,session_count,cost_usd,cost_complete,token_count,run_seconds,basis`. basis는 `sessions:"created_in_period"`, `cost:"provider_usage_estimate"`, `run_time:"turn_wall_clock"`. 기간은 since 포함·until 제외이며 생성 시각 기준이다. owner cookie installation·limits만 200. key의 installation·limits와 member의 installation·limits는 403. member me는 200(아직 만든 세션이 없으면 session_count 0). 역순 기간은 400.
 
 limits는 `scope:"installation"`, `limits.execution_slot_limit`, `usage.execution_slots_used`, `usage.storage.accounted_content:["input_messages"]`. session usage는 200 `session_id==SID`, `period:"session_lifetime"`, `cost.source:"provider_usage"`, `cost.completeness_scope:"turn_reports"`, `token_count`, `queued_input_count`. 가변 비용·토큰에 고정 숫자를 기대하지 않는다. 소스: `packages/contracts/src/api/usage.ts`, `packages/platform/src/usage/usage-service.ts`.
 
@@ -419,12 +419,12 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 
 ## P-API-PENDING — 권한 요청·응답·SSE
 
-전제: owner key, REL. SID를 덮어쓰지 않고 QSID를 쓴다. fake 연결의 release는 `auto`로 돌고 fake가 안전 검사를 모두 허용하므로, 이 절차의 권한 요청은 대본의 `.claude/` 아래 쓰기에서 온다. 그 쓰기는 모든 모드에서 사람에게 간다.
+전제: owner key, REL. SID를 덮어쓰지 않고 QSID를 쓴다. fake 연결의 release는 `auto`로 돌고 fake가 안전 검사를 모두 허용하므로, 이 절차의 권한 요청은 대본의 `.kube/` 아래 쓰기에서 온다. 그 쓰기는 모든 모드에서 사람에게 간다(`.claude/` 아래 쓰기는 `auto`에서 분류기가 보므로 카드가 뜨지 않는다).
 
 ```sh
 # Actor: owner.
 ap_as owner
-Q=$(ap_post /v1/sessions "$(jq -nc --arg r "$REL" --arg m 'GATE-SPEC {"id":"verify-permission","steps":[{"tool":"Write","input":{"file_path":".claude/hello.txt","content":"alpha\n"}}],"final":"wrote .claude/hello.txt"}' '{agent_release_id:$r,repository_id:"sample-app",message:$m}')")
+Q=$(ap_post /v1/sessions "$(jq -nc --arg r "$REL" --arg m 'GATE-SPEC {"id":"verify-permission","steps":[{"tool":"Write","input":{"file_path":".kube/hello.txt","content":"alpha\n"}}],"final":"wrote .kube/hello.txt"}' '{agent_release_id:$r,repository_id:"sample-app",message:$m}')")
 printf '%s\n' "$Q"
 QSID=$(printf '%s\n' "$Q" | head -1 | jq -r .session_id)
 printf 'QSID=%s\n' "$QSID"
@@ -441,7 +441,7 @@ ap_web POST "/v1/sessions/$QSID/answers" "$(jq -nc --arg r "$REQ" '{request_id:$
 ap_curl key -N --max-time 5 "$API/v1/sessions/$QSID/events" > "$EVIDENCE/pending-events.txt" || test "$?" = 28
 ```
 
-기대: pending 200 `answerable:true`, items 한 개 `kind:"permission"`, `tool:"Write"`, `input.file_path:".claude/hello.txt"`. 홈 요청 카드와 세션 sidebar 대기 배지. 답 202. turn 1이 completed가 될 때까지 위 poll 방식으로 확인한다. 홈에서 카드가 사라지고 배지가 숨는다. SSE에 question/status/result 이벤트가 있고 curl timeout 28은 스트림 캡처 종료다.
+기대: pending 200 `answerable:true`, items 한 개 `kind:"permission"`, `tool:"Write"`, `input.file_path:".kube/hello.txt"`. 홈 요청 카드와 세션 sidebar 대기 배지. 답 202. turn 1이 completed가 될 때까지 위 poll 방식으로 확인한다. 홈에서 카드가 사라지고 배지가 숨는다. SSE에 question/status/result 이벤트가 있고 curl timeout 28은 스트림 캡처 종료다.
 
 ## P-WEB-SESSIONS — 목록·검색·상세·결과물
 
@@ -756,7 +756,7 @@ node "$U" "$RUN" slack-install owner "$AID"
 ap_web GET "/v1/agents/$AID/identities"
 ```
 
-기대: config 200 `configured:true`, app 200 `created:true`, `slack_app.app_id`가 A0FAKE로 시작한다. helper 내부 install start 200 authorize_url·expires_at(출력하지 않음). complete 200 `installation.status:"verified"`, `agent_identity`. mock overlay의 `CONSOLE_ORIGIN`(`http://127.0.0.1:3000`, 로컬 호스트라 http 허용)에서 이벤트 주소를 계산하므로 `GET /v1/agents/{id}/slack/app`의 `event_url`이 `http://127.0.0.1:3000/v1/slack/events/<agent_id>`이고 `warnings:[]`, `events.state:"pending"`이다(`events_url_unset`은 콘솔 주소가 없거나 https가 아닌 비로컬 주소일 때만 온다). config token GET·PUT의 `urls`는 `redirect_url`(`http://127.0.0.1:3000/settings/linked-accounts/slack`)과 `events_url_template`(`…/v1/slack/events/{agent_id}`)이다. identities에는 active `slack_bot` 한 행이 남고 P-SLACK-INBOUND의 로컬 signed POST도 동작한다. `finalized:true`는 이벤트 주소(`CONSOLE_ORIGIN`에서 계산한 값, 이벤트 입구를 콘솔과 따로 둘 때만 owner가 설정 > 연동 > Slack의 "이벤트 입구 주소"에 저장한 값, `PUT /v1/slack-settings`)가 있고 이벤트 구독 URL을 포함한 앱 manifest 갱신이 성공할 때 반환된다(권한이 변경되면 `reinstall_required` warning이 함께 올 수 있다). 소스: `packages/adapters/chat/slack/src/slack-events-finalize.ts`. 실제 Slack 배달에는 Slack이 닿는 HTTPS 콘솔 주소(`CONSOLE_ORIGIN`, 이벤트 입구가 따로면 그 저장한 주소)와 설치 finalize가 필요하다.
+기대: config 200 `configured:true`, app 200 `created:true`, `slack_app.app_id`가 A0FAKE로 시작한다. helper 내부 install start 200 authorize_url·expires_at(출력하지 않음). complete 200 `installation.status:"verified"`, `agent_identity`. mock overlay의 `CONSOLE_ORIGIN`(`http://127.0.0.1:3000`, 로컬 호스트라 http 허용)에서 이벤트 주소를 계산하므로 `GET /v1/agents/{id}/slack/app`의 `event_url`이 `http://127.0.0.1:3000/v1/slack/events/<agent_id>`이고 `warnings:[]`, `events.state:"pending"`이다(`events_url_unset`은 콘솔 주소가 없거나 https가 아닌 비로컬 주소일 때만 온다). config token GET·PUT의 `urls`는 `redirect_url`(`http://127.0.0.1:3000/settings/linked-accounts/slack`)과 `events_url_template`(`…/v1/slack/events/{agent_id}`)이다. identities에는 active `slack_bot` 한 행이 남고 P-SLACK-INBOUND의 로컬 signed POST도 동작한다. `finalized:true`는 이벤트 주소(`CONSOLE_ORIGIN`에서 계산한 값, 이벤트 입구를 콘솔과 따로 둘 때만 owner가 설정 > 연결·도구 > 앱 연동 > Slack의 "이벤트 입구 주소"에 저장한 값, `PUT /v1/slack-settings`)가 있고 이벤트 구독 URL을 포함한 앱 manifest 갱신이 성공할 때 반환된다(권한이 변경되면 `reinstall_required` warning이 함께 올 수 있다). 소스: `packages/adapters/chat/slack/src/slack-events-finalize.ts`. 실제 Slack 배달에는 Slack이 닿는 HTTPS 콘솔 주소(`CONSOLE_ORIGIN`, 이벤트 입구가 따로면 그 저장한 주소)와 설치 finalize가 필요하다.
 
 `mock-slack`은 앱·토큰·사용자를 메모리에만 둔다(`packages/testkit/src/fake-slack-api.ts`). 그래서 재시작하면 앞서 만든 앱, bot token, config token이 모두 사라진다. DB에는 옛 기록이 남는다. 그 뒤 이벤트는 `users.info: invalid_auth`로 실패한다. 저장된 config token도 mock이 모르는 값이 되지만, 재시작만으로는 DB 상태가 바뀌지 않아 `GET …/slack/config-token`은 아직 `configured:true`, `state:"active"`다. config token을 쓰는 첫 호출이 mock에 거절되면서 상태가 바뀐다. 첫 설치 시작(`POST /v1/agents/$AID/slack/install/start`)은 그 거절을 삼키고 200 `authorize_url`을 준다. 그 뒤 GET은 `configured:false`, `state:"needs_reentry"`이고, 설치 시작은 몇 번을 불러도 409 `CONFIG_TOKEN_INVALID`("No Slack App Configuration Token is set…"), 앱 지우기도 409 `CONFIG_TOKEN_INVALID`다. 되살리는 순서는 다음과 같다.
 
@@ -843,9 +843,9 @@ ap_compose exec -T postgres psql -U postgres -d sessions -c "select surface_ref 
 전제: P-SLACK-SETUP과 owner의 Slack 계정(`U0MOCK`) 연결([access-control.md](access-control.md) c의 4를 owner로), 에이전트 활성화, `C0SUP`에 `home` binding(P-SLACK-MENTION-ONLY의 첫 PUT). worker 슬롯이 기본 3개이고 idle 세션도 슬롯을 쥔다. 세션이 `queued`에 머물면 이미 끝난 세션을 `POST /v1/sessions/{id}/terminate`(`expected_revision`)로 닫는다. mock의 카드 기록에는 앱 표시가 없으므로 한 run에는 Slack 에이전트를 하나만 둔다(`slack-cards`·`slack-click`은 모든 카드를 본다). 이미 update된 카드는 답한 카드로 보고 건너뛴다. 서명은 mock이 자기 앱 secret으로 만든다. helper는 secret도 컨테이너 환경도 읽지 않는다.
 
 ```sh
-# Actor: owner. 모든 모드에서 사람에게 가는 .claude/ 쓰기 두 번: 허용한 뒤에도 두 번째 쓰기에 카드가 다시 온다.
+# Actor: owner. 모든 모드에서 사람에게 가는 .kube/ 쓰기 두 번: 허용한 뒤에도 두 번째 쓰기에 카드가 다시 온다.
 ap_as owner
-SPEC='GATE-SPEC {"id":"s2","steps":[{"tool":"Write","input":{"file_path":".claude/a.txt","content":"a\n"}},{"tool":"Write","input":{"file_path":".claude/b.txt","content":"b\n"}}],"final":"done"}'
+SPEC='GATE-SPEC {"id":"s2","steps":[{"tool":"Write","input":{"file_path":".kube/a.txt","content":"a\n"}},{"tool":"Write","input":{"file_path":".kube/b.txt","content":"b\n"}}],"final":"done"}'
 node "$U" "$RUN" slack-event "$AID" mention C0SUP 11 "" "run $SPEC"
 node "$U" "$RUN" slack-cards "$AID"                      # 카드 한 장: permission.allow·permission.deny
 node "$U" "$RUN" slack-click "$AID" allow
@@ -858,7 +858,7 @@ node "$U" "$RUN" slack-click-bad "$AID"                  # 401 UNAUTHORIZED
 
 기대: `slack-event`는 200 `ok:true`, 카드는 스레드마다 새로 온다(몇 초 걸린다. 필요하면 `slack-cards`를 다시). `slack-click`은 `{"ok":true,"status":200,"body":{"ok":true}}`. 두 카드의 `last_update`는 각각 `*허용됨* · <@U0MOCK>`, `*거부됨* · <@U0MOCK>`으로 시작한다(뒤에 카드 요약이 붙는다). `pending_requests`에는 두 행이 생긴다. 하나는 `allow`이고 다른 하나는 `deny`이며, 둘 다 `remember`는 비어 있고 `settled_answer_result`는 `applied`, `remember_offer`는 비어 있다. 세션은 idle이 된다. 틀린 서명은 401 `UNAUTHORIZED`.
 
-주의: "이 세션 동안 허용" 버튼(`permission.allow_session`)은 엔진이 그 호출을 덮는 규칙을 제안할 때(`remember_offer`)만 붙고, 그 규칙 문장이 너무 길면 빠진다. 이 대본의 카드는 `.claude/` 아래 쓰기에서 온다. 기본 mock run에서 예전 셸 명령 카드에는 제안이 없어 이 버튼이 붙지 않았다. `.claude/` 쓰기 카드에서는 아직 다시 보지 않았으므로, 엔진이 제안을 주면 버튼이 붙고 아래 `slack-click allow-session` 결과와 `remember_offer`도 달라진다. 코드는 버튼이 없음을 보장하지 않는다: `offerableRules`는 호출이 묻기 규칙에 걸렸는지 보지 않으므로 엔진이 제안을 주면 붙는다. 버튼이 나올 수 있는 곳은 `default` 모드에서 규칙 밖 호출을 물을 때다. 예전 셸 카드의 기본 mock run에서 `slack-click allow-session`은 `no open card offers permission.allow_session`으로 끝난다. 세션 허용은 단계마다 시험이 지킨다. 제안 거르기는 `packages/adapters/runtimes/claude/src/runtime.test.ts`의 "canUseTool hands the host only the allow rules it may offer…"가 맡는다. 버튼은 `packages/adapters/chat/slack/src/slack-prompts.test.ts`의 "an offered rule adds a button…"과 "an allow kept for the session says so…"가 맡는다. 저장과 전달은 `packages/db/src/pending-requests.integration.test.ts`의 "a request that offered rules takes the answer…"가, worker가 엔진에 넘기는 일은 `apps/worker/src/pending-requests.test.ts`의 "hands the run the registered rules with an allow that asked to remember"가 맡는다. 클릭 처리 중 Slack 호출이 실패하면(예: `users.info` 429) 클릭은 200을 받지만 답은 반영되지 않는다. 그때 누른 사람에게 "지금은 요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요" ephemeral이 가고 카드는 그대로다. push 승인 카드는 없다. push 요청은 에이전트의 push 정책이 바로 결정한다.
+주의: "이 세션 동안 허용" 버튼(`permission.allow_session`)은 엔진이 그 호출을 덮는 규칙을 제안할 때(`remember_offer`)만 붙고, 그 규칙 문장이 너무 길면 빠진다. 이 대본의 카드는 `.kube/` 아래 쓰기에서 온다. 기본 mock run에서 예전 셸 명령 카드에는 제안이 없어 이 버튼이 붙지 않았다. `.kube/` 쓰기 카드에서는 아직 다시 보지 않았으므로, 엔진이 제안을 주면 버튼이 붙고 아래 `slack-click allow-session` 결과와 `remember_offer`도 달라진다. 코드는 버튼이 없음을 보장하지 않는다: `offerableRules`는 호출이 묻기 규칙에 걸렸는지 보지 않으므로 엔진이 제안을 주면 붙는다. 버튼이 나올 수 있는 곳은 `default` 모드에서 규칙 밖 호출을 물을 때다. 예전 셸 카드의 기본 mock run에서 `slack-click allow-session`은 `no open card offers permission.allow_session`으로 끝난다. 세션 허용은 단계마다 시험이 지킨다. 제안 거르기는 `packages/adapters/runtimes/claude/src/runtime.test.ts`의 "canUseTool hands the host only the allow rules it may offer…"가 맡는다. 버튼은 `packages/adapters/chat/slack/src/slack-prompts.test.ts`의 "an offered rule adds a button…"과 "an allow kept for the session says so…"가 맡는다. 저장과 전달은 `packages/db/src/pending-requests.integration.test.ts`의 "a request that offered rules takes the answer…"가, worker가 엔진에 넘기는 일은 `apps/worker/src/pending-requests.test.ts`의 "hands the run the registered rules with an allow that asked to remember"가 맡는다. 클릭 처리 중 Slack 호출이 실패하면(예: `users.info` 429) 클릭은 200을 받지만 답은 반영되지 않는다. 그때 누른 사람에게 "지금은 요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요" ephemeral이 가고 카드는 그대로다. push 승인 카드는 없다. push 요청은 에이전트의 push 정책이 바로 결정한다.
 
 ## P-A0 — Slack 이벤트·DB helper
 

@@ -294,6 +294,16 @@ describe("the team page", () => {
     ]);
   });
 
+  test("the table's heads name the team manager column and no count of teams", async () => {
+    open("/teams");
+    const table = await screen.findByRole("table");
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((head) => head.textContent),
+    ).toEqual(["팀", "팀 관리자", "구성원", "맡은 에이전트"]);
+  });
+
   test("a member sees neither the names nor the count of another team's agents", async () => {
     open(`/teams?team=${docs.id}`);
     const row = await rowOf("문서 팀");
@@ -331,7 +341,7 @@ describe("the team page", () => {
     expect(agentLink.getAttribute("href")).toBe(
       `/agents/${AGENTS[0]?.id ?? ""}`,
     );
-    expect(said(agentLink.closest("li") as Element)).toBe("리뷰 도우미미게시");
+    expect(said(agentLink.closest("li") as Element)).toBe("리뷰 도우미초안");
   });
 
   test("an agent list that fails to load is not read as no agents", async () => {

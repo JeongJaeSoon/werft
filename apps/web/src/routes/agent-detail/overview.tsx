@@ -45,6 +45,7 @@ import { withNodes } from "../../components/with-nodes.tsx";
 import { type Locale, useI18n } from "../../i18n/i18n.tsx";
 import { usagePeriod } from "../operations.tsx";
 import { usageSummaryQuery } from "../usage.tsx";
+import { budgetShareOf, useAgentBudget } from "./budget.tsx";
 import { cardRefs, credentialBindingsQuery } from "./credentials.tsx";
 import { ModelRemovedAlert } from "./model-removed.tsx";
 import { unreadableActiveRelease } from "./new-session.tsx";
@@ -52,6 +53,12 @@ import { shownVersion } from "./versions.tsx";
 
 // KeyValueList's dd does not break a long unspaced value; this does.
 const VALUE = "min-w-0 [overflow-wrap:anywhere]";
+
+const STATUS_WORD = {
+  active: "agents.status.active",
+  paused: "agents.status.paused",
+  archived: "agents.status.archived",
+} as const satisfies Record<AgentDetail["agent"]["status"], string>;
 
 /** A figure, nothing yet while it loads, or why there is none. */
 type Reading = string | { readonly missing: string } | undefined;
@@ -121,6 +128,9 @@ function WeekCost({ agentId }: { readonly agentId: string }) {
     usageSummaryQuery(client, "agent", since, { until, agentId }),
   );
   const { data, error } = summary;
+  // Readers of the budget only; anyone else keeps the plain note.
+  const budget = useAgentBudget(agentId).data;
+  const share = budget ? budgetShareOf(budget.limit, budget.usage) : null;
   return (
     <Figure
       label={t("agent.glance.cost")}
@@ -146,7 +156,11 @@ function WeekCost({ agentId }: { readonly agentId: string }) {
           <Badge variant="amber">{t("agent.glance.costPartial")}</Badge>
         ) : null
       }
-      note={t("usage.kpi.costNote")}
+      note={
+        share === null
+          ? t("usage.kpi.costNote")
+          : `${t("usage.kpi.costNote")} · ${t("agentBudget.ofMonth", { percent: share })}`
+      }
     />
   );
 }
@@ -287,7 +301,7 @@ export function AgentReadiness({
           t("agent.estop.stepNotRunnable")
         ) : (
           t("agent.ready.notRunnable", {
-            status: t(`agents.status.${agent.status}`),
+            status: t(STATUS_WORD[agent.status]),
           })
         )
       ) : agent.active_release_id === null ? (

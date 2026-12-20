@@ -550,6 +550,7 @@ export function NewAgentFlow({
                 releaseId={context.releaseId}
                 name={context.name}
                 team={teamName}
+                teamId={team}
                 onEdit={back}
                 onPublished={async () => {
                   markPublished();
@@ -881,6 +882,7 @@ function PreviewStep({
   releaseId,
   name,
   team,
+  teamId,
   onEdit,
   onPublished,
 }: {
@@ -889,6 +891,7 @@ function PreviewStep({
   readonly releaseId: string;
   readonly name: string;
   readonly team: string;
+  readonly teamId: string;
   readonly onEdit: () => void;
   readonly onPublished: () => Promise<void>;
 }) {
@@ -956,7 +959,9 @@ function PreviewStep({
         onOpenChange={(open) => {
           if (!publish.isPending) setConfirming(open);
         }}
+        agent={name}
         team={team}
+        teamId={teamId}
         busy={publish.isPending}
         onConfirm={run}
       />

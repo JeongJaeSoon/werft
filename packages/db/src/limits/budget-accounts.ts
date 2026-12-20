@@ -626,6 +626,8 @@ export type BudgetPartUsage = {
   reserved: number;
   /** The agent's own work is refused now; null: this part has no limit. */
   agentStopped: boolean | null;
+  /** Every call is refused now; null: this part has no limit. */
+  stopped: boolean | null;
 };
 
 /** An owner's account this month, as the reserve reads it. */
@@ -711,9 +713,10 @@ export async function budgetUsageOf(
       tokens: row.reservedTokens ?? 0,
     },
   };
-  const stopped = (part: BudgetLimit) =>
+  // A person's call (root `user`) is held to the whole limit.
+  const stopped = (part: BudgetLimit, rootKind: "none" | "user") =>
     !admitsBudgetReserve({
-      rootKind: "none",
+      rootKind,
       limit: part,
       held,
       reserve: { costUsd: 0, tokens: 0 },
@@ -724,7 +727,8 @@ export async function budgetUsageOf(
   ): BudgetPartUsage => ({
     spent: pick(held.spent),
     reserved: pick(held.reserved),
-    agentStopped: part === null ? null : stopped(part),
+    agentStopped: part === null ? null : stopped(part, "none"),
+    stopped: part === null ? null : stopped(part, "user"),
   });
   return {
     periodStart: row.periodStart,

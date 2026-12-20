@@ -77,6 +77,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { subjectParticle } from "../i18n/korean-particle.ts";
 import { achievementPeriod } from "./achievements.tsx";
 import {
   useAchievementJudge,
@@ -158,14 +159,6 @@ function Marked({
       {after}
     </>
   );
-}
-
-// 이 after a final consonant, 가 after a vowel; a name not ending in Hangul
-// gets both, as the console writes 을(를).
-export function subjectParticle(name: string): string {
-  const code = [...name].at(-1)?.codePointAt(0) ?? 0;
-  if (code < 0xac00 || code > 0xd7a3) return "이(가)";
-  return (code - 0xac00) % 28 === 0 ? "가" : "이";
 }
 
 /** "2026. 10. 30.": formatTimestamp without its time, in the product's zone. */

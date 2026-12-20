@@ -5,6 +5,8 @@ export * from "./slack-audience.ts";
 export * from "./slack-bot-token.ts";
 export * from "./slack-card-settle.ts";
 export * from "./slack-channel-conversion.ts";
+export * from "./slack-channel-guests.ts";
+export * from "./slack-channel-history.ts";
 export * from "./slack-channel-join.ts";
 export * from "./slack-channel-lifecycle.ts";
 export * from "./slack-channel-members.ts";
@@ -30,6 +32,7 @@ export * from "./slack-outbox-enqueue.ts";
 export * from "./slack-outbox-render.ts";
 export * from "./slack-presentation.ts";
 export * from "./slack-prompts.ts";
+export * from "./slack-publish-notice.ts";
 export * from "./slack-reaction.ts";
 export {
   SLACK_TASK_REPLY_BATCH_MAX,

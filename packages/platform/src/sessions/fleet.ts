@@ -128,7 +128,11 @@ export async function fleetCounts(
 
 export type AgentFleetSummary = Pick<
   AgentSummary,
-  "cost_usd" | "current_task" | "awaiting_me_count" | "awaiting_me_more"
+  | "cost_usd"
+  | "current_task"
+  | "awaiting_me_count"
+  | "awaiting_me_more"
+  | "session_count"
 >;
 
 /** What a fleet card adds to each of `agentIds`, keyed by agent id. */
@@ -157,6 +161,7 @@ export async function fleetSummaries(
       {
         cost_usd: reads.get(id)?.costUsd ?? "0",
         current_task: reads.get(id)?.currentTask ?? null,
+        session_count: reads.get(id)?.sessionCount ?? 0,
         awaiting_me_count: awaiting.get(id) ?? 0,
         awaiting_me_more: more,
       },

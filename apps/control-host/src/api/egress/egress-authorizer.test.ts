@@ -7,6 +7,7 @@ import {
   createPostgresJudgmentEgress,
   createPostgresWorkerUnitOfWork,
   createProviderExchangeLedger,
+  recordEgressAccess,
 } from "@werft-ai/db";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
@@ -54,9 +55,11 @@ let db: PgliteDatabase<typeof schema>;
 let gateway: ReturnType<typeof createWorkerGateway>;
 let authorize: (request: Request) => Promise<Response>;
 let settingsCaughtUp: () => Promise<void>;
+let recordAccess: typeof recordEgressAccess;
 
 beforeEach(async () => {
   settingsCaughtUp = async () => {};
+  recordAccess = recordEgressAccess;
   client = await migratedPGlite();
   db = drizzle(client, { schema });
   gateway = createWorkerGateway({
@@ -81,6 +84,7 @@ beforeEach(async () => {
     }),
     checkpoints: acceptAllCheckpoints,
     settingsCaughtUp: () => settingsCaughtUp(),
+    recordEgressAccess: (access) => recordAccess(db, access),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 60_000,
@@ -821,6 +825,8 @@ describe("the provider exchange ledger route", () => {
         code: "BUDGET_EXCEEDED",
         message:
           "The session's spend with this call's reserve reaches its cost or token limit",
+        // The proxy's log names the refuser by it.
+        details: { reason_code: "session_limit" },
       }),
     );
     expect(await ledgerRows()).toEqual([]);
@@ -989,6 +995,7 @@ describe("the provider exchange ledger route", () => {
           code: "BUDGET_EXCEEDED",
           message:
             "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then",
+          details: { reason_code: "session_limit" },
         }),
       );
     }
@@ -2717,6 +2724,7 @@ describe("the budget account an open holds its call on", () => {
         code: "BUDGET_EXCEEDED",
         message:
           "The budget account this call is charged to cannot hold its reserve",
+        details: { reason_code: "budget_account", budget_owner: "team" },
       }),
     );
     expect(kept).toEqual([
@@ -2801,6 +2809,7 @@ describe("the budget account an open holds its call on", () => {
         code: "BUDGET_EXCEEDED",
         message:
           "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then",
+        details: { reason_code: "session_limit" },
       }),
     );
     expect(kept).toEqual([
@@ -3522,5 +3531,86 @@ describe("throttleSecondsOf", () => {
     ] as const) {
       expect([name, seconds(headers)]).toEqual([name, null]);
     }
+  });
+});
+
+describe("egress authorizer: a public registry's access log row", () => {
+  const rows = () =>
+    db
+      .select({
+        attemptId: schema.egressAccesses.attemptId,
+        turnId: schema.egressAccesses.turnId,
+        route: schema.egressAccesses.route,
+        routeRef: schema.egressAccesses.routeRef,
+        host: schema.egressAccesses.host,
+        port: schema.egressAccesses.port,
+        network: schema.egressAccesses.network,
+      })
+      .from(schema.egressAccesses)
+      .orderBy(sql`${schema.egressAccesses.turnId} NULLS LAST`);
+
+  test("is in the database before the grant is answered: no turn's outside one, the running turn's in it, once for a regrant", async () => {
+    const claim = await claimed(db, gateway);
+    const token = claim.packages?.access.token ?? "";
+    const row = {
+      attemptId: claim.attempt_id,
+      route: "packages",
+      routeRef: "npm",
+      host: "registry.npmjs.org",
+      port: 443,
+      network: "public",
+    } as const;
+    expect(
+      (await ask({ token, purpose: "packages", registry: "npm" })).status,
+    ).toBe(200);
+    expect(await rows()).toEqual([{ ...row, turnId: null }]);
+    const [running] = await db
+      .execute<{ id: string }>(sql`
+      INSERT INTO turns (session_id, sequence, message, status, attempt_id)
+      VALUES (${claim.session_id}::uuid, 2, 'next', 'running',
+        ${claim.attempt_id})
+      RETURNING id::text AS id`)
+      .then((result) => result.rows);
+    const turnId = Number(running?.id);
+    const path = "/left-pad/-/left-pad-1.3.0.tgz?token=secret-query";
+    for (const regrant of [{}, { regrant: true }]) {
+      const response = await ask({
+        token,
+        purpose: "packages",
+        registry: "npm",
+        path,
+        ...regrant,
+      });
+      expect(response.status).toBe(200);
+    }
+    expect(await rows()).toEqual([
+      { ...row, turnId },
+      { ...row, turnId: null },
+    ]);
+    expect(
+      JSON.stringify(await db.select().from(schema.egressAccesses)),
+    ).not.toContain("left-pad");
+  });
+
+  test("a row that cannot be written is a 503 with no grant in it", async () => {
+    const claim = await claimed(db, gateway);
+    recordAccess = async () => {
+      throw new Error("the access log could not be written");
+    };
+    const response = await ask({
+      token: claim.packages?.access.token ?? "",
+      purpose: "packages",
+      registry: "npm",
+    });
+    expect(response.status).toBe(503);
+    const body = await response.text();
+    expect(JSON.parse(body)).toMatchObject({
+      error: {
+        code: "BACKEND_UNAVAILABLE",
+        message: "Authorization unavailable",
+      },
+    });
+    expect(body).not.toContain("registry.npmjs.org");
+    expect(await rows()).toEqual([]);
   });
 });

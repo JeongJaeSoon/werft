@@ -8,6 +8,7 @@ import {
   GITHUB_MCP_TOOL_FEATURES,
   GITHUB_MCP_TOOL_OUTPUTS,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
+  GITHUB_MCP_TOOL_WRITES_GITHUB,
   type GitHubCeiling,
   type GitHubMcpTool,
   type GitHubPolicySource,
@@ -17,7 +18,10 @@ import {
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import { SessionServiceError } from "../../access-control/index.ts";
-import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
+import type {
+  GitHubMcpRoutineTurn,
+  GitHubMcpStore,
+} from "../../github/ports/github-mcp.ts";
 import type { PushActor } from "../change-request/push-decision.ts";
 import {
   type PersonRejection,
@@ -180,6 +184,13 @@ async function personRejection(
   };
 }
 
+/** A routine's turn reads GitHub but does not write to it yet. */
+export const routineMayCall = (tool: GitHubMcpTool) =>
+  !GITHUB_MCP_TOOL_WRITES_GITHUB[tool];
+
+export const ROUTINE_WRITE_BLOCKED_HINT =
+  "This turn was asked by a routine. A routine reads GitHub as its agent but does not write to it yet (pushes, pull request changes, workflow runs, reviews). The routine's run records the refused write so a person can see it; a person can make the change from a session of their own.";
+
 /** What one `tools/call` is, once the session behind it has been read. */
 export type ToolCall = {
   grant: { sessionId: string; attemptId: string };
@@ -197,6 +208,8 @@ export type ToolCall = {
     /** The workspace ceiling now; absent when it was not read. */
     ceiling?: GitHubCeiling;
   };
+  /** The routine whose run the running turn is; null for any other turn. */
+  routine: GitHubMcpRoutineTurn | null;
 };
 
 /**
@@ -206,12 +219,21 @@ export type ToolCall = {
  */
 export function createToolDispatcher(deps: {
   handlers: ToolHandlers;
-  store: Pick<GitHubMcpStore, "runningTurn" | "recordToolCall">;
+  store: Pick<
+    GitHubMcpStore,
+    "runningTurn" | "recordToolCall" | "recordRoutineWriteRefusal"
+  >;
   /** The session services for a call bound to this session. */
   services: (sessionId: string) => GitHubMcpServices;
+  /** A routine's refused write that could not be recorded; still refused. */
+  onRecordError?: (
+    error: unknown,
+    context: { tool: GitHubMcpTool; sessionId: string; requestId: string },
+  ) => void;
 }) {
   return async function dispatch(call: ToolCall) {
-    const { grant, tool, args, requestId, startedAt, github, state } = call;
+    const { grant, tool, args, requestId, startedAt, github, state, routine } =
+      call;
     // A run started directly, reading CI and approving a review each have
     // their own switch; the code names it, and where it is off. The agent's
     // side is off here (its settings are why the tool is refused); the
@@ -252,6 +274,37 @@ export function createToolDispatcher(deps: {
       return toolAnswer(
         refused(
           refusalOf(tool, "feature_off", switchOffDetails(switched, "ceiling")),
+        ),
+      );
+    }
+    // Judged by the turn, not by who started the session: a routine's turn
+    // in a person's thread must not write under that person's name.
+    if (routine !== null && !routineMayCall(tool)) {
+      try {
+        await deps.store.recordRoutineWriteRefusal({
+          ownerId: state.ownerId,
+          sessionId: grant.sessionId,
+          attemptId: grant.attemptId,
+          tool,
+          requestId,
+          actor: state.actor,
+          routine,
+        });
+      } catch (error) {
+        deps.onRecordError?.(error, {
+          tool,
+          sessionId: grant.sessionId,
+          requestId,
+        });
+      }
+      return toolAnswer(
+        refused(
+          refusalOf(tool, "forbidden", {
+            reason_code: "routine_write_blocked",
+            routine_id: routine.routineId,
+            routine_run_id: routine.runId,
+            hint: ROUTINE_WRITE_BLOCKED_HINT,
+          }),
         ),
       );
     }

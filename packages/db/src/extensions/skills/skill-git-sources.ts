@@ -1,17 +1,11 @@
 import {
-  SKILL_AUTO_APPROVAL_REASON_VALUES,
-  SKILL_CHECK_RULE_VALUES,
   SKILL_SYNC_RESULT_VALUES,
   SKILL_SYNC_TRIGGER_VALUES,
-  type SkillAutoApprovalReason,
-  type SkillCheckFinding,
-  type SkillCheckRule,
   type SkillSyncResult,
   type SkillSyncTriggerKind,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
-  SkillAutoApproval,
   SkillGitLocation,
   SkillGitSource,
   SkillGitSourceStore,
@@ -81,7 +75,6 @@ export function gitVersionOf(
 }
 
 export function checkJson(check: SkillSyncCheck) {
-  const auto = check.autoApproval;
   return {
     at: check.at.toISOString(),
     trigger: triggerJson(check.trigger),
@@ -89,53 +82,7 @@ export function checkJson(check: SkillSyncCheck) {
     result: check.result,
     version_id: check.versionId,
     issues: check.issues,
-    auto_approval:
-      auto === null
-        ? null
-        : {
-            result: auto.result,
-            reason: auto.reason,
-            checks: auto.checks,
-          },
   };
-}
-
-function autoApprovalOf(value: unknown): SkillAutoApproval | null {
-  if (value === null || value === undefined) return null;
-  const json = record(value);
-  // A reason from before the fixed-rule checks decided alone reads as none.
-  const reason = (
-    SKILL_AUTO_APPROVAL_REASON_VALUES as readonly unknown[]
-  ).includes(json.reason)
-    ? (json.reason as SkillAutoApprovalReason)
-    : null;
-  return {
-    result: json.result === "approved" ? "approved" : "pending",
-    reason,
-    checks: checksOf(json.checks),
-  };
-}
-
-/** A check written before the fixed-rule checks has none. */
-function checksOf(value: unknown): SkillCheckFinding[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((entry) => {
-    const json = record(entry);
-    if (!(SKILL_CHECK_RULE_VALUES as readonly unknown[]).includes(json.rule)) {
-      return [];
-    }
-    const texts = (list: unknown) =>
-      Array.isArray(list)
-        ? list.filter((item) => typeof item === "string")
-        : [];
-    return [
-      {
-        rule: json.rule as SkillCheckRule,
-        paths: texts(json.paths),
-        samples: texts(json.samples),
-      },
-    ];
-  });
 }
 
 function checkOf(value: unknown): SkillSyncCheck | null {
@@ -162,7 +109,6 @@ function checkOf(value: unknown): SkillSyncCheck | null {
           };
         })
       : [],
-    autoApproval: autoApprovalOf(json.auto_approval),
   };
 }
 

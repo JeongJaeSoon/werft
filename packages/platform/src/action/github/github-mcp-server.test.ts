@@ -22,7 +22,11 @@ import {
   GitHubGateError,
   type GitHubWork,
 } from "../../github/ports/github-gate.ts";
-import type { GitHubMcpSessionState } from "../../github/ports/github-mcp.ts";
+import type {
+  GitHubMcpRoutineTurn,
+  GitHubMcpSessionState,
+  GitHubRoutineWriteRefusal,
+} from "../../github/ports/github-mcp.ts";
 import { createRepositoryAttachmentService } from "../../sessions/repository-attachment-service.ts";
 import {
   attachCatalog,
@@ -36,7 +40,10 @@ import {
   type ScheduleRef,
 } from "../ports/pull-requests.ts";
 import { PUSH_REFUSAL_ERRORS } from "../ports/push-requests.ts";
-import { switchOffDetails } from "../tools/dispatch.ts";
+import {
+  ROUTINE_WRITE_BLOCKED_HINT,
+  switchOffDetails,
+} from "../tools/dispatch.ts";
 import type { GitHubMcpServices } from "../tools/handler.ts";
 import { sessionBoundAuthorization } from "../tools/session-bound.ts";
 import {
@@ -105,6 +112,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     expectedBodySha256: string | undefined;
   }> = [];
   const policies: AuthorizationPolicy[] = [];
+  const routineRefusals: GitHubRoutineWriteRefusal[] = [];
   const control: {
     pushRefusal: "no_checkpoint" | "request_open" | "no_repository" | null;
     notPushed: PushRequestState | null;
@@ -133,7 +141,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     gateRefusal: GitHubRefusal | null;
     /** The merge service refuses with merge_off, off on this side. */
     mergeOffIn: "agent" | "ceiling" | "both" | null;
+    /** The routine whose run the running turn is. */
+    routine: GitHubMcpRoutineTurn | null;
   } = {
+    routine: null,
     hangRun: false,
     gateRefusal: null,
     mergeOffIn: null,
@@ -443,6 +454,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         outcome: "recorded",
         receiptId: "receipt-call",
       }),
+      routineTurn: async () => control.routine,
+      recordRoutineWriteRefusal: async (record) => {
+        routineRefusals.push(record);
+      },
     },
     services,
   });
@@ -475,6 +490,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     attachmentStore,
     control,
     forge,
+    routineRefusals,
   };
 }
 
@@ -1419,6 +1435,8 @@ describe("tools/call", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        routineTurn: async () => null,
+        recordRoutineWriteRefusal: async () => {},
       },
       services: () => ({
         ...({} as GitHubMcpServices),
@@ -1483,6 +1501,8 @@ describe("tools/call", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        routineTurn: async () => null,
+        recordRoutineWriteRefusal: async () => {},
       },
       services: () => ({
         ...({} as GitHubMcpServices),
@@ -1532,6 +1552,8 @@ describe("tools/call", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        routineTurn: async () => null,
+        recordRoutineWriteRefusal: async () => {},
       },
       services: () => ({}) as GitHubMcpServices,
     });
@@ -2143,6 +2165,179 @@ describe("close_pull_request and reopen_pull_request", () => {
       });
     }
     expect(h.states).toEqual([]);
+  });
+});
+
+describe("a routine's turn", () => {
+  const INSTALLATION = crypto.randomUUID();
+  const ROUTINE = crypto.randomUUID();
+  const RUN = crypto.randomUUID();
+  const routineActor: ReceiptActor = {
+    principal: { kind: "installation", id: INSTALLATION },
+    actor_user_id: null,
+    agent_id: creator.agent_id,
+  };
+  const routineHarness = (actor: ReceiptActor) => {
+    const h = harness({ actor, github: github({ actions: true }) });
+    h.control.routine = { routineId: ROUTINE, runId: RUN };
+    return h;
+  };
+
+  test("a session a routine opened is served, and its reads go through", async () => {
+    const h = routineHarness(routineActor);
+    expect(
+      await h.handle(
+        grant,
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: { protocolVersion: "2025-06-18" },
+        },
+        "req-1",
+      ),
+    ).toMatchObject({ result: { serverInfo: { name: "github" } } });
+    expect(
+      toolNames(
+        await h.handle(
+          grant,
+          { jsonrpc: "2.0", id: 2, method: "tools/list" },
+          "req-1",
+        ),
+      ),
+    ).toContain("get_push_request");
+    expect(payload(await h.call("list_repositories", {}))).toMatchObject({
+      body: { ok: true },
+    });
+    expect(h.routineRefusals).toEqual([]);
+  });
+
+  for (const [who, actor] of [
+    ["a routine's own session", routineActor],
+    ["a person's thread session", creator],
+  ] as const) {
+    test(`in ${who}, a write is refused with its reason and recorded on the run`, async () => {
+      const h = routineHarness(actor);
+      expect(payload(await h.call("request_push", {}))).toEqual({
+        body: {
+          ok: false,
+          refusal: {
+            code: "forbidden",
+            by: "platform",
+            retryable: false,
+            details: {
+              reason_code: "routine_write_blocked",
+              routine_id: ROUTINE,
+              routine_run_id: RUN,
+              hint: ROUTINE_WRITE_BLOCKED_HINT,
+            },
+          },
+        },
+      });
+      await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" });
+      expect(h.pushes).toEqual([]);
+      expect(h.control.intents).toEqual([]);
+      expect(h.dispatches).toEqual([]);
+      expect(
+        h.routineRefusals.map((record) => [
+          record.tool,
+          record.actor,
+          record.routine,
+          record.sessionId,
+          record.attemptId,
+        ]),
+      ).toEqual(
+        ["request_push", "dispatch_workflow"].map((tool) => [
+          tool,
+          actor,
+          { routineId: ROUTINE, runId: RUN },
+          SESSION,
+          grant.attemptId,
+        ]),
+      );
+    });
+  }
+
+  test("a refusal that cannot be recorded still refuses, and is logged", async () => {
+    const logged: unknown[] = [];
+    const fault = new Error("receipt down");
+    const handle = createGitHubMcpServer({
+      store: {
+        sessionState: async () => ({
+          ownerId: "owner-a",
+          agentId: creator.agent_id ?? "",
+          releaseId: "release-1",
+          source: "release",
+          github: github(),
+          enabled: true,
+          actor: routineActor,
+        }),
+        runningTurn: async () => 7,
+        recordToolCall: unused,
+        routineTurn: async () => ({ routineId: ROUTINE, runId: null }),
+        recordRoutineWriteRefusal: async () => {
+          throw fault;
+        },
+      },
+      services: unused,
+      onInternalError: (error) => logged.push(error),
+    });
+    const answer = await handle(
+      grant,
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "request_push", arguments: {} },
+      },
+      "req-1",
+    );
+    expect(payload(answer)).toMatchObject({
+      body: {
+        refusal: {
+          code: "forbidden",
+          details: { reason_code: "routine_write_blocked" },
+        },
+      },
+    });
+    expect(logged).toEqual([fault]);
+  });
+
+  test("a person's turn in the same session writes as before", async () => {
+    const h = harness({ github: github({ actions: true }) });
+    await h.call("request_push", {});
+    expect(h.routineRefusals).toEqual([]);
+    expect(h.control.intents).toHaveLength(1);
+  });
+
+  test("exactly the tools that write to GitHub are refused to a routine's turn", async () => {
+    const h = harness({
+      actor: routineActor,
+      github: github({ actions: true, workflows: true, review: true }),
+    });
+    h.control.routine = { routineId: ROUTINE, runId: RUN };
+    const refused: string[] = [];
+    for (const tool of GITHUB_MCP_FIXED_TOOLS) {
+      const answer = payload(await h.call(tool, {}));
+      const details = answer.body.refusal?.details as
+        | { reason_code?: string }
+        | undefined;
+      if (details?.reason_code === "routine_write_blocked") refused.push(tool);
+    }
+    expect(refused.sort()).toEqual(
+      [
+        "request_push",
+        "open_pull_request",
+        "update_pull_request",
+        "comment_pull_request",
+        "close_pull_request",
+        "reopen_pull_request",
+        "merge_pull_request",
+        "dispatch_workflow",
+        "rerun_workflow",
+        "submit_review",
+      ].sort(),
+    );
   });
 });
 

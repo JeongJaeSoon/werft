@@ -18,41 +18,50 @@ kind_fullname() {
   printf '%s\n' "${name%-}"
 }
 
-# isolation_verdict <isolated|reachable|unproven>: fails unless the verdict
-# line of the isolation-check hook the last install or upgrade ran, in the
-# workers' namespace, says so.
+# isolation_verdict <isolated|reachable|unproven> [-vm]: fails unless the
+# verdict line of the isolation-check hook the last install or upgrade ran, in
+# the workers' namespace, says so. With -vm, the Job of the highest level.
 isolation_verdict() {
   local log verdict namespace
   namespace="$(kind_worker_namespace)"
-  log="$(kubectl -n "$namespace" logs "job/$(kind_fullname)-isolation-check")"
-  echo "isolation check in ${namespace} (release ${NAMESPACE}):"
+  log="$(kubectl -n "$namespace" logs "job/$(kind_fullname)-isolation-check${2:-}")"
+  echo "isolation-check${2:-} Job in ${namespace} (release ${NAMESPACE}):"
   echo "$log"
   verdict="${log##*$'\n'}"
   [ "$(jq -r .verdict <<<"$verdict")" = "$1" ] ||
-    fail "the isolation check said ${verdict}, not $1"
+    fail "the isolation-check${2:-} Job said ${verdict}, not $1"
   isolation_log="$log"
 }
 
-# The release's egress proxy Service, if there is one yet (and no cluster
-# reads as none).
-kind_proxy_service() {
-  [ -f "$KUBECONFIG" ] || return 0
-  k get svc "$(kind_fullname)-egress-proxy" --ignore-not-found -o name 2>/dev/null || true
+# isolation_runtime <RuntimeClass> [-vm]: fails unless the Pod of that
+# isolation-check Job names the class.
+isolation_runtime() {
+  local namespace named
+  namespace="$(kind_worker_namespace)"
+  named="$(kubectl -n "$namespace" get pods -l "job-name=$(kind_fullname)-isolation-check${2:-}" \
+    -o jsonpath='{.items[*].spec.runtimeClassName}')"
+  echo "isolation-check${2:-} Pod runtimeClassName: '${named}'"
+  [ "$named" = "$1" ] ||
+    fail "the isolation-check${2:-} Pod names runtimeClassName '${named}', not '$1'"
 }
 
-# isolation_verdict_installed <kind_proxy_service before up.sh>: after up.sh.
-# An install whose workers have a namespace of their own, rendered before
-# any Service of the release existed (a first install, or one whose first
-# try failed before making them), has no address to dial, and says to
-# upgrade again; any other install or upgrade judges.
-isolation_verdict_installed() {
-  if [ -z "$1" ] && [ "$(kind_worker_namespace)" != "$NAMESPACE" ]; then
-    isolation_verdict unproven
-    grep -qF "UNPROVEN Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge." <<<"$isolation_log" ||
-      fail "the isolation check does not say why it is unproven"
-  else
-    isolation_verdict isolated
-  fi
+# handoff_matches: with the workers in a namespace of their own, the
+# isolation-check-targets hook handed over the ClusterIPs the cluster gave the
+# egress proxy and the api, not any other address.
+handoff_matches() {
+  local namespace proxy api handed
+  namespace="$(kind_worker_namespace)"
+  [ "$namespace" != "$NAMESPACE" ] || return 0
+  proxy="$(k get svc "$(kind_fullname)-egress-proxy" -o jsonpath='{.spec.clusterIP}'):3128"
+  api="api=$(k get svc "$(kind_fullname)-api" -o jsonpath='{.spec.clusterIP}'):3000"
+  handed="$(kubectl -n "$namespace" get configmap "$(kind_fullname)-isolation-handoff" -o jsonpath='{.data.PROXY}')"
+  [ "$handed" = "$proxy" ] ||
+    fail "the isolation check was handed ${handed}, the egress proxy is at ${proxy}"
+  handed="$(kubectl -n "$namespace" get configmap "$(kind_fullname)-isolation-handoff" -o jsonpath='{.data.CLOSED}')"
+  case "$handed" in
+    "$api "*) ;;
+    *) fail "the isolation check was handed ${handed}, the api is at ${api}" ;;
+  esac
 }
 
 # Sets created=1 when no kind cluster named CLUSTER_NAME exists, and refuses
