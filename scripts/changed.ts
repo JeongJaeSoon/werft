@@ -86,14 +86,15 @@ export type Plan =
   | { run: "typecheck"; targets: Target[]; label: string }
   | { run: "test"; filters: string[] };
 
-// What to run for the changed files; `suite` is every test file in the repo.
-// Pure, so the conditions are tested without git or bun.
+// What to run for the changed files; `suite` lists every test file in the repo
+// and is only called when tests are picked. The conditions are tested without
+// git or bun.
 export function plan(
   mode: "typecheck" | "test",
   files: string[],
   packages: Workspace[],
   targets: Target[],
-  suite: string[],
+  suite: () => string[],
 ): Plan {
   const selection = select(files, packages);
 
@@ -125,7 +126,7 @@ export function plan(
       ];
   // No filter would make `bun test` run everything, and only integration files
   // behind the filters leave it nothing to run (it exits 1 then).
-  const runnable = suite.filter(
+  const runnable = suite().filter(
     (file) =>
       !file.endsWith(".integration.test.ts") &&
       filters.some((filter) => file.includes(filter)),
@@ -165,9 +166,7 @@ async function main(mode: string | undefined) {
     files,
     workspaces(root),
     typecheckTargets(root),
-    mode === "test"
-      ? discover(root, ["tests", "packages", "apps", "examples"])
-      : [],
+    () => discover(root, ["tests", "packages", "apps", "examples"]),
   );
   if (picked.run === "stop") {
     console.log(picked.message);

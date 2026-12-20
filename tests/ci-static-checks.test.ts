@@ -2539,7 +2539,7 @@ describe("scripts/changed.ts plan", () => {
     "root",
     "tests",
   ].map(target);
-  const suite = [
+  const suite = () => [
     "packages/core/a.test.ts",
     "packages/core/b.integration.test.ts",
     "packages/db/only.integration.test.ts",
@@ -2581,6 +2581,20 @@ describe("scripts/changed.ts plan", () => {
     expect(made.run === "typecheck" && made.label).toBe(
       "a root config changed, 6 typecheck targets",
     );
+  });
+
+  test("the test files are listed only when tests are picked", () => {
+    const calls: string[] = [];
+    const counted = (mode: "typecheck" | "test") => {
+      plan(mode, ["packages/core/a.ts"], packages, targets, () => {
+        calls.push(mode);
+        return suite();
+      });
+    };
+    counted("typecheck");
+    expect(calls).toEqual([]);
+    counted("test");
+    expect(calls).toEqual(["test"]);
   });
 
   test("test takes only the changed packages, not their dependents", () => {
