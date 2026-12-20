@@ -545,7 +545,10 @@ describe("i18n", () => {
     ["ja", "設定 > ワークスペース > パッケージ"],
     ["ja", "設定 > ワークスペース > 使われていないセッションの整理"],
     ["ja", "ワークスペース > 使われていないセッションの整理でオフにします。"],
-    ["ja", "ワークスペース > 使われていないセッションの整理 画面でオフにします。"],
+    [
+      "ja",
+      "ワークスペース > 使われていないセッションの整理 画面でオフにします。",
+    ],
   ] as const)("the old names catch the %s path %p", (locale, old) => {
     const caught = OLD_MENU_NAMES[locale].filter((pattern) =>
       pattern.test(old),
