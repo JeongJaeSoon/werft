@@ -1,6 +1,6 @@
 {
-  "id": "703122f4-0794-42d8-9c66-e895894909fe",
-  "prevId": "40debdf5-5d9f-4ba5-a087-72d56b99b134",
+  "id": "5c0c63d6-c12d-4864-ae31-c841ab6f73b9",
+  "prevId": "703122f4-0794-42d8-9c66-e895894909fe",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5338,6 +5338,13 @@
           "notNull": true,
           "default": "'standard'"
         },
+        "docker_policy": {
+          "name": "docker_policy",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'repository'"
+        },
         "auto_model_migration": {
           "name": "auto_model_migration",
           "type": "boolean",
@@ -5588,6 +5595,10 @@
         "agents_security_level_check": {
           "name": "agents_security_level_check",
           "value": "\"agents\".\"security_level\" IN ('reduced', 'standard', 'highest')"
+        },
+        "agents_docker_policy_check": {
+          "name": "agents_docker_policy_check",
+          "value": "\"agents\".\"docker_policy\" IN ('repository', 'blocked')"
         },
         "agents_conversation_rollout_check": {
           "name": "agents_conversation_rollout_check",

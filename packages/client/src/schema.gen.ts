@@ -3335,7 +3335,7 @@ export interface paths {
         head?: never;
         /**
          * Rename or describe an agent, or save its card and connection
-         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, nothing released), the save makes a release of it and activates it (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. A refused release (`failed`, with its `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no release, leaves the release id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are always accepted; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
+         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, nothing released), the save makes a release of it and activates it (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. A refused release (`failed`, with its `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no release, leaves the release id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are always accepted; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. It changes the row only, makes no release, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -8238,6 +8238,8 @@ export interface components {
             packages_enabled?: boolean;
             /** @enum {string} */
             security_level?: "reduced" | "standard" | "highest";
+            /** @enum {string} */
+            docker_policy?: "repository" | "blocked";
             card?: {
                 role?: string;
                 instructions?: string;
@@ -14084,6 +14086,8 @@ export interface components {
                 packages_enabled: boolean;
                 /** @enum {string} */
                 security_level: "reduced" | "standard" | "highest";
+                /** @enum {string} */
+                docker_policy: "repository" | "blocked";
                 dm_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -14503,6 +14507,8 @@ export interface components {
                 packages_enabled: boolean;
                 /** @enum {string} */
                 security_level: "reduced" | "standard" | "highest";
+                /** @enum {string} */
+                docker_policy: "repository" | "blocked";
                 dm_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -14788,6 +14794,8 @@ export interface components {
                 packages_enabled: boolean;
                 /** @enum {string} */
                 security_level: "reduced" | "standard" | "highest";
+                /** @enum {string} */
+                docker_policy: "repository" | "blocked";
                 dm_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -15504,6 +15512,8 @@ export interface components {
                 packages_enabled: boolean;
                 /** @enum {string} */
                 security_level: "reduced" | "standard" | "highest";
+                /** @enum {string} */
+                docker_policy: "repository" | "blocked";
                 dm_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -15553,6 +15563,8 @@ export interface components {
                 packages_enabled: boolean;
                 /** @enum {string} */
                 security_level: "reduced" | "standard" | "highest";
+                /** @enum {string} */
+                docker_policy: "repository" | "blocked";
                 dm_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -15602,6 +15614,8 @@ export interface components {
                     packages_enabled: boolean;
                     /** @enum {string} */
                     security_level: "reduced" | "standard" | "highest";
+                    /** @enum {string} */
+                    docker_policy: "repository" | "blocked";
                     dm_enabled: boolean;
                     model_migration_failure: {
                         reason: string;
@@ -15654,6 +15668,8 @@ export interface components {
                 packages_enabled: boolean;
                 /** @enum {string} */
                 security_level: "reduced" | "standard" | "highest";
+                /** @enum {string} */
+                docker_policy: "repository" | "blocked";
                 dm_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
@@ -42118,6 +42134,7 @@ export interface operations {
                      *           "auto_model_migration": false,
                      *           "packages_enabled": false,
                      *           "security_level": "standard",
+                     *           "docker_policy": "repository",
                      *           "dm_enabled": true,
                      *           "model_migration_failure": null,
                      *           "ownerless": false,
@@ -64045,6 +64062,7 @@ export interface operations {
                      *         "auto_model_migration": false,
                      *         "packages_enabled": false,
                      *         "security_level": "standard",
+                     *         "docker_policy": "repository",
                      *         "dm_enabled": true,
                      *         "model_migration_failure": null,
                      *         "ownerless": false,
@@ -64899,6 +64917,7 @@ export interface operations {
                      *             "auto_model_migration": false,
                      *             "packages_enabled": false,
                      *             "security_level": "standard",
+                     *             "docker_policy": "repository",
                      *             "dm_enabled": true,
                      *             "model_migration_failure": null,
                      *             "ownerless": true,
@@ -65011,6 +65030,7 @@ export interface operations {
                      *         "auto_model_migration": false,
                      *         "packages_enabled": false,
                      *         "security_level": "standard",
+                     *         "docker_policy": "repository",
                      *         "dm_enabled": true,
                      *         "model_migration_failure": null,
                      *         "ownerless": false,
