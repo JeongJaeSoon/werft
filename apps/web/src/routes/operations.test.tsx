@@ -1818,7 +1818,7 @@ describe("사용량·한도", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/limits?scope=me": () => json(200, MEMBER_LIMITS),
     });
-    await screen.findByRole("table", { name: "한도" });
+    await screen.findByRole("table", { name: "적용 중인 한도" });
     expect(cachedKeys(services, "limits")).toContainEqual(["limits", "me"]);
   });
 
