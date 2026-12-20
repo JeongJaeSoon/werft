@@ -58,6 +58,7 @@ import {
   emergencyStopBindingOf,
   emergencyStopHolds,
 } from "../surface/emergency-stop-hold.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import {
@@ -112,11 +113,16 @@ let db: Database;
 const decideRecoveryAtomic = (
   on: Database,
   input: Parameters<typeof decideRecoveryWith>[1],
-) => decideRecoveryWith(on, input, slackSessionInputParticipation);
+) =>
+  decideRecoveryWith(on, input, {
+    ...slackSessionInputParticipation,
+    notices: slackSessionThreadNotices,
+  });
 const resumeAtomic = (on: Database, input: Parameters<typeof resumeWith>[1]) =>
   resumeWith(on, input, {
     sessionHeld: slackSessionInputParticipation.sessionHeld,
     continuedSources: conversationSessionSourceParticipation.continuedSources,
+    notices: slackSessionThreadNotices,
   });
 let gateway: WorkerGateway;
 
@@ -2012,6 +2018,7 @@ describe("a stop of a session without its surface's part", () => {
             told.push(id);
           },
           queuedInputCancelled: async () => {},
+          notices: slackSessionThreadNotices,
         },
       ),
     );
@@ -2055,6 +2062,7 @@ describe("a stop of a session without its surface's part", () => {
             told.push(id);
           },
           queuedInputCancelled: async () => {},
+          notices: slackSessionThreadNotices,
         },
       ),
     );

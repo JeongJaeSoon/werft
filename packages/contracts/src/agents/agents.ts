@@ -583,7 +583,7 @@ export const updateAgentRequestSchema = z
     description: agentDescriptionInputSchema.nullable().optional(),
     /** Changes the row only, at once; no release is made. */
     packages_enabled: z.boolean().optional(),
-    /** Row only, no release. An unprepared level is refused (`isolation_level_unavailable`) unless it is the agent's own. */
+    /** Row only, no release. `highest` is refused where the installation has no runtime for it (`isolation_level_unavailable`) unless it is the agent's own; `standard` is always accepted. */
     security_level: securityLevelSchema.optional(),
     card: agentCardRequestSchema.optional(),
     /** Absent: the connection the agent's draft names, else the one it runs on. */

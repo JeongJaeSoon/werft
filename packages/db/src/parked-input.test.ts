@@ -17,6 +17,7 @@ import {
   createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   expireParkedGroups,
 } from "./index.ts";
@@ -36,7 +37,6 @@ import {
   workspaces,
 } from "./schema.ts";
 import { lineEntries } from "./sessions/line-facts.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { actionable, heldAfterExpiry } from "./sessions/pending-status.ts";
 import { parkDueRequests } from "./sessions/timed-park.ts";
 import { rowsOf } from "./statement-rows.ts";

@@ -16,6 +16,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
@@ -30,7 +31,6 @@ import {
   type LastHandedTurn,
   parseLastHandedTurn,
 } from "./egress-turn.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /** Not turn statuses: one added later, a case slip, nothing at all. */
 const UNKNOWN_STATUSES = ["paused", "Interrupted", ""];
