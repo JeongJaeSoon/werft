@@ -211,7 +211,8 @@ bun run check:fast
 
 - 새 gate가 아니다. CI는 같은 시험을 그대로 돌린다.
 - 번들 크기 시험은 이 변경이 들어갈 main(PR run은 합친 ref의 첫 부모, 로컬은 `origin/main`과의 merge-base)을 임시 폴더에 내려 `bun install --frozen-lockfile` 뒤 같은 명령으로 빌드하고, entry마다 gzip 바이트가 512 B를 넘게 늘면 실패한다. 줄어들면 통과한다. 두 빌드가 같은 Bun이라 Bun 판은 차이에 들지 않는다. CI에서 base를 못 얻으면 실패한다. 로컬에 `origin/main`이 없으면 "NOT CHECKED"를 찍고 넘어간다. 총량은 릴리스 gate가 `bun .github/scripts/bundle-size.ts`로 막는다. 릴리스 commit의 entry가 `packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`(`.` 4032, `./schemas` 111360, `./forms` 108032, Bun 1.4.5로 잰 gzip 바이트)를 넘으면 릴리스가 멈춘다.
-- 타입을 바꿨으면 `bun run typecheck`도 돌린다(CI에서 약 5분. tsc를 CPU 수만큼씩만 동시에 돌려 러너 메모리 안에서 끝난다). 묶음에는 넣지 않았다.
+- 타입을 바꿨으면 `bun run typecheck`도 돌린다(CI에서 약 5분. tsc를 CPU 수만큼씩만 동시에 돌려 러너 메모리 안에서 끝난다). 묶음에는 넣지 않았다. CI 밖에서는 동시에 3개만 돌린다(`CI` 변수가 있으면 CPU 수, `--jobs`로 덮어쓴다).
+- 로컬은 `bun run typecheck:changed`와 `bun run test:changed`, 전체는 CI다. origin/main과의 merge-base 대비 바뀐 패키지만 돈다. typecheck는 그 패키지에 의존하는 패키지와 `root`·`tests`까지, test는 바뀐 패키지(와 `tests/`, `examples/`)만 돌고 `*.integration.test.ts`는 CI에 맡긴다. `tsconfig*.json`, 루트 `package.json`, `bun.lock`이 바뀌면 전체로 돈다.
 - `bun run lint`는 진단을 20개까지만 보인다. warning이 그보다 많아서, 실패해도 error의 위치가 "Diagnostics not shown"에 묻힌다. 묶음은 error만 보이게 돌린다.
 - 로컬의 typecheck, lint, 시험 전체는 `bun run check`다.
 
