@@ -1,5 +1,9 @@
 import type {
   ExecutionBackend as ExecutionBackendKind,
+  IsolationDecidedBy,
+  IsolationDeviation,
+  LaunchPlanOutcome,
+  SecurityLevel,
   WorkerRuntime,
 } from "@werft-ai/contracts";
 import type {
@@ -16,6 +20,7 @@ import type {
   ExecutionObservation,
   ExecutionRef,
   ExecutionResources,
+  InstalledIsolation,
   LaunchCredentialState,
   LaunchIntent,
 } from "./execution-backend.ts";
@@ -103,7 +108,20 @@ export type SchedulerDemand = {
 /** What makes work long: a last turn that ran `turnSec`. */
 export type LongWorkTimes = { turnSec: number };
 
-export type ReserveLaunchInput = {
+/**
+ * What one launch is reserved with: the runtime it runs in, kept with it for
+ * every later build, or the open launch plan of its session, read inside the
+ * reservation, whose runtime it takes. Never both.
+ */
+export type ReserveLaunchRuntime =
+  | { runtime?: WorkerRuntime; launchPlan?: never }
+  | {
+      runtime?: never;
+      /** The installation the plan must have been made for. */
+      launchPlan: { installed: InstalledIsolation };
+    };
+
+export type ReserveLaunchInput = ReserveLaunchRuntime & {
   backend: ExecutionBackendKind;
   /** Already pinned by `ExecutionBackend.resolveImage`. */
   image: string;
@@ -114,8 +132,6 @@ export type ReserveLaunchInput = {
   imageRuntime?: ImageRuntime;
   now: Date;
   resources: ExecutionResources;
-  /** The runtime the launch runs in, kept with it for every later build. */
-  runtime?: WorkerRuntime;
   /**
    * The retracted images as configured and as this backend pins them. When
    * the session's previous launch ran one and this launch takes another
@@ -132,6 +148,40 @@ export type ReserveLaunchInput = {
    */
   slotLimit: number;
 };
+
+/**
+ * A session waiting for a worker that has no open launch plan, or whose plan
+ * was made for other inputs than these.
+ */
+export type LaunchPlanCandidate = {
+  sessionId: string;
+  workspaceId: string | null;
+  agentId: string | null;
+  /** The agent row's level; null when the session has no agent. */
+  agentLevel: SecurityLevel | null;
+};
+
+/**
+ * What was decided for a candidate. `level` is the level asked for and
+ * `runtime` what is launched (null on a hold), so a standard agent on an
+ * installation without one reads `standard` and `default`.
+ */
+export type LaunchPlanRecord = LaunchPlanCandidate & {
+  /** The installation the decision was made for. */
+  installed: InstalledIsolation;
+  outcome: LaunchPlanOutcome;
+  level: SecurityLevel;
+  runtime: WorkerRuntime | null;
+  deviation: IsolationDeviation | null;
+  decidedBy: IsolationDecidedBy;
+};
+
+/**
+ * `written`: the session has a new open plan. `unchanged`: its open plan
+ * already says this. `skipped`: it is not waiting for a worker, or something
+ * else holds its row; no plan was written.
+ */
+export type LaunchPlanWrite = "written" | "unchanged" | "skipped";
 
 /**
  * A pinned image whose worker claimed under another combination than the
@@ -549,6 +599,21 @@ export interface SchedulerStore {
    */
   awaitsTakeover(sessionId: string): Promise<boolean>;
   workerImageRefusals(): Promise<WorkerImageRefusal[]>;
+  /**
+   * Up to `limit` sessions in line whose plan is missing or was made for
+   * other inputs than `installed` and the agent's level now, longest in line
+   * first.
+   */
+  sessionsToPlan(input: {
+    installed: InstalledIsolation;
+    limit: number;
+  }): Promise<LaunchPlanCandidate[]>;
+  /**
+   * Replaces the session's open launch plan with this one, unless it says the
+   * same already, and never for a session that is not waiting for a worker.
+   * The old plan is kept, marked as replaced.
+   */
+  recordLaunchPlan(plan: LaunchPlanRecord): Promise<LaunchPlanWrite>;
   /**
    * Stops a session no launchable image can resume before anything is
    * launched for it: `recovery_required` with the input's reason, as a

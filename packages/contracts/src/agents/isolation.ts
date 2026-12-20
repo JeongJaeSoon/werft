@@ -25,6 +25,23 @@ export const WORKER_RUNTIME_VALUES = [
 export const workerRuntimeSchema = z.enum(WORKER_RUNTIME_VALUES);
 export type WorkerRuntime = z.infer<typeof workerRuntimeSchema>;
 
+/**
+ * The level an agent has when none was chosen, and the level a session with
+ * no agent is planned at. Read here and nowhere else.
+ */
+export const DEFAULT_SECURITY_LEVEL: SecurityLevel = "standard";
+
+/** What a launch plan decided: a worker is launched, or the session waits. */
+export const LAUNCH_PLAN_OUTCOME_VALUES = ["launch", "hold"] as const;
+export type LaunchPlanOutcome = (typeof LAUNCH_PLAN_OUTCOME_VALUES)[number];
+
+/** Who a launch plan's runtime came from: the agent's own setting, or what the installation has. */
+export const ISOLATION_DECIDED_BY_VALUES = [
+  "agent_setting",
+  "installation",
+] as const;
+export type IsolationDecidedBy = (typeof ISOLATION_DECIDED_BY_VALUES)[number];
+
 /** Why a launch got a weaker runtime than its level asks for. */
 export const ISOLATION_DEVIATION_VALUES = [
   "standard_unavailable",

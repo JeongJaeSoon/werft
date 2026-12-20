@@ -94,6 +94,11 @@ import {
   replaceReasonOf,
   workerRuntimeOf,
 } from "./execution-row.ts";
+import {
+  launchPlanStore,
+  takeOpenLaunchPlan,
+  useLaunchPlan,
+} from "./launch-plans.ts";
 import { launchFailedCause, quarantineLaunch } from "./launch-quarantine.ts";
 import { acquireSchedulerPassLock, type PassLockClient } from "./pass-lock.ts";
 
@@ -200,6 +205,7 @@ export function createPostgresSchedulerStore(
   return {
     ...turnYieldStore(db),
     ...seatHandoverStore(db),
+    ...launchPlanStore(db, budgetNow),
     acquirePassLock: () => acquireSchedulerPassLock(options.connectForLock),
 
     async inspectDemand({ limit, excluding = [], longWork, personFirst }) {
@@ -285,6 +291,15 @@ export function createPostgresSchedulerStore(
           )
           .limit(1);
         if (open) return null;
+        // The plan is read under the session's lock: one made before the
+        // agent was raised, or for another installation, launches nothing.
+        const plan = input.launchPlan
+          ? await takeOpenLaunchPlan(tx, {
+              sessionId: input.sessionId,
+              installed: input.launchPlan.installed,
+            })
+          : undefined;
+        if (plan === null) return null;
         // Generations are per session and every reservation writes both rows
         // together, so the executions history is the whole of it, but for a
         // forked session's first launch: its row starts at the generation its
@@ -318,7 +333,7 @@ export function createPostgresSchedulerStore(
           operationId: randomUUID(),
           queueOwner: input.queue.owner,
           resources: parseExecutionResources(input.resources),
-          runtime: input.runtime ?? null,
+          runtime: plan?.runtime ?? input.runtime ?? null,
           sessionId: input.sessionId,
         };
         await tx.insert(executions).values({
@@ -342,6 +357,7 @@ export function createPostgresSchedulerStore(
           generation: intent.generation,
           image: intent.image,
           partition: session.partition,
+          planId: plan?.id ?? null,
           queueOwner: input.queue.owner,
           queueSource: input.queue.source,
           resources: intent.resources,
@@ -357,6 +373,7 @@ export function createPostgresSchedulerStore(
                 runtimeProfileScheme: input.imageRuntime.profileDigestScheme,
               }),
         });
+        if (plan) await useLaunchPlan(tx, plan.id, intent.executionId);
         await tx
           .update(sessions)
           .set({

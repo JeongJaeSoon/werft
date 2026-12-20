@@ -2,6 +2,7 @@ import {
   AGENT_DESCRIPTION_MAX_LENGTH,
   AGENT_STATUS_VALUES,
   CONVERSATION_ROLLOUT_VALUES,
+  DEFAULT_SECURITY_LEVEL,
   MEMORY_ACCESS_VALUES,
   SECURITY_LEVEL_VALUES,
 } from "@werft-ai/contracts";
@@ -94,7 +95,9 @@ export const agents = pgTable(
      * when a worker starts. On the row like `packages_enabled`, so a change
      * makes no release.
      */
-    securityLevel: text("security_level").notNull().default("standard"),
+    securityLevel: text("security_level")
+      .notNull()
+      .default(DEFAULT_SECURITY_LEVEL),
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
     dmEnabled: boolean("dm_enabled").notNull().default(true),
     /**
