@@ -245,6 +245,16 @@ worker Pod(`app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worke
 - 새 설치인지는 클러스터를 읽어 정한다. `helm template`으로 그리는 GitOps 설치는 클러스터를 읽지 못하므로 `worker.namespace.name`을 정하지 않으면 release namespace를 쓰고, pull Secret 확인도 하지 않는다.
 - worker namespace에 있는 권한은 scheduler의 Role과, 격리 점검 주소를 넘기는 hook의 Role 둘뿐이다. 그 hook의 Role은 ConfigMap 하나(`<fullname>-isolation-handoff`)의 get·patch만 허용하고 Secret·Pod에는 닿지 않는다. 그 hook의 token은 release namespace의 hook Pod만 mount하며, worker Pod에는 token이 없다.
 
+### 보안 수준과 worker runtime
+
+Kubernetes 설치의 worker는 보안 수준에 따라 다른 runtime에서 돈다. 에이전트의 기본은 표준이다.
+
+- **낮춤**: runtime 이름을 싣지 않아 노드의 기본 runtime으로 뜬다. 컨테이너 격리와 NetworkPolicy만 적용된다. 기본 runtime을 runc가 아닌 것으로 바꿔 둔 클러스터에서는 runc가 아니다.
+- **표준**: `worker.runtimeClassName`에 적은 gVisor RuntimeClass에서 돈다. 프로그램과 노드 커널 사이에 사용자 공간 커널이 들어간다. 이 값을 적지 않은 설치는 노드의 기본 runtime으로 돈다.
+- **최고**: `worker.vm.runtimeClassName`에 적은 RuntimeClass(Kata Containers)에서 돈다. Pod마다 VM 하나와 자체 커널이 따른다.
+
+chart는 RuntimeClass를 만들지 않고 이름만 받는다. 어느 수준도 NetworkPolicy를 대신하지 않으므로 worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다. 설치 값에 적은 이름이 클러스터에 없으면 worker Pod 생성이 거절돼 세션이 시작되지 않으며, 더 낮은 수준으로 조용히 낮춰 띄우지 않는다. 설치·업그레이드 뒤 격리 확인 Job은 준비된 runtime마다 한 번씩 돈다. 두 값의 준비물과 이름 규칙, EKS 노드 안내는 [Kubernetes 설치의 더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)를 따른다.
+
 ### API server 인증
 
 API server 인증은 `KUBECONFIG`가 있으면 해당 파일을 쓰고, 없으면 Pod의 ServiceAccount(`KUBERNETES_SERVICE_HOST`, `KUBERNETES_SERVICE_PORT`, token·CA 파일)를 사용한다. scheduler Role 동사와 `pidsLimit` 처리는 저장소의 Kubernetes 실행 어댑터 README에 정리되어 있다.
