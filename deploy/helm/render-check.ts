@@ -4792,6 +4792,9 @@ function checkWorkerRuntimeClass(): string[] {
       );
     }
   }
+  if (!helmTemplate([...every, ...asText(standardKey, "a".repeat(253))]).ok) {
+    fail("a name of 253 characters, the most Kubernetes allows, is refused");
+  }
   return found;
 }
 errors.push(...checkWorkerRuntimeClass());
