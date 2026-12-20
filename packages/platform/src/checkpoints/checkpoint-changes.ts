@@ -21,7 +21,11 @@ import type {
   CheckpointChanges,
   CheckpointFileChangeRecord,
 } from "./ports/checkpoint-verifier.ts";
-import type { WorkspaceDiff } from "./ports/workspace-bundle-verifier.ts";
+import type {
+  WorkspaceBundleFile,
+  WorkspaceDiff,
+  WorkspaceDiffBase,
+} from "./ports/workspace-bundle-verifier.ts";
 
 /**
  * What the changes are counted from. A parent's commit comes with the
@@ -95,6 +99,44 @@ export async function changesBasis(
         };
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * What the verifier is asked to count from. A chain that started over holds
+ * nothing of its parent's commit, so the parent's bundles come along, only to
+ * count against: `open` reads one, or says it cannot. Whatever keeps them from
+ * being read leaves the count out, not the checkpoint.
+ */
+export async function diffBaseOf(
+  from: ChangesFrom,
+  chain: readonly ObjectRef[],
+  open: (
+    at: number,
+    link: ObjectRef,
+  ) => Promise<WorkspaceBundleFile | undefined>,
+): Promise<WorkspaceDiffBase> {
+  if (!("commit" in from)) return from;
+  const parent = {
+    commit: from.commit,
+    ...(from.needs === undefined ? {} : { needs: from.needs }),
+  };
+  const tip = from.chain[from.chain.length - 1];
+  if (
+    chain.some((link) => link.key === tip?.key && link.sha256 === tip.sha256)
+  ) {
+    return parent;
+  }
+  try {
+    const bundles: WorkspaceBundleFile[] = [];
+    for (const [at, link] of from.chain.entries()) {
+      const file = await open(at, link);
+      if (file === undefined) return parent;
+      bundles.push(file);
+    }
+    return { ...parent, bundles };
+  } catch {
+    return parent;
   }
 }
 

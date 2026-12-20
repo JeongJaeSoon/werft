@@ -42,6 +42,7 @@ import {
   type ChangesRequest,
   changesBasis,
   changesOf,
+  diffBaseOf,
 } from "./checkpoint-changes.ts";
 import { checkpointOutputs } from "./checkpoint-outputs.ts";
 import { checkpointPushSource } from "./checkpoint-push-source.ts";
@@ -71,7 +72,6 @@ import {
   rejectUnverifiedWorkspaceBundles,
   type WorkspaceBundleFile,
   type WorkspaceBundleVerifier,
-  type WorkspaceDiffBase,
 } from "./ports/workspace-bundle-verifier.ts";
 
 export type CheckpointRequest = {
@@ -1322,54 +1322,21 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
         files.push({ bytes: body.bytes, key: link.key, path });
       }
       const tip = files[files.length - 1] as WorkspaceBundleFile;
-      // A chain that started over holds nothing of its parent's commit, so
-      // the parent's bundles come along, only to count against. Whatever
-      // keeps them from being read leaves the count out, not the checkpoint.
-      const from = changes?.from;
-      let diffFrom: WorkspaceDiffBase | undefined;
-      if (from !== undefined && "commit" in from) {
-        const parent = {
-          commit: from.commit,
-          ...(from.needs === undefined ? {} : { needs: from.needs }),
-        };
-        diffFrom = parent;
-        const parentTip = from.chain[from.chain.length - 1];
-        const included = chain.some(
-          (link) =>
-            link.key === parentTip?.key && link.sha256 === parentTip.sha256,
-        );
-        const parentFiles: WorkspaceBundleFile[] = [];
-        try {
-          for (const link of included ? [] : from.chain) {
-            const read = await readLink(
-              files.length + parentFiles.length,
-              link,
-              left,
-            );
-            if (
-              "problem" in read ||
-              read.body?.status !== "read" ||
-              read.body.sha256 !== link.sha256
-            ) {
-              parentFiles.length = 0;
-              break;
-            }
-            left -= read.body.bytes;
-            parentFiles.push({
-              bytes: read.body.bytes,
-              key: link.key,
-              path: read.path,
+      const diffFrom =
+        changes === undefined
+          ? undefined
+          : await diffBaseOf(changes.from, chain, async (at, link) => {
+              const read = await readLink(files.length + at, link, left);
+              if (
+                "problem" in read ||
+                read.body?.status !== "read" ||
+                read.body.sha256 !== link.sha256
+              ) {
+                return undefined;
+              }
+              left -= read.body.bytes;
+              return { bytes: read.body.bytes, key: link.key, path: read.path };
             });
-          }
-          if (parentFiles.length > 0) {
-            diffFrom = { ...parent, bundles: parentFiles };
-          }
-        } catch {
-          // The store failing on a link the verdict does not rest on.
-        }
-      } else {
-        diffFrom = from;
-      }
       let verdict: Awaited<ReturnType<typeof bundles.verify>>;
       try {
         verdict = await bundles.verify({
