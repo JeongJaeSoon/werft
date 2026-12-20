@@ -99,7 +99,8 @@ export async function takeOpenLaunchPlan(
       ),
     )
     .for("update", { of: launchPlans });
-  if (!plan?.runtime) return null;
+  if (!plan) return null;
+  // A plan that launches names a runtime: the table's CHECK holds it.
   return { id: plan.id, runtime: workerRuntimeSchema.parse(plan.runtime) };
 }
 
