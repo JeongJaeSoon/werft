@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
+import { inTimeZone } from "../test-support/time-zone.ts";
 import {
+  formatClockTime,
   formatDuration,
   formatTableDateTime,
   formatTimestamp,
@@ -165,6 +167,24 @@ describe("formatTableDateTime 오늘·어제", () => {
     expect(formatTableDateTime("2026-12-19T00:00:00.000Z", "ko", SEOUL)).toBe(
       "12월 19일 09:00",
     );
+  });
+});
+
+describe("보는 사람의 시간대", () => {
+  test("시간대를 주지 않으면 브라우저 시간대의 날짜와 시각으로 적는다", async () => {
+    // 2026-11-10 19:42 in New York (EST).
+    await inTimeZone("America/New_York", () => {
+      expect(formatTimestamp(MORNING, "ko")).toBe("2026. 11. 10. 19:42");
+      expect(formatTimestamp(MORNING, "en")).toBe("Nov 10, 2026, 19:42");
+      expect(formatTableDateTime(MORNING, "ko")).toBe("11월 10일 19:42");
+      expect(formatTableDateTime(MORNING, "ja")).toBe("11月10日 19:42");
+      expect(formatClockTime(MORNING, "en")).toBe("07:42 PM");
+      // 01:05 on the 11th there: the evening before is yesterday.
+      expect(
+        formatTableDateTime(MORNING, "ko", { now: Date.parse(AFTERNOON) }),
+      ).toBe("어제 19:42");
+    });
+    expect(formatTableDateTime(MORNING, "ko")).toBe("11월 11일 09:42");
   });
 });
 
