@@ -1082,7 +1082,7 @@ describe("how a workspace MCP connection signs in", () => {
     await connect(ws, serverId, userOf(userId), "bearer", {
       mcp_bearer_token: personal,
     });
-    const mine = { kind: "bearer", token: personal };
+    const mine = { kind: "bearer" as const, token: personal };
 
     const replaced = fake();
     const saved = await store().setBearerToken({
