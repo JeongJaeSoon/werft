@@ -708,7 +708,7 @@ describe("스킬 저장소 추가", () => {
     expect(within(dialog).getByText("설치할 App: werft-author")).toBeDefined();
     expect(
       within(dialog)
-        .getByRole("link", { name: "연동 > GitHub 열기" })
+        .getByRole("link", { name: "앱 연동 > GitHub 열기" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
   });

@@ -54,7 +54,7 @@ export const skillRepositoriesKo = {
     "저장소 소유자가 추가할 때와 다릅니다. 저장소를 제거한 뒤 다시 추가합니다.",
   "skills.repos.install.app": "설치할 App: {name}",
   "skills.repos.install.open": "GitHub에서 App 설치 열기",
-  "skills.repos.install.settings": "연동 > GitHub 열기",
+  "skills.repos.install.settings": "앱 연동 > GitHub 열기",
   "skills.repos.refused.repository_not_public":
     "App이 설치되지 않은 저장소는 공개 저장소만 따라갈 수 있습니다. 비공개 저장소는 Werft GitHub App을 그 저장소에 설치한 뒤 추가합니다.",
   "skills.repos.refused.listing_refused":
@@ -135,7 +135,7 @@ export const skillRepositoriesEn = {
     "The repository's owner is not the one it had when it was added. Remove the repository and add it again.",
   "skills.repos.install.app": "App to install: {name}",
   "skills.repos.install.open": "Open the App's installation on GitHub",
-  "skills.repos.install.settings": "Open Integrations > GitHub",
+  "skills.repos.install.settings": "Open App integrations > GitHub",
   "skills.repos.refused.repository_not_public":
     "A repository the App is not installed on can be followed only if it is public. For a private repository, install the Werft GitHub App on it, then add it.",
   "skills.repos.refused.listing_refused":
@@ -216,7 +216,7 @@ export const skillRepositoriesJa = {
     "リポジトリの所有者が追加したときと異なります。リポジトリを削除してから、もう一度追加します。",
   "skills.repos.install.app": "インストールする App: {name}",
   "skills.repos.install.open": "GitHub で App のインストールを開く",
-  "skills.repos.install.settings": "連携 > GitHub を開く",
+  "skills.repos.install.settings": "アプリ連携 > GitHub を開く",
   "skills.repos.refused.repository_not_public":
     "App がインストールされていないリポジトリは、公開リポジトリだけを追従できます。非公開リポジトリは、Werft GitHub App をそのリポジトリにインストールしてから追加します。",
   "skills.repos.refused.listing_refused":

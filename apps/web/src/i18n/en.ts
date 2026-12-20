@@ -161,7 +161,7 @@ export const slackEn = {
     "No App Configuration Token is registered for the workspace, so no app can be made.",
   "slack.configToken.needs_reentry":
     "The workspace's stored token can no longer be used, so no app can be made.",
-  "slack.configToken.settings": "Register the token in Integrations > Slack",
+  "slack.configToken.settings": "Register the token in App integrations > Slack",
   "slack.configToken.askAdmin": "Ask an admin to register the token.",
   "slack.install": "Install Slack app",
   "slack.reinstall": "Reinstall",
@@ -207,8 +207,8 @@ export const slackEn = {
   "slack.addChannel": "Add channel",
   "slack.cardHint": "The app, address and channels this agent uses in Slack.",
   "slack.tokenHint":
-    "The workspace's {token} this agent's Slack app is made with. Register or replace it in Integrations > Slack.",
-  "slack.tokenManage": "Manage in Integrations > Slack",
+    "The workspace's {token} this agent's Slack app is made with. Register or replace it in App integrations > Slack.",
+  "slack.tokenManage": "Manage in App integrations > Slack",
   "slack.addressesHint":
     "The Events Request URL this agent's app uses. The console puts it in the app it makes; Slack must check it before channel messages reach the agent.",
   "slack.appsHint":

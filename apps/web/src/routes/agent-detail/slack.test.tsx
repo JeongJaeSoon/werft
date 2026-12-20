@@ -2020,10 +2020,10 @@ describe("Slack management", () => {
     expect(token.textContent).toContain("App Configuration Token입니다");
     expect(
       screen.getByRole("region", { name: "Slack" }).textContent,
-    ).not.toContain("연동 > Slack");
+    ).not.toContain("앱 연동 > Slack");
     expect(
       within(token)
-        .getByRole("link", { name: "연동 > Slack에서 관리" })
+        .getByRole("link", { name: "앱 연동 > Slack에서 관리" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/slack");
   });
@@ -2168,7 +2168,7 @@ describe("Slack management", () => {
       reason.closest("[id]")?.id ?? "missing",
     );
     const link = screen.getByRole("link", {
-      name: "연동 > Slack에서 토큰 등록",
+      name: "앱 연동 > Slack에서 토큰 등록",
     });
     expect(link.getAttribute("href")).toBe(
       "/settings/workspace/integrations/slack",
@@ -2208,7 +2208,7 @@ describe("Slack management", () => {
     expect(reason?.textContent).toContain("어드민에게 토큰 등록을 요청하세요.");
     expect(create.getAttribute("aria-describedby")).toBe(reason?.id ?? "");
     expect(
-      screen.queryByRole("link", { name: "연동 > Slack에서 토큰 등록" }),
+      screen.queryByRole("link", { name: "앱 연동 > Slack에서 토큰 등록" }),
     ).toBeNull();
   });
 

@@ -136,7 +136,7 @@ export const githubKo = {
   "github.newApp.working": "GitHub에서 만든 App을 저장하는 중…",
   "github.newApp.done": "App을 저장했습니다. 설치 화면으로 이동합니다.",
   "github.newApp.stateInvalid":
-    "이 링크는 만료되었거나 이미 쓰였습니다. 연동 > GitHub에서 다시 시작하세요.",
+    "이 링크는 만료되었거나 이미 쓰였습니다. 앱 연동 > GitHub에서 다시 시작하세요.",
   "github.newApp.codeRejected":
     "GitHub가 이 요청을 받지 않았습니다(만료되었거나 이미 쓰였습니다). 다시 시작하세요.",
   "github.newApp.changed":
@@ -144,7 +144,7 @@ export const githubKo = {
   "github.newApp.storeFailed":
     "App은 GitHub에 만들어졌지만 키를 저장하지 못했습니다. App 설정에서 새 개인 키를 만들어 '이미 있는 App 연결'로 연결하세요.",
   "github.newApp.openApp": "GitHub에서 App 열기",
-  "github.newApp.back": "연동 > GitHub로",
+  "github.newApp.back": "앱 연동 > GitHub로",
   "github.newApp.webhookFailed":
     "App을 저장했지만 webhook URL을 GitHub에 넣지 못했습니다",
   "github.newApp.webhookFailedHint":
@@ -474,7 +474,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.newApp.working": "Saving the App created on GitHub…",
   "github.newApp.done": "Saved the App. Going to the install screen.",
   "github.newApp.stateInvalid":
-    "This link has expired or was already used. Start again from Integrations > GitHub.",
+    "This link has expired or was already used. Start again from App integrations > GitHub.",
   "github.newApp.codeRejected":
     "GitHub did not accept this request (it expired or was already used). Start again.",
   "github.newApp.changed":
@@ -482,7 +482,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.newApp.storeFailed":
     "The App was created on GitHub but its key could not be stored. Generate a new private key in the App's settings and connect it with 'Connect an existing App'.",
   "github.newApp.openApp": "Open the App on GitHub",
-  "github.newApp.back": "Back to Integrations > GitHub",
+  "github.newApp.back": "Back to App integrations > GitHub",
   "github.newApp.webhookFailed":
     "Saved the App, but its webhook URL could not be set on GitHub",
   "github.newApp.webhookFailedHint":
@@ -816,7 +816,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp.working": "GitHub で作成した App を保存中…",
   "github.newApp.done": "App を保存しました。インストール画面に移動します。",
   "github.newApp.stateInvalid":
-    "このリンクは期限切れか、すでに使われています。連携 > GitHub からやり直してください。",
+    "このリンクは期限切れか、すでに使われています。アプリ連携 > GitHub からやり直してください。",
   "github.newApp.codeRejected":
     "GitHub がこのリクエストを受け付けませんでした (期限切れか使用済み)。やり直してください。",
   "github.newApp.changed":
@@ -824,7 +824,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp.storeFailed":
     "App は GitHub に作成されましたが、鍵を保存できませんでした。App 設定で新しい秘密鍵を作成し、「既存の App を接続」で接続してください。",
   "github.newApp.openApp": "GitHub で App を開く",
-  "github.newApp.back": "連携 > GitHub に戻る",
+  "github.newApp.back": "アプリ連携 > GitHub に戻る",
   "github.newApp.webhookFailed":
     "App を保存しましたが、webhook URL を GitHub に設定できませんでした",
   "github.newApp.webhookFailedHint":

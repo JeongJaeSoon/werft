@@ -3,7 +3,7 @@
 export const agentGitHubKo = {
   "agentGitHub.section.github": "GitHub",
   "agentGitHub.overviewHint":
-    "이 에이전트가 GitHub에서 쓰는 저장소와 기능입니다. 워크스페이스가 정한 상한 안에서 고릅니다. App과 설치는 워크스페이스의 연동 > GitHub에서 관리합니다.",
+    "이 에이전트가 GitHub에서 쓰는 저장소와 기능입니다. 워크스페이스가 정한 상한 안에서 고릅니다. App과 설치는 워크스페이스의 앱 연동 > GitHub에서 관리합니다.",
   "agentGitHub.turnOn": "GitHub 켜기",
   "agentGitHub.disableRow": "GitHub 사용 끄기",
   "agentGitHub.pushHint":
@@ -72,7 +72,7 @@ export const agentGitHubKo = {
   "agentGitHub.repositoriesFoot":
     "목록에 없는 저장소는 GitHub에서 App 설치에 더하면 나타납니다.",
   "agentGitHub.permissionsHint":
-    "이 에이전트가 쓰는 기능입니다. 기본은 PR 작성·수정까지입니다. 브랜치 보호·필수 리뷰·CODEOWNERS처럼 GitHub가 막는 것은 저장소 설정을 따릅니다. 머지, 리뷰 승인, workflow 직접 실행은 꺼진 채로 시작하고, 워크스페이스의 연동 > GitHub에서 허용한 것만 여기서 켭니다.",
+    "이 에이전트가 쓰는 기능입니다. 기본은 PR 작성·수정까지입니다. 브랜치 보호·필수 리뷰·CODEOWNERS처럼 GitHub가 막는 것은 저장소 설정을 따릅니다. 머지, 리뷰 승인, workflow 직접 실행은 꺼진 채로 시작하고, 워크스페이스의 앱 연동 > GitHub에서 허용한 것만 여기서 켭니다.",
   "agentGitHub.base": "PR 작성·수정",
   "agentGitHub.baseHint":
     "agent/<세션> 브랜치로 push하고, PR을 열고 고치고, 코멘트를 남깁니다. 필요한 권한: contents·pull requests 쓰기",
@@ -100,19 +100,19 @@ export const agentGitHubKo = {
   "agentGitHub.featureReason.app_permission_missing":
     "App에 이 권한이 없습니다. GitHub App 설정에서 더한 뒤 설치를 다시 승인하세요.",
   "agentGitHub.featureReason.over_workspace_ceiling":
-    "워크스페이스 상한 밖입니다. 어드민이 연동 > GitHub에서 켭니다.",
+    "워크스페이스 상한 밖입니다. 어드민이 앱 연동 > GitHub에서 켭니다.",
   "agentGitHub.featureReason.no_reviewer_app":
     "워크스페이스에 리뷰용 App이 없습니다. PR을 만드는 App은 자기 PR을 승인할 수 없습니다.",
   "agentGitHub.featureReason.github_host_unsupported":
     "고른 저장소가 모두 GitHub Enterprise에 있어 기본 작업만 할 수 있습니다.",
-  "agentGitHub.settingsLink": "연동 > GitHub",
+  "agentGitHub.settingsLink": "앱 연동 > GitHub",
   "agentGitHub.appNotInstalled": "App 미설치",
   "agentGitHub.reviewerNotInstalled":
     "리뷰용 App이 설치되지 않은 저장소: {repositories}. 그 저장소의 리뷰는 GitHub가 거절합니다.",
   "agentGitHub.workflowsActions":
     "workflow 파일 수정과 workflow 직접 실행을 같이 켜면, 에이전트가 허용 목록의 워크플로 파일을 자기 브랜치에서 고칠 수 있습니다. 사람이 그 브랜치를 머지하면 고친 파일이 실행 대상이 됩니다.",
   "agentGitHub.ceilingNote":
-    "워크스페이스 상한은 어드민이 연동 > GitHub에서 정합니다.",
+    "워크스페이스 상한은 어드민이 앱 연동 > GitHub에서 정합니다.",
   "agentGitHub.allowlistHint":
     "Actions 실행이 켜져 있을 때 이 목록의 워크플로만 실행하거나 다시 실행합니다. 목록 밖의 workflow_dispatch와 다시 실행은 거절합니다.",
   "agentGitHub.allowlistEmpty": "목록에 없는 워크플로는 실행하지 않습니다.",
@@ -204,7 +204,7 @@ export const agentGitHubKo = {
 export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.section.github": "GitHub",
   "agentGitHub.overviewHint":
-    "The repositories and features this agent uses on GitHub, chosen within the workspace's ceiling. The Apps and installations are managed in the workspace's Integrations > GitHub.",
+    "The repositories and features this agent uses on GitHub, chosen within the workspace's ceiling. The Apps and installations are managed in the workspace's App integrations > GitHub.",
   "agentGitHub.turnOn": "Turn GitHub on",
   "agentGitHub.disableRow": "Turn off GitHub",
   "agentGitHub.pushHint":
@@ -274,7 +274,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.repositoriesFoot":
     "A repository missing here appears once you add it to the App's installation on GitHub.",
   "agentGitHub.permissionsHint":
-    "The features this agent uses. By default an agent writes pull requests and nothing more. What GitHub enforces, such as branch protection, required reviews and CODEOWNERS, follows the repository's settings. Merging, approving reviews and running workflows directly start off, and are turned on here only where the workspace allows them in Integrations > GitHub.",
+    "The features this agent uses. By default an agent writes pull requests and nothing more. What GitHub enforces, such as branch protection, required reviews and CODEOWNERS, follows the repository's settings. Merging, approving reviews and running workflows directly start off, and are turned on here only where the workspace allows them in App integrations > GitHub.",
   "agentGitHub.base": "Write pull requests",
   "agentGitHub.baseHint":
     "Pushes to agent/<session> branches, opens and updates pull requests, comments. Needs: contents and pull requests write",
@@ -302,19 +302,19 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.featureReason.app_permission_missing":
     "The App lacks this permission. Add it in the GitHub App's settings, then approve the installation again.",
   "agentGitHub.featureReason.over_workspace_ceiling":
-    "Over the workspace ceiling. Admins turn it on in Integrations > GitHub.",
+    "Over the workspace ceiling. Admins turn it on in App integrations > GitHub.",
   "agentGitHub.featureReason.no_reviewer_app":
     "The workspace has no reviewer App. The App that writes pull requests cannot approve its own.",
   "agentGitHub.featureReason.github_host_unsupported":
     "Every chosen repository is on GitHub Enterprise, which takes the default work only.",
-  "agentGitHub.settingsLink": "Integrations > GitHub",
+  "agentGitHub.settingsLink": "App integrations > GitHub",
   "agentGitHub.appNotInstalled": "App not installed",
   "agentGitHub.reviewerNotInstalled":
     "The reviewer App is not installed on: {repositories}. GitHub refuses reviews there.",
   "agentGitHub.workflowsActions":
     "With workflow edits and direct runs both on, the agent can change an allowed workflow file on its own branch. Once a person merges that branch, the changed file is what runs.",
   "agentGitHub.ceilingNote":
-    "Admins set the workspace ceiling in Integrations > GitHub.",
+    "Admins set the workspace ceiling in App integrations > GitHub.",
   "agentGitHub.allowlistHint":
     "With Run Actions on, only workflows on this list run or rerun. Any other workflow_dispatch or rerun is refused.",
   "agentGitHub.allowlistEmpty": "No workflow outside the list runs.",
@@ -410,7 +410,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
 export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.section.github": "GitHub",
   "agentGitHub.overviewHint":
-    "このエージェントが GitHub で使うリポジトリと機能です。ワークスペースが決めた上限の中で選びます。App とインストールはワークスペースの 連携 > GitHub で管理します。",
+    "このエージェントが GitHub で使うリポジトリと機能です。ワークスペースが決めた上限の中で選びます。App とインストールはワークスペースの アプリ連携 > GitHub で管理します。",
   "agentGitHub.turnOn": "GitHub をオンにする",
   "agentGitHub.disableRow": "GitHub をオフにする",
   "agentGitHub.pushHint":
@@ -478,7 +478,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.repositoriesFoot":
     "一覧にないリポジトリは、GitHub で App のインストールに加えると表示されます。",
   "agentGitHub.permissionsHint":
-    "このエージェントが使う機能です。既定は PR の作成・修正までです。ブランチ保護・必須レビュー・CODEOWNERS のように GitHub が止めるものはリポジトリの設定に従います。マージ、レビュー承認、ワークフローの直接実行はオフで始まり、ワークスペースの 連携 > GitHub で許可したものだけをここでオンにします。",
+    "このエージェントが使う機能です。既定は PR の作成・修正までです。ブランチ保護・必須レビュー・CODEOWNERS のように GitHub が止めるものはリポジトリの設定に従います。マージ、レビュー承認、ワークフローの直接実行はオフで始まり、ワークスペースの アプリ連携 > GitHub で許可したものだけをここでオンにします。",
   "agentGitHub.base": "PR の作成・修正",
   "agentGitHub.baseHint":
     "agent/<セッション> ブランチに push し、PR を開いて直し、コメントを残します。必要な権限: contents・pull requests の書き込み",
@@ -507,19 +507,19 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.featureReason.app_permission_missing":
     "App にこの権限がありません。GitHub App の設定で加えてから、インストールを承認し直してください。",
   "agentGitHub.featureReason.over_workspace_ceiling":
-    "ワークスペースの上限の外です。管理者が 連携 > GitHub でオンにします。",
+    "ワークスペースの上限の外です。管理者が アプリ連携 > GitHub でオンにします。",
   "agentGitHub.featureReason.no_reviewer_app":
     "ワークスペースにレビュー用 App がありません。PR を作る App は自分の PR を承認できません。",
   "agentGitHub.featureReason.github_host_unsupported":
     "選んだリポジトリがすべて GitHub Enterprise にあるため、基本の作業だけができます。",
-  "agentGitHub.settingsLink": "連携 > GitHub",
+  "agentGitHub.settingsLink": "アプリ連携 > GitHub",
   "agentGitHub.appNotInstalled": "App 未インストール",
   "agentGitHub.reviewerNotInstalled":
     "レビュー用 App がインストールされていないリポジトリ: {repositories}。そこでのレビューは GitHub が拒否します。",
   "agentGitHub.workflowsActions":
     "ワークフローファイルの変更と直接実行を両方オンにすると、エージェントが許可リストのワークフローファイルを自分のブランチで変えられます。人がそのブランチをマージすると、変えたファイルが実行対象になります。",
   "agentGitHub.ceilingNote":
-    "ワークスペースの上限は管理者が 連携 > GitHub で決めます。",
+    "ワークスペースの上限は管理者が アプリ連携 > GitHub で決めます。",
   "agentGitHub.allowlistHint":
     "Actions の実行がオンのとき、このリストのワークフローだけを実行・再実行します。リスト外の workflow_dispatch と再実行は拒否します。",
   "agentGitHub.allowlistEmpty": "リストにないワークフローは実行しません。",

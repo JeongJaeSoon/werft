@@ -168,7 +168,7 @@ export const slackKo = {
     "워크스페이스에 App Configuration Token이 등록되지 않아 앱을 만들 수 없습니다.",
   "slack.configToken.needs_reentry":
     "워크스페이스에 저장된 토큰을 사용할 수 없어 앱을 만들 수 없습니다.",
-  "slack.configToken.settings": "연동 > Slack에서 토큰 등록",
+  "slack.configToken.settings": "앱 연동 > Slack에서 토큰 등록",
   "slack.configToken.askAdmin": "어드민에게 토큰 등록을 요청하세요.",
   "slack.install": "Slack 앱 설치",
   "slack.reinstall": "다시 설치",
@@ -213,8 +213,8 @@ export const slackKo = {
   "slack.addChannel": "채널 추가",
   "slack.cardHint": "이 에이전트가 Slack에서 쓰는 앱, 주소, 채널입니다.",
   "slack.tokenHint":
-    "이 에이전트의 Slack 앱을 만들 때 쓰는 워크스페이스의 {token}입니다. 등록과 교체는 연동 > Slack에서 합니다.",
-  "slack.tokenManage": "연동 > Slack에서 관리",
+    "이 에이전트의 Slack 앱을 만들 때 쓰는 워크스페이스의 {token}입니다. 등록과 교체는 앱 연동 > Slack에서 합니다.",
+  "slack.tokenManage": "앱 연동 > Slack에서 관리",
   "slack.addressesHint":
     "이 에이전트의 앱이 쓰는 이벤트 요청 URL입니다. 콘솔이 앱을 만들 때 자동으로 넣고, Slack이 이 주소를 확인해야 채널 글을 받습니다.",
   "slack.appsHint":

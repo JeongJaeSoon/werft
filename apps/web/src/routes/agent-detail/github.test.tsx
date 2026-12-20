@@ -556,14 +556,14 @@ describe("에이전트 GitHub 탭", () => {
     // A ceiling reason links to where it is lifted; the host one does not.
     expect(
       within(rowOf("workflow 파일 수정과 CI 결과 보기"))
-        .getByRole("link", { name: "연동 > GitHub" })
+        .getByRole("link", { name: "앱 연동 > GitHub" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
     expect(
       within(rowOf("workflow 직접 실행 (실행·재실행·취소)")).queryByRole(
         "link",
         {
-          name: "연동 > GitHub",
+          name: "앱 연동 > GitHub",
         },
       ),
     ).toBeNull();
@@ -604,7 +604,7 @@ describe("에이전트 GitHub 탭", () => {
     ).toBeTruthy();
     expect(
       within(review)
-        .getByRole("link", { name: "연동 > GitHub" })
+        .getByRole("link", { name: "앱 연동 > GitHub" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
     // A warning, not a lock: GitHub decides per repository.

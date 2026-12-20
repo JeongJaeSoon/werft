@@ -160,7 +160,7 @@ export const slackJa = {
     "ワークスペースに App Configuration Token が登録されていないため、アプリを作成できません。",
   "slack.configToken.needs_reentry":
     "ワークスペースに保存されたトークンを使用できないため、アプリを作成できません。",
-  "slack.configToken.settings": "連携 > Slack でトークンを登録",
+  "slack.configToken.settings": "アプリ連携 > Slack でトークンを登録",
   "slack.configToken.askAdmin": "管理者にトークンの登録を依頼してください。",
   "slack.install": "Slack アプリをインストール",
   "slack.reinstall": "再インストール",
@@ -208,8 +208,8 @@ export const slackJa = {
   "slack.cardHint":
     "このエージェントが Slack で使うアプリ、アドレス、チャンネルです。",
   "slack.tokenHint":
-    "このエージェントの Slack アプリを作るときに使うワークスペースの {token} です。登録と差し替えは連携 > Slack で行います。",
-  "slack.tokenManage": "連携 > Slack で管理",
+    "このエージェントの Slack アプリを作るときに使うワークスペースの {token} です。登録と差し替えはアプリ連携 > Slack で行います。",
+  "slack.tokenManage": "アプリ連携 > Slack で管理",
   "slack.addressesHint":
     "このエージェントのアプリが使うイベントリクエスト URL です。コンソールがアプリを作るときに自動で設定し、Slack がこのアドレスを確認するとチャンネルの投稿を受け取れます。",
   "slack.appsHint":
