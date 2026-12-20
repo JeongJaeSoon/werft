@@ -136,6 +136,8 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 
 The migrate Job updates the schema first, then api, egress-proxy, reconciler, scheduler, and slack deploy together.
 
+A new install puts the workers in `<release namespace>-workers`. To keep them in the release namespace alone, as before, add `--set worker.namespace.name=werft` (the release namespace's name) to the command above. In a values file, nest it as `name: werft` under `namespace:` under `worker:`, not as a dotted key. The chart then makes no namespace and the worker resources land in the release namespace, but the scheduler Role can read the release namespace's Secrets (the master key among them) and Pod logs, and create and delete its Secrets, Pods and PVCs. So it can start a Pod under another ServiceAccount (IRSA included), and delete the control-plane Pods or create a Pod with their labels to receive the connections their Service routes. The risk list is in the isolation page. See [Worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace).
+
 2. Wait for the migrate Job and each Deployment rollout (omit `slack` if `slack.enabled: false`, and adjust `<release>-werft-…` if your release name does not contain `werft`).
 
 ```bash
