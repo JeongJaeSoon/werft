@@ -871,7 +871,88 @@ describe("서버가 받는 인증 방식", () => {
       expect(labels.filter((label) => label.includes("로 바꾸기"))).toEqual([]);
       // What the server takes can still be set.
       expect(labels).toContain(`${row}이(가) 받는 방식`);
+      // Nor the levels, which that API has no route for.
+      expect(labels).not.toContain(`${row}의 연결 단위`);
     }
+  });
+
+  test("turning a level off sends the levels that stay, asking first with the number of connections", async () => {
+    let asked = 0;
+    const { api } = renderAt(PAGE, {
+      ...routes([
+        {
+          ...bearerServer(),
+          connection_layers: ["workspace", "agent", "user"],
+        },
+      ]),
+      [`PUT ${LIST}/${TRACKER}/connection-layers`]: () => {
+        asked += 1;
+        return asked === 1
+          ? apiError(400, "BAD_REQUEST", "refused", false, {
+              reason_code: "connections_would_disconnect",
+              connections: 2,
+            })
+          : json(200, {
+              server: bearerServer(),
+              receipt_id: crypto.randomUUID(),
+              disconnected: 2,
+            });
+      },
+    });
+    const user = await setupUser();
+    await user.click(
+      within(await rowOf("tracker")).getByRole("button", {
+        name: "tracker의 연결 단위",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog)
+        .getAllByRole("checkbox")
+        .map((box) => box.getAttribute("aria-checked")),
+    ).toEqual(["true", "true", "true"]);
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: "워크스페이스" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await user.click(
+      await within(dialog).findByRole("button", { name: "끊고 저장" }),
+    );
+    expect(
+      await screen.findByText("tracker의 연결 단위를 바꿨습니다."),
+    ).toBeDefined();
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      { connection_layers: ["agent", "user"] },
+      { connection_layers: ["agent", "user"], acknowledge_disconnects: true },
+    ]);
+  });
+
+  test("a server with the workspace level off offers the workspace no token and no sign-in", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        {
+          ...tokenAndOauth(),
+          connection: UNCONNECTED,
+          connection_layers: ["agent", "user"],
+        },
+      ]),
+    );
+    const row = await rowOf("tracker");
+    expect(row.textContent).toContain(
+      "이 서버는 워크스페이스 단위 연결을 받지 않습니다.",
+    );
+    expect(
+      within(row)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label"))
+        .filter((label) => label !== null),
+    ).toEqual([
+      "tracker 도구 권한 저장",
+      "tracker이(가) 받는 방식",
+      "tracker의 연결 단위",
+      "tracker 삭제",
+    ]);
   });
 
   test("taking a kind out asks with the number of connections, then saves with the acknowledgement", async () => {
