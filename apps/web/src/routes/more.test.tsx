@@ -19,12 +19,12 @@ const rows = (region: HTMLElement) =>
 
 // The admin rows of the prototype, each with what it holds under its name.
 const ADMIN_ROWS = [
-  ["홈지금 상태와 할 일", "/"],
-  ["에이전트설정, 권한, 루틴, Slack, GitHub", "/agents"],
+  ["현황지금 상태와 할 일", "/"],
+  ["에이전트 관리설정, 권한, 루틴, Slack, GitHub", "/agents"],
   ["세션 관리모든 세션의 수, 목록은 볼 수 있는 것만", "/sessions"],
-  ["사용량·한도비용, 지금 도는 것, 도구, 에이전트 예산", "/operations"],
+  ["사용량비용, 지금 도는 것, 도구, 에이전트 예산", "/operations"],
   ["성과성과와 그 비용", "/achievements"],
-  ["구성원사람, 팀, 초대", "/members"],
+  ["구성원·팀사람, 팀, 초대", "/members"],
   ["워크스페이스 설정일반, 로그인, 연결·도구", "/more/settings"],
 ];
 

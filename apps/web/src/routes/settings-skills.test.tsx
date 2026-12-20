@@ -220,7 +220,7 @@ describe("승인 대기 표시", () => {
       ...pendingList,
     });
     const rail = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(rail).findByRole("link", { name: "에이전트" });
+    await within(rail).findByRole("link", { name: "에이전트 관리" });
     await screen.findByRole("heading", { name: "최근 세션" });
     expect(screen.queryByText(/스킬 승인 대기/)).toBe(null);
     expect(screen.queryByText(/승인 대기 2개/)).toBe(null);

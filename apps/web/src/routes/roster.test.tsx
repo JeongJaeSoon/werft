@@ -104,7 +104,7 @@ describe("에이전트 명단 (/dm)", () => {
     const reviewer = workAgent("리뷰 도우미");
     const { history } = renderAt("/", server({ agents: [reviewer] }));
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(nav).findByRole("link", { name: "에이전트" });
+    await within(nav).findByRole("link", { name: "에이전트 관리" });
     expect(
       within(nav).queryByRole("link", { name: "전체 1, 에이전트 모두 보기" }),
     ).toBeNull();
