@@ -15,7 +15,7 @@ import {
   USER_ID,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
-import { usagePeriod } from "../operations.tsx";
+import { usagePeriod } from "../usage.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 const { formatExactTime, formatRelativeTime } = await import("@werft-ai/ui");

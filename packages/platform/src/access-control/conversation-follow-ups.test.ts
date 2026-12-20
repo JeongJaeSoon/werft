@@ -152,7 +152,6 @@ function service(
               state: "cancelled",
               endReason: "cancelled_by_person",
               endedByUserId: input.userId,
-              note: null,
               endedAt: Date.UTC(2026, 11, 15, 1),
             },
             receiptId: RECEIPT,
@@ -186,9 +185,13 @@ describe("who reads an agent's follow-ups", () => {
     note: null,
     endedAt: Date.UTC(2026, 11, 15, 2),
   });
-  const rows = [open, closed, seen, woken];
+  const ended = listed(PRIVATE, {
+    state: "replaced",
+    endedAt: Date.UTC(2026, 11, 15, 2),
+  });
+  const rows = [open, closed, seen, woken, ended];
 
-  test("an admin reads every one: a closed channel's note withheld unless a member now", async () => {
+  test("an admin reads every one: a closed channel's note withheld unless a member now, an ended one's too", async () => {
     const { followUps, paged } = service(rows);
     const page = await followUps.list(person(ADMIN), AGENT, { limit: 50 });
     expect(paged.map((input) => input.conversationIds)).toEqual([null]);
@@ -199,6 +202,7 @@ describe("who reads an agent's follow-ups", () => {
       [closed.id, null, true],
       [seen.id, "check whether the pull request merged", false],
       [woken.id, null, false],
+      [ended.id, null, true],
     ]);
     expect(page.pending_count).toBe(6);
   });

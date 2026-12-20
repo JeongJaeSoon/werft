@@ -193,7 +193,7 @@ describe("waking a due follow-up", () => {
   const droppedRow = (reason: string) => ({
     state: "dropped",
     end_reason: reason,
-    note: null,
+    note: "check whether the pull request merged",
     woken_turn_id: null,
     ended: true,
   });
@@ -665,7 +665,7 @@ describe("waking a due follow-up", () => {
     expect(await store().tryOf(followUp.id)).toEqual(held);
   });
 
-  test("a try that ran ends the follow-up woken once, with no note; one no longer pending is left as it is", async () => {
+  test("a try that ran ends the follow-up woken once, its note kept; one no longer pending is left as it is", async () => {
     const followUp = await due();
     const turn = turnWrite();
     await wake(followUp, { turn });
@@ -675,7 +675,7 @@ describe("waking a due follow-up", () => {
     expect(await rowOf(followUp.id)).toEqual({
       state: "woken",
       end_reason: null,
-      note: null,
+      note: "check whether the pull request merged",
       woken_turn_id: turn.turnId,
       ended: true,
     });
@@ -759,7 +759,7 @@ describe("waking a due follow-up", () => {
     expect(await rowOf(followUp.id)).toEqual(droppedRow("source_deleted"));
   });
 
-  test("a closed app's agent has its pending follow-ups dropped at once, notes gone, and no other agent's", async () => {
+  test("a closed app's agent has its pending follow-ups dropped at once, notes kept, and no other agent's", async () => {
     const mine = await due({ agoMs: -MINUTE });
     const other = await followUpWorld(db);
     const otherTopic = await followUpThread(db, other, THREAD_TS);

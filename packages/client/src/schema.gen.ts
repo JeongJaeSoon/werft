@@ -3335,7 +3335,7 @@ export interface paths {
         head?: never;
         /**
          * Rename or describe an agent, or save its card and connection
-         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, nothing released), the save makes a release of it and activates it (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. A refused release (`failed`, with its `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no release, leaves the release id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. A level above `reduced` that this installation has prepared no runtime for is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
+         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, nothing released), the save makes a release of it and activates it (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. A refused release (`failed`, with its `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no release, leaves the release id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are always accepted; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4668,7 +4668,7 @@ export interface paths {
         };
         /**
          * The follow-ups the agent set in its threads, newest first
-         * @description The follow-ups the agent's conversation turns set: each a line to look at a Slack thread again at `due_at`, one pending per thread. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` keeps those still `pending` or those `ended` (`woken`, `cancelled`, `replaced` by another set in its thread, or `dropped` with its `end_reason`); without it, both. Each says when it was set, when it wakes and when it ended, who asked first (`asked_by`: a Werft user with `user_id`, or `slack_user` with no Slack id), who cancelled it from the console (`ended_by_user_id`), the turn that set it and the turn it woke, and its Slack thread with a `url`. `note` is what the agent wrote it would check, kept only while pending; when `withheld` is true the note is not the caller's to see and is null. Whoever may see the agent reads the follow-ups of the conversations they may view, notes included; the agent's admins and the workspace's admins read every one, a private channel's (or one no binding calls public) with its note withheld unless they are a member now. `pending_count` counts the pending follow-ups the caller sees, whatever the page holds. Whoever may not see the agent gets 404. Signed in; API keys are refused. It changes nothing.
+         * @description The follow-ups the agent's conversation turns set: each a line to look at a Slack thread again at `due_at`, one pending per thread. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` keeps those still `pending` or those `ended` (`woken`, `cancelled`, `replaced` by another set in its thread, or `dropped` with its `end_reason`); without it, both. Each says when it was set, when it wakes and when it ended, who asked first (`asked_by`: a Werft user with `user_id`, or `slack_user` with no Slack id), who cancelled it from the console (`ended_by_user_id`), the turn that set it and the turn it woke, and its Slack thread with a `url`. `note` is what the agent wrote it would check, and stays after the follow-up ends (null for one that ended before it was kept); when `withheld` is true the note is not the caller's to see and is null. Whoever may see the agent reads the follow-ups of the conversations they may view, notes included; the agent's admins and the workspace's admins read every one, a private channel's (or one no binding calls public) with its note withheld unless they are a member now. `pending_count` counts the pending follow-ups the caller sees, whatever the page holds. Whoever may not see the agent gets 404. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -4692,7 +4692,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a pending follow-up
-         * @description Cancels the follow-up: it ends `cancelled` with `end_reason` `cancelled_by_person`, its note cleared, and does not wake. Those with `routine.manage` on the agent may cancel any of its follow-ups, and the person who asked first (`asked_by.user_id`) their own; anyone else who may see the agent gets 403, and whoever may not, or a follow-up of another agent or none, 404. Writes a `cancel_follow_up` receipt on the agent. Two cancels at once end it once: a follow-up that had ended already, however it ended, is returned as it is with `receipt_id` null and nothing written. Signed in; API keys are refused.
+         * @description Cancels the follow-up: it ends `cancelled` with `end_reason` `cancelled_by_person`, its note kept but not in this answer (`note` is null), and does not wake. Those with `routine.manage` on the agent may cancel any of its follow-ups, and the person who asked first (`asked_by.user_id`) their own; anyone else who may see the agent gets 403, and whoever may not, or a follow-up of another agent or none, 404. Writes a `cancel_follow_up` receipt on the agent. Two cancels at once end it once: a follow-up that had ended already, however it ended, is returned as it is with `receipt_id` null and nothing written. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -8665,6 +8665,12 @@ export interface components {
                 state: "next" | "paused";
                 /** Format: date-time */
                 at: string;
+                /** @description When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field. */
+                set_at?: string | null;
+                /** @description The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field. */
+                asked_by?: {
+                    display_name: string;
+                } | null;
             } | null;
             /** @description When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field. */
             admin_termination?: {
@@ -8843,6 +8849,12 @@ export interface components {
                 state: "next" | "paused";
                 /** Format: date-time */
                 at: string;
+                /** @description When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field. */
+                set_at?: string | null;
+                /** @description The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field. */
+                asked_by?: {
+                    display_name: string;
+                } | null;
             } | null;
             /** @description When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field. */
             admin_termination?: {
@@ -8895,6 +8907,8 @@ export interface components {
                 closed_reason: ("completed" | "cancelled" | "failed" | "abandoned") | null;
                 /** @description Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say. */
                 closed_by: ("requester" | "pull_request_event" | "idle_rule" | "operator") | null;
+                /** @description When the task closed: the time `closed_reason` was recorded. Null while it is open, and for a task that closed before the server kept the time; absent on an older server. */
+                closed_at?: string | null;
             } | null;
             /** @description The current attempt's workspace limit classification, recorded by the worker as a system event. Hard is storage enforcement, soft is best effort, unknown is unverified. Absent when no classification was recorded or on older servers; absence means unknown on both axes. This is not usage or an exceedance count. */
             workspace_limit_mode?: {
@@ -9108,6 +9122,15 @@ export interface components {
                 carried: boolean;
             } | null;
             /**
+             * @description The routine that opened this turn and its name now, so a rename shows here; a deleted routine keeps its name. Set only when `requester.kind` is `routine` and the routine is one of this workspace's. Null for any other turn, for a reader who may not see the session's agent (`agent_hidden`), as the routine belongs to it, and from a server before the field.
+             * @default null
+             */
+            routine: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            /**
              * @description The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.
              * @default null
              */
@@ -9204,6 +9227,15 @@ export interface components {
                 id: string;
                 auth_method: string | null;
                 carried: boolean;
+            } | null;
+            /**
+             * @description The routine that opened this turn and its name now, so a rename shows here; a deleted routine keeps its name. Set only when `requester.kind` is `routine` and the routine is one of this workspace's. Null for any other turn, for a reader who may not see the session's agent (`agent_hidden`), as the routine belongs to it, and from a server before the field.
+             * @default null
+             */
+            routine: {
+                /** Format: uuid */
+                id: string;
+                name: string;
             } | null;
             /**
              * @description The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.

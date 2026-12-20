@@ -406,13 +406,14 @@ export const sessions = pgTable(
     // standalone session also gets when a task is handed to it and loses
     // when that is taken back. The interpretation is the model's. The closed
     // reason is set when the task closes, which is only ever a closing or
-    // closed session.
+    // closed session, with its time (null before that column was added).
     taskRequest: jsonb("task_request").$type<TaskRequest>(),
     taskInterpretation: jsonb(
       "task_interpretation",
     ).$type<TaskInterpretation>(),
     taskClosing: jsonb("task_closing").$type<TaskClosing>(),
     taskClosedReason: text("task_closed_reason").$type<TaskClosedReason>(),
+    taskClosedAt: timestamp("task_closed_at", { withTimezone: true }),
   },
   (table) => [
     check(

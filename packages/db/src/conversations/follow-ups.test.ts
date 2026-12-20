@@ -135,7 +135,7 @@ describe("follow-ups", () => {
         id: first.followUp.id,
         topic_id: topicId,
         state: "replaced",
-        note: null,
+        note: "look at CI",
         end_reason: null,
         ended_by_user_id: null,
         ended: true,
@@ -178,7 +178,7 @@ describe("follow-ups", () => {
         state: "cancelled",
         endReason: "cancelled_by_person",
         endedByUserId: person,
-        note: null,
+        note: "check whether the pull request merged",
       },
       turn: "none",
     });
@@ -295,7 +295,7 @@ describe("follow-ups", () => {
     const { followUp } = await armed(await followUpTurn(db, world, topicId));
     const woken = await followUpTurn(db, world, topicId);
     await client.query(
-      "UPDATE conversation_follow_ups SET state = 'woken', note = NULL, ended_at = now(), woken_turn_id = $2 WHERE id = $1",
+      "UPDATE conversation_follow_ups SET state = 'woken', ended_at = now(), woken_turn_id = $2 WHERE id = $1",
       [followUp.id, woken],
     );
     await client.query("DELETE FROM conversation_turns WHERE id = $1", [woken]);
@@ -319,11 +319,10 @@ describe("follow-ups", () => {
     ).rejects.toThrow(/conversation_follow_ups_pending_uniq/);
   });
 
-  test("the table refuses a note past pending, pending with none, a due time not after its set, a reason of the wrong kind, a woken one with a reason, a pending one with an end, and states, reasons and places it does not know", async () => {
+  test("the table refuses pending with no note, a due time not after its set, a reason of the wrong kind, a woken one with a reason, a pending one with an end, and states, reasons and places it does not know", async () => {
     const { followUp } = await armed(await followUpTurn(db, world, topicId));
     const woken = await followUpTurn(db, world, topicId);
     const refused = [
-      ["state = 'replaced', ended_at = now()", "shape"],
       ["note = NULL", "shape"],
       ["due_at = created_at", "shape"],
       ["ended_at = now()", "shape"],
@@ -370,6 +369,38 @@ describe("follow-ups", () => {
       });
     }
     expect((await rows()).map((row) => row.state)).toEqual(["pending"]);
+  });
+
+  test("each way a follow-up ends leaves its note, and an end with none is read as before", async () => {
+    const { followUp } = await armed(await followUpTurn(db, world, topicId));
+    const woken = await followUpTurn(db, world, topicId);
+    const ends = [
+      `state = 'woken', woken_turn_id = '${woken}'`,
+      "state = 'replaced'",
+      "state = 'cancelled', end_reason = 'cancelled_by_agent'",
+      "state = 'dropped', end_reason = 'server_down'",
+    ];
+    for (const end of ends) {
+      for (const note of ["note", "NULL"]) {
+        await client.query(
+          `UPDATE conversation_follow_ups
+           SET ${end}, ended_at = now(), note = ${note}
+           WHERE id = $1`,
+          [followUp.id],
+        );
+        const [ended] = (await rows()).map((row) => row.note);
+        expect(ended).toBe(
+          note === "NULL" ? null : "check whether the pull request merged",
+        );
+        await client.query(
+          `UPDATE conversation_follow_ups
+           SET state = 'pending', ended_at = NULL, end_reason = NULL,
+             note = 'check whether the pull request merged'
+           WHERE id = $1`,
+          [followUp.id],
+        );
+      }
+    }
   });
 
   const audit = () => ({
@@ -571,7 +602,7 @@ describe("follow-ups", () => {
         state: "cancelled",
         endReason: "cancelled_by_person",
         endedByUserId: person,
-        note: null,
+        note: "check whether the pull request merged",
       });
       const endedAt = first?.followUp.endedAt;
       const again = await cancel();
@@ -617,7 +648,7 @@ describe("follow-ups", () => {
         state: "cancelled",
         endReason: "cancelled_by_person",
         wokenTurnId: woken,
-        note: null,
+        note: "check whether the pull request merged",
       });
       expect((await cancelReceipts()).length).toBe(1);
       // That turn runs on to its end.
@@ -784,7 +815,7 @@ describe("follow-ups", () => {
         leaseMs: CONVERSATION_TURN_LEASE_MS,
       });
 
-    test("one waiting there is ended unrun with the cancel: the follow-up cancelled, its note gone, the answer stopped, and no runtime is handed the turn", async () => {
+    test("one waiting there is ended unrun with the cancel: the follow-up cancelled, its note kept, the answer stopped, and no runtime is handed the turn", async () => {
       const { followUp, turnId } = await wokenTry();
       await followUpQueuedTry(db, {
         followUpId: followUp.id,
@@ -799,7 +830,7 @@ describe("follow-ups", () => {
           state: "cancelled",
           endReason: "cancelled_by_person",
           endedByUserId: person,
-          note: null,
+          note: "check whether the pull request merged",
           wokenTurnId: turnId,
         },
         turn: "stopped",
@@ -821,7 +852,10 @@ describe("follow-ups", () => {
     test("one written and not queued yet is ended too, so its writer queues nothing", async () => {
       const { followUp, turnId } = await wokenTry();
       expect(await cancelBy(followUp.id, null)).toMatchObject({
-        followUp: { state: "cancelled", note: null },
+        followUp: {
+          state: "cancelled",
+          note: "check whether the pull request merged",
+        },
         turn: "stopped",
       });
       expect(await tryOf(turnId)).toEqual([
@@ -836,7 +870,7 @@ describe("follow-ups", () => {
       ]);
     });
 
-    test("one a runtime holds runs to its end, and the answer says already_started: the follow-up is cancelled at once all the same, its note gone, still naming that turn", async () => {
+    test("one a runtime holds runs to its end, and the answer says already_started: the follow-up is cancelled at once all the same, its note kept, still naming that turn", async () => {
       const { followUp, turnId } = await wokenTry();
       await followUpQueuedTry(db, {
         followUpId: followUp.id,
@@ -852,7 +886,7 @@ describe("follow-ups", () => {
           state: "cancelled",
           endReason: "cancelled_by_person",
           endedByUserId: person,
-          note: null,
+          note: "check whether the pull request merged",
           wokenTurnId: turnId,
         },
         turn: "already_started",
@@ -954,7 +988,7 @@ describe("follow-ups", () => {
         state: "cancelled",
         endReason: "cancelled_by_person",
         endedByUserId: person,
-        note: null,
+        note: "check whether the pull request merged",
         wokenTurnId: turnId,
       });
       expect(await tryOf(turnId)).toEqual([
@@ -1012,7 +1046,7 @@ describe("follow-ups", () => {
       ]);
       expect(await leased()).toBeNull();
       expect(await notes()).toEqual({
-        [followUp.id]: ["replaced", null],
+        [followUp.id]: ["replaced", "check whether the pull request merged"],
         [next.followUp.id]: ["pending", "the next note"],
       });
     });
@@ -1024,7 +1058,7 @@ describe("follow-ups", () => {
         { state: "no_decision", end_reason: "interrupted", permit_over: true },
       ]);
       expect(await notes()).toMatchObject({
-        [followUp.id]: ["replaced", null],
+        [followUp.id]: ["replaced", "check whether the pull request merged"],
         [next.followUp.id]: ["pending", expect.any(String)],
       });
     });
@@ -1051,7 +1085,7 @@ describe("follow-ups", () => {
         },
       ]);
       expect(await notes()).toEqual({
-        [followUp.id]: ["replaced", null],
+        [followUp.id]: ["replaced", "check whether the pull request merged"],
         [next.followUp.id]: ["pending", "the next note"],
       });
     });

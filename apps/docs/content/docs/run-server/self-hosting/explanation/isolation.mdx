@@ -74,9 +74,9 @@ engine은 non-dumpable이 아니어서, 도구 명령이 engine 메모리(모델
 
 ### 에이전트의 보안 수준
 
-에이전트마다 worker가 도는 울타리의 세기를 `reduced`, `standard`, `highest` 중에서 정한다. 새 에이전트도 이미 있던 에이전트도 기본은 `standard`다. `PATCH /v1/agents/{id}`의 `security_level`로 바꾸고(에이전트 관리자와 워크스페이스 관리자만, 에이전트 키는 거절), release를 만들지 않으므로 release id와 `activation_revision`은 그대로다. 에이전트를 읽으면 늘 이 값이 실리고, 에이전트 키가 자기 에이전트를 읽을 때도 보인다. 바꾼 값은 `update_agent` receipt에 `security_level`과 `security_level_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. 지금은 값을 저장할 뿐 worker를 띄울 때 읽지 않아서, 값을 바꿔도 worker의 울타리는 달라지지 않는다.
+에이전트마다 worker가 도는 울타리의 세기를 `reduced`, `standard`, `highest` 중에서 정한다. 새 에이전트도 이미 있던 에이전트도 기본은 `standard`다. `PATCH /v1/agents/{id}`의 `security_level`로 바꾸고(에이전트 관리자와 워크스페이스 관리자만, 에이전트 키는 거절), release를 만들지 않으므로 release id와 `activation_revision`은 그대로다. 에이전트를 읽으면 늘 이 값이 실리고, 에이전트 키가 자기 에이전트를 읽을 때도 보인다. 바꾼 값은 `update_agent` receipt에 `security_level`과 `security_level_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. scheduler는 세션의 worker를 띄우기 전에 이 값을 읽어 정하므로, 바꾼 값은 그 세션의 다음 worker부터 닿는다. 이미 도는 worker는 끝날 때까지 그대로다.
 
-설치가 준비하지 않은 수준으로 바꾸는 요청은 `400`과 `details.reason_code` `isolation_level_unavailable`로 거절한다. Kubernetes 설치에서 `standard`는 `worker.runtimeClassName`을, `highest`는 `worker.vm.runtimeClassName`을 채운 설치에만 있다(api가 `EXECUTION_K8S_WORKER_RUNTIME_CLASS`와 `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`로 읽는다). Docker Compose 설치에서는 worker가 Docker 데몬의 기본 런타임으로 돌므로 `standard`가 늘 있고, VM 런타임이 없어 `highest`는 없다(Compose 파일이 api에 `EXECUTION_BACKEND=local_docker`를 넘긴다). Kubernetes(Helm chart) 설치에서는 이 값을 직접 넣을 수 없다. `api.extraEnv`, `scheduler.extraEnv`, `config.limits` 어디에든 `EXECUTION_BACKEND`, `EXECUTION_K8S_WORKER_RUNTIME_CLASS`, `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`를 적으면 chart가 렌더를 거절한다. 수준은 `worker.runtimeClassName`과 `worker.vm.runtimeClassName`으로 정한다. 에이전트가 이미 가진 수준을 다시 보내는 요청은 거절하지 않으므로, 두 값이 모두 빈 Kubernetes 설치에서도 기본값 `standard`인 에이전트의 다른 칸은 그대로 저장된다. 그런 설치에서 `reduced`로 낮춘 에이전트는 `standard`로 되돌릴 수 없다. Compose 설치에서는 `reduced`와 `standard` 사이를 오갈 수 있다.
+`reduced`와 `standard`는 어느 설치에서나 고를 수 있다. 설치에 런타임이 준비되지 않은 `highest`로 바꾸는 요청만 `400`과 `details.reason_code` `isolation_level_unavailable`로 거절한다. Kubernetes 설치에서 `highest`는 `worker.vm.runtimeClassName`을 채운 설치에만 있고(api가 `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`로 읽는다), `standard`의 런타임은 `worker.runtimeClassName`이다(api가 `EXECUTION_K8S_WORKER_RUNTIME_CLASS`로 읽는다). 표준 런타임이 준비되지 않은 설치, 곧 Kubernetes에서 `worker.runtimeClassName`이 빈 설치와 Docker Compose 설치에서도 `standard`를 골라 둘 수 있고, worker는 노드나 Docker 데몬의 기본 런타임으로 뜬다. Docker Compose 설치에는 RuntimeClass가 없으므로 둘 다 준비되지 않은 것으로 본다. Kubernetes(Helm chart) 설치에서는 이 값을 직접 넣을 수 없다. `api.extraEnv`, `scheduler.extraEnv`, `config.limits` 어디에든 `EXECUTION_BACKEND`, `EXECUTION_K8S_WORKER_RUNTIME_CLASS`, `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`를 적으면 chart가 렌더를 거절한다. 수준은 `worker.runtimeClassName`과 `worker.vm.runtimeClassName`으로 정한다. 에이전트가 이미 가진 수준을 다시 보내는 요청은 `highest`여도 거절하지 않으므로, 설치에서 `highest`가 빠진 뒤에도 그 수준의 에이전트는 다른 칸을 그대로 저장한다.
 
 ### 단일 서버 설치의 한계
 
@@ -166,7 +166,7 @@ credential route에서 자리를 기다리는 요청은 엔진이 `60`초 안에
 ### 로그와 이벤트의 가림
 
 - **이벤트와 승인 요청**: worker는 tool event와 승인 요청의 `input`에서 `authorization`·`cookie`·`secret`·`password`·`api_key` 등 민감 키 값과 `Bearer …`·`sk-ant-…` 패턴을 `[REDACTED]`로 가린다(`api_key=값`은 끝이 분명하면 값만, 아니면 문자열 전체 가림; 승인 판단을 위해 파일 경로는 유지). worker가 보유한 비밀(launch nonce, session credential, egress token)도 원문 그대로 찾아 `<redacted>`로 치환한다(base64 재인코딩 값은 미차단).
-- **프로세스 로그**: API·worker·egress proxy의 stdout 로그는 `authorization`·`token`·`secret`·`password`·`credential`·`api_key` 값, `Bearer …`·`sk-…`·`gh?_…`·`AKIA…` 패턴, `token=…` 포함 문자열을 `[REDACTED]`로 가리고, URL 로그인(`https://user:pass@host`)은 자격 부분만 가린다(여러 줄은 줄 단위 가림 후 병합; 로그 전용이며 저장 이벤트에는 미적용).
+- **프로세스 로그**: API·worker·egress proxy의 stdout 로그에서 `authorization`·`token`·`secret`·`password`·`credential`·`api_key` 값을 `[REDACTED]`로 가린다. `Bearer …`·`sk-…`·`gh?_…`·`AKIA…` 패턴과 `token=…`이 들어 있는 문자열도 같다. URL 로그인(`https://user:pass@host`)은 자격 부분만 가린다. 여러 줄은 줄 단위로 가린 뒤 병합한다. 이 가림은 로그에만 적용하고 저장 이벤트에는 적용하지 않는다.
 
 ### GitHub Packages(사설 npm·gem)
 
@@ -240,7 +240,9 @@ scheduler pass는 PostgreSQL advisory lock(`pg_try_advisory_lock`) 하나로 직
 
 worker Pod(`app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worker`, `werft.installation=<installationId>`)는 모든 ingress를 차단하고, egress는 `egress-proxy`의 포트 `3128`·`3129`로만 허용한다. DB, `api`, 다른 worker, node·cloud metadata에 직접 닿지 않으며 `api` gateway 요청도 proxy를 거친다. `egress-proxy`는 worker에게서만, `api` authorizer(`3100`)는 `egress-proxy`에게서만 연결을 받는다. 클러스터 CNI가 NetworkPolicy를 강제해야 효과가 있다(kind의 kindnet은 기본 강제, EKS는 VPC CNI network policy agent 활성화 필요).
 
-### worker namespace
+worker와 `egress-proxy`는 서비스 메시(Istio) 밖에 둔다. 경계는 NetworkPolicy 하나여야 하기 때문이다. sidecar를 붙이면 worker는 istiod와 DNS가 막혀 설정을 받지 못하고, `egress-proxy`가 보는 출발 주소가 모든 worker에서 같은 한 주소가 되어 worker의 egress report 토큰을 출발 주소에 묶는 보호가 약해진다. 그래서 chart와 scheduler는 이 Pod들에 mesh 제외 label을 단다. 설치 쪽 안내는 [서비스 메시(Istio)가 있는 클러스터](/run-server/self-hosting/kubernetes#service-mesh)에 있다.
+
+### worker namespace [#worker-namespace]
 
 새 설치는 worker Pod와 workspace PVC를 release namespace가 아닌 `<release namespace>-workers` namespace에 둔다. worker namespace가 release namespace와 다를 때, scheduler가 Secret을 만들고 읽고 지우는 Role은 그 namespace에만 있으므로 scheduler 권한으로는 release namespace의 DB·OIDC·credential Secret에 닿지 않는다. 이때 worker namespace 밖(release namespace 포함)에서 worker label을 붙인 Pod는 worker NetworkPolicy가 허용하는 길(`egress-proxy`·`api`)을 얻지 못한다. 그 허용은 worker namespace 이름(`kubernetes.io/metadata.name`)까지 맞아야 한다. 같은 namespace에 두면(아래 둘째 항목) 이 구분이 사라진다.
 
@@ -257,11 +259,11 @@ worker Pod(`app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worke
 
 ### 보안 수준과 worker runtime
 
-Kubernetes 설치의 worker는 보안 수준에 따라 다른 runtime에서 돈다. 에이전트의 기본은 표준이다. 다만 scheduler는 지금 모든 worker를 표준 수준으로 띄운다.
+Kubernetes 설치의 worker는 보안 수준에 따라 다른 runtime에서 돈다. 에이전트의 기본은 표준이다. scheduler는 줄에 선 세션마다 worker를 띄우기 전에 수준을 정해 적어 두고, 그 계획의 runtime으로 띄운다. 에이전트의 수준을 바꾸거나 설치의 runtime 값을 바꾸면 계획이 새로 적히고, 이미 도는 worker는 끝날 때까지 그대로다.
 
 - **낮춤**: runtime 이름을 싣지 않아 노드의 기본 runtime으로 뜬다. 컨테이너 격리와 NetworkPolicy만 적용된다. 기본 runtime을 runc가 아닌 것으로 바꿔 둔 클러스터에서는 runc가 아니다.
 - **표준**: `worker.runtimeClassName`에 적은 gVisor RuntimeClass에서 돈다. 프로그램과 노드 커널 사이에 사용자 공간 커널이 들어간다. 이 값을 적지 않은 설치는 노드의 기본 runtime으로 돈다.
-- **최고**: `worker.vm.runtimeClassName`에 적은 RuntimeClass(Kata Containers)에서 돈다. Pod마다 VM 하나와 자체 커널이 따른다.
+- **최고**: `worker.vm.runtimeClassName`에 적은 RuntimeClass(Kata Containers)에서 돈다. Pod마다 VM 하나와 자체 커널이 따른다. 설치에 이 값이 없는데 에이전트가 최고면, 그 세션은 worker를 띄우지 않고 줄에 남아 값이 채워질 때까지 기다린다(한 번만 `Session held: the installation lacks the runtime its agent needs` 경고가 남는다). 이 세션은 기다리는 세션으로 세지 않아 뒤에 선 세션과 turn 끝의 slot 반환을 막지 않는다. 낮은 수준으로 조용히 띄우지 않는다.
 
 chart는 RuntimeClass를 만들지 않고 이름만 받는다. 어느 수준도 NetworkPolicy를 대신하지 않으므로 worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다. 설치 값에 적은 이름이 클러스터에 없으면 worker Pod 생성이 거절돼 세션이 시작되지 않으며, 더 낮은 수준으로 조용히 낮춰 띄우지 않는다. scheduler와 `isolationCheck.enabled`(기본 켬)가 켜진 설치는 설치·업그레이드 뒤 격리 확인 Job이 표준 수준의 runtime(값이 비면 노드의 기본 runtime)으로 한 번 돌고, `worker.vm.runtimeClassName`을 채웠으면 그 runtime으로 한 번 더 돈다. 두 값의 준비물과 이름 규칙, EKS 노드 안내는 [Kubernetes 설치의 더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)를 따른다.
 

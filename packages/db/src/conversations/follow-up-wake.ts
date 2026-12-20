@@ -54,7 +54,7 @@ export const followUpSourceOfTurn = (turnId: SQL) => sql<string | null>`(
   WHERE woke.woken_turn_id = ${turnId})`;
 
 const dropped = (reason: FollowUpDropReason) =>
-  sql`state = 'dropped', note = NULL, ended_at = now(), end_reason = ${reason}`;
+  sql`state = 'dropped', ended_at = now(), end_reason = ${reason}`;
 
 /**
  * Drops the pending follow-ups that rest on a post Slack deleted: the post
@@ -455,7 +455,7 @@ export function followUpWakes<Row>(
       const woken = rowsOf(
         await db.execute(sql`
           UPDATE conversation_follow_ups
-          SET state = 'woken', note = NULL, ended_at = now(),
+          SET state = 'woken', ended_at = now(),
             woken_turn_id = ${input.turnId}::uuid
           WHERE id = ${input.id}::uuid AND state = 'pending'
           RETURNING id`),

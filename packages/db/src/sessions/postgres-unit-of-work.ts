@@ -424,12 +424,13 @@ async function insertQueuedTurn(
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
- * `continued` stores a parked turn a person's input carries on.
+ * `continued` stores a parked turn a person's input carries on, and tells
+ * the thread what carrying it on ended.
  */
 export function createPostgresSessionUnitOfWork(
   db: Database,
   participation: SessionInputParticipation = withoutSurface,
-  continued: ContinuationSources = { continuedSources: async () => null },
+  continued: ContinuationSources,
 ): SessionUnitOfWork {
   return {
     acceptInputAtomic(input: AcceptSessionInput): Promise<AcceptSessionResult> {
@@ -899,22 +900,21 @@ export function createPostgresSessionUnitOfWork(
         if (!session) {
           return { outcome: "not_found" };
         }
-        // Before any check of the input itself: a follow-up already queued is
-        // the answer, whatever the session would say to a new one now.
-        if (
-          platform !== undefined &&
-          (await pushFollowUpQueued(tx, sessionId, platform.pushRequestId))
-        ) {
-          return { outcome: "already_queued" };
-        }
-        // No person sends the follow-up, so no sender's limit is read below;
-        // the person of the turn that pushed is held to theirs instead.
-        const followUpLimited =
-          platform === undefined
-            ? null
-            : await pushFollowUpRefusal(tx, sessionId, platform.pushRequestId);
-        if (followUpLimited !== null) {
-          return { outcome: "caller_limited", dimension: followUpLimited };
+        if (platform !== undefined) {
+          // Before any check of the input itself: a follow-up already queued
+          // is the answer, whatever the session would say to a new one now.
+          if (await pushFollowUpQueued(tx, sessionId, platform.pushRequestId))
+            return { outcome: "already_queued" };
+          // No person sends the follow-up, so no sender's limit is read
+          // below; the person of the turn that pushed is held to theirs instead.
+          const dimension = await pushFollowUpRefusal(
+            tx,
+            continued.notices,
+            sessionId,
+            platform.pushRequestId,
+          );
+          if (dimension !== null)
+            return { outcome: "caller_limited", dimension };
         }
         if (!(await keyReaches(tx, requester, session.agentReleaseId))) {
           return { outcome: "actor_inactive" };
@@ -1391,6 +1391,9 @@ function summarizeTurn(
         ? null
         : { user_id: row.actorId, display_name: creatorName },
     requester: requesterView(row),
+    // Named by the routines' part (routines/turn-routines.ts), which the
+    // session reader of db/src/index.ts adds.
+    routine: null,
     // A reason an engine wrote may quote what the turn read.
     terminal_reason: sourceDeletedAt === null ? row.terminalReason : null,
     prepended_turn_id:

@@ -1,6 +1,8 @@
 import type { SecretKey, SessionReader } from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
 import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
+import { createPostgresPushIntents as createPushIntentsWith } from "./action/push-intents.ts";
+import { createPostgresPushRequests as createPushRequestsWith } from "./action/push-requests.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
@@ -19,6 +21,7 @@ import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from
 import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
 import { routineRunTokens } from "./routines/run-token-pause.ts";
+import { withTurnRoutines } from "./routines/turn-routines.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
   remindParkedGroups as remindParkedGroupsWith,
@@ -33,10 +36,11 @@ import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
+import { createPostgresWorkerPendingStore as createWorkerPendingStoreWith } from "./sessions/pending-control.ts";
 import { createPostgresPendingRequests as createPendingRequestsWith } from "./sessions/pending-requests.ts";
 import {
   createPostgresSessionReader as createSessionReaderWith,
-  createPostgresSessionUnitOfWork as createSessionUnitOfWorkWithoutSurface,
+  createPostgresSessionUnitOfWork as createSessionUnitOfWorkWith,
 } from "./sessions/postgres-unit-of-work.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
@@ -58,6 +62,7 @@ import {
   emergencyStopBindingOf,
   emergencyStopHolds,
 } from "./surface/emergency-stop-hold.ts";
+import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
@@ -314,15 +319,43 @@ export const remindParkedGroups = (
  * are the session factories', so a caller of @werft-ai/db passes no part.
  */
 
+/** A parked turn carried on keeps its sources, and its refusals tell the thread. */
+const continuationSources = {
+  ...sessionSources,
+  notices: slackSessionThreadNotices,
+};
+
 /** The acceptance of a session's input: a parked turn it wakes keeps its sources. */
 export const createPostgresSessionUnitOfWork = (db: Database) =>
-  createSessionUnitOfWorkWithoutSurface(
+  createSessionUnitOfWorkWith(
     db,
     slackSessionInputParticipation,
-    sessionSources,
+    continuationSources,
   );
-/** The acceptance alone, for an installation no surface takes part in. */
-export { createSessionUnitOfWorkWithoutSurface };
+/**
+ * The acceptance alone, for an installation no surface takes part in. A
+ * refusal still tells the thread, which writes nothing where none is.
+ */
+export const createSessionUnitOfWorkWithoutSurface = (
+  db: Database,
+  participation?: Parameters<typeof createSessionUnitOfWorkWith>[1],
+) =>
+  createSessionUnitOfWorkWith(db, participation, {
+    continuedSources: async () => null,
+    notices: slackSessionThreadNotices,
+  });
+
+/** The pending store: an approval no one can give tells the thread. */
+export const createPostgresWorkerPendingStore = (db: Database) =>
+  createWorkerPendingStoreWith(db, slackSessionThreadNotices);
+
+/** The push requests: an ended push tells the thread. */
+export const createPostgresPushRequests = (db: Database) =>
+  createPushRequestsWith(db, slackSessionThreadNotices);
+
+/** The push intents: an ended intent tells the thread. */
+export const createPostgresPushIntents = (db: Database) =>
+  createPushIntentsWith(db, slackSessionThreadNotices);
 
 /** The exchange ledger, settling a call cut before its answer as the reconciler does. */
 export const createProviderExchangeLedger = (
@@ -355,9 +388,9 @@ export const providerExchangeStores = (
 
 /**
  * The session reads: a deleted source withholds what it gave, a task's
- * detail counts its threads' activity, and a session's detail says whether
+ * detail counts its threads' activity, a session's detail says whether
  * an emergency stop holds it and names the binding whose stop holds its
- * channel.
+ * channel, and a turn a routine opened names the routine.
  */
 export const createPostgresSessionReader = (
   db: Database,
@@ -384,6 +417,20 @@ export const createPostgresSessionReader = (
           ? { start_fresh_available: false }
           : {}),
       };
+    },
+    async listTurns(ownerId, sessionId, query, viewer) {
+      const page = await reader.listTurns(ownerId, sessionId, query);
+      if (!page) return page;
+      return {
+        ...page,
+        items: await withTurnRoutines(db, sessionId, page.items, viewer),
+      };
+    },
+    async getTurn(ownerId, sessionId, turnId, viewer) {
+      const turn = await reader.getTurn(ownerId, sessionId, turnId);
+      if (!turn) return turn;
+      const [named] = await withTurnRoutines(db, sessionId, [turn], viewer);
+      return named ?? turn;
     },
   };
 };
@@ -424,18 +471,21 @@ export const createPostgresSessionControl = (
     {
       sessionHeld: slackSessionInputParticipation.sessionHeld,
       continuedSources: sessionSources.continuedSources,
+      notices: slackSessionThreadNotices,
     },
     options,
   );
 
 /**
- * What the worker's side reads of a session's sources and Slack place, and
- * whether a cut-off turn's routine still runs.
+ * What the worker's side reads of a session's sources and Slack place,
+ * whether a cut-off turn's routine still runs, and the Slack thread its
+ * notices go to.
  */
 const workerSources = {
   ...sessionSources,
   ...slackSessionPlaceParticipation,
   ...routineCutTurnRequester,
+  notices: slackSessionThreadNotices,
   ...routineRunTokens,
 };
 
@@ -489,7 +539,7 @@ export const createPostgresSessionPurge = (db: Database) =>
 
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>
-  createPendingRequestsWith(db, sessionSources);
+  createPendingRequestsWith(db, continuationSources);
 
 /** The fleet's reads across sessions, with the same sources withheld. */
 export const createPostgresSessionFleet = (db: Database) =>
@@ -504,7 +554,7 @@ export const expireParkedGroups = (
   db: Database,
   options: Parameters<typeof expireParkedGroupsWith>[2],
 ) =>
-  expireParkedGroupsWith(db, sessionSources, options, (tx, input) =>
+  expireParkedGroupsWith(db, continuationSources, options, (tx, input) =>
     tellParkExpired(tx, approvalWaitDeps(tx), input),
   );
 
@@ -512,7 +562,7 @@ export const expireParkedGroups = (
 export const createPostgresTurnInterrupts = (
   db: Database,
   options?: Parameters<typeof createTurnInterruptsWith>[2],
-) => createTurnInterruptsWith(db, sessionSources, options);
+) => createTurnInterruptsWith(db, continuationSources, options);
 
 /**
  * The worker's side: a delivered input leaves out a deleted source's, and a
@@ -531,7 +581,10 @@ export const createPostgresSchedulerStore = (
 
 /** The pull request drain: an opened PR the thread already heard of is updated. */
 export const createPostgresPullRequestDrain = (db: Database) =>
-  createPullRequestDrainWith(db, { noticeSent });
+  createPullRequestDrainWith(db, {
+    noticeSent,
+    enqueueActionNotice: slackSessionThreadNotices.enqueueActionNotice,
+  });
 
 /** The reconciler's settle of unknown reservations whose call can no longer run. */
 export const settleDeadUnknownBudget = (

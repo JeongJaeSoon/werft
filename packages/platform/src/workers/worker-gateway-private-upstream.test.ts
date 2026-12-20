@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import type { JudgmentEgressStore } from "../achievements/achievement-judgment-store.ts";
+import { JUDGMENT_TOKEN_PREFIX } from "../achievements/judgment-token.ts";
 import type { ConnectionNetwork, SessionCatalog } from "../catalog/catalog.ts";
 import type { EgressUpstream } from "../catalog/egress-upstreams.ts";
 import { conversationCallGates } from "../conversations/conversation-call-gates.ts";
@@ -10,15 +12,13 @@ import type {
   ConversationCallAuthorization,
   ConversationCallStore,
 } from "../conversations/ports/conversation-call-store.ts";
-import type { JudgmentEgressStore } from "../sessions/achievements/achievement-judgment-store.ts";
-import { JUDGMENT_TOKEN_PREFIX } from "../sessions/achievements/judgment-token.ts";
-import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
+import { testConnection } from "../testing/catalog-fakes.ts";
+import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import {
   type SessionTitler,
   TITLE_TOKEN_PREFIX,
-} from "../sessions/session-titler.ts";
-import { testConnection } from "../testing/catalog-fakes.ts";
-import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+} from "../titles/session-titler.ts";
 import type {
   EgressAuthorization,
   WorkerUnitOfWork,

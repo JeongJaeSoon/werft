@@ -61,6 +61,7 @@ import {
   recordEvent,
   recordStatus,
 } from "./session-events.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 import {
   parkDueSession,
   personAsked,
@@ -222,6 +223,7 @@ function dueOf(
 
 export function createPostgresWorkerPendingStore(
   db: Database,
+  notices: SessionThreadNotices,
 ): WorkerPendingStore {
   return {
     registerAtomic(
@@ -297,7 +299,7 @@ export function createPostgresWorkerPendingStore(
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
         if (input.noApprover !== undefined) {
-          await noteNoApprover(tx, {
+          await noteNoApprover(tx, notices, {
             sessionId: fence.sessionId,
             attemptId: fence.attemptId,
             turnRowId: turn.id,

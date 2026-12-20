@@ -24,6 +24,7 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockChannelKind } from "./channel-scope.ts";
+import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 import { touchSlackThreadStatus } from "./slack-thread-status.ts";
@@ -197,6 +198,11 @@ export async function stopChannelWork(
 const agentSessionStopParts: SessionStopParticipation = {
   turnsCut: async () => {},
   queuedInputCancelled: touchSlackThreadStatus,
+  // Read on use: the notices module reaches this one through the sessions
+  // entry, so reading it at load can run before it is initialized.
+  get notices() {
+    return slackSessionThreadNotices;
+  },
 };
 
 /**
@@ -337,6 +343,9 @@ export async function markCutTurnsTold(
 export const slackSessionStopParticipation: SessionStopParticipation = {
   turnsCut: markCutTurnsTold,
   queuedInputCancelled: touchSlackThreadStatus,
+  get notices() {
+    return slackSessionThreadNotices;
+  },
 };
 
 /**
