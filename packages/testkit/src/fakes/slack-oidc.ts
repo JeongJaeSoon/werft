@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { FakeSlackWebApi } from "./fake-slack-api.ts";
+import type { FakeSlackWebApi } from "./slack.ts";
 
 // A stand-in for Sign in with Slack: the three endpoints the platform calls
 // (authorize, openid.connect.token, keys), with id_tokens signed by a key

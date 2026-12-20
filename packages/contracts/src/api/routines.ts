@@ -120,6 +120,16 @@ export const routineCountsSchema = z
   .strict();
 export type RoutineCounts = z.infer<typeof routineCountsSchema>;
 
+/** What the caller may do to one routine, as the server would judge each. */
+export const routineAllowedSchema = z
+  .object({
+    pause: z.boolean(),
+    resume: z.boolean(),
+    delete: z.boolean(),
+  })
+  .strict();
+export type RoutineAllowed = z.infer<typeof routineAllowedSchema>;
+
 export const routineSchema = z
   .object({
     id: z.uuid(),
@@ -142,6 +152,10 @@ export const routineSchema = z
     consecutive_misses: z.int().min(0),
     created_by_user_id: userIdSchema.nullable(),
     created_at: timestampSchema,
+    allowed: routineAllowedSchema.optional().meta({
+      description:
+        "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+    }),
   })
   .strict();
 export type Routine = z.infer<typeof routineSchema>;

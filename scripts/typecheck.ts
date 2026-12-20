@@ -1,7 +1,9 @@
-// Runs every typecheck of the repository, at most one per CPU at a time.
-// Twenty-nine tsc processes at once need more than a 16 GB runner has and the
-// kernel kills the largest one; a pool of availableParallelism() finishes
-// sooner and stays well under it.
+// Runs every typecheck of the repository, a few at a time. Twenty-nine tsc
+// processes at once need more than a 16 GB runner has and the kernel kills the
+// largest one. CI (the CI variable) runs one per CPU, which fits its runner.
+// Elsewhere the default is LOCAL_JOBS: a tsc takes up to 3.7 GB, and one per
+// CPU of a 18-core Mac peaked near 17 GB, enough to restart a machine that
+// several agents share. `--jobs` overrides either.
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
@@ -18,27 +20,54 @@ export const HEAVIEST_FIRST = [
   "apps/web",
 ];
 
+export const LOCAL_JOBS = 3;
+
 const repoRoot = join(import.meta.dir, "..");
 
+type Manifest = {
+  name?: string;
+  workspaces?: string[];
+  scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+};
+
 function readJson(path: string) {
-  return JSON.parse(readFileSync(path, "utf8")) as {
-    workspaces?: string[];
-    scripts?: Record<string, string>;
-  };
+  return JSON.parse(readFileSync(path, "utf8")) as Manifest;
+}
+
+export type Workspace = {
+  dir: string;
+  name: string;
+  deps: string[];
+  scripts: Record<string, string>;
+};
+
+export function workspaces(root = repoRoot): Workspace[] {
+  const folders = new Set<string>();
+  for (const pattern of readJson(join(root, "package.json")).workspaces ?? [])
+    for (const file of new Bun.Glob(`${pattern}/package.json`).scanSync(root))
+      folders.add(file.slice(0, -"/package.json".length));
+  return [...folders].sort().map((dir) => {
+    const manifest = readJson(join(root, dir, "package.json"));
+    return {
+      dir,
+      name: manifest.name ?? dir,
+      deps: Object.keys({
+        ...manifest.dependencies,
+        ...manifest.devDependencies,
+        ...manifest.peerDependencies,
+      }),
+      scripts: manifest.scripts ?? {},
+    };
+  });
 }
 
 export function typecheckTargets(root = repoRoot): Target[] {
-  const patterns = readJson(join(root, "package.json")).workspaces ?? [];
-  const folders = new Set<string>();
-  for (const pattern of patterns)
-    for (const file of new Bun.Glob(`${pattern}/package.json`).scanSync(root))
-      folders.add(file.slice(0, -"/package.json".length));
-  const found: Target[] = [...folders]
-    .sort()
-    .filter(
-      (dir) => readJson(join(root, dir, "package.json")).scripts?.typecheck,
-    )
-    .map((dir) => ({
+  const found: Target[] = workspaces(root)
+    .filter((workspace) => workspace.scripts.typecheck)
+    .map(({ dir }) => ({
       name: dir,
       cwd: join(root, dir),
       command: ["bun", "run", "typecheck"],
@@ -138,7 +167,11 @@ if (import.meta.main) {
     strict: true,
   });
   const jobs =
-    values.jobs === undefined ? availableParallelism() : +values.jobs;
+    values.jobs === undefined
+      ? process.env.CI && process.env.CI !== "false"
+        ? availableParallelism()
+        : LOCAL_JOBS
+      : +values.jobs;
   if (!Number.isInteger(jobs) || jobs < 1) {
     console.error("--jobs needs a positive integer");
     process.exit(2);

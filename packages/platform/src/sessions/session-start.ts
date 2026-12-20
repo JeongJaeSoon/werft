@@ -11,6 +11,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type Caller,
+  decideReach,
   isAgentPrivate,
   NOT_FOUND,
   refusedUnlessUndecided,
@@ -91,7 +92,11 @@ export function sessionStart(
       actor.ownerId,
       named,
     );
-    if (seen && (!seen.usage.allowed || !seen.inside)) {
+    if (
+      seen &&
+      !decideReach({ relation: seen.relation, place: "web", act: "start" })
+        .allowed
+    ) {
       return { hidden: true, agentId: seen.agentId, releaseId: named };
     }
     // The release sent names the agent; only a preview runs it as named.

@@ -1,5 +1,6 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import {
+  AGENT_SAVE_BODY_MAX_BYTES,
   type ApiErrorCode,
   apiErrorResponseSchema,
   apiRootResponseSchema,
@@ -111,11 +112,20 @@ const BODYLESS_METHODS = new Set(["GET", "HEAD"]);
 
 // Authenticated routes whose documented body is larger than the default; the
 // route passes the same limit to parseJsonBody. Only a console session of a
-// role that may make the write gets it: anyone else is refused anyway, and
-// reads no more than the default.
-const LARGE_BODY_LIMITS = new Map([
-  ["POST /v1/workspace/skills", SKILL_UPLOAD_BODY_MAX_BYTES],
-]);
+// workspace admin gets it; anyone else reads no more than the default, and a
+// member saving an agent does so within it.
+function largeBodyLimit(
+  route: string,
+  skillUploads: boolean,
+): number | undefined {
+  if (route === "POST /v1/workspace/skills") {
+    return skillUploads ? SKILL_UPLOAD_BODY_MAX_BYTES : undefined;
+  }
+  return route === "POST /v1/agents" ||
+    /^PATCH \/v1\/agents\/[^/]+$/.test(route)
+    ? AGENT_SAVE_BODY_MAX_BYTES
+    : undefined;
+}
 // What a connection gets while bytes are still expected; above
 // BODY_DEADLINE_MS, so a sender that stops outright gets the 408 too rather
 // than a reset.
@@ -571,6 +581,27 @@ export function storageFailureFields(
   return { ...failure, line_rank: currentLineRank(), ...pressure?.() };
 }
 
+/**
+ * The log fields of a request whose caller hung up while it stood in the
+ * pool's line (the pool refused it at its deadline, nobody read the answer),
+ * or null for any other failure or a caller that is still there.
+ */
+export function callerLeftFields(
+  error: unknown,
+  gone: AbortSignal,
+  pressure: StoragePressure | undefined,
+): Record<string, string | number | null> | null {
+  if (!gone.aborted || storageFailure(error)?.cause !== "request_deadline") {
+    return null;
+  }
+  const counts = pressure?.();
+  return {
+    line_rank: currentLineRank(),
+    pool_waiting: counts?.pool_waiting ?? null,
+    pool_total: counts?.pool_total ?? null,
+  };
+}
+
 function useErrorHandlers(
   app: ApiRouter,
   logger: StructuredLogger,
@@ -904,12 +935,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       const principal = authenticated.principal;
       const rejected = await ingestBody(
         context,
-        options.skillUploads === true &&
-          authenticated.webSession !== undefined &&
+        authenticated.webSession !== undefined &&
           principal.kind === "user" &&
           EXTENSION_MANAGER_ROLES.includes(principal.role)
-          ? LARGE_BODY_LIMITS.get(
+          ? largeBodyLimit(
               `${context.req.method} ${context.req.path.replace(/\/$/, "")}`,
+              options.skillUploads === true,
             )
           : undefined,
       );
