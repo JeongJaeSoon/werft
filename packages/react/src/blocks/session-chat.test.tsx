@@ -902,6 +902,7 @@ describe("SessionChat's sides for a person's instruction", async () => {
     created_by: TurnSummary["created_by"],
     viewerUserId: string | undefined,
     permalink: string | null = null,
+    channel: TurnSummary["channel"] = "slack",
   ) =>
     renderToStaticMarkup(
       <QueryClientProvider client={new QueryClient()}>
@@ -917,6 +918,7 @@ describe("SessionChat's sides for a person's instruction", async () => {
               {
                 ...turn("1", "결제 점검해줘", null),
                 created_by,
+                channel,
                 slack_permalink: permalink,
               },
             ]}
@@ -949,5 +951,16 @@ describe("SessionChat's sides for a person's instruction", async () => {
     const html = render(null, VIEWER);
     expect(html).toContain('data-side="other"');
     expect(html).toContain("Slack");
+  });
+
+  test("no viewer and no recorded sender do not match each other", () => {
+    expect(render(null, undefined)).toContain('data-side="other"');
+  });
+
+  test("another person's turn with no channel names no source", () => {
+    const html = render(person(OTHER), VIEWER, null, null);
+    expect(html).toContain('data-side="other"');
+    expect(html).not.toContain("session.channel");
+    expect(html).not.toContain("Slack");
   });
 });
