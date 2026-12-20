@@ -1,0 +1,109 @@
+/** Runs git in the scratch repository and answers its stdout; throws on failure. */
+type LightGit = (args: string[]) => Promise<string>;
+
+type LightObjects = {
+  /** The remote's commits the bundle's history stops at, named by the manifest. */
+  needs: string[];
+  /** Every object the pack holds. */
+  objects: string[];
+  /** What the header lists: `needs`, and tips of the bundles this one builds on. */
+  prerequisites: string[];
+  /** `carried` and what this bundle added to it: the extras a later link leaves out. */
+  carried: string[];
+};
+
+const lines = (text: string) => text.split("\n").filter((line) => line !== "");
+const GIT_METADATA = /(^|\/)\.git(attributes|modules)$/;
+
+/**
+ * The objects of a bundle that leaves out what `remote` has. Besides the new
+ * commits, folders and files (everything `names` reach that neither `remote`
+ * nor `chain` do) it carries, so that a server with no remote can read it:
+ * each needed commit and all its folders, the `.gitattributes` and
+ * `.gitmodules` files git's fsck reads, and the needed side of every file
+ * that differs from `snapshot`. What `carried` already holds is left out.
+ *
+ * `covered` are the commits a ref names that `remote` or `chain` already
+ * has, which the bundle carries a tag over. Undefined when a prerequisite is
+ * neither a tip of `chain` nor in the remote's history, which no server could
+ * check the bundle against.
+ */
+export async function lightObjects(
+  git: LightGit,
+  input: {
+    carried: ReadonlySet<string>;
+    chain: readonly string[];
+    covered: readonly string[];
+    names: readonly string[];
+    remote: readonly string[];
+    snapshot: string;
+  },
+): Promise<LightObjects | undefined> {
+  const { chain, remote } = input;
+  const negatives = ["--not", ...remote, ...chain];
+  const objects = new Set(
+    lines(
+      await git(["rev-list", "--objects", ...input.names, ...negatives]),
+    ).map((line) => line.slice(0, 40)),
+  );
+  const boundary = lines(
+    await git(["rev-list", "--boundary", ...input.names, ...negatives]),
+  )
+    .filter((line) => line.startsWith("-"))
+    .map((line) => line.slice(1, 41));
+  const prerequisites = [...new Set([...boundary, ...input.covered])];
+  const needs: string[] = [];
+  for (const oid of prerequisites) {
+    if (chain.includes(oid)) continue;
+    const outside = await git(["rev-list", "-n", "1", oid, "--not", ...remote]);
+    if (outside.trim() !== "") return undefined;
+    needs.push(oid);
+  }
+  const extras = new Set<string>();
+  for (const need of needs) {
+    extras.add(need);
+    extras.add((await git(["rev-parse", `${need}^{tree}`])).trim());
+    const listed = await git(["ls-tree", "-r", "-t", "-z", need]);
+    for (const entry of listed.split("\0")) {
+      const [info = "", path = ""] = entry.split("\t");
+      const [, type, oid] = info.split(" ");
+      if (oid === undefined) continue;
+      if (type === "tree" || (type === "blob" && GIT_METADATA.test(path))) {
+        extras.add(oid);
+      }
+    }
+    const changed = await git([
+      "diff-tree",
+      "-r",
+      "--no-renames",
+      "--no-abbrev",
+      need,
+      input.snapshot,
+    ]);
+    for (const line of lines(changed)) {
+      const [mode = "", , oid = ""] = (line.split("\t")[0] ?? "").split(" ");
+      if (mode !== ":000000") extras.add(oid);
+    }
+  }
+  const added = [...extras].filter((oid) => !input.carried.has(oid));
+  return {
+    carried: [...input.carried, ...added],
+    needs,
+    objects: [...new Set([...objects, ...added])],
+    prerequisites,
+  };
+}
+
+/** The bundle's v2 header, which git writes itself for `git bundle create`. */
+export function bundleHeader(
+  prerequisites: readonly string[],
+  refs: ReadonlyArray<readonly [name: string, oid: string]>,
+): string {
+  return [
+    "# v2 git bundle",
+    ...prerequisites.map((oid) => `-${oid}`),
+    ...refs.map(([name, oid]) => `${oid} ${name}`),
+    "",
+    "",
+  ].join("\n");
+}

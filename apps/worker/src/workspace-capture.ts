@@ -25,6 +25,7 @@ import {
 import type { GitResourceLimits } from "@werft-ai/system";
 import { copyIndex, required, unrepresentable } from "./capture-checks.ts";
 import type { GitExtras } from "./git-environment.ts";
+import { bundleHeader, lightObjects } from "./light-bundle.ts";
 import {
   check,
   filterOverrides,
@@ -67,6 +68,11 @@ export type WorkspaceCapture = {
    * them, since every restore writes those again.
    */
   ignored: { count: number; paths: string[] };
+  /**
+   * Set when the bundle leaves out the remote's history: what the manifest's
+   * `remoteBase` names, and `carried` for the next capture's `remoteBase`.
+   */
+  remoteBase?: { carried: string[]; commits: string[]; needs: string[] };
   /** Local branches kept so a push can name them, newest commit first. */
   sources: Array<{ commit: string; name: string }>;
   /**
@@ -355,6 +361,14 @@ type WorkspaceCaptureInput = {
   keepBranches?: boolean;
   /** Carry the index; `CHECKPOINT_INDEX_WRITE` when not given. */
   writeIndex?: boolean;
+  /**
+   * Leave out what a remote already has: `commits` are those the worker
+   * itself fetched from it, and `carried` what the bundles this one builds on
+   * hold of the remote's trees and files. A bundle then needs the remote to be
+   * opened (`light-bundle.ts`). Commits this workspace no longer holds are
+   * dropped; with none left the bundle is a whole one.
+   */
+  remoteBase?: { carried?: readonly string[]; commits: readonly string[] };
   /** For tests that need procfs to be missing. */
   fdDirectory?: string;
   /**
@@ -725,74 +739,168 @@ async function captureWorkspaceOnce(
       const digest = await digestFile(input.bundlePath);
       return digest.bytes > maxBytes ? undefined : digest;
     };
+    // The pack is written by `pack-objects` under a header of our own, since
+    // `bundle create` would thin it against the remote's objects.
+    const lightOnto = async (
+      names: readonly string[],
+      covered: readonly string[],
+      chain: readonly string[],
+      maxBytes: number,
+    ) => {
+      const listing = await lightObjects(
+        (args) => required(bundling(args), args[0] ?? "git"),
+        {
+          carried: new Set(input.remoteBase?.carried),
+          chain,
+          covered,
+          names,
+          remote,
+          snapshot: gitCommit,
+        },
+      );
+      if (listing === undefined) return undefined;
+      const tips = (
+        await required(bundling(["rev-parse", ...names]), "rev-parse")
+      )
+        .split("\n")
+        .filter((oid) => oid !== "");
+      const header = bundleHeader(
+        listing.prerequisites,
+        names.map((name, at) => [name, tips[at] as string]),
+      );
+      let packed: Awaited<ReturnType<typeof runGitBytes>>;
+      try {
+        packed = await runGitBytes(
+          ["pack-objects", "--stdout", "--delta-base-offset"],
+          {
+            cwd: root,
+            extra: {
+              config: CHECKPOINT_GIT_CONFIG,
+              env: { GIT_DIR: repository },
+            },
+            input: `${listing.objects.join("\n")}\n`,
+            limits: gitLimits,
+            maxStdoutBytes: maxBytes + 1,
+            network: null,
+            overrides: neutralized,
+            redact: (text) => text,
+            signal,
+          },
+        );
+      } catch (error) {
+        if (error instanceof GitOutputLimitError) return undefined;
+        throw error;
+      }
+      if (packed.code !== 0) {
+        throw new OutsideError(
+          "git",
+          `git pack-objects failed (exit ${packed.code}): ${packed.stderr.trim()}`,
+        );
+      }
+      await writeFile(
+        input.bundlePath,
+        Buffer.concat([Buffer.from(header), packed.stdout]),
+      );
+      const digest = await digestFile(input.bundlePath);
+      return digest.bytes > maxBytes
+        ? undefined
+        : {
+            ...digest,
+            light: { carried: listing.carried, needs: listing.needs },
+          };
+    };
     const direct = async () => {
       for (const [name, oid] of refs) {
         await check(bundling(["update-ref", name, oid]), "update-ref");
       }
     };
     const base = input.base;
-    let built:
-      | { bytes: number; sha256: string; tips: string[]; incremental: boolean }
-      | undefined;
-    // A chain written under a larger limit than this one may leave nothing.
-    if (base !== undefined && base.tips.length > 0 && base.maxBytes > 0) {
-      const negatives: string[] = [];
-      for (const tip of new Set(base.tips)) {
-        // Snapshot commits and tags of earlier captures lived only in their
-        // scratch repositories; only what is still here can be left out.
-        const present = await bundling(["cat-file", "-e", tip]);
-        if (present.code === 0) negatives.push(tip);
+    // Only what is still here can be left out: the remote's commits the
+    // worker fetched, and the snapshot commits and tags of earlier captures,
+    // which lived only in their scratch repositories.
+    const stillHere = async (oids: Iterable<string>) => {
+      const here: string[] = [];
+      for (const oid of new Set(oids)) {
+        const present = await bundling(["cat-file", "-e", `${oid}^{commit}`]);
+        if (present.code === 0) here.push(oid);
       }
-      if (negatives.length > 0) {
-        await direct();
-        const names: string[] = [];
-        for (const [ref, oid] of refs) {
-          const reached = await required(
-            bundling(["rev-list", "-n", "1", oid, "--not", ...negatives]),
-            "rev-list",
-          );
-          if (reached.trim() !== "") {
-            names.push(ref);
-            continue;
-          }
-          const name = ref.startsWith("refs/heads/")
-            ? `${CHECKPOINT_BRANCH_PREFIX}${ref.slice("refs/".length)}`
-            : ref;
-          names.push(name);
-          await check(
-            run(
-              [
-                "-c",
-                "tag.gpgSign=false",
-                "-c",
-                "tag.forceSignAnnotated=false",
-                "tag",
-                "-a",
-                "-m",
-                `Werft checkpoint: ${name}`,
-                `werft/${name}`,
-                oid,
-              ],
-              { GIT_DIR: repository, ...SNAPSHOT_IDENTITY },
-            ),
-            "tag",
-          );
-          await check(
-            bundling(["update-ref", name, `refs/tags/werft/${name}`]),
-            "update-ref",
-          );
+      return here;
+    };
+    const remote = await stillHere(input.remoteBase?.commits ?? []);
+    let built: (Written & { tips: string[]; incremental: boolean }) | undefined;
+    // Leaves out `chain`'s tips and, for a light bundle, the remote's commits.
+    const incremental = async (chain: string[], maxBytes: number) => {
+      const negatives = [...remote, ...chain];
+      await direct();
+      const names: string[] = [];
+      const covered: string[] = [];
+      for (const [ref, oid] of refs) {
+        const reached = await required(
+          bundling(["rev-list", "-n", "1", oid, "--not", ...negatives]),
+          "rev-list",
+        );
+        if (reached.trim() !== "") {
+          names.push(ref);
+          continue;
         }
-        const digest = await bundleOnto(names, negatives, base.maxBytes);
-        if (digest !== undefined) {
-          const offer = await gitBundleOffersFrom(
-            createReadStream(input.bundlePath),
-            gitCommit,
-            new Set(base.tips.map((tip) => tip.toLowerCase())),
-          );
-          if (offer.status === "offers") {
-            built = { ...digest, incremental: true, tips: [...offer.tips] };
-          }
-        }
+        covered.push(oid);
+        const name = ref.startsWith("refs/heads/")
+          ? `${CHECKPOINT_BRANCH_PREFIX}${ref.slice("refs/".length)}`
+          : ref;
+        names.push(name);
+        await check(
+          run(
+            [
+              "-c",
+              "tag.gpgSign=false",
+              "-c",
+              "tag.forceSignAnnotated=false",
+              "tag",
+              "--force",
+              "-a",
+              "-m",
+              `Werft checkpoint: ${name}`,
+              `werft/${name}`,
+              oid,
+            ],
+            { GIT_DIR: repository, ...SNAPSHOT_IDENTITY },
+          ),
+          "tag",
+        );
+        await check(
+          bundling(["update-ref", name, `refs/tags/werft/${name}`]),
+          "update-ref",
+        );
+      }
+      const digest: Written | undefined = await (remote.length === 0
+        ? bundleOnto(names, negatives, maxBytes)
+        : lightOnto(names, covered, chain, maxBytes));
+      if (digest === undefined) return undefined;
+      const offer = await gitBundleOffersFrom(
+        createReadStream(input.bundlePath),
+        gitCommit,
+        new Set(
+          [...(base?.tips ?? []), ...(digest.light?.needs ?? [])].map((oid) =>
+            oid.toLowerCase(),
+          ),
+        ),
+      );
+      return offer.status === "offers"
+        ? { ...digest, incremental: chain.length > 0, tips: [...offer.tips] }
+        : undefined;
+    };
+    // A chain written under a larger limit than this one may leave nothing.
+    const chain =
+      base !== undefined && base.maxBytes > 0 ? await stillHere(base.tips) : [];
+    if (base !== undefined && chain.length > 0) {
+      built = await incremental(chain, base.maxBytes);
+    }
+    if (built === undefined && remote.length > 0) {
+      built = await incremental([], limits.maxBundleBytes);
+      if (built === undefined) {
+        return tooLarge(
+          `the workspace bundle is over the ${limits.maxBundleBytes} bytes the control plane verifies`,
+        );
       }
     }
     if (built === undefined) {
@@ -868,13 +976,17 @@ async function captureWorkspaceOnce(
         await opened.file.close().catch(() => undefined);
       }
     }
+    const { light, ...bundle } = built;
     return {
       status: "captured",
       capture: {
-        bundle: { ...built, path: input.bundlePath },
+        bundle: { ...bundle, path: input.bundlePath },
         gitCommit,
         headCommit,
         ignored,
+        ...(light === undefined
+          ? {}
+          : { remoteBase: { ...light, commits: remote } }),
         sources,
         untracked,
       },
@@ -893,6 +1005,13 @@ async function captureWorkspaceOnce(
     await rm(scratch, { force: true, recursive: true });
   }
 }
+
+/** A bundle written to disk; `light` when it leaves out the remote's history. */
+type Written = {
+  bytes: number;
+  sha256: string;
+  light?: { carried: string[]; needs: string[] };
+};
 
 type CaptureRefused = Extract<WorkspaceCaptureResult, { status: "refused" }>;
 
