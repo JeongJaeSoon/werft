@@ -10,6 +10,7 @@ import { discover } from "../.github/scripts/test-files.ts";
 import {
   LOCAL_JOBS,
   runAll,
+  type Target,
   typecheckTargets,
   type Workspace,
   workspaces,
@@ -72,35 +73,47 @@ export function select(files: string[], packages: Workspace[]): Selection {
   };
 }
 
-async function main(mode: string | undefined) {
-  if (mode !== "typecheck" && mode !== "test") {
-    console.error("usage: bun scripts/changed.ts typecheck|test");
-    return 2;
-  }
-  const base = git("merge-base", "origin/main", "HEAD")[0];
-  const files = [
-    ...git("diff", "--name-only", base ?? "origin/main"),
-    ...git("ls-files", "--others", "--exclude-standard"),
+// Committed, staged and unstaged changes since the merge base, plus new files.
+export function changedFiles(run: (...args: string[]) => string[]): string[] {
+  const base = run("merge-base", "origin/main", "HEAD")[0];
+  return [
+    ...run("diff", "--name-only", base ?? "origin/main"),
+    ...run("ls-files", "--others", "--exclude-standard"),
   ];
-  const selection = select(files, workspaces(root));
+}
+
+export type Plan =
+  | { run: "stop"; message: string }
+  | { run: "typecheck"; targets: Target[]; label: string }
+  | { run: "test"; filters: string[] };
+
+// What to run for the changed files; `suite` is every test file in the repo.
+// Pure, so the conditions are tested without git or bun.
+export function plan(
+  mode: "typecheck" | "test",
+  files: string[],
+  packages: Workspace[],
+  targets: Target[],
+  suite: string[],
+): Plan {
+  const selection = select(files, packages);
 
   if (mode === "typecheck") {
     // root and tests import the packages, so any change reaches them.
     const rest = selection.changed.size > 0 || selection.loose;
-    const targets = typecheckTargets(root).filter(
+    const picked = targets.filter(
       ({ name }) =>
         selection.all ||
         selection.affected.has(name) ||
         ((name === "root" || name === "tests") && rest),
     );
-    if (targets.length === 0) {
-      console.log("no typecheck target changed");
-      return 0;
-    }
-    console.log(
-      `${selection.all ? "a root config changed, " : ""}${targets.length} typecheck targets`,
-    );
-    return runAll(targets, LOCAL_JOBS);
+    if (picked.length === 0)
+      return { run: "stop", message: "no typecheck target changed" };
+    return {
+      run: "typecheck",
+      targets: picked,
+      label: `${selection.all ? "a root config changed, " : ""}${picked.length} typecheck targets`,
+    };
   }
 
   const filters = selection.all
@@ -111,14 +124,62 @@ async function main(mode: string | undefined) {
           files.some((file) => file.startsWith(`${dir}/`)),
         ).map((dir) => `${dir}/`),
       ];
-  if (discover(root, filters).length === 0) {
-    console.log("no test file in the changed packages");
+  // No filter would make `bun test` run everything, and only integration files
+  // behind the filters leave it nothing to run (it exits 1 then).
+  const runnable = suite.filter(
+    (file) =>
+      !file.endsWith(".integration.test.ts") &&
+      filters.some((filter) => file.includes(filter)),
+  );
+  if (runnable.length === 0)
+    return { run: "stop", message: "no test file in the changed packages" };
+  return { run: "test", filters };
+}
+
+export function testRun(
+  filters: string[],
+  env: Record<string, string | undefined>,
+) {
+  return {
+    argv: ["bun", "test", ...filters, IGNORE_INTEGRATION],
+    // The empty URL keeps the tests on PGlite instead of a real database.
+    env: { ...env, QUEUE_DATABASE_URL: "" },
+  };
+}
+
+async function main(mode: string | undefined) {
+  if (mode !== "typecheck" && mode !== "test") {
+    console.error("usage: bun scripts/changed.ts typecheck|test");
+    return 2;
+  }
+  let files: string[];
+  try {
+    files = changedFiles(git);
+  } catch (error) {
+    console.error(
+      `cannot compare with origin/main (run \`git fetch origin main\`): ${error}`,
+    );
+    return 2;
+  }
+  const picked = plan(
+    mode,
+    files,
+    workspaces(root),
+    typecheckTargets(root),
+    discover(root, ["tests", "packages", "apps", "examples"]),
+  );
+  if (picked.run === "stop") {
+    console.log(picked.message);
     return 0;
   }
-  // The empty URL keeps the tests on PGlite instead of a real database.
-  const child = Bun.spawn(["bun", "test", ...filters, IGNORE_INTEGRATION], {
+  if (picked.run === "typecheck") {
+    console.log(picked.label);
+    return runAll(picked.targets, LOCAL_JOBS);
+  }
+  const { argv, env } = testRun(picked.filters, process.env);
+  const child = Bun.spawn(argv, {
     cwd: root,
-    env: { ...process.env, QUEUE_DATABASE_URL: "" },
+    env,
     stdio: ["inherit", "inherit", "inherit"],
   });
   return child.exited;

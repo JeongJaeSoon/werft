@@ -9,7 +9,8 @@ import {
 } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
-import { select } from "../scripts/changed.ts";
+import { changedFiles, plan, select, testRun } from "../scripts/changed.ts";
+import { workspaces } from "../scripts/typecheck.ts";
 
 type Step = {
   id?: string;
@@ -2445,5 +2446,191 @@ describe("scripts/changed.ts select", () => {
     expect(select(["packages/db/package.json"], packages).all).toBe(false);
     expect(select(["scripts/a.ts"], packages).loose).toBe(true);
     expect(select(["docs/a.md"], packages).loose).toBe(false);
+  });
+
+  test("a dependency of any kind makes the package depend on it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "changed-deps-"));
+    try {
+      const write = (path: string, body: object) => {
+        mkdirSync(join(dir, path), { recursive: true });
+        writeFileSync(join(dir, path, "package.json"), JSON.stringify(body));
+      };
+      write(".", { workspaces: ["packages/*"] });
+      write("packages/a", { name: "@x/a" });
+      write("packages/d", { name: "@x/d", dependencies: { "@x/a": "1" } });
+      write("packages/v", { name: "@x/v", devDependencies: { "@x/a": "1" } });
+      write("packages/p", { name: "@x/p", peerDependencies: { "@x/a": "1" } });
+      write("packages/n", { name: "@x/n" });
+      const picked = select(["packages/a/x.ts"], workspaces(dir));
+      expect([...picked.affected].sort()).toEqual([
+        "packages/a",
+        "packages/d",
+        "packages/p",
+        "packages/v",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("scripts/changed.ts changedFiles", () => {
+  test("reads the diff from the merge base, then the untracked files", () => {
+    const calls: string[] = [];
+    const files = changedFiles((...args) => {
+      calls.push(args.join(" "));
+      if (args[0] === "merge-base") return ["abc123"];
+      return args[0] === "diff" ? ["a.ts"] : ["new.ts"];
+    });
+    expect(files).toEqual(["a.ts", "new.ts"]);
+    expect(calls).toEqual([
+      "merge-base origin/main HEAD",
+      "diff --name-only abc123",
+      "ls-files --others --exclude-standard",
+    ]);
+  });
+});
+
+describe("scripts/changed.ts testRun", () => {
+  test("skips integration files and blanks the database URL", () => {
+    const run = testRun(["packages/core/"], {
+      QUEUE_DATABASE_URL: "postgres://elsewhere",
+      KEEP: "1",
+    });
+    expect(run.argv).toEqual([
+      "bun",
+      "test",
+      "packages/core/",
+      "--path-ignore-patterns=**/*.integration.test.ts",
+    ]);
+    expect(run.env.QUEUE_DATABASE_URL).toBe("");
+    expect(run.env.KEEP).toBe("1");
+  });
+});
+
+describe("scripts/changed.ts plan", () => {
+  const pkg = (dir: string, deps: string[] = []) => ({
+    dir,
+    name: dir,
+    deps,
+    scripts: {},
+  });
+  const packages = [
+    pkg("packages/core"),
+    pkg("packages/db", ["packages/core"]),
+    pkg("apps/web", ["packages/db"]),
+    pkg("apps/docs"),
+  ];
+  const target = (name: string) => ({ name, cwd: name, command: ["tsc"] });
+  const targets = [
+    "packages/core",
+    "packages/db",
+    "apps/web",
+    "apps/docs",
+    "root",
+    "tests",
+  ].map(target);
+  const suite = [
+    "packages/core/a.test.ts",
+    "packages/core/b.integration.test.ts",
+    "packages/db/only.integration.test.ts",
+    "apps/web/w.test.ts",
+    "tests/t.test.ts",
+    "examples/e/e.test.ts",
+  ];
+  const names = (made: ReturnType<typeof plan>) =>
+    made.run === "typecheck" ? made.targets.map(({ name }) => name) : [];
+
+  test("typecheck with no changed file stops with exit 0 and a message", () => {
+    expect(plan("typecheck", [], packages, targets, suite)).toEqual({
+      run: "stop",
+      message: "no typecheck target changed",
+    });
+  });
+
+  test("typecheck takes the dependents, and root and tests only when something changed", () => {
+    expect(
+      names(plan("typecheck", ["packages/db/a.ts"], packages, targets, suite)),
+    ).toEqual(["packages/db", "apps/web", "root", "tests"]);
+    expect(
+      names(plan("typecheck", ["apps/docs/a.ts"], packages, targets, suite)),
+    ).toEqual(["apps/docs", "root", "tests"]);
+  });
+
+  test("a TypeScript file outside every package reaches root and tests only", () => {
+    expect(
+      names(plan("typecheck", ["scripts/a.ts"], packages, targets, suite)),
+    ).toEqual(["root", "tests"]);
+    expect(plan("typecheck", ["docs/a.md"], packages, targets, suite).run).toBe(
+      "stop",
+    );
+  });
+
+  test("a root configuration file takes every typecheck target", () => {
+    const made = plan("typecheck", ["bun.lock"], packages, targets, suite);
+    expect(names(made)).toEqual(targets.map(({ name }) => name));
+    expect(made.run === "typecheck" && made.label).toBe(
+      "a root config changed, 6 typecheck targets",
+    );
+  });
+
+  test("test takes only the changed packages, not their dependents", () => {
+    expect(
+      plan("test", ["packages/core/a.ts"], packages, targets, suite),
+    ).toEqual({ run: "test", filters: ["packages/core/"] });
+  });
+
+  test("test adds tests/ and examples/ only when a file there changed", () => {
+    expect(
+      plan(
+        "test",
+        ["tests/t.test.ts", "examples/e/e.ts", "packages/core/a.ts"],
+        packages,
+        targets,
+        suite,
+      ),
+    ).toEqual({
+      run: "test",
+      filters: ["packages/core/", "tests/", "examples/"],
+    });
+    expect(plan("test", ["tests/t.test.ts"], packages, targets, suite)).toEqual(
+      { run: "test", filters: ["tests/"] },
+    );
+  });
+
+  test("a root configuration file tests the four folders", () => {
+    expect(plan("test", ["package.json"], packages, targets, suite)).toEqual({
+      run: "test",
+      filters: ["tests", "packages", "apps", "examples"],
+    });
+  });
+
+  test("test stops when no filter or no non-integration file is left", () => {
+    const none = {
+      run: "stop",
+      message: "no test file in the changed packages",
+    };
+    expect(plan("test", ["docs/a.md"], packages, targets, suite)).toEqual(none);
+    // packages/db holds integration files only; bun would exit 1 on zero tests.
+    expect(
+      plan("test", ["packages/db/a.ts"], packages, targets, suite),
+    ).toEqual(none);
+    expect(plan("test", ["apps/docs/a.ts"], packages, targets, suite)).toEqual(
+      none,
+    );
+  });
+});
+
+describe("scripts/changed.ts as a command", () => {
+  const changed = (...args: string[]) =>
+    Bun.spawnSync([process.execPath, "scripts/changed.ts", ...args], {
+      cwd: join(import.meta.dir, ".."),
+      env: { ...process.env, QUEUE_DATABASE_URL: "" },
+    });
+
+  test("an unknown mode prints the usage and exits 2", () => {
+    const result = changed("nope");
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain("usage:");
   });
 });
