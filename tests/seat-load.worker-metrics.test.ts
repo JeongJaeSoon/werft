@@ -457,6 +457,21 @@ describe("API 503s by route and code", () => {
     );
   });
 
+  test("an answer whose code is not a string has no code", () => {
+    const route = "POST /internal/worker/heartbeat";
+    for (const body of [
+      JSON.stringify({ error: { code: 503 } }),
+      JSON.stringify({ error: { code: { reason: "x" } } }),
+      JSON.stringify({ error: {} }),
+      JSON.stringify({ error: null }),
+      "null",
+      "",
+    ])
+      expect(api503Key("POST", "/internal/worker/heartbeat", body)).toBe(
+        `${route} plain_text`,
+      );
+  });
+
   test("totals per route, codes counted apart", () => {
     expect(api503ByRoute(new Map())).toEqual({});
     expect(

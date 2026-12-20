@@ -174,6 +174,7 @@ import { scaleClusterRefusal } from "./scale-cluster.ts";
 import {
   api503ByRoute,
   api503Key,
+  api503Totals,
   beatWhileLeased,
   countLockWaits,
   dist,
@@ -1816,13 +1817,7 @@ try {
     launch_delay_ms: dist(launchDelays),
     route_ms: finalLatencies,
     statuses: Object.fromEntries(finalStatuses),
-    api_503_by_route: api503ByRoute(
-      new Map(
-        [...finalStatuses.entries()]
-          .filter(([key]) => key.startsWith("api503 "))
-          .map(([key, n]) => [key.slice("api503 ".length), n]),
-      ),
-    ),
+    api_503_by_route: api503Totals(finalStatuses),
     humans: HUMAN_PER_SEC > 0 ? humans.summary() : noData,
     harness: {
       worker_processes: children.length,

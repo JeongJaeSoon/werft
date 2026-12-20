@@ -144,6 +144,17 @@ export function api503ByRoute(byKey: Map<string, number>) {
   return result;
 }
 
+/** The `api503 ` status counters the worker processes carry, by route. */
+export function api503Totals(statuses: Map<string, number>) {
+  return api503ByRoute(
+    new Map(
+      [...statuses.entries()]
+        .filter(([key]) => key.startsWith("api503 "))
+        .map(([key, n]) => [key.slice("api503 ".length), n]),
+    ),
+  );
+}
+
 export type Settled =
   | { kind: "ok"; reply: Reply }
   | { kind: "lost" | "refused"; reply: Reply }
