@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { ReleaseInstructions } from "@werft-ai/contracts";
+import {
+  type AgentVersion,
+  JUDGMENT_INSTRUCTIONS_MAX_BYTES,
+  type ReleaseInstructions,
+} from "@werft-ai/contracts";
 import type { SessionCatalog } from "@werft-ai/platform";
 import { m1ReleaseOf } from "./m1-judgments.ts";
 
@@ -26,6 +30,7 @@ const release = (
   runtime_config_snapshot: Record<string, unknown> = { model: MODEL },
 ) => ({
   id: "sha256:release",
+  version_id: "released" as AgentVersion["id"],
   connection_id,
   runtime_config_snapshot,
   instructions_snapshot,
@@ -45,6 +50,7 @@ describe("m1ReleaseOf", () => {
           bytes: 6_000,
           truncated: true,
         }),
+        [],
         KINDS,
       ),
     ).toEqual({
@@ -65,18 +71,61 @@ describe("m1ReleaseOf", () => {
       { kind: "read_failed", repository_id: "app", reason: "github_failed" },
     ];
     for (const snapshot of snapshots) {
-      expect(m1ReleaseOf(catalog, release(snapshot), KINDS)).toMatchObject({
+      expect(m1ReleaseOf(catalog, release(snapshot), [], KINDS)).toMatchObject({
         outcome: "ready",
         instructions: "",
       });
     }
   });
 
+  test("the agent_md of the release's own version goes first, the snapshot in what is left of the judgment's size", () => {
+    const version = (id: string, agents_md?: string) =>
+      ({ id, card: { agents_md } }) as unknown as AgentVersion;
+    const snapshot: ReleaseInstructions = {
+      kind: "text",
+      repository_id: "app",
+      commit: COMMIT,
+      file: "AGENTS.md",
+      text: "r".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES),
+      bytes: JUDGMENT_INSTRUCTIONS_MAX_BYTES,
+      truncated: false,
+    };
+    const judged = (agentsMd: string | undefined) => {
+      const ready = m1ReleaseOf(
+        catalog,
+        release(snapshot),
+        // A draft's version is after the released one.
+        [version("released", agentsMd), version("draft", "draft")],
+        KINDS,
+      );
+      if (ready.outcome !== "ready") throw new Error(ready.outcome);
+      return ready.instructions;
+    };
+    const own = "a".repeat(3 * 1024);
+    expect(judged(own)).toBe(`${own}\n\n${"r".repeat(1024 - 2)}`);
+    expect(judged("a".repeat(5 * 1024))).toBe(
+      "a".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES),
+    );
+    // Cut short of a whole character: the room it left stays empty.
+    expect(judged("가".repeat(2_000))).toBe("가".repeat(1365));
+    expect(judged("a".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES - 2))).toBe(
+      "a".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES - 2),
+    );
+    expect(judged("a".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES - 3))).toBe(
+      `${"a".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES - 3)}\n\nr`,
+    );
+    for (const none of [undefined, "", "  \n"]) {
+      expect(judged(none)).toBe(snapshot.text);
+    }
+  });
+
   test("a release whose connection is gone is unavailable", () => {
-    expect(m1ReleaseOf(catalog, release(null, "conn-gone"), KINDS)).toEqual({
-      outcome: "unavailable",
-      releaseId: "sha256:release",
-    });
+    expect(m1ReleaseOf(catalog, release(null, "conn-gone"), [], KINDS)).toEqual(
+      {
+        outcome: "unavailable",
+        releaseId: "sha256:release",
+      },
+    );
   });
 
   test("a release a removed runtime made is unavailable, though a current connection took its connection's id", () => {
@@ -87,6 +136,7 @@ describe("m1ReleaseOf", () => {
           model: MODEL,
           runtime: { kind, version: "0.9.0" },
         }),
+        [],
         KINDS,
       );
     expect(on("codex_app_server")).toEqual({

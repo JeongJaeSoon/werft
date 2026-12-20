@@ -62,6 +62,26 @@ export function cutToBytes(text: string, limit: number): string {
   return text.slice(0, end);
 }
 
+/**
+ * What a judgment reads of an agent and its repository, within the size one
+ * judgment takes: the agent's `agents_md` first, then as much of the
+ * repository snapshot as is left.
+ */
+export function judgmentInstructions(
+  agentsMd: string,
+  snapshot: string,
+): string {
+  if (agentsMd.trim() === "") return snapshot;
+  const own = cutToBytes(agentsMd, JUDGMENT_INSTRUCTIONS_MAX_BYTES);
+  if (own !== agentsMd || snapshot === "") return own;
+  const head = `${own}\n\n`;
+  const rest = cutToBytes(
+    snapshot,
+    JUDGMENT_INSTRUCTIONS_MAX_BYTES - encoder.encode(head).length,
+  );
+  return rest === "" ? own : `${head}${rest}`;
+}
+
 /** The snapshot, and the whole file's JS string length when it was read. */
 export type ReadReleaseInstructions = {
   snapshot: ReleaseInstructions;

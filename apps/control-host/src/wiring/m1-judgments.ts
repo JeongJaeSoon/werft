@@ -1,4 +1,8 @@
-import { type AgentRelease, judgmentInstructionsOf } from "@werft-ai/contracts";
+import {
+  type AgentRelease,
+  type AgentVersion,
+  judgmentInstructionsOf,
+} from "@werft-ai/contracts";
 import {
   createPostgresConversationCalls,
   createPostgresConversationTurnQueue,
@@ -19,6 +23,7 @@ import {
   createSummaryFolder,
   createUnsolicitedTurnSpeaker,
   judgmentCallOf,
+  judgmentInstructions,
   type M1Release,
   type SessionCatalog,
   storedRuntimeRuns,
@@ -48,18 +53,24 @@ type Deps = Omit<ExecutorDeps, "logger"> & {
 };
 
 /**
- * The release as M1 calls it, with the instructions its snapshot holds. A
- * release without one (no repository, a failed read, made before snapshots)
- * is judged on the fixed rules alone. A release whose stored runtime no
- * installed engine runs (an older replica's Codex release) is unavailable,
- * whatever connection took its connection's id since.
+ * The release as M1 calls it, with the agent's `agents_md` and the
+ * instructions its snapshot holds. A release with neither is judged on the
+ * fixed rules alone. A release whose stored runtime no installed engine runs
+ * (an older replica's Codex release) is unavailable, whatever connection took
+ * its connection's id since.
  */
 export function m1ReleaseOf(
   catalog: Pick<SessionCatalog, "connections">,
   release: Pick<
     AgentRelease,
-    "id" | "connection_id" | "runtime_config_snapshot" | "instructions_snapshot"
+    | "id"
+    | "version_id"
+    | "connection_id"
+    | "runtime_config_snapshot"
+    | "instructions_snapshot"
   >,
+  /** The agent's versions: the release's own holds its `agents_md`. */
+  versions: readonly Pick<AgentVersion, "id" | "card">[],
   runtimeKinds: readonly string[],
 ): M1Release {
   if (!storedRuntimeRuns(release.runtime_config_snapshot, runtimeKinds)) {
@@ -69,8 +80,11 @@ export function m1ReleaseOf(
   return call.outcome === "ready"
     ? {
         ...call,
-        instructions:
+        instructions: judgmentInstructions(
+          versions.find((version) => version.id === release.version_id)?.card
+            .agents_md ?? "",
           judgmentInstructionsOf(release.instructions_snapshot) ?? "",
+        ),
       }
     : { outcome: "unavailable", releaseId: release.id };
 }
@@ -94,8 +108,15 @@ export function wireM1JudgmentRunner(deps: Deps) {
   }): Promise<M1Release> {
     const agent = await deps.agents.get(subject.workspaceId, subject.agentId);
     const active = agent?.active_release ?? null;
-    if (active === null) return { outcome: "no_active_release" };
-    return m1ReleaseOf(deps.catalog, active, installedRuntimeKinds);
+    if (agent === null || active === null) {
+      return { outcome: "no_active_release" };
+    }
+    return m1ReleaseOf(
+      deps.catalog,
+      active,
+      agent.versions,
+      installedRuntimeKinds,
+    );
   }
   const judge = createM1Judge({
     gate,
