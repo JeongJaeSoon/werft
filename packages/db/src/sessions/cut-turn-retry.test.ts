@@ -17,6 +17,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import {
   createPostgresEgressForwardBinding,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
@@ -53,7 +54,6 @@ import {
   markCutTurnRetrySince,
 } from "./cut-turn-retry-since.ts";
 import { cutTurnTokenHeld, cutTurnTrace } from "./cut-turn-trace.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 
 /**

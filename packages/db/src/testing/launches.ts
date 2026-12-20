@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ExecutionBackend } from "@werft-ai/contracts";
+import type { ExecutionBackend, WorkerRuntime } from "@werft-ai/contracts";
 import {
   queueOwnerKeySchema,
   queueSourceKeySchema,
@@ -19,7 +19,7 @@ import {
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
-import { workerLaunches } from "../schema.ts";
+import { launchPlans, workerLaunches } from "../schema.ts";
 
 export type TestLaunch = {
   executionId: string;
@@ -90,6 +90,32 @@ export async function launchSession(
     generation: intent.generation,
     nonce,
   };
+}
+
+/**
+ * An open launch plan for a session waiting for a worker, so the line reads
+ * it as one the scheduler would launch. `null` writes a plan that holds the
+ * session instead. A session that has an open plan keeps it.
+ */
+export async function planLaunchFor(
+  db: Database,
+  sessionId: string,
+  runtime: WorkerRuntime | null = "standard",
+): Promise<void> {
+  await db
+    .insert(launchPlans)
+    .values({
+      sessionId,
+      outcome: runtime === null ? "hold" : "launch",
+      level: runtime === null ? "highest" : "standard",
+      runtime,
+      deviation: runtime === null ? "highest_unavailable" : null,
+      decidedBy: runtime === null ? "installation" : "agent_setting",
+      agentLevel: null,
+      installedStandard: true,
+      installedHighest: runtime === "highest",
+    })
+    .onConflictDoNothing();
 }
 
 /**

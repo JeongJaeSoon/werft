@@ -24,7 +24,7 @@
 
 ## Driving it with lib.sh
 
-Preconditions: `up.sh infra/compose.mock-slack.yml`로 띄웠다(Orca에서는 `orch heavy <program> -- …`). 4(Slack)를 몰 run이면 같은 호출에서 버리는 master key도 넘긴다(4의 첫 줄). owner bootstrap 뒤 `ap_web POST /v1/auth/login`(bootstrap은 cookie를 주지 않는다), member 초대·수락. `orch hold browser --note "<what>"`.
+Preconditions: `up.sh infra/compose.mock-slack.yml`로 띄웠다. 4(Slack)를 몰 run이면 같은 호출에서 버리는 master key도 넘긴다(4의 첫 줄). owner bootstrap 뒤 `ap_web POST /v1/auth/login`(bootstrap은 cookie를 주지 않는다), member 초대·수락.
 
 1. **로그인 공급자.** 기본 스택에는 공급자가 없다(`login-methods` → `{"password":"on","providers":[]}`). admin이 설정 > 워크스페이스 > 로그인(`/settings/workspace/login`, 설정 nav의 "로그인"은 admin에게만 보인다)이나 관리 API(`/v1/login-providers`)로 만든다. redirect URI를 만들 주소가 있어야 하므로 `up.sh`와 같은 호출에서 `export CONSOLE_ORIGIN=http://127.0.0.1:3000`을 넘긴다(API가 컨테이너 안에서 듣는 주소다. loopback이라 평문 `http` 공급자가 허용된다. 없으면 만들기·discovery·테스트 시작이 `503`). 공급자 대역은 testkit의 mock IdP를 API 컨테이너 안에 띄운다. API와 "브라우저"(컨테이너 안의 `bun -e`)가 같은 loopback 주소로 닿는다.
 

@@ -22,7 +22,6 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { enqueueEndedIntentNotices } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   pendingRequests,
@@ -32,6 +31,7 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import type { SessionThreadNotices } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresPushRequests } from "./push-requests.ts";
@@ -62,6 +62,7 @@ function publicPushIntent(row: Row): PushIntent {
  */
 export async function settleTurnPushIntents(
   tx: Database,
+  notices: SessionThreadNotices,
   input: {
     turnRowId: number;
     completedRevision: number | null;
@@ -92,7 +93,7 @@ export async function settleTurnPushIntents(
     )
     .returning({ id: pushIntents.id });
   if (pin === null) {
-    await enqueueEndedIntentNotices(
+    await notices.enqueueEndedIntentNotices(
       tx,
       rows.map((row) => row.id),
     );
@@ -100,7 +101,10 @@ export async function settleTurnPushIntents(
   return rows.length;
 }
 
-export function createPostgresPushIntents(db: Database): PushIntentStore {
+export function createPostgresPushIntents(
+  db: Database,
+  notices: SessionThreadNotices,
+): PushIntentStore {
   return {
     createDeferred(input) {
       const sessionId = input.sessionId.toLowerCase();
@@ -283,7 +287,7 @@ export function createPostgresPushIntents(db: Database): PushIntentStore {
             ),
           )
           .returning({ id: pushIntents.id });
-        await enqueueEndedIntentNotices(
+        await notices.enqueueEndedIntentNotices(
           tx,
           rows.map((row) => row.id),
         );
@@ -320,7 +324,7 @@ export function createPostgresPushIntents(db: Database): PushIntentStore {
                OR s.admission_state = 'closed')
         RETURNING i.id`);
         const ended = rowsOf(rows) as Array<{ id: string }>;
-        await enqueueEndedIntentNotices(
+        await notices.enqueueEndedIntentNotices(
           tx,
           ended.map((row) => row.id),
         );
@@ -363,7 +367,7 @@ export function createPostgresPushIntents(db: Database): PushIntentStore {
               updatedAt: sql`now()`,
             })
             .where(eq(pushIntents.id, job.id));
-          await enqueueEndedIntentNotices(tx, [job.id]);
+          await notices.enqueueEndedIntentNotices(tx, [job.id]);
           return { outcome: "ended", code };
         };
         // The session may have closed or been held since the claim: a closed
@@ -442,7 +446,7 @@ export function createPostgresPushIntents(db: Database): PushIntentStore {
             .where(eq(pushIntents.id, job.id));
           return { outcome: "waiting" };
         }
-        const result = await createPostgresPushRequests(tx).create({
+        const result = await createPostgresPushRequests(tx, notices).create({
           ...input,
           origin: "intent",
           // The runner, not a request, makes it.

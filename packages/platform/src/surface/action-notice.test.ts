@@ -6,8 +6,8 @@ import {
 import {
   ACTION_NOTICE_RESULTS,
   type ActionNotice,
-  actionNoticeText,
-} from "./action-notice.ts";
+} from "../ports/action-notice.ts";
+import { actionNoticeText } from "./action-notice.ts";
 
 const base = {
   repository: "app",

@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionCatalog } from "../catalog/catalog.ts";
+import { testCatalog, testConnection } from "../testing/catalog-fakes.ts";
+import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import type {
   SessionTitleStore,
   TitleEgressAuthorization,
-} from "../sessions/ports/session-title-store.ts";
+} from "../titles/ports/session-title-store.ts";
 import {
   hashTitleToken,
   type SessionTitler,
-} from "../sessions/session-titler.ts";
-import { testCatalog, testConnection } from "../testing/catalog-fakes.ts";
-import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+} from "../titles/session-titler.ts";
 import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway } from "./worker-gateway.ts";
 

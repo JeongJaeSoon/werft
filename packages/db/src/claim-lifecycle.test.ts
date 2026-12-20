@@ -168,6 +168,7 @@ function pass(
   return runScheduler({
     backend,
     image: "worker:test",
+    installedIsolation: { standard: true, highest: false },
     logger: silent,
     resources: RESOURCES,
     slotLimit: 10,

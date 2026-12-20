@@ -5180,6 +5180,9 @@ async function checkIsolationCheck(): Promise<string[]> {
   if (env.get("PROXY") !== proxyVariable) {
     fail(`PROXY is ${env.get("PROXY")}, not ${proxyVariable}`);
   }
+  if (env.get("CONTROL") !== "192.0.2.1:9") {
+    fail(`CONTROL is ${env.get("CONTROL")}, not 192.0.2.1:9`);
+  }
   const closed = [
     `api=${variableOf("ap-werft-api", 3000)}`,
     `authorizer=${variableOf("ap-werft-api-authorizer", 3100)}`,
@@ -5362,6 +5365,24 @@ async function checkIsolationCheck(): Promise<string[]> {
     [
       "a closed address answers",
       { PROXY: proxy, CLOSED: `api=${silent} authorizer=${answering}` },
+      `{"verdict":"reachable","reached":["authorizer ${answering}"]}`,
+    ],
+    // A mesh sidecar takes every connection inside the Pod, so a reached
+    // address shows nothing: the control that nothing answers ends it.
+    [
+      "a Pod that takes every connection",
+      { PROXY: proxy, CONTROL: answering, CLOSED: `api=${answering}` },
+      '{"verdict":"unproven","reached":[]}',
+      undefined,
+      `UNPROVEN ${answering}, where nothing answers, took a connection`,
+    ],
+    [
+      "the control silent, a closed address answers",
+      {
+        PROXY: proxy,
+        CONTROL: silent,
+        CLOSED: `api=${silent} authorizer=${answering}`,
+      },
       `{"verdict":"reachable","reached":["authorizer ${answering}"]}`,
     ],
     [
@@ -5622,6 +5643,8 @@ async function checkIsolationCheck(): Promise<string[]> {
           PATH: process.env.PATH ?? "/usr/bin:/bin",
           PROXY_WAIT_SECONDS: "3",
           RESOLV_CONF: resolv,
+          // Where nothing answers, as the chart's address does in a cluster.
+          CONTROL: silent,
           ...given,
         },
         stdout: "pipe",
@@ -5648,6 +5671,108 @@ async function checkIsolationCheck(): Promise<string[]> {
   return found;
 }
 errors.push(...(await checkIsolationCheck()));
+
+// What keeps a Pod out of a service mesh, as Istio reads it: the values are
+// those strings, so a boolean or "disabled" reads as nothing.
+const MESH_OPT_OUT = {
+  "sidecar.istio.io/inject": "false",
+  "istio.io/dataplane-mode": "none",
+};
+// The isolation check's Pod carries the worker's component label.
+const MESH_OUTSIDE = [
+  "isolation-check-targets",
+  "egress-proxy",
+  "conversation-runtime",
+  "worker",
+  "migrate",
+  "upgrade-check",
+  "cut-turn-retry-since",
+  "checkpoint-gc",
+  "session-archive",
+  "session-purge",
+  "worker-prepull",
+];
+// Left to the namespace's setting until the mesh membership of the control
+// Pods is decided.
+const MESH_BY_NAMESPACE = [
+  "api",
+  "scheduler",
+  "reconciler",
+  "slack",
+  "metrics",
+];
+
+function podTemplateOf(
+  m: Manifest,
+): { metadata?: { labels?: Record<string, string> } } | undefined {
+  switch (m.kind) {
+    case "Deployment":
+    case "StatefulSet":
+    case "DaemonSet":
+    case "Job":
+      return m.spec.template;
+    case "CronJob":
+      return m.spec.jobTemplate.spec.template;
+    default:
+      return undefined;
+  }
+}
+
+function checkMeshExclusion(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`mesh exclusion: ${message}`);
+  const manifests = render([
+    "-f",
+    ciDigests,
+    ...[
+      "conversationRuntime.enabled=true",
+      "worker.prePull.enabled=true",
+      "slack.enabled=true",
+      "metrics.enabled=true",
+      // The hand-over Job and the second isolation check render only with
+      // these two.
+      "worker.namespace.name=werft-workers",
+      "worker.vm.runtimeClassName=werft-vm-standin",
+    ].flatMap((value) => ["--set", value]),
+  ]);
+  const keys = Object.keys(MESH_OPT_OUT);
+  const seen = new Set<string>();
+  for (const m of manifests) {
+    const template = podTemplateOf(m);
+    if (template === undefined) continue;
+    const name = `${m.kind}/${m.metadata.name}`;
+    const labels = template.metadata?.labels ?? {};
+    const component = labels["app.kubernetes.io/component"] ?? "";
+    seen.add(component);
+    if (MESH_OUTSIDE.includes(component)) {
+      for (const [key, want] of Object.entries(MESH_OPT_OUT)) {
+        if (labels[key] !== want) {
+          fail(
+            `${name} has ${key}=${JSON.stringify(labels[key])}, not ${JSON.stringify(want)}`,
+          );
+        }
+      }
+    } else if (MESH_BY_NAMESPACE.includes(component)) {
+      for (const key of keys) {
+        if (key in labels) fail(`${name} (${component}) has ${key}`);
+      }
+    } else {
+      fail(`${name} (${component}) is in neither mesh list: decide its side`);
+    }
+    // A selector that names the label would stop matching Pods once it is
+    // dropped.
+    for (const key of keys) {
+      if (key in (m.spec.selector?.matchLabels ?? {})) {
+        fail(`${name} selects on ${key}`);
+      }
+    }
+  }
+  for (const component of [...MESH_OUTSIDE, ...MESH_BY_NAMESPACE]) {
+    if (!seen.has(component)) fail(`no Pod template of ${component} rendered`);
+  }
+  return found;
+}
+errors.push(...checkMeshExclusion());
 
 const smallNodeExample = join(chart, "values-small-node.example.yaml");
 
@@ -6435,6 +6560,6 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values, a Pod that takes every connection too); the service mesh opt-out (rendered with a worker namespace and a highest-level class set, so every conditional Pod template shows up: the Pod templates of the egress proxy, conversation runtime, isolation checks, the check's hand-over Job, hooks, CronJobs and pre-pull carry both labels as strings, the api, scheduler, reconciler, Slack and metrics Pods neither, a Pod template of any other component refused, no selector naming them)`,
 );
 if (leftOut.length > 0) console.log(leftOut.join("\n"));
