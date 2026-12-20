@@ -178,13 +178,17 @@ describe("installedIsolation", () => {
       }),
     ).toEqual({ highest: false, standard: true });
     // The scheduler refuses a padded or longer value outright, so the api
-    // must not read one as Docker either.
+    // must not read one as Docker either: before the name, after it, or both.
     for (const backend of [
       "kubernetes",
       "",
       "Local_Docker",
-      " local_docker ",
-      "local_dockerx",
+      "LOCAL_DOCKER",
+      ...[" ", "\t", "\n", "x"].flatMap((extra) => [
+        `${extra}local_docker`,
+        `local_docker${extra}`,
+        `${extra}local_docker${extra}`,
+      ]),
       undefined,
     ]) {
       expect(installedIsolation({ EXECUTION_BACKEND: backend })).toEqual({

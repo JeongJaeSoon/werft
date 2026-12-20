@@ -42,7 +42,16 @@ describe("the security levels the agent service is told are prepared", () => {
       true,
     );
     const spreads: string[][] = [];
-    const named: string[] = [];
+    // The name a property is stored under, however it is spelled; null where
+    // only running the code would tell.
+    const keyOf = (name: ts.PropertyName): string | null => {
+      if (!ts.isComputedPropertyName(name)) return name.text;
+      return ts.isStringLiteralLike(name.expression) ||
+        ts.isNumericLiteral(name.expression)
+        ? name.expression.text
+        : null;
+    };
+    const named: (string | null)[] = [];
     const visit = (node: ts.Node) => {
       if (
         ts.isCallExpression(node) &&
@@ -61,7 +70,7 @@ describe("the security levels the agent service is told are prepared", () => {
         );
         for (const property of properties) {
           if (!ts.isSpreadAssignment(property) && property.name) {
-            named.push(property.name.getText(source));
+            named.push(keyOf(property.name));
           }
         }
       }
@@ -72,7 +81,9 @@ describe("the security levels the agent service is told are prepared", () => {
     // TypeScript lets a same-named property sit after the spread and win.
     const handed = Object.keys(installedAgentDeps({}));
     expect(handed).toContain("installedIsolation");
-    expect(named.filter((name) => handed.includes(name))).toEqual([]);
+    expect(
+      named.filter((name) => name === null || handed.includes(name)),
+    ).toEqual([]);
   });
 
   test("Compose tells its api the Docker backend, so standard is prepared there", () => {

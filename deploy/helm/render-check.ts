@@ -1502,6 +1502,24 @@ const CODEX_LISTED = listedWorker({
   runtime: { engine: "codex", sdkVersion: "1", cliVersion: "1" },
   releasedAt: "2026-11-12T00:00:00Z",
 });
+// The names the api judges the isolation levels by, each with the way out the
+// chart's refusal names (a RegExp source), and the values that would set one.
+const ISOLATION_ENV = [
+  [
+    "EXECUTION_BACKEND",
+    "leave it out: the chart's workers run on Kubernetes alone, and the levels the api offers follow worker\\.runtimeClassName and worker\\.vm\\.runtimeClassName",
+  ],
+  ["EXECUTION_K8S_WORKER_RUNTIME_CLASS", "set worker\\.runtimeClassName"],
+  [
+    "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
+    "set worker\\.vm\\.runtimeClassName",
+  ],
+] as const;
+const ISOLATION_ENV_PLACES = [
+  "api.extraEnv",
+  "scheduler.extraEnv",
+  "config.limits",
+] as const;
 const MUST_FAIL: [string, string[], RegExp][] = [
   ["default values (no digests)", [], /digest must be sha256/],
   [
@@ -1857,39 +1875,22 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ["-f", ciDigests, "--set", set],
     /must not be set through extraEnv or config\.limits/,
   ]),
-  // The api judges the isolation levels by these; one set for it alone
-  // would offer a level no worker runs under.
-  ...(
-    [
-      ["api.extraEnv.EXECUTION_BACKEND=local_docker", "leave it out"],
-      ["config.limits.EXECUTION_BACKEND=local_docker", "leave it out"],
-      [
-        "api.extraEnv.EXECUTION_K8S_WORKER_RUNTIME_CLASS=gvisor",
-        "set worker\\.runtimeClassName",
-      ],
-      [
-        "config.limits.EXECUTION_K8S_WORKER_RUNTIME_CLASS=gvisor",
-        "set worker\\.runtimeClassName",
-      ],
-      [
-        "api.extraEnv.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS=kata",
-        "set worker\\.vm\\.runtimeClassName",
-      ],
-      [
-        "config.limits.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS=kata",
-        "set worker\\.vm\\.runtimeClassName",
-      ],
-    ] as const
-  ).map(([set, fix]): [string, string[], RegExp] => {
-    const name = /([A-Z0-9_]+)=/.exec(set)?.[1] ?? "";
-    return [
-      `${name} through ${set.split(/[.=]/).slice(0, 2).join(".")}`,
-      ["-f", ciDigests, "--set", set],
-      new RegExp(
-        `${name} must not be set through api\\.extraEnv or config\\.limits; ${fix}`,
-      ),
-    ];
-  }),
+  // The api judges the isolation levels by these; one set for it or for the
+  // scheduler alone would have it offer a level no worker runs under. An
+  // empty one counts: the scheduler's extraEnv comes last and would blank
+  // the name the api still holds.
+  ...ISOLATION_ENV.flatMap(([name, fix]) =>
+    ISOLATION_ENV_PLACES.flatMap((place) =>
+      ["x", ""].map((value): [string, string[], RegExp] => [
+        `${name}=${value} through ${place}`,
+        ["-f", ciDigests, "--set", `${place}.${name}=${value}`],
+        new RegExp(
+          `: ${name} must not be set through api\\.extraEnv, scheduler\\.extraEnv or config\\.limits; ${fix}$`,
+          "m",
+        ),
+      ]),
+    ),
+  ),
   // Values an earlier chart read: kept, they would leave a key undelivered
   // without a word.
   [
@@ -4183,6 +4184,28 @@ for (const [label, args, message] of MUST_FAIL) {
     errors.push(`${label}: expected the render to fail with ${message}`);
   }
 }
+// The refusal is of those names whole: a name that only holds one of them is
+// the operator's own, and reaches the role it was set for.
+for (const place of ISOLATION_ENV_PLACES) {
+  const others = ISOLATION_ENV.flatMap(([name]) => [
+    `X_${name}`,
+    `${name}_X`,
+    `X_${name}_X`,
+  ]);
+  const { ok, out } = helmTemplate([
+    "-f",
+    ciDigests,
+    ...others.flatMap((other) => ["--set", `${place}.${other}=x`]),
+  ]);
+  const missing = ok
+    ? others.filter((other) => !out.includes(`- name: "${other}"\n`))
+    : others;
+  if (missing.length > 0) {
+    errors.push(
+      `${missing.join(", ")} through ${place}: expected the render to carry them, got ${ok ? "a render without them" : out}`,
+    );
+  }
+}
 
 // The worker idle time reaches migrate, to be named as ignored, as the
 // scheduler read it: its extraEnv, then config.limits, then
@@ -4654,12 +4677,9 @@ function checkWorkerRuntimeClass(): string[] {
       );
     }
   }
-  if (
-    "EXECUTION_BACKEND" in apiEnv &&
-    apiEnv.EXECUTION_BACKEND !== schedulerEnv.EXECUTION_BACKEND
-  ) {
+  if ("EXECUTION_BACKEND" in apiEnv) {
     fail(
-      `the api is told EXECUTION_BACKEND=${apiEnv.EXECUTION_BACKEND}, the scheduler ${schedulerEnv.EXECUTION_BACKEND}`,
+      `the api is told EXECUTION_BACKEND=${apiEnv.EXECUTION_BACKEND}, where the chart names it no backend`,
     );
   }
   const checks = vmManifests.filter(
