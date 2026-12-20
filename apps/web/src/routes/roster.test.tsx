@@ -417,7 +417,7 @@ describe("에이전트 명단 (/dm)", () => {
     const link = await screen.findByRole("link", { name: /배포 점검/ });
     expect(link.getAttribute("href")).toBe(`/sessions/${session.id}`);
     expect(link.querySelector("[data-slot=status-text]")?.textContent).toBe(
-      "작업 중",
+      "진행 중",
     );
   });
 

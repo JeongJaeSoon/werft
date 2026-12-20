@@ -502,7 +502,7 @@ function format(
 
 const STATUS_KO: Record<SessionStatus, string> = {
   queued: "대기 중",
-  running: "작업 중",
+  running: "진행 중",
   needs_input: "답변 대기",
   idle: "쉬는 중",
   failed: "실패",

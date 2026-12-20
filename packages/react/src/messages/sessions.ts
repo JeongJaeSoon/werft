@@ -26,7 +26,7 @@ export const sessionsKo = {
   "sessions.none": "—",
 
   "sessions.status.queued": "대기 중",
-  "sessions.status.running": "작업 중",
+  "sessions.status.running": "진행 중",
   "sessions.status.needs_input": "답변 대기",
   "sessions.status.idle": "쉬는 중",
   "sessions.status.failed": "실패",

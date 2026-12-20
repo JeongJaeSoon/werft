@@ -48,7 +48,7 @@ export const agentOverviewKo = {
   "agent.glance.cost": "최근 7일 비용",
   "agent.glance.waiting": "답변 대기",
   "agent.glance.waitingNote": "담당자가 답할 요청",
-  "agent.glance.running": "작업 중",
+  "agent.glance.running": "진행 중",
   "agent.glance.runningNote": "지금 실행 중인 세션",
   "agent.glance.countsWithheld": "어드민만 볼 수 있음",
   "agent.glance.costWithheld": "어드민과 에이전트 관리자만 볼 수 있음",

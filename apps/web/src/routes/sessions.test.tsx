@@ -698,7 +698,7 @@ describe("sessions list", () => {
       ).toEqual([
         "전체 1,000+",
         "답변 대기 0",
-        "작업 중 1005",
+        "진행 중 1005",
         "쉬는 중 1000",
         "중단됨 3",
         "멈춤 1,000+",
@@ -831,7 +831,7 @@ describe("sessions list", () => {
     await user.click(
       within(screen.getByRole("group", { name: "상태로 보기" })).getByRole(
         "button",
-        { name: /^작업 중/ },
+        { name: /^진행 중/ },
       ),
     );
     await screen.findByRole("link", { name: opener("세션 1") });
@@ -1239,9 +1239,9 @@ describe("sessions list", () => {
     expect(cells.map((cell) => cell.textContent)).toEqual([
       // The phone's line under the title: status · agent · requester, the
       // dots parts of their own.
-      "배포 점검작업 중·Release helper·김하나",
+      "배포 점검진행 중·Release helper·김하나",
       "RHRelease helper",
-      "작업 상태: 작업 중",
+      "작업 상태: 진행 중",
       "김하나",
       "Slack",
       SESSION_ID.slice(0, 8),
@@ -1332,7 +1332,7 @@ describe("sessions list", () => {
       .closest("tr") as HTMLElement;
     const hidden = within(withheld).getAllByRole("cell");
     expect(hidden[0]?.textContent).toBe(
-      "Slack에서 삭제됨작업 중·볼 수 없는 에이전트",
+      "Slack에서 삭제됨진행 중·볼 수 없는 에이전트",
     );
     expect(hidden[1]?.textContent).toBe("볼 수 없는 에이전트");
     // No requester: the phone's line leaves it out rather than say "—".
@@ -1340,7 +1340,7 @@ describe("sessions list", () => {
       .getByRole("link", { name: opener("요청자 없음") })
       .closest("tr") as HTMLElement;
     expect(within(bare).getAllByRole("cell")[0]?.textContent).toBe(
-      "요청자 없음작업 중·에이전트 없음",
+      "요청자 없음진행 중·에이전트 없음",
     );
   });
 
@@ -1706,7 +1706,7 @@ describe("sessions list", () => {
       ).toEqual([
         "전체 15",
         "답변 대기 3",
-        "작업 중 2",
+        "진행 중 2",
         "쉬는 중 3",
         "중단됨 1",
         "멈춤 5",
@@ -1744,7 +1744,7 @@ describe("sessions list", () => {
     ).toEqual([
       "전체",
       "답변 대기",
-      "작업 중",
+      "진행 중",
       "쉬는 중",
       "중단됨",
       "멈춤",
@@ -1887,7 +1887,7 @@ describe("sessions list", () => {
     ).toEqual([
       "전체",
       "답변 대기",
-      "작업 중",
+      "진행 중",
       "쉬는 중",
       "중단됨",
       "멈춤",
@@ -2058,7 +2058,7 @@ describe("sessions list", () => {
       ).toEqual([
         "전체 3",
         "답변 대기 0",
-        "작업 중 1",
+        "진행 중 1",
         "쉬는 중 2",
         "멈춤 0",
         "실패 0",
@@ -2085,7 +2085,7 @@ describe("sessions list", () => {
     expect(row(cutOff)?.textContent).toContain("중단됨");
     const running = screen.getByRole("link", { name: opener(SESSION_ID) });
     expect(row(running)?.textContent).not.toContain("중단됨");
-    expect(row(running)?.textContent).toContain("작업 중");
+    expect(row(running)?.textContent).toContain("진행 중");
   });
 
   test("an unknown status in the address opens every session", async () => {
@@ -4851,7 +4851,7 @@ describe("session runtime", () => {
     act(() => stream.emit("ev_1", "status", { phase: "running" }));
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
-        "작업 중",
+        "진행 중",
       ),
     );
     expect(screen.getByText("답을 보냈습니다.")).toBeTruthy();

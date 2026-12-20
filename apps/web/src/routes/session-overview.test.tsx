@@ -313,7 +313,7 @@ describe("the admin sessions table's status", () => {
     const rows = (
       [
         ["queued", "idle", "대기 중", "진행 중"],
-        ["running", "run", "작업 중", "진행 중"],
+        ["running", "run", "진행 중", "진행 중"],
         ["needs_input", "wait", "답변 대기", "진행 중"],
         ["idle", "idle", "쉬는 중", "2분"],
         ["failed", "failed", "실패", "2분"],

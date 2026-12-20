@@ -61,7 +61,7 @@ export const homeKo = {
   "home.glance.progressTitle": "진행 상황",
   "home.glance.now": "지금",
   "home.glance.openNote": "열려 있는 세션",
-  "home.glance.running": "작업 중",
+  "home.glance.running": "진행 중",
   "home.glance.idle": "쉬는 중",
   "home.glance.toSessions": "세션 보기",
   "home.glance.accounts": "연동 계정",
