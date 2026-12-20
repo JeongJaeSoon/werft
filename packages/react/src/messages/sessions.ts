@@ -26,7 +26,7 @@ export const sessionsKo = {
   "sessions.none": "—",
 
   "sessions.status.queued": "대기 중",
-  "sessions.status.running": "작업 중",
+  "sessions.status.running": "진행 중",
   "sessions.status.needs_input": "답변 대기",
   "sessions.status.idle": "쉬는 중",
   "sessions.status.failed": "실패",
@@ -482,7 +482,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "sessions.none": "—",
 
   "sessions.status.queued": "Queued",
-  "sessions.status.running": "Working",
+  "sessions.status.running": "In progress",
   "sessions.status.needs_input": "Waiting for an answer",
   "sessions.status.idle": "Idle",
   "sessions.status.failed": "Failed",
@@ -952,7 +952,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "sessions.none": "—",
 
   "sessions.status.queued": "待機中",
-  "sessions.status.running": "作業中",
+  "sessions.status.running": "進行中",
   "sessions.status.needs_input": "回答待ち",
   "sessions.status.idle": "入力待ち",
   "sessions.status.failed": "失敗",
