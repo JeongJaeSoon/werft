@@ -1,4 +1,5 @@
 import {
+  type NewSessionShareScope,
   type SessionRelation,
   type SessionShareScope,
   WORKSPACE_MANAGER_ROLES,
@@ -360,6 +361,11 @@ async function setShare(
       .from(sessionShares)
       .where(eq(sessionShares.sessionId, sessionId));
     if (fixed?.scope === "private_channel") return { outcome: "channel_fixed" };
+    // What only its owner saw may hold what their own accounts read; the
+    // team carries on in a new session instead.
+    if (fixed?.scope === "private" && input.scope !== "private") {
+      return { outcome: "private_fixed" };
+    }
     if (teamIds.length > 0) {
       const teams = await tx
         .select({ id: memberTeams.id })
@@ -509,6 +515,48 @@ export async function ownerPrivateChannels(
     };
     return row.kind_known ? place : { ...place, kindUnknown: true as const };
   });
+}
+
+/**
+ * The share a new session starts with, and its creator's choice for the
+ * next one, in the transaction that makes the session. No row is the
+ * workspace default.
+ */
+export async function writeStartShare(
+  tx: Database,
+  start: {
+    sessionId: string;
+    ownerId: string;
+    actor: { workspaceId: string | null; userId: string | null } | undefined;
+    scope: "private" | "private_channel" | undefined;
+    remember: NewSessionShareScope | undefined;
+  },
+): Promise<void> {
+  const { actor } = start;
+  if (start.scope !== undefined) {
+    if (!actor?.workspaceId) {
+      throw new Error("a share scope needs the session's workspace");
+    }
+    await tx.insert(sessionShares).values({
+      sessionId: start.sessionId,
+      ownerId: start.ownerId,
+      workspaceId: actor.workspaceId,
+      scope: start.scope,
+    });
+  }
+  if (start.remember === undefined) return;
+  if (!actor?.workspaceId || !actor.userId) {
+    throw new Error("a remembered share scope needs the person's membership");
+  }
+  await tx
+    .update(memberships)
+    .set({ newSessionShareScope: start.remember })
+    .where(
+      and(
+        eq(memberships.workspaceId, actor.workspaceId),
+        eq(memberships.userId, actor.userId),
+      ),
+    );
 }
 
 export function createPostgresSessionShareStore(
@@ -712,7 +760,7 @@ function placeQuery(db: Database, where: SQL, turnRowId = false) {
     )
     .leftJoin(
       rootKey,
-      sql`${turns.requesterAuth}->>'method' = 'push_decision'
+      sql`${turns.requesterAuth}->>'method' IN ('push_decision', 'wait')
         AND ${turns.requesterAuth}->'root'->>'requester_kind' = 'api_key'
         AND ${rootKey.id}::text = ${turns.requesterAuth}->'root'->>'requester_id'`,
     )

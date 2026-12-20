@@ -1,0 +1,770 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { createHash, X509Certificate } from "node:crypto";
+import net from "node:net";
+import tls from "node:tls";
+import {
+  addressKeys,
+  addressMemory,
+  denyOf,
+  installationHosts,
+  installationRefusal,
+  privateRefusal,
+} from "./credential.ts";
+import type { EgressDenial } from "./denial-report.ts";
+import { createForwardAllow } from "./forward-allow.ts";
+import { dialVerified } from "./intercept.ts";
+import { createLeafCerts } from "./leaf-certs.ts";
+import type { ProxyLogger } from "./logger.ts";
+import { TUNNEL_BYTES } from "./open-files.ts";
+import type { EgressResolver } from "./policy.ts";
+import {
+  type EgressProxyOptions,
+  type EgressProxyServer,
+  startEgressProxy,
+} from "./proxy.ts";
+import { testAuthority } from "./test-support/test-authority.ts";
+
+/** Every line the proxy under test wrote, as one text each. */
+const lines: string[] = [];
+const keep =
+  (level: string) => (message: string, fields?: Record<string, unknown>) => {
+    lines.push(`${level} ${message} ${JSON.stringify(fields ?? {})}`);
+  };
+const recording: ProxyLogger = {
+  debug: keep("debug"),
+  error: keep("error"),
+  info: keep("info"),
+  warn: keep("warn"),
+};
+const silent: ProxyLogger = {
+  debug() {},
+  error() {},
+  info() {},
+  warn() {},
+};
+
+// The installation's egress authority, which a session's tools trust, and a
+// root the upstream's certificate chains to, which the proxy trusts.
+const egress = testAuthority("test egress authority");
+const roots = testAuthority("test public root");
+const site = roots.server("api.example.com");
+
+const token = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
+const basic = (password: string) => `Basic ${btoa(`werft:${password}`)}`;
+
+const READ_ONLY = {
+  kind: "allow",
+  methods: ["GET", "HEAD", "OPTIONS"],
+  path_patterns: [],
+};
+/** The documented entry that lets a git fetch through and no push. */
+const GIT_FETCH = {
+  kind: "allow",
+  methods: ["GET", "POST"],
+  path_patterns: ["^/[^/]+/[^/]+/(info/refs|git-upload-pack)$"],
+};
+
+const names: Record<string, string[]> = {
+  "api.example.com": ["93.184.216.34"],
+  // Narrowed too, but the upstream's certificate is not for it.
+  "other.example.com": ["93.184.216.36"],
+  // Allowed whole: no entry names a method or a path.
+  "plain.example.com": ["93.184.216.35"],
+};
+const resolve: EgressResolver = async (host) => {
+  if (/^[0-9.]+$/.test(host) || host.includes(":")) return [host];
+  const found = names[host];
+  if (found === undefined) throw new Error("NXDOMAIN");
+  return found;
+};
+
+type Served = { status: number; body?: unknown };
+
+/** What the fake authorizer answers, and what it was asked. */
+const authority = {
+  /** The entry rules of each narrowed host; a host without is allowed whole. */
+  rules: {} as Record<string, unknown[]>,
+  leaf: null as (() => Served) | null,
+  leafAsked: [] as string[],
+};
+
+let authorizer: ReturnType<typeof Bun.serve>;
+let upstream: ReturnType<typeof Bun.serve>;
+let proxy: EgressProxyServer;
+const dialled: string[] = [];
+/** The TLS options the proxy asked its upstream dial for, before the test adds its root. */
+const dialledTls: unknown[] = [];
+const reported: EgressDenial[] = [];
+/** Each request the upstream was sent: its line's method and target. */
+const received: string[] = [];
+const receivedHosts: string[] = [];
+
+const startProxy = (
+  more: Partial<EgressProxyOptions> = {},
+  recheckIntervalMs = 60_000,
+) =>
+  startEgressProxy({
+    selfAddresses: () => [],
+    logger: recording,
+    policy: { allow: [], allowPrivate: [] },
+    port: 0,
+    resolve,
+    connect: (options) => {
+      dialled.push(options.hostname);
+      dialledTls.push(options.tls);
+      return Bun.connect({
+        hostname: "127.0.0.1",
+        port: upstream.port ?? 0,
+        socket: options.socket,
+        ...(options.tls === undefined
+          ? {}
+          : { tls: { ...options.tls, ca: roots.pem } }),
+      });
+    },
+    reportDenial: (denial) => reported.push(denial),
+    leaves: createLeafCerts({
+      authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+      token: crypto.randomUUID(),
+      logger: recording,
+    }),
+    forwardAllow: createForwardAllow({
+      authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+      token: crypto.randomUUID(),
+      logger: silent,
+      resolve,
+      refusalMemoryMs: 0,
+      recheckIntervalMs,
+      recheckGraceMs: 60_000,
+      rules: {
+        addressKeys,
+        addressMemory,
+        denyOf,
+        installationHosts,
+        installationRefusal,
+        privateRefusal,
+      },
+    }),
+    ...more,
+  });
+
+beforeAll(async () => {
+  authorizer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const path = new URL(request.url).pathname;
+      const body = (await request.json().catch(() => null)) as {
+        host?: string;
+        public_key?: string;
+      } | null;
+      const host = body?.host ?? "";
+      if (path === "/leaf") {
+        authority.leafAsked.push(host);
+        const served = authority.leaf?.();
+        if (served !== undefined) {
+          return Response.json(served.body ?? {}, { status: served.status });
+        }
+        const leaf = egress.sign(
+          host,
+          Buffer.from(body?.public_key ?? "", "base64"),
+        );
+        return Response.json({
+          certificate: leaf.toString("base64"),
+          not_after: new X509Certificate(leaf).validToDate.toISOString(),
+        });
+      }
+      if (path !== "/forward") return new Response(null, { status: 404 });
+      if (!(host in names) || host === "unlisted.example.com") {
+        return Response.json({ decision: "deny", reason: "not_listed" });
+      }
+      const rules = authority.rules[host];
+      return Response.json({
+        decision: "allow",
+        network: "public",
+        deny: ["db.internal"],
+        credential_hosts: [],
+        ...(rules === undefined ? {} : { rules }),
+      });
+    },
+  });
+  upstream = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    tls: { key: site.key, cert: site.cert },
+    fetch(request, server) {
+      const url = new URL(request.url);
+      received.push(`${request.method} ${url.pathname}${url.search}`);
+      receivedHosts.push(request.headers.get("host") ?? "");
+      if (server.upgrade(request, { data: undefined })) return undefined;
+      // Said aloud, as the proxy keeps an upstream connection only then.
+      return new Response("ok", { headers: { connection: "keep-alive" } });
+    },
+    websocket: { message() {} },
+  });
+  proxy = await startProxy();
+});
+
+afterAll(() => {
+  proxy.stop();
+  authorizer.stop(true);
+  upstream.stop(true);
+});
+
+beforeEach(() => {
+  authority.rules = {
+    "api.example.com": [READ_ONLY],
+    "other.example.com": [READ_ONLY],
+  };
+  authority.leaf = null;
+  authority.leafAsked.length = 0;
+  dialled.length = 0;
+  dialledTls.length = 0;
+  reported.length = 0;
+  received.length = 0;
+  receivedHosts.length = 0;
+  lines.length = 0;
+});
+
+const until = async (done: () => boolean, ms = 3_000) => {
+  const end = Date.now() + ms;
+  while (!done() && Date.now() < end) await Bun.sleep(5);
+};
+
+/** A CONNECT through `through`, and the proxy's answer to it. */
+async function tunnel(
+  authorityOf: string,
+  through: EgressProxyServer = proxy,
+  behind = "",
+): Promise<{ raw: net.Socket; answer: string; closed: () => boolean }> {
+  const raw = net.connect(through.port, "127.0.0.1");
+  let closed = false;
+  raw.once("close", () => {
+    closed = true;
+  });
+  raw.on("error", () => undefined);
+  await new Promise((done) => raw.once("connect", done));
+  raw.write(
+    `CONNECT ${authorityOf} HTTP/1.1\r\nhost: ${authorityOf}\r\nproxy-authorization: ${basic(token)}\r\n\r\n${behind}`,
+  );
+  let answer = "";
+  await new Promise<void>((done) => {
+    const onData = (chunk: Buffer) => {
+      answer += chunk.toString("latin1");
+      // A tunnel's answer has no body; a refusal's ends with the close.
+      if (answer.startsWith("HTTP/1.1 200") && answer.includes("\r\n\r\n")) {
+        raw.off("data", onData);
+        raw.pause();
+        done();
+      }
+    };
+    raw.on("data", onData);
+    raw.once("close", () => done());
+  });
+  return { raw, answer, closed: () => closed };
+}
+
+/** TLS over an opened tunnel, verified against `ca` unless told not to. */
+function secured(
+  raw: net.Socket,
+  servername: string,
+  options: tls.ConnectionOptions = { ca: egress.pem },
+): Promise<tls.TLSSocket> {
+  return new Promise((done, failed) => {
+    const socket = tls.connect({ socket: raw, servername, ...options });
+    socket.once("secureConnect", () => done(socket));
+    socket.once("error", failed);
+  });
+}
+
+/** One request written, and the whole of its answer. */
+async function exchange(socket: tls.TLSSocket, request: string) {
+  let text = "";
+  let ended = false;
+  const onData = (chunk: Buffer) => {
+    text += chunk.toString("latin1");
+  };
+  socket.on("data", onData);
+  socket.once("close", () => {
+    ended = true;
+  });
+  socket.write(request);
+  const whole = () => {
+    const end = text.indexOf("\r\n\r\n");
+    if (end < 0) return false;
+    // A switch of protocols has a head and nothing after it to wait for.
+    if (text.startsWith("HTTP/1.1 101")) return true;
+    const length = /\r\ncontent-length: (\d+)/i.exec(text.slice(0, end + 2));
+    return length !== null && text.length >= end + 4 + Number(length[1] ?? "0");
+  };
+  await until(() => ended || whole());
+  socket.off("data", onData);
+  return text;
+}
+
+const get = (path: string, ...headers: string[]) =>
+  [`GET ${path} HTTP/1.1`, "host: api.example.com", ...headers, "", ""].join(
+    "\r\n",
+  );
+const post = (path: string, ...headers: string[]) =>
+  [
+    `POST ${path} HTTP/1.1`,
+    "host: api.example.com",
+    "content-length: 0",
+    ...headers,
+    "",
+    "",
+  ].join("\r\n");
+
+/** A request sent inside a fresh tunnel to api.example.com:443. */
+async function ask(request: string): Promise<string> {
+  const { raw, answer } = await tunnel("api.example.com:443");
+  expect(answer).toBe("HTTP/1.1 200 Connection Established\r\n\r\n");
+  const socket = await secured(raw, "api.example.com");
+  const text = await exchange(socket, request);
+  socket.destroy();
+  return text;
+}
+
+const refusal = (message: string) => {
+  const body = `egress denied: ${message}\n`;
+  return `HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`;
+};
+
+describe("a tunnel to an address whose entries name methods or paths", () => {
+  test("a socket this proxy accepted is upgraded as the TLS server", async () => {
+    const { raw, answer } = await tunnel("api.example.com:443");
+    expect(answer).toBe("HTTP/1.1 200 Connection Established\r\n\r\n");
+    const socket = await secured(raw, "api.example.com");
+    expect(socket.authorized).toBe(true);
+    const shown = socket.getPeerCertificate();
+    expect(shown.subjectaltname).toBe("DNS:api.example.com");
+    expect(shown.issuer.CN).toBe("test egress authority");
+    // No ALPN is offered: the client speaks HTTP/1.1.
+    expect(socket.alpnProtocol).toBe(false);
+    // Nothing is dialled until a request inside is let through.
+    expect(dialled).toEqual([]);
+    expect(await exchange(socket, get("/"))).toStartWith("HTTP/1.1 200 OK\r\n");
+    socket.destroy();
+    expect(dialled).toEqual(["93.184.216.34"]);
+    expect(reported).toEqual([]);
+  });
+
+  test("[보안] read only: a POST inside the TLS is answered 403 and nothing is dialled", async () => {
+    expect(await ask(post("/v1/items"))).toBe(
+      refusal("method POST is not allowed (api.example.com:443)"),
+    );
+    expect(dialled).toEqual([]);
+    expect(received).toEqual([]);
+    expect(reported).toEqual([
+      {
+        token,
+        host: "api.example.com",
+        port: 443,
+        reason: "method",
+        method: "POST",
+      },
+    ]);
+  });
+
+  test("[보안] a method override header makes a POST no GET, and a GET nothing else", async () => {
+    expect(await ask(post("/", "x-http-method-override: GET"))).toBe(
+      refusal("method POST is not allowed (api.example.com:443)"),
+    );
+    expect(await ask(get("/", "x-method-override: DELETE"))).toBe(
+      refusal("method DELETE is not allowed (api.example.com:443)"),
+    );
+    expect(await ask(get("/", "x-http-method: PUT"))).toBe(
+      refusal("method PUT is not allowed (api.example.com:443)"),
+    );
+    expect(dialled).toEqual([]);
+  });
+
+  test("a GET goes through to the address the CONNECT was judged at, over TLS verified for the host", async () => {
+    const answer = await ask(get("/v1/items?page=2"));
+    expect(answer).toStartWith("HTTP/1.1 200 OK\r\n");
+    expect(answer).toEndWith("\r\n\r\nok");
+    expect(received).toEqual(["GET /v1/items?page=2"]);
+    expect(receivedHosts).toEqual(["api.example.com"]);
+    expect(dialled).toEqual(["93.184.216.34"]);
+    expect(reported).toEqual([]);
+  });
+
+  test("[보안] a kept connection's second request is judged as its first was", async () => {
+    const { raw } = await tunnel("api.example.com:443");
+    const socket = await secured(raw, "api.example.com");
+    const first = await exchange(socket, get("/", "connection: keep-alive"));
+    expect(first).toStartWith("HTTP/1.1 200 OK\r\n");
+    const second = await exchange(socket, get("/b", "connection: keep-alive"));
+    expect(second).toStartWith("HTTP/1.1 200 OK\r\n");
+    const third = await exchange(socket, post("/", "connection: keep-alive"));
+    expect(third).toBe(
+      refusal("method POST is not allowed (api.example.com:443)"),
+    );
+    socket.destroy();
+    expect(received).toEqual(["GET /", "GET /b"]);
+    // The upstream connection is kept for this client connection.
+    expect(dialled).toEqual(["93.184.216.34"]);
+  });
+
+  test("the documented git fetch entry lets a fetch's two requests through and no push", async () => {
+    authority.rules["api.example.com"] = [GIT_FETCH];
+    expect(
+      await ask(get("/acme/tools.git/info/refs?service=git-upload-pack")),
+    ).toStartWith("HTTP/1.1 200 OK\r\n");
+    expect(await ask(post("/acme/tools.git/git-upload-pack"))).toStartWith(
+      "HTTP/1.1 200 OK\r\n",
+    );
+    expect(await ask(post("/acme/tools.git/git-receive-pack"))).toBe(
+      refusal("the path is not allowed (api.example.com:443)"),
+    );
+    expect(received).toEqual([
+      "GET /acme/tools.git/info/refs?service=git-upload-pack",
+      "POST /acme/tools.git/git-upload-pack",
+    ]);
+    expect(reported).toEqual([
+      {
+        token,
+        host: "api.example.com",
+        port: 443,
+        reason: "path",
+        method: "POST",
+      },
+    ]);
+  });
+
+  test("a git fetch refused on a read only address is reported with its hint, and never its path", async () => {
+    expect(await ask(post("/acme/tools.git/git-upload-pack"))).toBe(
+      refusal("method POST is not allowed (api.example.com:443)"),
+    );
+    expect(reported).toEqual([
+      {
+        token,
+        host: "api.example.com",
+        port: 443,
+        reason: "method",
+        method: "POST",
+        hint: "git_fetch",
+      },
+    ]);
+  });
+
+  test("[보안] a request for another host inside the TLS is refused", async () => {
+    const answer = await ask(
+      "GET / HTTP/1.1\r\nhost: plain.example.com\r\n\r\n",
+    );
+    expect(answer).toBe(refusal("the host field is not the CONNECT authority"));
+    expect(dialled).toEqual([]);
+  });
+
+  test("[보안] a request that is no origin-form request for the authority is refused", async () => {
+    for (const request of [
+      "GET https://plain.example.com/ HTTP/1.1\r\nhost: api.example.com\r\n\r\n",
+      "CONNECT plain.example.com:443 HTTP/1.1\r\nhost: api.example.com\r\n\r\n",
+      "GET / HTTP/1.1\r\n\r\n",
+    ]) {
+      expect(await ask(request)).toStartWith("HTTP/1.1 400 Bad Request\r\n");
+    }
+    expect(dialled).toEqual([]);
+  });
+
+  test("[보안] an upstream whose certificate is not for the host is answered 502, with nothing sent to it", async () => {
+    const { raw } = await tunnel("other.example.com:443");
+    const socket = await secured(raw, "other.example.com");
+    const answer = await exchange(
+      socket,
+      "GET /secret HTTP/1.1\r\nhost: other.example.com\r\n\r\n",
+    );
+    socket.destroy();
+    expect(answer).toStartWith("HTTP/1.1 502 Bad Gateway\r\n");
+    expect(answer).toEndWith(
+      "upstream connection failed: the upstream's certificate could not be verified\n",
+    );
+    expect(received).toEqual([]);
+  });
+
+  test("[보안] the upstream is dialled with TLS that keeps its default verification and no root of its own", async () => {
+    expect(await ask(get("/"))).toStartWith("HTTP/1.1 200 OK\r\n");
+    expect(dialledTls).toEqual([{ serverName: "api.example.com" }]);
+  });
+
+  test("[보안] the dial the proxy makes by default trusts the public roots: an upstream chained to no public root is refused", async () => {
+    const to = {
+      hostname: "127.0.0.1",
+      port: upstream.port ?? 0,
+      socket: { data() {} },
+    };
+    // The same upstream is reached when its root is trusted, so the refusal is
+    // the verification's and not the address's.
+    const trusted = await dialVerified(
+      (options) =>
+        Bun.connect({
+          ...options,
+          ...(options.tls === undefined
+            ? {}
+            : { tls: { ...options.tls, ca: roots.pem } }),
+        }),
+      to,
+      "api.example.com",
+    );
+    trusted.end();
+    await expect(
+      dialVerified(Bun.connect, to, "api.example.com"),
+    ).rejects.toThrow(/^the upstream/);
+  });
+
+  test("[보안] a path written with an unreserved character encoded is judged as the upstream reads it, inside the TLS too", async () => {
+    authority.rules["api.example.com"] = [
+      { kind: "block", methods: null, path_patterns: ["^/admin"] },
+      { kind: "allow", methods: ["GET"], path_patterns: ["^/"] },
+    ];
+    expect(await ask(get("/%61dmin"))).toBe(
+      refusal("method GET is blocked on this path (api.example.com:443)"),
+    );
+    expect(await ask(get("/admin"))).toBe(
+      refusal("method GET is blocked on this path (api.example.com:443)"),
+    );
+    expect(received).toEqual([]);
+    expect(reported.map((denial) => denial.reason)).toEqual([
+      "blocked",
+      "blocked",
+    ]);
+    expect(await ask(get("/open"))).toStartWith("HTTP/1.1 200 OK\r\n");
+    expect(received).toEqual(["GET /open"]);
+  });
+
+  test("[보안] a ClientHello for another name is dropped before any certificate is shown", async () => {
+    const { raw, closed } = await tunnel("api.example.com:443");
+    const failed = await secured(raw, "plain.example.com").then(
+      () => null,
+      (error: Error) => error,
+    );
+    expect(failed).toBeInstanceOf(Error);
+    await until(closed);
+    expect(closed()).toBe(true);
+    // No certificate was shown, so no handshake is reported as failed.
+    expect(reported).toEqual([]);
+  });
+
+  test("[보안] bytes sent behind the CONNECT, before its 200, end the connection", async () => {
+    const { answer, closed } = await tunnel(
+      "api.example.com:443",
+      proxy,
+      "GET / HTTP/1.1\r\nhost: api.example.com\r\n\r\n",
+    );
+    await until(closed);
+    expect(answer).toBe("");
+    expect(closed()).toBe(true);
+    expect(dialled).toEqual([]);
+  });
+
+  test("a client that does not trust the authority is reported once as a failed handshake", async () => {
+    const { raw, closed } = await tunnel("api.example.com:443");
+    const failed = await secured(raw, "api.example.com", {
+      ca: roots.pem,
+    }).then(
+      () => null,
+      (error: Error) => error,
+    );
+    expect(failed).toBeInstanceOf(Error);
+    raw.destroy();
+    await until(() => closed() && reported.length > 0);
+    expect(reported).toEqual([
+      {
+        token,
+        host: "api.example.com",
+        port: 443,
+        reason: "tls_handshake_failed",
+      },
+    ]);
+  });
+
+  test("an upgrade off HTTP is refused there and reported as a websocket", async () => {
+    authority.rules["api.example.com"] = [
+      { kind: "allow", methods: null, path_patterns: ["^/socket$"] },
+    ];
+    const answer = await ask(
+      get(
+        "/socket",
+        "connection: Upgrade",
+        "upgrade: websocket",
+        "sec-websocket-version: 13",
+        `sec-websocket-key: ${btoa(crypto.randomUUID().slice(0, 16))}`,
+      ),
+    );
+    expect(answer).toBe(
+      refusal(
+        "a connection upgrade is not carried on an address whose requests are read (api.example.com:443)",
+      ),
+    );
+    expect(received).toEqual([]);
+    expect(reported).toEqual([
+      {
+        token,
+        host: "api.example.com",
+        port: 443,
+        reason: "websocket",
+        method: "GET",
+      },
+    ]);
+  });
+
+  test("[보안] no line and no report carries a path, a query, a header or a body", async () => {
+    const mark = `m${crypto.randomUUID().replaceAll("-", "")}`;
+    await ask(get(`/${mark}-path?q=${mark}-query`, `x-probe: ${mark}-header`));
+    await ask(
+      `POST /${mark}-path?q=${mark}-query HTTP/1.1\r\nhost: api.example.com\r\nx-probe: ${mark}-header\r\ncontent-length: ${mark.length}\r\n\r\n${mark}`,
+    );
+    expect(received).toEqual([`GET /${mark}-path?q=${mark}-query`]);
+    expect(reported).toHaveLength(1);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(`${lines.join("\n")}${JSON.stringify(reported)}`).not.toContain(
+      mark,
+    );
+  });
+
+  test("a leaf that cannot be had answers the CONNECT 503 before anything is dialled", async () => {
+    const fresh = await startProxy();
+    try {
+      authority.leaf = () => ({ status: 503 });
+      const { answer } = await tunnel("api.example.com:443", fresh);
+      expect(answer).toBe(
+        "HTTP/1.1 503 Service Unavailable\r\ncontent-type: text/plain; charset=utf-8\r\nretry-after: 1\r\ncontent-length: 44\r\nconnection: close\r\n\r\nthis address's certificate could not be had\n",
+      );
+      expect(dialled).toEqual([]);
+      // No certificate is signed for this host at all: not to be asked again.
+      authority.leaf = () => ({ status: 400 });
+      const refused = await tunnel("api.example.com:443", fresh);
+      expect(refused.answer).toStartWith("HTTP/1.1 403 Forbidden\r\n");
+      expect(refused.answer).toEndWith(
+        "no certificate is made for it (api.example.com:443)\n",
+      );
+    } finally {
+      fresh.stop();
+    }
+  });
+
+  test("connections to one host share one leaf question, and the next asks none", async () => {
+    const fresh = await startProxy({ maxConnectionsPerClient: 64 });
+    try {
+      const opened = await Promise.all(
+        Array.from({ length: 50 }, () => tunnel("api.example.com:443", fresh)),
+      );
+      for (const one of opened) {
+        expect(one.answer).toBe("HTTP/1.1 200 Connection Established\r\n\r\n");
+        one.raw.destroy();
+      }
+      expect(authority.leafAsked).toEqual(["api.example.com"]);
+      const again = await tunnel("api.example.com:443", fresh);
+      again.raw.destroy();
+      expect(authority.leafAsked).toEqual(["api.example.com"]);
+    } finally {
+      fresh.stop();
+    }
+  });
+
+  test("[보안] rules that change while a connection is open end it", async () => {
+    const watching = await startProxy({}, 30);
+    try {
+      const { raw } = await tunnel("api.example.com:443", watching);
+      const socket = await secured(raw, "api.example.com");
+      let ended = false;
+      socket.once("close", () => {
+        ended = true;
+      });
+      const first = await exchange(socket, get("/", "connection: keep-alive"));
+      expect(first).toStartWith("HTTP/1.1 200 OK\r\n");
+      await Bun.sleep(100);
+      expect(ended).toBe(false);
+      authority.rules["api.example.com"] = [
+        { kind: "allow", methods: ["GET"], path_patterns: ["^/v1/"] },
+      ];
+      await until(() => ended);
+      expect(ended).toBe(true);
+    } finally {
+      watching.stop();
+    }
+  });
+
+  test("an inspected connection takes its bytes over a tunnel's, and the next waits for them", async () => {
+    // Room for two tunnels, or for one connection this proxy reads.
+    const narrow = await startProxy({
+      connectionRoomBytes: 2 * TUNNEL_BYTES,
+    });
+    try {
+      const held = await tunnel("api.example.com:443", narrow);
+      expect(held.answer).toBe("HTTP/1.1 200 Connection Established\r\n\r\n");
+      let answered = false;
+      const next = tunnel("plain.example.com:443", narrow).then((one) => {
+        answered = true;
+        return one;
+      });
+      await Bun.sleep(150);
+      expect(answered).toBe(false);
+      held.raw.destroy();
+      const served = await next;
+      expect(served.answer).toBe("HTTP/1.1 200 Connection Established\r\n\r\n");
+      served.raw.destroy();
+    } finally {
+      narrow.stop();
+    }
+  });
+});
+
+describe("a tunnel to an address no entry narrows", () => {
+  test("[보안] is carried as before: the client sees the upstream's own certificate and no leaf is asked for", async () => {
+    const { raw, answer } = await tunnel("plain.example.com:443");
+    expect(answer).toBe("HTTP/1.1 200 Connection Established\r\n\r\n");
+    const socket = await secured(raw, "plain.example.com", {
+      rejectUnauthorized: false,
+    });
+    expect(socket.getPeerCertificate().fingerprint256).toBe(
+      new X509Certificate(site.der).fingerprint256,
+    );
+    expect(
+      createHash("sha256").update(socket.getPeerCertificate().raw).digest(),
+    ).toEqual(createHash("sha256").update(site.der).digest());
+    socket.destroy();
+    expect(authority.leafAsked).toEqual([]);
+    expect(dialled).toEqual(["93.184.216.35"]);
+  });
+
+  test("a websocket's upgrade passes inside the tunnel, unread", async () => {
+    const { raw } = await tunnel("plain.example.com:443");
+    const socket = await secured(raw, "plain.example.com", {
+      rejectUnauthorized: false,
+    });
+    const answer = await exchange(
+      socket,
+      [
+        "GET /socket HTTP/1.1",
+        "host: plain.example.com",
+        "connection: Upgrade",
+        "upgrade: websocket",
+        "sec-websocket-version: 13",
+        `sec-websocket-key: ${btoa(crypto.randomUUID().slice(0, 16))}`,
+        "content-length: 0",
+        "",
+        "",
+      ].join("\r\n"),
+    );
+    socket.destroy();
+    expect(answer).toStartWith("HTTP/1.1 101 Switching Protocols\r\n");
+    expect(received).toEqual(["GET /socket"]);
+  });
+
+  test("a destination off the lists is refused at the CONNECT, in the same words", async () => {
+    const { answer } = await tunnel("unlisted.example.org:443");
+    expect(answer).toBe(
+      "HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: 73\r\nconnection: close\r\n\r\negress denied: destination is not allowlisted (unlisted.example.org:443)\n",
+    );
+    expect(authority.leafAsked).toEqual([]);
+    expect(dialled).toEqual([]);
+  });
+});

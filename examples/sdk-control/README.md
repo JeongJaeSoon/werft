@@ -9,11 +9,11 @@
 
 ## key와 실행
 
-개인 key를 `sessions:read`, `sessions:write`, `sessions:control`, `sessions:recover`로 발급한다. 세션은 에이전트 릴리스로 만든다.
+개인 key를 `sessions:read`, `sessions:write`, `sessions:control`, `sessions:recover`로 발급한다. 세션은 에이전트 ID로 만들고, 그 에이전트의 지금 설정으로 시작한다.
 
 | 환경 변수 | 기본값 |
 | --- | --- |
-| `WERFT_AGENT_RELEASE_ID` | 없음(필수). 세션을 만들 에이전트 릴리스의 `sha256:…` ID |
+| `WERFT_AGENT_ID` | 없음(필수). 세션을 만들 에이전트의 ID(`GET /v1/agents`의 `id`) |
 
 ```sh
 bun examples/sdk-control/src/control.ts

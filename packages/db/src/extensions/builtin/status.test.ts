@@ -105,3 +105,37 @@ describe("the status facts' reply place: the session's parent conversation", () 
     expect(await replyToOf(null)).toBeNull();
   });
 });
+
+describe("the status facts' requester", () => {
+  test("a turn a wait woke is the person's who armed it, not the session starter's", async () => {
+    const sessionId = crypto.randomUUID();
+    const armedBy = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO sessions (id, owner_id, repository_mode, agent_release_id, created_by_user_id) VALUES ($1, $2, 'none', $3, $4)",
+      [sessionId, WORKSPACE, RELEASE, crypto.randomUUID()],
+    );
+    await client.query(
+      "INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, requester_auth) VALUES ($1, 1, 'checks done', 'running', 'att_1', 'agent', $2, $3)",
+      [
+        sessionId,
+        AGENT,
+        JSON.stringify({
+          method: "wait",
+          wait_id: crypto.randomUUID(),
+          root: {
+            requester_kind: "user",
+            requester_id: armedBy,
+            requester_auth: null,
+            via: [],
+          },
+        }),
+      ],
+    );
+    const facts = await createPostgresWerftStatusStore(db).factsOf({
+      sessionId,
+      attemptId: "att_1",
+      requestId: "request-1",
+    });
+    expect(facts?.requesterUserId).toBe(armedBy);
+  });
+});

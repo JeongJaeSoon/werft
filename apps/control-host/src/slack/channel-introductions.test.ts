@@ -1,0 +1,179 @@
+import { describe, expect, test } from "bun:test";
+import type {
+  AgentRelease,
+  ConversationId,
+  ConversationTopicId,
+  ConversationTurnId,
+} from "@werft-ai/contracts";
+import type { DueChannelIntroduction } from "@werft-ai/platform";
+import { OPERATOR_TURN_TAKE_MS } from "../api/conversation-runtime.ts";
+import {
+  TEST_CONNECTION_ID,
+  TEST_MODEL,
+  testCatalog,
+} from "../testing/catalog.ts";
+import {
+  type ChannelIntroductionTurnIssue,
+  createChannelIntroductionWakes,
+} from "./channel-introductions.ts";
+
+const NOW = new Date("2026-12-18T09:00:00.000Z");
+const QUEUED_AT = Date.parse("2026-12-18T01:00:00.000Z");
+
+const introOf = (): DueChannelIntroduction => ({
+  installationId: crypto.randomUUID(),
+  channelId: "C0INTRO",
+  workspaceId: crypto.randomUUID(),
+  agentId: crypto.randomUUID(),
+  teamId: "T1",
+  state: "queued",
+  invitedAt: QUEUED_AT,
+  queuedAt: QUEUED_AT,
+  changedAt: QUEUED_AT,
+  attempt: 0,
+  turnId: null,
+  conversationId: null,
+  topicId: null,
+});
+
+const release = () =>
+  ({
+    id: crypto.randomUUID(),
+    connection_id: TEST_CONNECTION_ID,
+    runtime_config_snapshot: { model: TEST_MODEL },
+  }) as unknown as AgentRelease;
+
+/** The waker over fakes that keep what each was asked. */
+function wiring(
+  options: {
+    release?: AgentRelease | null;
+    budget?: "takes" | "stopped";
+    issued?: Awaited<ReturnType<ChannelIntroductionTurnIssue>>;
+  } = {},
+) {
+  const token = crypto.randomUUID();
+  const placed = {
+    conversationId: crypto.randomUUID() as ConversationId,
+    topicId: crypto.randomUUID() as ConversationTopicId,
+  };
+  const asked = {
+    placed: 0,
+    issue: [] as Parameters<ChannelIntroductionTurnIssue>[0][],
+    enqueue: [] as { turn: Record<string, unknown>; how: unknown }[],
+  };
+  const wake = createChannelIntroductionWakes({
+    store: {
+      async placeAtomic() {
+        asked.placed += 1;
+        return placed;
+      },
+    },
+    agents: {
+      async get() {
+        return {
+          agent: { managing_team_id: crypto.randomUUID() },
+          active_release:
+            options.release === undefined ? release() : options.release,
+        } as never;
+      },
+    },
+    budgets: {
+      async getBudgetLimit() {
+        const stopped = options.budget === "stopped";
+        return {
+          usage: {
+            costUsd: { agentStopped: stopped },
+            tokens: { agentStopped: null },
+          },
+        } as never;
+      },
+    },
+    async issue(input) {
+      asked.issue.push(input);
+      return options.issued ?? { outcome: "issued", token };
+    },
+    async endTurn() {},
+    queue: {
+      async enqueue(turn, how) {
+        asked.enqueue.push({ turn: turn as Record<string, unknown>, how });
+        return "queued";
+      },
+    },
+    catalog: testCatalog(),
+    runtimeKinds: ["claude_agent_sdk"],
+    now: () => NOW,
+  });
+  return { wake, asked, placed, token };
+}
+
+const how = { attempt: 2, text: "the introduction's input", sources: ["1.0"] };
+
+describe("how the Slack role's pass writes an introduction's turn", () => {
+  test("queues the agent's own turn, scheduled, given only the tools to introduce or stay quiet, never handed out past its day", async () => {
+    const { wake, asked, placed, token } = wiring();
+    const intro = introOf();
+    const woke = await wake(intro, how);
+    const turnId = asked.issue[0]?.turnId as ConversationTurnId;
+    expect(woke).toEqual({ outcome: "queued", turnId });
+    expect(asked.issue[0]).toMatchObject({
+      intro: { ...intro, ...placed },
+      sources: ["1.0"],
+    });
+    expect(asked.enqueue).toHaveLength(1);
+    const [queued] = asked.enqueue;
+    expect(queued?.turn).toMatchObject({
+      turn_id: turnId,
+      scope: {
+        workspace_id: intro.workspaceId,
+        agent_id: intro.agentId,
+        conversation_id: placed.conversationId,
+        topic_id: placed.topicId,
+      },
+      model: TEST_MODEL,
+      provider: { auth: { kind: "egress_token", token } },
+      decision_tools: ["introduce", "no_reply"],
+    });
+    expect(queued?.how).toMatchObject({
+      attempt: 2,
+      priorityClass: "scheduled",
+      requester: { kind: "agent", id: intro.agentId },
+    });
+    // Bun's toMatchObject takes any two dates as equal.
+    const by = queued?.how as { takeBy: Date; leaseBy: Date };
+    expect(by.takeBy.getTime()).toBe(NOW.getTime() + OPERATOR_TURN_TAKE_MS);
+    expect(by.leaseBy.getTime()).toBe(
+      new Date("2026-12-19T01:00:00.000Z").getTime(),
+    );
+  });
+
+  test.each<[string, Parameters<typeof wiring>[0]]>([
+    ["an agent with no release", { release: null }],
+    ["a team whose budget stopped the agent's own work", { budget: "stopped" }],
+    [
+      "a connection gone from the catalog",
+      { issued: { outcome: "unavailable" } },
+    ],
+    [
+      "a message read for it deleted since",
+      { issued: { outcome: "source_deleted" } },
+    ],
+  ])("%s: it waits, with no turn queued", async (_name, options) => {
+    const { wake, asked } = wiring(options);
+    expect(await wake(introOf(), how)).toEqual({ outcome: "wait" });
+    expect(asked.enqueue).toEqual([]);
+  });
+
+  test("no topic is written for an agent that cannot run the turn", async () => {
+    const { wake, asked } = wiring({ release: null });
+    await wake(introOf(), how);
+    expect(asked.placed).toBe(0);
+  });
+
+  test("a channel no longer to introduce is withdrawn, and one another pass moved is left to it", async () => {
+    for (const outcome of ["withdrawn", "moved"] as const) {
+      const { wake, asked } = wiring({ issued: { outcome } });
+      expect(await wake(introOf(), how)).toEqual({ outcome });
+      expect(asked.enqueue).toEqual([]);
+    }
+  });
+});

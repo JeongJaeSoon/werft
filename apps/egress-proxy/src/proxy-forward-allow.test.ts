@@ -97,6 +97,8 @@ let upstream: TCPSocketListener<undefined>;
 let proxy: EgressProxyServer;
 let older: EgressProxyServer;
 const dialled: string[] = [];
+/** The request line of each request the upstream read. */
+const received: string[] = [];
 const reported: EgressDenial[] = [];
 
 beforeAll(async () => {
@@ -129,7 +131,9 @@ beforeAll(async () => {
     port: 0,
     socket: {
       data(socket, chunk) {
-        if (new TextDecoder().decode(chunk).startsWith("GET ")) {
+        const text = new TextDecoder().decode(chunk);
+        received.push(text.slice(0, text.indexOf("\r\n")));
+        if (text.startsWith("GET ")) {
           socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
         }
       },
@@ -205,6 +209,7 @@ beforeEach(() => {
   authority.asked.length = 0;
   authority.marked.length = 0;
   dialled.length = 0;
+  received.length = 0;
   reported.length = 0;
   allowedLines.length = 0;
 });
@@ -261,10 +266,14 @@ describe("a destination off the lists, asked about", () => {
       await second.send(connect("api.example.com:443", token)),
     ).toStartWith("HTTP/1.1 200");
     expect(dialled).toEqual(["93.184.216.34"]);
-    expect(authority.asked).toEqual([
-      { token, host: "api.example.com", port: 443, client: "127.0.0.1" },
-      { token, host: "api.example.com", port: 443, client: "127.0.0.1" },
-    ]);
+    const asked = {
+      token,
+      host: "api.example.com",
+      port: 443,
+      client: "127.0.0.1",
+      features: ["entry-rules"],
+    };
+    expect(authority.asked).toEqual([asked, asked]);
     second.socket.end();
   });
 
@@ -297,6 +306,32 @@ describe("a destination off the lists, asked about", () => {
     }
     expect(dialled).toEqual([]);
     expect(reported).toEqual([]);
+  });
+
+  test("a name longer than DNS allows is asked about, and opens nothing whatever the answer", async () => {
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    expect(long.length).toBeGreaterThan(253);
+    const refused = await (await client(proxy.port)).send(
+      connect(`${long}:443`),
+    );
+    expect(refused).toStartWith("HTTP/1.1 403");
+    // An authorizer that cannot be asked answers 503 here as for any name.
+    authority.forward = () => ({ status: 503 });
+    const down = await (await client(proxy.port)).send(connect(`${long}:443`));
+    expect(down).toStartWith("HTTP/1.1 503");
+    expect(down).toContain("retry-after: 1\r\n");
+    // No allowed address is that long; were one allowed, no name resolves.
+    authority.forward = () => ({ status: 200, body: PUBLIC });
+    const allowed = await (await client(proxy.port)).send(
+      connect(`${long}:443`),
+    );
+    expect(allowed).toStartWith("HTTP/1.1 502");
+    expect(authority.asked.map(({ host, port }) => [host, port])).toEqual([
+      [long, 443],
+      [long, 443],
+      [long, 443],
+    ]);
+    expect(dialled).toEqual([]);
   });
 
   test("an older API is told of the refusal the old way", async () => {
@@ -527,6 +562,186 @@ describe("an open connection on an allowed row", () => {
       "api.example.com",
     ]);
     expect(dialled).toEqual(["93.184.216.34", "10.0.0.2"]);
+  });
+});
+
+describe("an address whose entries name methods or paths", () => {
+  const ruled = (rules: unknown[]) => () => ({
+    status: 200,
+    body: { ...PUBLIC, rules },
+  });
+  const READ_ONLY = {
+    kind: "allow",
+    methods: ["GET", "HEAD", "OPTIONS"],
+    path_patterns: [],
+  };
+  const auth = () =>
+    `proxy-authorization: ${basic(`wed_${crypto.randomUUID().replaceAll("-", "")}`)}`;
+  const plain = (method: string, path: string, ...headers: string[]) =>
+    [
+      `${method} http://api.example.com${path} HTTP/1.1`,
+      "host: api.example.com",
+      ...headers,
+      auth(),
+    ].join("\r\n");
+
+  test("read only lets a plain GET through and refuses a POST before dialling", async () => {
+    authority.forward = ruled([READ_ONLY]);
+    expect(
+      await (await client(proxy.port)).send(plain("GET", "/")),
+    ).toStartWith("HTTP/1.1 200");
+    expect(dialled).toEqual(["93.184.216.34"]);
+    const post = await (await client(proxy.port)).send(
+      plain("POST", "/", "content-length: 0"),
+    );
+    expect(post).toStartWith("HTTP/1.1 403");
+    expect(post).toContain(
+      "egress denied: method POST is not allowed (api.example.com:80)",
+    );
+    expect(dialled).toEqual(["93.184.216.34"]);
+    expect(authority.asked.map((asked) => asked.host)).toEqual([
+      "api.example.com",
+      "api.example.com",
+    ]);
+  });
+
+  test("a method override header is judged as a method too", async () => {
+    authority.forward = ruled([READ_ONLY]);
+    const overridden = await (await client(proxy.port)).send(
+      plain("POST", "/", "content-length: 0", "x-http-method-override: GET"),
+    );
+    expect(overridden).toStartWith("HTTP/1.1 403");
+    expect(overridden).toContain("method POST is not allowed");
+    const tunnelled = await (await client(proxy.port)).send(
+      plain("GET", "/", "x-method-override: DELETE"),
+    );
+    expect(tunnelled).toStartWith("HTTP/1.1 403");
+    expect(tunnelled).toContain("method DELETE is not allowed");
+    expect(dialled).toEqual([]);
+  });
+
+  test("a blocked method is refused in any case, on the request line or in an override", async () => {
+    authority.forward = ruled([
+      { kind: "allow", methods: null, path_patterns: [] },
+      { kind: "block", methods: ["DELETE"], path_patterns: [] },
+    ]);
+    for (const request of [
+      plain("delete", "/items/1"),
+      plain(
+        "POST",
+        "/items/1",
+        "content-length: 0",
+        "x-http-method-override: delete",
+      ),
+      plain("POST", "/items/1", "content-length: 0", "x-http-method: Delete"),
+    ]) {
+      const answer = await (await client(proxy.port)).send(request);
+      expect(answer).toStartWith("HTTP/1.1 403");
+      expect(answer).toContain("is blocked on this path");
+    }
+    const notToken = await (await client(proxy.port)).send(
+      plain("GET", "/", "x-http-method-override: DELETE, GET"),
+    );
+    expect(notToken).toStartWith("HTTP/1.1 403");
+    expect(notToken).toContain("method DELETE, GET is not allowed");
+    expect(dialled).toEqual([]);
+  });
+
+  test("a path is judged with unreserved characters decoded and its case kept, and sent as written", async () => {
+    authority.forward = ruled([
+      { kind: "allow", methods: null, path_patterns: [] },
+      { kind: "block", methods: null, path_patterns: ["^/admin"] },
+    ]);
+    const encoded = await (await client(proxy.port)).send(
+      plain("GET", "/%61dmin"),
+    );
+    expect(encoded).toStartWith("HTTP/1.1 403");
+    expect(encoded).toContain("method GET is blocked on this path");
+    expect(dialled).toEqual([]);
+    for (const path of ["/ADMIN", "/%41dmin"]) {
+      expect(
+        await (await client(proxy.port)).send(plain("GET", path)),
+      ).toStartWith("HTTP/1.1 200");
+    }
+    expect(received).toEqual(["GET /ADMIN HTTP/1.1", "GET /%41dmin HTTP/1.1"]);
+  });
+
+  test("a path off the patterns, or one read otherwise, is refused", async () => {
+    authority.forward = ruled([
+      { kind: "allow", methods: null, path_patterns: ["^/v1/"] },
+    ]);
+    expect(
+      await (await client(proxy.port)).send(plain("GET", "/v1/items")),
+    ).toStartWith("HTTP/1.1 200");
+    const off = await (await client(proxy.port)).send(plain("GET", "/admin"));
+    expect(off).toStartWith("HTTP/1.1 403");
+    expect(off).toContain("egress denied: the path is not allowed");
+    // The URL parser would send `/admin`; the path as written is refused.
+    const back = await (await client(proxy.port)).send(
+      plain("GET", "/v1/../admin"),
+    );
+    expect(back).toStartWith("HTTP/1.1 403");
+    expect(back).toContain("dot or empty segment");
+    expect(dialled).toEqual(["93.184.216.34"]);
+  });
+
+  test("a backtracking block pattern refuses its path", async () => {
+    authority.forward = ruled([
+      { kind: "allow", methods: null, path_patterns: [] },
+      { kind: "block", methods: null, path_patterns: ["^/((a+)+$|a+!$)"] },
+    ]);
+    const blocked = await (await client(proxy.port)).send(
+      plain("GET", `/${"a".repeat(28)}!`),
+    );
+    expect(blocked).toStartWith("HTTP/1.1 403");
+    expect(blocked).toContain("method GET is blocked on this path");
+    expect(dialled).toEqual([]);
+  });
+
+  test("a rule that cannot be read refuses, block or allow", async () => {
+    for (const kind of ["block", "allow"]) {
+      authority.forward = ruled([
+        ...(kind === "block" ? [READ_ONLY] : []),
+        { kind, methods: null, path_patterns: ["(a"] },
+      ]);
+      const answer = await (await client(proxy.port)).send(plain("GET", "/a"));
+      expect(answer).toStartWith("HTTP/1.1 403");
+      expect(answer).toContain("an entry's rule could not be read");
+    }
+    expect(dialled).toEqual([]);
+  });
+
+  test("a tunnel to such an address is refused: nothing inside it is read", async () => {
+    authority.forward = ruled([READ_ONLY]);
+    const answer = await (await client(proxy.port)).send(
+      connect("api.example.com:443"),
+    );
+    expect(answer).toStartWith("HTTP/1.1 403");
+    expect(answer).toContain("which a tunnel does not carry");
+    expect(dialled).toEqual([]);
+  });
+
+  test("a kept connection's next request is judged by the rules told then", async () => {
+    authority.forward = ruled([READ_ONLY]);
+    const kept = await client(proxy.port);
+    const request = plain("GET", "/", "connection: keep-alive");
+    expect(await kept.send(request)).toStartWith("HTTP/1.1 200");
+    authority.forward = ruled([
+      { kind: "allow", methods: ["POST"], path_patterns: [] },
+    ]);
+    const again = await kept.send(request);
+    expect(again).toStartWith("HTTP/1.1 403");
+    expect(again).toContain("method GET is not allowed");
+  });
+
+  test("rules the proxy cannot read open nothing", async () => {
+    authority.forward = ruled([
+      { kind: "allow", methods: [], path_patterns: [] },
+    ]);
+    expect(
+      await (await client(proxy.port)).send(plain("GET", "/")),
+    ).toStartWith("HTTP/1.1 503");
+    expect(dialled).toEqual([]);
   });
 });
 
@@ -763,5 +978,41 @@ describe("a destination on the proxy's own lists, its attempt asked about first"
     } finally {
       plain.stop();
     }
+  });
+});
+
+describe("an address whose entries name methods or paths", () => {
+  const ruled = (rules: unknown[]) => () => ({
+    status: 200,
+    body: { ...PUBLIC, rules },
+  });
+  test("a refused request is reported with its reason and its method, a fetch over git with its hint, and never its path", async () => {
+    authority.forward = ruled([
+      { kind: "allow", methods: ["GET"], path_patterns: ["^/acme/"] },
+    ]);
+    const token = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
+    const ask = (method: string, path: string) =>
+      [
+        `${method} http://api.example.com${path} HTTP/1.1`,
+        "host: api.example.com",
+        "content-length: 0",
+        `proxy-authorization: ${basic(token)}`,
+      ].join("\r\n");
+    for (const [method, path] of [
+      ["POST", "/acme/tools.git/git-upload-pack"],
+      ["GET", "/other"],
+      ["GET", "/acme/../other"],
+    ] as const) {
+      expect(
+        await (await client(proxy.port)).send(ask(method, path)),
+      ).toStartWith("HTTP/1.1 403");
+    }
+    const to = { token, host: "api.example.com", port: 80 };
+    expect(reported).toEqual([
+      { ...to, reason: "method", method: "POST", hint: "git_fetch" },
+      { ...to, reason: "path", method: "GET" },
+      { ...to, reason: "traversal", method: "GET" },
+    ]);
+    expect(dialled).toEqual([]);
   });
 });

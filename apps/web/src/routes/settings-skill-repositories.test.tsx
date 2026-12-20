@@ -32,6 +32,7 @@ import {
   appHarness,
   REPOSITORY_WAIT_IN_TESTS,
 } from "../test-support/render-app.tsx";
+import { expectStackGap } from "../test-support/stack-gap.ts";
 
 const {
   act,
@@ -363,7 +364,7 @@ describe("스킬 저장소 목록", () => {
     expect(second.textContent).toContain("제거됨");
     // The settings nav and the page trail still read as the skills page.
     expect(
-      within(screen.getByRole("navigation", { name: "워크스페이스 설정" }))
+      within(screen.getByRole("navigation", { name: "주요 메뉴" }))
         .getByRole("link", { name: /스킬 라이브러리/ })
         .getAttribute("aria-current"),
     ).toBe("page");
@@ -551,7 +552,7 @@ describe("스킬 저장소 추가", () => {
       apiError(400, "BAD_REQUEST", "No author App", false, {
         reason_code: "no_installation",
       }),
-      "이 워크스페이스의 GitHub App이 설치된 곳이 없어 GitHub를 읽을 수 없습니다. 워크스페이스 설정 > 연동 > GitHub에서 작성자 역할의 App을 계정이나 조직 한 곳에 설치한 뒤 다시 추가합니다. 추가하려는 저장소에 설치할 필요는 없습니다.",
+      "이 워크스페이스의 GitHub App이 설치된 곳이 없어 GitHub를 읽을 수 없습니다. 설정 > 연결·도구 > 앱 연동 > GitHub에서 작성자 역할의 App을 계정이나 조직 한 곳에 설치한 뒤 다시 추가합니다. 추가하려는 저장소에 설치할 필요는 없습니다.",
     ],
     [
       "저장소를 찾지 못함",
@@ -708,7 +709,7 @@ describe("스킬 저장소 추가", () => {
     expect(within(dialog).getByText("설치할 App: werft-author")).toBeDefined();
     expect(
       within(dialog)
-        .getByRole("link", { name: "연동 > GitHub 열기" })
+        .getByRole("link", { name: "앱 연동 > GitHub 열기" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
   });
@@ -1462,7 +1463,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 2개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 2개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
       ),
     ).toBeDefined();
   });
@@ -1505,7 +1506,7 @@ describe("스킬 스위치", () => {
     held.answer?.();
     expect(
       await screen.findByText(
-        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
       ),
     ).toBeDefined();
   });
@@ -1539,7 +1540,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     generation = skillRepositoryGenerationSchema.parse(4);
@@ -1548,7 +1549,7 @@ describe("스킬 스위치", () => {
     await waitFor(() => expect(reads).toBeGreaterThan(before));
     expect(
       await screen.findByText(
-        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByText(/pdf 스킬을 켰습니다/) === null).toBe(true);
@@ -1583,7 +1584,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     // Removed and registered again elsewhere: every switch is off.
@@ -1627,7 +1628,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     // Pointed at a ref without the directory: the row stays, switched on.
@@ -2389,6 +2390,7 @@ describe("저장소 제거", () => {
     const zone = (
       await screen.findByRole("heading", { name: "위험 구역" })
     ).closest("section") as HTMLElement;
+    expectStackGap(zone, "var(--werft-space-section)");
     await user.click(within(zone).getByRole("button", { name: "저장소 제거" }));
     const dialog = await screen.findByRole("dialog", { name: "저장소 제거" });
     expect(dialog.textContent).toContain(

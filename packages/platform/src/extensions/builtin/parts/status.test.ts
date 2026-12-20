@@ -85,13 +85,31 @@ function policy(
     member?: string[];
     inline?: string[];
     asked?: string[];
+    // Collects the decisions kept; "down" is a log that cannot keep one.
+    kept?: [string, string, string, boolean | undefined][] | "down";
   } = {},
 ) {
+  const { kept } = options;
   const member = options.member ?? ["C0SECRET"];
   const isPending = (channelId: string) =>
     options.pending === true ||
     (Array.isArray(options.pending) && options.pending.includes(channelId));
   return createAuthorizationPolicy({
+    ...(kept === undefined
+      ? {}
+      : {
+          decisions: {
+            async record({ request, decision, ordinary }) {
+              if (kept === "down") throw new Error("log down");
+              kept.push([
+                request.action,
+                decision.outcome,
+                request.request_id,
+                ordinary,
+              ]);
+            },
+          },
+        }),
     agents: {
       async agentOf(_workspaceId, resource) {
         if (options.fails) throw new Error("store down");
@@ -327,10 +345,49 @@ describe("the status tool", () => {
     expect("repositories" in answer.github).toBe(false);
     expect("channels" in answer.slack).toBe(false);
     expect(answer.github.setup.path).toBe(`/agents/${AGENT}?tab=github`);
+    expect(answer.mcp_servers.setup.path).toBe(
+      `/agents/${AGENT}?tab=settings#set-mcp`,
+    );
+    expect(answer.skills.setup.path).toBe(
+      `/agents/${AGENT}?tab=settings#set-mcp`,
+    );
+    expect(answer.mcp_servers.setup.menu).toBe(
+      "Settings > Connections & tools > MCP servers, then Agents > this agent > Settings",
+    );
+    expect(answer.skills.setup.menu).toBe(
+      "Settings > Connections & tools > Skill library, then Agents > this agent > Settings",
+    );
+    expect(answer.tools.setup.menu).toBe(
+      "Agents > this agent > Settings > Change history",
+    );
+    expect(answer.tools.setup.path).toBe(
+      `/agents/${AGENT}?tab=settings#set-release`,
+    );
     const text = JSON.stringify(answer);
     for (const name of ["acme/api", "general", "launch-plans", "board"]) {
       expect(text).not.toContain(name);
     }
+  });
+
+  test("whether the details were handed over is kept under the tool call's request: an ordinary allow for the insider, a refusal for the outsider", async () => {
+    const kept: [string, string, string, boolean | undefined][] = [];
+    const authorization = policy({ kept });
+    expect((await status(factsFor(INSIDER), authorization)).details).toBe(
+      "shown",
+    );
+    expect((await status(factsFor(OUTSIDER), authorization)).details).toBe(
+      "hidden",
+    );
+    expect(kept).toEqual([
+      ["agent.read", "allow", "request-1", true],
+      ["agent.read", "deny", "request-1", false],
+    ]);
+  });
+
+  test("an insider whose allow cannot be kept is shown no names", async () => {
+    const answer = await status(factsFor(INSIDER), policy({ kept: "down" }));
+    expect(answer.details).toBe("hidden");
+    expect("repositories" in answer.github).toBe(false);
   });
 
   test("a session no person asked in, and a policy that cannot answer, show no names", async () => {
@@ -353,6 +410,9 @@ describe("the status tool", () => {
     expect(none.github.state).toBe("not_connected");
     expect(none.github.setup.path).toBe(
       "/settings/workspace/integrations/github",
+    );
+    expect(none.github.setup.menu).toBe(
+      "Settings > Connections & tools > App integrations > GitHub",
     );
     for (const github of [
       {

@@ -13,6 +13,11 @@ import {
 import { z } from "zod";
 import { asFinishing } from "../line-ranks.ts";
 import { answerWithinDeadline } from "./answer.ts";
+import {
+  BILLING_REF,
+  GRANT_BILLING_REF,
+  withBillingRef,
+} from "./billing-ref.ts";
 import { serveBuiltinMcp } from "./builtin-mcp.ts";
 import type { EgressAuthorizerDeps } from "./deps.ts";
 import {
@@ -29,6 +34,10 @@ import {
   REGISTERED_UPSTREAM_ROUTES,
 } from "./headers.ts";
 import { problem, readAtMost, undecided } from "./http.ts";
+import {
+  answerMcpServerRefusal,
+  EGRESS_MCP_SERVER_REFUSALS_PATH,
+} from "./mcp-server-refusals.ts";
 import { authorizeObjectStore } from "./object-store.ts";
 import { authorizeProvider, lineFailedFor } from "./provider.ts";
 import { noteThrottle } from "./throttle.ts";
@@ -260,11 +269,20 @@ export function createEgressAuthorizer(
 ): (request: Request) => Promise<Response> {
   const expected = hashToken(`Bearer ${deps.token}`);
   const deadlineMs = deps.deadlineMs ?? AUTHORIZE_DEADLINE_MS;
+  const grantsRef = deps.grantBillingRef ?? GRANT_BILLING_REF;
   const lineFailed = lineFailedFor(deps.logger);
   const answerWithin = (
     work: () => Promise<unknown>,
     fields: Record<string, string | undefined>,
-  ) => answerWithinDeadline(deps, deadlineMs, work, fields);
+    // The answer as the asking proxy reads it.
+    read: (outcome: unknown) => unknown = (outcome) => outcome,
+  ) =>
+    answerWithinDeadline(
+      deps,
+      deadlineMs,
+      async () => read(await work()),
+      fields,
+    );
   const authorize = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     if (url.pathname === GITHUB_MCP_UPSTREAM_PATH) {
@@ -278,6 +296,8 @@ export function createEgressAuthorizer(
       request.method !== "POST" ||
       (url.pathname !== EGRESS_AUTHORIZER_PATH &&
         url.pathname !== EGRESS_USAGE_PATH &&
+        (url.pathname !== EGRESS_MCP_SERVER_REFUSALS_PATH ||
+          deps.gateway.recordMcpServerRefusal === undefined) &&
         (url.pathname !== EGRESS_EXCHANGES_PATH || exchanges === undefined) &&
         (url.pathname !== EGRESS_PRIVATE_DENY_PATH ||
           deps.privateDeny === undefined))
@@ -359,6 +379,9 @@ export function createEgressAuthorizer(
       return answerWithin(() => recordUsage(deps, report, firstHeaderMs), {
         purpose: "usage",
       });
+    }
+    if (url.pathname === EGRESS_MCP_SERVER_REFUSALS_PATH) {
+      return answerMcpServerRefusal(deps, text, answerWithin);
     }
     if (url.pathname === EGRESS_EXCHANGES_PATH && exchanges !== undefined) {
       let body: z.infer<typeof exchangeRequestSchema>;
@@ -497,6 +520,9 @@ export function createEgressAuthorizer(
             }
           : {}),
       },
+      grantsRef && proxyKeepsTo(request, BILLING_REF)
+        ? withBillingRef
+        : undefined,
     );
   };
   return asFinishing(authorize);

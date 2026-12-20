@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { objectParticle, subjectParticle } from "../i18n/korean-particle.ts";
 import {
   json,
   me,
@@ -12,8 +13,6 @@ import {
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
-// After the harness: Radix decides at import whether a DOM exists.
-const { subjectParticle } = await import("./achievement-rules.tsx");
 
 const NOW = new Date("2026-11-02T02:10:00.000Z");
 const PATH = "/settings/workspace/achievement-rules";
@@ -348,7 +347,7 @@ describe("성과 규칙", () => {
     const user = await setupUser();
     await user.click(link);
     await screen.findByRole("heading", { level: 1, name: "성과 규칙" });
-    const nav = screen.getByRole("navigation", { name: "워크스페이스 설정" });
+    const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
     expect(
       within(nav)
         .getByRole("link", { name: "성과 규칙" })
@@ -1679,6 +1678,16 @@ test("받침이 있으면 '이', 없으면 '가', 한글이 아니면 '이(가)'
   expect(subjectParticle("김지민")).toBe("이");
   expect(subjectParticle("이수")).toBe("가");
   expect(subjectParticle("Owner")).toBe("이(가)");
+});
+
+test("받침이 있으면 '을', 없으면 '를', 한글이 아니면 '을(를)'", () => {
+  expect(objectParticle("김지민")).toBe("을");
+  expect(objectParticle("이수")).toBe("를");
+  expect(objectParticle("Owner")).toBe("을(를)");
+  // The first and the last syllable, and no name at all.
+  expect(objectParticle("가")).toBe("를");
+  expect(objectParticle("힣")).toBe("을");
+  expect(objectParticle("")).toBe("을(를)");
 });
 
 test("화면의 상한은 계약의 상한과 같다", async () => {

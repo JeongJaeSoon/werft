@@ -5,7 +5,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { sessions } from "../schema.ts";
+import { sessions, turns } from "../schema.ts";
 import { pauseBlocker } from "./pause-control.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 
@@ -109,23 +109,28 @@ export async function activeRestorable(
  * before the mark queues turns without clearing it, so one whose checkpoint
  * no longer covers its work is woken here, as that turn would have done.
  */
+/** What the reclaim of an active session's workspace reads of its row. */
+const RECLAIM_FACTS = {
+  id: sessions.id,
+  admissionState: sessions.admissionState,
+  checkpointFallbackRevision: sessions.checkpointFallbackRevision,
+  checkpointPendingReason: sessions.checkpointPendingReason,
+  checkpointRevision: sessions.checkpointRevision,
+  contextResetCheckpointRevision: sessions.contextResetCheckpointRevision,
+  dormantSince: sessions.dormantSince,
+  executionId: sessions.executionId,
+  pauseReason: sessions.pauseReason,
+  podId: sessions.podId,
+  restoreFailureCount: sessions.restoreFailureCount,
+  updatedAt: sessions.updatedAt,
+};
+
 export async function setAsideReclaimable(
   tx: Database,
   sessionId: string,
 ): Promise<boolean> {
   const [session] = await tx
-    .select({
-      id: sessions.id,
-      admissionState: sessions.admissionState,
-      checkpointFallbackRevision: sessions.checkpointFallbackRevision,
-      checkpointPendingReason: sessions.checkpointPendingReason,
-      checkpointRevision: sessions.checkpointRevision,
-      contextResetCheckpointRevision: sessions.contextResetCheckpointRevision,
-      dormantSince: sessions.dormantSince,
-      executionId: sessions.executionId,
-      pauseReason: sessions.pauseReason,
-      podId: sessions.podId,
-    })
+    .select(RECLAIM_FACTS)
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
@@ -141,6 +146,59 @@ export async function setAsideReclaimable(
     session.podId === null &&
     session.executionId === null
   );
+}
+
+/**
+ * Whether the workspace volume of an active session no worker has served
+ * for `ttlMs` before `now` may go, judged under the session's lock the
+ * caller holds. Without `ttlMs`, never.
+ * Its next input restores its checkpoint on a new volume, so the volume
+ * stays wherever that restore could come back short: no restore point, a
+ * checkpoint short of the last turn that ran (a capture refused or never
+ * finished), a turn running, a capture failure that holds work, or a restore
+ * that already failed: one stops before it clears the tree it replaces, and
+ * that tree may be the only whole copy. Nor with input queued, as a task is
+ * not set aside with it: a launch is owed the volume. The row's last change
+ * stands for the worker leaving, which stamps it: a later change only keeps
+ * the volume longer.
+ */
+export async function detachedReclaimable(
+  tx: Database,
+  sessionId: string,
+  now: Date,
+  ttlMs: number | undefined,
+): Promise<boolean> {
+  if (ttlMs === undefined) return false;
+  const [session] = await tx
+    .select(RECLAIM_FACTS)
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (
+    session?.admissionState !== "active" ||
+    session.updatedAt.getTime() > now.getTime() - ttlMs ||
+    session.restoreFailureCount !== 0 ||
+    session.podId !== null ||
+    session.executionId !== null ||
+    !hasRestorePoint(session) ||
+    !(await activeRestorable(tx, session))
+  ) {
+    return false;
+  }
+  const [queued] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "queued")))
+    .limit(1);
+  return queued === undefined;
+}
+
+/**
+ * detachedReclaimable as far as the row alone tells, for the reclaim pass to
+ * pick its candidates without a lock.
+ */
+export function detachedSince(before: SQL): SQL {
+  return sql`(${sessions.admissionState} = 'active' AND ${sessions.checkpointRevision} IS NOT NULL AND ${sessions.executionId} IS NULL AND ${sessions.podId} IS NULL AND ${sessions.restoreFailureCount} = 0 AND ${sessions.updatedAt} <= ${before})`;
 }
 
 /**

@@ -16,6 +16,11 @@ export const UPSTREAM_UNREACHED_HEADER = "x-werft-upstream-unreached";
  */
 export const DEFAULT_AUTHORIZE_TIMEOUT_MS = 12_000;
 /**
+ * A Go list's read of its held-back highest version's go.mod, for the
+ * retractions in it: past this the list is answered without them.
+ */
+export const DEFAULT_GO_RETRACTIONS_TIMEOUT_MS = 5_000;
+/**
  * One request to the exchange ledger. A billed call waits this long for its
  * open; renewals and releases are waited on by nothing.
  */
@@ -88,6 +93,13 @@ export const BUDGET_EXCEEDED_ERROR_CODE = "budget_exceeded";
 export const TURN_STOPPED = "turn_stopped";
 // The authorizer's reason_code for a public registry the agent has off.
 export const PACKAGES_OFF = "packages_off";
+/**
+ * What a worker is told in place of an MCP server's 401. On that route only
+ * this proxy writes a 401's body (its own other one is "egress token
+ * refused"), so the name is the server's refusal and nothing an upstream
+ * could forge.
+ */
+export const MCP_SERVER_UNAUTHORIZED = "mcp_server_unauthorized";
 /**
  * What a packages_off refusal tells the worker, by the authorizer's
  * `details.cause`. An authorizer from before causes sends none, and means

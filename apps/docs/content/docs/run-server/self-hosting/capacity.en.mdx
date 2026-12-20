@@ -54,6 +54,8 @@ Memory is 2 × peak rounded up to 512MiB increments. Session counts assume a nod
 sessions per node = floor((node allocatable memory - sum of other Pod requests on the node) / worker.memoryMb)
 ```
 
+With `worker.memoryRequestMb` set, put it in place of `worker.memoryMb` ([Lowering the memory request, and priority](#메모리-request-낮추기와-우선순위선택)).
+
 With a dedicated worker node group (`worker.nodeSelector`, `worker.tolerations`), other Pod requests are mostly DaemonSets. Counting DaemonSet requests as 0 on a node with 30GiB allocatable gives:
 
 | `worker.memoryMb` | Sessions/node |
@@ -72,6 +74,8 @@ While every slot is taken, an attached session also competes for its slot again 
 
 Long work waits only behind short work that is waiting. With a slot free and no short work waiting, long work starts at once. How many slots long work already holds is not judged. A session whose last turn that ended in the last 24 hours ran over 5 minutes (`queue_long_turn_sec`) is long work. A turn whose turn time ran out while it waited for a person's first input does not count as run time; the turn before it tells. A session that runs only short turns, one after another, waits as short work however long they ran in total. The same test holds when it competes for its slot again at the end of a turn and while it waits in line. A turn a person started with a message of their own (the web input, a personal API key, a person's post in Slack), or one back from waiting on an approval or question a person answered, waits as short work however long its session ran. The other way round, a turn an allowed Slack bot's mention started waits as long work however short its session ran: no person is waiting on it. A person's message in a session coming back after a yield follows the returning order. Short work starts first even when one owner has several sessions waiting from the same place. A long turn already running is not cut. While short work keeps coming, long work waits; it is not dropped. When a long session competes again at the end of a turn, short work that is waiting takes that slot ahead of other long work. A short session whose next turn is in line keeps its slot while only long work waits. A worker left idle with no next turn, and a turn waiting on a person's answer, give their slot to waiting work as before. While every slot is taken, long work that is waiting has idle workers stopped just as short work does. Change the long turn time under Settings > Workspace > Execution settings. `queue_long_session_sec` is no longer read. Its saved value stays and is removed two releases on. The old key `queue_long_share_percent` is removed, and a `PATCH /v1/installation-config` that names it gets `400 BAD_REQUEST`.
 
+While every slot is taken, a slot is made in four steps. First, a worker that idles with no next turn is stopped. Next, a turn that only waits on a person's answer is paused sooner. If a session a person waits on is still left, an idle worker whose session left background work running (a build or a dev server started with `nohup` or `&`) is asked to stop that work, save, and stop (a seat handover). The last step is the turn yield below. A seat handover is asked only for a session a person waits on: one with a turn in line that a person sent directly (the web input box, a person's API key, a person's Slack message) or that a person's Slack mention or DM handed on. A session opened by an API key, a routine, an allowed Slack bot or the agent's own work waits its place in line and asks for no handover. Once that person has waited over 10 seconds, one worker is asked for each person waiting, the worker idle longest first. A worker whose last turn ended less than the idle worker wait (`worker_idle_sec`) ago is not asked, nor is the worker of a session with a turn running, awaiting a person's answer, or input in line. A worker that is asked stops its background work (the session screen names the commands it stopped), saves a checkpoint and stops, and for 30 seconds its slot goes first to a session a person waits on. With none waiting, it goes by the order of the line. The session whose work stopped is not closed. Its next input carries on from the checkpoint, and the agent reads at the head of that input which background work was stopped. If the save fails, the worker does not stop and the session carries on where it is (its background work has already stopped), and the scheduler asks the next worker. That worker is not asked again until its session has run another turn. The scheduler also asks the next worker when a worker's slot has not come back 2 minutes after it was told. The worker told first finishes its save and stops (for 30 seconds its slot, too, goes first to a session a person waits on), and is not asked again meanwhile. If input reaches the session before the request reaches its worker, the request is taken back and the input runs as usual. The scheduler logs `Background work asked to stop; a person waits for the seat`, and the metrics are `werft_seat_handover_requested_total`, `werft_seat_handover_duration_seconds` and `werft_seat_handover_late_total`.
+
 While every slot is taken and a short session of another owner has waited over 10 seconds that the order above would pick with a slot free, a turn that has run over the long turn time (`queue_long_turn_sec`, 5 minutes by default) is asked to yield (turn yield, `turn_yield_enabled`, on by default). The wait counts from when that session took its place in line or from when it last gave a slot back, whichever came later. The turn to ask is picked in this order: a turn of the owner using the most slots first; on a tie, a turn of a session that yielded in the last 30 minutes goes behind; then the work that came in last goes first. A turn that carries on a yield counts from when its first turn came in. Long work is told apart by the same time a yield is asked at, so the session of a turn that yielded never comes back as short work and asks no other turn to yield. `turn_yield_after_sec` is no longer read. Its saved value stays and is removed two releases on. A turn that is asked is not cut mid-request: it finishes the model request in flight, stops before its next tool call and ends `interrupted` (`slot_yielded`); a checkpoint is taken, its worker stops and the slot goes to the waiting session. The work goes on by itself, with no person, in a new `queued` turn of the same owner that resumes from the checkpoint. That turn waits its place in line and comes back once a slot is free. The turn that goes on is a new turn, so the turn time limit (one hour by default) counts from the start again: work started by one input can, over repeated yields, run longer than one hour in total. A turn is never asked sooner than the slot hold time (`queue_slot_hold_sec`). A turn with no tool calls, one with background tasks, or one whose checkpoint cannot be taken is not stopped. A turn that declined (one with background tasks, or one whose checkpoint cannot be taken) is not asked again until it ends. A checkpoint holds only the conversation, the commits and the files git does not ignore. When a turn that yielded goes on in another worker, files `.gitignore` leaves out (`node_modules`, build caches), files outside the workspace (`/tmp`, caches under the home directory) and the processes that were running are not there. A session that carries on a long turn that yielded (a returning session) waits behind short work that is waiting and ahead of long work newly starting. A turn a person sent is short work, so it waits behind that too. It goes ahead of newly starting long work even when that work got in line first or its owner uses fewer slots. With nothing else waiting in line it comes back to a free slot at once. Returning sessions go among themselves in the usual order. When a long session competes for its slot again at the end of a turn, a returning session in line takes it ahead of other long work. A session whose worker Pod found no node and gave its slot back to the line after 15 minutes does not take a slot a turn yielded for the 15 minutes after that (node waits are in the session recovery page). A turn is asked to yield only for a short session: never for long work or a returning session. Long work passes a slot on to other long work at the end of a turn only. For 30 seconds a slot a turn yielded goes first to the short session it was asked for: a returning session ahead in line, the turn that yielded and long work do not take it. So one short session takes one yield. If that short session ended or got another slot in the meantime, the next short session takes the slot, and with no short session waiting the slot goes to returning sessions, then to long work. A turn that carries on must run the long turn time again before it is asked again, and a session that yielded in the last 30 minutes goes behind other turns. An installation with slots to spare sees no change, and with turn yield off no turn is asked. Change turn yield and the long turn time under Settings > Workspace > Execution settings.
 
 These rules keep a yield from losing work.
@@ -85,7 +89,7 @@ These rules keep a yield from losing work.
 <a id="작은-노드와-시험-설치" />
 #### Small nodes and trial installs
 
-A worker Pod's requests equal its limits, so it reserves all of `worker.memoryMb` even while idle. A node therefore runs about this many at once:
+By default a worker Pod's requests equal its limits, so it reserves all of `worker.memoryMb` even while idle. A node therefore runs about this many at once:
 
 ```text
 concurrent working sessions ≈ node allocatable / worker.memoryMb
@@ -110,12 +114,54 @@ Charts newer than 0.4.0 include `values-small-node.example.yaml` with the same c
 
 2048MiB keeps the half-limit rule from step 1 for small transcripts only. Resume peaks for 64–150MiB transcripts were 726–839MiB, so transcripts up to about 150MiB stay within half (1024MiB). Resuming a larger transcript with no compaction can reach the limit; the worker then restarts repeatedly until the session becomes `recovery_required`. Use the default for production installations that handle large transcripts.
 
-Setting requests below limits is not supported (② below). Several busy workers could be OOM-killed at once, and dying mid-turn is worse than waiting for room.
+To lower only the request and keep the limit, see the next section.
+
+<a id="메모리-request-낮추기와-우선순위선택" />
+#### Lowering the memory request, and priority (optional)
+
+In a default install a worker Pod's memory request and limit are both `worker.memoryMb` (Guaranteed QoS). With a smaller `worker.memoryRequestMb` the Pod is Burstable: the node counts only the request toward its room, and the worker can still use up to `worker.memoryMb` as before (the container's memory limit stays). A node holds more sessions; in exchange, when the node runs short of memory, the kubelet evicts workers using more than their request, and their turns are cut.
+
+```yaml
+worker:
+  memoryMb: 4608
+  memoryRequestMb: 1024
+  priorityClasses:
+    enabled: true
+config:
+  limits:
+    EXECUTION_SLOT_LIMIT: 20
+```
+
+- `worker.memoryRequestMb` is a whole number from 1 to `worker.memoryMb`; outside that, including 0 or a fraction, the install fails. Left empty, request and limit are equal as before. It applies from the next launch; running workers do not change.
+- Set the request above the resume peak. Resume peaks for 64–150MiB transcripts were 726–839MiB, so at 1024 a node filled by requests did not overflow when all resumed at once. At 768 (below the peak), 3 of 11 were evicted. To cover 512MiB transcripts (peak about 1970MiB), use 2048.
+- CPU counts too. The CPU request stays `worker.cpus` (default 1), so on a node with fewer vCPUs than (allocatable ÷ memory request), CPU fills first. A 16GiB, 4 vCPU node held 3 workers even at 1024.
+- The slot count (`EXECUTION_SLOT_LIMIT`) does not read memory. Raise slots by the room gained. With more slots than node room, the sessions left over wait like [Sessions waiting for room](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션).
+- With `worker.priorityClasses.enabled: true` the chart creates two PriorityClasses. The worker of a launch reserved for a person's turn (the web input, a personal API key, a person's post in Slack) gets `<release>-worker-person-…` (value 0); the worker of a launch reserved for a routine, a Slack bot, a service key or the agent's own work gets `<release>-worker-background-…` (value -1000). Priority is set at launch: a worker started for background work stays background until it stops, even if a person then talks to it.
+- Both PriorityClasses have `preemptionPolicy: Never`. No running worker is pushed out to make room, since waiting is better than cutting a turn short. Instead, when a node has room again a waiting person's worker goes in ahead of a waiting background worker, and under memory pressure the kubelet evicts background workers using more than their request first. The person class is 0 so that a worker never ranks above the chart's other Pods (api, scheduler and so on, 0 by default).
+- A PriorityClass is cluster-scoped, so an installer with namespace-only permissions cannot create it. That is why the default is off.
+- Kernel OOM does not look at priority. If node memory fills at once before the kubelet evicts, the kernel kills Burstable containers with smaller requests first (`oom_score_adj` about 975 for Burstable, -997 for Guaranteed).
+
+Measured (one kind node, Kubernetes 1.37, test Pods with a worker's limits):
+
+| `worker.memoryRequestMb` | Workers on a 16GiB, 18 vCPU node | 16GiB, 4 vCPU node |
+|---|---|---|
+| empty (4608) | 3 | 3 |
+| 2048 | 7 | – |
+| 1536 | 10 | – |
+| 1024 | 15 | 3 (CPU fills first) |
+| 768 | 17 (CPU fills first) | – |
+
+| Memory pressure scene (8GiB allocatable) | Result |
+|---|---|
+| Request 1024; 3 person and 3 background workers grow to 1700MiB | The kubelet evicted two background workers; all three person workers stayed |
+| A person's worker arrives at a node filled by requests | It waits (no preemption). When one background worker went, it went in ahead of a waiting background worker |
+| 7 workers at request 1024 peak at 848MiB at once | No eviction |
+| 11 workers at request 768 peak at 848MiB at once | 3 evicted |
 
 <a id="설치-때-노드-크기-경고선택" />
 #### Node size warning at startup (optional)
 
-With `scheduler.nodeCapacityCheck.enabled: true` in your values, the scheduler reads the nodes worker Pods may land on at startup (nodes that `worker.nodeSelector` and `worker.tolerations` select and that are not cordoned). For each node whose allocatable memory cannot hold two workers, it logs the warning `Node holds fewer than 2 workers` with the fields `node`, `allocatable_mib`, `worker_memory_mb`, and `workers_fit`.
+With `scheduler.nodeCapacityCheck.enabled: true` in your values, the scheduler reads the nodes worker Pods may land on at startup (nodes that `worker.nodeSelector` and `worker.tolerations` select and that are not cordoned). For each node whose allocatable memory cannot hold two workers' memory requests (`worker.memoryRequestMb`, or `worker.memoryMb` when empty), it logs the warning `Node holds fewer than 2 workers` with the fields `node`, `allocatable_mib`, `worker_memory_mb` (that request), and `workers_fit`.
 
 ```bash
 kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node holds fewer'
@@ -143,7 +189,7 @@ To run more turns at once, raise both the request and the limit in `conversation
 | Approach | Change | Benefit | Cost |
 |---|---|---|---|
 | ① Lower `worker.memoryMb` | Change one values entry (`WORKER_MEMORY_MB`, effective next launch) | More sessions/node: 3584MiB allows 8 on a 30GiB node | Less headroom for large uncompacted resumes. To keep the half-limit rule, lower the transcript limit too (about 400MiB at 3584MiB, estimated). The limit is a code constant, requiring a build |
-| ② (Currently unsupported) Set `requests` below `limits` | Lower worker Pod requests relative to limits in the chart | Many more small sessions/node. Measured resume peaks for 64–150MiB transcripts were 726–839MiB | Chart and scheduler currently create only requests = limits Pods; code changes are required. QoS becomes Burstable, and simultaneous large resumes can cause node-pressure OOM kills or eviction |
+| ② Set `requests` below `limits` with `worker.memoryRequestMb` | Lower only the worker Pod's memory request with one values entry ([Lowering the memory request, and priority](#메모리-request-낮추기와-우선순위선택)) | Many more sessions/node: at 1024MiB a 16GiB node goes from 3 to 15 (with vCPUs to spare) | QoS becomes Burstable: when node memory runs short, workers using more than their request are evicted and their turns cut. `worker.priorityClasses.enabled` makes background work go first |
 | ③ Expand the node group | Add worker nodes or increase node size | More total sessions with the same per-session guarantees | Higher cost, no code changes |
 | ④ (Currently unsupported) Size Pods per session | Scheduler chooses memory from the transcript size to restore | Small Pods for small sessions; large Pods only where needed | Requires code changes. Scheduler must know checkpoint size before launch, and handle transcripts growing inside a running Pod |
 
@@ -166,7 +212,7 @@ Restore the same checkpoint on new workers before and after the change. Compare 
 <a id="자주-막히는-곳" />
 ## Troubleshooting
 
-Raising only the transcript limit can cause restarts and recovery_required. Overcommit with requests below limits and per-session Pod sizing are currently unsupported.
+Raising only the transcript limit can cause restarts and recovery_required. If worker Pods end `Evicted` after setting `worker.memoryRequestMb`, raise the request above the resume peak or add nodes. Per-session Pod sizing is currently unsupported.
 
 <a id="되돌리기" />
 ## Roll back
