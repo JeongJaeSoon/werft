@@ -647,6 +647,23 @@ export type Planned = Map<
   }
 >;
 
+/** One entry of `Planned`: the opening that sends the turn, and the turn `companyTurn` made. */
+export function plannedTurn(
+  opening: { tag: string | null; owner: string },
+  seconds: number,
+  turn: { calls: number; sleepSec: number },
+  asked: boolean,
+): NonNullable<ReturnType<Planned["get"]>> {
+  return {
+    tag: opening.tag,
+    seconds,
+    owner: opening.owner,
+    calls: turn.calls,
+    sleepSec: turn.sleepSec,
+    asked,
+  };
+}
+
 /** A turn row with the spec id its message carries and how it ended (turns.status, terminal_reason). */
 export type OutcomeRow = {
   spec_id: string;

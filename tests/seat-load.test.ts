@@ -31,6 +31,7 @@ import {
   fakeDelaySec,
   lineWaits,
   type Planned,
+  plannedTurn,
   RequestError,
   type RunInput,
   refusedRequests,
@@ -1045,6 +1046,36 @@ describe("seat-load company scenes", () => {
     const short = companyTurn(12.3, null, 20, model);
     expect([short.calls, short.sleepSec]).toEqual([1, 0]);
     expect(companyTurn(12.3, 0.5, 20, model).calls).toBe(2);
+  });
+
+  test("a planned turn carries its opening's owner and tag, the turn's calls and tool time, and whether it asked", () => {
+    const model = { in_tok: 2000, out_tok: 100, class: 2 };
+    const turn = companyTurn(65, 0.5, 20, model);
+    expect(plannedTurn({ tag: "bghot", owner: "hot" }, 65, turn, true)).toEqual(
+      {
+        tag: "bghot",
+        seconds: 65,
+        owner: "hot",
+        calls: 5,
+        sleepSec: turn.sleepSec,
+        asked: true,
+      },
+    );
+    expect(
+      plannedTurn(
+        { tag: null, owner: "p0" },
+        12,
+        { calls: 1, sleepSec: 0 },
+        false,
+      ),
+    ).toEqual({
+      tag: null,
+      seconds: 12,
+      owner: "p0",
+      calls: 1,
+      sleepSec: 0,
+      asked: false,
+    });
   });
 
   test("fakeDelaySec: a fixed delay, a log-normal one's median, else none", () => {

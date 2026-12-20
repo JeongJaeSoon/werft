@@ -38,6 +38,7 @@ import {
   lineWaits,
   type OutcomeRow,
   type Planned,
+  plannedTurn,
   RequestError,
   type RequestRow,
   type RunInput,
@@ -437,14 +438,7 @@ function nextTurn(o: Opening): string {
     scenario.req_gap_sec,
     o.model,
   );
-  planned.set(turn.id, {
-    tag: o.tag,
-    seconds,
-    owner: o.owner,
-    calls: turn.calls,
-    sleepSec: turn.sleepSec,
-    asked: ask,
-  });
+  planned.set(turn.id, plannedTurn(o, seconds, turn, ask));
   if (!o.continuous)
     sentTurns.push({ spec: turn.id, tag: o.tag, sentMs: Date.now() });
   return turn.text;
