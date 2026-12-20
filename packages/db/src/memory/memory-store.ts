@@ -25,10 +25,7 @@ import { userDisplayName } from "../access-control/index.ts";
 import { memoryLevelsOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryMounts, memoryRevisions } from "../schema.ts";
-import {
-  markMemoryMounted,
-  memorySessionOf,
-} from "../sessions/index.ts";
+import { markMemoryMounted, memorySessionOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { handDroppedPaths, recordDroppedPaths } from "./dropped-paths.ts";
