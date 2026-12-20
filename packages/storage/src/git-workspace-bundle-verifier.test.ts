@@ -13,6 +13,7 @@ import { join } from "node:path";
 import {
   CHECKPOINT_HEAD_REF,
   CHECKPOINT_SOURCE_PREFIX,
+  CHECKPOINT_STASH_PREFIX,
   CHECKPOINT_UPSTREAM_PREFIX,
   CHECKPOINT_WORKTREE_REF,
 } from "@werft-ai/runtime-core";
@@ -1311,6 +1312,84 @@ describe("git workspace bundle verifier, light chains", () => {
       reason:
         "git bundle needs 1 prerequisite commit(s) no earlier bundle offers as a ref tip",
     });
+  });
+
+  /** A stash-like commit on `on` that holds one file nothing else has. */
+  const stashOn = async (on: string) => {
+    const blob = (
+      await git(["hash-object", "-w", "--stdin"], `stashed on ${on}\n`)
+    )
+      .toString()
+      .trim();
+    const tree = (await git(["mktree"], `100644 blob ${blob}\tstash.txt\n`))
+      .toString()
+      .trim();
+    return one("commit-tree", tree, "-p", on, "-m", "WIP on main");
+  };
+  const stashRefs = (stash: string, count: number) =>
+    Array.from({ length: count }, (_, at): [string, string] => [
+      `${CHECKPOINT_STASH_PREFIX}${at}`,
+      stash,
+    ]);
+
+  test("a bundle with stash entries is restorable, and one missing a stash object is unusable", async () => {
+    const stash = await stashOn(head);
+    const own = await reached(stash, "--not", base, head, worktree);
+    expect(own).toHaveLength(3);
+    const refs = [...captured(head, worktree), ...stashRefs(stash, 20)];
+
+    // Twenty entries, more than the refs a capture writes besides them.
+    expect(
+      await judge([await lightBundle([...carried, ...own], [base], refs)], {
+        commit: worktree,
+        needs: [base],
+      }),
+    ).toEqual({ status: "restorable" });
+    for (const gone of own) {
+      const bytes = await lightBundle(
+        [...carried, ...own].filter((oid) => oid !== gone),
+        [base],
+        refs,
+      );
+      expect(
+        await judge([bytes], { commit: worktree, needs: [base] }),
+      ).toMatchObject({ status: "unusable" });
+    }
+  });
+
+  test("a light bundle whose stash builds on a commit the manifest does not name is unusable", async () => {
+    const stash = await stashOn(older);
+    const own = await reached(stash, "--not", older);
+    const listed = (await lines("ls-tree", "-r", "-t", older)).map((line) => {
+      const [entry = "", path = ""] = line.split("\t");
+      const [, type = "", oid = ""] = entry.split(" ");
+      return { oid, path, type };
+    });
+    const olderSide = [
+      older,
+      await one("rev-parse", `${older}^{tree}`),
+      ...listed
+        .filter(
+          ({ path, type }) =>
+            type === "tree" || /(^|\/)\.git(attributes|modules)$/.test(path),
+        )
+        .map(({ oid }) => oid),
+    ];
+    const refs = [...captured(head, worktree), ...stashRefs(stash, 1)];
+    const whole = [...carried, ...own, ...olderSide];
+
+    expect(
+      await judge(
+        [await lightBundle(whole, [base, older], refs)],
+        { commit: worktree, needs: [base, older] },
+      ),
+    ).toEqual({ status: "restorable" });
+    expect(
+      await judge([await lightBundle([...carried, ...own], [base], refs)], {
+        commit: worktree,
+        needs: [base],
+      }),
+    ).toMatchObject({ status: "unusable" });
   });
 
   test("a light chain is judged in order", async () => {

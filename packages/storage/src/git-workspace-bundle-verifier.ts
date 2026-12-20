@@ -11,6 +11,7 @@ import type {
 } from "@werft-ai/platform";
 import {
   CHECKPOINT_INDEX_REF,
+  CHECKPOINT_STASH_PREFIX,
   checkpointBundleRefs,
   gitBundleOffersFrom,
   MAX_CHECKPOINT_SOURCES,
@@ -79,10 +80,11 @@ export const DEFAULT_GIT_DIFF_TIMEOUT_MS = 20_000;
  * git commands and their configuration. Limits and git's own version are in
  * the version already.
  */
-export const GIT_BUNDLE_VERIFIER_RULES = 3;
+export const GIT_BUNDLE_VERIFIER_RULES = 4;
 /**
- * The refs one capture writes at most: HEAD's commit, the worktree, the
- * index, the instructions, a branch, its upstream and the source branches.
+ * The refs one capture writes at most besides its stash entries, which come
+ * in any number: HEAD's commit, the worktree, the index, the instructions, a
+ * branch, its upstream and the source branches.
  */
 const CAPTURE_REFS = MAX_CHECKPOINT_SOURCES + 6;
 /** A bundle's header is at most a mebibyte; the pack's magic follows it. */
@@ -272,9 +274,12 @@ export function createGitWorkspaceBundleVerifier(
         }
         // Without a fetch to read the header, git is told each ref's object
         // by argument: only what a capture writes, and only an object id.
-        if (based !== undefined && refs.length > CAPTURE_REFS) {
+        const own = refs.filter(
+          (ref) => !ref.startsWith(CHECKPOINT_STASH_PREFIX),
+        ).length;
+        if (based !== undefined && own > CAPTURE_REFS) {
           return unusable(
-            `Checkpoint bundle carries ${refs.length} refs, over the ${CAPTURE_REFS} a capture writes`,
+            `Checkpoint bundle carries ${own} refs, over the ${CAPTURE_REFS} a capture writes`,
           );
         }
         if (

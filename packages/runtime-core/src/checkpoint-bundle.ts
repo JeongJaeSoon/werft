@@ -33,6 +33,13 @@ export const CHECKPOINT_UPSTREAM_PREFIX = "refs/checkpoint/upstream/";
  */
 export const CHECKPOINT_SOURCE_PREFIX = "refs/checkpoint/source/";
 export const MAX_CHECKPOINT_SOURCES = 16;
+/**
+ * Where a bundle carries the commit of one `git stash` entry
+ * (`refs/checkpoint/stash/<n>` for `stash@{n}`, 0 the newest), so a restore
+ * writes the stash list again. A capture carries every entry or leaves one
+ * out whole; the numbers run from 0 without a gap.
+ */
+export const CHECKPOINT_STASH_PREFIX = "refs/checkpoint/stash/";
 
 /**
  * `git for-each-ref --format` for `peeledCommits`: each ref with what it
@@ -91,6 +98,8 @@ export type CheckpointBundleRefs = {
   instructions: string | null;
   /** Local branches kept for push requests, by short name, sorted. */
   sources: Array<{ name: string; commit: string }>;
+  /** The commits of the stash entries, `stash@{0}` first. */
+  stashes: string[];
   /** origin's `refs/heads/<name>` the branch tracks, at the commit it had. */
   upstream: { commit: string; merge: string } | null;
   worktree: string;
@@ -139,11 +148,15 @@ export function checkpointBundleRefs(
   const sourceRefs = [...commits.keys()].filter((name) =>
     name.startsWith(CHECKPOINT_SOURCE_PREFIX),
   );
+  const stashRefs = [...commits.keys()].filter((name) =>
+    name.startsWith(CHECKPOINT_STASH_PREFIX),
+  );
   const unknown = [...commits.keys()].filter(
     (name) =>
       !branches.includes(name) &&
       !upstreams.includes(name) &&
       !sourceRefs.includes(name) &&
+      !stashRefs.includes(name) &&
       name !== CHECKPOINT_HEAD_REF &&
       name !== CHECKPOINT_WORKTREE_REF &&
       name !== CHECKPOINT_INDEX_REF &&
@@ -170,6 +183,16 @@ export function checkpointBundleRefs(
   if (sourceRefs.length > MAX_CHECKPOINT_SOURCES) {
     return invalid(
       `Checkpoint bundle carries ${sourceRefs.length} source branches, over the ${MAX_CHECKPOINT_SOURCES} a capture writes`,
+    );
+  }
+  // Every number from 0 on, once, so the entries have one order.
+  const stashes = stashRefs
+    .map((name) => name.slice(CHECKPOINT_STASH_PREFIX.length))
+    .sort((a, b) => Number(a) - Number(b));
+  const skipped = stashes.findIndex((number, at) => number !== String(at));
+  if (skipped >= 0) {
+    return invalid(
+      `Checkpoint bundle's stash entries skip a number or are not numbered: ${stashRefs.join(", ")}`,
     );
   }
   const notCommit = [...commits].find(([, commit]) => commit === null);
@@ -242,6 +265,9 @@ export function checkpointBundleRefs(
           commit: commits.get(name) as string,
         }))
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
+      stashes: stashes.map(
+        (number) => commits.get(`${CHECKPOINT_STASH_PREFIX}${number}`) as string,
+      ),
       upstream:
         merge === null || upstreamCommit == null
           ? null
