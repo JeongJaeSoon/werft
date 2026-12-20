@@ -540,6 +540,16 @@ describe("HumanLine counts a person's 503s as the console meets them", () => {
     expect(line.counts.read.left_503).toBe(1);
   });
 
+  test("another failure is not a 503 by route", async () => {
+    const line = new HumanLine(scripted([answer(500)]).fetch, noWaits);
+    const write = new Request("http://api.invalid/v1/sessions/s/messages", {
+      method: "POST",
+      body: "{}",
+    });
+    expect((await line.send("send", write))?.status).toBe(500);
+    expect(line.summary().received_503_by_route).toEqual({});
+  });
+
   test("every received 503 is counted by the route it was sent to", async () => {
     const id = crypto.randomUUID();
     const server = scripted([answer(503), answer(200), answer(503)]);
