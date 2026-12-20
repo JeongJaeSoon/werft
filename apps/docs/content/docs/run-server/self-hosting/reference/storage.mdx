@@ -32,7 +32,7 @@ kubectl -n werft exec <worker-pod> -- df -h /workspace
 kubectl -n werft exec <worker-pod> -- df -i /workspace
 ```
 
-- **Kubernetes PVC와 강제 선언**: worker Pod는 반드시 PVC를 사용하며(`/tmp`·HOME은 메모리 emptyDir), Pod가 교체돼도 같은 PVC에 다시 붙는다. `StorageClass`가 실제로 크기를 강제하는지(예: kind 기본 `local-path`는 미강제)와 zonal PVC(EBS 등)의 AZ 재연결은 인프라에서 확인한다. `worker.workspace.quotaMb`를 바꾸면 기존 PVC의 `werft.workspace-size` annotation과 달라져 launch가 거절되므로 진행 중 세션이 없을 때만 바꾼다.
+- **Kubernetes PVC와 강제 선언**: worker Pod는 반드시 PVC를 사용하며(`/tmp`·HOME은 메모리 emptyDir), Pod가 교체돼도 같은 PVC에 다시 붙는다. `StorageClass`가 실제로 크기를 강제하는지(예: kind 기본 `local-path`는 미강제)와 zonal PVC(EBS 등)의 AZ 재연결은 인프라에서 확인한다. `worker.workspace.quotaMb`를 바꾸면 기존 PVC의 `werft.workspace-size` annotation과 달라져 launch가 거절되므로 끝나지 않은 세션이 없을 때만 바꾼다.
 - **`worker.workspace.enforcedByStorage: true` (기본 `false`)**: 모든 workspace PVC가 요청 바이트를 하드 강제한다는 운영자 선언이다. 전용 `rw` 마운트(`/` 제외), 파일시스템 총량 `0.95`–`1.05`배, PVC `capacity >= request` 조건이 맞으면 worker가 `hard`/`unknown`으로 판별한다(미충족 시 `unknown` 또는 `soft`). 이 선언 변경은 기존 PVC나 isolation stamp를 바꾸지 않고 새 Pod부터 반영된다.
 
 ## transcript 상한

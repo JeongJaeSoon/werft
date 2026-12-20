@@ -2805,7 +2805,7 @@ exports[`컴포넌트 갤러리 열린 검색 창 1`] = `
 exports[`컴포넌트 갤러리 열린 다이얼로그까지 포함한 좁은 화면 1`] = `
 "<div role="dialog" id="radix-_id1_" data-state="open" data-slot="dialog-content" class="fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] gap-4 rounded-card border bg-background p-4 shadow-pop sm:max-w-[30rem] werft-dialog translate-x-0 translate-y-0" data-werft-dialog="_id2_" data-tone="danger" tabindex="-1" aria-describedby="radix-_id3_" aria-labelledby="radix-_id4_" style="pointer-events: auto;">
   <h2 id="radix-_id4_" data-slot="dialog-title" class="font-medium text-body werft-dialog__title leading-[inherit]">에이전트를 보관할까요?</h2>
-  <p id="radix-_id3_" data-slot="dialog-description" class="text-muted-foreground werft-dialog__consequence text-[length:inherit]">카드와 release가 비활성화되고, 진행 중인 세션은 종료됩니다.</p>
+  <p id="radix-_id3_" data-slot="dialog-description" class="text-muted-foreground werft-dialog__consequence text-[length:inherit]">카드와 release가 비활성화되고, 끝나지 않은 세션은 종료됩니다.</p>
   <div class="werft-dialog__match">
     <label class="werft-dialog__match-label" for="_id5_">계속하려면 아래 이름을 그대로 입력하세요</label>
     <code class="werft-dialog__match-target">결제 담당</code>

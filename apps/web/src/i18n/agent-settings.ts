@@ -11,7 +11,7 @@ export const agentSettingsKo = {
   "agentCard.language": "답변 언어",
   "agentCard.language.followUser": "사용자 언어 따라가기",
   "agentCard.language.hint":
-    "사용자 언어 따라가기는 사용자가 쓴 언어로 답합니다. 언어를 고르면 사용자가 다른 언어로 써도 그 언어로만 답합니다. 이 설정을 쓰면 새 세션은 바로, 진행 중인 세션은 다음 턴부터 따릅니다.",
+    "사용자 언어 따라가기는 사용자가 쓴 언어로 답합니다. 언어를 고르면 사용자가 다른 언어로 써도 그 언어로만 답합니다. 이 설정을 쓰면 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 따릅니다.",
   "agentCard.model": "모델",
   "agentCard.modelHint": "고른 연결이 제공하는 모델 중에서 고릅니다",
   "agent.noActive": "없음",
@@ -29,7 +29,7 @@ export const agentSettingsKo = {
     "보던 화면의 설정: {seen}. 지금 설정: {now}. 아래 차이를 확인하고 필요하면 다시 그 설정을 쓰세요.",
   "agent.card.title": "상세 설정",
   "agent.card.intro":
-    "이름과 설명은 저장하면 바로 바뀝니다. 실행 설정은 저장하면 새 세션은 바로, 진행 중인 세션은 다음 턴부터 씁니다. 게시하기 전이면 게시한 뒤부터 씁니다.",
+    "이름과 설명은 저장하면 바로 바뀝니다. 실행 설정은 저장하면 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 씁니다. 게시하기 전이면 게시한 뒤부터 씁니다.",
   "agent.card.identity": "이름과 설명",
   "agent.card.identityHint":
     "저장하면 바로 바뀝니다. 이름과 설명은 사람이 보는 값이고 모델에게는 전해지지 않습니다. 맡을 일과 행동 방식은 저장소의 CLAUDE.md나 AGENTS.md에 적으세요.",
@@ -42,7 +42,7 @@ export const agentSettingsKo = {
     "다른 곳에서 카드를 먼저 저장했습니다. 고치던 내용은 그대로 두었습니다. 이대로 저장하면 이 내용으로 바뀝니다.",
   "agent.card.takeLatest": "최신 카드 불러오기",
   "agent.save.applied":
-    "저장했습니다. 새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정을 씁니다.",
+    "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
   "agent.save.failed": "저장했지만 지금 설정으로 쓰지 못했습니다: {reason}",
   "agent.save.failedSaveOnly":
     "저장했지만 이 설정으로는 시험할 수 없습니다: {reason}",
@@ -228,7 +228,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.language": "回答言語",
   "agentCard.language.followUser": "ユーザーの言語に合わせる",
   "agentCard.language.hint":
-    "「ユーザーの言語に合わせる」は相手が書いた言語で答えます。言語を選ぶと、相手が別の言語で書いてもその言語だけで答えます。この設定を使うと、新しいセッションはすぐに、進行中のセッションは次のターンから従います。",
+    "「ユーザーの言語に合わせる」は相手が書いた言語で答えます。言語を選ぶと、相手が別の言語で書いてもその言語だけで答えます。この設定を使うと、新しいセッションはすぐに、未完了のセッションは次のターンから従います。",
   "agentCard.model": "モデル",
   "agentCard.modelHint": "選んだ接続が提供するモデルから選びます",
   "agent.noActive": "なし",
@@ -247,7 +247,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
     "このページでは {seen} が現在の設定と表示されていましたが、現在は {now} です。下の差分を確認し、必要であれば再度その設定を使ってください。",
   "agent.card.title": "詳細設定",
   "agent.card.intro":
-    "名前と説明は保存するとすぐに変わります。実行設定は保存すると、新しいセッションはすぐに、進行中のセッションは次のターンから使います。公開前なら公開してから使います。",
+    "名前と説明は保存するとすぐに変わります。実行設定は保存すると、新しいセッションはすぐに、未完了のセッションは次のターンから使います。公開前なら公開してから使います。",
   "agent.card.identity": "名前と説明",
   "agent.card.identityHint":
     "保存するとすぐに変わります。名前と説明は人が見るための値で、モデルには渡されません。任せる仕事と振る舞い方はリポジトリの CLAUDE.md や AGENTS.md に書いてください。",
@@ -260,7 +260,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
     "ほかの場所でこのカードが先に保存されました。編集内容は残っており、このまま保存するとこの内容に変わります。",
   "agent.card.takeLatest": "最新のカードを読み込む",
   "agent.save.applied":
-    "保存しました。新しいセッションはすぐに、進行中のセッションは次のターンからこの設定を使います。",
+    "保存しました。新しいセッションはすぐに、未完了のセッションは次のターンからこの設定を使います。",
   "agent.save.failed":
     "保存しましたが、現在の設定として使えませんでした: {reason}",
   "agent.save.failedSaveOnly":

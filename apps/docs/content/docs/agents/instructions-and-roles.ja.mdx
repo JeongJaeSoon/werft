@@ -44,7 +44,7 @@ description: リポジトリの指示ファイル (AGENTS.md・CLAUDE.md)、回�
 | `rules` | | `{id, text, source}` 一覧 (`source`: `user`・`correction`、モデル未伝達) |
 
 - **名前・説明**: `name` (1〜120 文字)・`description` (0〜2,000 文字) はカードではなく `POST /v1/agents`・`PATCH /v1/agents/{id}` のエージェント項目である。
-- **回答言語**: 省略時は `follow-user` (相手に合わせる)。`ko`・`en`・`ja` は Claude Agent SDK `settings.language` として渡され (システムプロンプト外)、その設定を使うと、新しいセッションはすぐに、進行中のセッションは次のターンから固定される。
+- **回答言語**: 省略時は `follow-user` (相手に合わせる)。`ko`・`en`・`ja` は Claude Agent SDK `settings.language` として渡され (システムプロンプト外)、その設定を使うと、新しいセッションはすぐに、未完了のセッションは次のターンから固定される。
 - **ツール・MCP**: リリースがランタイムの全組み込みツールを固定する ([権限](/agents/permissions))。MCP サーバーとツール権限は[ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)で管理しエージェントの **設定** タブでオフにする。
 - **互換キー**: `role`、`instructions`、`agent_instructions` (未保存)、`capabilities.tools`、`tool_policy.default`、`tool_policy.per_tool` の組み込みツール、空または組み込みツールのみの `capabilities.forbidden` は無視される。`capabilities.forbidden` に MCP ツールがあると `400` になる。
 
