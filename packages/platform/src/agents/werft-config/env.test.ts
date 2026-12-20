@@ -47,10 +47,89 @@ describe("which lines of env a session may take", () => {
     );
   });
 
-  test("a name that looks like an API connection's only counts when the workspace has that connection", () => {
+  test("the connection's name is secret_name only when the workspace has that connection; without it the sensitive name still holds the line back", () => {
     expect(
-      usableEnv({ SLACK_API_KEY: "a" }, { connectionNames: none }),
-    ).toEqual({ env: { SLACK_API_KEY: "a" }, skipped: [] });
+      usableEnv({ SLACK_API_KEY: "a" }, { connectionNames: none }).skipped,
+    ).toEqual([{ name: "SLACK_API_KEY", reason: "looks_secret" }]);
+    expect(
+      usableEnv(
+        { SLACK_API_KEY: "a" },
+        { connectionNames: new Set(["SLACK_API_KEY"]) },
+      ).skipped,
+    ).toEqual([{ name: "SLACK_API_KEY", reason: "secret_name" }]);
+  });
+
+  describe("a value that looks like a secret", () => {
+    const credential = () => `ghp_${crypto.randomUUID().replaceAll("-", "")}`;
+    const reasonOf = (value: string, name = "SETTING") =>
+      usableEnv({ [name]: value }, { connectionNames: none }).skipped[0]
+        ?.reason ?? null;
+
+    test("a credential-shaped value, and a value after a sensitive name", () => {
+      expect(reasonOf(credential())).toBe("looks_secret");
+      expect(reasonOf(`v${crypto.randomUUID()}`, "DB_PASSWORD")).toBe(
+        "looks_secret",
+      );
+    });
+
+    test("a login in a URL to another host", () => {
+      expect(reasonOf("postgres://app:pw@db.example.com/app")).toBe(
+        "looks_secret",
+      );
+      expect(reasonOf("https://token@example.com")).toBe("looks_secret");
+    });
+
+    test("a login in a URL to this machine is taken, with a port or without, in any case", () => {
+      for (const host of [
+        "localhost",
+        "LOCALHOST:5432",
+        "127.0.0.1:5432",
+        "[::1]:5432",
+        "localhost",
+      ]) {
+        expect(reasonOf(`postgres://app:app@${host}/app_test`)).toBeNull();
+      }
+    });
+
+    test("a host that only starts like this machine is another host", () => {
+      for (const url of [
+        "postgres://app:app@localhost.example.com/app",
+        "postgres://app:app@localhost@example.com/app",
+        "postgres://app:app@127.0.0.10/app",
+      ]) {
+        expect(reasonOf(url)).toBe("looks_secret");
+      }
+    });
+
+    test("a login to this machine that holds a credential is still a secret", () => {
+      expect(reasonOf(`postgres://app:${credential()}@localhost/app`)).toBe(
+        "looks_secret",
+      );
+    });
+
+    test("a secret beside a local URL in the same value is still a secret", () => {
+      expect(
+        reasonOf(`postgres://app:app@localhost/app?key=${credential()}`),
+      ).toBe("looks_secret");
+    });
+
+    test("plain values pass", () => {
+      for (const value of [
+        "test",
+        "3000",
+        "postgres://localhost:5432/app_test",
+        "https://example.com/path",
+        "a long sentence with no secret in it",
+      ]) {
+        expect(reasonOf(value)).toBeNull();
+      }
+    });
+
+    test("the name is checked before the value", () => {
+      expect(
+        usableEnv({ PATH: credential() }, { connectionNames: none }).skipped,
+      ).toEqual([{ name: "PATH", reason: "reserved" }]);
+    });
   });
 
   test("what comes back never holds a value", () => {

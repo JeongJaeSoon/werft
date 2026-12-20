@@ -159,6 +159,22 @@ describe("merging the repositories of a session", () => {
       { repositoryId: "pay", name: "PATH", reason: "reserved" },
     ]);
   });
+
+  test("a line left out of an earlier repository does not hide a usable line of a later one", () => {
+    const secretLooking = `ghp_${crypto.randomUUID().replaceAll("-", "")}`;
+    const merged = mergeWerftConfigs(
+      [
+        repo("web", { env: { API_URL: secretLooking } }),
+        repo("pay", { env: { API_URL: "https://pay.example.com" } }),
+      ],
+      none,
+    );
+    expect(merged.env).toEqual({ API_URL: "https://pay.example.com" });
+    expect(merged.envOverrides).toEqual({});
+    expect(merged.skippedEnv).toEqual([
+      { repositoryId: "web", name: "API_URL", reason: "looks_secret" },
+    ]);
+  });
 });
 
 describe("attaching one more repository never changes what was already decided", () => {
