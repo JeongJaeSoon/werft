@@ -1247,9 +1247,9 @@ describe("answering", () => {
           ).toBeNull(),
         );
         // Compared as a boolean: a failing toBe would print both DOM trees.
-        expect(
-          panel.querySelector("[data-slot=inbox-request]") === drawn,
-        ).toBe(true);
+        expect(panel.querySelector("[data-slot=inbox-request]") === drawn).toBe(
+          true,
+        );
         await send();
         expect(await within(panel).findByText(EXPIRED)).toBeTruthy();
         expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
