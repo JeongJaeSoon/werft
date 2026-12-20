@@ -2214,10 +2214,56 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(rows).toHaveLength(2);
   });
 
-  test("a private channel bound as private but seen as public is refused with a notice", async () => {
+  // A channel made private or public whose conversion message never came.
+  const scopesOf = async (fixture: Fixture) =>
+    (
+      await db
+        .select({ scope: sessionShares.scope })
+        .from(sessions)
+        .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
+        .where(eq(sessions.workspaceId, fixture.workspaceId))
+        .orderBy(asc(sessions.createdAt))
+    ).map((row) => row.scope ?? "workspace");
+  const shareReceipts = async () =>
+    (
+      await db
+        .select({ result: schema.receipts.result })
+        .from(schema.receipts)
+        .where(eq(schema.receipts.operation, "share_session"))
+    ).map((row) => row.result);
+  const bindingOf = async () => (await db.select().from(surfaceBindings))[0];
+  const turnCount = async () => (await db.select().from(turns)).length;
+  const afterApproval = (seconds: number) =>
+    `${Math.floor(Date.now() / 1000) + seconds}.000100`;
+
+  /** Two threads' sessions in the channel, the second narrowed to its creator. */
+  async function twoSessions(
+    fixture: Fixture,
+    handle: ReturnType<typeof handler>["handle"],
+  ) {
+    await deliver(fixture, mention(afterApproval(60)));
+    await deliver(fixture, mention(afterApproval(61)));
+    await drain(handle);
+    const [, narrowed] = await sessionsOf(fixture);
+    await db
+      .insert(sessionShares)
+      .values({
+        sessionId: narrowed?.id ?? "",
+        ownerId: narrowed?.ownerId ?? "",
+        workspaceId: fixture.workspaceId,
+        scope: "private",
+      })
+      .onConflictDoUpdate({
+        target: sessionShares.sessionId,
+        set: { scope: "private" },
+      });
+  }
+
+  async function privateChannelWithSessions() {
     const fixture = await agentInSlack("main", {
       channelKind: "private_channel",
     });
+    slack.channels.set(CHANNEL, { isPrivate: true });
     await createPostgresSurfaceBindingStore(db).approve({
       principal: fixture.owner,
       workspaceId: fixture.workspaceId,
@@ -2225,21 +2271,125 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       bindingId: fixture.bindingId,
       revision: 1,
     });
-    const { handle, notices } = handler();
-    await deliver(fixture, {
-      ...rootMessage("9999999999.000100"),
-      channel_type: "channel",
-    });
-    await drain(handle);
-    expect(await sessionsOf(fixture)).toEqual([]);
-    expect(notices.map((notice) => notice.reason)).toEqual([
-      "channel_kind_mismatch",
-    ]);
-  });
+    const view = handler();
+    await twoSessions(fixture, view.handle);
+    expect(await scopesOf(fixture)).toEqual(["private_channel", "private"]);
+    return { fixture, ...view };
+  }
+
+  test.each([
+    ["an app_mention", (ts: string) => mention(ts)],
+    [
+      "a message of a private channel",
+      (ts: string) => ({ ...rootMessage(ts), channel_type: "group" }),
+    ],
+  ])(
+    "a channel found private by %s moves its sessions, and that message waits for approval",
+    async (_name, event) => {
+      const fixture = await agentInSlack();
+      const { handle, notices } = handler();
+      await twoSessions(fixture, handle);
+      expect(await scopesOf(fixture)).toEqual(["workspace", "private"]);
+      slack.channels.set(CHANNEL, { isPrivate: true });
+      await deliver(fixture, event(afterApproval(62)), {
+        eventId: "EvFoundPrivate",
+      });
+      const [claim] = await claimAll(30_000);
+      if (claim === undefined) throw new Error("nothing claimed");
+      await handle(claim);
+
+      expect(await bindingOf()).toMatchObject({
+        status: "pending_approval",
+        surfaceKind: "private_channel",
+      });
+      expect(await scopesOf(fixture)).toEqual(["private_channel", "private"]);
+      const receipts = await shareReceipts();
+      expect(receipts).toEqual([
+        {
+          scope: "private_channel",
+          previous_scope: "workspace",
+          reason: "slack_message_channel_kind",
+          no_install: false,
+          people_losing: null,
+          event_id: "EvFoundPrivate",
+          by: "slack_event",
+        },
+      ]);
+      expect(notices.map((notice) => notice.notice)).toEqual([
+        { message: "pendingApproval" },
+      ]);
+      expect(await turnCount()).toBe(2);
+
+      // The inbox handing the event over again moves nothing more.
+      await handle(claim);
+      expect(await shareReceipts()).toEqual(receipts);
+      expect(await scopesOf(fixture)).toEqual(["private_channel", "private"]);
+    },
+  );
+
+  const PUBLIC_POSTS = [
+    ["an app_mention", (ts: string) => mention(ts)],
+    [
+      "a message of a public channel",
+      (ts: string) => ({ ...rootMessage(ts), channel_type: "channel" }),
+    ],
+  ] as const;
+
+  test.each(PUBLIC_POSTS)(
+    "a channel found public by %s moves its sessions back, and takes that message",
+    async (_name, event) => {
+      const { fixture, handle, notices } = await privateChannelWithSessions();
+      slack.channels.set(CHANNEL, { isPrivate: false });
+      await deliver(fixture, event(afterApproval(62)));
+      await drain(handle);
+
+      expect(await bindingOf()).toMatchObject({
+        status: "ready",
+        surfaceKind: "public_channel",
+      });
+      expect(await scopesOf(fixture)).toEqual([
+        "workspace",
+        "private",
+        "workspace",
+      ]);
+      expect(await turnCount()).toBe(3);
+      expect(notices).toEqual([]);
+    },
+  );
+
+  test.each(PUBLIC_POSTS)(
+    "with no bot token left to ask Slack with, a channel %s calls public stays private and refuses it",
+    async (_name, event) => {
+      const { fixture, handle, notices } = await privateChannelWithSessions();
+      slack.channels.set(CHANNEL, { isPrivate: false });
+      // Removed after the handler read it for the post.
+      slack.holds.set("users.info", () =>
+        createPostgresSecretStore(db, key).delete({
+          workspaceId: fixture.workspaceId,
+          owner: { kind: "slack_app", id: fixture.slackAppId },
+          purpose: "slack_bot_token",
+        }),
+      );
+      await deliver(fixture, event(afterApproval(62)));
+      await drain(handle);
+      slack.holds.delete("users.info");
+
+      expect(await bindingOf()).toMatchObject({
+        status: "ready",
+        surfaceKind: "private_channel",
+      });
+      expect(await scopesOf(fixture)).toEqual(["private_channel", "private"]);
+      expect(await turnCount()).toBe(2);
+      expect(notices.map((notice) => notice.reason)).toEqual([
+        "channel_kind_mismatch",
+      ]);
+    },
+  );
 
   test("a public channel Slack now reports as private waits for approval and answers nothing", async () => {
     const fixture = await agentInSlack();
     const { handle, notices } = handler();
+    slack.channels.set(CHANNEL, { isPrivate: true });
     await deliver(fixture, {
       ...rootMessage("100.000100"),
       channel_type: "group",
@@ -2270,6 +2420,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
   test("unmentioned talk in a channel that is private now still sends the public binding to approval, thread reply or not", async () => {
     const fixture = await agentInSlack();
     const { handle, notices } = handler();
+    slack.channels.set(CHANNEL, { isPrivate: true });
     await deliver(
       fixture,
       message("100.000200", { thread_ts: "100.000100", channel_type: "group" }),
@@ -13237,6 +13388,7 @@ describe.each(ENGINES)(
 
       test("a reply behind the first that says its channel is private now is not carried: it sends the binding to approval on its own (94S-2536)", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
+        slack.channels.set(CHANNEL, { isPrivate: true });
         await deliver(
           fixture,
           message("100.000200", {

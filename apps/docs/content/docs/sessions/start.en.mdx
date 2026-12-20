@@ -292,7 +292,7 @@ In the web console, only the creator of a session a person started sees a button
 
 Sessions started in a private Slack channel use `private_channel` (even if narrowed to `private`, channel membership is checked first). Leaving the channel removes access for both the creator and workspace admins (admins can still use reason-logged [audit read](/reference/http-api/admin/auditReadSession)). Personal and agent API keys receive `404` on the list and all routes under `/v1/sessions/{id}`, and calling `POST /v1/sessions/{id}/share` fails with `409 REVISION_CONFLICT` (`reason_code: private_channel_session`).
 
-If the turn requester leaves a private channel, permission and question cards note the departure and any current channel member with `session.approve` can answer (choosing **Allow for this session** binds only to that answering member). All reports and notices stay in that channel's thread and are never redirected to DM. If the channel becomes public, sessions not narrowed to `private` become visible to the workspace.
+If the turn requester leaves a private channel, permission and question cards note the departure and any current channel member with `session.approve` can answer (choosing **Allow for this session** binds only to that answering member). All reports and notices stay in that channel's thread and are never redirected to DM. If the channel becomes public, sessions not narrowed to `private` become visible to the workspace. If Slack's notice of the change was missed, a new mention of the agent in the channel asks Slack for the channel's kind again and brings the connection and its sessions in line. A mention in a channel now private is told it waits for approval, and one in a channel now public is handled as usual.
 
 ## Title
 
