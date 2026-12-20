@@ -23,11 +23,9 @@ import {
   installationConfig,
   providerConnections,
   workspaceEgressDestinations,
-  workspaces,
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
-import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 
 // A workspace's allowed addresses, kept as bundle entries: the whole
 // workspace's in its bundle "default", one agent's in "agent:<agent id>",
@@ -193,39 +191,6 @@ const recordOf = (row: Row): EgressDestinationRecord => ({
       : { userId: row.createdByUserId, displayName: row.createdByName },
   createdAt: row.createdAt,
 });
-
-/**
- * The installation setting that says migrate carried EGRESS_ALLOWLIST in.
- * No installation setting reads it: an unknown key is passed over.
- */
-export const EGRESS_ALLOWLIST_CARRIED_KEY = "egress_allowlist_carried";
-/** The same for the API's carry of EGRESS_PRIVATE_ALLOWLIST at its start. */
-export const EGRESS_PRIVATE_ALLOWLIST_CARRIED_KEY =
-  "egress_private_allowlist_carried";
-
-/** What a carry of one of the installation's forward lists did. */
-export type EgressAllowlistCarry =
-  | {
-      outcome: "carried";
-      workspaces: number;
-      added: number;
-      /** With a judge: each entry (its index) left out somewhere, and why. */
-      refused?: readonly { entry: number; reason: string }[];
-    }
-  | { outcome: "already_carried" }
-  | { outcome: "no_workspace" };
-
-/**
- * Why a carry leaves an entry out of one workspace, null to carry it. Built
- * once per carry on its transaction, so it reads what the installation's
- * settings hold under the carry's lock.
- */
-export type EgressCarryJudge = (
-  tx: Database,
-) => (
-  workspaceId: string,
-  entry: { host: string; port: number },
-) => Promise<string | null>;
 
 /** What both receipts say of the row: never more than its own columns. */
 const receiptResult = (
@@ -543,102 +508,5 @@ export function createPostgresEgressDestinationStore(db: Database) {
      * from.
      */
     allowedAddresses: () => allowedEgressAddresses(db),
-
-    /**
-     * One carry of an installation's forward list: migrate's of
-     * EGRESS_ALLOWLIST as public addresses, the API's of
-     * EGRESS_PRIVATE_ALLOWLIST as private ones. Every entry, as an address
-     * of the whole workspace, into every workspace there is, each with a
-     * receipt by `env_import`. The setting it leaves, one per list, stops a
-     * second carry, so a row an admin took away stays away. With no
-     * workspace yet it leaves none, and a later start carries. Entries arrive
-     * as the proxy kept them: a lower case host without brackets or a
-     * trailing dot. `judge` leaves an entry out of each workspace it refuses.
-     */
-    carryEnvAllowlist(
-      entries: readonly { host: string; port: number }[],
-      network: "public" | "private" = "public",
-      judge?: EgressCarryJudge,
-    ): Promise<EgressAllowlistCarry> {
-      if (entries.length === 0) {
-        throw new Error("an empty allowlist carries nothing");
-      }
-      const carriedKey =
-        network === "public"
-          ? EGRESS_ALLOWLIST_CARRIED_KEY
-          : EGRESS_PRIVATE_ALLOWLIST_CARRIED_KEY;
-      return db.transaction(async (tx) => {
-        // Queued with the installation settings' saves and imports.
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
-        );
-        const [carried] = await tx
-          .select({ key: installationConfig.key })
-          .from(installationConfig)
-          .where(eq(installationConfig.key, carriedKey));
-        if (carried !== undefined) return { outcome: "already_carried" };
-        const all = await tx.select({ id: workspaces.id }).from(workspaces);
-        if (all.length === 0) return { outcome: "no_workspace" };
-        const refusal = judge?.(tx);
-        const refused = new Map<string, { entry: number; reason: string }>();
-        let added = 0;
-        for (const { id: workspaceId } of all) {
-          const kept: { host: string; port: number }[] = [];
-          for (const [index, entry] of entries.entries()) {
-            const reason = (await refusal?.(workspaceId, entry)) ?? null;
-            if (reason === null) kept.push(entry);
-            else refused.set(`${index}:${reason}`, { entry: index, reason });
-          }
-          if (kept.length === 0) continue;
-          const bundleId = await placedBundle(tx, workspaceId, null);
-          const inserted = await insertEgressBundleEntries(
-            tx,
-            kept.map((entry) => ({
-              id: randomUUID(),
-              bundleId,
-              workspaceId,
-              host: entry.host,
-              port: entry.port,
-              network,
-              source: "env_import" as const,
-            })),
-          );
-          for (const row of inserted.map((one) => ({
-            ...one,
-            agentId: null,
-            network,
-            methods: null,
-            pathPatterns: [],
-          }))) {
-            await insertReceipt(
-              tx,
-              systemReceipt({
-                id: randomUUID(),
-                ownerId: workspaceId,
-                requestId: null,
-                operation: "allow_egress_destination",
-                targetRef: {
-                  resource: { kind: "workspace", id: workspaceId },
-                  workspace_id: workspaceId,
-                },
-                status: "succeeded",
-                result: { ...receiptResult(row), by: "env_import" },
-              }),
-            );
-          }
-          added += inserted.length;
-        }
-        await tx.insert(installationConfig).values({
-          key: carriedKey,
-          value: { workspaces: all.length, added },
-        });
-        return {
-          outcome: "carried",
-          workspaces: all.length,
-          added,
-          ...(refusal === undefined ? {} : { refused: [...refused.values()] }),
-        };
-      });
-    },
   };
 }
