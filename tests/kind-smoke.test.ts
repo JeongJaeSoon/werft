@@ -135,16 +135,19 @@ esac`,
   expect(run("netpol.sh").code).toBe(7);
 });
 
-/** lib.sh's isolation checks of the `-vm` Job, over a kubectl that answers `log` and `runtime`. */
+/**
+ * lib.sh's isolation checks of the `-vm` Job, over a kubectl that answers `log`
+ * and `runtime`: the scheduler is read in the release namespace, the Job and
+ * its Pods in the workers', each by its whole command.
+ */
 function highestLevel(log: string, runtime: string) {
   fake(
     "bin/kubectl",
     `case "$*" in
-  *"get deploy/werft-scheduler"*) echo workers ;;
-  *" logs job/werft-isolation-check-vm"*) printf '%s\\n' '${log}' ;;
-  *" logs job/"*) echo 'wrong job: ' "$*" >&2; exit 5 ;;
-  *"get pods -l job-name=werft-isolation-check-vm "*) printf '%s' '${runtime}' ;;
-  *"get pods "*) echo 'wrong Pods: ' "$*" >&2; exit 5 ;;
+  "-n werft get deploy/werft-scheduler -o jsonpath="*) echo workers ;;
+  "-n workers logs job/werft-isolation-check-vm") printf '%s\\n' '${log}' ;;
+  "-n workers get pods -l job-name=werft-isolation-check-vm -o jsonpath={.items[*].spec.runtimeClassName}") printf '%s' '${runtime}' ;;
+  *) echo 'wrong kubectl call: ' "$*" >&2; exit 5 ;;
 esac`,
   );
   const result = Bun.spawnSync(
@@ -204,7 +207,7 @@ test("smoke.sh's last step runs the highest level's checks under the stand-in cl
     /kind: RuntimeClass\nmetadata:\n {2}name: \$\{vm_class\}\nhandler: runc\n/,
   );
   expect(step).toMatch(
-    /--reuse-values --set "worker\.vm\.runtimeClassName=\$\{vm_class\}"/,
+    /--namespace "\$NAMESPACE" --reuse-values --set "worker\.vm\.runtimeClassName=\$\{vm_class\}"/,
   );
   expect(step).toContain('[ "$(helm_status)" = deployed ]');
   expect(step).toContain("isolation_verdict isolated -vm");

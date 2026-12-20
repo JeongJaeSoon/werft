@@ -24,6 +24,7 @@ import {
   visible,
 } from "../../packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
+import { nextWorkersGate } from "./next-workers-gate.ts";
 import {
   checkWorkerNamespace,
   NOT_JUDGED,
@@ -3845,9 +3846,8 @@ const packagedFile = (file: string) => {
   return result.stdout;
 };
 /**
- * How many times the checks below run next-workers.jq. Without jq on the PATH,
- * which a bare bun image lacks, none of them can: CI has jq and fails without
- * it, anywhere else the run ends saying how many it left out.
+ * How many times the checks below run next-workers.jq; without jq, see
+ * nextWorkersGate.
  */
 const NEXT_WORKERS_RUNS = 8;
 const hasJq = spawnSync("jq", ["--version"]).status === 0;
@@ -4002,13 +4002,15 @@ errors.push(
 // The upgrade docs' procedures on the package, each values file from the
 // package's own next-workers.jq: a single image kept through the control
 // phase, and single image -> list -> next list.
-if (!hasJq) {
-  const left = `${NEXT_WORKERS_RUNS} next-workers.jq runs`;
-  if (process.env.CI) {
-    errors.push(`next-workers: jq is not on the PATH, and CI runs ${left}`);
-  } else {
-    skipped.push(`${left}: jq is not on the PATH`);
-  }
+const nextWorkersChecks = nextWorkersGate(
+  hasJq,
+  process.env.CI,
+  NEXT_WORKERS_RUNS,
+);
+if ("error" in nextWorkersChecks) {
+  errors.push(nextWorkersChecks.error);
+} else if ("skipped" in nextWorkersChecks) {
+  skipped.push(nextWorkersChecks.skipped);
 } else {
   const deployedImage: Entry = {
     repository: WORKER_REPOSITORY,
@@ -5222,6 +5224,17 @@ async function checkIsolationCheck(): Promise<string[]> {
   const notes = notesOf([]);
   if (!notes.includes(`logs job/${ISOLATION_CHECK}`)) {
     fail("NOTES do not say where its verdict is");
+  }
+  // The highest level's Job has a log of its own, and only with worker.vm.
+  if (notes.includes(`logs job/${ISOLATION_CHECK}-vm`)) {
+    fail("NOTES name the -vm Job without worker.vm");
+  }
+  if (
+    !notesOf(["--set", "worker.vm.runtimeClassName=werft-vm"]).includes(
+      `logs job/${ISOLATION_CHECK}-vm`,
+    )
+  ) {
+    fail("NOTES with worker.vm do not say where the -vm Job's verdict is");
   }
   // A worker namespace of its own, rendered where lookup reads no Service:
   // judged all the same, and NOTES say where its log is.

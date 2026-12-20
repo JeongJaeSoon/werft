@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { uninstalledImageEngines } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
+import { nextWorkersGate } from "../deploy/helm/next-workers-gate.ts";
 
 // deploy/helm/werft/files/next-workers.jq, the program the Kubernetes upgrade
 // page runs to build images.workers. The package's own copy runs in
@@ -652,5 +653,29 @@ describe("next-workers.jq, Codex images", () => {
         runtime: null,
       });
     }
+  });
+});
+
+// What render-check does with the checks above when jq is not on the PATH.
+describe("nextWorkersGate", () => {
+  test("runs the checks when jq is there, in CI or not", () => {
+    for (const ci of [undefined, "", "false", "true"]) {
+      expect(nextWorkersGate(true, ci, 8)).toEqual({ run: true });
+    }
+  });
+
+  test("leaves the checks out and says how many, outside CI", () => {
+    for (const ci of [undefined, "", "false", "0", "1"]) {
+      expect(nextWorkersGate(false, ci, 8)).toEqual({
+        skipped: "8 next-workers.jq runs: jq is not on the PATH",
+      });
+    }
+  });
+
+  test("fails in CI, naming how many checks it cannot run", () => {
+    expect(nextWorkersGate(false, "true", 8)).toEqual({
+      error:
+        "next-workers: jq is not on the PATH, and CI runs 8 next-workers.jq runs",
+    });
   });
 });
