@@ -175,7 +175,7 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
 | grants revoke | 指定セッションの実行権限と資格情報を取り消し、実行の終了を要求します |
 | grants restore | execution が存在しないことの確認後に実行権限を戻します。廃止した API key は復活させません |
 
-ワークスペースの管理者はコンテナに入らず、Web のログインセッションで同じ取り消しと復元ができます。`POST /v1/admin/sessions/{id}/execution-revocation` と `POST /v1/admin/sessions/{id}/execution-restore` に `{"reason": "<text>"}` を送ります。その workspace のセッションだけが対象で、セッション id を知っている場合にだけ使えます。共有範囲や非公開チャンネルに関係なく使え、応答と記録にはセッションの内容が入りません。API key からは呼べません。
+同じ取り消しと復元をする画面は準備中です。それまでは例外として、ワークスペースの管理者がコンテナに入らず、admin のログインセッションで API を呼びます。`POST /v1/admin/sessions/{id}/execution-revocation` と `POST /v1/admin/sessions/{id}/execution-restore` に `{"reason": "<text>"}` を送ります。その workspace のセッションだけが対象で、セッション id を知っている場合にだけ使えます。共有範囲や非公開チャンネルに関係なく使え、応答と記録にはセッションの内容が入りません。API key からは呼べません。
 
 ホストの運用者が `grants revoke` で取り消したセッションは、運用者だけが `grants restore` で復元できます。管理者が復元を呼ぶと 409 `REQUEST_STALE`（`details.reason_code` は `operator_revoked`）で拒否され、何も変わりません。誰が取り消したかの記録がない取り消しも運用者の取り消しとして扱います。`reason` はセッションのイベントに残り、そのセッションを見られる人（member を含む）が読めます。
 
@@ -210,7 +210,7 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
 <a id="7-공유-범위-밖의-세션" />
 ### 7. 共有範囲外のセッション
 
-管理者でも、共有範囲外のセッションは一覧・詳細・turn に表示されません（`404`）。そのようなセッションは次の経路でだけ扱います。理由（`justification`、1000 文字まで）は判定記録に残ります。
+管理者でも、共有範囲外のセッションは一覧・詳細・turn に表示されません（`404`）。そのようなセッションは次の経路でだけ扱います。理由（`justification`、1000 文字まで）は判定記録に残ります。管理一覧、監査閲覧、管理復旧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます。管理終了は画面で行います。
 
 - **管理一覧.** `GET /v1/admin/sessions` で、管理者は範囲に関係なく workspace のセッションを新しい順に見ます。項目は作成者、agent release、状態、共有範囲などのメタデータだけで、メッセージ・タイトル・要約はありません。
 - **監査閲覧.** `POST /v1/sessions/{id}/audit-read`（`{"justification": "…"}`）はセッション詳細と turn の 1 ページ（`cursor`・`limit`）を返し、読むたびに監査記録が一つ残ります。読むだけなので、その後もメッセージ・回答・終了は `404` です。
