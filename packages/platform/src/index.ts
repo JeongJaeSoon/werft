@@ -88,6 +88,7 @@ export * from "./surface/channel-introduction-pass.ts";
 export * from "./surface/shadow-day.ts";
 export * from "./surface/ports/channel-introduction-store.ts";
 export * from "./surface/ports/publish-notice-store.ts";
+export * from "./surface/ports/welcome-due-store.ts";
 export * from "./surface/ports/channel-joinable.ts";
 export * from "./surface/ports/channel-member-checkable.ts";
 export * from "./surface/ports/channel-kind-readable.ts";
