@@ -182,7 +182,7 @@ describe("useCurrentSection", () => {
     expect(shown()).toBe("c");
   });
 
-  test("지나면 붙였던 창 listener를 모두 떼고 잡아 둔 frame을 취소한다", async () => {
+  test("지나면 붙였던 창 listener를 모두 떼고 잡아 둔 frame을 취소한다", () => {
     const TYPES = [
       "scroll",
       "resize",
@@ -201,9 +201,8 @@ describe("useCurrentSection", () => {
     try {
       const { unmount } = render(<Sections />);
       layOut({ tops: { a: -500, b: 50, c: 700 } });
-      await act(async () => {
-        fireEvent.scroll(window);
-      });
+      // The frame it asks for has not run yet when the page goes away.
+      fireEvent.scroll(window);
       unmount();
       expect(pair(added.mock.calls).map(([type]) => type).sort()).toEqual(
         [...TYPES].sort(),
