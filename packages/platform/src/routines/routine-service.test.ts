@@ -970,6 +970,95 @@ describe("stopping, turning on again and deleting", () => {
   });
 });
 
+describe("what the list and the detail say the caller may do", () => {
+  const callers = [
+    { who: "its maker", id: MAKER },
+    { who: "a manager", id: MANAGER },
+    { who: "someone who only starts work in its channel", id: READER },
+    { who: "someone who only reads the agent", id: OUTSIDER },
+    { who: "someone with nothing", id: crypto.randomUUID() },
+  ];
+  const rules = [
+    startIn(BINDING, READER),
+    manageAgent(MANAGER),
+    readAgent(MAKER),
+    readAgent(MANAGER),
+    readAgent(READER),
+    readAgent(OUTSIDER),
+  ];
+
+  test.each(callers.slice(0, 4))(
+    "$who: the same three answers the server gives to stopping, turning on again and deleting",
+    async ({ id }) => {
+      const made = routine();
+      const { service } = world(rules, [made]);
+      const caller = person(id);
+      const said = (await service.get(caller, made.id, { limit: 50 })).routine
+        .allowed;
+      const tried = {
+        pause: (await outcome(service.pause(caller, made.id))) === "ok",
+        resume: (await outcome(service.resume(caller, made.id))) === "ok",
+        delete: (await outcome(service.remove(caller, made.id))) === "ok",
+      };
+      expect(said).toEqual(tried);
+      const listed = (await service.list(caller, AGENT)).items[0]?.allowed;
+      expect(listed).toEqual(tried);
+    },
+  );
+
+  test("the five callers get these answers, spelled out", async () => {
+    const made = routine();
+    const { service } = world(rules, [made]);
+    const answers = [];
+    for (const { id } of callers) {
+      answers.push(
+        (
+          await service
+            .get(person(id), made.id, { limit: 50 })
+            .catch(() => null)
+        )?.routine.allowed ?? null,
+      );
+    }
+    const all = { pause: true, resume: true, delete: true };
+    const none = { pause: false, resume: false, delete: false };
+    expect(answers).toEqual([
+      all,
+      all,
+      { pause: true, resume: false, delete: false },
+      none,
+      null,
+    ]);
+  });
+
+  test("a channel no binding is live in does not let a start there stop it", async () => {
+    const made = routine({ channelId: "C-gone" });
+    const { service } = world(rules, [made]);
+    const detail = await service.get(person(READER), made.id, { limit: 50 });
+    expect(detail.routine.allowed).toEqual({
+      pause: false,
+      resume: false,
+      delete: false,
+    });
+  });
+
+  test("two channels of one install are judged apart: each routine in the list says what pausing it does", async () => {
+    // READER may start work in C1 but not in C3, both on the same install.
+    const inC1 = routine({ channelId: "C1" });
+    const inC3 = routine({ channelId: "C3" });
+    const { service } = world(rules, [inC1, inC3]);
+    const caller = person(READER);
+    const said = (await service.list(caller, AGENT)).items.map(
+      (item) => item.allowed?.pause,
+    );
+    const tried = [
+      (await outcome(service.pause(caller, inC1.id))) === "ok",
+      (await outcome(service.pause(caller, inC3.id))) === "ok",
+    ];
+    expect(tried).toEqual([true, false]);
+    expect(said).toEqual(tried);
+  });
+});
+
 describe("a routine's runs", () => {
   test("each run says the tokens it used and the server_down row its missed count", async () => {
     const made = routine();

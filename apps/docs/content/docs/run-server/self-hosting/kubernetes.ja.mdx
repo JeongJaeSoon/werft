@@ -182,7 +182,7 @@ egressProxy:
 ```
 
 - **api の自動スケール**（`api.autoscaling`）: api Pod の平均 CPU 使用量が `api.resources.requests.cpu`（既定 `250m`）の `targetCPUUtilizationPercentage`% を超えると `maxReplicas` まで増やし、下がると `minReplicas` まで減らします。クラスタに metrics API（metrics-server）が必要です。オンにすると Deployment に `replicas` を書かず HPA が数を決めるため、`api.replicas` は読みません。オンにする最初のアップグレードで api が一時的に 1 個まで減り、HPA が `minReplicas` に戻すことがあるので、空いている時間にオンにします。既定の目標 70% は測定値ではありません。運用中の api CPU を見て調整します。
-- **api の停止待ち**: chart の api Pod は停止シグナルを受けると `preStop` で 5 秒待ってから止まり、`terminationGracePeriodSeconds` は `50` です。Pod が Service から外れる前に届いた接続が、閉じた listener に当たって失敗しないようにするための間です。HPA は縮小のたびに api Pod を落とすので、`api.autoscaling` はこの `preStop` を持つ chart でだけオンにします。`api.terminationGracePeriodSeconds` を自分で決める場合は `50` を下回らないようにします。
+- **api の停止待ち**: chart の api Pod は停止シグナルを受けると `preStop` で 5 秒待ってから止まり、`terminationGracePeriodSeconds` は `55` です。Pod が Service から外れる前に届いた接続が、閉じた listener に当たって失敗しないようにするための間です。HPA は縮小のたびに api Pod を落とすので、`api.autoscaling` はこの `preStop` を持つ chart でだけオンにします。`api.terminationGracePeriodSeconds` を自分で決める場合は `55` を下回らないようにします。
 - **DB 接続**: api Pod 1 個は DB 接続を最大 15 個開きます。`maxReplicas` が `2` より大きい場合は、増える Pod 数 × 15 を [DB 接続の契約](/run-server/self-hosting/reference/database)の合計に足して `max_connections` と比べます。`maxReplicas: 4` なら 30 個増えます。
 - **PDB**（`podDisruptionBudget`）: ノードの退避（`kubectl drain`）や cluster autoscaler のノード縮小が一度に追い出す Pod を `maxUnavailable` 個（1 以上の整数）までにします。rollout と HPA の縮小は制限しません。egress proxy Pod は停止時に通過中の worker 接続を待たずに切ります。
 - **分散**（`topologySpread`）: Pod を zone（`topology.kubernetes.io/zone`）とノード（`kubernetes.io/hostname`）に均等に置くよう優先するだけです（`ScheduleAnyway`）。分散できなくても Pod は起動します。
@@ -306,7 +306,7 @@ worker:
   runtimeClassName: gvisor
 ```
 
-この値は scheduler だけが受け取り、セッションごとに作る worker Pod に `runtimeClassName` として付けます。api・egress proxy・scheduler などの chart Pod と pre-pull DaemonSet はノードの既定 runtime のままです。起動中の worker は、他の worker 設定を変えたときと同じく新しい設定で作り直されます。gVisor ノードに taint を付けている場合は RuntimeClass の `scheduling` で worker Pod をそのノードへ送り、pre-pull を使うなら `worker.nodeSelector`・`worker.tolerations` も合わせます。クラスターにない名前だと worker Pod の作成が拒否されてセッションが始まらないため、有効にした後でセッションを一つ実行して worker Pod の runtime を確認します。
+scheduler は、セッションごとに作る worker Pod にこの値を `runtimeClassName` として付けます。隔離確認 Job の Pod と、`conversationRuntime.enabled` で有効にした会話ランタイムの Pod も、同じ名前で起動します。会話ランタイムの Pod には最高レベルの名前（`worker.vm.runtimeClassName`）を付けません。api・egress proxy・scheduler などそれ以外の chart Pod と pre-pull DaemonSet はノードの既定 runtime のままです。起動中の worker は、他の worker 設定を変えたときと同じく新しい設定で作り直されます。gVisor ノードに taint を付けている場合は RuntimeClass の `scheduling` で worker Pod をそのノードへ送り、pre-pull を使うなら `worker.nodeSelector`・`worker.tolerations` も合わせます。会話ランタイムの Pod もこの二つの値で配置されるため、そのノードに gVisor（`runsc`）が必要です。クラスターにない名前だと worker Pod と会話ランタイム Pod の作成が拒否され、セッションが始まらず会話の turn も処理されないため、有効にした後でセッションを一つ実行して worker Pod の runtime を確認します。
 
 ```bash
 kubectl get runtimeclass gvisor

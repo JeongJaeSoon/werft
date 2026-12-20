@@ -1797,6 +1797,7 @@ describe("GET /v1/sessions/{id}/events on shutdown", () => {
         error: (message: string) => steps.push(message),
       },
       exit: (code) => exits.push(code),
+      farewellMs: 0,
       drainMs: DRAIN_MS,
       closeMs: 1_000,
     });

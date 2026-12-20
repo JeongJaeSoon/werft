@@ -50,11 +50,14 @@ import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
 import {
   type CheckpointProtocol,
   createWorkerGateway,
-  DEFAULT_LEASE_TTL_MS,
   hashWorkerToken,
   WorkerGatewayError,
   withSettingsNamedFor,
 } from "./worker-gateway.ts";
+import {
+  DEFAULT_LEASE_TTL_MS,
+  RESTART_LEASE_TTL_MS,
+} from "./worker-gateway-lease.ts";
 
 const scope = {
   session_id: "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
@@ -3302,6 +3305,82 @@ describe("WorkerGateway", () => {
     expect(beat.lease_expires_at).toBe("2026-09-22T00:00:30.000Z");
   });
 
+  test("model check: the long lease goes out on a claim and a heartbeat exactly while leaving() is true", async () => {
+    const at = new Date("2026-09-22T00:00:00Z");
+    const asked: { claim: number[]; heartbeat: number[] } = {
+      claim: [],
+      heartbeat: [],
+    };
+    let leaving = false;
+    const instance = createWorkerGateway({
+      work: work({
+        claimAtomic: async (input) => {
+          asked.claim.push(input.leaseTtlMs);
+          return {
+            outcome: "claimed",
+            binding: testBinding({
+              sessionId: scope.session_id,
+              leaseExpiresAt: new Date(input.now.getTime() + input.leaseTtlMs),
+              leaseRemainingMs: input.leaseTtlMs,
+            }),
+          };
+        },
+        heartbeatAtomic: async (input) => {
+          asked.heartbeat.push(input.leaseTtlMs);
+          return {
+            outcome: "ok",
+            leaseExpiresAt: new Date(input.now.getTime() + input.leaseTtlMs),
+            leaseRemainingMs: input.leaseTtlMs,
+            authRevision: 0,
+            controlPending: false,
+          };
+        },
+      }),
+      catalog: testCatalog({}),
+      checkpoints: acceptAllCheckpoints,
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        now: () => at,
+        leaving: () => leaving,
+      },
+    });
+    const claim = () =>
+      instance.bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: "e",
+          execution_generation: 1,
+          credential: { kind: "launch_nonce", nonce: "n" },
+        },
+      );
+    const beat = () =>
+      instance.heartbeat(BEARER, { ...scope, attempt_state: "running" });
+
+    // Every order of "api runs" and "api leaves" over three calls of each kind.
+    const orders = [false, true].flatMap((a) =>
+      [false, true].flatMap((b) => [false, true].map((c) => [a, b, c])),
+    );
+    for (const order of orders) {
+      asked.claim.length = 0;
+      asked.heartbeat.length = 0;
+      const answered: { claim: number[]; heartbeat: number[] } = {
+        claim: [],
+        heartbeat: [],
+      };
+      for (const now of order) {
+        leaving = now;
+        answered.claim.push((await claim()).lease_remaining_ms);
+        answered.heartbeat.push((await beat()).lease_remaining_ms);
+      }
+      const expected = order.map((now) =>
+        now ? RESTART_LEASE_TTL_MS : DEFAULT_LEASE_TTL_MS,
+      );
+      expect(asked).toEqual({ claim: expected, heartbeat: expected });
+      expect(answered).toEqual({ claim: expected, heartbeat: expected });
+    }
+    expect(RESTART_LEASE_TTL_MS).toBe(75_000);
+  });
+
   test("a checkpoint store that throws is a retryable 503, a verdict stays a 409", async () => {
     const outage = new Error("S3 answered 503 SlowDown");
     const throwing = createWorkerGateway({
@@ -4743,5 +4822,14 @@ describe("the lease the gateway grants", () => {
     expect(DEFAULT_LEASE_TTL_MS).toBeGreaterThan(
       WORKER_LEASE_SAFETY_MARGIN_MS + WORKER_HEARTBEAT_INTERVAL_MS,
     );
+  });
+
+  test("a leaving api's lease holds a worker past the 60 s its event and input retries run", () => {
+    // The worker's retry limit is apps/worker/src/config.ts
+    // nextInputRetryTimeoutMs: it must not give the lease up before that.
+    expect(RESTART_LEASE_TTL_MS).toBe(75_000);
+    expect(
+      RESTART_LEASE_TTL_MS - WORKER_LEASE_SAFETY_MARGIN_MS,
+    ).toBeGreaterThan(60_000);
   });
 });

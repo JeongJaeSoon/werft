@@ -7029,7 +7029,7 @@ describe.each(ENGINES)(
       [
         "a refused budget",
         async (turn) => {
-          // The proxy's grant refused its call on the person's account.
+          // The proxy's grant refused its call on the agent's account.
           await db
             .update(schema.conversationTurnPermits)
             .set({ refusal: "budget" })
@@ -7703,7 +7703,7 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const turn = await leased();
-      // The proxy's grant refused its call on the person's account.
+      // The proxy's grant refused its call on the agent's account.
       await db
         .update(schema.conversationTurnPermits)
         .set({ refusal: "budget" })
@@ -7715,7 +7715,9 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        await datedLine(SLACK_NOTICE_MESSAGES.en.budgetAccountUser),
+        await datedLine(
+          "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+        ),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
       // Unanswered: its kept input stays 7 days from that pass, for no try
@@ -8637,6 +8639,13 @@ describe.each(ENGINES)(
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
+    // The agent's line naming both, as each language says it.
+    const AGENT_LIMIT_AND_UNKNOWN_PRICE = {
+      ko: "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 관리자가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
+      ja: "エージェントの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください",
+      en: "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
+    } as const;
+
     // The card's language, else, the card following the user, the
     // requester's Werft language, else English (PM, 94S-2681).
     for (const [language, requester, locale] of [
@@ -8671,9 +8680,7 @@ describe.each(ENGINES)(
         expect(texts).toHaveLength(1);
         expect(
           texts[0]?.startsWith(
-            await datedLine(
-              SLACK_NOTICE_MESSAGES[locale].budgetAccountUserAndUnknownPrice,
-            ),
+            await datedLine(AGENT_LIMIT_AND_UNKNOWN_PRICE[locale]),
           ),
         ).toBe(true);
       });
