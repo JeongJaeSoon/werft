@@ -23,6 +23,7 @@ import {
   routineWorld,
 } from "../testing/routines.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
+import { causeOfTurn } from "./routine-of-turn.ts";
 
 // What a routine's session records and asks when the agent's own turn writes
 // to GitHub: the same path as a person's session, with the routine named on
@@ -150,14 +151,23 @@ describe("where a request is asked", () => {
     expect(approverRule(own.place).requester).toBe(true);
   });
 
-  test("a person's word that was cancelled is not the input the agent's own turn carries on: it stays the routine's", async () => {
-    await routineRun(2);
-    await personAsks(3);
+  test("the agent's own turn after a person's cancelled word still acts as that person, and that person answers", async () => {
+    await routineRun(1);
+    const sender = crypto.randomUUID();
+    await personAsks(2, sender);
     await db
       .update(turns)
       .set({ status: "cancelled" })
-      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 3)));
-    expect(await placeOf(await agentAsks(4))).toBe("scheduled");
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 2)));
+    const turnId = await agentAsks(3);
+    const cause = await causeOfTurn(db, {
+      sessionId: world.sessionId,
+      turn: { id: turnId },
+    });
+    const own = await requestPlaceOf(turnId);
+    expect(cause).toMatchObject({ kind: "user", id: sender });
+    expect(own.requesterUserId).toBe(sender);
+    expect(own.place).not.toBe("scheduled");
   });
 
   test("the agent's own turn after a routine's run that followed a person's word is the routine's again", async () => {
