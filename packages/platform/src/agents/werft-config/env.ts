@@ -25,9 +25,8 @@ function reasonToSkip(
 
 /**
  * The lines of a repository's `env` a session may take. A line is left out
- * when its name is not a variable name, is one the platform sets, is the name
- * of a secret an API connection of the workspace gives the session, or its
- * value looks like a secret.
+ * when its name is not a variable name, is one the platform sets, or is the
+ * name of a secret an API connection of the workspace gives the session.
  */
 export function usableEnv(
   env: Readonly<Record<string, string>>,
