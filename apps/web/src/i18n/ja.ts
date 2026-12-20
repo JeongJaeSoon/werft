@@ -29,6 +29,7 @@ import { githubJa } from "./github.ts";
 import { githubUserLinkJa } from "./github-user-link.ts";
 import { homeJa } from "./home.ts";
 import { homeTimelineJa } from "./home-timeline.ts";
+import { inboxJa } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedJa } from "./linked.ts";
 import { loginMethodsJa } from "./login-methods.ts";
@@ -40,6 +41,7 @@ import { modelsJa } from "./models.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { preferencesJa } from "./preferences.ts";
+import { rosterJa } from "./roster.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
 import { sessionCleanupsJa } from "./session-cleanups.ts";
 import { sessionListJa } from "./session-list.ts";
@@ -70,7 +72,7 @@ export const slackJa = {
   "slack.error.consoleOrigin":
     "コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定のため、Slack アプリを作成できません。管理者に設定を依頼してください。",
   "slack.error.eventsUrl":
-    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携 > Slack のイベントの入口アドレスを入力してください。",
+    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 接続・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
   "slack.error.creating":
     "アプリの作成結果を確認中です。管理者に Slack 上のアプリを確認してもらい、更新してください。",
   "slack.error.notInstalled":
@@ -160,7 +162,7 @@ export const slackJa = {
     "ワークスペースに App Configuration Token が登録されていないため、アプリを作成できません。",
   "slack.configToken.needs_reentry":
     "ワークスペースに保存されたトークンを使用できないため、アプリを作成できません。",
-  "slack.configToken.settings": "連携 > Slack でトークンを登録",
+  "slack.configToken.settings": "アプリ連携 > Slack でトークンを登録",
   "slack.configToken.askAdmin": "管理者にトークンの登録を依頼してください。",
   "slack.install": "Slack アプリをインストール",
   "slack.reinstall": "再インストール",
@@ -208,8 +210,8 @@ export const slackJa = {
   "slack.cardHint":
     "このエージェントが Slack で使うアプリ、アドレス、チャンネルです。",
   "slack.tokenHint":
-    "このエージェントの Slack アプリを作るときに使うワークスペースの {token} です。登録と差し替えは連携 > Slack で行います。",
-  "slack.tokenManage": "連携 > Slack で管理",
+    "このエージェントの Slack アプリを作るときに使うワークスペースの {token} です。登録と差し替えはアプリ連携 > Slack で行います。",
+  "slack.tokenManage": "アプリ連携 > Slack で管理",
   "slack.addressesHint":
     "このエージェントのアプリが使うイベントリクエスト URL です。コンソールがアプリを作るときに自動で設定し、Slack がこのアドレスを確認するとチャンネルの投稿を受け取れます。",
   "slack.appsHint":
@@ -469,6 +471,7 @@ export const ja: Record<MessageKey, string> = {
   ...authJa,
   ...homeJa,
   ...homeTimelineJa,
+  ...inboxJa,
   ...membersJa,
   ...teamsJa,
   ...teamBudgetJa,
@@ -490,6 +493,7 @@ export const ja: Record<MessageKey, string> = {
   ...loginProvidersJa,
   ...loginSessionsJa,
   ...dmJa,
+  ...rosterJa,
   ...executionLimitsJa,
   ...budgetTimeZoneJa,
   ...auditLogJa,

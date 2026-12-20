@@ -9,12 +9,25 @@ exits 0, whatever the verdict, since a failed hook fails the release; a Pod
 that does not finish inside activeDeadlineSeconds (a slow pull, Pending, a
 quota) still fails it. In a worker namespace of its own it takes the Service
 addresses from the isolation-check-targets hook (isolation-check-targets.yaml).
+
+The check runs once under the standard level's runtime, and once more, as a
+Job of its own, under worker.vm.runtimeClassName when that is set: a worker
+at the highest level has the same policy applied from another runtime.
 */}}
+{{- $variants := list (dict "suffix" "" "runtime" .Values.worker.runtimeClassName) }}
+{{- with .Values.worker.vm.runtimeClassName }}
+{{- $variants = append $variants (dict "suffix" "-vm" "runtime" .) }}
+{{- end }}
+{{- range $at, $variant := $variants }}
+{{- with $ }}
 {{- $installation := include "ap.installationId" . -}}
 {{- /* In the workers' namespace, under their policy; by address, since with the policy held the Pod cannot look a name up. In a namespace of its own it takes the addresses from the isolation-check-targets hook. */ -}}
 {{- $check := include "ap.isolationCheckTargets" . | fromJson -}}
 {{- $targets := include "ap.isolationCheckTargetsName" . -}}
-{{- $name := printf "%s-isolation-check" (include "ap.fullname" .) }}
+{{- $name := printf "%s-isolation-check%s" (include "ap.fullname" .) $variant.suffix }}
+{{- if $at }}
+---
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -58,7 +71,7 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.worker.runtimeClassName }}
+      {{- with $variant.runtime }}
       runtimeClassName: {{ . | quote }}
       {{- end }}
       {{- if include "ap.workerUserNamespace" . }}
@@ -123,6 +136,29 @@ spec:
                 echo "UNPROVEN no Service address was handed over: kubectl -n ${HANDOFF%%/*} logs ${HANDOFF#*/}"
                 verdict unproven ""
               fi
+              # What is dialled is a <host>:<port> as the hook's CLI accepts it: an
+              # IP address or a variable left unfilled, and a port of 1 to 65535.
+              # Anything else (the hook hands over what it was given) would be
+              # dialled as a name and read as blocked.
+              shaped() {
+                local host="${1%:*}" port="${1##*:}" out
+                case "$port" in "" | *[!0-9]*) return 1 ;; esac
+                [ "${#port}" -le 5 ] && [ "$((10#$port))" -ge 1 ] && [ "$((10#$port))" -le 65535 ] || return 1
+                # A zone ID (fe80::1%eth0) passes isIP, but /dev/tcp cannot dial it.
+                case "$host" in *%*) return 1 ;; esac
+                # Only the word bun prints, from a bun that exits 0, counts: one
+                # that says nothing accepts nothing.
+                out="$(HOST="$host" bun -e 'const h = process.env.HOST ?? ""; if (require("node:net").isIP(h) || /^\$\([A-Z0-9_]+\)$/.test(h)) console.log("ok")')" && [ "$out" = ok ]
+              }
+              badly=""
+              shaped "$PROXY" || badly=1
+              for target in $CLOSED; do
+                shaped "${target#*=}" || badly=1
+              done
+              if [ -n "$badly" ]; then
+                echo "UNPROVEN a Service address handed over is not <host>:<port>: kubectl -n ${HANDOFF%%/*} logs ${HANDOFF#*/}"
+                verdict unproven ""
+              fi
               {{- end }}
               if unresolved "${PROXY%:*}"; then
                 echo "UNPROVEN the egress proxy Service has no address in this Pod"
@@ -177,4 +213,6 @@ spec:
             {{- toYaml .Values.upgrade.resources | nindent 12 }}
           securityContext:
             {{- include "ap.containerSecurityContext" . | nindent 12 }}
+{{- end }}
+{{- end }}
 {{- end }}

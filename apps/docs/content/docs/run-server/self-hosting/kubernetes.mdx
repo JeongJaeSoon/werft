@@ -53,7 +53,7 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n 
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32`로 만든 64자 hex |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | object store 접근 키(IRSA 사용 시 생략) |
 
-`PLATFORM_SECRET_KEY`는 저장한 자격 증명을 암호화하며, 없으면 Pod가 뜨지 않는다. IRSA로 S3에 서명하려면 두 AWS 키를 빼고 values에 `secrets.objectStoreKeys: false`와 `serviceAccounts.api.annotations`를 둔다. 모델 key는 Secret에 넣지 않고 설치 뒤 콘솔의 **설정 > 에이전트 연결 > 모델 연결 > 연결 추가**에서 입력한다.
+`PLATFORM_SECRET_KEY`는 저장한 자격 증명을 암호화하며, 없으면 Pod가 뜨지 않는다. IRSA로 S3에 서명하려면 두 AWS 키를 빼고 values에 `secrets.objectStoreKeys: false`와 `serviceAccounts.api.annotations`를 둔다. 모델 key는 Secret에 넣지 않고 설치 뒤 콘솔의 **설정 > 연결·도구 > 모델 프로바이더 > 연결 추가**에서 입력한다.
 
 ```bash
 kubectl create namespace werft
@@ -85,7 +85,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 admin이 **설정 > 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
+이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 admin이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
 
 #### 가용성 설정(선택)
 
@@ -320,7 +320,7 @@ kubectl -n werft logs job/werft-isolation-check
 | --- | --- | --- |
 | `isolated` | worker 라벨 Pod가 egress proxy에는 닿고, 시험한 api 포트와 클러스터 DNS에는 닿지 못했다 | 없음 |
 | `reachable` | api나 DNS에 닿았다(`FAIL` 줄이 닿은 주소를 적는다). worker가 격리되지 않은 상태다 | 클러스터 CNI가 NetworkPolicy를 집행하는지 확인한다(EKS는 VPC CNI network policy agent를 켠다). `networkPolicy.enabled`가 `true`인지도 본다. 고친 뒤 같은 `VERSION`으로 4단계 명령을 다시 실행하면 Job이 다시 돈다 |
-| `unproven` | egress proxy에도 닿지 못했거나 Service 주소를 받지 못해 판정할 수 없다. 주소를 넘겨받지 못한 경우에는 `UNPROVEN no Service address was handed over` 줄이 남는다 | egress proxy Pod가 ready인지 확인하고 4단계 명령을 다시 실행한다. 주소를 넘겨받지 못했다면 줄에 적힌 넘김 Job 로그(`kubectl -n <release namespace> logs job/werft-isolation-handoff`)를 본다 |
+| `unproven` | egress proxy에도 닿지 못했거나 Service 주소를 받지 못해 판정할 수 없다. 주소를 넘겨받지 못한 경우에는 `UNPROVEN no Service address was handed over` 줄이, 넘겨받은 주소가 `<host>:<port>` 꼴이 아니면 `UNPROVEN a Service address handed over is not <host>:<port>` 줄이 남는다 | egress proxy Pod가 ready인지 확인하고 4단계 명령을 다시 실행한다. 주소를 넘겨받지 못했다면 줄에 적힌 넘김 Job 로그(`kubectl -n <release namespace> logs job/werft-isolation-handoff`)를 본다 |
 
 4. worker 노드를 점검한다. 아래 두 값은 노드의 설정이라 위 Job도 Werft도 확인하지 않는다. 틀려도 worker는 조용히 돈다. worker가 뜨는 노드(`worker.nodeSelector`로 고른 노드 풀)마다 확인한다.
 

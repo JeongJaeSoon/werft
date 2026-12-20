@@ -53,7 +53,7 @@ Create the Secret from a `0700` directory with one file per key (named after the
 | `PLATFORM_SECRET_KEY` | 64-char hex from `openssl rand -hex 32` |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Object store access keys (omit when using IRSA) |
 
-`PLATFORM_SECRET_KEY` seals stored credentials and Pods will not start without it. To sign S3 requests with IRSA instead, omit both AWS keys and set `secrets.objectStoreKeys: false` with `serviceAccounts.api.annotations` in values. Do not put model keys in the Secret—enter them after install in **Settings > Agent connections > Model connections > Add connection**.
+`PLATFORM_SECRET_KEY` seals stored credentials and Pods will not start without it. To sign S3 requests with IRSA instead, omit both AWS keys and set `secrets.objectStoreKeys: false` with `serviceAccounts.api.annotations` in values. Do not put model keys in the Secret—enter them after install in **Settings > Connections & tools > Model providers > Add connection**.
 
 ```bash
 kubectl create namespace werft
@@ -85,7 +85,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-Install and sign-in work without it, but Slack app creation, Slack/GitHub account linking, console GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, and MCP OAuth connect/re-auth cannot start. Because Slack event URLs are derived from this value, use an https origin if Slack events arrive at the console address, or have an admin save a separate public entrance's https address under **Settings > Integrations > Slack** ("Events entrance URL"). To add or change it later, rerun step 4 with the same `VERSION`.
+Install and sign-in work without it, but Slack app creation, Slack/GitHub account linking, console GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, and MCP OAuth connect/re-auth cannot start. Because Slack event URLs are derived from this value, use an https origin if Slack events arrive at the console address, or have an admin save a separate public entrance's https address under **Settings > Connections & tools > App integrations > Slack** ("Events entrance URL"). To add or change it later, rerun step 4 with the same `VERSION`.
 
 #### Availability settings (optional) [#가용성-설정선택]
 
@@ -320,7 +320,7 @@ kubectl -n werft logs job/werft-isolation-check
 | --- | --- | --- |
 | `isolated` | The Pod with the worker labels reached the egress proxy, and none of the api ports tried or the cluster DNS | Nothing |
 | `reachable` | It reached the api or DNS (the `FAIL` lines name the addresses). Workers are not isolated | Check that the cluster CNI enforces NetworkPolicy (on EKS, enable the VPC CNI network policy agent). Check that `networkPolicy.enabled` is `true`. After the fix, run the step 4 command again with the same `VERSION`; the Job runs again |
-| `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell. When no address was handed over, an `UNPROVEN no Service address was handed over` line says so | Check that the egress proxy Pods are ready and run the step 4 command again. If no address was handed over, read the hook Job's log the line names (`kubectl -n <release namespace> logs job/werft-isolation-handoff`) |
+| `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell. When no address was handed over, an `UNPROVEN no Service address was handed over` line says so, and when an address handed over is not a `<host>:<port>`, an `UNPROVEN a Service address handed over is not <host>:<port>` line does | Check that the egress proxy Pods are ready and run the step 4 command again. If no address was handed over, read the hook Job's log the line names (`kubectl -n <release namespace> logs job/werft-isolation-handoff`) |
 
 4. Check the worker nodes. These two values are node settings: neither the Job above nor Werft checks them, and workers run silently when they are wrong. Check every node workers run on (the node pool `worker.nodeSelector` picks).
 

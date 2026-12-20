@@ -81,6 +81,7 @@ spec:
                   optional: true
             {{- end }}
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
+            {{- with include "ap.workerRuntimeClassEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             # Read by the proxy no more: the API carries what it names once,
             # at its start, into every workspace's allowed addresses as
             # private ones. Handed one release more for that.

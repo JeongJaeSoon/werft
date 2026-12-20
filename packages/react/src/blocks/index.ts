@@ -1,4 +1,11 @@
 export { ApprovalInbox, type ApprovalInboxProps } from "./approval-inbox.tsx";
+export {
+  InboxContext,
+  type InboxContextProps,
+  InboxRequest,
+  type InboxRequestLabels,
+  type InboxRequestProps,
+} from "./inbox-request.tsx";
 export type {
   ApprovalLayout,
   SessionAction,

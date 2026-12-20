@@ -496,6 +496,8 @@ const ADDED: Readonly<Record<string, string>> = {
     "an installation setting, not a behavior switch: the name of the PriorityClass the chart's `worker.priorityClasses` creates reaches the scheduler Pod through it, by the path EXECUTION_K8S_WORKER_RUNTIME_CLASS takes, because a cluster-scoped object is the cluster operator's install-time choice and is read before any setting is. Only the chart sets it",
   EXECUTION_K8S_WORKER_USER_NAMESPACE:
     "an installation setting, not a behavior switch: the chart's `worker.userNamespace` value reaches the scheduler Pod through it, by the path EXECUTION_K8S_WORKER_RUNTIME_CLASS takes, because how a worker Pod is shaped on the cluster is the cluster operator's install-time choice and is read before any setting is. Only the chart sets it",
+  EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS:
+    "an installation setting, not a behavior switch: the chart's `worker.vm.runtimeClassName` value reaches the scheduler Pod and the api Pod through it, by the path EXECUTION_K8S_WORKER_RUNTIME_CLASS takes, because the RuntimeClass of the highest worker level is the cluster operator's install-time choice, made before any setting is read, and the api only asks whether it is named. Only the chart sets it",
   GIT_HTTP_PROXY_AUTHMETHOD:
     "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress report token to the proxy with its first request. Its value is a code constant, and no operator sets it",
   GIT_SSL_CAINFO: TOOL_TRUST,
