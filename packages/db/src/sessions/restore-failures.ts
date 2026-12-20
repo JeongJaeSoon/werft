@@ -347,64 +347,63 @@ export function startupFailedAttention(
 }
 
 /**
- * The timeline line and the thread notice for paths a restore left out,
- * once per revision brought back: a ready report sent again, or another
- * attempt restoring the same checkpoint, finds the line already there.
+ * The timeline lines and thread notices for what a restore left out: the
+ * paths .gitignore kept from the checkpoint, and the stash entries it did
+ * not carry. Each once per revision brought back: a ready report sent
+ * again, or another attempt restoring the same checkpoint, finds the line
+ * already there.
  */
-export async function recordUnrestoredPaths(
+export async function recordRestoreLeftOut(
   tx: Database,
   notices: SessionThreadNotices,
   input: {
     sessionId: string;
     attemptId: string;
     restoredRevision: number;
-    unrestored: { paths: readonly string[]; count: number };
+    unrestoredPaths?: { paths: readonly string[]; count: number } | undefined;
+    stashLeftOut?: StashLeftOut | undefined;
     now: Date;
   },
 ): Promise<void> {
-  const unrestored = {
-    paths: [...input.unrestored.paths],
-    count: Math.max(input.unrestored.count, input.unrestored.paths.length),
-  };
-  await recordOncePerRevision(
-    tx,
-    WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
-    input,
-    unrestored,
-  );
-  await notices.enqueueCheckpointUnrestoredNotices(tx, {
-    sessionId: input.sessionId,
-    restoredRevision: input.restoredRevision,
-    unrestored,
-  });
-}
-
-/**
- * The timeline line and the thread notice for stash entries a restore did
- * not bring back, once per revision brought back like the paths it left out.
- */
-export async function recordStashNotRestored(
-  tx: Database,
-  notices: SessionThreadNotices,
-  input: {
-    sessionId: string;
-    attemptId: string;
-    restoredRevision: number;
-    stashLeftOut: StashLeftOut;
-    now: Date;
-  },
-): Promise<void> {
-  const { ignored, overLimit, skipped } = input.stashLeftOut;
-  await recordOncePerRevision(tx, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE, input, {
-    ignored,
-    over_limit: overLimit,
-    skipped,
-  });
-  await notices.enqueueCheckpointStashNotices(tx, {
-    sessionId: input.sessionId,
-    restoredRevision: input.restoredRevision,
-    stashLeftOut: input.stashLeftOut,
-  });
+  const { sessionId, restoredRevision } = input;
+  if (input.unrestoredPaths !== undefined && input.unrestoredPaths.count > 0) {
+    const unrestored = {
+      paths: [...input.unrestoredPaths.paths],
+      count: Math.max(
+        input.unrestoredPaths.count,
+        input.unrestoredPaths.paths.length,
+      ),
+    };
+    await recordOncePerRevision(
+      tx,
+      WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+      input,
+      unrestored,
+    );
+    await notices.enqueueCheckpointUnrestoredNotices(tx, {
+      sessionId,
+      restoredRevision,
+      unrestored,
+    });
+  }
+  const left = input.stashLeftOut;
+  if (left !== undefined && left.ignored + left.overLimit + left.skipped > 0) {
+    await recordOncePerRevision(
+      tx,
+      WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
+      input,
+      {
+        ignored: left.ignored,
+        over_limit: left.overLimit,
+        skipped: left.skipped,
+      },
+    );
+    await notices.enqueueCheckpointStashNotices(tx, {
+      sessionId,
+      restoredRevision,
+      stashLeftOut: left,
+    });
+  }
 }
 
 async function recordOncePerRevision(

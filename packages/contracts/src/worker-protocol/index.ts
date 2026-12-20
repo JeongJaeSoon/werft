@@ -17,10 +17,6 @@ import {
 } from "../api/event.ts";
 import { MAX_TURN_SECONDS_MAX } from "../api/installation-config.ts";
 import {
-  MAX_UNRESTORED_PATHS,
-  UNRESTORED_PATH_PATTERN,
-} from "../api/neutral-event.ts";
-import {
   pendingQuestionSchema,
   permissionClassifierSchema,
 } from "../api/pending.ts";
@@ -67,6 +63,7 @@ import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
+import { stashLeftOutSchema, unrestoredPathsSchema } from "./ready-left-out.ts";
 import { workerReportRoutes } from "./report-routes.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
@@ -80,6 +77,7 @@ export * from "./capabilities.ts";
 export * from "./claim-git-identity.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
+export * from "./ready-left-out.ts";
 export * from "./startup-report.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
@@ -1686,27 +1684,8 @@ export const releaseResponseSchema = z.object({ released: z.boolean() });
 // that session, before the first input poll. A session resumed from `paused`
 // waits on it: this report is what makes it active again and settles the resume
 // receipt, so no queued input is handed out before the restore is proven. For
-// any other session it changes nothing. `unrestored_paths`: what the restored
-// checkpoint left out because .gitignore kept it from being stored, for the
-// session's thread. A gateway older than the field refuses it with BAD_REQUEST,
-// and the worker then reports ready without it.
-export const unrestoredPathsSchema = z
-  .object({
-    paths: z
-      .array(z.string().regex(UNRESTORED_PATH_PATTERN))
-      .max(MAX_UNRESTORED_PATHS),
-    count: z.number().int().positive(),
-  })
-  .strict();
-// `stash_left_out`: how many stash entries the restored checkpoint did not
-// carry, by reason; never sent when there were none.
-export const stashLeftOutSchema = z
-  .object({
-    ignored: z.number().int().nonnegative(),
-    over_limit: z.number().int().nonnegative(),
-    skipped: z.number().int().nonnegative(),
-  })
-  .strict();
+// any other session it changes nothing. `unrestored_paths` and
+// `stash_left_out`: what the restored checkpoint left out (ready-left-out.ts).
 export const workerReadyRequestSchema = workerScopeSchema
   .extend({
     restored_revision: revisionSchema.nullable(),

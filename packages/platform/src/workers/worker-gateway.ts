@@ -255,6 +255,7 @@ import {
   proxyReads,
   publicRegistry,
 } from "./private-upstream.ts";
+import { readyLeftOut } from "./ready-left-out.ts";
 import {
   type RestorePlanInput,
   restorableOnWire,
@@ -3611,20 +3612,7 @@ export function createWorkerGateway(deps: {
         fence,
         now: now(),
         restoredRevision: request.restored_revision,
-        ...(request.unrestored_paths === undefined ||
-        request.restored_revision === null
-          ? {}
-          : { unrestoredPaths: request.unrestored_paths }),
-        ...(request.stash_left_out === undefined ||
-        request.restored_revision === null
-          ? {}
-          : {
-              stashLeftOut: {
-                ignored: request.stash_left_out.ignored,
-                overLimit: request.stash_left_out.over_limit,
-                skipped: request.stash_left_out.skipped,
-              },
-            }),
+        ...readyLeftOut(request),
       });
       if (result.outcome === "restore_mismatch") {
         throw new WorkerGatewayError(
