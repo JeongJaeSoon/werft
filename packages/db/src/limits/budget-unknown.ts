@@ -540,14 +540,10 @@ const listOf = (values: readonly string[]) =>
     sql`, `,
   );
 
-/**
- * The classes of a conversation call of no turn whose issue sized it to its
- * one request: its max_request_bytes are the bytes the proxy let through.
- */
-const SIZED_CALL_CLASSES = ["m1", "summary"] as const;
-
-const sizedCall = sql`(${conversationCalls.conversationTurnId} IS NULL
-  AND ${conversationCalls.callClass} IN (${listOf(SIZED_CALL_CLASSES)}))`;
+// The classes whose issue sized the call to its one request: max_request_bytes
+// are the bytes the proxy let through. Only an m2 call can name a turn
+// (conversation_calls_conversation_turn_check), so these name none.
+const sizedCall = sql`${conversationCalls.callClass} IN (${listOf(["m1", "summary"])})`;
 
 // Reservations of unknown end whose call can no longer run: its turn ended
 // (cancelled or failed for a session's; any end for a conversation turn's),

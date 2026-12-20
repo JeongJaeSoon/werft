@@ -145,6 +145,7 @@ describe("a sized conversation call of no turn, of unknown end", () => {
     callClass: ConversationCallClass;
     startedAgo?: string;
     inFlight?: boolean;
+    unmetered?: boolean;
   }) {
     const teamId = crypto.randomUUID();
     await pool.query(
@@ -189,7 +190,7 @@ describe("a sized conversation call of no turn, of unknown end", () => {
       path: "/v1/messages",
       ...LIMITS,
       reserve: { costUsd: RESERVE.costUsd, tokens: RESERVE.tokens },
-      unmetered: false,
+      unmetered: input.unmetered ?? false,
       pricedBy: "table",
       ttlMs: 120_000,
     });
@@ -258,6 +259,16 @@ describe("a sized conversation call of no turn, of unknown end", () => {
     expect(
       (await settle()).filter((line) => line.callId === call.callId),
     ).toEqual([]);
+  });
+
+  test("an unmetered m1 call is settled at its tokens and no cost", async () => {
+    const call = await sizedCall({ callClass: "m1", unmetered: true });
+    await settle();
+    expect(await reservationOf(call.callId)).toMatchObject({
+      resolution: "estimated",
+      settledCostUsd: 0,
+      settledTokens: ESTIMATE_TOKENS,
+    });
   });
 
   test("a summary call is settled the same way, and an m1 call still in flight too, told in its transaction", async () => {
