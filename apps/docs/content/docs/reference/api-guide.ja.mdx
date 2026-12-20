@@ -153,11 +153,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 ### セッションのタイトル
 
-タイトルを渡さなければ最初のメッセージから作ります。後で変えるには `PATCH` を送ります。
-
-```bash
-curl -sS -X PATCH "$API/v1/sessions/$SID" "${H[@]}" -d '{"title":"Weekly meeting summary"}'
-```
+タイトルを渡さなければ最初のメッセージから作ります。後で変えるには、コンソールのセッション画面の **詳細** タブで **名前を変更** を使います。API キーでは変更できません。
 
 - タイトルは 80 文字までです。空、またはそれより長いと `400` です。
 - 変えられるのはセッションを作った人、エージェントの管理者、ワークスペース管理者だけです。
@@ -459,21 +455,22 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
-curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${H[@]}"
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}"
 ```
 
 {/*
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}" \
   | jq -e '.period == "session_lifetime" and .cost.kind == "estimated"'
-curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" \
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}" \
   | jq -e '.scope == "me" and .basis.sessions == "created_in_period"'
+curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" | grep -qx 403
 curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -qx 403
 ```
 */}
 
-- セッション: `cost.amount_usd`、`token_count`、予算を超えたか（`budget_exceeded`）が返ります。
-- 期間の合計: `scope` は `me`、`agent`（`agent_id` と一緒に）、`installation` のどれかです。API キーで読めるのは `me` だけで、`agent` と `installation` は `403` です。`cost_usd` と `run_seconds` が返ります。
+- セッション: `cost.amount_usd`、`token_count`、予算を超えたか（`budget_exceeded`）が返ります。API キーで読みます。
+- 期間の合計: ログイン Cookie（`WEB`）でだけ読めます。API キーは `403` `web_session_required` です。`scope` は `me`、`agent`（`agent_id` と一緒に）、`installation` のどれかです。`cost_usd` と `run_seconds` が返ります。
 - 課金しないモデル接続は `cost.kind: "unmetered"` です（[モデル接続](/run-server/self-hosting/model-connections)）。
 
 ## 9. Idempotency-Key で安全に再試行する

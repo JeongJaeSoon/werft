@@ -186,7 +186,7 @@ A key made with `keys create <owner_id>` is an operator key. It groups sessions 
 
 - A personal key has only the scopes both the key and its maker's current role allow. Once that person's account or membership is disabled, the next request gets `401`.
 - Whatever its scopes, an API key cannot perform management actions (member management, session takeover, key issuance) (`403`). Management actions use a person's sign-in session.
-- A personal key or an agent key cannot answer permission requests or questions (`403`, `reason_code: role`; `self_approval` for a session that key started). A person signed in on the web or a linked Slack user answers them.
+- A personal key or an agent key cannot answer permission requests or questions (`403`, `reason_code: web_session_required`). A person signed in on the web or a linked Slack user answers them.
 <a id="5-멤버-내보내기와-인수" />
 ### 5. Offboarding members and taking over sessions
 

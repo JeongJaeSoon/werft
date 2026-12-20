@@ -8,8 +8,9 @@ import type {
   SessionService,
 } from "@werft-ai/platform";
 import { createApiApp } from "./app.ts";
+import { type ApiKeyKind, KEY_ROUTES, keyRouteOf } from "./key-routes.ts";
 import { hashApiKey } from "./keys.ts";
-import { API_ROUTE_SCOPES } from "./openapi.ts";
+import { API_ROUTE_SCOPES, type ApiOperationId } from "./openapi.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { registerAuthRoutes } from "./routes/access-control/auth.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
@@ -40,7 +41,11 @@ function recorder<T>(calls: string[]): T {
   ) as T;
 }
 
-function appWithKey(scopes: readonly SessionScope[], calls: string[]) {
+function appWithKey(
+  scopes: readonly SessionScope[],
+  calls: string[],
+  kind: ApiKeyKind = "operator",
+) {
   const token = "csp_matrix";
   const app = createApiApp({
     keyStore: {
@@ -50,7 +55,7 @@ function appWithKey(scopes: readonly SessionScope[], calls: string[]) {
               id: "key-1",
               ownerId: "owner-a",
               workspaceId: null,
-              kind: "operator" as const,
+              kind,
               createdByUserId: null,
               creatorRole: null,
               scopes: [...scopes],
@@ -86,8 +91,22 @@ function concrete(path: string): string {
     .replace("{push_request_id}", SESSION);
 }
 
-// Every declared route is served.
-const SERVED = API_ROUTE_SCOPES;
+// The scope check is the first refusal only for a key that may call the
+// route at all, so each route is tried with the first kind the key table
+// names. A scoped route no key may call is refused before its scope is read
+// (key-routes.test.ts).
+function kindOf(route: { method: string; path: string }): ApiKeyKind | null {
+  const operationId = keyRouteOf(route.method, concrete(route.path));
+  const kinds: readonly ApiKeyKind[] | undefined =
+    operationId === null
+      ? undefined
+      : (KEY_ROUTES as Partial<Record<ApiOperationId, readonly ApiKeyKind[]>>)[
+          operationId
+        ];
+  return kinds?.[0] ?? null;
+}
+
+const SERVED = API_ROUTE_SCOPES.filter((route) => kindOf(route) !== null);
 
 describe("scope matrix: every scoped route", () => {
   for (const route of SERVED) {
@@ -98,6 +117,7 @@ describe("scope matrix: every scoped route", () => {
       const { app, token } = appWithKey(
         SESSION_SCOPE_VALUES.filter((scope) => scope !== route.scope),
         calls,
+        kindOf(route) ?? "operator",
       );
       let bodyRead = false;
       const body =
@@ -132,7 +152,11 @@ describe("scope matrix: every scoped route", () => {
 
     test(`${label} is admitted with only ${route.scope}`, async () => {
       const calls: string[] = [];
-      const { app, token } = appWithKey([route.scope], calls);
+      const { app, token } = appWithKey(
+        [route.scope],
+        calls,
+        kindOf(route) ?? "operator",
+      );
       const response = await app.request(concrete(route.path), {
         method: route.method,
         headers: {
@@ -149,8 +173,8 @@ describe("scope matrix: every scoped route", () => {
 
   test("a key issued before scopes (none held) is refused everywhere", async () => {
     const calls: string[] = [];
-    const { app, token } = appWithKey([], calls);
     for (const route of SERVED) {
+      const { app, token } = appWithKey([], calls, kindOf(route) ?? "operator");
       const response = await app.request(concrete(route.path), {
         method: route.method,
         headers: { Authorization: `Bearer ${token}` },
@@ -205,5 +229,12 @@ describe("requiredScope", () => {
     expect(requiredScope("GET", `/v1/sessions/${SESSION}/x/turns`)).toBeNull();
     expect(requiredScope("POST", "/v1/auth/logout")).toBeNull();
     expect(requiredScope("POST", "/v1/auth/login")).toBeNull();
+  });
+
+  test("asks the audit log's list and count for sessions:read at the edge, as any signed-in read", () => {
+    expect(requiredScope("GET", "/v1/audit/events")).toBe("sessions:read");
+    expect(requiredScope("GET", "/v1/audit/events/counts")).toBe(
+      "sessions:read",
+    );
   });
 });

@@ -219,8 +219,28 @@ export const listTeamsQuerySchema = paginationQuerySchema.extend({
       "Keeps the teams whose name contains it, ignoring case. `%` and `_` match themselves.",
   }),
 });
+/**
+ * A team lead as every member of the workspace reads it: the name and nothing
+ * else. Their email is the member list's.
+ */
+export const teamLeadSchema = z
+  .object({
+    user_id: userIdSchema,
+    display_name: z.string().nullable(),
+  })
+  .strict();
+
+export const teamListItemSchema = teamViewSchema
+  .extend({
+    leads: z.array(teamLeadSchema).optional().meta({
+      description:
+        "The team's active leads, earliest added first. Absent from an API older than this field.",
+    }),
+  })
+  .strict();
+
 /** The workspace's teams, by name then id. */
-export const listTeamsResponseSchema = pageSchema(teamViewSchema);
+export const listTeamsResponseSchema = pageSchema(teamListItemSchema);
 
 // ---------------------------------------------------------------------------
 // Agent admins: people and teams
@@ -369,6 +389,7 @@ export const listMyTeamsResponseSchema = pageSchema(
 );
 
 export type TeamView = z.infer<typeof teamViewSchema>;
+export type TeamListItem = z.infer<typeof teamListItemSchema>;
 export type TeamDetail = z.infer<typeof teamDetailSchema>;
 export type TeamPublicDetail = z.infer<typeof teamPublicDetailSchema>;
 export type GetTeamResponse = z.infer<typeof getTeamResponseSchema>;

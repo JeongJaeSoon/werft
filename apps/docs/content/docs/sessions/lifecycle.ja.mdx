@@ -200,16 +200,16 @@ curl -sS "$API/v1/sessions/$SID/usage" -H "Authorization: Bearer $KEY" \
 </Tab>
 </Tabs>
 
-期間合計（`GET /v1/usage/summary`）と個人向けセッション設定値（`GET /v1/limits?scope=me`）は HTTP API で取得します。`since` は `YYYY-MM-DD`（UTC 00:00）またはオフセット付き時刻で、`until` を省くと現在までです。`group_by=agent` または `group_by=user` を付けると `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` が返ります（メールは含まず、`scope=me` の本人以外の `name` は `null`、エージェントや作成者なしのセッションは `id: null`）。
+期間合計（`GET /v1/usage/summary`）と個人向けセッション設定値（`GET /v1/limits?scope=me`）は、サインイン済みの Web セッション（[作成](/agents/create#ログイン) の `WEB` ヘッダー）から HTTP API で取得します。API キーは `403` `web_session_required` で拒否されます。`since` は `YYYY-MM-DD`（UTC 00:00）またはオフセット付き時刻で、`until` を省くと現在までです。`group_by=agent` または `group_by=user` を付けると `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` が返ります（メールは含まず、`scope=me` の本人以外の `name` は `null`、エージェントや作成者なしのセッションは `id: null`）。
 
 ```bash
-curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" "${WEB[@]}" \
   | jq '{session_count, cost_usd, cost_complete, groups: [.groups[] | {name, session_count, cost_usd}]}'
 ```
 
-- `scope=me`: 期間内に自分（個人キーは発行者）が開始したセッションの合計。
-- `scope=agent&agent_id=…`: 対象エージェントの全セッション合計。ワークスペースの管理者とそのエージェント管理者のみ閲覧可能（その他メンバー・API キーは `403`、存在しないエージェントは `404`、`group_by` 併用不可）。
-- `scope=installation` と `GET /v1/limits`（SDK `limits.get()` を含む）: ログイン済みワークスペースの管理者専用（API キー・一般メンバーは `403`）。`GET /v1/limits` の `usage.outputs` は `out/` 成果物のサイズ（`used_bytes`、`updated_at`、`complete`）で checkpoint 間の重複を除いて集計され、`usage.storage` や `storage_limit_bytes` とは別管理です。
+- `scope=me`: 期間内に自分が開始したセッションの合計。
+- `scope=agent&agent_id=…`: 対象エージェントの全セッション合計。ワークスペースの管理者とそのエージェント管理者のみ閲覧可能（その他メンバーは `403`、存在しないエージェントは `404`、`group_by` 併用不可）。
+- `scope=installation` と `GET /v1/limits`: ログイン済みワークスペースの管理者専用（一般メンバーは `403`、API キーは `403` `web_session_required`）。`GET /v1/limits` の `usage.outputs` は `out/` 成果物のサイズ（`used_bytes`、`updated_at`、`complete`）で checkpoint 間の重複を除いて集計され、`usage.storage` や `storage_limit_bytes` とは別管理です。
 - `GET /v1/limits?scope=me`: ログイン済みメンバーなら誰でもセッション単位の設定値（`max_turn_seconds`、`session_cost_limit_usd`、`session_token_limit`）のみ取得可能（`usage` なし、API キーは `403`）。
 
 リファレンス: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
@@ -219,8 +219,8 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Au
 Web コンソールのセッション画面は、上から**自分のセッション**へ戻る経路、タイトルと状態の点、進行行（ステップ、ツール呼び出し、所要時間、費用の合計）を置き、中央に会話と入力欄、横にセッション情報パネルを置く。セッション情報パネルには3つのタブがある。
 
 - **成果物**: 成果、PR・レビュー、`out/` ファイル、GitHub 作業。最初に開くタブ。
-- **アクティビティ**: ターンごとに1行（指示、状態、所要時間）。終わったターンのコンテキストトークン、前半を要約したかどうか、時間の内訳（待機・起動・モデル・ツール・承認待ち・仕上げ）、打ち切られた理由とブロックされた理由は、その行の下に展開しなくても常に表示される。
-- **詳細**: タイトルと名前の変更、セッション ID、エージェントとリリース、依頼者、開始元、最初のメッセージ、開始日時、共有範囲、費用（トークン数と見積もりの根拠を含む）、コンテキストの使用量。一番下に**一時停止**・**再開**・**セッションを終了**などの操作ボタンがある。
+- **アクティビティ**: ターンごとに1行（指示、状態、所要時間）。終わったターンのコンテキストトークン、前半を要約したかどうか、時間の内訳（待機・起動・モデル・ツール・承認待ち・仕上げ）、打ち切られた理由とブロックされた理由は、その行の下に展開しなくても常に表示される。チェックポイント: 作業スペースを保存した場所を新しい順のタイムラインで表示し、10件ずつ追加で読み込む。試行が切り替わる箇所には「#n から続行」「新規開始」が付き、リポジトリのないセッションは変更ファイルを数えない。
+- **詳細**: タイトルと名前の変更、セッション ID、エージェントとリリース、依頼者、開始元、最初のメッセージ、開始日時、共有範囲、費用（トークン数と見積もりの根拠を含む）、コンテキストの使用量。値の一覧の下にある**管理画面で開く**リンク（ワークスペース管理者のみ表示）で管理側のセッション一覧を開く。一番下に**一時停止**・**再開**・**セッションを終了**などの操作ボタンがある。
 
 広い画面ではセッション情報パネルが会話の横に常に開いており、狭い画面ではヘッダーの**サイドパネルを開く**で開く。アドレスに `?tab=activity` か `?tab=info` を付けるとそのタブで開く。
 

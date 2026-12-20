@@ -58,6 +58,7 @@ export function testConfig(
     tmpfsSizeBytes: 16 * 1024 * 1024,
     tolerations: [],
     user: "1000:1000",
+    vmRuntimeClassName: null,
     workerServiceAccount: null,
     workspaceDir: "/workspace",
     volumeNamePrefix: "werft-ws-",

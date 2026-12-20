@@ -74,6 +74,7 @@ export {
   usePendingRequests,
   useSendMessage,
   useSession,
+  useSessionCheckpoints,
   useSessionControl,
   useSessionEvents,
   useSessionShare,

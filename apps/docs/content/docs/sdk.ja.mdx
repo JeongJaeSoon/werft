@@ -32,7 +32,7 @@ const werft = new Werft({
 
 `apiKey` はエラーメッセージ、`inspect`、JSON のいずれにも出力されません。型は OpenAPI から生成され、レスポンスの enum は開いた union なのでサーバーが新しい値を追加しても壊れません（リクエスト型は閉じています）。SDK はレスポンス本文のスキーマ検証を行わず、検証は `@werft-ai/client` の `validate` が担います。
 
-`sessions.list` と `turns.list` は `await` で最初のページ（最終ページの `page.nextPage()` は `null`）、`for await` で全項目を返します。`pause`・`resume`・`terminate`・`close` の `expected_revision` は呼び出し側が渡し、SDK が補完したり `REVISION_CONFLICT` を自動再送したりはしません。`limits.get`（`GET /v1/limits`）はサインイン済みワークスペースの管理者専用で、API キーでは 403 になります。
+`sessions.list` と `turns.list` は `await` で最初のページ（最終ページの `page.nextPage()` は `null`）、`for await` で全項目を返します。`pause`・`resume`・`terminate`・`close` の `expected_revision` は呼び出し側が渡し、SDK が補完したり `REVISION_CONFLICT` を自動再送したりはしません。
 
 ## 承認用のキーを分けて使う [#separate-approval-key]
 
@@ -59,7 +59,7 @@ const approver = werft.withOptions({
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | セッションの制御とクローズ | [状態とライフサイクル](/sessions/lifecycle)、[クローズ](/sessions/close) |
 | `sessions.recoveryDecisions.create` | 復旧判断の送信 | [状態とライフサイクル](/sessions/lifecycle) |
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | push リクエストと PR 操作 | [push リクエストとレシート](/approvals/request) |
-| `receipts.get`, `auth.me`, `connections.list`, `limits.get`, `root.get` | レシート・認証・接続・上限・状態 | [push リクエストとレシート](/approvals/request) |
+| `receipts.get`, `auth.me`, `connections.list`, `root.get` | レシート・認証・接続・状態 | [push リクエストとレシート](/approvals/request) |
 
 ## エラー [#errors]
 
@@ -132,7 +132,7 @@ console.log(turn.status);
 
 完了判定は `GET …/turns/{turn_id}` の `status` が終了状態（`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`）になるか `ended_at` が入った時点であり、`result` イベントは完了判定ではありません。`onRequest` ハンドラーはセキュリティ境界なので、厳密に一致する入力だけを許可し、それ以外は `reason` を付けて拒否します。`undefined` を返すか該当 kind のハンドラーを置かなければリクエストは開いたまま残り、Webコンソールや Slack の人が応答できます。
 
-回答結果（`AnswerOutcome`）は `accepted`、`left_open`、`too_late`（`REQUEST_EXPIRED`・`REQUEST_STALE`）、`conflict` の 4 種です。API 応答には `sessions:approve` が必要で、ワークスペース内の個人・エージェントキーはスコープがあっても `403 FORBIDDEN`（`reason_code: role`）になるため、開発用サーバーの運用者キー以外はハンドラーなしで待機します。期限は `signal` のみで、`events` を有効にすると追加ストリームで検知を早め、失敗時はポーリングで継続します。1 回だけ処理するには `answerPending(werft, sessionId, approvals)` を使います。
+回答結果（`AnswerOutcome`）は `accepted`、`left_open`、`too_late`（`REQUEST_EXPIRED`・`REQUEST_STALE`）、`conflict` の 4 種です。API 応答には `sessions:approve` が必要で、ワークスペース内の個人・エージェントキーはスコープがあっても `403 FORBIDDEN`（`reason_code: web_session_required`）になるため、開発用サーバーの運用者キー以外はハンドラーなしで待機します。期限は `signal` のみで、`events` を有効にすると追加ストリームで検知を早め、失敗時はポーリングで継続します。1 回だけ処理するには `answerPending(werft, sessionId, approvals)` を使います。
 
 ## セッションのクローズと push
 

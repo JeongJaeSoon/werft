@@ -178,7 +178,7 @@ workspace admin은 컨테이너에 들어가지 않고 웹 로그인 세션으�
 
 - 개인 key는 key의 scope와 만든 사람의 지금 역할이 허용하는 scope의 교집합만 갖는다. 그 사람의 계정이나 membership이 비활성이 되면 다음 요청부터 `401`이다.
 - API key는 scope와 관계없이 관리 동작(멤버 관리, 세션 인수, key 발급)을 하지 못한다(`403`). 관리 동작은 사람의 로그인 세션으로 한다.
-- 개인 key와 에이전트 key는 권한 요청과 질문에 답하지 못한다(`403`, `reason_code: role`. 그 key가 시작한 세션이면 `self_approval`). 웹에 로그인한 사람이나 연결된 Slack 사용자가 답한다.
+- 개인 key와 에이전트 key는 권한 요청과 질문에 답하지 못한다(`403`, `reason_code: web_session_required`). 웹에 로그인한 사람이나 연결된 Slack 사용자가 답한다.
 ### 5. 멤버 내보내기와 인수
 
 admin이 로그인 세션으로 `POST /v1/members/{user_id}/disable`(본문 `{}` 또는 `{"reason": "…"}`)을 부른다. 다른 admin도 비활성으로 만들 수 있다. 자기 자신은 비활성으로 만들 수 없고(`403 SELF_PROTECTED`), 마지막 살아 있는 admin도 비활성으로 만들 수 없다(`409 LAST_ADMIN`). 비상 관리자도 다른 admin을 비상 관리자로 바꾸기 전에는 비활성으로 만들 수 없다(`409 REVISION_CONFLICT`, `reason_code: emergency_admin`).

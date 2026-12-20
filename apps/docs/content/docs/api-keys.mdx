@@ -20,13 +20,13 @@ API 키는 `/v1` 세션 API를 부르는 Bearer 토큰(`Authorization: Bearer <k
 
 | scope | 허용 작업 |
 | --- | --- |
-| `sessions:read` | 세션·턴·이벤트·사용량·receipt 읽기 |
+| `sessions:read` | 세션·턴·이벤트·세션 사용량·receipt 읽기 |
 | `sessions:write` | 세션 생성, 메시지 전송, push 요청 |
 | `sessions:control` | `interrupt`, `pause`, `resume`, `close`, `terminate` |
 | `sessions:approve` | PR 열기·코멘트(권한 요청·질문 답변은 워크스페이스 키 불가) |
 | `sessions:recover` | 복구 결정(`write`·`control`에 미포함) |
 
-필요한 scope가 없으면 본문을 읽기 전에 `403 FORBIDDEN`이 돌아온다. 개인 키·에이전트 키 모두 `sessions:approve`를 넣어 발급할 수 있지만, 권한 요청과 질문에 답하면 `403 FORBIDDEN`(`reason_code: role`)으로 거절된다. 답변은 웹 콘솔·Slack에 로그인한 사람만 가능하며 개발용 서버의 운영자 키(`scripts/local.sh key`)만 예외다. PR은 `sessions:write`(세션 생성 키)나 별도의 `sessions:read`·`sessions:approve` 키(공유 범위 내)로 열 수 있다([권한](/agents/permissions), [승인용 key 따로 쓰기](/sdk#separate-approval-key)).
+필요한 scope가 없으면 본문을 읽기 전에 `403 FORBIDDEN`이 돌아온다. 개인 키·에이전트 키 모두 `sessions:approve`를 넣어 발급할 수 있지만, 권한 요청과 질문에 답하면 `403 FORBIDDEN`(`reason_code: web_session_required`)으로 거절된다. 답변은 웹 콘솔·Slack에 로그인한 사람만 가능하며 개발용 서버의 운영자 키(`scripts/local.sh key`)만 예외다. PR은 `sessions:write`(세션 생성 키)나 별도의 `sessions:read`·`sessions:approve` 키(공유 범위 내)로 열 수 있다([권한](/agents/permissions), [승인용 key 따로 쓰기](/sdk#separate-approval-key)).
 
 선택 필드 `name`은 앞뒤 공백 제외 1~64자(미지정 시 `null`), key의 만료는 발급할 때 정해진다. `expires_at`을 비우면 지금부터 90일 뒤에 만료되고, 더 뒤의 날짜는 그 종류 key의 최대 수명(관리자가 바꾸지 않았으면 365일)까지 받는다. 최대 수명을 넘는 날짜는 `400 BAD_REQUEST`이고 `details.reason_code: expires_beyond_max`와 최대 날수(`details.max_days`)가 실린다. 웹 콘솔의 **새 에이전트 키** 화면은 만료일을 90일 뒤로 채워 두며, 비워도 같은 90일이다. 관리자가 그 종류를 제한 없음으로 둔 설치에서만 `expires_at` 없이 발급한 key가 폐기할 때까지 유효하다([로그인과 키의 최대 수명](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)). 최대 수명을 바꾸면 그 뒤에 발급하는 key부터 듣고, 이미 있는 key의 만료는 그대로다. 만료 없는 key는 관리자가 최대 수명을 적용한 때에만 그때부터 30일 뒤 만료를 받는다. **조직 관리 키**(Terraform·CI·SCIM용)는 아직 발급할 수 없어 admin 화면에 **준비 중입니다**로 표시되며, 제공 시 만료일이 필수다.
 
