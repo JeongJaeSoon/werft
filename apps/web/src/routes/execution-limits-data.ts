@@ -35,6 +35,7 @@ export type NumberLimit = {
     | "checkpoint"
     | "stopped"
     | "paused"
+    | "detached"
     | "gcAge"
     | "replayBytes"
     | "contentBytes"
@@ -177,6 +178,15 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     key: "workspace_paused_ttl_sec",
     name: "paused",
     env: "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
+    min: 0,
+    aboveMin: false,
+    max: 315_360_000,
+    whole: true,
+  },
+  {
+    key: "workspace_detached_ttl_sec",
+    name: "detached",
+    env: undefined,
     min: 0,
     aboveMin: false,
     max: 315_360_000,

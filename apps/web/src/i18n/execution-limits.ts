@@ -216,7 +216,7 @@ export const executionLimitsKo = {
   "limits.stopped.unit": "초",
   "limits.stopped.value": "{value}초",
   "limits.stopped.refused":
-    "멈춘 세션과 일시 정지한 세션의 작업 공간을 회수하지 않습니다. 끝난 세션의 작업 공간은 계속 회수합니다.",
+    "멈춘·일시 정지한·쉬는 세션의 작업 공간을 회수하지 않습니다. 끝난 세션의 작업 공간은 계속 회수합니다.",
   "limits.stopped.applies":
     "저장하면 10초 안에 다음 정리부터 적용됩니다. 줄이면 이미 그 시간을 넘긴 작업 공간을 다음 정리 때 회수합니다.",
   "limits.stopped.invalid": "0부터 {max}까지의 정수(초)를 적으세요.",
@@ -230,12 +230,26 @@ export const executionLimitsKo = {
   "limits.paused.unit": "초",
   "limits.paused.value": "{value}초",
   "limits.paused.refused":
-    "멈춘 세션과 일시 정지한 세션의 작업 공간을 회수하지 않습니다. 끝난 세션의 작업 공간은 계속 회수합니다.",
+    "멈춘·일시 정지한·쉬는 세션의 작업 공간을 회수하지 않습니다. 끝난 세션의 작업 공간은 계속 회수합니다.",
   "limits.paused.applies":
     "저장하면 10초 안에 다음 정리부터 적용됩니다. 줄이면 이미 그 시간을 넘긴 작업 공간을 다음 정리 때 회수합니다.",
   "limits.paused.invalid": "0부터 {max}까지의 정수(초)를 적으세요.",
   "limits.paused.saved":
     "일시 정지한 세션의 작업 공간 보존 시간을 저장했습니다.",
+  "limits.detached.title": "쉬는 세션의 작업 공간",
+  "limits.detached.hint":
+    "작업자가 떠나 쉬고 있는 열린 세션의 작업 공간을, 작업자가 떠난 때부터 남겨 두는 시간입니다.",
+  "limits.detached.detail":
+    "마지막으로 돈 턴까지 체크포인트가 덮은 세션만 지나면 회수하고, 다음 입력은 그 체크포인트에서 새 작업 공간으로 되살립니다. 0이면 다음 정리 때 바로 회수합니다.",
+  "limits.detached.label": "작업자가 떠난 뒤 남겨 두는 시간 (초)",
+  "limits.detached.unit": "초",
+  "limits.detached.value": "{value}초",
+  "limits.detached.refused":
+    "멈춘·일시 정지한·쉬는 세션의 작업 공간을 회수하지 않습니다. 끝난 세션의 작업 공간은 계속 회수합니다.",
+  "limits.detached.applies":
+    "저장하면 10초 안에 다음 정리부터 적용됩니다. 줄이면 이미 그 시간을 넘긴 작업 공간을 다음 정리 때 회수합니다.",
+  "limits.detached.invalid": "0부터 {max}까지의 정수(초)를 적으세요.",
+  "limits.detached.saved": "쉬는 세션의 작업 공간 보존 시간을 저장했습니다.",
   "limits.gcAge.title": "새 작업 공간 보호",
   "limits.gcAge.hint":
     "작업 공간이 만들어진 뒤 회수 대상이 되기까지 기다리는 시간입니다.",
@@ -704,7 +718,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.stopped.unit": "seconds",
     "limits.stopped.value": "{value} seconds",
     "limits.stopped.refused":
-      "no stopped or paused session's workspace is reclaimed; finished sessions' workspaces still are.",
+      "no stopped, paused or idle session's workspace is reclaimed; finished sessions' workspaces still are.",
     "limits.stopped.applies":
       "A save applies within 10 seconds, from the next cleanup on. A shorter time reclaims workspaces already past it at the next cleanup.",
     "limits.stopped.invalid":
@@ -719,11 +733,26 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.paused.unit": "seconds",
     "limits.paused.value": "{value} seconds",
     "limits.paused.refused":
-      "no stopped or paused session's workspace is reclaimed; finished sessions' workspaces still are.",
+      "no stopped, paused or idle session's workspace is reclaimed; finished sessions' workspaces still are.",
     "limits.paused.applies":
       "A save applies within 10 seconds, from the next cleanup on. A shorter time reclaims workspaces already past it at the next cleanup.",
     "limits.paused.invalid": "Enter a whole number of seconds from 0 to {max}.",
     "limits.paused.saved": "Saved how long paused sessions keep workspaces.",
+    "limits.detached.title": "Idle sessions' workspaces",
+    "limits.detached.hint":
+      "How long an open session whose worker left keeps its workspace, from when the worker left.",
+    "limits.detached.detail":
+      "Only a session whose checkpoint covers its last turn is reclaimed past it, and its next input restores that checkpoint on a new workspace. With 0 it is reclaimed at the next cleanup.",
+    "limits.detached.label": "Keep after the worker left (seconds)",
+    "limits.detached.unit": "seconds",
+    "limits.detached.value": "{value} seconds",
+    "limits.detached.refused":
+      "no stopped, paused or idle session's workspace is reclaimed; finished sessions' workspaces still are.",
+    "limits.detached.applies":
+      "A save applies within 10 seconds, from the next cleanup on. A shorter time reclaims workspaces already past it at the next cleanup.",
+    "limits.detached.invalid":
+      "Enter a whole number of seconds from 0 to {max}.",
+    "limits.detached.saved": "Saved how long idle sessions keep workspaces.",
     "limits.gcAge.title": "New workspace protection",
     "limits.gcAge.hint":
       "How long a workspace waits after it is made before it can be reclaimed.",
@@ -1206,7 +1235,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.stopped.unit": "秒",
     "limits.stopped.value": "{value} 秒",
     "limits.stopped.refused":
-      "停止したセッションと一時停止したセッションの作業領域を回収しません。終了したセッションの作業領域は回収し続けます。",
+      "停止・一時停止・待機中のセッションの作業領域を回収しません。終了したセッションの作業領域は回収し続けます。",
     "limits.stopped.applies":
       "保存すると 10 秒以内に次の整理から適用されます。短くすると、すでにその時間を過ぎた作業領域を次の整理で回収します。",
     "limits.stopped.invalid":
@@ -1222,13 +1251,29 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.paused.unit": "秒",
     "limits.paused.value": "{value} 秒",
     "limits.paused.refused":
-      "停止したセッションと一時停止したセッションの作業領域を回収しません。終了したセッションの作業領域は回収し続けます。",
+      "停止・一時停止・待機中のセッションの作業領域を回収しません。終了したセッションの作業領域は回収し続けます。",
     "limits.paused.applies":
       "保存すると 10 秒以内に次の整理から適用されます。短くすると、すでにその時間を過ぎた作業領域を次の整理で回収します。",
     "limits.paused.invalid":
       "0 から {max} までの整数 (秒) を入力してください。",
     "limits.paused.saved":
       "一時停止したセッションの作業領域を残す時間を保存しました。",
+    "limits.detached.title": "待機中のセッションの作業領域",
+    "limits.detached.hint":
+      "ワーカーが離れた開いたセッションの作業領域を、ワーカーが離れたときから残しておく時間です。",
+    "limits.detached.detail":
+      "最後に動いたターンまで checkpoint が覆っているセッションだけが過ぎると回収され、次の入力はその checkpoint から新しい作業領域に復元します。0 なら次の整理ですぐに回収します。",
+    "limits.detached.label": "ワーカーが離れた後に残す時間 (秒)",
+    "limits.detached.unit": "秒",
+    "limits.detached.value": "{value} 秒",
+    "limits.detached.refused":
+      "停止・一時停止・待機中のセッションの作業領域を回収しません。終了したセッションの作業領域は回収し続けます。",
+    "limits.detached.applies":
+      "保存すると 10 秒以内に次の整理から適用されます。短くすると、すでにその時間を過ぎた作業領域を次の整理で回収します。",
+    "limits.detached.invalid":
+      "0 から {max} までの整数 (秒) を入力してください。",
+    "limits.detached.saved":
+      "待機中のセッションの作業領域を残す時間を保存しました。",
     "limits.gcAge.title": "新しい作業領域の保護",
     "limits.gcAge.hint":
       "作業領域が作られてから回収の対象になるまで待つ時間です。",
