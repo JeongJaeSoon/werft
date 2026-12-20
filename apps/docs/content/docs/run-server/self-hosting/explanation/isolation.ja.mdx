@@ -260,6 +260,8 @@ scheduler pass は PostgreSQL advisory lock（`pg_try_advisory_lock`）一つで
 
 worker Pod（`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=worker`、`werft.installation=<installationId>`）は全 ingress を遮断し、egress は `egress-proxy` のポート `3128`・`3129` のみ許可します。DB・`api`・他 worker・node/cloud metadata へ直接届かず、`api` gateway 要求も proxy を経由します。`egress-proxy` は worker からのみ、`api` authorizer（`3100`）は `egress-proxy` からのみ接続を受けます。クラスタ CNI が NetworkPolicy を強制する必要があります（kind の kindnet は既定強制、EKS は VPC CNI network policy agent の有効化が必要）。
 
+worker と `egress-proxy` はサービスメッシュ（Istio）の外に置きます。境界は NetworkPolicy だけであるべきだからです。sidecar を付けると、worker は istiod と DNS から遮断されて設定を受け取れず、`egress-proxy` が見る送信元アドレスが全 worker で同じ 1 つになり、worker の egress report token を送信元アドレスに結び付ける保護が弱まります。そのため chart と scheduler は、これらの Pod に mesh 除外の label を付けます。設置側の案内は[サービスメッシュ（Istio）があるクラスタ](/run-server/self-hosting/kubernetes#service-mesh)にあります。
+
 ### worker namespace [#worker-namespace]
 
 新規設置は worker Pod と workspace PVC を release namespace ではなく `<release namespace>-workers` namespace に置きます。worker namespace が release namespace と異なる間は、scheduler が Secret を作成・読み取り・削除する Role はその namespace にしかないため、scheduler の権限では release namespace の DB・OIDC・credential Secret に届きません。このとき worker namespace の外（release namespace を含む）で worker label を付けた Pod は、worker NetworkPolicy が許す経路（`egress-proxy`・`api`）を得られません。その許可は worker namespace 名（`kubernetes.io/metadata.name`）まで一致する必要があります。同じ namespace に置く場合（下の 2 つ目の項目）は、この区別がなくなります。

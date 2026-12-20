@@ -327,7 +327,9 @@ export class KubernetesBackend implements ExecutionBackend {
       );
     }
     const state = stateOf(pod);
-    const terminated = pod.status?.containerStatuses?.[0]?.state?.terminated;
+    const terminated = pod.status?.containerStatuses?.find(
+      (s) => s.name === CONTAINER_NAME,
+    )?.state?.terminated;
     // The Pod's own reason first: an evicted Pod's container reads as
     // plainly killed, or carries no status at all.
     const terminationReason = pod.status?.reason ?? terminated?.reason;

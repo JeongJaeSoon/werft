@@ -75,6 +75,19 @@ export const KEEP_NODE_ANNOTATIONS = {
   "karpenter.sh/do-not-disrupt": "true",
 } as const;
 
+/**
+ * Keep a service mesh out of the worker Pod. The worker NetworkPolicy shuts
+ * a sidecar off from the mesh control plane and DNS, so an injected sidecar
+ * never gets its configuration and cuts the worker off from the egress proxy,
+ * and a classic sidecar also keeps the Pod Running after the worker exits.
+ * Pod labels win over namespace injection settings. Not in the isolation
+ * stamp, so running Pods without them are not replaced.
+ */
+export const MESH_EXCLUDED_LABELS = {
+  "istio.io/dataplane-mode": "none",
+  "sidecar.istio.io/inject": "false",
+} as const;
+
 export { ENV } from "@werft-ai/contracts/execution";
 
 /** The key in the nonce Secret the worker's env reads. */
@@ -352,6 +365,7 @@ export function podFor(
         [LABELS.executionId]: intent.executionId,
         [LABELS.generation]: String(intent.generation),
         [LABELS.sessionId]: intent.sessionId,
+        ...MESH_EXCLUDED_LABELS,
       },
       name: podNameFor(intent, config.installationId),
       namespace: config.namespace,

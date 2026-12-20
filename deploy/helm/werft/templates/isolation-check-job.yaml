@@ -53,6 +53,7 @@ spec:
     metadata:
       labels:
         {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 8 }}
+        {{- include "ap.meshExcludedLabels" . | nindent 8 }}
         werft.installation: {{ $installation | quote }}
     spec:
       restartPolicy: Never
