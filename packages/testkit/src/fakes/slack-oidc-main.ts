@@ -1,5 +1,5 @@
-import { createFakeSlackWebApi } from "./fake-slack-api.ts";
-import { startMockSlackOidc } from "./mock-slack-oidc.ts";
+import { createFakeSlackWebApi } from "./slack.ts";
+import { startMockSlackOidc } from "./slack-oidc.ts";
 
 // The local stack's Sign in with Slack, for infra/compose.mock-slack.yml:
 // linking a Slack account end to end without a Slack app. The client id and

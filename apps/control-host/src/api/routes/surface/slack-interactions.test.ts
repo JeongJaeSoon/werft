@@ -14,7 +14,7 @@ import {
 } from "@werft-ai/chat-slack/testing/slack";
 import { slackInteractionResponseSchema } from "@werft-ai/contracts";
 import { InstallationConfigUnavailableError } from "@werft-ai/platform";
-import { signSlackRequest } from "@werft-ai/testkit/fake-slack-api";
+import { signSlackRequest } from "@werft-ai/testkit/fakes/slack";
 import { slackEventsGateOf } from "../../rate-limit.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { registerSlackInteractionRoutes } from "./slack-interactions.ts";

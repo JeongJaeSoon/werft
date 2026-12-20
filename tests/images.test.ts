@@ -764,7 +764,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(gitHost?.command?.slice(0, 3)).toEqual([
       "bun",
       "run",
-      "packages/testkit/src/local-github-main.ts",
+      "packages/testkit/src/fakes/github-main.ts",
     ]);
     // The App key stays in fake-git's own file; nothing else holds it.
     expect(gitHost?.environment).toBeUndefined();
@@ -842,7 +842,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(gitHost?.args).toEqual([
       "bun",
       "run",
-      "packages/testkit/src/local-github-main.ts",
+      "packages/testkit/src/fakes/github-main.ts",
       "sample-app",
       "gate-app",
     ]);
