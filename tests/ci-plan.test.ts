@@ -1522,7 +1522,7 @@ describe("the declared rules choose a pull request's integration domains when th
     ],
     [
       ["deploy/helm/werft/values.yaml"],
-      '["docker","worker","policy"]',
+      '["surface","docker","worker","policy"]',
       "true",
       "",
     ],

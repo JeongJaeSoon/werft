@@ -424,6 +424,11 @@ describe("i18n", () => {
   // ja pair) hold for every key, allowed or not: the allowed keys below use
   // the bare noun, never a path. 설정의 연동 and 「連携」 are the shapes without
   // an arrow; the new rows are "앱 연동" and 「アプリ連携」, which they skip.
+  // The Runtime group is gone (Packages sits under Connections & tools), a
+  // "모델 연결 화면" is the old page however it is reached, and the rows of
+  // Connections & tools under Workspace are the old group with new row names.
+  // "Unused session cleanup" is still a section title inside Execution
+  // settings, so only the path that made it a Workspace row is old.
   const OLD_MENU_NAMES = {
     ko: [
       /에이전트 연결/,
@@ -434,6 +439,9 @@ describe("i18n", () => {
       /설정의 모델 연결에서/,
       /설정의 연동/,
       /설정의 허용 주소/,
+      /실행 환경 >|> 실행 환경/,
+      /모델 연결 화면/,
+      /워크스페이스 > (앱 연동|모델 프로바이더|MCP 서버|외부 접속 주소|스킬 라이브러리|패키지)/,
     ],
     en: [
       /Agent connections/,
@@ -441,6 +449,9 @@ describe("i18n", () => {
       /\bModel connections\b/,
       /\bAgents without admins\b/,
       /under Allowed addresses in settings/,
+      /> Runtime >|Settings > Runtime\b/,
+      /Workspace > (App integrations|Model providers|MCP servers|External addresses|Skill library|Packages)/,
+      /Workspace > Unused session cleanup/,
     ],
     ja: [
       /エージェント接続/,
@@ -450,6 +461,9 @@ describe("i18n", () => {
       /設定のモデル接続で/,
       /「連携」/,
       /設定の「許可するアドレス」/,
+      /実行環境 >|> 実行環境/,
+      /モデル接続(の)?画面/,
+      /ワークスペース > (アプリ連携|モデルプロバイダー|MCP サーバー|外部接続先|スキルライブラリ|パッケージ)/,
     ],
   } as const;
   // Old row names that are also plain nouns: a model connection is what a
@@ -515,10 +529,14 @@ describe("i18n", () => {
       "관리자가 설정의 모델 연결에서 그 모델을 다시 켠 뒤 메시지를 보내세요.",
     ],
     ["ko", "설정의 연동에서 다시 시작하세요"],
+    ["ko", "설정의 연동으로 가세요"],
     [
       "ko",
       "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 허용 주소에서 바꿉니다.",
     ],
+    ["ko", "설정 > 실행 환경 > 패키지"],
+    ["ko", "본인의 API key는 콘솔의 모델 연결 화면에서 넣는다."],
+    ["ko", "설정 > 워크스페이스 > 앱 연동 > GitHub에서 등록한다."],
     ["en", "Settings > Agent connections > MCP servers"],
     ["en", "Back to Integrations > GitHub"],
     ["en", "Model connections"],
@@ -527,16 +545,24 @@ describe("i18n", () => {
       "en",
       "The addresses this agent may reach without a credential. Workspace admins change them under Allowed addresses in settings.",
     ],
+    ["en", "Settings > Runtime > Packages: what the worker images can run"],
+    ["en", "Settings > Workspace > App integrations > Slack"],
+    ["en", "Settings > Workspace > Unused session cleanup"],
     ["ja", "設定 > エージェント接続 > MCP サーバー"],
     ["ja", "連携 > GitHub に戻る"],
     ["ja", "ワークスペース設定 > 連携"],
     ["ja", "ワークスペース設定 > モデル接続"],
     ["ja", "管理者が設定のモデル接続で、そのモデルをオンにします。"],
+    ["ja", "設定のモデル接続でキーを入れます。"],
     ["ja", "設定の「連携」からやり直してください"],
+    ["ja", "「連携」を開く"],
     [
       "ja",
       "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「許可するアドレス」で変更します。",
     ],
+    ["ja", "設定 > 実行環境 > パッケージ"],
+    ["ja", "コンソールのモデル接続画面でキーを入れます。"],
+    ["ja", "設定 > ワークスペース > アプリ連携 > GitHub"],
   ] as const)("the old names catch the %s path %p", (locale, old) => {
     const caught = OLD_MENU_NAMES[locale].filter((pattern) =>
       pattern.test(old),
@@ -572,10 +598,22 @@ describe("i18n", () => {
   // are plain nouns (OLD_MENU_WORDS) are not read there; the names and paths
   // are. apps/docs keeps its own page titles ("Model connections", the
   // Integrations group) and is not read; tests and snapshots quote old texts.
+  // The catalog files are read too, for their comments: their messages already
+  // pass the names above. .claude holds the verify skill an agent follows to
+  // check the console, so an old path there sends it to a page that is gone.
   test("no source outside the catalogs names a settings menu by its old name", () => {
     const root = join(import.meta.dir, "../../../..");
     const tracked = Bun.spawnSync(
-      ["git", "ls-files", "apps", "packages", "scripts", "deploy", "docs"],
+      [
+        "git",
+        "ls-files",
+        "apps",
+        "packages",
+        "scripts",
+        "deploy",
+        "docs",
+        ".claude",
+      ],
       { cwd: root },
     )
       .stdout.toString()
@@ -584,15 +622,19 @@ describe("i18n", () => {
         (path) =>
           /\.(ts|tsx|sh|md|json|ya?ml)$/.test(path) &&
           !path.startsWith("apps/docs/") &&
-          !path.startsWith("apps/web/src/i18n/") &&
           !path.startsWith("packages/react/src/messages/") &&
           !/(\.test\.|__snapshots__|\.snap$|snapshot\.json$)/.test(path),
       );
     for (const path of [
       "docs/quickstart.md",
+      "docs/openapi.json",
       "scripts/local.sh",
+      "deploy/helm/werft/values.yaml",
       "packages/platform/src/surface/model-cut-notice.ts",
       "apps/control-host/src/api/slack-settings.ts",
+      "apps/web/src/routes/workspace-github.tsx",
+      "apps/web/src/i18n/runtime-packages.ts",
+      ".claude/skills/verify-werft/features/web-settings.md",
     ]) {
       expect(tracked).toContain(path);
     }
