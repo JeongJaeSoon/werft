@@ -305,19 +305,26 @@ describe("slackOfAgents", () => {
     expect(await broken.kindOf(place)).toEqual({ unconfirmed: "failed" });
   });
 
-  describe("memberIds says why the list went unread", () => {
-    const readable = (fetchImpl: typeof fetch) => {
-      const commandKey = newKey();
-      const sealed = sealSecret(commandKey, fields, "bot-token-for-test");
-      return slackOfAgents({
-        apps: { findForAgent: app },
-        secrets: { get: async () => openSecret(commandKey, fields, sealed) },
-        api: createSlackBotApi({ fetch: fetchImpl }),
-      });
-    };
-    const answer = (body: unknown, status = 200) =>
-      (async () => Response.json(body, { status })) as unknown as typeof fetch;
+  const readable = (fetchImpl: typeof fetch) => {
+    const commandKey = newKey();
+    const sealed = sealSecret(commandKey, fields, "bot-token-for-test");
+    return slackOfAgents({
+      apps: { findForAgent: app },
+      secrets: { get: async () => openSecret(commandKey, fields, sealed) },
+      api: createSlackBotApi({ fetch: fetchImpl }),
+    });
+  };
+  const answer = (body: unknown, status = 200) =>
+    (async () => Response.json(body, { status })) as unknown as typeof fetch;
 
+  test("a conversation Slack calls a direct message is unconfirmed as dm, not taken for a channel kind", async () => {
+    const slack = readable(
+      answer({ ok: true, channel: { id: "D0DM", is_im: true } }),
+    );
+    expect(await slack.kindOf(place)).toEqual({ unconfirmed: "dm" });
+  });
+
+  describe("memberIds says why the list went unread", () => {
     test("a Slack error answer gives its code", async () => {
       const slack = readable(answer({ ok: false, error: "missing_scope" }));
       expect(await slack.memberIds(place)).toEqual({

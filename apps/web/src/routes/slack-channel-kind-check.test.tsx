@@ -141,4 +141,28 @@ describe("the Slack channel kind check setting", () => {
       }),
     );
   });
+
+  test("offers the defaults back only once a value differs, and puts both in", async () => {
+    open();
+    const area = await screen.findByRole("group", {
+      name: "Slack 채널 종류 맞춤",
+    });
+    const input = (name: string) =>
+      within(area).getByRole("textbox", { name }) as HTMLInputElement;
+    const useDefault = () =>
+      within(area).queryByRole("button", { name: "기본값으로" });
+    expect(useDefault()).toBeNull();
+
+    const user = await setupUser();
+    await user.clear(input("확인 주기 (시간)"));
+    await user.type(input("확인 주기 (시간)"), "6");
+    await user.clear(input("확인 시각 (UTC, HH:MM)"));
+    await user.type(input("확인 시각 (UTC, HH:MM)"), "10:30");
+    await user.click(useDefault() as HTMLElement);
+    expect([
+      input("확인 시각 (UTC, HH:MM)").value,
+      input("확인 주기 (시간)").value,
+    ]).toEqual(["04:00", "24"]);
+    expect(useDefault()).toBeNull();
+  });
 });
