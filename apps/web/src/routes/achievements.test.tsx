@@ -730,6 +730,19 @@ describe("성과", () => {
     expect(changes?.className.split(/\s+/)).toContain("text-subtle-foreground");
   });
 
+  test("최근 성과 설명 글은 제목에서 4px 내려 앉고 줄 높이가 20px이다", async () => {
+    await renderRecent(FIGURES.recent);
+    const note = screen
+      .getAllByText(
+        "확인 필요 성과는 어드민과 그 에이전트의 관리자가 확인합니다.",
+      )
+      .at(-1) as HTMLElement;
+    const classes = note.className.split(/\s+/);
+    expect(classes).toContain("mt-1");
+    expect(classes).toContain("leading-5");
+    expect(classes).toContain("block");
+  });
+
   test("규칙별·에이전트별 표는 시안처럼 머리와 칸 끝에 빈 열이 하나 더 있고 최근 성과는 없다", async () => {
     await renderRecent(FIGURES.recent);
     for (const [name, columns] of [
