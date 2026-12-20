@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 
 import { setupDom } from "../test-support/dom.ts";
 
@@ -29,14 +29,15 @@ afterAll(() => {
 
 const IDS = ["a", "b", "c"] as const;
 
-function Sections() {
-  const [current, pick] = useCurrentSection(IDS);
+function Sections({ ids = IDS }: { readonly ids?: readonly string[] }) {
+  const [current, pick] = useCurrentSection(ids);
   return (
     <>
       <output data-testid="current">{current}</output>
       <button type="button" onClick={() => pick("c")}>
         pick c
       </button>
+      {/* The hook is given `ids`; all three sections are always on the page. */}
       {IDS.map((id) => (
         <section key={id} id={id} />
       ))}
@@ -145,5 +146,76 @@ describe("useCurrentSection", () => {
     expect(shown()).toBe("b");
     unmount();
     expect(observed.size).toBe(0);
+  });
+
+  test("창 크기가 바뀌면 스크롤 없이도 지금 구역을 다시 잰다", async () => {
+    render(<Sections />);
+    layOut({ tops: { a: -500, b: 50, c: 700 } });
+    await act(async () => {
+      fireEvent.resize(window);
+    });
+    await frame();
+    expect(shown()).toBe("b");
+  });
+
+  test("한 frame에 scroll이 여러 번 와도 frame은 하나만 잡는다", async () => {
+    const scheduled = spyOn(globalThis, "requestAnimationFrame");
+    try {
+      render(<Sections />);
+      scheduled.mockClear();
+      layOut({ tops: { a: -500, b: 50, c: 700 } });
+      await act(async () => {
+        fireEvent.scroll(window);
+        fireEvent.scroll(window);
+        fireEvent.scroll(window);
+      });
+      expect(scheduled).toHaveBeenCalledTimes(1);
+    } finally {
+      scheduled.mockRestore();
+    }
+  });
+
+  test("ids가 바뀌면 새 구역으로 다시 붙어 바로 잰다", () => {
+    const { rerender } = render(<Sections ids={["a", "b"]} />);
+    layOut({ tops: { a: -500, b: -100, c: 50 } });
+    rerender(<Sections ids={["a", "b", "c"]} />);
+    expect(shown()).toBe("c");
+  });
+
+  test("지나면 붙였던 창 listener를 모두 떼고 잡아 둔 frame을 취소한다", async () => {
+    const TYPES = [
+      "scroll",
+      "resize",
+      "wheel",
+      "touchmove",
+      "keydown",
+      "pointerdown",
+    ];
+    const pair = (calls: readonly (readonly unknown[])[]) =>
+      calls
+        .filter(([type]) => TYPES.includes(type as string))
+        .map(([type, listener]) => [type, listener] as const);
+    const added = spyOn(window, "addEventListener");
+    const removed = spyOn(window, "removeEventListener");
+    const cancelled = spyOn(globalThis, "cancelAnimationFrame");
+    try {
+      const { unmount } = render(<Sections />);
+      layOut({ tops: { a: -500, b: 50, c: 700 } });
+      await act(async () => {
+        fireEvent.scroll(window);
+      });
+      unmount();
+      expect(pair(added.mock.calls).map(([type]) => type).sort()).toEqual(
+        [...TYPES].sort(),
+      );
+      expect(pair(removed.mock.calls)).toEqual(
+        expect.arrayContaining(pair(added.mock.calls)),
+      );
+      expect(cancelled).toHaveBeenCalledTimes(1);
+    } finally {
+      added.mockRestore();
+      removed.mockRestore();
+      cancelled.mockRestore();
+    }
   });
 });
