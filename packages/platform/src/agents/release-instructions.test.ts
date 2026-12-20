@@ -129,6 +129,68 @@ describe("snapshotReleaseInstructions", () => {
     expect(none.kind === "text" && "secret_lines" in none).toBe(false);
   });
 
+  const readText = async (text: string) => {
+    const snapshot = await snapshotOf(
+      sourceOf({ "AGENTS.md": text }),
+      "app",
+      "claude_agent_sdk",
+      READER,
+    );
+    if (snapshot.kind !== "text") throw new Error(snapshot.kind);
+    return snapshot;
+  };
+
+  test("a secret-looking line inside the kept start is stored replaced, not as the file had it", async () => {
+    const secret = fakeSecrets()[0]?.value ?? "";
+    const file = `# Rules\nkey ${secret}\nBe kind.\n`;
+    const stored = await readText(file);
+    expect(stored).toMatchObject({
+      text: "# Rules\n[REDACTED]\nBe kind.\n",
+      bytes: new TextEncoder().encode(file).length,
+      truncated: false,
+      secret_lines: [2],
+    });
+    expect(JSON.stringify(stored)).not.toContain(secret);
+  });
+
+  test("a secret-looking line the cut runs through leaves no part of its value", async () => {
+    const secret = fakeSecrets()[0]?.value ?? "";
+    // The cut lands a few characters into the value.
+    const filler = "a".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES - 10);
+    const stored = await readText(`${filler}\n${secret}\nafter`);
+    expect(stored.text).toBe(`${filler}\n[REDACTED`);
+    expect(stored.truncated).toBe(true);
+  });
+
+  test("every secret-looking line is replaced, past the 20 numbers kept", async () => {
+    const secret = fakeSecrets()[0]?.value ?? "";
+    const stored = await readText(
+      Array(SECRET_LINES_MAX + 5)
+        .fill(secret)
+        .join("\n"),
+    );
+    expect(stored.text).toBe(
+      Array(SECRET_LINES_MAX + 5)
+        .fill("[REDACTED]")
+        .join("\n"),
+    );
+    expect(stored.secret_lines).toHaveLength(SECRET_LINES_MAX);
+  });
+
+  test("truncated says whether the stored text was cut, after the replacing", async () => {
+    // Short lines grow when replaced: the file fits, what is stored does not.
+    const grown = Array(400).fill("token=1").join("\n");
+    expect(grown.length).toBeLessThan(JUDGMENT_INSTRUCTIONS_MAX_BYTES);
+    expect((await readText(grown)).truncated).toBe(true);
+    // A long line shrinks: the file is past the share, what is stored is whole.
+    const shrunk = `token=${"1".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES)}`;
+    expect(await readText(shrunk)).toMatchObject({
+      text: "[REDACTED]",
+      bytes: shrunk.length,
+      truncated: false,
+    });
+  });
+
   test("a file past the judgment's share keeps its start, whole characters only", async () => {
     // 3 bytes a character: the cut lands one byte short of the limit.
     const long = "가".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES);

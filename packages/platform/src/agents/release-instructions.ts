@@ -113,20 +113,20 @@ export async function snapshotReleaseInstructions(
           reason: found.reason,
         });
       case "text": {
-        const bytes = encoder.encode(found.text).length;
-        const secretLines = secretLikeLines(found.text).slice(
-          0,
-          SECRET_LINES_MAX,
-        );
+        // Masked before the cut, so the cut cannot leave half a secret that
+        // no longer has the shape it is found by.
+        const { lines, masked } = secretLikeLines(found.text);
+        const secretLines = lines.slice(0, SECRET_LINES_MAX);
         return {
           snapshot: {
             kind: "text",
             repository_id: repositoryId,
             commit,
             file: file ?? "",
-            text: cutToBytes(found.text, JUDGMENT_INSTRUCTIONS_MAX_BYTES),
-            bytes,
-            truncated: bytes > JUDGMENT_INSTRUCTIONS_MAX_BYTES,
+            text: cutToBytes(masked, JUDGMENT_INSTRUCTIONS_MAX_BYTES),
+            bytes: encoder.encode(found.text).length,
+            truncated:
+              encoder.encode(masked).length > JUDGMENT_INSTRUCTIONS_MAX_BYTES,
             ...(secretLines.length > 0 && { secret_lines: secretLines }),
           },
           length: found.text.length,

@@ -33,13 +33,17 @@ export const releaseInstructionsSchema = z.discriminatedUnion("kind", [
       commit: instructionsCommitSchema,
       /** The file name the text was found under (an import's target). */
       file: z.string().min(1).max(4096),
-      /** At most JUDGMENT_INSTRUCTIONS_MAX_BYTES UTF-8 bytes. */
+      /**
+       * The file with each line that looks like a secret replaced, at most
+       * JUDGMENT_INSTRUCTIONS_MAX_BYTES UTF-8 bytes. A release made before
+       * lines were replaced keeps them as the file had them.
+       */
       text: z
         .string()
         .refine((text) => utf8Bytes(text) <= JUDGMENT_INSTRUCTIONS_MAX_BYTES),
-      /** The file's UTF-8 bytes before the cut. */
+      /** The file's own UTF-8 bytes. */
       bytes: z.number().int().nonnegative(),
-      /** Only its start is kept: the file passed JUDGMENT_INSTRUCTIONS_MAX_BYTES. */
+      /** Only its start is kept: `text` passed JUDGMENT_INSTRUCTIONS_MAX_BYTES. */
       truncated: z.boolean(),
       /**
        * The first lines (1-based) of the whole file that look like a secret.
