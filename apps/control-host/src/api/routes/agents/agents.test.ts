@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   AGENT_NAME_MAX_LENGTH,
+  AGENT_SAVE_BODY_MAX_BYTES,
   type AgentDetail,
   type AgentRelease,
   type AgentSummary,
@@ -9,15 +10,20 @@ import {
   agentDetailSchema,
   apiErrorResponseSchema,
   CARD_FORBIDDEN_REMOVED_MESSAGE,
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
   countAgentsResponseSchema,
   createAgentReleaseResponseSchema,
   deleteAgentResponseSchema,
   listAgentsResponseSchema,
   listConnectionOptionsResponseSchema,
   listUsableAgentsResponseSchema,
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
   REQUEST_BODY_MAX_BYTES,
   requestBodyInvalidDetailsSchema,
   saveAgentResponseSchema,
+  WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import {
   type AgentRecord,
@@ -28,6 +34,7 @@ import {
   createAgentService,
   createAuthorizationPolicy,
   deriveReleaseId,
+  type IdentityStore,
   InvalidCursorError,
 } from "@werft-ai/platform";
 import {
@@ -223,6 +230,10 @@ function app(
     /** The release's connection is gone from the catalog. */
     blocked?: boolean;
     deleted?: (workspaceId: string, agentId: string) => Promise<boolean>;
+    /** Signed in to the console with this role, the cookie path's caller. */
+    console?: "admin" | "member";
+    /** A route that reads the raw body, so only the ingest limit can refuse it. */
+    rawProbe?: string;
   } = {},
 ) {
   const catalog = testCatalog({
@@ -274,13 +285,41 @@ function app(
           activateAgent: (caller, id, body) =>
             service.activateAgent(asPerson(caller), id, body),
         };
+  const role = options.console;
   return createApiApp({
+    ...(role === undefined
+      ? {}
+      : {
+          identity: {
+            resolveWebSession: async () => ({
+              sessionId: "s1",
+              userId: OWNER_USER,
+              email: "owner@example.com",
+              displayName: "Owner",
+              locale: null,
+              workspaceId: detail.agent.workspace_id,
+              role,
+              expiresAt: new Date(Date.now() + 3_600_000),
+            }),
+            renewWebSession: async () => null,
+          } as unknown as IdentityStore,
+        }),
     registerRoutes: (router) => {
       if (options.deleted) refuseDeletedAgents(router, options.deleted);
       registerAgentRoutes(router, routed);
+      if (options.rawProbe) {
+        router.on(["POST", "PATCH"], options.rawProbe, async (context) =>
+          context.json({ bytes: (await context.req.arrayBuffer()).byteLength }),
+        );
+      }
     },
   });
 }
+
+const consoleHeaders = {
+  Cookie: `${WEB_SESSION_COOKIE_NAME}=token`,
+  [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+};
 
 const owner = { Authorization: bearerFor("owner-a") };
 
@@ -305,6 +344,10 @@ async function codeOf(response: Response) {
 }
 
 const oversized = JSON.stringify({ name: "x".repeat(65 * 1024) });
+// Past what a console admin may send an agent save.
+const oversizedSave = JSON.stringify({
+  name: "x".repeat(AGENT_SAVE_BODY_MAX_BYTES + 1),
+});
 // Whatever the test sends, the caller is an API key, which the /v1
 // middleware turns away from a person's routes.
 const keyOnly = () => {
@@ -992,8 +1035,10 @@ describe("POST /v1/agents", () => {
       expect(declared).toBe(length);
     }
     declared = 0;
-    const over = withEnv(3000);
-    expect(JSON.stringify(over).length).toBeGreaterThan(REQUEST_BODY_MAX_BYTES);
+    const over = withEnv(14000);
+    expect(JSON.stringify(over).length).toBeGreaterThan(
+      AGENT_SAVE_BODY_MAX_BYTES,
+    );
     expect((await send(api, "POST", "/v1/agents", over)).status).toBe(413);
     expect(declared).toBe(0);
   });
@@ -1002,9 +1047,9 @@ describe("POST /v1/agents", () => {
     expect((await send(keyOnly(), "POST", "/v1/agents", body)).status).toBe(
       403,
     );
-    expect((await send(app(), "POST", "/v1/agents", oversized)).status).toBe(
-      413,
-    );
+    expect(
+      (await send(app(), "POST", "/v1/agents", oversizedSave)).status,
+    ).toBe(413);
   });
 });
 
@@ -1172,7 +1217,7 @@ describe("PATCH /v1/agents/{id}", () => {
       ).status,
     ).toBe(404);
     expect(
-      (await send(app(), "PATCH", `/v1/agents/${AGENT}`, oversized)).status,
+      (await send(app(), "PATCH", `/v1/agents/${AGENT}`, oversizedSave)).status,
     ).toBe(413);
     expect(
       (await send(keyOnly(), "PATCH", `/v1/agents/${AGENT}`, { name: "x" }))
@@ -1484,5 +1529,132 @@ describe("POST /v1/agents/{id}/activate", () => {
     ).toBe(400);
     expect((await send(app(), "POST", path, oversized)).status).toBe(413);
     expect((await send(keyOnly(), "POST", path, body)).status).toBe(403);
+  });
+});
+
+describe("an agent save's body carries agents_md up to 256 KiB", () => {
+  const korean = "가".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH + 1);
+  const create = {
+    slug: "finance",
+    name: "재무 분석가",
+    managing_team_id: detail.agent.managing_team_id,
+    card: { ...card, agents_md: korean },
+  };
+  const path = `/v1/agents/${AGENT}`;
+
+  test("a console admin stores Korean instructions past 64 KiB and is warned", async () => {
+    expect(new TextEncoder().encode(korean).length).toBeGreaterThan(
+      REQUEST_BODY_MAX_BYTES,
+    );
+    let stored: string | undefined;
+    const api = app(
+      store({
+        create: async (input) => {
+          stored = input.card.agents_md;
+          return { outcome: "created", detail };
+        },
+      }),
+      { console: "admin" },
+    );
+    const response = await send(
+      api,
+      "POST",
+      "/v1/agents",
+      create,
+      consoleHeaders,
+    );
+    expect(response.status).toBe(201);
+    expect(
+      saveAgentResponseSchema.parse(await response.json()).warnings,
+    ).toEqual(["agents_md_long"]);
+    expect(stored).toBe(korean);
+  });
+
+  test("an edit takes 256 KiB and refuses one byte more", async () => {
+    let stored: string | undefined;
+    const api = app(
+      store({
+        update: async (input) => {
+          stored = input.card?.card.agents_md;
+          return { outcome: "updated", detail, saved: null };
+        },
+      }),
+      { console: "admin" },
+    );
+    const full = "a".repeat(REPOSITORY_INSTRUCTIONS_MAX_BYTES);
+    const saved = await send(
+      api,
+      "PATCH",
+      path,
+      { card: { ...card, agents_md: full } },
+      consoleHeaders,
+    );
+    expect(saved.status).toBe(200);
+    expect(stored).toBe(full);
+
+    stored = undefined;
+    const refused = await send(
+      api,
+      "PATCH",
+      path,
+      { card: { ...card, agents_md: `${full}a` } },
+      consoleHeaders,
+    );
+    expect(refused.status).toBe(400);
+    const { error } = apiErrorResponseSchema.parse(await refused.json());
+    expect(
+      requestBodyInvalidDetailsSchema
+        .parse(error.details)
+        .issues.map((issue) => issue.path),
+    ).toEqual(["card.agents_md"]);
+    expect(stored).toBeUndefined();
+  });
+
+  test("a key is refused, and a console member and every other route keep the 64 KiB body", async () => {
+    const big = { card: { ...card, agents_md: korean } };
+    expect((await send(keyOnly(), "PATCH", path, big)).status).toBe(403);
+    expect(
+      (
+        await send(
+          app(store(), { console: "member" }),
+          "PATCH",
+          path,
+          big,
+          consoleHeaders,
+        )
+      ).status,
+    ).toBe(413);
+    const admin = app(store(), { console: "admin" });
+    for (const other of [`${path}/releases`, `${path}/activate`]) {
+      expect(
+        (await send(admin, "POST", other, oversized, consoleHeaders)).status,
+      ).toBe(413);
+    }
+  });
+
+  test("the larger ingest limit holds only for the save routes themselves", async () => {
+    // A handler that reads the raw body answers 200 if ingest let it through,
+    // so only the ingest limit can produce the 413 here.
+    const probe = "/agents/probe/sub";
+    const admin = app(store(), { console: "admin", rawProbe: probe });
+    for (const method of ["POST", "PATCH"]) {
+      const refused = await send(
+        admin,
+        method,
+        `/v1${probe}`,
+        oversized,
+        consoleHeaders,
+      );
+      expect(refused.status).toBe(413);
+      expect(await codeOf(refused)).toBe("PAYLOAD_TOO_LARGE");
+      const small = await send(
+        admin,
+        method,
+        `/v1${probe}`,
+        { name: "x" },
+        consoleHeaders,
+      );
+      expect(small.status).toBe(200);
+    }
   });
 });

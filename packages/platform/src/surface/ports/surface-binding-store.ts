@@ -71,7 +71,10 @@ export type ChannelKindChanged = ChannelScopePlan & {
 export type ChannelScopeChange = {
   /** The operator's run (`run_id`) or the Slack event (`event_id`). */
   ref: { run_id: string } | { event_id: string };
-  reason: "operator_private_channel_migration" | "slack_channel_converted";
+  reason:
+    | "operator_private_channel_migration"
+    | "slack_channel_converted"
+    | "slack_message_channel_kind";
   by: "operator_cli" | "slack_event";
   /** Read after `kindNow`: the kind did not come from Slack (no install or no bot token). */
   noInstall(): boolean;

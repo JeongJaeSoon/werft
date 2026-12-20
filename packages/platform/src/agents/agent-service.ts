@@ -21,6 +21,7 @@ import {
   type AgentRelease,
   type AgentVersion,
   agentActivationOf,
+  agentsMdWarnings,
   type BehaviorValues,
   GITHUB_CEILING_NONE,
   type GitHubRefusal,
@@ -34,7 +35,6 @@ import {
   type SaveAgentResponse,
   type SaveRelease,
   type SecurityLevel,
-  storedAgentGitHubSchema,
   TEAM_LIST_LIMIT,
   type UnreadableRelease,
   type UsableAgent,
@@ -95,6 +95,7 @@ import {
   type ReleaseInstructionsSource,
   snapshotReleaseInstructions,
 } from "./release-instructions.ts";
+import { carriedPin, storedPin } from "./release-pins.ts";
 import { type InstalledRuntimes, releaseRunOf } from "./release-run.ts";
 import { buildSpecSource, releaseSpecRecord } from "./release-spec.ts";
 import {
@@ -210,6 +211,15 @@ export async function releaseNotRunnableReason(
   return release.approved_at === null ? "release_unapproved" : null;
 }
 
+/** A save's answer, with what the card it was sent warns about. */
+function warnedOf(
+  card: AgentCard | undefined,
+  saved: SaveAgentResponse,
+): SaveAgentResponse {
+  const warnings = agentsMdWarnings(card?.agents_md);
+  return warnings.length === 0 ? saved : { ...saved, warnings };
+}
+
 /**
  * A card a save may store: it names no installation catalog MCP server
  * (migration 0304 refuses such a version).
@@ -272,27 +282,6 @@ export function agentReleaseReaders(
       release: Pick<AgentRelease, "agent_id" | "approved_at">,
     ) => releaseNotRunnableReason(store, workspaceId, release),
   };
-}
-
-/**
- * The active release's pin as a new release carries it: without a switch
- * this build does not know, which the ceiling check would refuse and an
- * earlier build could not read. Such a switch only grants, so this narrows.
- */
-function carriedPin(
-  pin: AgentRelease["policy_pins"]["github"],
-): (AgentGitHub & { push_approval?: boolean | undefined }) | undefined {
-  return pin === undefined ? undefined : storedAgentGitHubSchema.parse(pin);
-}
-
-/**
- * A pin as a release stores it. The retired `push_approval` is kept as
- * stored on a carried pin (on, it still refuses pushes) and written `false`
- * otherwise, so an image from before it was retired, which requires the key,
- * reads the pin as this one does.
- */
-function storedPin(pin: AgentGitHub & { push_approval?: boolean | undefined }) {
-  return { push_approval: false, ...pin };
 }
 
 // What each refusal an agent store answers becomes, whichever write answered it.
@@ -1182,7 +1171,7 @@ export function createAgentService(deps: {
       }
       const { detail } = accepted(result);
       if (request.connection_id === undefined) {
-        return {
+        return warnedOf(card, {
           ...withBehavior(detail),
           release: {
             status: "unchanged",
@@ -1190,15 +1179,18 @@ export function createAgentService(deps: {
             release_id: null,
             version_id: detail.versions.at(-1)?.id ?? null,
           },
-        };
+        });
       }
-      return saveAgent(caller, userId, detail.agent.id, {
+      return warnedOf(
         card,
-        connection_id: request.connection_id,
-        ...(request.activate === undefined
-          ? {}
-          : { activate: request.activate }),
-      });
+        await saveAgent(caller, userId, detail.agent.id, {
+          card,
+          connection_id: request.connection_id,
+          ...(request.activate === undefined
+            ? {}
+            : { activate: request.activate }),
+        }),
+      );
     },
 
     async updateAgent(
@@ -1207,26 +1199,31 @@ export function createAgentService(deps: {
       request: UpdateAgentRequest,
     ): Promise<SaveAgentResponse> {
       const userId = await manageAgent(caller, agentId);
-      return saveAgent(caller, userId, agentId, {
-        ...(request.name === undefined ? {} : { name: request.name }),
-        ...(request.description === undefined
-          ? {}
-          : { description: request.description }),
-        ...(request.packages_enabled === undefined
-          ? {}
-          : { packages_enabled: request.packages_enabled }),
-        ...(request.security_level === undefined
-          ? {}
-          : { security_level: request.security_level }),
-        ...(request.docker_policy && { docker_policy: request.docker_policy }),
-        ...(request.card === undefined ? {} : { card: request.card }),
-        ...(request.connection_id === undefined
-          ? {}
-          : { connection_id: request.connection_id }),
-        ...(request.activate === undefined
-          ? {}
-          : { activate: request.activate }),
-      });
+      return warnedOf(
+        request.card,
+        await saveAgent(caller, userId, agentId, {
+          ...(request.name === undefined ? {} : { name: request.name }),
+          ...(request.description === undefined
+            ? {}
+            : { description: request.description }),
+          ...(request.packages_enabled === undefined
+            ? {}
+            : { packages_enabled: request.packages_enabled }),
+          ...(request.security_level === undefined
+            ? {}
+            : { security_level: request.security_level }),
+          ...(request.docker_policy && {
+            docker_policy: request.docker_policy,
+          }),
+          ...(request.card === undefined ? {} : { card: request.card }),
+          ...(request.connection_id === undefined
+            ? {}
+            : { connection_id: request.connection_id }),
+          ...(request.activate === undefined
+            ? {}
+            : { activate: request.activate }),
+        }),
+      );
     },
 
     async deleteAgent(
