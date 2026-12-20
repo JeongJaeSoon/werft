@@ -384,7 +384,13 @@ describe("docs-checks parts", () => {
     const tests = discover(repo, ["tests/"])
       .filter((path) => path.startsWith("tests/"))
       .map((path) => `./${path}`);
-    expect(all.sort()).toEqual([...tests, ...pageTests].sort());
+    expect(all.sort()).toEqual(
+      [
+        ...tests,
+        ...pageTests,
+        "./packages/db/src/migration-safety.test.ts",
+      ].sort(),
+    );
     expect(all).toContain("./tests/unit-part.test.ts");
   });
 
