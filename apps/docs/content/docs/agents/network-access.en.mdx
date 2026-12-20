@@ -21,7 +21,7 @@ Allowed addresses are managed only on the console screens. They are not for API 
 
 ## Add and remove allowed addresses
 
-Workspace admins manage entries in the console under **Settings > Agent connections > Allowed addresses** (`/settings/workspace/network-access`).
+Workspace admins manage entries in the console under **Settings > Connections & tools > External addresses** (`/settings/workspace/network-access`).
 
 1. Under **Add address**, enter the host, port (defaults to `443`, blank is `443`), and scope (whole workspace or one agent).
 2. To pick methods or paths, open **Advanced**. The default is **Read-only** (GET, HEAD, OPTIONS), so adding without opening Advanced saves a read-only entry. **All methods** does not check the method, and **Custom** opens only the methods you pick (picking none does not save). Under **Path patterns**, write one regular expression per line. Their meaning and limits are in [Narrow by method and path](#methods-and-paths).
@@ -101,7 +101,7 @@ Rows are ordered newest-refused first, 50 per page (up to 100 via `limit`, pagin
 
 | Scope | Console screen | API |
 | --- | --- | --- |
-| Whole workspace (admins only) | Allowed addresses › **Refused addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
+| Whole workspace (admins only) | External addresses › **Refused addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
 | One agent (admins · agent admins) | Agent detail › **Access** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
 
 ## Submit and handle allow requests
@@ -119,7 +119,7 @@ A workspace keeps at most one open request per `host:port`. If another agent alr
 
 ### Workspace admins: review and decide requests
 
-1. Open the **Requests** tab on **Allowed addresses** to see open requests (the default) or closed ones. `open_count` also appears beside the Settings and Allowed addresses menu items.
+1. Open the **Requests** tab on **External addresses** to see open requests (the default) or closed ones. `open_count` also appears beside the Settings and External addresses menu items.
 2. To allow, pick the whole workspace or the requesting agents as the scope in the allow dialog. With the agents scope, one entry is added per active requesting agent (archived agents are skipped). Picked methods make entries that open only those methods; picking none means all methods. Path patterns are not accepted here. The console's allow dialog picks methods under **Advanced**: if the requesting agents have refused methods, it starts with those methods picked, and otherwise opens as read-only. The picked methods show on the **Advanced** line before saving and can be changed. The proxy judges a method both as written and in upper case, so a request refused with a lower-case method such as `get` is still refused when GET is picked in the allow dialog; only an entry open to all methods lets it through.
 3. Allowing re-runs the same checks as [adding an address](#add-and-remove-allowed-addresses). Private addresses still require `"acknowledge_private": true`, and any validation failure leaves the request open. On success, adding entries, closing the request, and writing receipts (`decide_egress_request` plus `allow_egress_destination` per row) commit in a single transaction.
 4. To return a request, enter a reason and press **Return**. The reason is shown to the requesting agent admins, who can open a new request if the agent is refused again. A button on the same screen returns all open workspace requests with one reason.
@@ -139,7 +139,7 @@ A workspace keeps at most one open request per `host:port`. If another agent alr
 
 ## HTTPS inspection (installation CA) [#https-inspection]
 
-This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace owners and admins manage it in the console under **Settings > Agent connections > Allowed addresses** (`/settings/workspace/network-access`), in the **HTTPS inspection** section, from a signed-in web session (API keys are refused).
+This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace owners and admins manage it in the console under **Settings > Connections & tools > External addresses** (`/settings/workspace/network-access`), in the **HTTPS inspection** section, from a signed-in web session (API keys are refused).
 
 There is one CA for the whole installation, and it is created automatically when first needed. Only public certificates and SHA-256 fingerprints appear in the console and API; the private key is never shown.
 

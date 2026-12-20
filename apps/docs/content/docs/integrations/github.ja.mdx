@@ -9,7 +9,7 @@ Werft はリポジトリの資格情報を worker に渡さない。clone は wo
 
 ## GitHub App の接続とワークスペース設定
 
-ワークスペースの管理者は **設定 > ワークスペース > 連携 > GitHub** で App・組織インストール・機能上限を管理する。
+ワークスペースの管理者は **設定 > 接続・ツール > アプリ連携 > GitHub** で App・組織インストール・機能上限を管理する。
 
 1. **App を追加**: **GitHub App を作成** で新しい App を作るか、既存の App を App ID と秘密鍵（PEM）で接続する。作成用 App とレビュー承認用 App は複数登録でき、鍵の入れ替えは行の ⋯ メニューから **新しい鍵を登録** を使う。
 2. **組織・アカウントへインストール**: **組織を追加** から対象の組織または個人アカウントにインストールする。既存 App を接続した場合は、GitHub の App 設定で **Setup URL** を `<CONSOLE_ORIGIN>/settings/workspace/integrations/github` に合わせる。
@@ -51,7 +51,7 @@ API コンテナから `api.github.com:443`、egress プロキシから `github.
 
 ### GitHub Enterprise Server
 
-コンソールの App は `github.com` 専用である。GHES リポジトリは設定文書で取り込んだあと（[設定文書のインポート・エクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)）、管理者が RSA 秘密鍵 PEM を登録する（コンソール画面専用の経路で、API キーやスクリプトからは呼べない）。
+コンソールの App は `github.com` 専用である。GHES リポジトリは設定文書で取り込んだあと（[設定文書のインポート・エクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)）、管理者が RSA 秘密鍵 PEM を登録する。この登録画面は準備中で、それまでは例外として、管理者が admin のログインセッションで `POST /v1/installation/settings/repositories/{id}/credential` を呼ぶ。
 
 ```json
 {
@@ -73,7 +73,7 @@ API コンテナから `api.github.com:443`、egress プロキシから `github.
 }
 ```
 
-API と egress プロキシから `<ghes-host>:443` への経路を開く。プロキシはリポジトリ行によってそのホストに資格情報を付ける。プライベートアドレスの GHES は、このリリースまで API の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` に `<ghes-host>:443` を置くと、API が次の起動時にそのリポジトリをプライベートとして残す。`app_id`・`installation_id`・`api_base` を変えると既存セッションは `CATALOG_MISMATCH` になる。
+API と egress プロキシから `<ghes-host>:443` への経路を開く。プロキシはリポジトリ行によってそのホストに資格情報を付ける。プライベートアドレスの GHES は、API の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` に `<ghes-host>:443` を置くと、API が次の起動時にそのリポジトリをプライベートとして残す。`app_id`・`installation_id`・`api_base` を変えると既存セッションは `CATALOG_MISMATCH` になる。
 
 ## ユーザーがやること
 
@@ -199,7 +199,7 @@ GitHub 設定があるエージェントのセッションは既定でリポジ�
 
 commit 作成者は常に GitHub App bot（`<App slug>[bot]`）になる。自分の GitHub アカウントを連携しておくと、自分が依頼したターンの commit に `Co-authored-by:` トレーラーが付く。
 
-1. ワークスペースの管理者が **設定 > ワークスペース > 連携 > GitHub** の **メンバーの GitHub アカウント連携** で作成用 App を選び、⋯ メニューの Callback URL を App に設定して client secret を保存する。
+1. ワークスペースの管理者が **設定 > 接続・ツール > アプリ連携 > GitHub** の **メンバーの GitHub アカウント連携** で作成用 App を選び、⋯ メニューの Callback URL を App に設定して client secret を保存する。
 2. メンバーが **個人設定 > 連携アカウント** の GitHub 行で **連携** を押し、GitHub の同意を完了する。プラットフォームは id と login だけを保存し、トークンは保管しない。
 3. 連携後は行に `Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>` が表示される。
 
@@ -210,7 +210,7 @@ commit 作成者は常に GitHub App bot（`<App slug>[bot]`）になる。自�
 
 ワークスペースの管理者は `github.com` リポジトリのスキルを取り込み、承認してからエージェントへ割り当てられる。公開リポジトリは作成用 App の有効なインストールがいずれかのアカウント・組織にあれば読め、非公開リポジトリはそのリポジトリへの App インストールが必要である。管理 API は Web ログインセッション専用で、API キーは `403`（`web_session_required`）になる。
 
-1. **リポジトリ追加**: **設定 > エージェント接続 > スキルライブラリ > リポジトリ** で **リポジトリを追加** を押し、`owner/name` または URL と任意の ref（省略時は現在の既定ブランチ）を入力する。ルートに `.claude-plugin/marketplace.json` があればその一覧、なければ `SKILL.md` を含むディレクトリを列挙する。スキル名は `<ソース名>:<SKILL.md の名前>` になる。
+1. **リポジトリ追加**: **設定 > 接続・ツール > スキルライブラリ > リポジトリ** で **リポジトリを追加** を押し、`owner/name` または URL と任意の ref（省略時は現在の既定ブランチ）を入力する。ルートに `.claude-plugin/marketplace.json` があればその一覧、なければ `SKILL.md` を含むディレクトリを列挙する。スキル名は `<ソース名>:<SKILL.md の名前>` になる。
 2. **有効化と承認**: スキルのスイッチをオンにすると自動検査（許可ファイル・不可視 Unicode・秘密値・外部ホスト・ライセンス）を経て **承認待ち** に入る。管理者が **確認して承認** で差分と警告を見て承認すると現在バージョンになる。
 3. **エージェントへ割り当て**: エージェントの **アクセス > スキル** で **必須** または **禁止** を指定する。API で `follow: true` を指定すると最新承認版を追う。開始済みセッションも次のターンから変わったバージョンを受け取る（[セッションのスキル一覧](/agents/skills#skills-in-a-session)）。
 4. **更新**: ブランチ・タグを追うリポジトリは 1 日 1 回ほど自動確認し、**今すぐ確認** で即時更新できる。GitHub レート制限に当たると `github_waiting` で待機して再試行する。
@@ -236,9 +236,9 @@ commit 作成者は常に GitHub App bot（`<App slug>[bot]`）になる。自�
 
 App インストールで読むスキルリポジトリの更新を数秒以内に検知するには webhook を設定する。
 
-1. 管理者が **設定 > 連携 > GitHub** の **Webhook 入口アドレス** に、GitHub から到達できる API の `https` アドレスを保存する。Webhook URL は `<保存したアドレス>/v1/github/webhook` でインストール全体に共通である。
+1. 管理者が **設定 > 接続・ツール > アプリ連携 > GitHub** の **Webhook 入口アドレス** に、GitHub から到達できる API の `https` アドレスを保存する。Webhook URL は `<保存したアドレス>/v1/github/webhook` でインストール全体に共通である。
 2. 保存すると webhook secret を持つ作成用 App の GitHub Webhook URL が自動更新される。失敗した App は **再試行** で再送する。
-3. 鍵だけで登録した既存 App は、GitHub 設定（General → Webhook）で Active・Webhook URL・Secret と Push イベントを有効にし、同じ secret を管理者が登録する（コンソール画面専用の経路で、API キーやスクリプトからは呼べない）。
+3. 鍵だけで登録した既存 App は、GitHub 設定（General → Webhook）で Active・Webhook URL・Secret と Push イベントを有効にし、同じ secret を管理者が登録する。この登録画面は準備中で、それまでは例外として、管理者が admin のログインセッションで `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` を呼ぶ。
 
 `POST /v1/github/webhook` は `X-Hub-Signature-256` 署名を検証して `202` を返す（署名不一致 `401`、64 KiB 超 `413`、App ごとの分あたり上限超過 `429`）。
 

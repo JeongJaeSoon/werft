@@ -25,6 +25,7 @@ import {
   WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { expectStackGap } from "../test-support/stack-gap.ts";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
 // After the DOM exists, like every module that loads Radix.
@@ -491,6 +492,10 @@ describe("팀 화면", () => {
     const box = await screen.findByRole("searchbox", {
       name: "이름으로 팀 찾기",
     });
+    // The phone toolbar keeps its one row: only the agents list stacks it.
+    const end = document.querySelector("[data-slot=list-toolbar-end]");
+    expect(end).not.toBeNull();
+    expect(end?.className).not.toContain("flex-col");
     await user.type(box, "결제");
     await waitFor(() =>
       expect(api.calls.some((c) => c.search.startsWith("?q="))).toBe(true),
@@ -1398,6 +1403,7 @@ describe("팀 화면", () => {
 
     // Deleting sits last on the page, in its own danger zone, behind a confirm.
     const danger = screen.getByRole("region", { name: "위험 구역" });
+    expectStackGap(danger, "var(--werft-space-section)");
     expect(screen.getAllByRole("region").at(-1) === danger).toBe(true);
     const teamPath = `/v1/teams/${TEAM_ID}`;
     await user.click(within(danger).getByRole("button", { name: "팀 삭제" }));
@@ -1715,6 +1721,7 @@ describe("팀 화면", () => {
               activation_revision: 0,
               auto_model_migration: false,
               packages_enabled: false,
+              security_level: "standard" as const,
               dm_enabled: true,
               model_migration_failure: null,
               ownerless: false,

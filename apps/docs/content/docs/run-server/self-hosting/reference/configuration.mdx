@@ -51,7 +51,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
   run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
 ```
 
-- **웹으로 옮긴 GitHub webhook 입구 주소**: API는 `GITHUB_WEBHOOK_BASE_URL`을 읽지 않는다. GitHub가 인터넷에서 닿는 이 API의 https 주소는 admin이 **설정 > 연동 > GitHub**의 "웹훅 입구 주소"에 저장한다. 새 API가 처음 뜰 때 `github_webhook_settings` 표가 비어 있고 API 컨테이너에 이 env가 들어와 있으면 그 값을 한 번 옮겨 담고 값 없이 경고를 남긴다. 옮긴 뒤 env의 줄을 지운다. 남아 있으면 시작할 때마다 `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` 경고가 남는다. 값이 https가 아니거나 query가 있으면 옮기지 않고 경고하며, 시작은 멈추지 않는다.
+- **웹으로 옮긴 GitHub webhook 입구 주소**: API는 `GITHUB_WEBHOOK_BASE_URL`을 읽지 않는다. GitHub가 인터넷에서 닿는 이 API의 https 주소는 admin이 **설정 > 연결·도구 > 앱 연동 > GitHub**의 "웹훅 입구 주소"에 저장한다. 새 API가 처음 뜰 때 `github_webhook_settings` 표가 비어 있고 API 컨테이너에 이 env가 들어와 있으면 그 값을 한 번 옮겨 담고 값 없이 경고를 남긴다. 옮긴 뒤 env의 줄을 지운다. 남아 있으면 시작할 때마다 `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` 경고가 남는다. 값이 https가 아니거나 query가 있으면 옮기지 않고 경고하며, 시작은 멈추지 않는다.
 - **GitHub Packages 주소**: 기본 `GITHUB_PACKAGES_API_URL`은 공인 주소만 허용하고, 직접 지정한 URL은 사설·`http`를 허용하되 메타데이터·link-local 주소와 redirect는 거절한다. 레지스트리 host는 API가 packages route grant로 열므로 proxy에 넘길 목록은 없다.
 
 ## 웹에서 정하는 실행 설정 [#웹에서-정하는-실행-한도]
@@ -145,7 +145,7 @@ scheduler가 worker 컨테이너를 만들 때 읽는 값이다. user, HOME·wor
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | object store 본문 버퍼(MiB, `512` 미만 경고) |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | 모델 호출 본문 버퍼(MiB, `32` 미만 경고) |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | 기타 credential route 본문 버퍼(MiB, `32` 미만 경고) |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 빈 목록(Compose는 로컬 가짜 서버) | `config.egress.credentialPrivateAllowlist`(api에만) | 이 릴리스만 API가 시작할 때 읽어, 적힌 `host:port`의 연결·저장소·MCP 서버 중 network 칸이 빈 행을 사설로 남긴다. 아무것도 열지 않으며 proxy는 읽지 않는다. 옮긴 뒤 지운다 |
+| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 빈 목록(Compose는 로컬 가짜 서버) | `config.egress.credentialPrivateAllowlist`(api에만) | API가 시작할 때 읽어, 적힌 `host:port`의 연결·저장소·MCP 서버 중 network 칸이 빈 행을 사설로 남긴다. 아무것도 열지 않으며 proxy는 읽지 않는다. 사설 주소의 연결·저장소를 쓰는 동안 둔다 |
 | `EGRESS_PRIVATE_DENY_HOSTS` | 빈 목록 | `config.egress.privateDenyHosts` | 내부망 연결에서 항상 차단할 host·IP(포트 금지) |
 | `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 빈 목록 | `config.egress.packagesRedirectAllowlist` | 미사용(제거 대상; 실행 설정 `packages_redirect_hosts` 사용) |
 | `INTERNAL_API_PORT` | `3200` | 없음 | worker·대화 런타임용 `/internal` listener 포트 |
@@ -190,7 +190,8 @@ scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정된�
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | 없음 | 쉼표 구분 imagePullSecrets 이름 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | 없음 | JSON object 형식 nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | 없음 | JSON array 형식 tolerations |
-| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 없음 | worker Pod `runtimeClassName`(values `worker.runtimeClassName`, [더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
+| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 없음 | 표준 수준 worker Pod의 `runtimeClassName`(values `worker.runtimeClassName`, [더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
+| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | 없음 | 가장 높은 수준 worker Pod의 `runtimeClassName`(values `worker.vm.runtimeClassName`). 비어 있으면 이 수준의 worker는 만들지 않고, 더 낮은 수준으로 대신 띄우지도 않음 |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`·`false`만 허용; `true`면 worker Pod에 `hostUsers: false`(values `worker.userNamespace`, [user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage requests·limits(MiB) |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`·`false`만 허용; 저장소 하드 강제 운영자 선언([저장소](/run-server/self-hosting/reference/storage)) |
@@ -204,9 +205,9 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 
 | env | Helm values | 비고 |
 | --- | --- | --- |
-| `EXECUTION_BACKEND` | 없음 | 항상 `kubernetes` |
+| `EXECUTION_BACKEND` | 없음 | 항상 `kubernetes`. `api.extraEnv`·`scheduler.extraEnv`·`config.limits`에 적으면 렌더 거절 |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | 비면 미설정 |
-| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 비면 새 설치는 `<release namespace>-workers`, 이 설정 전 설치는 release namespace([worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)) |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 비면 새 설치는 `<release namespace>-workers`, 이 설정 전 설치는 release namespace. release namespace 이름을 그대로 주면 나누지 않고 한 namespace에 둔다(`worker.namespace.create`는 쓰이지 않고, scheduler Role이 release namespace의 Secret·Pod 로그를 읽고 Secret·Pod·PVC를 만들고 지울 수 있게 된다. 위험 목록은 isolation의 해당 절을 본다)([worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)) |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 제어 영역 Pod에도 적용. 같은 이름의 Secret이 worker namespace에도 있어야 한다 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` · `TOLERATIONS` | `worker.nodeSelector` · `worker.tolerations` | JSON 직렬화 |
 | `WORKER_IMAGE` · `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 필수 |
