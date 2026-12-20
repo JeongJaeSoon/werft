@@ -576,7 +576,10 @@ describe("routine store", () => {
       (claimed) => ({ ...startDue(claimed), maker: "in" }),
       { routineId: seen },
     );
-    expect([there?.stopped, there?.routine.makerChecked]).toEqual([false, true]);
+    expect([there?.stopped, there?.routine.makerChecked]).toEqual([
+      false,
+      true,
+    ]);
 
     const gone = await unasked();
     const stopped = await store.claim(

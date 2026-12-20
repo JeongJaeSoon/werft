@@ -404,7 +404,8 @@ export async function runRoutinePass(
       const maker =
         read.block === null ? await makerOf(routine, read.place) : undefined;
       const gone = read.block === null && (await threadGone(routine));
-      const block = gone || maker === "unseen" ? "place_unreachable" : read.block;
+      const block =
+        gone || maker === "unseen" ? "place_unreachable" : read.block;
       const claim = await deps.store.claim(
         (claimed) => ({ ...routineRunDecision(claimed, block), maker }),
         { routineId: routine.id },
