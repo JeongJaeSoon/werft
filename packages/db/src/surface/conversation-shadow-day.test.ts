@@ -18,6 +18,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "../migrate.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "../migration-journal.ts";
+import { createPostgresJudgmentBufferStore } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -727,6 +728,26 @@ describe("a new agent's shadow day", () => {
     expect(
       (await off.receipts()).filter((receipt) => receipt.after === "on"),
     ).toEqual([]);
+  });
+
+  test("a channel's place says shadowListening on the agent's own day alone, not for a shadow a person chose", async () => {
+    const w = await listening();
+    const read = () =>
+      createPostgresJudgmentBufferStore(db).place({
+        kind: "channel",
+        workspaceId: w.place.workspaceId,
+        agentId: w.place.agentId,
+        teamId: "T0SHADOW",
+        channelId: "C0FIRST",
+      });
+    expect(await read()).toMatchObject({
+      rollout: "shadow",
+      shadowListening: true,
+    });
+    await w.leaveAs("shadow", false, null);
+    expect(await read()).not.toHaveProperty("shadowListening");
+    await w.leaveAs("on", false, INVITED_AT);
+    expect(await read()).not.toHaveProperty("shadowListening");
   });
 
   test("beginShadowDay says whether it began the day: not for a deleted agent, not without a runtime report, once with one, never twice", async () => {

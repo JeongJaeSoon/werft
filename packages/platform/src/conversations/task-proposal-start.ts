@@ -132,7 +132,7 @@ function withWords(
 export type ProposalPressPlace = Pick<
   InboundContext,
   "rollout" | "mode" | "listen" | "lifecycleStop"
->;
+> & { shadowListening?: boolean };
 
 /**
  * A press of a proposal's [Start]: the presser becomes the requester of the
@@ -141,7 +141,8 @@ export type ProposalPressPlace = Pick<
  * membership), and the proposal is started once, whoever else presses with
  * them. The task is opened by the way a mention's task is, its budget and
  * its line the presser's. Where the channel listens to nothing the press
- * expires the proposal instead.
+ * expires the proposal instead. The agent's own shadow day does not hold a
+ * press back; a switch a person chose does.
  *
  * A proposal started whose session did not open (a session refusal that
  * waiting may clear, of which its starter is told, or a stop in between) has
@@ -238,6 +239,10 @@ export async function startTaskProposal(
           engaged: true,
           input: "start_button",
           ...place,
+          // A person's press on the shadow day calls the agent themselves, as
+          // with the switch `on`; a reply the agent overheard does not.
+          rollout:
+            place.shadowListening && words === undefined ? "on" : place.rollout,
         });
   if (handling?.kind === "table" && handling.handling === "expire_start") {
     if (await deps.store.expireOnPress(key)) {

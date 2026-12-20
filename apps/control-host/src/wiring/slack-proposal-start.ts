@@ -169,6 +169,7 @@ export function slackTaskProposalStarter(
           });
           return {
             rollout: place.rollout,
+            shadowListening: place.shadowListening,
             mode: live.mode,
             listen: live.listen,
             lifecycleStop: lifecycleStopOf(place, live),

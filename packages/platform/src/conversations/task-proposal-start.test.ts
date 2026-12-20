@@ -417,6 +417,7 @@ describe("a press of a proposal's [Start]", () => {
   test.each([
     ["the channel's binding gone", null],
     ["the rollout not on", { ...on, rollout: "shadow" }],
+    ["the switch a person turned off", { ...on, rollout: "off" }],
     ["the bot out of the channel", { ...on, lifecycleStop: "bot_removed" }],
     ["the channel switched off", { ...on, mode: "off" }],
   ] as [string, ProposalPressPlace | null][])(
@@ -428,6 +429,28 @@ describe("a press of a proposal's [Start]", () => {
       expect(proposal.state).toBe("open");
     },
   );
+
+  const shadowDay: ProposalPressPlace = {
+    ...on,
+    rollout: "shadow",
+    shadowListening: true,
+  };
+
+  test("on the agent's own shadow day a press opens the task, as with the switch on", async () => {
+    place = shadowDay;
+    expect(await run()).toBe("started");
+    expect(opened).toHaveLength(1);
+    expect(recorded).toHaveLength(1);
+  });
+
+  test("on the shadow day a reply read as going ahead starts nothing", async () => {
+    place = shadowDay;
+    expect(
+      await run(press(), { text: "go ahead", ts: "1761300000.000800" }),
+    ).toBe("unavailable");
+    expect(starts).toEqual([]);
+    expect(proposal.state).toBe("open");
+  });
 
   test.each([
     ["another channel", { channelId: "C0ELSE" }],
