@@ -319,6 +319,10 @@ describe("kubernetesConfigFromEnv", () => {
     expect(runtimeClassNameCasesMissing()).toEqual([]);
   });
 
+  test("a RuntimeClass name case is shown with U+FEFF and U+0085 as escapes", () => {
+    expect(visible("\uFEFFg\u0085\n")).toBe('"\\ufeffg\\u0085\\n"');
+  });
+
   test.each(
     RUNTIME_CLASS_NAME_CASES.flatMap((nameCase) =>
       [
