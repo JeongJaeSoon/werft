@@ -4,7 +4,11 @@ import type {
   ListSessionCleanupsResponse,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { executionLimitsKo } from "../i18n/execution-limits.ts";
+import {
+  executionLimitsEn,
+  executionLimitsJa,
+  executionLimitsKo,
+} from "../i18n/execution-limits.ts";
 import {
   sessionCleanupsEn,
   sessionCleanupsJa,
@@ -471,6 +475,26 @@ describe("안 쓰는 세션 정리의 문구", () => {
     expect(executionLimitsKo["limits.cleanup.detail"]).toContain(
       "작업 공간의 파일도 지워집니다.",
     );
+  });
+
+  test("켜는 칸 설명은 세 언어로 대화 기록이 지워지고 감사 기록이 남는다고 말한다", () => {
+    const detail = (text: string) =>
+      sentences(text).filter((s) => s.length > 0);
+    expect(detail(executionLimitsKo["limits.cleanup.detail"])).toEqual(
+      expect.arrayContaining([
+        "대화 기록도 지워집니다.",
+        "감사 기록은 남습니다.",
+      ]),
+    );
+    expect(detail(executionLimitsEn["limits.cleanup.detail"])).toEqual(
+      expect.arrayContaining([
+        "The conversation is deleted too.",
+        "Audit records stay.",
+      ]),
+    );
+    const ja = detail(executionLimitsJa["limits.cleanup.detail"]);
+    expect(ja.join("")).toContain("会話の記録も削除されます。");
+    expect(ja.join("")).toContain("監査記録は残ります。");
   });
 
   test("세 언어가 같은 자리 표시를 쓴다", () => {
