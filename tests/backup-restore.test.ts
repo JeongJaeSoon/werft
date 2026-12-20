@@ -1016,10 +1016,11 @@ describe("verify-restore bundle chain", () => {
     expect(
       (await bash(`git init --quiet --bare "${repository}"`, dir)).exitCode,
     ).toBe(0);
-    return bash(
+    const result = await bash(
       `source "${lib}"; unbundle_light_chain "${repository}" "${commit}" "${needs.join("\n")}" ${bundles.map((path) => `"${path}"`).join(" ")}`,
       repoRoot,
     );
+    return { ...result, repository };
   }
 
   test("a light checkpoint passes, and one missing an object fails", async () => {
@@ -1032,6 +1033,10 @@ describe("verify-restore bundle chain", () => {
     const passes = await unbundleLight(scene.worktree, [scene.base], whole);
     expect(passes.stdout).toBe("");
     expect(passes.exitCode).toBe(0);
+    // The remote base is left as the opened repository's shallow boundary.
+    expect(await readFile(join(passes.repository, "shallow"), "utf8")).toBe(
+      `${scene.base}\n`,
+    );
 
     expect(scene.carried.length).toBeGreaterThan(5);
     for (const missing of scene.carried) {
