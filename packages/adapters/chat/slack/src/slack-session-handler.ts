@@ -17,7 +17,6 @@ import type {
   BoundReplyStore,
   BufferedInputReceipt,
   CarriedPost,
-  ChannelKindNow,
   Conversation,
   InboundInputReceipt,
   JudgmentBufferStore,
@@ -61,7 +60,7 @@ import {
   type SlackChannelQuestion,
 } from "./slack-audience.ts";
 import { type BotTalkDeps, botTalkWaits } from "./slack-bot-talk.ts";
-import { followChannelKind } from "./slack-channel-conversion.ts";
+import { messageKindFollower } from "./slack-channel-conversion.ts";
 import {
   SlackApiError,
   type SlackBotApi,
@@ -2125,20 +2124,13 @@ export function createSlackSessionHandler(
     }
     // A message showing the channel is otherwise than its binding says: the
     // binding and the channel's sessions follow what Slack says now.
-    const followKind = (named: ChannelKindNow) =>
-      followChannelKind(
-        deps,
-        claim,
-        {
-          workspaceId: agent.workspaceId,
-          agentId: agent.agentId,
-          installationId: agent.installationId,
-          teamId: claim.teamId,
-          channelId: event.channel,
-        },
-        named,
-        "slack_message_channel_kind",
-      );
+    const followKind = messageKindFollower(
+      deps,
+      claim,
+      agent,
+      claim.teamId,
+      event.channel,
+    );
     // Before the early returns below, which let most unmentioned talk go:
     // the event itself says the channel is private, so a binding made for a
     // public one is followed now, whoever spoke and whatever was said.

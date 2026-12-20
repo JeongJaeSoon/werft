@@ -2418,6 +2418,45 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     },
   );
 
+  test("a post that calls a private channel public does not widen it when Slack says private, and is refused", async () => {
+    const { fixture, handle, notices } = await privateChannelWithSessions();
+    await deliver(fixture, {
+      ...rootMessage(afterApproval(62)),
+      channel_type: "channel",
+    });
+    await drain(handle);
+
+    expect(await bindingOf()).toMatchObject({
+      status: "ready",
+      surfaceKind: "private_channel",
+    });
+    expect(await scopesOf(fixture)).toEqual(["private_channel", "private"]);
+    expect(await shareReceipts()).toEqual([]);
+    expect(await turnCount()).toBe(2);
+    expect(notices.map((notice) => notice.reason)).toEqual([
+      "channel_kind_mismatch",
+    ]);
+  });
+
+  test("a message of a private channel whose kind Slack cannot be asked about leaves the binding and is tried again", async () => {
+    const fixture = await agentInSlack();
+    const { handle, notices } = handler();
+    slack.failures.set("conversations.info", "internal_error");
+    await deliver(fixture, {
+      ...rootMessage("100.000100"),
+      channel_type: "group",
+    });
+
+    expect(await drain(handle)).toMatchObject({ processed: 0, retried: 1 });
+    expect(await bindingOf()).toMatchObject({
+      status: "ready",
+      surfaceKind: "public_channel",
+    });
+    expect(await inboxStatuses()).toEqual(["received"]);
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
   test("a public channel Slack now reports as private waits for approval and answers nothing", async () => {
     const fixture = await agentInSlack();
     const { handle, notices } = handler();

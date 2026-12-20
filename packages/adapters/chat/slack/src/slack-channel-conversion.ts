@@ -110,6 +110,30 @@ export async function followChannelKind(
 }
 
 /**
+ * `followChannelKind` for a message in `channelId` that shows the channel is
+ * otherwise than its binding says.
+ */
+export function messageKindFollower(
+  deps: ChannelKindDeps,
+  claim: Pick<SurfaceInboundClaim, "workspaceId" | "slackAppId" | "eventId">,
+  agent: Pick<
+    ChannelSessionPlace,
+    "workspaceId" | "agentId" | "installationId"
+  >,
+  teamId: string,
+  channelId: string,
+): (named: ChannelKindNow) => Promise<void> {
+  return (named) =>
+    followChannelKind(
+      deps,
+      claim,
+      { ...agent, teamId, channelId },
+      named,
+      "slack_message_channel_kind",
+    );
+}
+
+/**
  * The `slack` role's handler for a channel made private or public, which
  * Slack tells as a message in it (`channel_convert_to_private`,
  * `channel_convert_to_public`): the channel's binding and its sessions follow
