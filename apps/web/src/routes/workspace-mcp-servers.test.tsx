@@ -955,6 +955,48 @@ describe("서버가 받는 인증 방식", () => {
     ]);
   });
 
+  test("an OAuth server with the workspace level off shows no acting identity and no switch to a token", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        {
+          ...oauthServer(),
+          accepted_auth_kinds: ["bearer", "oauth"],
+          connection: UNCONNECTED,
+          connection_layers: ["agent"],
+        },
+      ]),
+    );
+    const row = await rowOf("wiki");
+    expect(row.textContent).toContain(
+      "이 서버는 워크스페이스 단위 연결을 받지 않습니다.",
+    );
+    expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
+    expect(
+      within(row).queryByRole("region", { name: "이 계정으로 동작함" }) ===
+        null,
+    ).toBe(true);
+    expect(
+      within(row).queryByRole("button", {
+        name: "wiki을(를) token으로 바꾸기",
+      }) === null,
+    ).toBe(true);
+  });
+
+  test("a server with no authentication offers no connection levels button", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        { ...noneServer(), connection_layers: ["agent", "user", "workspace"] },
+      ]),
+    );
+    const row = await rowOf("deepwiki");
+    expect(
+      within(row).queryByRole("button", { name: "deepwiki의 연결 단위" }) ===
+        null,
+    ).toBe(true);
+  });
+
   test("taking a kind out asks with the number of connections, then saves with the acknowledgement", async () => {
     let asked = 0;
     const { api } = renderAt(PAGE, {
