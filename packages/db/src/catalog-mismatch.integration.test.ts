@@ -233,6 +233,7 @@ integration("claim against a catalog that dropped the pair", () => {
     runScheduler({
       backend,
       image: "worker:test",
+      installedIsolation: { standard: true, highest: false },
       logger: { error: () => {}, info: () => {}, warn: () => {} },
       resources: RESOURCES,
       slotLimit,

@@ -33,6 +33,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { attempts, sessions, turns, workerLaunches } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
+import { planLaunchFor } from "../testing/launches.ts";
 import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { stoppedBackgroundLine } from "./cut-off-input.ts";
@@ -278,6 +279,8 @@ function stage({ db, connectForLock }: Opened) {
         }),
       })
       .where(eq(turns.sessionId, sessionId));
+    // Only a session with a plan that launches is in the line.
+    await planLaunchFor(db, sessionId);
     return sessionId;
   }
 
@@ -373,6 +376,7 @@ function stage({ db, connectForLock }: Opened) {
     runScheduler({
       backend,
       image: "sha256:worker",
+      installedIsolation: { standard: true, highest: false },
       logger: NO_LOGS,
       resources: RESOURCES,
       slotLimit,

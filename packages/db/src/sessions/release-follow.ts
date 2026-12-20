@@ -14,7 +14,6 @@ import {
 import { and, asc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
-  enqueueReleaseUnappliedNotices,
   lockUnboundRefs,
   type SessionStarts,
   sessionStartsNow,
@@ -37,6 +36,7 @@ import {
   type SessionSpecPin,
   sessionPinFromRelease,
 } from "./session-spec-pin.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 import { queuedTurnLimitedOn } from "./turn-caller-limit.ts";
 import { sameWorkspaceMcpServers } from "./workspace-mcp-egress.ts";
 
@@ -204,6 +204,7 @@ async function skillsOnActive(
  */
 export async function followActiveRelease(
   tx: Database,
+  notices: SessionThreadNotices,
   session: SessionRow,
   host: FollowHost,
   now: Date,
@@ -314,7 +315,7 @@ export async function followActiveRelease(
         .update(sessions)
         .set({ releaseUnappliedId: active.id, releaseUnappliedReason: judged })
         .where(eq(sessions.id, session.id));
-      await enqueueReleaseUnappliedNotices(tx, {
+      await notices.enqueueReleaseUnappliedNotices(tx, {
         sessionId: session.id,
         releaseId: active.id,
         reason: judged,
@@ -384,6 +385,7 @@ export async function followActiveRelease(
  */
 export async function leavesForRelease(
   tx: Database,
+  notices: SessionThreadNotices,
   session: SessionRow,
   attempt: { id: string; agentReleaseId: string | null },
   host: Partial<FollowHost>,
@@ -394,6 +396,7 @@ export async function leavesForRelease(
   if (
     (await followActiveRelease(
       tx,
+      notices,
       session,
       { runnable, skillCalling: host.skillCalling },
       now,

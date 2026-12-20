@@ -45,7 +45,7 @@ Even with default install on, a skill is skipped for new agents if any of the fo
 - It is a repository skill that is switched off or whose repository was removed
 - The workspace already attaches or forbids that skill name
 
-Default install is toggled via the API using a signed-in workspace admin's web session (API keys are refused with `403 web_session_required`), and each change leaves a receipt.
+The screen for turning default install on and off is not ready yet. Until then, as an exception, a workspace admin calls the API from an admin sign-in session (API keys are refused with `403 web_session_required`), and each change leaves a receipt.
 
 1. To change a skill's default install, send `{"default_install": true}` or `{"default_install": false}` to `PUT /v1/workspace/skills/{name}/default-install`. An unregistered name returns `404`. Read current values from `default_install` on each entry of `GET /v1/workspace/skills`.
 2. To change a workspace MCP server's default install, use `PUT /v1/workspace/mcp-servers/{id}/default-install` the same way. Servers start on by default; turning one off starts new agents with that server off. However, servers requiring OAuth or static token authentication start off for new agents unless the workspace connection is `active`, even if default install is on ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).

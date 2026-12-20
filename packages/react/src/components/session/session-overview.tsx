@@ -145,7 +145,7 @@ export interface SessionOverviewRowMessages {
   readonly cutOff?: string | undefined;
   /** Names the channel icon: "Slack", "웹 콘솔", "API". */
   readonly channel: (channel: SurfaceKind) => string;
-  /** The duration of a session still at work: "진행 중". */
+  /** The duration of a session still at work: "끝나지 않음". */
   readonly inProgress: string;
   /** Stands in for a value the session does not have: channel, time. */
   readonly unknown: string;
@@ -264,7 +264,7 @@ export function SessionOverviewRow({
     : session.admission_state;
   const atWork = AT_WORK.has(session.status);
   const cutOff = messages.cutOff !== undefined && isSessionCutOff(session);
-  // A session at work is "in progress"; otherwise its finished turns' run
+  // A session at work is "not finished"; otherwise its finished turns' run
   // time, so idle, paused and answer-waiting time between turns is not counted.
   const duration = atWork
     ? messages.inProgress
