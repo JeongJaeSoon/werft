@@ -17,6 +17,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
+import {
+  REFUSED,
+  RUNTIME_CLASS_NAME_CASES,
+} from "../../packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 import {
   checkWorkerNamespace,
@@ -4476,6 +4480,7 @@ const ISOLATION_CHECK = "ap-werft-isolation-check";
  * the highest level, with a second isolation check of its own. Unset, the
  * render is what it was before the values existed.
  */
+let runtimeClassTextsRendered = 0;
 function checkWorkerRuntimeClass(): string[] {
   const found: string[] = [];
   const fail = (message: string) =>
@@ -4701,6 +4706,182 @@ function checkWorkerRuntimeClass(): string[] {
       true,
     ),
   );
+  // The scheduler trims both names and reads a blank one as unset; the chart
+  // reads them the same way, so a value of spaces renders as no value, and
+  // one with spaces around it as the name alone.
+  const asText = (name: string, value: string) => [
+    "--set-string",
+    `${name}=${value}`,
+  ];
+  if (
+    text([
+      ...every,
+      ...asText("worker.runtimeClassName", "  "),
+      ...asText("worker.vm.runtimeClassName", " \t "),
+    ]) !== off
+  ) {
+    fail("a value of spaces renders other than leaving it unset");
+  }
+  if (
+    text([...every, ...asText("worker.runtimeClassName", " gvisor ")]) !== on
+  ) {
+    fail("a name with spaces around it renders other than the name alone");
+  }
+  // One name for both levels leaves the highest no fence of its own.
+  for (const [standard, vm] of [
+    ["gvisor", "gvisor"],
+    [" gvisor", "gvisor "],
+  ]) {
+    const same = helmTemplate([
+      ...every,
+      ...asText("worker.runtimeClassName", standard),
+      ...asText("worker.vm.runtimeClassName", vm),
+    ]);
+    if (
+      same.ok ||
+      !same.out.includes(
+        "worker.vm.runtimeClassName must differ from worker.runtimeClassName",
+      )
+    ) {
+      fail(
+        `both levels under one name (${JSON.stringify([standard, vm])}) is not refused`,
+      );
+    }
+    if (!same.out.includes("leave worker.vm.runtimeClassName empty")) {
+      fail("refusing one name for both levels, the chart does not say the fix");
+    }
+  }
+  // null is how a user drops a value in Helm; a vm block of null drops both.
+  for (const dropped of [
+    "worker.runtimeClassName=null",
+    "worker.vm.runtimeClassName=null",
+    "worker.vm=null",
+  ]) {
+    const rendered = helmTemplate([...every, "--set", dropped]);
+    if (!rendered.ok || rendered.out !== off) {
+      fail(`${dropped} renders other than leaving it unset`);
+    }
+  }
+  // A number is a name too, read as the scheduler reads its env text.
+  for (const key of ["worker.runtimeClassName", "worker.vm.runtimeClassName"]) {
+    const number = helmTemplate([...every, "--set", `${key}=5`]);
+    if (!number.ok || number.out !== text([...every, ...asText(key, "5")])) {
+      fail(`${key} as the number 5 renders other than the name "5"`);
+    }
+  }
+  // Go's trim keeps U+FEFF and JavaScript's drops it, so the chart lets only
+  // a Kubernetes object name through: otherwise "\uFEFFgvisor" would be a
+  // second name to the chart and gvisor again to the scheduler.
+  const standardKey = "worker.runtimeClassName";
+  const vmKey = "worker.vm.runtimeClassName";
+  for (const [standard, vm, bad] of [
+    ["gvisor", "\uFEFFgvisor", vmKey],
+    ["\uFEFF", "", standardKey],
+    ["Gvisor", "", standardKey],
+    ["gvisor", "Gvisor", vmKey],
+    ["a".repeat(254), "", standardKey],
+  ]) {
+    const refused = helmTemplate([
+      ...every,
+      ...asText("worker.runtimeClassName", standard),
+      ...(vm === "" ? [] : asText("worker.vm.runtimeClassName", vm)),
+    ]);
+    if (
+      refused.ok ||
+      !refused.out.includes(`${bad} "`) ||
+      !refused.out.includes("is not a Kubernetes object name") ||
+      !refused.out.includes("or leave it empty")
+    ) {
+      fail(
+        `${JSON.stringify([standard, vm])} is not refused as no Kubernetes object name in ${bad}`,
+      );
+    }
+  }
+  if (!helmTemplate([...every, ...asText(standardKey, "a".repeat(253))]).ok) {
+    fail("a name of 253 characters, the most Kubernetes allows, is refused");
+  }
+  // A text where the block goes is refused with where the name goes.
+  const vmText = helmTemplate([...every, "--set", "worker.vm=gvisor"]);
+  if (
+    vmText.ok ||
+    !vmText.out.includes(
+      'worker.vm is a map, not "gvisor": name the highest level\'s RuntimeClass as worker.vm.runtimeClassName',
+    )
+  ) {
+    fail("worker.vm as a text is not refused with the fix");
+  }
+  // The scheduler's config test reads the same list: each text renders as
+  // the name the scheduler reads from it, or is refused as the scheduler
+  // refuses it, in either slot.
+  const valuesDir = mkdtempSync(join(tmpdir(), "runtime-class-"));
+  // Escaped, so the values file holds no character YAML reads otherwise.
+  const yamlText = (value: string) =>
+    JSON.stringify(value).replace(
+      /[^\x20-\x7e]/g,
+      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
+  for (const [at, nameCase] of RUNTIME_CLASS_NAME_CASES.entries()) {
+    for (const vmSlot of [false, true]) {
+      const key = vmSlot ? vmKey : standardKey;
+      const where = `${key} ${yamlText(nameCase.value)}`;
+      // Beside a standard name, as a highest level is, unless that would be
+      // one name for both.
+      const beside = nameCase.chart === "gvisor" ? '""' : '"gvisor"';
+      const file = join(valuesDir, `${at}${vmSlot ? "-vm" : ""}.yaml`);
+      writeFileSync(
+        file,
+        vmSlot
+          ? `worker:\n  runtimeClassName: ${beside}\n  vm:\n    runtimeClassName: ${yamlText(nameCase.value)}\n`
+          : `worker:\n  runtimeClassName: ${yamlText(nameCase.value)}\n`,
+      );
+      const rendered = helmTemplate(["-f", ciDigests, "-f", file]);
+      runtimeClassTextsRendered += 1;
+      if (nameCase.chart === REFUSED) {
+        if (
+          rendered.ok ||
+          !rendered.out.includes(`${key} "`) ||
+          !rendered.out.includes("is not a Kubernetes object name")
+        ) {
+          fail(`${where} is not refused, as the scheduler refuses it`);
+        }
+        continue;
+      }
+      if (!rendered.ok) {
+        fail(`${where} is refused: ${rendered.out.slice(0, 300)}`);
+        continue;
+      }
+      const renderedManifests = manifestsOf(rendered.out);
+      const variable = vmSlot ? VM : NAME;
+      const job = vmSlot ? `${ISOLATION_CHECK}-vm` : ISOLATION_CHECK;
+      const named = [
+        ...["ap-werft-api", "ap-werft-scheduler"].map((deployment) => {
+          const holder = renderedManifests.find(
+            (m) => m.kind === "Deployment" && m.metadata.name === deployment,
+          );
+          return (
+            (holder
+              ? (podSpecOf(holder).containers[0].env as EnvVar[])
+              : []
+            ).find((e) => e.name === variable)?.value ?? null
+          );
+        }),
+        ((check) => (check ? podSpecOf(check).runtimeClassName : undefined))(
+          renderedManifests.find((m) => m.metadata.name === job),
+        ) ?? null,
+      ];
+      const want = [nameCase.chart, nameCase.chart, nameCase.chart];
+      if (JSON.stringify(named) !== JSON.stringify(want)) {
+        fail(
+          `${where} renders as ${JSON.stringify(named)} (api, scheduler, isolation check), not the scheduler's ${JSON.stringify(nameCase.chart)}`,
+        );
+      }
+    }
+  }
+  if (runtimeClassTextsRendered !== RUNTIME_CLASS_NAME_CASES.length * 2) {
+    fail(
+      `${runtimeClassTextsRendered} RuntimeClass texts rendered, not ${RUNTIME_CLASS_NAME_CASES.length * 2} (each text in both slots)`,
+    );
+  }
   return found;
 }
 errors.push(...checkWorkerRuntimeClass());
@@ -6116,5 +6297,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${runtimeClassTextsRendered} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values too)`,
 );

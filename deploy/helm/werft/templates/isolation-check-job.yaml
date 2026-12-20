@@ -14,8 +14,9 @@ The check runs once under the standard level's runtime, and once more, as a
 Job of its own, under worker.vm.runtimeClassName when that is set: a worker
 at the highest level has the same policy applied from another runtime.
 */}}
-{{- $variants := list (dict "suffix" "" "runtime" .Values.worker.runtimeClassName) }}
-{{- with .Values.worker.vm.runtimeClassName }}
+{{- $names := include "ap.workerRuntimeClasses" . | fromJson }}
+{{- $variants := list (dict "suffix" "" "runtime" $names.standard) }}
+{{- with $names.vm }}
 {{- $variants = append $variants (dict "suffix" "-vm" "runtime" .) }}
 {{- end }}
 {{- range $at, $variant := $variants }}

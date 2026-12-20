@@ -4,6 +4,10 @@ import {
   kubernetesConfigFromEnv,
   validateKubernetesConfig,
 } from "./config.ts";
+import {
+  REFUSED,
+  RUNTIME_CLASS_NAME_CASES,
+} from "./testing/runtime-class-names.ts";
 
 const BASE = {
   AWS_REGION: "ap-northeast-1",
@@ -257,6 +261,18 @@ describe("kubernetesConfigFromEnv", () => {
   });
 
   test.each([undefined, "", "  "])(
+    "reads the standard-level RuntimeClass %j as none",
+    (value) => {
+      expect(
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_RUNTIME_CLASS: value },
+          () => "agents",
+        ).runtimeClassName,
+      ).toBeNull();
+    },
+  );
+
+  test.each([undefined, "", "  "])(
     "reads the highest-level RuntimeClass %j as none",
     (value) => {
       expect(
@@ -265,6 +281,58 @@ describe("kubernetesConfigFromEnv", () => {
           () => "agents",
         ).vmRuntimeClassName,
       ).toBeNull();
+    },
+  );
+
+  test("reads both RuntimeClass names without the spaces around them, as the chart does", () => {
+    const config = kubernetesConfigFromEnv(
+      {
+        ...BASE,
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: " gvisor ",
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: " kata-qemu ",
+      },
+      () => "agents",
+    );
+    expect(config.runtimeClassName).toBe("gvisor");
+    expect(config.vmRuntimeClassName).toBe("kata-qemu");
+  });
+
+  // deploy/helm/render-check.ts holds the chart to the same list.
+  const readName = (variable: string, value: string) => {
+    try {
+      const config = validateKubernetesConfig(
+        kubernetesConfigFromEnv({ ...BASE, [variable]: value }, () => "agents"),
+      );
+      return variable === "EXECUTION_K8S_WORKER_RUNTIME_CLASS"
+        ? config.runtimeClassName
+        : config.vmRuntimeClassName;
+    } catch (error) {
+      const message = (error as Error).message;
+      if (
+        !message.startsWith(`${variable} `) ||
+        !message.endsWith(" is not a Kubernetes object name")
+      ) {
+        throw error;
+      }
+      return REFUSED;
+    }
+  };
+  test.each(
+    RUNTIME_CLASS_NAME_CASES.flatMap((nameCase) =>
+      [
+        "EXECUTION_K8S_WORKER_RUNTIME_CLASS",
+        "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
+      ].map((variable) => [variable, nameCase] as const),
+    ),
+  )(
+    "%s reads the chart's RuntimeClass name case %j as the chart renders it",
+    (variable, nameCase) => {
+      expect(readName(variable, nameCase.value)).toBe(
+        "scheduler" in nameCase ? (nameCase.scheduler ?? null) : nameCase.chart,
+      );
+      if (nameCase.chart !== null && nameCase.chart !== REFUSED) {
+        expect(readName(variable, nameCase.chart)).toBe(nameCase.chart);
+      }
     },
   );
 

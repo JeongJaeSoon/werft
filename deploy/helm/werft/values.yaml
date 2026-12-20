@@ -549,13 +549,15 @@ worker:
   tolerations: []
   # A RuntimeClass the cluster already has (gVisor's runsc, for one), named
   # on the worker Pods of the standard level only; the chart does not create
-  # it. Empty: the node's default runtime.
+  # it. Empty or only spaces: the node's default runtime. Quote both names:
+  # unquoted, YAML reads 0 and false as no name and 007 as the name "7".
   runtimeClassName: ""
   vm:
     # The RuntimeClass of the highest level (a microVM such as Kata), named
     # on the worker Pods of that level only; the chart does not create it.
-    # Empty: the installation has no highest level, and a worker that asks
-    # for it is not launched.
+    # Empty or only spaces: the installation has no highest level, and a
+    # worker that asks for it is not launched. The same name as
+    # runtimeClassName above fails the render.
     runtimeClassName: ""
   # true sets hostUsers: false on worker Pods only, so root inside the Pod
   # maps to an unprivileged user on the node. Needs Kubernetes 1.30 or newer,
