@@ -58,13 +58,21 @@ describe("CLI", () => {
     });
 
   test("exits 1 with an error when the body names no ticket", () => {
-    const result = run({ PR_BODY: "티켓 없음", PR_AUTHOR_TYPE: "User", PR_AUTHOR_LOGIN: "a" });
+    const result = run({
+      PR_BODY: "티켓 없음",
+      PR_AUTHOR_TYPE: "User",
+      PR_AUTHOR_LOGIN: "a",
+    });
     expect(result.exitCode).toBe(1);
     expect(result.stderr.toString()).toContain("::error::");
   });
 
   test("exits 0 when the body names a ticket", () => {
-    const result = run({ PR_BODY: "Fixes 94S-1", PR_AUTHOR_TYPE: "User", PR_AUTHOR_LOGIN: "a" });
+    const result = run({
+      PR_BODY: "Fixes 94S-1",
+      PR_AUTHOR_TYPE: "User",
+      PR_AUTHOR_LOGIN: "a",
+    });
     expect(result.exitCode).toBe(0);
   });
 

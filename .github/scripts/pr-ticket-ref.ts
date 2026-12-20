@@ -17,7 +17,12 @@ export function isBotAuthor(type: string, login: string): boolean {
 }
 
 if (import.meta.main) {
-  if (isBotAuthor(process.env.PR_AUTHOR_TYPE ?? "", process.env.PR_AUTHOR_LOGIN ?? "")) {
+  if (
+    isBotAuthor(
+      process.env.PR_AUTHOR_TYPE ?? "",
+      process.env.PR_AUTHOR_LOGIN ?? "",
+    )
+  ) {
     console.log("bot PR이라 티켓 검사 생략");
   } else if (!hasTicketRef(process.env.PR_BODY ?? "")) {
     console.error(
