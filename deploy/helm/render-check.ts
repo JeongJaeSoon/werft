@@ -4822,7 +4822,7 @@ function checkWorkerRuntimeClass(): string[] {
   for (const [at, nameCase] of RUNTIME_CLASS_NAME_CASES.entries()) {
     for (const vmSlot of [false, true]) {
       const key = vmSlot ? vmKey : standardKey;
-      const where = `${key} ${JSON.stringify(nameCase.value)}`;
+      const where = `${key} ${yamlText(nameCase.value)}`;
       // Beside a standard name, as a highest level is, unless that would be
       // one name for both.
       const beside = nameCase.chart === "gvisor" ? '""' : '"gvisor"';

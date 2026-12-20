@@ -64,6 +64,12 @@ export const RUNTIME_CLASS_NAME_CASES: RuntimeClassNameCase[] = [
   { value: "a.-b", chart: REFUSED },
   { value: "a-.b", chart: REFUSED },
   { value: "g_visor", chart: REFUSED },
+  // The same after a dot: a label past the first is held to the same rule.
+  { value: "kata.Gvisor", chart: REFUSED },
+  { value: "kata.-gvisor", chart: REFUSED },
+  { value: "kata.gvisor-", chart: REFUSED },
+  { value: "kata.a..b", chart: REFUSED },
+  { value: "kata.g_visor", chart: REFUSED },
   { value: "g visor", chart: REFUSED },
   { value: "gvisor\nx", chart: REFUSED },
   { value: "1e+21", chart: REFUSED },
@@ -78,6 +84,7 @@ export const RUNTIME_CLASS_NAME_CASES: RuntimeClassNameCase[] = [
   { value: "\uFEFF", chart: REFUSED, scheduler: null },
   { value: "\uFEFFgvisor", chart: REFUSED, scheduler: "gvisor" },
   { value: "gvisor\uFEFF", chart: REFUSED, scheduler: "gvisor" },
+  { value: "kata.gvisor\uFEFF", chart: REFUSED, scheduler: "kata.gvisor" },
   // Go's trim drops U+0085 and JavaScript's keeps it: the chart renders the
   // name without it, which is all the scheduler is given.
   { value: "\u0085", chart: null, scheduler: REFUSED },
