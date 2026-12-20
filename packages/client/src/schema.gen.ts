@@ -11658,6 +11658,13 @@ export interface components {
                     server: string;
                     tool: string | null;
                 } | null;
+                /** @description Only on a `call_mcp` or `request_push` receipt of a routine's work, a turn its run asked for or the agent's own turn after it: the routine, so a screen reads "routine, agent" whoever else the row names. The agent is `actor.agent_id`. Absent from a server older than the field, from a turn a person sent directly, and from the agent's own turn after a person's word. */
+                routine?: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @description The routine's name now; null when the routine no longer exists, which leaves its `id` alone. */
+                    name: string | null;
+                };
                 /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
                 counted?: {
                     count: number;
@@ -11729,6 +11736,13 @@ export interface components {
                 server: string;
                 tool: string | null;
             } | null;
+            /** @description Only on a `call_mcp` or `request_push` receipt of a routine's work, a turn its run asked for or the agent's own turn after it: the routine, so a screen reads "routine, agent" whoever else the row names. The agent is `actor.agent_id`. Absent from a server older than the field, from a turn a person sent directly, and from the agent's own turn after a person's word. */
+            routine?: {
+                /** Format: uuid */
+                id: string;
+                /** @description The routine's name now; null when the routine no longer exists, which leaves its `id` alone. */
+                name: string | null;
+            };
             /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
             counted?: {
                 count: number;
@@ -19414,9 +19428,12 @@ export interface components {
                 tokens_used: number | null;
                 /** @description True while the run is open and its session is `pausing` or `paused` with `pause_reason` `heavy_token_use`: the run used the tokens its routine allows one run (`run_token_max`), or its session reached the heavy token use pause. A person's line in its thread carries it on. Absent from a server older than the field. */
                 paused_for_tokens?: boolean;
+                /** @description On an open run: true while its session is `pausing` or `paused` with `pause_reason` `awaiting_input`, because a request of the run (an approval or a question) went unanswered. Someone who may answer it, or a person's line in the session, carries the run on. On a skipped run (`previous_run_open` or `thread_work_stopped`): true when the work it would have joined was paused that way when its time came. Absent from a server older than the field. */
+                paused_for_input?: boolean;
                 ended_at: string | null;
                 /**
-                 * @description When the run's agent first tried a GitHub write (a push, a pull request change, a workflow run, a review) and was refused: a routine reads GitHub as its agent but does not write to it yet. Null when no write was tried; absent from a server older than the field.
+                 * @deprecated
+                 * @description Always null. A routine's GitHub writes follow its agent's GitHub settings like any session's, so none is refused for being a routine's. Kept so a client written for the earlier field still reads the run.
                  * @default null
                  */
                 github_write_blocked_at: string | null;
