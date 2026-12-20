@@ -135,6 +135,81 @@ esac`,
   expect(run("netpol.sh").code).toBe(7);
 });
 
+/** lib.sh's isolation checks of the `-vm` Job, over a kubectl that answers `log` and `runtime`. */
+function highestLevel(log: string, runtime: string) {
+  fake(
+    "bin/kubectl",
+    `case "$*" in
+  *"get deploy/werft-scheduler"*) echo workers ;;
+  *" logs job/werft-isolation-check-vm"*) printf '%s\\n' '${log}' ;;
+  *" logs job/"*) echo 'wrong job: ' "$*" >&2; exit 5 ;;
+  *"get pods -l job-name=werft-isolation-check-vm "*) printf '%s' '${runtime}' ;;
+  *"get pods "*) echo 'wrong Pods: ' "$*" >&2; exit 5 ;;
+esac`,
+  );
+  const result = Bun.spawnSync(
+    [
+      "bash",
+      "-c",
+      'set -euo pipefail; . "$1"; NAMESPACE=werft RELEASE=werft; kind_suite t; step highest-level; isolation_verdict isolated -vm; isolation_runtime werft-vm-standin -vm',
+      "bash",
+      join(kindDir, "lib.sh"),
+    ],
+    { env: { PATH: `${join(dir, "bin")}:${Bun.env.PATH}` } },
+  );
+  return {
+    code: result.exitCode,
+    out: result.stdout.toString(),
+    err: result.stderr.toString(),
+  };
+}
+
+const isolatedLog =
+  'ok       egress proxy answers\n{"verdict":"isolated","reached":[]}';
+
+test("the highest level's isolation check passes for an isolated verdict under the stand-in class", () => {
+  const { code, err } = highestLevel(isolatedLog, "werft-vm-standin");
+  expect(err).toBe("");
+  expect(code).toBe(0);
+});
+
+test("the highest level's isolation check fails for a verdict other than isolated", () => {
+  for (const verdict of ["unproven", "reachable"]) {
+    const { code, err } = highestLevel(
+      `{"verdict":"${verdict}","reached":[]}`,
+      "werft-vm-standin",
+    );
+    expect(err).toContain(
+      `FAIL highest-level: the isolation-check-vm Job said {"verdict":"${verdict}","reached":[]}, not isolated`,
+    );
+    expect(code).toBe(1);
+  }
+});
+
+test("the highest level's isolation check fails when its Pod names another RuntimeClass", () => {
+  for (const named of ["", "gvisor", "werft-vm-standin gvisor"]) {
+    const { code, err } = highestLevel(isolatedLog, named);
+    expect(err).toContain(
+      `FAIL highest-level: the isolation-check-vm Pod names runtimeClassName '${named}', not 'werft-vm-standin'`,
+    );
+    expect(code).toBe(1);
+  }
+});
+
+test("smoke.sh's last step runs the highest level's checks under the stand-in class", () => {
+  const script = readFileSync(join(kindDir, "smoke.sh"), "utf8");
+  const step = script.slice(script.indexOf("step highest-level"));
+  expect(step).toContain("handler: runc");
+  expect(step).toMatch(
+    /--reuse-values --set "worker\.vm\.runtimeClassName=\$\{vm_class\}"/,
+  );
+  expect(step).toContain("isolation_verdict isolated -vm");
+  expect(step).toContain('isolation_runtime "$vm_class" -vm');
+  expect(step.indexOf("isolation_verdict")).toBeLessThan(
+    step.indexOf("isolation_runtime"),
+  );
+});
+
 test("runtimes.sh compares each gVisor bundle with a pinned sha512 and stops before it unpacks a bundle that differs", () => {
   // The script needs a cluster: its pin is read as text.
   const script = readFileSync(join(kindDir, "runtimes.sh"), "utf8");
