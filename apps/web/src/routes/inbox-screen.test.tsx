@@ -1183,6 +1183,118 @@ describe("answering", () => {
     }
   });
 
+  // The live list read can land while an answer is on its way and put the
+  // request back. As the list's only row the pick has nowhere else to go once
+  // the answer is taken, so the same request stays drawn until the next read:
+  // sending again there goes out, and the refusal says why.
+  describe("the only request, put back by a list read while its answer was on its way, sends again once that answer is taken", () => {
+    async function sendsAgain(
+      item: AnswerablePendingRequest,
+      open: (
+        panel: HTMLElement,
+        user: Awaited<ReturnType<typeof setupUser>>,
+      ) => Promise<() => Promise<void>>,
+      readAfter: "waits" | "fails" = "waits",
+    ) {
+      const user = await setupUser();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let read!: () => void;
+      const late = new Promise<void>((resolve) => {
+        read = resolve;
+      });
+      let recorded = false;
+      let answers = 0;
+      const { api, services } = renderAt("/inbox", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...noContext(item.session_id),
+        // Until the answer is recorded the server still lists the request.
+        "GET /v1/pending-requests": async () => {
+          if (!recorded) return json(200, { items: [item], more: false });
+          if (readAfter === "fails") return apiError(500, "INTERNAL", "boom");
+          await late;
+          return json(200, { items: [], more: false });
+        },
+        [`POST /v1/sessions/${item.session_id}/answers`]: async () => {
+          answers += 1;
+          if (answers > 1) return apiError(409, "REQUEST_STALE", "stale");
+          await gate;
+          recorded = true;
+          return json(202, {
+            receipt_id: RECEIPT_ID,
+            receipt_status: "accepted",
+          });
+        },
+      });
+      const panel = await detail();
+      const send = await open(panel, user);
+      // The table is drawn only while a row is listed.
+      const tables = () => screen.queryAllByRole("table");
+      try {
+        await send();
+        await waitFor(() => expect(tables()).toHaveLength(0));
+        await services.queryClient.refetchQueries({ type: "active" });
+        await waitFor(() => expect(tables()).toHaveLength(1));
+        release();
+        expect(await screen.findByText("답했습니다.")).toBeTruthy();
+        await waitFor(() =>
+          expect(
+            panel.querySelector("[data-slot=inbox-request][aria-busy=true]"),
+          ).toBeNull(),
+        );
+        await send();
+        expect(await within(panel).findByText(STALE)).toBeTruthy();
+        expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
+          2,
+        );
+      } finally {
+        release();
+        read();
+      }
+    }
+    const allowing = async (
+      panel: HTMLElement,
+      user: Awaited<ReturnType<typeof setupUser>>,
+    ) => {
+      return () => user.click(allow(panel));
+    };
+
+    test("allow", async () => {
+      await sendsAgain(lineup(1)[0] as AnswerablePendingRequest, allowing);
+    });
+
+    test("allow, when the list read after the answer fails", async () => {
+      await sendsAgain(
+        lineup(1)[0] as AnswerablePendingRequest,
+        allowing,
+        "fails",
+      );
+    });
+
+    test("a question's form", async () => {
+      await sendsAgain(multiChoice(), async (panel, user) => {
+        await user.click(within(panel).getByRole("checkbox", { name: "표" }));
+        return () =>
+          user.click(within(panel).getByRole("button", { name: "답 보내기" }));
+      });
+    });
+
+    test("a denial", async () => {
+      await sendsAgain(
+        lineup(1)[0] as AnswerablePendingRequest,
+        async (panel, user) => {
+          await user.click(within(panel).getByRole("button", { name: "거절" }));
+          return () =>
+            user.click(
+              within(panel).getByRole("button", { name: "거절 보내기" }),
+            );
+        },
+      );
+    });
+  });
+
   test("an answer on its way holds only its own request: another picked meanwhile sends at once", async () => {
     const user = await setupUser();
     let release!: () => void;
