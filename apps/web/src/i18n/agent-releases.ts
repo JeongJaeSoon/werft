@@ -108,7 +108,7 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
   "agent.releases.instructionsLong":
     "The instruction file is {length} characters, over {warn}. It goes to the model on every run, so a long file costs more on every run and affects performance. These settings and their sessions are not blocked.",
   "agent.releases.instructionsSecret":
-    "Lines that look like secrets ({file}, line {lines}). Put secrets in the connection settings.",
+    "{file} has lines that look like secrets (line {lines}). Put secrets in the connection settings.",
   "agent.releases.instructionsReadFailed":
     "The repository's instruction file could not be read, so conversation judgments use the fixed criteria only. Saving a change to the settings reads it again.",
   "agent.releases.instructionsRefused":
