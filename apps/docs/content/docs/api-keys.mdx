@@ -57,7 +57,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $M
 
 ## 3. SDK와 HTTP API에서 키 확인하기
 
-`new Werft()`는 환경 변수 `WERFT_BASE_URL`과 `WERFT_API_KEY`를 읽거나 `baseUrl`·`apiKey` 옵션을 받는다. SDK는 키를 `Authorization` 헤더로만 보내고 브라우저나 loopback 외 `http://` 주소에서는 클라이언트를 만들지 않는다([클라이언트 옵션](/sdk#client-options)). `auth.me`와 `root.get`은 scope 없이 호출한다.
+`new Werft()`는 환경 변수 `WERFT_BASE_URL`과 `WERFT_API_KEY`를 읽거나 `baseUrl`·`apiKey` 옵션을 받는다. SDK는 키를 `Authorization` 헤더로만 보내고 브라우저나 loopback 외 `http://` 주소에서는 클라이언트를 만들지 않는다([클라이언트 옵션](/sdk#client-options)). `auth.me`와 `root.get`은 `sessions:read`가 있는 키로 호출한다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>

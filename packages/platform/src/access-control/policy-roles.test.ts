@@ -304,7 +304,7 @@ const TABLE: [
     "성과 구분·type·규칙·판정 설정 읽기",
     "workspace.read",
     onWorkspace,
-    "oooxo",
+    "oooxx",
   ],
   ["성과 규칙·판정 설정 관리", "achievement_rule.manage", onWorkspace, "oxxxx"],
   ["그 에이전트의 성과 확인·거절", "achievement.review", onAgentA, "oxoxx"],

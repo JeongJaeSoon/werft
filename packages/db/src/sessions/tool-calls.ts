@@ -446,12 +446,6 @@ export function scopeOf(
         agentKey,
         sessions: sql`s.owner_id = ${filter.ownerId} AND s.created_by_user_id = ${filter.userId} AND ${agent}`,
       };
-    case "api_key":
-      return {
-        scopeKey: `api_key:${filter.apiKeyId}:${filter.ownerId}`,
-        agentKey,
-        sessions: sql`s.owner_id = ${filter.ownerId} AND s.created_by_api_key_id = ${filter.apiKeyId} AND ${agent}`,
-      };
   }
 }
 

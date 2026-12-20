@@ -57,7 +57,7 @@ A key revoked with `DELETE /v1/api-keys/{id}` receives `401` from the next reque
 
 ## 3. Verify a key in the SDK or HTTP API
 
-`new Werft()` reads `WERFT_BASE_URL` and `WERFT_API_KEY`, or accepts `baseUrl` and `apiKey`. The SDK sends the key only in the `Authorization` header and refuses to initialize in a browser or for a non-loopback `http://` URL ([Client options](/sdk#client-options)). `auth.me` and `root.get` require no scope.
+`new Werft()` reads `WERFT_BASE_URL` and `WERFT_API_KEY`, or accepts `baseUrl` and `apiKey`. The SDK sends the key only in the `Authorization` header and refuses to initialize in a browser or for a non-loopback `http://` URL ([Client options](/sdk#client-options)). `auth.me` and `root.get` take a key that holds `sessions:read`.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
