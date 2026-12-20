@@ -943,7 +943,7 @@ describe("agent, version and release", () => {
   });
 
   test("an update may carry a security level alone, one of the three; the agent always carries one", () => {
-    for (const security_level of ["reduced", "standard", "highest"]) {
+    for (const security_level of ["reduced", "standard", "highest"] as const) {
       expect(updateAgentRequestSchema.parse({ security_level })).toEqual({
         security_level,
       });
