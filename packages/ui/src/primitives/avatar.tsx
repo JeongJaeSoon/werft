@@ -5,15 +5,18 @@ import { cn } from "../foundations/cn.ts";
 
 /** Initials on a fill, no image. */
 export const avatarVariants = cva(
-  "inline-grid flex-none select-none place-items-center font-medium",
+  "inline-grid flex-none select-none place-items-center font-medium tracking-[-0.02em]",
   {
     variants: {
+      // The line height follows the text size class: written before it, the
+      // merge in `cn` would drop it.
       size: {
-        default: "size-6 text-2xs",
-        lg: "size-8 text-caption",
+        default: "size-6 text-2xs leading-5",
+        lg: "size-8 text-caption leading-5",
         // Beside a 20px line over a 16px one, spanning both; pinned to the
         // first line when the text wraps past two.
-        "two-line": "size-(--werft-size-tile-two-line) self-start text-control",
+        "two-line":
+          "size-(--werft-size-tile-two-line) self-start text-control leading-5",
       },
       shape: {
         circle: "rounded-full",

@@ -703,8 +703,10 @@ describe("nextWorkersGate", () => {
       join(import.meta.dir, "../deploy/helm/render-check.ts"),
       "utf8",
     );
+    // From the gate's opening line to the closing brace at the margin, with
+    // the run count assertion the last statement inside it.
     expect(source).toMatch(
-      /\nif \(\s*nextWorkersGate\(hasJq, process\.env\.CI, NEXT_WORKERS_RUNS, errors, skipped\)\s*\) \{\n {2}const deployedImage: Entry = \{/,
+      /\nif \(\s*nextWorkersGate\(hasJq, process\.env\.CI, NEXT_WORKERS_RUNS, errors, skipped\)\s*\) \{\n {2}const deployedImage: Entry = \{(?:(?!\n\}\n)[\s\S])*\n {2}if \(first\.ok && nextWorkersRuns !== NEXT_WORKERS_RUNS\) \{\n {4}errors\.push\(\n {6}`next-workers: \$\{nextWorkersRuns\} runs of next-workers\.jq, not \$\{NEXT_WORKERS_RUNS\}`,\n {4}\);\n {2}\}\n\}\n/,
     );
   });
 });

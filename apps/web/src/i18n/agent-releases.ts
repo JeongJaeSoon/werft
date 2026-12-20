@@ -31,7 +31,7 @@ export const agentReleasesKo = {
   "agent.releases.rollingBack": "되돌리는 중…",
   "agent.rollback.title": "{release}의 설정으로 되돌릴까요?",
   "agent.rollback.content":
-    "새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정의 모델·지시·도구를 씁니다.",
+    "새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정의 모델·지시·도구를 씁니다.",
   "agent.rollback.settingsKept": "저장소와 GitHub 설정은 지금 그대로입니다.",
   "agent.rollback.mayRefuse":
     "연결이 꺼졌거나 그 모델이 연결에서 빠졌거나, 자격 증명이 연결되지 않았으면 거절되고 지금 설정이 유지됩니다.",
@@ -219,7 +219,7 @@ export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
   "agent.releases.rollingBack": "戻しています…",
   "agent.rollback.title": "{release}の設定に戻しますか？",
   "agent.rollback.content":
-    "新しいセッションはすぐに、進行中のセッションは次のターンから、この設定のモデル・指示・ツールを使います。",
+    "新しいセッションはすぐに、未完了のセッションは次のターンから、この設定のモデル・指示・ツールを使います。",
   "agent.rollback.settingsKept": "リポジトリと GitHub の設定は現在のままです。",
   "agent.rollback.mayRefuse":
     "接続が無効、モデルが接続から外れた、または資格情報が未接続の場合は拒否され、現在の設定が維持されます。",

@@ -30,6 +30,19 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
 {{/*
+Pod template labels that keep a service mesh out of a Pod. The worker
+NetworkPolicy shuts a sidecar off from the mesh control plane and DNS, so an
+injected one never gets its configuration, and a classic sidecar keeps a Job or
+CronJob Pod running after its work ends. The egress proxy stays outside so the
+address it binds a token to is the worker's own. Pod labels win over the
+namespace's injection setting. Not for selectors.
+*/}}
+{{- define "ap.meshExcludedLabels" -}}
+sidecar.istio.io/inject: "false"
+istio.io/dataplane-mode: none
+{{- end -}}
+
+{{/*
 <registry>/<repository>@<digest>, or a failed render: the scheduler's
 kubernetes backend refuses a bare tag, and so does this chart for every image.
 */}}
@@ -568,7 +581,7 @@ the api offer a level no worker runs under.
 {{- define "ap.isolationEnvReserved" -}}
 {{- $names := concat (keys .Values.config.limits) (keys .Values.api.extraEnv) (keys .Values.scheduler.extraEnv) -}}
 {{- $keys := dict
-  "EXECUTION_BACKEND" "leave it out: the chart's workers run on Kubernetes alone, and the levels the api offers follow worker.runtimeClassName and worker.vm.runtimeClassName"
+  "EXECUTION_BACKEND" "leave it out: the chart's workers run on Kubernetes alone, and the api offers the highest level only when worker.vm.runtimeClassName is set"
   "EXECUTION_K8S_WORKER_RUNTIME_CLASS" "set worker.runtimeClassName"
   "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS" "set worker.vm.runtimeClassName"
 -}}

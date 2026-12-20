@@ -143,7 +143,7 @@ PR を開く権限は承認資格とは別で、セッションに入力を送�
 
 エージェントの作成者が管理者になり、すべてのエージェントには変更はできても空にできない**担当チーム**が 1 つ付く (ワークスペースの管理者以外は所属チームのみ選択可)。担当チームの全メンバー (`lead`・`member`) がそのエージェントの管理者である。例外として**保管チーム**が担当するエージェントでは `lead` のみが管理し、`member` は閲覧のみとなる。
 
-管理者は `member` ロールでもカード修正、リリース作成・有効化、認証情報の紐付け、管理者指定、エージェントキー発行を行える。ただし管理者チームの新規追加はワークスペースの管理者のみ可能で、エージェント管理者 (`member`) は人の追加・解除と追加済みチームの解除だけができる。SQL・スクリプトで `agents` 行を直接挿入するときは同一トランザクションで `agent_admins` または `agent_admin_teams` 行を入れる必要がある。チームロール (`lead`・`member`) はチーム画面で変更する (`PATCH /v1/teams/{team_id}/members/{user_id}` `{"role"}`)。
+管理者は `member` ロールでもカード修正、リリース作成・有効化、認証情報の紐付け、管理者指定、エージェントキー発行を行える。ただし管理者チームの新規追加はワークスペースの管理者のみ可能で、エージェント管理者 (`member`) は人の追加・解除と追加済みチームの解除だけができる。SQL・スクリプトで `agents` 行を直接挿入するときは同一トランザクションで `agent_admins` または `agent_admin_teams` 行を入れる必要がある。チームロール (`lead`・`member`) はチーム画面で変更する。
 
 | ロール | エージェント情報の閲覧 | 設定・紐付け・receipt の閲覧 | 設定の変更 |
 | --- | --- | --- | --- |
@@ -175,28 +175,7 @@ PR を開く権限は承認資格とは別で、セッションに入力を送�
 - `workspace` 共有セッションも内側だけが見え (`GET /v1/sessions/{id}/share` の `audience_limited: true`)、使用量合計はそのままに最近の成果一覧から非公開行だけ抜ける。ただし本人が開始したセッションと `people`・`team` 共有セッションは見え続け、保管チーム (改名後も同一認識) のエージェントの `workspace` セッションはチーム移動まで全メンバーにエージェント名・絞り込み付きで見える (エージェント画面は `404`)。
 - 担当チームの変更や脱退は次のリクエストから既存セッションにも即適用され、開いているイベントストリームは次の確認で切れる。
 
-[作成](/agents/create)の `AID` と `WEB` を引き続き使う。
-
-```bash
-curl -sS "$API/v1/agents/$AID/admins" "${WEB[@]}" | jq '{users: [.users[].email], teams}'
-```
-
-```text
-{
-  "users": [
-    "owner@example.test"
-  ],
-  "teams": []
-}
-```
-
-| リクエスト | 内容 |
-| --- | --- |
-| `POST /v1/agents/{id}/admins` (`{"user_id"}` または `{"team_id"}`) | 管理者の追加 |
-| `DELETE /v1/agents/{id}/admins/users/{user_id}`, `…/teams/{team_id}` | 管理者の解除 |
-| `PUT /v1/agents/{id}/managing-team` (`{"team_id"}`) | 担当チームの指定・変更 |
-| `GET /v1/administered-agents` | 自分が管理するエージェント一覧 |
-| `DELETE /v1/agents/{id}` | エージェント削除 (Web 専用・API キー `403`、Slack・キー即時解除、過去セッション維持・slug 再利用可) |
+管理者の追加・解除、担当チームの指定・変更、エージェントの削除は、エージェントのコンソール画面でのみ行う。API キーやスクリプトでは呼べない (`403`)。エージェントを削除すると Slack・キーは即時に解除され、過去のセッションは残り、slug は再利用できる。
 
 ### 管理者のいないエージェント
 
@@ -204,11 +183,11 @@ curl -sS "$API/v1/agents/$AID/admins" "${WEB[@]}" | jq '{users: [.users[].email]
 
 停止していないエージェントは管理者がいなくても Web・API・Slack・エージェントキーで新規・既存セッションを動かし続ける。必要なら停止やキー失効を行い、次の手順で管理者を復旧する。
 
-1. コンソール **設定 › ワークスペース › 管理者未設定** を開く (API: `GET /v1/ownerless-agents`、`ownerless_since` の早い順・最大 100 件・総数 `count`、Web セッションのワークスペースの管理者専用)。
-2. 対象行の **管理者を指定** で有効メンバー 1 人または有効メンバーのいるチームを選ぶ (API: `POST /v1/ownerless-agents/{id}/admins`、`assign_ownerless_agent_admin` 記録)。通常の管理者追加・担当チーム変更・有効メンバー追加 (保管チームは `lead` 昇格) でも復旧する。
-3. 依頼者が無効化された引き継ぎ待ちセッションは管理者指定と独立なため、詳細警告や `GET /v1/takeovers?agent_id={id}` を確認して **セッションを引き継ぐ** (`POST /v1/sessions/{id}/takeover`、未共有セッションは理由必須) を別途行う。
+1. コンソール **設定 › ワークスペース › 管理者未設定** を開く (`ownerless_since` の早い順・最大 100 件・総数、Web セッションのワークスペースの管理者専用)。
+2. 対象行の **管理者を指定** で有効メンバー 1 人または有効メンバーのいるチームを選ぶ (`assign_ownerless_agent_admin` 記録)。通常の管理者追加・担当チーム変更・有効メンバー追加 (保管チームは `lead` 昇格) でも復旧する。
+3. 依頼者が無効化された引き継ぎ待ちセッションは管理者指定と独立なため、詳細警告を確認して **セッションを引き継ぐ** (未共有セッションは理由必須) を別途行う。
 
-| ステータス・コード (`POST /v1/ownerless-agents/{id}/admins`) | 原因 |
+| ステータス・コード (管理者の指定) | 原因 |
 | --- | --- |
 | `403` | API キー呼び出し (Web セッションの管理者専用) |
 | `404` | アーカイブ済みエージェント (`deleted_at` あり) またはワークスペース外の人・チーム |
@@ -220,21 +199,7 @@ curl -sS "$API/v1/agents/$AID/admins" "${WEB[@]}" | jq '{users: [.users[].email]
 
 カードの `capabilities.credential_refs` には認証情報の**名前**だけを書き、実体は Werft 外 (secret store、リモート MCP 接続) に置く。管理者が紐付けを作っていない名前があるとリリース有効化が `409 CREDENTIAL_UNBOUND` で拒否される。
 
-```bash
-curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" -d '{"credential_ref": "notion-token"}' \
-  | jq '{credential_ref: .binding.credential_ref, created}'
-curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" | jq -c '[.items[].credential_ref]'
-```
-
-```text
-{
-  "credential_ref": "notion-token",
-  "created": true
-}
-["notion-token"]
-```
-
-解除 (`DELETE /v1/agents/{id}/credential-bindings/{binding_id}`) は実行中セッションを止めず、次のセッションから遮断する。即時遮断するには外部サービス側で認証情報を失効させる。
+紐付けの作成と解除は、エージェントのコンソール画面でのみ行う。API キーやスクリプトでは呼べない。解除は実行中セッションを止めず、次のセッションから遮断する。即時遮断するには外部サービス側で認証情報を失効させる。
 
 ## ワークスペース MCP サーバー [#workspace-mcp-servers]
 
@@ -291,7 +256,7 @@ Claude エンジンの tool search は既定で有効なため、ツールが多
 
 ### 受け付ける方式 [#workspace-mcp-accepted-auth-kinds]
 
-サーバーごとに**受け付ける方式**があります。静的な token、OAuth ログイン、またはその両方です。ワークスペースの管理者がサーバーを登録するときに選び (登録ダイアログの、もう一方の方式も受け付けるチェック)、サーバー行の**受け付ける方式**で変更します。API は `PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds` です。サーバーが受け付けない方式で token を入れたりログインを始めたりすると、`400` (`not_bearer`、`not_oauth`) で拒否されます。
+サーバーごとに**受け付ける方式**があります。静的な token、OAuth ログイン、またはその両方です。ワークスペースの管理者がサーバーを登録するときに選び (登録ダイアログの、もう一方の方式も受け付けるチェック)、サーバー行の**受け付ける方式**で変更します。サーバーが受け付けない方式で token を入れたりログインを始めたりすると、`400` (`not_bearer`、`not_oauth`) で拒否されます。
 
 方式はサーバーではなく**接続ごと**に決まります。1 つの接続は 1 つの方式で接続し、別の方式で接続し直すと前の認証情報は削除されます。ワークスペースの接続とエージェントの接続は、サーバーが受け付ける方式のどれか 1 つで接続します。**個人の接続は OAuth ログインだけで接続します。** 個人が token を入れることはできません。呼び出しはその接続の方式で読んだ認証情報 1 つだけで送られ、相手のサーバーが `401`・`403` で拒否しても、別の方式や別の接続で送り直しません。いまコンソールで接続できるのはワークスペースの接続です。
 
@@ -303,7 +268,7 @@ Claude エンジンの tool search は既定で有効なため、ツールが多
 
 現在の版はこの値を**保存するだけ**である。実際の結果に適用されるのは後続の PR で、それが入るまで動作は変わらない。
 
-API は `POST /v1/workspaces/{id}/personal-mcp-review` で、本文は `{ "personal_mcp_review_all": true }` である。サインインした管理者だけが使え、API キーは拒否される。応答は保存した値と `receipt_id` で、変更するたびに誰が変えたかを示す `set_personal_mcp_review_all` receipt が残る。現在の値は `GET /v1/auth/me` の `workspace.settings.personal_mcp_review_all` で読む。
+コンソール画面専用で、API キーやスクリプトでは変更できない。変更するたびに誰が変えたかを示す `set_personal_mcp_review_all` receipt が残る。現在の値は `GET /v1/auth/me` の `workspace.settings.personal_mcp_review_all` で読む。
 
 ### 組み込み `werft` MCP サーバー
 
@@ -313,7 +278,7 @@ API は `POST /v1/workspaces/{id}/personal-mcp-review` で、本文は `{ "perso
 
 問題のあるツール呼び出しをすぐ止めたいときは、状況に応じて 2 つから選ぶ。
 
-1. **新規入力・待機中の承認・自動再開を止める**: エージェント管理者が呼び出し元制限 (`PUT /v1/agents/{id}/caller-limits`) にツールを追加する。対象者の新規セッション・入力は `403 FORBIDDEN` (`reason_code: caller_limited`) で拒否され、既存の「このセッションで許可」や park 済みターンの許可も再確認なしで拒否される。park 済みターンの再開・push 承認後ターン・復旧 `start_fresh` の再実行ターンも作られず、待機リクエストは `cancelled`、レシートは `FORBIDDEN` で `failed` となり監査記録に残る (時間で park したセッションは手動再開・終了まで維持)。制限を広げると新しいセッションにはすぐ、開始済みのセッションには次のターンから反映される。
+1. **新規入力・待機中の承認・自動再開を止める**: エージェント管理者かワークスペースの管理者が呼び出し元制限にツールを追加する。呼び出し元制限を読んで変更する画面は準備中で、それまでは例外としてログインセッションで `GET /v1/agents/{id}/caller-limits` と `PUT /v1/agents/{id}/caller-limits` を呼ぶ。対象者の新規セッション・入力は `403 FORBIDDEN` (`reason_code: caller_limited`) で拒否され、既存の「このセッションで許可」や park 済みターンの許可も再確認なしで拒否される。park 済みターンの再開・push 承認後ターン・復旧 `start_fresh` の再実行ターンも作られず、待機リクエストは `cancelled`、レシートは `FORBIDDEN` で `failed` となり監査記録に残る (時間で park したセッションは手動再開・終了まで維持)。制限を広げると新しいセッションにはすぐ、開始済みのセッションには次のターンから反映される。
 2. **実行中ターンの無確認呼び出しまで即座に切る**: 呼び出し元制限は開始済みターンで規則により自動許可される呼び出しは止められない。即座に切るには **セッションを終了** (`POST /v1/sessions/{id}/terminate`) で閉じる。
 
 ## 次のステップ

@@ -5,6 +5,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { requestPlace } from "./access-control/session-shares.ts";
+import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -15,7 +16,6 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
 import {
   slackAcceptanceStage,

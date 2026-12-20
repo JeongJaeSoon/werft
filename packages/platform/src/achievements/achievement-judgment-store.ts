@@ -10,8 +10,8 @@ import type {
   ReviewAchievementRequest,
   SessionAchievement,
 } from "@werft-ai/contracts";
-import type { TeamActor } from "../../access-control/ports/team-store.ts";
-import type { ProviderUsage } from "../../limits/index.ts";
+import type { TeamActor } from "../access-control/ports/team-store.ts";
+import type { ProviderUsage } from "../limits/index.ts";
 
 /** Triggers within this of the last one merge into one judgment. */
 export const ACHIEVEMENT_JUDGMENT_QUIET_MS = 120_000;
