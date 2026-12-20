@@ -7738,7 +7738,7 @@ describe("session steps", () => {
     // The watch the session knows stands on top; the first step's message
     // and its reply are the oldest.
     expect(rows[0]).toBe("지켜보기지켜보는 중 · 다음 확인 1월 1일 09:00");
-    expect(rows[1]).toMatch(/^승인Bash기다리는 중 · .+째$/);
+    expect(rows[1]).toMatch(/^승인기다리는 중 · .+째Bash$/);
     expect(rows.slice(-2).map((row) => row?.startsWith("답함"))).toEqual([
       true,
       false,
