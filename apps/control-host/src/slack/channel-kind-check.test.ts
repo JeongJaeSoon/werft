@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
@@ -8,11 +15,13 @@ import { makeFixtureRelease, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import type { ChannelSessionPlace, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import ts from "typescript";
 import type { ChannelKindAnswer } from "../wiring/channel-kind-sweep.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import {
   channelKindCheckState,
   slackChannelKindCheck,
+  slackChannelKindCheckStep,
   untilNextChannelKindCheck,
 } from "./channel-kind-check.ts";
 
@@ -50,6 +59,8 @@ const sessionIds = {} as Record<Channel, string>;
 let slack: Record<string, ChannelKindAnswer> = {};
 let asked: string[] = [];
 let logged: Record<string, unknown>[] = [];
+let warned: Record<string, unknown>[] = [];
+let broken: string | null = null;
 let hours = 24;
 let minute = 240;
 let day = 0;
@@ -72,12 +83,13 @@ function replica() {
     },
     logger: {
       info: (_message, fields) => logged.push(fields ?? {}),
-      warn: () => {},
+      warn: (_message, fields) => warned.push(fields ?? {}),
     },
     state,
     now: () => now,
     kindOf: async (place: ChannelSessionPlace) => {
       asked.push(place.channelId);
+      if (place.channelId === broken) throw new Error("Slack is down");
       return slack[place.channelId] ?? { unconfirmed: "missing" };
     },
   });
@@ -191,6 +203,11 @@ afterAll(async () => {
 
 // The tests follow one installation through its days, in order.
 describe("the scheduled channel kind check", () => {
+  // Each test starts with every channel unseen: the order is the sorted one.
+  beforeEach(async () => {
+    await client.query("DELETE FROM slack_channel_kind_checks");
+  });
+
   test("a channel found private narrows its session, with the check's receipt", async () => {
     slack = {
       C1: { kind: "private_channel" },
@@ -331,19 +348,108 @@ describe("the scheduled channel kind check", () => {
     }
   });
 
-  test("a run out of time stops, and the next one starts with what it left", async () => {
-    asked = [];
-    logged = [];
+  /** A run that reaches one channel: the pass after the limit ends it. */
+  async function shortRun(one: ReturnType<typeof replica>) {
     day += 1;
     const moment = at("2026-12-21T04:00:00Z") + day * 86_400_000;
-    const one = replica();
     await one.passAt(moment - 1_000);
     await one.passAt(moment);
     await one.passAt(moment + 50 * 60_000);
+  }
+
+  test("runs too short for every channel reach them all, going on from the one seen longest ago, also after a restart", async () => {
+    asked = [];
+    logged = [];
+    const one = replica();
+    await shortRun(one);
     expect(logged[0]).toMatchObject({ channels: 2, channels_left: 1 });
-    day += 1;
-    await one.passAt(moment + 86_400_000);
-    expect(asked).toEqual(["C1", "C2"]);
+    await shortRun(one);
+    await shortRun(replica());
+    expect(asked).toEqual(["C1", "C2", "C1"]);
+  });
+
+  test("with no channel to look at, a run ends at once", async () => {
+    await client.query("UPDATE session_links SET session_id = NULL");
+    try {
+      const lines = await run();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({
+        channels: 0,
+        unconfirmed_channels: 0,
+        channels_left: 0,
+      });
+    } finally {
+      for (const channel of channels) {
+        await client.query(
+          "UPDATE session_links SET session_id = $1 WHERE channel_id = $2",
+          [sessionIds[channel], channel],
+        );
+      }
+    }
+  });
+
+  test("a channel whose check fails is counted and logged, and the run goes on", async () => {
+    asked = [];
+    warned = [];
+    broken = "C1";
+    try {
+      const lines = await run();
+      expect(asked).toEqual(["C1", "C2"]);
+      expect(lines[0]).toMatchObject({
+        channels: 2,
+        unconfirmed_channels: 1,
+        channels_left: 0,
+      });
+      expect(warned).toEqual([
+        { agent_id: expect.any(String), channel_id: "C1", error_name: "Error" },
+      ]);
+      // Seen all the same, or the failing channel would be asked first forever.
+      expect(
+        (await client.query("SELECT 1 FROM slack_channel_kind_checks")).rows,
+      ).toHaveLength(2);
+    } finally {
+      broken = null;
+    }
+  });
+});
+
+describe("the check's step in the slack pass", () => {
+  test("main runs it once, before the routines and the outbox", async () => {
+    const source = ts.createSourceFile(
+      "main.ts",
+      await Bun.file(new URL("./main.ts", import.meta.url)).text(),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const calls: { name: string; at: number; firstArgument: string }[] = [];
+    const visit = (node: ts.Node) => {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+        calls.push({
+          name: node.expression.text,
+          at: node.getStart(),
+          firstArgument: node.arguments[0]?.getText() ?? "",
+        });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    const named = (name: string) => calls.filter((call) => call.name === name);
+    const [step, ...more] = named("slackChannelKindCheckStep");
+    expect(more).toEqual([]);
+    expect(step?.firstArgument.startsWith("slackChannelKindCheck(")).toBe(true);
+    const [routines] = named("slackRoutinesThenOutbox");
+    expect(step?.at).toBeLessThan(routines?.at ?? Number.NaN);
+  });
+
+  test("a check that fails is logged and leaves the pass its other steps", async () => {
+    const lines: Record<string, unknown>[] = [];
+    const logger = {
+      warn: (_m: string, f?: Record<string, unknown>) => lines.push(f ?? {}),
+    };
+    await slackChannelKindCheckStep(async () => {
+      throw new TypeError("connection lost");
+    }, logger);
+    expect(lines).toEqual([{ error_name: "TypeError" }]);
   });
 });
 

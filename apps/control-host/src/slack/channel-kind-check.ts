@@ -1,6 +1,8 @@
 // The scheduled check of whether channels with sessions are public or private,
 // for a change whose Slack event never arrived. A run is spread over passes,
-// one channel a pass, by the one replica that took its moment.
+// one channel a pass, by the one replica that took its moment. The channel seen
+// longest ago goes first, so a run too short for all of them is picked up where
+// it ended by the next, on any replica.
 import { randomUUID } from "node:crypto";
 import {
   channelSessionPlaces,
@@ -9,6 +11,7 @@ import {
   createPostgresSlackAppStore,
   createPostgresSurfaceBindingStore,
   type Database,
+  markChannelKindChecked,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { ChannelSessionPlace, SecretKey } from "@werft-ai/platform";
@@ -53,21 +56,15 @@ export type ChannelKindCheckState = {
   seenAt: number | null;
   askedAt: number;
   run: Run | null;
-  /** Channels a run out of time left: the next one starts with them. */
-  left: ChannelSessionPlace[];
 };
 
 export const channelKindCheckState = (): ChannelKindCheckState => ({
   seenAt: null,
   askedAt: 0,
   run: null,
-  left: [],
 });
 
 const shared = channelKindCheckState();
-
-const placeKey = (place: ChannelSessionPlace) =>
-  `${place.installationId}:${place.agentId}:${place.channelId}`;
 
 export function slackChannelKindCheck(deps: {
   db: Database;
@@ -94,7 +91,6 @@ export function slackChannelKindCheck(deps: {
 
   const finish = (run: Run) => {
     state.run = null;
-    state.left = run.queue;
     logger.info("Slack channel kinds checked", {
       event: "slack.channel_kind_check",
       channels: run.channels,
@@ -131,14 +127,10 @@ export function slackChannelKindCheck(deps: {
     if (!claimed) return;
     if (state.run !== null) finish(state.run);
     const places = await channelSessionPlaces(db);
-    const left = new Set(state.left.map(placeKey));
     const run: Run = {
       id: randomUUID(),
       startedAt: at,
-      queue: [
-        ...places.filter((place) => left.has(placeKey(place))),
-        ...places.filter((place) => !left.has(placeKey(place))),
-      ],
+      queue: places,
       channels: places.length,
       sessionsMoved: 0,
       bindingsChanged: 0,
@@ -178,6 +170,7 @@ export function slackChannelKindCheck(deps: {
         error_name: error instanceof Error ? error.name : typeof error,
       });
     }
+    await markChannelKindChecked(db, place);
     if (run.queue.length === 0) finish(run);
   };
 
