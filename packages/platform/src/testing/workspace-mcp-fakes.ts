@@ -1,13 +1,15 @@
-import type {
-  OutboundHttp,
-  OutboundRequest,
-  OutboundResponse,
-  WorkspaceMcpCredential,
-  WorkspaceMcpFlow,
-  WorkspaceMcpPerson,
-  WorkspaceMcpRevocation,
-  WorkspaceMcpServerRecord,
-  WorkspaceMcpStore,
+import {
+  type OutboundHttp,
+  type OutboundRequest,
+  type OutboundResponse,
+  type WorkspaceMcpConnectionAuthKind,
+  type WorkspaceMcpCredential,
+  type WorkspaceMcpFlow,
+  type WorkspaceMcpPerson,
+  type WorkspaceMcpRevocation,
+  type WorkspaceMcpServerRecord,
+  type WorkspaceMcpStore,
+  workspaceMcpAcceptedAuthKinds,
 } from "../extensions/ports/workspace-mcp-store.ts";
 
 export const FAKE_MCP_URL = "https://mcp.example.com/v1/mcp";
@@ -216,6 +218,8 @@ export function fakeRemote(options: FakeRemoteOptions = {}) {
 
 type Stored = {
   record: WorkspaceMcpServerRecord;
+  /** As the column holds it; `record.acceptedAuthKinds` is read from it. */
+  accepted: WorkspaceMcpConnectionAuthKind[] | null;
   access: string | null;
   refresh: string | null;
   bearer: string | null;
@@ -225,6 +229,7 @@ type Stored = {
 
 const NO_CONNECTION: WorkspaceMcpServerRecord["connection"] = {
   state: "none",
+  authKind: null,
   reauthReason: null,
   generation: 0,
   connectedBy: null,
@@ -248,8 +253,13 @@ export function memoryWorkspaceMcpStore(
     userId,
     displayName: people[userId] ?? userId,
   });
+  // Read from the row each time, as the database store does: a kind set on
+  // the record afterwards changes what the server takes.
+  const acceptedOf = (stored: Stored) =>
+    workspaceMcpAcceptedAuthKinds(stored.record.authKind, stored.accepted);
   const copy = (stored: Stored): WorkspaceMcpServerRecord => ({
     ...stored.record,
+    acceptedAuthKinds: acceptedOf(stored),
     bearerLast4: stored.bearer?.slice(-4) ?? null,
     hasClientSecret: stored.clientSecret !== null,
   });
@@ -321,6 +331,8 @@ export function memoryWorkspaceMcpStore(
           name: input.name,
           url: input.url,
           authKind: input.authKind,
+          // Read from `accepted` below whenever the record is handed out.
+          acceptedAuthKinds: [],
           oauth: input.oauth,
           network: input.network,
           tools: [],
@@ -348,6 +360,9 @@ export function memoryWorkspaceMcpStore(
           bearerLast4: null,
           hasClientSecret: false,
         },
+        accepted: input.acceptedAuthKinds
+          ? [...input.acceptedAuthKinds].sort()
+          : null,
         access: null,
         refresh: null,
         bearer,
@@ -370,7 +385,15 @@ export function memoryWorkspaceMcpStore(
       if (!stored) return { outcome: "not_found" };
       if (stored.record.authKind === "none")
         return { outcome: "no_credential" };
-      if (stored.record.authKind !== "bearer") return { outcome: "not_bearer" };
+      if (!acceptedOf(stored).includes("bearer"))
+        return { outcome: "not_bearer" };
+      // The OAuth sign-in the token replaces goes with it.
+      let revocation: WorkspaceMcpRevocation | null = null;
+      if (stored.record.authKind !== "bearer") {
+        revocation = revocationOf(stored);
+        dropConnection(stored, false);
+        stored.record.authKind = "bearer";
+      }
       stored.bearer = input.token;
       stored.record.connection = {
         ...NO_CONNECTION,
@@ -379,7 +402,7 @@ export function memoryWorkspaceMcpStore(
         connectedBy: personOf(input.actorUserId),
         connectedAt: now(),
       };
-      return { outcome: "saved", record: copy(stored) };
+      return { outcome: "saved", record: copy(stored), revocation };
     },
     async setOAuthClient(input) {
       if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
@@ -390,7 +413,8 @@ export function memoryWorkspaceMcpStore(
       stored.record.oauth = { ...oauth, client: input.client };
       stored.clientSecret = input.clientSecret;
       stored.flow = null;
-      dropConnection(stored, false);
+      // A workspace that signs in with a token keeps its connection.
+      if (stored.record.authKind === "oauth") dropConnection(stored, false);
       return { outcome: "saved", record: copy(stored) };
     },
     async beginFlow(input) {
@@ -398,6 +422,9 @@ export function memoryWorkspaceMcpStore(
       const stored = held(input.workspaceId, input.serverId);
       const oauth = stored?.record.oauth;
       if (!stored || !oauth) return { outcome: "not_found" };
+      if (!acceptedOf(stored).includes("oauth")) {
+        return { outcome: "not_oauth" };
+      }
       if ((oauth.client?.clientId ?? null) !== input.expectedClientId) {
         return { outcome: "client_changed" };
       }
@@ -428,6 +455,7 @@ export function memoryWorkspaceMcpStore(
       if (
         !stored ||
         !flow ||
+        !acceptedOf(stored).includes("oauth") ||
         flow.flowId !== input.flowId ||
         flow.expiresAt <= input.now ||
         flow.startedByUserId !== input.actorUserId
@@ -435,6 +463,11 @@ export function memoryWorkspaceMcpStore(
         return { outcome: "flow_gone" };
       }
       stored.flow = null;
+      // The token the sign-in replaces goes with it.
+      if (stored.record.authKind !== "oauth") {
+        stored.bearer = null;
+        stored.record.authKind = "oauth";
+      }
       stored.access = input.tokens.accessToken;
       stored.refresh = input.tokens.refreshToken;
       stored.record.connection = {
@@ -595,6 +628,45 @@ export function memoryWorkspaceMcpStore(
         outcome: "saved",
         record: copy(stored),
         receiptId: same ? null : crypto.randomUUID(),
+      };
+    },
+    async setAcceptedAuthKinds(input) {
+      if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
+      const stored = held(input.workspaceId, input.serverId);
+      if (!stored) return { outcome: "not_found" };
+      const { record } = stored;
+      const before = acceptedOf(stored).sort();
+      const after = [...new Set(input.accepted)].sort();
+      const [stays] = after;
+      if (before.length === 0 || stays === undefined) {
+        return { outcome: "unsupported_kind" };
+      }
+      if (after.includes("oauth") && (record.oauth ?? input.oauth) === null) {
+        return { outcome: "oauth_unknown" };
+      }
+      // Only the workspace's connection is kept here.
+      const cut = !after.some((kind) => kind === record.authKind);
+      const disconnected = cut && record.connection.state !== "none" ? 1 : 0;
+      if (disconnected > 0 && !input.acknowledgeDisconnects) {
+        return { outcome: "would_disconnect", connections: disconnected };
+      }
+      const revocations: WorkspaceMcpRevocation[] = [];
+      if (cut) {
+        const revocation = revocationOf(stored);
+        if (revocation !== null) revocations.push(revocation);
+        dropConnection(stored, true);
+        stored.flow = null;
+        record.authKind = stays;
+      }
+      const same = before.join() === after.join();
+      stored.accepted = after;
+      if (after.includes("oauth")) record.oauth = record.oauth ?? input.oauth;
+      return {
+        outcome: "saved",
+        record: copy(stored),
+        receiptId: same ? null : crypto.randomUUID(),
+        disconnected,
+        revocations,
       };
     },
   };

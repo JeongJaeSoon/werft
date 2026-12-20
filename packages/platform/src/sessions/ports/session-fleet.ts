@@ -14,6 +14,8 @@ export type AgentFleetRead = {
   costUsd: string;
   /** The newest session running or needing input; null when none is. */
   currentTask: { session_id: string; title: string | null } | null;
+  /** Every session the viewer sees of the agent, whatever its status. */
+  sessionCount: number;
 };
 
 /**

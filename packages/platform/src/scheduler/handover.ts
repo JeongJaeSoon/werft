@@ -43,6 +43,12 @@ export type HandoverFacts<
   free: number;
   /** Held slots on their way back by another way: workers going, turns parking. */
   returning: number;
+  /**
+   * Warm seats this pass could give: workers started ahead of any session.
+   * They go to waiting people before any worker is asked, as `planLaunches`
+   * gives them. Left out, none.
+   */
+  warm?: number;
   owners: readonly OwnerFacts[];
   /** Sessions that would launch had a slot been free. */
   waiting: readonly WaitingSession[];
@@ -104,7 +110,8 @@ export function handoverCandidates<W extends BackgroundWorker>(
  * Which idle workers are asked to stop their background work and give
  * their slot up. Only once no slot is free, and only for a session a person
  * waits on (`WaitingSession.awaitedByPerson`): the slots already on their way
- * back go to the front of the line first, as `planLaunches` orders it, and
+ * back and the warm seats go to the front of the line first, as
+ * `planLaunches` orders it (a warm seat to a person first, with no wait), and
  * each such session still left waiting past `askAfterWaitMs` asks one
  * worker, the longest idle first. An ask that stands counts as its slot
  * coming for `untoldMs` — from when it was asked, and again from when a
@@ -128,13 +135,15 @@ export function seatHandoversWanted<
     takers,
   });
   if (facts.slotLimit === 0 || facts.free > 0) return none();
+  const warm = facts.warm ?? 0;
   const { launches: ahead } = planLaunches({
-    seats: facts.returning,
+    seats: facts.returning + warm,
     slotLimit: facts.slotLimit,
     ownerSharePercent: facts.ownerSharePercent,
     owners: facts.owners,
     waiting: facts.waiting,
     now: facts.now,
+    personFirst: warm,
   });
   const served = new Set<string>(ahead.map((launch) => launch.sessionId));
   const left = facts.waiting.filter(

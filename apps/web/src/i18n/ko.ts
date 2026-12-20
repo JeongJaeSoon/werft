@@ -29,6 +29,7 @@ import { githubKo } from "./github.ts";
 import { githubUserLinkKo } from "./github-user-link.ts";
 import { homeKo } from "./home.ts";
 import { homeTimelineKo } from "./home-timeline.ts";
+import { inboxKo } from "./inbox.ts";
 import { linkedKo } from "./linked.ts";
 import { loginMethodsKo } from "./login-methods.ts";
 import { loginProvidersKo } from "./login-providers.ts";
@@ -39,6 +40,7 @@ import { modelsKo } from "./models.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { preferencesKo } from "./preferences.ts";
+import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
 import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
@@ -78,7 +80,7 @@ export const slackKo = {
   "slack.error.consoleOrigin":
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 관리자에게 설정을 요청하세요.",
   "slack.error.eventsUrl":
-    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
   "slack.error.creating":
     "앱 생성 결과를 확인 중입니다. Slack에 앱이 있는지 관리자에게 확인한 뒤 새로고침하세요.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",
@@ -168,7 +170,7 @@ export const slackKo = {
     "워크스페이스에 App Configuration Token이 등록되지 않아 앱을 만들 수 없습니다.",
   "slack.configToken.needs_reentry":
     "워크스페이스에 저장된 토큰을 사용할 수 없어 앱을 만들 수 없습니다.",
-  "slack.configToken.settings": "연동 > Slack에서 토큰 등록",
+  "slack.configToken.settings": "앱 연동 > Slack에서 토큰 등록",
   "slack.configToken.askAdmin": "어드민에게 토큰 등록을 요청하세요.",
   "slack.install": "Slack 앱 설치",
   "slack.reinstall": "다시 설치",
@@ -213,8 +215,8 @@ export const slackKo = {
   "slack.addChannel": "채널 추가",
   "slack.cardHint": "이 에이전트가 Slack에서 쓰는 앱, 주소, 채널입니다.",
   "slack.tokenHint":
-    "이 에이전트의 Slack 앱을 만들 때 쓰는 워크스페이스의 {token}입니다. 등록과 교체는 연동 > Slack에서 합니다.",
-  "slack.tokenManage": "연동 > Slack에서 관리",
+    "이 에이전트의 Slack 앱을 만들 때 쓰는 워크스페이스의 {token}입니다. 등록과 교체는 앱 연동 > Slack에서 합니다.",
+  "slack.tokenManage": "앱 연동 > Slack에서 관리",
   "slack.addressesHint":
     "이 에이전트의 앱이 쓰는 이벤트 요청 URL입니다. 콘솔이 앱을 만들 때 자동으로 넣고, Slack이 이 주소를 확인해야 채널 글을 받습니다.",
   "slack.appsHint":
@@ -470,6 +472,7 @@ export const ko = {
   ...authKo,
   ...homeKo,
   ...homeTimelineKo,
+  ...inboxKo,
   ...membersKo,
   ...teamsKo,
   ...teamBudgetKo,
@@ -489,6 +492,7 @@ export const ko = {
   ...linkedKo,
   ...loginSessionsKo,
   ...dmKo,
+  ...rosterKo,
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,

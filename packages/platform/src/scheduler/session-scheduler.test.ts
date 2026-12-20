@@ -39,6 +39,7 @@ import type {
   WorkspaceRemovalResult,
 } from "./ports/execution-backend.ts";
 import {
+  assertRuntimeInstalled,
   ExecutionRoomError,
   LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
@@ -75,13 +76,17 @@ import {
   DETACHED_RECLAIM_BATCH,
   DETACHED_WORKSPACE_TTL_MS,
   DRAIN_FINALIZE_GRACE_MS,
+  IDLE_BACKGROUND_WAIT_MS,
   LAUNCH_STARTS_AT_ONCE,
   launchRetryDelayMs,
+  type ReplacementDrainFacts,
   reclaimNetworks,
   reclaimWorkspaces,
+  replacementWaits,
   runScheduler,
   type SchedulerLogger,
   type SchedulerRunSummary,
+  uncoveredWaitMs,
 } from "./session-scheduler.ts";
 import type { PointerRuntime } from "./worker-images.ts";
 
@@ -133,6 +138,8 @@ class MemoryStore implements SchedulerStore {
   readonly heldReasons = new Map<string, HoldIncompatibleInput["reason"]>();
   /** The runtime each reservation assumed, by session. */
   readonly reservedRuntimes = new Map<string, ImageRuntime | undefined>();
+  /** The worker runtime every new reservation is made at, as an agent's level will choose it. */
+  reserveAt: "highest" | undefined;
 
   async pointerRuntimeOf(sessionId: string) {
     return {
@@ -150,6 +157,15 @@ class MemoryStore implements SchedulerStore {
 
   async workerImageRefusals() {
     return [...this.refusals];
+  }
+
+  // No pass plans yet: the scheduler launches with the runtime it is given.
+  async sessionsToPlan() {
+    return [];
+  }
+
+  async recordLaunchPlan() {
+    return "skipped" as const;
   }
 
   async holdIncompatibleBeforeLaunch(input: HoldIncompatibleInput) {
@@ -316,6 +332,7 @@ class MemoryStore implements SchedulerStore {
     if (this.live().some((e) => e.sessionId === input.sessionId)) return null;
     if (this.live().length >= input.slotLimit) return null;
     this.reservedRuntimes.set(input.sessionId, input.imageRuntime);
+    const runtime = this.reserveAt ?? input.runtime;
     const generation =
       Math.max(
         0,
@@ -328,6 +345,7 @@ class MemoryStore implements SchedulerStore {
       generation,
       image: input.image,
       resources: input.resources,
+      ...(runtime === undefined ? {} : { runtime }),
       sessionId: input.sessionId,
     });
     if (seeded.operationId === null) {
@@ -616,7 +634,14 @@ class MemoryStore implements SchedulerStore {
     return "confirmed";
   }
 
-  async requestDrain(ref: ExecutionRef, deadlineMs: number | null) {
+  /** The wait each drain was asked with, by execution, the last one kept. */
+  readonly drainWaits = new Map<string, number | null>();
+
+  async requestDrain(
+    ref: ExecutionRef,
+    deadlineMs: number | null,
+    uncoveredWaitMs: number | null = null,
+  ) {
     const row = this.executions.get(ref.executionId);
     if (
       !row ||
@@ -627,9 +652,28 @@ class MemoryStore implements SchedulerStore {
     ) {
       return null;
     }
+    this.drainWaits.set(ref.executionId, uncoveredWaitMs);
+    const busy = this.busySessions.has(row.sessionId);
+    if (
+      replacementWaits({
+        asked: row.drainRequestedAt !== undefined,
+        busy,
+        uncovered: this.uncoveredSessions.has(row.sessionId),
+        idleForMs: this.storageNow() - (this.idleSince.get(row.sessionId) ?? 0),
+        waitMs: uncoveredWaitMs,
+      })
+    ) {
+      return {
+        awaitsCheckpoint: true,
+        busy: false,
+        overdue: false,
+        requestedForMs: 0,
+      };
+    }
     row.drainRequestedAt ??= this.storageNow();
     return {
-      busy: this.busySessions.has(row.sessionId),
+      awaitsCheckpoint: false,
+      busy,
       overdue:
         deadlineMs !== null &&
         row.drainRequestedAt + deadlineMs <= this.storageNow(),
@@ -639,6 +683,11 @@ class MemoryStore implements SchedulerStore {
 
   /** When each session's worker went idle, on the storage clock; unset: 0. */
   readonly idleSince = new Map<string, number>();
+
+  /** The session's last turn ended `idleForMs` ago, on the storage clock. */
+  wentIdle(sessionId: string, idleForMs: number): void {
+    this.idleSince.set(sessionId, this.storageNow() - idleForMs);
+  }
 
   private claimedWorkers(backend: string): Launch[] {
     return [...this.executions.values()].filter(
@@ -1075,6 +1124,8 @@ class FakeBackend implements ExecutionBackend {
   readonly resolveCalls: string[] = [];
   failResolveImage = false;
   failEnsureFor = new Set<string>();
+  /** Whether the installation names a highest runtime, as the real backends read it. */
+  highestInstalled = true;
   /** Session ids whose container dies right after start (bad image). */
   exitOnStartFor = new Set<string>();
   /** Session ids whose create is taken but whose start the daemon cannot show. */
@@ -1181,6 +1232,7 @@ class FakeBackend implements ExecutionBackend {
     if (this.failEnsureFor.has(intent.sessionId)) {
       throw new Error("docker unavailable");
     }
+    assertRuntimeInstalled(intent, { highest: this.highestInstalled });
     const existing = this.containers.get(nameOf(intent));
     if (existing) {
       if (existing.operationId !== intent.operationId) {
@@ -2341,6 +2393,180 @@ describe("worker image per session", () => {
       expect(backend.terminateCalls).toEqual([ref]);
     });
 
+    describe("idle, with a checkpoint that does not cover its last turn", () => {
+      const IDLE_SEC = 120;
+      const WAIT_MS =
+        IDLE_SEC * 1_000 + IDLE_BACKGROUND_WAIT_MS + DRAIN_FINALIZE_GRACE_MS;
+      const WAIT_LINE =
+        "Claimed execution left to checkpoint before its replacement";
+      /** On an image its session moves off, its last turn ended just now. */
+      const idleOnOld = async (options: Parameters<typeof harness>[1] = {}) => {
+        const h = await claimedOn("sha256:old", {
+          workerIdleSec: async () => IDLE_SEC,
+          ...options,
+        });
+        h.backend.imageIds.set("worker:test", "sha256:new");
+        h.store.wentIdle(h.sessionId, 0);
+        return h;
+      };
+
+      test("the wait is the idle time, the thirty minutes background work is left running, and the drain's five", () => {
+        expect(uncoveredWaitMs(IDLE_SEC)).toBe(WAIT_MS);
+        expect(WAIT_MS).toBe(2_220_000);
+        expect(uncoveredWaitMs(null)).toBe(Number.POSITIVE_INFINITY);
+      });
+
+      test("the wait counts from its last turn's end: a millisecond short of it waits, on it does not, and any other fact ends it", () => {
+        const endedAt = Date.parse("2026-12-16T00:00:00Z");
+        const at = (now: number, over: Partial<ReplacementDrainFacts> = {}) =>
+          replacementWaits({
+            asked: false,
+            busy: false,
+            uncovered: true,
+            idleForMs: now - endedAt,
+            waitMs: WAIT_MS,
+            ...over,
+          });
+        expect(at(endedAt)).toBe(true);
+        expect(at(endedAt + WAIT_MS - 1)).toBe(true);
+        expect(at(endedAt + WAIT_MS)).toBe(false);
+        expect(at(endedAt + WAIT_MS + 1)).toBe(false);
+        // Covered, it has nothing to lose to a drain.
+        expect(at(endedAt, { uncovered: false })).toBe(false);
+        expect(at(endedAt, { busy: true })).toBe(false);
+        expect(at(endedAt, { asked: true })).toBe(false);
+        // A security reason passes no wait.
+        expect(at(endedAt, { waitMs: null })).toBe(false);
+        // Without the idle time no worker is known to be past its time.
+        expect(
+          at(endedAt + 100 * WAIT_MS, { waitMs: uncoveredWaitMs(null) }),
+        ).toBe(true);
+      });
+
+      test("no drain is asked while it may still capture and go by itself, and it is replaced once that time has passed", async () => {
+        const { backend, records, ref, row, run, sessionId, store } =
+          await idleOnOld();
+        store.uncoveredSessions.add(sessionId);
+
+        const first = await run();
+        expect(first.replacementsWaiting).toEqual([ref]);
+        expect(first.draining).toEqual([]);
+        expect(first.replaced).toEqual([]);
+        expect(row.drainRequestedAt).toBeUndefined();
+        expect(backend.terminateCalls).toEqual([]);
+        expect(store.drainWaits.get(ref.executionId)).toBe(WAIT_MS);
+        expect(records.filter((r) => r.message === WAIT_LINE)).toEqual([
+          {
+            level: "info",
+            message: WAIT_LINE,
+            fields: {
+              execution_id: ref.executionId,
+              generation: 1,
+              reasons: ["image_superseded"],
+              session_id: sessionId,
+            },
+          },
+        ]);
+        expect(
+          records
+            .filter((r) => r.message === "Scheduling pass completed")
+            .at(-1)?.fields,
+        ).toMatchObject({ draining_count: 0, replacement_waiting_count: 1 });
+
+        store.elapse(WAIT_MS - 1);
+        const before = await run();
+        expect(before.replacementsWaiting).toEqual([ref]);
+        expect(before.replaced).toEqual([]);
+        expect(row.drainRequestedAt).toBeUndefined();
+
+        store.elapse(1);
+        const due = await run();
+        expect(due.replacementsWaiting).toEqual([]);
+        expect(due.replaced).toEqual([ref]);
+        expect(row.drainRequestedAt).toBeDefined();
+        expect(backend.terminateCalls).toEqual([ref]);
+        expect(store.confirmedGone).toContain(ref.executionId);
+      });
+
+      test.each([
+        [true, "is left unasked"],
+        [false, "is replaced on the first pass"],
+      ] as const)(
+        "the checkpoint alone decides: with uncovered %p the same worker %s",
+        async (uncovered) => {
+          const { backend, ref, row, run, sessionId, store } =
+            await idleOnOld();
+          if (uncovered) store.uncoveredSessions.add(sessionId);
+          const summary = await run();
+          expect(summary.replacementsWaiting).toEqual(uncovered ? [ref] : []);
+          expect(summary.replaced).toEqual(uncovered ? [] : [ref]);
+          expect(row.drainRequestedAt === undefined).toBe(uncovered);
+          expect(backend.terminateCalls).toEqual(uncovered ? [] : [ref]);
+        },
+      );
+
+      test("once it has captured, the next pass replaces it", async () => {
+        const { ref, run, sessionId, store } = await idleOnOld();
+        store.uncoveredSessions.add(sessionId);
+        expect((await run()).replacementsWaiting).toEqual([ref]);
+        store.elapse(60_000);
+        store.uncoveredSessions.delete(sessionId);
+        const captured = await run();
+        expect(captured.replacementsWaiting).toEqual([]);
+        expect(captured.replaced).toEqual([ref]);
+      });
+
+      test("a turn that comes while it waits is its own to run: the drain is asked during that turn, and it goes once the turn has ended", async () => {
+        const { backend, ref, row, run, sessionId, store } = await idleOnOld();
+        store.uncoveredSessions.add(sessionId);
+        expect((await run()).replacementsWaiting).toEqual([ref]);
+        // Nothing was written, so its poll is handed the turn.
+        expect(row.drainRequestedAt).toBeUndefined();
+
+        store.busySessions.add(sessionId);
+        const during = await run();
+        expect(during.replacementsWaiting).toEqual([]);
+        expect(during.draining).toEqual([ref]);
+        expect(during.replaced).toEqual([]);
+        expect(row.drainRequestedAt).toBeDefined();
+        expect(backend.terminateCalls).toEqual([]);
+
+        // Asked during its turn, it goes at the turn's end as any drained
+        // worker does, whether or not that turn was captured.
+        store.busySessions.delete(sessionId);
+        store.wentIdle(sessionId, 0);
+        const ended = await run();
+        expect(ended.replacementsWaiting).toEqual([]);
+        expect(ended.replaced).toEqual([ref]);
+        expect(backend.terminateCalls).toEqual([ref]);
+      });
+
+      test("a pass that cannot read the idle time knows no worker to be past its time, and leaves it", async () => {
+        let unread = false;
+        const { backend, ref, run, sessionId, store } = await idleOnOld({
+          workerIdleSec: async () => {
+            if (unread) {
+              throw new InstallationConfigUnavailableError("worker_idle_sec");
+            }
+            return IDLE_SEC;
+          },
+        });
+        store.uncoveredSessions.add(sessionId);
+        store.elapse(100 * WAIT_MS);
+        unread = true;
+        const left = await run();
+        expect(left.replacementsWaiting).toEqual([ref]);
+        expect(left.replaced).toEqual([]);
+        expect(store.drainWaits.get(ref.executionId)).toBe(
+          Number.POSITIVE_INFINITY,
+        );
+        expect(backend.terminateCalls).toEqual([]);
+
+        unread = false;
+        expect((await run()).replaced).toEqual([ref]);
+      });
+    });
+
     test("an image taken off the list without a retraction: its worker goes once its turn ends, for the listed build its session restores on", async () => {
       const options: Parameters<typeof harness>[1] = { ...twoImages };
       const { backend, records, ref, run, sessionId, store } = await claimedOn(
@@ -2471,6 +2697,37 @@ describe("worker image per session", () => {
 });
 
 describe("runScheduler", () => {
+  test("a launch is a person's work by the owner it was reserved for, and one of unknown owner is a person's too", async () => {
+    const { backend, run, store } = harness(10);
+    const owners = [
+      queueOwnerKeySchema.parse(`user:${crypto.randomUUID()}`),
+      queueOwnerKeySchema.parse(`agent:${crypto.randomUUID()}`),
+      null,
+    ];
+    const ownerOf = new Map<string, (typeof owners)[number]>();
+    const reserve = store.reserveLaunch.bind(store);
+    store.reserveLaunch = async (input) => {
+      const stored = await reserve(input);
+      if (stored === null) return null;
+      const queueOwner = owners[ownerOf.size] ?? null;
+      ownerOf.set(stored.sessionId, queueOwner);
+      return { ...stored, queueOwner };
+    };
+    store.addUnassigned(3);
+    await run();
+    expect(
+      backend.ensureCalls
+        .map((intent) => [ownerOf.get(intent.sessionId), intent.forPerson])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    ).toEqual(
+      [
+        [owners[0], true],
+        [owners[1], false],
+        [null, true],
+      ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    );
+  });
+
   test("never launches past the slot limit and fills freed slots later", async () => {
     const { backend, run, store } = harness(10);
     store.addUnassigned(15);
@@ -3293,6 +3550,106 @@ describe("runScheduler", () => {
           .filter((r) => r.message === "Scheduling pass completed")
           .map((r) => r.fields),
       ).toMatchObject([{ draining_count: 1 }, { draining_count: 1 }]);
+    });
+
+    describe("idle, with a checkpoint that does not cover its last turn", () => {
+      // 120 s idle, 30 min of background work, the drain's 5 min.
+      const WAIT_MS = 2_220_000;
+      const idleSec = { workerIdleSec: async () => 120 };
+
+      test.each([
+        ["a turn time that moved", pinnedAt(60), false, "worker_limits"],
+        ["isolation settings that moved", current, true, "isolation_settings"],
+      ] as const)(
+        "a claimed launch with %s is not asked to drain until it would have gone by itself",
+        async (_, resources, settingsOnly, reason) => {
+          const { backend, records, run, store } = harness(10, {
+            resources: current,
+            ...idleSec,
+          });
+          const { ref, sessionId } = running(store, backend, {
+            claimed: true,
+            resources,
+          });
+          if (settingsOnly) {
+            backend.staleFor.add("exec-1#1");
+            backend.settingsOnlyFor.add("exec-1#1");
+          }
+          store.uncoveredSessions.add(sessionId);
+          store.wentIdle(sessionId, 0);
+
+          for (const step of [0, WAIT_MS - 1]) {
+            store.elapse(step);
+            const pass = await run();
+            expect(pass.replacementsWaiting).toEqual([ref]);
+            expect(pass.draining).toEqual([]);
+            expect(pass.replaced).toEqual([]);
+          }
+          expect(store.executions.get("exec-1")?.drainRequestedAt).toBe(
+            undefined,
+          );
+          expect(backend.terminateCalls).toEqual([]);
+          expect(
+            records.find((r) => r.message.includes("left to checkpoint"))
+              ?.fields,
+          ).toMatchObject({ reasons: [reason] });
+
+          store.elapse(1);
+          const due = await run();
+          expect(due.replacementsWaiting).toEqual([]);
+          expect(due.replaced).toEqual([ref]);
+          expect(backend.terminateCalls).toEqual([ref]);
+        },
+      );
+
+      test.each([
+        ["an older isolation contract", true, false, undefined],
+        ["a moved proxy address or credential port", true, true, undefined],
+        ["a retracted image", false, false, "sha256:worker:previous"],
+      ] as const)(
+        "a claimed launch on %s is replaced at once all the same",
+        async (_, stale, networkMoved, image) => {
+          const { backend, run, store } = harness(10, {
+            resources: current,
+            retractedImages: RETRACTED,
+            ...idleSec,
+          });
+          const { ref, sessionId } = running(store, backend, {
+            claimed: true,
+            ...(image === undefined ? {} : { image }),
+            resources: current,
+          });
+          if (stale) backend.staleFor.add("exec-1#1");
+          if (networkMoved) backend.networkMovedFor.add("exec-1#1");
+          store.uncoveredSessions.add(sessionId);
+          store.wentIdle(sessionId, 0);
+
+          const summary = await run();
+          expect(summary.replacementsWaiting).toEqual([]);
+          expect(summary.replaced).toEqual([ref]);
+          expect(store.drainWaits.get("exec-1")).toBeNull();
+          expect(backend.terminateCalls).toEqual([ref]);
+          expect(store.confirmedGone).toEqual(["exec-1"]);
+        },
+      );
+
+      test("a security reason found beside one that waits still replaces it at once", async () => {
+        const { backend, run, store } = harness(10, {
+          resources: current,
+          retractedImages: RETRACTED,
+          ...idleSec,
+        });
+        const { ref, sessionId } = running(store, backend, {
+          claimed: true,
+          image: "sha256:worker:previous",
+          resources: current,
+        });
+        backend.staleFor.add("exec-1#1");
+        backend.settingsOnlyFor.add("exec-1#1");
+        store.uncoveredSessions.add(sessionId);
+        store.wentIdle(sessionId, 0);
+        expect((await run()).replaced).toEqual([ref]);
+      });
     });
 
     test("an unclaimed launch reserved with other limits is given back, and its session launches with the current ones", async () => {
@@ -8004,13 +8361,144 @@ describe("launch spec", () => {
       expect(intent.image).toBe("sha256:first");
       expect(intent.resources).toEqual(RESOURCES);
       expect(intent.launchSpec).toBe(
-        launchSpecFingerprint("sha256:first", RESOURCES),
+        launchSpecFingerprint("sha256:first", RESOURCES, "standard"),
       );
     }
     for (const row of store.executions.values()) {
       expect(row.image).toBe("sha256:first");
       expect(row.resources).toEqual(RESOURCES);
     }
+  });
+
+  test("every launch is reserved to run standard, which its build carries and its spec names", async () => {
+    const { backend, run, store } = harness();
+    backend.imageIds.set("worker:test", "sha256:first");
+    store.addUnassigned(2);
+
+    await run();
+
+    expect(backend.ensureCalls).toHaveLength(2);
+    for (const intent of backend.ensureCalls) {
+      expect(intent.runtime).toBe("standard");
+    }
+    for (const row of store.executions.values()) {
+      expect(row.runtime).toBe("standard");
+    }
+  });
+
+  test("a launch reserved before the runtime was kept runs standard and keeps the spec its resource is labelled with", async () => {
+    const { backend, run, store } = harness();
+    store.addUnassigned(1);
+    await run();
+    const [row] = [...store.executions.values()];
+    if (!row?.image || !row.resources) throw new Error("no stored spec");
+    // The same launch as a row from before the column existed.
+    delete row.runtime;
+    backend.ensureCalls.length = 0;
+    const [name] = [...backend.containers.keys()];
+    if (name === undefined) throw new Error("no container");
+    backend.containers.delete(name);
+
+    await run();
+
+    const [intent] = backend.ensureCalls;
+    expect(intent?.runtime).toBe("standard");
+    expect(intent?.launchSpec).toBe(
+      launchSpecFingerprint(row.image, row.resources),
+    );
+  });
+
+  test("a launch rebuilt later asks for the runtime its row holds, and its spec names it", async () => {
+    const { backend, run, store } = harness();
+    store.addUnassigned(1);
+    await run();
+    const [row] = [...store.executions.values()];
+    if (!row?.image || !row.resources) throw new Error("no stored spec");
+    row.runtime = "highest";
+    backend.ensureCalls.length = 0;
+    const [name] = [...backend.containers.keys()];
+    if (name === undefined) throw new Error("no container");
+    backend.containers.delete(name);
+
+    await run();
+
+    const [intent] = backend.ensureCalls;
+    expect(intent?.runtime).toBe("highest");
+    expect(intent?.launchSpec).toBe(
+      launchSpecFingerprint(row.image, row.resources, "highest"),
+    );
+  });
+
+  describe("a launch at the highest level on an installation with no highest runtime", () => {
+    test("a launch rebuilt is not built as standard, and is a failed launch that waits out its backoff", async () => {
+      const { backend, run, store } = harness();
+      store.addUnassigned(1);
+      await run();
+      const [row] = [...store.executions.values()];
+      const [name] = [...backend.containers.keys()];
+      if (!row || name === undefined) throw new Error("no launch");
+      row.runtime = "highest";
+      backend.containers.delete(name);
+      backend.ensureCalls.length = 0;
+      backend.highestInstalled = false;
+
+      const refused = await run();
+
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+      ]);
+      expect(backend.containers.size).toBe(0);
+      expect(refused.failedLaunches).toHaveLength(1);
+      expect(store.launchFailures).toHaveLength(1);
+      expect(store.launchFailures[0]?.error).toContain("highest_unavailable");
+      expect(row.launchFailureCount).toBe(1);
+      expect(row.runtime).toBe("highest");
+
+      // Installed later, the same launch is built, still at the highest level.
+      backend.highestInstalled = true;
+      store.elapse(30_000);
+      await run();
+      expect(backend.containers.size).toBe(1);
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+        "highest",
+      ]);
+    });
+
+    test("a launch reserved at the highest level is not built as standard, and is a failed launch", async () => {
+      const { backend, run, store } = harness();
+      store.reserveAt = "highest";
+      store.addUnassigned(1);
+      backend.highestInstalled = false;
+
+      const refused = await run();
+
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+      ]);
+      expect(backend.containers.size).toBe(0);
+      expect(refused.failedLaunches).toHaveLength(1);
+      expect(refused.launched).toHaveLength(0);
+      expect(store.launchFailures).toHaveLength(1);
+      expect(store.launchFailures[0]?.error).toContain("highest_unavailable");
+    });
+
+    test("a launch committed and not yet built is not built as standard, and is a failed launch", async () => {
+      const { backend, run, store } = harness();
+      const row = store.seedActive({ runtime: "highest" });
+      backend.highestInstalled = false;
+
+      const refused = await run();
+
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+      ]);
+      expect(backend.containers.size).toBe(0);
+      expect(refused.failedLaunches).toHaveLength(1);
+      expect(store.launchFailures).toHaveLength(1);
+      expect(store.launchFailures[0]?.error).toContain("highest_unavailable");
+      expect(row.launchFailureCount).toBe(1);
+    });
   });
 
   test("a pass with nobody to admit does not ask for the image", async () => {
@@ -8102,7 +8590,7 @@ describe("launch spec", () => {
     expect(store.confirmedGone).toEqual([]);
     const replacement = [...backend.containers.values()][0];
     expect(replacement?.launchSpec).toBe(
-      launchSpecFingerprint(row.image, row.resources),
+      launchSpecFingerprint(row.image, row.resources, "standard"),
     );
     expect(
       records.some(
@@ -10020,6 +10508,43 @@ describe("idle workers whose session left background work running", () => {
           "Background work no longer asked to stop; no person waits for the seat",
       ),
     ).toBe(true);
+  });
+
+  test("with a warm seat the store says it could give for each person, no worker is asked; an ask not told yet is taken back, one told is left to its worker", async () => {
+    const none = harness(2, IDLE);
+    backgroundWorker(none, "bg-a", 10 * MINUTE);
+    personWaiting(none);
+    none.store.warm = 1;
+    expect((await none.run()).seatHandoversAsked).toEqual([]);
+    expect(none.store.handoverAsks).toEqual([]);
+
+    const h = harness(2, IDLE);
+    const untold = backgroundWorker(h, "bg-untold", 15 * MINUTE);
+    const told = backgroundWorker(h, "bg-told", 10 * MINUTE);
+    personWaiting(h);
+    personWaiting(h);
+    expect((await h.run()).seatHandoversAsked).toEqual([untold.ref, told.ref]);
+    h.store.handoverTold(told.ref.executionId);
+
+    h.store.warm = 2;
+    const summary = await h.run();
+
+    expect(summary.seatHandoversAsked).toEqual([]);
+    expect(summary.seatHandoversWithdrawn).toEqual([untold.ref]);
+    expect(h.store.handovers.has(untold.ref.executionId)).toBe(false);
+    expect(h.store.handovers.get(told.ref.executionId)?.told).toBe(true);
+  });
+
+  test("two warm seats the store says it could give serve two people, and no worker is asked", async () => {
+    const h = harness(2, IDLE);
+    backgroundWorker(h, "bg-a", 15 * MINUTE);
+    backgroundWorker(h, "bg-b", 10 * MINUTE);
+    personWaiting(h);
+    personWaiting(h);
+    h.store.warm = 2;
+
+    expect((await h.run()).seatHandoversAsked).toEqual([]);
+    expect(h.store.handoverAsks).toEqual([]);
   });
 
   test("no worker is asked for a person's session no image would launch", async () => {

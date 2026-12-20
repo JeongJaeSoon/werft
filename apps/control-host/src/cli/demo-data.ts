@@ -182,10 +182,10 @@ export const DEMO_SESSIONS: readonly DemoSession[] = [
       [
         {
           tool: "Write",
-          // Agent configuration: the built-in policy sends a write there to a
+          // Credential folder: the built-in policy sends a write there to a
           // person in every mode, auto included.
           input: {
-            file_path: ".claude/deps-check.md",
+            file_path: ".kube/deps-check.md",
             content: "의존성 업데이트 확인 메모\n",
           },
         },

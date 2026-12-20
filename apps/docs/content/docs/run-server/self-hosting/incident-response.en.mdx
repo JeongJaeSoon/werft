@@ -57,8 +57,8 @@ Take back the connections and credentials the session used. All of these take a 
 
 | What to cut | Console | API | Effect |
 | --- | --- | --- | --- |
-| Allowed address | Agent connections › **Allowed addresses** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | Refused from the next new connection (at most 5 s later). Connections already open are asked about again every 30 s and cut |
-| A workspace MCP server's credential | Agent connections › **MCP servers** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | Deletes the stored tokens and asks the authorization server to revoke them. Agents' next calls are refused |
+| Allowed address | Connections & tools › **External addresses** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | Refused from the next new connection (at most 5 s later). Connections already open are asked about again every 30 s and cut |
+| A workspace MCP server's credential | Connections & tools › **MCP servers** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | Deletes the stored tokens and asks the authorization server to revoke them. Agents' next calls are refused |
 | One MCP tool | The same page | `PUT /v1/workspace/mcp-servers/{id}/tools` | A blocked tool is refused at the next `tools/call`, in running sessions too (`tool_not_allowed`) |
 | API key | **Revoke** on the **API keys** or **Organization admin keys** page | `DELETE /v1/api-keys/{id}` | Refused from that key's next request. Running sessions are not stopped, so steps 1 and 2 come first |
 | Person | **Members** page | `POST /v1/members/{user_id}/disable` | Takes back that person's sign-ins, personal keys and Slack link at once |
@@ -71,8 +71,8 @@ Before closing the session, collect where it tried to go and what it called. Clo
 
 | Record | Where | What is kept |
 | --- | --- | --- |
-| Refused connections | `GET /v1/sessions/{id}/egress-denials`, the **Refused addresses** tab of Allowed addresses | The host and port the proxy refused, and the turn. No path is kept. An admin or an admin of that agent reads them with a sign-in session; API keys are refused |
-| Tool calls | `GET /v1/sessions/{id}/turns`, `GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | Per turn, the tool name, kind, target and whether it failed. For `run`, the target is the command's name only |
+| Refused connections | `GET /v1/sessions/{id}/egress-denials`, the **Refused addresses** tab of External addresses | The host and port the proxy refused, and the turn. No path is kept. An admin or an admin of that agent reads them with a sign-in session; API keys are refused |
+| Tool calls | `GET /v1/sessions/{id}/turns`, `GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | Per turn, the tool name, kind, target and whether it failed. For `run`, the target is the command's name only. `tool-calls` is read with a signed-in session; an API key is refused |
 | Allowed connections | `Egress allowed` lines of the egress proxy log | One line once the connection is open. Host, port, the address connected to, and `session_id` and `attempt_id`. When the proxy cannot tell whose connection it is, there is no `session_id`, only `identity_missing` |
 | Connections opened by a workspace allowance | `Egress allowed by the workspace` lines | An extra line only for connections opened through an allowed address. Host, port, the address connected to, and the scope. There is no `session_id`; match it by time and host with the `Egress allowed` line of the same connection |
 | Refused connections in the log | `Egress denied` lines | Host, port and the reason. There is no `session_id`; match by time and host |
@@ -81,9 +81,9 @@ Before closing the session, collect where it tried to go and what it called. Clo
 | Authorization decisions | The **Audit log** page, `GET /v1/audit/events` | Refused decisions, and allowed admin actions and approvals. Export them as NDJSON |
 
 ```sh
-# KEY: an API key with the sessions:read scope
+# KEY: an API key with the sessions:read scope; WERFT_COOKIE: the cookie of a signed-in person
 curl -sS "$API/v1/sessions/$SESSION/turns" -H "Authorization: Bearer $KEY" > turns.json
-curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Authorization: Bearer $KEY" > tool-calls-<turn_id>.json
+curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Cookie: $WERFT_COOKIE" > tool-calls-<turn_id>.json
 ```
 
 The egress proxy log exists only on the process's stdout. Save it to a file before it rotates away. Only the `Egress allowed` line carries a session id, so make two files: one filtered by session id, and one collecting the lines that have none.
@@ -102,7 +102,7 @@ kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tai
 
 On Kubernetes, run the same two `grep` commands on the `egress-proxy.log` you saved. `egress-no-session.log` mixes the lines of every session, so pick this session's by time and host.
 
-The scheduler removes the worker container or Pod after a terminate, so only the worker logs already sent to a log collector remain ([Observability, logs and traces](/run-server/self-hosting/observability)). The audit log is deleted once the workspace's retention passes, so export it ([Audit log and retention](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)).
+The scheduler removes the worker container or Pod after a terminate, so only the worker logs already sent to a log collector remain ([Observability, logs and traces](/run-server/self-hosting/observability)). The audit log is not deleted from the database when the workspace's retention passes; the audit log screen shows only what is within it ([Audit log and retention](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)).
 
 ### 5. Close the session and move to a new one [#5-세션을-닫고-새-세션으로]
 

@@ -342,9 +342,9 @@ describe("사용량·한도", () => {
         .getAttribute("aria-current"),
     ).toBe("page");
     const counts = await screen.findByRole("link", {
-      name: /^실행 중|작업 중/,
+      name: /^실행 중|진행 중/,
     });
-    expect(counts.textContent).toBe("작업 중7");
+    expect(counts.textContent).toBe("진행 중7");
     const cells = screen
       .getAllByRole("link")
       .filter(
@@ -355,7 +355,7 @@ describe("사용량·한도", () => {
       .map((a) => [a.textContent, a.getAttribute("href")]);
     expect(cells).toEqual([
       ["대기 중2", "/sessions"],
-      ["작업 중7", "/sessions?status=running"],
+      ["진행 중7", "/sessions?status=running"],
       ["답변 대기3", "/sessions?status=needs_input"],
       ["쉬는 중41", "/sessions?status=idle"],
       ["실패1", "/sessions?status=failed"],
@@ -402,7 +402,7 @@ describe("사용량·한도", () => {
       document.querySelector(`a[href="/sessions?status=${status}"]`)
         ?.textContent;
     await waitFor(() => expect(cell("idle")).toBe("쉬는 중1,000+"));
-    expect(cell("running")).toBe("작업 중1,500");
+    expect(cell("running")).toBe("진행 중1,500");
     expect(cell("stopped")).toBe("멈춤1,412,003");
     expect(screen.queryByText("지금 · 내가 볼 수 있는 세션")).toBeNull();
   });
@@ -423,7 +423,7 @@ describe("사용량·한도", () => {
       document.querySelector(`a[href="/sessions?status=${status}"]`)
         ?.textContent;
     await waitFor(() => expect(cell("idle")).toBe("쉬는 중1,000+"));
-    expect(cell("running")).toBe("작업 중1,500");
+    expect(cell("running")).toBe("진행 중1,500");
   });
 
   test("KPI 4개는 summary를 부르지 않고 같은 series 버킷의 합이다", async () => {
@@ -878,7 +878,8 @@ describe("사용량·한도", () => {
     expect(heading.querySelector(".sr-only")).toBeNull();
     const head = heading.closest("[data-slot=tool-detail-head]");
     expect(head?.className).toContain("sticky");
-    expect(head?.className).toContain("bottom-0");
+    // On a phone it stands on the tab line, not under it.
+    expect(head?.className).toContain("bottom-(--werft-shell-foot)");
     // It sticks over the table in their shared box, and keeps its own space
     // from it: nothing pulls the section up under it, whatever the box's gap.
     expect(head?.parentElement?.contains(table)).toBe(true);

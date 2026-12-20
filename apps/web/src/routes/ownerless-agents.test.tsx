@@ -131,7 +131,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
       ...server(),
     });
     expect(
-      await screen.findByRole("link", { name: "관리자 없는 에이전트" }),
+      await screen.findByRole("link", { name: "관리자 지정 필요" }),
     ).toBeDefined();
     const orphanRow = (
       await screen.findByRole("link", { name: "주인 없는 봇" })
@@ -259,7 +259,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(
-      screen.queryByRole("link", { name: "관리자 없는 에이전트" }) === null,
+      screen.queryByRole("link", { name: "관리자 지정 필요" }) === null,
     ).toBe(true);
     expect(screen.queryByRole("link", { name: "주인 없는 봇" }) === null).toBe(
       true,

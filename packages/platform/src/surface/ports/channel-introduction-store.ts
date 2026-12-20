@@ -1,19 +1,41 @@
 import type {
   BindingListen,
   BindingMode,
+  ConversationId,
+  ConversationKind,
   ConversationRollout,
+  ConversationTopicId,
+  ConversationTurnDecision,
+  ConversationTurnId,
+  ConversationTurnState,
   SurfaceBindingStatus,
 } from "@werft-ai/contracts";
+import type { FollowUpTurnWrite } from "../../conversations/ports/follow-up-store.ts";
+import type { ShadowDay } from "../shadow-day.ts";
 
 /**
  * Where a channel's one introduction stands. Its row is written before any
  * model is asked, so a channel a person invited the agent to is introduced
  * once, whatever is sent again: `awaiting_approval` while its private channel
- * waits for one of the agent's admins, then `queued` for its turn.
+ * waits for one of the agent's admins, then `queued` for its turn. Its turn
+ * written, `turn_queued`; then, by what the turn decided, `recorded` (an
+ * introduction kept and not posted while posting is off), `posting` and
+ * `posted`, or `silent` (nothing to say). Closed with no turn: a guest or a
+ * person of another organization is in the channel (`guests_present`), the
+ * channel is no longer one to introduce (`withdrawn`), or its day passed or
+ * its tries were used up (`expired`).
  */
 export const CHANNEL_INTRODUCTION_STATES = [
   "awaiting_approval",
   "queued",
+  "turn_queued",
+  "recorded",
+  "posting",
+  "posted",
+  "silent",
+  "guests_present",
+  "withdrawn",
+  "expired",
 ] as const;
 export type ChannelIntroductionState =
   (typeof CHANNEL_INTRODUCTION_STATES)[number];
@@ -33,6 +55,7 @@ export type ChannelIntroductionPlace = {
   listen: BindingListen;
   status: SurfaceBindingStatus;
   rollout: ConversationRollout;
+  shadowDay: ShadowDay;
 };
 
 export type ChannelIntroductionStore = {
@@ -63,3 +86,127 @@ export type ChannelIntroductionStore = {
     channelId: string,
   ): Promise<ChannelIntroductionState | ChannelIntroductionSkip | "none">;
 };
+
+/** One task an introduction offers: its line, and the model's draft of it. */
+export type ChannelIntroductionDraft = {
+  title: string;
+  goal: string;
+  doneWhen: string;
+  repository: string | null;
+};
+
+/** A channel's introduction, by its install and channel. */
+export type ChannelIntroductionKey = {
+  installationId: string;
+  channelId: string;
+};
+
+/** An introduction the pass moves on, as its row stood when read. */
+export type DueChannelIntroduction = ChannelIntroductionKey & {
+  workspaceId: string;
+  agentId: string;
+  /** The Slack team of the install. */
+  teamId: string;
+  state: Extract<
+    ChannelIntroductionState,
+    "queued" | "turn_queued" | "posting"
+  >;
+  /** When the person invited the agent, epoch ms. */
+  invitedAt: number;
+  /** When it was queued, epoch ms: a private channel's approval, or the invite. */
+  queuedAt: number;
+  /** When its state last changed, epoch ms. */
+  changedAt: number;
+  /** How many turns were written for it. */
+  attempt: number;
+  turnId: ConversationTurnId | null;
+  /** The channel's conversation and the topic its turns run in, once placed. */
+  conversationId: ConversationId | null;
+  topicId: ConversationTopicId | null;
+};
+
+/** The ways an introduction closes as its pass moves it on. */
+export type ChannelIntroductionClose = Extract<
+  ChannelIntroductionState,
+  "recorded" | "silent" | "guests_present" | "withdrawn" | "expired"
+>;
+
+/** What writing an introduction's turn did. */
+export type ChannelIntroductionWake =
+  | {
+      outcome: "issued";
+      turnId: ConversationTurnId;
+      expiresAt: Date;
+      place: ConversationKind;
+    }
+  // Not at this try any more: another pass moved it.
+  | { outcome: "moved" }
+  // Closed: the channel is no longer one to introduce.
+  | { outcome: "withdrawn" }
+  // A message read for it was deleted since: read again on the next pass.
+  | { outcome: "source_deleted" };
+
+/**
+ * The introductions' rows as their pass moves them: each step a write that
+ * holds only while the row is still as it was read.
+ */
+export interface ChannelIntroductionTurnStore {
+  /**
+   * Up to `limit` introductions to move on, `queued`, `turn_queued` or
+   * `posting`, in key order after `after`.
+   */
+  due(
+    limit: number,
+    after?: ChannelIntroductionKey,
+  ): Promise<DueChannelIntroduction[]>;
+  /** Closes it; false when it moved since it was read. */
+  close(
+    intro: DueChannelIntroduction,
+    to: ChannelIntroductionClose,
+  ): Promise<boolean>;
+  /** Back to `queued` for its next try, its turn ended with no decision. */
+  requeue(intro: DueChannelIntroduction): Promise<boolean>;
+  /**
+   * The channel's conversation, and a topic with no Slack thread yet, which
+   * every try of it runs in: written once. Null when it moved since.
+   */
+  placeAtomic(intro: DueChannelIntroduction): Promise<{
+    conversationId: ConversationId;
+    topicId: ConversationTopicId;
+  } | null>;
+  /**
+   * Writes its turn `running` with its permit, the agent its requester and
+   * root none, the messages whose text the turn holds as its sources, and
+   * moves it to `turn_queued` at the next try, together or not at all, and
+   * only while its channel is still one to introduce.
+   */
+  wakeAtomic(input: {
+    intro: DueChannelIntroduction & {
+      conversationId: ConversationId;
+      topicId: ConversationTopicId;
+    };
+    /** Slack ts of the channel's messages whose text the turn holds. */
+    sources: readonly string[];
+    turn: FollowUpTurnWrite;
+  }): Promise<ChannelIntroductionWake>;
+  /** How its turn stands; null for a turn not found. */
+  turnOf(turnId: ConversationTurnId): Promise<{
+    state: ConversationTurnState;
+    decision: ConversationTurnDecision | null;
+  } | null>;
+  /**
+   * Its words and offered tasks as the turn decided them, into the outbox
+   * once, at the top of its channel: `posting`. `withdrawn` when the
+   * channel is no longer one to introduce; `moved` when it moved since.
+   */
+  postAtomic(
+    intro: DueChannelIntroduction,
+  ): Promise<"posting" | "withdrawn" | "moved">;
+  /**
+   * Once its post went out, its topic placed on the post and `posted`;
+   * `waiting` while it has not; `expired` when the outbox gave it up.
+   */
+  placedAtomic(
+    intro: DueChannelIntroduction,
+  ): Promise<"posted" | "waiting" | "expired" | "moved">;
+}

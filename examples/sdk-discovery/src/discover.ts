@@ -73,15 +73,6 @@ async function run(): Promise<void> {
   }
   if (connections.items.length === 0)
     throw new Error("no provider connection is enabled");
-
-  // Installation limits are for a signed-in workspace owner; a key gets 403.
-  try {
-    const limits = await client.limits.get({ signal });
-    console.log("limits:", limits);
-  } catch (error) {
-    if (!isApiError(error, "FORBIDDEN")) throw error;
-    console.log(`limits: ${error.status} ${error.code} (owner sign-in only)`);
-  }
 }
 
 try {

@@ -53,7 +53,7 @@ import {
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockAgentUsageForWrite, lockEditRight } from "../usage/index.ts";
-import { createPostgresDecisionLog } from "./authz-decisions.ts";
+import { recordDecisionIn } from "./authz-decisions.ts";
 
 // An edit takes rows in the order of agent-usage.ts: user → membership →
 // agent → agent_usage → admin rows → teams (id order) → relation rows → the
@@ -638,7 +638,8 @@ export async function recordCallerLimited(
     sessionId: string | null;
   },
 ): Promise<void> {
-  await createPostgresDecisionLog(tx).record(
+  await recordDecisionIn(
+    tx,
     callerLimitedEntry({ ...input, decisionId: randomUUID() }),
   );
 }

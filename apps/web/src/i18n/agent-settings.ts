@@ -93,7 +93,7 @@ export const agentSettingsKo = {
   "agentCard.connectionHint":
     "에이전트가 모델을 부를 연결입니다. 저장하면 이 연결로 바뀝니다.",
   "agentCard.connectionNone":
-    "켜진 모델 연결이 없습니다. 어드민이 설정 > 에이전트 연결 > 모델 연결에서 연결과 모델을 추가해야 합니다.",
+    "켜진 모델 연결이 없습니다. 어드민이 설정 > 연결·도구 > 모델 프로바이더에서 연결과 모델을 추가해야 합니다.",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch": "{connection} (이 모델을 제공하지 않음)",
   "agent.save.reason.model_not_in_connection":
@@ -204,7 +204,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.connectionHint":
     "Where the agent calls its model. Saving switches it to this connection.",
   "agentCard.connectionNone":
-    "No model connection is enabled. An admin adds connections and their models under Settings > Agent connections > Model connections.",
+    "No model connection is enabled. An admin adds connections and their models under Settings > Connections & tools > Model providers.",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch": "{connection} (does not offer this model)",
   "agent.save.reason.model_not_in_connection":
@@ -314,7 +314,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.connectionHint":
     "エージェントがモデルを呼ぶ接続です。保存するとこの接続に切り替わります。",
   "agentCard.connectionNone":
-    "有効なモデル接続がありません。アドミン が「設定 > エージェント接続 > モデル接続」で接続とモデルを追加する必要があります。",
+    "有効なモデル接続がありません。管理者が「設定 > 接続・ツール > モデルプロバイダー」で接続とモデルを追加する必要があります。",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch":
     "{connection}（このモデルを提供していません）",
