@@ -263,8 +263,8 @@ export function createUsageService(deps: {
     })),
   });
 
-  // A personal key adds up its creator's sessions, the ones made in the
-  // console included; a key nobody created adds up its own.
+  // Only a signed-in person reads usage over HTTP, and adds up their own
+  // sessions.
   async function filterFor(
     actor: Caller,
     scope: "installation" | "me",
@@ -280,10 +280,6 @@ export function createUsageService(deps: {
     const userId = actor.actor?.userId ?? null;
     if (userId !== null) {
       return { kind: "user", ownerId: actor.ownerId, userId };
-    }
-    const apiKeyId = actor.actor?.apiKeyId ?? null;
-    if (apiKeyId !== null) {
-      return { kind: "api_key", ownerId: actor.ownerId, apiKeyId };
     }
     throw new SessionServiceError(
       "FORBIDDEN",
