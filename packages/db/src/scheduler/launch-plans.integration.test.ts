@@ -169,12 +169,16 @@ integration("launch plans under concurrent writers", () => {
       Bun.sleep(ms).then(() => false),
     ]);
 
-  /** `true` once a statement in this database waits for a lock. */
+  /**
+   * `true` once a connection to this database waits for a lock: advisory,
+   * row or plan line alike. A row lock wait shows in `pg_locks` only as a
+   * `transactionid` line with no database, so ask `pg_blocking_pids` instead.
+   */
   async function someoneWaits(ms: number): Promise<boolean> {
     const until = Date.now() + ms;
     while (Date.now() < until) {
       const result = await pool.query<{ n: number }>(
-        "SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+        "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0",
       );
       if ((result.rows[0]?.n ?? 0) > 0) return true;
       await Bun.sleep(20);
@@ -189,7 +193,7 @@ integration("launch plans under concurrent writers", () => {
       const written = first.store.recordLaunchPlan(planFor(sessionId));
       await first.arrived;
       const second = store.recordLaunchPlan(planFor(sessionId));
-      expect(await settlesWithin(second, 5_000)).toBe(true);
+      expect(await settlesWithin(second, 2_000)).toBe(true);
       first.go();
       expect(await Promise.all([written, second])).toEqual([
         "written",
@@ -221,7 +225,7 @@ integration("launch plans under concurrent writers", () => {
       });
       await first.arrived;
       const reservedSecond = store.reserveLaunch({ ...input, now: new Date() });
-      expect(await someoneWaits(5_000)).toBe(true);
+      expect(await someoneWaits(2_000)).toBe(true);
       first.go();
       reserved = await Promise.all([reservedFirst, reservedSecond]);
     } finally {
