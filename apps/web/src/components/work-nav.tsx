@@ -18,7 +18,6 @@ import {
   AppNavGroup,
   AppNavItem,
   AppNavList,
-  AppNavMore,
   StatusDot,
   type StatusDotStatus,
   useAppNavRows,
@@ -352,13 +351,6 @@ export function WorkNavList({
             </Link>
           </AppNavItem>
         ))}
-        <AppNavMore total={agents.length} shown={agentRows.length}>
-          {(more) => (
-            <Link to="/dm" activeOptions={{ exact: true }} onClick={onNavigate}>
-              {t("shell.more", { count: more })}
-            </Link>
-          )}
-        </AppNavMore>
       </AppNavGroup>
       <AppNavGroup
         label={t("shell.group.sessions")}
@@ -390,18 +382,6 @@ export function WorkNavList({
             onNavigate={onNavigate}
           />
         ))}
-        <AppNavMore
-          total={Math.max(sessions.total, sessions.ordered.length)}
-          shown={sessionRows.length}
-        >
-          {(more) => (
-            <Link to="/my-sessions" onClick={onNavigate}>
-              {t("shell.more", {
-                count: sessions.total > 1_000 ? `${more}+` : more,
-              })}
-            </Link>
-          )}
-        </AppNavMore>
       </AppNavGroup>
     </AppNavList>
   );
