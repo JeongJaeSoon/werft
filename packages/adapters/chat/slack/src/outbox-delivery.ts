@@ -474,10 +474,12 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
 
     // A card's text is its own, escaped and linked already.
     // A model notice links the session, where the fix is made; an approval
-    // wait links it too, where the request is answered.
+    // wait links it too, where the request is answered, and so does an agent
+    // admin's line, where the level it ran at is told.
     const modelLink =
       (claim.kind === "model_notice" ||
         claim.kind === "approval_dm" ||
+        claim.kind === "agent_admin_dm" ||
         claim.dedupeKey.startsWith(APPROVAL_WAIT_DEDUPE_PREFIX)) &&
       claim.sessionId !== null
         ? sessionUrl(deps.consoleOrigin, claim.sessionId)

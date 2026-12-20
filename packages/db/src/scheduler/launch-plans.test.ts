@@ -327,7 +327,10 @@ describe("the line that a launch ran at the standard level", () => {
         .select({ payload: events.payload })
         .from(events)
         .where(eq(events.sessionId, sessionId))
-    ).filter(({ payload }) => payload.subtype === "isolation_lowered");
+    ).filter(
+      ({ payload }) =>
+        (payload as { subtype?: string }).subtype === "isolation_lowered",
+    );
 
   const launch = async (
     who: { sessionId: string; agentId: string | null },

@@ -81,6 +81,7 @@ export * from "./surface/checkpoint-unrestored-notice.ts";
 export * from "./surface/runtime-retired-notice.ts";
 export * from "./surface/release-unapplied-notice.ts";
 export * from "./surface/worker-image-replaced-notice.ts";
+export * from "./surface/isolation-lowered-notice.ts";
 export * from "./surface/ports/agent-welcomable.ts";
 export * from "./surface/ports/approvable.ts";
 export * from "./surface/channel-introduction.ts";

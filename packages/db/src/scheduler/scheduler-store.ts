@@ -94,7 +94,7 @@ import {
   replaceReasonOf,
   workerRuntimeOf,
 } from "./execution-row.ts";
-import { announceIsolationLowered } from "./isolation-lowered.ts";
+import { announceLowered } from "./isolation-lowered.ts";
 import {
   hasOpenLaunchPlan,
   launchPlanStore,
@@ -383,7 +383,7 @@ export function createPostgresSchedulerStore(
         });
         if (plan) {
           await useLaunchPlan(tx, plan.id, intent.executionId);
-          await announceIsolationLowered(tx, plan);
+          await announceLowered(tx, sources.notices, plan, options.logger);
         }
         await tx
           .update(sessions)
