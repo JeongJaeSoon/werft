@@ -14,7 +14,10 @@ import {
   createPostgresEnvVariableStore,
   ENV_START_RETENTION_MS,
 } from "./access-control/env-variables.ts";
-import { createPostgresWorkerUnitOfWork } from "./index.ts";
+import {
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -32,7 +35,6 @@ import {
   purgeExpiredEnvStart,
   UNREADABLE_ENV_START,
 } from "./sessions/env-start-purge.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";

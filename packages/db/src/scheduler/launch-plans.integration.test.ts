@@ -89,18 +89,23 @@ integration("launch plans under concurrent writers", () => {
   test("a session another transaction holds is skipped, not waited for, and planned once it is free", async () => {
     const sessionId = await waiting();
     const holder = await pool.connect();
+    let pending: Promise<unknown> = Promise.resolve();
     try {
       await holder.query("BEGIN");
       await holder.query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", [
         sessionId,
       ]);
-      const started = Date.now();
-      expect(await store.recordLaunchPlan(planFor(sessionId))).toBe("skipped");
-      expect(Date.now() - started).toBeLessThan(2_000);
+      const skipped = store.recordLaunchPlan(planFor(sessionId));
+      pending = skipped;
+      expect(await settlesWithin(skipped, 2_000)).toBe(true);
+      expect(await skipped).toBe("skipped");
       expect(await open(sessionId)).toBe(0);
     } finally {
+      // The lock goes first: a writer that waits for it must not outlive the
+      // test and hold the pool open.
       await holder.query("ROLLBACK");
       holder.release();
+      await pending.catch(() => undefined);
     }
     expect(await store.recordLaunchPlan(planFor(sessionId))).toBe("written");
   });
@@ -120,6 +125,7 @@ integration("launch plans under concurrent writers", () => {
       go = resolve;
     });
     let reached = false;
+    let stoppedPid: number | undefined;
     const wrapped = new WeakSet<object>();
     const connect = stopped.connect.bind(stopped);
     const connectStopping = async () => {
@@ -137,8 +143,13 @@ integration("launch plans under concurrent writers", () => {
             : (config as { text?: unknown } | undefined)?.text;
         if (!reached && typeof text === "string" && at.test(text)) {
           reached = true;
+          stoppedPid = (client as { processID?: number }).processID;
           arrive();
-          return released.then(() => query(...args));
+          return released.then(() => {
+            // Back to the pool's own method before the connection returns.
+            delete (client as { query?: unknown }).query;
+            return query(...args);
+          });
         }
         return query(...args);
       };
@@ -154,6 +165,8 @@ integration("launch plans under concurrent writers", () => {
         connectForLock: () => stopped.connect(),
       }),
       arrived,
+      /** The backend process of the connection that stopped. */
+      pid: () => stoppedPid,
       go,
       end: () => stopped.end(),
     };
@@ -170,15 +183,21 @@ integration("launch plans under concurrent writers", () => {
     ]);
 
   /**
-   * `true` once a connection to this database waits for a lock: advisory,
-   * row or plan line alike. A row lock wait shows in `pg_locks` only as a
-   * `transactionid` line with no database, so ask `pg_blocking_pids` instead.
+   * `true` once a connection to this database waits for a lock that the
+   * connection `blocker` holds: advisory, row or plan line alike. A row lock
+   * wait shows in `pg_locks` only as a `transactionid` line with no database,
+   * so ask `pg_blocking_pids` instead.
    */
-  async function someoneWaits(ms: number): Promise<boolean> {
+  async function someoneWaits(
+    ms: number,
+    blocker: number | undefined,
+  ): Promise<boolean> {
+    if (blocker === undefined) throw new Error("no blocking connection");
     const until = Date.now() + ms;
     while (Date.now() < until) {
       const result = await pool.query<{ n: number }>(
-        "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0",
+        "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))",
+        [blocker],
       );
       if ((result.rows[0]?.n ?? 0) > 0) return true;
       await Bun.sleep(20);
@@ -225,7 +244,7 @@ integration("launch plans under concurrent writers", () => {
       });
       await first.arrived;
       const reservedSecond = store.reserveLaunch({ ...input, now: new Date() });
-      expect(await someoneWaits(2_000)).toBe(true);
+      expect(await someoneWaits(2_000, first.pid())).toBe(true);
       first.go();
       reserved = await Promise.all([reservedFirst, reservedSecond]);
     } finally {
