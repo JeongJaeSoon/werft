@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
+  agentForSlackEvent,
   authorizeSlackInput,
   createSlackBotApi,
   createSlackChannelSearchService,
@@ -38,7 +39,6 @@ import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   type AuthorizationPolicy,
-  agentForSlackEvent,
   createAgentIdentityService,
   createAuthorizationPolicy,
   createSurfaceBindingService,

@@ -1,12 +1,13 @@
 import type { UsageSummaryScope } from "@werft-ai/contracts";
 import {
   Button,
+  cn,
   NativeSelect,
   NativeSelectOption,
   SegmentedControl,
   SegmentedControlItem,
 } from "@werft-ai/ui";
-import { type JSX, useRef } from "react";
+import { type JSX, type ReactNode, useRef } from "react";
 
 import type { UsageFiltersMessages } from "./messages.ts";
 import { useOperationsMessages } from "./use-messages.ts";
@@ -94,6 +95,11 @@ export interface UsageFiltersProps {
   readonly split?: UsageSplit | undefined;
   /** Without it there is no split choice. */
   readonly onSplitChange?: ((split: UsageSplit) => void) | undefined;
+  /**
+   * When the figures below were read, last in the row; the period then sits
+   * beside the scope, as in the mockup's toolbar.
+   */
+  readonly basis?: ReactNode | undefined;
   readonly messages?: Partial<UsageFiltersMessages> | undefined;
 }
 
@@ -108,6 +114,7 @@ export function UsageFilters({
   onClear,
   split,
   onSplitChange,
+  basis,
   messages: override,
 }: UsageFiltersProps): JSX.Element {
   const { messages } = useOperationsMessages("usageFilters", override);
@@ -118,11 +125,16 @@ export function UsageFilters({
   return (
     <div
       data-slot="usage-filters"
-      className="mb-6 flex flex-wrap items-center gap-2"
+      className={cn(
+        "flex flex-wrap items-center gap-2",
+        // The usage grid sits 16px under the mockup's toolbar.
+        basis === undefined ? "mb-6" : "mb-4",
+      )}
     >
       {scope === undefined ? null : (
         <SegmentedControl
           aria-label={messages.scope}
+          size="sm"
           value={scope}
           onValueChange={(value) => onScopeChange?.(value as UsageSummaryScope)}
         >
@@ -134,6 +146,7 @@ export function UsageFilters({
       )}
       <SegmentedControl
         aria-label={messages.period}
+        size="sm"
         value={String(days)}
         onValueChange={(value) => onDaysChange(Number(value) as UsagePeriod)}
       >
@@ -202,6 +215,12 @@ export function UsageFilters({
           </SegmentedControl>
         </div>
       )}
+      {basis === undefined ? null : (
+        // Pushes the note to the row's end; once the row is too narrow the
+        // note wraps to the next line's start, as in the mockup's toolbar.
+        <span aria-hidden="true" className="grow" />
+      )}
+      {basis}
     </div>
   );
 }

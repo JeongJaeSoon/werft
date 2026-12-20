@@ -125,13 +125,15 @@ describe("the tables the purge of a session reads", () => {
     expect([...new Set(found)].sort()).toEqual([...KEPT_POINTING_AT_PURGED]);
   });
 
-  test("usage and cost, audits, receipts of what it left outside and memory are kept", () => {
+  test("usage and cost, audits, refusals, receipts of what it left outside and memory are kept", () => {
     for (const table of [
       "provider_usage",
       "session_model_usage",
       "session_pre_metering_cost",
       "authz_decisions",
       "tool_call_audits",
+      "egress_accesses",
+      "egress_denials",
       "session_outcomes",
       "pull_requests",
       "session_commit_attributions",

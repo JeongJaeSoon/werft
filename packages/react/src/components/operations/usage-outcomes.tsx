@@ -12,7 +12,7 @@ import type { JSX, ReactNode } from "react";
 
 import type { UsageOutcomesMessages } from "./messages.ts";
 import { Value } from "./placeholders.tsx";
-import { UsageCard } from "./usage-card.tsx";
+import { HEAD_SLOT, ROW_SLOT, TABLE_SLOT, UsageCard } from "./usage-card.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 /** What counts as an outcome; each kind is one row, in this order. */
@@ -104,14 +104,21 @@ export function UsageOutcomes({
             aria-busy={loading || undefined}
             columns="minmax(0,1fr) max-content max-content"
             align={["start", "end", "end"]}
+            {...TABLE_SLOT}
           >
             <GridTableHeader>
-              <GridTableColumnHeader>{messages.outcome}</GridTableColumnHeader>
-              <GridTableColumnHeader>{messages.count}</GridTableColumnHeader>
-              <GridTableColumnHeader>{messages.costEach}</GridTableColumnHeader>
+              <GridTableColumnHeader {...HEAD_SLOT}>
+                {messages.outcome}
+              </GridTableColumnHeader>
+              <GridTableColumnHeader {...HEAD_SLOT}>
+                {messages.count}
+              </GridTableColumnHeader>
+              <GridTableColumnHeader {...HEAD_SLOT}>
+                {messages.costEach}
+              </GridTableColumnHeader>
             </GridTableHeader>
             {rows.map((row) => (
-              <GridTableRow key={row.kind}>
+              <GridTableRow key={row.kind} {...ROW_SLOT}>
                 <GridTableCell>
                   <span className="flex min-w-0 flex-col">
                     {messages.kind[row.kind]}
