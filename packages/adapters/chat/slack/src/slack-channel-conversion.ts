@@ -42,8 +42,8 @@ const FOLLOW_LOGS = {
  * each session moved with a `share_session` receipt naming the event and
  * `reason`. `named` is the kind the event claims: without a bot token only
  * private is applied, as it narrows and never widens. Throws when Slack
- * cannot be read or a session was left out, so the inbox tries the event
- * again.
+ * cannot be read or a session is still left out after a second move, so the
+ * inbox tries the event again.
  */
 export async function followChannelKind(
   deps: ChannelKindDeps,
@@ -67,38 +67,42 @@ export async function followChannelKind(
     applied = kind === "dm" ? null : kind;
     return applied;
   };
-  const changed = await deps.bindings.channelKindChanged(
-    place,
-    kindNow,
-    // Members are not read here: who loses the sessions is not counted.
-    {
-      ref: { event_id: claim.eventId },
-      reason,
-      by: "slack_event",
-      noInstall: () => token === null,
-      peopleLosing: null,
-    },
-  );
   const about = { agent_id: place.agentId, channel_id: place.channelId };
-  if (changed === null) {
-    deps.logger.info("Slack channel kind not confirmed; left as it was", {
-      event: FOLLOW_LOGS[reason].unconfirmed,
+  // True when a session linked while the move ran was left out of it.
+  const move = async () => {
+    const changed = await deps.bindings.channelKindChanged(
+      place,
+      kindNow,
+      // Members are not read here: who loses the sessions is not counted.
+      {
+        ref: { event_id: claim.eventId },
+        reason,
+        by: "slack_event",
+        noInstall: () => token === null,
+        peopleLosing: null,
+      },
+    );
+    if (changed === null) {
+      deps.logger.info("Slack channel kind not confirmed; left as it was", {
+        event: FOLLOW_LOGS[reason].unconfirmed,
+        ...about,
+        named,
+      });
+      return false;
+    }
+    deps.logger.info("Slack channel kind followed; sessions moved", {
+      event: FOLLOW_LOGS[reason].changed,
       ...about,
-      named,
+      channel_kind: applied,
+      binding: changed.binding,
+      sessions_moved: changed.moves.length,
+      sessions_skipped: changed.skipped.length,
     });
-    return;
-  }
-  deps.logger.info("Slack channel kind followed; sessions moved", {
-    event: FOLLOW_LOGS[reason].changed,
-    ...about,
-    channel_kind: applied,
-    binding: changed.binding,
-    sessions_moved: changed.moves.length,
-    sessions_skipped: changed.skipped.length,
-  });
-  // A session linked while it ran was left out; the inbox tries the event
-  // again.
-  if (changed.skipped.some((skip) => skip.reason === "share_changed")) {
+    return changed.skipped.some((skip) => skip.reason === "share_changed");
+  };
+  // The rest is moved in this pass: on a retry a message finds the binding
+  // already matching and would not ask for the move.
+  if ((await move()) && (await move())) {
     throw new Error(
       "Slack channel kind change left sessions linked meanwhile; tried again",
     );

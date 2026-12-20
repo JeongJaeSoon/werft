@@ -2327,6 +2327,38 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     },
   );
 
+  // A write the database drops reads as a share changed while it was moved.
+  test.each([
+    [1, "is taken by a second move", "private_channel", 1, 0],
+    [2, "leaves the event to be tried again", "workspace", 0, 1],
+  ])(
+    "a session left out %d time(s) %s",
+    async (times, _name, scope, processed, retried) => {
+      const fixture = await agentInSlack();
+      const { handle } = handler();
+      await deliver(fixture, mention("100.000100"));
+      await drain(handle);
+      await db.execute(sql`CREATE SEQUENCE dropped_moves`);
+      await db.execute(
+        sql.raw(`CREATE FUNCTION drop_moves() RETURNS trigger
+          LANGUAGE plpgsql AS $$
+          BEGIN
+            IF NEW.scope = 'private_channel'
+              AND nextval('dropped_moves') <= ${times} THEN RETURN NULL;
+            END IF;
+            RETURN NEW;
+          END $$`),
+      );
+      await db.execute(sql`CREATE TRIGGER drop_moves BEFORE INSERT
+        ON session_shares FOR EACH ROW EXECUTE FUNCTION drop_moves()`);
+      slack.channels.set(CHANNEL, { isPrivate: true });
+      await deliver(fixture, mention("200.000100"));
+
+      expect(await drain(handle)).toMatchObject({ processed, retried });
+      expect(await scopesOf(fixture)).toEqual([scope]);
+    },
+  );
+
   const PUBLIC_POSTS = [
     ["an app_mention", (ts: string) => mention(ts)],
     [
