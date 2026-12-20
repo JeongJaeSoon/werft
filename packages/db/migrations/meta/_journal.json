@@ -3361,6 +3361,13 @@
       "when": 1797751136809,
       "tag": "0624_launch_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 638,
+      "version": "7",
+      "when": 1797793968275,
+      "tag": "0638_clear_user_variable_values",
+      "breakpoints": true
     }
   ]
 }
