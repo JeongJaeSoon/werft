@@ -199,10 +199,14 @@ test("the highest level's isolation check fails when its Pod names another Runti
 test("smoke.sh's last step runs the highest level's checks under the stand-in class", () => {
   const script = readFileSync(join(kindDir, "smoke.sh"), "utf8");
   const step = script.slice(script.indexOf("step highest-level"));
-  expect(step).toContain("handler: runc");
+  expect(step).toContain("vm_class=werft-vm-standin");
+  expect(step).toMatch(
+    /kind: RuntimeClass\nmetadata:\n {2}name: \$\{vm_class\}\nhandler: runc\n/,
+  );
   expect(step).toMatch(
     /--reuse-values --set "worker\.vm\.runtimeClassName=\$\{vm_class\}"/,
   );
+  expect(step).toContain('[ "$(helm_status)" = deployed ]');
   expect(step).toContain("isolation_verdict isolated -vm");
   expect(step).toContain('isolation_runtime "$vm_class" -vm');
   expect(step.indexOf("isolation_verdict")).toBeLessThan(
