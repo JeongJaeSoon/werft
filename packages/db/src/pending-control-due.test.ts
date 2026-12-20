@@ -681,6 +681,12 @@ describe("a pendingControl poll's quiet verdict", () => {
       ...(over.fence?.leaseEpoch === undefined
         ? {}
         : { lease_epoch: over.fence.leaseEpoch }),
+      ...(over.fence?.executionGeneration === undefined
+        ? {}
+        : { execution_generation: over.fence.executionGeneration }),
+      ...(over.fence?.authRevision === undefined
+        ? {}
+        : { auth_revision: over.fence.authRevision }),
       answers_after: 0,
     };
     try {
@@ -789,6 +795,38 @@ describe("a pendingControl poll's quiet verdict", () => {
       (running) => bump(running),
       (running) => ({
         fence: { leaseEpoch: running.fence.leaseEpoch + 1 },
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    ],
+    [
+      "the request's execution generation is behind the attempt's",
+      async () => {},
+      (running) => ({
+        fence: { executionGeneration: running.fence.executionGeneration - 1 },
+      }),
+      { status: 409, code: "STALE_EPOCH" },
+    ],
+    [
+      "the request's execution generation is ahead of the attempt's",
+      async () => {},
+      (running) => ({
+        fence: { executionGeneration: running.fence.executionGeneration + 1 },
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    ],
+    [
+      "the request's auth revision is behind the attempt's",
+      async () => {},
+      (running) => ({
+        fence: { authRevision: running.fence.authRevision - 1 },
+      }),
+      { status: 409, code: "STALE_EPOCH" },
+    ],
+    [
+      "the request's auth revision is ahead of the attempt's",
+      async () => {},
+      (running) => ({
+        fence: { authRevision: running.fence.authRevision + 1 },
       }),
       { status: 403, code: "FORBIDDEN" },
     ],
