@@ -785,6 +785,22 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
     expect(rows[0]?.body.text).toContain("싣지 못한 stash가 3개");
   });
 
+  test("another revision brought back tells the stash again", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator);
+    const stash = { ignored: 1, overLimit: 0, skipped: 0 };
+
+    await ready(w.sessionId, "att-1", 2, null, stash);
+    await ready(w.sessionId, "att-2", 3, null, stash);
+
+    expect(
+      await lines(w.sessionId, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE),
+    ).toHaveLength(2);
+    expect(await w.outbox()).toHaveLength(2);
+  });
+
   test("paths and stash entries left out in one report are told apart", async () => {
     const w = await world();
     const creator = await w.person("creator");
@@ -824,8 +840,16 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
     await w.thread(creator);
 
     await ready(w.sessionId, "att-1", 2, null);
+    await ready(w.sessionId, "att-2", 2, null, {
+      ignored: 0,
+      overLimit: 0,
+      skipped: 0,
+    });
 
     expect(await lines(w.sessionId)).toEqual([]);
+    expect(
+      await lines(w.sessionId, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE),
+    ).toEqual([]);
     expect(await w.outbox()).toEqual([]);
   });
 
