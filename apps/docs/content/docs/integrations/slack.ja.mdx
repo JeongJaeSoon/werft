@@ -162,6 +162,8 @@ Slack・Web どちらで処理してもボタンは消え、結果（`許可済�
 
 Slack のメンション・DM・スレッド返信から始めたセッションとターンには、`chat.getPermalink` で取得したリンク（`slack_permalink`）が保存される。Web セッション画面の **Slack で見る** から元メッセージへ移動でき、Slack 上で閲覧権限のある人だけが開ける。
 
+チャンネルから始めたセッションとターンの API レスポンスは、`slack_channel` にチャンネル名を含む。非公開チャンネル名は、そのチャンネルのメンバーと確認できた人だけに見える。それ以外の人と API キー、確認できない場合は、`name` が `null`、`is_private` が `true` になる。DM の `slack_channel` は `null`。
+
 ## 次のステップ
 
 - [Slack でエージェントを使う](/integrations/slack-use): メンバー向けの呼び出し・DM・承認・停止手順
