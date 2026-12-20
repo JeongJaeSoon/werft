@@ -1023,7 +1023,7 @@ describe("how a workspace MCP connection signs in", () => {
     expect(await server(["bearer", "oauth"], serverId)).toBe("accepted");
   });
 
-  test("a person's connection signs in with OAuth only: the CHECK refuses one with a token, put in or changed to; an agent's takes either", async () => {
+  test("a person's connection may name a token as well as a sign-in, put in or changed to", async () => {
     const { ws, admin } = await world();
     const serverId = await register(
       ws,
@@ -1040,10 +1040,9 @@ describe("how a workspace MCP connection signs in", () => {
           .execute(),
       );
     const person = `user:${randomUUID()}`;
-    expect(await insert(person, "bearer")).toBe(
-      "workspace_mcp_connections_auth_kind_check",
-    );
+    const other = `user:${randomUUID()}`;
     expect(await insert(person, "oauth")).toBe("accepted");
+    expect(await insert(other, "bearer")).toBe("accepted");
     expect(
       await refusedBy(
         db
@@ -1057,18 +1056,78 @@ describe("how a workspace MCP connection signs in", () => {
           )
           .execute(),
       ),
-    ).toBe("workspace_mcp_connections_auth_kind_check");
-    expect(await insert(`agent:${randomUUID()}`, "bearer")).toBe("accepted");
-    expect(await insert(`agent:${randomUUID()}`, "oauth")).toBe("accepted");
-    const rows = await db
-      .select({
-        subject: workspaceMcpConnections.subject,
-        authKind: workspaceMcpConnections.authKind,
-      })
-      .from(workspaceMcpConnections)
-      .where(eq(workspaceMcpConnections.serverId, serverId));
-    expect(rows.filter((row) => row.subject.startsWith("user:"))).toEqual([
-      { subject: person, authKind: "oauth" },
-    ]);
+    ).toBe("accepted");
+    expect(
+      (await connectionsOf(serverId)).filter((row) =>
+        row.subject.startsWith("user:"),
+      ),
+    ).toEqual(
+      [person, other]
+        .sort((a, b) => a.localeCompare(b))
+        .map((subject) => ({ subject, authKind: "bearer", state: "none" })),
+    );
+  });
+
+  test("a person's token is theirs: the manager's writes leave it as it was, and taking tokens out deletes it without sending or recording it", async () => {
+    const { ws, admin } = await world();
+    const serverId = await register(
+      ws,
+      admin,
+      "bearer",
+      ["bearer", "oauth"],
+      fake(),
+    );
+    const userId = randomUUID();
+    const personal = fake();
+    await connect(ws, serverId, userOf(userId), "bearer", {
+      mcp_bearer_token: personal,
+    });
+    const mine = { kind: "bearer" as const, token: personal };
+
+    const replaced = fake();
+    const saved = await store().setBearerToken({
+      ...by(admin, ws),
+      serverId,
+      token: replaced,
+    });
+    expect(saved.outcome).toBe("saved");
+    expect(await read(ws, serverId, WORKSPACE_MCP_WORKSPACE)).toEqual({
+      kind: "bearer",
+      token: replaced,
+    });
+    expect(await read(ws, serverId, userOf(userId))).toEqual(mine);
+    const cut = await store().disconnect({ ...by(admin, ws), serverId });
+    expect(cut.outcome).toBe("disconnected");
+    expect(await read(ws, serverId, userOf(userId))).toEqual(mine);
+
+    const takeOut = (acknowledgeDisconnects: boolean) =>
+      store().setAcceptedAuthKinds({
+        ...by(admin, ws),
+        serverId,
+        accepted: ["oauth"],
+        oauth: null,
+        acknowledgeDisconnects,
+      });
+    expect(await takeOut(false)).toEqual({
+      outcome: "would_disconnect",
+      connections: 1,
+    });
+    expect(await read(ws, serverId, userOf(userId))).toEqual(mine);
+    const done = await takeOut(true);
+    if (done.outcome !== "saved") throw new Error(done.outcome);
+    expect(done.disconnected).toBe(1);
+    expect(done.revocations).toEqual([]);
+    expect(await secretsOf(serverId, `user:${userId}`)).toEqual([]);
+    expect(await read(ws, serverId, userOf(userId))).toBeNull();
+    const [receipt] = await db
+      .select({ result: receipts.result })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, ws),
+          eq(receipts.operation, "set_workspace_mcp_accepted_auth_kinds"),
+        ),
+      );
+    expect(JSON.stringify(receipt?.result)).not.toContain(personal);
   });
 });

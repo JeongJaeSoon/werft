@@ -842,18 +842,33 @@ describe("usage service", () => {
     ]);
   });
 
-  test("scope=me sums what the caller started: a person's, else the key's", async () => {
+  test("scope=me sums what the person started; a caller that is no person is refused", async () => {
     asked.length = 0;
     await service().getUsageSummary(user("member"), query("me"));
-    await service().getUsageSummary(serviceKey(), query("me"));
-    expect(asked).toEqual([
-      { kind: "user", ownerId: WORKSPACE, userId: USER },
-      { kind: "api_key", ownerId: WORKSPACE, apiKeyId: SERVICE_KEY_ID },
-    ]);
-    const error = await service()
-      .getUsageSummary(testCaller(WORKSPACE), query("me"))
-      .catch((caught: unknown) => caught);
-    expect((error as SessionServiceError).code).toBe("FORBIDDEN");
+    expect(asked).toEqual([{ kind: "user", ownerId: WORKSPACE, userId: USER }]);
+    const storedOperatorKey = callerFor(
+      {
+        kind: "api_key",
+        id: SERVICE_KEY_ID,
+        owner_id: WORKSPACE,
+        workspace_id: null,
+        scopes: ["sessions:read"],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+      { creatorId: null, kind: "operator" },
+    );
+    for (const caller of [
+      serviceKey(),
+      testCaller(WORKSPACE),
+      storedOperatorKey,
+    ]) {
+      const error = await service()
+        .getUsageSummary(caller, query("me"))
+        .catch((caught: unknown) => caught);
+      expect((error as SessionServiceError).code).toBe("FORBIDDEN");
+    }
+    expect(asked).toHaveLength(1);
   });
 
   test("scope=agent sums one agent's sessions for its managers, after the agent is found", async () => {
@@ -1206,9 +1221,7 @@ describe("usage service", () => {
       "남",
     ]);
     expect(await names(user("member"), "me", "user")).toEqual(["나", null]);
-    expect(await names(serviceKey(), "me", "user")).toEqual([null, null]);
     expect(await names(user("member"), "me", "agent")).toEqual(["나", "남"]);
-    expect(await names(serviceKey(), "me", "agent")).toEqual(["나", "남"]);
     const [mine, theirs] =
       (await service().getUsageSummary(user("admin"), grouped("me", "user")))
         .groups ?? [];

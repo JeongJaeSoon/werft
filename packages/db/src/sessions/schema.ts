@@ -1043,7 +1043,7 @@ export const neutralFieldProgress = pgTable(
  * tool_calls summed per UTC day of created_at and tool name, once for each
  * scope a usage read can ask for, so a read touches days × tools rows
  * whatever the volume. A session's calls count under scope_key '' (the
- * installation), `user:<user_id>:<owner_id>` and `api_key:<key_id>:<owner_id>`
+ * installation) and `user:<user_id>:<owner_id>`
  * for whoever started it, each once with agent_key '' and once more with its
  * agent's id. `hist` counts timed calls per duration bucket
  * (`tool_ms_bucket`), the only way to a median across rows.

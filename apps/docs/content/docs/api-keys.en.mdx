@@ -14,7 +14,9 @@ There are two key types: **Personal keys** (`personal`) and **Agent keys** (`age
 | Kind | Issued by | Access scope |
 | --- | --- | --- |
 | Personal key (`personal`) | Any member (own keys only) | Intersection of key scopes and issuer's current role |
-| Agent key (`agent`) | Workspace admin, agent admin | That agent's settings and sessions only |
+| Agent key (`agent`) | Workspace admin, agent admin | That agent's sessions only |
+
+API keys can check themselves (`GET /v1`, `/v1/auth/me`), find usable agents (`GET /v1/usable-agents`), start sessions and read their status, turns, events, pending requests, cost and result files, send messages, control sessions (`interrupt`, `pause`, `resume`, `restart`, `close`, `terminate`), record recovery decisions, work with push requests and pull requests, and read receipts. Only a personal key or an operator key lists sessions (`GET /v1/sessions`). Every other route answers `403 FORBIDDEN` (`reason_code: web_session_required`).
 
 A personal key acts as its issuer and stops with `401` if that user is deactivated. An agent key acts as itself and keeps working after its issuer leaves.
 
@@ -52,7 +54,7 @@ A key revoked with `DELETE /v1/api-keys/{id}` receives `401` from the next reque
 
 ## 3. Verify a key in the SDK or HTTP API
 
-`new Werft()` reads `WERFT_BASE_URL` and `WERFT_API_KEY`, or accepts `baseUrl` and `apiKey`. The SDK sends the key only in the `Authorization` header and refuses to initialize in a browser or for a non-loopback `http://` URL ([Client options](/sdk#client-options)). `auth.me` and `root.get` require no scope.
+`new Werft()` reads `WERFT_BASE_URL` and `WERFT_API_KEY`, or accepts `baseUrl` and `apiKey`. The SDK sends the key only in the `Authorization` header and refuses to initialize in a browser or for a non-loopback `http://` URL ([Client options](/sdk#client-options)). `auth.me` and `root.get` take a key that holds `sessions:read`.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>

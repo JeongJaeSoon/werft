@@ -317,10 +317,10 @@ services:
     logging: *logging
     profiles: ["apps"]
     # Docker's default 10s would SIGKILL a shutdown that may run to
-    # SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS (35s + 5s,
+    # SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS (3s + 35s + 5s,
     # apps/control-host/src/api/shutdown.ts); one open SSE stream is enough to use the
     # whole drain. Keep this above the sum.
-    stop_grace_period: 45s
+    stop_grace_period: 50s
     # No `init: true`: the image's own ENTRYPOINT is tini (apps/control-host/Dockerfile),
     # so the git helpers the checkpoint verifier orphans are reaped wherever
     # the image runs, not only here.

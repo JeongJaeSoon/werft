@@ -403,6 +403,8 @@ export type PendingControlResult =
     }
   | FenceRejection;
 
+export type PendingControlQuiet = "empty" | "stale" | "ask";
+
 /** The worker half, fenced like every other post-claim call. */
 export interface WorkerPendingStore {
   registerAtomic(input: RegisterPendingInput): Promise<RegisterPendingResult>;
@@ -412,13 +414,16 @@ export interface WorkerPendingStore {
   // Read without a lock: whether pendingControlAtomic would hand anything
   // over or refuse the fence. True sends the poll to the fenced read.
   pendingControlDue(input: PendingControlInput): Promise<boolean>;
-  // One read for a poll that reports nothing: true only when the bearer
-  // token is a live gateway token of the fence's own attempt, nothing is
-  // due, and no repository attachment waits. False sends the poll the whole
-  // way, which judges the token and the fence as it always did.
+  // One read for a poll that reports nothing, judged without a lock.
+  // "empty": the bearer token is a live gateway token of the fence's own
+  // attempt, nothing is due, and no repository attachment waits. "stale": the
+  // same token on a live attempt whose own epochs are the fence's, but the
+  // session's epochs moved past it: they only rise, so the fenced read would
+  // refuse it the same. "ask" sends the poll the whole way, which judges the
+  // token and the fence as it always did.
   pendingControlQuiet(
     input: PendingControlInput & { tokenHash: WorkerTokenHash },
-  ): Promise<boolean>;
+  ): Promise<PendingControlQuiet>;
   parkDeclinedAtomic(input: ParkDeclinedInput): Promise<ParkDeclinedResult>;
   requestParkAtomic(input: RequestParkInput): Promise<RequestParkResult>;
   invalidateApprovalCheckpointAtomic(

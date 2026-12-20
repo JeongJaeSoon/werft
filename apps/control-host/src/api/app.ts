@@ -571,6 +571,27 @@ export function storageFailureFields(
   return { ...failure, line_rank: currentLineRank(), ...pressure?.() };
 }
 
+/**
+ * The log fields of a request whose caller hung up while it stood in the
+ * pool's line (the pool refused it at its deadline, nobody read the answer),
+ * or null for any other failure or a caller that is still there.
+ */
+export function callerLeftFields(
+  error: unknown,
+  gone: AbortSignal,
+  pressure: StoragePressure | undefined,
+): Record<string, string | number | null> | null {
+  if (!gone.aborted || storageFailure(error)?.cause !== "request_deadline") {
+    return null;
+  }
+  const counts = pressure?.();
+  return {
+    line_rank: currentLineRank(),
+    pool_waiting: counts?.pool_waiting ?? null,
+    pool_total: counts?.pool_total ?? null,
+  };
+}
+
 function useErrorHandlers(
   app: ApiRouter,
   logger: StructuredLogger,
