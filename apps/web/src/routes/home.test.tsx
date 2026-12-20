@@ -2040,6 +2040,21 @@ describe("홈 요약", () => {
     expect(document.querySelector("[data-slot=home-checklist]")).toBeNull();
   });
 
+  test("GitHub 설정을 읽는 중이면 다른 목록이 다 답해도 시작하기를 그리지 않는다", async () => {
+    const { api } = renderAt("/", {
+      ...homeRoutes(),
+      [`GET ${GITHUB_SETTINGS}`]: () => new Promise<Response>(() => {}),
+    });
+    await screen.findByRole("heading", { name: "홈" });
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.path === GITHUB_SETTINGS)).toBe(true),
+    );
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.path === "/v1/sessions")).toBe(true),
+    );
+    expect(document.querySelector("[data-slot=home-checklist]")).toBeNull();
+  });
+
   test.each([
     ["admin", [], "설치 전체 현황과 워크스페이스 점검 항목입니다."],
     [
