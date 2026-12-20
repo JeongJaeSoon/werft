@@ -83,7 +83,10 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
       expect(api.calls.some((call) => call.path === USAGE)).toBe(true),
     );
     await screen.findByRole("heading", { name: "담당 팀" });
-    expect(screen.queryByText("쓸 수 있는 사람")).toBeNull();
+    // Long enough for the refused answer to draw whatever it would draw.
+    await expect(
+      screen.findByText("쓸 수 있는 사람", {}, { timeout: 200 }),
+    ).rejects.toThrow();
   });
 
   test("고른 팀만인데 팀이 없으면 저장할 수 없다", async () => {

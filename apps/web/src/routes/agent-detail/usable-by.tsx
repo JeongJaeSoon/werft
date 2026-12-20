@@ -124,8 +124,10 @@ function UsageForm({
   // A team already listed stays in view, and removable, even when it is not
   // one the viewer may add.
   const rows = [
-    ...usage.teams,
-    ...(choices ?? []).filter((team) => !savedIds.includes(team.id)),
+    ...(choices ?? []),
+    ...usage.teams.filter(
+      (team) => !choices?.some((choice) => choice.id === team.id),
+    ),
   ];
   const scope = draft?.scope ?? usage.scope;
   const teamIds = (draft?.teamIds ?? savedIds).filter((teamId) =>
@@ -233,38 +235,42 @@ function UsageForm({
       {scope === "private" ? (
         <FieldSet aria-describedby={missing ? `${id}-required` : undefined}>
           <FieldLegend variant="label">{t("agentUsage.teams")}</FieldLegend>
-          {rows.map((team) => (
-            <Field
-              key={team.id}
-              orientation="horizontal"
-              className="flex-wrap [overflow-wrap:anywhere]"
-            >
-              <Checkbox
-                id={`${id}-team-${team.id}`}
-                checked={teamIds.includes(team.id)}
-                disabled={save.isPending}
-                aria-describedby={
-                  refused.includes(team.id) ? `${id}-no-${team.id}` : undefined
-                }
-                onCheckedChange={(checked) =>
-                  edit({
-                    teamIds:
-                      checked === true
-                        ? [...teamIds, team.id]
-                        : teamIds.filter((teamId) => teamId !== team.id),
-                  })
-                }
-              />
-              <FieldLabel htmlFor={`${id}-team-${team.id}`}>
-                {team.name}
-              </FieldLabel>
-              {refused.includes(team.id) ? (
-                <FieldError id={`${id}-no-${team.id}`}>
-                  {t("agentUsage.notAllowed")}
-                </FieldError>
-              ) : null}
-            </Field>
-          ))}
+          <div className="grid gap-2">
+            {rows.map((team) => (
+              <Field
+                key={team.id}
+                orientation="horizontal"
+                className="flex-wrap [overflow-wrap:anywhere]"
+              >
+                <Checkbox
+                  id={`${id}-team-${team.id}`}
+                  checked={teamIds.includes(team.id)}
+                  disabled={save.isPending}
+                  aria-describedby={
+                    refused.includes(team.id)
+                      ? `${id}-no-${team.id}`
+                      : undefined
+                  }
+                  onCheckedChange={(checked) =>
+                    edit({
+                      teamIds:
+                        checked === true
+                          ? [...teamIds, team.id]
+                          : teamIds.filter((teamId) => teamId !== team.id),
+                    })
+                  }
+                />
+                <FieldLabel htmlFor={`${id}-team-${team.id}`}>
+                  {team.name}
+                </FieldLabel>
+                {refused.includes(team.id) ? (
+                  <FieldError id={`${id}-no-${team.id}`}>
+                    {t("agentUsage.notAllowed")}
+                  </FieldError>
+                ) : null}
+              </Field>
+            ))}
+          </div>
           {error ? (
             <LoadFailure error={error} onRetry={refetch} />
           ) : choices && rows.length === 0 ? (
