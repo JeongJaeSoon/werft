@@ -3361,6 +3361,13 @@
       "when": 1797751136809,
       "tag": "0624_launch_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 646,
+      "version": "7",
+      "when": 1797793073323,
+      "tag": "0646_channel_scope_notice",
+      "breakpoints": true
     }
   ]
 }

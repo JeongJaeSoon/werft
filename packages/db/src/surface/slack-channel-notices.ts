@@ -1,16 +1,90 @@
+import { randomUUID } from "node:crypto";
 import {
   SLACK_NOTICE_VERSIONS,
   type SlackNoticeVersion,
   type SlackNoticeVersionEntry,
+  slackChannelNowPublicText,
   slackNoticeWindow,
 } from "@werft-ai/contracts";
 import {
   CHANNEL_INTRODUCTION_POSTING,
+  type ChannelScopeChange,
+  type ChannelScopePlan,
+  type ChannelSessionPlace,
   type SurfaceChannelNoticeTarget,
 } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  slackApps,
+  slackInstallations,
+  slackOutbox,
+  surfaceBindings,
+} from "./schema.ts";
+
+/**
+ * Tells a channel that turned public, in the move's transaction, that its
+ * sessions are now seen more widely: one line per agent, channel and the
+ * event or run that widened them, only while the channel's binding is ready.
+ * True when a line was queued.
+ */
+export async function enqueueChannelNowPublicNotice(
+  tx: Database,
+  place: ChannelSessionPlace,
+  bindingId: string | undefined,
+  plan: ChannelScopePlan,
+  change: ChannelScopeChange | undefined,
+): Promise<boolean> {
+  const widened = plan.moves.filter((move) => move.to === "workspace").length;
+  if (widened === 0 || change === undefined || bindingId === undefined) {
+    return false;
+  }
+  const [to] = await tx
+    .select({
+      workspaceId: surfaceBindings.workspaceId,
+      agentId: surfaceBindings.agentId,
+      slackAppId: slackApps.id,
+      installationId: slackInstallations.id,
+    })
+    .from(surfaceBindings)
+    .innerJoin(
+      slackInstallations,
+      eq(slackInstallations.id, surfaceBindings.installationId),
+    )
+    .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
+    .where(
+      and(
+        eq(surfaceBindings.id, bindingId),
+        eq(surfaceBindings.agentId, place.agentId.toLowerCase()),
+        eq(surfaceBindings.status, "ready"),
+        isNull(surfaceBindings.revokedAt),
+      ),
+    );
+  if (!to) return false;
+  const ref =
+    "event_id" in change.ref ? change.ref.event_id : change.ref.run_id;
+  const [row] = await tx
+    .insert(slackOutbox)
+    .values({
+      id: randomUUID(),
+      ...to,
+      kind: "channel_scope_notice",
+      channelId: place.channelId,
+      threadTs: "",
+      slackUserId: null,
+      sessionId: null,
+      sessionLinkId: null,
+      body: { text: slackChannelNowPublicText(widened), locale: "ko" },
+      dedupeKey: `channel-public:${to.agentId}:${place.teamId}:${place.channelId}:${ref}`,
+    })
+    .onConflictDoNothing({ target: slackOutbox.dedupeKey })
+    .returning({ id: slackOutbox.id });
+  if (!row) return false;
+  await wakeSlack(tx, "outbox");
+  return true;
+}
 
 /**
  * How many rows one (agent, channel, version) may take. A row that failed
