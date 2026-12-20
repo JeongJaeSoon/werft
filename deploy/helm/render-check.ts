@@ -33,7 +33,7 @@ import {
 // What the api template and values.yaml say, held here so a change to either
 // shows as a failed check.
 const PRE_STOP_SECONDS = 5;
-const API_GRACE_SECONDS = 50;
+const API_GRACE_SECONDS = 55;
 
 const dir = import.meta.dir;
 
@@ -66,6 +66,10 @@ const SHUTDOWN_DRAIN_MS =
 const SHUTDOWN_CLOSE_MS = shutdownMs(
   shutdownSource,
   /export const SHUTDOWN_CLOSE_MS = ([\d_]+);/,
+);
+const SHUTDOWN_FAREWELL_MS = shutdownMs(
+  shutdownSource,
+  /export const SHUTDOWN_FAREWELL_MS = ([\d_]+);/,
 );
 
 const chart = join(dir, "werft");
@@ -2566,7 +2570,7 @@ const errors = [
       "--set",
       "metrics.enabled=true",
       "--set",
-      "metrics.terminationGracePeriodSeconds=50",
+      `metrics.terminationGracePeriodSeconds=${API_GRACE_SECONDS}`,
     ]),
     {
       deployments: [
@@ -2575,7 +2579,7 @@ const errors = [
         "ap-werft-egress-proxy",
         "ap-werft-metrics",
       ],
-      grace: 50,
+      grace: API_GRACE_SECONDS,
     },
   ),
   ...check("default", render(["-f", ciDigests]), true),
@@ -6418,7 +6422,8 @@ function checkApiStop(): string[] {
     );
   }
   const need =
-    PRE_STOP_SECONDS + (SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS) / 1000;
+    PRE_STOP_SECONDS +
+    (SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS) / 1000;
   const grace = pod.terminationGracePeriodSeconds;
   if (grace !== API_GRACE_SECONDS) {
     fail(`terminationGracePeriodSeconds is ${grace}, not ${API_GRACE_SECONDS}`);

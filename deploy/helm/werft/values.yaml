@@ -213,9 +213,9 @@ api:
   replicas: 2
   # workspaceEnforce is set in the console now (the setting above); a value
   # set here goes to the migrate Job only, to be named as ignored. Remove it.
-  # The api's preStop sleep (5s) plus SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS
-  # (35s + 5s) and 5s to spare.
-  terminationGracePeriodSeconds: 50
+  # The api's preStop sleep (5s) plus SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS +
+  # SHUTDOWN_CLOSE_MS (3s + 35s + 5s) and 7s to spare.
+  terminationGracePeriodSeconds: 55
   # 2 bundle verifications x (git fetch + index-pack) x gitMemoryMb + 512 MiB.
   resources:
     requests: {cpu: 250m, memory: 512Mi}
