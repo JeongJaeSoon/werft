@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AgentGitHub,
   type AgentRelease,
+  type AgentSaveWarning,
   type AgentVersion,
   agentCardSchema,
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
@@ -584,15 +585,22 @@ describe("a card's agents_md", () => {
     (calls.update as { card: { card: { agents_md?: string } } }[])[0]?.card.card
       .agents_md;
 
-  test("up to 40,000 characters it is stored with no warning, one more stores it and warns", async () => {
-    const atLine = "가".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH);
-    const quiet = save({}, { card: withAgentsMd(atLine) });
-    expect((await quiet.result).warnings).toBeUndefined();
-    expect(written(quiet.calls)).toBe(atLine);
+  const tooLong: AgentSaveWarning[] = [
+    "agents_md_long",
+    "agents_md_past_conversation_turn",
+  ];
 
-    const past = `${atLine}가`;
+  test("short of what a conversation reply carries it is stored with no warning; past that, stored and warned", async () => {
+    const short = "가".repeat(16_383);
+    const quiet = save({}, { card: withAgentsMd(short) });
+    expect((await quiet.result).warnings).toBeUndefined();
+    expect(written(quiet.calls)).toBe(short);
+
+    const past = `${short}가`;
     const warned = save({}, { card: withAgentsMd(past) });
-    expect((await warned.result).warnings).toEqual(["agents_md_long"]);
+    expect((await warned.result).warnings).toEqual([
+      "agents_md_past_conversation_turn",
+    ]);
     expect(written(warned.calls)).toBe(past);
     expect(warned.calls.insert).toHaveLength(1);
   });
@@ -600,7 +608,7 @@ describe("a card's agents_md", () => {
   test("256 KiB is stored as sent and released", async () => {
     const full = "a".repeat(REPOSITORY_INSTRUCTIONS_MAX_BYTES);
     const { calls, result } = save({}, { card: withAgentsMd(full) });
-    expect((await result).warnings).toEqual(["agents_md_long"]);
+    expect((await result).warnings).toEqual(tooLong);
     expect(written(calls)).toBe(full);
     expect(calls.insert).toHaveLength(1);
   });
@@ -621,7 +629,7 @@ describe("a card's agents_md", () => {
     expect(
       (await create("a".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH + 1)))
         .warnings,
-    ).toEqual(["agents_md_long"]);
+    ).toEqual(tooLong);
   });
 
   test("creating with a connection releases it and warns the same way", async () => {
@@ -634,7 +642,7 @@ describe("a card's agents_md", () => {
       connection_id: TEST_CONNECTION_ID,
     });
     expect(calls.insert).toHaveLength(1);
-    expect(created.warnings).toEqual(["agents_md_long"]);
+    expect(created.warnings).toEqual(tooLong);
   });
 
   test("plain text is stored as sent and released", async () => {

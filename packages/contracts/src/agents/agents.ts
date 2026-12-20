@@ -309,7 +309,7 @@ export const saveAgentResponseSchema = agentDetailSchema
       .min(1)
       .optional()
       .meta({
-        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. Absent from a server older than the field.`,
+        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. \`agents_md_past_conversation_turn\`: its \`agents_md\` is too long for a conversation reply to carry (more than 32,000 characters, or more than 49,152 bytes as a JSON string), so replies are written from the message alone, without the instructions or the conversation's earlier context. Absent from a server older than the field.`,
       }),
   })
   .strict();

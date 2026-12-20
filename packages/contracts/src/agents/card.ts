@@ -202,7 +202,7 @@ export const agentCardSchema = z
       .optional(),
     /** No default, so a card written before it keeps its content hash. */
     agents_md: agentsMdSchema.optional().meta({
-      description: `The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past ${REPOSITORY_INSTRUCTIONS_MAX_BYTES} UTF-8 bytes; past ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters it is stored and the save answers \`warnings: ["agents_md_long"]\`. Changing it alone makes a new release. No session or judgment reads it yet.`,
+      description: `The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past ${REPOSITORY_INSTRUCTIONS_MAX_BYTES} UTF-8 bytes; past ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters it is stored and the save answers \`warnings: ["agents_md_long"]\`. Changing it alone makes a new release. The agent's conversation replies read the active release's from their next turn, and the judgment of whether to speak reads its first 4 KiB; work sessions don't read it yet. Too long for a reply to carry, the save also answers \`agents_md_past_conversation_turn\`.`,
     }),
     language: z.enum(AGENT_CARD_LANGUAGE_VALUES).default("follow-user"),
     /** Must be one of the models the release's connection offers. */

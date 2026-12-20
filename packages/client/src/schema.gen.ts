@@ -8241,7 +8241,7 @@ export interface components {
             card: {
                 role?: string;
                 instructions?: string;
-                /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes a new release. No session or judgment reads it yet. */
+                /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes a new release. The agent's conversation replies read the active release's from their next turn, and the judgment of whether to speak reads its first 4 KiB; work sessions don't read it yet. Too long for a reply to carry, the save also answers `agents_md_past_conversation_turn`. */
                 agents_md?: string;
                 /**
                  * @default follow-user
@@ -8285,7 +8285,7 @@ export interface components {
             card?: {
                 role?: string;
                 instructions?: string;
-                /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes a new release. No session or judgment reads it yet. */
+                /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes a new release. The agent's conversation replies read the active release's from their next turn, and the judgment of whether to speak reads its first 4 KiB; work sessions don't read it yet. Too long for a reply to carry, the save also answers `agents_md_past_conversation_turn`. */
                 agents_md?: string;
                 /**
                  * @default follow-user
@@ -14499,7 +14499,7 @@ export interface components {
                 card: {
                     role?: string;
                     instructions?: string;
-                    /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes a new release. No session or judgment reads it yet. */
+                    /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes a new release. The agent's conversation replies read the active release's from their next turn, and the judgment of whether to speak reads its first 4 KiB; work sessions don't read it yet. Too long for a reply to carry, the save also answers `agents_md_past_conversation_turn`. */
                     agents_md?: string;
                     /**
                      * @default follow-user
@@ -14786,7 +14786,7 @@ export interface components {
                 card: {
                     role?: string;
                     instructions?: string;
-                    /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes a new release. No session or judgment reads it yet. */
+                    /** @description The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past 262144 UTF-8 bytes; past 40000 characters it is stored and the save answers `warnings: ["agents_md_long"]`. Changing it alone makes a new release. The agent's conversation replies read the active release's from their next turn, and the judgment of whether to speak reads its first 4 KiB; work sessions don't read it yet. Too long for a reply to carry, the save also answers `agents_md_past_conversation_turn`. */
                     agents_md?: string;
                     /**
                      * @default follow-user
@@ -15023,8 +15023,8 @@ export interface components {
                 release_id: string | null;
                 version_id: string | null;
             };
-            /** @description What the save stored but warns about; absent when nothing is. `agents_md_long`: the card sent has `agents_md` longer than 40000 characters, which every run of the agent pays for. Absent from a server older than the field. */
-            warnings?: "agents_md_long"[];
+            /** @description What the save stored but warns about; absent when nothing is. `agents_md_long`: the card sent has `agents_md` longer than 40000 characters, which every run of the agent pays for. `agents_md_past_conversation_turn`: its `agents_md` is too long for a conversation reply to carry (more than 32,000 characters, or more than 49,152 bytes as a JSON string), so replies are written from the message alone, without the instructions or the conversation's earlier context. Absent from a server older than the field. */
+            warnings?: ("agents_md_long" | "agents_md_past_conversation_turn")[];
         };
         DeleteAgentResponse: {
             /** Format: uuid */

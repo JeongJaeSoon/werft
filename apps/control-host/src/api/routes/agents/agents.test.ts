@@ -1753,7 +1753,7 @@ describe("an agent save's body carries agents_md up to 256 KiB", () => {
     expect(response.status).toBe(201);
     expect(
       saveAgentResponseSchema.parse(await response.json()).warnings,
-    ).toEqual(["agents_md_long"]);
+    ).toEqual(["agents_md_long", "agents_md_past_conversation_turn"]);
     expect(stored).toBe(korean);
   });
 

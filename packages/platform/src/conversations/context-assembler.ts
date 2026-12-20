@@ -1,10 +1,10 @@
 import {
   type ChannelSummaryLineId,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
-  CONVERSATION_TURN_FRESH_TEXT_MAX,
   type ConversationId,
   type ConversationInputId,
   type ConversationTopicId,
+  conversationFreshTextExcess,
   type ScopeKey,
   scopeKeyOf,
 } from "@werft-ai/contracts";
@@ -506,13 +506,7 @@ export function fitTopicContext(input: {
         body: input.current.body,
       })),
     });
-    // A new session's first request carries it escaped, beside the engine's
-    // own parts: past half a session's bound it starts from the input alone.
-    const escaped = Buffer.byteLength(JSON.stringify(text));
-    const excess = Math.max(
-      text.length - CONVERSATION_TURN_FRESH_TEXT_MAX,
-      escaped - CONVERSATION_TOPIC_SESSION_MAX_BYTES / 2,
-    );
+    const excess = conversationFreshTextExcess(text);
     if (excess <= 0) {
       return { outcome: "assembled", text, sources: fitted.sources };
     }
@@ -525,7 +519,7 @@ export function fitTopicContext(input: {
       return {
         outcome: "too_large",
         reason: "current_post",
-        bytes: escaped,
+        bytes: Buffer.byteLength(JSON.stringify(text)),
         capBytes: CONVERSATION_TOPIC_SESSION_MAX_BYTES / 2,
       };
     }

@@ -536,8 +536,17 @@ describe("agents_md", () => {
   test("warns past 40,000 characters and never at or under it", () => {
     const atLine = "가".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH);
     expect(agentsMdWarnings(undefined)).toEqual([]);
-    expect(agentsMdWarnings(atLine)).toEqual([]);
-    expect(agentsMdWarnings(`${atLine}a`)).toEqual(["agents_md_long"]);
+    expect(agentsMdWarnings(atLine)).not.toContain("agents_md_long");
+    expect(agentsMdWarnings(`${atLine}a`)).toContain("agents_md_long");
+  });
+
+  test("warns once a conversation reply cannot carry them: past 32,000 characters, or 49,152 bytes as a JSON string", () => {
+    const past = ["agents_md_past_conversation_turn" as const];
+    expect(agentsMdWarnings("a".repeat(32_000))).toEqual([]);
+    expect(agentsMdWarnings("a".repeat(32_001))).toEqual(past);
+    // Three bytes each and the two quotes: 49,151 bytes, then 49,154.
+    expect(agentsMdWarnings("가".repeat(16_383))).toEqual([]);
+    expect(agentsMdWarnings("가".repeat(16_384))).toEqual(past);
   });
 
   test("a save answer's warnings are absent or name at least one known warning", () => {
