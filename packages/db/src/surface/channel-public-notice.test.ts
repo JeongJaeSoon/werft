@@ -24,8 +24,12 @@ afterAll(async () => {
 // One agent with its app, bound to channel C1, and a session of the channel's
 // conversation per scope named.
 async function world(
-  scopes: ("private_channel" | "private")[],
-  binding: { kind?: ChannelKindNow; status?: "ready" | "left" } = {},
+  scopes: ("workspace" | "private_channel" | "private")[],
+  binding: {
+    kind?: ChannelKindNow;
+    status?: "ready" | "left";
+    ofOtherAgent?: boolean;
+  } = {},
 ) {
   const workspaceId = randomUUID();
   const releaseId = await makeFixtureRelease(db, {
@@ -72,6 +76,18 @@ async function world(
       binding.status ?? "ready",
     ],
   );
+  if (binding.ofOtherAgent) {
+    // The channel's live binding is another agent's, as with a manual app
+    // installed once for two agents.
+    const otherRelease = await makeFixtureRelease(db, {
+      workspaceId,
+      model: TEST_MODEL,
+    });
+    await client.query(
+      "UPDATE surface_bindings SET agent_id = (SELECT agent_id FROM agent_releases WHERE id = $1) WHERE id = $2",
+      [otherRelease, bindingId],
+    );
+  }
   const conversationId = randomUUID();
   await client.query(
     "INSERT INTO channel_contexts (id, workspace_id, team_id, channel_id) VALUES ($1, $2, $3, 'C1')",
@@ -140,8 +156,8 @@ async function world(
       }>(
         `SELECT kind, channel_id, thread_ts, slack_app_id, session_id,
            body->>'text' AS text, dedupe_key
-         FROM slack_outbox WHERE agent_id = $1 ORDER BY seq`,
-        [agentId],
+         FROM slack_outbox WHERE workspace_id = $1 ORDER BY seq`,
+        [workspaceId],
       )
     ).rows;
   const scopeOf = async (sessionId: string) =>
@@ -231,6 +247,22 @@ test("no line when nothing widens, when it turns private, or when the bot left",
   expect(changed?.moves).toHaveLength(1);
   expect(changed?.told).toBe(false);
   expect(await left.lines()).toEqual([]);
+
+  // A session that stays with the workspace is not a widening: it moves to
+  // the private channel's scope, and the channel hears nothing.
+  const narrowing = await world(["workspace"]);
+  const turned = await narrowing.turn("private_channel", { event_id: "Ev1" });
+  expect(turned?.moves).toHaveLength(1);
+  expect(turned?.told).toBe(false);
+  expect(await narrowing.lines()).toEqual([]);
+
+  // The channel's live binding belongs to another agent: its channel is not
+  // this agent's to tell.
+  const foreign = await world(["private_channel"], { ofOtherAgent: true });
+  const widened = await foreign.turn("public_channel", { event_id: "Ev1" });
+  expect(widened?.moves).toHaveLength(1);
+  expect(widened?.told).toBe(false);
+  expect(await foreign.lines()).toEqual([]);
 });
 
 test("a move that does not commit leaves no line", async () => {
