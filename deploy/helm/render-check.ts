@@ -5910,6 +5910,12 @@ function checkWorkerMemorySizing(): string[] {
   if (schedulerEnv(small).WORKER_MEMORY_MB !== "2048") {
     fail("the small-node example does not give workers 2048 MiB");
   }
+  const exampleValues = JSON.stringify(
+    Bun.YAML.parse(readFileSync(smallNodeExample, "utf8")),
+  );
+  if (exampleValues !== JSON.stringify({ worker: { memoryMb: 2048 } })) {
+    fail(`the small-node example sets ${exampleValues}`);
+  }
 
   const notes = notesOf([]);
   for (const line of [
@@ -6199,6 +6205,38 @@ errors.push(
     );
   }
 }
+
+/** A rollout keeps every api Pod up; NOTES warn of an install with one. */
+function checkApiRollout(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`api rollout: ${message}`);
+  const autoscaled = ["--set", "api.autoscaling.enabled=true"];
+  const single = ["--set", "api.replicas=1"];
+  for (const args of [[], autoscaled, single]) {
+    const api = render(["-f", ciDigests, ...args]).find(
+      (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-api",
+    );
+    const strategy = api?.spec.strategy;
+    if (
+      strategy?.type !== "RollingUpdate" ||
+      strategy.rollingUpdate?.maxUnavailable !== 0 ||
+      strategy.rollingUpdate?.maxSurge !== 1
+    ) {
+      fail(`${args.join(" ")} gives the api ${JSON.stringify(strategy)}`);
+    }
+  }
+  const WARNING = "while that one Pod restarts";
+  if (!notesOf(single).includes(WARNING)) {
+    fail("NOTES do not warn of a single api Pod");
+  }
+  for (const args of [[], [...single, ...autoscaled]]) {
+    if (notesOf(args).includes(WARNING)) {
+      fail(`NOTES warn of a single api Pod with "${args.join(" ")}"`);
+    }
+  }
+  return found;
+}
+errors.push(...checkApiRollout());
 
 /**
  * The api's autoscaler, the api and proxy disruption budgets and their
