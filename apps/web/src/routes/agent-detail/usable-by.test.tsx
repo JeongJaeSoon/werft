@@ -45,7 +45,23 @@ const savedTeamOnly: AgentUsage = {
   revision: 4,
 };
 
-type User = Awaited<ReturnType<typeof setupUser>>;
+const SECOND = { ...TEAM, id: crypto.randomUUID(), name: "운영" };
+const both: AgentUsage = {
+  scope: "private",
+  teams: [
+    { id: TEAM_ID, name: TEAM.name },
+    { id: SECOND.id, name: SECOND.name },
+  ],
+  revision: 4,
+};
+
+function usageSection(heading: HTMLElement) {
+  const section = heading.closest<HTMLElement>('[data-slot="section"]');
+  if (!section) throw new Error("no section");
+  return section;
+}
+
+type User =Awaited<ReturnType<typeof setupUser>>;
 
 async function confirmSave(user: User) {
   await user.click(save());
@@ -237,6 +253,103 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     const user = await setupUser();
     await user.click(await radio("고른 팀만"));
     await screen.findByText("고를 수 있는 팀이 없습니다.");
+  });
+
+  test("팀 목록을 못 읽으면 알리고 다시 시도하면 팀이 나온다", async () => {
+    let failing = true;
+    renderAt(TAB, {
+      ...routes(),
+      "GET /v1/teams": () =>
+        failing
+          ? apiError(429, "RATE_LIMITED", "slow", true)
+          : json(200, { items: [TEAM], next_cursor: null }),
+    });
+    const user = await setupUser();
+    await user.click(await radio("고른 팀만"));
+    const section = usageSection(
+      await screen.findByRole("heading", { name: "쓸 수 있는 사람" }),
+    );
+    await within(section).findByText(errorsKo["error.RATE_LIMITED"]);
+    expect(within(section).queryByRole("checkbox")).toBeNull();
+    failing = false;
+    await user.click(
+      within(section).getByRole("button", { name: "다시 시도" }),
+    );
+    expect(
+      await within(section).findByRole("checkbox", { name: TEAM.name }),
+    ).toBeDefined();
+  });
+
+  test("저장된 팀 둘 가운데 하나를 끄면 저장할 수 있고 남은 팀만 보낸다", async () => {
+    const { api } = renderAt(TAB, {
+      ...routes(
+        () => json(200, { usage: savedTeamOnly, receipt_id: RECEIPT_ID }),
+        () => json(200, both),
+      ),
+      "GET /v1/teams": () =>
+        json(200, { items: [TEAM, SECOND], next_cursor: null }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("checkbox", { name: SECOND.name }));
+    expect(save().hasAttribute("disabled")).toBe(false);
+    await confirmSave(user);
+    await screen.findByText("쓸 수 있는 사람을 저장했습니다.");
+    const put = api.calls.find((call) => call.method === "PUT");
+    expect(put?.body).toEqual({ scope: "private", teams: [{ id: TEAM_ID }] });
+  });
+
+  test("team_not_allowed는 이번에 더한 팀 줄에만 적는다", async () => {
+    renderAt(TAB, {
+      ...routes(
+        () =>
+          apiError(403, "FORBIDDEN", "refused", false, {
+            reason_code: "team_not_allowed",
+          }),
+        () => json(200, savedTeamOnly),
+      ),
+      "GET /v1/teams": () =>
+        json(200, { items: [TEAM, SECOND], next_cursor: null }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("checkbox", { name: SECOND.name }));
+    await confirmSave(user);
+    const notes = await screen.findAllByText("내가 속한 팀만 더할 수 있습니다");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.closest('[data-slot="field"]')?.textContent).toContain(
+      SECOND.name,
+    );
+  });
+
+  test("고른 팀이 지워져 저장이 404가 나면 다시 저장할 때 그 팀을 보내지 않는다", async () => {
+    let teams = [TEAM, SECOND];
+    let puts = 0;
+    const { api } = renderAt(TAB, {
+      ...routes(() =>
+        puts++ === 0
+          ? apiError(404, "NOT_FOUND", "gone")
+          : json(200, { usage: savedTeamOnly, receipt_id: RECEIPT_ID }),
+      ),
+      "GET /v1/teams": () => json(200, { items: teams, next_cursor: null }),
+    });
+    const user = await setupUser();
+    await user.click(await radio("고른 팀만"));
+    await user.click(await screen.findByRole("checkbox", { name: TEAM.name }));
+    await user.click(await screen.findByRole("checkbox", { name: SECOND.name }));
+    teams = [TEAM];
+    await confirmSave(user);
+    await screen.findByText(
+      "고른 팀 가운데 없어진 팀이 있어 팀 목록을 다시 읽었습니다.",
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("checkbox", { name: SECOND.name })).toBeNull(),
+    );
+    await confirmSave(user);
+    await screen.findByText("쓸 수 있는 사람을 저장했습니다.");
+    const sent = api.calls.filter((call) => call.method === "PUT");
+    expect(sent.at(-1)?.body).toEqual({
+      scope: "private",
+      teams: [{ id: TEAM_ID }],
+    });
   });
 
   test("저장이 404면 팀 목록을 다시 읽었다고 알린다", async () => {
