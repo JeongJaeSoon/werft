@@ -101,7 +101,7 @@ Editing rules or judging settings, confirming or rejecting achievements, and re-
 
 ## Read achievements with the API
 
-Read a single session's achievements with the login cookie (`$WERFT_COOKIE`, obtained by signing in as in [Create an agent](/agents/create#log-in)). An API key cannot call this route and is refused with `403` `web_session_required`.
+Read a single session's achievements with the login cookie (`$WERFT_COOKIE`, see "Before you start" in the [API guide](/reference/api-guide#before-you-start) for how to get one). An API key cannot call this route and is refused with `403` `web_session_required`.
 
 ```bash
 curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Cookie: $WERFT_COOKIE" \

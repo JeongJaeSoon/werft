@@ -240,7 +240,7 @@ scheduler pass는 PostgreSQL advisory lock(`pg_try_advisory_lock`) 하나로 직
 
 worker Pod(`app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worker`, `werft.installation=<installationId>`)는 모든 ingress를 차단하고, egress는 `egress-proxy`의 포트 `3128`·`3129`로만 허용한다. DB, `api`, 다른 worker, node·cloud metadata에 직접 닿지 않으며 `api` gateway 요청도 proxy를 거친다. `egress-proxy`는 worker에게서만, `api` authorizer(`3100`)는 `egress-proxy`에게서만 연결을 받는다. 클러스터 CNI가 NetworkPolicy를 강제해야 효과가 있다(kind의 kindnet은 기본 강제, EKS는 VPC CNI network policy agent 활성화 필요).
 
-### worker namespace
+### worker namespace [#worker-namespace]
 
 새 설치는 worker Pod와 workspace PVC를 release namespace가 아닌 `<release namespace>-workers` namespace에 둔다. worker namespace가 release namespace와 다를 때, scheduler가 Secret을 만들고 읽고 지우는 Role은 그 namespace에만 있으므로 scheduler 권한으로는 release namespace의 DB·OIDC·credential Secret에 닿지 않는다. 이때 worker namespace 밖(release namespace 포함)에서 worker label을 붙인 Pod는 worker NetworkPolicy가 허용하는 길(`egress-proxy`·`api`)을 얻지 못한다. 그 허용은 worker namespace 이름(`kubernetes.io/metadata.name`)까지 맞아야 한다. 같은 namespace에 두면(아래 둘째 항목) 이 구분이 사라진다.
 
