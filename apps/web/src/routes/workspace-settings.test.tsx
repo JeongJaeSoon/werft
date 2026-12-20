@@ -1569,16 +1569,11 @@ describe("워크스페이스 설정", () => {
     renderAt("/settings/workspace/", {
       "GET /v1/auth/me": () => json(200, me()),
     });
-    const nav = await screen.findByRole("navigation", {
-      name: "워크스페이스 설정",
-    });
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(
-      within(nav)
-        .getByRole("link", { name: "일반" })
-        .getAttribute("aria-current"),
+      (await within(nav).findByRole("link", { name: "일반" })).getAttribute(
+        "aria-current",
+      ),
     ).toBe("page");
-    expect(
-      within(nav).getByRole("button", { name: /^워크스페이스 설정 · 일반/ }),
-    ).toBeDefined();
   });
 });

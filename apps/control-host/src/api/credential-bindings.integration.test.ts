@@ -401,8 +401,11 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
     const denies = (action: string) =>
       denied.filter((row) => row.action === action && row.outcome === "deny")
         .length;
-    // The list is a settings read; the two POSTs are binds.
-    expect(denies("credential.bind")).toBe(2);
+    // The list is a settings read; the member's POST is a bind. The agent
+    // key's POST is turned away by the /v1 middleware, which records the
+    // role action no key holds.
+    expect(denies("credential.bind")).toBe(1);
+    expect(denies("workspace.manage")).toBeGreaterThanOrEqual(1);
     expect(denies("agent.settings_read")).toBe(1);
   });
 

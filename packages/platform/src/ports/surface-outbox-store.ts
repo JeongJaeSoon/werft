@@ -74,6 +74,15 @@ import type {
  * [Pause]; the others are grey lines with no button. A routine made in a
  * channel posts at the top of it (`threadTs` ""), one made in a thread
  * replies in that thread and never at the top.
+ * `channel_introduction`: the agent's one introduction to a channel a person
+ * invited it to, the effect of its turn's "introduce" decision, with no
+ * session: its turn (`conversationTurnId`) names it, keyed once per turn. It
+ * goes at the top of the channel (`threadTs` ""), and its post's ts becomes
+ * its topic's thread. Ends with the AI line.
+ * `publish_notice`: the one card telling the team that manages an agent, in
+ * the channel the team named for it, that the agent is published: with no
+ * session, at the top of the channel (`threadTs` ""), keyed once per agent
+ * (`publishNoticeKey`). Ends with the AI line.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -93,6 +102,8 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "approval_dm",
   "task_proposal",
   "routine_notice",
+  "channel_introduction",
+  "publish_notice",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -125,6 +136,8 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   approval_dm: { send: "notify", aiLabelled: true, look: "notice" },
   task_proposal: { send: "direct", aiLabelled: true, look: "answer" },
   routine_notice: { send: "direct", aiLabelled: false, look: "notice" },
+  channel_introduction: { send: "direct", aiLabelled: true, look: "answer" },
+  publish_notice: { send: "direct", aiLabelled: true, look: "answer" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */

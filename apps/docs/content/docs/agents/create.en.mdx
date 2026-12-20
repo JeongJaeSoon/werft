@@ -14,8 +14,10 @@ The local stack web console runs at `http://127.0.0.1:3000/`. Both admins and me
 1. If this is the workspace's first setup, open the one-time setup link (`/bootstrap#setup=…`) issued by your operator to create the first admin and sign in ([First admin and keys](/run-server/self-hosting/users-and-keys)).
 2. Open **Agents** in the left sidebar and click **New agent**.
 3. In **Name**, enter a name, slug, and optional description, choose a **Responsible team**, and click **Next**. The responsible team cannot be empty; a member who is not in any team must ask an admin to add them to a team first.
-4. In **What it does**, select a model connection, model, and response language, then click **Save and test**. Saving creates the first settings without publishing them; try them in **Test**, then click **Publish** to turn it on ([Model connections](/run-server/self-hosting/model-connections)).
+4. In **What it does**, select a model connection, model, and response language, then click **Save and test**. Saving creates the first settings without publishing them; try them in **Test**, then click **Publish** to turn it on ([Model connections](/run-server/self-hosting/model-connections)). If the responsible team has no [managing channel](/members) yet, the publish confirmation asks for a Slack channel, and you cannot publish until one is given. When the workspace has a Slack app installed, type part of a public channel's name to find and pick it; for a private channel, paste its channel ID or channel link (without an installed app, pasting is the only way). The channel is stored on the team, so the next agent of the same team is not asked.
 5. In **Connect channels**, attach a Slack app or click **Do this later**. Leaving this step keeps the agent active.
+
+If you put connecting off, the **Missing connections** box at the top of the agent's page tells its managers what is missing. Without an installed Slack app it reads "Slack isn't connected yet"; when the agent has GitHub turned on but the workspace has no GitHub App installed, it reads "GitHub isn't connected yet". **Connect** opens the agent's **Slack** tab for Slack, and **Settings > Connections & tools > App integrations > GitHub** for GitHub. An agent with GitHub turned off shows no GitHub line, and the box goes away once everything is connected. The **Getting started** list on Home also has **Connect a Slack app** (done once any agent has its Slack app installed, a hand-made app included) and **Connect the GitHub App** (done once the workspace has any installation; shown to workspace managers only).
 
 You can change the managing team or add and remove administrators later on the agent's **Access** tab. **Change history** on the **Settings** tab is where you find what changed, and when, and go back.
 
@@ -130,7 +132,9 @@ Each saved settings entry records `activated_at` (when it last became the curren
 
 ### List and check status
 
-`GET /v1/agents` returns agents newest first (default 50, max 100 per page) and supports `cursor`, `q` (name or slug search), `ids` (comma-separated, up to 100), `connection_id`, and `ownerless=true`. Use `GET /v1/agents/counts` for totals and status buckets.
+`GET /v1/agents` returns agents newest first (default 50, max 100 per page) and supports `cursor`, `q` (name or slug search), `ids` (comma-separated, up to 100), `connection_id`, `ownerless=true`, and `managing_team_id` (only the agents that team manages). Use `GET /v1/agents/counts` for totals and status buckets.
+
+The console's **Manage agents** table shows each agent's about text, status, now (sessions in progress and waiting for an answer), managing team, model, release and 30-day cost, with the page's total cost on the last line. The team picker beside the search keeps the agents one team manages. The 30-day cost comes from `GET /v1/usage/agent-costs?ids=` (comma-separated, up to 100). It returns the cost of each agent's sessions and conversation calls since `since` (00:00 UTC 30 days back) as an integer in millionths of a dollar (`cost_micros`). An agent whose usage you cannot read has no item, and the console shows "—". More than 100 ids, or a value that is not an agent id, gives `400`. An API key cannot call it (`403`); only the console login (the cookie session) can.
 
 ```bash
 curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '.items[] | {slug, status, activation}'

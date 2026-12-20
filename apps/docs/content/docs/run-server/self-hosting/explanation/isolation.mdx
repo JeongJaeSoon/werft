@@ -72,6 +72,12 @@ worker 프로세스는 시작 즉시 `prctl(PR_SET_DUMPABLE, 0)`으로 자신을
 
 engine은 non-dumpable이 아니어서, 도구 명령이 engine 메모리(모델 token 포함)를 읽지 못하게 막는 것은 호스트 커널의 `kernel.yama.ptrace_scope`다. 1 이상으로 둘 것을 권장한다. 0이거나 Yama가 없으면 Docker backend scheduler가 시작할 때 로그에 warn을 남긴다.
 
+### 에이전트의 보안 수준
+
+에이전트마다 worker가 도는 울타리의 세기를 `reduced`, `standard`, `highest` 중에서 정한다. 새 에이전트도 이미 있던 에이전트도 기본은 `standard`다. `PATCH /v1/agents/{id}`의 `security_level`로 바꾸고(에이전트 관리자와 워크스페이스 관리자만, 에이전트 키는 거절), release를 만들지 않으므로 release id와 `activation_revision`은 그대로다. 에이전트를 읽으면 늘 이 값이 실리고, 에이전트 키가 자기 에이전트를 읽을 때도 보인다. 바꾼 값은 `update_agent` receipt에 `security_level`과 `security_level_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. 지금은 값을 저장할 뿐 worker를 띄울 때 읽지 않아서, 값을 바꿔도 worker의 울타리는 달라지지 않는다.
+
+설치가 준비하지 않은 수준으로 바꾸는 요청은 `400`과 `details.reason_code` `isolation_level_unavailable`로 거절한다. Kubernetes 설치에서 `standard`는 `worker.runtimeClassName`을, `highest`는 `worker.vm.runtimeClassName`을 채운 설치에만 있다(api가 `EXECUTION_K8S_WORKER_RUNTIME_CLASS`와 `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`로 읽는다). Docker Compose 설치에서는 worker가 Docker 데몬의 기본 런타임으로 돌므로 `standard`가 늘 있고, VM 런타임이 없어 `highest`는 없다(Compose 파일이 api에 `EXECUTION_BACKEND=local_docker`를 넘긴다). Kubernetes(Helm chart) 설치에서는 이 값을 직접 넣을 수 없다. `api.extraEnv`, `scheduler.extraEnv`, `config.limits` 어디에든 `EXECUTION_BACKEND`, `EXECUTION_K8S_WORKER_RUNTIME_CLASS`, `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`를 적으면 chart가 렌더를 거절한다. 수준은 `worker.runtimeClassName`과 `worker.vm.runtimeClassName`으로 정한다. 에이전트가 이미 가진 수준을 다시 보내는 요청은 거절하지 않으므로, 두 값이 모두 빈 Kubernetes 설치에서도 기본값 `standard`인 에이전트의 다른 칸은 그대로 저장된다. 그런 설치에서 `reduced`로 낮춘 에이전트는 `standard`로 되돌릴 수 없다. Compose 설치에서는 `reduced`와 `standard` 사이를 오갈 수 있다.
+
 ### 단일 서버 설치의 한계
 
 Compose로 띄운 단일 서버 설치에서 scheduler는 root로 돌며 호스트의 Docker socket을 마운트한다. Docker socket을 쥔 프로세스는 daemon 호스트의 root와 같으므로, scheduler가 뚫리면 호스트 root를 내주는 것과 같다. socket의 그룹 id는 daemon마다 달라 scheduler를 일반 사용자로 낮춰도 이 경계는 좁혀지지 않는다. worker 컨테이너에는 Docker socket이 없어서, worker가 뚫려도 이 길로는 호스트에 닿지 못한다. 호스트 단독으로는 격리 경계가 이 정도뿐이라는 점이 단일 서버 설치의 한계다. 여러 조직이 같이 쓰거나 호스트에서 다른 일이 함께 도는 등 더 강한 격리가 필요한 설치는 Kubernetes backend를 쓴다.
@@ -160,7 +166,7 @@ credential route에서 자리를 기다리는 요청은 엔진이 `60`초 안에
 ### 로그와 이벤트의 가림
 
 - **이벤트와 승인 요청**: worker는 tool event와 승인 요청의 `input`에서 `authorization`·`cookie`·`secret`·`password`·`api_key` 등 민감 키 값과 `Bearer …`·`sk-ant-…` 패턴을 `[REDACTED]`로 가린다(`api_key=값`은 끝이 분명하면 값만, 아니면 문자열 전체 가림; 승인 판단을 위해 파일 경로는 유지). worker가 보유한 비밀(launch nonce, session credential, egress token)도 원문 그대로 찾아 `<redacted>`로 치환한다(base64 재인코딩 값은 미차단).
-- **프로세스 로그**: API·worker·egress proxy의 stdout 로그는 `authorization`·`token`·`secret`·`password`·`credential`·`api_key` 값, `Bearer …`·`sk-…`·`gh?_…`·`AKIA…` 패턴, `token=…` 포함 문자열을 `[REDACTED]`로 가리고, URL 로그인(`https://user:pass@host`)은 자격 부분만 가린다(여러 줄은 줄 단위 가림 후 병합; 로그 전용이며 저장 이벤트에는 미적용).
+- **프로세스 로그**: API·worker·egress proxy의 stdout 로그에서 `authorization`·`token`·`secret`·`password`·`credential`·`api_key` 값을 `[REDACTED]`로 가린다. `Bearer …`·`sk-…`·`gh?_…`·`AKIA…` 패턴과 `token=…`이 들어 있는 문자열도 같다. URL 로그인(`https://user:pass@host`)은 자격 부분만 가린다. 여러 줄은 줄 단위로 가린 뒤 병합한다. 이 가림은 로그에만 적용하고 저장 이벤트에는 적용하지 않는다.
 
 ### GitHub Packages(사설 npm·gem)
 
@@ -206,6 +212,8 @@ claim된 컨테이너가 stale이면 scheduler는 바로 부수지 않고 아래
 | `isolation_settings` | 같은 계약 버전에서 버킷·리전·용량 등 기타 설정 변경 | 없음(turn 완료까지 대기) |
 | `worker_limits` | 콘솔의 turn 시간 또는 모델 요청 재시도 변경 | 없음(turn 완료까지 대기) |
 
+위 표에서 기한이 없는 사유와 새 worker 이미지로 옮기는 교체에서는, 도는 turn이 없어도 마지막 turn이 checkpoint에 담기지 않은 worker(배경 빌드가 도는 worker 등)에게 1단계의 요청을 적지 않는다. 요청을 적으면 worker가 배경 작업을 곧바로 멈추고 저장을 한 번만 시도하기 때문이다. 이 worker는 들어오는 turn을 그대로 받고, 스스로 저장하고 내려가면 다음 launch가 새 이미지로 뜬다. turn이 들어오면 그 turn이 도는 동안 요청을 적고 turn이 끝난 뒤 교체한다. worker는 쉬는 worker 대기 시간(`worker_idle_sec`)과 배경 대기 `30`분이 지나면 스스로 배경 작업을 멈추고 저장한 뒤 내려가므로, 기본값(`120`초)에서는 버전을 올린 뒤에도 배경 빌드가 돌던 worker는 최대 약 32분 옛 이미지로 남는다. 저장이 계속 실패해 마지막 turn이 끝난 때부터 그 시간 + `5`분이 지나도 남아 있으면 그때 교체한다. 이 시간은 pass가 읽은 지금 `worker_idle_sec` 값으로 세므로, worker를 띄운 뒤 값을 바꿨다면 그만큼 어긋난다. 기다리는 worker 수는 pass 요약의 `replacement_waiting_count`에, worker마다 로그 `Claimed execution left to checkpoint before its replacement`에 남는다. 기한이 있는 사유는 이 worker도 곧바로 교체한다.
+
 여러 사유가 겹치면 하나라도 보안 사유가 있을 때 기한이 적용되며, 기한은 항상 최초 `drain_requested_at`부터 계산한다. 기한 계산의 turn 시간은 `worker_launches.resources`의 고정값(없으면 컨테이너·Pod env `WORKER_MAX_TURN_SEC`, 그것도 못 읽으면 최대값 `604800`초) + `5`분이다. 로그에는 `reasons`, `deadline_ms`(기한 없으면 `null`), `draining_for_ms`가 함께 남는다. 기한 없는 drain이 지나치게 길어지면 해당 `session_id`의 멈춤 여부를 확인한 뒤 [terminate](/sessions/close#terminate)(`POST /v1/sessions/{id}/terminate`, scope `sessions:control`)로 즉시 내릴 수 있다(돌던 turn은 `outcome_unknown`으로 전환).
 
 ### turn 시간과 재시도를 바꿀 때
@@ -234,13 +242,28 @@ worker Pod(`app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worke
 
 ### worker namespace
 
-새 설치는 worker Pod와 workspace PVC를 release namespace가 아닌 `<release namespace>-workers` namespace에 둔다. scheduler가 Secret을 만들고 읽고 지우는 Role은 그 namespace에만 있으므로, scheduler 권한으로는 release namespace의 DB·OIDC·credential Secret에 닿지 않는다. worker namespace 밖(release namespace 포함)에서 worker label을 붙인 Pod는 worker NetworkPolicy가 허용하는 길(`egress-proxy`·`api`)을 얻지 못한다. 그 허용은 worker namespace 이름(`kubernetes.io/metadata.name`)까지 맞아야 한다.
+새 설치는 worker Pod와 workspace PVC를 release namespace가 아닌 `<release namespace>-workers` namespace에 둔다. worker namespace가 release namespace와 다를 때, scheduler가 Secret을 만들고 읽고 지우는 Role은 그 namespace에만 있으므로 scheduler 권한으로는 release namespace의 DB·OIDC·credential Secret에 닿지 않는다. 이때 worker namespace 밖(release namespace 포함)에서 worker label을 붙인 Pod는 worker NetworkPolicy가 허용하는 길(`egress-proxy`·`api`)을 얻지 못한다. 그 허용은 worker namespace 이름(`kubernetes.io/metadata.name`)까지 맞아야 한다. 같은 namespace에 두면(아래 둘째 항목) 이 구분이 사라진다.
 
 - 이름은 `worker.namespace.name`으로 정한다. 이미 만든 namespace를 쓰려면 `worker.namespace.create=false`로 둔다. chart가 만든 namespace에는 `helm.sh/resource-policy: keep`이 붙어 `helm uninstall` 뒤에도 남는다.
+- 나누지 않고 예전처럼 release namespace 하나에 두려면 새 설치에서도 `worker.namespace.name`에 release namespace 이름을 그대로 준다(예: `--namespace werft`면 `worker.namespace.name=werft`). 그러면 chart는 namespace를 만들지 않고(`create`는 쓰이지 않는다), worker 자원·scheduler Role·worker NetworkPolicy·ServiceAccount가 모두 release namespace에 생기며, pull Secret을 따로 둘 필요도 PSA 라벨을 옮길 일도 없다. 대신 나누기가 막으려던 것이 다시 열린다.
+  - scheduler가 Secret을 만들고 읽고 지우는 Role이 release namespace에 있으므로, scheduler 권한으로 그 namespace의 DB·OIDC·credential Secret과 master key에 닿는다.
+  - 같은 Role로 scheduler가 release namespace의 Secret과 Pod 로그(`pods/log`)를 읽고, Pod와 PersistentVolumeClaim(PVC)을 만들고 지울 수 있다. 그래서 그 namespace의 다른 ServiceAccount로 Pod를 띄울 수 있고(`serviceAccounts.api`에 IRSA를 단 설치(`values-aws.example.yaml`)라면 api의 cloud IAM 역할까지 닿는다), 본체 Pod(api, egress-proxy 등)를 지우거나 본체 라벨을 단 Pod로 본체 Service로 가는 연결을 받을 수 있다. 운영자가 그 namespace에 둔 PVC를 지우거나, 그 PVC를 붙인 Pod를 띄워 데이터를 읽을 수 있다. worker 네트워크 길도 release namespace의 Pod에 열린다(아래 항목).
+  - worker NetworkPolicy가 worker namespace와 release namespace를 가르지 못한다. release namespace에서 worker label을 붙인 Pod도 그 정책이 허용하는 길(`egress-proxy`·`api`)을 얻는다.
 - `imagePullSecrets`의 Secret은 worker namespace에도 같은 이름으로 있어야 한다. chart는 Secret을 복사하지 않으며, 클러스터에 닿는 설치에서는 없을 때 이유와 만드는 명령을 보이고 멈춘다.
 - chart가 만드는 worker namespace에는 release namespace의 Pod Security Admission 라벨(`pod-security.kubernetes.io/*`)을 설치·업그레이드 때 읽어 옮겨 단다. worker는 release namespace에서 받던 수준을 그대로 받으며, worker Pod가 그 수준을 만족하지 못하면 worker가 뜨지 않는다. `worker.namespace.podSecurity`(예: `{enforce: restricted}`)로 정한 값은 옮긴 같은 이름의 값보다 먼저다. render가 클러스터를 읽지 못하는 설치(`helm template`, GitOps)와 `worker.namespace.create=false`로 미리 만든 namespace에는 옮기지 못하므로, NOTES의 안내대로 worker namespace에 PSA 라벨을 직접 단다.
 - 이 설정 전에 설치한 release는 업그레이드해도 worker를 release namespace에 둔다. 옮기는 방법은 [Kubernetes 업그레이드의 worker namespace 옮기기](/run-server/self-hosting/upgrade-kubernetes#worker-namespace-옮기기)를 본다.
 - 새 설치인지는 클러스터를 읽어 정한다. `helm template`으로 그리는 GitOps 설치는 클러스터를 읽지 못하므로 `worker.namespace.name`을 정하지 않으면 release namespace를 쓰고, pull Secret 확인도 하지 않는다.
+- worker namespace에 있는 권한은 scheduler의 Role과, 격리 점검 주소를 넘기는 hook의 Role 둘뿐이다. 그 hook의 Role은 ConfigMap 하나(`<fullname>-isolation-handoff`)의 get·patch만 허용하고 Secret·Pod에는 닿지 않는다. 그 hook의 token은 release namespace의 hook Pod만 mount하며, worker Pod에는 token이 없다.
+
+### 보안 수준과 worker runtime
+
+Kubernetes 설치의 worker는 보안 수준에 따라 다른 runtime에서 돈다. 에이전트의 기본은 표준이다. 다만 scheduler는 지금 모든 worker를 표준 수준으로 띄운다.
+
+- **낮춤**: runtime 이름을 싣지 않아 노드의 기본 runtime으로 뜬다. 컨테이너 격리와 NetworkPolicy만 적용된다. 기본 runtime을 runc가 아닌 것으로 바꿔 둔 클러스터에서는 runc가 아니다.
+- **표준**: `worker.runtimeClassName`에 적은 gVisor RuntimeClass에서 돈다. 프로그램과 노드 커널 사이에 사용자 공간 커널이 들어간다. 이 값을 적지 않은 설치는 노드의 기본 runtime으로 돈다.
+- **최고**: `worker.vm.runtimeClassName`에 적은 RuntimeClass(Kata Containers)에서 돈다. Pod마다 VM 하나와 자체 커널이 따른다.
+
+chart는 RuntimeClass를 만들지 않고 이름만 받는다. 어느 수준도 NetworkPolicy를 대신하지 않으므로 worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다. 설치 값에 적은 이름이 클러스터에 없으면 worker Pod 생성이 거절돼 세션이 시작되지 않으며, 더 낮은 수준으로 조용히 낮춰 띄우지 않는다. scheduler와 `isolationCheck.enabled`(기본 켬)가 켜진 설치는 설치·업그레이드 뒤 격리 확인 Job이 표준 수준의 runtime(값이 비면 노드의 기본 runtime)으로 한 번 돌고, `worker.vm.runtimeClassName`을 채웠으면 그 runtime으로 한 번 더 돈다. 두 값의 준비물과 이름 규칙, EKS 노드 안내는 [Kubernetes 설치의 더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)를 따른다.
 
 ### API server 인증
 

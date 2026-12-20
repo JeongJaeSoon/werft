@@ -295,7 +295,12 @@ function apiApp() {
         github: { oauth: { client: async () => null }, redirectUri: null },
       });
       registerApiKeyRoutes(router, {} as ApiKeyService);
-      registerTeamRoutes(router, {} as TeamService, {} as AgentAdminService);
+      registerTeamRoutes(
+        router,
+        {} as TeamService,
+        {} as AgentAdminService,
+        {} as SlackChannelSearchService,
+      );
       registerAgentUsageRoutes(router, {} as AgentUsageService);
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
       registerCredentialBindingRoutes(router, {} as CredentialBindingService);
