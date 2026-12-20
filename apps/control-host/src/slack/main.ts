@@ -709,8 +709,7 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { authorization, sessions, channelMembers } =
-    slackSessionServices(deps);
+  const { authorization, sessions } = slackSessionServices(deps);
   const store = createPostgresRoutineStore(db);
   const threads = createThreadSessionRouter({
     links: createPostgresSessionLinkStore(db),
@@ -731,7 +730,6 @@ export function slackRoutineRuns(deps: {
       bindings: createPostgresSurfaceBindingStore(db),
       places: createPostgresJudgmentBufferStore(db),
       apps: createPostgresSlackAppStore(db, deps.secretKey),
-      members: channelMembers,
       thread: routineRunThreads({
         threads,
         work: createPostgresBoundReplyStore(db),

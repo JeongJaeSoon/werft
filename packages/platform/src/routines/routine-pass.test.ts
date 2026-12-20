@@ -224,14 +224,6 @@ describe("routineRunDecision", () => {
     },
   );
 
-  test("a Slack that could not say who is in the channel: no run starts, and the time is skipped for it once", () => {
-    expect(decide(0, "membership_unconfirmed")).toEqual({
-      start: null,
-      skipped: { at: DUE, reason: "membership_unconfirmed", count: 1 },
-      nextRunAt: DUE + DAY,
-    });
-  });
-
   test("a down server and an open run before it are told before what is in the way", () => {
     expect(decide(2 * DAY, "agent_stopped").skipped).toEqual({
       at: DUE,
@@ -964,22 +956,6 @@ describe("runRoutinePass", () => {
     },
   );
 
-  test("a Slack that could not say who is in the channel, at its time: the time is recorded skipped for it, with no line and no session, and the misses before it stay as they were", async () => {
-    for (const before of [0, 2]) {
-      const { world, pass } = stage({
-        block: "membership_unconfirmed",
-        routine: { consecutiveMisses: before },
-      });
-      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
-      expect(world.runs.map((run) => [run.state, run.reason])).toEqual([
-        ["skipped", "membership_unconfirmed"],
-      ]);
-      expect(world.noticed).toEqual([]);
-      expect(world.opened).toEqual([]);
-      expect(world.routine.consecutiveMisses).toBe(before);
-    }
-  });
-
   test("while its run is open the next time is skipped, and runs again once the run's work is over though its session stays", async () => {
     const { world, pass } = stage();
     await pass();
@@ -1690,20 +1666,6 @@ describe("runRoutinePass", () => {
     expect(blocked.world.runs).toMatchObject([{ reason: "agent_stopped" }]);
     expect(blocked.world.opened).toEqual([]);
     expect(blocked.world.noticed.length).toBe(1);
-  });
-
-  test("a run opened before Slack stopped saying who is in the channel waits open, not failed, and starts once Slack answers", async () => {
-    const { world, pass } = stage({ notice: "pending" });
-    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
-    world.block = "membership_unconfirmed";
-    world.notice = { ts: "1792800000.000100" };
-    expect(await pass()).toEqual(NOTHING);
-    expect(world.runs.map((run) => run.state)).toEqual(["open"]);
-    expect(world.opened).toEqual([]);
-
-    world.block = null;
-    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
-    expect(world.opened.length).toBe(1);
   });
 
   test("a pass past its deadline takes nothing", async () => {
