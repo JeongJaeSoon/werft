@@ -1,11 +1,11 @@
 import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { startFakeGitHub } from "./fake-github.ts";
+import { startFakeGitHub } from "./github.ts";
 import {
   anthropicSkillsMarketplace,
   MARKETPLACE_REFUSALS,
-} from "./skill-marketplace-fixtures.ts";
+} from "../skill-marketplace-fixtures.ts";
 
 // Local catalogs use production's App JWT and installation-token flow. The
 // signing key lives in this disposable stack's volume, so a restarted fake
