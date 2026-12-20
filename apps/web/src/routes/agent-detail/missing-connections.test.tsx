@@ -102,8 +102,8 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
     renderAt(DETAIL, routes());
     await waitFor(async () =>
       expect(await lines()).toEqual([
-        "Slack이 아직 연결되지 않았어요연결하기: Slack",
-        "GitHub가 아직 연결되지 않았어요연결하기: GitHub",
+        "Slack이 아직 연결되지 않았습니다연결하기: Slack",
+        "GitHub가 아직 연결되지 않았습니다연결하기: GitHub",
       ]),
     );
     expect(
@@ -130,7 +130,7 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
     const { api } = renderAt(DETAIL, routes({ github: false }));
     await waitFor(async () =>
       expect(await lines()).toEqual([
-        "Slack이 아직 연결되지 않았어요연결하기: Slack",
+        "Slack이 아직 연결되지 않았습니다연결하기: Slack",
       ]),
     );
     expect(api.calls.some((c) => c.path === GITHUB_SETTINGS)).toBe(false);
@@ -152,7 +152,7 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
     renderAt(DETAIL, routes({ settings: unread }));
     await waitFor(async () =>
       expect(await lines()).toEqual([
-        "Slack이 아직 연결되지 않았어요연결하기: Slack",
+        "Slack이 아직 연결되지 않았습니다연결하기: Slack",
       ]),
     );
   });
@@ -178,7 +178,7 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
     renderAt(DETAIL, routes({ settings: APP_INSTALLED }));
     await waitFor(async () =>
       expect(await lines()).toEqual([
-        "Slack이 아직 연결되지 않았어요연결하기: Slack",
+        "Slack이 아직 연결되지 않았습니다연결하기: Slack",
       ]),
     );
   });

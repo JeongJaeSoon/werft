@@ -42,8 +42,8 @@ export const agentAccessKo = {
   "agentEgress.error.web_session_required":
     "허용 요청은 콘솔에 로그인한 세션에서만 보낼 수 있습니다.",
   "agent.missing.title": "빠진 연결",
-  "agent.missing.slack": "Slack이 아직 연결되지 않았어요",
-  "agent.missing.github": "GitHub가 아직 연결되지 않았어요",
+  "agent.missing.slack": "Slack이 아직 연결되지 않았습니다",
+  "agent.missing.github": "GitHub가 아직 연결되지 않았습니다",
   "agent.missing.connect": "연결하기",
 } as const;
 
