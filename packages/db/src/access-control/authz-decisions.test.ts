@@ -277,6 +277,8 @@ describe("the decision log", () => {
       "granted",
       "id",
       "justification",
+      "justification_category",
+      "justification_reference",
       "linked_account_id",
       "linked_account_revision",
       "ordinary_allow",
@@ -720,6 +722,14 @@ describe("the decision log", () => {
       justification: [
         (one) => one,
         (one) => subjectOf(one, { justification: "another audit" }),
+      ],
+      justification_category: [
+        (one) => subjectOf(one, { justification_category: "other" }),
+        (one) => subjectOf(one, { justification_category: "legal_request" }),
+      ],
+      justification_reference: [
+        (one) => subjectOf(one, { justification_reference: "SEC-1" }),
+        (one) => subjectOf(one, { justification_reference: "SEC-2" }),
       ],
       policy_version: [
         (one) => one,
