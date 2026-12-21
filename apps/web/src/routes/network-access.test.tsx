@@ -86,7 +86,7 @@ describe("허용 주소 화면", () => {
     expect(within(rows[0] as HTMLElement).queryByText("사설 주소")).toBe(null);
   });
 
-  test("와일드카드 줄은 '하위 이름 전부'로 보이고, 표 위에 다른 길을 알리는 설명 한 줄이 있다", async () => {
+  test("와일드카드 줄은 '하위 이름 전부'로 보이고, 표 위에 이 표가 무엇을 여는지 알리는 설명 한 줄이 있다", async () => {
     renderAt(
       PAGE,
       routes([destination({ host: "*.docs.example.com" }), PUBLIC]),
@@ -97,7 +97,7 @@ describe("허용 주소 화면", () => {
     expect(rows[1]?.textContent).not.toContain("하위 이름 전부");
     expect(
       screen.getByText(
-        "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 목록 밖 공개 주소를 읽기 전용으로 열려면 공개 웹 읽기를 켭니다. 웹 검색은 이 표와 상관없이 따로 켜고 끕니다.",
+        "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다.",
       ),
     ).toBeDefined();
   });

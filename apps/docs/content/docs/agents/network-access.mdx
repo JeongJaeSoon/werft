@@ -48,8 +48,6 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 | --- | --- |
 | `400 host_invalid` | `host`에 맨 왼쪽 `*.` 밖의 와일드카드(`*` 하나, `*.com`, `docs.*.com`, `cdn*.example.com`, `*.*.example.com`), scheme, 경로, 포트, zone id가 포함됨 |
 | `400 credential_route_host` | 모델 엔드포인트·저장소 Git 호스트·MCP 서버 등 워크스페이스의 자격 증명 경로 `host:port`, 또는 그 호스트의 공개가 아닌 주소로 풀리는 다른 이름 |
-
-공개 패키지 레지스트리, GitHub Packages, object store 주소는 저장된다. 이 주소들은 Werft가 이미 전용 길로 열고 처리하므로, 그 줄 옆에 "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다" 안내가 보인다(API는 `notice: "credential_route"`). 줄이 있어도 그 주소로 가는 요청은 전용 길을 그대로 따른다. 공개 레지스트리는 packages 경로로 GET·HEAD만, GitHub Packages는 워크스페이스 토큰과 허용 목록으로, object store는 자격 경로로 간다. 자격 없이 직접 나가는 길은 생기지 않는다.
 | `400 resolves_to_private` | 사설 주소로 풀리는 이름 (`acknowledge_private`와 상관없음, 사설 목적지는 IP 주소로 적음) |
 | `400 packages_redirect_host` | 실행 설정 "패키지 다운로드 주소"에 있는 `host:port` (대소문자·끝 점·IPv6 괄호는 따지지 않음) |
 | `400 address_not_allowed` | 메타데이터·loopback·link-local·multicast·예약·미지정·설치 자체 주소 또는 공개/사설 혼재 |
@@ -60,6 +58,8 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 | `503 unreachable` | 호스트 이름이 DNS로 풀리지 않음 (저장되지 않음) |
 | `503 installation_hosts_pending` | 설치 자체 호스트 목록이 아직 준비되지 않음 (`retry` 포함, 저장되지 않음) |
 | `503 installation_hosts_unavailable` | 설치 자체 호스트 목록을 읽지 못함 (저장되지 않음) |
+
+공개 패키지 레지스트리, GitHub Packages, object store 주소는 저장된다. 이 주소들은 Werft가 이미 전용 길로 열고 처리하므로, 그 줄 옆에 "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다" 안내가 보인다(API는 `notice: "credential_route"`). 줄이 있어도 그 주소로 가는 요청은 전용 길을 그대로 따른다. 공개 레지스트리는 packages 경로로 GET·HEAD만, GitHub Packages는 워크스페이스 토큰과 허용 목록으로, object store는 자격 경로로 간다. 자격 없이 직접 나가는 길은 생기지 않는다.
 
 ## 메서드와 경로로 좁히기 [#methods-and-paths]
 

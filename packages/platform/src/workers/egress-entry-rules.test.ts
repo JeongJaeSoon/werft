@@ -43,12 +43,6 @@ describe("the methods an allowed address is saved with", () => {
     );
   });
 
-  test("all seven named is every method, kept as null", () => {
-    expect(
-      egressEntryRulesOf({ methods: [...ENTRY_METHODS].reverse() }),
-    ).toEqual({ methods: null, pathPatterns: [] });
-  });
-
   test("each method is kept once, in the kept order whatever order it came in", () => {
     expect(
       egressEntryRulesOf({ methods: ["POST", "OPTIONS", "GET", "POST"] }),

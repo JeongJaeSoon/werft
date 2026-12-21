@@ -13,7 +13,7 @@ export const networkAccessKo = {
     "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.",
   "networkAccess.wildcard": "하위 이름 전부",
   "networkAccess.otherPaths":
-    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 목록 밖 공개 주소를 읽기 전용으로 열려면 공개 웹 읽기를 켭니다. 웹 검색은 이 표와 상관없이 따로 켜고 끕니다.",
+    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다.",
   "networkAccess.private": "사설 주소",
   "networkAccess.createdBy": "더한 사람 {name} · {at}",
   "networkAccess.createdByUnknown": "알 수 없음",
@@ -230,7 +230,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "This address is already open and Werft handles it. This entry does nothing on its own.",
   "networkAccess.wildcard": "Every name under it",
   "networkAccess.otherPaths":
-    "This table is the addresses WebFetch and programs in a session (curl and the like) open. To open public addresses outside the list read-only, turn on public web reading. Web search is turned on and off on its own, apart from this table.",
+    "This table is the addresses WebFetch and programs in a session (curl and the like) open.",
   "networkAccess.private": "Private address",
   "networkAccess.createdBy": "Added by {name} · {at}",
   "networkAccess.createdByUnknown": "Unknown",
@@ -447,7 +447,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "このアドレスはすでに開いていて、Werft が処理します。この行は単独では何もしません。",
   "networkAccess.wildcard": "下のすべての名前",
   "networkAccess.otherPaths":
-    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。リスト外の公開アドレスを読み取り専用で開くには、公開 Web の読み取りをオンにします。Web 検索はこの表とは関係なく、別にオン・オフします。",
+    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。",
   "networkAccess.private": "プライベートアドレス",
   "networkAccess.createdBy": "追加した人 {name} · {at}",
   "networkAccess.createdByUnknown": "不明",
