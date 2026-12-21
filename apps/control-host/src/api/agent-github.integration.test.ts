@@ -6,8 +6,6 @@ import {
   agentGitHubResponseSchema,
   apiErrorResponseSchema,
   bootstrapResponseSchema,
-  CSRF_HEADER_NAME,
-  CSRF_HEADER_VALUE,
   createAgentReleaseResponseSchema,
   createApiKeyResponseSchema,
   githubSettingsResponseSchema,
@@ -27,14 +25,12 @@ import {
   createPostgresGitHubOAuthStore,
   createPostgresGitHubSettingsStore,
   createPostgresWorkspaceKeyStore,
-  DatabaseIdentityStore,
   memberships,
   users,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
 import { sessionPinValues } from "@werft-ai/db/testing/spec-pins";
 import { createGitHubAppDirectory } from "@werft-ai/forge-github";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createAgentGitHubService,
   createAgentService,
@@ -44,22 +40,22 @@ import {
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
-import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import {
+  asCookie,
+  LITELLM_PROVIDER,
+  type TestApiSend,
+  testApiApp,
+} from "../testing/api-app.ts";
 import {
   TEST_CONNECTION_ID,
   TEST_RUNTIMES,
   testCatalog,
 } from "../testing/catalog.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
-import { createApiApp } from "./app.ts";
-import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
-import { PasswordChecks } from "./password-checks.ts";
+import { generateApiKey, hashApiKey } from "./keys.ts";
 import { registerApiKeyRoutes } from "./routes/access-control/api-keys.ts";
-import {
-  registerAuthRoutes,
-  registerPublicAuthRoutes,
-} from "./routes/access-control/auth.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerAgentGitHubRoutes } from "./routes/github/agent-github.ts";
 import { registerGitHubSettingsRoutes } from "./routes/github/github-settings.ts";
@@ -69,15 +65,7 @@ const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
 const PASSWORD = "correct horse battery staple";
 
 const catalog: SessionCatalog = testCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
+  provider: LITELLM_PROVIDER,
   repositories: {
     "sample-app": {
       url: "https://github.com/acme/sample-app",
@@ -132,100 +120,73 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
-  let app: ReturnType<typeof createApiApp>;
+  let send: TestApiSend;
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "agent_github_api" });
     pool = new Pool({ connectionString: database.url, max: 8 });
-    db = drizzle(pool, { schema });
-    const identity = new DatabaseIdentityStore(db);
-    const logger = new StructuredLogger({ sinks: [new MemoryLogSink()] });
-    const auth = {
-      identity,
-      passwords: new PasswordChecks(),
-      logger,
-    };
-    const credentials = createPostgresCredentialBindingStore(db);
-    const authorization = createAuthorizationPolicy({
-      identity: createDatabaseIdentityReader(db),
-      agents: createDatabaseAgentAuthority(db),
-      credentials,
-      decisions: createPostgresDecisionLog(db),
-    });
-    const agentStore = createPostgresAgentStore(db);
-    const githubSettings = createPostgresGitHubSettingsStore(db);
-    const agents = createAgentService({
-      authorization,
-      store: agentStore,
-      catalog,
-      credentials,
-      githubSettings,
-      repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
-      runtimes: TEST_RUNTIMES,
-    });
-    const keys = createApiKeyService({
-      authorization,
-      store: createPostgresWorkspaceKeyStore(db),
-      mint: () => {
-        const secret = generateApiKey();
-        return { secret, hash: hashApiKey(secret) };
-      },
-    });
-    app = createApiApp({
-      logger,
-      keyStore: new DatabaseApiKeyStore(db),
-      identity,
-      authorization,
-      registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-      registerRoutes: (router) => {
-        registerAuthRoutes(router, auth);
-        registerAgentRoutes(router, agents);
-        registerApiKeyRoutes(router, keys);
-        registerGitHubSettingsRoutes(
-          router,
-          createGitHubSettingsService({
-            authorization,
-            store: githubSettings,
-            oauth: createPostgresGitHubOAuthStore(db, null),
-            callbackUrl: null,
-            secretsOn: false,
-            apps: null,
-            directory: createGitHubAppDirectory(),
-          }),
-        );
-        registerAgentGitHubRoutes(
-          router,
-          createAgentGitHubService({
-            authorization,
-            agents: agentStore,
-            store: createPostgresAgentGitHubStore(db),
-            catalog,
-            githubSettings,
-          }),
-        );
-      },
-    });
+    ({ db, send } = testApiApp(pool, ({ db }) => {
+      const credentials = createPostgresCredentialBindingStore(db);
+      const authorization = createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+        agents: createDatabaseAgentAuthority(db),
+        credentials,
+        decisions: createPostgresDecisionLog(db),
+      });
+      const agentStore = createPostgresAgentStore(db);
+      const githubSettings = createPostgresGitHubSettingsStore(db);
+      const agents = createAgentService({
+        authorization,
+        store: agentStore,
+        catalog,
+        credentials,
+        githubSettings,
+        repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
+        runtimes: TEST_RUNTIMES,
+      });
+      const keys = createApiKeyService({
+        authorization,
+        store: createPostgresWorkspaceKeyStore(db),
+        mint: () => {
+          const secret = generateApiKey();
+          return { secret, hash: hashApiKey(secret) };
+        },
+      });
+      return {
+        authorization,
+        routes: (router) => {
+          registerAgentRoutes(router, agents);
+          registerApiKeyRoutes(router, keys);
+          registerGitHubSettingsRoutes(
+            router,
+            createGitHubSettingsService({
+              authorization,
+              store: githubSettings,
+              oauth: createPostgresGitHubOAuthStore(db, null),
+              callbackUrl: null,
+              secretsOn: false,
+              apps: null,
+              directory: createGitHubAppDirectory(),
+            }),
+          );
+          registerAgentGitHubRoutes(
+            router,
+            createAgentGitHubService({
+              authorization,
+              agents: agentStore,
+              store: createPostgresAgentGitHubStore(db),
+              catalog,
+              githubSettings,
+            }),
+          );
+        },
+      };
+    }));
   }, 60_000);
 
   afterAll(async () => {
     await pool?.end();
     await database?.drop();
-  });
-
-  const send = (
-    method: string,
-    path: string,
-    headers: HeadersInit,
-    body?: unknown,
-  ) =>
-    app.request(path, {
-      method,
-      headers: { "Content-Type": "application/json", ...headers },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  const asCookie = (cookie: string) => ({
-    Cookie: cookie,
-    [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
   });
 
   let workspaceId = "";
