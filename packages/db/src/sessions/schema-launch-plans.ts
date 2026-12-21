@@ -28,7 +28,7 @@ export type LaunchExtensions = Pick<LaunchRecord, "skills" | "mcp_servers">;
 
 // What the installation and the agent's setting made of a session waiting for
 // a worker: launch it in a runtime, or hold it. A row is never deleted, and
-// each of its fill-once columns is set once (migration 0666 trigger): the
+// each of its fill-once columns is set once (migration 0667 trigger): the
 // launch the plan was used for, the time a newer plan took its place, and the
 // launch record below. A plan with neither of the first two set is the
 // session's open plan, one at most.
