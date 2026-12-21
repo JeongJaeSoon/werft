@@ -81,12 +81,6 @@ export class SlackInboundDeferred extends Error {
   }
 }
 
-export class SlackLeaseLost extends Error {
-  constructor() {
-    super("Slack event lease lost before its effects");
-  }
-}
-
 /** How soon a reply waiting for its judgment is looked at again. */
 export const SLACK_TASK_REPLY_RECHECK_MS = 2_000;
 /**

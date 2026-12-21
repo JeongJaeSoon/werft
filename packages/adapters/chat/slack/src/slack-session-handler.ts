@@ -84,7 +84,6 @@ import {
   SlackInboundDropped,
   type SlackInboundHandler,
   type SlackInboxLogger,
-  SlackLeaseLost,
   slackInboundLastTry,
   slackTaskReplyWaitMs,
   slackTraceOf,
@@ -151,6 +150,12 @@ function callerLimitDimensionOf(
     : "tool";
 }
 
+class SlackLeaseLost extends Error {
+  constructor() {
+    super("Slack event lease lost before its effects");
+  }
+}
+
 export type SlackSessionHandlerDeps = BotTalkDeps & {
   inbox: Pick<SurfaceInboundEventStore, "renew" | "followers">;
   /** The lease each effect is held under, renewed just before it. */
@@ -168,7 +173,6 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
     SessionLinkStore,
     "closedSessions" | "slackTurn" | "cutOffTurn"
   >;
-  /** The AI line of a cut-off turn's notice a bare mention redraws. */
   outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
   /**
    * Which session a thread's message goes to, and where it is taken as its
