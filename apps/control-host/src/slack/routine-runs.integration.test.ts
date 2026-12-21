@@ -2050,8 +2050,8 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
       await sendOutbox();
       const ts =
-        slack.messages.findLast((message) => message.threadTs === null)?.ts ??
-        "";
+        slack.messages.filter((message) => message.threadTs === null).pop()
+          ?.ts ?? "";
       expect(ts).not.toBe(over);
       expect(await press(fixture, routine.id, { messageTs: ts })).toBe(
         "paused",
