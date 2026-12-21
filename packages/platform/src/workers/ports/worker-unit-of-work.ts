@@ -7,6 +7,7 @@ import type {
   EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
   ImagePackagesDigest,
+  LaunchRecord,
   MemoryAccess,
   ModelCutCause,
   PauseBlockedReason,
@@ -667,6 +668,10 @@ export type CheckpointStateInput = {
   // is recorded only while that turn still takes one, judged under the fence.
   outsideTurnId?: string;
 };
+export type LaunchContents = Pick<
+  LaunchRecord,
+  "disk" | "skills" | "mcp_servers"
+>;
 export type ExtensionsStateInput = { fence: WorkerFence; now: Date };
 export type ExtensionsStateResult =
   | {
@@ -828,6 +833,12 @@ export type ConfirmExecutionGoneResult = {
 
 export interface WorkerUnitOfWork {
   claimAtomic(input: ClaimInput): Promise<ClaimResult>;
+  /**
+   * Completes the launch record of an execution with what its claim handed
+   * out. Only the first claim writes it, and a launch no plan reserved has
+   * no record.
+   */
+  recordLaunch(input: LaunchContents & { executionId: string }): Promise<void>;
   // Expiry is judged on the storage clock, so no caller time is taken.
   resolveCredential(tokenHash: Uint8Array): Promise<ResolvedCredential>;
   // The egress proxy's check, on every request: the token is live for this

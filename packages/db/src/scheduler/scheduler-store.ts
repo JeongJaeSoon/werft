@@ -381,8 +381,13 @@ export function createPostgresSchedulerStore(
                 runtimeProfileScheme: input.imageRuntime.profileDigestScheme,
               }),
         });
-        if (plan) {
-          await useLaunchPlan(tx, plan.id, intent.executionId);
+        if (plan && input.launchPlan) {
+          await useLaunchPlan(
+            tx,
+            plan,
+            { ...intent, image: input.image },
+            input.launchPlan.installed,
+          );
           await announceLowered(tx, sources.notices, plan, options.logger);
         }
         await tx

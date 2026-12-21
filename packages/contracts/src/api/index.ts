@@ -18,6 +18,7 @@ export * from "./image-packages.ts";
 export * from "./installation-config.ts";
 export * from "./installation-settings.ts";
 export * from "./installation-status.ts";
+export * from "./launch-records.ts";
 export * from "./lost-checkpoint-notices.ts";
 export * from "./memory-access.ts";
 export * from "./memory-refusals.ts";

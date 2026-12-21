@@ -1986,6 +1986,21 @@ export function createWorkerGateway(deps: {
             binding.repository?.id ?? null,
           );
           await recordIssuedAttribution(binding.sessionId, git, gitAuthor);
+          // Names only: a server's URL and token stay out of the record.
+          await work.recordLaunch({
+            executionId: request.execution_id,
+            disk:
+              (binding.restore ?? binding.workspaceRestore)
+                ? "restored"
+                : binding.repository
+                  ? "fresh"
+                  : "none",
+            skills: (extensions ?? []).map(({ name, digest }) => ({
+              name,
+              digest,
+            })),
+            mcp_servers: mcp.map((server) => server.name),
+          });
           const issued = await issuedBundlesOf(binding.sessionId);
           const additional = await additionalWorkspaceRepositories(
             binding.sessionId,

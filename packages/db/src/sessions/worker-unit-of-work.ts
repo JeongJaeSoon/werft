@@ -140,6 +140,7 @@ import {
   checkpoints,
   events,
   executions,
+  launchPlans,
   MAX_SESSION_COST_USD,
   pendingRequests,
   permissionGrants,
@@ -3380,6 +3381,26 @@ export function createPostgresWorkerUnitOfWork(
           pendingReason,
         };
       });
+    },
+
+    async recordLaunch({ executionId, disk, skills, mcp_servers }) {
+      await db
+        .update(launchPlans)
+        .set({
+          disk,
+          extensions: { skills, mcp_servers },
+          launchedAt: DB_NOW,
+        })
+        .where(
+          and(
+            eq(launchPlans.workerLaunchId, executionId),
+            // A replayed claim leaves the first claim's record.
+            isNull(launchPlans.launchedAt),
+            // A reservation by a scheduler older than these columns started
+            // no record, so there is none to complete.
+            isNotNull(launchPlans.generation),
+          ),
+        );
     },
 
     extensionsStateAtomic(

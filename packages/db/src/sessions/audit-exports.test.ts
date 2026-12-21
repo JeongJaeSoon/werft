@@ -55,7 +55,10 @@ const workspace = async () =>
 
 // Each takes the row's workspace and how many hours ago it is dated.
 const INSERT: Record<
-  Exclude<AuditExportTable, "egress_denials" | "egress_accesses">,
+  Exclude<
+    AuditExportTable,
+    "egress_denials" | "egress_accesses" | "launch_plans"
+  >,
   string
 > = {
   receipts:
