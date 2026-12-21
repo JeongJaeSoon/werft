@@ -14,8 +14,8 @@ import { createSlackBotApi } from "./slack-config-api.ts";
 import {
   slackOutboxAiLabel,
   slackOutboxPresentation,
-  slackRoutineRunOver,
 } from "./slack-outbox-render.ts";
+import { slackRoutineRunOver } from "./slack-routine-run-over.ts";
 
 const CHANNEL = "C0OPS";
 const THREAD_TS = "1761300000.000100";
