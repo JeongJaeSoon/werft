@@ -41,6 +41,7 @@ import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
+import { permissionsJa } from "./permissions.ts";
 import { preferencesJa } from "./preferences.ts";
 import { rosterJa } from "./roster.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
@@ -485,6 +486,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentOverviewJa,
   ...agentAdminsJa,
   ...agentBudgetJa,
+  ...permissionsJa,
   ...agentUsageJa,
   ...modelsJa,
   ...settingsJa,

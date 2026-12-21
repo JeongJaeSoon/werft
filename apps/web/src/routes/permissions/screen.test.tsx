@@ -1,0 +1,129 @@
+import { expect, test } from "bun:test";
+import type {
+  PermissionPolicySnapshot,
+  WorkspacePermissions,
+} from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  apiError,
+  json,
+  me,
+  memberMe,
+  USER_ID,
+  WORKSPACE_ID,
+} from "../../test-support/fake-api.ts";
+import { appHarness } from "../../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor } = await appHarness();
+const page = "/settings/workspace/permissions";
+const endpoint = "/v1/workspace/permissions";
+const current: WorkspacePermissions = {
+  revision: 0,
+  policy: {
+    version: 1,
+    workspace_id: WORKSPACE_ID,
+    groups: [],
+    roles: [],
+    assignments: [],
+  },
+  matrix: [
+    {
+      action: "session.submit",
+      roles: ["admin", "member"],
+      scope: "sessions:write",
+      check: "scope",
+      assignable: true,
+      outside_share: false,
+      agent_admin: false,
+    },
+  ],
+  users: [{ id: USER_ID, name: "Ada", role: "member" }],
+  teams: [],
+};
+const routes = {
+  "GET /v1/auth/me": () => json(200, me()),
+  [`GET ${endpoint}`]: () => json(200, current),
+};
+
+test("a member following a direct link never requests the directory", async () => {
+  const { api } = renderAt(page, {
+    ...routes,
+    "GET /v1/auth/me": () => json(200, memberMe()),
+  });
+  await screen.findByText("찾을 수 없는 화면입니다");
+  expect(screen.queryByRole("link", { name: "역할과 권한" })).toBeNull();
+  expect(api.calls.some((c) => c.path === endpoint)).toBe(false);
+});
+
+test("an administrator reviews a personal denial before saving only the reviewed document and revision", async () => {
+  const user = await setupUser();
+  let saved: PermissionPolicySnapshot | null = null;
+  const { api } = renderAt(page, {
+    ...routes,
+    [`GET ${endpoint}`]: () => json(200, { ...current, ...saved }),
+    [`POST ${endpoint}/preview`]: async (request) => {
+      const { document, revision } = (await request.json()) as {
+        document: PermissionPolicySnapshot["policy"];
+        revision: number;
+      };
+      return json(200, {
+        revision,
+        policy: document,
+        changes: [
+          { section: "assignments", change: "add", id: `user:${USER_ID}` },
+        ],
+      });
+    },
+    [`PUT ${endpoint}`]: async (request) => {
+      const body = (await request.json()) as PermissionPolicySnapshot;
+      saved = { ...body, revision: 1 };
+      return json(200, saved);
+    },
+  });
+  await user.click(await screen.findByRole("tab", { name: "할당" }));
+  await user.selectOptions(
+    await screen.findByRole("combobox", { name: "세션에 글 보내기" }),
+    "deny",
+  );
+  await user.click(await screen.findByRole("button", { name: "변경 검토" }));
+  const save = await screen.findByRole("button", { name: "저장" });
+  expect(api.calls.some((c) => c.method === "PUT")).toBe(false);
+  await user.click(save);
+  await screen.findByText("권한을 저장했습니다.");
+  expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({
+    revision: 0,
+    policy: {
+      ...current.policy,
+      assignments: [
+        {
+          target: { kind: "user", id: USER_ID },
+          groups: [],
+          roles: [],
+          permissions: [{ action: "session.submit", effect: "deny" }],
+        },
+      ],
+    },
+  });
+  await waitFor(() =>
+    expect(
+      api.calls.filter((c) => c.path === "/v1/auth/me").length,
+    ).toBeGreaterThan(1),
+  );
+});
+
+test("a stale import never sends a replacement", async () => {
+  const user = await setupUser();
+  const { api } = renderAt(page, {
+    ...routes,
+    [`POST ${endpoint}/preview`]: () =>
+      apiError(409, "REVISION_CONFLICT", "Review again"),
+  });
+  await user.click(await screen.findByRole("button", { name: "가져오기" }));
+  await user.type(
+    await screen.findByRole("textbox", { name: /JSON/ }),
+    "version: 1",
+  );
+  await user.click(screen.getByRole("button", { name: "변경 검토" }));
+  await screen.findByText(/다른 곳에서 권한이 바뀌었습니다/);
+  expect(api.calls.some((c) => c.method === "PUT")).toBe(false);
+});

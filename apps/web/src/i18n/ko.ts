@@ -40,6 +40,7 @@ import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
+import { permissionsKo } from "./permissions.ts";
 import { preferencesKo } from "./preferences.ts";
 import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
@@ -486,6 +487,7 @@ export const ko = {
   ...agentOverviewKo,
   ...agentAdminsKo,
   ...agentBudgetKo,
+  ...permissionsKo,
   ...agentUsageKo,
   ...modelsKo,
   ...settingsKo,
