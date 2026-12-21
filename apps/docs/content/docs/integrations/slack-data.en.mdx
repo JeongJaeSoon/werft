@@ -25,7 +25,7 @@ Werft does not train any AI model on messages it reads in Slack. Agents call mod
 | Engagement records | Location and kind (mention, reply, etc.) of messages the agent joined (no text) | Not deleted automatically |
 | Unanswered input copy | Encrypted input of a mention, DM, or [web one-to-one](/agents/dm) message abandoned after retries (no UI or API view) | Kept for 7 days after abandonment, then deleted; deleted immediately if removed in Slack |
 | Work requests and session records | Request text, agent replies, session events | When **Unused session cleanup** (off by default) is enabled, inactive sessions (30–3650 days) get a 7-day notice, are soft-deleted, and purged with workspace files 7 days later. Active or awaiting-input sessions are skipped |
-| Messages sent to Slack | Text to post and its location (channel, ts) | The text is deleted once the post is confirmed, and the location stays. A card with buttons keeps its text until its last update. Text that failed to post, or whose result is unknown, is deleted when the app is removed |
+| Messages sent to Slack | Text to post and its location (channel, ts) | When the app is removed, the text of every message sent through that install, or meant to be, is deleted whatever its state, and the location stays. The text of an install whose app was not removed is kept as it is |
 | Session metadata | Session ID, timestamps, cost ledger, audit receipts, pull request list | Retained even after a session is purged |
 
 At an organization admin's request, an operator can delete the engagement records, channel summary, and judgment buffer of a channel conversation ([Admin delete of conversation records](/run-server/self-hosting/reference/storage#admin-delete-of-conversation-records)).
