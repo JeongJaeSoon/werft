@@ -1,8 +1,29 @@
 // Checks that a test file notices when a condition is wrong. A mutant is the
 // source with one comparison or boolean operator on the chosen line flipped. A
 // test that still passes against a mutant does not guard that condition.
+//
+// Run from the repository root:
+//   bun scripts/mutate-check.ts --test <test file> <source file>:<line>
+//
+// The test file runs once as it is, then once for each mutant on the line. No
+// other test file runs. The source file is put back when the run ends, including
+// after Ctrl-C or SIGTERM (SIGKILL cannot be caught, so check `git diff` after
+// one). Do not edit the source file while the check runs.
+//
+// Exit 0: the test failed for every mutant. Exit 1: at least one mutant
+// survived. Exit 2: nothing was checked.
+//
+// A flipped loop condition can loop forever. Stop the run with Ctrl-C.
 
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { constants } from "node:os";
+import { relative, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import ts from "typescript";
+import { testRun } from "./changed.ts";
+
+const USAGE =
+  "usage: bun scripts/mutate-check.ts --test <test file> <source file>:<line>";
 
 const SWAPS = new Map<ts.SyntaxKind, string>([
   [ts.SyntaxKind.EqualsEqualsEqualsToken, "!=="],
@@ -58,4 +79,104 @@ export function findMutants(fileName: string, source: string): Mutant[] {
   visit(file);
   // The tree is walked outside in, so `a < b && c` yields `&&` before `<`.
   return mutants.sort((a, b) => a.offset - b.offset);
+}
+
+/** A problem that stops the run before any condition is checked (exit 2). */
+class CannotCheck extends Error {}
+
+async function exitCodeOf(testPath: string, output: "inherit" | "ignore") {
+  const { argv, env } = testRun([testPath], process.env);
+  const child = Bun.spawn(argv, { env, stdout: output, stderr: output });
+  running = child;
+  return child.exited;
+}
+
+let running: ReturnType<typeof Bun.spawn> | undefined;
+
+/** Returns the mutants the test still passes with. */
+async function survivorsOf(
+  sourcePath: string,
+  mutants: Mutant[],
+  testPath: string,
+): Promise<Mutant[]> {
+  const original = readFileSync(sourcePath);
+  const restore = () => writeFileSync(sourcePath, original);
+  const stop = (signal: "SIGINT" | "SIGTERM" | "SIGHUP") => {
+    running?.kill();
+    restore();
+    process.exit(128 + constants.signals[signal]);
+  };
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  for (const signal of signals) process.on(signal, stop);
+  try {
+    const survivors: Mutant[] = [];
+    for (const mutant of mutants) {
+      writeFileSync(sourcePath, mutant.text);
+      if ((await exitCodeOf(testPath, "ignore")) === 0) survivors.push(mutant);
+    }
+    return survivors;
+  } finally {
+    restore();
+    for (const signal of signals) process.off(signal, stop);
+  }
+}
+
+function parseTarget(args: string[]) {
+  const { values, positionals } = parseArgs({
+    args,
+    options: { test: { type: "string", multiple: true } },
+    allowPositionals: true,
+  });
+  const [testFile, ...otherTests] = values.test ?? [];
+  const [target, ...otherTargets] = positionals;
+  const match = target?.match(/^(.+):([1-9]\d*)$/);
+  if (!testFile || !match || otherTests.length || otherTargets.length)
+    throw new CannotCheck(USAGE);
+  return {
+    testPath: resolve(testFile),
+    sourcePath: resolve(match[1] as string),
+    line: Number(match[2]),
+  };
+}
+
+// A directory or a partial name would make `bun test` run more than one file.
+function assertFile(path: string) {
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile())
+    throw new CannotCheck(`not a file: ${path}`);
+}
+
+async function check(args: string[]): Promise<number> {
+  const { testPath, sourcePath, line } = parseTarget(args);
+  assertFile(testPath);
+  assertFile(sourcePath);
+  const source = readFileSync(sourcePath, "utf8");
+  const mutants = findMutants(sourcePath, source).filter(
+    (mutant) => mutant.line === line,
+  );
+  const name = relative(process.cwd(), sourcePath);
+  if (mutants.length === 0)
+    throw new CannotCheck(
+      `${name}:${line} has no comparison or boolean operator to flip`,
+    );
+  // A test that fails on its own would seem to catch every mutant.
+  if ((await exitCodeOf(testPath, "inherit")) !== 0)
+    throw new CannotCheck("the test fails before any change. Fix it first.");
+
+  const survivors = await survivorsOf(sourcePath, mutants, testPath);
+  console.log(
+    `${survivors.length} of ${mutants.length} mutants survived on ${name}:${line}`,
+  );
+  const lineOf = (text: string) => text.split("\n")[line - 1]?.trim();
+  for (const { text } of survivors)
+    console.log(`${name}:${line}  ${lineOf(source)} → ${lineOf(text)}`);
+  return survivors.length === 0 ? 0 : 1;
+}
+
+if (import.meta.main) {
+  try {
+    process.exit(await check(process.argv.slice(2)));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(2);
+  }
 }
